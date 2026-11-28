@@ -328,6 +328,45 @@ The lock package stores no holder metadata: normal lock files are empty. `metada
 
 Native macOS fixtures exercise held and released locks across processes, missing/unreadable-shape files, arbitrary bytes, directories, symlinks and FIFOs; command fixtures verify redacted text/JSON and unchanged runtime trees. Linux parser fixtures cover shared/exclusive locks, waiting requests, wrong device/inode, malformed/partial/oversized tables and read failures; native Linux execution is separate evidence from cross-compilation. Windows compilation alone does not establish native execution. No installed-loop upgrade or live D4 lock-holder acceptance is claimed.
 
+### Cooperating daemon acquisition sample (unreleased)
+
+`looptender runs --state-dir /private/example/state --cooperative-daemon-sample --json`
+opts one selected loop into a bounded live **local** endpoint challenge. It cannot
+be combined with `--all` or `--id`. Without this option, no new endpoint is
+queried and the existing file-only lock inspection is unchanged.
+
+The optional `daemonAcquisition` contains only `availability`, a fixed `reason`,
+`sampledAt` when sampled, and `runReference: unavailable`. It authenticates
+local-user key possession and cooperating instrumentation tied to one fresh
+exclusive daemon acquisition. It does not identify a kernel holder, every
+descriptor alias, an authorized actor or a blocking run. A sample made before
+release may arrive afterwards: it is sample-time history, never a current-at-render
+or future-liveness guarantee. No graph reference, edge or record is added.
+
+Normal daemon/start paths supply an opaque acquired-lock capability. Release and
+descriptor exposure revoke eligibility without waiting for transport cleanup.
+Shared, HoldFile, inherited/adopted, failed-exec-restoration and old writer paths
+cannot supply it. Missing or conflicting native identities, old/unresponsive
+endpoints, malformed/replayed/oversized replies and unsupported queries return
+`unavailable`, never a guessed PID or newest run. Legacy daemon status and shutdown
+protocols are unchanged.
+
+Native proof identities currently support local APFS/HFS on macOS and
+ext4/XFS/Btrfs/tmpfs on Linux. Other filesystem types, including remote/ambiguous
+types, and platforms without this native proof path (including Windows) return
+unavailable. This does not change Windows OS lock-query support. Native tests,
+compilation and installed/live acceptance are separate evidence.
+
+The strict query opens existing regular evidence with no-follow/nonblocking
+checks and retains native directory/file identities around a nonce/HMAC challenge.
+Endpoint keys, PIDs, paths and native identity/acquisition tokens are never
+projected. The local-user trust boundary does not resist a malicious same-user
+runtime-state writer and grants no permission. No file is created, repaired or
+written, no lock is acquired, and no provider/control action is requested.
+Optional endpoint content reads may update filesystem access times; no timestamp
+restoration is attempted. Network IO has a one-second deadline; this is not a
+wall-time guarantee against an arbitrary stuck local filesystem operation.
+
 **Not covered.** Verified holder/run bindings and a lane's own lanes. Follow lanes from the lane's own loop.
 
 ### Live check: waiting on

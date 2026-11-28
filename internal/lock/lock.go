@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 )
 
 // ErrHeld means another process holds the lock.
@@ -30,14 +31,23 @@ const (
 )
 
 // Lock is a held lock.
-type Lock struct{ f *os.File }
+type Lock struct {
+	mu         sync.Mutex
+	f          *os.File
+	diagnostic *DaemonLease
+	directory  *os.File
+}
 
 // Acquire takes the tick lock without waiting.
 func Acquire(stateDir string) (*Lock, error) { return AcquireNamed(stateDir, Tick) }
 
 // AcquireNamed takes the named lock without waiting.
 func AcquireNamed(stateDir, name string) (*Lock, error) {
-	return acquireNamed(stateDir, name, lockFile)
+	l, err := acquireNamed(stateDir, name, lockFile)
+	if err == nil && name == Daemon {
+		l.initializeDiagnostic(stateDir)
+	}
+	return l, err
 }
 
 // AcquireNamedShared takes a shared observation lock without waiting. Other
@@ -68,12 +78,22 @@ func acquireNamed(stateDir, name string, try func(*os.File) error) (*Lock, error
 
 // Release drops the lock.
 func (l *Lock) Release() error {
-	if l == nil || l.f == nil {
+	if l == nil {
 		return nil
 	}
-	err := unlockFile(l.f)
-	cerr := l.f.Close()
-	l.f = nil
+	l.mu.Lock()
+	l.diagnostic.Revoke()
+	f, directory := l.f, l.directory
+	l.f, l.directory = nil, nil
+	l.mu.Unlock()
+	if f == nil {
+		return nil
+	}
+	err := unlockFile(f)
+	cerr := f.Close()
+	if directory != nil {
+		_ = directory.Close()
+	}
 	if err != nil {
 		return err
 	}
