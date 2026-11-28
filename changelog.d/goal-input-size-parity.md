@@ -1,0 +1,1 @@
+- Allow goal create/revise JSON inputs up to 3 MiB, covering the full specification field limits with JSON escaping and formatting headroom. Refuse oversized input before parsing without truncation or private text in errors; retain existing field, ownership, revision and 1 MiB history limits.
