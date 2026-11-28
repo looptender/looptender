@@ -477,7 +477,7 @@ The matrix says what each adapter supports. The contract says what every adapter
 | `writes-stay-inside` | Nothing is created, changed or removed in the project, the home directory or the temporary directory. |
 | `declared-matches` | Every capability the adapter declares (exact resume, can be stopped, structured errors, structured waiting) passed its case. |
 
-The cases live in `internal/adapter/conformance`. The test suite runs all of them against the process adapter and the headless Claude Code and Codex adapters, each built by the real factory and driven by a stand-in executable that is put into each situation in turn. The Codex stand-in fails the way the recorded Codex limit does: the turn's output carries only prose, and the limit is told from any other failure by what the stand-in's app-server answers. A second test breaks an in-memory adapter in twenty-seven ways and requires each fault to fail its own case with a message that says what to change.
+The cases live in `internal/adapter/conformance`. The test suite runs applicable cases against the process adapter and the headless Claude Code, Codex and Cursor adapters, each built by the real factory and driven by a stand-in executable that is put into each situation in turn. The Codex stand-in fails the way the recorded Codex limit does: the turn's output carries only prose, and the limit is told from any other failure by what the stand-in's app-server answers. A second test breaks an in-memory adapter in twenty-seven ways and requires each fault to fail its own case with a message that says what to change.
 
 Current results, with stand-ins only:
 
@@ -486,7 +486,8 @@ Current results, with stand-ins only:
 | Generic process | Passes the staged cases, including `bounded-output` in unreleased source (1 MiB retained stdout limit). `exact-resume` does not apply: the wrapper owns its session. A turn that ends without a result is not staged: the adapter starts no turn. |
 | Headless Claude Code | Passes the staged cases, including `bounded-output` in unreleased source (8 MiB observation limit; private output files are not capped). `waiting-on-person` does not apply: it has no such state. |
 | Headless Codex | The same as Claude Code. |
-| BB, Cursor | Not run. Neither has a stand-in for the kit yet; their own fixtures are the evidence in the matrix. |
+| Cursor | In unreleased source, passes applicable shared cases through the real factory with a fictional CLI. Declares exact resume and owned stop; waiting and typed errors are unsupported/skipped. Separate prose/stderr checks require unknown classification. No real CLI/account/version is queried. |
+| BB | Not run; its separate adapter fixtures remain the evidence in the matrix. |
 
 `bounded-output` is a known gap, listed above. The suite records it with the words of the failure it expects and fails when the case passes, is skipped, or fails for any other reason, so the record cannot go stale.
 
@@ -510,7 +511,7 @@ For a loop on the process adapter this attempts one invocation of the configured
 
 The cases that need the agent put into a situation are listed as skipped: they cannot be staged against a real agent, and the kit is not yet something a wrapper's author can run against their own stand-in.
 
-It is refused for every other adapter, before anything is built or started, because their status reads are not free of side effects: a BB read advances the loop's saved position in the thread's log and takes notices a check is waiting for, a Codex read of a failed turn starts the Codex app-server, and a Claude Code, Codex or Cursor read saves the session a finished turn reported. The conformance suite covers Claude Code and Codex; BB and Cursor rely on their separate adapter fixtures and are not run by this suite.
+It is refused for every other adapter, before anything is built or started, because their status reads are not free of side effects: a BB read advances the loop's saved position in the thread's log and takes notices a check is waiting for, a Codex read of a failed turn starts the Codex app-server, and a Claude Code, Codex or Cursor read saves the session a finished turn reported. The conformance suite covers Claude Code, Codex and Cursor with stand-ins; BB relies on its separate adapter fixtures. Cursor remains refused by the status-only command: offline conformance does not authorize live staging.
 
 The command never invokes the configured resume or stop program. Recognizing `restricted` or `refused` does not authorize failover; the existing decision rules keep both on the current route. Prose alone remains unknown. A way to send one test prompt to a real agent would have to pass the same ownership, pause and stop rules as a check, count against the send limit and appear in the timeline; that is a [roadmap](roadmap.md) item, not part of this command.
 

@@ -1,5 +1,5 @@
 // Package conformance is the contract every adapter must keep, written as
-// cases exercised against process, Claude Code and Codex with stand-ins.
+// cases exercised against process, Claude Code, Codex and Cursor with stand-ins.
 // An integrator's process wrapper can run the status-only case; external
 // staged suites and other adapter kinds are not covered. Each case states its contract in plain words and fails with a
 // message that says what to change.
