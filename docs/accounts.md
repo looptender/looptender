@@ -1215,3 +1215,31 @@ cadence, blocked-provider/nonblocking collection, real panel idle shutdown,
 cross-process ownership, shared native evidence, menu-owned EOF/crash cancellation, failures/backoff, revocation,
 selection/file replacement and strict storage. Live enabling/provider acceptance,
 sleep/reboot and native Windows execution remain separate unrun acceptance.
+
+
+## Offline quota-ingestion bridge (unreleased source)
+
+The internal ingestion facade and command-local association are unconsumed source
+foundations, exercised only with fictional initialized storage and stand-in Codex
+RPC fixtures. They reuse the original invocation's retained request/parse times,
+parsed values and complete original cache-publication tuple. Provider measurement
+time stays unknown. A recent local read is not proof of replenishment, exhaustive
+model coverage, account identity or unused external capacity.
+
+A confirmed Begin can associate at most one detailed read. Recovering another
+handle for that same Begin does not reset the claim; uncertain persistence never
+causes another read. New retention checks the unchanged native selection and both
+current cache records under the injected transaction lock. Historical exact-operation
+retries report original persistence rather than manufacturing current evidence.
+Any intervening ingestion revision rejects a new Commit; a separate explicit
+failure transition preserves history and does not reopen acquisition. An uncertain
+Commit fences alternate failure cleanup; only positive acknowledgement of the same
+immutable Commit clears that local fence.
+
+There is no production caller, storage initialization, concrete persistence adapter,
+live catalog-generation/mapping loader, new CLI, polling grant, reset-policy evaluator,
+reservation ledger or work dispatch. Injected durability is fixture evidence, not
+verified filesystem crash durability. Declared account/allowance mappings are not
+provider identity proof. Existing usage refresh, polling permissions, holds, routing
+and public quota/provenance schemas are unchanged; source updates do not adopt this
+bridge in an installed application or make pooling operational.
