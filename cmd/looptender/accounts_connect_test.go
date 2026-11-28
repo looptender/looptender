@@ -206,7 +206,8 @@ func TestAccountsConnectRefusals(t *testing.T) {
 	}
 }
 
-// The Antigravity refusal is one sentence and gives no opinion.
+// The Antigravity refusal names the unsupported isolation and preserves the
+// historical JSON reason. It starts no provider sign-in.
 func TestAccountsConnectAntigravitySentence(t *testing.T) {
 	g := newConnectRig(t, "antigravity")
 	g.connect(accountConnectOptions{provider: "antigravity", label: "Example spare"})

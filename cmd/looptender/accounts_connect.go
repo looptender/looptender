@@ -27,9 +27,14 @@ import (
 // directory, the same sign-in and the same check that it worked. looptender
 // reads no credential here, asks for none and copies none.
 
-// accountConnectAntigravity is the whole answer for a second Antigravity
-// account.
-const accountConnectAntigravity = "Antigravity keeps one login per computer, so a second account cannot be connected beside the first."
+// accountConnectAntigravity describes our supported isolation, not a universal
+// limit on the provider's own authentication system.
+const accountConnectAntigravity = "Looptender does not support isolated Antigravity sign-in. Use Antigravity's own sign-in interface; changing its shared login may affect existing sessions. No sign-in was started."
+
+// The provider owns the available identity-provider choices and account policy.
+// These messages add no authentication parameters or automatic usage requests.
+const accountConnectChoices = "On the provider's page, choose Google or email sign-in if offered for your account. Looptender does not choose or change the sign-in method."
+const accountConnectUsageNote = "Sign-in does not establish available usage or a separate quota. Retrieve usage separately for the connected selection; automatic updates remain a separate opt-in."
 
 // accountConnectIdentityNote is said when the new login could not be
 // compared with the ones already connected: Codex reports nothing to compare,
@@ -226,6 +231,7 @@ func accountsConnect(e env, dir string, o accountConnectOptions, d accountConnec
 	switch o.provider {
 	case "claude-code", "codex":
 	case "antigravity":
+		// Retain the historical JSON reason for existing command consumers.
 		out.Reason = "one_login_per_computer"
 		return finish(exitFailed, accountConnectAntigravity)
 	default:
@@ -292,6 +298,7 @@ func accountsConnect(e env, dir string, o accountConnectOptions, d accountConnec
 	defer cancel()
 	if !o.asJSON {
 		fmt.Fprintf(e.stdout, "Starting the provider's own sign-in for %q. Finish it in your browser; looptender does not see or copy the login.\n", o.label)
+		fmt.Fprintln(e.stdout, accountConnectChoices)
 		if o.provider == "claude-code" {
 			// Claude Code's sign-in output is not read, so its address
 			// cannot be shown here as Codex's is.
@@ -389,7 +396,7 @@ func accountsConnect(e env, dir string, o accountConnectOptions, d accountConnec
 	default:
 		out.SameAccount = "not_checked"
 	}
-	return finish(exitOK, fmt.Sprintf("Connected %q (%s) as account %s.\n%s\nNo route or loop was changed.", o.label, o.provider, entry.ID, note))
+	return finish(exitOK, fmt.Sprintf("Connected %q (%s) as account %s.\n%s\n%s\nTo check the selected login, run:\n  looptender accounts check --directory %s --id %s\nTo request its usage, run separately:\n  looptender accounts usage --directory %s --id %s\nNo route or loop was changed.", o.label, o.provider, entry.ID, note, accountConnectUsageNote, shellQuote(dir), entry.ID, shellQuote(dir), entry.ID))
 }
 
 // accountConnectCodexConfig is the one file a Codex connect writes itself
