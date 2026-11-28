@@ -23,7 +23,7 @@
   // What looptender did: worded by the same read as API, served on its own
   // for its size, and read only for the Usage page and a loop's page.
   var USAGE = "api/v1/usage";
-  var state = { data: null, identifiers: false, paused: false, timer: 0, busy: false, again: false, missed: false, lastOk: null, failed: false, failedSince: 0, failedLong: false, notice: "", pending: false, said: "", server: null, treeOpen: Object.create(null), accountOpen: Object.create(null), ruleOpen: Object.create(null), usage: null, usageText: "", usageFailed: false, usageBusy: false, accountRemove: null, mapMode: "map", mapQuery: "", mapFilter: "all", mapShowRetired: false, mapSelected: null, activeDrawer: null, issueStaleNotice: "", changeSerial: 0, supersededChangeResult: null, retainedNeeds: [], retainedLoops: Object.create(null), acctFilter: "all", acctDensity: "detailed" };
+  var state = { data: null, identifiers: false, paused: false, timer: 0, busy: false, again: false, missed: false, lastOk: null, failed: false, failedSince: 0, failedLong: false, notice: "", pending: false, said: "", server: null, treeOpen: Object.create(null), accountOpen: Object.create(null), accountDetailsOpen: Object.create(null), ruleOpen: Object.create(null), advRoutesOpen: Object.create(null), usage: null, usageText: "", usageFailed: false, usageBusy: false, accountRemove: null, acctMgmt: null, acctHelpOpen: false, acctCliHelpOpen: false, mapMode: "map", mapQuery: "", mapFilter: "all", mapShowRetired: false, mapSelected: null, activeDrawer: null, issueStaleNotice: "", changeSerial: 0, supersededChangeResult: null, retainedNeeds: [], retainedLoops: Object.create(null), acctFilter: "all", acctDensity: "detailed" };
 
   var TONES = {
     supervising: "good", waiting_for_you: "attn", waiting_on_limit: "limit", waiting_on_network: "limit", checks_failing: "warn",
@@ -2565,13 +2565,19 @@
     routing.appendChild(ol);
     if (c.more) routing.appendChild(el("p", "sub", c.more));
     if (!entries.some(function (e) { return e.current; })) routing.appendChild(laneBox(l));
-    // Beside the order: how to add a route and change the order, to copy.
+    // Per-loop preferred routes controls/editor, plus collapsed advanced Terminal commands.
     if (c.availability !== "unknown") {
-      var how = el("div", "how-group");
+      routing.appendChild(loopRouteFlowBox(l));
+      var adv = el("details", "how-advanced");
+      adv.open = !!state.advRoutesOpen[l.key];
+      adv.appendChild(el("summary", "how-advanced-summary", "Terminal commands (advanced)"));
+      adv.addEventListener("toggle", function () { state.advRoutesOpen[l.key] = adv.open; });
+      var how = el("div", "how-group how-advanced-body");
       how.appendChild(addRouteBox(l));
       var order = reorderBox(l);
       if (order) how.appendChild(order);
-      routing.appendChild(how);
+      adv.appendChild(how);
+      routing.appendChild(adv);
     }
     pane.appendChild(routing);
 
@@ -3196,7 +3202,7 @@
       (c.attention === "context_changed"
         ? (changesOn() && state.server && state.server.accountSelectionReview
             ? " Review selection for this panel before checking again."
-            : " Open a panel with --allow-changes or update the selection before checking again.")
+            : " Open Full mode or update the selection before checking again.")
         : "");
   }
   // What on a card needs a person, in words; the warning style is kept for
@@ -3557,6 +3563,112 @@
   // Connecting is a person-started provider sign-in, never a consequence of
   // polling saved quota. Each attempt stays bound to one selected account.
   var accountConnections = Object.create(null), accountConnectionLabels = Object.create(null);
+  function panelAccountMode() {
+    var s = state.server || {};
+    if (!changesOn()) return s.servedBy === "panel" ? "read_only" : "dock";
+    if (s.accountCheck || s.accountQuota || s.accountSelectionReview || s.accountUsageUpdating || s.accountRemove ||
+        list(s.accountConnectProviders).length || s.routeChanges === "person" || s.routeChanges === "bb_caller") return "full";
+    return "controls";
+  }
+  function accountNeedsSelectionReview(c) {
+    if (!c) return false;
+    var q = c.quota || {};
+    return c.attention === "context_changed" || c.reason === "context_changed" ||
+      q.reason === "selection_review_required" || q.reason === "context_changed";
+  }
+  function accountProviderLabel(provider) {
+    if (provider === "claude-code") return "Claude Code";
+    if (provider === "codex") return "Codex";
+    if (provider === "antigravity") return "Antigravity";
+    return provider || "Unknown";
+  }
+  function accountConnectUnsupportedNote(c) {
+    if (c && c.provider === "claude-code") return "In-panel Claude sign-in is unavailable on this device (requires macOS Apple Silicon). Sign in with Claude CLI, then check login.";
+    if (c && c.provider === "codex") return "In-panel Codex sign-in is unavailable on this panel build. Sign in with Codex CLI, then check login.";
+    return "In-panel sign-in is unavailable for this provider on this device.";
+  }
+  function openAccountMgmtPanel(c, reason, triggerFocus) {
+    state.acctMgmt = {
+      cardId: c ? c.id : "",
+      label: c ? c.label : "",
+      reason: reason || "general",
+      trigger: triggerFocus || "acct-mgmt-toggle"
+    };
+    render(false, true);
+    focusOn("acct-mgmt-heading");
+  }
+  function closeAccountMgmtPanel(restoreFocus) {
+    var cur = state.acctMgmt;
+    state.acctMgmt = null;
+    render(false, true);
+    if (restoreFocus && cur && cur.trigger) focusOn(cur.trigger);
+  }
+  function renderAccountMgmtPanel(cards, mode) {
+    var mgmt = state.acctMgmt;
+    if (!mgmt || mode === "full") return null;
+    var targetCard = mgmt.cardId ? list(cards).filter(function (x) { return x.id === mgmt.cardId; })[0] || null : null;
+    var wrap = el("section", "acct-mgmt-panel");
+    wrap.setAttribute("aria-labelledby", "acct-mgmt-heading-id");
+    var head = el("div", "acct-mgmt-head");
+    var headingText = mgmt.reason === "reconnect" && targetCard
+      ? "Open Full mode to reconnect " + targetCard.label
+      : mgmt.reason === "review" && targetCard
+        ? "Open Full mode to review " + targetCard.label
+        : mgmt.reason === "quota" && targetCard
+          ? "Open Full mode to refresh quota for " + targetCard.label
+          : "Open Full mode for account actions";
+    var heading = el("h3", null, headingText);
+    heading.id = "acct-mgmt-heading-id";
+    heading.tabIndex = -1;
+    heading.setAttribute("data-focus", "acct-mgmt-heading");
+    head.appendChild(heading);
+    head.appendChild(button("Close", "acct-mgmt-close", "", function () { closeAccountMgmtPanel(true); }));
+    wrap.appendChild(head);
+    var currentModeText = mode === "controls"
+      ? "Currently in Controls mode (pause, stop, and resume only). Running panels keep their startup mode, so this page cannot change account actions on its own."
+      : "Currently in Read-only mode (saved evidence only). Running panels keep their startup mode, so this page cannot elevate itself on its own.";
+    wrap.appendChild(el("p", "sub", currentModeText));
+    var grid = el("div", "acct-mgmt-grid");
+    var macPath = el("div", "acct-mgmt-path");
+    macPath.appendChild(el("h4", null, "macOS menu bar"));
+    var macDesc = el("p", "sub");
+    if (targetCard) {
+      macDesc.appendChild(document.createTextNode("In the looptender menu bar icon, open this account's submenu and choose "));
+      macDesc.appendChild(el("strong", null, "Manage Account in Panel\u2026"));
+      macDesc.appendChild(document.createTextNode(", or choose "));
+      macDesc.appendChild(el("strong", null, "Open Management Panel\u2026"));
+      macDesc.appendChild(document.createTextNode(" from the top menu."));
+    } else {
+      macDesc.appendChild(document.createTextNode("In the looptender menu bar icon, choose "));
+      macDesc.appendChild(el("strong", null, "Open Management Panel\u2026"));
+      macDesc.appendChild(document.createTextNode(" (or "));
+      macDesc.appendChild(el("strong", null, "Manage Account in Panel\u2026"));
+      macDesc.appendChild(document.createTextNode(" inside a specific account submenu)."));
+    }
+    macPath.appendChild(macDesc);
+    grid.appendChild(macPath);
+    var termPath = el("div", "acct-mgmt-path");
+    termPath.appendChild(el("h4", null, "Terminal (outside BB)"));
+    termPath.appendChild(el("p", "sub", "Run in an ordinary terminal, not in a BB agent thread:"));
+    var stopTitle = el("p", "acct-mgmt-step", "1. Stop this panel window (loop supervision keeps running):");
+    stopTitle.id = "acct-mgmt-stop-desc";
+    termPath.appendChild(stopTitle);
+    termPath.appendChild(copyCommand("div", "looptender panel stop", "acct-mgmt-copy-stop", stopTitle.id));
+    var allowCmd = targetCard ? "looptender panel --allow-changes --account " + accountId(targetCard) : "looptender panel --allow-changes";
+    var startTitle = el("p", "acct-mgmt-step", targetCard ? "2. Reopen in Full mode for this account:" : "2. Start in Full mode:");
+    startTitle.id = "acct-mgmt-start-desc";
+    termPath.appendChild(startTitle);
+    termPath.appendChild(copyCommand("div", allowCmd, "acct-mgmt-copy-allow", startTitle.id));
+    if (targetCard && !state.identifiers) {
+      termPath.appendChild(el("p", "sub", "Turn on Identifiers in the header to fill in the connection ID instead of CONNECTION_ID."));
+    }
+    grid.appendChild(termPath);
+    wrap.appendChild(grid);
+    var foot = el("div", "acct-mgmt-foot");
+    foot.appendChild(link(ROUTE_DOCS, "Panel modes guide", "more"));
+    wrap.appendChild(foot);
+    return wrap;
+  }
   function connectProvider(c) { return c.provider === "claude-code" ? "Claude" : "Codex"; }
   function accountConnectSupported(c) {
     return changesOn() && list(state.server.accountConnectProviders).indexOf(c.provider) >= 0;
@@ -3733,7 +3845,10 @@
     box.appendChild(el("p", "sub", "Saved for this selection; separate from route readings. Live thread account binding is not verified."));
     var saved = accountQuotaSummary(c) || {};
     var rejectedProv = accountQuotaMalformedProvenance(c);
-    if (saved.state === "reported") {
+    var needsSelectionReview = accountNeedsSelectionReview(c);
+    if (needsSelectionReview) {
+      box.appendChild(el("p", "sub", accountQuotaReason(q.reason || "selection_review_required")));
+    } else if (saved.state === "reported") {
       box.appendChild(accountQuotaStamp(saved));
       if (saved.provenance) {
         box.appendChild(el("p", "sub", c.provider === "codex"
@@ -3779,7 +3894,7 @@
     } else if (rejectedProv) {
       box.appendChild(el("p", "sub", "Quota provenance metadata was invalid or unsupported. No usage is assumed."));
     } else box.appendChild(el("p", "sub", (q.summary && q.summary.state !== "reported" && q.summary.text) || accountQuotaReason(q.reason || "schema_unavailable")));
-    if (!rejectedProv && saved.failedRefreshAt) box.appendChild(el("p", "sub", "Refresh failed " + when({ at: saved.failedRefreshAt }) + ". " + saved.failedRefreshText + " Any earlier reading retains its original time."));
+    if (!needsSelectionReview && !rejectedProv && saved.failedRefreshAt) box.appendChild(el("p", "sub", "Refresh failed " + when({ at: saved.failedRefreshAt }) + ". " + saved.failedRefreshText + " Any earlier reading retains its original time."));
     if (c.provider !== "codex" && c.provider !== "claude-code" && c.provider !== "antigravity") return box;
     var change = state.accountQuotaChange, current = change && change.id === c.id ? change : null;
     if (current) {
@@ -3797,16 +3912,29 @@
       } else review.appendChild(el("p", "sub", current.recovery ? "Preparing selection review…" : "Preparing quota review…"));
       box.appendChild(review);
     }
-    var needsSelectionReview = q.reason === "selection_review_required" || q.reason === "context_changed" || c.attention === "context_changed";
     if (needsSelectionReview) {
-      if (changesOn() && state.server.accountSelectionReview) {
+      if (changesOn() && state.server && state.server.accountSelectionReview) {
         if (!current) box.appendChild(button("Review selection for this panel…", "selection-review-" + c.id, "", function () { accountQuotaRequest(c, false, true); }));
-      } else box.appendChild(el("p", "sub", "Reviewing this selection needs a panel started with looptender panel --allow-changes; open one, then return to Accounts."));
+      } else if (panelAccountMode() !== "full") {
+        box.appendChild(el("p", "sub", "Reviewing this selection requires Full mode."));
+        box.appendChild(button("How to review…", "selection-review-help-" + c.id, "", function () { openAccountMgmtPanel(c, "review", "selection-review-help-" + c.id); }));
+      } else {
+        box.appendChild(el("p", "sub", "Selection review is unavailable on this panel build. Run looptender accounts update in a terminal."));
+      }
       return box;
     }
     if (changesOn() && accountQuotaSupported(c)) {
       if (!current) box.appendChild(button((c.provider === "claude-code" || c.provider === "antigravity") ? "Retrieve usage…" : "Refresh subscription quota…", "quota-refresh-" + c.id, "", function () { accountQuotaRequest(c, false); }));
-    } else box.appendChild(el("p", "sub", c.provider === "claude-code" ? "Claude usage retrieval requires a panel with changes allowed on Darwin arm64 and the inspected native Claude Code 2.1.326 image. Each selection is checked before a request; other images remain unavailable." : c.provider === "antigravity" ? "Antigravity usage retrieval requires a panel with changes allowed. It runs agy /usage in read-only plan mode without an ordinary model turn." : "Review a refresh in a panel with changes allowed."));
+    } else if (panelAccountMode() !== "full") {
+      box.appendChild(el("p", "sub", "Quota refresh requires Full mode."));
+      box.appendChild(button("Open Full mode…", "quota-mgmt-help-" + c.id, "", function () { openAccountMgmtPanel(c, "quota", "quota-mgmt-help-" + c.id); }));
+    } else {
+      box.appendChild(el("p", "sub", c.provider === "claude-code"
+        ? "Claude usage retrieval requires macOS Apple Silicon and the inspected native Claude Code 2.1.326 image."
+        : c.provider === "antigravity"
+          ? "Antigravity usage retrieval requires agy /usage in read-only plan mode on this build."
+          : "Quota refresh is unavailable for this provider on this panel build."));
+    }
     return box;
   }
   function accountRemoveSupported() {
@@ -3895,15 +4023,39 @@
 
   function renderAccounts(d, pane) {
     var a = d.accounts || {};
+    var acctMode = panelAccountMode();
     pane.appendChild(back());
     pane.appendChild(paneHead("Accounts"));
-    pane.appendChild(el("p", "lede", "Your selected accounts, with the evidence available on this device."));
-    pane.appendChild(el("p", "sub", "Read now reloads saved evidence. Keep usage updated authorizes a running menu, panel or dock process to fetch usage in the background. Check login now checks login and plan; manual quota retrieval has its own review and calls no model. Countdown labels update every 15 seconds; a passed reset needs a new reading to confirm availability."));
-    var usage = el("p", "account-usage-link");
-    usage.appendChild(link("#/routes", "View recorded usage", "work-inspect"));
-    usage.appendChild(el("span", "sub", ". Readings come from configured routes and are not live. Each account shows the readings of the routes that use it."));
-    pane.appendChild(usage);
+    pane.appendChild(el("p", "lede", "Selected accounts on this device, with saved status and quota evidence."));
+    var modeBar = el("div", "acct-mode-bar");
+    var modeMeta = el("div", "acct-mode-meta");
+    var modeBadgeTone = acctMode === "full" ? "good" : "plain";
+    var modeBadgeText = acctMode === "full" ? "Full mode" : acctMode === "controls" ? "Controls mode" : acctMode === "read_only" ? "Read-only mode" : "Read-only dock";
+    var modeDescText = acctMode === "full"
+      ? "Checks, selection review, quota reads, and supported sign-in are available."
+      : acctMode === "controls"
+        ? "Pause, stop, and resume only. Account actions require Full mode."
+        : acctMode === "read_only"
+          ? "Saved evidence only. Account actions require Full mode."
+          : "Saved evidence only. Start a panel in Full mode to manage accounts.";
+    modeMeta.appendChild(uiBadge(modeBadgeTone, modeBadgeText));
+    modeMeta.appendChild(el("span", "sub", modeDescText));
+    modeBar.appendChild(modeMeta);
+    var modeActs = el("div", "acct-mode-actions");
+    modeActs.appendChild(link("#/routes", "View recorded usage", "btn"));
+    if (acctMode !== "full") {
+      var mgmtBtn = button("Open Full mode\u2026", "acct-mgmt-toggle", "", function () {
+        if (state.acctMgmt) closeAccountMgmtPanel(false);
+        else openAccountMgmtPanel(null, "general", "acct-mgmt-toggle");
+      });
+      mgmtBtn.setAttribute("aria-expanded", String(!!state.acctMgmt));
+      modeActs.appendChild(mgmtBtn);
+    }
+    modeBar.appendChild(modeActs);
+    pane.appendChild(modeBar);
     if (d.accountsReference && (savedAccounts.reference !== d.accountsReference || savedAccounts.status !== "ready")) {
+      var pendingMgmt = renderAccountMgmtPanel([], acctMode);
+      if (pendingMgmt) pane.appendChild(pendingMgmt);
       var failed = savedAccounts.reference === d.accountsReference && savedAccounts.status === "failed";
       var pending = emptyBox(failed ? "Saved accounts unavailable" : "Reading saved accounts", failed ? "This saved snapshot could not be read. Use Read now to try the current panel snapshot. Missing quota is not zero; no provider refresh was made." : "Reading the saved selections and quota evidence for this panel snapshot. No provider is queried.");
       pending.setAttribute("role", "status"); pane.appendChild(pending);
@@ -3933,12 +4085,25 @@
       return;
     }
     if (!a.complete || a.state !== "available") {
+      var unavailMgmt = renderAccountMgmtPanel([], acctMode);
+      if (unavailMgmt) pane.appendChild(unavailMgmt);
       pane.appendChild(emptyBox("Accounts unavailable", "The private account catalog could not be read completely. This does not mean no accounts are selected."));
       return;
     }
     var cards = list(a.cards), uses = list(d.accountUses), byCard = Object.create(null);
     uses.forEach(function (u) { if (u.card) byCard[u.card] = u; });
     var unnamed = uses.filter(function (u) { return u.context; });
+    var mgmtPanel = renderAccountMgmtPanel(cards, acctMode);
+    if (mgmtPanel) pane.appendChild(mgmtPanel);
+    var helpFold = el("details", "acct-help-fold");
+    helpFold.open = !!state.acctHelpOpen;
+    helpFold.appendChild(el("summary", "acct-help-summary", "How checks, quotas, and recorded usage work"));
+    var helpBody = el("div", "acct-help-body");
+    helpBody.appendChild(el("p", "sub", "Read now reloads saved evidence. Keep usage updated authorizes a running menu, panel, or dock process to fetch usage in the background. Check login now checks login and plan; manual quota retrieval has its own review and calls no model."));
+    helpBody.appendChild(el("p", "sub", "Countdown labels update every 15 seconds; a passed reset needs a new reading to confirm availability. View recorded usage shows configured route readings rather than live probes. Login and plan reports do not verify quota, model access, or continuing availability."));
+    helpFold.appendChild(helpBody);
+    helpFold.addEventListener("toggle", function () { if (helpFold.isConnected) state.acctHelpOpen = helpFold.open; });
+    pane.appendChild(helpFold);
     var removeDone = state.accountRemove && state.accountRemove.result && !cards.some(function (x) { return x.id === state.accountRemove.id; }) ? state.accountRemove : null;
     if (removeDone) {
       var doneBox = el("div", "panel account-remove-result");
@@ -3955,8 +4120,7 @@
     }
     var acctCounts = { recentLocal: 0, olderLocal: 0, atLimit: 0, endedOrNone: 0, drift: 0 }, provCounts = Object.create(null), nowAc = Date.now();
     function classifyAccountCard(cCard) {
-      var isDr = cCard.attention === "context_changed" || cCard.reason === "context_changed" || (cCard.quota && (cCard.quota.reason === "selection_review_required" || cCard.quota.reason === "context_changed"));
-      if (isDr) return "drift";
+      if (accountNeedsSelectionReview(cCard)) return "drift";
       if (accountQuotaMalformedProvenance(cCard)) return "rejected";
       var qSum = accountQuotaSummary(cCard);
       if (!qSum || qSum.state !== "reported") return "endedOrNone";
@@ -4043,7 +4207,10 @@
         var template = templates.find(function (c) { return c.provider === provider; });
         if (!template) return;
         add.appendChild(button("Connect another " + connectProvider(template) + " account", "connect-another-" + provider, "", function () {
-          state.accountOpen[template.id] = true; render(false, true); focusOn("connect-label-" + template.id);
+          state.accountOpen[template.id] = true;
+          state.accountDetailsOpen[template.id] = true;
+          render(false, true);
+          focusOn("connect-label-" + template.id);
         }));
       });
       pane.appendChild(add);
@@ -4058,7 +4225,7 @@
       pane.appendChild(checkNotice);
     }
     if (!d.complete || (d.registry || {}).availability !== "available") pane.appendChild(el("p", "sub", "Not every loop could be read, so some routes may be missing here."));
-    var ul = el("ul", "accounts-list acct-cards"), retained = Object.create(null);
+    var ul = el("ul", "accounts-list acct-cards"), retained = Object.create(null), retainedDet = Object.create(null);
     ul.dataset.density = state.acctDensity;
     visibleAccts.forEach(function (c) {
       var bucketKind = classifyAccountCard(c);
@@ -4067,9 +4234,9 @@
       var summary = el("summary", "account-summary");
       summary.setAttribute("data-focus", "account-" + c.id);
       var name = el("span", "account-name", c.label);
-      var provider = el("span", "sub", c.provider === "claude-code" ? "Claude Code" : c.provider === "codex" ? "Codex" : c.provider === "antigravity" ? "Antigravity" : c.provider);
-      var identity = el("span", "account-title"); identity.appendChild(name); identity.appendChild(provider);
-      identity.appendChild(el("span", "sub", c.selection === "inherited" ? "Inherited context" : c.selection === "explicit_directory" ? "Selected context" : "External context"));
+      var ctxLabel = c.selection === "inherited" ? "Inherited context" : c.selection === "explicit_directory" ? "Selected context" : "External context";
+      var identity = el("span", "account-title"); identity.appendChild(name);
+      identity.appendChild(el("span", "sub", accountProviderLabel(c.provider) + " \u00B7 " + ctxLabel));
       var badgeWrap = el("span", "acct-badge-row");
       if (bucketKind === "drift") badgeWrap.appendChild(uiBadge("attn", "Context review needed \u2014 not a quota limit"));
       else if (bucketKind === "rejected") badgeWrap.appendChild(uiBadge("warn", "Quota provenance rejected"));
@@ -4116,7 +4283,33 @@
       summary.appendChild(plan);
       var qs = accountQuotaSummary(c);
       var compact = el("span", "quota-compact");
-      if (qs && qs.state === "reported" && bucketKind !== "drift") {
+      var needsSignInAction = bucketKind !== "drift" && (c.provider === "codex" || c.provider === "claude-code") && accountSignInNeeded(c);
+      var hasQuotaBlock = false;
+      if (bucketKind === "drift" && changesOn() && state.server && state.server.accountSelectionReview && (c.provider === "codex" || c.provider === "claude-code" || c.provider === "antigravity")) {
+        var reviewBtn = button("Review selection\u2026", "selection-review-summary-" + c.id, "", function (event) {
+          event.preventDefault(); event.stopPropagation();
+          state.accountOpen[c.id] = true;
+          accountQuotaRequest(c, false, true);
+        });
+        reviewBtn.setAttribute("aria-label", "Review selection for " + c.label);
+        compact.appendChild(reviewBtn);
+      } else if (bucketKind === "drift") {
+        compact.appendChild(el("strong", null, "Prior quota withheld"));
+        compact.appendChild(el("span", "sub", "Context validation changed; not a quota limit."));
+        if (c.provider === "codex" || c.provider === "claude-code" || c.provider === "antigravity") {
+          if (acctMode !== "full") {
+            var reviewHelp = button("How to review\u2026", "account-review-help-" + c.id, "", function (event) {
+              event.preventDefault(); event.stopPropagation();
+              openAccountMgmtPanel(c, "review", "account-review-help-" + c.id);
+            });
+            reviewHelp.setAttribute("aria-label", "How to review selection for " + c.label);
+            compact.appendChild(reviewHelp);
+          } else {
+            compact.appendChild(el("span", "sub", "Selection review is unavailable on this panel build. Run looptender accounts update in a terminal."));
+          }
+        }
+      } else if (qs && qs.state === "reported") {
+        hasQuotaBlock = true;
         var qsRows = list(qs.rows), nowSummary = Date.now();
         var sumAllEnded = qsRows.length > 0 && qsRows.every(function (w) { return accountWindowEnded(w.resetsAt, w.ended, nowSummary); });
         if (sumAllEnded) {
@@ -4134,30 +4327,60 @@
           compact.appendChild(accountQuotaStamp(qs, true));
           compact.title = "Saved account quota; expand for all recorded detail";
         }
-      } else if (c.attention === "context_changed" && changesOn() && state.server && state.server.accountSelectionReview && (c.provider === "codex" || c.provider === "claude-code" || c.provider === "antigravity")) {
-        var reviewBtn = button("Review selection\u2026", "selection-review-summary-" + c.id, "", function (event) {
-          event.preventDefault(); event.stopPropagation();
-          state.accountOpen[c.id] = true;
-          accountQuotaRequest(c, false, true);
-        });
-        reviewBtn.setAttribute("aria-label", "Review selection for " + c.label);
-        compact.appendChild(reviewBtn);
-      } else if (bucketKind === "drift") {
-        compact.appendChild(el("strong", null, "Prior quota withheld"));
-        compact.appendChild(el("span", "sub", "Context validation changed \u2014 not a quota limit."));
-      } else if ((c.provider === "codex" || c.provider === "claude-code") && accountSignInNeeded(c)) {
-        compact.appendChild(el("span", "sub", "Account quota unavailable"));
-        var connect = button("Connect " + connectProvider(c), "account-connect-" + c.id, "", function (event) { event.preventDefault(); event.stopPropagation(); accountConnectOpen(c); });
-        connect.setAttribute("aria-label", "Connect " + connectProvider(c) + " for " + c.label);
-        compact.appendChild(connect);
-        if (c.auth && c.auth.state === "reported_absent") compact.appendChild(el("span", "sub", "Sign-in required"));
       } else if (bucketKind === "rejected") {
+        hasQuotaBlock = true;
         compact.appendChild(el("strong", null, "Quota reading rejected"));
         compact.appendChild(el("span", "sub", "Quota provenance metadata was invalid or unsupported. No usage is assumed."));
-      } else {
+      } else if (!needsSignInAction) {
         compact.appendChild(el("strong", null, "No saved quota reading"));
         compact.appendChild(el("span", "sub", (c.quota && c.quota.summary && c.quota.summary.state !== "reported" && c.quota.summary.text) || accountQuotaReason((c.quota && c.quota.summary && c.quota.summary.state === "reported" ? "schema_unavailable" : (c.quota && c.quota.reason)) || "not_checked")));
-        compact.appendChild(el("span", "sub", "Expand for quota details and available actions"));
+      }
+      if (needsSignInAction) {
+        var signInWrap = el("div", "acct-signin-action" + (hasQuotaBlock ? " has-quota" : ""));
+        var ongoingConn = accountConnections[c.id];
+        var isReconnect = (c.auth && c.auth.state === "reported_absent") || c.localAuth === "file_expired";
+        if (accountConnectSupported(c)) {
+          if (ongoingConn && ongoingConn.busy) {
+            var busyBtn = button("Connecting\u2026", "account-connect-" + c.id, "", function (event) { event.preventDefault(); event.stopPropagation(); }, true);
+            busyBtn.setAttribute("aria-label", "Connecting " + connectProvider(c) + " for " + c.label);
+            signInWrap.appendChild(busyBtn);
+          } else if (ongoingConn && ongoingConn.connect && ongoingConn.connect.state === "waiting") {
+            var waitBtn = button("Sign-in waiting\u2026", "account-connect-" + c.id, "", function (event) { event.preventDefault(); event.stopPropagation(); accountConnectOpen(c); });
+            waitBtn.setAttribute("aria-label", "View pending " + connectProvider(c) + " sign-in for " + c.label);
+            signInWrap.appendChild(waitBtn);
+          } else {
+            var connectLabel = (isReconnect ? "Reconnect " : "Connect ") + connectProvider(c) + "\u2026";
+            var connect = button(connectLabel, "account-connect-" + c.id, "is-primary", function (event) { event.preventDefault(); event.stopPropagation(); accountConnectOpen(c); });
+            connect.setAttribute("aria-label", (isReconnect ? "Reconnect " : "Connect ") + connectProvider(c) + " for " + c.label);
+            signInWrap.appendChild(connect);
+          }
+          if (hasQuotaBlock) {
+            signInWrap.appendChild(uiBadge("attn", c.auth && c.auth.state === "reported_absent" ? "Sign-in required" : "Local login unavailable"));
+          } else if (c.auth && c.auth.state === "reported_absent") {
+            signInWrap.appendChild(el("span", "sub", "Sign-in required"));
+          }
+        } else if (acctMode === "full") {
+          signInWrap.appendChild(uiBadge("attn", c.auth && c.auth.state === "reported_absent" ? "Sign-in required" : "Login unavailable"));
+          signInWrap.appendChild(el("span", "sub", accountConnectUnsupportedNote(c)));
+          if (accountCheckSupported(c) && accountCheckEligible(c)) {
+            var quickCheck = button(accountChecks.active ? "Checking\u2026" : "Check login now", "account-check-summary-" + c.id, "", function (event) {
+              event.preventDefault(); event.stopPropagation();
+              delete accountChecks.attempted[c.id];
+              runAccountChecks([c], true);
+            }, accountChecks.active);
+            signInWrap.appendChild(quickCheck);
+          }
+        } else {
+          signInWrap.appendChild(uiBadge("attn", c.auth && c.auth.state === "reported_absent" ? "Sign-in required" : "Local login unavailable"));
+          signInWrap.appendChild(el("span", "sub", acctMode === "controls" ? "Needs Full mode" : "Read-only \u00B7 needs Full mode"));
+          var connectHelp = button("How to reconnect\u2026", "account-connect-help-" + c.id, "", function (event) {
+            event.preventDefault(); event.stopPropagation();
+            openAccountMgmtPanel(c, "reconnect", "account-connect-help-" + c.id);
+          });
+          connectHelp.setAttribute("aria-label", "How to reconnect " + connectProvider(c) + " for " + c.label);
+          signInWrap.appendChild(connectHelp);
+        }
+        compact.appendChild(signInWrap);
       }
       if (c.usageUpdating) {
         var updatingLabel = ({ enabled: "Updates on", off: "Updates off", backoff: "Fetch failed \u00B7 retrying", waiting: "Updates paused \u00B7 scheduler not running", paused: "Updates paused \u00B7 selection changed", unavailable: "Update settings unavailable" })[c.usageUpdating.state];
@@ -4170,6 +4393,47 @@
       var body = el("div", "account-body");
       var connection = accountConnectBox(c);
       if (connection) body.appendChild(connection);
+      var reasons = {
+        context_changed: "This selection was saved under a different shell, context, or CLI path (such as Terminal vs an agent session or an updated binary). Review it for this panel or run looptender accounts update before checking again.",
+        unsupported: "Authentication is externally managed or unsupported here. Use the provider's own controls.",
+        timeout: "The latest status check timed out. It did not establish a current login.",
+        cancelled: "The latest status check was cancelled.",
+        version_unavailable: "The selected CLI version could not be established.",
+        status_unavailable: "The latest status command did not establish a recognized login result."
+      };
+      if (c.reason) body.appendChild(el("p", "account-note", reasons[c.reason] || "The latest account check is unavailable."));
+      if (acctMode === "full" && (c.provider === "codex" || c.provider === "claude-code") && accountSignInNeeded(c) && !accountConnectSupported(c)) {
+        body.appendChild(el("p", "account-note", accountConnectUnsupportedNote(c)));
+      }
+      if (c.provider === "codex" || c.provider === "claude-code" || c.provider === "antigravity") body.appendChild(accountQuotaBox(c));
+      if (accountCheckSupported(c) && accountCheckEligible(c)) {
+        var cardActions = el("div", "account-quota-actions");
+        cardActions.appendChild(button(accountChecks.active ? "Checking…" : "Check login now", "account-check-" + c.id, "", function () {
+          delete accountChecks.attempted[c.id];
+          runAccountChecks([c], true);
+        }, accountChecks.active));
+        body.appendChild(cardActions);
+      }
+      var removeBox = accountRemoveBox(c);
+      if (removeBox) body.appendChild(removeBox);
+      var advDetails = el("details", "acct-details");
+      advDetails.open = !!state.accountDetailsOpen[c.id];
+      retainedDet[c.id] = advDetails.open;
+      advDetails.appendChild(el("summary", "acct-details-summary", "Identity, routes, models & advanced tools"));
+      var advBody = el("div", "acct-details-body");
+      var facts = el("dl", "work-facts");
+      if (state.identifiers) facts.appendChild(fact("Connection ID", c.id));
+      facts.appendChild(fact("Account identity", "Not verified. The name is your selected label."));
+      var use = byCard[c.id];
+      facts.appendChild(fact("Routes", use && list(use.routes).length ? accountRouteList(d, use, true) : accountRoutes(c)));
+      if (c.configuredModel && c.configuredModel.missing === "not_recorded" && c.observedModel && c.observedModel.missing === "not_recorded") {
+        advBody.appendChild(facts);
+        advBody.appendChild(el("p", "sub", "Models are not recorded here: a route chooses the model, and a check never calls one."));
+      } else {
+        facts.appendChild(fact("Configured model", accountEvidence(c.configuredModel)));
+        facts.appendChild(fact("Actual response model", accountEvidence(c.observedModel)));
+        advBody.appendChild(facts);
+      }
       if (accountConnectSupported(c)) {
         var another = el("form", "account-connect-another"), nameID = "connect-label-" + c.id;
         another.setAttribute("aria-label", "Connect another " + connectProvider(c) + " account"); another.method = "post";
@@ -4188,60 +4452,37 @@
           accountConnections[c.id] = { newLabel: name }; accountConnectRequest(c, "prepare");
         });
         input.addEventListener("input", function () { accountConnectionLabels[c.id] = input.value; input.setCustomValidity(""); });
-        body.appendChild(another);
+        advBody.appendChild(another);
       }
-      var facts = el("dl", "work-facts");
-      if (state.identifiers) facts.appendChild(fact("Connection ID", c.id));
-      facts.appendChild(fact("Account identity", "Not verified. The name is your selected label."));
-      var use = byCard[c.id];
-      facts.appendChild(fact("Routes", use && list(use.routes).length ? accountRouteList(d, use, true) : accountRoutes(c)));
-      body.appendChild(facts);
-      if (c.provider === "codex" || c.provider === "claude-code" || c.provider === "antigravity") body.appendChild(accountQuotaBox(c));
-      // The catalog records no model: a route chooses it, and a check never
-      // calls one. Said once, quietly, in place of two empty rows.
-      if (c.configuredModel && c.configuredModel.missing === "not_recorded" && c.observedModel && c.observedModel.missing === "not_recorded") body.appendChild(el("p", "sub", "Models are not recorded here: a route chooses the model, and a check never calls one."));
-      else {
-        facts.appendChild(fact("Configured model", accountEvidence(c.configuredModel)));
-        facts.appendChild(fact("Actual response model", accountEvidence(c.observedModel)));
-      }
-      var reasons = {
-        context_changed: "This selection was saved under a different shell, context, or CLI path (such as Terminal vs an agent session or an updated binary). Review it for this panel or run looptender accounts update before checking again.",
-        unsupported: "Authentication is externally managed or unsupported here. Use the provider's own controls.",
-        timeout: "The latest status check timed out. It did not establish a current login.",
-        cancelled: "The latest status check was cancelled.",
-        version_unavailable: "The selected CLI version could not be established.",
-        status_unavailable: "The latest status command did not establish a recognized login result."
-      };
-      if (c.reason) body.appendChild(el("p", "account-note", reasons[c.reason] || "The latest account check is unavailable."));
-      if (accountCheckSupported(c) && accountCheckEligible(c)) {
-        var cardActions = el("div", "account-quota-actions");
-        cardActions.appendChild(button(accountChecks.active ? "Checking…" : "Check login now", "account-check-" + c.id, "", function () {
-          delete accountChecks.attempted[c.id];
-          runAccountChecks([c], true);
-        }, accountChecks.active));
-        body.appendChild(cardActions);
-      }
-      var removeBox = accountRemoveBox(c);
-      if (removeBox) body.appendChild(removeBox);
+      // A changed context is updated before it is checked again, so it gets no check command.
+      if (c.attention !== "context_changed" && (c.needsPerson || (c.auth && c.auth.checkAgain) || (c.plan && c.plan.checkAgain))) advBody.appendChild(accountCheckHint(c));
+      advDetails.appendChild(advBody);
+      advDetails.addEventListener("toggle", function () { if (advDetails.isConnected) state.accountDetailsOpen[c.id] = advDetails.open; });
+      body.appendChild(advDetails);
       details.appendChild(body);
       details.addEventListener("toggle", function () { if (details.isConnected) state.accountOpen[c.id] = details.open; });
       li.appendChild(details);
-      // A changed context is updated before it is checked again, so it gets no check command.
-      if (c.attention !== "context_changed" && (c.needsPerson || (c.auth && c.auth.checkAgain) || (c.plan && c.plan.checkAgain))) li.appendChild(accountCheckHint(c));
       ul.appendChild(li);
     });
     state.accountOpen = retained;
+    state.accountDetailsOpen = retainedDet;
     if (cards.length) pane.appendChild(ul);
     if (unnamed.length) pane.appendChild(unknownAccountSection(d, unnamed));
     if (d.accountUsesOmitted) pane.appendChild(el("p", "more", d.accountUsesOmitted + " more account entries or route contexts are not shown."));
-    // One footnote for the page, naming the command. With one card its ID
-    // fills in as on the card's own hint.
-    var note = el("p", "sub account-footnote");
-    note.appendChild(document.createTextNode("Login and plan reports do not verify quota, model access or continuing availability. Opening Accounts in a panel with changes allowed runs one bounded check for unchecked or older accounts; to check again manually, run "));
     if (!cards.length) return;
+    // One folded CLI footnote for the page, naming the manual command.
+    var cliFold = el("details", "acct-help-fold acct-cli-fold");
+    cliFold.open = !!state.acctCliHelpOpen;
+    cliFold.appendChild(el("summary", "acct-help-summary", "Manual CLI check command"));
+    var cliBody = el("div", "acct-help-body");
+    var note = el("p", "sub account-footnote");
+    note.appendChild(document.createTextNode("Opening Accounts in Full mode runs one bounded check for unchecked or older accounts; to check again manually in a terminal, run "));
     note.appendChild(accountCheckCommand(cards.length === 1 ? cards[0] : null));
-    note.appendChild(document.createTextNode(cards.length === 1 && state.identifiers ? "." : state.identifiers ? " with the card's connection ID." : " with the card's connection ID (Show identifiers to see it)."));
-    pane.appendChild(note);
+    note.appendChild(document.createTextNode(cards.length === 1 && state.identifiers ? "." : state.identifiers ? " with the card's connection ID." : " with the card's connection ID (turn on Identifiers to see it)."));
+    cliBody.appendChild(note);
+    cliFold.appendChild(cliBody);
+    cliFold.addEventListener("toggle", function () { if (cliFold.isConnected) state.acctCliHelpOpen = cliFold.open; });
+    pane.appendChild(cliFold);
     updateAccountClocks();
     maybeAutoCheckAccounts(cards);
   }
@@ -4368,6 +4609,30 @@
   // Draft values are captured on input; a review is immutable server state.
   var retainedRouteEditor = null;
   var routeEdit = { data: null, draft: {}, models: [], busy: false, reply: null, message: "" };
+  var loopRouteEdit = {
+    loopKey: "",
+    panel: "",
+    editorSeq: 0,
+    reqSeq: 0,
+    modelSeq: 0,
+    data: null,
+    busy: false,
+    loadingModels: false,
+    models: [],
+    modelsText: "",
+    manualModel: false,
+    draft: { account: "", model: "", at: "0", limitChoice: "", limit: "" },
+    touched: Object.create(null),
+    submitTried: false,
+    pendingOp: "",
+    pendingAccountLabel: "",
+    reply: null,
+    message: "",
+    unknownOutcome: false,
+    unresolvedSave: null,
+    reconcileError: "",
+    reconciledNote: ""
+  };
   var ROUTE_DOCS = "routes-help.html";
   function routeButton(text, id, run) {
     var b = el("button", "btn", text); b.type = "button"; b.dataset.focus = id; b.disabled = routeEdit.busy;
@@ -4548,6 +4813,1090 @@
       box.appendChild(follow);
     }
     box.appendChild(link(ROUTE_DOCS, "Route configuration help and CLI reference", "more")); return box;
+  }
+
+  function loopRouteReset(loopKey, nextPanel) {
+    loopRouteEdit.editorSeq += 1;
+    loopRouteEdit.reqSeq += 1;
+    loopRouteEdit.modelSeq += 1;
+    loopRouteEdit.loopKey = loopKey || "";
+    loopRouteEdit.panel = nextPanel || "";
+    loopRouteEdit.data = null;
+    loopRouteEdit.busy = false;
+    loopRouteEdit.loadingModels = false;
+    loopRouteEdit.models = [];
+    loopRouteEdit.modelsText = "";
+    loopRouteEdit.manualModel = false;
+    loopRouteEdit.draft = { account: "", model: "", at: "0", limitChoice: "", limit: "" };
+    loopRouteEdit.touched = Object.create(null);
+    loopRouteEdit.submitTried = false;
+    loopRouteEdit.pendingOp = "";
+    loopRouteEdit.pendingAccountLabel = "";
+    loopRouteEdit.reply = null;
+    loopRouteEdit.message = "";
+    loopRouteEdit.unknownOutcome = false;
+    loopRouteEdit.unresolvedSave = null;
+    loopRouteEdit.reconcileError = "";
+    loopRouteEdit.reconciledNote = "";
+  }
+  function loopRouteSwitchPanel(nextPanel) {
+    loopRouteEdit.editorSeq += 1;
+    loopRouteEdit.reqSeq += 1;
+    loopRouteEdit.modelSeq += 1;
+    loopRouteEdit.panel = nextPanel || "";
+    loopRouteEdit.busy = false;
+    loopRouteEdit.loadingModels = false;
+    loopRouteEdit.modelsText = "";
+    loopRouteEdit.pendingOp = "";
+    loopRouteEdit.pendingAccountLabel = "";
+    loopRouteEdit.reply = null;
+    loopRouteEdit.message = "";
+    loopRouteEdit.reconcileError = "";
+    loopRouteEdit.reconciledNote = "";
+    if (!nextPanel) {
+      loopRouteEdit.unresolvedSave = null;
+      loopRouteEdit.unknownOutcome = false;
+    }
+  }
+  function panelRouteMode() {
+    if (!state.server || !changesOn()) return "read_only";
+    if (state.server.routeChanges === "person") return "all";
+    if (state.server.routeChanges === "bb_caller") return "bb_caller";
+    return "controls";
+  }
+  function loopRouteView(ed, key) {
+    var entries = list(ed && ed.loops);
+    for (var i = 0; i < entries.length; i++) {
+      if (entries[i] && entries[i].key === key) return entries[i].view || null;
+    }
+    return null;
+  }
+  function loopRouteReadableView(ed, key) {
+    var view = loopRouteView(ed, key);
+    if (!view || view.problem || view.listUnreadable || view.canReason === "list_unreadable" || !Array.isArray(view.routes)) return null;
+    if (view.list !== "own" && view.list !== "none" && view.list !== "standard") return null;
+    // An unrelated standard-list failure does not invalidate an own-list read.
+    if (view.list === "standard" && (!ed.standard || ed.standard.problem ||
+        (ed.standard.state !== "ok" && ed.standard.state !== "missing"))) return null;
+    return view;
+  }
+  function loopRouteEligibleAccounts(ed) {
+    return list(ed && ed.accounts).filter(function (acct) {
+      return (acct.provider === "claude-code" || acct.provider === "codex") &&
+        (acct.selection === "inherited" || acct.selection === "explicit_directory");
+    });
+  }
+  function loopRouteRowTitle(row, acctLabels) {
+    var lbl = acctLabels && row && row.id && acctLabels[row.id];
+    var pieces = [
+      (row && row.model) || "Configured default model",
+      row && row.effort ? row.effort : "",
+      routeProvider(row && row.provider),
+      lbl || "",
+      row && row.group ? "limit " + row.group : "",
+      row && row.disabled ? "Off" : ""
+    ].filter(Boolean);
+    return pieces.join(" \u00B7 ");
+  }
+  function loopRouteReasonText(code) {
+    var map = {
+      configuration_unavailable: "Loop configuration cannot be loaded. Check looptender validate in Terminal.",
+      ownership_unknown: "Loop ownership records cannot be read.",
+      agent_identity: "This loop has no recorded owner thread, so only a person outside BB can edit its routes.",
+      not_owner: "This loop is owned by another BB thread. Only the owning thread or a person outside BB can edit its routes.",
+      list_unreadable: "The route list cannot be read. Repair the file before making edits.",
+      no_route_applies: "No route in the standard list applies to this loop.",
+      no_list: "This loop does not have a standby list yet."
+    };
+    return map[code] || (code ? code.replace(/_/g, " ") + "." : "This action is not available right now.");
+  }
+  function loopRouteButton(labelText, focusId, cls, onClick, isDisabled, expandedVal) {
+    var btn = el("button", cls || "btn", labelText);
+    btn.type = "button";
+    if (focusId) btn.dataset.focus = focusId;
+    if (isDisabled) btn.disabled = true;
+    if (expandedVal != null) btn.setAttribute("aria-expanded", expandedVal ? "true" : "false");
+    btn.addEventListener("click", onClick);
+    return btn;
+  }
+  var LOOP_ROUTE_BOILERPLATE_LINES = [
+    "Headless route uses the selected account context as configured; login, model access and quota are not verified. Effort uses the CLI default.",
+    "Saving runs no model or probe and does not enable handoff or clear holds and allowances.",
+    "Review before saving. Holds, budgets, ownership and conversation-creation limits stay in place. This does not run a model or check account access."
+  ];
+  function loopRouteIsBoilerplate(lnText) {
+    if (!lnText) return false;
+    if (loopRouteEdit.pendingOp === "add") {
+      var draft = loopRouteEdit.draft;
+      var accts = loopRouteEligibleAccounts(loopRouteEdit.data);
+      var limit = draft.limitChoice && draft.limitChoice !== "new" ? draft.limitChoice : (draft.limit || "").trim();
+      for (var i = 0; i < accts.length; i++) {
+        if (accts[i].id !== draft.account) continue;
+        // Collapse only the complete known producer line. New suffixes stay visible.
+        var accountLine = "Account selection: " + accts[i].label + " (" + accts[i].provider +
+          "). Model: " + (draft.model || "").trim() + ". Recorded limit label: " + limit + ".";
+        if (lnText === accountLine) return true;
+      }
+    }
+    return LOOP_ROUTE_BOILERPLATE_LINES.indexOf(lnText) >= 0;
+  }
+  function loopRoutePartitionLines(rawLines) {
+    var primary = [], details = [];
+    list(rawLines).forEach(function (lnText) {
+      if (!lnText) return;
+      if (loopRouteIsBoilerplate(lnText)) details.push(lnText);
+      else primary.push(lnText);
+    });
+    return { primary: primary, details: details };
+  }
+  function loopRouteRequest(step, bodyObj, formToken, loopKey, nextFocus, reqOpts) {
+    if (!state.server || !state.server.form) return Promise.resolve();
+    if (step === "models") {
+      var mEditor = loopRouteEdit.editorSeq;
+      var mSeq = ++loopRouteEdit.modelSeq;
+      var reqAcctId = (reqOpts && reqOpts.accountId) || "";
+      var reqProvider = (reqOpts && reqOpts.provider) || "";
+      function modelsAlive() {
+        if (loopRouteEdit.loopKey !== loopKey || loopRouteEdit.editorSeq !== mEditor || loopRouteEdit.modelSeq !== mSeq) return false;
+        if (loopRouteEdit.draft.account !== reqAcctId) return false;
+        var acctsNow = loopRouteEligibleAccounts(loopRouteEdit.data);
+        for (var mIdx = 0; mIdx < acctsNow.length; mIdx++) {
+          if (acctsNow[mIdx].id === reqAcctId) return acctsNow[mIdx].provider === reqProvider;
+        }
+        return false;
+      }
+      loopRouteEdit.loadingModels = true;
+      loopRouteEdit.modelsText = "";
+      render(false, true);
+      return post("api/v1/routes/models", formToken || state.server.form, bodyObj)
+        .then(function (res) {
+          if (!modelsAlive()) return;
+          loopRouteEdit.models = list(res.models);
+          loopRouteEdit.modelsText = res.text || "";
+          loopRouteEdit.manualModel = !loopRouteEdit.models.length;
+        })
+        .catch(function () {
+          if (!modelsAlive()) return;
+          loopRouteEdit.models = [];
+          loopRouteEdit.manualModel = true;
+          loopRouteEdit.modelsText = "The model list did not answer. Enter a model name manually from your provider's supported settings.";
+        })
+        .then(function () {
+          if (!modelsAlive()) return;
+          loopRouteEdit.loadingModels = false;
+          render(false, true);
+          focusOn(nextFocus || "loop-route-model");
+          if (loopRouteEdit.modelsText) announce(loopRouteEdit.modelsText);
+        });
+    }
+
+    var rEditor = loopRouteEdit.editorSeq;
+    var rSeq = ++loopRouteEdit.reqSeq;
+    function reqAlive() {
+      return loopRouteEdit.loopKey === loopKey && loopRouteEdit.editorSeq === rEditor && loopRouteEdit.reqSeq === rSeq;
+    }
+    loopRouteEdit.busy = true;
+    loopRouteEdit.reconcileError = "";
+    loopRouteEdit.reconciledNote = "";
+    if (!loopRouteEdit.unresolvedSave) loopRouteEdit.message = "";
+    render(false, true);
+    return post("api/v1/routes/" + step, formToken || state.server.form, bodyObj)
+      .then(function (res) {
+        if (!reqAlive()) {
+          if (step === "confirm") {
+            load(true);
+            if (res && res.outcome === "partial") {
+              notice("loop-route-bg", "An earlier route save finished partially. Inspect files and read the current list before preparing another change.", true);
+            } else if (res && res.outcome === "changed") {
+              announce("An earlier route save completed.");
+            }
+          }
+          return;
+        }
+        if (step === "read") {
+          if (res && res.editor && loopRouteReadableView(res.editor, loopKey)) {
+            loopRouteEdit.data = res.editor;
+            if (loopRouteEdit.unresolvedSave) {
+              loopRouteEdit.unresolvedSave = null;
+              loopRouteEdit.unknownOutcome = false;
+              loopRouteEdit.reconcileError = "";
+              loopRouteEdit.reply = null;
+              loopRouteEdit.message = "";
+              loopRouteEdit.reconciledNote = "Current route list loaded. Check whether the earlier save took effect before preparing another change.";
+              load(true);
+            }
+          } else if (loopRouteEdit.unresolvedSave) {
+            loopRouteEdit.reconcileError = "Could not verify the earlier save because the current route list is incomplete or unavailable" +
+              (res && res.text ? " (" + res.text + ")" : "") +
+              ". The earlier save outcome is still " + loopRouteEdit.unresolvedSave.kind + "; nothing is retried automatically.";
+          } else {
+            loopRouteEdit.reply = res;
+            loopRouteEdit.message = (res && res.text) || "Could not read route configuration.";
+          }
+        } else {
+          loopRouteEdit.reply = res;
+          if (step === "confirm") {
+            if (res && res.outcome === "partial") {
+              loopRouteEdit.unresolvedSave = {
+                kind: "partial",
+                op: (bodyObj && bodyObj.op) || loopRouteEdit.pendingOp,
+                stage: res.stage || "",
+                text: res.text || "A fallback file may remain without the configuration update; inspect files before reviewing again. Nothing is retried automatically.",
+                reply: res
+              };
+              loopRouteEdit.unknownOutcome = false;
+              loopRouteEdit.reconcileError = "";
+            } else {
+              loopRouteEdit.unresolvedSave = null;
+              loopRouteEdit.unknownOutcome = false;
+              loopRouteEdit.reconcileError = "";
+            }
+            if (res && (res.outcome === "changed" || res.outcome === "unchanged" || res.outcome === "partial" || res.outcome === "review_again")) {
+              loopRouteEdit.data = null;
+              load(true);
+            }
+            if (res && res.outcome === "changed" && (loopRouteEdit.panel === "manage" || loopRouteEdit.panel === "own")) {
+              post("api/v1/routes/read", state.server.form, { op: "read", loop: loopKey }).then(function (rd) {
+                if (loopRouteEdit.loopKey === loopKey && loopRouteEdit.editorSeq === rEditor && loopRouteEdit.reqSeq === rSeq && rd && rd.editor && loopRouteView(rd.editor, loopKey)) {
+                  loopRouteEdit.data = rd.editor;
+                  render(false, true);
+                }
+              }).catch(function () {});
+            }
+            if (res && res.outcome === "changed" && loopRouteEdit.pendingOp === "add") {
+              loopRouteEdit.draft = { account: "", model: "", at: "0", limitChoice: "", limit: "" };
+              loopRouteEdit.touched = Object.create(null);
+              loopRouteEdit.submitTried = false;
+              loopRouteEdit.models = [];
+              loopRouteEdit.modelsText = "";
+              loopRouteEdit.manualModel = false;
+            }
+          }
+        }
+      })
+      .catch(function () {
+        if (!reqAlive()) {
+          if (step === "confirm") {
+            load(true);
+            notice("loop-route-bg", "An earlier route save lost its reply (outcome unknown). Read the current route list before preparing another change; nothing is retried automatically.", true);
+          }
+          return;
+        }
+        if (step === "confirm") {
+          loopRouteEdit.unresolvedSave = {
+            kind: "unknown",
+            op: (bodyObj && bodyObj.op) || loopRouteEdit.pendingOp,
+            stage: "",
+            text: "The save result is unknown. Read the current route list before preparing another change; this save will not be retried automatically.",
+            reply: null
+          };
+          loopRouteEdit.unknownOutcome = true;
+          loopRouteEdit.reply = null;
+          loopRouteEdit.data = null;
+          loopRouteEdit.reconcileError = "";
+          loopRouteEdit.message = loopRouteEdit.unresolvedSave.text;
+        } else if (loopRouteEdit.unresolvedSave) {
+          loopRouteEdit.reconcileError = "The panel did not answer while reading the current route list. The earlier save may still have taken effect (outcome still " +
+            loopRouteEdit.unresolvedSave.kind + "). Try reading the list again before preparing another change; nothing is retried automatically.";
+        } else {
+          loopRouteEdit.reply = null;
+          loopRouteEdit.message = "The panel did not answer. Nothing was changed. Try reading the route list again.";
+        }
+      })
+      .then(function () {
+        if (!reqAlive()) return;
+        loopRouteEdit.busy = false;
+        render(false, true);
+        if (loopRouteEdit.unresolvedSave || loopRouteEdit.reconcileError || loopRouteEdit.reconciledNote) {
+          focusOn("loop-route-feedback");
+        } else if (nextFocus) {
+          focusOn(nextFocus);
+        } else if (step !== "read" || loopRouteEdit.message) {
+          focusOn("loop-route-feedback");
+        }
+        var spoken = loopRouteEdit.reconcileError ||
+          (loopRouteEdit.unresolvedSave && loopRouteEdit.unresolvedSave.text) ||
+          loopRouteEdit.reconciledNote ||
+          loopRouteEdit.message ||
+          (loopRouteEdit.reply && loopRouteEdit.reply.text) || "";
+        if (spoken) announce(spoken);
+      });
+  }
+  function loopRouteEffects(parent, chg, lKey) {
+    var ed = loopRouteEdit.data;
+    var labelsBefore = Object.create(null);
+    var labelsAfter = Object.create(null);
+    var acctLabels = Object.create(null);
+    if (ed && ed.accountLabels) {
+      Object.keys(ed.accountLabels).forEach(function (k) { acctLabels[k] = ed.accountLabels[k]; });
+    }
+    if (loopRouteEdit.reply && loopRouteEdit.reply.accountLabels) {
+      Object.keys(loopRouteEdit.reply.accountLabels).forEach(function (k) { acctLabels[k] = loopRouteEdit.reply.accountLabels[k]; });
+    }
+    if (chg && chg.route && loopRouteEdit.pendingAccountLabel && !acctLabels[chg.route]) {
+      acctLabels[chg.route] = loopRouteEdit.pendingAccountLabel;
+    }
+    var curView = loopRouteView(ed, lKey);
+    list(curView && curView.routes).forEach(function (row) { labelsBefore[row.id] = loopRouteRowTitle(row, acctLabels); });
+    list(ed && ed.standard && ed.standard.routes).forEach(function (row) {
+      if (!labelsBefore[row.id]) labelsBefore[row.id] = loopRouteRowTitle(row, acctLabels);
+    });
+    list(chg && chg.routes).forEach(function (row) {
+      labelsAfter[row.id] = loopRouteRowTitle(row, acctLabels);
+      if (!labelsBefore[row.id]) labelsBefore[row.id] = labelsAfter[row.id];
+    });
+    function joinOrder(ids, source) {
+      var arr = list(ids);
+      if (!arr.length) return "No standby routes";
+      return arr.map(function (id) { return source[id] || (id === "primary" ? "First route" : "Configured route"); }).join(" -> ");
+    }
+    if (chg.op === "add" && chg.route && labelsAfter[chg.route]) {
+      var posNote = chg.to > 0 ? " (Choice " + (chg.to + 1) + ")" : "";
+      parent.appendChild(el("p", "loop-route-effect-main", "New route: " + labelsAfter[chg.route] + posNote));
+    }
+    parent.appendChild(el("p", "sub", "Before: " + joinOrder(chg.before, labelsBefore)));
+    parent.appendChild(el("p", null, "After: " + joinOrder(chg.after, labelsAfter)));
+    list(chg.loops).forEach(function (lp) {
+      var item = el("div", "loop-route-effect");
+      if (lp.problem) item.appendChild(el("p", "c-warn", "Configuration unavailable; effects are unknown."));
+      if (lp.currentLeavesList) item.appendChild(el("p", "c-warn", "The current route leaves this list. The loop stays there until its ordinary rules move it."));
+      if (lp.noRouteApplies) item.appendChild(el("p", "c-warn", "No route in this list applies to this loop."));
+      if (lp.belowMinHealthy) item.appendChild(el("p", "c-warn", "Recorded healthy routes are below this loop's minimum."));
+      list(lp.newlySkipped).forEach(function (sk) {
+        item.appendChild(el("p", "sub", (labelsAfter[sk.id] || "A route") + ": " + sk.reason));
+      });
+      if (item.childNodes.length) parent.appendChild(item);
+    });
+    list(chg.warnings).forEach(function (wText) { parent.appendChild(el("p", "c-warn", wText)); });
+    if (chg.refusal && chg.refusal.text) parent.appendChild(el("p", "c-warn", chg.refusal.text));
+  }
+  function loopRouteFeedbackCard(l, c) {
+    var unres = loopRouteEdit.unresolvedSave;
+    var res = unres ? (unres.reply || null) : loopRouteEdit.reply;
+    var recNote = !unres ? loopRouteEdit.reconciledNote : "";
+    if (!unres && !recNote && !res && !loopRouteEdit.message && !loopRouteEdit.unknownOutcome && !loopRouteEdit.busy) return null;
+    var isPreview = !unres && !!(res && res.outcome === "preview" && res.form);
+    var outcome = unres ? unres.kind : (recNote ? "reconciled" : (res && res.outcome ? res.outcome : (loopRouteEdit.unknownOutcome ? "unknown" : "refused")));
+    var boxCls = isPreview ? "loop-route-review" : "loop-route-result is-" + outcome;
+    var card = el("section", boxCls);
+    card.id = "loop-route-feedback";
+    card.tabIndex = -1;
+    card.dataset.focus = "loop-route-feedback";
+    card.setAttribute("aria-labelledby", "loop-route-feedback-title");
+
+    var headText = "Route update";
+    if (unres) headText = unres.kind === "partial" ? "Partial save: inspect files" : "Save result unknown";
+    else if (recNote) headText = "Current list loaded";
+    else if (loopRouteEdit.busy) headText = "Working...";
+    else if (isPreview) headText = loopRouteEdit.pendingOp === "add" ? "Review new route" : "Review route change";
+    else if (loopRouteEdit.unknownOutcome) headText = "Save result unknown";
+    else if (outcome === "changed") headText = "Saved";
+    else if (outcome === "unchanged") headText = "Already up to date";
+    else if (outcome === "review_again") headText = "Review again before saving";
+    else if (outcome === "partial") headText = "Partial save: inspect files";
+    else if (outcome === "refused") headText = "Update refused";
+    var head = el("h4", null, headText);
+    head.id = "loop-route-feedback-title";
+    card.appendChild(head);
+
+    if (unres) {
+      card.appendChild(el("p", null, unres.text));
+      if (loopRouteEdit.busy) card.appendChild(el("p", "sub", "Reading current route list..."));
+      if (loopRouteEdit.reconcileError) card.appendChild(el("p", "c-warn loop-route-reconcile-err", loopRouteEdit.reconcileError));
+      if (res) list(res.changes).forEach(function (chg) { loopRouteEffects(card, chg, l.key); });
+    } else if (recNote) {
+      card.appendChild(el("p", null, recNote));
+    } else {
+      var rawText = loopRouteEdit.busy ? "Waiting for the panel..." : (loopRouteEdit.message || (res && res.text) || "");
+      var partitioned = res ? loopRoutePartitionLines(res.lines) : { primary: [], details: [] };
+      var primaryTextLines = partitioned.primary.slice();
+      var detailTextLines = partitioned.details.slice();
+      if (isPreview && rawText) {
+        if (loopRouteIsBoilerplate(rawText)) detailTextLines.unshift(rawText);
+        else primaryTextLines.unshift(rawText);
+      } else if (rawText) {
+        card.appendChild(el("p", null, rawText));
+      }
+
+      if (res) list(res.changes).forEach(function (chg) { loopRouteEffects(card, chg, l.key); });
+      primaryTextLines.forEach(function (lnText) { card.appendChild(el("p", "sub", lnText)); });
+    }
+
+    var acts = el("div", "loop-route-actions");
+    if (isPreview) {
+      var confirmLabel = loopRouteEdit.pendingOp === "add" ? "Save reviewed route" : "Save reviewed change";
+      acts.appendChild(loopRouteButton(confirmLabel, "loop-route-save", "btn is-primary", function () {
+        var token = res.form;
+        var opName = (res.changes && res.changes[0] && res.changes[0].op) || loopRouteEdit.pendingOp;
+        // Clear the single-use preview before sending; never retry automatically.
+        loopRouteEdit.reply = null;
+        loopRouteRequest("confirm", { op: opName, loop: l.key }, token, l.key, "loop-route-feedback");
+      }, loopRouteEdit.busy));
+      acts.appendChild(loopRouteButton("Cancel review", "loop-route-review-cancel", "btn", function () {
+        loopRouteEdit.reqSeq += 1;
+        loopRouteEdit.reply = null;
+        loopRouteEdit.message = "";
+        render(false, true);
+        focusOn(loopRouteEdit.panel === "manage" ? "loop-route-refresh" : loopRouteEdit.panel === "own" ? "loop-route-own-prepare" : "loop-route-account");
+      }, loopRouteEdit.busy));
+    } else if (!loopRouteEdit.busy) {
+      if (unres || outcome === "review_again" || outcome === "partial" || loopRouteEdit.unknownOutcome) {
+        var isReconcile = !!(unres || outcome === "partial" || loopRouteEdit.unknownOutcome);
+        var againLabel = outcome === "review_again" ? "Read current list & review again" : "Read current list";
+        var againFocus = outcome === "review_again" ? "loop-route-review-again" : "loop-route-read-again";
+        acts.appendChild(loopRouteButton(againLabel, againFocus, "btn is-primary", function () {
+          if (!isReconcile) {
+            loopRouteEdit.reply = null;
+            loopRouteEdit.message = "";
+          }
+          loopRouteRequest("read", { op: "read", loop: l.key }, null, l.key, loopRouteEdit.panel === "manage" ? "loop-route-refresh" : "loop-route-account", { reconcile: isReconcile });
+        }, false));
+      }
+      acts.appendChild(loopRouteButton("Dismiss", "loop-route-dismiss", "btn", function () {
+        loopRouteEdit.reply = null;
+        loopRouteEdit.message = "";
+        loopRouteEdit.unknownOutcome = false;
+        loopRouteEdit.unresolvedSave = null;
+        loopRouteEdit.reconcileError = "";
+        loopRouteEdit.reconciledNote = "";
+        render(false, true);
+        focusOn(loopRouteEdit.panel === "add" ? "loop-route-add-open" : loopRouteEdit.panel === "manage" ? "loop-route-manage-open" : "loop-route-own-open");
+      }, false));
+      if (!unres && outcome === "changed" && loopRouteEdit.panel === "add") {
+        acts.appendChild(loopRouteButton("Add another route", "loop-route-add-another", "btn", function () {
+          loopRouteEdit.reply = null;
+          loopRouteEdit.message = "";
+          loopRouteEdit.unknownOutcome = false;
+          loopRouteEdit.reconciledNote = "";
+          loopRouteRequest("read", { op: "read", loop: l.key }, null, l.key, "loop-route-account");
+        }, false));
+      }
+    }
+    if (acts.childNodes.length) card.appendChild(acts);
+
+    if (!unres && !recNote && isPreview && detailTextLines.length) {
+      var det = el("details", "loop-route-details");
+      det.appendChild(el("summary", "loop-route-details-summary", "Policy and verification details"));
+      var detBody = el("div", "loop-route-details-body");
+      detailTextLines.forEach(function (lnText) { detBody.appendChild(el("p", "sub", lnText)); });
+      det.appendChild(detBody);
+      card.appendChild(det);
+    }
+
+    if (!unres && outcome === "changed" && loopRouteEdit.pendingOp === "add") {
+      var savedChg = res && res.changes && res.changes[0];
+      var nextBox = el("div", "loop-route-next");
+      nextBox.appendChild(el("p", "sub", "Optional Terminal checks (not run automatically):"));
+      var argText = loopArg(l);
+      var routeId = savedChg && savedChg.route && ROUTE_ID.test(savedChg.route) ? savedChg.route : "ROUTE_ID";
+      nextBox.appendChild(howStep("loop-copy-check-added", "Test only the newly added route (one real request using its account quota):",
+        "looptender fallbacks check --id " + routeId + " --exact " + argText, ""));
+      if (!list(c.handoffOn).length) {
+        nextBox.appendChild(howStep("loop-copy-handoff-on", "Automatic handoff is still off for this loop. Turn it on when ready:",
+          "looptender fallbacks handoff on " + argText, ""));
+      }
+      card.appendChild(nextBox);
+    }
+    return card;
+  }
+  function loopRouteValidate(hasGroups) {
+    var d = loopRouteEdit.draft;
+    var errs = Object.create(null);
+    if (!d.account) errs.account = "Choose an eligible account selection.";
+    var mVal = (d.model || "").trim();
+    if (!mVal) errs.model = "Enter or choose a model name.";
+    else if (mVal.length > 128 || !/^[A-Za-z0-9._:/-]+$/.test(mVal)) {
+      errs.model = "Use letters, digits, dots, colons, slashes, underscores or hyphens (up to 128 characters).";
+    }
+    if (hasGroups) {
+      if (!d.limitChoice) errs.limitChoice = "Choose a limit relationship or enter a new label.";
+      else if (d.limitChoice === "new") {
+        var nLim = (d.limit || "").trim();
+        if (!nLim) errs.limit = "Enter a new limit label.";
+        else if (nLim.length > 128 || !/^[A-Za-z0-9._-]+$/.test(nLim)) {
+          errs.limit = "Use letters, digits, dots, underscores or hyphens (up to 128 characters).";
+        }
+      }
+    } else {
+      var dLim = (d.limit || "").trim();
+      if (!dLim) errs.limit = "Enter a limit label.";
+      else if (dLim.length > 128 || !/^[A-Za-z0-9._-]+$/.test(dLim)) {
+        errs.limit = "Use letters, digits, dots, underscores or hyphens (up to 128 characters).";
+      }
+    }
+    return errs;
+  }
+  function loopRouteShowError(fieldName, errs) {
+    if (!errs[fieldName]) return "";
+    if (!loopRouteEdit.submitTried && !loopRouteEdit.touched[fieldName]) return "";
+    return errs[fieldName];
+  }
+  function loopRouteSyncFieldErr(fieldWrap, ctrlEl, fieldName, hasGroups) {
+    var errId = "loop-route-err-" + fieldName;
+    var existing = fieldWrap.querySelector("#" + errId);
+    var errsNow = loopRouteValidate(hasGroups);
+    var errText = loopRouteShowError(fieldName, errsNow);
+    if (errText) {
+      ctrlEl.setAttribute("aria-invalid", "true");
+      ctrlEl.setAttribute("aria-describedby", errId);
+      if (!existing) {
+        existing = el("p", "loop-route-error", errText);
+        existing.id = errId;
+        existing.setAttribute("role", "alert");
+        fieldWrap.appendChild(existing);
+      } else {
+        existing.textContent = errText;
+      }
+    } else {
+      ctrlEl.removeAttribute("aria-invalid");
+      if (ctrlEl.getAttribute("aria-describedby") === errId) ctrlEl.removeAttribute("aria-describedby");
+      if (existing) existing.remove();
+    }
+  }
+  function loopRouteAddForm(l, view, ed) {
+    var wrap = el("div", "loop-route-panel");
+    var feedback = loopRouteFeedbackCard(l, l.chain || {});
+    if (feedback) wrap.appendChild(feedback);
+    if (loopRouteEdit.unresolvedSave) return wrap;
+    if (loopRouteEdit.reply && ((loopRouteEdit.reply.outcome === "preview" && loopRouteEdit.reply.form) || loopRouteEdit.reply.outcome === "changed")) return wrap;
+    if (!ed && loopRouteEdit.busy) {
+      wrap.appendChild(el("p", "sub", "Loading loop configuration and eligible accounts..."));
+      return wrap;
+    }
+    if (!ed) {
+      wrap.appendChild(loopRouteButton("Read route configuration", "loop-route-read-retry", "btn", function () {
+        loopRouteRequest("read", { op: "read", loop: l.key }, null, l.key, "loop-route-account");
+      }, loopRouteEdit.busy));
+      return wrap;
+    }
+    if (view && (view.problem || view.listUnreadable)) {
+      wrap.appendChild(el("p", "c-warn", loopRouteReasonText(view.canReason || view.problem || "list_unreadable")));
+      return wrap;
+    }
+    if (view && view.canReason && view.canReason !== "no_list") {
+      wrap.appendChild(el("p", "c-warn", loopRouteReasonText(view.canReason)));
+      return wrap;
+    }
+
+    var accts = loopRouteEligibleAccounts(ed);
+    if (!accts.length) {
+      var empty = emptyBox("No eligible Claude Code or Codex account selections",
+        "Adding a headless route here requires an existing Claude Code or Codex selection using inherited login or an explicit directory.");
+      empty.appendChild(link("#/accounts", "View Accounts", "btn"));
+      wrap.appendChild(empty);
+      wrap.appendChild(el("p", "sub", "BB conversation routes and externally managed accounts remain configurable from Terminal commands (advanced) or on Routes for standard-list loops."));
+      return wrap;
+    }
+
+    var chosen = accts.filter(function (a) { return a.id === loopRouteEdit.draft.account; })[0] || null;
+    if (!chosen && loopRouteEdit.draft.account) loopRouteEdit.draft.account = "";
+
+    var standby = list(view && view.routes).filter(function (r) { return !r.notInList; });
+    var groups = [];
+    if (view && view.first && view.first.group) groups.push(view.first.group);
+    standby.forEach(function (r) { if (r.group && groups.indexOf(r.group) < 0) groups.push(r.group); });
+    var hasGroups = groups.length > 0;
+
+    var formEl = el("form", "loop-route-form");
+    formEl.method = "post";
+    formEl.action = "api/v1/routes/prepare";
+    formEl.noValidate = true;
+    formEl.setAttribute("aria-labelledby", "loop-route-add-heading");
+    var heading = el("h3", null, "Add standby route");
+    heading.id = "loop-route-add-heading";
+    formEl.appendChild(heading);
+
+    // 1. Account selection
+    var acctDiv = el("div", "loop-route-field");
+    var acctLbl = el("label", null, "Account selection");
+    acctLbl.htmlFor = "loop-route-account";
+    acctDiv.appendChild(acctLbl);
+    var acctSel = el("select");
+    acctSel.id = "loop-route-account";
+    acctSel.name = "account";
+    acctSel.dataset.focus = "loop-route-account";
+    acctSel.required = true;
+    acctSel.disabled = loopRouteEdit.busy;
+    [["", "Choose an account"]].concat(accts.map(function (a) {
+      var howSel = a.selection === "explicit_directory" ? "explicit directory" : "inherited login";
+      return [a.id, a.label + " \u00B7 " + routeProvider(a.provider) + " (" + howSel + ")"];
+    })).forEach(function (o) {
+      var opt = el("option", null, o[1]);
+      opt.value = o[0];
+      acctSel.appendChild(opt);
+    });
+    acctSel.value = loopRouteEdit.draft.account || "";
+    acctSel.addEventListener("change", function () {
+      loopRouteEdit.modelSeq += 1;
+      loopRouteEdit.loadingModels = false;
+      loopRouteEdit.draft.account = acctSel.value;
+      loopRouteEdit.touched.account = true;
+      loopRouteEdit.models = [];
+      loopRouteEdit.modelsText = "";
+      loopRouteEdit.manualModel = false;
+      loopRouteEdit.draft.model = "";
+      loopRouteEdit.touched.model = false;
+      render(false, true);
+      focusOn("loop-route-account");
+    });
+    acctSel.addEventListener("blur", function () {
+      loopRouteEdit.touched.account = true;
+      loopRouteSyncFieldErr(acctDiv, acctSel, "account", hasGroups);
+    });
+    acctDiv.appendChild(acctSel);
+    loopRouteSyncFieldErr(acctDiv, acctSel, "account", hasGroups);
+    formEl.appendChild(acctDiv);
+
+    // 2. Model (manual input or optional BB listing)
+    var modelDiv = el("div", "loop-route-field");
+    var modelLbl = el("label", null, "Model");
+    modelLbl.htmlFor = "loop-route-model";
+    modelDiv.appendChild(modelLbl);
+    var modelTools = el("div", "loop-route-model-tools");
+    var loadBtn = loopRouteButton(loopRouteEdit.loadingModels ? "Loading models..." : "Load models from BB", "loop-route-load-models", "btn", function () {
+      if (!chosen) return;
+      loopRouteRequest("models", { op: "models", provider: chosen.provider }, null, l.key, "loop-route-model", { accountId: chosen.id, provider: chosen.provider });
+    }, loopRouteEdit.busy || loopRouteEdit.loadingModels || !chosen);
+    modelTools.appendChild(loadBtn);
+    if (loopRouteEdit.models.length) {
+      var togLabel = loopRouteEdit.manualModel ? "Choose from BB list" : "Enter model manually";
+      modelTools.appendChild(loopRouteButton(togLabel, "loop-route-model-manual", "btn", function () {
+        loopRouteEdit.manualModel = !loopRouteEdit.manualModel;
+        render(false, true);
+        focusOn("loop-route-model");
+      }, loopRouteEdit.busy));
+    }
+    modelDiv.appendChild(modelTools);
+
+    var useSelect = loopRouteEdit.models.length > 0 && !loopRouteEdit.manualModel;
+    var modelCtrl;
+    if (useSelect) {
+      modelCtrl = el("select");
+      [["", "Choose a model"]].concat(loopRouteEdit.models.map(function (m) {
+        return [m.model, m.displayName && m.displayName !== m.model ? m.displayName + " (" + m.model + ")" : m.model];
+      })).forEach(function (o) {
+        var opt = el("option", null, o[1]);
+        opt.value = o[0];
+        modelCtrl.appendChild(opt);
+      });
+      var hasModelInList = loopRouteEdit.models.some(function (m) { return m.model === loopRouteEdit.draft.model; });
+      if (!hasModelInList) loopRouteEdit.draft.model = "";
+    } else {
+      modelCtrl = el("input");
+      modelCtrl.type = "text";
+      modelCtrl.maxLength = 128;
+      modelCtrl.autocomplete = "off";
+      modelCtrl.placeholder = chosen && chosen.provider === "codex" ? "e.g. gpt-5.2-codex" : "e.g. claude-sonnet-4-5";
+    }
+    modelCtrl.id = "loop-route-model";
+    modelCtrl.name = "model";
+    modelCtrl.dataset.focus = "loop-route-model";
+    modelCtrl.required = true;
+    modelCtrl.disabled = loopRouteEdit.busy;
+    modelCtrl.value = loopRouteEdit.draft.model || "";
+    modelCtrl.addEventListener("input", function () {
+      loopRouteEdit.draft.model = modelCtrl.value;
+      if (loopRouteEdit.touched.model || loopRouteEdit.submitTried) loopRouteSyncFieldErr(modelDiv, modelCtrl, "model", hasGroups);
+    });
+    modelCtrl.addEventListener("change", function () {
+      loopRouteEdit.draft.model = modelCtrl.value;
+      loopRouteEdit.touched.model = true;
+      loopRouteSyncFieldErr(modelDiv, modelCtrl, "model", hasGroups);
+    });
+    modelCtrl.addEventListener("blur", function () {
+      loopRouteEdit.draft.model = modelCtrl.value;
+      loopRouteEdit.touched.model = true;
+      loopRouteSyncFieldErr(modelDiv, modelCtrl, "model", hasGroups);
+    });
+    modelDiv.appendChild(modelCtrl);
+    if (loopRouteEdit.modelsText) modelDiv.appendChild(el("p", "sub loop-route-hint", loopRouteEdit.modelsText));
+    loopRouteSyncFieldErr(modelDiv, modelCtrl, "model", hasGroups);
+    formEl.appendChild(modelDiv);
+
+    // 3. Position in fallback order (at)
+    var atDiv = el("div", "loop-route-field");
+    var atLbl = el("label", null, "Order position");
+    atLbl.htmlFor = "loop-route-at";
+    atDiv.appendChild(atLbl);
+    var atSel = el("select");
+    atSel.id = "loop-route-at";
+    atSel.name = "at";
+    atSel.dataset.focus = "loop-route-at";
+    atSel.disabled = loopRouteEdit.busy;
+    var atOpts = [["0", "Add at end (choice " + (standby.length + 2) + ")"]];
+    for (var pos = 1; pos <= standby.length + 1; pos++) {
+      atOpts.push([String(pos), pos === 1 ? "Choice 2 (next after first)" : "Choice " + (pos + 1)]);
+    }
+    atOpts.forEach(function (o) {
+      var opt = el("option", null, o[1]);
+      opt.value = o[0];
+      atSel.appendChild(opt);
+    });
+    atSel.value = loopRouteEdit.draft.at || "0";
+    atSel.addEventListener("change", function () { loopRouteEdit.draft.at = atSel.value; });
+    atDiv.appendChild(atSel);
+    formEl.appendChild(atDiv);
+
+    // 4. Recorded limit label
+    if (hasGroups) {
+      var lcDiv = el("div", "loop-route-field");
+      var lcLbl = el("label", null, "Limit relationship");
+      lcLbl.htmlFor = "loop-route-limit-choice";
+      lcDiv.appendChild(lcLbl);
+      var lcSel = el("select");
+      lcSel.id = "loop-route-limit-choice";
+      lcSel.name = "limitChoice";
+      lcSel.dataset.focus = "loop-route-limit-choice";
+      lcSel.required = true;
+      lcSel.disabled = loopRouteEdit.busy;
+      [["", "Choose a limit relationship"]].concat(groups.map(function (g) {
+        return [g, "Share limit: " + g];
+      })).concat([["new", "New limit label"]]).forEach(function (o) {
+        var opt = el("option", null, o[1]);
+        opt.value = o[0];
+        lcSel.appendChild(opt);
+      });
+      lcSel.value = loopRouteEdit.draft.limitChoice || "";
+      lcSel.addEventListener("change", function () {
+        loopRouteEdit.draft.limitChoice = lcSel.value;
+        loopRouteEdit.touched.limitChoice = true;
+        render(false, true);
+        focusOn(lcSel.value === "new" ? "loop-route-limit" : "loop-route-limit-choice");
+      });
+      lcSel.addEventListener("blur", function () {
+        loopRouteEdit.touched.limitChoice = true;
+        loopRouteSyncFieldErr(lcDiv, lcSel, "limitChoice", hasGroups);
+      });
+      lcDiv.appendChild(lcSel);
+      loopRouteSyncFieldErr(lcDiv, lcSel, "limitChoice", hasGroups);
+      formEl.appendChild(lcDiv);
+    }
+
+    if (!hasGroups || loopRouteEdit.draft.limitChoice === "new") {
+      var limDiv = el("div", "loop-route-field");
+      var limLbl = el("label", null, hasGroups ? "New limit label" : "Limit label");
+      limLbl.htmlFor = "loop-route-limit";
+      limDiv.appendChild(limLbl);
+      var limInput = el("input");
+      limInput.type = "text";
+      limInput.id = "loop-route-limit";
+      limInput.name = "limit";
+      limInput.dataset.focus = "loop-route-limit";
+      limInput.maxLength = 128;
+      limInput.autocomplete = "off";
+      limInput.required = true;
+      limInput.disabled = loopRouteEdit.busy;
+      limInput.placeholder = "e.g. pool-standby";
+      limInput.value = loopRouteEdit.draft.limit || "";
+      limInput.addEventListener("input", function () {
+        loopRouteEdit.draft.limit = limInput.value;
+        if (loopRouteEdit.touched.limit || loopRouteEdit.submitTried) loopRouteSyncFieldErr(limDiv, limInput, "limit", hasGroups);
+      });
+      limInput.addEventListener("blur", function () {
+        loopRouteEdit.draft.limit = limInput.value;
+        loopRouteEdit.touched.limit = true;
+        loopRouteSyncFieldErr(limDiv, limInput, "limit", hasGroups);
+      });
+      limDiv.appendChild(limInput);
+      loopRouteSyncFieldErr(limDiv, limInput, "limit", hasGroups);
+      formEl.appendChild(limDiv);
+    }
+
+    formEl.appendChild(el("p", "sub loop-route-guarantee", "Headless CLI route; runs no probe and leaves handoff and holds unchanged."));
+
+    var subRow = el("div", "loop-route-actions");
+    var subBtn = el("button", "btn is-primary", "Review route");
+    subBtn.type = "submit";
+    subBtn.dataset.focus = "loop-route-review";
+    subBtn.disabled = loopRouteEdit.busy;
+    subRow.appendChild(subBtn);
+    subRow.appendChild(loopRouteButton("Cancel", "loop-route-cancel", "btn", function () {
+      loopRouteSwitchPanel("");
+      render(false, true);
+      focusOn("loop-route-add-open");
+    }, loopRouteEdit.busy));
+    formEl.appendChild(subRow);
+
+    var addDet = el("details", "loop-route-details");
+    addDet.appendChild(el("summary", "loop-route-details-summary", "How headless routes and limit labels work"));
+    var addDetBody = el("div", "loop-route-details-body");
+    addDetBody.appendChild(el("p", "sub", "Uses this loop's executable and project folder without verifying login, model access or quota."));
+    addDetBody.appendChild(el("p", "sub", "Loading models from BB is optional and read-only; effort uses the CLI default."));
+    addDetBody.appendChild(el("p", "sub", "Limit labels use letters, digits, dots, underscores or hyphens to record your configuration and do not verify separate quota."));
+    addDet.appendChild(addDetBody);
+    formEl.appendChild(addDet);
+
+    formEl.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      loopRouteEdit.submitTried = true;
+      var checkErrs = loopRouteValidate(hasGroups);
+      var errKeys = Object.keys(checkErrs);
+      if (errKeys.length) {
+        render(false, true);
+        var firstBad = errKeys[0] === "limitChoice" ? "loop-route-limit-choice" : "loop-route-" + errKeys[0];
+        focusOn(firstBad);
+        announce(checkErrs[errKeys[0]]);
+        return;
+      }
+      var limitVal = hasGroups && loopRouteEdit.draft.limitChoice !== "new"
+        ? loopRouteEdit.draft.limitChoice
+        : (loopRouteEdit.draft.limit || "").trim();
+      var atNum = parseInt(loopRouteEdit.draft.at || "0", 10);
+      if (!isFinite(atNum) || atNum < 0) atNum = 0;
+      loopRouteEdit.pendingOp = "add";
+      loopRouteEdit.pendingAccountLabel = chosen ? chosen.label : "";
+      loopRouteRequest("prepare", {
+        op: "add",
+        loop: l.key,
+        account: loopRouteEdit.draft.account,
+        model: (loopRouteEdit.draft.model || "").trim(),
+        limit: limitVal,
+        behavior: "headless",
+        at: atNum
+      }, null, l.key, "loop-route-feedback");
+    });
+
+    wrap.appendChild(formEl);
+    return wrap;
+  }
+  function loopRouteManagePanel(l, view, ed) {
+    var wrap = el("div", "loop-route-panel");
+    var headRow = el("div", "loop-route-panel-head");
+    headRow.appendChild(el("h3", null, "Manage route order"));
+    var headActs = el("div", "loop-route-actions");
+    headActs.appendChild(loopRouteButton("Refresh list", "loop-route-refresh", "btn", function () {
+      loopRouteEdit.reply = null;
+      loopRouteRequest("read", { op: "read", loop: l.key }, null, l.key, "loop-route-refresh");
+    }, loopRouteEdit.busy));
+    headActs.appendChild(loopRouteButton("Close", "loop-route-manage-close", "btn", function () {
+      loopRouteSwitchPanel("");
+      render(false, true);
+      focusOn("loop-route-manage-open");
+    }, loopRouteEdit.busy));
+    headRow.appendChild(headActs);
+    wrap.appendChild(headRow);
+
+    var feedback = loopRouteFeedbackCard(l, l.chain || {});
+    if (feedback) wrap.appendChild(feedback);
+    if (loopRouteEdit.unresolvedSave) return wrap;
+    if (!ed && loopRouteEdit.busy) {
+      wrap.appendChild(el("p", "sub", "Reading this loop's routes..."));
+      return wrap;
+    }
+    if (!ed || !view) {
+      wrap.appendChild(el("p", "sub", "Read the current list to review route order and availability."));
+      return wrap;
+    }
+    if (view.problem || view.listUnreadable) {
+      wrap.appendChild(el("p", "c-warn", loopRouteReasonText(view.canReason || view.problem || "list_unreadable")));
+      return wrap;
+    }
+
+    var acctLabels = ed.accountLabels || Object.create(null);
+    var standby = list(view.routes).filter(function (row) { return !row.notInList; });
+    var outsideRows = list(view.routes).filter(function (row) { return !!row.notInList; });
+    outsideRows.forEach(function (row) {
+      wrap.appendChild(el("p", "c-warn", loopRouteRowTitle(row, acctLabels) + " is currently in use outside the configured list."));
+    });
+    if (!standby.length) {
+      wrap.appendChild(el("p", "sub", "No standby routes configured yet. Use + Add route to add the first standby route."));
+      return wrap;
+    }
+    var canList = list(view.can);
+    if (view.canReason && canList.indexOf("move") < 0 && canList.indexOf("off") < 0 && canList.indexOf("remove") < 0) {
+      wrap.appendChild(el("p", "c-warn", loopRouteReasonText(view.canReason)));
+    }
+
+    var ol = el("ol", "loop-route-order");
+    standby.forEach(function (row, idx) {
+      var li = el("li", "loop-route-row");
+      var top = el("div", "loop-route-row-head");
+      var titleStr = loopRouteRowTitle(row, acctLabels);
+      top.appendChild(el("span", "loop-route-row-title", titleStr));
+      if (row.current) top.appendChild(tag("good", "Current route"));
+      if (row.disabled) top.appendChild(tag("calm", "Off"));
+      li.appendChild(top);
+
+      var acts = el("div", "loop-route-row-actions");
+      function mkOp(labelText, opName, toPlace) {
+        var b = loopRouteButton(labelText, "loop-route-" + opName + "-" + idx + "-" + (toPlace || 0), "btn", function () {
+          loopRouteEdit.pendingOp = opName;
+          loopRouteEdit.pendingAccountLabel = "";
+          var payload = { op: opName, loop: l.key, id: row.id };
+          if (opName === "move") payload.to = toPlace;
+          loopRouteRequest("prepare", payload, null, l.key, "loop-route-feedback");
+        }, loopRouteEdit.busy);
+        b.setAttribute("aria-label", labelText + ": " + titleStr);
+        return b;
+      }
+      if (idx > 0 && canList.indexOf("move") >= 0) acts.appendChild(mkOp("Move earlier", "move", idx));
+      if (idx < standby.length - 1 && canList.indexOf("move") >= 0) acts.appendChild(mkOp("Move later", "move", idx + 2));
+      if (row.disabled && canList.indexOf("on") >= 0) {
+        acts.appendChild(mkOp("Turn on", "on", 0));
+      } else if (!row.disabled && canList.indexOf("off") >= 0) {
+        if (row.current) {
+          var offDisabled = loopRouteButton("Turn off", "loop-route-off-disabled-" + idx, "btn", function () {}, true);
+          offDisabled.setAttribute("aria-label", "Turn off unavailable while current: " + titleStr);
+          acts.appendChild(offDisabled);
+        } else {
+          acts.appendChild(mkOp("Turn off", "off", 0));
+        }
+      }
+      if (canList.indexOf("remove") >= 0) acts.appendChild(mkOp("Remove", "remove", 0));
+      li.appendChild(acts);
+      if (row.current && !row.disabled) {
+        li.appendChild(el("p", "sub loop-route-row-note", "In use now: switch or move away before turning off."));
+      }
+      ol.appendChild(li);
+    });
+    wrap.appendChild(ol);
+    return wrap;
+  }
+  function loopRouteOwnPanel(l, view, ed) {
+    var wrap = el("div", "loop-route-panel");
+    wrap.appendChild(el("h3", null, "Copy standard routes to this loop's own list"));
+    var feedback = loopRouteFeedbackCard(l, l.chain || {});
+    if (feedback) wrap.appendChild(feedback);
+    if (loopRouteEdit.unresolvedSave) return wrap;
+    if (loopRouteEdit.reply && ((loopRouteEdit.reply.outcome === "preview" && loopRouteEdit.reply.form) || loopRouteEdit.reply.outcome === "changed")) return wrap;
+    if (!ed && loopRouteEdit.busy) {
+      wrap.appendChild(el("p", "sub", "Reading this loop's route eligibility..."));
+      return wrap;
+    }
+    if (!view) {
+      wrap.appendChild(el("p", "sub", "Could not read route eligibility for this loop."));
+      return wrap;
+    }
+    if (list(view.can).indexOf("own") < 0) {
+      wrap.appendChild(el("p", "c-warn", loopRouteReasonText(view.canReason || view.problem || "no_route_applies")));
+      return wrap;
+    }
+    wrap.appendChild(el("p", "sub", "Copies the resolved standard routes into fallbacks.yaml beside this loop's configuration so you can add headless routes or reorder choices for this loop alone."));
+    var acts = el("div", "loop-route-actions");
+    acts.appendChild(loopRouteButton("Review copy to own list", "loop-route-own-prepare", "btn is-primary", function () {
+      loopRouteEdit.pendingOp = "own";
+      loopRouteEdit.pendingAccountLabel = "";
+      loopRouteRequest("prepare", { op: "own", loop: l.key }, null, l.key, "loop-route-feedback");
+    }, loopRouteEdit.busy));
+    acts.appendChild(loopRouteButton("Cancel", "loop-route-own-cancel", "btn", function () {
+      loopRouteSwitchPanel("");
+      render(false, true);
+      focusOn("loop-route-own-open");
+    }, loopRouteEdit.busy));
+    wrap.appendChild(acts);
+    return wrap;
+  }
+  function loopRouteMgmtPanel(mode) {
+    var wrap = el("div", "loop-route-mgmt");
+    var isBB = mode === "bb_caller";
+    var isPanel = served() === "panel";
+    wrap.appendChild(el("h3", null, "How to enable route editing"));
+    if (!isPanel) {
+      wrap.appendChild(el("p", null, "looptender dock is always read-only. Start a full-mode panel in Terminal outside BB:"));
+      wrap.appendChild(howStep("loop-copy-panel-start", "Start a full-mode panel (run in Terminal outside BB):",
+        "looptender panel --allow-changes", ""));
+    } else if (isBB) {
+      wrap.appendChild(el("p", null, "This panel was started from a BB thread. Reopening a window cannot change its startup caller. Stop it and start a person-owned full-mode panel in Terminal outside BB:"));
+      wrap.appendChild(howStep("loop-copy-panel-stop", "1. Stop the running panel (loop supervision continues):",
+        "looptender panel stop", ""));
+      wrap.appendChild(howStep("loop-copy-panel-allow", "2. Start full panel mode in Terminal outside BB:",
+        "looptender panel --allow-changes", ""));
+    } else {
+      wrap.appendChild(el("p", null, mode === "read_only"
+        ? "This panel was started with --read-only. Route editing requires restarting the panel in full mode from Terminal outside BB:"
+        : "This panel is in Controls mode (pause, stop and resume only). Route editing requires restarting the panel in full mode from Terminal outside BB:"));
+      wrap.appendChild(howStep("loop-copy-panel-stop", "1. Stop the running panel (loop supervision continues):",
+        "looptender panel stop", ""));
+      wrap.appendChild(howStep("loop-copy-panel-allow", "2. Start full panel mode in Terminal outside BB:",
+        "looptender panel --allow-changes", ""));
+    }
+    wrap.appendChild(link(ROUTE_DOCS, "Route configuration help", "more"));
+    return wrap;
+  }
+  function loopRouteFlowBox(l) {
+    if (loopRouteEdit.loopKey !== l.key) loopRouteReset(l.key, "");
+    var c = l.chain || {}, entries = list(c.entries);
+    if (!c.standard && loopRouteEdit.panel === "own") loopRouteEdit.panel = "manage";
+    var mode = panelRouteMode();
+    var boxEl = el("div", "loop-route-flow");
+
+    var bar = el("div", "loop-route-bar");
+    var modeInfo = el("div", "loop-route-mode");
+    if (mode !== "all") {
+      var modeLabel = mode === "bb_caller" ? "Opened from BB" : mode === "controls" ? "Controls mode" : "Read-only mode";
+      var modeDesc = mode === "bb_caller"
+        ? "Route editing requires a person-started full-mode panel."
+        : "Route editing requires full panel mode.";
+      modeInfo.appendChild(el("span", "ui-badge", modeLabel));
+      modeInfo.appendChild(el("span", "sub", modeDesc));
+      bar.appendChild(modeInfo);
+
+      var barActs = el("div", "loop-route-bar-actions");
+      barActs.appendChild(loopRouteButton("Enable route editing...", "loop-route-mgmt-open", "btn", function () {
+        loopRouteSwitchPanel(loopRouteEdit.panel === "mgmt" ? "" : "mgmt");
+        render(false, true);
+        focusOn("loop-route-mgmt-open");
+      }, false, loopRouteEdit.panel === "mgmt"));
+      bar.appendChild(barActs);
+      boxEl.appendChild(bar);
+      if (loopRouteEdit.panel === "mgmt") boxEl.appendChild(loopRouteMgmtPanel(mode));
+      return boxEl;
+    }
+
+    var stateLbl = c.standard ? "Follows standard list" : entries.length > 1 ? "Own route list" : "No standby list yet";
+    modeInfo.appendChild(el("span", "ui-badge ui-badge-good", "Full mode"));
+    modeInfo.appendChild(el("span", "sub", stateLbl));
+    bar.appendChild(modeInfo);
+
+    var acts = el("div", "loop-route-bar-actions");
+    if (c.standard) {
+      acts.appendChild(link("#/routes", "Edit standard list", "btn"));
+      acts.appendChild(loopRouteButton("Use own list...", "loop-route-own-open", "btn", function () {
+        if (loopRouteEdit.panel === "own") {
+          loopRouteSwitchPanel("");
+          render(false, true);
+          return;
+        }
+        loopRouteSwitchPanel("own");
+        if (!loopRouteEdit.data) loopRouteRequest("read", { op: "read", loop: l.key }, null, l.key, "loop-route-own-prepare");
+        else { render(false, true); focusOn("loop-route-own-prepare"); }
+      }, loopRouteEdit.busy, loopRouteEdit.panel === "own"));
+      bar.appendChild(acts);
+      boxEl.appendChild(bar);
+      if (loopRouteEdit.panel === "own") {
+        boxEl.appendChild(loopRouteOwnPanel(l, loopRouteView(loopRouteEdit.data, l.key), loopRouteEdit.data));
+      }
+      return boxEl;
+    }
+
+    acts.appendChild(loopRouteButton("+ Add route", "loop-route-add-open", "btn is-primary", function () {
+      if (loopRouteEdit.panel === "add") {
+        loopRouteSwitchPanel("");
+        render(false, true);
+        return;
+      }
+      loopRouteSwitchPanel("add");
+      if (!loopRouteEdit.data) loopRouteRequest("read", { op: "read", loop: l.key }, null, l.key, "loop-route-account");
+      else { render(false, true); focusOn("loop-route-account"); }
+    }, loopRouteEdit.busy, loopRouteEdit.panel === "add"));
+    acts.appendChild(loopRouteButton("Manage order", "loop-route-manage-open", "btn", function () {
+      if (loopRouteEdit.panel === "manage") {
+        loopRouteSwitchPanel("");
+        render(false, true);
+        return;
+      }
+      loopRouteSwitchPanel("manage");
+      if (!loopRouteEdit.data) loopRouteRequest("read", { op: "read", loop: l.key }, null, l.key, "loop-route-refresh");
+      else { render(false, true); focusOn("loop-route-refresh"); }
+    }, loopRouteEdit.busy, loopRouteEdit.panel === "manage"));
+    bar.appendChild(acts);
+    boxEl.appendChild(bar);
+
+    var ed = loopRouteEdit.data;
+    var view = loopRouteView(ed, l.key);
+    if (loopRouteEdit.panel === "add") boxEl.appendChild(loopRouteAddForm(l, view, ed));
+    else if (loopRouteEdit.panel === "manage") boxEl.appendChild(loopRouteManagePanel(l, view, ed));
+    return boxEl;
   }
 
   function renderVersions(d, pane) {
@@ -4765,6 +6114,7 @@
     state.pending = false;
     var r = route(), pane = $("pane");
     if (!navigated && !force && r.view === "routes" && pane.contains(document.activeElement) && document.activeElement.matches("input, select, textarea")) { state.pending = true; renderReadline(); return; }
+    if (!navigated && !force && r.view === "loop" && pane.contains(document.activeElement) && document.activeElement.closest && document.activeElement.closest(".loop-route-flow") && document.activeElement.matches("input, select, textarea")) { state.pending = true; renderReadline(); return; }
     if (!navigated && !force && r.view === "home" && pane.contains(document.activeElement) && document.activeElement.matches("input.map-search")) { state.pending = true; renderReadline(); return; }
     // Keep the live input (including caret and selection) while typing through
     // periodic reads. Explicit privacy/navigation/capability changes still win.
@@ -5293,6 +6643,9 @@
       focusPaneTitle(true);
     });
     window.addEventListener("hashchange", function () {
+      var nextRoute = route();
+      if (nextRoute.view !== "loop" || nextRoute.key !== loopRouteEdit.loopKey) loopRouteReset("", "");
+      if (nextRoute.view !== "accounts") state.acctMgmt = null;
       render(true);
       loadSavedAccounts(false);
       if (wantsUsage(route())) loadUsage();
@@ -5300,6 +6653,13 @@
     document.addEventListener("keydown", function (ev) {
       if (ev.key === "Escape") {
         if (state.change && state.change.preview && !state.change.busy) { ev.preventDefault(); cancelChange(); }
+        else if (loopRouteEdit.reply && loopRouteEdit.reply.form && !loopRouteEdit.busy) {
+          ev.preventDefault(); loopRouteEdit.reqSeq += 1; loopRouteEdit.reply = null; loopRouteEdit.message = ""; render(false, true);
+        } else if (loopRouteEdit.panel && !loopRouteEdit.busy) {
+          ev.preventDefault(); loopRouteSwitchPanel(""); render(false, true);
+        } else if (route().view === "accounts" && state.acctMgmt) {
+          ev.preventDefault(); closeAccountMgmtPanel(true);
+        }
         else if (state.activeDrawer) { ev.preventDefault(); state.activeDrawer = null; render(false, true); }
         else if (state.mapSelected) { ev.preventDefault(); state.mapSelected = null; render(false, true); }
       }
