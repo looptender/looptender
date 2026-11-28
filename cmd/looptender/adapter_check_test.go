@@ -297,7 +297,8 @@ func TestAdapterCheckTextQualifiesExecutionAndCoverage(t *testing.T) {
 			}
 		}
 		if listing {
-			if !strings.Contains(text, "process, Claude Code and Codex") {
+			const coverage = "The adapter contract. Offline stand-ins cover process, Claude Code, Codex and Cursor; Cursor typed-error and waiting cases, other adapters and integrator staging are not covered.\n"
+			if !strings.HasPrefix(text, coverage) {
 				t.Error(text)
 			}
 		} else if !strings.Contains(text, "not sandboxed") || !strings.Contains(text, "does not itself write loop state") {

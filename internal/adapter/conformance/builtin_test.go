@@ -319,6 +319,14 @@ func subject(t *testing.T, kind string) Subject {
 	case "codex":
 		r.turns = true
 		agent = config.Agent{Adapter: "codex", Codex: &config.Codex{CLI: os.Args[0], Workdir: project, Env: env}}
+	case "cursor":
+		r.turns = true
+		agent = config.Agent{Adapter: "cursor", Cursor: &config.Cursor{CLI: os.Args[0], Workdir: project, Env: env}}
+		// Cursor is a separate factory runner, not a registered SpecFor kind.
+		s.Rig = turnRig{r}
+		s.Declared = Declared{ExactResume: true, Stoppable: true}
+		all[Crashed], all[MissingTerminal] = true, true
+		all[FailedCoded], all[FailedUnmapped] = false, false
 	}
 	if spec, ok := runner.SpecFor(kind); ok {
 		s.Rig = turnRig{r}
@@ -346,7 +354,7 @@ var known = map[string]map[string]gap{}
 // Every built-in adapter that can run without a provider is run against the
 // same contracts.
 func TestBuiltInAdaptersKeepTheContract(t *testing.T) {
-	for _, kind := range []string{"process", "claude", "codex"} {
+	for _, kind := range []string{"process", "claude", "codex", "cursor"} {
 		t.Run(kind, func(t *testing.T) {
 			results := Run(context.Background(), subject(t, kind), Options{Fresh: func() (Subject, error) { return subject(t, kind), nil }})
 			seen := map[string]bool{}
