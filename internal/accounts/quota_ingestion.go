@@ -1,7 +1,8 @@
 package accounts
 
-// Offline, synthetic evidence storage only. There is no acquisition bridge,
-// policy evaluator, real persistence backend, receipt consumer or caller.
+// Offline evidence storage with an unconsumed fixture-only bridge. No runtime
+// acquisition caller, real persistence backend or admission policy is wired.
+// Stored tuples alone are not authenticated provider evidence.
 import (
 	"bytes"
 	"crypto/sha256"
