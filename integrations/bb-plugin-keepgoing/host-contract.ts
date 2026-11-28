@@ -1,3 +1,5 @@
+import { continuityHostInput, continuityHostOutput, continuityHostV2Input, continuityHostV2Output, continuityRequestSchema, continuityAttemptStatusOutput } from "./continuity-registration-contract.ts";
+import { taskTextSchema } from "./task-text.ts";
 import { publicationSchema } from "./registry-contract.ts";
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
@@ -9,10 +11,13 @@ const text = z.string().min(1).max(4096);
 // Only the server calls the host entry. Browser input never selects a binary,
 // host, project path, config path, provider, or arbitrary command arguments.
 export const hostContract = defineRpcContract({
+  continuityCheckV2: { input: continuityHostV2Input, output: continuityHostV2Output },
+  continuityAttemptStatus: { input: continuityRequestSchema, output: continuityAttemptStatusOutput },
+  continuityCheck: { input: continuityHostInput, output: continuityHostOutput },
   attachment: { input: attachHostInput, output: attachHostResult },
   transfer: { input: transferHostInput, output: z.object({ code: z.number().int(), data: z.unknown(), registration: publicationSchema.optional() }) },
   init: {
-    input: z.object({ bin: text, target: targetSchema, name: text, task: z.string().max(262144), dryRun: z.boolean(), withGoal: z.boolean().optional(), bounds: boundsSchema.optional(), followStandard: z.literal(true).optional(),
+    input: z.object({ bin: text, target: targetSchema, name: text, task: taskTextSchema, dryRun: z.boolean(), withGoal: z.boolean().optional(), bounds: boundsSchema.optional(), followStandard: z.literal(true).optional(),
       succeeds: text.optional(),
       // Provider and model labels from init's own offer, or none to decline.
       takeover: z.union([z.literal("none"), z.literal("detect"), z.object({ provider: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/), model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/) })]).optional() }),
