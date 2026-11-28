@@ -102,7 +102,13 @@ func standIn(part, dir string, args []string) int {
 		return 0
 	case "process":
 		return standInProcess(dir, situation, args)
-	case "claude", "codex", "antigravity":
+	case "claude", "codex", "antigravity", "cursor":
+		// Version inspection is not a turn: it must work without a generation
+		// and never record stdin, an agent identity or begin/finish markers.
+		if part == "cursor" && len(args) == 1 && args[0] == "--version" {
+			fmt.Println(cursorFixtureVersion)
+			return 0
+		}
 		if part == "codex" && len(args) > 0 && args[0] == "app-server" {
 			return codexAppServer(situation)
 		}
@@ -118,6 +124,8 @@ func standIn(part, dir string, args []string) int {
 		switch part {
 		case "codex":
 			play = standInCodex
+		case "cursor":
+			play = standInCursor
 		case "antigravity":
 			play = standInAntigravity
 		}
