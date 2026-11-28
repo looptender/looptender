@@ -352,9 +352,11 @@ endpoints, malformed/replayed/oversized replies and unsupported queries return
 protocols are unchanged.
 
 Native proof identities currently support local APFS/HFS on macOS and
-ext4/XFS/Btrfs/tmpfs on Linux. Other filesystem types, including remote/ambiguous
-types, and platforms without this native proof path (including Windows) return
-unavailable. This does not change Windows OS lock-query support. Native tests,
+the ext2/ext3/ext4 shared-magic family, XFS, Btrfs and tmpfs on Linux. The Linux
+predicate does not distinguish ext2, ext3 and ext4. Other filesystem types,
+including remote/ambiguous types, and platforms without this native proof path
+(including Windows) return unavailable. This does not change Windows OS lock-query
+support. Linux native filesystem acceptance remains unverified; native tests,
 compilation and installed/live acceptance are separate evidence.
 
 The strict query opens existing regular evidence with no-follow/nonblocking
