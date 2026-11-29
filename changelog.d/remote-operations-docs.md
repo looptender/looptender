@@ -1,0 +1,1 @@
+- Correct the command-center and device-design guides to acknowledge existing Telegram loop controls and their offline-only verification. Distinguish broad ticketed Resume and cooperative caller checks from future fleet policy, provider permission answers and unverified live phone acceptance.
