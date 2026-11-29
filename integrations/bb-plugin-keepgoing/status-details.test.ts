@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import plugin, { rpcContract } from "./server.ts";
-import { diagnosticLines, dateLabel } from "./status-details.ts";
+import { diagnosticLines, dateLabel, recordsUnreadable } from "./status-details.ts";
 
 test("status RPC projects diagnostic metadata, preserves completion under other holds and supports legacy builds", async () => {
   const record = { id: "example", loop: "example", threadId: "thr_source", environmentId: "env_example", projectId: "proj_example", hostId: "host_example", project: "/projects/example", provider: "codex", configPath: "/private/example/keepgoing.yaml" };
@@ -244,5 +244,40 @@ test("observed sessionpipe loops project session ref, observed/wakes role, and s
     assert.ok(malformed.details?.unparsed?.includes("sessionpipeWake"));
     assert.equal(malformed.details?.observedWakes, undefined);
     assert.match(diagnosticLines(malformed.details, malformed.target, false).join("\n"), /Mode: Observed, never woken/);
+  } finally { await harness.lifecycle.dispose(); }
+});
+
+
+test("control projection distinguishes missing, unreadable, contradictory and old omitted-false evidence", async () => {
+  const record = { id: "example", loop: "example", threadId: "thr_example_control", environmentId: "env_example", projectId: "proj_example", hostId: "host_example", project: "/projects/example", provider: "codex", configPath: "/private/example/looptender.yaml" };
+  const agent = { adapter: "bb", bbThread: record.threadId };
+  const base = { loop: "example", target: "primary", controlState: "enabled", window: "open", state: {}, primaryAgent: agent };
+  let data: object = base, code = 0;
+  const { bb, harness } = createFakePluginHost({ pluginId: "keepgoing", settings: { configs: "", keepgoingPath: "fictional-unused-program" }, experimental_callHostRpc: async () => ({ code, data }) });
+  try {
+    await plugin(bb); await bb.storage.kv.set("setups.v1", [record]);
+    const cases = [
+      { name: "missing whole control", fields: {}, uncertain: true, completion: "unavailable" },
+      { name: "old omitted false", fields: { control: {} }, uncertain: false, completion: "not declared" },
+      { name: "explicit false", fields: { control: { completed: false } }, uncertain: false, completion: "not declared" },
+      { name: "enabled contradiction", fields: { control: { completed: true } }, uncertain: true, completion: "unavailable" },
+      { name: "completed", fields: { controlState: "completed", control: { completed: true } }, uncertain: false, completion: "declared for this loop" },
+      ...["stop requested", "paused", "awaiting user", "disabled"].map(controlState => ({ name: controlState, fields: { controlState, control: { completed: true } }, uncertain: false, completion: "declared for this loop" })),
+      { name: "failed control read", fields: { unreadable: [{ file: "control.json", problem: "cannot_open", remedy: "Inspect the record privately." }] }, uncertain: true, completion: "unavailable", code: 1 },
+      { name: "state read failure preserves control declaration", fields: { controlState: "completed", control: { completed: true }, unreadable: [{ file: "state.json", problem: "cannot_open", remedy: "Inspect the record privately." }] }, uncertain: true, completion: "declared for this loop", code: 1 },
+      { name: "control missing with full malformed optional diagnostics", fields: { wait: 1, archived: 1, archiveLapsed: 1, buildFreshness: 1, noProgress: 1, deadline: 1, deadlineReached: "bad", sendAllowance: 1, sendRecord: 1, diskSpace: 1 }, uncertain: true, completion: "unavailable" },
+    ];
+    for (const c of cases) {
+      data = { ...base, ...c.fields }; code = c.code ?? 0;
+      const result = rpcContract.forThread.output.parse(await harness.behavior.callRpc("forThread", { threadId: record.threadId }));
+      assert.deepEqual(result.errors, [], c.name); assert.equal(result.loops.length, 1, c.name);
+      const view = result.loops[0]!;
+      assert.equal(recordsUnreadable(view.details), c.uncertain, c.name);
+      assert.equal(view.controlState, Reflect.get(c.fields, "controlState") ?? "enabled", c.name);
+      assert.equal(view.details?.targetThread, record.threadId, c.name);
+      assert.ok(diagnosticLines(view.details, view.target, view.supervising).some(line => line.startsWith(`Loop completion: ${c.completion}`)), c.name);
+    }
+    assert.deepEqual(harness.inspection.sdk.callsTo("threads.send"), []);
+    assert.deepEqual(harness.inspection.sdk.callsTo("threads.spawn"), []);
   } finally { await harness.lifecycle.dispose(); }
 });

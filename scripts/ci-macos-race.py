@@ -67,6 +67,7 @@ UNIX_TEST_GLOBS = {
 
 # cmd/looptender test files exercising macOS launchd/service/daemon/socket/freeze/darwin behavior.
 CMD_TEST_GLOBS = (
+    'cmd/looptender/telegram_refresh_test.go',
     'cmd/looptender/*_darwin*_test.go',
     'cmd/looptender/*_unix*_test.go',
     'cmd/looptender/service*_test.go',

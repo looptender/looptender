@@ -11,7 +11,7 @@ brew install looptender/tap/looptender
 looptender version
 ```
 
-The [Homebrew formula](https://github.com/looptender/homebrew-tap) packages v0.2.0's `keepgoing` binary and provides `looptender` as a symlink to it. Both names run the same released code. Installation and upgrade fixtures passed on macOS arm64; Intel macOS and Linux remain unverified. Existing installations need their tap receipt and command conflicts checked before changing packages; see the tap's [installation guidance](https://github.com/looptender/homebrew-tap#existing-installations).
+The [Homebrew formula](https://github.com/looptender/homebrew-tap) installs a prebuilt `keepgoing` binary and provides `looptender` as a symlink to it. Consult the tap for its pinned release and checksums. Both names run the same released code. Installation and upgrade fixtures passed on macOS arm64; Intel macOS and Linux remain unverified. Existing installations need their tap receipt and command conflicts checked before changing packages; see the tap's [installation guidance](https://github.com/looptender/homebrew-tap#existing-installations).
 
 Or download a [release archive](https://github.com/looptender/looptender/releases/tag/v0.2.0) for macOS, Linux or Windows and verify it against the published SHA-256 checksums. The archives contain `keepgoing`. The [package verification record](release-verification.md) identifies the paths tested; not every OS/architecture has had a native installation walkthrough.
 
@@ -44,6 +44,27 @@ go build -trimpath -ldflags "-X main.version=dev-$revision" \
 ```
 
 Substitute that absolute binary path for `looptender` in the examples. Record its revision when testing; building does not replace an existing loop's executable or timer. See [binary smoke checks](release-verification.md#check-an-actual-binary-without-provider-calls).
+
+## Manual memory resources (unreleased)
+
+Unreleased source builds embed the exact canonical memory helpers and their
+manifest in the executable, including ordinary `go install` builds. Copying the
+binary or invoking its Homebrew-style alias preserves its resource identity;
+there is no adjacent helper directory to install. Release generation checks bind
+the payload to its authored source. This is not a claim that a published release
+or currently installed Homebrew package contains the feature.
+
+`memory inspect` and `memory brief` still require an existing trusted Python 3.9+
+`python3` on PATH on macOS/Linux. They never download or install it. The inspected
+Homebrew formula installs only the binary, alias and notices, with no Python
+dependency; a package installation alone therefore cannot guarantee memory
+execution. Windows memory commands remain unsupported. A missing interpreter
+only makes manual memory unavailable; existing setup/configuration/supervision
+remain independent. See [commands and failure behavior](project-work.md#native-memory-preview-inspection-and-brief-source-only).
+
+Changing binary bytes does not update running processes, configure memory for
+existing loops or prove all-loop consumption. Real release/tap upgrade, reader
+compatibility and ordinary existing/new-loop rollout remain separate acceptance.
 
 ## The BB plugin
 

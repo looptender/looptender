@@ -422,6 +422,7 @@ loop:
 			Message: &telegram.Message{
 				MessageID:       1,
 				MessageThreadID: threadA,
+				IsTopicMessage:  true,
 				Date:            now.Unix(),
 				From:            &telegram.User{ID: 7001, IsBot: false},
 				Chat:            telegram.Chat{ID: 7001, Type: "private"},
