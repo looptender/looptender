@@ -211,6 +211,21 @@ loop:
     background work, is in error, or reads unknown.
   - Nothing is sent while this computer's login session is unavailable to
     background processes.
+- **Wake size.** Looptender refuses a composed wake over 20,000 bytes before
+  starting the ask command. This counts the final text, including any added goal
+  or context text, rather than just the original task or prompt file. For UTF-8
+  text, a character may occupy several bytes. Accepted stdin is passed whole;
+  this check does not shorten it. Unreleased refusal wording names this local
+  byte limit explicitly.
+  - A task referenced with `--with-goal` can avoid inlining its full contents,
+    but does not guarantee the composed wake will fit.
+  - The audited Sessionpipe 0.18.6 source separately limits ask text to 20,000
+    UTF-16 code units ([text check](https://github.com/spacesheep-dev/sessionpipe/blob/a41f397d8f9ab61cfc2bf39a98cc73715d5933d1/packages/cli/src/ask.ts#L140)).
+    Its local daemon also bounds the decoded JSON request to 65,536 UTF-16 code
+    units ([frame check](https://github.com/spacesheep-dev/sessionpipe/blob/a41f397d8f9ab61cfc2bf39a98cc73715d5933d1/packages/cli/src/control/daemon.ts#L1322)).
+    JSON escaping and request metadata add size. Passing Looptender's byte check
+    does not guarantee downstream acceptance; encoded-request overflow remains
+    unresolved. These are pinned CLI/transport constraints, not provider capacity.
 - **How it is delivered.** A wake runs
   `sessionpipe ask <harness>:<id> --quiet --text -` with the prompt on stdin,
   in its own process group. The environment it gets carries no
