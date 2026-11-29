@@ -102,7 +102,17 @@ packaging refuses rather than falling back to another implementation. Explicit
 BB commands and delegation journal code remain in the plugin adapter and import
 only the shared primitives; the continuity core imports neither adapter. There
 is no second work ledger, scheduler, capture producer or automatic semantic edit.
-See [project work continuity](project-work.md) for command and packaging limits.
+
+`tools/continuity/projection.py` adds a source-only, pure diagnostic projection
+on top of these canonical WORK/coverage reports. Its `run` boundary reads only
+explicitly selected files and their pinned sources; `inspect_projection.py`
+prints the result without writing a receipt. It joins the same declared source
+inventory for omissions and retains bounded finding history through unavailable
+evidence. It owns no work register, capture producer or continuation authority.
+The optional plugin archive does not include this projection, and existing
+host checks keep their current output. No tick, daemon or lifecycle listener
+calls it. See [project work continuity](project-work.md) for command and packaging
+limits.
 
 ## A tick, end to end
 

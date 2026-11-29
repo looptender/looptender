@@ -35,8 +35,8 @@ Python source tool, not a command in a released Go executable or an installer.
 
 The inputs are supplied declarations and captures, not authenticated live
 observations. The inspector neither acquires captures nor refreshes timestamps.
-No scheduler, new readiness projection, receipt migration or automatic memory edit
-is included. A successful inspection never establishes completion or authority
+This existing check command includes no scheduler, receipt migration or automatic
+memory edit. The separate manual projection below adds conditional findings only. A successful inspection never establishes completion or authority
 to wake, dispatch, retry or clear a hold.
 
 The old skill script paths retain `init`, `read`, `check`, `checkpoint` and
@@ -439,6 +439,145 @@ single-coordinator editing, not a cross-loop lock/claim service, authenticated
 filesystem isolation, atomic multi-file transaction or power-loss durability
 promise. No command clears actual holds, deadlines, budgets, questions or
 completion flags, or changes a provider/account/permission setting.
+
+## Manual offline projection (source only)
+
+With the same Python 3.9+/macOS/Linux prerequisites, a coordinator may manually
+compare explicitly supplied structured evidence with the existing WORK report:
+
+```sh
+python3 -B tools/continuity/inspect_projection.py \
+  --work /private/example/WORK.md --capture /private/example/capture.json \
+  --trigger handoff
+```
+
+Optional `--context`, `--assignments` and `--previous` select the existing coverage
+context, assignment record and native checkpoint formats. Optional `--prior`
+selects an earlier projection receipt, **not** a WORK checkpoint. Every selected
+path must be absolute and refer to a private, owned regular file. The command
+prints one JSON result; it has no output-file or write option. Keep private output
+private if saving it manually, and retain the last successful receipt on failure.
+No receipt is automatically adopted, migrated, published or delivered.
+
+`turn_end`, `handoff`, `context_recovery`, `startup` and the default `timer` are
+caller-supplied labels. They do not install hooks, enforce a handoff, start a
+timer or prove that a lifecycle event occurred. No cadence is selected. The
+projection does not read runtime directories implicitly, execute a process
+status command, query BB/providers or produce captures. This source tool is not
+included in the Go executable, installer, plugin archive or automatic host check.
+
+### Supplied capture contract
+
+The capture is strict version-1 JSON with exactly these top-level fields:
+
+| Field | Meaning and bounds |
+| --- | --- |
+| `version` | Integer `1`. |
+| `workId`, `workSha256` | Exact register ID and SHA256 of the complete selected Markdown bytes. |
+| `binding` | Existing coverage binding (loop/config/runtime/coordinator/owner/generation/goal/goalRevision), or `null` for unavailable identity. |
+| `observedAt` | Declared timestamp. An invalid, future or older-than-300-seconds timestamp cannot establish current evidence. |
+| `adapter` | `process`, `runner`, `sessionpipe` or `bb`; a label, not capability verification. |
+| `controls` | Exactly `stop`, `pause`, `budget`, `permission`, `person`, `disabled`, `completed`, `superseded`, `transfer`, each boolean or `null` (unknown). |
+| `execution` | `active`, `idle`, `pending` or `unknown`. Idle does not establish available authorized work. |
+| `tasks` | At most 512 keyed item declarations, each with `itemRevision`, `assignment`, `owner`, `activity`, `outcome`, `evidence`. Identity must match WORK and applicable current assignment coverage. |
+| `capacity` | `null`, or `{free, compatible}` with integer free slots 0–64 and at most 512 item IDs. Unknown compatible work makes capacity unavailable. |
+
+Task `activity` is `available`, `active`, `ci_wait`, `external_wait` or `unknown`;
+`outcome` is `settled` or `unknown`; `evidence` is `present`, `missing` or `unknown`.
+The owner/assignment fields use WORK's existing declarations. A task's settled
+operation outcome is separate from accepted work completion. Copied WORK values,
+a stated adapter, or `evidence: present` do not verify those claims. A production
+capture producer remains deferred; this command supplies no trusted substitute.
+
+All inputs, including authority, acceptance, controls and capacity, remain
+untrusted declarations. The fixed 300-second freshness comparison is a diagnostic
+policy, not authenticated observation or a recommended polling interval.
+`captureCurrent` reports only the capture's declared identity/time match; required
+context, task and assignment evidence can still be unavailable.
+
+### Findings and retained uncertainty
+
+`ready` and `independent_ready` mean conditional eligibility under the supplied
+declarations. `wouldReviewStop` flags declared idle execution at a labelled turn
+end with such work. Neither value authorizes an agent to continue. For example,
+a fictional process coordinator can have an active author task and a dependent
+review waiting on it, while an independent authorized task appears eligible.
+Person-gated release or billing work stays held. Active work and CI waits are
+valid waits, not filler opportunities. `avoidableCapacityUpperBound` is a
+conditional upper bound from declared compatible slots, not measured capacity.
+
+`ready_unserved`, `acceptance_gap`, `unknown_outcome` and `scope_omission` have
+three-valued predicates: open, resolved or unknown. Revision/event changes alone
+never resolve findings. Missing, stale or foreign evidence retains unknowns and
+the last conclusive occurrence; recurrence after a genuine false predicate opens
+a new occurrence. An unknown operation outcome remains fenced, without retry
+permission. Current identity/context and applicable assignment evidence can
+settle that outcome independently of unrelated readiness restrictions.
+
+Applicable current holds suppress work. A stale or foreign hold cannot prove
+that an earlier finding is resolved. A declared `completed` hold also remains
+separate from unfinished WORK and missing acceptance; the command clears none
+of them. Existing checkpoints preserve removed unfinished obligations. The
+projection adds an omission join against the existing pinned source `itemIds`;
+the canonical WORK inspector alone does not emit this join. Missing source pins
+make omission evidence unavailable, and unrecorded scope remains unknowable.
+
+The version-2 receipt records complete items/findings, input hashes, canonical
+report evidence, source implementation/helper hashes and observation times.
+`autoAction: none`, `objectiveComplete: false`, `semanticProgress: false`,
+`evidenceClass: supplied_unattested_capture` and `digestDelivery: not_attempted`
+remain explicit. It is a derived diagnostic, not another intake ledger. Finding
+notification flags only describe occurrence transitions; no alert is sent and
+no exactly-once delivery or causal improvement is claimed.
+
+### Refusal, history and API limits
+
+The projection retains the canonical WORK/source/checkpoint and coverage bounds.
+Capture JSON is limited to 128 KiB; context and assignments to 1 MiB each; prior
+and checkpoint to 4 MiB each. Selected input bytes together are limited to 12 MiB.
+A receipt retains at most 512 current items and 8,192 findings including prior
+history, with a complete serialized result below 4 MiB (the printed newline fits
+within that bound). Exceeding any limit refuses the whole result; it never emits
+a prefix. These diagnostic limits do not truncate or rewrite WORK.
+
+A prior must match the strict version-2 schema, register identity, rules, source
+hashes and internal history/evidence constraints. Version 1, altered policy types,
+other implementation hashes or malformed histories refuse. Receipts from another
+source revision, including a private prototype, require explicit external review;
+there is no silent migration or history reset. The reader can accept a raw prior
+of exactly 4 MiB including whitespace, but validates its decoded full result.
+
+File reads are bounded and bracketed with readbacks, using the canonical no-follow,
+nonblocking regular-file readers. This detects ordinary cooperative changes, not
+an atomic multi-file snapshot, hostile replacement or ABA changes. It supplies no
+new filesystem hard deadline. Source files referenced by WORK follow the existing
+source-reader rules, which differ from private selected-input permissions.
+
+Exit 0 means successful inspection, even with open/unknown findings. Exit 2 means
+invalid syntax or an unassessable input; input failures print a fixed
+`cannot_assess` result without private exception detail. A consumer must retain
+prior evidence on refusal. No exit status certifies completion or permission.
+
+For Python callers, `continuity.projection.project(...)` is the pure projection
+of already validated WORK, its exact raw bytes, the matching canonical report and
+supplied evidence at an explicit aware time. It is not a parser for arbitrary
+unvalidated objects. When the report selected a context, pass that exact context;
+omitting it leaves the relevant evidence unknown and a mismatched digest refuses.
+`run(...)` is the bounded filesystem entrypoint and `validate_prior(...)` checks
+receipts. Pure callers may omit raw-input hashes; present hashes must agree.
+The module imports only the canonical core and the standard library.
+
+Run the fictional projection regressions with:
+
+```sh
+python3 -B -m unittest discover -s tools/continuity/tests -v
+```
+
+The existing coordinator test wrapper also discovers this suite. Tests cover
+serial work, holds, unknown assignments/capacity/outcomes, active lane/CI waits,
+missing context, removal/omission, repeated unknown history, strict priors, file
+changes and a standalone CLI without BB. Offline tests are not production capture,
+lifecycle delivery, coordinator continuation or measured premature-stop acceptance.
 
 ## One-time adoption and recovery
 

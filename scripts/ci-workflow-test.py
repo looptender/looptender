@@ -66,8 +66,14 @@ def validate(text):
         for line in step.splitlines():
             if re.search(r'\bgo test\b.* -run ', line) and 'go test' in line:
                 assert re.search(r'python3? scripts/ci-go-test-ran\.py go test', line), f'pinned go test must go through the wrapper: {line.strip()}'
+    checks = re.search(r'^  checks:\n(.*?)(?=^  [a-z][a-z-]*:|\Z)', text, re.M | re.S)[1]
+    for name in ('ci-continuity-test.py', 'ci-continuity.py'):
+        selected = [s for s in re.split(r'^      - ', checks, flags=re.M)[1:] if name in s]
+        assert len(selected) == 1, f'missing or duplicate standalone runner: {name}'
+        assert re.search(r"^        if: runner.os == 'Linux'$", selected[0], re.M), 'standalone coverage must run directly on Linux, independent of plugin/scope selection'
+        assert re.search(r'^        run: python3 -B scripts/' + re.escape(name) + r'$', selected[0], re.M), 'standalone test failure must propagate'
     for script in ('ci-scope-test.sh', 'check-contributions-test.sh', 'ci-timeout-note-test.sh',
-                   'ci-workflow-test.py', 'ci-plan-test.py', 'ci-go-test-ran-test.py',
+                   'ci-workflow-test.py', 'ci-plan-test.py', 'ci-continuity-test.py', 'ci-continuity.py', 'ci-go-test-ran-test.py',
                    'ci-windows-inventory.py', 'ci-macos-race.py'):
         assert text.index(script) < text.index('run: go vet ./...'), f'{script} must fail before expensive checks'
 
@@ -75,6 +81,17 @@ def validate(text):
 class WorkflowTests(unittest.TestCase):
     def test_current_workflow(self):
         validate(WORKFLOW)
+
+    def test_missing_conditional_or_masked_standalone_runner_fails(self):
+        for name in ('ci-continuity-test.py', 'ci-continuity.py'):
+            command = 'run: python3 -B scripts/' + name
+            for replacement in ('run: echo skipped', command + ' || true'):
+                with self.subTest(name=name, replacement=replacement), self.assertRaises(AssertionError):
+                    validate(WORKFLOW.replace(command, replacement, 1))
+            before = "if: runner.os == 'Linux'\n        " + command
+            for condition in ("runner.os == 'Windows'", "runner.os == 'Linux' && needs.plan.outputs.run_bb_plugin == 'true'", "runner.os == 'Linux' && steps.scope.outputs.scope != 'docs'"):
+                with self.subTest(name=name, condition=condition), self.assertRaises(AssertionError):
+                    validate(WORKFLOW.replace(before, 'if: ' + condition + '\n        ' + command, 1))
 
     def test_unguarded_assignment_rejected(self):
         bad = WORKFLOW.replace('name: Verify explicit assignment lifecycle and coordination records on Windows\n        if: ' + SCOPE,
