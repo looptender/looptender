@@ -539,6 +539,37 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	cfg, err := parseResolvedConfig(path, raw)
+	if err != nil {
+		return nil, err
+	}
+	l := &cfg.Loop
+	if l.Fallbacks != "" {
+		fb, err := LoadFallbacks(l.Fallbacks)
+		if err != nil {
+			return nil, err
+		}
+		cfg.FallbackSet = fb
+		cfg.RouteList = RouteStatus{Source: "own"}
+		if err := cfg.Loop.fitTickTimeout(fb.Probe.Timeout.Duration); err != nil {
+			return nil, err
+		}
+	} else if l.FollowsStandard() {
+		cfg.loadStandardRoutes()
+	}
+	if err := cfg.checkTimingSteps(); err != nil {
+		if !l.FollowsStandard() {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		cfg.TimingStepsUnavailable = err.Error()
+		cfg.RouteList.Warnings = append(cfg.RouteList.Warnings, "timing preview unavailable: "+err.Error())
+	}
+	return cfg, nil
+}
+
+// parseResolvedConfig shares parsing and original-spelling path resolution;
+// it performs no file acquisition.
+func parseResolvedConfig(path string, raw []byte) (*Config, error) {
 	cfg, err := Parse(raw)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
@@ -568,26 +599,6 @@ func Load(path string) (*Config, error) {
 	resolveArgv(base, l.Network.Command)
 	if l.Yield != nil {
 		resolveArgv(base, l.Yield.BusyCommand)
-	}
-	if l.Fallbacks != "" {
-		fb, err := LoadFallbacks(l.Fallbacks)
-		if err != nil {
-			return nil, err
-		}
-		cfg.FallbackSet = fb
-		cfg.RouteList = RouteStatus{Source: "own"}
-		if err := cfg.Loop.fitTickTimeout(fb.Probe.Timeout.Duration); err != nil {
-			return nil, err
-		}
-	} else if l.FollowsStandard() {
-		cfg.loadStandardRoutes()
-	}
-	if err := cfg.checkTimingSteps(); err != nil {
-		if !l.FollowsStandard() {
-			return nil, fmt.Errorf("%s: %w", path, err)
-		}
-		cfg.TimingStepsUnavailable = err.Error()
-		cfg.RouteList.Warnings = append(cfg.RouteList.Warnings, "timing preview unavailable: "+err.Error())
 	}
 	return cfg, nil
 }

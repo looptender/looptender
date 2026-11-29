@@ -641,6 +641,12 @@ func (c *Config) loadStandardRoutes() {
 	// makes the loaded configuration stale and is read again.
 	c.routesSource = snapshotFile(path)
 	r, err := LoadRoutes(path)
+	c.acceptStandardRoutes(r, err)
+}
+
+// acceptStandardRoutes preserves the ordinary loader's warning-only treatment
+// of an unusable shared list. Acquisition completeness is a separate concern.
+func (c *Config) acceptStandardRoutes(r *Routes, err error) {
 	if err != nil {
 		c.RouteList.Unreadable, c.RouteList.Problem = true, RoutesProblem(err)
 		if c.RouteList.Problem == "" {

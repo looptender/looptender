@@ -86,6 +86,11 @@ func LoadFallbacks(path string) (*Fallbacks, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseResolvedFallbacks(path, raw)
+}
+
+// parseResolvedFallbacks resolves only paths declared in these captured bytes.
+func parseResolvedFallbacks(path string, raw []byte) (*Fallbacks, error) {
 	fb, err := ParseFallbacks(raw)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
