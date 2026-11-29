@@ -3,12 +3,12 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"io"
-	"os"
 	"path/filepath"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/textfile"
 )
 
 // A setup goal points at one private task snapshot. The goal store remains the
@@ -55,28 +55,22 @@ type initGoalReport struct {
 	Record              *control.GoalSummary `json:"record,omitempty"`
 }
 
-// Bound private goal task imports before allocating their contents. Existing
-// snapshot-only setup keeps its original input contract.
-func readSetupGoalTask(path string) ([]byte, error) {
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, errors.New("goal task input must be a readable regular file")
+// Task-file admission is independent of whether setup records a goal. Keep
+// validation separate from transformation: accepted task bytes are unchanged.
+func readSetupTask(path string) ([]byte, error) {
+	b, err := textfile.ReadRegular(path, initTaskLimit)
+	switch {
+	case errors.Is(err, textfile.ErrUnsupported):
+		return nil, errors.New("task file import is unsupported on this platform")
+	case errors.Is(err, textfile.ErrTooLarge):
+		return nil, errors.New("task input exceeds 1 MiB")
+	case err != nil:
+		return nil, errors.New("task input must be a readable regular file")
+	case !utf8.Valid(b):
+		return nil, errors.New("task input must be valid UTF-8")
+	case strings.TrimSpace(string(b)) == "":
+		return nil, errors.New("task must not be empty")
+	default:
+		return b, nil
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, errors.New("cannot read goal task input")
-	}
-	defer f.Close()
-	info, err = f.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, errors.New("goal task input must be a regular file")
-	}
-	b, err := io.ReadAll(io.LimitReader(f, initTaskLimit+1))
-	if err != nil {
-		return nil, errors.New("cannot read goal task input")
-	}
-	if len(b) > initTaskLimit {
-		return nil, errors.New("goal task input exceeds 1 MiB")
-	}
-	return b, nil
 }

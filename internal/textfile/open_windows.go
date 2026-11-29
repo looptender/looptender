@@ -1,0 +1,68 @@
+package textfile
+
+import (
+	"errors"
+	"golang.org/x/sys/windows"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+type windowsCalls struct {
+	create   func(*uint16, uint32, uint32, *windows.SecurityAttributes, uint32, uint32, windows.Handle) (windows.Handle, error)
+	fileType func(windows.Handle) (uint32, error)
+	close    func(windows.Handle) error
+	wrap     func(windows.Handle, string) inputFile
+}
+
+func openRegular(path string) (inputFile, error) {
+	return openWindows(path, windowsCalls{
+		create: windows.CreateFile, fileType: windows.GetFileType, close: windows.CloseHandle,
+		wrap: func(h windows.Handle, name string) inputFile { return os.NewFile(uintptr(h), name) },
+	})
+}
+
+func openWindows(path string, calls windowsCalls) (inputFile, error) {
+	name, err := windowsPath(path)
+	if err != nil {
+		return nil, ErrOpen
+	}
+	// No creation, inheritance, WaitNamedPipe, retry or second pathname open.
+	// Follow symlinks; allow normal replacement while retaining this handle.
+	h, err := calls.create(name, windows.GENERIC_READ,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		return nil, ErrOpen
+	}
+	kind, err := calls.fileType(h)
+	if err != nil || kind != windows.FILE_TYPE_DISK {
+		refusal := ErrNotRegular
+		if err != nil {
+			refusal = ErrStat
+		}
+		if calls.close(h) != nil {
+			refusal = errors.Join(refusal, ErrClose)
+		}
+		return nil, refusal
+	}
+	// Disk type alone is insufficient. readRegular checks this same handle's
+	// metadata for a regular non-directory file before any content read.
+	return calls.wrap(h, path), nil
+}
+
+// Match os.Open's long-path support before calling the native API directly.
+func windowsPath(path string) (*uint16, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	if len(absolute) >= 248 && !strings.HasPrefix(absolute, `\\?\`) && !strings.HasPrefix(absolute, `\\.\`) {
+		if strings.HasPrefix(absolute, `\\`) {
+			absolute = `\\?\UNC\` + absolute[2:]
+		} else {
+			absolute = `\\?\` + absolute
+		}
+	}
+	return windows.UTF16PtrFromString(absolute)
+}
