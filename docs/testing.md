@@ -68,6 +68,18 @@ or agent consumption of a brief. Apply the lifecycle review to the bounded child
 process and report unsupported/unrun platforms; no services or schedulers are
 installed by these tests.
 
+Selected-config reader fixtures are named `TestCapturedConfigMemory*` and
+`TestMemoryInventoryConfig*`. They exercise pure optional/null/empty validation,
+raw and resolved byte bounds, original-spelling resolution, explicit selector
+presence/default ambiguity, strict capture/platform refusal, ordered source and
+binding drift, whole private output, and expected-ID refusal through both source
+and packaged canonical execution. The native Windows storage step selects these
+prefixes: pure parsing/injected refusal runs there, while native strict execution
+and Python cases explicitly skip. The macOS subset names both exact test files;
+selector omission controls and ready reader-only planning assertions keep them
+selected. Linux's existing partition discovery covers the packages. Test
+selection is not evidence that a hosted platform job has executed.
+
 ## Embedded memory resource checks
 
 `scripts/generate-memory-resources.py --check` refuses source/generated drift;

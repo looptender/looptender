@@ -14,7 +14,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"time"
 	"unicode/utf8"
 
@@ -41,6 +40,10 @@ func memoryUnavailable(e env, op string) int {
 	return exitFailed
 }
 func memoryCommand(e env, args []string) int {
+	return memoryCommandWithConfig(e, args, memoryConfigDependencies())
+}
+
+func memoryCommandWithConfig(e env, args []string, deps memoryConfigDeps) int {
 	if len(args) == 0 {
 		e.errf("memory requires setup, inspect or brief")
 		return exitUsage
@@ -53,21 +56,54 @@ func memoryCommand(e env, args []string) int {
 		return memorySetupCommand(e, args[1:], memorySetupDependencies())
 	}
 	fs := flag.NewFlagSet("memory "+op, flag.ContinueOnError)
-	fs.SetOutput(e.stderr)
+	fs.SetOutput(io.Discard)
 	source := fs.String("source-root", "", "development override: explicit trusted Looptender source checkout (executed locally)")
 	private := fs.Bool("private", false, "include private paths and full structured evidence")
 	budget := fs.Int("max-bytes", 256*1024, "complete output budget, at most 1 MiB; overflow refuses whole output")
+	cfgPath := fs.String("c", "", configFlagHelp("select configured memory resources"))
+	standard := fs.String("standard-routes", "", "explicit standard-route source for selected configuration")
 	paths := map[string]*string{}
 	for _, k := range []string{"work", "previous", "context", "assignments", "capture", "prior"} {
 		paths[k] = fs.String(k, "", "explicit absolute private input")
 	}
-	if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+	parseErr := fs.Parse(args[1:])
+	if errors.Is(parseErr, flag.ErrHelp) {
+		fs.SetOutput(e.stderr)
+		fs.PrintDefaults()
 		return exitUsage
+	}
+	if parseErr != nil || fs.NArg() != 0 {
+		return memoryConfigUnavailable(e, op, "invalid_request", *budget)
+	}
+	visited := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	configMode := visited["c"] || !visited["work"]
+	if configMode {
+		for k := range paths {
+			if visited[k] {
+				return memoryConfigUnavailable(e, op, "invalid_config_selection", *budget)
+			}
+		}
+	} else if *paths["work"] == "" || visited["standard-routes"] {
+		return memoryConfigUnavailable(e, op, "invalid_request", *budget)
+	}
+	if configMode && (*budget < 1 || *budget > memoryMax || (*source != "" && !filepath.IsAbs(*source)) || (op == "brief" && !*private)) {
+		return memoryConfigUnavailable(e, op, "invalid_request", *budget)
+	}
+	if configMode {
+		if !memoryPlatformSupported(deps.platform) {
+			return memoryConfigUnavailable(e, op, "unsupported_platform", *budget)
+		}
+		path, err := configPath(fs, *cfgPath)
+		if err != nil || (visited["standard-routes"] && *standard == "") {
+			return memoryConfigUnavailable(e, op, "invalid_config_selection", *budget)
+		}
+		return inspectMemoryConfig(e, op, path, *standard, *source, *private, *budget, deps)
 	}
 	if *budget < 1 || *budget > memoryMax || (*source != "" && !filepath.IsAbs(*source)) {
 		return memoryUnavailable(e, op)
 	}
-	if !memoryPlatformSupported(runtime.GOOS) {
+	if !memoryPlatformSupported(deps.platform) {
 		return memoryUnavailable(e, op)
 	}
 	if *paths["work"] == "" || (*paths["prior"] != "" && *paths["capture"] == "") || (op == "brief" && !*private) {
@@ -89,7 +125,7 @@ func memoryCommand(e env, args []string) int {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	content, err := memoryBridge(ctx, *source, op, argv, *budget, 15*time.Second)
+	content, err := deps.bridge(ctx, *source, op, argv, *budget, 15*time.Second)
 	if err != nil {
 		return memoryUnavailable(e, op)
 	}

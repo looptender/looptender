@@ -52,6 +52,9 @@ def inspect_inputs(args):
     selected = {k: work.read_file(path, limit) for k, (path, limit) in paths.items() if path}
     require(sum(map(len, selected.values())) <= projection.INPUT_LIMIT, 'aggregate_input_bound')
     current, raw, report = work.inspect(args.work, args.context, args.assignments, args.previous)
+    expected = getattr(args, 'expect_work_id', None)
+    require(expected is None or (work.valid_id(expected) and current['id'] == expected),
+            'expected_work_identity')
     require(raw == selected['work'], 'snapshot_changed')
     projected = None
     if args.capture:
@@ -150,6 +153,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('operation', choices=('inspect', 'brief'))
     p.add_argument('--work', required=True)
+    p.add_argument('--expect-work-id', default=None)
     for field in ('previous', 'context', 'assignments', 'capture', 'prior'):
         p.add_argument('--' + field)
     p.add_argument('--private', action='store_true')

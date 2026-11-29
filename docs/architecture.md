@@ -130,7 +130,13 @@ verification, Python execution or WORK reads. Cleanup of the exact owned tree
 precedes forwarding any result; replaced or unknown identities refuse without
 recursive removal. See [memory packaging limits](project-work.md#native-memory-preview-inspection-and-brief-source-only).
 Packaging preserves binary-only relocation/replacement ownership and adds no
-installer, service, schema, schedule, memory binding or automatic semantic writer.
+installer, service, schedule or automatic semantic writer. The optional
+`config.Memory` resource binding is pure shape/validation/resolution in the config
+package. Selected-config inspect/brief alone opt into strict `LoadCaptured`, pin
+one original spelling and bracket canonical execution with bounded recapture of
+all source identities and the resolved binding. Expected WORK identity is checked
+inside the existing Python acquisition, not a parallel Go parser. No config
+writer, runtime consumer or all-loop enrollment follows from this reader.
 
 ## A tick, end to end
 
