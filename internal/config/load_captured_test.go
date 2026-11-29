@@ -331,7 +331,55 @@ func TestCapturedConfigInvalidRequiredSources(t *testing.T) {
 	}
 }
 
+// capturedStandardList keeps the shared route fixture intact except for its
+// account path, which must be absolute on the host running the capture tests.
+func capturedStandardList(t *testing.T) string {
+	t.Helper()
+	accountDir := filepath.Join(t.TempDir(), "fictional account # é")
+	if !filepath.IsAbs(accountDir) {
+		t.Fatal("fixture account path is not native absolute")
+	}
+	// A JSON string is a YAML double-quoted scalar, including Windows backslashes.
+	quoted, err := json.Marshal(accountDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const old = "account_dir: /fictional/accounts/second"
+	if strings.Count(standardList, old) != 1 {
+		t.Fatal("shared route fixture account field changed")
+	}
+	raw := strings.Replace(standardList, old, "account_dir: "+string(quoted), 1)
+	routes, err := ParseRoutes([]byte(raw))
+	if err != nil {
+		t.Fatalf("native standard route fixture is invalid: %v", err)
+	}
+	if routes.Routes[2].AccountDir != accountDir {
+		t.Fatal("fixture account path did not round-trip through YAML")
+	}
+	return raw
+}
+
+func TestCapturedConfigStandardFixturePreservesRoutes(t *testing.T) {
+	raw := capturedStandardList(t)
+	routes, err := ParseRoutes([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	accountDir := routes.Routes[2].AccountDir
+	if !filepath.IsAbs(accountDir) || filepath.Base(accountDir) != "fictional account # é" {
+		t.Fatal("fixture lost native temporary account path")
+	}
+	quoted, err := json.Marshal(accountDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Replace(raw, "account_dir: "+string(quoted), "account_dir: /fictional/accounts/second", 1) != standardList {
+		t.Fatal("fixture changed route contents beyond the account path")
+	}
+}
+
 func TestCapturedConfigAcquisitionContract(t *testing.T) {
+	routeBytes := capturedStandardList(t)
 	path := filepath.Join(t.TempDir(), "not-on-disk.yaml")
 	got, err := loadCaptured(path, CaptureOptions{MaxBytes: 1}, func(SourceKind, string, int64) ([]byte, error) { return []byte(valid), nil })
 	if !errors.Is(err, ErrCaptureUnavailable) || got.Config != nil || got.Sources[0].Problem != "too_large" {
@@ -343,19 +391,20 @@ func TestCapturedConfigAcquisitionContract(t *testing.T) {
 		if k == SourceConfig {
 			return []byte("version: 1\nloop:\n  name: example-loop\n  state_dir: state\n  prompt: Continue.\n" + bbLoop), nil
 		}
-		return []byte(standardList), nil
+		return []byte(routeBytes), nil
 	})
 	if err != nil || !got.Complete || got.Config.RouteList.Unreadable || calls != 2 {
 		t.Fatal("standard bytes reread or not accepted", err, calls)
 	}
-	if got.Sources[1].SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(standardList))) {
+	if got.Sources[1].SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(routeBytes))) {
 		t.Fatal("standard digest not bound")
 	}
 }
 
 func TestCapturedConfigRouteSymlink(t *testing.T) {
+	routeBytes := capturedStandardList(t)
 	path := loopFile(t, bbLoop)
-	routes := writeRoutes(t, standardList)
+	routes := writeRoutes(t, routeBytes)
 	link := filepath.Join(filepath.Dir(routes), "linked.yaml")
 	if err := os.Symlink(routes, link); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
