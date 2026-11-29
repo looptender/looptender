@@ -666,3 +666,104 @@ adoption, actual coordinator invocation/continuation and measured context-cost
 improvement are distinct evidence. Windows is explicitly unsupported. The helper
 cannot enforce invocation, validate arbitrary acceptance semantics, discover
 forgotten prose tasks, or prevent two unrelated coordinators claiming shared work.
+
+## Native memory preview, inspection and brief (source-only)
+
+Unreleased source adds three manual commands. They use the standalone canonical
+WORK/checkpoint/coverage modules and the existing offline projection. BB is
+optional. These commands are a dependency toward housekeeping for **every
+configured loop**, including existing loops through normal setup/upgrade; they
+do not provide that deployment, enroll loops, or own periodic checks.
+
+A built source executable requires an **explicit trusted source checkout** and
+Python 3.9+ on macOS/Linux. The executable does not bundle Python or this package.
+`--source-root` is an executable trust boundary: it runs that checkout's fixed
+`tools/continuity/memory.py` with the locally selected `python3`, isolated import
+settings and bytecode disabled. Choose source and interpreter you trust. There is
+no implicit project-directory discovery or shell expansion. Windows refuses;
+compilation alone cannot establish platform support.
+
+```sh
+looptender memory setup --all --preview --json --source-root /private/example/looptender-source --directory /private/example/registry --config /private/example/loop.yaml --private
+looptender memory inspect --source-root /private/example/looptender-source --work /private/example/WORK.md
+looptender memory brief --source-root /private/example/looptender-source --work /private/example/WORK.md --previous /private/example/HANDOFF.md --private
+```
+
+`setup` requires `--all --preview --json`. Here `--all` accounts for **all selected
+references**, not all loops on a device. Without `--directory` or a registry
+environment override, both current and legacy registry locations are included,
+even when absent or unavailable. Default discovery locations are optional and
+label absence separately from a missing explicitly required registry source;
+neither establishes a global denominator. A conflicting registry environment selection
+stays unavailable. Repeat `--config` to include explicit absolute unregistered
+config references. Every reference retains its source, registration ID when
+present, declared loop, config identity and registered runtime identity. Duplicate
+config references remain separate and are labeled; aliases are not exhaustively
+resolved. `--private` includes their paths. Digests are identities, not a privacy
+or authority proof.
+
+The registry is optional and bounded; a successfully read registry is only a set
+of explicit references. Ordinary registry addition is adapter-neutral; the
+separate runtime-binding publication/reconciliation path is BB-specific. Neither
+path establishes the universe of configured loops. Missing/invalid inventory has
+a null entry count, distinct from a valid empty registry. Unknown global coverage
+and the configured-loop denominator stay unavailable/null. No disabled, stopped,
+paused, completed or archived loop is filtered out: runtime controls are not read
+at all. Base config bytes are privately read with bounds and parsed without
+loading external prompts, fallbacks or providers. A parsed base config does not
+verify those dependencies, the runtime, or the loop's current authority.
+
+Per-reference `configured` and `verified` are false; `degraded` and `unavailable`
+are true because this slice has no persisted memory binding or verified recurring
+execution. Reasons distinguish missing config, identity mismatches, repeated
+references and uninspected dependencies. Setup prints a complete preview with
+`cannot_assess` and exits nonzero. It never prints a healthy empty prefix. It
+reports periodic ownership as unknown and future configuration ownership as
+normal Looptender setup/upgrade; no current external schedule is inspected,
+adopted, duplicated or disabled.
+
+`inspect` returns minimized canonical findings by default. `--private` includes
+all supplied records and exact IDs. `brief` requires `--private` and freshly
+inspects the same inputs before rendering every current structured item and every
+item removed since the selected checkpoint, with full fields, source declarations,
+canonical findings and missing evidence. Stable ordering and escaped JSON records
+are checked for exact field/ID equality, including a round trip of displayed
+records. Same-count substitution and revision-only changes cannot establish
+coverage or settle a finding. This is lossless representation of **supplied
+declarations**, not proof of semantic completeness or authentic authority; the
+brief may be larger than the original. It does not summarize or interpret prose.
+
+Both accept optional absolute `--previous`, `--context`, `--assignments`,
+`--capture` and `--prior` inputs. `--prior` requires `--capture`. A supplied capture
+uses the unchanged offline projection and preserves its holds, active waits,
+unknown outcomes and compatible history bounds. No capture is fabricated; absent
+runtime coverage stays unavailable. The projection's conditional readiness is
+unattested diagnostic evidence and grants no continuation authority. A stale
+Completed declaration and unresolved work remain separate from permission to
+clear a runtime hold or quarantine.
+
+Complete display output defaults to 256 KiB, adjustable with `--max-bytes` up to
+1 MiB. Overflow refuses the whole output without dropping records. Inputs retain
+the canonical private-file and byte limits. Config preview reads are bounded to
+1 MiB per file and 12 MiB aggregate with a ten-second inspection budget; remaining
+references stay present as unavailable. The child has a fifteen-second deadline,
+a bounded stdout/stderr transport and no retry. Nonzero exit, timeout, missing or
+invalid completion, changed source bytes or transport overflow produces only an
+unavailable result. The trusted Python layer validates canonical reports; Go
+checks the complete transport, safety fields, content digest and display shape.
+A successful inspection exit means a diagnostic was produced, never that work is
+complete, dispatch is allowed, or installed housekeeping is healthy.
+
+Reads bracket selected bytes to detect cooperative changes; they are not atomic
+snapshots, hostile-writer isolation or multi-device fencing. Rescans recover only
+retained state, not uncaptured transient events. Heartbeat absence establishes no
+cause. Human abandonment cannot settle an unknown execution or release its replay
+fence. No command writes WORK, checkpoints, bindings, controls or schedules.
+
+Deployment still requires reviewed package/interpreter distribution, compatible
+config bindings through normal setup and existing-loop upgrade, complete
+configured-loop accounting across adapters, generated/custom/inline guidance
+paths, supported exact-job external-schedule cutover, passive production evidence,
+and recurring execution and agent-consumption acceptance. An older executable
+rejecting a newer config schema is not a safe rollback path. These source-only
+commands leave those obligations open.
