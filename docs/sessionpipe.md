@@ -140,6 +140,15 @@ lines of the one configured session and, of those, only these:
   observation. Zero, sequence gaps and the maximum safe integer remain valid;
   repeated/lower sequences are ignored. This validates new input, not an
   audit or repair of reader state saved by an older binary.
+- **Bounded attention tracking (unreleased).** The reader retains at most 16
+  attention ID digests. If another unresolved attention displaces one, it keeps
+  a persisted overflow flag: clearing individual IDs can no longer prove that
+  every question was resolved. While fresh, the session remains waiting on a
+  person until a newer session start, turn start/end, or session end/forgotten
+  event resets attention. Silence still becomes unknown. Reader schema 3
+  rebuilds older cursors from the retained events file; events already removed
+  from that file cannot be recovered. Older binaries do not preserve this
+  overflow protection, so downgrade loses the guarantee.
 - **Tier 0 only.** Every line must say tier 0 and protocol 1. One that does not
   makes the whole file unreadable for this loop until it is replaced: a higher
   tier carries words and paths. A line over 64 KiB or that is not JSON is

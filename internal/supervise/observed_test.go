@@ -236,7 +236,7 @@ func TestRefusedWakeIsTriedOncePerInterval(t *testing.T) {
 		}
 	}
 	// The session's next turn ends the hold at once.
-	b, _ := json.Marshal(map[string]any{"version": 2, "lastTurnAt": now.Add(time.Minute)})
+	b, _ := json.Marshal(map[string]any{"version": 3, "lastTurnAt": now.Add(time.Minute)})
 	if err := os.WriteFile(filepath.Join(target, "sessionpipe-read.json"), b, 0o600); err != nil {
 		t.Fatal(err)
 	}

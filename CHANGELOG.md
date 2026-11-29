@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Sessionpipe observation no longer reports idle after overflowing its 16 attention ID slots and clearing only the retained IDs. A bounded persisted flag keeps fresh input waiting until an existing session/turn lifecycle reset; stale input remains unknown. Reader schema 3 rebuilds older cursors from retained events. Older binaries do not preserve this protection.
+
 ## 0.3.0 (2026-11-26)
 
 - Panel and macOS menu bar: added reviewed Archive and Unarchive controls on loops without deleting files on disk.

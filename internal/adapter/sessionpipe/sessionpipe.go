@@ -146,12 +146,16 @@ type readState struct {
 	// Attention and TurnID are tokens (idToken) of the protocol's ids, never
 	// the ids a writer chose.
 	Attention []string `json:"attention,omitempty"`
-	TurnID    string   `json:"turnId,omitempty"`
+	// Overflow means an unresolved ID was evicted. Individual clears cannot
+	// prove all input resolved; retain waiting until a lifecycle reset.
+	AttentionOverflow bool   `json:"attentionOverflow,omitempty"`
+	TurnID            string `json:"turnId,omitempty"`
 	// Skipped counts lines that were not valid JSON or too long.
 	Skipped int `json:"skipped,omitempty"`
 }
 
-const readStateVersion = 2
+// Rebuild older cursors: they may have silently discarded open attentions.
+const readStateVersion = 3
 
 func (a *Adapter) statePath() string { return filepath.Join(a.dir, ReadStateFile) }
 
@@ -416,12 +420,14 @@ func (a *Adapter) applyType(e event, s *readState) bool {
 	switch e.Type {
 	case "session.started":
 		s.Phase, s.Background, s.Attention, s.TurnID = "idle", 0, nil, ""
+		s.AttentionOverflow = false
 	case "session.heartbeat":
 		if s.Phase != "ended" && s.Phase != "error" {
 			s.Phase = "active"
 		}
 	case "turn.started":
 		s.Phase, s.Background, s.Attention, s.TurnID = "active", 0, nil, ""
+		s.AttentionOverflow = false
 		if idWord(d.TurnID) {
 			s.TurnID = idToken(d.TurnID)
 		}
@@ -434,7 +440,7 @@ func (a *Adapter) applyType(e event, s *readState) bool {
 		default:
 			return false
 		}
-		s.Attention, s.Background = nil, 0
+		s.Attention, s.Background, s.AttentionOverflow = nil, 0, false
 		if d.Background != nil && *d.Background > 0 {
 			s.Background = min(*d.Background, 1000)
 		}
@@ -454,6 +460,7 @@ func (a *Adapter) applyType(e event, s *readState) bool {
 				}
 			}
 			if len(s.Attention) >= maxAttentions {
+				s.AttentionOverflow = true
 				s.Attention = s.Attention[1:]
 			}
 			s.Attention = append(s.Attention, tok)
@@ -481,6 +488,7 @@ func (a *Adapter) applyType(e event, s *readState) bool {
 		}
 	case "session.ended", "session.forgotten":
 		s.Phase, s.Attention, s.Background = "ended", nil, 0
+		s.AttentionOverflow = false
 	default:
 		return false
 	}
@@ -501,7 +509,7 @@ func (a *Adapter) observation(s readState, caughtUp bool) decide.Observation {
 	}
 	o.Background = s.Background
 	switch {
-	case len(s.Attention) > 0:
+	case len(s.Attention) > 0 || s.AttentionOverflow:
 		o.State, o.AwaitingInput = decide.Active, true
 	case s.Phase == "active":
 		o.State = decide.Active
