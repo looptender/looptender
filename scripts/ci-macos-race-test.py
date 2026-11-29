@@ -14,10 +14,37 @@ ci_plan = importlib.util.module_from_spec(plan_spec)
 plan_spec.loader.exec_module(ci_plan)
 
 
+def validate_memory_dependency_selection(config_globs, cmd_globs):
+    for source, globs in (
+            ('internal/config/load_captured_test.go', config_globs),
+            ('cmd/looptender/memory_inventory_test.go', cmd_globs)):
+        names = macos_race.TEST_FUNC.findall((macos_race.ROOT / source).read_text())
+        assert names, f'{source} fixture inventory is empty'
+        selected = set(macos_race.collect_tests(macos_race.ROOT, globs))
+        assert set(names) <= selected, f'{source} tests unselected'
+
+
 class MacOSRaceTests(unittest.TestCase):
     def test_current_tree_is_covered(self):
         count = macos_race.verify_coverage()
         self.assertGreater(count, 100)
+
+    def test_memory_dependency_selection(self):
+        validate_memory_dependency_selection(
+            macos_race.UNIX_TEST_GLOBS['./internal/config'], macos_race.CMD_TEST_GLOBS)
+
+    def test_memory_dependency_selection_requires_each_source(self):
+        config_globs = macos_race.UNIX_TEST_GLOBS['./internal/config']
+        cmd_globs = macos_race.CMD_TEST_GLOBS
+        for source, patterns in (
+                ('internal/config/load_captured_test.go', config_globs),
+                ('cmd/looptender/memory_inventory_test.go', cmd_globs)):
+            self.assertIn(source, patterns)
+            omitted = tuple(p for p in patterns if p != source)
+            with self.subTest(source=source), self.assertRaises(AssertionError):
+                validate_memory_dependency_selection(
+                    omitted if patterns is config_globs else config_globs,
+                    omitted if patterns is cmd_globs else cmd_globs)
 
     def test_all_macos_race_packages_are_in_ci_plan(self):
         covered = set(macos_race.PLATFORM_PACKAGES) | set(macos_race.UNIX_TEST_GLOBS)

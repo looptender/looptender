@@ -226,6 +226,9 @@ jobs:
       - name: Verify bounded prompts and policy evidence on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -race -v ./internal/config ./internal/prompt ./internal/supervise ./cmd/looptender -run '^TestPrompt' -count=1 -timeout=3m
+      - name: Verify captured configuration and inventory on Windows
+        if: steps.scope.outputs.scope != 'docs'
+        run: python scripts/ci-go-test-ran.py go test -race -v ./internal/config ./cmd/looptender -run '^(TestCapturedConfig|TestMemoryInventory)' -count=1 -timeout=2m
       - name: Verify goal-aware setup on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -v ./cmd/looptender -run '^TestInitGoal' -count=1

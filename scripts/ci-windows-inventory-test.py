@@ -30,6 +30,16 @@ def validate_task_file_selection(workflow):
     assert not inv.uncovered(tests, commands), 'task-file admission/preservation tests unselected'
 
 
+def validate_memory_dependency_selection(workflow):
+    commands = inv.steps(workflow)
+    for package, source in [('internal/config', 'load_captured_test.go'),
+                            ('cmd/looptender', 'memory_inventory_test.go')]:
+        names = inv.TEST_FUNC.findall((inv.ROOT / package / source).read_text())
+        assert names, f'{source} fixture inventory is empty'
+        tests = [('./' + package, name, source) for name in names]
+        assert not inv.uncovered(tests, commands), f'{source} tests unselected'
+
+
 class InventoryTests(unittest.TestCase):
     def test_build_constraints_and_file_suffixes(self):
         only = lambda name, text: inv.windows_only(Path(name), text)
@@ -87,6 +97,21 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(inv.uncovered(tests, inv.steps(workflow)), [])
         removed = workflow.replace("-run '^TestPrompt'", "-run '^TestWindows'")
         self.assertTrue(inv.uncovered(tests, inv.steps(removed)))
+
+    def test_memory_dependency_selection(self):
+        validate_memory_dependency_selection(inv.WORKFLOW.read_text())
+
+    def test_memory_dependency_selection_requires_each_package_and_pattern(self):
+        workflow = inv.WORKFLOW.read_text()
+        command = "./internal/config ./cmd/looptender -run '^(TestCapturedConfig|TestMemoryInventory)'"
+        self.assertIn(command, workflow)
+        for replacement in (
+                "./cmd/looptender -run '^(TestCapturedConfig|TestMemoryInventory)'",
+                "./internal/config -run '^(TestCapturedConfig|TestMemoryInventory)'",
+                "./internal/config ./cmd/looptender -run '^TestMemoryInventory'",
+                "./internal/config ./cmd/looptender -run '^TestCapturedConfig'"):
+            with self.subTest(replacement=replacement), self.assertRaises(AssertionError):
+                validate_memory_dependency_selection(workflow.replace(command, replacement))
 
     def test_script_exits_nonzero_and_names_the_test_when_one_is_unselected(self):
         with tempfile.TemporaryDirectory() as temp:
