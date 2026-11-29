@@ -48,6 +48,13 @@ generated bootstrap and archive together when copying the skill. BB delegation
 and journal operations remain separate adapter modules and are never imported
 by the inspection path.
 
+In an embedding Python process, preloaded `continuity` modules and package
+search paths must belong to that same archive. A standalone source package or
+another archive already loaded in the process also refuses with
+`continuity_core_unavailable`, even if its source matches. Existing modules are
+not replaced or cleared; use separate processes for the standalone and skill
+import interfaces. Repeated imports from the same archive remain supported.
+
 ## Continuity observation foundation
 
 Unreleased BB plugin source explicitly enrolls an existing private register for
@@ -505,6 +512,8 @@ standalone source, host archive and an isolated skill copy. They retain a native
 version-1 checkpoint, exercise byte boundaries and unavailable inputs, and trap
 network, subprocess, BB command imports and writes during inspection. Generated
 dependency/output drift and missing/corrupt skill archives are refusal cases.
+Import-cache fixtures also check foreign source/archive refusals, unchanged
+caller module state, and exact report parity after repeated same-archive imports.
 
 The existing plugin coordinator test wrapper also discovers these tests in CI.
 Native macOS fixture execution, Linux CI execution, released packaging, installed

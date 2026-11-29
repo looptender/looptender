@@ -52,6 +52,50 @@ assert 'coordinator' not in sys.modules and 'coordinator_state' not in sys.modul
 raise SystemExit(code)
 '''
 
+# Keep the same operation/import traps active while exercising import caches.
+PRELOAD_RUNNER = TRAP_RUNNER.split('entry = sys.argv[1]')[0] + r'''
+import importlib
+from pathlib import Path
+source, skill, work, target, mode = sys.argv[1:]
+sys.path.insert(0, source)
+if mode == 'path_order':
+    # A previously listed archive must still win over an earlier source path.
+    sys.path.append(str(Path(skill) / 'continuity-core.zip'))
+else:
+    preloaded = importlib.import_module(target)
+if mode == 'module_path':
+    preloaded.__path__ = [str(Path(work).parent)]
+elif mode == 'spec_path':
+    preloaded.__spec__.submodule_search_locations = [str(Path(work).parent)]
+sys.path.insert(0, skill)
+import _continuity
+before = {key: value for key, value in sys.modules.items()
+          if key == 'continuity' or key.startswith('continuity.')}
+paths = list(sys.path)
+try:
+    legacy = importlib.import_module('project_work')
+except SystemExit as error:
+    after = {key: value for key, value in sys.modules.items()
+             if key == 'continuity' or key.startswith('continuity.')}
+    assert before.keys() == after.keys()
+    assert all(after[key] is value for key, value in before.items())
+    assert sys.path == paths
+    assert not violations, violations
+    raise
+assert mode in {'same_archive', 'path_order'}, 'foreign preload was accepted'
+assert legacy is _continuity.load('project_work')
+assert legacy is importlib.import_module('project_work')
+coverage = importlib.import_module('coordinator_coverage')
+assert coverage is _continuity.load('coordinator_coverage')
+assert legacy.Refused is coverage.Refused
+assert all(sys.modules[key] is value for key, value in before.items())
+assert legacy.WORK_LIMIT == 256 * 1024
+code = legacy.main(['check', '--work', work, '--private'])
+assert not violations, violations
+assert 'coordinator' not in sys.modules and 'coordinator_state' not in sys.modules
+raise SystemExit(code)
+'''
+
 
 @unittest.skipUnless(sys.platform in {'darwin', 'linux'}, 'Darwin/Linux only')
 class ExtractionTests(unittest.TestCase):
@@ -294,6 +338,71 @@ class ExtractionTests(unittest.TestCase):
                 self.assertIn('continuity_helper_source_drift', result.stderr)
                 self.assertEqual(path.read_bytes(), original + b'\n# fictional drift\n')
                 path.write_bytes(original)
+
+    def preload(self, source, target, mode):
+        result = subprocess.run(
+            [sys.executable, '-I', '-B', '-c', PRELOAD_RUNNER, str(source),
+             str(self.skill), str(self.path), target, mode],
+            cwd=self.root, env=self.env, capture_output=True, text=True, timeout=8)
+        self.assertEqual(result.stderr, '', result.stderr)
+        return result.returncode, json.loads(result.stdout)
+
+    def assert_unavailable(self, output):
+        self.assertEqual(output, (1, {
+            'version': 1, 'verdict': 'cannot_assess', 'objectiveComplete': False,
+            'reason': 'continuity_core_unavailable', 'autoAction': 'none',
+        }))
+
+    def test_foreign_source_preloads_refuse_without_changing_module_state(self):
+        source = self.source / 'core/project_work.py'
+        original = source.read_text()
+        archive = self.skill / 'continuity-core.zip'
+        packaged = archive.read_bytes()
+        for drifted in (False, True):
+            if drifted:
+                changed, count = re.subn(r'^WORK_LIMIT = .*$', 'WORK_LIMIT = 64',
+                                        original, flags=re.MULTILINE)
+                self.assertEqual(count, 1)
+                source.write_text(changed)
+            for target in ('continuity', 'continuity.core',
+                           'continuity.core.project_work', 'continuity.core.files'):
+                with self.subTest(drifted=drifted, target=target):
+                    self.assert_unavailable(self.preload(self.source.parent, target, 'foreign'))
+        self.assertEqual(archive.read_bytes(), packaged)
+        source.write_text(original)
+        # The same valid WORK still produces the complete archive report in a
+        # fresh process, rather than the drifted source's input_bound result.
+        _, report = self.parity('--private')
+        self.assertEqual(report['verdict'], 'reconciliation_required')
+        self.assertEqual(len(report['items']), 3)
+
+    def test_same_archive_preloads_and_repeated_imports_keep_exact_behavior(self):
+        clean = self.run_entry(self.skill / 'project_work.py', ['check'],
+                               ['--work', self.path, '--private'])
+        expected = clean.returncode, json.loads(clean.stdout)
+        self.assertEqual(expected[1]['verdict'], 'reconciliation_required')
+        self.assertEqual(len(expected[1]['items']), 3)
+        for target in ('continuity', 'continuity.core',
+                       'continuity.core.project_work', 'continuity.core.files'):
+            with self.subTest(target=target):
+                self.assertEqual(self.preload(self.skill / 'continuity-core.zip',
+                                             target, 'same_archive'), expected)
+        source = self.source / 'core/project_work.py'
+        source.write_text(re.sub(r'^WORK_LIMIT = .*$', 'WORK_LIMIT = 64',
+                                 source.read_text(), flags=re.MULTILINE))
+        self.assertEqual(self.preload(self.source.parent, 'continuity', 'path_order'), expected)
+
+    def test_foreign_archive_and_package_search_paths_refuse(self):
+        archive = self.skill / 'continuity-core.zip'
+        other = self.root / 'other-core.zip'
+        self.save(other, archive.read_bytes())
+        for target in ('continuity', 'continuity.core', 'continuity.core.project_work'):
+            with self.subTest(target=target):
+                self.assert_unavailable(self.preload(other, target, 'foreign'))
+        for target in ('continuity', 'continuity.core'):
+            for mode in ('module_path', 'spec_path'):
+                with self.subTest(target=target, mode=mode):
+                    self.assert_unavailable(self.preload(archive, target, mode))
 
     def test_bb_adapter_preserves_its_own_file_hash_deadline(self):
         # Importing the optional adapter here is explicit; inspection subprocesses

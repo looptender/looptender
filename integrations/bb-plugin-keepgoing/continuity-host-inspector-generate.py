@@ -71,10 +71,30 @@ import importlib
 import json
 from pathlib import Path
 import sys
+from zipimport import zipimporter
 
 ARCHIVE = Path(__file__).with_name("continuity-core.zip")
 SHA256 = "''' + hashlib.sha256(raw).hexdigest() + '''"
 SIZE = ''' + str(len(raw)) + '''
+MODULES = ''' + repr({name.removesuffix('/__init__.py').removesuffix('.py').replace('/', '.'): name for name in NAMES}) + '''
+
+
+def from_archive(name, module, location):
+    member = MODULES.get(name)
+    if member is None:
+        return False
+    origin = str(Path(location) / member)
+    spec = getattr(module, "__spec__", None)
+    loader = getattr(module, "__loader__", None)
+    if (getattr(module, "__file__", None) != origin
+            or getattr(spec, "origin", None) != origin
+            or getattr(spec, "loader", None) is not loader
+            or not isinstance(loader, zipimporter)
+            or str(Path(loader.archive).resolve()) != location):
+        return False
+    search = [str(Path(origin).parent)] if member.endswith("/__init__.py") else None
+    return (getattr(module, "__path__", None) == search
+            and getattr(spec, "submodule_search_locations", None) == search)
 
 
 def load(name):
@@ -83,12 +103,18 @@ def load(name):
             raw = stream.read(SIZE + 1)
         if len(raw) != SIZE or hashlib.sha256(raw).hexdigest() != SHA256:
             raise ValueError("archive mismatch")
+        location = str(ARCHIVE.resolve())
+        # Import caches and package search paths win over sys.path. Refuse
+        # foreign state without clearing/replacing caller-owned modules.
+        for loaded, module in tuple(sys.modules.items()):
+            if loaded == "continuity" or loaded.startswith("continuity."):
+                if not from_archive(loaded, module, location):
+                    raise ValueError("foreign continuity module")
     except (OSError, ValueError):
         print(json.dumps({"version": 1, "verdict": "cannot_assess", "objectiveComplete": False,
                           "reason": "continuity_core_unavailable", "autoAction": "none"}))
         raise SystemExit(1) from None
-    location = str(ARCHIVE)
-    if location not in sys.path:
+    if not sys.path or sys.path[0] != location:
         sys.path.insert(0, location)
     return importlib.import_module("continuity.core." + name)
 ''').encode()
