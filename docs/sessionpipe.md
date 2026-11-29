@@ -140,6 +140,42 @@ lines of the one configured session and, of those, only these:
   observation. Zero, sequence gaps and the maximum safe integer remain valid;
   repeated/lower sequences are ignored. This validates new input, not an
   audit or repair of reader state saved by an older binary.
+- **Bounded attention and continuity (unreleased).** The reader retains at most
+  16 attention ID digests. Evicting an unresolved ID, replacing/truncating a file
+  after observed history, or migrating an older cursor sets a persisted uncertainty
+  latch. Observation then remains **Unknown**, including after heartbeat, all
+  lifecycle events, matching-ID clears, or larger sequences. It never reports
+  idle or gone from that uncertain state. Known summary/fence data can remain
+  internally recorded, but cannot establish settlement. No incoming event or
+  supported in-band recovery clears this latch.
+- **Reader compatibility.** Schema 4 associates state with the configured harness
+  and session using a bounded digest of an unambiguous encoding. This is identity
+  association, not authentication or sender/epoch identification. A different bound
+  target does not inherit the old summary or fence. Unbound schema 2 and the private
+  schema 3 preview discard unproven phase, attention IDs and turn time; any retained
+  sequence is only a conservative migration barrier. Migration stays unknown even
+  with complete parseable retained history. Malformed/unrecognized state fails
+  unknown without rewriting it. Older binaries lose this protection; returning
+  from their cursors sets uncertainty again. State deletion, arbitrary rollback
+  and hostile mutation are not covered. Do not delete state or change identities
+  as recovery: a supported continuity/recovery contract remains future work.
+- **Ordering limitation.** Sessionpipe sequences are monotonic per sender, not
+  globally per session. The file sink does not establish sender exclusivity and
+  this adapter has no sender/epoch binding. Ordinary unlatched observation still
+  has a multi-sender ordering limitation: a foreign higher-numbered lifecycle
+  event can clear attention, or a lower-numbered valid event can be suppressed.
+  The uncertainty latch prevents the specific overflow/migration/rotation false-idle
+  paths; it does not establish general protocol safety or source-authenticated
+  attention resolution.
+- **Wake spacing.** Supervision, status and doctor use the configured target's
+  bound reader record for early spacing release after a refused/failed/unknown
+  wake. Only a valid, fully consumed, fresh, non-uncertain idle record with a
+  strictly later, nonfuture turn timestamp qualifies. Missing, legacy, foreign,
+  stale or otherwise unavailable evidence retains the existing interval; its
+  ordinary expiry does not clear uncertainty or authorize a wake. These checks
+  read saved records only and do not reobserve events or send commands. Identity
+  association does not authenticate the sender or the directory-scoped ask's
+  historical identity; the ordinary multi-sender limitation still applies.
 - **Tier 0 only.** Every line must say tier 0 and protocol 1. One that does not
   makes the whole file unreadable for this loop until it is replaced: a higher
   tier carries words and paths. A line over 64 KiB or that is not JSON is
