@@ -96,6 +96,64 @@ assert 'coordinator' not in sys.modules and 'coordinator_state' not in sys.modul
 raise SystemExit(code)
 '''
 
+# Adapter imports are explicit in this matrix; command/network/write traps
+# remain active. Ordinary inspection retains the stricter import trap above.
+BOOTSTRAP_RUNNER = TRAP_RUNNER.split('entry = sys.argv[1]')[0].replace(
+    "forbidden |= args[0] in {'coordinator', 'coordinator_state'}", 'forbidden |= False').replace(
+    'sys.addaudithook(audit)', '') + r'''
+import importlib, types
+from pathlib import Path
+source, skill, work, target, entry, mode = sys.argv[1:]
+sys.path.insert(0, source)
+if target != 'none':
+    importlib.import_module(target)
+if mode == 'missing_after_preload':
+    (Path(skill) / 'continuity-core.zip').unlink()
+elif mode == 'corrupt_after_preload':
+    (Path(skill) / 'continuity-core.zip').write_bytes(b'fictional corrupt archive')
+sys.addaudithook(audit)
+sentinel = types.ModuleType('_fictional_caller_state')
+sentinel.value = object()
+sys.modules[sentinel.__name__] = sentinel
+names = {'_continuity', 'project_work', 'coordinator_coverage', 'coordinator',
+         'coordinator_state', 'compact', sentinel.__name__}
+def selected():
+    return {k: v for k, v in sys.modules.items()
+            if k in names or k == 'continuity' or k.startswith('continuity.')}
+before = selected()
+contents = {k: dict(vars(v)) for k, v in before.items()}
+paths = list(sys.path)
+try:
+    namespace = runpy.run_path(str(Path(skill) / (entry + '.py')), run_name='example_entry')
+except SystemExit:
+    after = selected()
+    assert before.keys() == after.keys()
+    assert all(after[k] is v and vars(v) == contents[k] for k, v in before.items())
+    assert paths == sys.path
+    assert not violations, violations
+    raise
+assert mode == 'positive', 'foreign compatibility chain was accepted'
+canonical = namespace['load']('project_work')
+for _ in range(3):
+    repeated = runpy.run_path(str(Path(skill) / (entry + '.py')), run_name='example_entry')
+    assert repeated['load']('project_work') is canonical
+if entry in {'project_work', 'coordinator_coverage'}:
+    assert namespace['_impl'].Refused is canonical.Refused
+else:
+    assert namespace['Refused'] is canonical.Refused
+    namespace['require'](True, 'fictional_assertion')
+    assert namespace['private_read'](work) == Path(work).read_bytes()
+    if entry in {'coordinator', 'compact'}:
+        assert namespace['file_hash'](work)[0] == canonical.sha(Path(work).read_bytes())
+assert all(sys.modules[k] is v for k, v in before.items())
+code = canonical.main(['check', '--work', work, '--private'])
+assert not violations, violations
+raise SystemExit(code)
+'''
+
+COMPATIBILITY_ENTRIES = ('project_work', 'coordinator_coverage', 'coordinator',
+                         'coordinator_state', 'compact')
+
 
 @unittest.skipUnless(sys.platform in {'darwin', 'linux'}, 'Darwin/Linux only')
 class ExtractionTests(unittest.TestCase):
@@ -403,6 +461,94 @@ class ExtractionTests(unittest.TestCase):
             for mode in ('module_path', 'spec_path'):
                 with self.subTest(target=target, mode=mode):
                     self.assert_unavailable(self.preload(archive, target, mode))
+
+    def bootstrap_entry(self, source, target, entry, mode):
+        result = subprocess.run(
+            [sys.executable, '-I', '-B', '-c', BOOTSTRAP_RUNNER, str(source),
+             str(self.skill), str(self.path), target, entry, mode],
+            cwd=self.root, env=self.env, capture_output=True, text=True, timeout=8)
+        self.assertEqual(result.stderr, '', result.stderr)
+        return result.returncode, json.loads(result.stdout)
+
+    def test_two_directory_bootstrap_and_adapter_caches_refuse(self):
+        other = self.root / 'other-skill/scripts'
+        shutil.copytree(self.skill, other)
+        archive = self.skill / 'continuity-core.zip'
+        original = archive.read_bytes()
+        for state in ('valid', 'missing', 'corrupt'):
+            if state == 'missing': archive.unlink()
+            elif state == 'corrupt': archive.write_bytes(b'fictional corrupt archive')
+            for entry in COMPATIBILITY_ENTRIES:
+                for preload in ('_continuity', *COMPATIBILITY_ENTRIES):
+                    with self.subTest(state=state, entry=entry, preload=preload):
+                        self.assert_unavailable(self.bootstrap_entry(other, preload, entry, 'negative'))
+        archive.write_bytes(original)
+
+    def test_same_directory_bootstrap_adapters_and_path_selection_preserve_behavior(self):
+        clean = self.run_entry(self.skill / 'project_work.py', ['check'],
+                               ['--work', self.path, '--private'])
+        expected = clean.returncode, json.loads(clean.stdout)
+        other = self.root / 'other-skill/scripts'
+        shutil.copytree(self.skill, other)
+        for entry in COMPATIBILITY_ENTRIES:
+            for preload in ('_continuity', *COMPATIBILITY_ENTRIES):
+                with self.subTest(entry=entry, preload=preload):
+                    self.assertEqual(self.bootstrap_entry(self.skill, preload, entry, 'positive'), expected)
+            # A foreign directory first on sys.path must not select its adapters
+            # or bootstrap when the invoked entrypoint belongs to this skill.
+            self.assertEqual(self.bootstrap_entry(other, 'none', entry, 'positive'), expected)
+
+    def test_cached_same_directory_modules_do_not_hide_damaged_packaging(self):
+        archive = self.skill / 'continuity-core.zip'
+        original = archive.read_bytes()
+        for state in ('missing', 'corrupt'):
+            if state == 'missing': archive.unlink()
+            else: archive.write_bytes(b'fictional corrupt archive')
+            # The bootstrap alone loads without reading the ZIP. Each entrypoint
+            # must still validate its own ZIP before using any dependent import.
+            for entry in COMPATIBILITY_ENTRIES:
+                self.assert_unavailable(self.bootstrap_entry(self.skill, '_continuity', entry, 'negative'))
+        archive.write_bytes(original)
+        for entry in COMPATIBILITY_ENTRIES:
+            for mode in ('missing_after_preload', 'corrupt_after_preload'):
+                with self.subTest(entry=entry, mode=mode):
+                    self.assert_unavailable(self.bootstrap_entry(self.skill, 'compact', entry, mode))
+                    archive.write_bytes(original)
+        bootstrap = self.skill / '_continuity.py'
+        for raw in (None, b'fictional invalid python !'):
+            if raw is None: bootstrap.unlink()
+            else: bootstrap.write_bytes(raw)
+            for entry in COMPATIBILITY_ENTRIES:
+                self.assert_unavailable(self.bootstrap_entry(self.skill, 'none', entry, 'negative'))
+
+    def test_distinct_generated_artifact_identities_do_not_mix(self):
+        # Create a second independently valid artifact, solely in the fixture.
+        repo = self.root / 'different-repo'
+        plugin = repo / 'integrations/bb-plugin-keepgoing'
+        target = plugin / 'skills/keepgoing/scripts'
+        shutil.copytree(self.skill, target)
+        shutil.copytree(ROOT / 'tools/continuity', repo / 'tools/continuity')
+        generator = plugin / 'continuity-host-inspector-generate.py'
+        shutil.copyfile(PLUGIN / generator.name, generator)
+        source = repo / 'tools/continuity/core/project_work.py'
+        source.write_text(re.sub(r'^WORK_LIMIT = .*$', 'WORK_LIMIT = 64',
+                                 source.read_text(), flags=re.MULTILINE))
+        subprocess.run([sys.executable, '-I', '-B', str(generator)], env=self.env, check=True)
+        self.assertNotEqual((target / 'continuity-core.zip').read_bytes(),
+                            (self.skill / 'continuity-core.zip').read_bytes())
+        ordinary = self.skill
+        for entry in COMPATIBILITY_ENTRIES:
+            for preload in ('_continuity', 'project_work'):
+                self.assert_unavailable(self.bootstrap_entry(target, preload, entry, 'negative'))
+                self.skill = target
+                self.assert_unavailable(self.bootstrap_entry(ordinary, preload, entry, 'negative'))
+                self.skill = ordinary
+        self.skill = target
+        for entry in COMPATIBILITY_ENTRIES:
+            result = self.bootstrap_entry(target, '_continuity', entry, 'positive')
+            self.assertEqual(result[0], 1)
+            self.assertEqual(result[1]['reason'], 'input_bound')
+        self.skill = ordinary
 
     def test_bb_adapter_preserves_its_own_file_hash_deadline(self):
         # Importing the optional adapter here is explicit; inspection subprocesses

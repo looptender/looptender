@@ -79,6 +79,41 @@ SIZE = ''' + str(len(raw)) + '''
 MODULES = ''' + repr({name.removesuffix('/__init__.py').removesuffix('.py').replace('/', '.'): name for name in NAMES}) + '''
 
 
+def unavailable():
+    print(json.dumps({"version": 1, "verdict": "cannot_assess", "objectiveComplete": False,
+                      "reason": "continuity_core_unavailable", "autoAction": "none"}))
+    raise SystemExit(1) from None
+
+
+def local_module(module, path):
+    return (getattr(module, "__file__", None) == str(path)
+            and getattr(getattr(module, "__spec__", None), "origin", None) == str(path))
+
+
+def bind(entry):
+    directory = Path(entry).resolve().parent
+    if directory != ARCHIVE.resolve().parent:
+        unavailable()
+    # Validate the whole compatibility chain before a cached adapter or alias
+    # can bypass its own entrypoint. Never replace caller-owned modules.
+    for name in ("_continuity", "project_work", "coordinator_coverage",
+                 "coordinator", "coordinator_state", "compact"):
+        if name not in sys.modules:
+            continue
+        module = sys.modules[name]
+        if local_module(module, directory / (name + ".py")):
+            continue
+        if name in {"project_work", "coordinator_coverage"} and from_archive(
+                "continuity.core." + name, module, str(ARCHIVE.resolve())):
+            continue
+        unavailable()
+    # Even cached same-directory adapters must not hide missing/corrupt ZIPs.
+    load("validation")
+    if not sys.path or sys.path[0] != str(directory):
+        sys.path.insert(0, str(directory))
+    return load
+
+
 def from_archive(name, module, location):
     member = MODULES.get(name)
     if member is None:
@@ -111,9 +146,7 @@ def load(name):
                 if not from_archive(loaded, module, location):
                     raise ValueError("foreign continuity module")
     except (OSError, ValueError):
-        print(json.dumps({"version": 1, "verdict": "cannot_assess", "objectiveComplete": False,
-                          "reason": "continuity_core_unavailable", "autoAction": "none"}))
-        raise SystemExit(1) from None
+        unavailable()
     if not sys.path or sys.path[0] != location:
         sys.path.insert(0, location)
     return importlib.import_module("continuity.core." + name)

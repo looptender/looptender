@@ -54,6 +54,12 @@ another archive already loaded in the process also refuses with
 `continuity_core_unavailable`, even if its source matches. Existing modules are
 not replaced or cleared; use separate processes for the standalone and skill
 import interfaces. Repeated imports from the same archive remain supported.
+Each compatibility entrypoint selects its bootstrap by neighboring filename.
+Cached bootstraps, compatibility aliases and coordinator adapters from another
+skill directory refuse before dependent imports, including when the invoked
+skill's archive is missing or corrupt. This also applies to the explicit compact
+adapter's imports; compact workflow behavior is unchanged. A foreign directory
+earlier on Python's search path cannot select that directory's dependencies.
 
 ## Continuity observation foundation
 
