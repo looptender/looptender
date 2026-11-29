@@ -1,0 +1,1 @@
+- BB build-freshness commands now remain complete up to 4,096 UTF-8 bytes. Oversized or malformed commands are omitted with recovery guidance instead of displaying a truncated shell command.
