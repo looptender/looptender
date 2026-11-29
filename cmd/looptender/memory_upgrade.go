@@ -290,7 +290,7 @@ func memoryUpgradeRun(ctx context.Context, r memoryUpgradeRequest, req memoryInv
 	if !allowance.reserve(3 * (config.CaptureMaxBytes + 1)) {
 		return refuse("budget_unavailable")
 	}
-	v.upgradeOutcome = replaceMemoryUpgrade(path, proposed, revalidate, readback, d.files)
+	v.upgradeOutcome = replaceMemoryUpgrade(ctx, path, proposed, revalidate, readback, d.files)
 	return base, v.Write == "replaced_verified"
 }
 

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -133,7 +135,7 @@ func TestMemoryInventoryUpgradeTransactionFailures(t *testing.T) {
 					_ = os.WriteFile(r.Target, []byte("foreign post-publication"), 0600)
 				}
 			}
-			out := replaceMemoryUpgrade(p, proposed, revalidate, readback, ops)
+			out := replaceMemoryUpgrade(context.Background(), p, proposed, revalidate, readback, ops)
 			switch fault {
 			case "short-write", "write-error", "temp-sync", "temp-close", "directory-sync", "parent-close":
 				if !hit {
@@ -159,6 +161,100 @@ func TestMemoryInventoryUpgradeTransactionFailures(t *testing.T) {
 				if string(raw) != string(proposed) {
 					t.Fatal("automatic rollback/cleanup of destination")
 				}
+			}
+		})
+	}
+}
+
+func TestMemoryInventoryUpgradeCancellationAtPublicationBoundary(t *testing.T) {
+	for _, stage := range []string{"before_staging", "before_revalidate", "before_rename", "rename_attempt", "readback"} {
+		t.Run(stage, func(t *testing.T) {
+			r, req, report, d := upgradeFixture(t)
+			preview, ok := upgradeRun(t, r, req, report, d, true, memoryMax)
+			if !ok {
+				t.Fatal(preview.Upgrade)
+			}
+			r.Apply = true
+			r.Expect = preview.Upgrade.Private.Expect
+			original, err := os.ReadFile(r.Target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			originalPath, err := inspectUpgradePath(r.Target, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			hit := false
+			created, renames, removals := 0, 0, 0
+			var owned upgradeIdentity
+			var temp string
+			open, rename, remove := d.files.open, d.files.rename, d.files.remove
+			d.files.open = func(path string, exclusive bool) (*os.File, error) {
+				f, err := open(path, exclusive)
+				if exclusive && err == nil {
+					created++
+					temp = path
+					st, e := f.Stat()
+					owned, e = upgradeIDIf(st, e)
+					if e != nil {
+						t.Fatal(e)
+					}
+				}
+				return f, err
+			}
+			d.files.before = func(at string) {
+				if at == stage {
+					hit = true
+					cancel()
+				}
+			}
+			d.files.rename = func(a, b string) error {
+				renames++
+				if stage == "rename_attempt" {
+					hit = true
+					cancel()
+				}
+				return rename(a, b)
+			}
+			d.files.remove = func(path string) error {
+				removals++
+				st, err := os.Lstat(path)
+				id, err := upgradeIDIf(st, err)
+				if err != nil || path != temp || !upgradeSameObject(owned, id) {
+					t.Fatal("cleanup did not target the invocation-owned temp")
+				}
+				return remove(path)
+			}
+			out, ok := memoryUpgradeRun(ctx, r, req, report, memorySetupEnvelope(&report, req, true, "unavailable", ""), true, memoryMax, d)
+			got, err := os.ReadFile(r.Target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !hit || ok {
+				t.Fatalf("cancellation not exercised/refused: hit=%t ok=%t outcome=%+v", hit, ok, out.Upgrade)
+			}
+			postAttempt := stage == "rename_attempt" || stage == "readback"
+			if postAttempt {
+				if renames != 1 || created != 1 || removals != 0 || bytes.Equal(got, original) || out.Upgrade.Write != "outcome_unknown" || out.Upgrade.Reason != "readback_unavailable" {
+					t.Fatalf("post-attempt cancellation retried/rolled back/reported known: renames=%d created=%d removals=%d outcome=%+v", renames, created, removals, out.Upgrade)
+				}
+			} else {
+				if renames != 0 || !bytes.Equal(got, original) || !originalPath.current(true) || out.Upgrade.Write != "not_attempted" {
+					t.Fatalf("prepublication cancellation changed original: renames=%d outcome=%+v", renames, out.Upgrade)
+				}
+				if stage == "before_staging" {
+					if created != 0 || removals != 0 || out.Upgrade.Cleanup != "none" {
+						t.Fatalf("cancelled operation staged: created=%d removals=%d outcome=%+v", created, removals, out.Upgrade)
+					}
+				} else if created != 1 || removals != 1 || out.Upgrade.Cleanup != "removed" {
+					t.Fatalf("owned staging not cleaned: created=%d removals=%d outcome=%+v", created, removals, out.Upgrade)
+				}
+			}
+			temps, err := filepath.Glob(filepath.Join(filepath.Dir(r.Target), ".memory-upgrade-*"))
+			if err != nil || len(temps) != 0 {
+				t.Fatalf("unexpected staging residue: %v %v", temps, err)
 			}
 		})
 	}

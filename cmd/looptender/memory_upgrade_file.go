@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -173,7 +174,7 @@ func upgradeNotAttempted(reason string) upgradeOutcome {
 }
 
 // One attempt only. All faults are per-invocation seams, never environment hooks.
-func replaceMemoryUpgrade(p upgradePath, proposed []byte, revalidate func() error, readback func() error, ops upgradeFileOps) (out upgradeOutcome) {
+func replaceMemoryUpgrade(ctx context.Context, p upgradePath, proposed []byte, revalidate func() error, readback func() error, ops upgradeFileOps) (out upgradeOutcome) {
 	out = upgradeNotAttempted("transaction_failed")
 	out.Phase = "staging"
 	var temp string
@@ -231,6 +232,11 @@ func replaceMemoryUpgrade(p upgradePath, proposed []byte, revalidate func() erro
 	}
 	name, err := upgradeTempName()
 	if err != nil {
+		return
+	}
+	ops.before("before_staging")
+	if ctx.Err() != nil {
+		out.Reason = "cancelled"
 		return
 	}
 	temp = filepath.Join(filepath.Dir(p.Path), name)
@@ -304,6 +310,12 @@ func replaceMemoryUpgrade(p upgradePath, proposed []byte, revalidate func() erro
 	id, err = upgradeIDIf(st, err)
 	if err != nil || id != owned {
 		out.Reason = "temp_changed"
+		return
+	}
+	// Observe cancellation after all prepublication work and before the first
+	// rename attempt. Cancellation racing the syscall remains an unknown outcome.
+	if ctx.Err() != nil {
+		out.Reason = "cancelled"
 		return
 	}
 	out.Phase = "publication"
