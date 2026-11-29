@@ -96,6 +96,40 @@ Ongoing alerts also require the loop's `loop.report.format: telegram`
 configuration; pairing alone does not change any loop. The standalone
 looptender CLI owns this channel; BB is not required to use it.
 
+### Refresh an existing status card (unreleased)
+
+Send `/status` once, then tap **Refresh** on its reply to update that same
+message. Repeating `/status` still creates another card. Alerts remain separate
+messages; there is no timer or automatic refresh. The incoming poller must be
+running on an awake, connected device.
+
+Both the initial card and Refresh use local evidence without challenging the
+loop daemon or calling a provider. Local disk warnings can include filesystem
+measurements. The card shows its update time, per-loop freshness and coverage:
+at most 16 registrations are examined in deterministic order, with unavailable,
+not-examined and length-omitted counts. This is not a complete inventory when
+coverage is limited, and does not certify daemon or provider connectivity.
+Collection and scope revalidation have a cooperative 500 ms budget; an expired
+budget refuses publication. Edits and acknowledgements have separate short
+budgets within a three-second attempt. Filesystem stalls are not hard-deadline
+cancellable.
+
+The main paired private chat shows this device's configured registry. A mapped
+private topic selects its exact registered loop. Unknown or ambiguous topics
+are refused; a failed scoped send is never redirected into the main chat.
+Refresh requires the original card's matching button and paired identity. It
+cannot turn an alert or help message into a status card. Inline, business, guest
+and ephemeral message contexts are unsupported.
+
+An old card can refresh read-only status. Its control buttons expire using the
+**original message time**, even after edits; send a fresh `/status` for fresh
+controls. Existing hold, digest, ticket and confirmation rules still apply.
+If a card was deleted, cannot be edited, or no longer matches its loop/topic,
+send `/status` for a new card. An unconfirmed edit may already have happened;
+there is no automatic retry or replacement message. A later explicit tap can
+try again, subject to bounded in-memory pacing. This does not add chat steering,
+conversation history or provider-approval access.
+
 ### Unified onboarding direction (`looptender onboard`, planned with TG5)
 
 To make "install, connect GitHub and AI accounts, connect Telegram, and get going" one guided sequence on a person's own device without violating credential rules:
