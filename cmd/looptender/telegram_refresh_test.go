@@ -11,6 +11,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -47,6 +48,7 @@ func newRefreshFixture(t *testing.T, n int) *refreshFixture {
 		f.file.Entries = append(f.file.Entries, registry.Entry{ID: fmt.Sprintf("loop_%032x", i+1), Loop: fmt.Sprintf("example-%03d", i), ConfigPath: fmt.Sprintf("/fictional/config-%d", i), StateDir: fmt.Sprintf("/fictional/state-%d", i)})
 	}
 	r := newTelegramRefreshRuntime()
+	r.Binding = func(registry.Entry) bool { return true }
 	r.Clock = func() time.Time { return f.clock }
 	r.Pairing = func(string) (telegram.PairingRecord, bool, error) { f.pairReads++; return f.rec, true, nil }
 	r.Registry = func(string) (registry.File, error) { return f.file, nil }
@@ -386,8 +388,9 @@ func TestTelegramRefreshSelectionUnchanged(t *testing.T) {
 }
 
 func TestTelegramRefreshBatchIsolationAndOffset(t *testing.T) {
-	for _, bad := range []bool{false, true} {
-		t.Run(fmt.Sprint(bad), func(t *testing.T) {
+	for _, scenario := range []string{"valid", "malformed", "sender_alias"} {
+		bad := scenario != "valid"
+		t.Run(scenario, func(t *testing.T) {
 			f := newRefreshFixture(t, 1)
 			f.cfg.Once = true
 			f.cfg.Dir = t.TempDir()
@@ -398,7 +401,10 @@ func TestTelegramRefreshBatchIsolationAndOffset(t *testing.T) {
 			// the trusted fictional wire shape for this integration fixture.
 			m := f.message(44, 1795000000, false)
 			cb := map[string]any{"id": "example-tap", "from": map[string]any{"id": 7001, "is_bot": false}, "message": m, "data": telegram.RefreshData(f.rec, "")}
-			if bad {
+			if scenario == "sender_alias" {
+				cb["from"] = map[string]any{"id": 7002, "ID": 7001, "is_bot": false}
+			}
+			if scenario == "malformed" {
 				m["message_id"] = "malformed"
 			}
 			first := map[string]any{"update_id": 11, "callback_query": cb}
@@ -507,5 +513,140 @@ func TestTelegramRefreshNoTimerAndPartialCoverage(t *testing.T) {
 	f.handle(f.update(t, "example-tap", nil))
 	if f.edits != 1 || !strings.Contains(f.editTexts[0], "1 available, 1 partial, 1 unavailable") {
 		t.Fatal(f.editTexts)
+	}
+}
+
+// Real bounded offline item reader; only the private fictional YAML changes.
+func TestTelegramRefreshConfigBindingChange(t *testing.T) {
+	for _, mutation := range []string{"none", "rename", "state_dir", "missing"} {
+		t.Run(mutation, func(t *testing.T) {
+			dir, entry := clientFixture(t)
+			now := time.Now().UTC()
+			rec := telegram.PairingRecord{SchemaVersion: 1, BotID: 100001, BotUsername: "example_bot", AllowedUserID: 7001, AllowedChatID: 7001, Mode: telegram.ModeAlerts, PairedAt: now.Add(-time.Hour), UpdatedAt: now}
+			r := newTelegramRefreshRuntime()
+			r.Pairing = func(string) (telegram.PairingRecord, bool, error) { return rec, true, nil }
+			cfg := telegramPollConfig{RegistryDir: dir, Now: func() time.Time { return now }, StaleAfter: 10 * time.Minute, DaemonQuery: inspectDaemon, Refresh: r}
+			reads := 0
+			r.Read = func(ctx context.Context, c telegramPollConfig, e registry.Entry, at time.Time) telegram.LoopStatusItem {
+				reads++
+				item := readTelegramStatusItem(ctx, c, e, at)
+				if item.Outcome != "available" {
+					t.Fatalf("precondition item outcome %q", item.Outcome)
+				}
+				original, err := os.ReadFile(e.ConfigPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				changed := string(original)
+				switch mutation {
+				case "rename":
+					changed = strings.Replace(changed, "name: example-loop", "name: changed-loop", 1)
+				case "state_dir":
+					changed = strings.Replace(changed, "state_dir: state", "state_dir: different-state", 1)
+				}
+				if err := os.WriteFile(e.ConfigPath, []byte(changed), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if mutation == "missing" {
+					if err := os.Remove(e.ConfigPath); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return item
+			}
+			scope := ""
+			_, ok := collectTelegramStatus(context.Background(), cfg, r, rec, telegram.StatusMessage{MessageID: 44, ChatID: 7001, AuthorID: 100001, AuthorBot: true, Date: now.Unix()}, &scope)
+			if reads != 1 {
+				t.Fatalf("expected actual reader; got %d", reads)
+			}
+			_, stillValid := clientConfig(entry)
+			if mutation == "none" {
+				if !ok || !stillValid {
+					t.Fatal("unchanged binding refused")
+				}
+				return
+			}
+			if stillValid {
+				t.Fatal("mutation did not invalidate real config binding")
+			}
+			if ok {
+				t.Fatal("refresh publication admitted after real config binding became invalid")
+			}
+		})
+	}
+}
+
+func TestTelegramRefreshBindingValidationBudget(t *testing.T) {
+	for _, scenario := range []string{"unchanged", "unavailable", "cancel", "deadline", "invalid"} {
+		t.Run(scenario, func(t *testing.T) {
+			f := newRefreshFixture(t, 1)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			calls := 0
+			f.cfg.Refresh.Binding = func(registry.Entry) bool {
+				calls++
+				if scenario == "cancel" {
+					cancel()
+				}
+				if scenario == "deadline" {
+					f.clock = f.clock.Add(telegramCollectBudget)
+				}
+				return scenario != "invalid"
+			}
+			if scenario == "unavailable" {
+				f.cfg.Refresh.Read = func(context.Context, telegramPollConfig, registry.Entry, time.Time) telegram.LoopStatusItem {
+					return telegram.LoopStatusItem{Outcome: "unavailable"}
+				}
+			}
+			_, ok := collectTelegramStatus(ctx, f.cfg, f.cfg.Refresh, f.rec, telegram.StatusMessage{Date: f.clock.Unix()}, nil)
+			want := scenario == "unchanged" || scenario == "unavailable"
+			if ok != want {
+				t.Fatalf("publication=%v want=%v", ok, want)
+			}
+			if scenario == "unavailable" && calls != 0 {
+				t.Fatal("unavailable row required new evidence")
+			}
+			if scenario != "unavailable" && calls != 1 {
+				t.Fatalf("binding checks=%d", calls)
+			}
+		})
+	}
+}
+
+func TestTelegramRefreshCallbackAliases(t *testing.T) {
+	for _, field := range []string{"id", "data", "from", "sender_id", "sender_bot", "callback_query"} {
+		t.Run(field, func(t *testing.T) {
+			f := newRefreshFixture(t, 1)
+			m, _ := json.Marshal(f.message(44, 1795000000, false))
+			data, _ := json.Marshal(telegram.RefreshData(f.rec, ""))
+			sender := `{"id":7001,"is_bot":false}`
+			extra := ""
+			switch field {
+			case "id":
+				extra = `,"ID":"alias"`
+			case "data":
+				extra = `,"DATA":` + string(data)
+			case "from":
+				extra = `,"FROM":` + sender
+			case "sender_id":
+				sender = `{"id":7002,"is_bot":false,"ID":7001}`
+			case "sender_bot":
+				sender = `{"id":7001,"is_bot":true,"IS_BOT":false}`
+			}
+			cb := `{"id":"example-tap","from":` + sender + `,"data":` + string(data) + `,"message":` + string(m) + extra + `}`
+			raw := `{"update_id":11,"callback_query":` + cb
+			if field == "callback_query" {
+				raw += `,"CALLBACK_QUERY":` + cb
+			}
+			raw += `}`
+			var u telegram.Update
+			if err := json.Unmarshal([]byte(raw), &u); err != nil {
+				t.Fatal(err)
+			}
+			f.handle(u)
+			if u.CallbackStatus != nil || f.reads != 0 || f.edits != 0 {
+				t.Fatalf("alias admitted: reads=%d edits=%d", f.reads, f.edits)
+			}
+		})
 	}
 }

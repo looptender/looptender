@@ -85,6 +85,18 @@ func strictObject(raw []byte) (map[string]json.RawMessage, bool) {
 	}
 	return m, true
 }
+
+// Canonical fields must not have aliases that the legacy struct decoder folds.
+func canonicalFields(m map[string]json.RawMessage, names ...string) bool {
+	for key := range m {
+		for _, name := range names {
+			if key != name && strings.EqualFold(key, name) {
+				return false
+			}
+		}
+	}
+	return true
+}
 func requiredField(m map[string]json.RawMessage, key string, out any) bool {
 	b, ok := m[key]
 	return ok && !bytes.Equal(bytes.TrimSpace(b), []byte("null")) && json.Unmarshal(b, out) == nil
@@ -225,7 +237,7 @@ func (u *Update) UnmarshalJSON(raw []byte) error {
 	}
 	*u = Update(p)
 	top, ok := strictObject(raw)
-	if !ok {
+	if !ok || !canonicalFields(top, "update_id", "callback_query", "message") {
 		return nil
 	}
 	if b, exists := top["message"]; exists {
@@ -233,7 +245,7 @@ func (u *Update) UnmarshalJSON(raw []byte) error {
 	}
 	if b, exists := top["callback_query"]; exists {
 		c, ok := strictObject(b)
-		if !ok {
+		if !ok || !canonicalFields(c, "id", "data", "from", "message", "inline_message_id", "game_short_name") {
 			return nil
 		}
 		if _, exists := c["inline_message_id"]; exists {
@@ -248,12 +260,16 @@ func (u *Update) UnmarshalJSON(raw []byte) error {
 			return nil
 		}
 		from, ok := strictObject(c["from"])
-		if !ok {
+		if !ok || !canonicalFields(from, "id", "is_bot") {
 			return nil
 		}
 		var who int64
 		var bot bool
 		if !requiredField(from, "id", &who) || !requiredField(from, "is_bot", &bot) {
+			return nil
+		}
+		legacy := u.CallbackQuery
+		if legacy == nil || legacy.ID != id || legacy.Data != data || legacy.From.ID != who || legacy.From.IsBot != bot {
 			return nil
 		}
 		u.CallbackStatus = ParseStatusMessage(c["message"])

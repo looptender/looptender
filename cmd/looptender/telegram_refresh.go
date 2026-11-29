@@ -25,6 +25,7 @@ type telegramRefreshRuntime struct {
 	Clock    func() time.Time
 	Pairing  func(string) (telegram.PairingRecord, bool, error)
 	Registry func(string) (registry.File, error)
+	Binding  func(registry.Entry) bool
 	Read     func(context.Context, telegramPollConfig, registry.Entry, time.Time) telegram.LoopStatusItem
 	next     time.Time
 	seen     []telegramRefreshSeen
@@ -35,7 +36,7 @@ type telegramRefreshSeen struct {
 }
 
 func newTelegramRefreshRuntime() *telegramRefreshRuntime {
-	return &telegramRefreshRuntime{Clock: time.Now, Pairing: telegram.LoadPairing, Registry: registry.Load, Read: readTelegramStatusItem}
+	return &telegramRefreshRuntime{Clock: time.Now, Pairing: telegram.LoadPairing, Registry: registry.Load, Read: readTelegramStatusItem, Binding: func(e registry.Entry) bool { _, ok := clientConfig(e); return ok }}
 }
 func (r *telegramRefreshRuntime) admit(id string, now time.Time) bool {
 	if len(id) == 0 || len(id) > 256 {
@@ -184,6 +185,15 @@ func collectTelegramStatus(ctx context.Context, cfg telegramPollConfig, r *teleg
 	current, valid := selectTelegramStatus(latest, currentFile, currentErr, m.ThreadID)
 	if !valid || !reflect.DeepEqual(selection, current) || expired() {
 		return telegramStatusCard{}, false
+	}
+	// Recheck the actual config binding for every usable examined row, not just
+	// the registry's unchanged path. Unavailable rows need no new evidence.
+	for i, item := range items {
+		if item.Outcome == "available" || item.Outcome == "partial" {
+			if expired() || !r.Binding(selection.Entries[i]) || expired() {
+				return telegramStatusCard{}, false
+			}
+		}
 	}
 	now := cfg.Now().UTC()
 	if m.Date <= 0 || m.Date > now.Unix() {
