@@ -692,6 +692,57 @@ looptender memory inspect --work /private/example/WORK.md
 looptender memory brief --work /private/example/WORK.md --previous /private/example/HANDOFF.md --private
 ```
 
+### Selected-config memory reader (unreleased)
+
+`memory inspect -c /private/example/loop.yaml` and
+`memory brief -c /private/example/loop.yaml --private` use the optional
+[`loop.memory` resource binding](configuration.md#memory-resources-unreleased).
+With neither `-c` nor `--work`, they use the existing current/legacy default
+config selection once. Two different default files remain ambiguous. A same-file
+alias uses the existing preferred regular spelling; an explicitly selected final
+symlink still fails strict capture. Explicit-empty `-c` or `--work` refuses,
+rather than falling through to a default.
+
+Mode selection uses flag presence. Config mode rejects every explicit `--work`,
+`--previous`, `--context`, `--assignments`, `--capture` or `--prior` input, including
+an empty value. Existing explicit `--work` mode remains available for these
+separately supplied captures, with no expected-ID requirement. It cannot be
+combined with `-c` or `--standard-routes`. `brief` still requires `--private`.
+
+The command pins the selected absolute original config spelling and captures
+its configuration sources with bounded strict descriptor admission. Applicable
+fallback files are included; a standard-route list must be selected explicitly
+with `--standard-routes`. Normally warning-valid but missing/unusable standard
+routes leave memory evidence incomplete. No ordinary unbounded loader or source
+recheck is used as a fallback. Config parsing and resolution perform no Go WORK
+read and do not select Python.
+
+The canonical helper checks the configured `work_id` against its current WORK
+acquisition, including in the embedded package. The helper's optional
+`--expect-work-id` remains absent-compatible for existing callers; an explicitly
+empty value refuses. It retains its bounded cooperative rereads and validates the
+whole current register; neither an ID match nor a config mapping proves current
+scope acceptance or runtime ownership. Shared WORK does not transfer a loop's
+assignment, holds or authority to another loop.
+
+Before forwarding content, the command recaptures the exact selected config and
+standard-route options. Completeness, ordered source kinds/paths/digests and
+resolved memory binding must still match. Detected drift withholds all helper
+content. This is cooperative bracketing, not an atomic snapshot or a universal
+filesystem I/O deadline. Missing mappings and unavailable sources remain unknown,
+not empty or complete. Public failures use fixed codes (`invalid_request`,
+`invalid_config_selection`, `unsupported_platform`, `config_sources_unavailable`,
+`memory_mapping_missing`, `memory_binding_invalid`, `memory_execution_unavailable`
+or `config_sources_changed`) without private paths, IDs or helper errors.
+
+Inspect retains the v1 public summary; `--private` includes full structured
+fields. A private brief remains whole and bounded by `--max-bytes`; it is never
+shortened to fit. Too-small budgets emit no partial JSON. Output I/O failure
+cannot retract bytes already written and is not retried. Setup's v2 inventory
+and direct-WORK v1 contracts are otherwise unchanged. None of these readers
+creates a binding, changes prompts, writes WORK, schedules housekeeping, clears
+holds or establishes all configured loops have been enrolled or upgraded.
+
 For development, `--source-root /private/example/looptender-source` explicitly
 selects trusted executable source instead. Its fixed files are checked before
 and after execution. A broken override refuses; it never falls back to embedded

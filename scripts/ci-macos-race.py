@@ -56,7 +56,7 @@ UNIX_TEST_GLOBS = {
     './internal/adapter/runner': ('internal/adapter/runner/*_darwin*_test.go', 'internal/adapter/runner/*_unix*_test.go'),
     './internal/adapter/bb': ('internal/adapter/bb/*_darwin*_test.go', 'internal/adapter/bb/*_unix*_test.go'),
     './internal/config': ('internal/config/*_darwin*_test.go', 'internal/config/*_unix*_test.go',
-                          'internal/config/load_captured_test.go', 'internal/config/load_captured_private_test.go'),
+                          'internal/config/memory_test.go', 'internal/config/load_captured_test.go', 'internal/config/load_captured_private_test.go'),
     './internal/textfile': ('internal/textfile/read_private_test.go',),
     './internal/registry': ('internal/registry/*_darwin*_test.go', 'internal/registry/*_unix*_test.go'),
     './internal/report': ('internal/report/*_darwin*_test.go', 'internal/report/*_unix*_test.go'),
@@ -81,6 +81,7 @@ CMD_TEST_GLOBS = (
     'cmd/looptender/memory_inventory_test.go',
     'cmd/looptender/memory_inventory_admission_test.go',
     'cmd/looptender/memory_setup_inventory_test.go',
+    'cmd/looptender/memory_config_test.go',
 )
 
 TEST_FUNC = re.compile(r'^func ((?:Test|Example|Fuzz)\w*)\(', re.M)

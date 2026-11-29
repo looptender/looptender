@@ -48,6 +48,36 @@ class Memory(unittest.TestCase):
                  'workSha256': projection.work.sha(raw), 'workMarkdown': raw.decode(), 'report': report}
         return self.save('HANDOFF.md', projection.work.markdown(value, 'looptender-handoff', '# Fictional checkpoint'))
 
+    def test_expected_work_id_absent_valid_empty_and_mismatch(self):
+        compatible = memory.produce(self.args)
+        self.args.expect_work_id = self.work['id']
+        self.assertEqual(compatible, memory.produce(self.args))
+        for expected in ('', 'different_register', 'bad.id', 12):
+            with self.subTest(expected=expected):
+                self.args.expect_work_id = expected
+                with self.assertRaisesRegex(memory.Refused, 'expected_work_identity'):
+                    memory.produce(self.args)
+        for expected in ('', 'different_register'):
+            result = self.call('inspect', '--work', self.wp, '--expect-work-id', expected)
+            self.assertEqual(result.returncode, 2)
+            self.assertNotIn(str(self.wp), result.stdout + result.stderr)
+            self.assertNotIn(self.work['id'], result.stdout + result.stderr)
+            self.assertEqual(json.loads(result.stdout)['completion'], 'unavailable')
+
+    def test_expected_work_id_checks_canonical_current_acquisition(self):
+        self.args.expect_work_id = self.work['id']
+        inspect = memory.work.inspect
+        def changed(*args, **kwargs):
+            current, raw, report = inspect(*args, **kwargs)
+            current = copy.deepcopy(current)
+            current['id'] = 'replaced_register'
+            return current, raw, report
+        # Same returned raw bytes: only the current canonical identity differs.
+        # Identity must refuse here, before downstream consistency validation.
+        with patch.object(memory.work, 'inspect', side_effect=changed):
+            with self.assertRaisesRegex(memory.Refused, 'expected_work_identity'):
+                memory.inspect_inputs(self.args)
+
     def test_complete_brief_exact_fields_and_deterministic(self):
         view, report, cap = memory.inspect_inputs(self.args)
         memory.verify_representation(view, self.work, None)

@@ -16,6 +16,20 @@ NEVER = lambda: None
 
 
 class PlanTests(unittest.TestCase):
+    def test_ready_memory_reader_paths_select_native_subset(self):
+        for source in ('cmd/looptender/memory.go', 'cmd/looptender/memory_test.go',
+                       'cmd/looptender/memory_config.go', 'cmd/looptender/memory_config_test.go',
+                       'internal/config/memory.go', 'internal/config/memory_test.go'):
+            with self.subTest(source=source):
+                ready = plan.plan('pull_request', 'false', NEVER, lambda: [source])
+                self.assertTrue(ready[4]['run_macos_race'])
+                self.assertTrue(ready[4]['run_race'])
+                self.assertTrue(ready[4]['run_windows'])
+                draft = plan.plan('pull_request', 'true', NEVER, lambda: [source])
+                self.assertFalse(draft[4]['run_macos_race'])
+                self.assertTrue(draft[4]['run_race'])
+                self.assertTrue(draft[4]['run_windows'])
+
     def test_draft_pull_request_skips_macos_unless_macos_menu_changed(self):
         for files in (['cmd/looptender/main.go'], ['integrationsmacos/x.swift'], ['notintegrations/macos/x.swift']):
             with self.subTest(files=files):

@@ -59,6 +59,7 @@ type Config struct {
 
 // Loop describes one supervised agent loop.
 type Loop struct {
+	Memory *Memory `yaml:"memory,omitempty"`
 	// AssignmentLifecycle enables explicit coordinator assignment reconciliation and await-user checks.
 	AssignmentLifecycle    bool                    `yaml:"assignment_lifecycle,omitempty"`
 	AssignmentCompletion   bool                    `yaml:"assignment_completion,omitempty"`
@@ -579,6 +580,9 @@ func parseResolvedConfig(path string, raw []byte) (*Config, error) {
 	base := filepath.Dir(path)
 	l := &cfg.Loop
 	l.StateDir = resolve(base, l.StateDir)
+	if err := l.Memory.resolve(base); err != nil {
+		return nil, err
+	}
 	for _, p := range []*string{&l.PromptFile, &l.HandoffFile, &l.Fallbacks} {
 		if *p != "" {
 			*p = resolve(base, *p)
@@ -825,6 +829,9 @@ func (c *Config) Validate() error {
 		add("version must be 1")
 	}
 	l := c.Loop
+	if err := l.Memory.Validate(); err != nil {
+		add("%s", err)
+	}
 	if !nameRE.MatchString(l.Name) {
 		add("loop.name must be lowercase letters, digits, and hyphens")
 	}

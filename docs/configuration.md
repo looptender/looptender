@@ -46,6 +46,7 @@ loop:
 | `provider`, `group` | no | `group` defaults to `provider`, then to `primary`. Set `group` so a limit on this account skips fallbacks that share it. |
 | `account` | no | The [accounts catalog](accounts.md#say-which-account-a-route-uses) ID of the account you state this route uses. Your statement only: never set or derived by looptender, and it changes nothing about how the loop runs. `validate` and `doctor` compare it with the catalog. A fallback in `fallbacks.yaml` and a route in the standard list take the same field. |
 | `prompt_goal` | `false` | Explicitly append the latest private goal specification and revision to automatic messages, including handoffs. A valid goal for this loop is required before sending. See [current goal context](goals.md#current-goal-context-in-wake-messages). |
+| `memory` | absent | Unreleased optional resource mapping for manual selected-config inspection. No runtime prompt, hold, timer or enrollment effect. See [memory resources](#memory-resources-unreleased). |
 | `pr_backlog` | off | Unreleased. Explicit repository/WIP policy consulted only for an already-selected ordinary wake, using bounded cached GitHub reads. No extra wakes or branch-creation enforcement. See [PR backlog](pr-backlog.md). |
 | `prompt_context` | `false` | Append the loop's supervision context, as `context -c` prints it, at the end of wakes, nudges, re-prompts and handoff briefs: with every brief, and otherwise only on the first send after it is turned on, after a control save (enable, resume, a change of owner), when the context changes, or into a new headless conversation. Never to the notice-only lane-error wake. Unreleased. See [supervision context in sends](operations.md#supervision-context-in-sends). |
 | `prompt_goal_on_change` | `false` | Unreleased. With `prompt_goal`, send the goal in full only on the first send to a conversation, after a goal revision, a target change, a new conversation (such as after `session reset`), a failed full send, 12 short sends or 4 hours; otherwise send one fixed line naming the goal ID and revision as unchanged. Requires `prompt_goal: true`. Handoff and switch-back briefs always carry the goal in full. See [sending an unchanged goal once](goals.md#sending-an-unchanged-goal-once). |
@@ -58,6 +59,58 @@ loop:
 | `probe` | for switch-back and timing | How to probe the primary, with the same fields as a candidate's `probe`. The kind defaults from `provider`. |
 | `timing` | no | Usage-aware timing. Off by default. It probes the first route on a schedule to collect usage readings of its allowance and, with `steps`, moves a BB loop between routes on its own thread at turn boundaries. See [timing](#timing). |
 | `refusal` | no | Unreleased. `ask_after`: how many refused turns in a row ask a person (default 10, `0` never). See [refusal](#refusal). |
+
+## Memory resources (unreleased)
+
+A supplied `loop.memory` mapping lets the manual memory reader find an existing
+coordinator-owned WORK register. It does not open the resource during ordinary
+config parsing, start supervision, edit WORK or supply runtime evidence. It works
+with any normally valid configured adapter, including process/custom; it adds no
+init planner or writer.
+
+```yaml
+loop:
+  # Other required loop fields remain necessary.
+  memory:
+    version: 1
+    work_file: notes/WORK.md
+    work_id: example_scope
+    previous_file: notes/HANDOFF.md  # optional existing checkpoint
+```
+
+`version` must be 1. `work_id` starts with an ASCII letter and contains at most
+64 ASCII letters, digits, underscores or hyphens. Paths must be nonempty valid
+UTF-8, at most 4096 bytes, without NUL, CR or LF. The same bounds apply after
+resolution. Relative YAML paths resolve from the originally selected config
+location, with the existing `~/` expansion; they are not based on a symlink's
+target or the caller's working directory. The primary JSON schema describes the
+shape; Go enforces the UTF-8 byte bound (schema string lengths count characters).
+Unknown fields remain errors under the existing parser.
+
+Absent `memory` and `memory: null` mean no mapping. Absent `previous_file` and
+`previous_file: null` mean no checkpoint. Present-empty paths or ID are invalid.
+Parsing is portable, but selected-config execution currently refuses on Windows
+before config capture, WORK, staging or Python. Pure validation does not prove
+that a resource exists, is private or is usable by the memory helper.
+
+```sh
+looptender memory inspect -c /private/example/loop.yaml
+looptender memory brief -c /private/example/loop.yaml --private
+```
+
+These commands require strict private config acquisition and check the expected
+register ID within the canonical WORK acquisition. A loop following standard
+routes also needs an explicit `--standard-routes /private/example/routes.yaml`;
+no ambient list is selected. See the [memory command contract](project-work.md#selected-config-memory-reader-unreleased)
+for unavailable reasons, recapture and direct-WORK compatibility.
+
+Old configs without this field remain compatible. A config containing `memory`
+(including null) is rejected by older readers that do not know the field. Do not
+add it to an existing live configuration until every potential reader is known
+compatible; this increment performs no migration, service update or installation.
+A new executable or successful validation alone does not identify old daemon,
+service, scheduled or copied readers. Normal setup writers, existing-loop upgrade
+and recurring all-loop consumption remain separate acceptance work.
 
 ## bb
 

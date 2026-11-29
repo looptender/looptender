@@ -37,6 +37,23 @@ def validate_strict_admission_selection(subsets, cmd_globs):
 
 
 class MacOSRaceTests(unittest.TestCase):
+    def test_memory_config_reader_selection_and_omission_control(self):
+        for source, patterns, prefix in (
+                ('internal/config/memory_test.go', macos_race.UNIX_TEST_GLOBS['./internal/config'], 'TestCapturedConfigMemory'),
+                ('cmd/looptender/memory_config_test.go', macos_race.CMD_TEST_GLOBS, 'TestMemoryInventoryConfig')):
+            names = set(macos_race.TEST_FUNC.findall((macos_race.ROOT / source).read_text()))
+            self.assertTrue(names)
+            self.assertTrue(all(n.startswith(prefix) for n in names))
+            selected = set(macos_race.collect_tests(macos_race.ROOT, patterns))
+            self.assertLessEqual(names, selected)
+            omitted = tuple(p for p in patterns if p != source)
+            self.assertFalse(names & set(macos_race.collect_tests(macos_race.ROOT, omitted)))
+        # Both prefixes are already selected by the native Windows storage job.
+        workflow = (macos_race.ROOT / '.github/workflows/checks.yml').read_text()
+        self.assertIn('^(TestCapturedConfig|TestMemoryInventory)', workflow)
+        for source in ('cmd/looptender/memory_config.go', 'internal/config/memory.go'):
+            self.assertTrue(ci_plan.needs_macos_race([source]))
+
     def test_memory_setup_selection_and_omission_control(self):
         source = 'cmd/looptender/memory_setup_inventory_test.go'
         names = set(macos_race.TEST_FUNC.findall((macos_race.ROOT / source).read_text()))

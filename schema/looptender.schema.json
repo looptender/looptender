@@ -21,6 +21,18 @@
         "adapter"
       ],
       "properties": {
+        "memory": {
+          "type": ["object", "null"],
+          "description": "Optional coordinator-owned resource mapping; no runtime or execution authority. Old readers reject this field.",
+          "additionalProperties": false,
+          "required": ["version", "work_file", "work_id"],
+          "properties": {
+            "version": {"const": 1},
+            "work_file": {"type": "string", "minLength": 1, "maxLength": 4096, "pattern": "^[^\u0000\r\n]+$"},
+            "work_id": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"},
+            "previous_file": {"type": ["string", "null"], "minLength": 1, "maxLength": 4096, "pattern": "^[^\u0000\r\n]+$"}
+          }
+        },
         "adapter": {
           "enum": [
             "bb",

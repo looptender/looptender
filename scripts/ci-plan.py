@@ -116,6 +116,9 @@ def needs_macos_checks(files):
 
 def needs_macos_race(files):
     for f in files:
+        if f in ('cmd/looptender/memory.go', 'cmd/looptender/memory_test.go',
+                 'cmd/looptender/memory_config.go', 'cmd/looptender/memory_config_test.go'):
+            return True
         if is_doc_file(f) or f.startswith((BB_PLUGIN_PREFIX, DOCKUI_PREFIX, MACOS_MENU_PREFIX)):
             continue
         if '_darwin' in f or '_unix' in f or f.startswith(MACOS_SENSITIVE_INTERNAL):
