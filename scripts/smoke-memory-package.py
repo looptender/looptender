@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""Exercise a relocated built CLI with fictional files; no installed/live actions."""
+import argparse
+import copy
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import tarfile
+import zipfile
+import unittest
+
+sys.dont_write_bytecode = True
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools/coordinator-workflow'))
+sys.path.insert(0, str(ROOT / 'tools/continuity/tests'))
+from test_projection import fixture, shadow
+from fixture_environment import isolated_environment
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('binary', type=Path)
+parser.add_argument('--archives', type=Path, help='also verify all six release archives before native smoke')
+options, tests = parser.parse_known_args()
+BINARY = options.binary.resolve(strict=True)
+
+def verify_archives(directory):
+    archive = (ROOT / 'internal/memoryresources/continuity.zip').read_bytes()
+    manifest = (ROOT / 'internal/memoryresources/manifest.json').read_bytes()
+    identity = hashlib.sha256(manifest).hexdigest().encode()
+    checksums = {line.split()[1]: line.split()[0] for line in (directory / 'checksums.txt').read_text().splitlines()}
+    seen = set()
+    for path in sorted(directory.glob('keepgoing_*')):
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != checksums.get(path.name):
+            raise RuntimeError('release archive checksum mismatch')
+        if path.suffix == '.zip':
+            with zipfile.ZipFile(path) as z:
+                names = z.namelist()
+                binaries = [n for n in names if n.endswith('/keepgoing.exe')]
+                if len(binaries) != 1: raise RuntimeError('release binary membership')
+                data = z.read(binaries[0])
+        else:
+            with tarfile.open(path) as t:
+                names = t.getnames()
+                binaries = [n for n in names if n.endswith('/keepgoing')]
+                if len(binaries) != 1: raise RuntimeError('release binary membership')
+                data = t.extractfile(binaries[0]).read()
+        target = next((osname + '_' + arch for osname in ('darwin', 'linux', 'windows')
+                       for arch in ('amd64', 'arm64') if '_' + osname + '_' + arch + '.' in path.name), None)
+        if target is None or target in seen: raise RuntimeError('release target membership')
+        seen.add(target)
+        if archive not in data or manifest not in data or identity not in data:
+            raise RuntimeError('release binary lost exact embedded resources: ' + target)
+        if not all(any(n.endswith('/' + name) for n in names) for name in ('LICENSE', 'LICENSING.md', 'THIRD_PARTY_NOTICES', 'LICENSES/Apache-2.0.txt')):
+            raise RuntimeError('release notices missing')
+    if len(seen) != 6: raise RuntimeError('release target missing')
+    print(json.dumps({'releaseTargetsVerified': sorted(seen), 'resourceManifestSHA256': identity.decode()}), flush=True)
+
+
+class PackagedMemory(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory(prefix='memory-artifact-')
+        cls.root = Path(cls.temp.name).resolve()
+        cls.install = cls.root / 'relocated café-项目'
+        cls.install.mkdir(mode=0o700)
+        cls.binary = cls.install / 'keepgoing'
+        shutil.copyfile(BINARY, cls.binary)
+        cls.binary.chmod(0o500)
+        cls.alias = cls.install / 'looptender'
+        cls.alias.symlink_to('keepgoing')
+        cls.install.chmod(0o500)
+        print(json.dumps({'binarySHA256': hashlib.sha256(cls.binary.read_bytes()).hexdigest(),
+                          'platform': sys.platform, 'python': sys.version.split()[0]}), flush=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.install.chmod(0o700)
+        cls.temp.cleanup()
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(dir=self.root)
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name)
+        self.env = isolated_environment(self.base)
+        self.bin = self.base / 'bin'
+        self.bin.mkdir()
+        (self.bin / 'python3').symlink_to(Path(sys.executable).resolve())
+        self.env['PATH'] = str(self.bin)  # No BB, provider, package manager or git.
+        self.cwd = self.base / 'cwd'
+        self.cwd.mkdir()
+        self.data = self.base / 'evidence'
+        self.data.mkdir(mode=0o700)
+        self.work, self.capture = fixture(self.data)
+        self.wp = self.save('WORK.md', shadow.work.markdown(self.work, 'looptender-work', '# Fictional'))
+        self.capture['workSha256'] = shadow.work.sha(self.wp.read_bytes())
+        self.capture['observedAt'] = datetime.now(timezone.utc).isoformat()
+
+    def save(self, name, raw):
+        p = self.data / name
+        p.write_bytes(raw)
+        p.chmod(0o600)
+        return p
+
+    def call(self, args, source=False, alias=False):
+        cmd = [str(self.alias if alias else self.binary), 'memory', *map(str, args)]
+        if source:
+            cmd += ['--source-root', str(ROOT)]
+        result = subprocess.run(cmd, cwd=self.cwd, env=self.env, capture_output=True, timeout=20)
+        self.assertEqual(result.stderr, b'')
+        self.assertEqual(list(Path(self.env['TMPDIR']).iterdir()), [], 'stage not cleaned')
+        return result
+
+    def parity(self, args, success=True):
+        before = {p.name: p.read_bytes() for p in self.data.iterdir()}
+        expected = self.call(args, source=True)
+        actual = self.call(args, alias=True)
+        self.assertEqual((actual.returncode, actual.stdout), (expected.returncode, expected.stdout))
+        self.assertEqual(actual.returncode == 0, success, actual.stdout)
+        self.assertEqual(before, {p.name: p.read_bytes() for p in self.data.iterdir()})
+        return actual.stdout
+
+    def test_relocated_default_and_private_parity(self):
+        public = json.loads(self.parity(['inspect', '--work', self.wp]))
+        self.assertIsNone(public['representation'])
+        self.assertNotIn(str(self.data), json.dumps(public))
+        private = json.loads(self.parity(['inspect', '--work', self.wp, '--private']))
+        self.assertEqual(private['representation']['items'], sorted(self.work['items'], key=lambda r: r['id']))
+        brief = self.parity(['brief', '--work', self.wp, '--private'])
+        self.assertIn(b'Every current item', brief)
+        self.assertFalse(private['objectiveComplete'])
+
+    def test_legacy_checkpoint_removed_fields_and_invalid_bounds(self):
+        current, raw, report = shadow.work.inspect(self.wp)
+        checkpoint = {'version': 1, 'registerId': current['id'], 'revision': current['revision'],
+                      'workSha256': shadow.work.sha(raw), 'workMarkdown': raw.decode(), 'report': report}
+        previous = self.save('HANDOFF.md', shadow.work.markdown(checkpoint, 'looptender-handoff', '# Fictional'))
+        old = copy.deepcopy(self.work['items'][2])
+        self.work['items'].pop(2)
+        self.work['revision'] += 1
+        self.wp.write_bytes(shadow.work.markdown(self.work, 'looptender-work', '# Fictional changed'))
+        result = json.loads(self.parity(['inspect', '--work', self.wp, '--previous', previous, '--private']))
+        self.assertEqual(result['representation']['previousRemoved'], [old])
+        args = ['brief', '--work', self.wp, '--previous', previous, '--private']
+        content = self.parity(args)
+        self.assertEqual(self.parity(args + ['--max-bytes', len(content)]), content)
+        self.parity(args + ['--max-bytes', len(content)-1], success=False)
+        self.parity(['inspect', '--work', self.data / 'absent'], success=False)
+        self.wp.write_bytes(b'invalid fictional WORK')
+        self.parity(['inspect', '--work', self.wp], success=False)
+
+    def test_projection_fingerprints_and_prior_compatibility(self):
+        self.capture['controls']['completed'] = True
+        self.capture['tasks']['independent']['outcome'] = 'unknown'
+        capture = self.save('capture.json', json.dumps(self.capture).encode())
+        args = ['inspect', '--work', self.wp, '--capture', capture, '--private']
+        # Observation times differ between processes. Compare the complete rule
+        # and evidence fingerprints, then assert the retained semantics directly.
+        first = self.call(args)
+        second = self.call(args, source=True)
+        self.assertEqual((first.returncode, second.returncode), (0, 0))
+        a, b = (json.loads(r.stdout)['projection'] for r in (first, second))
+        self.assertEqual(a['evidence'], b['evidence'])
+        self.assertEqual(a['evidence']['rules'], shadow.RULES)
+        for p in (a, b):
+            self.assertTrue(p['runtimeHeld'])
+            self.assertEqual(p['ready'], [])
+            self.assertEqual(p['autoAction'], 'none')
+            self.assertTrue(any(f['rule'] == 'unknown_outcome' for f in p['findings'].values()))
+        prior = self.save('prior.json', json.dumps(a).encode())
+        for source in (False, True):
+            r = self.call(args + ['--prior', prior], source=source)
+            self.assertEqual(r.returncode, 0, r.stdout)
+            p = json.loads(r.stdout)['projection']
+            self.assertEqual(p['evidence']['rules'], a['evidence']['rules'])
+            self.assertTrue(set(a['findings']) <= set(p['findings']))
+
+    def test_ambient_import_traps_and_explicit_no_fallback(self):
+        poison = "raise RuntimeError('fictional ambient import executed')\n"
+        for name in ('sitecustomize.py', 'usercustomize.py', 'continuity.py'):
+            (self.cwd / name).write_text(poison)
+        self.env['PYTHONPATH'] = str(self.cwd)
+        self.env['PYTHONHOME'] = str(self.cwd / 'missing-home')
+        self.parity(['inspect', '--work', self.wp])
+        r = self.call(['inspect', '--work', self.wp, '--source-root', self.cwd])
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(json.loads(r.stdout)['completion'], 'unavailable')
+        self.env['PATH'] = str(self.cwd)
+        r = self.call(['inspect', '--work', self.wp])
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotIn(str(self.data), r.stdout.decode())
+
+    def test_setup_without_interpreter_retains_references(self):
+        self.env['PATH'] = str(self.cwd)
+        r = self.call(['setup', '--all', '--preview', '--json', '--config', self.data / 'missing.yaml'])
+        self.assertNotEqual(r.returncode, 0)
+        v = json.loads(r.stdout)
+        self.assertEqual(v['sourceStatus'], 'unavailable')
+        self.assertEqual(len(v['references']), 1)
+        self.assertFalse(v['references'][0]['verified'])
+        self.assertEqual(v['globalCoverage'], 'unavailable')
+
+if __name__ == '__main__':
+    if sys.platform not in {'darwin', 'linux'}:
+        raise SystemExit('memory artifact execution requires macOS or Linux')
+    if options.archives:
+        verify_archives(options.archives)
+    unittest.main(argv=[sys.argv[0], *tests], verbosity=2)

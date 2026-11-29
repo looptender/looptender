@@ -284,3 +284,24 @@ Before tagging, gather the changelog with `scripts/changelog-release.sh <version
 Publish the accumulated maintenance release separately from claims that the usability milestone is live-verified. Update the Homebrew formula's version, platform URLs and checksums to the actual published assets, then verify a fresh install and its `version` output. Update the README/setup version guidance in step with publication; `go install ...@latest` selects a tagged release, not `main`. Keep archived documentation and examples attached to their matching tag. The BB plugin has its own build/install path and is not installed by the core archive or Homebrew formula.
 
 The guided quick start requires v0.1.2 or newer. Check `keepgoing version` after installation; if a package mirror or tap still provides v0.1.1, use the matching release archive or a [development build](install.md#development-build). Neither publication nor this checklist establishes a live provider walkthrough. The release workflow verifies archive checksums and smoke-checks the unpacked Linux amd64 executable before publishing; native macOS checks also run in ordinary CI.
+
+## Embedded memory resources (unreleased)
+
+Before building, run `python3 -B scripts/generate-memory-resources.py --check`.
+The release script refuses stale generated resources rather than regenerating.
+All six archive targets carry the helper ZIP and digest-bound manifest inside
+the executable. Record archive/executable SHA256 and the generated manifest
+SHA256 against the exact source head/tree; a version label alone is insufficient.
+
+For a native unpacked macOS/Linux executable, run
+`python3 -B scripts/smoke-memory-package.py /absolute/path/to/keepgoing --archives dist`.
+The optional `--archives` checks all six archive checksums, notices and the exact
+embedded ZIP, manifest and compiled digest in each executable, including Windows.
+The fixture copies only the executable, invokes its alias, compares canonical
+results and exercises refusal with no BB/provider/package-manager executable.
+A Homebrew-shaped alias is a relocation fixture, not an actual package upgrade.
+Python 3.9+ remains a prerequisite; the test does not provision it. Windows
+cross-compilation/archive creation is distinct from native memory support, which
+remains unavailable. Source checks do not update a published release, tap,
+installed service or existing loop. Full ordinary setup/upgrade adoption remains
+required outside this packaging dependency.
