@@ -1,0 +1,257 @@
+package main
+
+// Setup is a config-only observation. It never invokes the Python bridge or
+// uses captured configuration as WORK, installation or runtime authority.
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"path/filepath"
+	"runtime"
+	"time"
+
+	"github.com/looptender/looptender/internal/envvar"
+	"github.com/looptender/looptender/internal/registry"
+)
+
+type memorySetupDeps struct {
+	locations    func(string) ([]string, error)
+	directory    func(string) (string, error)
+	capture      func(context.Context, memoryInventoryRequest) (memoryInventoryReport, error)
+	availability func(string) string
+	platform     string
+}
+
+func memorySetupDependencies() memorySetupDeps {
+	return memorySetupDeps{memoryLocations, registryDirectory, captureMemoryInventory, memoryAvailability, runtime.GOOS}
+}
+
+func memorySetupCommand(e env, args []string, deps memorySetupDeps) int {
+	fs := flag.NewFlagSet("memory setup", flag.ContinueOnError)
+	// flag's default diagnostics echo values, including private paths.
+	fs.SetOutput(io.Discard)
+	source := fs.String("source-root", "", "explicit trusted development resources")
+	private := fs.Bool("private", false, "include allowlisted private observation metadata")
+	budget := fs.Int("max-bytes", 256*1024, "complete output budget including newline")
+	all := fs.Bool("all", false, "account for selected references, not global discovery")
+	preview := fs.Bool("preview", false, "config-only preview; no changes")
+	asJSON := fs.Bool("json", false, "complete version 2 report")
+	directory := fs.String("directory", "", "select one private registry directory")
+	standard := fs.String("standard-routes", "", "explicit standard routes assessment input")
+	var configs memoryConfigs
+	fs.Var(&configs, "config", "additional absolute config reference; repeatable")
+	if fs.Parse(args) != nil || fs.NArg() != 0 || !*all || !*preview || !*asJSON {
+		memorySetupDiagnostic(e)
+		return exitUsage
+	}
+	if *budget < 1 || *budget > memoryMax || (*source != "" && !inventoryPath(*source)) {
+		return memorySetupFailure(e, *budget, "invalid_request")
+	}
+	if !memoryPlatformSupported(deps.platform) {
+		return memorySetupFailure(e, *budget, "unsupported_platform")
+	}
+	dirs, selectionErr := deps.locations(*directory)
+	selection := "explicit"
+	if *directory == "" {
+		if value, _ := envvar.RegistryDir.Lookup(); value == "" && selectionErr == nil {
+			selection = "default"
+		}
+	}
+	return memorySetupInventory(e, *source, dirs, selectionErr, configs, *standard, *private, *budget, selection, deps)
+}
+
+// Retained internal selection seam; all acquisition goes through the same v2 adapter.
+func memorySetupSelected(e env, source string, dirs []string, selectionErr error, configs []string, private bool, budget int, selection string) int {
+	return memorySetupInventory(e, source, dirs, selectionErr, configs, "", private, budget, selection, memorySetupDependencies())
+}
+
+func memorySetupRequest(dirs, configs []string, standard, selection string) memoryInventoryRequest {
+	req := memoryInventoryRequest{SetupAdmission: true, StandardRoutesPath: standard, MaxAcquireBytes: inventoryAcquireMax, MaxOutputBytes: inventoryMetadataMax}
+	for i, d := range dirs {
+		req.Registries = append(req.Registries, memoryInventoryRegistry{ID: fmt.Sprintf("registry:%d:%s", i, memoryDigest(d)), Directory: d, Required: selection != "default"})
+	}
+	for i, p := range configs {
+		req.Explicit = append(req.Explicit, memoryInventoryExplicit{SourceID: "explicit_config", OccurrenceID: fmt.Sprintf("explicit:%d:%s", i, memoryDigest(p)), ConfigPath: p})
+	}
+	return req
+}
+
+func memorySetupInventory(e env, source string, dirs []string, selectionErr error, configs []string, standard string, private bool, budget int, selection string, deps memorySetupDeps) int {
+	req := memorySetupRequest(dirs, configs, standard, selection)
+	// Metadata validation precedes directory policy reads and all acquisition.
+	if validateInventoryRequest(&req) != nil {
+		selectionErr = errMemoryInventory
+	}
+	if selectionErr == nil {
+		for _, s := range req.Registries {
+			if _, err := deps.directory(s.Directory); err != nil {
+				selectionErr = errMemoryInventory
+				break
+			}
+		}
+	}
+	if selectionErr != nil {
+		report := memorySetupUnobserved(req)
+		return memorySetupWrite(e, memorySetupEnvelope(&report, req, private, "not_assessed", "selection_unavailable"), budget)
+	}
+	ctx := e.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	report, err := deps.capture(ctx, req)
+	if err != nil {
+		return memorySetupFailure(e, budget, "inventory_unavailable")
+	}
+	return memorySetupWrite(e, memorySetupEnvelope(&report, req, private, deps.availability(source), ""), budget)
+}
+
+func memorySetupUnobserved(req memoryInventoryRequest) memoryInventoryReport {
+	r := memoryInventoryReport{Sources: []memoryInventorySource{}, Occurrences: []memoryInventoryOccurrence{}, GlobalCoverage: "unavailable", WorkMapping: "not_assessed", RuntimeCoverage: "unavailable", AutoAction: "none", Limitations: []string{"selection_unavailable", "no_inventory_acquisition"}}
+	for _, s := range req.Registries {
+		r.Sources = append(r.Sources, memoryInventorySource{Ref: inventoryRef(s.ID), ID: s.ID, Path: filepath.Join(s.Directory, registry.FileName), Required: s.Required, Status: "unavailable"})
+	}
+	for _, x := range req.Explicit {
+		r.Occurrences = append(r.Occurrences, memoryInventoryOccurrence{Ref: inventoryRef(x.SourceID, x.OccurrenceID), SourceRef: inventoryRef(x.SourceID), SourceID: x.SourceID, OccurrenceID: x.OccurrenceID, ConfigPath: x.ConfigPath, Status: "unprocessed", Reasons: []string{"selection_unavailable"}})
+	}
+	return r
+}
+
+type memorySetupSourcePrivate struct {
+	Role   string `json:"role"`
+	ID     string `json:"id"`
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+}
+type memorySetupCaptureSource struct {
+	Kind    string `json:"kind"`
+	Path    string `json:"path"`
+	SHA256  string `json:"sha256"`
+	Bytes   int64  `json:"bytes"`
+	Problem string `json:"problem"`
+}
+type memorySetupOccurrencePrivate struct {
+	SourceID       string                     `json:"sourceId"`
+	OccurrenceID   string                     `json:"occurrenceId"`
+	RegistrationID string                     `json:"registrationId"`
+	ConfigPath     string                     `json:"configPath"`
+	DeclaredLoop   string                     `json:"declaredLoop"`
+	DeclaredState  string                     `json:"declaredState"`
+	CapturedLoop   string                     `json:"capturedLoop"`
+	CapturedState  string                     `json:"capturedState"`
+	Complete       bool                       `json:"complete"`
+	Sources        []memorySetupCaptureSource `json:"sources"`
+}
+type memorySetupSourceView struct {
+	memoryInventorySource
+	Private *memorySetupSourcePrivate `json:"private,omitempty"`
+}
+type memorySetupOccurrenceView struct {
+	memoryInventoryOccurrence
+	Private *memorySetupOccurrencePrivate `json:"private,omitempty"`
+}
+type memorySetupInventoryView struct {
+	memoryInventoryReport
+	Sources     []memorySetupSourceView     `json:"sources"`
+	Occurrences []memorySetupOccurrenceView `json:"occurrences"`
+}
+type memorySetupSelector struct {
+	Ref  string `json:"ref"`
+	Role string `json:"role"`
+	Path string `json:"path,omitempty"`
+}
+type memorySetupReport struct {
+	Version                   int                       `json:"version"`
+	Operation                 string                    `json:"operation"`
+	Verdict                   string                    `json:"verdict"`
+	AutoAction                string                    `json:"autoAction"`
+	ObjectiveComplete         bool                      `json:"objectiveComplete"`
+	SourceOnly                bool                      `json:"sourceOnly"`
+	SourceStatus              string                    `json:"sourceStatus"`
+	ConfiguredLoopUniverse    *int                      `json:"configuredLoopUniverse"`
+	PeriodicOwner             string                    `json:"periodicOwner"`
+	PlannedConfigurationOwner string                    `json:"plannedConfigurationOwner"`
+	SemanticWriter            string                    `json:"semanticWriter"`
+	Installation              string                    `json:"installation"`
+	Inventory                 *memorySetupInventoryView `json:"inventory"`
+	StandardRoutesSelector    *memorySetupSelector      `json:"standardRoutesSelector,omitempty"`
+	Reason                    string                    `json:"reason,omitempty"`
+}
+
+func memorySetupEnvelope(r *memoryInventoryReport, req memoryInventoryRequest, private bool, sourceStatus, reason string) memorySetupReport {
+	out := memorySetupReport{Version: 2, Operation: "setup_preview", Verdict: "cannot_assess", AutoAction: "none", SourceOnly: true, SourceStatus: sourceStatus, PeriodicOwner: "unknown", PlannedConfigurationOwner: "normal_looptender_setup_upgrade", SemanticWriter: "coordinator", Installation: "unverified", Reason: reason}
+	if req.StandardRoutesPath != "" {
+		out.StandardRoutesSelector = &memorySetupSelector{Ref: inventoryRef("standard_routes", req.StandardRoutesPath), Role: "standard_routes"}
+		if private {
+			out.StandardRoutesSelector.Path = req.StandardRoutesPath
+		}
+	}
+	if r == nil {
+		return out
+	}
+	v := &memorySetupInventoryView{memoryInventoryReport: *r, Sources: []memorySetupSourceView{}, Occurrences: []memorySetupOccurrenceView{}}
+	roles := make(map[string]string, len(req.Registries))
+	for i, selected := range req.Registries {
+		role := "explicit_required"
+		if !selected.Required {
+			role = "current_discovery"
+			if i == 1 {
+				role = "legacy_discovery"
+			}
+		}
+		roles[selected.ID] = role
+	}
+	for _, s := range r.Sources {
+		row := memorySetupSourceView{memoryInventorySource: s}
+		if private {
+			row.Private = &memorySetupSourcePrivate{Role: roles[s.ID], ID: s.ID, Path: s.Path, SHA256: s.SHA256}
+		}
+		v.Sources = append(v.Sources, row)
+	}
+	for _, x := range r.Occurrences {
+		row := memorySetupOccurrenceView{memoryInventoryOccurrence: x}
+		if private {
+			q := &memorySetupOccurrencePrivate{SourceID: x.SourceID, OccurrenceID: x.OccurrenceID, RegistrationID: x.RegistrationID, ConfigPath: x.ConfigPath, DeclaredLoop: x.DeclaredLoop, DeclaredState: x.DeclaredState, Complete: x.Capture.Complete, Sources: []memorySetupCaptureSource{}}
+			if x.Capture.Config != nil {
+				q.CapturedLoop = x.Capture.Config.Loop.Name
+				q.CapturedState = x.Capture.Config.Loop.StateDir
+			}
+			for _, s := range x.Capture.Sources {
+				q.Sources = append(q.Sources, memorySetupCaptureSource{Kind: string(s.Kind), Path: s.Path, SHA256: s.SHA256, Bytes: s.Bytes, Problem: s.Problem})
+			}
+			row.Private = q
+		}
+		v.Occurrences = append(v.Occurrences, row)
+	}
+	out.Inventory = v
+	return out
+}
+
+func memorySetupDiagnostic(e env) {
+	if e.stderr != nil {
+		_, _ = io.WriteString(e.stderr, "memory setup unavailable\n")
+	}
+}
+func memorySetupFailure(e env, budget int, reason string) int {
+	return memorySetupWrite(e, memorySetupEnvelope(nil, memoryInventoryRequest{}, false, "not_assessed", reason), budget)
+}
+func memorySetupWrite(e env, report memorySetupReport, budget int) int {
+	raw, err := json.Marshal(report)
+	if err != nil || budget < 1 || budget > memoryMax || len(raw)+1 > budget {
+		// Fixed whole-result refusal, never a prefix or an unbounded v1 envelope.
+		raw, _ = json.Marshal(memorySetupEnvelope(nil, memoryInventoryRequest{}, false, "not_assessed", "output_unavailable"))
+		if budget < 1 || budget > memoryMax || len(raw)+1 > budget {
+			memorySetupDiagnostic(e)
+			return exitFailed
+		}
+	}
+	raw = append(raw, '\n')
+	n, err := e.stdout.Write(raw)
+	if err != nil || n != len(raw) {
+		memorySetupDiagnostic(e)
+	}
+	return exitFailed
+}

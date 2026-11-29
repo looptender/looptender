@@ -573,18 +573,25 @@ creation or lifecycle policy changes with display naming.
 ## Manual memory source bridge
 
 The native [memory command](project-work.md#native-memory-preview-inspection-and-brief-source-only)
-is a command-layer diagnostic outside the supervision decision path. It invokes
-one fixed Python entrypoint from an explicitly trusted source checkout, using
-isolated imports, no bytecode, bounded time/output and a complete completion
-envelope. Canonical WORK/checkpoint/coverage validation and optional offline
-projection stay in their existing Python modules; no second ledger or gate schema
-is introduced. The brief is derived display output, never canonical input or
-authority. No BB installation is required.
+is a command-layer diagnostic outside the supervision decision path. Inspect and
+brief invoke one fixed Python entrypoint from binary-owned canonical resources,
+or an explicit trusted development checkout, with isolated imports, no bytecode,
+bounded time/output and a complete completion envelope. Canonical WORK/checkpoint/
+coverage validation and optional offline projection stay in their existing Python
+modules; no second ledger or gate schema is introduced. The brief is derived
+display output, never canonical input or authority. No BB installation is required.
 
-Setup preview reads existing registry references and additional explicit configs,
-without provider observation or runtime controls. It preserves missing source
-locations and errors, and reports a globally unknown denominator. Config parsing
-is bounded byte acquisition plus pure parsing; external sources are not loaded.
+Setup v2 performs one strict config-only inventory capture without Python or
+staging. It preserves selected registry/explicit occurrence order and the
+collector's status, reason, repeat/group and coverage fields. Applicable fallback
+sources and explicitly selected standard routes use the existing captured loader;
+no ambient standard-route discovery, prompt, WORK or runtime reads are added.
+Private acquired descriptors and same-buffer registry admission apply to setup
+only, leaving ordinary configuration loading unchanged. Public output uses opaque
+refs; private output adds allowlisted identity/source metadata, never Config or
+route/account/prompt content. Resource availability is separate from config
+coverage. Whole-envelope output refusal never presents a prefix inventory.
+
 Normal setup/upgrade remains the intended owner of future persisted memory
 bindings. This source slice does not wire init, daemon, service, upgrade, hooks or
 schedules, and does not establish installed or natural-run coverage.
