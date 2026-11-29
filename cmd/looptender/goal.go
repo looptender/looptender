@@ -83,7 +83,7 @@ func goalCommand(e env, args []string) int {
 		e.errf("goal input must be a regular file")
 		return exitUsage
 	}
-	b, err := io.ReadAll(io.LimitReader(f, 32769))
+	b, err := io.ReadAll(io.LimitReader(f, control.GoalInputLimit+1))
 	f.Close()
 	if err != nil {
 		e.errf("cannot read goal input file")

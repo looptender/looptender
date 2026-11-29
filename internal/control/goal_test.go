@@ -204,7 +204,7 @@ func TestGoalInputPrivacyAndValidation(t *testing.T) {
 	if _, err := ParseGoalSpec(good); err != nil {
 		t.Fatal(err)
 	}
-	for _, b := range [][]byte{[]byte("private error content"), []byte("null"), []byte(`{"title":"private"}`), append(good, []byte(" {}")...), []byte(strings.Repeat("s", 32769)), []byte(`{"title":"private","objectiveRefs":["x"],"acceptanceRefs":["y"],"secret":"never echo"}`)} {
+	for _, b := range [][]byte{[]byte("private error content"), []byte("null"), []byte(`{"title":"private"}`), append(good, []byte(" {}")...), []byte(strings.Repeat("s", GoalInputLimit+1)), []byte(`{"title":"private","objectiveRefs":["x"],"acceptanceRefs":["y"],"secret":"never echo"}`)} {
 		if _, err := ParseGoalSpec(b); err == nil || strings.Contains(err.Error(), "never echo") || strings.Contains(err.Error(), "private error") {
 			t.Fatalf("%v", err)
 		}
