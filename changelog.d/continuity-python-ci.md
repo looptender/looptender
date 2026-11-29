@@ -1,0 +1,1 @@
+- Run the existing standalone continuity and canonical compatibility Python suites directly in Linux Other checks, independent of BB plugin job selection; refuse empty or entirely skipped discovery and propagate test failures.

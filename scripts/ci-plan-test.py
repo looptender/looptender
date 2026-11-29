@@ -70,6 +70,20 @@ class PlanTests(unittest.TestCase):
         self.assertTrue(got[4]['run_race'])
         self.assertTrue(got[4]['run_swift'])
 
+    def test_standalone_continuity_always_selects_ubuntu_other_checks(self):
+        paths = ('tools/continuity/core/project_work.py', 'tools/continuity/core/coordinator_coverage.py',
+                 'tools/continuity/projection.py', 'tools/continuity/inspect_projection.py',
+                 'tools/continuity/tests/test_projection.py', 'tools/coordinator-workflow/test_extraction.py')
+        for draft in ('true', 'false'):
+            for path in paths:
+                with self.subTest(draft=draft, path=path):
+                    got = plan.plan('pull_request', draft, NEVER, lambda: [path, 'docs/project-work.md'])
+                    self.assertFalse(got[1])
+                    self.assertIn('ubuntu-24.04', got[3])
+                    self.assertTrue(got[4]['run_checks'])
+                    # Standalone coverage must not depend on this unrelated job.
+                    self.assertFalse(got[4]['run_bb_plugin'])
+
     def test_ready_portable_internal_pr_skips_macos_until_merge_queue(self):
         got = plan.plan('pull_request', 'false', NEVER, lambda: ['internal/decide/decide.go'])
         self.assertEqual((got[0], got[1], got[3]), (plan.UBUNTU_ONLY, False, plan.UBUNTU_ONLY))
