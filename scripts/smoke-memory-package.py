@@ -197,13 +197,50 @@ class PackagedMemory(unittest.TestCase):
 
     def test_setup_without_interpreter_retains_references(self):
         self.env['PATH'] = str(self.cwd)
-        r = self.call(['setup', '--all', '--preview', '--json', '--config', self.data / 'missing.yaml'])
+        config = self.data / 'missing.yaml'
+        registry = Path(self.env['LOOPTENDER_REGISTRY_DIR'])
+        self.assertFalse(config.exists())
+        self.assertEqual(list(self.cwd.iterdir()), [])
+
+        def snapshot():
+            return {str(p.relative_to(self.base)): (
+                p.lstat().st_mode,
+                os.readlink(p) if p.is_symlink() else p.read_bytes() if p.is_file() else None,
+            ) for p in self.base.rglob('*')}
+
+        def opaque(*parts):
+            # Identity contract: SHA256 of the compact UTF-8 JSON string array.
+            return hashlib.sha256(json.dumps(parts, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
+
+        registry_id = 'registry:0:' + hashlib.sha256(str(registry).encode()).hexdigest()
+        occurrence_id = 'explicit:0:' + hashlib.sha256(str(config).encode()).hexdigest()
+        before = snapshot()
+        r = self.call(['setup', '--all', '--preview', '--json', '--config', config])
         self.assertNotEqual(r.returncode, 0)
         v = json.loads(r.stdout)
+        self.assertEqual(v['version'], 2)
+        self.assertEqual(v['operation'], 'setup_preview')
         self.assertEqual(v['sourceStatus'], 'unavailable')
-        self.assertEqual(len(v['references']), 1)
-        self.assertFalse(v['references'][0]['verified'])
-        self.assertEqual(v['globalCoverage'], 'unavailable')
+        inventory = v['inventory']
+        self.assertEqual(inventory['sources'], [{
+            'ref': opaque(registry_id), 'required': True,
+            'status': 'missing_required', 'entries': None,
+        }])
+        self.assertEqual(inventory['occurrences'], [{
+            'ref': opaque('explicit_config', occurrence_id),
+            'sourceRef': opaque('explicit_config'), 'status': 'unavailable',
+            'reasons': ['alias_equivalence_unassessed', 'configuration_unavailable'],
+        }])
+        self.assertFalse(inventory['enumerationComplete'])
+        self.assertFalse(inventory['configCoverageComplete'])
+        self.assertEqual(inventory['globalCoverage'], 'unavailable')
+        self.assertEqual(inventory['runtimeCoverage'], 'unavailable')
+        self.assertEqual(inventory['workMapping'], 'not_assessed')
+        self.assertIsNone(v['configuredLoopUniverse'])
+        self.assertFalse(v['objectiveComplete'])
+        self.assertEqual(v['autoAction'], 'none')
+        self.assertNotIn(str(self.base), r.stdout.decode())
+        self.assertEqual(snapshot(), before, 'setup changed fixture or runtime files')
 
 if __name__ == '__main__':
     if sys.platform not in {'darwin', 'linux'}:

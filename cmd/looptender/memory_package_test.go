@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -256,17 +257,34 @@ func TestMemoryPackageSetupAvailabilityPreservesRows(t *testing.T) {
 	t.Setenv("TMPDIR", filepath.Join(parent, "missing-temp"))
 	directory := filepath.Join(parent, "registry")
 	config := filepath.Join(parent, "missing-config")
+	checkRows := func(out string) {
+		t.Helper()
+		var r memorySetupReport
+		if json.Unmarshal([]byte(out), &r) != nil || r.Version != 2 || r.Inventory == nil {
+			t.Fatal(out)
+		}
+		if len(r.Inventory.Sources) != 1 || r.Inventory.Sources[0].Ref != inventoryRef("registry:0:"+memoryDigest(directory)) || r.Inventory.Sources[0].Status != "missing_required" || r.Inventory.Sources[0].Entries != nil {
+			t.Fatal("registry row changed", out)
+		}
+		rows := r.Inventory.Occurrences
+		if len(rows) != 1 || rows[0].Ref != inventoryRef("explicit_config", "explicit:0:"+memoryDigest(config)) || rows[0].SourceRef != inventoryRef("explicit_config") || rows[0].Status != "unavailable" || rows[0].Private != nil {
+			t.Fatal("opaque occurrence lost", out)
+		}
+	}
 	code, out := memoryTestCall("setup", "--all", "--preview", "--json", "--directory", directory, "--config", config)
-	if code == 0 || !strings.Contains(out, "explicit_config") || !strings.Contains(out, "embedded_resources_verified_interpreter_unverified") {
+	checkRows(out)
+	if code == 0 || !strings.Contains(out, "embedded_resources_verified_interpreter_unverified") {
 		t.Fatal("default setup availability or references lost", code, out)
 	}
 	t.Setenv("PATH", t.TempDir())
 	code, out = memoryTestCall("setup", "--all", "--preview", "--json", "--directory", directory, "--config", config)
-	if code == 0 || !strings.Contains(out, "explicit_config") || !strings.Contains(out, `"sourceStatus":"unavailable"`) {
+	checkRows(out)
+	if code == 0 || !strings.Contains(out, `"sourceStatus":"unavailable"`) {
 		t.Fatal("missing interpreter erased inventory", code, out)
 	}
 	code, out = memoryTestCall("setup", "--all", "--preview", "--json", "--directory", directory, "--config", config, "--source-root", parent)
-	if code == 0 || !strings.Contains(out, "explicit_config") || !strings.Contains(out, `"sourceStatus":"unavailable"`) {
+	checkRows(out)
+	if code == 0 || !strings.Contains(out, `"sourceStatus":"unavailable"`) {
 		t.Fatal("broken override fell back", code, out)
 	}
 	entries, _ := os.ReadDir(parent)
