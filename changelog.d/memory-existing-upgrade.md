@@ -1,0 +1,1 @@
+- Add a manual direct-only memory setup dry-run/apply operation for one private external config, with immutable source replay, exact occurrence binding and guarded replacement. Resident/service/scheduled/client selections and Windows remain unsupported; operator-controlled launch and single-writer assumptions, unknown outcomes and remaining deployment limits are explicit.

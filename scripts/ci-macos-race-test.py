@@ -37,6 +37,22 @@ def validate_strict_admission_selection(subsets, cmd_globs):
 
 
 class MacOSRaceTests(unittest.TestCase):
+    def test_memory_upgrade_exact_selection_and_omission(self):
+        for source, patterns, prefix in (
+                ('internal/config/edit_capture_test.go', macos_race.UNIX_TEST_GLOBS['./internal/config'], 'TestCapturedConfigEdit'),
+                ('cmd/looptender/memory_upgrade_test.go', macos_race.CMD_TEST_GLOBS, 'TestMemoryInventoryUpgrade'),
+                ('cmd/looptender/memory_upgrade_file_test.go', macos_race.CMD_TEST_GLOBS, 'TestMemoryInventoryUpgrade'),
+                ('cmd/looptender/memory_upgrade_scope_test.go', macos_race.CMD_TEST_GLOBS, 'TestMemoryInventoryUpgrade')):
+            names = set(macos_race.TEST_FUNC.findall((macos_race.ROOT / source).read_text()))
+            self.assertTrue(names)
+            self.assertTrue(all(name.startswith(prefix) for name in names))
+            self.assertLessEqual(names, set(macos_race.collect_tests(macos_race.ROOT, patterns)))
+            omitted = tuple(p for p in patterns if p != source)
+            self.assertFalse(names & set(macos_race.collect_tests(macos_race.ROOT, omitted)))
+        workflow = (macos_race.ROOT / '.github/workflows/checks.yml').read_text()
+        self.assertIn('^(TestCapturedConfig|TestMemoryInventory)', workflow)
+        self.assertTrue(ci_plan.needs_macos_race(['cmd/looptender/memory_upgrade_file_unix.go']))
+
     def test_memory_reference_selection_and_omission(self):
         for source in ('cmd/looptender/memory_references_test.go',
                        'cmd/looptender/memory_references_directory_test.go',
