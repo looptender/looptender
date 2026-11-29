@@ -4,7 +4,7 @@ import { JSDOM } from "jsdom";
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "https://example.com" });
 Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
 Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true });
-const { fireEvent, cleanup, waitFor } = await import("@testing-library/react");
+const { fireEvent, cleanup, waitFor, within } = await import("@testing-library/react");
 const { loadPluginApp, renderSlot } = await import("@get-bb/plugin-sdk/testing/app");
 const app = await loadPluginApp(() => import("./app.tsx"));
 const loop = { loop: "example", configPath: "/private/example/keepgoing.yaml", controlState: "completed", note: null, target: "primary", supervising: true, lastState: null, lastWakeAt: "0001-01-01T00:00:00Z", checkedAt: null, handoffs: 0, fallbacks: null,
@@ -50,13 +50,13 @@ test("returned lookup errors do not offer setup as though the thread had no supe
 test("banner names a different target and expands historical evidence with explicit scheduler limits", async () => {
   const segment = app.threadContextSegments[0]!;
   const props = { threadId: "thr_banner_status", projectId: "proj_example", environment: null, segments: [], isExpanded: true, onToggle() {} };
-  const rpc = { forThread: () => ({ loops: [{ ...loop, controlState: "enabled", supervising: false }], errors: [] }) };
+  const rpc = { forThread: () => ({ loops: [{ ...loop, controlState: "enabled", supervising: false, details: { ...loop.details, completed: false } }], errors: [] }) };
   const summary = renderSlot({ component: segment.summary }, props, { rpc });
   const details = renderSlot({ component: segment.details! }, props, { rpc });
   try {
     await summary.findByRole("button", { name: "looptender: watching thr_example" });
     await details.findByText(/Current target: thr_example.*not this thread/);
-    assert.ok(details.getByText(/Loop completion: declared for this loop; project and current thread work are not independently verified/));
+    assert.ok(details.getByText("Loop completion: not declared"));
     assert.ok(details.getByText(/Goal: goal_0123456789abcdef0123456789abcdef.*revision 2/));
     assert.ok(details.getByText(/Last recorded action: wake · failed/));
     assert.ok(details.getByText(/External scheduler health: not inspected/));
@@ -215,4 +215,36 @@ test("a failed lineage lookup is retried and then shows the cover; the first fai
     await waitFor(()=>assert.ok(ui.container.textContent?.includes("Covered by")),{timeout:15000});
     assert.equal(ui.queryByRole("button",{name:"Add to Looptender"}),null); assert.ok(calls>=2);
   }finally{ui.lifecycle.unmount();cleanup();}
+});
+
+
+test("control uncertainty precedes enabled and watching while other holds retain their labels", async () => {
+  const cases = [
+    { name: "enabled", state: "enabled", completed: false, expected: "enabled" },
+    { name: "watching", state: "enabled", completed: false, expected: "watching thr_example", supervising: false },
+    { name: "contradictory enabled", state: "enabled", completed: true, expected: "records unreadable" },
+    { name: "contradictory watching", state: "enabled", completed: true, expected: "records unreadable", supervising: false },
+    { name: "missing control", state: "enabled", completed: false, expected: "records unreadable", unparsed: ["control"] },
+    { name: "projected contradiction", state: "enabled", completed: true, expected: "records unreadable", unparsed: ["controlState"] },
+    { name: "completed", state: "completed", completed: true, expected: "loop completion declared" },
+    ...["stop requested", "paused", "awaiting user", "disabled"].map(state => ({ name: state, state, completed: true, expected: state })),
+    { name: "archived", state: "enabled", completed: true, expected: "archived", archived: { at: "2030-01-01T00:00:00Z", hold: "completed" } },
+  ];
+  for (const [index, c] of cases.entries()) {
+    const view = { ...loop, controlState: c.state, supervising: c.supervising ?? true, details: { ...loop.details, completed: c.completed, ...(c.unparsed ? { unparsed: c.unparsed } : {}), ...(c.archived ? { archived: c.archived } : {}) } };
+    const threadId = `thr_example_control_${index}`;
+    const rpc = { forThread: () => ({ loops: [view], errors: [] }) };
+    const ui = renderSlot(app.threadContextCardRows[0]!, { threadId, projectId: "proj_example", environment: null }, { rpc });
+    const segment = app.threadContextSegments[0]!;
+    const banner = renderSlot({ component: segment.summary }, { threadId, projectId: "proj_example", environment: null, segments: [], isExpanded: false, onToggle() {} }, { rpc });
+    try {
+      await within(ui.container).findByText(`looptender: ${c.expected}`);
+      await within(banner.container).findByRole("button", { name: `looptender: ${c.expected}` });
+      assert.equal(ui.queryByRole("button", { name: "Resume" }), null, c.name);
+      if (c.expected === "records unreadable") {
+        assert.equal(within(ui.container).queryByText(/^looptender: (enabled|watching)/), null, c.name);
+        assert.equal(within(banner.container).queryByRole("button", { name: /^looptender: (enabled|watching)/ }), null, c.name);
+      }
+    } finally { ui.lifecycle.unmount(); banner.lifecycle.unmount(); cleanup(); }
+  }
 });

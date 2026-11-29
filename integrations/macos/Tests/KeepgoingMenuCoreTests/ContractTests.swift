@@ -118,4 +118,34 @@ final class ContractTests: XCTestCase {
         XCTAssertEqual(Contract.text(String(repeating: "a", count: 181)), String(repeating: "a", count: 179) + "…")
         XCTAssertEqual(Contract.text(String(repeating: "a", count: 180)), String(repeating: "a", count: 180))
     }
+    func testConfiguredSupervisionAndCompletionSuppressionRemainSeparateFromOtherHolds() throws {
+        for enabled in [false, true] {
+            for completed in [false, true] {
+                var r = report(); var snapshot = r["snapshot"] as! [String: Any]
+                snapshot["controls"] = ["enabled": enabled, "paused": true, "stop": true, "awaitingUser": true, "completed": completed]
+                r["snapshot"] = snapshot
+                let lines = Contract.lines(try Contract.status(data(r), exit: 0, entry: entry), privateText: false)
+                XCTAssertTrue(lines.contains("Configured supervision: \(enabled ? "enabled" : "disabled")"))
+                XCTAssertFalse(lines.contains("Supervision: enabled"))
+                XCTAssertEqual(lines.contains("Ordinary wakes are suppressed by the completion declaration."), completed)
+                XCTAssertEqual(lines.contains("Completion is a declaration, not verification"), completed)
+                XCTAssertTrue(lines.contains("Holds: stop requested, paused, awaiting user" + (completed ? ", completion declared" : "")))
+                XCTAssertTrue(lines.contains("Freshness when read: recent"))
+            }
+        }
+    }
+
+    func testMissingNativeControlsNeverBecomeConfiguredOrCompleted() throws {
+        var r = report(); var snapshot = r["snapshot"] as! [String: Any]
+        snapshot.removeValue(forKey: "controls")
+        r["snapshot"] = snapshot; r["outcome"] = "partial"; r["issues"] = ["control_unavailable"]
+        let lines = Contract.lines(try Contract.status(data(r), exit: 1, entry: entry), privateText: false)
+        XCTAssertTrue(lines.contains("Controls: unavailable"))
+        XCTAssertFalse(lines.contains { $0.hasPrefix("Configured supervision:") })
+        XCTAssertFalse(lines.contains("Ordinary wakes are suppressed by the completion declaration."))
+        // Native client v1 requires explicit booleans; it never treats missing fields as false.
+        snapshot["controls"] = ["enabled": true]; r["snapshot"] = snapshot
+        XCTAssertThrowsError(try Contract.status(data(r), exit: 1, entry: entry))
+    }
+
 }
