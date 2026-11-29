@@ -1,6 +1,5 @@
 """Agent-owned delegation journal/policy. Never imported by the supervisor."""
 import contextlib
-import hashlib
 import json
 import os
 import re
@@ -13,51 +12,25 @@ MAX_BYTES = 256 * 1024
 MAX_ATTEMPTS = 128
 
 
-class Refused(Exception):
-    """Fixed reason codes only; private command output is never propagated."""
+# Select the neighboring bootstrap by filename, without changing module caches.
+import importlib.util as _continuity_util
+import json as _continuity_json
+from pathlib import Path as _ContinuityPath
 
+try:
+    _spec = _continuity_util.spec_from_file_location(
+        "_continuity", _ContinuityPath(__file__).resolve().with_name("_continuity.py"))
+    _bootstrap = _continuity_util.module_from_spec(_spec)
+    _spec.loader.exec_module(_bootstrap)
+except (OSError, ImportError, SyntaxError):
+    print(_continuity_json.dumps({"version": 1, "verdict": "cannot_assess", "objectiveComplete": False,
+                                 "reason": "continuity_core_unavailable", "autoAction": "none"}))
+    raise SystemExit(1) from None
+load = _bootstrap.bind(__file__)
 
-def require(condition, reason):
-    if not condition:
-        raise Refused(reason)
-
-
-def decode(raw, limit=MAX_BYTES):
-    require(len(raw) <= limit, "input_bound")
-    def pairs(items):
-        result = {}
-        for key, value in items:
-            require(key not in result, "duplicate_field")
-            result[key] = value
-        return result
-    def bad_constant(_):
-        raise Refused("invalid_number")
-    try:
-        return json.loads(raw, object_pairs_hook=pairs, parse_constant=bad_constant)
-    except (ValueError, UnicodeError, TypeError):
-        raise Refused("invalid_json") from None
-
-
-def digest(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-
-
-def private_read(path, limit=MAX_BYTES):
-    path = Path(path)
-    require(path.is_absolute(), "absolute_path_required")
-    # A FIFO can replace the path before open; acquire without waiting for a
-    # writer, then reject nonregular descriptors before any read.
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    try:
-        s = os.fstat(fd)
-        require(stat.S_ISREG(s.st_mode) and s.st_uid == os.getuid() and not s.st_mode & 0o077, "private_regular_file_required")
-        require(s.st_size <= limit, "input_bound")
-        with os.fdopen(fd, "rb", closefd=False) as stream:
-            raw = stream.read(limit + 1)
-        require(len(raw) <= limit, "input_bound")
-        return raw
-    finally:
-        os.close(fd)
+_validation = load("validation")
+Refused, require, decode, digest = (_validation.Refused, _validation.require, _validation.decode, _validation.digest)
+private_read = load("files").private_read
 
 
 def validate(state):

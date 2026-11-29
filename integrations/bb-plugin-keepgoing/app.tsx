@@ -12,6 +12,7 @@ import {
   useRealtime,
   useRpc,
 } from "@get-bb/plugin-sdk/app";
+import { freshnessCommandGuidance } from "./freshness-command";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { LoopView, rpcContract } from "./server";
 import { diagnosticLines, diskLine, diskSummary, dateLabel, buildSummary, reasonLines, boundedTitle, recordsUnreadable, freshnessToShow, lastLabel, archivedLine, firstSentenceOf, observedRoleLabel } from "./status-details";
@@ -488,9 +489,9 @@ function splitDetails(l: LoopView, reasons: string[]) {
 function BuildFreshness({ loop }: { loop: LoopView }) {
   const f = freshnessToShow(loop.details);
   if (!f) return null;
-  // looptender's own words: the chip, and either the command that is true for that supervisor or what to do in words.
+  // Keep the CLI's text/command intact; a rejected command gets an explicit local omission reason.
   return <div aria-label="Build" className="kg-t" style={{ margin: 0, padding: "0 12px 4px 12px", fontSize: 12, overflowWrap: "anywhere" }}>
-    <span>{f.text}</span>{f.command && <> — <code>{f.command}</code></>}{!f.command && f.action && <> — {firstSentenceOf(f.action)}</>}
+    <span>{f.text}</span>{f.command && <> — <code style={{ whiteSpace: "pre-wrap" }}>{f.command}</code></>}{f.commandUnavailable ? <> — {freshnessCommandGuidance(f.commandUnavailable)}</> : !f.command && f.action && <> — {firstSentenceOf(f.action)}</>}
   </div>;
 }
 

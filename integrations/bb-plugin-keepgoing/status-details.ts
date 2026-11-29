@@ -1,7 +1,9 @@
 import { z } from "zod";
+import { commandUnavailableSchema, freshnessCommandSchema } from "./freshness-command";
 
-// Only diagnostic metadata crosses this boundary. No task text, paths,
-// provider output, goal specifications or pending-transfer records are exposed.
+// Only diagnostic metadata and the CLI's bounded freshness command cross this
+// boundary. No task text, provider output, goal specifications or pending-transfer
+// records are exposed. A supplied command may include its own CLI-selected path.
 export const checkSchema = z.object({
   at: z.string(), target: z.string(), action: z.string(), outcome: z.string(), dryRun: z.boolean().optional(),
 });
@@ -91,7 +93,10 @@ export const detailsSchema = z.object({
   archiveLapsed: z.object({ at: z.string().max(40).optional() }).optional(),
   // status --json wait (looptender wait): what the loop waits for. Its sentence and note are not read.
   wait: z.object({ until: z.string().max(60), untilTime: z.string().max(40).optional(), expiresAt: z.string().max(40).optional() }).optional(),
-  buildFreshness: z.object({ state: z.string().max(24), text: z.string().max(200), detail: z.string().max(600).optional(), command: z.string().max(400).optional(), action: z.string().max(600).optional() }).optional(),
+  buildFreshness: z.object({
+    state: z.string().max(24), text: z.string().max(200), detail: z.string().max(600).optional(),
+    command: freshnessCommandSchema.optional(), commandUnavailable: commandUnavailableSchema.optional(), action: z.string().max(600).optional(),
+  }).refine(f => f.command === undefined || f.commandUnavailable === undefined, "A command cannot be both available and omitted").optional(),
   observed: z.boolean().optional(),
   observedWakes: z.boolean().optional(),
   targetSession: z.string().max(160).optional(),
