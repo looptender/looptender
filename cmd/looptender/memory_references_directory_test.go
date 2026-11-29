@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -264,6 +265,67 @@ func TestMemoryInventoryReferencesDescriptorAndSelectionDrift(t *testing.T) {
 			}
 			if tc == "one-config-unknown" && len(r.References) != 1 {
 				t.Fatal("known sibling config reference dropped")
+			}
+		})
+	}
+}
+
+// A fixed injected spelling keeps metadata exhaustion independent of temporary
+// directory lengths; native temporary files supply identity metadata only.
+func TestMemoryInventoryReferencesMetadataAdmission(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		entries  int
+		closeErr error
+	}{
+		{"exhaustion", 1400, nil},
+		{"exhaustion-close-error", 1400, errors.New("fictional close failure")},
+		{"small-success", 2, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			names := make([]string, tc.entries)
+			for i := range names {
+				names[i] = fmt.Sprintf("%04d", i) + strings.Repeat("a", 196)
+			}
+			req, access, dir := referenceDirectoryFixture(t, names)
+			originalHome := req.ConfigHome
+			req.ConfigHome = "/fictional/" + strings.Repeat("p", 117)
+			open, stat := access.openDirectory, access.lstat
+			access.openDirectory = func(path string) (memoryReferenceDirectory, error) {
+				return open(strings.Replace(path, req.ConfigHome, originalHome, 1))
+			}
+			access.lstat = func(path string) (os.FileInfo, error) {
+				return stat(strings.Replace(path, req.ConfigHome, originalHome, 1))
+			}
+			dir.closeErr = tc.closeErr
+			captures := 0
+			access.inventory = referenceTestCapture(t, &captures)
+			defer func() {
+				if p := recover(); p != nil {
+					t.Errorf("metadata admission panicked: %v", p)
+				}
+				if dir.closes != 1 {
+					t.Errorf("directory close count = %d, want 1", dir.closes)
+				}
+			}()
+			r, err := captureMemoryReferenceInventory(context.Background(), req, access)
+			if tc.entries == 1400 {
+				if !errors.Is(err, errMemoryReferences) || !reflect.DeepEqual(r, memoryReferenceInventoryResult{}) {
+					t.Fatalf("metadata exhaustion must refuse the whole composite: error=%v", err)
+				}
+				if captures != 0 || dir.calls >= tc.entries || dir.calls == 0 {
+					t.Fatalf("admission did not stop before collector/remaining entries: captures=%d reads=%d", captures, dir.calls)
+				}
+				return
+			}
+			if err != nil || !r.EnumerationComplete || !r.ConfigCoverageComplete || captures != tc.entries || len(r.Producer.References) != tc.entries || len(r.Collector.Occurrences) != tc.entries || dir.calls != tc.entries+1 {
+				t.Fatalf("small admitted inventory changed: error=%v captures=%d reads=%d", err, captures, dir.calls)
+			}
+			for i, ref := range r.Producer.References {
+				want := filepath.Join(req.ConfigHome, "looptender", "loops", names[i], "looptender.yaml")
+				if ref.ConfigPath != want {
+					t.Fatalf("reference %d changed: %q", i, ref.ConfigPath)
+				}
 			}
 		})
 	}

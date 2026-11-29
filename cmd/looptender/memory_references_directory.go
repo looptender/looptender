@@ -139,9 +139,11 @@ func (b *referenceBuilder) directory(index int, root memoryReferenceRoot) {
 			raw := base64.StdEncoding.EncodeToString([]byte(name))
 			o := memoryReferenceObservation{Ref: inventoryRef("memory_reference_entry_v1", b.result.Observations[index].Ref, raw), ParentRef: b.result.Observations[index].Ref, Kind: "setup_entry", RawNameBase64: raw, Status: "unprocessed"}
 			j := b.add(o)
-			if j >= 0 {
-				indices = append(indices, j)
+			if j < 0 {
+				// Stop on whole-result failure, but still finish and close the directory.
+				break
 			}
+			indices = append(indices, j)
 			if !utf8.ValidString(name) || name == "" || name == "." || name == ".." || strings.ContainsAny(name, "\x00\r\n/\\") || !inventoryPath(filepath.Join(root.Path, name)) {
 				b.unavailable(j, "invalid_entry_name")
 				continue
