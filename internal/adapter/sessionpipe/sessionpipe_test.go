@@ -286,12 +286,12 @@ func TestObserveReplacedFileIsReadAgain(t *testing.T) {
 	if err := os.WriteFile(f.file, []byte(line("turn.started", 1, t0.Add(time.Minute), nil)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if o := f.observe(t0.Add(time.Minute)); o.State != decide.Active {
+	if o := f.observe(t0.Add(time.Minute)); o.State != decide.Unknown {
 		t.Fatalf("a replaced file was not read from its start: %s", o.State)
 	}
 	// An event already applied is not applied again.
 	f.append(line("turn.ended", 1, t0.Add(2*time.Minute), map[string]any{"reason": "stop"}))
-	if o := f.observe(t0.Add(2 * time.Minute)); o.State != decide.Active {
+	if o := f.observe(t0.Add(2 * time.Minute)); o.State != decide.Unknown {
 		t.Fatalf("a repeated sequence number was applied: %s", o.State)
 	}
 }
@@ -319,7 +319,7 @@ func TestObserveRotatedFileWithTheSameStart(t *testing.T) {
 	if runtime.GOOS != "windows" && fileIdentity(nil, mustStat(t, f.file)) == "" {
 		t.Skip("this platform gives no file identity")
 	}
-	if o := f.observe(t0.Add(time.Minute)); o.State != decide.Idle {
+	if o := f.observe(t0.Add(time.Minute)); o.State != decide.Unknown {
 		t.Fatalf("a rotated file with the same start was not read again: %s", o.State)
 	}
 }

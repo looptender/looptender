@@ -140,15 +140,38 @@ lines of the one configured session and, of those, only these:
   observation. Zero, sequence gaps and the maximum safe integer remain valid;
   repeated/lower sequences are ignored. This validates new input, not an
   audit or repair of reader state saved by an older binary.
-- **Bounded attention tracking (unreleased).** The reader retains at most 16
-  attention ID digests. If another unresolved attention displaces one, it keeps
-  a persisted overflow flag: clearing individual IDs can no longer prove that
-  every question was resolved. While fresh, the session remains waiting on a
-  person until a newer session start, turn start/end, or session end/forgotten
-  event resets attention. Silence still becomes unknown. Reader schema 3
-  rebuilds older cursors from the retained events file; events already removed
-  from that file cannot be recovered. Older binaries do not preserve this
-  overflow protection, so downgrade loses the guarantee.
+- **Bounded attention and continuity (unreleased).** The reader retains at most
+  16 attention ID digests. Evicting an unresolved ID, replacing/truncating a file
+  after observed history, or migrating an older cursor sets a persisted uncertainty
+  latch. Observation then remains **Unknown**, including after heartbeat, all
+  lifecycle events, matching-ID clears, or larger sequences. It never reports
+  idle or gone from that uncertain state. Known summary/fence data can remain
+  internally recorded, but cannot establish settlement. No incoming event or
+  supported in-band recovery clears this latch.
+- **Reader compatibility.** Schema 4 associates state with the configured harness
+  and session using a bounded digest of an unambiguous encoding. This is identity
+  association, not authentication or sender/epoch identification. A different bound
+  target does not inherit the old summary or fence. Unbound schema 2 and the private
+  schema 3 preview discard unproven phase, attention IDs and turn time; any retained
+  sequence is only a conservative migration barrier. Migration stays unknown even
+  with complete parseable retained history. Malformed/unrecognized state fails
+  unknown without rewriting it. Older binaries lose this protection; returning
+  from their cursors sets uncertainty again. State deletion, arbitrary rollback
+  and hostile mutation are not covered. Do not delete state or change identities
+  as recovery: a supported continuity/recovery contract remains future work.
+- **Ordering limitation.** Sessionpipe sequences are monotonic per sender, not
+  globally per session. The file sink does not establish sender exclusivity and
+  this adapter has no sender/epoch binding. Ordinary unlatched observation still
+  has a multi-sender ordering limitation: a foreign higher-numbered lifecycle
+  event can clear attention, or a lower-numbered valid event can be suppressed.
+  The uncertainty latch prevents the specific overflow/migration/rotation false-idle
+  paths; it does not establish general protocol safety or source-authenticated
+  attention resolution.
+- **Wake spacing compatibility.** The existing directory-only refused-wake hold
+  lookup cannot associate a bound reader cursor with a configured identity. It
+  conservatively keeps the existing timed spacing instead of releasing early on
+  that cursor's turn timestamp. The interval itself is unchanged. This does not
+  permit a wake from Unknown, clear a control hold, or add transport authority.
 - **Tier 0 only.** Every line must say tier 0 and protocol 1. One that does not
   makes the whole file unreadable for this loop until it is replaced: a higher
   tier carries words and paths. A line over 64 KiB or that is not JSON is

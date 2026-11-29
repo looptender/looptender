@@ -26,7 +26,7 @@ func TestAttentionCapacityDoesNotClearUnresolvedInput(t *testing.T) {
 			for i := 0; i < count; i++ {
 				emit("attention.needed", map[string]any{"attention_id": fmt.Sprintf("fictional-att-%d", i), "kind": "question", "message": secret})
 			}
-			if o := f.observe(t0); !o.AwaitingInput {
+			if o := f.observe(t0); (count == 16 && !o.AwaitingInput) || (count > 16 && o.State != decide.Unknown) {
 				t.Fatalf("pending questions: %+v", o)
 			}
 			if got := len(f.a.load().Attention); got > 16 {
@@ -57,7 +57,7 @@ func TestAttentionCapacityDoesNotClearUnresolvedInput(t *testing.T) {
 				}
 				return
 			}
-			if !o.AwaitingInput {
+			if o.State != decide.Unknown || o.Gone {
 				t.Fatalf("unresolved oldest question lost after %d attentions: %+v", count, o)
 			}
 			saved, err := os.ReadFile(f.a.statePath())
@@ -72,49 +72,49 @@ func TestAttentionCapacityDoesNotClearUnresolvedInput(t *testing.T) {
 			f.a = New(config.Sessionpipe{Session: harness + ":" + session, EventsFile: f.file}, f.a.dir)
 			f.append(line("turn.ended", 1, t0.Add(time.Minute), map[string]any{"reason": "stop"}))
 			emit("attention.cleared", map[string]any{"attention_id": "fictional-att-0", "how": "answered"})
-			if o := f.observe(t0); !o.AwaitingInput {
+			if o := f.observe(t0); o.State != decide.Unknown || o.Gone {
 				t.Fatalf("restart/replay/individual clear lost overflow: %+v", o)
 			}
 			if o := f.observe(t0.Add(config.DefaultSessionpipeStaleAfter + time.Second)); o.State != decide.Unknown || o.AwaitingInput {
 				t.Fatalf("overflow must still go stale: %+v", o)
 			}
 			emit("turn.ended", map[string]any{"reason": "stop"})
-			if o := f.observe(t0); o.State != decide.Idle || o.AwaitingInput {
-				t.Fatalf("fresh turn end did not reset: %+v", o)
+			if o := f.observe(t0); o.State != decide.Unknown || o.Gone {
+				t.Fatalf("fresh turn end discharged uncertainty: %+v", o)
 			}
 		})
 	}
 }
 
-func TestAttentionOverflowLifecycleReset(t *testing.T) {
-	for _, typ := range []string{"session.started", "turn.started", "turn.ended", "session.ended", "session.forgotten"} {
-		t.Run(typ, func(t *testing.T) {
-			f := newFixture(t)
-			f.append(line("session.started", 1, t0, nil))
-			for i := 0; i < 17; i++ {
-				f.append(line("attention.needed", i+2, t0, map[string]any{"attention_id": fmt.Sprintf("fictional-att-%d", i), "kind": "permission"}))
+// Replaces the original higher-sequence-reset positive: numeric ordering
+// cannot establish sender/epoch continuity under the corrected contract.
+func TestAttentionOverflowNeverSettledByEvents(t *testing.T) {
+	for _, typ := range []string{"session.started", "session.heartbeat", "turn.started", "turn.ended", "session.ended", "session.forgotten", "attention.needed", "attention.cleared"} {
+		for _, seq := range []int{1, 18, 19, (1 << 53) - 1} {
+			for _, at := range []time.Time{t0.Add(-time.Minute), t0.Add(time.Minute)} {
+				t.Run(fmt.Sprintf("%s/%d/%s", typ, seq, at.Format(time.RFC3339)), func(t *testing.T) {
+					f := newFixture(t)
+					for i := 0; i < 17; i++ {
+						f.append(line("attention.needed", i+2, t0, map[string]any{"attention_id": fmt.Sprintf("fictional-att-%d", i), "kind": "question"}))
+					}
+					assertUncertain(t, f.observe(t0))
+					// An unrelated sender or reset counter may reuse this ID or emit a
+					// larger lifecycle sequence. These are narrative labels, not wire fields.
+					f.append(line(typ, seq, at, map[string]any{"reason": "stop", "kind": "idle", "attention_id": "fictional-att-16", "how": "answered"}))
+					assertUncertain(t, f.observe(t0.Add(time.Minute)))
+					if !f.a.load().AttentionOverflow {
+						t.Fatal("event cleared persisted uncertainty")
+					}
+				})
 			}
-			f.observe(t0)
-			f.append(line(typ, 19, t0, map[string]any{"reason": "stop"}))
-			o := f.observe(t0)
-			if o.AwaitingInput {
-				t.Fatalf("%s kept resolved attention: %+v", typ, o)
-			}
-			switch typ {
-			case "turn.started":
-				if o.State != decide.Active {
-					t.Fatalf("turn started: %+v", o)
-				}
-			case "session.ended", "session.forgotten":
-				if !o.Gone {
-					t.Fatalf("session ended: %+v", o)
-				}
-			default:
-				if o.State != decide.Idle {
-					t.Fatalf("idle: %+v", o)
-				}
-			}
-		})
+		}
+	}
+}
+
+func assertUncertain(t *testing.T, o decide.Observation) {
+	t.Helper()
+	if o.State != decide.Unknown || o.Gone || o.AwaitingInput {
+		t.Fatalf("expected unavailable without settlement: %+v", o)
 	}
 }
 
@@ -134,7 +134,7 @@ func TestAttentionOlderCursorRebuilds(t *testing.T) {
 	if err := f.a.save(old); err != nil {
 		t.Fatal(err)
 	}
-	if o := f.observe(t0); !o.AwaitingInput {
+	if o := f.observe(t0); o.State != decide.Unknown || o.Gone {
 		t.Fatalf("older cursor not rebuilt from retained events: %+v", o)
 	}
 	if f.a.load().Version != readStateVersion {

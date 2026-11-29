@@ -118,7 +118,9 @@ func (a *Adapter) Stop(context.Context) error {
 // the events file: only offsets, a hash of the file's start and words from
 // the protocol's fixed vocabulary.
 type readState struct {
-	Version int `json:"version"`
+	Version int    `json:"version"`
+	Binding string `json:"binding,omitempty"`
+	invalid bool
 	// Offset is where the next read starts; Prefix the hash of the file's
 	// first PrefixLen bytes when it was last read.
 	Offset int64 `json:"offset"`
@@ -146,29 +148,72 @@ type readState struct {
 	// Attention and TurnID are tokens (idToken) of the protocol's ids, never
 	// the ids a writer chose.
 	Attention []string `json:"attention,omitempty"`
-	// Overflow means an unresolved ID was evicted. Individual clears cannot
-	// prove all input resolved; retain waiting until a lifecycle reset.
+	// AttentionOverflow is the historical wire name of the uncertainty latch.
+	// Overflow or lost continuity sets it; no incoming event can clear it.
 	AttentionOverflow bool   `json:"attentionOverflow,omitempty"`
 	TurnID            string `json:"turnId,omitempty"`
 	// Skipped counts lines that were not valid JSON or too long.
 	Skipped int `json:"skipped,omitempty"`
 }
 
-// Rebuild older cursors: they may have silently discarded open attentions.
-const readStateVersion = 3
+// Version 4 binds state to a target and makes uncertainty irreversible in-band.
+const readStateVersion = 4
 
 func (a *Adapter) statePath() string { return filepath.Join(a.dir, ReadStateFile) }
 
+// Binding associates state with configured identity, not a sender or authority.
+// JSON array encoding distinguishes separators and field boundaries.
+func (a *Adapter) binding() string {
+	b, _ := json.Marshal([2]string{a.harness, a.id})
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
+}
+
+func (s *readState) rewind() {
+	s.Offset, s.Size, s.PrefixLen, s.Skipped = 0, 0, 0, 0
+	s.FileID, s.Prefix, s.Skipping = "", "", false
+}
+
 func (a *Adapter) load() readState {
+	fresh := readState{Version: readStateVersion, Binding: a.binding()}
 	b, err := os.ReadFile(a.statePath())
+	if errors.Is(err, os.ErrNotExist) {
+		return fresh
+	}
 	var s readState
-	if err != nil || json.Unmarshal(b, &s) != nil || s.Version != readStateVersion || s.Offset < 0 {
-		return readState{Version: readStateVersion}
+	if err != nil || json.Unmarshal(b, &s) != nil || s.Offset < 0 ||
+		s.Version < 2 || s.Version > readStateVersion || (s.Version == readStateVersion && s.Binding == "") ||
+		s.LastSeq < 0 || s.LastSeq > (1<<53)-1 || len(s.Attention) > maxAttentions {
+		fresh.invalid = true
+		return fresh
+	}
+	if s.Binding != "" {
+		decoded, err := hex.DecodeString(s.Binding)
+		if err != nil || len(decoded) != sha256.Size || hex.EncodeToString(decoded) != s.Binding {
+			fresh.invalid = true
+			return fresh
+		}
+		if s.Binding != fresh.Binding {
+			return fresh
+		}
+	}
+	if s.Version < readStateVersion || s.Binding == "" {
+		// Legacy identity and summary are unproven. A sequence can only serve as
+		// a conservative replay barrier, never as evidence of this target's state.
+		fresh.AttentionOverflow = true
+		fresh.HasSeq, fresh.LastSeq = s.HasSeq, s.LastSeq
+		return fresh
 	}
 	return s
 }
 
 func (a *Adapter) save(s readState) error {
+	if s.invalid {
+		return errors.New("the sessionpipe reader record is invalid")
+	}
+	if s.Version == readStateVersion {
+		s.Binding = a.binding()
+	}
 	if err := os.MkdirAll(a.dir, 0o700); err != nil {
 		return err
 	}
@@ -191,6 +236,9 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 		return unknown(), err
 	}
 	s := a.load()
+	if s.invalid {
+		return unknown(), errors.New("the sessionpipe reader record cannot be interpreted")
+	}
 	// Stat first, following a link: only a regular file is opened, so a
 	// FIFO or device in its place is refused rather than waited on.
 	before, err := os.Stat(a.file)
@@ -218,8 +266,9 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 	size, id := info.Size(), fileIdentity(f, info)
 	replaced := s.Offset > size || size < s.Size || (s.FileID != "" && id != "" && id != s.FileID) || !a.samePrefix(f, s)
 	if replaced {
-		// Replaced, truncated or rotated: read it again from its start.
-		s = readState{Version: readStateVersion}
+		// Re-read bytes without forgetting known history or certifying continuity.
+		s.AttentionOverflow = s.AttentionOverflow || s.Seen || s.HasSeq
+		s.rewind()
 	}
 	caughtUp, rerr := a.read(f, size, &s)
 	if rerr != nil {
@@ -420,14 +469,12 @@ func (a *Adapter) applyType(e event, s *readState) bool {
 	switch e.Type {
 	case "session.started":
 		s.Phase, s.Background, s.Attention, s.TurnID = "idle", 0, nil, ""
-		s.AttentionOverflow = false
 	case "session.heartbeat":
 		if s.Phase != "ended" && s.Phase != "error" {
 			s.Phase = "active"
 		}
 	case "turn.started":
 		s.Phase, s.Background, s.Attention, s.TurnID = "active", 0, nil, ""
-		s.AttentionOverflow = false
 		if idWord(d.TurnID) {
 			s.TurnID = idToken(d.TurnID)
 		}
@@ -440,7 +487,7 @@ func (a *Adapter) applyType(e event, s *readState) bool {
 		default:
 			return false
 		}
-		s.Attention, s.Background, s.AttentionOverflow = nil, 0, false
+		s.Attention, s.Background = nil, 0
 		if d.Background != nil && *d.Background > 0 {
 			s.Background = min(*d.Background, 1000)
 		}
@@ -488,7 +535,6 @@ func (a *Adapter) applyType(e event, s *readState) bool {
 		}
 	case "session.ended", "session.forgotten":
 		s.Phase, s.Attention, s.Background = "ended", nil, 0
-		s.AttentionOverflow = false
 	default:
 		return false
 	}
@@ -497,7 +543,7 @@ func (a *Adapter) applyType(e event, s *readState) bool {
 
 func (a *Adapter) observation(s readState, caughtUp bool) decide.Observation {
 	o := unknown()
-	if !caughtUp || !s.Seen {
+	if s.invalid || s.AttentionOverflow || !caughtUp || !s.Seen {
 		return o
 	}
 	if s.Phase == "ended" {
@@ -509,7 +555,7 @@ func (a *Adapter) observation(s readState, caughtUp bool) decide.Observation {
 	}
 	o.Background = s.Background
 	switch {
-	case len(s.Attention) > 0 || s.AttentionOverflow:
+	case len(s.Attention) > 0:
 		o.State, o.AwaitingInput = decide.Active, true
 	case s.Phase == "active":
 		o.State = decide.Active
