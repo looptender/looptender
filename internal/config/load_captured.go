@@ -72,6 +72,11 @@ var (
 // This does not authenticate parents or provide a filesystem I/O deadline or a
 // multi-file transaction. A changing source must be reconciled by its caller.
 func LoadCaptured(path string, options CaptureOptions) (CapturedConfig, error) {
+	return loadCaptured(path, options, captureReader(options))
+}
+
+// One acquisition policy shared with immutable edit captures.
+func captureReader(options CaptureOptions) captureRead {
 	read := readConfigCapture
 	if options.PrivateNoFollow {
 		read = func(kind SourceKind, path string, limit int64) ([]byte, error) {
@@ -82,7 +87,7 @@ func LoadCaptured(path string, options CaptureOptions) (CapturedConfig, error) {
 			return raw, err
 		}
 	}
-	return loadCaptured(path, options, read)
+	return read
 }
 
 type captureRead func(SourceKind, string, int64) ([]byte, error)

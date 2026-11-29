@@ -772,7 +772,8 @@ bytes and finding the interpreter; it does not execute Python or stage files to
 produce an availability report. Unavailable resources/interpreter preserve the
 selected reference inventory and its existing coverage fields.
 
-`setup` requires `--all --preview --json` and emits **version 2**. Its `inventory`
+Default `setup` requires `--all --preview --json` and emits **version 2**.
+The explicit one-config upgrade below also supports guarded `--apply --expect`. Its `inventory`
 replaces the earlier preview's `locations`/`references` view; `inspect` and `brief`
 retain version 1. Here `--all` accounts for **all selected references**, not all
 loops on a device. Without `--directory` or a registry environment override,
@@ -928,3 +929,115 @@ clear quarantine or execution fences, or establish agent consumption of a brief.
 All existing and new configured loops receiving housekeeping through normal
 setup/upgrade remains unmet; supported upgrade, installed readers, complete
 inventory and recurring verification are separate acceptance requirements.
+
+
+### Direct-only existing-config memory upgrade (unreleased)
+
+One manual `memory setup` operation now supports dry-run and guarded replacement
+of an existing private config on macOS/Linux. It adds an absent/null `loop.memory`
+declaration or observes an exact existing match without changing bytes. A
+different mapping refuses. This includes process/custom configs; it does not
+create WORK/checkpoints, rewrite tasks/prompts, register a loop, run Python,
+install anything or change controls. Inspect/brief and normal loading are
+unchanged. Windows memory commands remain unsupported.
+
+First review the **actual direct launch selections for this config**. Install the
+chosen compatible artifact normally while the old config remains valid, and
+maintain a controlled launch and single-config-writer interval through apply.
+Known residents, services, scheduled commands and resident clients are deferred;
+do not omit one to make a direct-only scope pass. The command does not discover
+omitted readers or attest their absence. Current-process canonical parsing is
+real parser evidence. Selected executable files must equal its retained startup
+file under that operator premise; this is not kernel-loaded-image proof,
+authentication or a compatibility permission. Another artifact with the same
+version still refuses. No resident probe, startup action or lifecycle lock is
+performed. A future resident operation needs separately reviewed phase and
+transition-free maintenance evidence; disk equality cannot supply it.
+
+Prepare a private mode0600 scope file in an existing owned mode0700 directory
+outside any checkout. It is ephemeral operator input, never a product-maintained
+ledger or an accepted pass certificate. All fields below are required, including
+an empty `standardRoutes` when no standard source is selected. Repeat profiles
+only for actual selected direct executable/config/cwd choices; at most 16
+profiles and 64KiB. Unsupported kinds and unknown/verdict fields refuse.
+
+```json
+{
+  "version": 1,
+  "profiles": [{
+    "id": "direct-example",
+    "kind": "direct",
+    "executable": "/private/example/bin/looptender",
+    "config": "/private/example/loop.yaml",
+    "workingDirectory": "/private/example",
+    "standardRoutes": ""
+  }]
+}
+```
+
+Use a complete, explicit source selection. `--upgrade-occurrence` is the
+zero-based index among repeated `--config` arguments, not an inventory row index.
+Its exact spelling must match `--upgrade-config`. Every captured observation of
+that same target must be complete and agree; a successful alias or first success
+cannot replace a conflicting/unprocessed occurrence. Every inventory row/status/
+reason remains, including unrelated unknown coverage and MI-R1 distinctions.
+
+```sh
+looptender memory setup --all --preview --json --private \
+  --config /private/example/loop.yaml \
+  --upgrade-config /private/example/loop.yaml --upgrade-occurrence 0 \
+  --memory-work /private/example/WORK.md --memory-work-id work_example \
+  --upgrade-scope /private/example/selected-launches.json
+```
+
+After reviewing the private `upgrade.private.expect` token, repeat the same
+selection/options with `--apply --expect TOKEN` in place of `--preview`. The token
+binds source/request/occurrence/identity/scope/proposed bytes and output options;
+it detects stale inputs, not authority or completeness. Optional
+`--memory-previous` and explicit `--standard-routes` select only those references.
+No implicit WORK, ambient standard list or alternate source is chosen. Public
+output retains opaque refs/statuses; private output supplies token/hash pins,
+never YAML, inline tasks or scope content. Resource/Python availability is
+independent of the config transaction. Zero exit for an explicit upgrade means
+a fully checked proposal or verified replacement/no-op with delivered output,
+not installed memory consumption. Default preview retains its existing exits.
+
+A changing edit requires one UTF-8 YAML document, uniform LF/CRLF and final
+newline, a plain top-level `loop:` block with two-space child keys, and absent or
+single-line null/empty/~ memory. Normal block values and inline tasks remain
+byte-preserved. Flow collections, duplicate/complex keys, anchors/aliases/merge
+keys, explicit tags/directives/document markers, ambiguous indentation and mixed
+line endings refuse instead of being normalized. Only the new memory block is
+emitted; canonical parsing before/after must agree on every other field. An
+immutable edit capture retains original path/options and copied dependencies;
+replay can replace only primary bytes and performs no filesystem fallback.
+An exact existing resolved mapping is a byte-preserving no-op, not repair.
+
+The config must be a unique regular mode0600 current-user-owned file with an
+existing owned mode0700 parent. Final symlinks, hardlinks, unknown identities,
+checkout ancestors (including `.git` files), unsafe ancestors and changed links
+refuse. Selected executable files must be regular, root/current-user owned and
+not group/world writable, with owner execute permission for current-user files
+or other execute permission for root-owned files; final executable symlinks refuse. No chmod, relocation,
+mkdir, backup or shared runtime-state write is attempted. Source captures are
+at most 1MiB each, two sources per capture; upgrade adds a reserved 16MiB read
+budget to the existing inventory budget. Artifact observation is bounded to
+16 selected files of at most 128MiB per pass, two passes, plus the retained
+startup-file check; equal observed file identities share hash work within a pass.
+Ancestor traversal and complete output are bounded. Cancellation is cooperative;
+these limits do not impose a hard filesystem I/O deadline or hostile-writer CAS.
+
+Apply creates one exclusive private same-parent temp, checks write/sync/close,
+revalidates sources/path/scope/artifacts, then attempts one rename, directory sync
+and exact identity/full-source readback. Only the recorded temp identity can be
+cleaned up; replacements are never removed recursively. Rename, durability,
+readback or post-publication output uncertainty returns failure and must be
+reconciled by reading current bytes/identity before any new attempt. No automatic
+retry, rollback, fallback destination or old-temp adoption occurs. A matching
+mapping observed later is only a no-op, not retroactive durability evidence.
+
+After a successful operation, selected-config inspect/brief is a separate manual
+verification using the same launch choice. It can still fail for missing WORK,
+Python or resource evidence. This one-config path does not close all configured
+existing/new loop accounting, checkout/unsupported targets, installed compatible
+readers, custom prompt guidance, periodic consumption or deployment acceptance.

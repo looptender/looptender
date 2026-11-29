@@ -1273,3 +1273,25 @@ inventories and fail when each new subset is omitted. Local platform execution,
 cross-compilation and hosted checks must be reported separately. No fixture
 establishes installed adoption, hostile-file-system safety, all-loop upgrade or
 recurring housekeeping deployment.
+
+
+## Direct-only existing-memory upgrade fixtures (unreleased)
+
+`TestCapturedConfigEdit*` checks immutable same-acquisition primary/dependency
+buffers, detached results, original-spelling replay, option/error/bound refusal
+and no hidden rereads. `TestMemoryInventoryUpgrade*` checks the real setup command
+with a fictional collector capture, exact byte insertion/no-op, repeated target
+IDs/statuses, private/public output, preflight limits, controlled direct-profile
+scope, artifact identity deduplication and unsupported profile/platform refusal.
+Ordinary private-file and injected transaction cases exercise source/path drift,
+exclusive temps, write/sync/close/rename/directory-sync/readback errors,
+identity-only cleanup, unknown outcomes and short output without a second rename.
+No test invokes WORK/Python/provider/resident/service/installation actions.
+
+The macOS selector names all four new test files explicitly and has omission
+controls; the existing Windows `TestCapturedConfig|TestMemoryInventory` prefix
+selects these names. Windows runs pure replay/YAML/argument refusal cases and
+skips unsupported native replacement fixtures. Selection and Linux/Windows
+cross-compilation are not native execution. Record exact-head Darwin race,
+assertion-control results, remaining native platform gaps and live acceptance
+separately; no mock establishes installed-reader compatibility or all-loop setup.
