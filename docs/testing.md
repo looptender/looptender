@@ -68,6 +68,47 @@ or agent consumption of a brief. Apply the lifecycle review to the bounded child
 process and report unsupported/unrun platforms; no services or schedulers are
 installed by these tests.
 
+## Embedded memory resource checks
+
+`scripts/generate-memory-resources.py --check` refuses source/generated drift;
+`scripts/generate-memory-resources-test.py` tests deterministic bytes, every input
+and output, missing fingerprint-only dependencies and new/dynamic imports. The
+pure `internal/memoryresources` tests validate exact canonical bytes and reject
+malformed/foreign manifests and ZIPs. These are artifact metadata checks, not a
+second WORK validator. New local/dynamic or non-allowlisted stdlib dependencies
+require review before the package inventory changes.
+
+`TestMemoryPackageParentPolicy`, `TestMemoryPackageTempParentRefusals`,
+`TestMemoryPackageExactTreeAndCleanup`, `TestMemoryPackageChangedTreeRefuses`,
+`TestMemoryPackageIdentityRefusesReplacement`,
+`TestMemoryPackageOutputWaitsForCleanup` and
+`TestMemoryPackageSetupAvailabilityPreservesRows` use ordinary private files and
+injected metadata/removal failures. They cover trusted-parent uid/mode/sticky
+policy, missing/unknown/replaced roots and subdirectories, exact bounded tree
+checks, no-follow source reads, cleanup-before-output and retained setup rows.
+The unchanged bridge cases plus the strengthened isolation assertion test literal
+argv and the fixed `runpy.run_path(..., run_name='__main__')` bootstrap.
+
+`python3 -B scripts/smoke-memory-package.py /absolute/path/to/looptender` copies
+an actual executable into a relocated read-only directory and runs its alias
+without BB/provider executables, identity or a checkout on the child import path.
+It checks exact public/private inspect and brief parity, legacy checkpoints,
+whole-output limits, projection rule/evidence fingerprints and prior receipt
+compatibility, import traps, explicit no-fallback and missing-interpreter setup.
+Observation timestamps naturally differ between processes: the projection case
+compares complete evidence/rule fingerprints and explicit retained semantics;
+it does not claim byte-identical observation timestamps.
+
+Checks run generation before Go builds, focused native staging fixtures on the
+Linux/macOS Other checks jobs, and the artifact smoke beside existing binary
+smoke checks. The release job also runs it against the unpacked Linux archive.
+The Windows storage job selects pure resource validation and the unsupported
+memory-command refusal; it does not claim Windows Python execution. These steps
+are test selection, not a claim of a completed hosted run. Record exact-head
+native execution separately from cross-compilation, actual package installation,
+service/Undo acceptance and all-loop rollout. No Python provisioning, real
+runtime/WORK edits or full config/FIFO/device suite is required by these fixtures.
+
 ## Capability and documentation review
 
 Apply this review before checking off a roadmap item and before merging changes to behavior, setup, limitations or release availability. Repeat it after review fixes or release-scope changes affect those claims. It is part of delivery, not a periodic cleanup deferred until the end of the roadmap.

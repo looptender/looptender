@@ -5,6 +5,9 @@ set -euo pipefail
 version=${1:?version, for example v0.1.0}
 root=$(cd "$(dirname "$0")/.." && pwd)
 dist="$root/dist"
+# Generated resources are committed so go install needs no generator. Releases
+# refuse stale source/artifact pairs rather than silently regenerating them.
+python3 -B "$root/scripts/generate-memory-resources.py" --check
 # A release never ships without the notices of everything in the executable:
 # this fails when a module was added and THIRD_PARTY_NOTICES was not updated.
 "$root/scripts/third-party-notices.sh" --check
