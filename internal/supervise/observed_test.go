@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
+	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
@@ -236,12 +237,60 @@ func TestRefusedWakeIsTriedOncePerInterval(t *testing.T) {
 		}
 	}
 	// The session's next turn ends the hold at once.
-	b, _ := json.Marshal(map[string]any{"version": 3, "lastTurnAt": now.Add(time.Minute)})
-	if err := os.WriteFile(filepath.Join(target, "sessionpipe-read.json"), b, 0o600); err != nil {
+	events := filepath.Join(t.TempDir(), "events.jsonl")
+	b, _ := json.Marshal(map[string]any{"protocol": 1, "tier": 0, "type": "turn.ended", "time": now.Add(time.Minute).Format(time.RFC3339Nano), "harness": map[string]any{"name": "claude-code"}, "session": map[string]any{"id": "example", "seq": 1}, "data": map[string]any{"reason": "stop"}})
+	if err := os.WriteFile(events, append(b, '\n'), 0600); err != nil {
 		t.Fatal(err)
+	}
+	configured := *w.cfg.Loop.Agent.Sessionpipe
+	configured.EventsFile = events
+	reader := sessionpipe.New(configured, target)
+	reader.CheckAt(now.Add(time.Minute))
+	if o, err := reader.Observe(t.Context()); err != nil || o.State != decide.Idle {
+		t.Fatalf("bound idle evidence: %+v %v", o, err)
 	}
 	runTick(t, w, now.Add(2*time.Minute))
 	if len(p.sent) != 3 {
 		t.Fatalf("after the session's next turn: %d attempts, want 3", len(p.sent))
+	}
+}
+
+func TestObservedWakeGateUsesSuppliedResolvedIdentity(t *testing.T) {
+	w := newWorld(t, true, false)
+	primary := config.Agent{Adapter: config.SessionpipeAdapter, Sessionpipe: &config.Sessionpipe{Session: "claude-code:primary-example", Send: config.SessionpipeSendWakeOnly}}
+	resolved := config.Agent{Adapter: config.SessionpipeAdapter, Sessionpipe: &config.Sessionpipe{Session: "claude-code:resolved-example", Send: config.SessionpipeSendWakeOnly}}
+	w.cfg.Loop.Agent = primary
+	w.cfg.Loop.Adapter = config.SessionpipeAdapter
+	dir := filepath.Join(w.dir, "targets", "resolved")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(map[string]any{"startedAt": t0, "outcome": "refused", "code": "ask_off"})
+	if err := os.WriteFile(filepath.Join(dir, "sessionpipe-ask.json"), b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	events := filepath.Join(t.TempDir(), "events.jsonl")
+	b, _ = json.Marshal(map[string]any{"protocol": 1, "tier": 0, "type": "turn.ended", "time": t0.Add(time.Minute).Format(time.RFC3339Nano), "harness": map[string]any{"name": "claude-code"}, "session": map[string]any{"id": "resolved-example", "seq": 1}, "data": map[string]any{"reason": "stop"}})
+	if err := os.WriteFile(events, append(b, '\n'), 0600); err != nil {
+		t.Fatal(err)
+	}
+	configured := *resolved.Sessionpipe
+	configured.EventsFile = events
+	reader := sessionpipe.New(configured, dir)
+	reader.CheckAt(t0.Add(time.Minute))
+	if _, err := reader.Observe(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	tk := &tick{ctx: t.Context(), loop: w.cfg.Loop, now: t0.Add(2 * time.Minute), res: &Result{Target: "resolved"}, opts: Options{HostSession: func(context.Context) bool { return true }}}
+	for _, tc := range []struct {
+		name  string
+		agent config.Agent
+		want  decide.Action
+	}{{"resolved", resolved, decide.Wake}, {"primary", primary, decide.None}, {"missing", config.Agent{}, decide.None}, {"wrong-adapter", config.Agent{Adapter: "process", Sessionpipe: resolved.Sessionpipe}, decide.None}} {
+		t.Run(tc.name, func(t *testing.T) {
+			if d := tk.gateObservedWake(decide.Decision{Action: decide.Wake}, tc.agent); d.Action != tc.want {
+				t.Fatalf("got %s want %s", d.Action, tc.want)
+			}
+		})
 	}
 }

@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
@@ -314,13 +316,13 @@ func refusal(b []byte) string {
 
 // WakeHold says whether the next wake is held back after one that did not
 // get through: refused, failed, or of unknown outcome. It is held until the
-// session's next turn event (proof it is no longer idle where it was) or
+// next available idle turn evidence bound to the configured target, or
 // until interval after that wake, whichever comes first. Without the
 // interval, a refusal the person then fixes (asking turned on, a folder
 // allowed) would hold an idle session for good; without the turn event, a
 // session that moved on would still wait out the interval. It reads the two
 // records only.
-func WakeHold(dir string, now time.Time, interval time.Duration) (held bool, outcome, code string, until time.Time) {
+func WakeHold(dir string, target config.Sessionpipe, now time.Time, interval time.Duration) (held bool, outcome, code string, until time.Time) {
 	mu := askLock(dir)
 	mu.Lock()
 	a := &Adapter{dir: dir}
@@ -335,8 +337,16 @@ func WakeHold(dir string, now time.Time, interval time.Duration) (held bool, out
 	if r.StartedAt.After(now) || !now.Before(until) {
 		return false, "", "", time.Time{}
 	}
-	if s := a.load(); s.LastTurnAt.After(r.StartedAt) {
-		return false, "", "", time.Time{}
+	if _, _, valid := config.SplitSessionpipeRef(target.Session); valid {
+		reader := New(target, dir)
+		reader.CheckAt(now)
+		s := reader.load()
+		// Only consumed, available idle evidence for this configured identity can
+		// end spacing early. This reads records only, never the events file.
+		o := reader.observation(s, s.Offset == s.Size && !s.Skipping)
+		if o.State == decide.Idle && !o.Gone && s.LastTurnAt.After(r.StartedAt) && !s.LastTurnAt.After(now) {
+			return false, "", "", time.Time{}
+		}
 	}
 	return true, r.Outcome, r.Code, until
 }

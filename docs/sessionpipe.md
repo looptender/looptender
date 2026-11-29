@@ -167,11 +167,15 @@ lines of the one configured session and, of those, only these:
   The uncertainty latch prevents the specific overflow/migration/rotation false-idle
   paths; it does not establish general protocol safety or source-authenticated
   attention resolution.
-- **Wake spacing compatibility.** The existing directory-only refused-wake hold
-  lookup cannot associate a bound reader cursor with a configured identity. It
-  conservatively keeps the existing timed spacing instead of releasing early on
-  that cursor's turn timestamp. The interval itself is unchanged. This does not
-  permit a wake from Unknown, clear a control hold, or add transport authority.
+- **Wake spacing.** Supervision, status and doctor use the configured target's
+  bound reader record for early spacing release after a refused/failed/unknown
+  wake. Only a valid, fully consumed, fresh, non-uncertain idle record with a
+  strictly later, nonfuture turn timestamp qualifies. Missing, legacy, foreign,
+  stale or otherwise unavailable evidence retains the existing interval; its
+  ordinary expiry does not clear uncertainty or authorize a wake. These checks
+  read saved records only and do not reobserve events or send commands. Identity
+  association does not authenticate the sender or the directory-scoped ask's
+  historical identity; the ordinary multi-sender limitation still applies.
 - **Tier 0 only.** Every line must say tier 0 and protocol 1. One that does not
   makes the whole file unreadable for this loop until it is replaced: a higher
   tier carries words and paths. A line over 64 KiB or that is not JSON is
