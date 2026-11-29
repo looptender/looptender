@@ -60,6 +60,8 @@ type ingestionAck struct {
 	Historical, CurrentEpoch, Pruned bool
 	Ticket                           *ingestionTicket
 	ReceiptID                        string
+	binding                          IngestionBinding
+	createdAt                        time.Time
 }
 
 func (s *quotaIngestionStore) prepare(in ingestionInput, ticket *ingestionTicket) *ingestionOperation {
@@ -82,7 +84,7 @@ func (s *quotaIngestionStore) withLock(fn func() error) error {
 	}
 	if err != nil {
 		if entered {
-			return ingestionError("mutationUnknown")
+			return ErrIngestionMutationUnknown
 		}
 		return ingestionError("storageUnavailable")
 	}
@@ -105,7 +107,7 @@ func (s *quotaIngestionStore) load() (out ingestionFile, err error) {
 			return e
 		}
 		if s.backend.Confirm() != nil {
-			return ingestionError("mutationUnknown")
+			return ErrIngestionMutationUnknown
 		}
 		out = f
 		return nil
@@ -148,7 +150,7 @@ func (s *quotaIngestionStore) status(storeID, opID, digest string) (ack ingestio
 					return ingestionError("duplicateConflict")
 				}
 				if s.backend.Confirm() != nil {
-					return ingestionError("mutationUnknown")
+					return ErrIngestionMutationUnknown
 				}
 				ack = ingestionStatus(f, m)
 				return nil
@@ -161,7 +163,11 @@ func (s *quotaIngestionStore) status(storeID, opID, digest string) (ack ingestio
 	}
 	return
 }
-func (s *quotaIngestionStore) apply(op *ingestionOperation) (ack ingestionAck, err error) {
+func (s *quotaIngestionStore) apply(op *ingestionOperation) (ingestionAck, error) {
+	return s.applyChecked(op, nil)
+}
+
+func (s *quotaIngestionStore) applyChecked(op *ingestionOperation, check IngestionCheck) (ack ingestionAck, err error) {
 	if op == nil || op.owner != s || ingestionHash("quota-ingestion/input/v1", op.input) != op.digest || ingestionPreflight(op.input) != nil {
 		return ack, ingestionError("associationUnavailable")
 	}
@@ -193,13 +199,15 @@ func (s *quotaIngestionStore) apply(op *ingestionOperation) (ack ingestionAck, e
 					return ingestionError("duplicateConflict")
 				}
 				if s.backend.Confirm() != nil {
-					return ingestionError("mutationUnknown")
+					return ErrIngestionMutationUnknown
 				}
 				ack = ingestionStatus(f, m)
 				if in.Kind == "begin" && s.begun[in.OperationID] == op && f.Revision == m.AppliedRevision && m.IntentID != nil {
 					q := ingestionFindRequest(&f, *m.IntentID)
 					if q != nil && q.Outcome == "pending" && q.SessionID == s.session && q.Epoch == in.Epoch && ack.CurrentEpoch {
 						ack.Ticket = &ingestionTicket{s, f.StoreID, q.IntentID, q.Epoch, q.SessionID, q.Sequence}
+						ack.binding = ingestionBridgeBinding(f, q.Epoch, in.ExpectedRevision)
+						ack.createdAt = q.CreatedAt
 					}
 				}
 				return nil
@@ -314,6 +322,17 @@ func (s *quotaIngestionStore) apply(op *ingestionOperation) (ack ingestionAck, e
 		if e != nil {
 			return e
 		}
+		// The candidate is validated local memory, not acknowledged state. A new
+		// check must precede even process-local Begin recovery registration.
+		if check != nil {
+			epoch := in.Epoch
+			if op.ticket != nil {
+				epoch = op.ticket.epoch
+			}
+			if err := check(ingestionBridgeBinding(f, epoch, in.ExpectedRevision)); err != nil {
+				return err
+			}
+		}
 		// Replace may have made the entire new state visible even when it errors.
 		// No ticket/ref/failure-release acknowledgement escapes either uncertainty.
 		if in.Kind == "begin" {
@@ -323,13 +342,15 @@ func (s *quotaIngestionStore) apply(op *ingestionOperation) (ack ingestionAck, e
 			s.begun[in.OperationID] = op
 		}
 		if s.backend.Replace(b) != nil || s.backend.Confirm() != nil {
-			return ingestionError("mutationUnknown")
+			return ErrIngestionMutationUnknown
 		}
 		ack = ingestionStatus(f, m)
 		ack.Historical = false
 		if in.Kind == "begin" {
 			q := ingestionFindRequest(&f, in.IntentID)
 			ack.Ticket = &ingestionTicket{s, f.StoreID, q.IntentID, q.Epoch, q.SessionID, q.Sequence}
+			ack.binding = ingestionBridgeBinding(f, q.Epoch, in.ExpectedRevision)
+			ack.createdAt = q.CreatedAt
 		}
 		return nil
 	})
