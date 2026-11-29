@@ -252,8 +252,13 @@ export function observedRoleLabel(d: StatusDetails | undefined): string | undefi
   return d?.observedWakes ? "Observed, woken only when idle" : "Observed, never woken";
 }
 
+// Reuse the existing diagnostic channel: a missing or contradictory control
+// cannot turn the compatibility boolean into evidence of no completion hold.
+const controlUnavailable = (d: StatusDetails | undefined): boolean =>
+  !!d?.unparsed?.some(name => name === "control" || name === "controlState") ||
+  !!d?.unreadable?.some(record => record.file === "control.json");
 /** status reported unreadable records, whether or not their details could be read. */
-export const recordsUnreadable = (d: StatusDetails | undefined): boolean => !!d?.unreadable?.length || !!d?.unparsed?.includes("unreadable");
+export const recordsUnreadable = (d: StatusDetails | undefined): boolean => controlUnavailable(d) || !!d?.unreadable?.length || !!d?.unparsed?.includes("unreadable");
 const unparsedLine = (names: readonly string[]) => `Status could not be read for: ${names.join(", ")}`;
 
 /**
@@ -286,8 +291,9 @@ export function diskLine(d: StatusDetails, refreshFailed = false, now = Date.now
 export function reasonLines(controlState: string, note: string | null, d: StatusDetails | undefined, refreshFailed = false): string[] {
   const out: string[] = [];
   for (const u of d?.unreadable ?? []) out.push(`${unreadableHead(u)}. ${firstSentence(u.remedy)}`);
-  if (recordsUnreadable(d) && !d?.unreadable?.length) out.push("status reported records it could not read, and their details could not be read");
+  if (d?.unparsed?.includes("unreadable") && !d?.unreadable?.length) out.push("status reported records it could not read, and their details could not be read");
   if (d?.unparsed?.length) out.push(unparsedLine(d.unparsed));
+  if (controlState === "enabled" && d?.completed) out.push("Control status is inconsistent: enabled and completion declared.");
   if (d?.sendRecord) out.push(`Send record: ${firstSentence(d.sendRecord)}`);
   if (d?.deadline?.reached === true) out.push(`Deadline reached (${dateLabel(d.deadline.at)}); review loop.limits.deadline before resuming`);
   if (d?.sends?.reached) out.push(`Send limit reached: ${sendsText(d.sends)}`);
@@ -319,7 +325,7 @@ export function diagnosticLines(d: StatusDetails | undefined, target: string, su
   const lines = [
     `Status read: ${dateLabel(d.readAt)} (snapshot)`,
     goalLabel(d.goal, d.goalState),
-    `Loop completion: ${d.completed ? "declared for this loop; project and current thread work are not independently verified" : "not declared"}`,
+    `Loop completion: ${controlUnavailable(d) ? "unavailable; control status could not be read consistently" : d.completed ? "declared for this loop; project and current thread work are not independently verified" : "not declared"}`,
     `Current target: ${targetName} (${target}); ${targetScope}${d.targetConfigured === false ? "; missing or disabled in config" : ""}`,
     ...(role ? [`Mode: ${role}`] : []),
     ...(d.sessionpipeWake?.text ? [`Wake: ${d.sessionpipeWake.text}`] : []),

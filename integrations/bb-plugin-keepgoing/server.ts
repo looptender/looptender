@@ -306,7 +306,11 @@ export default async function plugin(bb: BbPluginApi) {
 
   const view = (s: z.infer<typeof statusSchema>, configPath: string, threadId: string | null): LoopView => {
     const control: NonNullable<typeof s.control> = s.control ?? {}, state = s.state ?? {}, target = s.targetAgent ?? s.primaryAgent;
-    const f = lenient({ ...s, control });
+    const f = lenient(s);
+    // Prioritize control uncertainty within the existing bounded diagnostics.
+    // An old readable object may omit false; a missing whole object is unknown.
+    if (s.control === undefined) f.unparsed.unshift("control");
+    else if (s.control.completed === true && s.controlState === "enabled") f.unparsed.unshift("controlState");
     const sa = f.sends;
     return {
     details: {

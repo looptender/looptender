@@ -14,7 +14,7 @@ import Foundation
         guard entries.count == 1, entries[0].loop == "example-menu-loop" else { fatalError("registry contract mismatch") }
         let report = try client.status(entries[0], privateText: false)
         let lines = Contract.lines(report, privateText: false)
-        guard lines.contains("Supervision: disabled"), lines.contains("Goal: not recorded"),
+        guard lines.contains("Configured supervision: disabled"), lines.contains("Goal: not recorded"),
               lines.contains("Next normal check: unknown"), lines.contains("External scheduler: not inspected") else {
             fatalError("status projection mismatch")
         }
