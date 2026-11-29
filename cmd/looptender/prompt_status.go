@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
@@ -100,27 +99,29 @@ const wakePolicyOptIn = "Run `looptender prompt-policy apply -c CONFIG` to follo
 const wakePolicyNeedsTask = "To follow them, first put the task after a line reading exactly `Task:`: `looptender prompt-policy apply -c CONFIG` refuses a file without one and writes nothing."
 
 func describeWakePolicy(l config.Loop, cfgPath ...string) *wakePolicyStatus {
-	st, err := prompt.DescribePolicy(l)
-	if err != nil {
-		return nil
-	}
+	st, raw, err := prompt.ReadPolicy(l)
 	s := &wakePolicyStatus{PolicyState: st}
+	if err != nil {
+		s.CommandProgramsUnchecked = true
+		s.Message = "The prompt file is unavailable (" + st.PromptProblem + "); no prompt text or commands were inspected. Check the file and its access; the stored prompt limit is 4 MiB of nonblank UTF-8."
+		return s
+	}
 	optIn, prefixNote := wakePolicyOptIn, ""
 	if st.Source != prompt.PolicyInline {
-		if raw, err := os.ReadFile(l.PromptFile); err == nil {
-			if _, ok := taskAfterLine(string(raw)); !ok {
-				if _, matched := prompt.MatchPolicy(string(raw)); !matched {
-					optIn = wakePolicyNeedsTask
-				}
+		if _, ok := taskAfterLine(string(raw)); !ok {
+			if _, matched := prompt.MatchPolicy(string(raw)); !matched {
+				optIn = wakePolicyNeedsTask
 			}
-			if m, ok := prompt.MatchPolicy(string(raw)); ok {
-				verdict, program := checkPromptPrefix(m.Prefix)
-				s.CommandPrefix = verdict
-				prefixNote = prefixSentence(verdict, program)
-			}
+		}
+		if m, ok := prompt.MatchPolicy(string(raw)); ok {
+			verdict, program := checkPromptPrefix(m.Prefix)
+			s.CommandPrefix = verdict
+			prefixNote = prefixSentence(verdict, program)
 		}
 	}
 	switch {
+	case s.RecordState == "unavailable":
+		s.Message = "The prompt file was read, but its policy record is unavailable (" + s.RecordProblem + "). The accepted file is used without policy updates. Inspect the record before deliberately recording the file again."
 	case s.Source == prompt.PolicyInline:
 		s.Message = "The prompt is set in the configuration (loop.prompt) and sent exactly as written; it does not receive policy updates."
 	case s.Source == prompt.PolicyCustom:
@@ -135,15 +136,13 @@ func describeWakePolicy(l config.Loop, cfgPath ...string) *wakePolicyStatus {
 		s.Message = fmt.Sprintf("Follows policy updates: the prompt file holds version %d of the wording; each wake sends this build's version %d followed by the file's task. The file is not rewritten.", s.FileVersion, s.CurrentVersion)
 	}
 	// Any prompt, generated or not: the programs its text names.
-	text, skip := l.Prompt, ""
+	text, skip := string(raw), ""
 	if l.PromptFile != "" {
-		if raw, err := readPromptBounded(l.PromptFile); err == nil {
-			text = raw
-			if m, ok := prompt.MatchPolicy(text); ok {
-				skip = prefixProgram(m.Prefix)
-			}
+		if m, ok := prompt.MatchPolicy(text); ok {
+			skip = prefixProgram(m.Prefix)
 		}
 	}
+
 	cfg := ""
 	if len(cfgPath) > 0 {
 		cfg = cfgPath[0]
@@ -166,7 +165,7 @@ func printWakePolicy(w io.Writer, s *wakePolicyStatus) {
 func prefixSentence(verdict, program string) string {
 	switch verdict {
 	case prefixOtherBuild:
-		return fmt.Sprintf(" The commands in the prompt run %s, which is not the program file running now: the wording follows updates but the commands do not. `looptender prompt-policy apply -c CONFIG --refresh-prefix` previews rewriting them.", program)
+		return fmt.Sprintf(" The commands in the prompt run %s, which is not the program file running now: policy updates never change the command prefix. `looptender prompt-policy apply -c CONFIG --refresh-prefix` previews rewriting them.", program)
 	case prefixMissing:
 		return fmt.Sprintf(" The commands in the prompt run %s, which does not exist or is not executable, so the agent's complete and await-user commands would fail. `looptender prompt-policy apply -c CONFIG --refresh-prefix` previews rewriting them.", program)
 	}
@@ -178,16 +177,4 @@ func prefixSentence(verdict, program string) string {
 func prefixProgram(prefix string) string {
 	p, _ := promptPrefixProgram(prefix)
 	return p
-}
-
-// readPromptBounded reads at most one byte more than the scan reads of a
-// prompt file, so a huge prompt cannot be held in memory by a status read.
-func readPromptBounded(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, promptReadLimit+1))
-	return string(b), err
 }

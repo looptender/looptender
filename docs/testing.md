@@ -1152,3 +1152,19 @@ certify an installed service, reboot, power loss, real loop, kernel holder/run
 binding or live D4 acceptance. Full D4 remains partial and no blocker edge is
 created. Record meaningful revocation/native-binding/nonce guard-removal controls
 and exact source/platform evidence in the implementation handoff.
+
+### Bounded stored prompts and policy records
+
+Fictional fixtures exercise whole-file UTF-8/size admission, all historical
+policy formats, complete prospective output boundaries, retained bytes on
+refusal, single-capture sidecar fallback, full-file digests, and show/status/
+doctor/panel diagnostics. Injected acquisition and I/O failures distinguish
+refusal before content writes from later backup/replacement/record outcomes.
+A fake-adapter tick proves refused prompt composition makes no prompt send.
+No actual special file or network filesystem is needed for injected type tests.
+
+The Windows job selects the complete textfile package and portable prompt
+admission fixtures. Local macOS fixture execution, Windows/Linux compilation,
+native CI execution and installed/live acceptance are separate evidence; a
+workflow selection does not establish a successful native run. No live loop,
+provider, service, installation or universal filesystem deadline is certified.

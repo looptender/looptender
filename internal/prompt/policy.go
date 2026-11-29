@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/textfile"
 )
 
 // The standing wake policy is the guidance setup writes above the task in a
@@ -25,6 +26,7 @@ import (
 
 // Policy sources reported by status and doctor.
 const (
+	PolicyUnavailable = "unavailable"
 	// PolicyFollowing: the prompt file is the one recorded; the current
 	// wording is sent.
 	PolicyFollowing = "following"
@@ -118,7 +120,7 @@ func matchHead(version int, text string) (PolicyMatch, bool) {
 // CurrentWording returns text with its policy part replaced by the current
 // wording when MatchPolicy recognises it, keeping its prefix, configuration
 // path and task. Otherwise it returns text unchanged and false. A match
-// alone does not mean the loop follows updates: see followedText.
+// alone does not mean the loop follows updates: see ReadPolicy.
 func CurrentWording(text string) (string, PolicyMatch, bool) {
 	m, ok := MatchPolicy(text)
 	if !ok {
@@ -132,12 +134,15 @@ func CurrentWording(text string) (string, PolicyMatch, bool) {
 
 // PolicyState describes where a loop's standing wake policy comes from.
 type PolicyState struct {
-	Source string `json:"source"`
+	Source        string `json:"source"`
+	PromptProblem string `json:"promptProblem,omitempty"`
+	RecordState   string `json:"recordState"`
+	RecordProblem string `json:"recordProblem,omitempty"`
 	// FileVersion is the wording the prompt file reads as, when it reads as
 	// one setup wrote.
 	FileVersion int `json:"fileVersion,omitempty"`
-	// Recorded says a record of the file to follow exists, whether or not
-	// the file is still that file.
+	// Recorded says a valid record was read, not that an unreadable record is absent.
+	// It is true whether or not the file is still that file.
 	Recorded bool `json:"recorded"`
 	// CurrentVersion is the wording this build sends to following loops.
 	CurrentVersion int `json:"currentVersion"`
@@ -146,45 +151,55 @@ type PolicyState struct {
 // DescribePolicy classifies a loop's prompt. It reads the prompt file and
 // the record; it writes nothing.
 func DescribePolicy(loop config.Loop) (PolicyState, error) {
-	s := PolicyState{Source: PolicyInline, CurrentVersion: CurrentPolicyVersion()}
+	s, _, err := ReadPolicy(loop)
+	return s, err
+}
+
+// ReadPolicy returns one captured prompt and its policy evidence. Raw bytes are
+// private: callers must never serialize or log them. The two file reads are not
+// an atomic snapshot, and no read writes or repairs a record.
+func ReadPolicy(loop config.Loop) (PolicyState, []byte, error) {
+	return readPolicy(loop, config.ReadPromptFile, LoadPolicyRecord)
+}
+
+func readPolicy(loop config.Loop, readPrompt func(string) ([]byte, error), readRecord func(string) (*PolicyRecord, error)) (PolicyState, []byte, error) {
+	s := PolicyState{Source: PolicyInline, CurrentVersion: CurrentPolicyVersion(), RecordState: "not_applicable"}
 	if loop.PromptFile == "" {
-		return s, nil
+		return s, []byte(loop.Prompt), nil
 	}
-	raw, err := os.ReadFile(loop.PromptFile)
+	raw, err := readPrompt(loop.PromptFile)
 	if err != nil {
-		return s, err
+		s.Source = PolicyUnavailable
+		s.PromptProblem = config.PromptFileProblem(err)
+		s.RecordState = "not_checked"
+		return s, nil, err
 	}
-	r, _ := LoadPolicyRecord(loop.PromptFile)
+	r, err := readRecord(loop.PromptFile)
+	s.RecordState = "absent"
+	if err != nil {
+		s.RecordState = "unavailable"
+		s.RecordProblem = config.PromptFileProblem(err)
+		if errors.Is(err, errPolicyRecord) {
+			s.RecordProblem = "malformed"
+		}
+		r = nil
+	}
 	s.Recorded = r != nil
+	if r != nil {
+		s.RecordState = "valid"
+	}
 	m, ok := MatchPolicy(string(raw))
 	switch {
 	case !ok:
 		s.Source = PolicyCustom
 	case r != nil && r.SHA256 == policyDigest(raw):
-		s.Source, s.FileVersion = PolicyFollowing, m.Version
+		s.Source = PolicyFollowing
+		s.FileVersion = m.Version
 	default:
-		s.Source, s.FileVersion = PolicyGenerated, m.Version
+		s.Source = PolicyGenerated
+		s.FileVersion = m.Version
 	}
-	return s, nil
-}
-
-// followedText is the text a wake sends from a prompt file the loop follows
-// policy updates for: the current wording and the file's task. ok is false
-// when the loop does not follow them.
-func followedText(loop config.Loop) (string, bool) {
-	raw, err := os.ReadFile(loop.PromptFile)
-	if err != nil {
-		return "", false
-	}
-	r, err := LoadPolicyRecord(loop.PromptFile)
-	if err != nil || r == nil || r.SHA256 != policyDigest(raw) {
-		return "", false
-	}
-	text, _, ok := CurrentWording(string(raw))
-	if !ok || strings.TrimSpace(text) == "" {
-		return "", false
-	}
-	return text, true
+	return s, raw, nil
 }
 
 // PolicyRecordPath is the record of the prompt file whose policy part
@@ -205,10 +220,14 @@ func policyDigest(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+const PolicyRecordMaxBytes = 16 << 10
+
+var errPolicyRecord = errors.New("wake policy record unreadable")
+
 // LoadPolicyRecord returns nil, nil when there is no record.
 func LoadPolicyRecord(promptFile string) (*PolicyRecord, error) {
-	b, err := os.ReadFile(PolicyRecordPath(promptFile))
-	if errors.Is(err, os.ErrNotExist) {
+	b, err := textfile.ReadRegular(PolicyRecordPath(promptFile), PolicyRecordMaxBytes)
+	if errors.Is(err, textfile.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
@@ -216,16 +235,37 @@ func LoadPolicyRecord(promptFile string) (*PolicyRecord, error) {
 	}
 	var r PolicyRecord
 	if err := json.Unmarshal(b, &r); err != nil || r.Version != 1 || len(r.SHA256) != 64 {
-		return nil, errors.New("wake policy record unreadable")
+		return nil, errPolicyRecord
 	}
 	return &r, nil
+}
+
+// ValidatePolicyOutput checks the complete prospective file and canonical record
+// before any backup, replacement or setup destination is written.
+func ValidatePolicyOutput(raw []byte) error {
+	_, err := policyRecordBytes(raw)
+	return err
+}
+
+func policyRecordBytes(raw []byte) ([]byte, error) {
+	if err := config.ValidatePromptFileBytes(raw); err != nil {
+		return nil, err
+	}
+	b, err := json.Marshal(PolicyRecord{Version: 1, PolicyVersion: CurrentPolicyVersion(), SHA256: policyDigest(raw)})
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > PolicyRecordMaxBytes {
+		return nil, textfile.ErrTooLarge
+	}
+	return b, nil
 }
 
 // RecordPolicy records that the loop follows policy updates for the prompt
 // file whose bytes are prompt, written with the current wording. Only setup
 // and prompt-policy apply, a person's commands, call it.
 func RecordPolicy(promptFile string, promptBytes []byte) error {
-	b, err := json.Marshal(PolicyRecord{Version: 1, PolicyVersion: CurrentPolicyVersion(), SHA256: policyDigest(promptBytes)})
+	b, err := policyRecordBytes(promptBytes)
 	if err != nil {
 		return err
 	}

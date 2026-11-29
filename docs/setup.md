@@ -64,7 +64,7 @@ looptender prompt-policy apply -c CONFIG --refresh-prefix --yes  # write it
 
 A prompt that follows policy updates keeps the command prefix it was written with, so a prompt written for another copy of the program can tell the agent to run that copy. `status`, `doctor` and `prompt-policy show` say when the prefix runs a program file other than the one running now, or one that does not exist (`wakePolicy.commandPrefix`: `installed`, `other_build`, `missing` or `unknown`), and `doctor` warns. `apply --refresh-prefix` previews rewriting the prefix of the policy part's commands to the running program's path and writes nothing; add `--yes` to write it, with the previous file kept beside it. The same path appearing in the task text is counted in the preview and never rewritten. A hand-edited prompt with no `Task:` line is told what `apply` needs instead of being offered a command that refuses.
 
-The same check covers any prompt, generated, hand-edited or set inline (`loop.prompt`): `status`, `doctor` and `prompt-policy show` read the prompt text for programs it names for the loop's commands, either a word that is an absolute or home-relative path named `looptender` (or its earlier name), or any program followed by a control command (`complete`, `await-user`, `resume`, `status`, ...) and `-c` with this loop's configuration path. A program that is another file than the one running now, or does not exist, is listed in `wakePolicy.commandPrograms` (path, verdict, how often, how long ago the file changed, and `source`: `policy_prefix` for the command prefix of a generated prompt's policy part, `prompt_text` for any other place in the prompt; a generated prompt with an old prefix and another old program in its task lists both) and warned about, with the reason: a build older than the running one does not read a newer state directory safely, so its control commands can fail and it drops fields from `state.json`. Links resolve (`~/.local/bin/looptender` to `current` to `builds/<id>`, and a link under the earlier name, are the same program), and a copy with the same bytes counts as the same. The named programs are never run to ask their version: they are files a prompt names, which anyone who can edit the prompt could have chosen. Only file identity, age and bytes are compared. The scan is bounded: at most 1 MiB of the prompt is read, 64 distinct programs are looked at, 16 are listed (with a count of the rest in `commandProgramsMore`), at most four same-size files are hashed, and the whole check stops after three seconds, saying it was cut short (`commandProgramsUnchecked`). Programs not looked at (past the 64, or a file of this build's size that the hashing budget did not allow comparing) are counted in `commandProgramsNotLooked`; with nothing found that still reads as "not an all-clear", and `doctor` warns, so a scan that did not finish is never reported as clean. A directory that happens to be named like the program is not a program and is not listed, and Windows drive paths are ignored on other systems. A prompt that is not generated wording is never rewritten; the warning says to change those commands by hand.
+The same check covers any prompt, generated, hand-edited or set inline (`loop.prompt`): `status`, `doctor` and `prompt-policy show` read the prompt text for programs it names for the loop's commands, either a word that is an absolute or home-relative path named `looptender` (or its earlier name), or any program followed by a control command (`complete`, `await-user`, `resume`, `status`, ...) and `-c` with this loop's configuration path. A program that is another file than the one running now, or does not exist, is listed in `wakePolicy.commandPrograms` (path, verdict, how often, how long ago the file changed, and `source`: `policy_prefix` for the command prefix of a generated prompt's policy part, `prompt_text` for any other place in the prompt; a generated prompt with an old prefix and another old program in its task lists both) and warned about, with the reason: a build older than the running one does not read a newer state directory safely, so its control commands can fail and it drops fields from `state.json`. Links resolve (`~/.local/bin/looptender` to `current` to `builds/<id>`, and a link under the earlier name, are the same program), and a copy with the same bytes counts as the same. The named programs are never run to ask their version: they are files a prompt names, which anyone who can edit the prompt could have chosen. Only file identity, age and bytes are compared. The scan is bounded: at most 1 MiB of the accepted prompt is inspected, 64 distinct programs are looked at, 16 are listed (with a count of the rest in `commandProgramsMore`), at most four same-size files are hashed, and the whole check stops after three seconds, saying it was cut short (`commandProgramsUnchecked`). Programs not looked at (past the 64, or a file of this build's size that the hashing budget did not allow comparing) are counted in `commandProgramsNotLooked`; with nothing found that still reads as "not an all-clear", and `doctor` warns, so a scan that did not finish is never reported as clean. A directory that happens to be named like the program is not a program and is not listed, and Windows drive paths are ignored on other systems. A prompt that is not generated wording is never rewritten; the warning says to change those commands by hand.
 
 `apply` is how a loop starts following policy updates. It rewrites the prompt file to the current wording followed by the file's task, then records it. A file that reads as a generated wording keeps its own command path and configuration path. For any other file, the task is the text after its first line that reads exactly `Task:`, and the commands get the path of the looptender that ran `apply`, which it prints. The previous file is kept beside it as `prompt.md.before-policy-<time>`. It refuses a file with no `Task:` line, a caller other than the BB thread that owns the loop, and a moment when a check is running. Moving a loop from an older wording adds the guidance that wording lacked (see the changelog). Nothing else rewrites the file.
 
@@ -255,3 +255,49 @@ name set with `looptender display-name` stays pinned. New automatic successor
 inheritance follows its own title once observed; ambiguous legacy inheritance
 stays pinned. Held/offline views retain the last verified title and never poll
 BB. See [naming provenance and freshness](operations.md#one-name-per-line-of-work).
+
+## Prompt-file limits and recovery
+
+Unreleased prompt-file reads accept at most **4,194,304 raw bytes**, valid UTF-8
+and nonblank text. The inclusive limit counts surrounding whitespace. Accepted
+files retain their raw bytes and full-file policy digest; composition keeps its
+existing whitespace normalization. Ordinary reads follow symlinks to regular
+files. `prompt-policy apply` refuses a final-component symlink, including in
+preview. No content is read from an acquired nonregular file.
+
+The adjacent `.wake-policy.json` record accepts at most **16,384 raw bytes**.
+Its existing JSON compatibility is unchanged. A missing record means the file
+does not follow policy updates. An unreadable, malformed or oversized record is
+reported unavailable: the same already-read prompt is used without updates.
+Failure to admit the prompt itself never falls back to a prefix, inline text,
+or a second read. No read repairs or recreates a record.
+
+These are new local allocation budgets, not previously established maxima or
+provider limits. A maximum 1 MiB imported task plus current generated wording
+fits the prompt budget for ordinary paths; actual output is checked regardless.
+Policy upgrades, goal/context text and headers can enlarge a composed message;
+adapter-specific admission still applies. Command inspection retains its
+separate 1 MiB work limit and incomplete-scan disclosure.
+
+Setup and policy apply validate the complete prospective stored prompt and
+record before writing content, including the final newline. An old prompt can
+fit the read limit while its upgraded output does not: apply then refuses,
+leaving the prompt, record and backups unchanged. Preview writes nothing. Setup
+refuses invalid output before creating its destination. Existing apply ownership,
+transfer and check-lock gates remain; acquiring a lock is not a promise that no
+runtime lock artifact was touched.
+
+Previously accepted larger or invalid-UTF-8 prompts now refuse unchanged. Keep
+the original privately; deliberately supply an in-budget prompt if needed,
+perhaps referring to retained material through existing task or goal references.
+Nothing is split, evicted or shortened automatically, and a reference does not
+prove the agent read its target. Inspect a damaged policy record before using
+`prompt-policy apply` to deliberately record an accepted file again. Apply cannot
+repair an oversized or unreadable prompt by silently discarding bytes.
+
+Later I/O failures are not a transaction rollback: a backup can remain after a
+replacement failure, and the prompt can be rewritten before a record save fails.
+The command reports those stages. A failed record save does not prove following
+is disabled: an earlier record might already match. Inspect the retained files
+before retrying. Temporary cleanup is best effort; cross-file atomicity and
+crash durability are not promised.

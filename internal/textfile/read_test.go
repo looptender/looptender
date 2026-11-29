@@ -122,3 +122,32 @@ func TestInvalidLimitNeverOpens(t *testing.T) {
 		t.Fatal("open failure")
 	}
 }
+
+func TestAcquisitionMissingCategory(t *testing.T) {
+	for _, e := range []error{os.ErrNotExist, &os.PathError{Op: "open", Path: "private", Err: os.ErrNotExist}} {
+		got := acquisitionError(e)
+		if !errors.Is(got, ErrOpen) || !errors.Is(got, ErrNotExist) || strings.Contains(got.Error(), "private") {
+			t.Fatal(got)
+		}
+	}
+	if errors.Is(acquisitionError(os.ErrPermission), ErrNotExist) {
+		t.Fatal("permission is not absence")
+	}
+}
+
+func TestReadMetadataIsAcquiredAndDiscardedOnFailure(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		f := &fakeFile{data: strings.NewReader("data"), info: fileInfo{4, 0600}}
+		if fail {
+			f.closeErr = io.ErrClosedPipe
+		}
+		b, info, e := readRegularInfo("fictional", 4, func(string) (inputFile, error) { return f, nil })
+		if fail {
+			if b != nil || info != nil || !errors.Is(e, ErrClose) {
+				t.Fatal("failure escaped")
+			}
+		} else if e != nil || string(b) != "data" || info != f.info || f.stats != 1 {
+			t.Fatal("metadata not from acquired descriptor")
+		}
+	}
+}

@@ -246,7 +246,7 @@ func TestTheScanIsBounded(t *testing.T) {
 	defer func(f func() string) { promptExecutable = f }(promptExecutable)
 	promptExecutable = func() string { return l.current }
 	var b strings.Builder
-	for i := 0; i < 200000; i++ {
+	for i := 0; i < 100000; i++ {
 		b.WriteString("/nowhere/")
 		b.WriteString(strings.Repeat("x", 4))
 		b.WriteString(string(rune('a' + i%26)))
@@ -258,6 +258,9 @@ func TestTheScanIsBounded(t *testing.T) {
 	body := b.String()
 	if len(body) < 3<<20 {
 		t.Fatalf("the probe prompt is only %d bytes", len(body))
+	}
+	if len(body) <= promptReadLimit || len(body) > config.PromptFileMaxBytes {
+		t.Fatalf("the %d-byte probe must exceed the %d-byte scan budget but fit the %d-byte file limit", len(body), promptReadLimit, config.PromptFileMaxBytes)
 	}
 	start := time.Now()
 	s := describeWakePolicy(l.promptFor(t, body), l.cfg)

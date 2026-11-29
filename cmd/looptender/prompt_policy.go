@@ -14,6 +14,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/prompt"
+	"github.com/looptender/looptender/internal/textfile"
 )
 
 // promptPolicyCommand shows where a loop's standing wake policy comes from,
@@ -62,11 +63,18 @@ func promptPolicyCommand(e env, args []string) int {
 			e.errf("prompt-policy: the prompt cannot be read")
 			return exitFailed
 		}
-		if *asJSON {
-			return writeJSON(e, s)
+		code := exitOK
+		if s.Source == prompt.PolicyUnavailable || s.RecordState == "unavailable" {
+			code = exitFailed
 		}
-		printWakePolicy(e.stdout, s)
-		return exitOK
+		if *asJSON {
+			if writeJSON(e, s) != exitOK {
+				return exitFailed
+			}
+		} else {
+			printWakePolicy(e.stdout, s)
+		}
+		return code
 	}
 	r, err := applyPromptPolicy(cfg, abs, time.Now(), promptApplyOptions{RefreshPrefix: *refresh, Write: !*refresh || *yes})
 	if err != nil {
@@ -113,6 +121,12 @@ func writeJSON(e env, v any) int {
 	return exitOK
 }
 
+type promptPolicyFiles struct {
+	backup  func(string, []byte, os.FileMode, bool) error
+	replace func(string, []byte, os.FileMode) error
+	record  func(string, []byte) error
+}
+
 // applyPromptPolicy makes the loop follow policy updates, on a person's
 // command: it rewrites the prompt file to the current wording followed by
 // its task, and records the result beside it (prompt.RecordPolicy).
@@ -123,6 +137,10 @@ func writeJSON(e env, v any) int {
 // "Task:" and gets this command's own path, which is reported. The
 // previous file is kept beside it.
 func applyPromptPolicy(cfg *config.Config, cfgPath string, now time.Time, opts promptApplyOptions) (promptPolicyApplied, error) {
+	return applyPromptPolicyFiles(cfg, cfgPath, now, opts, promptPolicyFiles{snapshot.WriteFileAtomic, replacePromptFile, prompt.RecordPolicy})
+}
+
+func applyPromptPolicyFiles(cfg *config.Config, cfgPath string, now time.Time, opts promptApplyOptions, files promptPolicyFiles) (promptPolicyApplied, error) {
 	l := cfg.Loop
 	r := promptPolicyApplied{Version: prompt.CurrentPolicyVersion()}
 	if l.PromptFile == "" {
@@ -144,14 +162,14 @@ func applyPromptPolicy(cfg *config.Config, cfgPath string, now time.Time, opts p
 		}
 		defer tick.Release()
 	}
-	info, err := os.Lstat(l.PromptFile)
-	if err != nil || !info.Mode().IsRegular() {
-		return r, errors.New("the prompt file is missing or not a regular file")
-	}
-	raw, err := os.ReadFile(l.PromptFile)
+	raw, info, err := textfile.ReadRegularNoFollow(l.PromptFile, config.PromptFileMaxBytes)
 	if err != nil {
-		return r, errors.New("the prompt file cannot be read")
+		return r, fmt.Errorf("prompt file unavailable (%s); prompt and record unchanged", config.PromptFileProblem(err))
 	}
+	if err = config.ValidatePromptFileBytes(raw); err != nil {
+		return r, fmt.Errorf("prompt file refused (%s); prompt and record unchanged", config.PromptFileProblem(err))
+	}
+
 	var text string
 	if m, ok := prompt.MatchPolicy(string(raw)); ok {
 		r.Prefix = m.Prefix
@@ -170,6 +188,9 @@ func applyPromptPolicy(cfg *config.Config, cfgPath string, now time.Time, opts p
 		r.Prefix = initCommandPrefix()
 		text = prompt.GeneratedPrompt(r.Prefix, commandQuote(cfgPath), task)
 	}
+	if err := prompt.ValidatePolicyOutput([]byte(text)); err != nil {
+		return r, fmt.Errorf("prospective prompt refused (%s); prompt, record and backups unchanged", config.PromptFileProblem(err))
+	}
 	if !opts.Write {
 		r.Preview, r.Changed = true, text != string(raw)
 		switch {
@@ -186,19 +207,19 @@ func applyPromptPolicy(cfg *config.Config, cfgPath string, now time.Time, opts p
 	}
 	if text != string(raw) {
 		backup := l.PromptFile + ".before-policy-" + now.UTC().Format("20060102T150405Z")
-		if err := snapshot.WriteFileAtomic(backup, raw, info.Mode().Perm(), true); err != nil {
-			return r, errors.New("the previous prompt file could not be kept; nothing was written")
+		if err := files.backup(backup, raw, info.Mode().Perm(), true); err != nil {
+			return r, errors.New("the previous prompt file could not be kept; prompt and record were not changed by this operation")
 		}
-		if err := replacePromptFile(l.PromptFile, []byte(text), info.Mode().Perm()); err != nil {
-			return r, fmt.Errorf("the prompt file could not be written (%v); the previous copy is %s", err, backup)
+		if err := files.replace(l.PromptFile, []byte(text), info.Mode().Perm()); err != nil {
+			return r, fmt.Errorf("prompt replacement was not confirmed (%v); the previous copy is %s", err, backup)
 		}
 		r.Changed, r.Backup = true, backup
 	}
-	if err := prompt.RecordPolicy(l.PromptFile, []byte(text)); err != nil {
+	if err := files.record(l.PromptFile, []byte(text)); err != nil {
 		if r.Changed {
-			return r, fmt.Errorf("the prompt file was rewritten but the record could not be saved (%v), so it does not follow policy updates yet; run this again. The previous copy is %s", err, r.Backup)
+			return r, fmt.Errorf("the prompt file was rewritten but the record could not be saved (%v), following updates was not confirmed by this save. Inspect the files before retrying. The previous copy is %s", err, r.Backup)
 		}
-		return r, fmt.Errorf("the record could not be saved (%v); nothing was written", err)
+		return r, fmt.Errorf("the record could not be saved (%v); the prompt file was unchanged", err)
 	}
 	if r.Changed {
 		r.Message = fmt.Sprintf("The prompt file now follows policy updates (version %d) with its task kept; its commands run %s. The previous file is %s.", r.Version, r.Prefix, r.Backup)
