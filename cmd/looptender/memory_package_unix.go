@@ -1,0 +1,17 @@
+//go:build darwin || linux
+
+package main
+
+import (
+	"os"
+	"syscall"
+)
+
+func memoryUID(info os.FileInfo) (uint32, bool) {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return 0, false
+	}
+	return st.Uid, true
+}
+func memoryCurrentUID() (uint32, bool) { return uint32(os.Geteuid()), true }
