@@ -965,6 +965,15 @@ looptender accounts connect --provider claude-code --label "spare"
 looptender accounts connect --provider codex --label "spare"
 ```
 
+**Google SSO and email sign-in:** choose the service (`claude-code` or `codex`),
+then choose Google or email on that provider's sign-in page if offered for your
+account. Looptender opens the provider-owned flow; it does not choose the identity
+provider, collect passwords, exchange Google tokens, or connect one Google login
+to every service. Use the sign-in method required by that service and account.
+A Google identity is not evidence of a subscription, separate account quota or
+current usage availability. Existing platform and executable restrictions below
+still apply; this guidance does not add a new sign-in implementation.
+
 What it does, in order:
 
 1. It makes a new private directory for the login inside the account catalog's
@@ -993,8 +1002,13 @@ What it does, in order:
   - a provider executable it cannot admit. For Claude Code that is any build
     other than the one this release was checked against; the message names it
     and says how to sign in yourself and use `accounts add` instead.
-- **Antigravity:** a second account cannot be connected. Antigravity keeps one
-  login per computer, and the command says so.
+- **Antigravity:** Looptender does not implement isolated Antigravity sign-in.
+  Use the provider's own sign-in interface; changing its shared login may affect
+  existing sessions. This is a limit of the current Looptender integration, not
+  a claim that the provider can never support multiple accounts. No sign-in is
+  started by this command. Its historical JSON reason `one_login_per_computer`
+  is retained for compatibility. The existing inherited selection and explicit
+  usage read do not supply an isolated additional-account flow.
 - **The same account twice:** for Claude Code, the command then compares the
   new login with the Claude Code logins already connected, by the catalog's
   keyed login fingerprint (never the identity itself). If it is the same
@@ -1002,6 +1016,17 @@ What it does, in order:
   and takes the new entry out again; the signed-in directory is kept and
   named. To compare, it runs the catalog's own check (`claude auth status`) on
   the new entry and on any other Claude Code entry not checked before.
+- **After connection:** the text result prints `accounts check` and `accounts
+  usage` commands with the new entry's exact ID and catalog directory. Run the
+  login check when needed, then request usage separately; neither command is run
+  by the printed guidance. A login check establishes only the structured login
+  evidence it reports. Usage can remain unavailable or old, and automatic usage
+  updates require their separate opt-in. No routes or holds are changed.
+  If `selection_review_required` or `context_changed` appears, review the
+  selection for the intended execution environment first. Reconnecting is not
+  a substitute for reviewing context drift, and sparse saved data does not prove
+  expired credentials. In the panel, use the connected account's usage action;
+  the successful connection itself does not fetch quota.
 - **Not compared:** Codex logins, because Codex's status names no account,
   and any login whose check fails. The command then says "Not checked", and
   two entries may be one quota.
@@ -1215,3 +1240,31 @@ cadence, blocked-provider/nonblocking collection, real panel idle shutdown,
 cross-process ownership, shared native evidence, menu-owned EOF/crash cancellation, failures/backoff, revocation,
 selection/file replacement and strict storage. Live enabling/provider acceptance,
 sleep/reboot and native Windows execution remain separate unrun acceptance.
+
+
+## Offline quota-ingestion bridge (unreleased source)
+
+The internal ingestion facade and command-local association are unconsumed source
+foundations, exercised only with fictional initialized storage and stand-in Codex
+RPC fixtures. They reuse the original invocation's retained request/parse times,
+parsed values and complete original cache-publication tuple. Provider measurement
+time stays unknown. A recent local read is not proof of replenishment, exhaustive
+model coverage, account identity or unused external capacity.
+
+A confirmed Begin can associate at most one detailed read. Recovering another
+handle for that same Begin does not reset the claim; uncertain persistence never
+causes another read. New retention checks the unchanged native selection and both
+current cache records under the injected transaction lock. Historical exact-operation
+retries report original persistence rather than manufacturing current evidence.
+Any intervening ingestion revision rejects a new Commit; a separate explicit
+failure transition preserves history and does not reopen acquisition. An uncertain
+Commit fences alternate failure cleanup; only positive acknowledgement of the same
+immutable Commit clears that local fence.
+
+There is no production caller, storage initialization, concrete persistence adapter,
+live catalog-generation/mapping loader, new CLI, polling grant, reset-policy evaluator,
+reservation ledger or work dispatch. Injected durability is fixture evidence, not
+verified filesystem crash durability. Declared account/allowance mappings are not
+provider identity proof. Existing usage refresh, polling permissions, holds, routing
+and public quota/provenance schemas are unchanged; source updates do not adopt this
+bridge in an installed application or make pooling operational.
