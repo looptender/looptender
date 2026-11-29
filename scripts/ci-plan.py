@@ -57,6 +57,7 @@ MACOS_SENSITIVE_INTERNAL = (
     'internal/snapshot/',
     'internal/legacyretire/',
     'internal/testexec/',
+    'internal/textfile/',
     'internal/router/channel/',
     'internal/router/core/',
     'internal/router/login/',

@@ -23,6 +23,9 @@ const CaptureMaxBytes int64 = 1 << 20
 type CaptureOptions struct {
 	MaxBytes           int64
 	StandardRoutesPath string
+	// PrivateNoFollow opts primary/fallback acquisition into setup admission.
+	// Standard routes retain their separate approved link/ownership policy.
+	PrivateNoFollow bool
 }
 
 type SourceKind string
@@ -64,12 +67,22 @@ var (
 )
 
 // LoadCaptured parses, hashes and resolves each source from one bounded read.
-// Regular-target symlinks are supported; their spelling remains the base for
+// By default regular-target symlinks are supported; their spelling is the base for
 // relative paths. Standard lists retain their ownership/private-mode rules.
 // This does not authenticate parents or provide a filesystem I/O deadline or a
 // multi-file transaction. A changing source must be reconciled by its caller.
 func LoadCaptured(path string, options CaptureOptions) (CapturedConfig, error) {
-	return loadCaptured(path, options, readConfigCapture)
+	read := readConfigCapture
+	if options.PrivateNoFollow {
+		read = func(kind SourceKind, path string, limit int64) ([]byte, error) {
+			if kind == SourceStandardRoutes {
+				return readConfigCapture(kind, path, limit)
+			}
+			raw, _, err := textfile.ReadPrivateRegularNoFollow(path, limit)
+			return raw, err
+		}
+	}
+	return loadCaptured(path, options, read)
 }
 
 type captureRead func(SourceKind, string, int64) ([]byte, error)

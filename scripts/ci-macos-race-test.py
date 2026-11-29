@@ -24,6 +24,18 @@ def validate_memory_dependency_selection(config_globs, cmd_globs):
         assert set(names) <= selected, f'{source} tests unselected'
 
 
+def validate_strict_admission_selection(subsets, cmd_globs):
+    for source, package in (
+            ('internal/textfile/read_private_test.go', './internal/textfile'),
+            ('internal/config/load_captured_private_test.go', './internal/config'),
+            ('cmd/looptender/memory_inventory_admission_test.go', './cmd/looptender')):
+        names = set(macos_race.TEST_FUNC.findall((macos_race.ROOT / source).read_text()))
+        assert names, f'{source} fixture inventory is empty'
+        patterns = cmd_globs if package == './cmd/looptender' else subsets.get(package, ())
+        selected = set(macos_race.collect_tests(macos_race.ROOT, patterns))
+        assert names <= selected, f'{source} tests unselected: {sorted(names - selected)}'
+
+
 class MacOSRaceTests(unittest.TestCase):
     def test_telegram_refresh_selection_and_omission_control(self):
         source = 'cmd/looptender/telegram_refresh_test.go'
@@ -57,6 +69,39 @@ class MacOSRaceTests(unittest.TestCase):
                 validate_memory_dependency_selection(
                     omitted if patterns is config_globs else config_globs,
                     omitted if patterns is cmd_globs else cmd_globs)
+
+    def test_strict_admission_selection(self):
+        validate_strict_admission_selection(macos_race.UNIX_TEST_GLOBS, macos_race.CMD_TEST_GLOBS)
+        for package in ('./internal/textfile', './internal/config'):
+            self.assertNotIn(package, macos_race.PLATFORM_PACKAGES)
+
+    def test_strict_textfile_ready_path_selects_macos(self):
+        for source in ('internal/textfile/read.go', 'internal/textfile/read_private_test.go'):
+            with self.subTest(source=source):
+                planned = ci_plan.plan('pull_request', 'false', lambda: None, lambda: [source])
+                self.assertEqual((planned[0], planned[1], planned[3]),
+                                 (ci_plan.UBUNTU_ONLY, False, ci_plan.FULL))
+                self.assertTrue(planned[4]['run_macos_race'])
+                self.assertTrue(planned[4]['run_race'])
+                self.assertTrue(planned[4]['run_windows'])
+
+    def test_strict_admission_selection_requires_each_source(self):
+        for source, package in (
+                ('internal/textfile/read_private_test.go', './internal/textfile'),
+                ('internal/config/load_captured_private_test.go', './internal/config'),
+                ('cmd/looptender/memory_inventory_admission_test.go', './cmd/looptender')):
+            subsets = dict(macos_race.UNIX_TEST_GLOBS)
+            cmd_globs = macos_race.CMD_TEST_GLOBS
+            patterns = cmd_globs if package == './cmd/looptender' else subsets[package]
+            self.assertIn(source, patterns)
+            omitted = tuple(p for p in patterns if p != source)
+            if package == './cmd/looptender':
+                cmd_globs = omitted
+            else:
+                subsets[package] = omitted
+            with self.subTest(source=source), self.assertRaises(AssertionError) as caught:
+                validate_strict_admission_selection(subsets, cmd_globs)
+            self.assertIn(source, str(caught.exception))
 
     def test_all_macos_race_packages_are_in_ci_plan(self):
         covered = set(macos_race.PLATFORM_PACKAGES) | set(macos_race.UNIX_TEST_GLOBS)

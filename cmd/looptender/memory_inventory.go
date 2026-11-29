@@ -41,6 +41,7 @@ type memoryInventoryRequest struct {
 	StandardRoutesPath string
 	MaxAcquireBytes    int64 // zero defaults to 12 MiB; only lower limits allowed
 	MaxOutputBytes     int   // zero defaults to 1 MiB; whole report refusal on overflow
+	SetupAdmission     bool  // private/no-follow primary/fallback and strict same-buffer registry JSON
 }
 type memoryInventorySource struct {
 	Ref      string `json:"ref"`
@@ -89,7 +90,11 @@ type memoryInventoryIO struct {
 // Private fields remain caller-owned inspection evidence; they must not become
 // runtime authority. No output writer receives a prefix on metadata overflow.
 func captureMemoryInventory(ctx context.Context, req memoryInventoryRequest) (memoryInventoryReport, error) {
-	return collectMemoryInventory(ctx, req, memoryInventoryIO{readInventoryRegistry, config.LoadCaptured})
+	read := readInventoryRegistry
+	if req.SetupAdmission {
+		read = func(dir string) ([]byte, error) { return readInventoryRegistryAdmission(dir, true) }
+	}
+	return collectMemoryInventory(ctx, req, memoryInventoryIO{read, config.LoadCaptured})
 }
 
 func inventoryRef(parts ...string) string {
@@ -182,6 +187,8 @@ func collectMemoryInventory(ctx context.Context, req memoryInventoryRequest, acc
 				}
 			case err != nil || int64(len(raw)) > inventoryRegistryMax:
 				loc.Status = "unavailable"
+			case req.SetupAdmission && memoryJSON(raw) != nil:
+				loc.Status = "invalid"
 			default:
 				f, err := registry.Parse(raw)
 				if err != nil {
@@ -218,7 +225,7 @@ func collectMemoryInventory(ctx context.Context, req memoryInventoryRequest, acc
 			r.Reasons = append(r.Reasons, reason)
 			continue
 		}
-		captured, err := access.config(r.ConfigPath, config.CaptureOptions{StandardRoutesPath: req.StandardRoutesPath})
+		captured, err := access.config(r.ConfigPath, config.CaptureOptions{StandardRoutesPath: req.StandardRoutesPath, PrivateNoFollow: req.SetupAdmission})
 		r.Capture = captured
 		for _, s := range captured.Sources {
 			report.AcceptedBytes += s.Bytes
@@ -343,8 +350,16 @@ func inventoryOutputFits(r memoryInventoryReport, limit int) bool {
 // a pre-open path stat, must meet privacy policy. Parent identity is not fenced.
 // NoFollow refuses a final symlink; no universal filesystem deadline is claimed.
 func readInventoryRegistry(dir string) ([]byte, error) {
+	return readInventoryRegistryAdmission(dir, false)
+}
+
+func readInventoryRegistryAdmission(dir string, setup bool) ([]byte, error) {
 	if registry.CheckDirectory(dir) != nil {
 		return nil, registry.ErrInvalid
+	}
+	if setup {
+		raw, _, err := textfile.ReadPrivateRegularNoFollow(filepath.Join(dir, registry.FileName), inventoryRegistryMax)
+		return raw, err
 	}
 	raw, info, err := textfile.ReadRegularNoFollow(filepath.Join(dir, registry.FileName), inventoryRegistryMax)
 	if err != nil {
