@@ -166,6 +166,9 @@ func telegramCLIWorkflowAgainstStandIn(t *testing.T, showQR bool) {
 	if strings.Contains(outBuf.String(), tok) || strings.Contains(errBuf.String(), tok) {
 		t.Fatal("setup output leaked bot token")
 	}
+	if !strings.Contains(outBuf.String(), "Pairing does not start the incoming poller") {
+		t.Fatal("setup did not explain incoming polling")
+	}
 	if !commandsSet {
 		t.Fatal("expected setMyCommands to be called during setup")
 	}

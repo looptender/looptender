@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -42,6 +41,7 @@ type telegramPollConfig struct {
 	Now         func() time.Time
 	Sleep       func(context.Context, time.Duration) error
 	DaemonQuery clientDaemonQuery
+	Refresh     *telegramRefreshRuntime
 }
 
 func telegramPollCommand(e env, args []string) int {
@@ -52,7 +52,7 @@ func telegramPollCommand(e env, args []string) int {
 	apiURL := fs.String("api-url", "", "override Telegram Bot API base URL (https, or loopback http for tests)")
 	pollWait := fs.Duration("poll-wait", telegramDefaultPollSec, "per-request getUpdates long-poll timeout (1s-50s)")
 	staleAfter := fs.Duration("stale-after", telegram.DefaultStalenessWindow, "discard inbound commands or callbacks older than this duration")
-	offline := fs.Bool("offline", false, "skip local daemon checks when building /status snapshots")
+	offline := fs.Bool("offline", false, "compatibility option; status cards always skip local daemon challenges")
 	once := fs.Bool("once", false, "run one getUpdates poll cycle and exit")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -168,6 +168,9 @@ func telegramSleepContext(ctx context.Context, d time.Duration) error {
 }
 
 func runTelegramPoller(e env, cfg telegramPollConfig) int {
+	if cfg.Refresh == nil {
+		cfg.Refresh = newTelegramRefreshRuntime()
+	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
@@ -302,15 +305,8 @@ func handleTelegramUpdate(e env, cfg telegramPollConfig, prior, current telegram
 		threadID := u.Message.MessageThreadID
 		switch cmd {
 		case "status":
-			onlyLoop, _ := telegram.LookupLoopByThreadID(current, threadID)
-			text, markup := buildTelegramStatus(e.ctx, cfg, device, now, onlyLoop)
-			_, _ = sendTelegramReply(e.ctx, cfg.Client, telegram.SendMessageRequest{
-				ChatID:             current.AllowedChatID,
-				MessageThreadID:    threadID,
-				Text:               text,
-				LinkPreviewOptions: &telegram.LinkPreviewOptions{IsDisabled: true},
-				ReplyMarkup:        markup,
-			})
+			sendTelegramStatusCard(e, cfg, current, u.StatusMessage)
+
 		case "help", "start":
 			_, _ = sendTelegramReply(e.ctx, cfg.Client, telegram.SendMessageRequest{
 				ChatID:             current.AllowedChatID,
@@ -342,6 +338,10 @@ func handleTelegramUpdate(e env, cfg telegramPollConfig, prior, current telegram
 			return
 		}
 		cbID := u.CallbackQuery.ID
+		if strings.HasPrefix(u.CallbackQuery.Data, "sf") {
+			handleTelegramRefresh(e, cfg, current, u)
+			return
+		}
 		if telegram.CallbackStale(u, now, cfg.StaleAfter) {
 			_ = cfg.Client.AnswerCallbackQuery(e.ctx, telegram.AnswerCallbackQueryRequest{
 				CallbackQueryID: cbID,
@@ -558,95 +558,68 @@ func handleTelegramUpdate(e env, cfg telegramPollConfig, prior, current telegram
 	}
 }
 
-func buildTelegramStatus(ctx context.Context, cfg telegramPollConfig, device string, now time.Time, onlyLoop string) (string, *telegram.InlineKeyboardMarkup) {
-	f, err := registry.Load(cfg.RegistryDir)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return telegram.FormatStatusMessage(device, nil, now)
-		}
-		return telegram.FormatAlert(telegram.AlertSummary{
-			Device:  device,
-			Loop:    "status",
-			Event:   "unavailable",
-			Summary: "Loop registry is unavailable on this device.",
-			At:      now,
-		}), nil
+func readTelegramStatusItem(ctx context.Context, cfg telegramPollConfig, entry registry.Entry, now time.Time) telegram.LoopStatusItem {
+	st := readClientStatus(ctx, cfg.RegistryDir, entry.ID, false, true, defaultStaleAfter, now, cfg.DaemonQuery)
+	item := telegram.LoopStatusItem{
+		RegistrationID: entry.ID,
+		Loop:           entry.Loop,
+		Outcome:        st.Outcome,
 	}
-	entries := append([]registry.Entry(nil), f.Entries...)
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].Loop != entries[j].Loop {
-			return entries[i].Loop < entries[j].Loop
+	if st.Snapshot != nil {
+		item.ControlState = st.Snapshot.ControlState
+		if st.Snapshot.Target != nil && st.Snapshot.Target.Adapter == "sessionpipe" {
+			item.Observed = true
 		}
-		return entries[i].ID < entries[j].ID
-	})
-	items := make([]telegram.LoopStatusItem, 0, len(entries))
-	for _, entry := range entries {
-		if onlyLoop != "" && entry.Loop != onlyLoop {
-			continue
+		if st.Snapshot.Controls != nil {
+			item.Paused = st.Snapshot.Controls.Paused
+			item.Stop = st.Snapshot.Controls.Stop
+			item.AwaitingUser = st.Snapshot.Controls.AwaitingUser
+			item.Completed = st.Snapshot.Controls.Completed
 		}
-		st := readClientStatus(ctx, cfg.RegistryDir, entry.ID, false, cfg.Offline, defaultStaleAfter, now, cfg.DaemonQuery)
-		item := telegram.LoopStatusItem{
-			RegistrationID: entry.ID,
-			Loop:           entry.Loop,
-			Outcome:        st.Outcome,
+		if st.Snapshot.Wait != nil {
+			item.WaitUntil = st.Snapshot.Wait.Until
 		}
-		if st.Snapshot != nil {
-			item.ControlState = st.Snapshot.ControlState
-			if st.Snapshot.Target != nil && st.Snapshot.Target.Adapter == "sessionpipe" {
-				item.Observed = true
-			}
-			if st.Snapshot.Controls != nil {
-				item.Paused = st.Snapshot.Controls.Paused
-				item.Stop = st.Snapshot.Controls.Stop
-				item.AwaitingUser = st.Snapshot.Controls.AwaitingUser
-				item.Completed = st.Snapshot.Controls.Completed
-			}
-			if st.Snapshot.Wait != nil {
-				item.WaitUntil = st.Snapshot.Wait.Until
-			}
-			if u := st.Snapshot.UsageLimit; u != nil && u.Held == "" {
-				if u.ResetPassed {
-					item.LimitWait = "usage limit (reset passed)"
-				} else if !u.ResetsAt.IsZero() {
-					item.LimitWait = "usage limit until " + u.ResetsAt.UTC().Format(time.RFC3339)
-				} else {
-					item.LimitWait = "usage limit"
-				}
-			}
-			if st.Snapshot.Runtime != nil {
-				item.Freshness = st.Snapshot.Runtime.Freshness
-				item.Overdue = st.Snapshot.Runtime.Overdue
-			}
-			if st.Snapshot.DiskSpace != nil {
-				item.DiskLevel = st.Snapshot.DiskSpace.Level
-			}
-			if st.Snapshot.LastCheck != nil {
-				item.LastAction = st.Snapshot.LastCheck.Action
-				item.LastOutcome = st.Snapshot.LastCheck.Outcome
+		if u := st.Snapshot.UsageLimit; u != nil && u.Held == "" {
+			if u.ResetPassed {
+				item.LimitWait = "usage limit (reset passed)"
+			} else if !u.ResetsAt.IsZero() {
+				item.LimitWait = "usage limit until " + u.ResetsAt.UTC().Format(time.RFC3339)
+			} else {
+				item.LimitWait = "usage limit"
 			}
 		}
-		var ctl control.File
-		if st.Outcome != "unavailable" && readTransferRecord(entry.StateDir, control.FileName, &ctl) == nil {
-			d := controlDigest(ctl)
-			if len(d) >= telegram.ExpectDigestPrefixLen && d != "unavailable" {
-				item.ExpectPrefix = d[:telegram.ExpectDigestPrefixLen]
-			}
-			if !ctl.Stop {
-				item.CanStop = true
-				if !ctl.Paused {
-					item.CanPause = true
-				}
-			}
-			// Not offered where a resume would leave the loop off: superseded,
-			// disabled, or archived (refused anyway).
-			archived := st.Snapshot != nil && st.Snapshot.Archived != nil
-			if (ctl.Paused || ctl.Stop || ctl.AwaitingUser || ctl.Completed) && ctl.Enabled && ctl.SupersededBy == "" && !archived {
-				item.CanResume = true
-			}
+		if st.Snapshot.Runtime != nil {
+			item.Freshness = st.Snapshot.Runtime.Freshness
+			item.Overdue = st.Snapshot.Runtime.Overdue
 		}
-		items = append(items, item)
+		if st.Snapshot.DiskSpace != nil {
+			item.DiskLevel = st.Snapshot.DiskSpace.Level
+		}
+		if st.Snapshot.LastCheck != nil {
+			item.LastAction = st.Snapshot.LastCheck.Action
+			item.LastOutcome = st.Snapshot.LastCheck.Outcome
+		}
 	}
-	return telegram.FormatStatusMessage(device, items, now)
+	var ctl control.File
+	if ctx.Err() == nil && st.Outcome != "unavailable" && readTransferRecord(entry.StateDir, control.FileName, &ctl) == nil {
+		d := controlDigest(ctl)
+		if len(d) >= telegram.ExpectDigestPrefixLen && d != "unavailable" {
+			item.ExpectPrefix = d[:telegram.ExpectDigestPrefixLen]
+		}
+		if !ctl.Stop {
+			item.CanStop = true
+			if !ctl.Paused {
+				item.CanPause = true
+			}
+		}
+		// Not offered where a resume would leave the loop off: superseded,
+		// disabled, or archived (refused anyway).
+		archived := st.Snapshot != nil && st.Snapshot.Archived != nil
+		if (ctl.Paused || ctl.Stop || ctl.AwaitingUser || ctl.Completed) && ctl.Enabled && ctl.SupersededBy == "" && !archived {
+			item.CanResume = true
+		}
+	}
+	return item
 }
 
 func formatTelegramHoldOutcome(action string, r clientHoldReport, code int) (toast, summary string) {

@@ -40,7 +40,31 @@ def validate_memory_dependency_selection(workflow):
         assert not inv.uncovered(tests, commands), f'{source} tests unselected'
 
 
+def validate_telegram_refresh_selection(workflow):
+    commands = inv.steps(workflow)
+    tests = []
+    for package, source in [('internal/telegram', 'status_refresh_test.go'),
+                            ('cmd/looptender', 'telegram_refresh_test.go')]:
+        names = inv.TEST_FUNC.findall((inv.ROOT / package / source).read_text())
+        assert names and all(name.startswith('TestTelegramRefresh') for name in names)
+        tests.extend(('./' + package, name, source) for name in names)
+    assert not inv.uncovered(tests, commands), 'Telegram Refresh fixture selection missing'
+    assert "ci-go-test-ran.py go test -race -v ./internal/telegram ./cmd/looptender -run '^TestTelegramRefresh'" in workflow
+
+
 class InventoryTests(unittest.TestCase):
+    def test_telegram_refresh_selection_and_omission_controls(self):
+        workflow = inv.WORKFLOW.read_text()
+        validate_telegram_refresh_selection(workflow)
+        for replacement in ("'^TestMissingRefresh'", "'^TestTelegramRefreshSameCardAndAdmission$'"):
+            with self.subTest(replacement=replacement), self.assertRaises(AssertionError):
+                validate_telegram_refresh_selection(workflow.replace("'^TestTelegramRefresh'", replacement))
+        for package in ('./internal/telegram', './cmd/looptender'):
+            with self.subTest(package=package), self.assertRaises(AssertionError):
+                validate_telegram_refresh_selection(workflow.replace(
+                    'go test -race -v ./internal/telegram ./cmd/looptender -run',
+                    'go test -race -v ' + ('./cmd/looptender' if package == './internal/telegram' else './internal/telegram') + ' -run'))
+
     def test_build_constraints_and_file_suffixes(self):
         only = lambda name, text: inv.windows_only(Path(name), text)
         self.assertTrue(only('a_windows_test.go', 'package p\n'))
