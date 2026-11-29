@@ -56,6 +56,46 @@ No third-party setup service is involved; only the person and their device ever 
 4. The person opens the link in Telegram and taps **Start**. Telegram sends `/start pair_<nonce>` to the bot; looptender reads it via `getUpdates`, verifies the nonce and expiry, rejects non-private chats or bot senders, and persists `pairing.json` locked strictly to that `allowed_user_id` and `allowed_chat_id`.
 5. If `getMe` reports `has_topics_enabled: true`, looptender creates one private-chat topic per registered loop (`createForumTopic`) and stores the mapping in private state. Otherwise it uses the single private DM cleanly.
 
+### Pairing, alerts and incoming replies are separate
+
+A successful pairing or received test alert does **not** start the incoming
+poller. With the poller off, outgoing alerts can still arrive, but `/status`,
+`/help` and phone buttons receive no response. The default `alerts` mode permits
+these commands when polling runs; changing to `chat` does not solve missing
+replies, and free-form chat steering is not implemented.
+
+After pairing, run `looptender telegram status` locally. In unreleased source,
+its human-readable output distinguishes an absent poller, an unreadable poll
+lock (unknown), and a held lock. A held lock is local activity evidence only:
+it does not verify Telegram connectivity, successful replies or service-manager
+health. JSON pairing status retains its existing fields and does not report
+poller health. `telegram service status` separately reports service-file
+presence and the poll lock; an installed file is not proof of a healthy service.
+
+For incoming replies, **the person** runs one of these from their own terminal:
+
+- `looptender telegram poll` for foreground polling.
+- `looptender telegram service install` for background polling on macOS
+  (launchd per-user background domain) or Linux (systemd user unit).
+
+Use `looptender telegram service status` to inspect background setup. For
+custom storage, pass the same `--dir` used for pairing, and pass `--registry`
+to poll/service commands for a custom loop registry. Polling and service
+installation refuse BB-thread and supervised-session origins. Do not strip
+origin markers to bypass these checks.
+
+Keep the device awake and connected, then send a **fresh** `/status` in the
+paired private chat. `/help` lists supported commands. Slash-menu registration
+during setup is best effort, so a missing menu does not establish failed pairing.
+Old queued messages may be rejected as stale. Linux logout persistence requires
+lingering; no service can answer while its device is asleep or offline.
+Background installation, restart recovery and real phone control acceptance
+need separate live verification.
+
+Ongoing alerts also require the loop's `loop.report.format: telegram`
+configuration; pairing alone does not change any loop. The standalone
+looptender CLI owns this channel; BB is not required to use it.
+
 ### Unified onboarding direction (`looptender onboard`, planned with TG5)
 
 To make "install, connect GitHub and AI accounts, connect Telegram, and get going" one guided sequence on a person's own device without violating credential rules:
