@@ -546,13 +546,7 @@ func planInit(o *initOptions, lookPath func(string) (string, error)) (map[string
 		return fail(fmt.Errorf("project needs readable Git worktree metadata and an initial commit: %w", err))
 	}
 	if o.taskFile != "" && o.taskFile != "-" {
-		var b []byte
-		var err error
-		if o.withGoal {
-			b, err = readSetupGoalTask(o.taskFile)
-		} else {
-			b, err = os.ReadFile(o.taskFile)
-		}
+		b, err := readSetupTask(o.taskFile)
 		if err != nil {
 			return fail(err)
 		}

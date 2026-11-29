@@ -28,6 +28,25 @@ Runtime state will live in that directory's `state` subdirectory. `--directory` 
 
 **Task files are imported once.** Setup copies the entered task, stdin, or `--task-file` contents into the generated `prompt.md`. Later edits to the original task file do not update that snapshot. Supervision rereads the saved `loop.prompt_file` (generated as `prompt.md`) when preparing task prompts; edit that saved file to revise future prompts while preserving its control instructions. Already-sent messages are unchanged. looptender does not follow referenced documents or detect whether the task wording has become stale.
 
+**Task-file admission (unreleased).** Both task-only and `--with-goal` imports
+accept at most 1,048,576 raw bytes of valid UTF-8, matching the stdin import
+limit. Blank-only input is refused. Leading/trailing whitespace, newlines and
+indentation count toward the limit and are preserved: goal `task.md` is exact;
+task-only `prompt.md` adds the existing policy framing around the task. A file
+one byte over the limit is refused, never truncated, before the setup directory
+is created. The input file is unchanged. This narrows the earlier task-only
+file path, which did not enforce a byte or UTF-8 limit. It does not change inline
+`--task`, wizard or runtime prompt-reading policy, and does not guarantee that a
+composed message fits every adapter.
+
+Task-file content is read only from an acquired regular-file descriptor;
+symlinks to regular files remain supported. Unix acquisition uses nonblocking
+open before descriptor validation. Windows checks native disk-handle type and
+regular-file metadata before reading; other unsupported platforms refuse file
+import explicitly. These checks are not a universal file-I/O deadline or an
+immutable snapshot against another process editing a regular file in place.
+No background reader, automatic splitting or input-file rewrite is performed.
+
 ### Standing wake policy
 
 The guidance above the `Task:` line in a generated `prompt.md` (how to plan, delegate, finish, and ask for a person) is the standing wake policy. It can come from the looptender build instead of the file: then each wake sends the running build's current wording, followed by the text after the file's `Task:` line, and a loop gets newer guidance from its next wake after an upgrade without anyone editing its files. A wake never rewrites the file.
