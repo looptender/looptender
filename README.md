@@ -105,6 +105,13 @@ Takeover moves supervision to a new conversation; it does not mean work is never
   Unreleased Accounts refinements add advancing reading ages and reset countdowns, remaining quota, and explicit ended/unavailable states; a passed reset requires a new reading to confirm capacity. Explicit per-selection automatic model-free reads share the panel/menu cache with bounded cadence and backoff; the updated menu or a non-offline panel/dock process must remain running. See [automatic usage](docs/accounts.md#automatic-selected-context-usage-unreleased).
   Unreleased Accounts panel presentation also adds pre-click panel mode indicators (`Full mode`, `Controls mode`, `Read-only mode`), management-mode entry guidance (including macOS menu bar items) instead of non-full dead-end reconnect buttons, platform sign-in limit notes, and collapsed explanatory/secondary details without changing backend APIs, native app behavior, or claiming broader brand/dock overhaul completion.
 
+Unreleased connection guidance now makes the provider-owned choice explicit:
+choose Google or email on Claude's or Codex's sign-in page when offered for that
+account. Successful CLI connection prints selected-account login-check and usage
+commands; it does not automatically fetch usage or enable polling. Antigravity
+isolated sign-in remains unsupported. This is guidance for existing flows, not
+new SSO support or installed-account acceptance; see [connecting accounts](docs/accounts.md#connect-a-subscription-from-a-terminal-unreleased).
+
 ## Next owner priorities
 
 *Planned; the existing source features above remain separate.*
