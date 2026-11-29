@@ -74,6 +74,20 @@ class InventoryTests(unittest.TestCase):
             validate_task_file_selection(workflow.replace(
                 '|TestInitPreservesTaskBytesThroughCreation', ''))
 
+    def test_prompt_admission_selection(self):
+        workflow = inv.WORKFLOW.read_text()
+        tests = []
+        for package, source in [('internal/config', 'prompt_file_test.go'),
+                                ('internal/prompt', 'file_admission_test.go'),
+                                ('internal/supervise', 'prompt_admission_test.go'),
+                                ('cmd/looptender', 'prompt_admission_test.go')]:
+            tests += [('./' + package, name, source) for name in
+                      inv.TEST_FUNC.findall((inv.ROOT / package / source).read_text())]
+        self.assertTrue(tests)
+        self.assertEqual(inv.uncovered(tests, inv.steps(workflow)), [])
+        removed = workflow.replace("-run '^TestPrompt'", "-run '^TestWindows'")
+        self.assertTrue(inv.uncovered(tests, inv.steps(removed)))
+
     def test_script_exits_nonzero_and_names_the_test_when_one_is_unselected(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

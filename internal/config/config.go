@@ -1197,7 +1197,11 @@ func (l Loop) PromptText() (string, error) {
 	if l.PromptFile == "" {
 		return l.Prompt, nil
 	}
-	return readNonEmpty(l.PromptFile)
+	raw, err := ReadPromptFile(l.PromptFile)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(raw)), nil
 }
 
 // HandoffText returns the handoff file's contents, or "" when no handoff

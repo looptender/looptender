@@ -3244,6 +3244,10 @@ func dockWakePolicyText(w *wakePolicyStatus) dockText {
 	}
 	var parts []string
 	switch {
+	case w.Source == prompt.PolicyUnavailable:
+		parts = append(parts, "Its prompt file is unavailable; no prompt text was accepted. Check the file and its access.")
+	case w.RecordState == "unavailable":
+		parts = append(parts, "Its policy record cannot be checked. The accepted prompt file is used without policy updates.")
 	case w.Source == prompt.PolicyCustom:
 		parts = append(parts, "Its prompt file is hand-edited, so it is sent exactly as written and does not receive updates to the standing wake policy.")
 	case w.Source == prompt.PolicyGenerated && w.Recorded:
