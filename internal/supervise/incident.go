@@ -77,7 +77,7 @@ func WakeHoldReason(outcome, code string, until time.Time) string {
 // login session is unavailable to background processes: sessionpipe's
 // daemon delivers it, and a headless delivery would need the same keychain
 // the supervisor cannot reach then.
-func (t *tick) gateObservedWake(d decide.Decision) decide.Decision {
+func (t *tick) gateObservedWake(d decide.Decision, agent config.Agent) decide.Decision {
 	if d.Action != decide.Wake || !t.observedWake() || t.opts.DryRun {
 		return d
 	}
@@ -89,7 +89,11 @@ func (t *tick) gateObservedWake(d decide.Decision) decide.Decision {
 	// session's next turn event or the idle spacing interval: a check that
 	// still sees the session idle does not try again at once.
 	dir := filepath.Join(t.loop.StateDir, "targets", t.res.Target)
-	if held, outcome, code, until := sessionpipe.WakeHold(dir, t.now, t.loop.Progress.MinWakeInterval.Duration); held {
+	var target config.Sessionpipe
+	if agent.Adapter == config.SessionpipeAdapter && agent.Sessionpipe != nil {
+		target = *agent.Sessionpipe
+	}
+	if held, outcome, code, until := sessionpipe.WakeHold(dir, target, t.now, t.loop.Progress.MinWakeInterval.Duration); held {
 		return decide.Decision{Action: decide.None, Reason: WakeHoldReason(outcome, code, until)}
 	}
 	return d
