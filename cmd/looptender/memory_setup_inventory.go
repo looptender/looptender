@@ -1,7 +1,7 @@
 package main
 
-// Setup is a config-only observation. It never invokes the Python bridge or
-// uses captured configuration as WORK, installation or runtime authority.
+// Default setup is a config-only observation. Explicit direct-only upgrade may
+// replace one private config; neither operation invokes Python or grants runtime authority.
 import (
 	"context"
 	"encoding/json"
@@ -22,10 +22,11 @@ type memorySetupDeps struct {
 	capture      func(context.Context, memoryInventoryRequest) (memoryInventoryReport, error)
 	availability func(string) string
 	platform     string
+	upgrade      *memoryUpgradeDeps
 }
 
 func memorySetupDependencies() memorySetupDeps {
-	return memorySetupDeps{memoryLocations, registryDirectory, captureMemoryInventory, memoryAvailability, runtime.GOOS}
+	return memorySetupDeps{locations: memoryLocations, directory: registryDirectory, capture: captureMemoryInventory, availability: memoryAvailability, platform: runtime.GOOS}
 }
 
 func memorySetupCommand(e env, args []string, deps memorySetupDeps) int {
@@ -42,7 +43,14 @@ func memorySetupCommand(e env, args []string, deps memorySetupDeps) int {
 	standard := fs.String("standard-routes", "", "explicit standard routes assessment input")
 	var configs memoryConfigs
 	fs.Var(&configs, "config", "additional absolute config reference; repeatable")
-	if fs.Parse(args) != nil || fs.NArg() != 0 || !*all || !*preview || !*asJSON {
+	upgrade, upgradeUsed := memoryUpgradeFlags(fs)
+	parseErr := fs.Parse(args)
+	hasUpgrade := upgradeUsed()
+	if parseErr != nil || fs.NArg() != 0 || !*all || !*asJSON || (!hasUpgrade && !*preview) || (hasUpgrade && *preview == upgrade.Apply) {
+		memorySetupDiagnostic(e)
+		return exitUsage
+	}
+	if hasUpgrade && !upgrade.valid(memorySetupRequest(nil, configs, *standard, "explicit")) {
 		memorySetupDiagnostic(e)
 		return exitUsage
 	}
@@ -58,6 +66,10 @@ func memorySetupCommand(e env, args []string, deps memorySetupDeps) int {
 		if value, _ := envvar.RegistryDir.Lookup(); value == "" && selectionErr == nil {
 			selection = "default"
 		}
+	}
+	if hasUpgrade {
+		upgrade.SourceRoot = *source
+		return memorySetupInventory(e, *source, dirs, selectionErr, configs, *standard, *private, *budget, selection, deps, upgrade)
 	}
 	return memorySetupInventory(e, *source, dirs, selectionErr, configs, *standard, *private, *budget, selection, deps)
 }
@@ -78,7 +90,7 @@ func memorySetupRequest(dirs, configs []string, standard, selection string) memo
 	return req
 }
 
-func memorySetupInventory(e env, source string, dirs []string, selectionErr error, configs []string, standard string, private bool, budget int, selection string, deps memorySetupDeps) int {
+func memorySetupInventory(e env, source string, dirs []string, selectionErr error, configs []string, standard string, private bool, budget int, selection string, deps memorySetupDeps, upgrades ...*memoryUpgradeRequest) int {
 	req := memorySetupRequest(dirs, configs, standard, selection)
 	// Metadata validation precedes directory policy reads and all acquisition.
 	if validateInventoryRequest(&req) != nil {
@@ -106,7 +118,16 @@ func memorySetupInventory(e env, source string, dirs []string, selectionErr erro
 	if err != nil {
 		return memorySetupFailure(e, budget, "inventory_unavailable")
 	}
-	return memorySetupWrite(e, memorySetupEnvelope(&report, req, private, deps.availability(source), ""), budget)
+	envelope := memorySetupEnvelope(&report, req, private, deps.availability(source), "")
+	if len(upgrades) == 1 {
+		d := memoryUpgradeDependencies()
+		if deps.upgrade != nil {
+			d = *deps.upgrade
+		}
+		out, ok := memoryUpgradeRun(ctx, *upgrades[0], req, report, envelope, private, budget, d)
+		return memoryUpgradeWrite(e, out, budget, ok)
+	}
+	return memorySetupWrite(e, envelope, budget)
 }
 
 func memorySetupUnobserved(req memoryInventoryRequest) memoryInventoryReport {
@@ -179,6 +200,7 @@ type memorySetupReport struct {
 	Inventory                 *memorySetupInventoryView `json:"inventory"`
 	StandardRoutesSelector    *memorySetupSelector      `json:"standardRoutesSelector,omitempty"`
 	Reason                    string                    `json:"reason,omitempty"`
+	Upgrade                   *memoryUpgradeView        `json:"upgrade,omitempty"`
 }
 
 func memorySetupEnvelope(r *memoryInventoryReport, req memoryInventoryRequest, private bool, sourceStatus, reason string) memorySetupReport {
@@ -252,6 +274,25 @@ func memorySetupWrite(e env, report memorySetupReport, budget int) int {
 	n, err := e.stdout.Write(raw)
 	if err != nil || n != len(raw) {
 		memorySetupDiagnostic(e)
+	}
+	return exitFailed
+}
+
+// Upgrade output remains one whole write. A delivery failure after publication
+// is unresolved to the operator; it must never restart the transaction.
+func memoryUpgradeWrite(e env, report memorySetupReport, budget int, ok bool) int {
+	raw, err := json.Marshal(report)
+	if err != nil || budget < 1 || budget > memoryMax || len(raw)+1 > budget {
+		return memorySetupFailure(e, budget, "output_unavailable")
+	}
+	raw = append(raw, '\n')
+	n, err := e.stdout.Write(raw)
+	if err != nil || n != len(raw) {
+		memorySetupDiagnostic(e)
+		return exitFailed
+	}
+	if ok {
+		return exitOK
 	}
 	return exitFailed
 }

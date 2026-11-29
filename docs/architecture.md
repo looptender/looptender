@@ -132,7 +132,7 @@ recursive removal. See [memory packaging limits](project-work.md#native-memory-p
 Packaging preserves binary-only relocation/replacement ownership and adds no
 installer, service, schedule or automatic semantic writer. The optional
 `config.Memory` resource binding is pure shape/validation/resolution in the config
-package. Selected-config inspect/brief alone opt into strict `LoadCaptured`, pin
+package. Selected-config inspect/brief opt into strict `LoadCaptured`, pin
 one original spelling and bracket canonical execution with bounded recapture of
 all source identities and the resolved binding. Expected WORK identity is checked
 inside the existing Python acquisition, not a parallel Go parser. No config
@@ -604,6 +604,16 @@ opt-in snapshot/lock/prompt/control helpers guard inner creation, publication
 and cleanup while retaining canonical serializers and default callers. No new
 journal, lease, work schema or authority source is introduced. See the
 [new-loop binding limits](project-work.md#new-loop-memory-bindings-unreleased).
-Existing-loop upgrade, daemon/service consumption, hooks and schedules remain
-unwired, and source acceptance does not establish installed or natural-run
-coverage across all configured loops.
+A separate explicit direct-only existing-config upgrade uses immutable
+`config.EditCapture` buffers and primary-only replay through the same captured
+loader. The command checks exact occurrence/source/options, splices only the
+supported memory declaration and compares canonical parsed semantics. It owns an
+exclusive temp and one guarded rename of a private noncheckout config; directory
+sync/readback and identity-only cleanup precede success. No shared snapshot or
+runtime lock is introduced. Scope input selects finite direct profiles, not a
+compatibility certificate: selected file equality relies on the stated trusted
+controlled-launch premise and is not loaded-image proof. Known resident/service/
+scheduled/client profiles refuse; no daemoninfo or adoption behavior changes.
+Daemon/service consumption, hooks, schedules and all-loop installation remain
+unwired. Source acceptance does not establish installed or natural-run coverage
+across all configured loops.

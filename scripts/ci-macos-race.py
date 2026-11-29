@@ -58,7 +58,7 @@ UNIX_TEST_GLOBS = {
     './internal/adapter/runner': ('internal/adapter/runner/*_darwin*_test.go', 'internal/adapter/runner/*_unix*_test.go'),
     './internal/adapter/bb': ('internal/adapter/bb/*_darwin*_test.go', 'internal/adapter/bb/*_unix*_test.go'),
     './internal/config': ('internal/config/*_darwin*_test.go', 'internal/config/*_unix*_test.go',
-                          'internal/config/memory_test.go', 'internal/config/load_captured_test.go', 'internal/config/load_captured_private_test.go'),
+                          'internal/config/edit_capture_test.go', 'internal/config/memory_test.go', 'internal/config/load_captured_test.go', 'internal/config/load_captured_private_test.go'),
     './internal/textfile': ('internal/textfile/read_private_test.go',),
     './internal/registry': ('internal/registry/*_darwin*_test.go', 'internal/registry/*_unix*_test.go'),
     './internal/report': ('internal/report/*_darwin*_test.go', 'internal/report/*_unix*_test.go'),
@@ -70,6 +70,9 @@ UNIX_TEST_GLOBS = {
 
 # cmd/looptender test files exercising macOS launchd/service/daemon/socket/freeze/darwin behavior.
 CMD_TEST_GLOBS = (
+    'cmd/looptender/memory_upgrade_test.go',
+    'cmd/looptender/memory_upgrade_file_test.go',
+    'cmd/looptender/memory_upgrade_scope_test.go',
     'cmd/looptender/init_memory_create_test.go',
     'cmd/looptender/telegram_refresh_test.go',
     'cmd/looptender/*_darwin*_test.go',
