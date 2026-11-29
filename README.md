@@ -173,6 +173,8 @@ Supervision runs on the same machine as the agent tool. None of these adapters a
 | **Remote alerts** | Released in v0.3.0 (`TG5` chat steering: Planned) | Telegram bot pairing/topics/reviewed controls (`TG1`–`TG4`), plus Slack, Discord, ntfy and Pushover presets; local fixtures only. [Telegram](docs/telegram.md). |
 | **Loops across devices** | Planned | Cross-device fleet coordination and remote panel access; design-only and not built. [Roadmap](docs/roadmap.md). |
 
+Telegram pairing and outgoing test alerts do not start incoming polling. For `/status`, `/help` and phone buttons, the person starts `looptender telegram poll` or installs the supported background service; see [pairing and incoming replies](docs/telegram.md#pairing-alerts-and-incoming-replies-are-separate).
+
 What has been verified for each, and what is still open, is in [availability](docs/availability.md).
 
 ## Install

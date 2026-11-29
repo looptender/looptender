@@ -163,14 +163,28 @@ type Chat struct {
 	IsForum bool   `json:"is_forum,omitempty"`
 }
 
+// topicMessageFlag is deliberately non-failing in legacy message decoding.
+// Refresh validates the original presence/type separately; unrelated controls
+// must not fail a whole update batch because of this newly retained field.
+type topicMessageFlag bool
+
+func (f *topicMessageFlag) UnmarshalJSON(raw []byte) error {
+	var value bool
+	if json.Unmarshal(raw, &value) == nil {
+		*f = topicMessageFlag(value)
+	}
+	return nil
+}
+
 // Message is the subset of a Telegram Message needed for pairing and controls.
 type Message struct {
-	MessageID       int64  `json:"message_id"`
-	MessageThreadID int64  `json:"message_thread_id,omitempty"`
-	Date            int64  `json:"date"`
-	From            *User  `json:"from,omitempty"`
-	Chat            Chat   `json:"chat"`
-	Text            string `json:"text,omitempty"`
+	IsTopicMessage  topicMessageFlag `json:"is_topic_message,omitempty"`
+	MessageID       int64            `json:"message_id"`
+	MessageThreadID int64            `json:"message_thread_id,omitempty"`
+	Date            int64            `json:"date"`
+	From            *User            `json:"from,omitempty"`
+	Chat            Chat             `json:"chat"`
+	Text            string           `json:"text,omitempty"`
 }
 
 // CallbackQuery is an inline keyboard button press.
@@ -183,9 +197,11 @@ type CallbackQuery struct {
 
 // Update is one item returned by getUpdates.
 type Update struct {
-	UpdateID      int64          `json:"update_id"`
-	Message       *Message       `json:"message,omitempty"`
-	CallbackQuery *CallbackQuery `json:"callback_query,omitempty"`
+	StatusMessage  *StatusMessage `json:"-"`
+	CallbackStatus *StatusMessage `json:"-"`
+	UpdateID       int64          `json:"update_id"`
+	Message        *Message       `json:"message,omitempty"`
+	CallbackQuery  *CallbackQuery `json:"callback_query,omitempty"`
 }
 
 // InlineKeyboardButton is one button in an inline keyboard row.

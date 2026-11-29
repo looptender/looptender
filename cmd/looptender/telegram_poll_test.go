@@ -203,7 +203,7 @@ func TestTelegramPollStatusPauseStopAndGuards(t *testing.T) {
 	if !strings.Contains(statusMsg.Text, entry.Loop) {
 		t.Fatalf("status message missing loop name %q: %s", entry.Loop, statusMsg.Text)
 	}
-	if statusMsg.ReplyMarkup == nil || len(statusMsg.ReplyMarkup.InlineKeyboard) != 1 || len(statusMsg.ReplyMarkup.InlineKeyboard[0]) != 2 {
+	if statusMsg.ReplyMarkup == nil || len(statusMsg.ReplyMarkup.InlineKeyboard) != 2 || len(statusMsg.ReplyMarkup.InlineKeyboard[0]) != 2 {
 		t.Fatalf("expected Pause and Stop inline buttons, got %+v", statusMsg.ReplyMarkup)
 	}
 	pauseData := statusMsg.ReplyMarkup.InlineKeyboard[0][0].CallbackData
@@ -305,7 +305,7 @@ func TestTelegramPollStatusPauseStopAndGuards(t *testing.T) {
 		},
 	})
 	mu.Lock()
-	if len(sent) != 1 || sent[0].ReplyMarkup == nil || len(sent[0].ReplyMarkup.InlineKeyboard) != 2 || len(sent[0].ReplyMarkup.InlineKeyboard[0]) != 1 || len(sent[0].ReplyMarkup.InlineKeyboard[1]) != 1 {
+	if len(sent) != 1 || sent[0].ReplyMarkup == nil || len(sent[0].ReplyMarkup.InlineKeyboard) != 3 || len(sent[0].ReplyMarkup.InlineKeyboard[0]) != 1 || len(sent[0].ReplyMarkup.InlineKeyboard[1]) != 1 {
 		t.Fatalf("expected Stop row and Prepare resume row when already paused, got %+v", sent)
 	}
 	if !strings.HasPrefix(sent[0].ReplyMarkup.InlineKeyboard[0][0].Text, "Stop ") || !strings.HasPrefix(sent[0].ReplyMarkup.InlineKeyboard[1][0].Text, "Prepare resume ") {

@@ -30,6 +30,9 @@ const telegramUsage = `Telegram remote channel (zero-infrastructure local pairin
   telegram service install|status|uninstall
                        Keep the poller running as a service (macOS launchd background domain,
                        Linux systemd user unit); you run install yourself (--dry-run previews)
+
+Pairing and outgoing test alerts do not start incoming polling.
+/status, /help and phone buttons need a poller on an awake, connected device.
 `
 
 func telegramCommand(e env, args []string) int {
@@ -283,6 +286,8 @@ func telegramSetupCommand(e env, args []string, stdin io.Reader) int {
 	})
 
 	fmt.Fprintf(e.stdout, "Paired @%s with chat %d (mode: %s).\n", me.Username, matched.ChatID, mode)
+	fmt.Fprintln(e.stdout, "Pairing does not start the incoming poller. Outgoing alerts are separate; configure loop.report.format: telegram for ongoing loop alerts.")
+	printTelegramPollerGuidance(e.stdout, dir)
 	return exitOK
 }
 
@@ -357,13 +362,31 @@ func telegramStatusCommand(e env, args []string) int {
 	if v.TokenFromEnv {
 		fmt.Fprintf(e.stdout, "Token: %s is set in this environment and overrides the saved token file\n", telegram.TokenEnv)
 	}
-	if running, _ := telegramPollerRunning(dir); running {
-		fmt.Fprintln(e.stdout, "Poller: running (Resume, Pause and Stop from the phone work)")
-	} else {
-		fmt.Fprintln(e.stdout, "Poller: not running, so taps on the phone do nothing; run `looptender telegram service install` once, or `looptender telegram poll` in a terminal")
-	}
+	fmt.Fprintln(e.stdout, "Outgoing alerts: pairing is saved; delivery and loop report configuration are not checked here.")
+	printTelegramPollerGuidance(e.stdout, dir)
 	fmt.Fprintf(e.stdout, "Paired at: %s\n", v.PairedAt)
 	return exitOK
+}
+
+// A held lock is local activity evidence, not a Telegram health check.
+func printTelegramPollerGuidance(w io.Writer, dir string) {
+	running, err := telegramPollerRunning(dir)
+	switch {
+	case err != nil:
+		fmt.Fprintln(w, "Poller: unknown (local poll lock could not be inspected); incoming replies are unverified.")
+	case running:
+		fmt.Fprintln(w, "Poller: running (poll lock held; Telegram connectivity and replies unverified).")
+	default:
+		fmt.Fprintln(w, "Poller: not running; /status, /help and phone buttons receive no response. Outgoing alerts can still be sent separately.")
+	}
+	if err != nil || !running {
+		fmt.Fprintln(w, "Next, after pairing: run it yourself in a terminal: looptender telegram poll")
+		fmt.Fprintln(w, "For background polling on macOS/Linux: looptender telegram service install")
+		fmt.Fprintln(w, "Inspect background setup with: looptender telegram service status")
+		fmt.Fprintln(w, "Use the same --dir for custom pairing storage and --registry for a custom loop registry on poll/service commands.")
+		fmt.Fprintln(w, "Polling and service installation refuse BB threads and supervised sessions; do not remove their origin markers.")
+	}
+	fmt.Fprintln(w, "With the device awake and connected and the poller running, send /status again in the paired chat; /help lists supported commands.")
 }
 
 func telegramTestCommand(e env, args []string) int {

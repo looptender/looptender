@@ -502,7 +502,7 @@ func TestTelegramTopicSendFallbackToDMOnBadRequest(t *testing.T) {
 			Date:            now.Unix(),
 			From:            &telegram.User{ID: 7001},
 			Chat:            telegram.Chat{ID: 7001, Type: "private"},
-			Text:            "/status",
+			Text:            "/help",
 		},
 	}}
 	mu.Unlock()
