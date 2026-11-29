@@ -18,6 +18,13 @@ import (
 )
 
 const GoalName = "goal.json"
+
+// GoalInputLimit bounds whole JSON input, including escapes and whitespace.
+// Six lists of 32 x 2048 bytes, a 256-byte title and a 1024-byte summary
+// encode to at most 2,367,691 compact JSON bytes (six-byte escapes). 3 MiB
+// leaves formatting headroom. The separate 1 MiB history cap is unchanged.
+const GoalInputLimit = 3 << 20
+
 const maxGoalBytes = 1 << 20
 const maxGoalRevisions = 128
 
@@ -84,8 +91,11 @@ func decodeGoalJSON(b []byte, dst any) error {
 // ParseGoalSpec bounds input and never returns decoder text containing private input.
 func ParseGoalSpec(b []byte) (GoalSpec, error) {
 	var spec GoalSpec
-	if len(b) > 32768 || decodeGoalJSON(b, &spec) != nil || !validGoalSpec(spec) {
-		return spec, errors.New("invalid goal input: expected a JSON object with title, objectiveRefs and acceptanceRefs (maximum 32 KiB)")
+	if len(b) > GoalInputLimit {
+		return spec, errors.New("goal input exceeds maximum size (3 MiB)")
+	}
+	if decodeGoalJSON(b, &spec) != nil || !validGoalSpec(spec) {
+		return spec, errors.New("invalid goal input: expected a JSON object with title, objectiveRefs and acceptanceRefs")
 	}
 	return spec, nil
 }
