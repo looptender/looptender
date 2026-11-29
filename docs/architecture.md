@@ -34,6 +34,7 @@ A manually created successor with separate loop state has no inferred relationsh
 ## Packages
 
 ```
+tools/continuity/memory.py   source-only manual inspection and complete structured brief, using the canonical core
 tools/continuity/core        canonical Python WORK/checkpoint/coverage validation and bounded filesystem reads; source-only, outside BB
 cmd/looptender               CLI: start, service, tick, daemon, status, context, timeline, goal, assignment, registry, client status/pause/stop/prepare-resume/resume/review/apply, dock, panel, telegram, transfer, control, fallbacks, report, adapter check, pr-backlog, pr-ready, ci-wait, net-retry
 internal/legacyretire       explicit manual legacy retirement: private attempt journal, application guards and Darwin native observer; no replacement launch
@@ -552,3 +553,22 @@ reads it. Menu, panel and offline client views share the same result without
 querying BB. `display-name.json` retains custom/automatic/inherited provenance;
 custom and ambiguous legacy inheritance remain pinned. No control, archive,
 creation or lifecycle policy changes with display naming.
+
+## Manual memory source bridge
+
+The native [memory command](project-work.md#native-memory-preview-inspection-and-brief-source-only)
+is a command-layer diagnostic outside the supervision decision path. It invokes
+one fixed Python entrypoint from an explicitly trusted source checkout, using
+isolated imports, no bytecode, bounded time/output and a complete completion
+envelope. Canonical WORK/checkpoint/coverage validation and optional offline
+projection stay in their existing Python modules; no second ledger or gate schema
+is introduced. The brief is derived display output, never canonical input or
+authority. No BB installation is required.
+
+Setup preview reads existing registry references and additional explicit configs,
+without provider observation or runtime controls. It preserves missing source
+locations and errors, and reports a globally unknown denominator. Config parsing
+is bounded byte acquisition plus pure parsing; external sources are not loaded.
+Normal setup/upgrade remains the intended owner of future persisted memory
+bindings. This source slice does not wire init, daemon, service, upgrade, hooks or
+schedules, and does not establish installed or natural-run coverage.
