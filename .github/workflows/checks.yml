@@ -185,6 +185,9 @@ jobs:
       - name: Verify embedded resource validation and unsupported memory boundary on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -v ./internal/memoryresources ./cmd/looptender -run '^(TestMemoryResourcesCanonicalParity|TestMemoryResourcesRefuseInvalid|TestMemoryResourcesBoundIdentity|TestMemoryPackageUnsupportedPlatform)$' -count=1
+      - name: Verify explicit Telegram status refresh on Windows
+        if: steps.scope.outputs.scope != 'docs'
+        run: python scripts/ci-go-test-ran.py go test -race -v ./internal/telegram ./cmd/looptender -run '^TestTelegramRefresh' -count=1
       - name: Verify registered client status and controls on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test ./cmd/looptender -run '^TestClient' -count=1
