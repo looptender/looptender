@@ -52,7 +52,7 @@ func telegramPollCommand(e env, args []string) int {
 	apiURL := fs.String("api-url", "", "override Telegram Bot API base URL (https, or loopback http for tests)")
 	pollWait := fs.Duration("poll-wait", telegramDefaultPollSec, "per-request getUpdates long-poll timeout (1s-50s)")
 	staleAfter := fs.Duration("stale-after", telegram.DefaultStalenessWindow, "discard inbound commands or callbacks older than this duration")
-	offline := fs.Bool("offline", false, "skip local daemon checks when building /status snapshots")
+	offline := fs.Bool("offline", false, "compatibility option; status cards always skip local daemon challenges")
 	once := fs.Bool("once", false, "run one getUpdates poll cycle and exit")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {

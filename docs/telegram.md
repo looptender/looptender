@@ -104,7 +104,9 @@ messages; there is no timer or automatic refresh. The incoming poller must be
 running on an awake, connected device.
 
 Both the initial card and Refresh use local evidence without challenging the
-loop daemon or calling a provider. Local disk warnings can include filesystem
+loop daemon or calling a provider. The existing poll `--offline` flag remains
+accepted for compatibility; status cards always skip daemon challenges.
+Local disk warnings can include filesystem
 measurements. The card shows its update time, per-loop freshness and coverage:
 at most 16 registrations are examined in deterministic order, with unavailable,
 not-examined and length-omitted counts. This is not a complete inventory when
