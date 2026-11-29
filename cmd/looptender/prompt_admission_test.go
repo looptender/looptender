@@ -21,13 +21,15 @@ func TestPromptAdmissionDiagnostics(t *testing.T) {
 	for _, kind := range []string{"missing", "oversize", "invalid", "blank", "record malformed", "record oversized", "record absent", "scanner partial"} {
 		t.Run(kind, func(t *testing.T) {
 			f, path := policyFixture(t)
+			var oversized []byte
 			switch kind {
 			case "missing":
 				if e := os.Remove(path); e != nil {
 					t.Fatal(e)
 				}
 			case "oversize":
-				if e := os.WriteFile(path, bytes.Repeat([]byte("x"), config.PromptFileMaxBytes+1), 0600); e != nil {
+				oversized = bytes.Repeat([]byte("x"), config.PromptFileMaxBytes+1)
+				if e := os.WriteFile(path, oversized, 0600); e != nil {
 					t.Fatal(e)
 				}
 			case "invalid":
@@ -85,6 +87,15 @@ func TestPromptAdmissionDiagnostics(t *testing.T) {
 			}
 			if kind == "scanner partial" && (!s.CommandProgramsUnchecked || s.Source == prompt.PolicyUnavailable) {
 				t.Fatal("scanner cap became admission cap")
+			}
+			if kind == "oversize" {
+				if s.PromptProblem != "too_large" || len(s.CommandPrograms) != 0 || s.CommandProgramsMore != 0 {
+					t.Fatal("oversized prompt was not refused without findings")
+				}
+				saved, err := os.ReadFile(path)
+				if err != nil || !bytes.Equal(saved, oversized) {
+					t.Fatal("oversized original changed", err)
+				}
 			}
 		})
 	}
