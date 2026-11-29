@@ -82,17 +82,18 @@ type runsLoop struct {
 	// Binding is set with a registry selector: available when the registered
 	// configuration still names this loop and runtime directory, otherwise
 	// unavailable, and then nothing is read from the registered directory.
-	Binding       string                `json:"binding,omitempty"`
-	Loop          string                `json:"loop,omitempty"`
-	Registrations []runsRegistrationRef `json:"registrations,omitempty"`
-	Graph         runsGraph             `json:"graph"`
-	Control       runsControl           `json:"control"`
-	Conflict      string                `json:"conflict,omitempty"`
-	ActiveTarget  runsTarget            `json:"activeTarget"`
-	Current       *runsRun              `json:"current,omitempty"`
-	Recent        []runsRun             `json:"recent"`
-	OmittedRuns   int                   `json:"omittedRuns"`
-	Blocker       runsBlocker           `json:"blocker"`
+	Binding           string                `json:"binding,omitempty"`
+	Loop              string                `json:"loop,omitempty"`
+	Registrations     []runsRegistrationRef `json:"registrations,omitempty"`
+	Graph             runsGraph             `json:"graph"`
+	Control           runsControl           `json:"control"`
+	Conflict          string                `json:"conflict,omitempty"`
+	ActiveTarget      runsTarget            `json:"activeTarget"`
+	Current           *runsRun              `json:"current,omitempty"`
+	Recent            []runsRun             `json:"recent"`
+	OmittedRuns       int                   `json:"omittedRuns"`
+	Blocker           runsBlocker           `json:"blocker"`
+	DaemonAcquisition *runsDaemonSample     `json:"daemonAcquisition,omitempty"`
 }
 
 type runsRegistrationRef struct {
@@ -257,6 +258,7 @@ func runsCommand(e env, args []string) int {
 	ref := fs.String("id", "", "show one recorded reference and what it links to")
 	limit := fs.Int("limit", runsDefaultLimit, "recent runs, edges or registered loops to print (1-256)")
 	asJSON := fs.Bool("json", false, "print the versioned report")
+	cooperative := fs.Bool("cooperative-daemon-sample", false, "opt in to one bounded live local acquisition sample; content reads may affect OS atime")
 	stale := fs.Duration("stale-after", defaultStaleAfter, "age at which the last check's child listing is too old to report as current; set above your scheduler interval")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -276,6 +278,10 @@ func runsCommand(e env, args []string) int {
 		}
 	}
 	registered := set["registry-id"] || *all
+	if *cooperative && (*all || set["id"]) {
+		e.errf("runs: cooperative daemon sample requires one loop, without --all or --id")
+		return exitUsage
+	}
 	if fs.NArg() != 0 || selectors > 1 || *limit < 1 || *limit > runsMaxLimit || *stale <= 0 || (set["state-dir"] && *dir == "") ||
 		(set["registry-id"] && !clientRegistrationID.MatchString(*registration)) ||
 		(*all && set["id"]) || (set["id"] && !runsRefPattern.MatchString(*ref)) {
@@ -284,6 +290,7 @@ func runsCommand(e env, args []string) int {
 	}
 	r := runsReport{SchemaVersion: runsSchemaVersion, ReadAt: runsNow(), View: "loop", Loops: []runsLoop{}, Limitations: runsLimitations}
 	failed := false
+	sampleDir := ""
 	switch {
 	case registered:
 		regDir, err := registryDirectory(*directory)
@@ -313,6 +320,9 @@ func runsCommand(e env, args []string) int {
 			}
 			loop, c, bad := readRegisteredRuns(entry, allEntries, allKnown, *limit, limitRuns, *stale)
 			failed = failed || bad
+			if c != nil {
+				sampleDir = c.dir
+			}
 			r.Loops = append(r.Loops, loop)
 			if set["id"] {
 				if c == nil {
@@ -349,12 +359,17 @@ func runsCommand(e env, args []string) int {
 			}
 			c.dir, c.cfg, name = cfg.Loop.StateDir, cfg, cfg.Loop.Name
 		}
+		sampleDir = c.dir
 		loop, bad := c.readLoop(*limit)
 		loop.Loop, failed = name, bad
 		r.Loops = append(r.Loops, loop)
 		if set["id"] {
 			r.View, r.Node = "node", c.readNode(*ref)
 		}
+	}
+	if *cooperative && len(r.Loops) == 1 {
+		r.Loops[0].DaemonAcquisition = readRunsDaemonSample(e.ctx, sampleDir)
+		r.Limitations = append(append([]string{}, r.Limitations...), runsDaemonSampleLimit)
 	}
 	if *asJSON {
 		enc := json.NewEncoder(e.stdout)
@@ -852,6 +867,9 @@ func printRuns(w io.Writer, r runsReport) {
 			if d := l.Graph.Dropped; d != nil && *d != (rungraph.Dropped{}) {
 				fmt.Fprintf(w, "retention dropped: %d runs, %d attempts, %d links, %d triggers, %d registry references\n", d.Runs, d.Attempts, d.Links, d.Triggers, d.Registrations)
 			}
+		}
+		if l.DaemonAcquisition != nil {
+			printRunsDaemonSample(w, *l.DaemonAcquisition)
 		}
 		printBlocker(w, l.Blocker)
 		for _, observation := range l.Blocker.Locks {

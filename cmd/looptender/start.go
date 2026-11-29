@@ -184,12 +184,13 @@ func startForeground(e env, cfg *config.Config, path string, ready startReady, a
 		e.errf("start: %v; run doctor for diagnostics", err)
 		return exitFailed
 	}
-	monitor, err := daemoninfo.Start(cfg.Loop.StateDir, version, false)
+	monitor, err := daemoninfo.StartWithLease(cfg.Loop.StateDir, version, false, l.DiagnosticLease())
 	if err != nil {
 		e.errf("start: cannot open live daemon diagnostics; supervision was not enabled")
 		return exitFailed
 	}
 	defer monitor.Close()
+	defer l.RevokeDiagnostic()
 	f, err := updateControlWithHistory(cfg.Loop.StateDir, "start", func(f *control.File) error {
 		if err := e.ctx.Err(); err != nil {
 			return err

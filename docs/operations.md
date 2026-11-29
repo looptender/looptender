@@ -2030,3 +2030,17 @@ oversize records refuse. Darwin/Linux use nonblocking, no-follow descriptor
 acquisition; unsupported platforms refuse before ticket/control writes. Native
 Windows support, Linux native acceptance, installed adoption and live renewal
 remain separate verification. No roadmap acceptance is closed by this command.
+
+## Optional cooperating daemon sample (unreleased)
+
+`looptender runs --state-dir /private/example/state --cooperative-daemon-sample`
+requests one live local, authenticated acquisition sample; omit the flag for
+ordinary file-only inspection. The [sample contract and platform limits](run-discovery.md#cooperating-daemon-acquisition-sample-unreleased)
+are separate from OS lock inspection. A sampled acquisition is not proof of a
+kernel holder, person authority, a blocking run or current-at-render liveness.
+Run references remain unavailable; no controls, graph edges or provider calls
+follow. Old/shared/inherited/adopted or unsupported paths return unavailable.
+Endpoint reads may update OS access times. Existing shutdown callbacks/cleanup
+are not made bounded by this feature; diagnostic revocation does not wait for
+them. No lock stealing, release/reacquire, signalling or permission repair is
+part of inspection.
