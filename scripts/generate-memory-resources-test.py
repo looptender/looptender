@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Ordinary fictional source copies exercise deterministic packaging and refusal."""
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -54,6 +55,48 @@ class Generator(unittest.TestCase):
                 p.unlink()
                 self.assertNotEqual(self.check().returncode, 0)
                 p.write_bytes(raw)
+
+    def test_real_git_autocrlf_checkout_preserves_bound_bytes(self):
+        # Use the committed artifacts, not freshly generated substitutes. Git's
+        # real checkout must preserve their exact binding to canonical sources.
+        names = ['tools/' + name for name in g.NAMES]
+        for name in ('continuity.zip', 'manifest.json', 'resources_generated.go'):
+            name = 'internal/memoryresources/' + name
+            (self.root / name).write_bytes((g.ROOT / name).read_bytes())
+            names.append(name)
+        expected = {name: (self.root / name).read_bytes() for name in names}
+        (self.root / '.gitattributes').write_bytes((g.ROOT / '.gitattributes').read_bytes())
+        sentinel = 'fictional-checkout.txt'
+        (self.root / sentinel).write_bytes(b'fictional checkout\n')
+        names += ['.gitattributes', sentinel, 'scripts/generate-memory-resources.py']
+        # Ignore caller Git configuration, attributes and templates. This is a
+        # new private index with no commit, hook, remote or contributor identity.
+        env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+        env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
+        template = self.root / 'empty-template'
+        template.mkdir()
+
+        def git(*args):
+            result = subprocess.run(['git', '-c', 'core.attributesFile=' + os.devnull,
+                                     '-c', 'core.safecrlf=false', *args],
+                                    cwd=self.root, env=env, capture_output=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+        git('init', '--template=' + str(template))
+        git('-c', 'core.autocrlf=false', 'add', '--', *names)
+        for name in names:
+            (self.root / name).unlink()
+        git('-c', 'core.autocrlf=true', 'checkout-index', '--all', '--force')
+        self.assertEqual((self.root / sentinel).read_bytes(), b'fictional checkout\r\n')
+        for name, raw in expected.items():
+            with self.subTest(name=name):
+                self.assertEqual((self.root / name).read_bytes(), raw)
+        self.assertEqual(self.check().returncode, 0)
+        source = self.root / 'tools/continuity/memory.py'
+        source.write_bytes(source.read_bytes() + b'\n# fictional content mutation\n')
+        result = self.check()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b'memory_resource_source_drift', result.stderr)
 
     def test_new_dependencies_refused(self):
         path = self.root / 'tools/continuity/memory.py'

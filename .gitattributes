@@ -1,1 +1,14 @@
 internal/supervise/testdata/sent_bytes_main.golden text eol=lf
+
+# These resources and generated text are bound by exact byte hashes.
+tools/continuity/__init__.py text eol=lf
+tools/continuity/core/__init__.py text eol=lf
+tools/continuity/core/coordinator_coverage.py text eol=lf
+tools/continuity/core/files.py text eol=lf
+tools/continuity/core/project_work.py text eol=lf
+tools/continuity/core/validation.py text eol=lf
+tools/continuity/inspect_projection.py text eol=lf
+tools/continuity/memory.py text eol=lf
+tools/continuity/projection.py text eol=lf
+internal/memoryresources/manifest.json text eol=lf
+internal/memoryresources/resources_generated.go text eol=lf
