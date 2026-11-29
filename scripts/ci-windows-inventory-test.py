@@ -13,6 +13,23 @@ inv = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(inv)
 
 
+def validate_task_file_selection(workflow):
+    commands = inv.steps(workflow)
+    # Selecting only Windows-named tests misses the shared descriptor/read/
+    # close and regular-file replacement fixtures. Run the whole package.
+    assert any('./internal/textfile' in packages and pattern is None
+               for packages, pattern in commands), 'textfile must run as a whole package'
+    path = inv.ROOT / 'cmd/looptender/init_task_file_test.go'
+    names = inv.TEST_FUNC.findall(path.read_text())
+    assert names, 'task-file admission fixture inventory is empty'
+    preservation = 'TestInitPreservesTaskBytesThroughCreation'
+    assert preservation in inv.TEST_FUNC.findall(
+        (inv.ROOT / 'cmd/looptender/init_task_preservation_test.go').read_text())
+    tests = [('./cmd/looptender', name, 'task-file fixtures')
+             for name in names + [preservation]]
+    assert not inv.uncovered(tests, commands), 'task-file admission/preservation tests unselected'
+
+
 class InventoryTests(unittest.TestCase):
     def test_build_constraints_and_file_suffixes(self):
         only = lambda name, text: inv.windows_only(Path(name), text)
@@ -39,6 +56,23 @@ class InventoryTests(unittest.TestCase):
         tests = inv.inventory()
         self.assertGreater(len(tests), 20)
         self.assertEqual(inv.uncovered(tests, commands), [])
+
+    def test_task_files_include_shared_reader_and_storage_fixtures(self):
+        validate_task_file_selection(inv.WORKFLOW.read_text())
+
+    def test_task_file_selection_cannot_shrink_to_native_names_only(self):
+        workflow = inv.WORKFLOW.read_text()
+        for replacement in ('./internal/textfile -run \'^TestWindows\' -count=1',
+                            './internal/other -count=1'):
+            with self.subTest(replacement=replacement), self.assertRaises(AssertionError):
+                validate_task_file_selection(workflow.replace(
+                    './internal/textfile -count=1', replacement))
+
+    def test_task_file_storage_fixture_cannot_be_omitted(self):
+        workflow = inv.WORKFLOW.read_text()
+        with self.assertRaises(AssertionError):
+            validate_task_file_selection(workflow.replace(
+                '|TestInitPreservesTaskBytesThroughCreation', ''))
 
     def test_script_exits_nonzero_and_names_the_test_when_one_is_unselected(self):
         with tempfile.TemporaryDirectory() as temp:

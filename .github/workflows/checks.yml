@@ -208,6 +208,12 @@ jobs:
         run: python scripts/ci-go-test-ran.py go test -v ./cmd/looptender -run '^TestTransfer' -count=1
       - run: python scripts/ci-go-test-ran.py go test -v ./internal/config -run '^TestBBTransfer' -count=1
         if: steps.scope.outputs.scope != 'docs'
+      - name: Verify bounded regular-file task reads on Windows
+        if: steps.scope.outputs.scope != 'docs'
+        run: python scripts/ci-go-test-ran.py go test -race -v ./internal/textfile -count=1 -timeout=1m
+      - name: Verify task-file admission and stored bytes on Windows
+        if: steps.scope.outputs.scope != 'docs'
+        run: python scripts/ci-go-test-ran.py go test -race -v ./cmd/looptender -run '^(TestInitTaskFileAdmissionAndStoredBytes|TestInitTaskFileRegularTargetPolicy|TestInitPreservesTaskBytesThroughCreation)$' -count=1 -timeout=2m
       - name: Verify goal-aware setup on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -v ./cmd/looptender -run '^TestInitGoal' -count=1
