@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/textfile"
 )
 
@@ -288,4 +289,20 @@ func RecordPolicy(promptFile string, promptBytes []byte) error {
 		return err
 	}
 	return os.Rename(name, PolicyRecordPath(promptFile))
+}
+
+// RecordPolicyWithCreation retains canonical policy serialization but refuses
+// replacing a receipt. Only the explicit new-setup command supplies this scope.
+func RecordPolicyWithCreation(promptFile string, raw []byte, g snapshot.CreationGuard) error {
+	if g == nil {
+		return snapshot.ErrCreation
+	}
+	b, err := policyRecordBytes(raw)
+	if err != nil {
+		return err
+	}
+	if g.Written(promptFile, sha256.Sum256(raw), int64(len(raw))) != nil || g.Check(snapshot.BeforeValidate, promptFile) != nil {
+		return snapshot.ErrCreation
+	}
+	return snapshot.WriteFileNewScoped(PolicyRecordPath(promptFile), ".wake-policy-*", b, 0600, (*os.File).Sync, g)
 }

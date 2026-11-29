@@ -1,0 +1,1 @@
+- Add optional memory resource references to normal new-loop init, with additive inspection guidance and guarded create-only publication. References remain unverified declarations; existing-loop upgrade and periodic housekeeping are not installed. Memory flags currently refuse display-name/succession combinations and unsupported private-write platforms.

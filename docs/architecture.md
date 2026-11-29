@@ -598,6 +598,12 @@ refs; private output adds allowlisted identity/source metadata, never Config or
 route/account/prompt content. Resource availability is separate from config
 coverage. Whole-envelope output refusal never presents a prefix inventory.
 
-Normal setup/upgrade remains the intended owner of future persisted memory
-bindings. This source slice does not wire init, daemon, service, upgrade, hooks or
-schedules, and does not establish installed or natural-run coverage.
+Normal init can now declare optional memory resources in a new private setup.
+The command owns its finite creation plan and in-memory identity recorder;
+opt-in snapshot/lock/prompt/control helpers guard inner creation, publication
+and cleanup while retaining canonical serializers and default callers. No new
+journal, lease, work schema or authority source is introduced. See the
+[new-loop binding limits](project-work.md#new-loop-memory-bindings-unreleased).
+Existing-loop upgrade, daemon/service consumption, hooks and schedules remain
+unwired, and source acceptance does not establish installed or natural-run
+coverage across all configured loops.

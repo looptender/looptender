@@ -47,6 +47,13 @@ DOC_NOT_PREFIXES = ('.github/', 'cmd/', 'internal/', 'scripts/', 'schema/', 'exa
 DOC_NOT_SEGMENTS = ('/testdata/', '/fixtures/', '/__fixtures__/', '/node_modules/')
 DOC_ROOT_NAMES = ('LICENSE', 'LICENSING', 'NOTICE', 'COPYING', 'AUTHORS')
 
+# Exact opt-in new-setup publication paths; other control/prompt changes keep
+# their existing selection. The macOS runner selects named tests, not packages.
+MACOS_SENSITIVE_FILES = (
+    'internal/prompt/policy.go', 'internal/prompt/policy_create_test.go',
+    'internal/control/goal.go', 'internal/control/goal_create_test.go',
+)
+
 # internal/ packages that hold darwin/unix OS-specific code or process fixtures.
 MACOS_SENSITIVE_INTERNAL = (
     'internal/hostcheck/',
@@ -100,6 +107,8 @@ def is_unix_or_darwin_only_go(path):
 
 def needs_macos_checks(files):
     for f in files:
+        if f in MACOS_SENSITIVE_FILES:
+            return True
         if is_doc_file(f) or f.startswith(BB_PLUGIN_PREFIX) or f.startswith(DOCKUI_PREFIX):
             continue
         if f.startswith(MACOS_ONLY_PREFIXES) or '_darwin' in f or '_unix' in f:
@@ -116,7 +125,9 @@ def needs_macos_checks(files):
 
 def needs_macos_race(files):
     for f in files:
-        if f in ('cmd/looptender/memory.go', 'cmd/looptender/memory_test.go',
+        if f in MACOS_SENSITIVE_FILES or f in ('cmd/looptender/init.go', 'cmd/looptender/init_sessionpipe.go', 'cmd/looptender/init_report.go',
+                 'cmd/looptender/init_memory_create.go', 'cmd/looptender/init_memory_create_test.go',
+                 'cmd/looptender/memory.go', 'cmd/looptender/memory_test.go',
                  'cmd/looptender/memory_config.go', 'cmd/looptender/memory_config_test.go'):
             return True
         if is_doc_file(f) or f.startswith((BB_PLUGIN_PREFIX, DOCKUI_PREFIX, MACOS_MENU_PREFIX)):

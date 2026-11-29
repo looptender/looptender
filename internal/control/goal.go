@@ -157,14 +157,49 @@ func LoadGoal(dir string) (*Goal, error) {
 // are never saved here, so metadata changes cannot clear or enable supervision.
 // Empty expectedID means create; revisions require both identity and generation.
 func WriteGoal(dir, loop, caller string, spec GoalSpec, expectedID string, expectedRevision uint64) (*Goal, error) {
+	return writeGoal(dir, loop, caller, spec, expectedID, expectedRevision, nil, (*lock.Lock).Release)
+}
+
+// WriteGoalWithCreation supports only a newly created setup; canonical goal
+// validation and serialization remain shared with WriteGoal.
+func WriteGoalWithCreation(dir, loop, caller string, spec GoalSpec, g snapshot.CreationGuard) (*Goal, error) {
+	if g == nil {
+		return nil, snapshot.ErrCreation
+	}
+	return writeGoal(dir, loop, caller, spec, "", 0, g, (*lock.Lock).Release)
+}
+
+func writeGoal(dir, loop, caller string, spec GoalSpec, expectedID string, expectedRevision uint64, scope snapshot.CreationGuard, release func(*lock.Lock) error) (result *Goal, retErr error) {
 	if !validGoalSpec(spec) || strings.TrimSpace(loop) == "" {
 		return nil, errors.New("invalid goal specification or owning loop")
 	}
-	l, err := lock.AcquireNamed(dir, lock.Control)
+	var l *lock.Lock
+	var err error
+	if scope == nil {
+		l, err = lock.AcquireNamed(dir, lock.Control)
+	} else {
+		if scope.Check(snapshot.BeforeValidate, dir) != nil {
+			return nil, snapshot.ErrCreation
+		}
+		l, err = lock.AcquireNamedCreated(dir, lock.Control, scope)
+	}
 	if err != nil {
 		return nil, err
 	}
-	defer l.Release()
+	if scope == nil {
+		defer l.Release()
+	} else {
+		defer func() {
+			if release(l) != nil {
+				scope.RetainUnknown(dir)
+				result = nil
+				retErr = snapshot.ErrCreation
+			}
+		}()
+		if scope.Check(snapshot.BeforeValidate, dir) != nil {
+			return nil, snapshot.ErrCreation
+		}
+	}
 	if err := CheckControlPath(dir); err != nil {
 		return nil, err
 	}
@@ -205,7 +240,12 @@ func WriteGoal(dir, loop, caller string, spec GoalSpec, expectedID string, expec
 	if err != nil || len(b)+1 > maxGoalBytes {
 		return nil, errors.New("goal history exceeds maximum size; no history was discarded")
 	}
-	if err := writeAtomic(filepath.Join(dir, GoalName), append(b, '\n'), 0600); err != nil {
+	if scope == nil {
+		err = writeAtomic(filepath.Join(dir, GoalName), append(b, '\n'), 0600)
+	} else {
+		err = snapshot.WriteFileNewScoped(filepath.Join(dir, GoalName), ".goal.json-*", append(b, '\n'), 0600, snapshot.Sync, scope)
+	}
+	if err != nil {
 		return nil, errors.New("could not save goal record")
 	}
 	return g, nil

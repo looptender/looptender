@@ -37,6 +37,23 @@ def validate_strict_admission_selection(subsets, cmd_globs):
 
 
 class MacOSRaceTests(unittest.TestCase):
+    def test_memory_init_exact_selection_and_omission(self):
+        for source, patterns in (
+                ('internal/prompt/policy_create_test.go', macos_race.UNIX_TEST_GLOBS['./internal/prompt']),
+                ('internal/control/goal_create_test.go', macos_race.UNIX_TEST_GLOBS['./internal/control']),
+                ('cmd/looptender/init_memory_create_test.go', macos_race.CMD_TEST_GLOBS)):
+            names = set(macos_race.TEST_FUNC.findall((macos_race.ROOT / source).read_text()))
+            self.assertTrue(names)
+            self.assertLessEqual(names, set(macos_race.collect_tests(macos_race.ROOT, patterns)))
+            omitted = tuple(p for p in patterns if p != source)
+            self.assertFalse(names & set(macos_race.collect_tests(macos_race.ROOT, omitted)))
+        for package, source in (('./internal/lock', 'internal/lock/create_scope_test.go'),
+                                ('./internal/snapshot', 'internal/snapshot/create_scope_test.go')):
+            self.assertIn(package, macos_race.PLATFORM_PACKAGES)
+            self.assertTrue(macos_race.TEST_FUNC.findall((macos_race.ROOT / source).read_text()))
+        workflow = (macos_race.ROOT / '.github/workflows/checks.yml').read_text()
+        self.assertIn('TestInitMemoryCreate(Admission|DefaultMissingReport|PlatformRefusal)$', workflow)
+
     def test_memory_config_reader_selection_and_omission_control(self):
         for source, patterns, prefix in (
                 ('internal/config/memory_test.go', macos_race.UNIX_TEST_GLOBS['./internal/config'], 'TestCapturedConfigMemory'),
@@ -139,7 +156,14 @@ class MacOSRaceTests(unittest.TestCase):
         covered = set(macos_race.PLATFORM_PACKAGES) | set(macos_race.UNIX_TEST_GLOBS)
         for pkg in sorted(covered):
             prefix = pkg.removeprefix('./') + '/'
-            self.assertIn(prefix, ci_plan.MACOS_SENSITIVE_INTERNAL)
+            if prefix not in ci_plan.MACOS_SENSITIVE_INTERNAL:
+                self.assertNotIn(pkg, macos_race.PLATFORM_PACKAGES)
+                patterns = macos_race.UNIX_TEST_GLOBS[pkg]
+                self.assertTrue(patterns)
+                for source in patterns:
+                    self.assertIn(source, ci_plan.MACOS_SENSITIVE_FILES)
+                    self.assertTrue(ci_plan.needs_macos_checks([source]))
+                    self.assertTrue(ci_plan.needs_macos_race([source]))
 
     def test_collect_tests_excludes_non_darwin_build_tags_and_suffixes(self):
         with tempfile.TemporaryDirectory() as tmp:
