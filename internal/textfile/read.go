@@ -15,6 +15,7 @@ import (
 var (
 	ErrInvalidLimit = errors.New("invalid file read limit")
 	ErrUnsupported  = errors.New("regular file reader unsupported on this platform")
+	ErrNotExist     = errors.New("input file not found")
 	ErrOpen         = errors.New("cannot open input file")
 	ErrStat         = errors.New("cannot inspect input file")
 	ErrNotRegular   = errors.New("input is not a regular file")
@@ -37,37 +38,56 @@ func ReadRegular(path string, maxBytes int64) ([]byte, error) {
 	return readRegular(path, maxBytes, openRegular)
 }
 
-func readRegular(path string, maxBytes int64, open func(string) (inputFile, error)) (data []byte, err error) {
+// ReadRegularNoFollow refuses a final-component symlink and returns metadata
+// from the same acquired descriptor. It does not authenticate parent directories
+// or prevent another writer from changing/replacing the file after this read.
+func ReadRegularNoFollow(path string, maxBytes int64) ([]byte, os.FileInfo, error) {
+	return readRegularInfo(path, maxBytes, openRegularNoFollow)
+}
+
+func acquisitionError(err error) error {
+	if errors.Is(err, os.ErrNotExist) {
+		return errors.Join(ErrOpen, ErrNotExist)
+	}
+	return ErrOpen
+}
+
+func readRegular(path string, maxBytes int64, open func(string) (inputFile, error)) ([]byte, error) {
+	b, _, err := readRegularInfo(path, maxBytes, open)
+	return b, err
+}
+
+func readRegularInfo(path string, maxBytes int64, open func(string) (inputFile, error)) (data []byte, info os.FileInfo, err error) {
 	// Leave room for the sentinel byte in both int64 and the allocation's int.
 	if maxBytes <= 0 || maxBytes >= int64(^uint(0)>>1) {
-		return nil, ErrInvalidLimit
+		return nil, nil, ErrInvalidLimit
 	}
 	f, err := open(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() {
 		if f.Close() != nil {
-			data = nil
+			data, info = nil, nil
 			err = errors.Join(err, ErrClose)
 		}
 	}()
-	info, err := f.Stat()
+	info, err = f.Stat()
 	if err != nil || info == nil || info.Size() < 0 {
-		return nil, ErrStat
+		return nil, nil, ErrStat
 	}
 	if !info.Mode().IsRegular() {
-		return nil, ErrNotRegular
+		return nil, nil, ErrNotRegular
 	}
 	if info.Size() > maxBytes {
-		return nil, ErrTooLarge
+		return nil, nil, ErrTooLarge
 	}
 	data, err = io.ReadAll(io.LimitReader(f, maxBytes+1))
 	if err != nil {
-		return nil, ErrRead
+		return nil, nil, ErrRead
 	}
 	if int64(len(data)) > maxBytes {
-		return nil, ErrTooLarge
+		return nil, nil, ErrTooLarge
 	}
-	return data, nil
+	return data, info, nil
 }
