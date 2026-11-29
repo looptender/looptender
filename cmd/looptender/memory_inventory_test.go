@@ -360,3 +360,94 @@ func TestMemoryInventoryEmptyAndRepeatedRegistry(t *testing.T) {
 		t.Fatal("missing required registry became observed empty", e)
 	}
 }
+
+func TestMemoryInventoryGroupDriftPreservesObservation(t *testing.T) {
+	for _, mode := range []string{"budget", "cancel", "failed", "incomplete", "stable-control"} {
+		t.Run(mode, func(t *testing.T) {
+			_, path, _, _ := memoryInventoryFixture(t)
+			req := memoryInventoryRequest{Explicit: []memoryInventoryExplicit{{"manual", "a", path}, {"manual", "b", path}, {"manual", "c", path}}}
+			if mode == "budget" || mode == "stable-control" {
+				req.MaxAcquireBytes = 4 * (config.CaptureMaxBytes + 1)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			calls := 0
+			got, e := collectMemoryInventory(ctx, req, memoryInventoryIO{nil, func(p string, o config.CaptureOptions) (config.CapturedConfig, error) {
+				calls++
+				if calls == 2 && mode != "stable-control" {
+					inventoryWrite(t, path, []byte(inventoryFixtureConfig+"# second observation\n"))
+				}
+				if calls == 3 && mode == "failed" {
+					return config.CapturedConfig{}, textfile.ErrRead
+				}
+				if calls == 3 && mode == "incomplete" {
+					inventoryWrite(t, path, []byte(inventoryFixtureConfig+"  routes: standard\n"))
+				}
+				c, e := config.LoadCaptured(p, o)
+				if calls == 2 && mode == "cancel" {
+					cancel()
+				}
+				return c, e
+			}})
+			if e != nil || len(got.Occurrences) != 3 || got.ConfigCoverageComplete {
+				t.Fatal("fixture not exercised", e)
+			}
+			expected := "unprocessed"
+			if mode == "failed" {
+				expected = "unavailable"
+			}
+			if mode == "incomplete" {
+				expected = "incomplete"
+			}
+			if mode == "stable-control" {
+				for _, r := range got.Occurrences {
+					if inventoryHas(r, "reference_capture_drift") {
+						t.Fatal("stable control drifted")
+					}
+				}
+			} else if !inventoryHas(got.Occurrences[0], "reference_capture_drift") || !inventoryHas(got.Occurrences[1], "reference_capture_drift") {
+				t.Fatal("observed drift lost")
+			}
+			if mode == "budget" && !inventoryHas(got.Occurrences[2], "budget_unavailable") {
+				t.Fatal("budget control failed")
+			}
+			if mode == "cancel" && !inventoryHas(got.Occurrences[2], "cancelled") {
+				t.Fatal("cancellation control failed")
+			}
+			if got.Occurrences[2].Status != expected {
+				t.Fatalf("occurrence acquired as %s relabeled %q by another pair's drift", expected, got.Occurrences[2].Status)
+			}
+		})
+	}
+}
+
+func TestMemoryInventoryGroupDriftPreservesMismatch(t *testing.T) {
+	dir, path, _, _ := memoryInventoryFixture(t)
+	req := inventoryRequest(dir, path)
+	req.Explicit = append(req.Explicit, memoryInventoryExplicit{"explicit", "two", path})
+	calls := 0
+	got, err := collectMemoryInventory(context.Background(), req, memoryInventoryIO{readInventoryRegistry, func(p string, o config.CaptureOptions) (config.CapturedConfig, error) {
+		calls++
+		body := strings.Replace(inventoryFixtureConfig, "example-loop", "different-loop", 1)
+		body = strings.Replace(body, "state_dir: state", "state_dir: different-state", 1)
+		if calls > 1 {
+			body += "# second complete capture\n"
+		}
+		inventoryWrite(t, path, []byte(body))
+		return config.LoadCaptured(p, o)
+	}})
+	if err != nil || calls != 3 || len(got.Occurrences) != 3 || got.ConfigCoverageComplete {
+		t.Fatal("fixture not exercised", err)
+	}
+	if got.Occurrences[0].Status != "mismatch" || !inventoryHas(got.Occurrences[0], "registered_loop_mismatch") || !inventoryHas(got.Occurrences[0], "registered_runtime_path_not_matched") {
+		t.Fatal("group drift erased declared identity mismatch")
+	}
+	for i, r := range got.Occurrences {
+		if !inventoryHas(r, "reference_capture_drift") {
+			t.Fatal("group drift lost")
+		}
+		if i > 0 && r.Status != "unreconciled" {
+			t.Fatal("complete drifted capture not marked unreconciled")
+		}
+	}
+}

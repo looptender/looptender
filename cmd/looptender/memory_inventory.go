@@ -294,7 +294,11 @@ func collectMemoryInventory(ctx context.Context, req memoryInventoryRequest, acc
 		}
 		if g.changed {
 			r.Reasons = append(r.Reasons, "reference_capture_drift")
-			r.Status = "unreconciled"
+			// Group drift does not change whether this occurrence was acquired,
+			// failed, incomplete, or mismatched its declared registry identity.
+			if r.Status == "captured" {
+				r.Status = "unreconciled"
+			}
 		}
 		if r.Capture.Config != nil {
 			state := r.Capture.Config.Loop.StateDir
