@@ -19,6 +19,29 @@ These checks guide new changes; adding them does not certify existing code or cl
 - **Establish that checks actually ran.** A submitted command or silent wrapper exit is insufficient evidence. Verify the expected test summary, exit status and artifacts for the intended source commit. If a policy hook or expired execution lease refuses work, mark the check not run and inspect which operations executed before updating records or performing cleanup. Follow the local lease/approval rules; do not bypass a guard or assume another project's hook patterns and deadlines apply here.
 - **Keep review inputs concrete.** Give a reviewer the exact diff/base/head, checks actually run, relevant contracts and a plain list of checks not run. An independent review, when available, should assess behavior and failure paths rather than inherit the author's conclusions. Reconcile findings before merge and update the PR description when the implementation changes. A review of an earlier head does not cover later edits; review never substitutes for current-head/current-base checks.
 
+## Standalone continuity Python tests
+
+The Linux `Other checks` job directly runs `python3 -B scripts/ci-continuity.py`
+before expensive Go checks. The existing plan selects that job for standalone
+`tools/continuity` and coordinator compatibility changes on both draft and ready
+pull requests; the runner does not depend on BB plugin job selection. It also
+runs whenever Linux Other checks is selected, including documentation-only
+changes. Existing plan skips for duplicate runs remain unchanged.
+
+The runner reuses the projection suite and canonical WORK, coverage and extraction
+compatibility suites, in separate interpreters to isolate source and archive
+imports. It uses the existing fictional environment helper, passes no provider,
+BB identity or built runtime binary through, and fails on empty discovery, an
+entirely skipped suite, import/assertion failure or timeout. It neither installs
+packages nor invokes a BB CLI. Plugin archive compatibility tests read local
+packaged source as before; that is separate from relying on the plugin job to
+execute them. The plugin wrapper retains its broader existing coordinator tests.
+
+Local invocation is the same command with Python 3.9+ on macOS/Linux. The added
+CI path is native Linux execution, not macOS/Windows or installed/live acceptance.
+The required Build and test names already depend on Other checks, so failure of
+this step blocks those gates without changing gate or branch-protection policy.
+
 ## Capability and documentation review
 
 Apply this review before checking off a roadmap item and before merging changes to behavior, setup, limitations or release availability. Repeat it after review fixes or release-scope changes affect those claims. It is part of delivery, not a periodic cleanup deferred until the end of the roadmap.
