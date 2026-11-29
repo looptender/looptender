@@ -1,6 +1,6 @@
 package main
 
-// This command is a source-only diagnostic bridge. It neither discovers executable
+// This command is a manual diagnostic bridge with binary-owned resources. It neither discovers executable
 // code in loop directories nor changes config, controls, WORK or schedules.
 import (
 	"bytes"
@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"time"
@@ -54,7 +53,7 @@ func memoryCommand(e env, args []string) int {
 	}
 	fs := flag.NewFlagSet("memory "+op, flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
-	source := fs.String("source-root", "", "explicit trusted Looptender source checkout (required; executed locally)")
+	source := fs.String("source-root", "", "development override: explicit trusted Looptender source checkout (executed locally)")
 	private := fs.Bool("private", false, "include private paths and full structured evidence")
 	budget := fs.Int("max-bytes", 256*1024, "complete output budget, at most 1 MiB; overflow refuses whole output")
 	var configs memoryConfigs
@@ -75,10 +74,10 @@ func memoryCommand(e env, args []string) int {
 	if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
 		return exitUsage
 	}
-	if *budget < 1 || *budget > memoryMax || !filepath.IsAbs(*source) {
+	if *budget < 1 || *budget > memoryMax || (*source != "" && !filepath.IsAbs(*source)) {
 		return memoryUnavailable(e, op)
 	}
-	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+	if !memoryPlatformSupported(runtime.GOOS) {
 		return memoryUnavailable(e, op)
 	}
 	if op == "setup" {
@@ -158,34 +157,6 @@ func memoryReadLimited(path string, private bool, limit int) ([]byte, error) {
 		return nil, errMemory
 	}
 	return raw, nil
-}
-func memoryBridge(parent context.Context, root, op string, argv []string, budget int, timeout time.Duration) ([]byte, error) {
-	entry, pins, err := memorySource(root)
-	if err != nil {
-		return nil, err
-	}
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		return nil, errMemory
-	}
-	ctx, cancel := context.WithTimeout(parent, timeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, python, append([]string{"-I", "-B", entry}, argv...)...)
-	cmd.WaitDelay = time.Second
-	out := &doctorBuffer{remaining: 8 * memoryMax}
-	stderr := &doctorBuffer{remaining: 8192}
-	cmd.Stdout = out
-	cmd.Stderr = stderr
-	if cmd.Run() != nil || ctx.Err() != nil || out.exceeded || stderr.exceeded {
-		return nil, errMemory
-	}
-	for path, pin := range pins {
-		raw, err := memoryRead(path, false)
-		if err != nil || sha256.Sum256(raw) != pin {
-			return nil, errMemory
-		}
-	}
-	return memoryContent(out.Bytes(), op, budget)
 }
 
 // Reject duplicate keys, trailing data and excessive nesting before decoding
@@ -556,13 +527,8 @@ func memorySetupSelected(e env, source string, dirs []string, selectionErr error
 	for i, path := range configs {
 		add(fmt.Sprintf("explicit:%d:%s", i, memoryDigest(path)), "explicit_config", "", "", path, "")
 	}
-	sourceStatus := "unavailable"
-	if _, _, err := memorySource(source); err == nil {
-		if _, err := exec.LookPath("python3"); err == nil {
-			sourceStatus = "source_present_interpreter_unverified"
-		}
-	}
-	report := map[string]any{"version": 1, "operation": "setup_preview", "verdict": "cannot_assess", "autoAction": "none", "objectiveComplete": false, "sourceOnly": true, "sourceStatus": sourceStatus, "inventoryCoverage": "selected_references_only", "globalCoverage": "unavailable", "configuredLoopUniverse": nil, "locations": locations, "references": refs, "periodicOwner": "unknown", "plannedConfigurationOwner": "normal_looptender_setup_upgrade", "semanticWriter": "coordinator", "installation": "unverified", "limitations": []string{"no_persisted_memory_bindings", "no_schedule_owned_or_changed", "registry_optional_not_all_configured_loops", "config_parse_is_not_source_or_runtime_validation", "cooperative_snapshot_not_atomic", "aliases_not_exhaustively_resolved", "macos_linux_python39_source_only"}}
+	sourceStatus := memoryAvailability(source)
+	report := map[string]any{"version": 1, "operation": "setup_preview", "verdict": "cannot_assess", "autoAction": "none", "objectiveComplete": false, "sourceOnly": true, "sourceStatus": sourceStatus, "inventoryCoverage": "selected_references_only", "globalCoverage": "unavailable", "configuredLoopUniverse": nil, "locations": locations, "references": refs, "periodicOwner": "unknown", "plannedConfigurationOwner": "normal_looptender_setup_upgrade", "semanticWriter": "coordinator", "installation": "unverified", "limitations": []string{"no_persisted_memory_bindings", "no_schedule_owned_or_changed", "registry_optional_not_all_configured_loops", "config_parse_is_not_source_or_runtime_validation", "cooperative_snapshot_not_atomic", "aliases_not_exhaustively_resolved", "macos_linux_python39_manual_inspection"}}
 	raw, err := json.Marshal(report)
 	if err != nil || len(raw)+1 > budget {
 		return memoryUnavailable(e, "setup")
