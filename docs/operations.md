@@ -2044,3 +2044,29 @@ Endpoint reads may update OS access times. Existing shutdown callbacks/cleanup
 are not made bounded by this feature; diagnostic revocation does not wait for
 them. No lock stealing, release/reacquire, signalling or permission repair is
 part of inspection.
+
+### Unavailable prompt-policy evidence
+
+Unreleased `wakePolicy` diagnostics distinguish refused prompt content
+(`source: unavailable`, fixed `promptProblem`) from an unavailable sidecar
+(`recordState: unavailable`, fixed `recordProblem`). `recordState` also names
+`not_applicable`, `not_checked`, `absent` and `valid`; `recorded` means a valid
+record was obtained, not that a refused record is absent. Raw error text and
+file content are not included in these new fields.
+
+`prompt-policy show`, including JSON output, exits 1 for unavailable prompt or
+record evidence. A missing record or incomplete command scan alone retains exit
+0 with its explanation. `status` retains its overall exit rules and includes
+unavailable policy evidence in its partial report; it does not infer a new hold.
+`doctor` reports prompt refusal as an error (exit 1), unavailable record evidence
+as a warning (alone exit 0), and scanner incompleteness separately. The panel
+shows the same distinction without claiming a control action or successful send.
+See [limits, fallback and preserved-file recovery](setup.md#prompt-file-limits-and-recovery).
+
+Prompt classification, digest, prefix and command scan use one captured prompt.
+Permission metadata remains a separate observation. Bounded regular-file reads
+are not immutable snapshots or hard I/O deadlines: filesystem/metadata access
+can still stall, and another writer can modify a regular file during a read.
+Final-component no-follow acquisition for apply does not authenticate ancestors
+or prevent later path replacement. No ownership, permission or provider guard
+is relaxed by this diagnostic change.

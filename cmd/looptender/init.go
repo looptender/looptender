@@ -759,6 +759,9 @@ func planInit(o *initOptions, lookPath func(string) (string, error)) (map[string
 		files["task.md"] = []byte(o.task)
 		files["prompt.md"] = []byte(initGoalPrompt(filepath.Join(o.directory, config.FileName)))
 	}
+	if err := prompt.ValidatePolicyOutput(files["prompt.md"]); err != nil {
+		return fail(fmt.Errorf("generated prompt refused (%s); no setup written", config.PromptFileProblem(err)))
+	}
 	return files, cfg, nil
 }
 
@@ -930,6 +933,11 @@ func pathWithin(parent, child string) bool {
 // Reserve a new directory exclusively. Never overwrite even an empty existing
 // setup, and never change permissions on existing directories.
 func writeInit(dir string, files map[string][]byte, spec *control.GoalSpec) (*control.Goal, error) {
+	if b, ok := files["prompt.md"]; ok {
+		if err := prompt.ValidatePolicyOutput(b); err != nil {
+			return nil, fmt.Errorf("generated prompt refused (%s); no setup written", config.PromptFileProblem(err))
+		}
+	}
 	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 		return nil, err
 	}

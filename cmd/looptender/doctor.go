@@ -161,14 +161,15 @@ func doctor(e env, args []string, run doctorRun) int {
 	if cfg.Loop.Fallbacks != "" {
 		doctorFile(&r, "fallbacks.permissions", cfg.Loop.Fallbacks, false)
 	}
+	wakePolicy := describeWakePolicy(cfg.Loop, cfg.Path())
 	if cfg.Loop.PromptFile != "" {
-		doctorFile(&r, "task", cfg.Loop.PromptFile, false)
+		doctorPromptFile(&r, cfg.Loop.PromptFile, wakePolicy)
 	} else {
 		r.add("task", "ok", "Task is configured inline; its text is not displayed.", "")
 	}
-	if s := describeWakePolicy(cfg.Loop, cfg.Path()); s != nil {
+	if s := wakePolicy; s != nil {
 		status := "ok"
-		if s.Source == prompt.PolicyCustom || s.Source == prompt.PolicyGenerated {
+		if s.Source == prompt.PolicyCustom || s.Source == prompt.PolicyGenerated || s.RecordState == "unavailable" {
 			status = "warning"
 		}
 		fix := ""
@@ -181,6 +182,12 @@ func doctor(e env, args []string, run doctorRun) int {
 			if fix == "" {
 				fix = "Edit the prompt by hand so its commands run this installation's program."
 			}
+		}
+		if s.Source == prompt.PolicyUnavailable {
+			status = "error"
+			fix = "Inspect the prompt file and its access; no prompt content was accepted."
+		} else if s.RecordState == "unavailable" {
+			fix = "Inspect the policy record; the accepted prompt is used without policy updates."
 		}
 		r.add("wake_policy", status, s.Message, fix)
 	}
@@ -641,6 +648,25 @@ func doctorFile(r *doctorReport, id, path string, directory bool) {
 		return
 	}
 	_ = f.Close()
+	doctorFileMetadata(r, id, path, directory, info)
+}
+
+// Prompt content has already been captured once. Permission metadata remains a
+// separate path observation, not an atomic identity proof of those bytes.
+func doctorPromptFile(r *doctorReport, path string, s *wakePolicyStatus) {
+	if s == nil || s.Source == prompt.PolicyUnavailable {
+		r.add("task", "error", "Prompt content is unavailable.", "Inspect the prompt file and its access.")
+		return
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		r.add("task", "unavailable", "Prompt content was read, but current permission metadata is unavailable.", "")
+		return
+	}
+	doctorFileMetadata(r, "task", path, false, info)
+}
+
+func doctorFileMetadata(r *doctorReport, id, path string, directory bool, info os.FileInfo) {
 	doctorACL(r, id+".acl", path, directory, doctorACLMetadata)
 	if runtime.GOOS == "windows" {
 		r.add(id, "unavailable", "Configured path is readable; Windows mode bits do not establish privacy. See the separate DACL metadata check; runtime access is checked separately for supported paths.", "Review access permissions for private configuration and state.")

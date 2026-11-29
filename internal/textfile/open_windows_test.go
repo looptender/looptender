@@ -124,3 +124,63 @@ func TestWindowsPathConversion(t *testing.T) {
 		t.Fatal("invalid path reached acquisition")
 	}
 }
+
+func TestWindowsNoFollowAndMissing(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		attrs            uint32
+		attrErr, openErr error
+		want             error
+	}{
+		{name: "regular"}, {name: "reparse", attrs: windows.FILE_ATTRIBUTE_REPARSE_POINT, want: ErrNotRegular},
+		{name: "metadata", attrErr: windows.ERROR_ACCESS_DENIED, want: ErrStat},
+		{name: "missing file", openErr: windows.ERROR_FILE_NOT_FOUND, want: ErrNotExist},
+		{name: "missing path", openErr: windows.ERROR_PATH_NOT_FOUND, want: ErrNotExist},
+		{name: "denied", openErr: windows.ERROR_ACCESS_DENIED, want: ErrOpen},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			closed, wrapped, attrs := 0, 0, 0
+			calls := windowsCalls{
+				create: func(_ *uint16, _ uint32, _ uint32, _ *windows.SecurityAttributes, _ uint32, flags uint32, _ windows.Handle) (windows.Handle, error) {
+					if flags != windows.FILE_ATTRIBUTE_NORMAL|windows.FILE_FLAG_OPEN_REPARSE_POINT {
+						t.Fatal("followed reparse")
+					}
+					return 123, tc.openErr
+				},
+				fileType: func(windows.Handle) (uint32, error) { return windows.FILE_TYPE_DISK, nil },
+				attributes: func(h windows.Handle) (uint32, error) {
+					if h != 123 {
+						t.Fatal("wrong handle")
+					}
+					attrs++
+					return tc.attrs, tc.attrErr
+				},
+				close: func(windows.Handle) error { closed++; return nil },
+				wrap: func(windows.Handle, string) inputFile {
+					wrapped++
+					return &fakeFile{data: strings.NewReader("x"), info: fileInfo{1, 0}}
+				},
+			}
+			b, info, e := readRegularInfo("fictional", 4, func(p string) (inputFile, error) { return openWindowsMode(p, calls, true) })
+			if tc.want == nil {
+				if e != nil || string(b) != "x" || info == nil || wrapped != 1 || attrs != 1 {
+					t.Fatal("regular", e)
+				}
+				return
+			}
+			if b != nil || info != nil || !errors.Is(e, tc.want) || wrapped != 0 {
+				t.Fatal("refusal", e)
+			}
+			if tc.openErr != nil {
+				if closed != 0 || attrs != 0 {
+					t.Fatal("invalid handle used")
+				}
+			} else if closed != 1 || attrs != 1 {
+				t.Fatal("handle leaked")
+			}
+			if tc.name == "denied" && errors.Is(e, ErrNotExist) {
+				t.Fatal("denied treated absent")
+			}
+		})
+	}
+}

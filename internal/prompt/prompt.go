@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -63,12 +64,22 @@ func ComposeWakeOnChange(loop config.Loop, choose func(id string, revision uint6
 // loop follows policy updates for (followedText) goes with the current
 // wording and its own task; any other prompt is sent as written.
 func wakeText(loop config.Loop) (string, error) {
-	if loop.PromptFile != "" {
-		if text, ok := followedText(loop); ok {
-			return text, nil
-		}
+	if loop.PromptFile == "" {
+		return loop.PromptText()
 	}
-	return loop.PromptText()
+	s, raw, err := ReadPolicy(loop)
+	return capturedWakeText(s, raw, err)
+}
+
+func capturedWakeText(s PolicyState, raw []byte, err error) (string, error) {
+	if err != nil {
+		return "", err
+	}
+	if s.Source == PolicyFollowing {
+		text, _, _ := CurrentWording(string(raw))
+		return text, nil
+	}
+	return strings.TrimSpace(string(raw)), nil
 }
 
 // WakeHeader is the fixed first line of every message looptender sends to a
