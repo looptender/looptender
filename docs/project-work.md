@@ -676,11 +676,14 @@ configured loop**, including existing loops through normal setup/upgrade; they
 do not provide that deployment, enroll loops, or own periodic checks.
 
 An unreleased built executable embeds the canonical Python helpers and a bound
-resource manifest. Normal memory commands need **Python 3.9+ on macOS/Linux**,
-but no source checkout or BB installation. Python is selected as `python3` from
-PATH, resolved to an absolute executable, and run with `-I -S -B`. Python is not
-bundled or installed automatically. A missing or unsupported interpreter makes
-memory unavailable; it does not change ordinary configuration or supervision.
+resource manifest. `inspect` and `brief` need **Python 3.9+ on macOS/Linux**,
+but no source checkout or BB installation. Setup performs config capture without
+invoking Python; interpreter availability is reported separately. Python is
+selected as `python3` from PATH, resolved to an absolute executable, and run with
+`-I -S -B`. Python is not bundled or installed automatically. A missing or
+unsupported interpreter makes inspect/brief unavailable; setup retains its config
+inventory with helper availability unverified. Ordinary configuration and
+supervision are unchanged.
 Windows memory commands still refuse. Compilation is not native execution.
 
 ```sh
@@ -716,40 +719,54 @@ memory consumption, recurring execution or completion authority. Setup reports
 `embedded_resources_verified_interpreter_unverified` only after checking package
 bytes and finding the interpreter; it does not execute Python or stage files to
 produce an availability report. Unavailable resources/interpreter preserve the
-selected reference inventory and its existing incomplete status.
+selected reference inventory and its existing coverage fields.
 
-`setup` requires `--all --preview --json`. Here `--all` accounts for **all selected
-references**, not all loops on a device. Without `--directory` or a registry
-environment override, both current and legacy registry locations are included,
-even when absent or unavailable. Default discovery locations are optional and
-label absence separately from a missing explicitly required registry source;
-neither establishes a global denominator. A conflicting registry environment selection
-stays unavailable. Repeat `--config` to include explicit absolute unregistered
-config references. Every reference retains its source, registration ID when
-present, declared loop, config identity and registered runtime identity. Duplicate
-config references remain separate and are labeled; aliases are not exhaustively
-resolved. `--private` includes their paths. Digests are identities, not a privacy
-or authority proof.
+`setup` requires `--all --preview --json` and emits **version 2**. Its `inventory`
+replaces the earlier preview's `locations`/`references` view; `inspect` and `brief`
+retain version 1. Here `--all` accounts for **all selected references**, not all
+loops on a device. Without `--directory` or a registry environment override,
+both current and legacy registry locations are selected. Default locations are
+optional: absent optional registries have zero entries, missing required or
+invalid registries have null membership, and captured empty registries have zero
+entries. None establishes the universe of configured loops.
 
-The registry is optional and bounded; a successfully read registry is only a set
-of explicit references. Ordinary registry addition is adapter-neutral; the
-separate runtime-binding publication/reconciliation path is BB-specific. Neither
-path establishes the universe of configured loops. Missing/invalid inventory has
-a null entry count, distinct from a valid empty registry. Unknown global coverage
-and the configured-loop denominator stay unavailable/null. No disabled, stopped,
-paused, completed or archived loop is filtered out: runtime controls are not read
-at all. Base config bytes are privately read with bounds and parsed without
-loading external prompts, fallbacks or providers. A parsed base config does not
-verify those dependencies, the runtime, or the loop's current authority.
+Repeat `--config` for up to 256 absolute config references. Clean path spellings,
+selection order and repeated occurrences are preserved; the 257th argument
+refuses the whole invocation. A conflicting environment selection, invalid
+metadata or rejected registry directory policy performs no inventory acquisition.
+Known registry selectors remain unavailable with null membership and known
+explicit occurrences remain unprocessed. Unknown registry members cannot be
+inventoried. Registry paths must be private and outside checkouts; resolving a
+directory for that policy check does not permit acquiring a final directory link.
 
-Per-reference `configured` and `verified` are false; `degraded` and `unavailable`
-are true because this slice has no persisted memory binding or verified recurring
-execution. Reasons distinguish missing config, identity mismatches, repeated
-references and uninspected dependencies. Setup prints a complete preview with
-`cannot_assess` and exits nonzero. It never prints a healthy empty prefix. It
-reports periodic ownership as unknown and future configuration ownership as
-normal Looptender setup/upgrade; no current external schedule is inspected,
-adopted, duplicated or disabled.
+One strict bounded capture supplies registry parsing, config parsing, hashes and
+relative-path resolution. Primary/fallback files and registry files require
+private acquired descriptors before content reads and refuse final links. Setup
+captures applicable external fallbacks. A loop following standard routes needs an
+explicit `--standard-routes /private/example/routes.yaml` selector; setup never
+selects ambient standard routes. Standard routes retain their separate ownership
+and link policy. Omission or an unusable standard list leaves config coverage
+incomplete; a required fallback failure remains unavailable. A supplied but unused
+standard selector is reported separately and is not a captured source.
+
+Public JSON retains every ordered collector ref, status, reason, repeat/runtime
+group and coverage field. It exposes opaque correlation refs rather than paths,
+loop labels, registration IDs or source hashes. `--private` adds only declared and
+captured identity plus ordered source kind/path/hash/byte/problem metadata; it
+never includes parsed Config, route/account/command/prompt content or parser error
+text. Digests and opaque refs are not anonymity or authority proofs. A shared
+runtime group or drift does not erase an occurrence's acquisition failure or
+identity mismatch, and does not grant ownership or control.
+
+No disabled, stopped, paused, completed or archived loop is filtered out: runtime
+controls are not read. Config completeness concerns the selected config sources
+only. WORK mapping remains not assessed, global/runtime coverage unavailable,
+deployment false, and the configured-loop denominator null. Source/interpreter
+availability is independent of these rows. Setup always reports `cannot_assess`
+and exits nonzero; it persists nothing, invokes no Python and performs no staging.
+Periodic ownership remains unknown and future configuration ownership is normal
+Looptender setup/upgrade. No external schedule is inspected, adopted, duplicated
+or disabled.
 
 `inspect` returns minimized canonical findings by default. `--private` includes
 all supplied records and exact IDs. `brief` requires `--private` and freshly
@@ -773,10 +790,17 @@ clear a runtime hold or quarantine.
 
 Complete display output defaults to 256 KiB, adjustable with `--max-bytes` up to
 1 MiB. Overflow refuses the whole output without dropping records. Inputs retain
-the canonical private-file and byte limits. Config preview reads are bounded to
-1 MiB per file and 12 MiB aggregate with a ten-second inspection budget; remaining
-references stay present as unavailable. The child has a fifteen-second deadline,
-a bounded stdout/stderr transport and no retry. Nonzero exit, timeout, missing or
+the canonical private-file and byte limits. Setup acquisition is bounded to
+1 MiB per source and a conservative 12 MiB aggregate reservation budget with a
+cooperative ten-second context. Two registries leave room for four config captures;
+one or no registry leaves room for five. Known late occurrences remain unprocessed
+with budget/cancellation reasons. These limits do not interrupt filesystem calls.
+The complete setup JSON envelope, private expansion and newline must fit
+`--max-bytes` (default 256 KiB, maximum 1 MiB); overflow refuses the whole inventory.
+If even the fixed refusal cannot fit, stdout is empty with a fixed diagnostic.
+Output is attempted once and short/error writes fail without a second JSON.
+The inspect/brief child has a fifteen-second deadline, bounded stdout/stderr
+transport and no retry. Nonzero exit, timeout, missing or
 invalid completion, changed source bytes or transport overflow produces only an
 unavailable result. The trusted Python layer validates canonical reports; Go
 checks the complete transport, safety fields, content digest and display shape.

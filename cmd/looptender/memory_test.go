@@ -191,59 +191,43 @@ func TestMemoryNoSourceOrInterpreterReturnsUnavailable(t *testing.T) {
 }
 func TestMemorySetupExactReferenceAccountingAndReadOnly(t *testing.T) {
 	memorySupported(t)
-	dir := t.TempDir()
-	regdir := filepath.Join(dir, "registry")
-	cfg := filepath.Join(dir, "loop.yaml")
-	missing := filepath.Join(dir, "missing.yaml")
-	raw := []byte("version: 1\nloop:\n  name: example-loop\n  state_dir: state\n  adapter: process\n  process: {status_command: [fictional-status], resume_command: [fictional-resume]}\n  prompt: Continue the fictional loop.\n")
-	memoryTestWrite(t, cfg, raw)
-	entries := []registry.Entry{{ID: "loop_" + strings.Repeat("1", 32), Loop: "example-loop", ConfigPath: cfg, StateDir: filepath.Join(dir, "state")}, {ID: "loop_" + strings.Repeat("2", 32), Loop: "missing-loop", ConfigPath: missing, StateDir: filepath.Join(dir, "missing-state")}}
-	regraw := memoryTestJSON(t, registry.File{SchemaVersion: 1, Entries: entries})
-	memoryTestWrite(t, filepath.Join(regdir, registry.FileName), regraw)
-	// Holds are neither read nor altered by preview. These are deliberately not
-	// interpreted as control schema or used to determine inspection eligibility.
-	hold := filepath.Join(dir, "state", "control.json")
-	memoryTestWrite(t, hold, []byte(`{"opaque":"unknown execution fence"}`))
-	args := []string{"setup", "--all", "--preview", "--json", "--source-root", t.TempDir(), "--directory", regdir, "--config", cfg, "--config", missing, "--private"}
+	regdir, cfg, entry, regraw := memoryInventoryFixture(t)
+	missing := filepath.Join(filepath.Dir(cfg), "missing.yaml")
+	args := []string{"setup", "--all", "--preview", "--json", "--directory", regdir, "--config", cfg, "--config", missing, "--private"}
 	code, out := memoryTestCall(args...)
-	if code == 0 {
-		t.Fatal("preview claimed verified coverage")
+	var report memorySetupReport
+	if code != exitFailed || json.Unmarshal([]byte(out), &report) != nil || report.Version != 2 || report.Inventory == nil {
+		t.Fatal(code, out)
 	}
-	var report struct {
-		Locations  []memoryLocation  `json:"locations"`
-		References []memoryReference `json:"references"`
-		Universe   *int              `json:"configuredLoopUniverse"`
-		Global     string            `json:"globalCoverage"`
+	src := "registry:0:" + memoryDigest(regdir)
+	want := []string{inventoryRef(src, entry.ID), inventoryRef("explicit_config", "explicit:0:"+memoryDigest(cfg)), inventoryRef("explicit_config", "explicit:1:"+memoryDigest(missing))}
+	rows := report.Inventory.Occurrences
+	got := []string{}
+	for _, r := range rows {
+		got = append(got, r.Ref)
 	}
-	if err := json.Unmarshal([]byte(out), &report); err != nil {
-		t.Fatal(out, err)
+	if !reflect.DeepEqual(got, want) || report.ConfiguredLoopUniverse != nil || report.Inventory.GlobalCoverage != "unavailable" || report.Inventory.DeploymentVerified {
+		t.Fatal(report)
 	}
-	loc := "registry:0:" + memoryDigest(regdir)
-	expected := map[string]string{loc + ":" + entries[0].ID: "example-loop", loc + ":" + entries[1].ID: "missing-loop", "explicit:0:" + memoryDigest(cfg): "example-loop", "explicit:1:" + memoryDigest(missing): ""}
-	actual := map[string]string{}
-	for _, r := range report.References {
-		actual[r.Ref] = r.Loop
-		if r.Configured || r.Verified || !r.Unavailable || !r.Degraded {
-			t.Fatal(r)
-		}
+	if rows[0].Status != "captured" || rows[0].Private.CapturedLoop != entry.Loop || rows[0].Private.CapturedState != entry.StateDir || rows[2].Status != "unavailable" || rows[1].RepeatedReference != rows[0].RepeatedReference {
+		t.Fatal(rows)
 	}
-	if !reflect.DeepEqual(actual, expected) || report.Universe != nil || report.Global != "unavailable" {
-		t.Fatal(report, actual)
+	if len(rows[0].Private.Sources) != 1 || rows[0].Private.Sources[0].SHA256 != memoryDigest(inventoryFixtureConfig) {
+		t.Fatal(rows[0])
 	}
-	if report.References[0].ConfigStatus != "parsed_base_only" || report.References[0].ConfigSHA != memoryDigest(string(raw)) || report.References[0].Adapter != "process" || report.References[0].StateRef != memoryDigest(entries[0].StateDir) || report.References[0].StateDir != entries[0].StateDir || report.References[0].ParsedLoop != "example-loop" || report.References[2].AliasOf != report.References[0].Ref {
-		t.Fatal(report.References)
+	after, err := os.ReadFile(filepath.Join(regdir, registry.FileName))
+	if err != nil || !bytes.Equal(after, regraw) {
+		t.Fatal("registry changed")
 	}
-	for path, want := range map[string][]byte{cfg: raw, filepath.Join(regdir, registry.FileName): regraw, hold: []byte(`{"opaque":"unknown execution fence"}`)} {
-		got, err := os.ReadFile(path)
-		if err != nil || !bytes.Equal(got, want) {
-			t.Fatal("preview changed", path)
-		}
+	if _, err := os.Stat(entry.StateDir); !os.IsNotExist(err) {
+		t.Fatal("runtime created")
 	}
 	code, small := memoryTestCall(append(args, "--max-bytes", "10")...)
-	if code == 0 || strings.Contains(small, "references") || !strings.Contains(small, `"completion":"unavailable"`) {
-		t.Fatal(code, small)
+	if code != exitFailed || small != "" {
+		t.Fatal("tiny budget leaked output", small)
 	}
 }
+
 func TestMemorySetupMissingInvalidAndEmptyDistinct(t *testing.T) {
 	memorySupported(t)
 	for _, kind := range []string{"missing", "invalid", "empty", "duplicate"} {
@@ -264,18 +248,24 @@ func TestMemorySetupMissingInvalidAndEmptyDistinct(t *testing.T) {
 			}
 			_, out := memoryTestCall("setup", "--all", "--preview", "--json", "--source-root", t.TempDir(), "--directory", dir)
 			var report struct {
-				Locations []memoryLocation `json:"locations"`
+				Inventory *memorySetupInventoryView `json:"inventory"`
 			}
-			if json.Unmarshal([]byte(out), &report) != nil || len(report.Locations) != 1 {
+			if json.Unmarshal([]byte(out), &report) != nil || report.Inventory == nil || len(report.Inventory.Sources) != 1 {
 				t.Fatal(out)
 			}
-			l := report.Locations[0]
+			l := report.Inventory.Sources[0]
 			if kind == "empty" {
-				if l.Entries == nil || *l.Entries != 0 || l.Status != "selected_references_only" {
+				if l.Entries == nil || *l.Entries != 0 || l.Status != "captured" {
 					t.Fatal(l)
 				}
-			} else if l.Entries != nil || l.Status == "selected_references_only" {
-				t.Fatal(l)
+			} else {
+				want := "invalid"
+				if kind == "missing" {
+					want = "missing_required"
+				}
+				if l.Entries != nil || l.Status != want {
+					t.Fatal(l)
+				}
 			}
 		})
 	}
@@ -340,45 +330,45 @@ func TestMemorySetupBothMissingLocationsAndExplicitReference(t *testing.T) {
 	memorySupported(t)
 	dir := t.TempDir()
 	dirs := []string{filepath.Join(dir, "looptender", "registry"), filepath.Join(dir, "keepgoing", "registry")}
+	path := filepath.Join(dir, "unregistered.yaml")
 	var out bytes.Buffer
-	memorySetupSelected(env{stdout: &out}, t.TempDir(), dirs, nil, []string{filepath.Join(dir, "unregistered.yaml")}, true, 10000, "default")
-	var r struct {
-		Locations  []memoryLocation  `json:"locations"`
-		References []memoryReference `json:"references"`
-	}
-	if json.Unmarshal(out.Bytes(), &r) != nil || len(r.Locations) != 2 || len(r.References) != 1 {
+	memorySetupSelected(env{stdout: &out}, t.TempDir(), dirs, nil, []string{path}, true, 10000, "default")
+	var r memorySetupReport
+	if json.Unmarshal(out.Bytes(), &r) != nil || r.Inventory == nil {
 		t.Fatal(out.String())
 	}
-	for i, l := range r.Locations {
-		if l.Path != dirs[i] || l.Status != "absent_optional" || l.Required || l.Entries != nil {
+	if len(r.Inventory.Sources) != 2 || len(r.Inventory.Occurrences) != 1 {
+		t.Fatal(r)
+	}
+	for i, l := range r.Inventory.Sources {
+		if l.Ref != inventoryRef(fmt.Sprintf("registry:%d:%s", i, memoryDigest(dirs[i]))) || l.Private.Path != filepath.Join(dirs[i], registry.FileName) || l.Status != "absent_optional" || l.Required || l.Entries == nil || *l.Entries != 0 {
 			t.Fatal(l)
 		}
 	}
-	if r.References[0].Source != "explicit_config" || r.References[0].ConfigStatus != "unavailable" {
-		t.Fatal(r.References)
+	row := r.Inventory.Occurrences[0]
+	if row.Ref != inventoryRef("explicit_config", "explicit:0:"+memoryDigest(path)) || row.Status != "unavailable" {
+		t.Fatal(row)
 	}
 }
+
 func TestMemoryConflictingRegistrySelectionRetained(t *testing.T) {
 	memorySupported(t)
 	first, second := t.TempDir(), t.TempDir()
 	t.Setenv("LOOPTENDER_REGISTRY_DIR", first)
 	t.Setenv("KEEPGOING_REGISTRY_DIR", second)
-	code, out := memoryTestCall("setup", "--all", "--preview", "--json", "--source-root", t.TempDir(), "--private")
-	var r struct {
-		Locations []memoryLocation `json:"locations"`
-	}
-	if code == 0 || json.Unmarshal([]byte(out), &r) != nil || len(r.Locations) != 3 {
+	code, out := memoryTestCall("setup", "--all", "--preview", "--json", "--private")
+	var r memorySetupReport
+	if code != exitFailed || json.Unmarshal([]byte(out), &r) != nil || r.Inventory == nil || len(r.Inventory.Sources) != 2 || r.Reason != "selection_unavailable" || r.Inventory.EnumerationComplete {
 		t.Fatal(code, out)
 	}
-	if r.Locations[1].Path != first || r.Locations[2].Path != second {
-		t.Fatal(r)
-	}
-	for _, l := range r.Locations {
-		if l.Status != "unavailable" || l.Entries != nil {
+	for i, path := range []string{first, second} {
+		l := r.Inventory.Sources[i]
+		if l.Ref != inventoryRef(fmt.Sprintf("registry:%d:%s", i, memoryDigest(path))) || l.Private.Path != filepath.Join(path, registry.FileName) || l.Status != "unavailable" || l.Entries != nil {
 			t.Fatal(l)
 		}
 	}
 }
+
 func TestMemoryInspectionBoundRetainsEveryReference(t *testing.T) {
 	memorySupported(t)
 	dir := t.TempDir()
@@ -394,18 +384,18 @@ func TestMemoryInspectionBoundRetainsEveryReference(t *testing.T) {
 	var out bytes.Buffer
 	memorySetupSelected(env{stdout: &out}, t.TempDir(), nil, nil, configs, false, 100000, "explicit")
 	var r struct {
-		References []memoryReference `json:"references"`
+		Inventory *memorySetupInventoryView `json:"inventory"`
 	}
-	if json.Unmarshal(out.Bytes(), &r) != nil || len(r.References) != 13 {
+	if json.Unmarshal(out.Bytes(), &r) != nil || r.Inventory == nil || len(r.Inventory.Occurrences) != 13 {
 		t.Fatal(out.String())
 	}
-	for i, row := range r.References {
+	for i, row := range r.Inventory.Occurrences {
 		want := "explicit:" + fmt.Sprint(i) + ":" + memoryDigest(path)
-		if row.Ref != want {
+		if row.Ref != inventoryRef("explicit_config", want) {
 			t.Fatal(row)
 		}
 	}
-	if r.References[12].ConfigStatus != "unavailable" || !slices.Contains(r.References[12].Reasons, "inspection_bound") {
-		t.Fatal(r.References[12])
+	if r.Inventory.Occurrences[12].Status != "unprocessed" || !slices.Contains(r.Inventory.Occurrences[12].Reasons, "budget_unavailable") {
+		t.Fatal(r.Inventory.Occurrences[12])
 	}
 }

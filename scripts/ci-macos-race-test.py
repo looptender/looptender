@@ -37,6 +37,21 @@ def validate_strict_admission_selection(subsets, cmd_globs):
 
 
 class MacOSRaceTests(unittest.TestCase):
+    def test_memory_setup_selection_and_omission_control(self):
+        source = 'cmd/looptender/memory_setup_inventory_test.go'
+        names = set(macos_race.TEST_FUNC.findall((macos_race.ROOT / source).read_text()))
+        self.assertTrue(names, 'setup fixture inventory is empty')
+        self.assertTrue(all(name.startswith('TestMemoryInventorySetup') for name in names))
+        self.assertIn(source, macos_race.CMD_TEST_GLOBS)
+        self.assertLessEqual(names, set(macos_race.collect_tests(
+            macos_race.ROOT, macos_race.CMD_TEST_GLOBS)))
+        omitted = tuple(p for p in macos_race.CMD_TEST_GLOBS if p != source)
+        self.assertFalse(names & set(macos_race.collect_tests(macos_race.ROOT, omitted)))
+        # The existing native Windows storage step already selects these names.
+        workflow = (macos_race.ROOT / '.github/workflows/checks.yml').read_text()
+        self.assertIn('^(TestCapturedConfig|TestMemoryInventory)', workflow)
+
+
     def test_telegram_refresh_selection_and_omission_control(self):
         source = 'cmd/looptender/telegram_refresh_test.go'
         names = set(macos_race.TEST_FUNC.findall((macos_race.ROOT / source).read_text()))

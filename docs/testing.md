@@ -1209,3 +1209,33 @@ admission fixtures. Local macOS fixture execution, Windows/Linux compilation,
 native CI execution and installed/live acceptance are separate evidence; a
 workflow selection does not establish a successful native run. No live loop,
 provider, service, installation or universal filesystem deadline is certified.
+
+
+## Memory setup inventory adapter (unreleased)
+
+`TestMemoryInventorySetup*` in `memory_setup_inventory_test.go` exercises the v2
+command boundary with per-call captures and fictional ordinary files. Exact public
+collector equality checks ordered refs, null/zero membership, repeated references,
+runtime groups, mismatch/drift/acquisition states and coverage. Command fixtures
+check strict opt-in, original spelling, explicit standard selection, default
+reservations/cancellation, private allowlisting, resource independence, whole
+wrapper/private/newline bounds, sanitized errors and one short/error write attempt.
+The selected-source fixture uses the real collector; injected fixtures establish
+adapter behavior, not native filesystem admission. Existing named MI-R1 and
+setup/package availability fixtures remain separate controls.
+
+The macOS selector includes the exact new file, with a nonempty name inventory and
+omission regression. Every new test has the existing Windows `TestMemoryInventory`
+prefix. Ordinary strict acquisition fixtures explicitly skip unsupported Windows;
+pure rendering/request and unsupported-command fixtures remain selectable there.
+Report actual native execution, cross-compilation and skips separately. Neither
+selection nor a local pass establishes hosted or installed acceptance. Inspect and
+brief v1 compatibility is checked separately from setup v2. Guard-removal controls
+must fail on changed identity, weakened admission, lost acquisition state or
+output/write bounds; no full config/textfile or special-file suite is required.
+
+Review README, project-work and architecture alongside the command evidence.
+Canonical Python, embedded resources, normal config/supervision, inventory and
+loader policies remain unchanged. No source fixture establishes memory bindings,
+normal setup/upgrade adoption across all existing/new loops, actual consumption,
+periodic ownership or external schedule cutover. Those remain deployment gates.

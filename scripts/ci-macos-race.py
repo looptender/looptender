@@ -80,6 +80,7 @@ CMD_TEST_GLOBS = (
     'cmd/looptender/replace_build_security_test.go',
     'cmd/looptender/memory_inventory_test.go',
     'cmd/looptender/memory_inventory_admission_test.go',
+    'cmd/looptender/memory_setup_inventory_test.go',
 )
 
 TEST_FUNC = re.compile(r'^func ((?:Test|Example|Fuzz)\w*)\(', re.M)
