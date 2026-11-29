@@ -280,36 +280,36 @@ func TestPendingWakeWhenTheStartTimeCannotBeRead(t *testing.T) {
 // turn event or the interval, whichever comes first; an answered one never
 // holds.
 func TestWakeHoldAfterAWakeThatDidNotGetThrough(t *testing.T) {
-	dir := t.TempDir()
-	a := &Adapter{dir: dir}
+	f := newFixture(t)
+	dir := f.a.dir
+	a := f.a
 	at := time.Date(2026, 11, 24, 9, 0, 0, 0, time.UTC)
 	for _, outcome := range []string{"refused", "failed", "unknown"} {
 		if err := a.saveAsk(askRecord{StartedAt: at, Outcome: outcome, Code: "folder"}); err != nil {
 			t.Fatal(err)
 		}
-		held, got, code, until := WakeHold(dir, at.Add(10*time.Minute), time.Hour)
+		held, got, code, until := WakeHold(dir, config.Sessionpipe{Session: harness + ":" + session}, at.Add(10*time.Minute), time.Hour)
 		if !held || got != outcome || code != "folder" || !until.Equal(at.Add(time.Hour)) {
 			t.Fatalf("%s: held=%v %s %s %s", outcome, held, got, code, until)
 		}
-		if held, _, _, _ := WakeHold(dir, at.Add(time.Hour), time.Hour); held {
+		if held, _, _, _ := WakeHold(dir, config.Sessionpipe{Session: harness + ":" + session}, at.Add(time.Hour), time.Hour); held {
 			t.Fatalf("%s: held after the interval", outcome)
 		}
 	}
 	// The session's next turn ends the hold before the interval.
-	if err := a.save(readState{Version: readStateVersion, LastTurnAt: at.Add(5 * time.Minute)}); err != nil {
-		t.Fatal(err)
-	}
-	if held, _, _, _ := WakeHold(dir, at.Add(10*time.Minute), time.Hour); held {
+	f.append(line("turn.ended", 1, at.Add(5*time.Minute), map[string]any{"reason": "stop"}))
+	f.observe(at.Add(5 * time.Minute))
+	if held, _, _, _ := WakeHold(dir, config.Sessionpipe{Session: harness + ":" + session}, at.Add(10*time.Minute), time.Hour); held {
 		t.Fatal("held after the session's next turn")
 	}
 	// An answered wake, or none at all, holds nothing.
 	if err := a.saveAsk(askRecord{StartedAt: at, Outcome: "answered"}); err != nil {
 		t.Fatal(err)
 	}
-	if held, _, _, _ := WakeHold(dir, at.Add(time.Minute), time.Hour); held {
+	if held, _, _, _ := WakeHold(dir, config.Sessionpipe{Session: harness + ":" + session}, at.Add(time.Minute), time.Hour); held {
 		t.Fatal("an answered wake holds the next")
 	}
-	if held, _, _, _ := WakeHold(t.TempDir(), at, time.Hour); held {
+	if held, _, _, _ := WakeHold(t.TempDir(), config.Sessionpipe{}, at, time.Hour); held {
 		t.Fatal("no record holds")
 	}
 }
@@ -332,7 +332,7 @@ func TestWakeHoldIgnoresAWakeRecordedInTheFuture(t *testing.T) {
 	if err := a.saveAsk(askRecord{StartedAt: now.Add(3 * time.Hour), Outcome: "refused", Code: "folder"}); err != nil {
 		t.Fatal(err)
 	}
-	if held, _, _, _ := WakeHold(dir, now, time.Hour); held {
+	if held, _, _, _ := WakeHold(dir, config.Sessionpipe{Session: harness + ":" + session}, now, time.Hour); held {
 		t.Fatal("a wake recorded in the future holds the next")
 	}
 }
@@ -351,7 +351,7 @@ func TestSendContextCancelledStillRecordsOutcome(t *testing.T) {
 	if rec.Outcome != "refused" || rec.Code != "no_daemon" {
 		t.Fatalf("after ctx cancel: %+v, want refused/no_daemon", rec)
 	}
-	if held, _, code, _ := WakeHold(w.a.dir, rec.StartedAt.Add(5*time.Minute), time.Hour); !held || code != "no_daemon" {
+	if held, _, code, _ := WakeHold(w.a.dir, config.Sessionpipe{}, rec.StartedAt.Add(5*time.Minute), time.Hour); !held || code != "no_daemon" {
 		t.Fatalf("WakeHold after late refusal: held=%v code=%q", held, code)
 	}
 }

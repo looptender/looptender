@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/config"
 )
 
@@ -240,27 +241,27 @@ func TestSessionpipeOutstandingWakeShows(t *testing.T) {
 	}
 	now := time.Now()
 	write(now.Add(-2*time.Hour), "delivering")
-	pw := pendingSessionpipeWake(stateDir, "primary", now, time.Hour)
+	pw := pendingSessionpipeWake(stateDir, "primary", config.Sessionpipe{}, now, time.Hour)
 	if pw == nil || pw.ForSeconds < 7000 || !strings.Contains(pw.Text, "has been running since") {
 		t.Fatalf("pending wake: %+v", pw)
 	}
 	var r doctorReport
-	doctorSessionpipeWake(&r, "agent.primary.wake", stateDir, now, time.Hour)
+	doctorSessionpipeWake(&r, "agent.primary.wake", stateDir, config.Sessionpipe{}, now, time.Hour)
 	if r.Checks[0].Status != "warning" || !strings.Contains(r.Checks[0].Message, "2h0m0s") {
 		t.Fatalf("doctor: %+v", r.Checks)
 	}
 	write(now.Add(-time.Minute), "delivering")
 	r = doctorReport{}
-	doctorSessionpipeWake(&r, "agent.primary.wake", stateDir, now, time.Hour)
+	doctorSessionpipeWake(&r, "agent.primary.wake", stateDir, config.Sessionpipe{}, now, time.Hour)
 	if r.Checks[0].Status != "ok" || !strings.Contains(r.Checks[0].Message, "being answered") {
 		t.Fatalf("a short wake: %+v", r.Checks)
 	}
 	write(now.Add(-time.Minute), "answered")
-	if pendingSessionpipeWake(stateDir, "primary", now, time.Hour) != nil {
+	if pendingSessionpipeWake(stateDir, "primary", config.Sessionpipe{}, now, time.Hour) != nil {
 		t.Fatal("an answered wake shows as pending")
 	}
 	write(now.Add(-25*time.Hour), "delivering")
-	if pendingSessionpipeWake(stateDir, "primary", now, time.Hour) != nil {
+	if pendingSessionpipeWake(stateDir, "primary", config.Sessionpipe{}, now, time.Hour) != nil {
 		t.Fatal("a wake over a day old holds the next one back")
 	}
 }
@@ -278,16 +279,16 @@ func TestSessionpipeHeldWakeShows(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(target, "sessionpipe-ask.json"), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	pw := pendingSessionpipeWake(stateDir, "primary", now, time.Hour)
+	pw := pendingSessionpipeWake(stateDir, "primary", config.Sessionpipe{}, now, time.Hour)
 	if pw == nil || !pw.Held || pw.Code != "ask_off" || !strings.Contains(pw.Text, "last wake refused: ask_off, next attempt after ") {
 		t.Fatalf("held wake: %+v", pw)
 	}
 	var r doctorReport
-	doctorSessionpipeWake(&r, "agent.primary.wake", stateDir, now, time.Hour)
+	doctorSessionpipeWake(&r, "agent.primary.wake", stateDir, config.Sessionpipe{}, now, time.Hour)
 	if r.Checks[0].Status != "warning" || !strings.Contains(r.Checks[0].Message, "The next wake is held: last wake refused: ask_off") || !strings.Contains(r.Checks[0].Fix, "sessionpipe ask on") {
 		t.Fatalf("doctor: %+v", r.Checks)
 	}
-	if pendingSessionpipeWake(stateDir, "primary", now.Add(time.Hour), time.Hour) != nil {
+	if pendingSessionpipeWake(stateDir, "primary", config.Sessionpipe{}, now.Add(time.Hour), time.Hour) != nil {
 		t.Fatal("still held after the interval")
 	}
 }
@@ -319,6 +320,103 @@ func TestDoctorSessionpipePoolStatus(t *testing.T) {
 				if strings.Contains(r.Checks[0].Message+r.Checks[0].Fix, secret) {
 					t.Fatalf("pool check leaked %q: %+v", secret, r.Checks[0])
 				}
+			}
+		})
+	}
+}
+
+func TestSessionpipeWakeHoldRuntimeDisplayParity(t *testing.T) {
+	for _, name := range []string{"valid", "foreign-session", "foreign-harness", "missing", "legacy2", "legacy3", "invalid", "stale", "backlog", "uncertain"} {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := config.Load(registryConfig(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(cfg.Loop.StateDir, "targets", "primary")
+			events := filepath.Join(t.TempDir(), "events.jsonl")
+			now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+			target := config.Sessionpipe{Session: "claude-code:fictional-parity", EventsFile: events, Send: config.SessionpipeSendWakeOnly}
+			event := map[string]any{"protocol": 1, "tier": 0, "type": "turn.ended", "time": now.Add(-time.Minute).Format(time.RFC3339Nano), "harness": map[string]any{"name": "claude-code"}, "session": map[string]any{"id": "fictional-parity", "seq": 1}, "data": map[string]any{"reason": "stop"}}
+			b, _ := json.Marshal(event)
+			if err := os.WriteFile(events, append(b, '\n'), 0600); err != nil {
+				t.Fatal(err)
+			}
+			reader := sessionpipe.New(target, dir)
+			reader.CheckAt(now)
+			if _, err := reader.Observe(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			askPath := filepath.Join(dir, "sessionpipe-ask.json")
+			b, _ = json.Marshal(map[string]any{"startedAt": now.Add(-2 * time.Minute), "outcome": "refused", "code": "ask_off"})
+			if err := os.WriteFile(askPath, b, 0600); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, sessionpipe.ReadStateFile)
+			b, err = os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var saved map[string]any
+			if err := json.Unmarshal(b, &saved); err != nil {
+				t.Fatal(err)
+			}
+			switch name {
+			case "foreign-session":
+				target.Session = "claude-code:another-example"
+			case "foreign-harness":
+				target.Session = "codex:fictional-parity"
+			case "legacy2":
+				saved["version"] = 2
+				delete(saved, "binding")
+			case "legacy3":
+				saved["version"] = 3
+				delete(saved, "binding")
+			case "stale":
+				saved["lastAt"] = now.Add(-24 * time.Hour)
+			case "backlog":
+				saved["size"] = saved["size"].(float64) + 1
+			case "uncertain":
+				saved["attentionOverflow"] = true
+			}
+			b, _ = json.Marshal(saved)
+			if name == "invalid" {
+				b = []byte("{")
+			}
+			if err := os.WriteFile(path, b, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if name == "missing" {
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before, _ := os.ReadFile(path)
+			askBefore, _ := os.ReadFile(askPath)
+			cfg.Loop.Agent = config.Agent{Adapter: config.SessionpipeAdapter, Sessionpipe: &target}
+			cfg.Loop.Adapter = config.SessionpipeAdapter
+			cfg.Loop.Progress.MinWakeInterval.Duration = time.Hour
+			// Read-record helpers do not reobserve or touch this input.
+			if err := os.Remove(events); err != nil {
+				t.Fatal(err)
+			}
+			for _, at := range []time.Time{now, now.Add(58 * time.Minute)} {
+				want := name != "valid" && at.Equal(now)
+				held, _, _, _ := sessionpipe.WakeHold(dir, target, at, time.Hour)
+				pw := pendingSessionpipeWake(cfg.Loop.StateDir, "primary", target, at, time.Hour)
+				var report doctorReport
+				doctorSessionpipeWake(&report, "agent.primary.wake", cfg.Loop.StateDir, target, at, time.Hour)
+				status, err := readStatus(t.Context(), cfg, at, time.Minute, func(context.Context, string, string, bool) daemonStatus { return daemonStatus{State: "skipped"} })
+				if err != nil {
+					t.Fatal(err)
+				}
+				if held != want || (pw != nil) != want || (status.SessionpipeWake != nil) != want || (report.Checks[0].Status == "warning") != want {
+					t.Fatalf("parity at %s want held=%v runtime=%v helper=%+v status=%+v doctor=%+v", at, want, held, pw, status.SessionpipeWake, report.Checks)
+				}
+			}
+			after, _ := os.ReadFile(path)
+			askAfter, _ := os.ReadFile(askPath)
+			if !bytes.Equal(before, after) || !bytes.Equal(askBefore, askAfter) {
+				t.Fatal("projection mutated records")
 			}
 		})
 	}

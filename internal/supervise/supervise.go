@@ -1206,7 +1206,7 @@ func (t *tick) run() error {
 		d = t.decide("network_down", in)
 	}
 	d = t.gateHostSession(obs, in, d)
-	d = t.gateObservedWake(d)
+	d = t.gateObservedWake(d, agent)
 	if t.st.SkipHandoffOnce && !t.opts.DryRun {
 		t.st.SkipHandoffOnce = false
 		if d.Action == decide.Handoff || d.Action == decide.SwitchBack {

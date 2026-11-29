@@ -345,11 +345,11 @@ type sessionpipeWakeStatus struct {
 
 // pendingSessionpipeWake reads the target's wake record; nil when no wake is
 // running.
-func pendingSessionpipeWake(stateDir, target string, now time.Time, interval time.Duration) *sessionpipeWakeStatus {
+func pendingSessionpipeWake(stateDir, target string, configured config.Sessionpipe, now time.Time, interval time.Duration) *sessionpipeWakeStatus {
 	dir := filepath.Join(stateDir, "targets", target)
 	since, pending := sessionpipe.PendingWake(dir, now)
 	if !pending {
-		if held, outcome, code, until := sessionpipe.WakeHold(dir, now, interval); held {
+		if held, outcome, code, until := sessionpipe.WakeHold(dir, configured, now, interval); held {
 			return &sessionpipeWakeStatus{Held: true, Outcome: outcome, Code: code, Until: &until,
 				Text: supervise.WakeHoldReason(outcome, code, until) + "; nothing is sent until then"}
 		}
@@ -362,8 +362,8 @@ func pendingSessionpipeWake(stateDir, target string, now time.Time, interval tim
 
 // doctorSessionpipeWake reports an outstanding wake: a warning once it has
 // run for an hour, since every later wake waits for it.
-func doctorSessionpipeWake(r *doctorReport, id, stateDir string, now time.Time, interval time.Duration) {
-	pw := pendingSessionpipeWake(stateDir, state.Primary, now, interval)
+func doctorSessionpipeWake(r *doctorReport, id, stateDir string, configured config.Sessionpipe, now time.Time, interval time.Duration) {
+	pw := pendingSessionpipeWake(stateDir, state.Primary, configured, now, interval)
 	switch {
 	case pw == nil:
 		r.add(id, "ok", "No wake is outstanding.", "")
