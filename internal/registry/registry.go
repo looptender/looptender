@@ -98,6 +98,15 @@ func Load(dir string) (File, error) {
 	if err != nil || len(b) > maxBytes {
 		return File{}, ErrInvalid
 	}
+	return Parse(b)
+}
+
+// Parse validates one captured registry document without acquiring any files.
+// It preserves Load's schema policy, including its existing JSON key semantics.
+func Parse(b []byte) (File, error) {
+	if len(b) > maxBytes {
+		return File{}, ErrInvalid
+	}
 	var result File
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
