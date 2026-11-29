@@ -3,7 +3,10 @@
 This is an agent-operated path for an **existing owner instruction authorizing
 bounded delegation**. It is not a supervisor scheduler. The packaged keepgoing
 skill consumes `scripts/coordinator.py`; no tick, plugin backend, timer or daemon
-invokes it. Python 3 and Unix private-file locks are required. If unavailable,
+invokes it. Python 3.9+ and Unix private-file locks are required. Keep the generated
+`_continuity.py` and `continuity-core.zip` beside the scripts; shared validation
+and file readers come from the canonical Looptender continuity core, while BB
+commands and delegation remain in this adapter. If unavailable,
 report the concrete tooling gap and continue other authorized work; do not
 install an interpreter, change hosts or bypass a refused read.
 

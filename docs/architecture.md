@@ -34,6 +34,7 @@ A manually created successor with separate loop state has no inferred relationsh
 ## Packages
 
 ```
+tools/continuity/core        canonical Python WORK/checkpoint/coverage validation and bounded filesystem reads; source-only, outside BB
 cmd/looptender               CLI: start, service, tick, daemon, status, context, timeline, goal, assignment, registry, client status/pause/stop/prepare-resume/resume/review/apply, dock, panel, telegram, transfer, control, fallbacks, report, adapter check, pr-backlog, pr-ready, ci-wait, net-retry
 internal/legacyretire       explicit manual legacy retirement: private attempt journal, application guards and Darwin native observer; no replacement launch
 internal/config             a loop's configuration file (looptender.yaml, or keepgoing.yaml) and fallbacks.yaml: loading, defaults, validation
@@ -82,6 +83,26 @@ internal/router/loopcert    the front's loopback certificate: a self-signed leaf
 internal/router/pointer     the settings that send a session to the front, as text edits of a settings file: point, un-point by rewriting (the secret taken out and rotated), remove with the original bytes restored; nothing calls it yet
 internal/router/standin     test-only stand-in for a provider's API that records header names and the shape of a credential, never a value
 ```
+
+## Source-only project continuity
+
+`tools/continuity/core` owns the existing WORK, checkpoint and coverage schemas.
+Pure validation and JSON hashing live in `validation.py`; bounded private/source
+reads live in `files.py`. The WORK/coverage modules retain their existing pure
+projections and explicit file operations. `tools/continuity/inspect_work.py`
+exposes only the manual read-only check, requiring Python 3.9+ on macOS/Linux.
+It runs without BB, and is not called by a tick or daemon. Supplied captures are
+not live authenticated evidence; unknowns, source bounds, version-1 checkpoint
+validation and existing check exit semantics are unchanged.
+
+The optional BB skill scripts are compatibility entrypoints into a deterministic,
+digest-checked archive of these canonical modules. The host inspector embeds the
+same archive. The generator checks source/output drift; missing or damaged skill
+packaging refuses rather than falling back to another implementation. Explicit
+BB commands and delegation journal code remain in the plugin adapter and import
+only the shared primitives; the continuity core imports neither adapter. There
+is no second work ledger, scheduler, capture producer or automatic semantic edit.
+See [project work continuity](project-work.md) for command and packaging limits.
 
 ## A tick, end to end
 
