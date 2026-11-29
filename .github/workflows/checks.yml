@@ -234,7 +234,7 @@ jobs:
         run: python scripts/ci-go-test-ran.py go test -race -v ./internal/config ./cmd/looptender -run '^(TestCapturedConfig|TestMemoryInventory)' -count=1 -timeout=2m
       - name: Verify goal-aware setup on Windows
         if: steps.scope.outputs.scope != 'docs'
-        run: python scripts/ci-go-test-ran.py go test -v ./cmd/looptender -run '^TestInitGoal' -count=1
+        run: python scripts/ci-go-test-ran.py go test -v ./cmd/looptender -run '^(TestInitGoal|TestInitMemoryCreate(Admission|DefaultMissingReport|PlatformRefusal)$)' -count=1
       - name: Verify Cursor guided setup on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -v ./cmd/looptender -run '^(TestInitCursor|TestDoctorCursor)' -count=1

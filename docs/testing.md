@@ -1251,3 +1251,25 @@ Canonical Python, embedded resources, normal config/supervision, inventory and
 loader policies remain unchanged. No source fixture establishes memory bindings,
 normal setup/upgrade adoption across all existing/new loops, actual consumption,
 periodic ownership or external schedule cutover. Those remain deployment gates.
+
+
+## New-setup memory publication fixtures
+
+`TestInitMemoryCreate*` exercises fictional normal init preview/creation for all
+six adapters, additive report shapes, real task/goal/policy/fallback output,
+supplied-option refusal, stable ancestor links, bounded identity/membership,
+acquired-descriptor substitution, and close/release/cleanup failures. It uses
+private ordinary temporary files and nonexistent provider executables. The
+focused `TestCreationScope*`, `TestLockCreated*`, `TestPolicyCreate*`, and
+`TestGoalCreate*` cases exercise the actual opt-in inner publication helpers and
+unchanged default goal revision, policy replacement and lock opening.
+
+Linux's existing package discovery includes these tests. Ready macOS selects
+the exact command/prompt/control files plus its existing snapshot/lock package
+selection; draft macOS skipping is unchanged. Windows selects admission/default
+and unsupported-platform command cases; supported private-creation cases are
+not native Windows acceptance. Named selector fixtures require nonempty exact
+inventories and fail when each new subset is omitted. Local platform execution,
+cross-compilation and hosted checks must be reported separately. No fixture
+establishes installed adoption, hostile-file-system safety, all-loop upgrade or
+recurring housekeeping deployment.

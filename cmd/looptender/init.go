@@ -28,17 +28,20 @@ import (
 )
 
 type initOptions struct {
-	noProgressTimeout                              time.Duration
-	maxSends                                       int64
-	name, project, directory, task, taskFile       string
-	displayName                                    string // --display-name: the line of work's name every list shows
-	succeeds                                       string // --succeeds: the configuration of the loop this one continues
-	deadline                                       string
-	agent, thread, provider, account, group, model string
-	routes                                         string          // standard or own; "" is own
-	accountID                                      string          // --account: a catalog entry the person names for the first route
-	accountEntry                                   *accounts.Entry // the entry named or picked; nil for none
-	fallbacks                                      []initFallback
+	memoryWork, memoryID, memoryPrevious, memoryOriginal string
+	memory                                               *config.Memory
+	creation                                             *initCreation
+	noProgressTimeout                                    time.Duration
+	maxSends                                             int64
+	name, project, directory, task, taskFile             string
+	displayName                                          string // --display-name: the line of work's name every list shows
+	succeeds                                             string // --succeeds: the configuration of the loop this one continues
+	deadline                                             string
+	agent, thread, provider, account, group, model       string
+	routes                                               string          // standard or own; "" is own
+	accountID                                            string          // --account: a catalog entry the person names for the first route
+	accountEntry                                         *accounts.Entry // the entry named or picked; nil for none
+	fallbacks                                            []initFallback
 	// newThread is the takeover fallback asked for (Provider "none" when
 	// declined); offer is a usable provider found when none was asked for.
 	newThread newThreadChoice
@@ -71,6 +74,9 @@ func setupLoop(e env, args []string, input io.Reader, lookPath func(string) (str
 	fs.StringVar(&o.succeeds, "succeeds", "", "the configuration of the loop this one continues: it is archived after this loop's first completed check, and this loop takes its display name")
 	fs.StringVar(&o.displayName, "display-name", "", "the name every list shows for this line of work (default: the BB thread's title at the first check, else --name); never a provider or model")
 	fs.StringVar(&o.directory, "directory", "", "new private setup directory outside any checkout")
+	fs.StringVar(&o.memoryWork, "memory-work", "", "absolute WORK resource reference; setup does not read or create it")
+	fs.StringVar(&o.memoryID, "memory-work-id", "", "declared WORK identity for later manual inspection")
+	fs.StringVar(&o.memoryPrevious, "memory-previous", "", "optional absolute checkpoint reference")
 	fs.StringVar(&o.task, "task", "", "task text (use --task-file to keep it out of shell history)")
 	fs.BoolVar(&o.withGoal, "with-goal", false, "record a goal referencing the private task snapshot and share its current revision in future prompts")
 	fs.StringVar(&o.taskFile, "task-file", "", "import task text once; - reads up to 1 MiB from stdin with --non-interactive")
@@ -126,6 +132,10 @@ func setupLoop(e env, args []string, input io.Reader, lookPath func(string) (str
 	}
 	visited := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	if err := initMemoryAdmission(&o, visited, runtime.GOOS); err != nil {
+		e.errf("init: %v", err)
+		return exitUsage
+	}
 	if o.agent == config.SessionpipeAdapter {
 		return setupSessionpipe(e, o, spSession, spEventsFile, input, visited, asJSON)
 	}
@@ -134,6 +144,9 @@ func setupLoop(e env, args []string, input io.Reader, lookPath func(string) (str
 		return exitUsage
 	}
 	if err := collectInit(e, &o, input, lookPath, visited); err != nil {
+		if o.memory != nil {
+			err = snapshot.ErrCreation
+		}
 		e.errf("init: %v", err)
 		return exitUsage
 	}
@@ -181,12 +194,14 @@ func setupLoop(e env, args []string, input io.Reader, lookPath func(string) (str
 			return exitFailed
 		}
 		if !o.dryRun {
-			if goal, err = writeInit(o.directory, files, setupGoalSpec(o)); err != nil {
+			if goal, err = writeSelectedInit(o, files, setupGoalSpec(o)); err != nil {
 				e.errf("init: %v", err)
 				return exitFailed
 			}
 			// stdout carries the one JSON object.
-			initRecordNames(e, o, filepath.Join(o.directory, config.FileName), e.stderr)
+			if o.memory == nil {
+				initRecordNames(e, o, filepath.Join(o.directory, config.FileName), e.stderr)
+			}
 		}
 		return printInitJSON(e, o, cfg, goal)
 	}
@@ -232,7 +247,12 @@ func setupLoop(e env, args []string, input io.Reader, lookPath func(string) (str
 	if o.offer != nil {
 		fmt.Fprintf(e.stdout, "Takeover: not set up. %s is usable for a new conversation that would take over on a usage limit; add --new-thread-provider %s --new-thread-model %s to set it up, or --new-thread-provider none to say no.\n", o.offer.Provider, o.offer.Provider, o.offer.Model)
 	}
-	fmt.Fprintln(e.stdout, "Setup leaves supervision disabled. No agents, probes, logins, or schedulers are started. Existing provider permissions are inherited; account identity and access have not been verified.")
+	if o.memory == nil {
+		fmt.Fprintln(e.stdout, "Setup leaves supervision disabled. No agents, probes, logins, or schedulers are started. Existing provider permissions are inherited; account identity and access have not been verified.")
+	} else {
+		fmt.Fprintln(e.stdout, "This invocation does not enable or start supervision. Existing provider permissions are inherited; account identity and access have not been verified.")
+	}
+	printInitMemory(e.stdout, o)
 	if o.dryRun {
 		fmt.Fprintln(e.stdout, "Dry run: no files written.")
 		return exitOK
@@ -241,12 +261,14 @@ func setupLoop(e env, args []string, input io.Reader, lookPath func(string) (str
 		e.errf("init: %v", err)
 		return exitFailed
 	}
-	if goal, err = writeInit(o.directory, files, setupGoalSpec(o)); err != nil {
+	if goal, err = writeSelectedInit(o, files, setupGoalSpec(o)); err != nil {
 		e.errf("init: %v", err)
 		return exitFailed
 	}
 	cfgPath := filepath.Join(o.directory, config.FileName)
-	initRecordNames(e, o, cfgPath, e.stdout)
+	if o.memory == nil {
+		initRecordNames(e, o, cfgPath, e.stdout)
+	}
 	if goal != nil {
 		printGoal(e, goal.Summary(), false)
 	}
@@ -521,7 +543,12 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 }
 
 func planInit(o *initOptions, lookPath func(string) (string, error)) (map[string][]byte, *config.Config, error) {
-	fail := func(err error) (map[string][]byte, *config.Config, error) { return nil, nil, err }
+	fail := func(err error) (map[string][]byte, *config.Config, error) {
+		if o.memory != nil {
+			return nil, nil, snapshot.ErrCreation
+		}
+		return nil, nil, err
+	}
 	var err error
 	if o.agent == "cursor" && len(o.fallbacks) > 0 {
 		return fail(errors.New("cursor does not support --fallback; configure a primary-only loop"))
@@ -565,7 +592,12 @@ func planInit(o *initOptions, lookPath func(string) (string, error)) (map[string
 			return fail(err)
 		}
 	}
-	o.directory, err = canonicalFuturePath(o.directory)
+	if o.memory != nil {
+		o.memoryOriginal = o.directory
+		o.directory, _, _, err = initCreationPath(o.directory)
+	} else {
+		o.directory, err = canonicalFuturePath(o.directory)
+	}
 	if err != nil {
 		return fail(err)
 	}
@@ -738,6 +770,9 @@ func planInit(o *initOptions, lookPath func(string) (string, error)) (map[string
 		}
 		loop["prompt_goal"] = true
 	}
+	if o.memory != nil {
+		loop["memory"] = o.memory
+	}
 	b, err := yaml.Marshal(map[string]any{"version": 1, "loop": loop})
 	if err != nil {
 		return fail(err)
@@ -761,6 +796,9 @@ func planInit(o *initOptions, lookPath func(string) (string, error)) (map[string
 	}
 	if err := prompt.ValidatePolicyOutput(files["prompt.md"]); err != nil {
 		return fail(fmt.Errorf("generated prompt refused (%s); no setup written", config.PromptFileProblem(err)))
+	}
+	if err := initMemoryPlan(o, files); err != nil {
+		return fail(err)
 	}
 	return files, cfg, nil
 }
@@ -933,6 +971,9 @@ func pathWithin(parent, child string) bool {
 // Reserve a new directory exclusively. Never overwrite even an empty existing
 // setup, and never change permissions on existing directories.
 func writeInit(dir string, files map[string][]byte, spec *control.GoalSpec) (*control.Goal, error) {
+	return writeInitWithCreation(dir, files, spec, nil)
+}
+func writeInitDefault(dir string, files map[string][]byte, spec *control.GoalSpec) (*control.Goal, error) {
 	if b, ok := files["prompt.md"]; ok {
 		if err := prompt.ValidatePolicyOutput(b); err != nil {
 			return nil, fmt.Errorf("generated prompt refused (%s); no setup written", config.PromptFileProblem(err))

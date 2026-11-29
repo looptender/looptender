@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/looptender/looptender/internal/config"
@@ -44,19 +45,20 @@ func sessionpipeLoopName(session string) string {
 
 // initSessionpipeReport is init --json for an observed sessionpipe target.
 type initSessionpipeReport struct {
-	SchemaVersion int      `json:"schemaVersion"`
-	Version       string   `json:"version"`
-	Outcome       string   `json:"outcome"` // created or dry_run
-	Loop          string   `json:"loop"`
-	Adapter       string   `json:"adapter"`
-	Observed      bool     `json:"observed"`
-	Session       string   `json:"session"`
-	EventsFile    string   `json:"eventsFile"`
-	ConfigPath    string   `json:"configPath"`
-	StateDir      string   `json:"stateDir"`
-	SinkCommand   string   `json:"sinkCommand"`
-	Next          []string `json:"next"`
-	Limitations   []string `json:"limitations"`
+	Memory        initMemoryReport `json:"memory"`
+	SchemaVersion int              `json:"schemaVersion"`
+	Version       string           `json:"version"`
+	Outcome       string           `json:"outcome"` // created or dry_run
+	Loop          string           `json:"loop"`
+	Adapter       string           `json:"adapter"`
+	Observed      bool             `json:"observed"`
+	Session       string           `json:"session"`
+	EventsFile    string           `json:"eventsFile"`
+	ConfigPath    string           `json:"configPath"`
+	StateDir      string           `json:"stateDir"`
+	SinkCommand   string           `json:"sinkCommand"`
+	Next          []string         `json:"next"`
+	Limitations   []string         `json:"limitations"`
 }
 
 // setupSessionpipe sets up a loop on an observed sessionpipe session. It has
@@ -65,6 +67,10 @@ type initSessionpipeReport struct {
 // It runs no sessionpipe command and changes nothing in sessionpipe.
 func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io.Reader, visited map[string]bool, asJSON bool) int {
 	fail := func(format string, args ...any) int {
+		if o.memory != nil {
+			e.errf("init: memory setup inputs unavailable")
+			return exitUsage
+		}
 		e.errf("init: "+format, args...)
 		return exitUsage
 	}
@@ -116,7 +122,13 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 			return fail("%v", err)
 		}
 	}
-	if o.directory, err = canonicalFuturePath(o.directory); err != nil {
+	if o.memory != nil {
+		o.memoryOriginal = o.directory
+		o.directory, _, _, err = initCreationPath(o.directory)
+	} else {
+		o.directory, err = canonicalFuturePath(o.directory)
+	}
+	if err != nil {
 		return fail("%v", err)
 	}
 	if _, err := os.Lstat(o.directory); !errors.Is(err, os.ErrNotExist) {
@@ -143,6 +155,9 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 	}
 	loop := map[string]any{"name": o.name, "state_dir": filepath.Join(o.directory, "state"), "adapter": config.SessionpipeAdapter,
 		"sessionpipe": map[string]any{"session": session, "events_file": eventsFile}}
+	if o.memory != nil {
+		loop["memory"] = o.memory
+	}
 	b, err := yaml.Marshal(map[string]any{"version": 1, "loop": loop})
 	if err != nil {
 		return fail("%v", err)
@@ -155,21 +170,29 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 	sink := sessionpipeSinkLine(eventsFile)
 	doctorCmd := initCommandPrefix() + " doctor -c " + commandQuote(cfgPath)
 	startCmd := initCommandPrefix() + " start --foreground -c " + commandQuote(cfgPath)
+	files := map[string][]byte{config.FileName: b}
+	if err := initMemoryPlan(&o, files); err != nil {
+		e.errf("init: %v", err)
+		return exitFailed
+	}
 	if !o.dryRun {
 		if err := e.ctx.Err(); err != nil {
 			e.errf("init: %v", err)
 			return exitFailed
 		}
-		if _, err := writeInit(o.directory, map[string][]byte{config.FileName: b}, nil); err != nil {
+		if _, err := writeSelectedInit(o, files, nil); err != nil {
 			e.errf("init: %v", err)
 			return exitFailed
 		}
 	}
 	if asJSON {
-		r := initSessionpipeReport{SchemaVersion: 1, Version: version, Outcome: "created", Loop: o.name, Adapter: config.SessionpipeAdapter, Observed: true,
+		r := initSessionpipeReport{Memory: memoryInitReport(o, runtime.GOOS), SchemaVersion: 1, Version: version, Outcome: "created", Loop: o.name, Adapter: config.SessionpipeAdapter, Observed: true,
 			Session: session, EventsFile: eventsFile, ConfigPath: cfgPath, StateDir: cfg.Loop.StateDir, SinkCommand: sink,
 			Next:        []string{sink, doctorCmd, startCmd},
 			Limitations: []string{sessionpipeObservedNotice, "Setup runs no sessionpipe command and changes nothing in sessionpipe; the sink is yours to add.", "Error classes and usage limits are not read: sessionpipe sends them only above tier 0."}}
+		if o.memory != nil {
+			r.Limitations = append(r.Limitations, initMemoryPeriodicNotice)
+		}
 		if o.dryRun {
 			r.Outcome = "dry_run"
 		}
@@ -182,6 +205,7 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 	}
 	fmt.Fprintf(e.stdout, "Loop: %s\nTarget: %s\nEvents file: %s\nConfiguration: %s\nState: %s\n", o.name, cfg.Loop.Agent.Describe(), eventsFile, cfgPath, cfg.Loop.StateDir)
 	fmt.Fprintln(e.stdout, sessionpipeObservedNotice)
+	printInitMemory(e.stdout, o)
 	if o.dryRun {
 		fmt.Fprintln(e.stdout, "Dry run: no files written.")
 		return exitOK

@@ -61,9 +61,10 @@ func readInitTask(ctx context.Context, input io.Reader) (string, error) {
 // account-directory paths, and raw configuration never enter this report.
 // Next commands are argv arrays, not shell strings, and are never executed here.
 type initReport struct {
-	SchemaVersion int    `json:"schemaVersion"`
-	Version       string `json:"version"`
-	Outcome       string `json:"outcome"` // preview or created
+	Memory        initMemoryReport `json:"memory"`
+	SchemaVersion int              `json:"schemaVersion"`
+	Version       string           `json:"version"`
+	Outcome       string           `json:"outcome"` // preview or created
 	// StartJSON says this build's start accepts --background --json, which
 	// reports a refusal as a code and the other loop's name.
 	StartJSON   bool            `json:"startJson"`
@@ -159,6 +160,7 @@ func initTargetOf(a config.Agent) initTarget {
 func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal) int {
 	cfgPath := filepath.Join(o.directory, config.FileName)
 	r := initReport{
+		Memory:        memoryInitReport(o, runtime.GOOS),
 		SchemaVersion: 1, Version: version, Outcome: "created", StartJSON: true, Loop: o.name,
 		Project: o.project, ConfigPath: cfgPath, StateDir: cfg.Loop.StateDir,
 		PromptPath: filepath.Join(o.directory, "prompt.md"), TaskSource: "inline", TaskBinding: "snapshot",
@@ -177,6 +179,12 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 			"Existing provider permissions are inherited; setup does not change models or logins on BB threads.",
 			"Review the task, target, and configuration before explicitly starting supervision. Other timers are not detected or changed.",
 		},
+	}
+	if o.memory != nil {
+		r.Limitations[1] = "This invocation does not enable or start supervision; current destination state is not a continuing guarantee."
+	}
+	if o.memory != nil {
+		r.Limitations = append(r.Limitations, initMemoryPeriodicNotice)
 	}
 	if o.agent == "cursor" {
 		r.Limitations = append(r.Limitations, initCursorNotice)

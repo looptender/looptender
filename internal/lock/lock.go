@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 // ErrHeld means another process holds the lock.
@@ -139,6 +141,34 @@ func HoldFile(path string) (*Lock, error) {
 	if err := lockFile(f); err != nil {
 		f.Close()
 		return nil, err
+	}
+	return &Lock{f: f}, nil
+}
+
+// AcquireNamedCreated is only for a recorded, newly created setup directory.
+// It never creates parents or opens an appeared lock. Ordinary APIs are unchanged.
+func AcquireNamedCreated(stateDir, name string, g snapshot.CreationGuard) (*Lock, error) {
+	return acquireNamedCreated(stateDir, name, g, lockFile, (*os.File).Close)
+}
+func acquireNamedCreated(stateDir, name string, g snapshot.CreationGuard, try func(*os.File) error, closeFile func(*os.File) error) (*Lock, error) {
+	if g == nil || (name != Tick && name != Control) {
+		return nil, snapshot.ErrCreation
+	}
+	f, err := snapshot.CreateFileScoped(filepath.Join(stateDir, name+".lock"), os.O_RDWR, g)
+	if err != nil {
+		return nil, snapshot.ErrCreation
+	}
+	if g.Check(snapshot.BeforeValidate, stateDir, f.Name()) != nil {
+		if closeFile(f) != nil {
+			g.RetainUnknown(f.Name())
+		}
+		return nil, snapshot.ErrCreation
+	}
+	if err := try(f); err != nil {
+		if closeFile(f) != nil {
+			g.RetainUnknown(f.Name())
+		}
+		return nil, snapshot.ErrCreation
 	}
 	return &Lock{f: f}, nil
 }

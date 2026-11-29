@@ -53,6 +53,8 @@ PLATFORM_PACKAGES = (
 # Larger internal/ packages that contain platform-specific *_darwin*_test.go or
 # *_unix*_test.go files alongside large portable suites; run their unix/darwin tests.
 UNIX_TEST_GLOBS = {
+    './internal/prompt': ('internal/prompt/policy_create_test.go',),
+    './internal/control': ('internal/control/goal_create_test.go',),
     './internal/adapter/runner': ('internal/adapter/runner/*_darwin*_test.go', 'internal/adapter/runner/*_unix*_test.go'),
     './internal/adapter/bb': ('internal/adapter/bb/*_darwin*_test.go', 'internal/adapter/bb/*_unix*_test.go'),
     './internal/config': ('internal/config/*_darwin*_test.go', 'internal/config/*_unix*_test.go',
@@ -68,6 +70,7 @@ UNIX_TEST_GLOBS = {
 
 # cmd/looptender test files exercising macOS launchd/service/daemon/socket/freeze/darwin behavior.
 CMD_TEST_GLOBS = (
+    'cmd/looptender/init_memory_create_test.go',
     'cmd/looptender/telegram_refresh_test.go',
     'cmd/looptender/*_darwin*_test.go',
     'cmd/looptender/*_unix*_test.go',

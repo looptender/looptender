@@ -16,6 +16,23 @@ NEVER = lambda: None
 
 
 class PlanTests(unittest.TestCase):
+    def test_ready_memory_init_paths_select_native_subset(self):
+        for source in ('cmd/looptender/init.go', 'cmd/looptender/init_sessionpipe.go',
+                       'cmd/looptender/init_report.go', 'cmd/looptender/init_memory_create.go',
+                       'cmd/looptender/init_memory_create_test.go', 'internal/prompt/policy.go',
+                       'internal/prompt/policy_create_test.go', 'internal/control/goal.go',
+                       'internal/control/goal_create_test.go', 'internal/snapshot/create_scope.go',
+                       'internal/lock/lock.go'):
+            with self.subTest(source=source):
+                ready = plan.plan('pull_request', 'false', NEVER, lambda: [source])
+                self.assertTrue(ready[4]['run_macos_race'])
+                self.assertTrue(ready[4]['run_race'])
+                self.assertTrue(ready[4]['run_windows'])
+                draft = plan.plan('pull_request', 'true', NEVER, lambda: [source])
+                self.assertFalse(draft[4]['run_macos_race'])
+                self.assertTrue(draft[4]['run_race'])
+                self.assertTrue(draft[4]['run_windows'])
+
     def test_ready_memory_reader_paths_select_native_subset(self):
         for source in ('cmd/looptender/memory.go', 'cmd/looptender/memory_test.go',
                        'cmd/looptender/memory_config.go', 'cmd/looptender/memory_config_test.go',

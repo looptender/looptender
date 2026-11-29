@@ -863,7 +863,9 @@ Reads bracket selected bytes to detect cooperative changes; they are not atomic
 snapshots, hostile-writer isolation or multi-device fencing. Rescans recover only
 retained state, not uncaptured transient events. Heartbeat absence establishes no
 cause. Human abandonment cannot settle an unknown execution or release its replay
-fence. No command writes WORK, checkpoints, bindings, controls or schedules.
+fence. These memory inspection/preview commands write no WORK, checkpoints,
+bindings, controls or schedules. Normal init has the separate new-loop-only
+binding path below.
 
 Deployment still requires reviewed package/interpreter distribution, compatible
 config bindings through normal setup and existing-loop upgrade, complete
@@ -872,3 +874,57 @@ paths, supported exact-job external-schedule cutover, passive production evidenc
 and recurring execution and agent-consumption acceptance. An older executable
 rejecting a newer config schema is not a safe rollback path. These source-only
 commands leave those obligations open.
+
+
+### New-loop memory bindings (unreleased)
+
+Normal `looptender init` accepts `--memory-work /absolute/WORK.md` and
+`--memory-work-id ExampleWork` together, with optional
+`--memory-previous /absolute/checkpoint.json`. These are coordinator-owned
+resource references, not inspected WORK contents, authority or acceptance.
+Paths must be absolute UTF-8 strings of at most 4096 bytes without NUL/CR/LF;
+empty supplied flags and incomplete pairs refuse. No shell/home expansion,
+resource creation, copying or semantic WORK write occurs. References may be
+unavailable; later manual inspection reports that state.
+
+The same flags work with BB, Claude, Codex, Cursor, Antigravity and observed
+Sessionpipe init. Ordinary task/task-file, `--with-goal`, prompt policy receipts
+and configured fallbacks retain their existing semantics. Sessionpipe still
+rejects task/goal/route options. Any supplied memory flag combined with supplied
+`--display-name` or `--succeeds` refuses before creation, even when the incompatible
+value is empty, in preview and actual setup. This is a remaining combination
+limitation, not full setup compatibility; no predecessor state is written.
+No-memory creation keeps its previous behavior.
+
+On macOS/Linux, the writer reserves only a new destination outside checkouts,
+under an existing owned private (0700) directory. Missing parents are created
+individually; no existing directory permissions are changed. Stable ancestor
+symlinks are allowed only while their identities, targets and resolved ancestry
+remain unchanged. Private file creation is exclusive. Policy/goal publication
+uses a same-directory complete temp and a create-only hard link; unsupported
+filesystems refuse without an overwrite fallback. Per-invocation identities,
+finite membership and bounded byte checks guard publication and cleanup.
+Foreign, changed or unknown objects are retained. These are cooperative checks,
+not protection against hostile ancestor races, a multi-host fence, an IO deadline
+or a power-loss transaction. Windows and other unsupported private-write
+platforms refuse supplied memory flags before destination creation, including
+preview; this does not change no-memory init support.
+
+Both init JSON reports add `memory.binding` (`missing`/`declared`),
+`coverage: incomplete`, and `execution` (`not_checked`/`unsupported`). A declared
+binding adds literal argv for `memory inspect -c CONFIG` and
+`memory brief -c CONFIG --private`; absent bindings have no unusable commands.
+WORK IDs and resource paths are not included in these reports. Ordinary Next
+remains an object; Sessionpipe Next remains its three strings and its sink is
+not run. Text reports the same states and commands. Preview writes nothing.
+Failures cannot emit a created-success report. When identity or cleanup is
+unknown, diagnostics state that this invocation did not enable or start
+supervision; they do not assert a replacement destination is disabled.
+
+This setup owns no periodic checker and installs none. Existing external checks
+remain externally owned pending a reviewed exact-job cutover. The flags do not
+migrate existing configs, seal records, change prompts' policy-following rules,
+clear quarantine or execution fences, or establish agent consumption of a brief.
+All existing and new configured loops receiving housekeeping through normal
+setup/upgrade remains unmet; supported upgrade, installed readers, complete
+inventory and recurring verification are separate acceptance requirements.
