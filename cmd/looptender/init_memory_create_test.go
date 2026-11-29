@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -639,5 +640,54 @@ func TestInitMemoryCreateRelativeLinkTarget(t *testing.T) {
 	}
 	if e = s.cleanup(); e != nil {
 		t.Fatal(e)
+	}
+}
+
+func TestInitMemoryCreateCommandFaults(t *testing.T) {
+	memoryInitNative(t)
+	for _, asJSON := range []bool{false, true} {
+		for _, fault := range []string{"close", "release", "cleanup"} {
+			t.Run(fault+map[bool]string{false: "Text", true: "JSON"}[asJSON], func(t *testing.T) {
+				f := newMemorySetupFixture(t)
+				args := append(f.args(), "--with-goal")
+				args = append(args, memoryInitArgs(f)...)
+				if asJSON {
+					args = append(args, "--json")
+				}
+				var out, stderr bytes.Buffer
+				fired := false
+				configure := func(s *initCreation) {
+					switch fault {
+					case "close":
+						s.closeFile = func(file *os.File) error {
+							fired = true
+							_ = file.Close()
+							return errors.New("private underlying detail")
+						}
+					case "release":
+						s.release = func(l *lock.Lock) error {
+							fired = true
+							_ = l.Release()
+							return errors.New("private underlying detail")
+						}
+					case "cleanup":
+						s.remove = func(string) error { fired = true; return errors.New("private underlying detail") }
+					}
+				}
+				code := setupLoopWithCreation(env{context.Background(), &out, &stderr}, args, strings.NewReader(""), f.lookPath, configure)
+				if code != exitFailed || !fired {
+					t.Fatal("command failed to propagate", code, fired, stderr.String())
+				}
+				if strings.Contains(out.String(), "Created private setup") || strings.Contains(out.String(), "Setup leaves supervision disabled") || strings.Contains(stderr.String(), "private underlying detail") {
+					t.Fatal("false success/unsafe diagnostic")
+				}
+				if !strings.Contains(stderr.String(), "this invocation did not enable or start supervision") {
+					t.Fatal("missing invocation outcome")
+				}
+				if asJSON && out.Len() != 0 {
+					t.Fatal("partial success JSON")
+				}
+			})
+		}
 	}
 }

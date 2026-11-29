@@ -28,6 +28,7 @@ import (
 )
 
 type initOptions struct {
+	configureCreation                                    func(*initCreation) // per-call test seam; normal init supplies nil
 	memoryWork, memoryID, memoryPrevious, memoryOriginal string
 	memory                                               *config.Memory
 	creation                                             *initCreation
@@ -65,7 +66,11 @@ func initLoop(e env, args []string) int {
 
 // setupLoop discovers executables, but never invokes an agent or reads its login.
 func setupLoop(e env, args []string, input io.Reader, lookPath func(string) (string, error)) int {
+	return setupLoopWithCreation(e, args, input, lookPath, nil)
+}
+func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(string) (string, error), configure func(*initCreation)) int {
 	var o initOptions
+	o.configureCreation = configure
 	var asJSON bool
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)

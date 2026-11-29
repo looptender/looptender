@@ -653,6 +653,9 @@ func initMemoryPlan(o *initOptions, files map[string][]byte) error {
 		return snapshot.ErrCreation
 	}
 	o.creation = s
+	if o.configureCreation != nil {
+		o.configureCreation(s)
+	}
 	return nil
 }
 func writeSelectedInit(o initOptions, files map[string][]byte, spec *control.GoalSpec) (*control.Goal, error) {
