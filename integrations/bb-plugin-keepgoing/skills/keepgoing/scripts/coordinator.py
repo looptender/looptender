@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """Explicitly granted agent-side new-child workflow; never a supervisor action."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
 import selectors
 import signal
-import stat
 import subprocess
 import sys
 import tempfile
@@ -20,33 +18,14 @@ LIMIT = 1024 * 1024
 OPERATION_END = float("inf")
 
 
-def text(value, maximum=4096):
-    return isinstance(value, str) and 0 < len(value.encode()) <= maximum and all(ord(c) >= 32 and ord(c) != 127 for c in value)
+from _continuity import load
+
+_files = load("files")
+text = load("validation").text
 
 
 def file_hash(path, maximum=LIMIT, collect=False):
-    require(Path(path).is_absolute(), "absolute_path_required")
-    # A FIFO can replace the path before open; acquire without waiting for a
-    # writer, then reject nonregular descriptors before any read.
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    try:
-        info = os.fstat(fd)
-        require(stat.S_ISREG(info.st_mode) and info.st_size <= maximum, "source_bound")
-        total, chunks, hashed = 0, [], hashlib.sha256()
-        while True:
-            require(time.monotonic() < OPERATION_END - 2, "operation_budget")
-            chunk = os.read(fd, min(65536, maximum + 1 - total))
-            if not chunk:
-                break
-            total += len(chunk)
-            require(total <= maximum, "source_bound")
-            hashed.update(chunk)
-            if collect:
-                chunks.append(chunk)
-        require(total == info.st_size and all(getattr(os.fstat(fd), k) == getattr(info, k) for k in ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")), "source_changed")
-        return hashed.hexdigest(), b"".join(chunks)
-    finally:
-        os.close(fd)
+    return _files.file_hash(path, maximum, collect, deadline=OPERATION_END)
 
 
 def load_grant(path):

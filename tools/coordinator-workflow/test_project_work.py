@@ -467,7 +467,8 @@ class ProjectWorkTests(unittest.TestCase):
         archive = self.root / 'fictional-helper.pyz'
         archive.write_bytes(base64.b64decode(json.loads(encoded))); archive.chmod(0o600)
         with zipfile.ZipFile(archive) as saved:
-            self.assertEqual(saved.read('project_work.py'), (SCRIPTS / 'project_work.py').read_bytes())
+            self.assertEqual(saved.read('continuity/core/project_work.py'),
+                             (SCRIPTS.parents[4] / 'tools/continuity/core/project_work.py').read_bytes())
         direct = self.cli('check', '--work', self.path, '--private')
         packaged = subprocess.run([sys.executable, '-I', '-B', str(archive), 'check', '--work', str(self.path), '--private'],
                                   env=self.env, text=True, capture_output=True, timeout=3)

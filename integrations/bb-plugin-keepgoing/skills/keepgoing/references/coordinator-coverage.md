@@ -16,13 +16,19 @@ python3 -B scripts/coordinator_coverage.py \
 ```
 
 All three JSON files must be absolute, regular, nonsymlink, owner-private files
-(0600 on Unix). Python 3 with the existing coordinator scripts is required;
+(0600 on Unix). Python 3.9+ with the existing coordinator scripts is required;
 Windows is unsupported. Inputs are explicitly prepared/reviewed private captures,
 not automatically acquired or authenticated current host observations. Capture
 `assignment show --private` under existing authority and record the matching
 binding, revision, dated controls and health in `context.json`; do not substitute
 an invented “enabled” capture for a real runtime hold. The helper does not call
 those commands, update capture timestamps or repair records for you.
+
+Keep the generated `_continuity.py` and `continuity-core.zip` beside the scripts.
+They load the Looptender-owned canonical core; a missing or damaged archive
+refuses instead of falling back to checkout code. The source-only standalone
+WORK inspector is documented in `docs/project-work.md` in the source repository
+and needs no BB installation or identity.
 
 Default output is minimized counts, fixed reasons and opaque digests. `--private`
 includes item/source IDs and references. Save a receipt outside repositories if

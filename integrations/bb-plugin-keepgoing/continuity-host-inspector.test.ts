@@ -6,7 +6,7 @@ import type { ChildProcess } from "node:child_process";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtemp, writeFile, readFile, rm, readdir, realpath, mkdir, copyFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspectContinuityHost, normalizeContinuityHelper, continuityOutputLimit, type ContinuityHostProcess } from "./continuity-host-inspector";
 import { continuityHelperBase64, continuityHelperSha256, continuityHelperSources } from "./continuity-host-inspector-asset";
@@ -102,9 +102,9 @@ test("deterministic asset is exact canonical source, drift checker and isolated 
   const root = fileURLToPath(new URL(".", import.meta.url)), dir = await realpath(await mkdtemp(join(tmpdir(), "example-continuity-fixture-")));
   try {
     const generated = spawnSync("python3", ["-I", "-B", join(root, "continuity-host-inspector-generate.py"), "--check"], { encoding: "utf8" }); assert.equal(generated.status, 0, generated.stderr);
-    for (const [name, digest] of Object.entries(continuityHelperSources)) assert.equal(createHash("sha256").update(await readFile(join(root, "skills/keepgoing/scripts", name))).digest("hex"), digest);
+    for (const [name, digest] of Object.entries(continuityHelperSources)) assert.equal(createHash("sha256").update(await readFile(join(root, "../../tools", name))).digest("hex"), digest);
     const helper = join(dir, "helper.pyz"), work = join(dir, "Exámple 工作 WORK.md"); await writeFile(helper, Buffer.from(continuityHelperBase64, "base64"), { mode: 0o600 });
-    const archive = spawnSync("python3", ["-I", "-B", "-c", "import pathlib,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); root=pathlib.Path(sys.argv[2]); names=['project_work.py','coordinator_coverage.py','coordinator.py','coordinator_state.py']; assert set(z.namelist())==set(names+['__main__.py']); assert all(z.read(n)==(root/n).read_bytes() for n in names)", helper, join(root, "skills/keepgoing/scripts")], { encoding: "utf8" }); assert.equal(archive.status, 0, archive.stderr);
+    const archive = spawnSync("python3", ["-I", "-B", "-c", "import pathlib,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); root=pathlib.Path(sys.argv[2]); names=['continuity/__init__.py','continuity/core/__init__.py','continuity/core/validation.py','continuity/core/files.py','continuity/core/coordinator_coverage.py','continuity/core/project_work.py']; assert set(z.namelist())==set(names+['__main__.py']); assert all(z.read(n)==(root/n).read_bytes() for n in names)", helper, join(root, "../../tools")], { encoding: "utf8" }); assert.equal(archive.status, 0, archive.stderr);
     const init = spawnSync("python3", ["-I", "-B", helper, "init", "--work", work, "--id", "example"], { encoding: "utf8" }); assert.equal(init.status, 0, init.stdout + init.stderr);
     const before = await readFile(work), names = await readdir(dir);
     const result = await inspectContinuityHost({ work }, new AbortController().signal); assert.equal(result.verdict, "reconciliation_required"); assert.ok("itemCount" in result); assert.equal(result.itemCount, 0); assert.ok(result.findingCount > 0); assert.equal(result.objectiveComplete, false);
@@ -136,15 +136,19 @@ test("owned real child cancellation is reaped and actual missing executable refu
 test("source drift refuses rather than regenerating or accepting stale bundled source", async () => {
   const root = fileURLToPath(new URL(".", import.meta.url)), dir = await mkdtemp(join(tmpdir(), "example-helper-drift-"));
   try {
-    await mkdir(join(dir, "skills/keepgoing/scripts"), { recursive: true });
-    for (const name of ["continuity-host-inspector-generate.py", "continuity-host-inspector-asset.ts"]) await copyFile(join(root, name), join(dir, name));
-    for (const name of Object.keys(continuityHelperSources)) await copyFile(join(root, "skills/keepgoing/scripts", name), join(dir, "skills/keepgoing/scripts", name));
-    const script = join(dir, "continuity-host-inspector-generate.py");
+    const plugin = join(dir, "integrations/bb-plugin-keepgoing"), sourceRoot = join(dir, "tools");
+    await mkdir(join(plugin, "skills/keepgoing/scripts"), { recursive: true });
+    for (const name of ["continuity-host-inspector-generate.py", "continuity-host-inspector-asset.ts", "skills/keepgoing/scripts/_continuity.py", "skills/keepgoing/scripts/continuity-core.zip"]) await copyFile(join(root, name), join(plugin, name));
+    for (const name of Object.keys(continuityHelperSources)) {
+      await mkdir(dirname(join(sourceRoot, name)), { recursive: true });
+      await copyFile(join(root, "../../tools", name), join(sourceRoot, name));
+    }
+    const script = join(plugin, "continuity-host-inspector-generate.py");
     assert.equal(spawnSync("python3", ["-I", "-B", script, "--check"]).status, 0);
-    const source = join(dir, "skills/keepgoing/scripts/project_work.py"); await writeFile(source, Buffer.concat([await readFile(source), Buffer.from("\n# fictional drift\n")]));
-    const before = await readFile(join(dir, "continuity-host-inspector-asset.ts"));
+    const source = join(sourceRoot, "continuity/core/project_work.py"); await writeFile(source, Buffer.concat([await readFile(source), Buffer.from("\n# fictional drift\n")]));
+    const before = await readFile(join(plugin, "continuity-host-inspector-asset.ts"));
     const refused = spawnSync("python3", ["-I", "-B", script, "--check"], { encoding: "utf8" }); assert.equal(refused.status, 1); assert.match(refused.stderr, /continuity_helper_source_drift/);
-    assert.deepEqual(await readFile(join(dir, "continuity-host-inspector-asset.ts")), before);
+    assert.deepEqual(await readFile(join(plugin, "continuity-host-inspector-asset.ts")), before);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 

@@ -14,6 +14,40 @@ snapshot of the full register and findings, not a second editable work store.
 There is no database, daemon, source discovery, transcript reader, automatic
 assignment, dispatch, host compaction or enforced turn-end hook.
 
+## Standalone filesystem inspection (source only)
+
+Looptender owns the canonical implementation in `tools/continuity/core`, outside
+BB. With Python 3.9 or later on macOS/Linux and no third-party packages, run:
+
+```sh
+python3 -B tools/continuity/inspect_work.py --work /private/example/WORK.md \
+  --previous /private/example/HANDOFF.md --private
+```
+
+Omit `--previous` when no native checkpoint exists. Optional `--context`,
+`--assignments` and `--max-age` have the same meaning as the existing `check`
+command below. This manual command prints that same report and uses the same
+exit codes; it has no write subcommands. BB installation, identity, database,
+SDK and CLI are unnecessary. The entire `tools/continuity` directory can be
+copied separately from the plugin. Windows is unsupported because the readers
+require Unix no-follow opens and file ownership checks. This is an unreleased
+Python source tool, not a command in a released Go executable or an installer.
+
+The inputs are supplied declarations and captures, not authenticated live
+observations. The inspector neither acquires captures nor refreshes timestamps.
+No scheduler, new readiness projection, receipt migration or automatic memory edit
+is included. A successful inspection never establishes completion or authority
+to wake, dispatch, retry or clear a hold.
+
+The old skill script paths retain `init`, `read`, `check`, `checkpoint` and
+coverage-command compatibility. They import the canonical modules from the
+generated `continuity-core.zip` beside the scripts, checking its exact size and
+digest first. Missing or corrupt packaging refuses with
+`continuity_core_unavailable`; there is no checkout fallback. Keep the scripts,
+generated bootstrap and archive together when copying the skill. BB delegation
+and journal operations remain separate adapter modules and are never imported
+by the inspection path.
+
 ## Continuity observation foundation
 
 Unreleased BB plugin source explicitly enrolls an existing private register for
@@ -160,14 +194,19 @@ scheduling is injected: callbacks run after scheduling returns and cancellation
 removes future callbacks. These dependency contracts do not authenticate hosts
 or prove that an inspector read the intended register.
 
-The host inspector packages the canonical four Python
-modules deterministically; it introduces no second WORK validator. Explicit
+The host inspector packages the same canonical Python modules and package
+initializers deterministically; it introduces no second WORK validator. Explicit
 absolute input paths and Python 3.9+ on macOS/Linux are required; Windows is
 unsupported. Its fixed isolated `check` invocation never checkpoints. Strict,
 whole-report normalization publishes only counts, verdict and supplied evidence;
 malformed, unfamiliar or oversized output becomes wholly unavailable, never a
 prefix or subset. Run `python3 continuity-host-inspector-generate.py --check`
-from the plugin directory to reject packaged-source drift.
+from the plugin directory in a source checkout to reject packaged-source drift.
+The generator produces the host asset, identical skill archive and digest-bound
+bootstrap from `tools/continuity/core`; edit only those canonical source modules,
+then run the generator without `--check`. Checks bind every packaged dependency
+and all three generated outputs. Updating source does not update an installed
+plugin or skill copy.
 
 The host runner requests termination after cancellation or its 12-second limit,
 escalates after 250ms, and retains the physical flight and temporary asset until
@@ -458,7 +497,14 @@ bindings, and trapped runtime commands. Run:
 ```sh
 python3 -B -m unittest discover -s tools/coordinator-workflow -p test_project_work.py -v
 python3 -B -m unittest discover -s tools/coordinator-workflow -p test_coverage.py -v
+python3 -B -m unittest discover -s tools/coordinator-workflow -p test_extraction.py -v
 ```
+
+Extraction fixtures compare exact reports and exit codes from the old script,
+standalone source, host archive and an isolated skill copy. They retain a native
+version-1 checkpoint, exercise byte boundaries and unavailable inputs, and trap
+network, subprocess, BB command imports and writes during inspection. Generated
+dependency/output drift and missing/corrupt skill archives are refusal cases.
 
 The existing plugin coordinator test wrapper also discovers these tests in CI.
 Native macOS fixture execution, Linux CI execution, released packaging, installed
