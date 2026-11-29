@@ -164,7 +164,7 @@ func TestMemoryBridgeFixedArgvAndIsolation(t *testing.T) {
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "not-created")
 	value := "$(touch " + marker + ")"
-	body := "import sys\nassert sys.flags.isolated == 1 and sys.dont_write_bytecode\nassert sys.argv[1:] == ['brief', '--work', " + string(memoryTestJSON(t, value)) + "]\nprint(" + string(memoryTestJSON(t, string(memoryTestJSON(t, memoryTestEnvelope("literal arguments\n"))))) + ")\n"
+	body := "import sys\nassert sys.flags.isolated == 1 and sys.flags.no_site == 1 and sys.dont_write_bytecode\nassert sys.argv[1:] == ['brief', '--work', " + string(memoryTestJSON(t, value)) + "]\nprint(" + string(memoryTestJSON(t, string(memoryTestJSON(t, memoryTestEnvelope("literal arguments\n"))))) + ")\n"
 	root := memoryTestSource(t, body)
 	if _, err := memoryBridge(context.Background(), root, "brief", []string{"brief", "--work", value}, 1000, 3*time.Second); err != nil {
 		t.Fatal(err)

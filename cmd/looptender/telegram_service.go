@@ -186,7 +186,7 @@ func telegramServiceCommand(e env, args []string) int {
 				return exitFailed
 			}
 		}
-		fmt.Fprintf(e.stdout, "Installed the Telegram poller (%s, %s). Resume, Pause and Stop from the phone work while it runs.\n", plan.Kind, plan.Target)
+		fmt.Fprintf(e.stdout, "Installed the Telegram poller (%s, %s). Incoming /status, /help and phone buttons require the poller to stay running and connected; send /status to verify a reply.\n", plan.Kind, plan.Target)
 		if plan.Kind == "systemd" && !lingerOn() {
 			fmt.Fprintln(e.stdout, "Lingering is off for this user, so the poller stops when you log out: `loginctl enable-linger` keeps it running.")
 		}
@@ -211,19 +211,19 @@ func telegramServiceCommand(e env, args []string) int {
 		return exitOK
 	case "status":
 		_, statErr := os.Stat(plan.File)
-		installed := statErr == nil
-		running, _ := telegramPollerRunning(dir)
-		fmt.Fprintf(e.stdout, "Service: %s (%s)\n", map[bool]string{true: "installed", false: "not installed"}[installed], plan.File)
-		if running {
-			fmt.Fprintln(e.stdout, "Poller: running")
-		} else {
-			fmt.Fprintln(e.stdout, "Poller: not running, so taps on the phone do nothing")
+		switch {
+		case statErr == nil:
+			fmt.Fprintf(e.stdout, "Service: installed (%s; service file present, manager health unverified)\n", plan.File)
+		case errors.Is(statErr, os.ErrNotExist):
+			fmt.Fprintf(e.stdout, "Service: not installed (%s)\n", plan.File)
+		default:
+			fmt.Fprintln(e.stdout, "Service: unknown (service file could not be inspected)")
+		}
+		printTelegramPollerGuidance(e.stdout, dir)
+		if running, err := telegramPollerRunning(dir); err == nil && !running {
 			if last := readPollerExit(dir); last != "" {
 				fmt.Fprintf(e.stdout, "Last exit: %s\n", last)
 			}
-		}
-		if !installed {
-			fmt.Fprintln(e.stdout, "Install it with: looptender telegram service install")
 		}
 		return exitOK
 	}

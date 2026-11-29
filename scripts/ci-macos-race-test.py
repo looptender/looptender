@@ -37,6 +37,18 @@ def validate_strict_admission_selection(subsets, cmd_globs):
 
 
 class MacOSRaceTests(unittest.TestCase):
+    def test_telegram_refresh_selection_and_omission_control(self):
+        source = 'cmd/looptender/telegram_refresh_test.go'
+        names = set(macos_race.TEST_FUNC.findall((macos_race.ROOT / source).read_text()))
+        self.assertTrue(names)
+        self.assertTrue(all(name.startswith('TestTelegramRefresh') for name in names))
+        self.assertLessEqual(names, set(macos_race.collect_tests(
+            macos_race.ROOT, macos_race.CMD_TEST_GLOBS)))
+        omitted = tuple(p for p in macos_race.CMD_TEST_GLOBS if p != source)
+        self.assertFalse(names <= set(macos_race.collect_tests(macos_race.ROOT, omitted)))
+        self.assertIn('./internal/telegram', macos_race.PLATFORM_PACKAGES)
+        self.assertTrue(ci_plan.needs_macos_race(['internal/telegram/status_refresh.go']))
+
     def test_current_tree_is_covered(self):
         count = macos_race.verify_coverage()
         self.assertGreater(count, 100)

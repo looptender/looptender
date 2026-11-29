@@ -675,19 +675,48 @@ optional. These commands are a dependency toward housekeeping for **every
 configured loop**, including existing loops through normal setup/upgrade; they
 do not provide that deployment, enroll loops, or own periodic checks.
 
-A built source executable requires an **explicit trusted source checkout** and
-Python 3.9+ on macOS/Linux. The executable does not bundle Python or this package.
-`--source-root` is an executable trust boundary: it runs that checkout's fixed
-`tools/continuity/memory.py` with the locally selected `python3`, isolated import
-settings and bytecode disabled. Choose source and interpreter you trust. There is
-no implicit project-directory discovery or shell expansion. Windows refuses;
-compilation alone cannot establish platform support.
+An unreleased built executable embeds the canonical Python helpers and a bound
+resource manifest. Normal memory commands need **Python 3.9+ on macOS/Linux**,
+but no source checkout or BB installation. Python is selected as `python3` from
+PATH, resolved to an absolute executable, and run with `-I -S -B`. Python is not
+bundled or installed automatically. A missing or unsupported interpreter makes
+memory unavailable; it does not change ordinary configuration or supervision.
+Windows memory commands still refuse. Compilation is not native execution.
 
 ```sh
-looptender memory setup --all --preview --json --source-root /private/example/looptender-source --directory /private/example/registry --config /private/example/loop.yaml --private
-looptender memory inspect --source-root /private/example/looptender-source --work /private/example/WORK.md
-looptender memory brief --source-root /private/example/looptender-source --work /private/example/WORK.md --previous /private/example/HANDOFF.md --private
+looptender memory setup --all --preview --json --directory /private/example/registry --config /private/example/loop.yaml --private
+looptender memory inspect --work /private/example/WORK.md
+looptender memory brief --work /private/example/WORK.md --previous /private/example/HANDOFF.md --private
 ```
+
+For development, `--source-root /private/example/looptender-source` explicitly
+selects trusted executable source instead. Its fixed files are checked before
+and after execution. A broken override refuses; it never falls back to embedded
+resources. Default mode never searches adjacent files, loop directories or BB
+packages. Choose an interpreter and any explicit source override you trust;
+isolation flags are not a sandbox for hostile code or the interpreter's stdlib.
+
+The default bridge verifies embedded archive/manifest digests and exact members,
+then stages unchanged bytes in a fresh private temporary directory. The resolved
+temp parent must be current-user-owned without group/other write access, or a
+root/current-user-owned sticky directory. A checkout ancestor or unknown trust
+refuses staging without selecting another temp root. Recorded directory identity,
+owner, private mode and a bounded exact tree are checked before/after execution
+and before cleanup. Cleanup deletes only the validated known files/directories
+and must finish before content is forwarded. A missing/replaced/unknown stage
+withholds output and leaves the replacement untouched. These cooperative checks
+are not atomic fencing against privileged/same-user writers or proof about all
+ancestor ownership. A killed process may leave a bounded code-only temporary
+directory; no recurring cleaner is installed.
+
+The existing `sourceOnly` and `source_only_manual_inspection` fields remain
+compatibility labels of the canonical manual diagnostic protocol. They do not
+mean a checkout is needed, or that packaged execution establishes installed
+memory consumption, recurring execution or completion authority. Setup reports
+`embedded_resources_verified_interpreter_unverified` only after checking package
+bytes and finding the interpreter; it does not execute Python or stage files to
+produce an availability report. Unavailable resources/interpreter preserve the
+selected reference inventory and its existing incomplete status.
 
 `setup` requires `--all --preview --json`. Here `--all` accounts for **all selected
 references**, not all loops on a device. Without `--directory` or a registry

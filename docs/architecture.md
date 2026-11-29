@@ -34,7 +34,8 @@ A manually created successor with separate loop state has no inferred relationsh
 ## Packages
 
 ```
-tools/continuity/memory.py   source-only manual inspection and complete structured brief, using the canonical core
+tools/continuity/memory.py   canonical manual inspection and complete structured brief, using the canonical core
+internal/memoryresources    pure validation of binary-embedded generated Python resources; command-only use
 tools/continuity/core        canonical Python WORK/checkpoint/coverage validation and bounded filesystem reads; source-only, outside BB
 cmd/looptender               CLI: start, service, tick, daemon, status, context, timeline, goal, assignment, registry, client status/pause/stop/prepare-resume/resume/review/apply, dock, panel, telegram, transfer, control, fallbacks, report, adapter check, pr-backlog, pr-ready, ci-wait, net-retry
 internal/legacyretire       explicit manual legacy retirement: private attempt journal, application guards and Darwin native observer; no replacement launch
@@ -115,6 +116,21 @@ The optional plugin archive does not include this projection, and existing
 host checks keep their current output. No tick, daemon or lifecycle listener
 calls it. See [project work continuity](project-work.md) for command and packaging
 limits.
+
+The manual native memory command embeds nine exact canonical source resources
+and a bound manifest through `internal/memoryresources`. A deterministic generator
+owns only copies and artifact metadata; semantic code remains in `tools/continuity`.
+Projection fingerprints still read the unchanged staged filesystem layout. No BB
+archive or command dependency is included. Normal `go build`/`go install` carry
+the committed payload; CI/release check generation drift before builds.
+
+Only the command boundary selects an interpreter and creates private, per-call
+staging. Package import, normal config parsing and supervision perform no resource
+verification, Python execution or WORK reads. Cleanup of the exact owned tree
+precedes forwarding any result; replaced or unknown identities refuse without
+recursive removal. See [memory packaging limits](project-work.md#native-memory-preview-inspection-and-brief-source-only).
+Packaging preserves binary-only relocation/replacement ownership and adds no
+installer, service, schema, schedule, memory binding or automatic semantic writer.
 
 ## A tick, end to end
 

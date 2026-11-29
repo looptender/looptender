@@ -56,6 +56,82 @@ No third-party setup service is involved; only the person and their device ever 
 4. The person opens the link in Telegram and taps **Start**. Telegram sends `/start pair_<nonce>` to the bot; looptender reads it via `getUpdates`, verifies the nonce and expiry, rejects non-private chats or bot senders, and persists `pairing.json` locked strictly to that `allowed_user_id` and `allowed_chat_id`.
 5. If `getMe` reports `has_topics_enabled: true`, looptender creates one private-chat topic per registered loop (`createForumTopic`) and stores the mapping in private state. Otherwise it uses the single private DM cleanly.
 
+### Pairing, alerts and incoming replies are separate
+
+A successful pairing or received test alert does **not** start the incoming
+poller. With the poller off, outgoing alerts can still arrive, but `/status`,
+`/help` and phone buttons receive no response. The default `alerts` mode permits
+these commands when polling runs; changing to `chat` does not solve missing
+replies, and free-form chat steering is not implemented.
+
+After pairing, run `looptender telegram status` locally. In unreleased source,
+its human-readable output distinguishes an absent poller, an unreadable poll
+lock (unknown), and a held lock. A held lock is local activity evidence only:
+it does not verify Telegram connectivity, successful replies or service-manager
+health. JSON pairing status retains its existing fields and does not report
+poller health. `telegram service status` separately reports service-file
+presence and the poll lock; an installed file is not proof of a healthy service.
+
+For incoming replies, **the person** runs one of these from their own terminal:
+
+- `looptender telegram poll` for foreground polling.
+- `looptender telegram service install` for background polling on macOS
+  (launchd per-user background domain) or Linux (systemd user unit).
+
+Use `looptender telegram service status` to inspect background setup. For
+custom storage, pass the same `--dir` used for pairing, and pass `--registry`
+to poll/service commands for a custom loop registry. Polling and service
+installation refuse BB-thread and supervised-session origins. Do not strip
+origin markers to bypass these checks.
+
+Keep the device awake and connected, then send a **fresh** `/status` in the
+paired private chat. `/help` lists supported commands. Slash-menu registration
+during setup is best effort, so a missing menu does not establish failed pairing.
+Old queued messages may be rejected as stale. Linux logout persistence requires
+lingering; no service can answer while its device is asleep or offline.
+Background installation, restart recovery and real phone control acceptance
+need separate live verification.
+
+Ongoing alerts also require the loop's `loop.report.format: telegram`
+configuration; pairing alone does not change any loop. The standalone
+looptender CLI owns this channel; BB is not required to use it.
+
+### Refresh an existing status card (unreleased)
+
+Send `/status` once, then tap **Refresh** on its reply to update that same
+message. Repeating `/status` still creates another card. Alerts remain separate
+messages; there is no timer or automatic refresh. The incoming poller must be
+running on an awake, connected device.
+
+Both the initial card and Refresh use local evidence without challenging the
+loop daemon or calling a provider. The existing poll `--offline` flag remains
+accepted for compatibility; status cards always skip daemon challenges.
+Local disk warnings can include filesystem
+measurements. The card shows its update time, per-loop freshness and coverage:
+at most 16 registrations are examined in deterministic order, with unavailable,
+not-examined and length-omitted counts. This is not a complete inventory when
+coverage is limited, and does not certify daemon or provider connectivity.
+Collection and scope revalidation have a cooperative 500 ms budget; an expired
+budget refuses publication. Edits and acknowledgements have separate short
+budgets within a three-second attempt. Filesystem stalls are not hard-deadline
+cancellable.
+
+The main paired private chat shows this device's configured registry. A mapped
+private topic selects its exact registered loop. Unknown or ambiguous topics
+are refused; a failed scoped send is never redirected into the main chat.
+Refresh requires the original card's matching button and paired identity. It
+cannot turn an alert or help message into a status card. Inline, business, guest
+and ephemeral message contexts are unsupported.
+
+An old card can refresh read-only status. Its control buttons expire using the
+**original message time**, even after edits; send a fresh `/status` for fresh
+controls. Existing hold, digest, ticket and confirmation rules still apply.
+If a card was deleted, cannot be edited, or no longer matches its loop/topic,
+send `/status` for a new card. An unconfirmed edit may already have happened;
+there is no automatic retry or replacement message. A later explicit tap can
+try again, subject to bounded in-memory pacing. This does not add chat steering,
+conversation history or provider-approval access.
+
 ### Unified onboarding direction (`looptender onboard`, planned with TG5)
 
 To make "install, connect GitHub and AI accounts, connect Telegram, and get going" one guided sequence on a person's own device without violating credential rules:
