@@ -1081,3 +1081,25 @@ changes. The additive activityAt contract reads existing structured state. Nativ
 macOS compilation/model execution, hosted platform tests and installed/live
 acceptance must be reported separately; no Linux/Windows native acceptance is
 claimed by the local fixture run.
+
+## Cooperative daemon acquisition diagnostics (unreleased)
+
+`TestDiagnostic*`, `TestEvidenceReplacementAndShape`, `TestLease*` and
+`TestRunsCooperative*` use fictional files, owned processes and loopback endpoints.
+They cover fresh exclusive eligibility, irreversible release/exec revocation,
+shared/inherited/HoldFile exclusion, sample/release races, replaced/symlink/FIFO
+records, strict duplicate/unknown/trailing/version and byte bounds, nonce replay,
+private-key locator checks, cross-directory identity, crash/stale records and
+minimized opt-in output. A blocked actual shutdown handler fixture proves lease
+release has no new callback/drain dependency. Default lock inspection retains its
+unchanged-runtime-tree assertions; optional content reads explicitly allow OS
+atime effects without restoring them. The strict proof path is separate from
+legacy responsiveness/shutdown.
+
+Native macOS fixtures, Linux/Windows compilation and native execution must be
+reported separately. Native proof support is limited to documented local
+filesystem identities; unsupported paths stay unavailable. These fixtures do not
+certify an installed service, reboot, power loss, real loop, kernel holder/run
+binding or live D4 acceptance. Full D4 remains partial and no blocker edge is
+created. Record meaningful revocation/native-binding/nonce guard-removal controls
+and exact source/platform evidence in the implementation handoff.

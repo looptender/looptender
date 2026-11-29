@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
@@ -72,6 +73,7 @@ type response struct {
 // Server must be started while the caller holds the daemon lock and closed
 // before that lock is released. Diagnostics do not acquire the daemon lock.
 type Server struct {
+	lease    *lock.DaemonLease
 	listener net.Listener
 	path     string
 	endpoint endpoint
@@ -83,6 +85,12 @@ type Server struct {
 }
 
 func Start(stateDir, version string, dryRun bool) (*Server, error) {
+	return StartWithLease(stateDir, version, dryRun, nil)
+}
+
+// StartWithLease optionally exposes a separate acquisition sample. Legacy Start,
+// responsiveness and shutdown behavior stay unchanged. No capability is inferred.
+func StartWithLease(stateDir, version string, dryRun bool, lease *lock.DaemonLease) (*Server, error) {
 	identity, err := stateIdentity(stateDir)
 	if err != nil {
 		return nil, err
@@ -95,7 +103,7 @@ func Start(stateDir, version string, dryRun bool) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{listener: l, path: filepath.Join(stateDir, FileName), endpoint: endpoint{l.Addr().String(), hex.EncodeToString(key)}, done: make(chan struct{}), snapshot: Snapshot{ProcessID: os.Getpid(), InvocationID: localInvocationID(), StateID: identity, Version: version, StartedAt: time.Now().UTC(), Phase: "checking", DryRun: dryRun}}
+	s := &Server{lease: lease, listener: l, path: filepath.Join(stateDir, FileName), endpoint: endpoint{l.Addr().String(), hex.EncodeToString(key)}, done: make(chan struct{}), snapshot: Snapshot{ProcessID: os.Getpid(), InvocationID: localInvocationID(), StateID: identity, Version: version, StartedAt: time.Now().UTC(), Phase: "checking", DryRun: dryRun}}
 	runID := sha256.Sum256(key)
 	s.snapshot.ShutdownID = hex.EncodeToString(runID[:])
 	b, _ := json.Marshal(s.endpoint)
@@ -241,6 +249,9 @@ func (s *Server) serve() {
 			s.mu.Unlock()
 			b, _ := json.Marshal(snap)
 			_ = json.NewEncoder(c).Encode(response{b, sign(s.endpoint.Key, nonce, b)})
+		}
+		if err == nil && strings.HasPrefix(nonce, "lease-v1 ") {
+			s.serveLease(c, nonce)
 		}
 		if err == nil && strings.HasPrefix(nonce, "{") {
 			s.serveShutdown(c, nonce)

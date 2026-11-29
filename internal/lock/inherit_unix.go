@@ -16,14 +16,27 @@ import (
 // between the two images. restore sets close-on-exec again, for when the
 // exec did not happen.
 func (l *Lock) KeepAcrossExec() (fd uintptr, restore func(), err error) {
-	if l == nil || l.f == nil {
+	if l == nil {
 		return 0, nil, errors.New("lock not held")
 	}
-	fd = l.f.Fd()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.diagnostic.Revoke()
+	if l.f == nil {
+		return 0, nil, errors.New("lock not held")
+	}
+	f := l.f
+	fd = f.Fd()
 	if _, err := unix.FcntlInt(fd, unix.F_SETFD, 0); err != nil {
 		return 0, nil, err
 	}
-	return fd, func() { _, _ = unix.FcntlInt(fd, unix.F_SETFD, unix.FD_CLOEXEC) }, nil
+	return fd, func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if l.f == f {
+			_, _ = unix.FcntlInt(fd, unix.F_SETFD, unix.FD_CLOEXEC)
+		}
+	}, nil
 }
 
 // Inherit takes over a lock that an earlier image of this process held and
