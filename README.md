@@ -243,8 +243,13 @@ questions and completion evidence, including legacy records without a goal.
 It refuses other active holds and stale evidence. Ordinary later checks may
 wake the existing target; this is neither acceptance nor a general resume.
 An installed v0.3.0 binary does not provide these commands; native Dock/menu
-Resume uses the broader resume operation. Current source has no supported
-delegated-operator renewal path.
+Resume uses the broader resume operation. Unreleased source also supports a
+[person-issued completion-only delegation](docs/operations.md#completion-only-delegation-unreleased)
+to one named, non-target BB caller. Read-only review leaves legacy tickets intact;
+explicit issuance opts that loop's operation slot into version2. A retained chat
+instruction is not a runtime grant: a genuine external terminal issuance step
+is required before leaving the delegate to act. This does not deliver recovery
+from an already-AFK chat instruction or add automatic retries.
 No installed-loop, Windows execution or power-loss durability is claimed.
 
 ## Where it stands
