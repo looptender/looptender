@@ -752,7 +752,8 @@ standard selector is reported separately and is not a captured source.
 Public JSON retains every ordered collector ref, status, reason, repeat/runtime
 group and coverage field. It exposes opaque correlation refs rather than paths,
 loop labels, registration IDs or source hashes. `--private` adds only declared and
-captured identity plus ordered source kind/path/hash/byte/problem metadata; it
+captured identity, registry selection roles and ordered source
+kind/path/hash/byte/problem metadata; it
 never includes parsed Config, route/account/command/prompt content or parser error
 text. Digests and opaque refs are not anonymity or authority proofs. A shared
 runtime group or drift does not erase an occurrence's acquisition failure or

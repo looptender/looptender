@@ -330,7 +330,7 @@ func TestMemoryInventorySetupWholeOutput(t *testing.T) {
 				if r.Inventory == nil || !bytes.Equal(out.bytes, append(encoded, '\n')) {
 					t.Fatal("exact newline boundary failed")
 				}
-			} else if r.Inventory != nil || r.Reason != "output_unavailable" {
+			} else if r.Inventory != nil || r.Reason != "output_unavailable" || !r.SourceOnly || r.Installation != "unverified" || r.SourceStatus != "not_assessed" {
 				t.Fatal("partial inventory escaped bound")
 			}
 		}
@@ -733,6 +733,32 @@ func TestMemoryInventorySetupAliasGroups(t *testing.T) {
 			}
 		} else if rows[0].RuntimeGroup == rows[1].RuntimeGroup {
 			t.Fatal("relative bases conflated")
+		}
+	}
+}
+
+func TestMemoryInventorySetupSelectionRoles(t *testing.T) {
+	base := t.TempDir()
+	dirs := []string{filepath.Join(base, "current"), filepath.Join(base, "legacy")}
+	for _, selection := range []string{"default", "explicit"} {
+		req := memorySetupRequest(dirs, nil, "", selection)
+		report := memorySetupUnobserved(req)
+		raw, err := json.Marshal(memorySetupEnvelope(&report, req, true, "not_assessed", "selection_unavailable"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := setupTestDecode(t, raw).Inventory.Sources
+		for i, row := range rows {
+			want := "explicit_required"
+			if selection == "default" {
+				want = "current_discovery"
+				if i == 1 {
+					want = "legacy_discovery"
+				}
+			}
+			if row.Private == nil || row.Private.Role != want || row.Private.ID != req.Registries[i].ID || row.Required != (selection != "default") {
+				t.Fatal("selection role lost", row)
+			}
 		}
 	}
 }

@@ -121,6 +121,7 @@ func memorySetupUnobserved(req memoryInventoryRequest) memoryInventoryReport {
 }
 
 type memorySetupSourcePrivate struct {
+	Role   string `json:"role"`
 	ID     string `json:"id"`
 	Path   string `json:"path"`
 	SHA256 string `json:"sha256"`
@@ -192,10 +193,21 @@ func memorySetupEnvelope(r *memoryInventoryReport, req memoryInventoryRequest, p
 		return out
 	}
 	v := &memorySetupInventoryView{memoryInventoryReport: *r, Sources: []memorySetupSourceView{}, Occurrences: []memorySetupOccurrenceView{}}
+	roles := make(map[string]string, len(req.Registries))
+	for i, selected := range req.Registries {
+		role := "explicit_required"
+		if !selected.Required {
+			role = "current_discovery"
+			if i == 1 {
+				role = "legacy_discovery"
+			}
+		}
+		roles[selected.ID] = role
+	}
 	for _, s := range r.Sources {
 		row := memorySetupSourceView{memoryInventorySource: s}
 		if private {
-			row.Private = &memorySetupSourcePrivate{ID: s.ID, Path: s.Path, SHA256: s.SHA256}
+			row.Private = &memorySetupSourcePrivate{Role: roles[s.ID], ID: s.ID, Path: s.Path, SHA256: s.SHA256}
 		}
 		v.Sources = append(v.Sources, row)
 	}
@@ -230,7 +242,7 @@ func memorySetupWrite(e env, report memorySetupReport, budget int) int {
 	raw, err := json.Marshal(report)
 	if err != nil || budget < 1 || budget > memoryMax || len(raw)+1 > budget {
 		// Fixed whole-result refusal, never a prefix or an unbounded v1 envelope.
-		raw = []byte(`{"version":2,"operation":"setup_preview","verdict":"cannot_assess","objectiveComplete":false,"inventory":null,"autoAction":"none","reason":"output_unavailable"}`)
+		raw, _ = json.Marshal(memorySetupEnvelope(nil, memoryInventoryRequest{}, false, "not_assessed", "output_unavailable"))
 		if budget < 1 || budget > memoryMax || len(raw)+1 > budget {
 			memorySetupDiagnostic(e)
 			return exitFailed
