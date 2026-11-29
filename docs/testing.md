@@ -42,6 +42,32 @@ CI path is native Linux execution, not macOS/Windows or installed/live acceptanc
 The required Build and test names already depend on Other checks, so failure of
 this step blocks those gates without changing gate or branch-protection policy.
 
+## Manual memory source commands
+
+Run `go test ./cmd/looptender -run '^TestMemory' -count=1` for the native preview
+and bridge fixtures. `python3 -B scripts/ci-continuity.py` also discovers
+`tools/continuity/tests/test_memory.py` through the existing standalone suite;
+there is no additional CI runner or dependency on BB plugin selection. Python
+fixtures reuse the canonical projection fixture and test exact current and
+checkpoint-removed ID/field coverage, equal-count substitution, rendered omission,
+closed unaccepted work, missing evidence, holds, unknown outcomes, read-only IO,
+private-file refusal and whole-output overflow.
+
+Native fixtures check exact registry/config reference sets, missing versus empty
+inventory, retained duplicate references, base config identity, unchanged files,
+fixed argv, Python isolation, missing interpreter/source, bounded output and
+timeout, nonzero exit with success-shaped output, and zero exit without complete
+evidence. Real-source bridge fixtures exercise empty canonical WORK as unknown.
+Trusted source execution is not a security boundary for hostile test code.
+
+Record native macOS/Linux execution separately from compilation. Windows memory
+commands explicitly refuse until their file/process boundary has native evidence.
+These tests do not accept deployment, configured-loop completeness, provider
+captures, automatic continuation, periodic execution, external-schedule cutover
+or agent consumption of a brief. Apply the lifecycle review to the bounded child
+process and report unsupported/unrun platforms; no services or schedulers are
+installed by these tests.
+
 ## Capability and documentation review
 
 Apply this review before checking off a roadmap item and before merging changes to behavior, setup, limitations or release availability. Repeat it after review fixes or release-scope changes affect those claims. It is part of delivery, not a periodic cleanup deferred until the end of the roadmap.

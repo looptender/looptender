@@ -51,6 +51,7 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
                            Opt-in timing preview only, not acted on; multi-step previews need
                            the loop's own fallbacks file (standard routes exclude its allowance)
   validate                 Check the configuration file and its fallbacks file
+  memory setup|inspect|brief  Source-only manual memory preview/inspection (--source-root required)
   doctor                   Diagnose setup and recent checks without model calls
   runs                     Show recorded runs, sends and chat/session references offline; follow one with --id (text or --json)
   adapter check            Check one process status observation; no resume/stop or loop-state writes by this command
@@ -225,6 +226,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return legacyRetireCommand(e, rest)
 	case "client":
 		return clientCommand(e, rest)
+	case "memory":
+		return memoryCommand(e, rest)
 	case "registry":
 		return registryCommand(e, rest)
 	case "migrate":
