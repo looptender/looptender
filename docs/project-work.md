@@ -928,3 +928,42 @@ clear quarantine or execution fences, or establish agent consumption of a brief.
 All existing and new configured loops receiving housekeeping through normal
 setup/upgrade remains unmet; supported upgrade, installed readers, complete
 inventory and recurring verification are separate acceptance requirements.
+
+
+### Finite setup reference production (source-only)
+
+The command layer contains an unwired `captureMemoryReferenceInventory` API for
+future normal setup accounting. It enumerates one level below both selected
+current and legacy setup roots and reads only explicitly selected saved managed
+service records. It adds every admitted occurrence to the existing strict
+configuration collector, preserving original explicit-config order and indices.
+Generated occurrences cannot become explicit upgrade targets or launch profiles.
+No CLI command calls this producer yet; `memory setup` selection is unchanged.
+
+A composite result retains source failures and private provenance alongside the
+collector report. Combined configuration coverage requires complete enumeration
+and no unresolved selection. Invalid names have lossless opaque identities and
+remain unavailable observations; they never become sanitized config paths.
+Duplicate paths remain distinct, and both default filenames remain visible with
+selection ambiguity. Saved-service parsing validates exact keys, types, framing
+and declared identity from the same captured bytes. A saved declaration proves
+neither service installation nor running state. No service manager is queried.
+
+The producer and collector share a 12 MiB acquisition reservation. Directory
+opens reserve 4096 application units and each single-entry directory read reserves
+8192, including EOF/error attempts; service records retain their 64 KiB byte cap.
+These are conservative application budgets, not physical I/O measurements or a
+filesystem deadline. Complete private and public metadata are bounded to 1 MiB;
+overflow refuses the whole result without truncation or eviction. Known entries
+survive partial enumeration with unknown remaining membership. Exhausted budgets
+and unsupported platforms prohibit further collector acquisition too.
+
+Native private acquisition supports macOS/Linux. Windows and other platforms
+return unavailable observations without producer or collector reads. Linked roots,
+unreadable sources and missing required selections remain unavailable; absent
+optional roots differ from unread membership. Other users/devices, arbitrary
+custom directories, unselected service state directories, external schedulers and
+resident readers remain unknown. This API reads no WORK, transcripts or controls,
+changes no configuration or holds, and supplies no write/continuation authority.
+Command wiring, installed validation and all-loop setup/upgrade acceptance remain
+separate work.

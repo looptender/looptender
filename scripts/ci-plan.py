@@ -128,7 +128,10 @@ def needs_macos_race(files):
         if f in MACOS_SENSITIVE_FILES or f in ('cmd/looptender/init.go', 'cmd/looptender/init_sessionpipe.go', 'cmd/looptender/init_report.go',
                  'cmd/looptender/init_memory_create.go', 'cmd/looptender/init_memory_create_test.go',
                  'cmd/looptender/memory.go', 'cmd/looptender/memory_test.go',
-                 'cmd/looptender/memory_config.go', 'cmd/looptender/memory_config_test.go'):
+                 'cmd/looptender/memory_config.go', 'cmd/looptender/memory_config_test.go',
+                 'cmd/looptender/memory_references.go', 'cmd/looptender/memory_references_test.go',
+                 'cmd/looptender/memory_references_directory.go', 'cmd/looptender/memory_references_directory_test.go',
+                 'cmd/looptender/memory_references_service.go', 'cmd/looptender/memory_references_service_test.go'):
             return True
         if is_doc_file(f) or f.startswith((BB_PLUGIN_PREFIX, DOCKUI_PREFIX, MACOS_MENU_PREFIX)):
             continue
