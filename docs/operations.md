@@ -1937,7 +1937,7 @@ or released BB plugin; live BB creation acceptance remains unverified.
 ## Completion-only renewal
 
 Unreleased Darwin/Linux source provides an external person-operated withdrawal
-of one reviewed completion gate. This differs from owner question withdrawal
+of one reviewed completion gate, plus the separately reviewed delegation path below. This differs from owner question withdrawal
 (which preserves any underlying completion) and ordinary resume (which clears
 several holds and question history). No panel, HTTP or plugin action is added.
 The supervised target and processes marked as started by its supervisor cannot
@@ -2019,17 +2019,133 @@ behavior after successful close/rename does not establish OS-crash or power-loss
 durability or exactly-once execution. An uncertain ticket publication or
 consumption does not permit a control save. A consumed ticket is never retried;
 there is no automatic recovery, rollback or refunded attempt. Inspect current
-records and deliberately prepare a new review after uncertainty. A control-save
+records after uncertainty; a consumed or uncertain v2 operation cannot be replayed
+or replaced merely because time passed. The v1 consumed bit alone cannot prove
+a terminal outcome for v2 migration. A control-save
 error reports `control_save_unknown`; a confirmed save with failed diagnostics
 reports `completion_withdrawn_with_history_gap`; a lost acknowledgement remains
 unknown. Diagnostic history is bounded, not an indefinite archive.
 
-Request inputs are limited to 32 KiB, tickets to 4 KiB, and records to their
+Request inputs are limited to 32 KiB, legacy tickets to 4 KiB, and records to their
 existing bounded sizes. Symlinks, nonregular files, public input permissions and
 oversize records refuse. Darwin/Linux use nonblocking, no-follow descriptor
 acquisition; unsupported platforms refuse before ticket/control writes. Native
 Windows support, Linux native acceptance, installed adoption and live renewal
 remain separate verification. No roadmap acceptance is closed by this command.
+
+## Completion-only delegation (unreleased)
+
+This command-layer capability uses cooperative local identity and private-file
+conventions, not cryptographic human authentication or protection against a
+hostile process running as the same user. It is available in source on
+Darwin/Linux only. It adds no panel, Telegram, BB RPC, provider or scheduler
+issuer. A genuine external person can issue one exact completion-only grant
+before an AFK period; an agent must not unset caller markers, impersonate the
+issuer in a subprocess, or turn a chat instruction into a grant file. Existing
+chat authorization remains meaningful to the person, but is not this runtime
+record. Installed support and live recovery are not established by these fixtures.
+
+Use the private request described above. Review is read-only and returns a
+`review` object plus `reviewDigest`; save only that returned object in a private
+mode-0600 file. Inspect its bindings, expiry, tagged owner presence/generation,
+current independent scope and any legacy-ticket cancellation before issuance.
+The digest confirms reviewed data and is not an authorization credential.
+
+```sh
+looptender client review-completion-delegation --id loop_REPLACE_WITH_REGISTRATION_ID \
+  --request-file /private/example/renewal-request.json \
+  --delegate-bb-thread thr_example_delegate --expires-at REPLACE_WITH_RFC3339_EXPIRY --json
+
+looptender client issue-completion-delegation --id loop_REPLACE_WITH_REGISTRATION_ID \
+  --request-file /private/example/renewal-request.json \
+  --issue-review-file /private/example/issue-review.json \
+  --expect-review REPLACE_WITH_REVIEW_DIGEST --json
+```
+
+Review expires after five minutes; the explicit grant expiry must be within
+24 hours of review. Issue reacquires the exact registration, configuration,
+control, current goal, request, actual target and prior operation-slot bindings
+under the existing locks. Any drift or expiry refuses rather than extending the
+review. Missing assignment/WORK coverage remains `coverage_not_assessed`, not
+acceptance. The returned grant ID is a reference to the private canonical slot,
+not an importable authority document.
+
+The named BB delegate retains its real caller identity and separately prepares,
+inspects the review, then applies with the ticket/digest:
+
+```sh
+looptender client prepare-completion-renewal --id loop_REPLACE_WITH_REGISTRATION_ID \
+  --request-file /private/example/renewal-request.json \
+  --delegation renewal_REPLACE_WITH_ISSUED_ID --json
+
+looptender client apply-completion-renewal --id loop_REPLACE_WITH_REGISTRATION_ID \
+  --request-file /private/example/renewal-request.json \
+  --delegation renewal_REPLACE_WITH_ISSUED_ID \
+  --ticket renewal_REPLACE_WITH_PREPARED_ID --expect-review REPLACE_WITH_REVIEW_DIGEST --json
+```
+
+Only the named nonowner receives the operation-local admission exception. An
+already-admitted BB owner distinct from the actual target, or an external
+operator of an ownerless process/runner loop, may use direct v2 prepare/apply
+without `--delegation`. Initial delegated targets must have a known actual BB
+thread, including a created fallback target; unknown identities refuse. Owner
+absence is bound as absence, never fabricated BB ownership.
+
+Issuance/review/revocation refuse if `BB_THREAD_ID`,
+`LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP` is present, including
+empty. New v2 execution distinguishes missing from empty markers, resolves both
+supervisor paths, refuses disagreement/unavailable paths, and denies the target
+or its supervisor even with a grant. A proved unrelated supervisor grants no
+additional authority. These checks repeat at invocation and final effect
+boundaries. Generic legacy commands remain unchanged.
+
+Preparation can refresh only the ticket of the same unconsumed active operation,
+with unchanged authority and principal/origin. The previous ticket then refuses.
+Routine check-state changes need a new preparation, not a new grant; authority,
+control, scope, goal or owner changes cannot be silently adopted. A changed or
+abandoned active operation requires explicit external cancellation using its
+exact current record digest, obtained by read-only inspection of the private
+`client-completion-renewal.json` slot. Hash the exact file bytes with SHA-256;
+do not change or rewrite them. Issue initially reports that digest, but a later
+prepare changes it, so an old issue receipt is insufficient for cancellation.
+
+```sh
+looptender client revoke-completion-delegation --id loop_REPLACE_WITH_REGISTRATION_ID \
+  --delegation renewal_REPLACE_WITH_ACTIVE_OPERATION_ID \
+  --expect-record REPLACE_WITH_CURRENT_SLOT_SHA256 --json
+```
+
+Expiry does not cancel an unconsumed grant. Explicit cancellation permits a
+freshly reviewed successor against the same completed control. A confirmed
+applied operation requires a distinct later completed control before a successor.
+Serials increase, old references refuse, and one predecessor receipt plus a
+cumulative digest is retained. The digest is not a retrievable archive of older
+receipts. Records and returned issue reviews are capped at64 KiB; whole overflow,
+unknown/missing/duplicate fields and malformed records refuse without truncation.
+
+Only explicit issue promotes an absent/v1 operation slot to v2. Read-only review
+preserves the exact old slot and old readers/writers remain usable until issue;
+a legacy write after review invalidates issue. Unconsumed v1 evidence is retained
+as explicitly reviewed cancellation evidence. Consumed v1 has no terminal
+receipt and refuses migration. After promotion old readers AND writers refuse
+v2; rollback must preserve the slot, not delete it to make an old binary work.
+This changes the dedicated operation record, not control.json or goal schemas.
+
+Grant and ticket are consumed together before the only permitted control effect:
+`Completed=false`, with normal `UpdatedAt`. History, ownership, unrelated holds,
+budgets, counters and deadlines remain intact. The terminal receipt binds the
+exact positively acknowledged save result, never a later control read. Missing
+receipt publication leaves consumption uncertain even if the flag changed;
+`Completed=false` alone proves no particular operation. Exact persisted terminal
+receipt readback can resolve a lost response, never authorize replay. Unknown
+outcomes prohibit automatic retry, successor replacement or expiry-based reset.
+A positively known failure before slot publication reports refusal with no
+control attempt; it is distinct from an ambiguous commit. Only an unchanged,
+known-unconsumed operation may receive a separate deliberate ticket refresh.
+Close/rename supports tested cooperative process-crash boundaries, not power-loss,
+arbitrary deletion/rollback, hostile same-user writes or exactly-once execution.
+No command enables, wakes, dispatches, resets progress or establishes acceptance;
+a later ordinary check may still hold for no progress or another restriction.
 
 ## Optional cooperating daemon sample (unreleased)
 
