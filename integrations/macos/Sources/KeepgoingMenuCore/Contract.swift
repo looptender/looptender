@@ -133,14 +133,17 @@ public enum Contract {
         if !report.issues.isEmpty { lines.append("Some evidence is unavailable (\(report.issues.count) issues)") }
         guard let s = report.snapshot else { return lines + ["Loop status unavailable"] }
         if let c = s.controls {
-            lines.append("Supervision: \(c.enabled ? "enabled" : "disabled")")
+            lines.append("Configured supervision: \(c.enabled ? "enabled" : "disabled")")
             var holds: [String] = []
             if c.stop { holds.append("stop requested") }
             if c.paused { holds.append("paused") }
             if c.awaitingUser { holds.append("awaiting user") }
             if c.completed { holds.append("completion declared") }
             lines.append("Holds: \(holds.isEmpty ? "none recorded" : holds.joined(separator: ", "))")
-            if c.completed { lines.append("Completion is a declaration, not verification") }
+            if c.completed {
+                lines.append("Ordinary wakes are suppressed by the completion declaration.")
+                lines.append("Completion is a declaration, not verification")
+            }
         } else { lines.append("Controls: unavailable") }
         if let t = s.target {
             lines.append("Configured target: \(text(t.alias)) (\(text(t.adapter)))")

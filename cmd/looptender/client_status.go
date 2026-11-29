@@ -126,6 +126,9 @@ type clientGoalDisplay struct {
 type clientDaemonQuery func(context.Context, string, string, bool) daemonStatus
 
 func clientCommand(e env, args []string) int {
+	if len(args) > 0 && (args[0] == "review-completion-delegation" || args[0] == "issue-completion-delegation" || args[0] == "revoke-completion-delegation") {
+		return completionDelegationCommand(e, args)
+	}
 	if len(args) > 0 && (args[0] == "prepare-completion-renewal" || args[0] == "apply-completion-renewal") {
 		return completionRenewalCommand(e, args)
 	}
@@ -139,7 +142,7 @@ func clientCommand(e env, args []string) int {
 		return clientReviewCommand(e, args)
 	}
 	if len(args) == 0 || args[0] != "status" {
-		e.errf("usage: looptender client status|pause|stop|prepare-resume|resume|prepare-completion-renewal|apply-completion-renewal --id ID, or client review|apply pause|stop|resume --loop KEY [--directory private-registry] [--json]; see each command --help")
+		e.errf("usage: looptender client status|pause|stop|prepare-resume|resume|prepare-completion-renewal|apply-completion-renewal|review-completion-delegation|issue-completion-delegation|revoke-completion-delegation --id ID, or client review|apply pause|stop|resume --loop KEY [--directory private-registry] [--json]; see each command --help")
 		return exitUsage
 	}
 	fs := flag.NewFlagSet("client status", flag.ContinueOnError)

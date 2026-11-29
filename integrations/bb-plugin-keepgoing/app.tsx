@@ -222,6 +222,9 @@ function stateLabel(loop: LoopView, starting = false): string {
   // status exits 1 and says which record it could not read; the control state beside it cannot be trusted.
   if (recordsUnreadable(loop.details)) return "looptender: records unreadable";
   if (loop.details?.archived) return loop.details.archived.unreadable || !loop.details.archived.at ? "looptender: archive record unreadable" : "looptender: archived";
+  // Also reject contradictory snapshots from an older projection before a
+  // positive enabled/watching label. Archive and other holds keep precedence.
+  if (loop.controlState === "enabled" && loop.details?.completed) return "looptender: records unreadable";
   if (loop.imported && loop.controlState === "enabled" && ((loop.details?.failedChecks ?? 0) > 0 || ["failed", "error"].includes(loop.details?.lastCheck?.outcome ?? ""))) return "looptender: checks failing";
   if (loop.imported && loop.controlState === "enabled" && !loop.details?.lastCheck) return "looptender: no check recorded";
   if (loop.controlState === "enabled" && loop.details?.schedule?.overdue) return starting && !loop.imported ? "looptender: starting checks" : "looptender: checks have stopped";

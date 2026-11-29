@@ -247,66 +247,78 @@ func renewalHash(v any) string {
 }
 
 func renewalBinding(entry registry.Entry, cfg *config.Config, caller string, req renewalRequest) (string, control.File, renewalReview, error) {
+	b, _, ctl, review, err := renewalObservation(entry, cfg, caller, req, func(ctl control.File, thread string) error {
+		if err := control.CheckOwner(ctl, caller, false); err != nil {
+			return errRenewal
+		}
+		return control.CheckHoldClearer(control.HoldClearer{Caller: caller, TargetThread: thread, Supervised: supervisedBy(entry.StateDir)})
+	})
+	return b, ctl, review, err
+}
+
+// admission is operation-local: the legacy wrapper retains its original gates;
+// v2 verifies its exact canonical grant before selecting its named-caller rule.
+func renewalObservation(entry registry.Entry, cfg *config.Config, caller string, req renewalRequest, admission func(control.File, string) error) (string, string, control.File, renewalReview, error) {
 	var ctl control.File
 	var st state.File
 	var g *control.Goal
 	review := renewalReview{Coverage: "coverage_not_assessed", Effect: "only_completed_false", LaterChecksMayWake: true}
 	raw, err := renewalRead(filepath.Join(entry.StateDir, control.FileName), freezeWireLimit)
-	if err != nil || validateRenewalControl(raw) != nil || renewalDecode(raw, &ctl, false) != nil || control.CheckOwner(ctl, caller, false) != nil || checkTransferSources(cfg, false) != nil {
-		return "", ctl, review, errRenewal
+	if err != nil || validateRenewalControl(raw) != nil || renewalDecode(raw, &ctl, false) != nil || control.CheckOwner(ctl, "", false) != nil || checkTransferSources(cfg, false) != nil {
+		return "", "", ctl, review, errRenewal
 	}
 	raw, err = renewalRead(filepath.Join(entry.StateDir, state.FileName), 1<<20)
 	if err != nil || renewalDecode(raw, &st, true) != nil {
-		return "", ctl, review, errRenewal
+		return "", "", ctl, review, errRenewal
 	}
 	agent := cfg.Loop.Agent
 	if st.Target() != state.Primary {
 		routes := effectiveRoutes(cfg, st)
 		if routes == nil {
-			return "", ctl, review, errRenewal
+			return "", "", ctl, review, errRenewal
 		}
 		route, ok := routes.Find(st.Target())
 		if !ok || route.Disabled {
-			return "", ctl, review, errRenewal
+			return "", "", ctl, review, errRenewal
 		}
 		agent, ok = st.CandidateAgent(route)
 		if !ok {
-			return "", ctl, review, errRenewal
+			return "", "", ctl, review, errRenewal
 		}
 	}
 	thread := ""
 	if agent.Adapter == "bb" && agent.BB != nil {
 		thread = agent.BB.Thread
 		if !transferThreadID.MatchString(thread) {
-			return "", ctl, review, errRenewal
+			return "", "", ctl, review, errRenewal
 		}
 	}
-	if control.CheckHoldClearer(control.HoldClearer{Caller: caller, TargetThread: thread, Supervised: supervisedBy(entry.StateDir)}) != nil {
-		return "", ctl, review, control.ErrSupervisedSession
+	if err := admission(ctl, thread); err != nil {
+		return "", "", ctl, review, err
 	}
 	goalRaw, goalErr := renewalRead(filepath.Join(entry.StateDir, control.GoalName), 1<<20)
 	if goalErr != nil && !errors.Is(goalErr, os.ErrNotExist) {
-		return "", ctl, review, errRenewal
+		return "", "", ctl, review, errRenewal
 	}
 	if goalErr == nil {
 		var parsed control.Goal
 		if renewalDecode(goalRaw, &parsed, false) != nil {
-			return "", ctl, review, errRenewal
+			return "", "", ctl, review, errRenewal
 		}
 		g, err = control.LoadGoal(entry.StateDir)
 		if err != nil || g == nil || g.OwningLoop != entry.Loop || !reflect.DeepEqual(parsed, *g) {
-			return "", ctl, review, errRenewal
+			return "", "", ctl, review, errRenewal
 		}
 	}
 	// Renewal never reads archive contents: only verified absence is eligible.
 	// In particular, opening a FIFO here would block with all three locks held.
 	_, aerr := os.Lstat(filepath.Join(entry.StateDir, control.ArchiveFileName))
 	if !errors.Is(aerr, os.ErrNotExist) {
-		return "", ctl, review, errRenewal
+		return "", "", ctl, review, errRenewal
 	}
 	class, err := control.CompletionRenewalClass(ctl)
 	if err != nil || class != req.Historical.Class || cfg.SourcesDigest() == "" {
-		return "", ctl, review, errRenewal
+		return "", "", ctl, review, errRenewal
 	}
 	review.HistoricalClass = class
 	review.CompletionPresent = ctl.Completion != nil
@@ -327,7 +339,16 @@ func renewalBinding(entry registry.Entry, cfg *config.Config, caller string, req
 		Goal            *control.Goal
 		Request         renewalRequest
 	}{entry, cfg.SourcesDigest(), caller, ctl, st, g, req})
-	return binding, ctl, review, nil
+	authority := renewalHash(struct {
+		Entry           registry.Entry
+		Sources, Target string
+		TargetName      string
+		Agent           config.Agent
+		Control         control.File
+		Goal            *control.Goal
+		Request         renewalRequest
+	}{entry, cfg.SourcesDigest(), thread, st.Target(), agent, ctl, g, req})
+	return binding, authority, ctl, review, nil
 }
 
 func loadRenewalTicket(dir string) (renewalTicket, error) {
@@ -574,6 +595,7 @@ func completionRenewalCommand(e env, args []string) int {
 	ticket := fs.String("ticket", "", "single-use renewal ticket")
 	expect := fs.String("expect-review", "", "prepared review digest")
 	private := fs.Bool("private", false, "include private scope and historical control in preparation")
+	delegation := fs.String("delegation", "", "issued completion-only delegation ID (v2 only)")
 	asJSON := fs.Bool("json", false, "print structured result")
 	if err := fs.Parse(args[1:]); err != nil {
 		if err == flag.ErrHelp {
@@ -585,11 +607,11 @@ func completionRenewalCommand(e env, args []string) int {
 		return exitUsage
 	}
 	prepare := args[0] == "prepare-completion-renewal"
-	if fs.NArg() != 0 || !clientRegistrationID.MatchString(*id) || !filepath.IsAbs(*path) || (prepare && (*ticket != "" || *expect != "")) || (!prepare && (!renewalTicketID.MatchString(*ticket) || !clientBindingHash.MatchString(*expect) || *private)) {
+	if (*delegation != "" && !renewalTicketID.MatchString(*delegation)) || fs.NArg() != 0 || !clientRegistrationID.MatchString(*id) || !filepath.IsAbs(*path) || (prepare && (*ticket != "" || *expect != "")) || (!prepare && (!renewalTicketID.MatchString(*ticket) || !clientBindingHash.MatchString(*expect) || *private)) {
 		e.errf("client: use an absolute --request-file and --id; apply also requires --ticket and --expect-review; --private is preparation only")
 		return exitUsage
 	}
-	r, code := completionRenewal(e.ctx, *dir, *id, args[0], *path, *ticket, *expect, os.Getenv("BB_THREAD_ID"), *private, time.Now, renewalFaults{})
+	r, code := completionRenewalDispatch(e.ctx, *dir, *id, args[0], *path, *ticket, *expect, *delegation, *private)
 	if *asJSON {
 		if json.NewEncoder(e.stdout).Encode(r) != nil {
 			return exitFailed
