@@ -304,11 +304,12 @@ func daemonAs(e env, cfg *config.Config, cfgPath string, dryRun, takeOver bool, 
 	if err != nil {
 		return refusedStart(e, cfg.Loop.StateDir, cfg.Loop.Name, mode, err)
 	}
-	monitor, monitorErr := daemoninfo.Start(cfg.Loop.StateDir, version, dryRun)
+	monitor, monitorErr := daemoninfo.StartWithLease(cfg.Loop.StateDir, version, dryRun, l.DiagnosticLease())
 	if monitorErr != nil {
 		e.errf("warning: live daemon diagnostics unavailable; supervision will continue")
 	} else {
 		defer monitor.Close()
+		defer l.RevokeDiagnostic()
 	}
 	var adopter *buildAdopter
 	if !dryRun {
