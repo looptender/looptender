@@ -1,0 +1,1 @@
+- BB plugin: a loop a succession archived now says "continued in <loop> (<thread>)" on its thread card and in `bb looptender status`, from `status --json` `archived.continuedIn`, instead of "archived" or the hold it kept. The listing shows "archived" for other archived loops and names a superseded loop's successor thread.

@@ -482,6 +482,40 @@ The declaration is not erased by later moves. A later succession, a supersession
 
 The BB plugin offers **Continue <loop> here** on the declared thread. Continuing remains a reviewed `init --succeeds`, which then archives the earlier loop as described above. `client status`, `panel list` and the dock do not carry the declaration.
 
+### Which loop carries the work now (unreleased)
+
+After a handoff or a succession, the loops of one line of work, and the threads they ran on, stay registered. `looptender registry current --project DIR` (or `--loop NAME`; `--json` for the versioned answer) says which registered loop, on which BB thread, carries a project's or a loop's work now. It starts from the loops whose progress repositories include DIR, or from the named loop, and follows the structured records to the end of each chain, in this order:
+
+1. A succession: a successor's `continued-from.json` that is not cancelled, or the archive's `continuedIn`.
+2. A supersession's successor thread (`transfer supersede`), to the loop on that thread.
+3. A successor-thread declaration (`looptender successor`), to the loop on that thread.
+
+The answer is `current` (exit 0) with that loop and thread, and every superseded loop is listed with where its work went. Anything it cannot settle exits 1 and is named, never resolved by guessing:
+
+- `ambiguous`: two live lines of work, or a loop continued by two loops.
+- `pending`: a thread is named as the successor, and no registered loop is on it yet. The thread is given.
+- `broken`: a recorded successor that is not registered, or a loop whose records cannot be read.
+- `cycle`.
+- `archived`: the line of work ends in an archived loop.
+- `none`: no registered loop matches.
+
+The rule: it answers `current` only when exactly one loop could be supervising, and every record on the way was read. A link from one loop to the next counts only once the earlier loop cannot supervise: it must be held (paused, stop requested, awaiting user, disabled, completed, superseded) or archived. This applies to every kind of link, a succession declared or completed, a supersession, or a successor declaration. Archived follows the control package's own rule: an archive record on a loop that supervises again has lapsed and counts for nothing.
+
+The loop is named with the BB thread its recorded target runs on now, its primary or the route it handed off to (`route`), and with its configured thread (`configuredThread`) when that differs. A successor thread matches either one. A target route the read cannot resolve (its `current-route.json` missing or unreadable, or the route gone or switched off) is a record not read, and the answer is `broken`. A route whose new BB thread does not exist yet leaves the loop current with no thread named, plus a problem line saying so.
+
+Some cases are never answered as `current`:
+
+- **Unreadable records.** An archive, succession or successor-thread record that exists and cannot be read makes the answer `broken` and is named. Any loop's unreadable `continued-from.json` counts, since it may continue one of these loops.
+- **An earlier loop still supervising.** A link from a loop that is still enabled and unheld is `ambiguous`, with both loops named, because both may be supervising. A succession archives the earlier loop only at the successor's first completed check, and only if it is held then; a declaration holds nothing.
+- **Missing configuration.** A registered loop whose configuration cannot be loaded is listed under `unavailable`, since its project is unknown. When nothing else matches, the answer is `broken`, not `none`.
+
+Limits and access:
+
+- `--project DIR` matches only loops that list DIR among their progress repositories. A loop without one is never found that way. Every JSON answer lists such loops under `unscoped`. The text names them on a `--project` answer that finds a loop or a chain, since one may be supervising the same project unseen; check them with `--loop NAME`. A `--project` answer of `none` says instead that a loop without progress repositories is found only with `--loop NAME`. A `--loop` answer's text does not repeat them.
+- Archived loops that ended a separate line of work are not rivals to a live one.
+- Titles, notes and prompts are never read.
+- It is read-only: it reads the registry and each loop's records and changes nothing. Like `status`, it is available to any local caller, including a supervised session. It prints loop names, BB thread IDs and control states, never configuration or state paths.
+
 ### One name per line of work
 
 Every surface shows one display name through the shared naming contract. A person

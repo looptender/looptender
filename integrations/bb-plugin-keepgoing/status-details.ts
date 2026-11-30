@@ -88,7 +88,8 @@ export const detailsSchema = z.object({
   // status --json archived (from a looptender that can archive a loop): when, and the hold it had. Absent otherwise.
   // `at` is absent (and `unreadable` set) when the record could not be read or has no usable date: then it is shown as unreadable, never as a date.
   // The archive note is not carried: status sends it only with --private and the card never shows it.
-  archived: z.object({ at: z.string().max(40).optional(), hold: z.string().max(40).optional(), unreadable: z.boolean().optional() }).optional(),
+  // continuedIn: the loop (and its BB thread) a succession archived this one for.
+  archived: z.object({ at: z.string().max(40).optional(), hold: z.string().max(40).optional(), unreadable: z.boolean().optional(), continuedIn: z.object({ loop: z.string().max(64), thread: z.string().max(200).optional() }).optional() }).optional(),
   // A record left on a loop that supervises again (status --json archiveLapsed); it has no effect.
   archiveLapsed: z.object({ at: z.string().max(40).optional() }).optional(),
   // status --json wait (looptender wait): what the loop waits for. Its sentence and note are not read.
@@ -226,7 +227,19 @@ const sendsText = (s: NonNullable<StatusDetails["sends"]>) => s.unavailable || s
 
 /** "Archived since <date> · unarchive to use it again", as looptender words an archived loop: no resume applies. */
 export const archivedLine = (a: NonNullable<StatusDetails["archived"]>): string =>
-  a.unreadable || !a.at || dateLabel(a.at) === "unavailable" ? ARCHIVE_UNREADABLE : `Archived since ${dateLabel(a.at)} · unarchive to use it again`;
+  a.unreadable || !a.at || dateLabel(a.at) === "unavailable" ? ARCHIVE_UNREADABLE
+    : a.continuedIn ? `${continuedInText(a.continuedIn)}: archived since ${dateLabel(a.at)}; its successor carries the work, so this loop is not resumed`
+    : `Archived since ${dateLabel(a.at)} · unarchive to use it again`;
+/** "Continued in <loop> (<thread>)", from status --json archived.continuedIn. */
+const continuedInText = (c: { loop: string; thread?: string }): string => `Continued in ${c.loop}${c.thread ? ` (${c.thread})` : ""}`;
+/** The state word bb looptender status lists: where the work went for a loop that moved on, never the hold an archived loop keeps. */
+export function listingState(controlState: string, d: StatusDetails | undefined): string {
+  const a = d?.archived;
+  if (a?.continuedIn && !a.unreadable) return `continued in ${a.continuedIn.loop}${a.continuedIn.thread ? ` (${a.continuedIn.thread})` : ""}`;
+  if (a) return "archived";
+  if (controlState === "superseded" && d?.supersededBy) return `superseded (successor thread ${d.supersededBy})`;
+  return controlState;
+}
 export const ARCHIVE_UNREADABLE = "The archive record could not be read, so no resume command is shown; run looptender status for this loop";
 export const archiveLapsedLine = (l: NonNullable<StatusDetails["archiveLapsed"]>): string =>
   `An earlier archive record${l.at && dateLabel(l.at) !== "unavailable" ? ` (${dateLabel(l.at)})` : ""} is left on this loop, which supervises again; it has no effect`;

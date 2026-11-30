@@ -78,6 +78,8 @@ Local client discovery:
   accounts list|add|update|remove|check|usage  Select private account contexts; explicit status only, no model calls
   accounts connect|disconnect  Connect a subscription: a new private directory, the provider's own sign-in, a label; or take one out of the list
   registry add|list|remove|reconcile  Register private loop references; never start supervision
+  registry current         Which registered loop and thread carry a project's or a loop's work now
+                           (--project DIR | --loop NAME), following succession and successor records
   migrate                  Say what moving the per-user directories from keepgoing/ to looptender/ would do;
                            --apply moves them and leaves a link, --undo --apply moves them back
   dock                     Serve the read-only looptender panel for every registered loop on 127.0.0.1
