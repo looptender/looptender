@@ -208,7 +208,9 @@ func TestDetectNewThreadOfferRespectsOverallBudget(t *testing.T) {
 	binDir := t.TempDir()
 	callsFile := filepath.Join(binDir, "calls")
 	for _, tool := range []string{"claude", "codex"} {
-		write(t, filepath.Join(binDir, tool), "#!/bin/sh\nexit 0\n", 0o700)
+		if err := os.WriteFile(filepath.Join(binDir, tool), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
 	bbScript := "#!/bin/sh\n" +
 		"printf '%s\\n' \"$*\" >> '" + callsFile + "'\n" +
@@ -217,7 +219,9 @@ func TestDetectNewThreadOfferRespectsOverallBudget(t *testing.T) {
 		"  exit 0\n" +
 		"fi\n" +
 		"exec sleep 10\n"
-	write(t, filepath.Join(binDir, "bb"), bbScript, 0o700)
+	if err := os.WriteFile(filepath.Join(binDir, "bb"), []byte(bbScript), 0o700); err != nil {
+		t.Fatal(err)
+	}
 
 	lookPath := func(name string) (string, error) {
 		p := filepath.Join(binDir, name)
