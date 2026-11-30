@@ -14,6 +14,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -93,10 +94,8 @@ func TestSuccessionGuardOverEveryHold(t *testing.T) {
 		{name: "per-episode allowance spent", setup: func(t *testing.T, dir string) {
 			control.Update(dir, func(c *control.File) { c.AwaitingUser, c.EpisodeHold = true, true })
 		}},
-		{name: "unconfirmed brief", setup: func(t *testing.T, dir string) {
-			control.Update(dir, func(c *control.File) {
-				c.AwaitingUser, c.BriefHold = true, []control.Brief{{Action: "handoff", Target: "codex-main"}}
-			})
+		{name: "stall: nudges spent with no error", setup: func(t *testing.T, dir string) {
+			editState(t, dir, func(s *state.File) { s.LastState, s.Nudges = "idle", 3 })
 		}},
 		{name: "refusal streak recovered", setup: func(t *testing.T, dir string) {
 			editState(t, dir, func(s *state.File) { s.Refusals.Total, s.Refusals.Recovered = 3, 3 })
@@ -115,6 +114,23 @@ func TestSuccessionGuardOverEveryHold(t *testing.T) {
 		{name: "refused turn unrecovered", setup: func(t *testing.T, dir string) {
 			editState(t, dir, func(s *state.File) { s.Refusals.Streak, s.Refusals.Total = 1, 1 })
 		}, hold: control.SuccessionHoldRefusalUnrecovered},
+		{name: "unconfirmed brief", setup: func(t *testing.T, dir string) {
+			control.Update(dir, func(c *control.File) {
+				c.AwaitingUser, c.BriefHold = true, []control.Brief{{Action: "handoff", Target: "codex-main"}}
+			})
+		}, hold: control.SuccessionHoldUnknownOutcome},
+		{name: "new-thread creation with an unknown outcome", setup: func(t *testing.T, dir string) {
+			editState(t, dir, func(s *state.File) { s.NewThreadIntent = &state.NewThreadIntent{} })
+		}, hold: control.SuccessionHoldUnknownOutcome},
+		{name: "lane successor creation with an unknown outcome", setup: func(t *testing.T, dir string) {
+			editState(t, dir, func(s *state.File) {
+				s.ChildSuccessors = &state.ChildSuccessors{Coordinator: "thr_primary", Intent: &state.ChildSuccessorIntent{}}
+			})
+		}, hold: control.SuccessionHoldUnknownOutcome},
+		{name: "auth error or error after re-prompts (last state error)", setup: func(t *testing.T, dir string) {
+			control.Update(dir, func(c *control.File) { c.AwaitingUser, c.EpisodeHold = true, true })
+			editState(t, dir, func(s *state.File) { s.LastState, s.Reprompts = "error", 3 })
+		}, hold: control.SuccessionHoldError},
 		{name: "deadline passed", edit: func(b string) string { return b + "  limits: {deadline: '2001-01-01T00:00:00Z'}\n" }, hold: control.SuccessionHoldDeadline},
 		{name: "send limit spent", edit: func(b string) string { return b + "  limits: {max_sends: 1}\n" }, setup: func(t *testing.T, dir string) {
 			if _, err := state.Reserve(dir, 1, 0, state.SendIntent{Action: "wake", Target: "primary"}); err != nil {
@@ -155,21 +171,22 @@ func TestSuccessionGuardOverEveryHold(t *testing.T) {
 	}
 }
 
-// A person overrides from an ordinary terminal, and the override is
-// recorded with who made it. The predecessor's own thread, a process its or
-// any loop's supervisor started, and the successor's own thread are refused.
+// Only a person overrides: a caller with no BB identity and no supervisor
+// marker. Every BB thread is refused, whatever it is, and so is a process a
+// loop's supervisor started. The override is recorded, shown in status and
+// in the timeline, and changes nothing on the earlier loop.
 func TestSuccessionGuardOverride(t *testing.T) {
-	refusedBy := []struct {
-		name   string
-		env    map[string]string
-		reason string
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
 	}{
-		{"the predecessor's target thread", map[string]string{"BB_THREAD_ID": "thr_primary"}, "current target"},
-		{"a supervised process", map[string]string{control.SupervisedLoopVar: "/private/example/other-loop/state"}, control.SupervisedLoopVar},
-		{"the successor's own thread", map[string]string{"BB_THREAD_ID": "thr_successor_example"}, "the new loop's own thread"},
-	}
-	for _, tc := range refusedBy {
-		t.Run(tc.name, func(t *testing.T) {
+		{"the predecessor's target thread", map[string]string{"BB_THREAD_ID": "thr_primary"}},
+		{"a lane of the predecessor", map[string]string{"BB_THREAD_ID": "thr_lane_example"}},
+		{"another coordinator or any other thread", map[string]string{"BB_THREAD_ID": "thr_operator_example"}},
+		{"the successor's own thread", map[string]string{"BB_THREAD_ID": "thr_successor_example"}},
+		{"a supervised process", map[string]string{control.SupervisedLoopVar: "/private/example/other-loop/state"}},
+	} {
+		t.Run("refused from "+tc.name, func(t *testing.T) {
 			f, old, oldCfg := guardWorld(t, nil)
 			succ := secondLoop(t, f, "example-next", func(b string) string { return strings.Replace(b, "thr_primary", "thr_successor_example", 1) })
 			setQuestion(t, oldCfg.Loop.StateDir, control.QuestionRestricted)
@@ -177,44 +194,75 @@ func TestSuccessionGuardOverride(t *testing.T) {
 				t.Setenv(k, v)
 			}
 			code, _, errs := runWith("archive", "-c", old, "--succeeded-by", succ, "--accept-predecessor-hold")
-			if code != exitFailed || !strings.Contains(errs, tc.reason) {
-				t.Fatalf("%d %s", code, errs)
+			succCfg, _ := config.Load(succ)
+			if s, _ := control.LoadSuccession(succCfg.Loop.StateDir); code != exitFailed || s != nil || !strings.Contains(errs, "is a person's: it is accepted only from an ordinary terminal outside BB") {
+				t.Fatalf("%d %s %+v", code, errs, s)
 			}
 		})
 	}
-	for _, by := range []string{"", "thr_operator_example"} {
-		t.Run("accepted by "+by, func(t *testing.T) {
-			f, old, oldCfg := guardWorld(t, nil)
-			succ := secondLoop(t, f, "example-next", func(b string) string { return strings.Replace(b, "thr_primary", "thr_successor_example", 1) })
-			setQuestion(t, oldCfg.Loop.StateDir, control.QuestionRestricted)
-			t.Setenv("BB_THREAD_ID", by)
-			code, _, errs := runWith("archive", "-c", old, "--succeeded-by", succ, "--accept-predecessor-hold")
-			if code != exitOK {
-				t.Fatalf("%d %s", code, errs)
-			}
-			succCfg, _ := config.Load(succ)
-			s, _ := control.LoadSuccession(succCfg.Loop.StateDir)
-			want := by
-			if want == "" {
-				want = "person"
-			}
-			if s == nil || s.Override == nil || s.Override.Hold != control.SuccessionHoldRestricted || s.Override.By != want {
-				t.Fatalf("record: %+v", s)
-			}
-			runs, _ := os.ReadFile(filepath.Join(succCfg.Loop.StateDir, "runs.jsonl"))
-			if !strings.Contains(string(runs), `"action":"succession_override"`) || !strings.Contains(string(runs), `"by":"`+want+`"`) {
-				t.Fatalf("runs: %s", runs)
-			}
-			// The predecessor's hold and question stay where they are.
-			if ctl, _ := control.Load(oldCfg.Loop.StateDir); !ctl.AwaitingUser || ctl.Question == nil {
-				t.Fatalf("predecessor changed: %+v", ctl)
-			}
-		})
+	f, old, oldCfg := guardWorld(t, nil)
+	succ := secondLoop(t, f, "example-next", func(b string) string { return strings.Replace(b, "thr_primary", "thr_successor_example", 1) })
+	setQuestion(t, oldCfg.Loop.StateDir, control.QuestionRestricted)
+	t.Setenv("BB_THREAD_ID", "")
+	if code, _, errs := runWith("archive", "-c", old, "--succeeded-by", succ, "--accept-predecessor-hold"); code != exitOK {
+		t.Fatalf("a person: %d %s", code, errs)
+	}
+	succCfg, _ := config.Load(succ)
+	s, _ := control.LoadSuccession(succCfg.Loop.StateDir)
+	if s == nil || s.Override == nil || s.Override.Hold != control.SuccessionHoldRestricted || s.Override.By != "person" {
+		t.Fatalf("record: %+v", s)
+	}
+	runs, _ := os.ReadFile(filepath.Join(succCfg.Loop.StateDir, "runs.jsonl"))
+	if !strings.Contains(string(runs), `"action":"succession_override"`) || !strings.Contains(string(runs), `"by":"person"`) {
+		t.Fatalf("runs: %s", runs)
+	}
+	// The predecessor's hold and question stay where they are.
+	if ctl, _ := control.Load(oldCfg.Loop.StateDir); !ctl.AwaitingUser || ctl.Question == nil {
+		t.Fatalf("predecessor changed: %+v", ctl)
+	}
+	// Status and the timeline show it.
+	_, text, _ := runWith("status", "-c", succ)
+	if !strings.Contains(text, "continued despite: restricted") || !strings.Contains(text, "accepted by a person") {
+		t.Fatalf("status: %s", text)
+	}
+	_, js, _ := runWith("status", "-c", succ, "--json")
+	var st struct {
+		ContinuedFrom *continuedFromView `json:"continuedFrom"`
+	}
+	if json.Unmarshal([]byte(js), &st) != nil || st.ContinuedFrom == nil || st.ContinuedFrom.Override == nil || st.ContinuedFrom.Override.Hold != "restricted" {
+		t.Fatalf("status --json: %s", js)
+	}
+	if _, tl, errs := runWith("timeline", "-c", succ); !strings.Contains(tl, "succession override: a person continued an earlier loop") {
+		t.Fatalf("timeline: %s %s", tl, errs)
 	}
 	// Without a succession the flag is a usage error.
-	f := newFixture(t)
-	if code, _, _ := f.run("archive", "--accept-predecessor-hold"); code != exitUsage {
+	g := newFixture(t)
+	if code, _, _ := g.run("archive", "--accept-predecessor-hold"); code != exitUsage {
 		t.Fatalf("archive without --succeeded-by: %d", code)
+	}
+}
+
+// The guard is judged, and the record saved, under the earlier loop's tick
+// and control locks: while either is held nothing is written and the
+// command says to try again (exit 75).
+func TestSuccessionGuardTakesThePredecessorsLocks(t *testing.T) {
+	for _, name := range []string{lock.Tick, lock.Control} {
+		t.Run(name, func(t *testing.T) {
+			f, old, oldCfg := guardWorld(t, nil)
+			held, err := lock.AcquireNamed(oldCfg.Loop.StateDir, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			code, _, errs := runWith("archive", "-c", old, "--succeeded-by", f.cfg)
+			held.Release()
+			newCfg, _ := config.Load(f.cfg)
+			if s, _ := control.LoadSuccession(newCfg.Loop.StateDir); code != exitSkipped || s != nil || !strings.Contains(errs, "try again") {
+				t.Fatalf("%d %s %+v", code, errs, s)
+			}
+			if _, err := os.Stat(filepath.Join(oldCfg.Loop.StateDir, "succeeded-by.json")); !os.IsNotExist(err) {
+				t.Fatalf("marked: %v", err)
+			}
+		})
 	}
 }
 
@@ -232,7 +280,53 @@ func TestSupersedeDoesNotLinkPastTheGuard(t *testing.T) {
 	var out bytes.Buffer
 	supersedeSuccession(env{context.Background(), &out, &out}, oldCfg, "thr_primary", time.Now())
 	newCfg, _ := config.Load(f.cfg)
-	if s, _ := control.LoadSuccession(newCfg.Loop.StateDir); s != nil || !strings.Contains(out.String(), "was not recorded as continuing this one") || !strings.Contains(out.String(), acceptPredecessorHoldFlag) {
+	if s, _ := control.LoadSuccession(newCfg.Loop.StateDir); s != nil || !strings.Contains(out.String(), "was not recorded as continuing this one") || !strings.Contains(out.String(), acceptPredecessorHoldFlag) || strings.Contains(out.String(), "resume") || !strings.Contains(out.String(), "This loop is superseded") {
 		t.Fatalf("%+v %s", s, out.String())
+	}
+}
+
+// A fresh loop (no --succeeds) on a BB thread a held loop declared as its
+// successor is refused, naming that loop; with that loop not held, or the
+// declaration cleared, it is set up as before.
+func TestInitOnADeclaredSuccessorThreadNeedsTheGuard(t *testing.T) {
+	f := newSetupFixture(t)
+	t.Setenv(registryDirEnv, filepath.Join(f.root, "registry"))
+	t.Setenv("BB_THREAD_ID", "")
+	if code, _, errOut := f.run(t, f.args(), ""); code != 0 {
+		t.Fatal(errOut)
+	}
+	pred := filepath.Join(f.destination, config.FileName)
+	predCfg, _ := config.Load(pred)
+	for _, args := range [][]string{{"registry", "add", "-c", pred}, {"successor", "-c", pred, "--thread", "thr_next_example"}} {
+		if code, out, errs := runWith(args...); code != exitOK {
+			t.Fatalf("%v: %s %s", args, out, errs)
+		}
+	}
+	dest := filepath.Join(f.root, "private", "example-fresh")
+	fresh := []string{"--non-interactive", "--name", "example-fresh", "--agent", "bb", "--thread", "thr_next_example", "--provider", "claude-code", "--project", f.project, "--directory", dest, "--task", "Fictional task.", "--dry-run"}
+	if code, out, errOut := f.run(t, fresh, ""); code != 0 {
+		t.Fatalf("not held: %d %s %s", code, out, errOut)
+	}
+	if _, err := control.Update(predCfg.Loop.StateDir, func(c *control.File) {
+		q, _ := control.NewQuestion(control.QuestionRefused, "test", "primary", time.Now(), nil, *c)
+		c.AwaitingUser, c.Question = true, q
+	}); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := f.run(t, append(append([]string{}, fresh...), "--json"), "")
+	if code != exitFailed || !strings.Contains(errOut, "BB thread thr_next_example is declared as where loop example-loop's work continues") || !strings.Contains(out, `"code":"predecessor_held"`) || !strings.Contains(out, `"successionHold":"refused"`) {
+		t.Fatalf("held: %d %s %s", code, out, errOut)
+	}
+	// Another thread is not affected.
+	other := append([]string{}, fresh...)
+	other[6] = "thr_unrelated_example"
+	if code, _, errOut := f.run(t, other, ""); code != 0 {
+		t.Fatalf("unrelated thread: %s", errOut)
+	}
+	if code, _, errs := runWith("successor", "-c", pred, "--clear"); code != exitOK {
+		t.Fatal(errs)
+	}
+	if code, _, errOut := f.run(t, fresh, ""); code != 0 {
+		t.Fatalf("declaration cleared: %s", errOut)
 	}
 }

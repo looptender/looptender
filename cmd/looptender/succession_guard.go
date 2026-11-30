@@ -9,6 +9,9 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/incident"
+	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -18,6 +21,20 @@ const acceptPredecessorHoldFlag = "--accept-predecessor-hold"
 
 // errPredecessorHeld marks a succession refused by the guard.
 var errPredecessorHeld = errors.New("the earlier loop cannot be continued by a new loop without a person")
+
+// predecessorHeldError is the guard's refusal: the earlier loop and why.
+type predecessorHeldError struct {
+	Loop, Hold string
+}
+
+func (p *predecessorHeldError) Error() string {
+	return fmt.Sprintf("%v: loop %s: %s; %s. A new loop starts with fresh limits and counters and none of the earlier loop's holds, so that would start the work again past this hold. Only a person may continue it anyway: from an ordinary terminal outside BB, with %s", errPredecessorHeld, p.Loop, control.SuccessionHoldText(p.Hold), control.SuccessionHoldRemedy(p.Hold), acceptPredecessorHoldFlag)
+}
+
+func (p *predecessorHeldError) Unwrap() error { return errPredecessorHeld }
+
+// errOverrideNotPerson refuses the flag from anything but a person.
+var errOverrideNotPerson = errors.New(acceptPredecessorHoldFlag + " is a person's: it is accepted only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker")
 
 // successionGuardInput reads what the guard judges from the earlier loop's
 // own records: its control record, state record, send ledger and progress
@@ -39,6 +56,8 @@ func successionGuardInput(pred *config.Config, now time.Time) control.Succession
 	}
 	in.DeclineHeld = st.DeclineHeldTarget != ""
 	in.RefusalStreak = st.Refusals.Streak
+	in.UnknownOutcome = st.NewThreadIntent != nil || (st.ChildSuccessors != nil && st.ChildSuccessors.Intent != nil) || len(ctl.BriefHold) > 0
+	in.LastStateError = st.LastState == "error"
 	limits := pred.Loop.Limits
 	in.DeadlineReached = limits.DeadlineReached(now)
 	if limits.MaxSends > 0 {
@@ -62,33 +81,61 @@ func successionGuardInput(pred *config.Config, now time.Time) control.Succession
 	return in
 }
 
-// checkSuccessionGuard refuses a succession from a loop held for a refused,
-// restricted or policy-blocked turn, or at a loop-wide limit, unless accept
-// is set by a caller the hold-clearer rule accepts who is not on the
-// successor's thread. It returns the hold that was overridden, if any.
-func checkSuccessionGuard(pred, succ *config.Config, accept bool, now time.Time) (*control.SuccessionOverride, string, error) {
+// overrideByPerson reports whether this process may pass the override: a
+// person at an ordinary terminal, with no BB thread identity and no loop's
+// supervisor marker. Any BB thread is refused, whatever it is: the earlier
+// loop's own, a lane, another coordinator, the new loop's.
+func overrideByPerson() error {
+	if os.Getenv("BB_THREAD_ID") != "" || os.Getenv(control.SupervisedLoopVar) != "" {
+		return errOverrideNotPerson
+	}
+	return nil
+}
+
+// checkSuccessionGuard refuses a succession from a loop with a
+// control.SuccessionHold unless accept is set by a person. It returns the
+// override to record, if any. The caller holds the earlier loop's tick and
+// control locks for a decision that is recorded.
+func checkSuccessionGuard(pred *config.Config, accept bool, now time.Time) (*control.SuccessionOverride, error) {
 	code := control.SuccessionHold(successionGuardInput(pred, now))
 	if code == "" {
-		return nil, "", nil
+		return nil, nil
 	}
 	if !accept {
-		return nil, code, fmt.Errorf("%w: loop %s: %s. A new loop starts with fresh limits and counters and none of the earlier loop's holds, so that would start the work again past this hold. A person who has read this can continue it anyway from an ordinary terminal outside BB with %s", errPredecessorHeld, pred.Loop.Name, control.SuccessionHoldText(code), acceptPredecessorHoldFlag)
+		return nil, &predecessorHeldError{Loop: pred.Loop.Name, Hold: code}
 	}
-	caller := os.Getenv("BB_THREAD_ID")
-	if err := checkHoldClearer(pred, caller); err != nil {
-		return nil, code, fmt.Errorf("%s refused: %w", acceptPredecessorHoldFlag, err)
+	if err := overrideByPerson(); err != nil {
+		return nil, err
 	}
-	if os.Getenv(control.SupervisedLoopVar) != "" {
-		return nil, code, fmt.Errorf("%s refused: this process was started by a loop's supervisor (%s is set); a person runs it from an ordinary terminal outside BB", acceptPredecessorHoldFlag, control.SupervisedLoopVar)
+	return &control.SuccessionOverride{Hold: code, By: "person"}, nil
+}
+
+// lockPredecessor takes the earlier loop's tick lock (unless the caller
+// holds it) and then its control lock, without waiting, so no check can
+// raise a hold and no control write can land between the guard's reads
+// and the record. A busy lock refuses with lock.ErrHeld.
+func lockPredecessor(pred *config.Config, tickHeld bool) (func(), error) {
+	var tick *lock.Lock
+	if !tickHeld {
+		t, err := lock.Acquire(pred.Loop.StateDir)
+		if err != nil {
+			return nil, fmt.Errorf("the earlier loop %s is being checked; nothing written, try again: %w", pred.Loop.Name, err)
+		}
+		tick = t
 	}
-	if t := bbThreadOf(succ); caller != "" && t != "" && caller == t {
-		return nil, code, fmt.Errorf("%s refused: BB thread %s is the new loop's own thread; a person runs it from an ordinary terminal outside BB", acceptPredecessorHoldFlag, caller)
+	c, err := lock.AcquireNamed(pred.Loop.StateDir, lock.Control)
+	if err != nil {
+		if tick != nil {
+			tick.Release()
+		}
+		return nil, fmt.Errorf("the earlier loop %s's control record is being changed; nothing written, try again: %w", pred.Loop.Name, err)
 	}
-	by := "person"
-	if caller != "" {
-		by = caller
-	}
-	return &control.SuccessionOverride{Hold: code, By: by}, code, nil
+	return func() {
+		c.Release()
+		if tick != nil {
+			tick.Release()
+		}
+	}, nil
 }
 
 // successionFreshText says what a new loop does not carry over from the one
@@ -97,32 +144,138 @@ const successionFreshText = "A loop that continues another starts with its own l
 
 const refusalPredecessorHeld = "predecessor_held"
 
-// initSuccessionGuard judges init --succeeds before anything is written.
-// refused reports that init must return code.
-func initSuccessionGuard(e env, o initOptions, cfg *config.Config, asJSON bool) (code int, refused bool) {
+// printPredecessorHeld prints init's structured refusal.
+func printPredecessorHeld(e env, err error) {
+	var held *predecessorHeldError
+	if errors.As(err, &held) {
+		_ = json.NewEncoder(e.stdout).Encode(refusedResult{SchemaVersion: 1, Outcome: "refused", Refusal: sessionRefusal{Code: refusalPredecessorHeld, OtherLoop: held.Loop, SuccessionHold: held.Hold}})
+	}
+}
+
+// declaredSuccessorHold is the guard for a new loop made without
+// --succeeds: when a registered loop has declared this BB thread as where
+// its work continues (looptender successor), and that loop has a
+// SuccessionHold, a fresh loop here would continue it unlinked. It returns
+// the refusal, or nil. A declaration that a succession has overtaken is
+// settled and skipped. A registry that cannot be read checks nothing.
+func declaredSuccessorHold(cfg *config.Config, now time.Time) error {
+	thread := bbThreadOf(cfg)
+	if thread == "" {
+		return nil
+	}
+	dir, err := registryDirectory("")
+	if err != nil {
+		return nil
+	}
+	f, err := registry.Load(dir)
+	if err != nil {
+		return nil
+	}
+	for _, entry := range f.Entries {
+		c, err := config.Load(entry.ConfigPath)
+		if err != nil || samePath(c.Loop.StateDir, cfg.Loop.StateDir) {
+			continue
+		}
+		s, err := control.LoadSuccessorThread(c.Loop.StateDir)
+		if err != nil || s == nil || s.Thread != thread {
+			continue
+		}
+		if control.LoadSucceededBy(c.Loop.StateDir) != nil {
+			continue
+		}
+		if a, _ := control.LoadArchive(c.Loop.StateDir); a != nil && a.ContinuedIn != nil {
+			continue
+		}
+		if code := control.SuccessionHold(successionGuardInput(c, now)); code != "" {
+			return &declaredSuccessorError{predecessorHeldError{Loop: c.Loop.Name, Hold: code}, thread}
+		}
+	}
+	return nil
+}
+
+// declaredSuccessorError refuses a fresh loop on a declared successor
+// thread of a held loop.
+type declaredSuccessorError struct {
+	predecessorHeldError
+	Thread string
+}
+
+func (d *declaredSuccessorError) Error() string {
+	return fmt.Sprintf("%v: BB thread %s is declared as where loop %s's work continues, and %s; %s. A fresh loop here would continue that work with fresh limits and counters and none of its holds. Continue it with --succeeds, which only a person may override, or a person clears the declaration with looptender successor --clear on loop %s", errPredecessorHeld, d.Thread, d.Loop, control.SuccessionHoldText(d.Hold), control.SuccessionHoldRemedy(d.Hold), d.Loop)
+}
+
+func (d *declaredSuccessorError) Unwrap() error { return &d.predecessorHeldError }
+
+// initSuccessionGuard judges init before anything is written. For a setup
+// that will be written with --succeeds it takes the earlier loop's locks
+// and returns their release, to be called once the succession is recorded:
+// the decision and the record are made under them. refused reports that
+// init must return code.
+func initSuccessionGuard(e env, o initOptions, cfg *config.Config, asJSON bool) (release func(), code int, refused bool) {
+	release = func() {}
 	if o.acceptPredecessorHold && o.succeeds == "" {
 		e.errf("init: %s is only supported with --succeeds", acceptPredecessorHoldFlag)
-		return exitUsage, true
+		return release, exitUsage, true
 	}
+	fail := func(err error) (func(), int, bool) {
+		e.errf("init refused, nothing written: %v", err)
+		if asJSON {
+			printPredecessorHeld(e, err)
+		}
+		if errors.Is(err, lock.ErrHeld) {
+			return func() {}, exitSkipped, true
+		}
+		return func() {}, exitFailed, true
+	}
+	now := time.Now()
 	if o.succeeds == "" {
-		return exitOK, false
+		if err := declaredSuccessorHold(cfg, now); err != nil {
+			return fail(err)
+		}
+		return release, exitOK, false
 	}
 	pred, err := config.Load(o.succeeds)
 	if err != nil {
 		// As before: the setup is written and the succession is reported
 		// as not recorded, with how to record it.
-		return exitOK, false
+		return release, exitOK, false
 	}
-	override, hold, err := checkSuccessionGuard(pred, cfg, o.acceptPredecessorHold, time.Now())
-	if err != nil {
-		e.errf("init refused, nothing written: %v", err)
-		if asJSON && errors.Is(err, errPredecessorHeld) {
-			_ = json.NewEncoder(e.stdout).Encode(refusedResult{SchemaVersion: 1, Outcome: "refused", Refusal: sessionRefusal{Code: refusalPredecessorHeld, OtherLoop: pred.Loop.Name, SuccessionHold: hold}})
+	if !o.dryRun {
+		r, err := lockPredecessor(pred, false)
+		if err != nil {
+			return fail(err)
 		}
-		return exitFailed, true
+		release = r
+	}
+	override, err := checkSuccessionGuard(pred, o.acceptPredecessorHold, now)
+	if err != nil {
+		release()
+		return fail(err)
 	}
 	if override != nil {
-		e.errf("warning: continuing loop %s although %s; this is recorded as accepted by %s", pred.Loop.Name, control.SuccessionHoldText(override.Hold), override.By)
+		e.errf("warning: continuing loop %s although %s; this is recorded as accepted by a person", pred.Loop.Name, control.SuccessionHoldText(override.Hold))
 	}
-	return exitOK, false
+	return release, exitOK, false
+}
+
+// successionOpts: accept is a person's override; tickHeld says the caller
+// holds the predecessor's tick lock, locked that it holds both.
+type successionOpts struct {
+	accept, tickHeld, locked bool
+}
+
+// successionOverrideOp is the control incident operation an override is
+// recorded under, so the timeline shows it.
+const successionOverrideOp = "succession_override"
+
+// recordSuccessionOverride records the override in the successor's
+// runs.jsonl and its incident history. Best effort: the succession record
+// already carries it.
+func recordSuccessionOverride(succ *config.Config, from string, o control.SuccessionOverride) {
+	_ = state.Append(succ.Loop.StateDir, state.Event{Loop: succ.Loop.Name, Event: "control", Action: successionOverrideOp, Reason: o.Hold, Extra: map[string]any{"from": from, "by": o.By}})
+	ctl, _ := control.Load(succ.Loop.StateDir)
+	gate := incident.Gate(ctl.Gate())
+	now := time.Now().UTC()
+	_ = incident.Append(succ.Loop.StateDir, incident.Record{Kind: "control", CheckStartedAt: now, Build: version, ControlBefore: gate, ControlAfter: gate,
+		ControlChange: &incident.ControlChange{Operation: successionOverrideOp, SaveObservedAt: now, Caller: "terminal", OwnerPresentBefore: ctl.Ownership != nil, OwnerPresentAfter: ctl.Ownership != nil}})
 }

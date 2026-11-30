@@ -9,6 +9,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -54,6 +55,9 @@ type continuedFromView struct {
 	Waiting     string     `json:"waiting,omitempty"`
 	CancelledAt *time.Time `json:"cancelledAt,omitempty"`
 	Cancelled   string     `json:"cancelled,omitempty"`
+	// Override is set when a person continued the earlier loop despite its
+	// succession hold.
+	Override *control.SuccessionOverride `json:"override,omitempty"`
 }
 
 // continuedRef is the loop that continues an archived one.
@@ -147,12 +151,20 @@ func inheritedAutomaticName(n loopNaming, labels []string) string {
 // own pred or be a person outside BB. succ takes pred's display name unless a
 // person has set one for it.
 //
-// A predecessor held for a refused, restricted or policy-blocked turn, or at
-// a loop-wide limit, is refused unless accept is set by a person
-// (checkSuccessionGuard); the override is recorded on the successor.
-func declareSuccession(pred, succ *config.Config, source string, now time.Time, accept bool) (control.Succession, error) {
+// A predecessor with a control.SuccessionHold is refused unless a person
+// passed the override (checkSuccessionGuard); the override is recorded on
+// the successor. The guard is judged, and the record saved, under the
+// predecessor's tick and control locks: opts says which the caller holds.
+func declareSuccession(pred, succ *config.Config, source string, now time.Time, opts successionOpts) (control.Succession, error) {
 	if samePath(pred.Loop.StateDir, succ.Loop.StateDir) {
 		return control.Succession{}, errors.New("a loop cannot succeed itself")
+	}
+	if !opts.locked {
+		release, err := lockPredecessor(pred, opts.tickHeld)
+		if err != nil {
+			return control.Succession{}, err
+		}
+		defer release()
 	}
 	caller := os.Getenv("BB_THREAD_ID")
 	ctl, err := control.Load(pred.Loop.StateDir)
@@ -178,7 +190,7 @@ func declareSuccession(pred, succ *config.Config, source string, now time.Time, 
 	if a, _ := control.LoadArchive(pred.Loop.StateDir); a != nil && a.ContinuedIn != nil && !samePath(a.ContinuedIn.StateDir, succ.Loop.StateDir) {
 		return control.Succession{}, fmt.Errorf("loop %s is already continued in loop %s", pred.Loop.Name, a.ContinuedIn.Loop)
 	}
-	override, _, err := checkSuccessionGuard(pred, succ, accept, now)
+	override, err := checkSuccessionGuard(pred, opts.accept, now)
 	if err != nil {
 		return control.Succession{}, err
 	}
@@ -200,7 +212,7 @@ func declareSuccession(pred, succ *config.Config, source string, now time.Time, 
 		return s, err
 	}
 	if override != nil {
-		_ = state.Append(succ.Loop.StateDir, state.Event{Loop: succ.Loop.Name, Event: "control", Action: "succession_override", Reason: override.Hold, Extra: map[string]any{"from": pred.Loop.Name, "by": override.By}})
+		recordSuccessionOverride(succ, pred.Loop.Name, *override)
 	}
 	// Written now, before any check, so the successor's first title read
 	// cannot name it first; a name a person set stays.
@@ -295,7 +307,7 @@ func lineageOf(stateDir string) ([]lineageStep, *continuedFromView) {
 		}
 		step := lineageStep{Loop: s.From.Loop, Thread: s.From.Thread, Key: refKey(s.From.RegistryID), ArchivedAt: s.ArchivedAt}
 		if first == nil {
-			first = &continuedFromView{lineageStep: step, Source: s.Source, DeclaredAt: s.DeclaredAt, Waiting: s.Waiting, CancelledAt: s.CancelledAt, Cancelled: s.Cancelled}
+			first = &continuedFromView{lineageStep: step, Source: s.Source, DeclaredAt: s.DeclaredAt, Waiting: s.Waiting, CancelledAt: s.CancelledAt, Cancelled: s.Cancelled, Override: s.Override}
 		}
 		if s.CancelledAt != nil {
 			break // a cancelled succession is no part of the line of work
@@ -324,9 +336,12 @@ func succeededByCmd(e env, pred *config.Config, newPath string, now time.Time, a
 		e.errf("archive --succeeded-by: the successor's configuration could not be loaded: %v; nothing written", err)
 		return exitUsage
 	}
-	s, err := declareSuccession(pred, succ, "declared", now, accept)
+	s, err := declareSuccession(pred, succ, "declared", now, successionOpts{accept: accept})
 	if err != nil {
 		e.errf("archive --succeeded-by refused: %v; nothing written", err)
+		if errors.Is(err, lock.ErrHeld) {
+			return exitSkipped
+		}
 		return exitFailed
 	}
 	text := fmt.Sprintf("Recorded: loop %s continues loop %s, and is shown by its name. Loop %s is archived after the first check of %s that completes from now, if it is held then; until then neither changes.", succ.Loop.Name, pred.Loop.Name, pred.Loop.Name, succ.Loop.Name)
@@ -356,7 +371,15 @@ func supersedeSuccession(e env, pred *config.Config, successorThread string, now
 	}
 	switch len(found) {
 	case 1:
-		if _, err := declareSuccession(pred, found[0], "supersede", now, false); err != nil {
+		// transfer supersede holds this loop's tick lock.
+		if _, err := declareSuccession(pred, found[0], "supersede", now, successionOpts{tickHeld: true}); err != nil {
+			var held *predecessorHeldError
+			if errors.As(err, &held) {
+				// This loop is superseded now and cannot be resumed, so the
+				// usual remedy does not apply.
+				e.errf("supersede: the successor loop %s was not recorded as continuing this one: %s. This loop is superseded and keeps its hold and records; it is not archived by a succession. A person who has reviewed this can record the succession from an ordinary terminal outside BB with looptender archive -c %s --succeeded-by %s %s", found[0].Loop.Name, control.SuccessionHoldText(held.Hold), commandQuote(pred.Path()), commandQuote(found[0].Path()), acceptPredecessorHoldFlag)
+				return
+			}
 			e.errf("supersede: the successor loop %s was not recorded as continuing this one: %v", found[0].Loop.Name, err)
 			return
 		}

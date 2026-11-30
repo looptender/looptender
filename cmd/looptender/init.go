@@ -38,6 +38,7 @@ type initOptions struct {
 	displayName                                          string // --display-name: the line of work's name every list shows
 	succeeds                                             string // --succeeds: the configuration of the loop this one continues
 	acceptPredecessorHold                                bool   // --accept-predecessor-hold: a person continues it despite a succession hold
+	predecessorLocked                                    bool   // the --succeeds loop's tick and control locks are held for the record
 	deadline                                             string
 	agent, thread, provider, account, group, model       string
 	routes                                               string          // standard or own; "" is own
@@ -78,7 +79,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.StringVar(&o.name, "name", "", "loop name: lowercase letters, digits, hyphens")
 	fs.StringVar(&o.project, "project", "", "existing Git project with a commit (default: current directory)")
 	fs.StringVar(&o.succeeds, "succeeds", "", "the configuration of the loop this one continues: it is archived after this loop's first completed check, and this loop takes its display name")
-	fs.BoolVar(&o.acceptPredecessorHold, "accept-predecessor-hold", false, "with --succeeds: a person continues a loop held for a refused or restricted turn or at a loop-wide limit, after reading why; refused from the loops' own threads and supervised sessions")
+	fs.BoolVar(&o.acceptPredecessorHold, "accept-predecessor-hold", false, "with --succeeds: a person continues a held loop despite its succession hold, after reading why; only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker")
 	fs.StringVar(&o.displayName, "display-name", "", "the name every list shows for this line of work (default: the BB thread's title at the first check, else --name); never a provider or model")
 	fs.StringVar(&o.directory, "directory", "", "new private setup directory outside any checkout")
 	fs.StringVar(&o.memoryWork, "memory-work", "", "absolute WORK resource reference; setup does not read or create it")
@@ -189,9 +190,12 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	// earlier loop's holds: continuing one held for a refused, restricted or
 	// policy-blocked turn, or at a loop-wide limit, needs a person. Judged
 	// here, before anything is written, and in the preview too.
-	if code, refused := initSuccessionGuard(e, o, cfg, asJSON); refused {
+	releasePredecessor, code, refused := initSuccessionGuard(e, o, cfg, asJSON)
+	if refused {
 		return code
 	}
+	defer releasePredecessor()
+	o.predecessorLocked = o.succeeds != "" && !o.dryRun
 	for _, w := range sharedLoopWarnings(cfg, others) {
 		e.errf("warning: %s", w)
 	}
@@ -1197,7 +1201,7 @@ func initRecordNames(e env, o initOptions, cfgPath string, tell io.Writer) {
 		case perr != nil || serr != nil:
 			e.errf("init: warning: the succession was not recorded: a configuration could not be loaded; record it with looptender archive -c OLD --succeeded-by %s", commandQuote(cfgPath))
 		default:
-			if _, err := declareSuccession(pred, succ, "declared", time.Now(), o.acceptPredecessorHold); err != nil {
+			if _, err := declareSuccession(pred, succ, "declared", time.Now(), successionOpts{accept: o.acceptPredecessorHold, locked: o.predecessorLocked}); err != nil {
 				e.errf("init: warning: the succession was not recorded: %v", err)
 			} else {
 				fmt.Fprintf(tell, "This loop continues loop %s and is shown by its name; %s is archived after this loop's first completed check.\n", pred.Loop.Name, pred.Loop.Name)

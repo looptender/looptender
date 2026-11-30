@@ -19,6 +19,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/lock"
 )
 
 type setupFixture struct{ root, project, destination string }
@@ -473,7 +474,7 @@ func TestInitSucceedsRefusesARestrictedPredecessor(t *testing.T) {
 	}
 	// A person overrides; the record names them.
 	code, out, errOut = f.run(t, append(append([]string{}, base...), "--accept-predecessor-hold"), "")
-	if code != 0 || !strings.Contains(errOut, "recorded as accepted by person") {
+	if code != 0 || !strings.Contains(errOut, "recorded as accepted by a person") {
 		t.Fatalf("override: %d %s %s", code, out, errOut)
 	}
 	next, err := config.Load(filepath.Join(dest, config.FileName))
@@ -482,5 +483,32 @@ func TestInitSucceedsRefusesARestrictedPredecessor(t *testing.T) {
 	}
 	if s, err := control.LoadSuccession(next.Loop.StateDir); err != nil || s == nil || s.Override == nil || s.Override.By != "person" || s.Override.Hold != "restricted" {
 		t.Fatalf("record: %+v %v", s, err)
+	}
+}
+
+// init --succeeds takes the earlier loop's tick and control locks before
+// it writes, and keeps them until the succession is recorded: while either
+// is held it creates nothing and says to try again.
+func TestInitSucceedsTakesThePredecessorsLocksBeforeWriting(t *testing.T) {
+	for _, name := range []string{lock.Tick, lock.Control} {
+		f := newSetupFixture(t)
+		if code, _, errOut := f.run(t, f.args(), ""); code != 0 {
+			t.Fatal(errOut)
+		}
+		pred := filepath.Join(f.destination, config.FileName)
+		predCfg, _ := config.Load(pred)
+		dest := filepath.Join(f.root, "private", "example-next")
+		held, err := lock.AcquireNamed(predCfg.Loop.StateDir, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, out, errOut := f.run(t, []string{"--non-interactive", "--name", "example-next", "--agent", "codex", "--project", f.project, "--directory", dest, "--task", "Continue the fictional example task.", "--succeeds", pred}, "")
+		held.Release()
+		if code != exitSkipped || !strings.Contains(errOut, "try again") {
+			t.Fatalf("%s: %d %s %s", name, code, out, errOut)
+		}
+		if _, err := os.Stat(dest); !os.IsNotExist(err) {
+			t.Fatalf("%s: setup written: %v", name, err)
+		}
 	}
 }
