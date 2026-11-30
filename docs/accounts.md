@@ -541,10 +541,36 @@ Not bound:
   certificate is trusted can still change what a status or quota command
   reports; the binding never attested identity.
 
-Known limitation: a Codex `config.toml` may name any variable as a model
-provider's `env_key`. Such a name is not bound unless it falls in a bound
-class. `codex login status` reads `auth.json`, `OPENAI_API_KEY` and
-`CODEX_API_KEY`, which are covered.
+**What the binding does not cover.** Some inputs are passed to the
+provider's command, can change what it reports, and are not bound. These are
+the ones known so far; the list is not complete:
+
+- `PATH`. Claude Code reads its macOS keychain item by running `security` by
+  name, so a different `PATH` that finds another `security` can return
+  another credential. Binding `PATH` would make every terminal, panel and
+  menu app differ, which is the problem this binding was changed to fix; the
+  executable itself is bound by its canonical path.
+- Variables that change which code a tool loads: `DYLD_*`, `LD_PRELOAD`,
+  `NODE_OPTIONS`.
+- Proxies and CA settings: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`,
+  `NO_PROXY` (and their lower-case forms), `SSL_CERT_FILE`,
+  `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`,
+  `NODE_TLS_REJECT_UNAUTHORIZED`, `NODE_USE_SYSTEM_CA`. A proxy with a trusted
+  certificate can change what a status or quota command reports.
+- Codex model-provider keys: a Codex `config.toml` may name any variable as a
+  model provider's `env_key`. Such a name is not bound unless it falls in a
+  bound class. `codex login status` reads `auth.json`, `OPENAI_API_KEY` and
+  `CODEX_API_KEY`, which are covered.
+- On Linux, the secret-service session a keyring login is read through:
+  `DBUS_SESSION_BUS_ADDRESS` and `XDG_RUNTIME_DIR`, for a Codex or Antigravity
+  login kept in a keyring.
+- Claude Code's remote and runner modes (`SESSION_INGRESS_URL`,
+  `SELF_HOSTED_RUNNER_*`), which were not checked either way.
+- Anything a later tool release starts to read.
+
+So a binding that holds is not proof that the same login answered: it says
+only that the bound inputs did not change. Run checks and the panel from
+environments you control.
 
 All of these variables still pass through to the provider's command as
 before; only `envvar.SupervisorSession` is removed from execution.
