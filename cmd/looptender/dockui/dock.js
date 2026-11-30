@@ -15,7 +15,16 @@
   var API = "api/v1/dock";
   var SERVER = "api/v1/server";
   var SAVED_ACCOUNTS = "api/v1/saved-accounts";
-  var savedAccounts = { reference: "", status: "", data: null, serial: 0, abort: null };
+  // previous keeps the last snapshot that was read, with the identifier view
+  // it was read for, so a periodic read redraws the same cards in place
+  // until its own snapshot arrives instead of emptying the page. A person's
+  // change (quota read, selection review, removal) forgets it.
+  var savedAccounts = { reference: "", status: "", data: null, serial: 0, abort: null, previous: null };
+  function savedAccountsShown() {
+    if (savedAccounts.status === "ready" && savedAccounts.data && savedAccounts.identifiers === state.identifiers) return savedAccounts.data;
+    var p = savedAccounts.previous;
+    return savedAccounts.status !== "failed" && p && p.identifiers === state.identifiers ? p.data : null;
+  }
   // The end of the route brief that says a missing standby does not touch the
   // route in use; the line is then a plain notice, not a warning. Kept in step
   // with dockCurrentUnaffected in dock_view.go (a test checks).
@@ -23,7 +32,7 @@
   // What looptender did: worded by the same read as API, served on its own
   // for its size, and read only for the Usage page and a loop's page.
   var USAGE = "api/v1/usage";
-  var state = { data: null, identifiers: false, paused: false, timer: 0, busy: false, again: false, missed: false, lastOk: null, failed: false, failedSince: 0, failedLong: false, notice: "", pending: false, said: "", server: null, treeOpen: Object.create(null), accountOpen: Object.create(null), accountDetailsOpen: Object.create(null), ruleOpen: Object.create(null), advRoutesOpen: Object.create(null), usage: null, usageText: "", usageFailed: false, usageBusy: false, accountRemove: null, acctMgmt: null, acctHelpOpen: false, acctCliHelpOpen: false, mapMode: "map", mapQuery: "", mapFilter: "all", mapShowRetired: false, mapSelected: null, activeDrawer: null, issueStaleNotice: "", changeSerial: 0, supersededChangeResult: null, retainedNeeds: [], retainedLoops: Object.create(null), acctFilter: "all", acctDensity: "detailed" };
+  var state = { data: null, identifiers: false, paused: false, timer: 0, busy: false, again: false, missed: false, lastOk: null, failed: false, failedSince: 0, failedLong: false, notice: "", pending: false, said: "", server: null, treeOpen: Object.create(null), accountOpen: Object.create(null), accountDetailsOpen: Object.create(null), ruleOpen: Object.create(null), advRoutesOpen: Object.create(null), usage: null, usageText: "", usageFailed: false, usageBusy: false, accountRemove: null, acctMgmt: null, acctHelpOpen: false, acctCliHelpOpen: false, mapMode: "map", mapQuery: "", mapFilter: "all", mapShowRetired: false, mapSelected: null, activeDrawer: null, issueStaleNotice: "", changeSerial: 0, supersededChangeResult: null, retainedNeeds: [], retainedLoops: Object.create(null), acctFilter: "all", acctDensity: "compact" };
 
   var TONES = {
     supervising: "good", waiting_for_you: "attn", waiting_on_limit: "limit", waiting_on_network: "limit", checks_failing: "warn",
@@ -496,8 +505,9 @@
     return !!(loopObj && (loopObj.inactive || loopObj.state === "archived" || isLoopSuperseded(loopObj)));
   }
   function countAccountDrift() {
-    var src = (state.data && state.data.accounts && list(state.data.accounts.cards)) || (savedAccounts.status === "ready" && savedAccounts.data && list(savedAccounts.data.cards)) || [];
-    return src.filter(function (cItem) { return cItem.attention === "context_changed" || cItem.reason === "context_changed"; });
+    var shown = savedAccountsShown();
+    var src = (state.data && state.data.accounts && list(state.data.accounts.cards).length && list(state.data.accounts.cards)) || (shown && list(shown.cards)) || [];
+    return src.filter(function (cItem) { return !!accountFix(cItem); });
   }
   function categorizeNeeds(d) {
     var items = effectiveNeeds(d), dec = [], chk = [], unr = [];
@@ -949,7 +959,7 @@
     fixed.appendChild(pickRow("#/routes", rs.trouble ? "dot-limit" : "dot-calm", "Routes", rs.picker || "", r.view === "routes"));
     var ac = d.accounts || {};
     var driftLen = cats.driftCards.length;
-    var acctSub = ac.complete ? ((d.accountsReference ? d.selectedAccounts || 0 : list(ac.cards).length) + " selected" + (driftLen ? " \u00B7 " + driftLen + " review needed" : "")) : "Unavailable";
+    var acctSub = ac.complete ? ((d.accountsReference ? d.selectedAccounts || 0 : list(ac.cards).length) + " selected" + (driftLen ? " \u00B7 " + driftLen + (driftLen === 1 ? " needs a step" : " need a step") : "")) : "Unavailable";
     fixed.appendChild(pickRow("#/accounts", driftLen ? "dot-attn" : "dot-calm", "Accounts", acctSub, r.view === "accounts"));
     nav.appendChild(fixed);
 
@@ -1355,7 +1365,8 @@
       rec.standbyCount = stTotal;
     });
 
-    var cardList = (d.accounts && d.accounts.complete && list(d.accounts.cards)) || (savedAccounts.status === "ready" && savedAccounts.data && list(savedAccounts.data.cards)) || [];
+    var shownAccts = savedAccountsShown();
+    var cardList = (d.accounts && d.accounts.complete && list(d.accounts.cards).length && list(d.accounts.cards)) || (shownAccts && list(shownAccts.cards)) || [];
     var cardById = Object.create(null), acctMap = Object.create(null), accts = [];
     cardList.forEach(function (cItem) { cardById[cItem.id] = cItem; });
     var usesArr = list(d.accountUses);
@@ -1961,7 +1972,7 @@
       var isSel = topo.sel && topo.sel.kind === "acct" && topo.sel.id === ac.id;
       var isRel = !!topo.selAccts[ac.id];
       var cardData = ac.card;
-      var isDrift = !!(cardData && (cardData.attention === "context_changed" || cardData.reason === "context_changed"));
+      var isDrift = !!(cardData && accountFix(cardData));
       var acTone = ac.unbound ? "calm" : isDrift ? "attn" : "good";
       var cardBtn = el("button", "map-card" + (ac.unbound ? " is-unbound" : "") + (isSel ? " is-selected" : topo.sel ? (isRel ? " is-related" : " is-dimmed") : "") + (isDrift ? " is-attn" : ""));
       cardBtn.type = "button";
@@ -1984,7 +1995,8 @@
         var qs = accountQuotaSummary(cardData);
         var uUpd = cardData.usageUpdating;
         if (isDrift) {
-          cardBtn.appendChild(el("div", "map-card-meta", "Context review needed \u2014 not a quota limit. Prior quota withheld."));
+          var mapFix = accountFix(cardData);
+          cardBtn.appendChild(el("div", "map-card-meta", mapFix === "check" ? "Check again \u2014 not a quota limit." : mapFix === "quota" ? "Quota refresh needed \u2014 not a quota limit. Earlier quota withheld." : "Context review needed \u2014 not a quota limit. Prior quota withheld."));
         } else if (accountQuotaMalformedProvenance(cardData)) {
           cardBtn.appendChild(el("div", "map-card-meta", "Quota rejected \u00B7 invalid provenance metadata"));
         } else if (qs && qs.state === "reported") {
@@ -2107,17 +2119,20 @@
 
     if (cats.driftCards.length) {
       var drDiv = el("div");
-      drDiv.appendChild(el("h3", "attn-group-title", "Account context review needed (" + cats.driftCards.length + ", not a quota limit)"));
+      drDiv.appendChild(el("h3", "attn-group-title", "Account context step needed (" + cats.driftCards.length + ", not a quota limit)"));
       var drList = el("ul", "attn-grid");
       cats.driftCards.forEach(function (cItem) {
         var li = el("li", "need task-card is-person");
         var topA = el("div", "task-top");
         topA.appendChild(link("#/accounts/" + cItem.id, cItem.label, "task-name"));
-        topA.appendChild(uiBadge("attn", "Context review needed \u2014 not a quota limit"));
+        var cFix = accountFix(cItem);
+        topA.appendChild(uiBadge("attn", cFix === "check" ? "Check again \u2014 not a quota limit" : cFix === "quota" ? "Quota refresh needed \u2014 not a quota limit" : "Context review needed \u2014 not a quota limit"));
         li.appendChild(topA);
-        li.appendChild(el("p", "reason", "Selection saved under a different shell, context, or CLI path. Prior quota stays withheld until reviewed."));
+        li.appendChild(el("p", "reason", cFix === "review" ? "Selection saved under a different shell, context, or CLI path. Prior quota stays withheld until reviewed." : ACCOUNT_FIX[cFix].text));
         var acts = el("div", "task-actions");
-        if (changesOn() && state.server && state.server.accountSelectionReview) {
+        if (cFix !== "review") {
+          // Checks and quota reads run from the account's own page.
+        } else if (changesOn() && state.server && state.server.accountSelectionReview) {
           acts.appendChild(button("Review selection\u2026", "drift-review-" + cItem.id, "is-primary", function () {
             window.location.hash = "#/accounts/" + cItem.id;
             accountQuotaRequest(cItem, false, true);
@@ -3146,14 +3161,16 @@
   // The card's one plain line: state, the one action that changes it, and
   // when and by what the login was last reported. Quota is shown separately
   // and only from a reading.
-  function accountStateLine(c) {
-    var s = c.status, wrap = el("div", "account-state");
+  // With more, the action's explanation and the local login note go there
+  // (a compact card's body) and the line keeps the state and its age.
+  function accountStateLine(c, more) {
+    var s = c.status, wrap = el("div", "account-state"), extra = more || wrap;
     wrap.dataset.state = s.state;
     var line = el("span", "account-state-line");
     if (ACCOUNT_STATE_NEEDS[s.state]) line.appendChild(tag("needs", "Needs you"));
     line.appendChild(el("strong", null, s.text));
     wrap.appendChild(line);
-    if (s.actionText) wrap.appendChild(el("span", "sub account-state-action", s.actionText));
+    if (s.actionText) extra.appendChild(el(more ? "p" : "span", "sub account-state-action", s.actionText));
     var a = c.auth || {};
     if (s.state !== "not_checked" && a.observedAt && (a.state === "reported_present" || a.state === "reported_absent")) {
       var age = accountClock("span", "sub account-age", "checked", a.observedAt);
@@ -3161,7 +3178,7 @@
       wrap.appendChild(age);
     }
     if (s.state === "not_checked" && c.localAuth) {
-      wrap.appendChild(el("span", "sub", c.localAuth === "file_present" ? "A local login file is present; the CLI has not been asked yet." : c.localAuth === "file_expired" ? "The local login file has expired; sign in again, then check." : "No local login file was found."));
+      extra.appendChild(el(more ? "p" : "span", "sub", c.localAuth === "file_present" ? "A local login file is present; the CLI has not been asked yet." : c.localAuth === "file_expired" ? "The local login file has expired; sign in again, then check." : "No local login file was found."));
     }
     return wrap;
   }
@@ -3445,15 +3462,22 @@
         if (request.result) announce(request.result.text);
         if (confirm) {
           if (recovery && typeof accountChecks !== "undefined") delete accountChecks.attempted[c.id];
+          // After a person's change the earlier cards are not redrawn while
+          // the next snapshot loads: their selection and quota no longer apply.
+          if (typeof savedAccounts !== "undefined") { savedAccounts.previous = null; savedAccounts.status = ""; savedAccounts.data = null; }
           clearTimeout(state.timer); load(true);
         }
       });
   }
   var accountChecks = { active: false, done: 0, total: 0, attempted: Object.create(null), notice: "" };
   function accountCheckSupported(c) {
-    return changesOn() && !!(state.server && state.server.accountCheck) && (!c || c.provider === "claude-code" || c.provider === "codex");
+    return changesOn() && !!(state.server && state.server.accountCheck) && (!c || c.provider === "claude-code" || c.provider === "codex" || (c.provider === "antigravity" && accountFix(c) === "check"));
   }
   function accountCheckEligible(c) {
+    // A check recorded in another environment, with the binding holding here,
+    // is cleared by a check here, for any provider with a binding: for
+    // Antigravity no CLI is asked and only the binding is recorded.
+    if (c && accountFix(c) === "check") return c.provider === "claude-code" || c.provider === "codex" || c.provider === "antigravity";
     if (!c || (c.provider !== "claude-code" && c.provider !== "codex")) return false;
     if (c.attention === "context_changed" || c.reason === "context_changed" || c.reason === "unsupported") return false;
     return true;
@@ -3494,6 +3518,8 @@
         if (manual && lastText) accountChecks.notice = queue.length === 1 ? lastText : "Checked " + accountChecks.done + " of " + accountChecks.total + " accounts.";
         render(false, true);
         if (accountChecks.done > 0) { savedAccounts.status = ""; savedAccounts.data = null; clearTimeout(state.timer); load(true); }
+        // previous stays: a check changes login evidence only, and the next
+        // snapshot replaces it in place.
         return;
       }
       accountCheckPost(queue[i].id, state.server.form)
@@ -3515,7 +3541,7 @@
     if (due.length) runAccountChecks(due, false);
   }
   function accountQuotaReason(reason) {
-    return ({ not_checked: "No subscription quota reading is saved for this selection.", selection_review_required: "Review this unchanged selection for the panel, then refresh quota. Saved quota was not reused.", context_changed: "The selected context changed. Review it before refreshing quota.", cache_unavailable: "Private quota evidence could not be read. No usage is assumed.",
+    return ({ not_checked: "No subscription quota reading is saved for this selection.", selection_review_required: "Review this unchanged selection for the panel, then refresh quota. Saved quota was not reused.", context_changed: "Saved quota was read before this selection's latest revision. Refresh quota to replace it.", cache_unavailable: "Private quota evidence could not be read. No usage is assumed.",
       time_unavailable: "The reading's time cannot be established.", unsupported_provider: "Subscription quota reads are available for selected Codex contexts only.", unsupported: "This Codex CLI does not support subscription quota reads.",
       timeout: "The quota read timed out.", cancelled: "The quota read was cancelled.", status_unavailable: "Codex could not provide a quota reading.", schema_unavailable: "The quota response was not recognized.",
       no_windows: "Codex reported no subscription windows.", unknown_bucket: "Codex did not report the supported subscription bucket.", unknown_windows: "Codex reported an unsupported quota window shape." })[reason] || "Subscription quota is unavailable.";
@@ -3530,11 +3556,77 @@
         list(s.accountConnectProviders).length || s.routeChanges === "person" || s.routeChanges === "bb_caller") return "full";
     return "controls";
   }
-  function accountNeedsSelectionReview(c) {
-    if (!c) return false;
-    var q = c.quota || {};
-    return c.attention === "context_changed" || c.reason === "context_changed" ||
-      q.reason === "selection_review_required" || q.reason === "context_changed";
+  // The one step that clears a card's context mismatch, and only that step.
+  // The server's status says whether the binding holds in this reader's
+  // environment (accounts.cardStatus): only an unbound selection needs a
+  // review. With the binding holding, a check recorded elsewhere clears with
+  // a check here, and quota saved under an earlier revision (every review
+  // makes a new one) clears with a quota refresh. Reviewing again in those
+  // cases makes yet another revision and never clears anything.
+  //   "review": the selection is not bound to this environment.
+  //   "check":  the last check ran elsewhere, or the binding awaits its
+  //             one-time rebinding by a check.
+  //   "quota":  saved quota predates the current revision.
+  // A reply without status (older builds) keeps the earlier rule: review.
+  function accountFix(c) {
+    if (!c) return "";
+    var q = c.quota || {}, s = c.status;
+    if (!s || !s.state) {
+      return (c.attention === "context_changed" || c.reason === "context_changed" ||
+        q.reason === "selection_review_required" || q.reason === "context_changed") ? "review" : "";
+    }
+    if (s.state === "needs_review") return "review";
+    if (c.attention === "context_changed" || c.reason === "context_changed" || q.reason === "selection_review_required") return "check";
+    if (q.reason === "context_changed") return "quota";
+    return "";
+  }
+  var ACCOUNT_FIX = {
+    review: { badge: "Selection review needed", short: "Recorded in a different environment",
+      text: "This selection was recorded in a different environment. Review it once for this panel; then refresh quota." },
+    check: { badge: "Check again", short: "Last check ran elsewhere",
+      text: "The last check ran in a different environment; the selection itself still holds here. Check again to clear this. No review is needed." },
+    quota: { badge: "Refresh quota", short: "Saved quota is from an earlier revision",
+      text: "Saved quota was read before this selection's latest revision, so it is not shown. Refresh quota to replace it. No review is needed." }
+  };
+  function accountNeedsSelectionReview(c) { return accountFix(c) === "review"; }
+  // Whether saved quota is withheld until the fix is done: always for a
+  // review or a quota refresh; for a check only while the binding awaits it.
+  function fixWithholdsQuota(c, fix) {
+    return fix === "review" || fix === "quota" || (fix === "check" && !!c.quota && c.quota.reason === "selection_review_required");
+  }
+  // The one control that clears a "check" or "quota" mismatch, or the
+  // command to run when this panel cannot. where names the focus key's place.
+  function accountFixAction(c, fix, where) {
+    var wrap = el("span", "acct-fix-action"), key = "account-fix-" + fix + "-" + where + "-" + c.id;
+    function cmd(verb) {
+      var p = el("span", "sub");
+      p.appendChild(document.createTextNode("Run "));
+      p.appendChild(el("code", "account-command", "looptender accounts " + verb + " --id " + accountId(c)));
+      return p;
+    }
+    if (fix === "check") {
+      if (accountCheckSupported(c) && accountCheckEligible(c)) {
+        var b = button(accountChecks.active ? "Checking\u2026" : "Check again", key, "is-primary", function (event) {
+          event.preventDefault(); event.stopPropagation();
+          delete accountChecks.attempted[c.id];
+          runAccountChecks([c], true);
+        }, accountChecks.active);
+        b.setAttribute("aria-label", "Check " + c.label + " again in this environment");
+        wrap.appendChild(b);
+      } else wrap.appendChild(cmd("check"));
+    } else if (fix === "quota") {
+      if (changesOn() && accountQuotaSupported(c)) {
+        var current = state.accountQuotaChange && state.accountQuotaChange.id === c.id;
+        var q = button("Refresh quota\u2026", key, "is-primary", function (event) {
+          event.preventDefault(); event.stopPropagation();
+          state.accountOpen[c.id] = true;
+          accountQuotaRequest(c, false);
+        }, !!current);
+        q.setAttribute("aria-label", "Refresh quota for " + c.label);
+        wrap.appendChild(q);
+      } else wrap.appendChild(cmd("usage"));
+    }
+    return wrap;
   }
   function accountProviderLabel(provider) {
     if (provider === "claude-code") return "Claude Code";
@@ -3805,9 +3897,11 @@
     box.appendChild(el("p", "sub", "Saved for this selection; separate from route readings. Live thread account binding is not verified."));
     var saved = accountQuotaSummary(c) || {};
     var rejectedProv = accountQuotaMalformedProvenance(c);
-    var needsSelectionReview = accountNeedsSelectionReview(c);
+    var fix = accountFix(c), needsSelectionReview = fix === "review", fixFirst = !needsSelectionReview && fixWithholdsQuota(c, fix);
     if (needsSelectionReview) {
       box.appendChild(el("p", "sub", accountQuotaReason(q.reason || "selection_review_required")));
+    } else if (fixFirst) {
+      box.appendChild(el("p", "sub", ACCOUNT_FIX[fix].text));
     } else if (saved.state === "reported") {
       box.appendChild(accountQuotaStamp(saved));
       if (saved.provenance) {
@@ -3854,7 +3948,7 @@
     } else if (rejectedProv) {
       box.appendChild(el("p", "sub", "Quota provenance metadata was invalid or unsupported. No usage is assumed."));
     } else box.appendChild(el("p", "sub", (q.summary && q.summary.state !== "reported" && q.summary.text) || accountQuotaReason(q.reason || "schema_unavailable")));
-    if (!needsSelectionReview && !rejectedProv && saved.failedRefreshAt) box.appendChild(el("p", "sub", "Refresh failed " + when({ at: saved.failedRefreshAt }) + ". " + saved.failedRefreshText + " Any earlier reading retains its original time."));
+    if (!needsSelectionReview && !fixFirst && !rejectedProv && saved.failedRefreshAt) box.appendChild(el("p", "sub", "Refresh failed " + when({ at: saved.failedRefreshAt }) + ". " + saved.failedRefreshText + " Any earlier reading retains its original time."));
     if (c.provider !== "codex" && c.provider !== "claude-code" && c.provider !== "antigravity") return box;
     var change = state.accountQuotaChange, current = change && change.id === c.id ? change : null;
     if (current) {
@@ -3868,6 +3962,12 @@
         review.appendChild(controls);
       } else if (current.result) {
         var result = el("p", null, current.result.text); result.tabIndex = -1; result.setAttribute("data-focus", "quota-result-" + c.id); review.appendChild(result);
+        // A review makes a new revision, so quota saved before it no longer
+        // applies: offer the refresh that replaces it as the next step. It
+        // contacts the provider, so it keeps its own review.
+        if (current.recovery && current.result.outcome === "done" && changesOn() && accountQuotaSupported(c)) {
+          review.appendChild(button("Refresh quota now\u2026", "quota-after-review-" + c.id, "is-primary", function () { accountQuotaRequest(c, false); }));
+        }
         review.appendChild(button("Close", "quota-close-" + c.id, "", function () { state.accountQuotaChange = null; render(false, true); focusOn("account-" + c.id); }));
       } else review.appendChild(el("p", "sub", current.recovery ? "Preparing selection review…" : "Preparing quota review…"));
       box.appendChild(review);
@@ -3881,6 +3981,12 @@
       } else {
         box.appendChild(el("p", "sub", "Selection review is unavailable on this panel build. Run looptender accounts update in a terminal."));
       }
+      return box;
+    }
+    if (fix === "check" && fixFirst) {
+      // The binding awaits the check that rebinds it; a refresh before it
+      // would be refused.
+      if (!current) box.appendChild(accountFixAction(c, "check", "quota"));
       return box;
     }
     if (changesOn() && accountQuotaSupported(c)) {
@@ -3941,7 +4047,7 @@
         focusOn(request.preview ? "remove-cancel-" + c.id : "remove-result-" + c.id);
         if (request.result) announce(request.result.text);
         if (confirm && request.result && request.result.outcome === "done") {
-          savedAccounts = { reference: "", status: "", data: null, serial: 0, abort: null };
+          savedAccounts = { reference: "", status: "", data: null, serial: 0, abort: null, previous: null };
           clearTimeout(state.timer);
           load(true);
         }
@@ -4013,7 +4119,9 @@
     }
     modeBar.appendChild(modeActs);
     pane.appendChild(modeBar);
-    if (d.accountsReference && (savedAccounts.reference !== d.accountsReference || savedAccounts.status !== "ready")) {
+    var keptAccounts = d.accountsReference && (savedAccounts.reference !== d.accountsReference || savedAccounts.status !== "ready") ? savedAccountsShown() : null;
+    if (keptAccounts) a = keptAccounts;
+    else if (d.accountsReference && (savedAccounts.reference !== d.accountsReference || savedAccounts.status !== "ready")) {
       var pendingMgmt = renderAccountMgmtPanel([], acctMode);
       if (pendingMgmt) pane.appendChild(pendingMgmt);
       var failed = savedAccounts.reference === d.accountsReference && savedAccounts.status === "failed";
@@ -4080,7 +4188,7 @@
     }
     var acctCounts = { recentLocal: 0, olderLocal: 0, atLimit: 0, endedOrNone: 0, drift: 0 }, provCounts = Object.create(null), nowAc = Date.now();
     function classifyAccountCard(cCard) {
-      if (accountNeedsSelectionReview(cCard)) return "drift";
+      if (fixWithholdsQuota(cCard, accountFix(cCard))) return "drift";
       if (accountQuotaMalformedProvenance(cCard)) return "rejected";
       var qSum = accountQuotaSummary(cCard);
       if (!qSum || qSum.state !== "reported") return "endedOrNone";
@@ -4092,12 +4200,14 @@
       if (qSum.freshness === "stale" || !isFinite(atMs) || atMs > nowAc || (nowAc - atMs) > 1800000) return "olderLocal";
       return "recentLocal";
     }
+    var fixCount = 0, compactCards = state.acctDensity === "compact";
     cards.forEach(function (cCard) {
       var kClass = classifyAccountCard(cCard);
       acctCounts[kClass === "rejected" ? "endedOrNone" : kClass]++;
+      if (accountFix(cCard)) fixCount++;
       if (cCard.provider) provCounts[cCard.provider] = (provCounts[cCard.provider] || 0) + 1;
     });
-    if (cards.length) {
+    if (cards.length && !compactCards) {
       var strip = el("section", "acct-summary-strip");
       strip.setAttribute("aria-label", "Account evidence summary");
       [
@@ -4113,12 +4223,14 @@
         strip.appendChild(stDiv);
       });
       pane.appendChild(strip);
+    }
+    if (cards.length) {
 
       var acctBar = el("div", "acct-toolbar");
       var fGroup = el("div", "map-filters");
       [
         ["all", "All (" + cards.length + " selected)"],
-        ["drift", "Needs review (" + acctCounts.drift + ")"],
+        ["drift", "Needs a step (" + fixCount + ")"],
         ["limit", "At saved limit (" + acctCounts.atLimit + ")"]
       ].concat(Object.keys(provCounts).map(function (pName) {
         return ["prov:" + pName, (pName === "claude-code" ? "Claude Code" : pName === "codex" ? "Codex" : pName === "antigravity" ? "Antigravity" : pName) + " (" + provCounts[pName] + ")"];
@@ -4144,7 +4256,7 @@
     }
     var visibleAccts = cards.filter(function (cCard) {
       if (route().key === cCard.id) return true;
-      if (state.acctFilter === "drift") return classifyAccountCard(cCard) === "drift";
+      if (state.acctFilter === "drift") return !!accountFix(cCard);
       if (state.acctFilter === "limit") return classifyAccountCard(cCard) === "atLimit";
       if (state.acctFilter.indexOf("prov:") === 0) return cCard.provider === state.acctFilter.slice(5);
       return true;
@@ -4161,6 +4273,7 @@
           eligibleChecks.forEach(function (item) { delete accountChecks.attempted[item.id]; });
           runAccountChecks(eligibleChecks, true);
         }, accountChecks.active);
+        if (accountChecks.active) checkAllBtn.setAttribute("aria-busy", "true");
         add.appendChild(checkAllBtn);
       }
       ["claude-code", "codex"].forEach(function (provider) {
@@ -4175,43 +4288,48 @@
       });
       pane.appendChild(add);
     } else pane.appendChild(addAccountBox(!cards.length));
-    if (accountChecks.active) {
-      var checkProg = el("p", "sub account-check-status", "Checking local account status (" + Math.min(accountChecks.done + 1, accountChecks.total) + " of " + accountChecks.total + ")…");
-      checkProg.setAttribute("role", "status");
-      pane.appendChild(checkProg);
-    } else if (accountChecks.notice) {
-      var checkNotice = el("p", "sub account-check-status", accountChecks.notice);
-      checkNotice.setAttribute("role", "status");
-      pane.appendChild(checkNotice);
-    }
+    // One line kept in place whether or not checks run, so the cards below
+    // do not move when a check starts or ends.
+    var checkLine = el("p", "sub account-check-status", accountChecks.active
+      ? "Checking local account status (" + Math.min(accountChecks.done + 1, accountChecks.total) + " of " + accountChecks.total + ")…"
+      : accountChecks.notice || "");
+    checkLine.setAttribute("role", "status");
+    if (cards.length) pane.appendChild(checkLine);
     if (!d.complete || (d.registry || {}).availability !== "available") pane.appendChild(el("p", "sub", "Not every loop could be read, so some routes may be missing here."));
     var ul = el("ul", "accounts-list acct-cards"), retained = Object.create(null), retainedDet = Object.create(null);
     ul.dataset.density = state.acctDensity;
     visibleAccts.forEach(function (c) {
       var bucketKind = classifyAccountCard(c);
-      var li = el("li", "account-card" + (c.needsPerson || bucketKind === "drift" || bucketKind === "rejected" ? " is-attention" : "")), details = el("details");
+      var li = el("li", "account-card" + (c.needsPerson || accountFix(c) || bucketKind === "drift" || bucketKind === "rejected" ? " is-attention" : "")), details = el("details");
       details.open = Object.prototype.hasOwnProperty.call(state.accountOpen, c.id) ? !!state.accountOpen[c.id] : route().key === c.id; retained[c.id] = details.open;
       var summary = el("summary", "account-summary");
       summary.setAttribute("data-focus", "account-" + c.id);
       var name = el("span", "account-name", c.label);
       var ctxLabel = c.selection === "inherited" ? "Inherited context" : c.selection === "explicit_directory" ? "Selected context" : "External context";
       var identity = el("span", "account-title"); identity.appendChild(name);
-      identity.appendChild(el("span", "sub", accountProviderLabel(c.provider) + " \u00B7 " + ctxLabel));
-      var badgeWrap = el("span", "acct-badge-row");
-      if (bucketKind === "drift") badgeWrap.appendChild(uiBadge("attn", "Context review needed \u2014 not a quota limit"));
+      var planShort = c.plan && c.plan.value && c.plan.text ? c.plan.text : "";
+      identity.appendChild(el("span", "sub", accountProviderLabel(c.provider) + " \u00B7 " + (compactCards && planShort ? planShort + " plan" : ctxLabel)));
+      var badgeWrap = el("span", "acct-badge-row"), fix = accountFix(c);
+      // Severity is said by a badge in words, never by colour alone.
+      if (fix === "review") badgeWrap.appendChild(uiBadge("attn", "Context review needed \u2014 not a quota limit"));
+      else if (fix === "check") badgeWrap.appendChild(uiBadge("attn", "Check again \u2014 not a quota limit"));
+      else if (fix === "quota") badgeWrap.appendChild(uiBadge("attn", "Quota refresh needed \u2014 not a quota limit"));
       else if (bucketKind === "rejected") badgeWrap.appendChild(uiBadge("warn", "Quota provenance rejected"));
       else if (bucketKind === "atLimit") {
         badgeWrap.appendChild(uiBadge("limit", "At saved limit (100%)"));
-        badgeWrap.appendChild(uiBadge("plain", "Provider freshness unknown"));
-      } else if (bucketKind === "recentLocal" || bucketKind === "olderLocal") {
+        if (!compactCards) badgeWrap.appendChild(uiBadge("plain", "Provider freshness unknown"));
+      } else if (!compactCards && (bucketKind === "recentLocal" || bucketKind === "olderLocal")) {
         badgeWrap.appendChild(uiBadge("plain", "Provider freshness unknown"));
       }
       if (badgeWrap.childNodes.length) identity.appendChild(badgeWrap);
       summary.appendChild(identity);
+      // In compact cards, what is not the state, the quota or the one action
+      // moves into the card body, read when the card is opened.
+      var more = el("div", "account-more");
       var status = el("span", "account-status");
       if (c.status && c.status.state) {
         // One plain line from the server: the state and the one action.
-        status.appendChild(accountStateLine(c));
+        status.appendChild(accountStateLine(c, compactCards ? more : null));
       } else if (c.auth && c.auth.state === "unchecked" && c.localAuth) {
         var localWrap = el("div", "account-evidence");
         localWrap.appendChild(el("span", null, c.localAuth === "file_present" ? "Local login file present" : c.localAuth === "file_expired" ? "Local login file expired" : "No local login file"));
@@ -4232,7 +4350,7 @@
         status.appendChild(need);
       } else if (failed) status.appendChild(el("span", "sub", failedCheckLine(c)));
       var reading = accountReading(byCard[c.id]);
-      if (reading) status.appendChild(reading);
+      if (reading) (compactCards ? more : status).appendChild(reading);
       summary.appendChild(status);
       var plan = el("span", "account-plan");
       plan.appendChild(el("span", "sub", "Reported plan"));
@@ -4245,12 +4363,18 @@
       } else {
         plan.appendChild(accountEvidence(c.plan, sameCheck));
       }
-      summary.appendChild(plan);
+      (compactCards ? more : summary).appendChild(plan);
       var qs = accountQuotaSummary(c);
       var compact = el("span", "quota-compact");
       var needsSignInAction = bucketKind !== "drift" && (c.provider === "codex" || c.provider === "claude-code") && accountSignInNeeded(c);
       var hasQuotaBlock = false;
-      if (bucketKind === "drift" && changesOn() && state.server && state.server.accountSelectionReview && (c.provider === "codex" || c.provider === "claude-code" || c.provider === "antigravity")) {
+      if ((fix === "check" || fix === "quota") && fixWithholdsQuota(c, fix)) {
+        // The binding holds here: the step that clears this is a check or a
+        // quota refresh, never another selection review. Saved quota from
+        // before it stays withheld.
+        compact.appendChild(el("strong", null, ACCOUNT_FIX[fix].short));
+        compact.appendChild(accountFixAction(c, fix, "summary"));
+      } else if (bucketKind === "drift" && changesOn() && state.server && state.server.accountSelectionReview && (c.provider === "codex" || c.provider === "claude-code" || c.provider === "antigravity")) {
         var reviewBtn = button("Review selection\u2026", "selection-review-summary-" + c.id, "", function (event) {
           event.preventDefault(); event.stopPropagation();
           state.accountOpen[c.id] = true;
@@ -4347,26 +4471,36 @@
         }
         compact.appendChild(signInWrap);
       }
+      // A check recorded elsewhere does not touch saved quota: the quota above
+      // stays, with the check that clears the mismatch after it.
+      if (fix === "check" && !fixWithholdsQuota(c, fix)) compact.appendChild(accountFixAction(c, fix, "summary"));
       if (c.usageUpdating) {
         var updatingLabel = ({ enabled: "Updates on", off: "Updates off", backoff: "Fetch failed \u00B7 retrying", waiting: "Updates paused \u00B7 scheduler not running", paused: "Updates paused \u00B7 selection changed", unavailable: "Update settings unavailable" })[c.usageUpdating.state];
-        if (updatingLabel) compact.appendChild(el("span", "sub", updatingLabel));
+        if (updatingLabel) (compactCards ? more : compact).appendChild(el("span", "sub", updatingLabel));
       } else {
-        compact.appendChild(el("span", "sub", "Updates not reported by this panel build"));
+        (compactCards ? more : compact).appendChild(el("span", "sub", "Updates not reported by this panel build"));
       }
       summary.appendChild(compact);
       details.appendChild(summary);
       var body = el("div", "account-body");
+      if (compactCards) {
+        more.insertBefore(el("p", "sub", ctxLabel), more.firstChild);
+        body.appendChild(more);
+      }
+      if (fix) body.appendChild(el("p", "account-note account-fix-note", ACCOUNT_FIX[fix].text));
       var connection = accountConnectBox(c);
       if (connection) body.appendChild(connection);
       var reasons = {
-        context_changed: "This selection was saved under a different shell, context, or CLI path (such as Terminal vs an agent session or an updated binary). Review it for this panel or run looptender accounts update before checking again.",
+        context_changed: fix === "check"
+          ? "The last check ran in a different shell, context, or CLI path; this selection still holds in this panel's environment. Check again here to clear it."
+          : "This selection was saved under a different shell, context, or CLI path (such as Terminal vs an agent session or an updated binary). Review it for this panel or run looptender accounts update before checking again.",
         unsupported: "Authentication is externally managed or unsupported here. Use the provider's own controls.",
         timeout: "The latest status check timed out. It did not establish a current login.",
         cancelled: "The latest status check was cancelled.",
         version_unavailable: "The selected CLI version could not be established.",
         status_unavailable: "The latest status command did not establish a recognized login result."
       };
-      if (c.reason) body.appendChild(el("p", "account-note", reasons[c.reason] || "The latest account check is unavailable."));
+      if (c.reason && !(fix && c.reason === "context_changed")) body.appendChild(el("p", "account-note", reasons[c.reason] || "The latest account check is unavailable."));
       if (acctMode === "full" && (c.provider === "codex" || c.provider === "claude-code") && accountSignInNeeded(c) && !accountConnectSupported(c)) {
         body.appendChild(el("p", "account-note", accountConnectUnsupportedNote(c)));
       }
@@ -4420,7 +4554,7 @@
         advBody.appendChild(another);
       }
       // A changed context is updated before it is checked again, so it gets no check command.
-      if (c.attention !== "context_changed" && (c.needsPerson || (c.auth && c.auth.checkAgain) || (c.plan && c.plan.checkAgain))) advBody.appendChild(accountCheckHint(c));
+      if (fix !== "review" && (fix === "check" || c.needsPerson || (c.auth && c.auth.checkAgain) || (c.plan && c.plan.checkAgain))) advBody.appendChild(accountCheckHint(c));
       advDetails.appendChild(advBody);
       advDetails.addEventListener("toggle", function () { if (advDetails.isConnected) state.accountDetailsOpen[c.id] = advDetails.open; });
       body.appendChild(advDetails);
@@ -6413,6 +6547,7 @@
     if (savedAccounts.reference === ref && (savedAccounts.status === "loading" || (!retry && savedAccounts.status === "failed"))) return;
     if (savedAccounts.abort) savedAccounts.abort.abort();
     var ctl = new AbortController(), seq = ++savedAccounts.serial;
+    if (savedAccounts.status === "ready" && savedAccounts.data) savedAccounts.previous = { data: savedAccounts.data, identifiers: savedAccounts.identifiers };
     savedAccounts.reference = ref; savedAccounts.status = "loading"; savedAccounts.data = null; savedAccounts.abort = ctl;
     var timer = setTimeout(function () { ctl.abort(); }, readTimeoutMs());
     function current() { return seq === savedAccounts.serial && state.data && state.data.accountsReference === ref && state.identifiers === asked; }
@@ -6423,7 +6558,7 @@
         var result = parseDockQuotaJSON(text);
         if (!result || result.schemaVersion !== SCHEMA || result.reference !== ref || !result.accounts || !Array.isArray(result.accounts.cards) || result.accounts.cards.length > 64) throw new Error("saved accounts schema");
         if (!current()) return;
-        savedAccounts.status = "ready"; savedAccounts.data = result.accounts; state.data.accounts = result.accounts;
+        savedAccounts.status = "ready"; savedAccounts.data = result.accounts; savedAccounts.identifiers = asked; state.data.accounts = result.accounts;
       })
       .catch(function () { if (current()) savedAccounts.status = "failed"; })
       .finally(function () {

@@ -65,5 +65,10 @@ func (c *panelChanges) runAccountCheck(id string) panelChangeReply {
 	if e != nil && e.Attempt != nil && e.Attempt.Reason == "context_changed" {
 		return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "Selection context differs from this panel. Review the selection before checking again."}}
 	}
+	if e != nil && e.Provider != "claude-code" && e.Provider != "codex" {
+		// No CLI is asked for these; the check records that the selection
+		// holds in this environment (accountCheckWithEnv).
+		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Selection checked in this environment. Sign-in is not checked for this provider."}}
+	}
 	return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Account login check completed."}}
 }
