@@ -215,3 +215,67 @@ func TestSetupIdleSpacingDoesNotChangeTheKeysDefaults(t *testing.T) {
 		t.Fatalf("setup values: %v %v", setupIdleSpacingFirst, setupIdleSpacingMax)
 	}
 }
+
+// Every kind of target init wakes gets the key at setup's values and no
+// hold, and none of them gets it with --no-idle-spacing: headless Claude
+// Code, Codex, Cursor and Antigravity, a BB thread, and a BB thread with a
+// takeover into a new conversation. Each written file validates.
+func TestInitWritesIdleSpacingForEveryWokenTargetKind(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		adapter string
+		args    func(f setupFixture) []string
+	}{
+		{"headless Codex", "codex", func(f setupFixture) []string { return f.args() }},
+		{"headless Claude Code", "claude", func(f setupFixture) []string { return append(f.args(), "--agent", "claude") }},
+		{"headless Cursor", "cursor", func(f setupFixture) []string {
+			return append(f.args(), "--agent", "cursor", "--model", "example-model")
+		}},
+		{"headless Antigravity", "antigravity", func(f setupFixture) []string { return append(f.args(), "--agent", "antigravity") }},
+		{"a BB thread", "bb", func(f setupFixture) []string {
+			return append(f.args(), "--agent", "bb", "--thread", "thr_example", "--provider", "codex")
+		}},
+		{"a BB thread with a new-conversation takeover", "bb", func(f setupFixture) []string {
+			return append(bbInitArgs(f), "--new-thread-provider", "codex", "--new-thread-model", "example-model")
+		}},
+	} {
+		for _, declined := range []bool{false, true} {
+			name := c.name
+			if declined {
+				name += ", declined"
+			}
+			t.Run(name, func(t *testing.T) {
+				f := newSetupFixture(t)
+				args := c.args(f)
+				if declined {
+					args = append(args, "--no-idle-spacing")
+				}
+				code, out, errOut := f.run(t, args, "")
+				if code != 0 {
+					t.Fatalf("%d: %s %s", code, out, errOut)
+				}
+				path := filepath.Join(f.destination, config.FileName)
+				cfg, err := config.Load(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if cfg.Loop.Adapter != c.adapter {
+					t.Fatalf("adapter %s, want %s", cfg.Loop.Adapter, c.adapter)
+				}
+				first, max := cfg.Loop.Progress.IdleSpacingWaits()
+				raw, _ := os.ReadFile(path)
+				if declined {
+					if cfg.Loop.Progress.IdleSpacing != nil || strings.Contains(string(raw), "idle_spacing") || !strings.Contains(out, setupIdleSpacingOff+"\n") {
+						t.Fatalf("key written when declined:\n%s", raw)
+					}
+				} else if first != 10*time.Minute || max != 50*time.Minute || cfg.Loop.Progress.IdleSpacingHoldAfter() != 0 ||
+					!strings.HasPrefix(string(raw), setupIdleSpacingComment) || !strings.Contains(out, setupIdleSpacingOn+"\n") {
+					t.Fatalf("idle spacing %v %v hold %d:\n%s", first, max, cfg.Loop.Progress.IdleSpacingHoldAfter(), raw)
+				}
+				if code, _, errs := setupCommand(t, "validate", "-c", path); code != exitOK {
+					t.Fatalf("validate: %d %s", code, errs)
+				}
+			})
+		}
+	}
+}

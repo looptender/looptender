@@ -6,7 +6,7 @@ import { SetupStyles } from "./setup-style.tsx";
 import { DEFAULT_BOUNDS, TIMEOUT_CHOICES, boundsPhrase, boundsSchema, marker, type Bounds, type NewThreadInput, type NewThreadResult, type StartMode } from "./new-thread-contract.ts";
 
 // Said before the thread is sent, since this path has no review step.
-export const NEW_THREAD_IDLE_SPACING = "A looptender that sets up idle spacing also spaces idle wakes that change nothing: 10 minutes, doubling to 50 minutes at most (the cap sits under an assumed one-hour prompt-cache lifetime; the saving is unmeasured). To leave that out, add the thread from its own Add to Looptender form and clear the option, or remove progress.idle_spacing from the loop's configuration.";
+export const NEW_THREAD_IDLE_SPACING = "A looptender that sets up idle spacing also spaces idle wakes that change nothing: 10 minutes, doubling to 50 minutes at most (the cap sits under an assumed one-hour prompt-cache lifetime; the saving is unmeasured). Sending with this button creates the setup with it, and there is no switch for it here. To set a thread up without it, turn this off, send the thread as a normal thread, then open Add to Looptender on that thread and clear the option before creating. For a loop that already has it, remove progress.idle_spacing from its configuration.";
 
 export type NewThreadCall = (input: NewThreadInput) => Promise<NewThreadResult>;
 /** The part of BB's composer handle this control uses. */

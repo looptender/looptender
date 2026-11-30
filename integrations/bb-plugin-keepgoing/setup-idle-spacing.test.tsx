@@ -145,6 +145,11 @@ test("the review line says what will be written, or why not, in fixed words", ()
   assert.equal(idleSpacingReview({ written: false, reason: "something-new" }), "Not written.");
   assert.equal(idleSpacingReview({ written: false }), "Not written.");
   assert.equal(idleSpacingReview(undefined), "Not written: this looptender does not set up idle spacing. An idle thread is woken at every check.");
+  // The New thread banner creates the setup on send: it must not suggest a
+  // choice it does not offer, and must say how to end up without the key.
+  assert.match(NEW_THREAD_IDLE_SPACING, /there is no switch for it here/);
+  assert.match(NEW_THREAD_IDLE_SPACING, /turn this off, send the thread as a normal thread, then open Add to Looptender on that thread and clear the option/);
+  assert.doesNotMatch(NEW_THREAD_IDLE_SPACING, /add the thread from its own/);
   for (const said of [IDLE_SPACING_HELP_ON, NEW_THREAD_IDLE_SPACING]) {
     assert.match(said, /50 minutes at most/); assert.match(said, /assumed one-hour prompt-cache lifetime/); assert.match(said, /the saving is unmeasured/);
   }
