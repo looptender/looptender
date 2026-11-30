@@ -101,14 +101,14 @@ Create then creates the new loop and starts it through the same diagnostics-gate
 
 In every other state the preview offers no Create and says in plain words why, and the one thing that makes the click available:
 
-- **Still supervising:** its coordinator holds itself from its own thread, with `looptender successor --thread <this thread>` and then `looptender await-user`.
+- **Still supervising:** its coordinator holds itself from its own thread, with `looptender successor -c <its config> --thread <this thread>` and then `looptender await-user -c <its config> --note "handed to the new thread"`.
 - **A hold its thread could not clear** (paused, stopped, completed, a wait, a person's or another thread's await-user, an origin that cannot be confirmed): a person resumes it, and its coordinator then holds itself.
 - **A refused or restricted turn, an error or a limit:** it is resolved on the earlier loop.
 - **In any case**, a person may continue it from an ordinary terminal outside BB with `init --succeeds` and `--accept-predecessor-hold`; the plugin never offers that.
 
 The guard's refusal comes from its structured report, in its own words, never from the plugin's own reading. Create runs only as the marked `setup` create from the app's form (see the app form's marker above); the start it adds runs inside that same call, and the succession is recorded as asked through the plugin's form. At Create the earlier loop is checked again: if it is supervising again, or no longer listed, the new loop is created but not started, and the result says what to do.
 
-This works across BB projects and providers on the same host: the new loop is set up on the new thread in its own project, so no transfer between environments is involved. Continuing is not offered on a child lane. Limits, check spacing, the goal and the task are the new setup's own, not carried from the earlier loop.
+This works across BB projects and providers on the same host: the new loop is set up on the new thread in its own project, so no transfer between environments is involved. Continuing a loop on another host is not covered: the plugin lists and continues only loops registered on the new thread's own host. Continuing is not offered on a child lane. Limits, check spacing, the goal and the task are the new setup's own, not carried from the earlier loop.
 
 **The Looptender thread section (unreleased; on by default).** When a person puts a thread under supervision here, the plugin moves that thread into BB's "Looptender" thread section, creating the section if it is missing. This covers **Create setup** in Add to Looptender, Continue existing, **Continue <loop> here**, and the New thread screen. It uses the plugin SDK's `threadSections` and `threads.update`. The owner chose this as the standard structure, so it is on by default; turn off "Put supervised threads in the Looptender section" in the plugin's settings to leave every thread where it is.
 

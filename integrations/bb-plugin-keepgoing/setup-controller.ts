@@ -150,7 +150,7 @@ export function createSetupController(d: SetupDependencies) {
     if (blocked) {
       let inspected: SetupResult = { ok: true, record, canStart: false, message: "" };
       try { inspected = await inspect(bin, record); } catch { /* shown below */ }
-      return { ...inspected, ...extra, continued: { loop: meta.loop, started: false }, message: `This loop was created and continues ${name}, but ${blocked}, so this loop was not started: two loops could supervise. ${supervisingHint(name, record.threadId)} Then start this loop here.` + publicationMessage(registration) };
+      return { ...inspected, ...extra, continued: { loop: meta.loop, started: false }, message: `This loop was created and continues ${name}, but ${blocked}, so this loop was not started: two loops could supervise. ${supervisingHint(name, succeeds, record.threadId)} Then start this loop here.` + publicationMessage(registration) };
     }
     const started = await handle({ action: "start", threadId: record.threadId });
     const archived = `${name} is left as it is and is archived after this loop's first completed check.`;
@@ -288,7 +288,7 @@ export function createSetupController(d: SetupDependencies) {
       // supervising loops. The preview says so, and offers no Create.
       if (succeedsMeta && !succeedsMeta.held) {
         const name = succeedsMeta.displayName ?? succeedsMeta.loop;
-        return { ok: true, plan, message: `Create is not offered yet: ${name} is still supervising${succeedsMeta.thread ? ` ${succeedsMeta.thread}` : ""}, and continuing it now would leave two supervising loops. ${supervisingHint(name, input.threadId)} Then preview again.` };
+        return { ok: true, plan, message: `Create is not offered yet: ${name} is still supervising${succeedsMeta.thread ? ` ${succeedsMeta.thread}` : ""}, and continuing it now would leave two supervising loops. ${supervisingHint(name, succeedsMeta.configPath, input.threadId)} Then preview again.` };
       }
       if (bounds) { const reported = planBounds(plan.limits); if (!reported || !sameBounds(reported, bounds)) throw new SetupPolicyError("Setup did not report the loop-wide limits that were asked for. Nothing was created."); }
       if (noIdleSpacing && plan.idleSpacing?.written) throw new SetupPolicyError("Setup reported idle spacing that was turned off. Nothing was created.");
@@ -444,8 +444,9 @@ function continuingSentence(meta: { loop: string; displayName?: string; held?: b
 }
 
 /** The one thing that makes Create available while the earlier loop still supervises. */
-function supervisingHint(name: string, thread: string): string {
-  return `To continue here, ${name}'s coordinator holds itself from its own thread: looptender successor --thread ${thread}, then looptender await-user.`;
+function supervisingHint(name: string, config: string, thread: string): string {
+  // The commands exactly as docs/coordinating-lanes.md gives them for the outgoing coordinator.
+  return `To continue here, ${name}'s coordinator holds itself from its own thread: looptender successor -c ${JSON.stringify(config)} --thread ${thread}, then looptender await-user -c ${JSON.stringify(config)} --note "handed to the new thread".`;
 }
 
 /**

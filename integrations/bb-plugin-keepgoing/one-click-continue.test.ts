@@ -54,7 +54,7 @@ test("an earlier loop still supervising: the preview offers no Create and says w
   const p = await w.preview();
   assert.equal(p.ok, true);
   assert.equal(p.ticket, undefined, "no Create");
-  assert.match(p.message, /^Create is not offered yet: Example Coordinator is still supervising thr_retired_example, and continuing it now would leave two supervising loops\. To continue here, Example Coordinator's coordinator holds itself from its own thread: looptender successor --thread thr_example, then looptender await-user\. Then preview again\.$/);
+  assert.match(p.message, /^Create is not offered yet: Example Coordinator is still supervising thr_retired_example, and continuing it now would leave two supervising loops\. To continue here, Example Coordinator's coordinator holds itself from its own thread: looptender successor -c "\/private\/example-coordinator\/looptender\.yaml" --thread thr_example, then looptender await-user -c "\/private\/example-coordinator\/looptender\.yaml" --note "handed to the new thread"\. Then preview again\.$/);
   assert.deepEqual(w.commands.filter(c => c.configPath === PRED), []);
 });
 
@@ -77,7 +77,7 @@ test("a hold the guard refuses: no Create, and the guard's own reason and remedy
 test("at Create the earlier loop is checked again: missing, or supervising again, starts nothing", async () => {
   for (const [opts, want] of [
     [{ missingAtCreate: true }, /Example Coordinator is no longer listed on this host, so whether it still supervises cannot be told, so this loop was not started: two loops could supervise\./],
-    [{ supervisingAtCreate: true }, /Example Coordinator is supervising thr_retired_example again, so this loop was not started: two loops could supervise\. To continue here, .*looptender await-user\. Then start this loop here\./],
+    [{ supervisingAtCreate: true }, /Example Coordinator is supervising thr_retired_example again, so this loop was not started: two loops could supervise\. To continue here, .*looptender await-user -c ".*" --note "handed to the new thread"\. Then start this loop here\./],
   ] as const) {
     const w = world("awaiting user", opts);
     const p = await w.preview();

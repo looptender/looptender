@@ -62,11 +62,10 @@ export const planSchema = z.object({
   withGoal: z.literal(true).optional(),
   loop: text, project: text, configPath: text, stateDir: text,
   threadId: text, provider: text,
-  // Set when this setup continues an existing loop (--succeeds). `held` is
-  // whether that loop already cannot supervise; when it still can, creating
-  // the setup pauses it (one supervising loop after the click).
-  // `thread` is the BB thread the earlier loop is bound to; `held` is whether
-  // it is not supervising now (Create is offered only then).
+  // Set when this setup continues an existing loop (--succeeds). `thread` is
+  // the BB thread the earlier loop is bound to; `held` is whether it is not
+  // supervising now: Create is offered only then. Create never pauses or
+  // otherwise changes the earlier loop.
   succeeds: z.object({ configPath: text, loop: text, displayName: z.string().max(120).optional(), held: z.boolean().optional(), thread: z.string().max(200).optional() }).optional(),
   // The Git repositories the loop will track (init --json repositories):
   // inProject says whether each lies inside the thread's checkout; from is

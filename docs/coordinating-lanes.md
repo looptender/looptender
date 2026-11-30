@@ -261,11 +261,13 @@ BB and looptender display names from staying on `"Continue from ..."` or generic
 placeholder titles.
 
 What each side of a handoff does, also when the new thread is in another BB
-project on the same host (the declaration is described just below):
+project on the same host (the declaration is described just below). A new
+thread on another host is not covered: the plugin finds and continues only
+loops registered on the new thread's own host.
 
 - **The outgoing coordinator** runs, from its own thread, as its last two
   steps: `looptender successor -c <its config> --thread <new thread id>`, then
-  `looptender await-user -c <its config> --note "<handed to the new thread>"`.
+  `looptender await-user -c <its config> --note "handed to the new thread"`.
   The await-user holds the loop by its own hand, which is the only hold a
   succession may take over.
 - **The person** then sees, on the new thread, **looptender: continue <loop>
