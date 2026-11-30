@@ -23,7 +23,7 @@ var childIDPattern = regexp.MustCompile(`^thr_[A-Za-z0-9_-]{1,128}$`)
 // It lets a caller tell a child that is verifiably no longer in error from one
 // an incomplete listing simply did not show.
 func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, awaiting, errored, healthy []string) {
-	a.activeChildIDs, a.childTitles = nil, map[string]string{}
+	a.activeChildIDs, a.childTitles, a.childProviders = nil, map[string]string{}, map[string]string{}
 	a.directChildren = &decide.DirectChildren{States: map[string]decide.ChildState{}}
 	exact := false
 	defer func() { a.directChildren.Complete = exact && !unverified }()
@@ -75,6 +75,7 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 				Parent     json.RawMessage `json:"parentThreadId"`
 				Status     string          `json:"status"`
 				Title      *string         `json:"title"`
+				Provider   string          `json:"providerId"`
 				ArchivedAt *int64          `json:"archivedAt"`
 				DeletedAt  *int64          `json:"deletedAt"`
 			} `json:"thread"`
@@ -99,6 +100,9 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 		if t.Title != nil {
 			a.childTitles[child.ID] = *t.Title
 		}
+		// Kept for every verified direct child, so "" means BB did not
+		// report a provider, not that the child was not seen.
+		a.childProviders[child.ID] = plainName(t.Provider, laneProviderName)
 		switch t.Status {
 		case "active":
 			active++

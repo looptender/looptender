@@ -37,6 +37,19 @@ type fakeAdapter struct {
 	// value is an adapter that cannot say.
 	convKey   string
 	convKnown bool
+	// laneModels is what ReadLaneModel answers, by lane ID; a lane not in
+	// it cannot be read. laneReads lists the lanes asked for.
+	laneModels map[string]adapter.LaneModel
+	laneReads  []string
+}
+
+func (f *fakeAdapter) ReadLaneModel(_ context.Context, id string) (adapter.LaneModel, error) {
+	f.laneReads = append(f.laneReads, id)
+	m, ok := f.laneModels[id]
+	if !ok {
+		return adapter.LaneModel{}, errors.New("lane unavailable")
+	}
+	return m, nil
 }
 
 func (f *fakeAdapter) Name() string                    { return "fake" }
