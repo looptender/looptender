@@ -37,7 +37,6 @@ const (
 	dockMaxChain      = 8   // fallbacks listed per loop; the rest are counted
 	dockMaxRoutes     = 64  // routes in the view across loops; the rest are counted
 	dockMaxRouteLoops = 16  // loops listed under one route, per list; the rest are counted
-	dockMaxAllowances = 32  // blocks in the allowances strip
 )
 
 type dockReport struct {
@@ -100,10 +99,6 @@ type dockReport struct {
 	Routes        []dockRoute    `json:"routes"`
 	RoutesOmitted int            `json:"routesOmitted"`
 	RoutesSummary dockRoutesLine `json:"routesSummary"`
-	// Allowances combines explicit consistent assignments under a label,
-	// with each route's own reading; other routes remain separate.
-	Allowances        []dockAllowance `json:"allowances"`
-	AllowancesOmitted int             `json:"allowancesOmitted"`
 	// Versions is where each build on this computer runs, against the newest
 	// one seen here. Only the page's endpoint fills it.
 	Versions *dockVersions `json:"versions,omitempty"`
@@ -139,53 +134,6 @@ type dockWorth struct {
 	Loop  string   `json:"loop"`
 	State string   `json:"state"`
 	Text  dockText `json:"text"`
-}
-
-// dockAllowance is one block of the allowances strip. Only explicit,
-// consistent catalog assignments combine routes beneath an account label.
-// Every route keeps its own reading; unassigned routes stay separate even
-// when their configured usage contexts match.
-type dockAllowance struct {
-	Title    string `json:"title"`
-	Sub      string `json:"sub"`
-	Provider string `json:"provider,omitempty"`
-	Account  string `json:"account,omitempty"`
-	Routes   int    `json:"routes"`
-	// Assigned is "by_you" for a block headed by a catalog entry's label.
-	Assigned string `json:"assigned,omitempty"`
-	// Assignment is why a block is not under a catalog entry: "Not assigned
-	// to an account." or the failed check of the account its routes state.
-	Assignment string `json:"assignment,omitempty"`
-	// Lines are the routes of a catalog entry's block, the route that is
-	// out first, each read from the report's routes by its key. LinesOmitted
-	// counts those past dockMaxAccountRoutes.
-	Lines        []dockAllowanceLine `json:"lines,omitempty"`
-	LinesOmitted int                 `json:"linesOmitted,omitempty"`
-	Usage        *dockUsageTarget    `json:"usage,omitempty"`
-	Notes        []dockNote          `json:"notes"`
-	Next         dockText            `json:"next,omitempty"`
-	// kinds says what each of its routes is, in route order and without
-	// repeats, for telling apart lines that share a name.
-	kinds []string
-	out   bool
-}
-
-// dockAllowanceLine is one route of a catalog entry's block. Its reading is
-// the route's own, in the report's routes under the same key.
-type dockAllowanceLine struct {
-	Route    string `json:"route"`
-	Title    string `json:"title"`
-	BBThread bool   `json:"bbThread,omitempty"`
-	// Reading says when the route's own reading was taken ("Read 18 min
-	// ago"), as an unassigned block does, when it has windows to draw: the
-	// windows then say whether it was out and when it resets, so the reset
-	// is said once. A route with no windows to draw has the account card's
-	// sentence instead ("No usage reading is recorded for its route.").
-	Reading dockText `json:"reading"`
-	// Notes are each loop that left this route on a usage limit.
-	Notes []dockNote `json:"notes,omitempty"`
-	out   bool
-	group string
 }
 
 type dockRegistry struct {
@@ -1089,239 +1037,6 @@ func anyAtLimit(ds []dockDeparture) bool {
 	return false
 }
 
-// dockRouteAssignment is the account a route's loops state for it, from the
-// catalogAccount of its chain entries. Mixed is true when two loops state
-// different accounts, or one was checked differently, for the same route.
-type dockRouteAssignment struct {
-	account *accounts.RouteAccount
-	mixed   bool
-}
-
-func dockRouteAssignments(loops []dockLoop) map[string]*dockRouteAssignment {
-	out := map[string]*dockRouteAssignment{}
-	for _, l := range loops {
-		for _, e := range l.Chain.Entries {
-			x := out[e.Route]
-			switch {
-			case x == nil:
-				out[e.Route] = &dockRouteAssignment{account: e.CatalogAccount}
-			case x.account == nil || e.CatalogAccount == nil:
-				x.mixed = x.mixed || x.account != e.CatalogAccount
-			case x.account.Account != e.CatalogAccount.Account || x.account.Check != e.CatalogAccount.Check || x.account.Context != e.CatalogAccount.Context:
-				x.mixed = true
-			}
-		}
-	}
-	return out
-}
-
-// dockAllowanceAssignment is the catalog entry a route's block is headed by,
-// or "" and why the route is not under one. A route is under an entry only
-// when every loop states that entry and its check passed (consistent, or
-// not verified for a BB thread), as on the Accounts page.
-func dockAllowanceAssignment(x *dockRouteAssignment) (entry string, a *accounts.RouteAccount, why string) {
-	switch {
-	case x != nil && x.mixed:
-		return "", nil, "Its loops assign it to different accounts."
-	case x == nil || x.account == nil:
-		return "", nil, "Not assigned to an account."
-	}
-	a = x.account
-	if a.Assigned != "by_you" {
-		return "", a, "Not assigned to an account."
-	}
-	if a.Label != "" && (a.Check == accounts.RouteConsistent || a.Check == accounts.RouteNotVerified) {
-		return a.Account, a, ""
-	}
-	return "", a, dockCapital(accounts.RouteCheckText(a.Check)) + "."
-}
-
-// dockAllowances combines headings only for explicit consistent catalog
-// assignments. Shared usage context never identifies an account or selects
-// one route's reading for another. Out routes and blocks come first.
-func dockAllowances(routes []dockRoute, loops []dockLoop, now time.Time) ([]dockAllowance, int) {
-	assigned := dockRouteAssignments(loops)
-	index := map[string]int{}
-	out := []dockAllowance{}
-	omitted := 0
-	limits := map[int][]dockDeparture{}
-	for _, r := range routes {
-		entry, ra, why := dockAllowanceAssignment(assigned[r.Key])
-		key := "route\x00" + r.Key
-		if entry != "" {
-			key = "card\x00" + entry
-		}
-		i, ok := index[key]
-		if !ok {
-			if len(out) >= dockMaxAllowances {
-				omitted++
-				index[key] = -1
-				continue
-			}
-			i = len(out)
-			index[key] = i
-			a := dockAllowance{Provider: r.Provider, Account: r.Account, Assignment: why, Notes: []dockNote{}}
-			if entry != "" {
-				a = dockAllowance{Title: clip(ra.Label, dockMaxText), Assigned: "by_you", Lines: []dockAllowanceLine{}, Notes: []dockNote{}}
-			} else {
-				a.Title = r.Account
-				if a.Title == "" {
-					a.Title = r.Provider
-				}
-				if a.Title == "" {
-					a.Title = "Configured route"
-				}
-				u := r.Usage
-				if u.ReadLine == "" {
-					if u.ObservedAt != nil {
-						u.ReadLine = "Read " + dockAgo(now, *u.ObservedAt)
-					} else {
-						u.ReadLine = "No reading"
-					}
-				}
-				u.ReadLine = strings.Replace(u.ReadLine, "Usage read", "Read", 1)
-				a.Usage = &u
-				title := r.Title
-				if title == "" {
-					title = dockAllowanceRouteKind(r)
-				}
-				a.kinds = []string{clip(title, dockMaxText)}
-			}
-			out = append(out, a)
-		}
-		if i < 0 {
-			continue
-		}
-		a := &out[i]
-		a.Routes++
-		if entry != "" {
-			// The route's own line, with its own notes, compared with its own
-			// reading.
-			if len(a.Lines) >= dockMaxAccountRoutes {
-				a.LinesOmitted++
-				continue
-			}
-			// Under the account's label a route is named by its model alone;
-			// its group is added back below only where two lines of the block
-			// would otherwise have the same name.
-			ln := dockAllowanceLine{Route: r.Key, Title: clip(r.Title, 80), BBThread: ra.Check == accounts.RouteNotVerified, group: r.TitleAccount}
-			for _, d := range r.LeftBy {
-				if d.atLimit() {
-					s := txt(d.loop + " hit a usage limit on this route")
-					if d.At != nil {
-						s = txt(s, " on ", tm(*d.At, "date"))
-					}
-					ln.Notes = append(ln.Notes, dockNote{Tone: "limit", Text: dockLimitReset(s, d, r.Usage, "datetime")})
-				}
-			}
-			ln.Reading, ln.out = dockAccountReading([]dockRouteReading{{title: ln.Title, usage: r.Usage}}, 1, now)
-			if u := r.Usage; u.Availability != "unavailable" && u.ObservedAt != nil && len(u.Windows) > 0 {
-				ln.Reading = txt("Read " + dockAgo(now, *u.ObservedAt))
-			}
-			ln.out = ln.out || len(ln.Notes) > 0
-			a.out = a.out || ln.out
-			a.Lines = append(a.Lines, ln)
-			continue
-		}
-
-		for _, d := range r.LeftBy {
-			if d.atLimit() {
-				limits[i] = append(limits[i], d)
-			}
-		}
-	}
-	// Each unassigned block contains one route; compare its departure
-	// with that same route's reading.
-	for i, ds := range limits {
-		a := &out[i]
-		for _, d := range ds {
-			where := " hit a usage limit on this route"
-			s := txt(d.loop + where)
-			if d.At != nil {
-				s = txt(s, " on ", tm(*d.At, "date"))
-			}
-			a.Notes = append(a.Notes, dockNote{Tone: "limit", Text: dockLimitReset(s, d, *a.Usage, "datetime")})
-		}
-	}
-	for i := range out {
-		a := &out[i]
-		if a.Assigned != "" {
-			a.Sub = dockPlural(a.Routes, "route", "routes")
-			same := map[string]int{}
-			for _, l := range a.Lines {
-				same[l.Title]++
-			}
-			for j := range a.Lines {
-				if l := &a.Lines[j]; same[l.Title] > 1 && l.group != "" {
-					l.Title = clip(l.Title+" on "+l.group, 80)
-				}
-			}
-			// Within the block, the routes that are out first.
-			sort.SliceStable(a.Lines, func(x, y int) bool { return a.Lines[x].out && !a.Lines[y].out })
-			continue
-		}
-		parts := []string{}
-		if a.Provider != "" && a.Provider != a.Account {
-			parts = append(parts, "provider "+a.Provider)
-		}
-		parts = append(parts, dockAllowanceKinds("1 route", a.kinds), "account unknown")
-		a.Sub = strings.Join(parts, " · ")
-		if len(a.Notes) == 0 && len(a.Usage.UsedUp) > 0 {
-			a.Notes = append(a.Notes, dockNote{Tone: "limit", Text: a.Usage.UsedUp})
-		}
-		a.out = len(a.Notes) > 0 || dockUsedUpWindow(*a.Usage) != nil
-		var next *time.Time
-		future := 0
-		for _, w := range a.Usage.Windows {
-			if w.ResetsAt != nil && !w.Stale {
-				future++
-				if next == nil || w.ResetsAt.Before(*next) {
-					next = w.ResetsAt
-				}
-			}
-		}
-		if future > 1 && next != nil {
-			a.Next = txt("Next reset ", tm(*next, "clock"))
-		}
-	}
-	// The blocks with a route that is out first, otherwise in route order.
-	sort.SliceStable(out, func(x, y int) bool { return out[x].out && !out[y].out })
-	return out, omitted
-}
-
-// dockAllowanceRouteKind says what a route is from its configuration: the
-// kind of route it is, and its model and effort when they are configured.
-func dockAllowanceRouteKind(r dockRoute) string {
-	parts := []string{"tool not recorded"}
-	if r.Tool != "" {
-		parts[0] = r.Tool
-	}
-	if r.Model != "" {
-		parts = append(parts, "model "+r.Model)
-	}
-	if r.Effort != "" {
-		parts = append(parts, "effort "+r.Effort)
-	}
-	return strings.Join(parts, ", ")
-}
-
-// dockAllowanceKinds ends a route count with what those routes are, at most
-// three of them, and how many more there are.
-func dockAllowanceKinds(count string, kinds []string) string {
-	if len(kinds) == 0 {
-		return count
-	}
-	shown := kinds
-	if len(shown) > 3 {
-		shown = shown[:3]
-	}
-	s := count + ": " + strings.Join(shown, "; ")
-	if more := len(kinds) - len(shown); more > 0 {
-		s += fmt.Sprintf("; and %d more", more)
-	}
-	return s
-}
-
 // dockShareAcrossLoops gives each loop's route the newest usage reading and
 // test result any loop holds for that same route, marked as another loop's,
 // so one route does not read differently on different pages. A route is keyed
@@ -1569,7 +1284,7 @@ var dockStatePriority = map[string]int{
 func buildDockReport(inputs []dockInput, now time.Time, refresh, staleAfter time.Duration, identifiers, registryOK bool, omitted int, complete bool) dockReport {
 	r := dockReport{SchemaVersion: dockSchemaVersion, ReadOnly: true, ReadAt: now, RefreshSeconds: int(refresh / time.Second),
 		StaleAfterSeconds: int(staleAfter / time.Second), Identifiers: identifiers, NeedsYou: []dockNeed{}, Worth: []dockWorth{}, Loops: []dockLoop{},
-		Routes: []dockRoute{}, Allowances: []dockAllowance{}, Notices: []panelNotice{}, Registry: dockRegistry{Availability: "unavailable"}, Complete: complete,
+		Routes: []dockRoute{}, Notices: []panelNotice{}, Registry: dockRegistry{Availability: "unavailable"}, Complete: complete,
 		NeedsLine: "Needs you: unknown"}
 	r.RoutesSummary = dockRoutesLine{Picker: "No routes", Total: "No routes", InUseT: "0 running now", Problem: "none at a limit or failing its test"}
 	if !registryOK {
@@ -1618,7 +1333,6 @@ func buildDockReport(inputs []dockInput, now time.Time, refresh, staleAfter time
 	})
 	r.Routes, r.RoutesOmitted = dockRoutesWithStale(r.Loops, now, staleAfter)
 	dockShareAcrossLoops(r.Loops, r.Routes, now)
-	r.Allowances, r.AllowancesOmitted = dockAllowances(r.Routes, r.Loops, now)
 	dockMarkOldUsage(&r, staleAfter)
 	sort.SliceStable(r.NeedsYou, func(i, j int) bool {
 		a, b := r.NeedsYou[i].WaitedSeconds, r.NeedsYou[j].WaitedSeconds

@@ -882,8 +882,8 @@ func TestDockLoopPageDecisionHoldDeviceLanesAndHistory(t *testing.T) {
 
 // A loop that left its first route: each route it left is said from the
 // record of that departure, on the loop, on the route, on routes sharing its
-// account, and in the allowances.
-func TestDockLeftRouteLimitAndAllowances(t *testing.T) {
+// account.
+func TestDockLeftRouteLimit(t *testing.T) {
 	d, _ := dockFixtureReader(t)
 	r := d.read(context.Background(), false)
 	left := dockNow.Add(-32 * time.Hour)
@@ -961,24 +961,6 @@ func TestDockLeftRouteLimitAndAllowances(t *testing.T) {
 	}
 	if e := dockLoopNamed(t, r, "docs-site-refresh").Chain.Entries[3]; e.Phrase != "Turned off in its configuration" || e.Usage.Reason != "it is turned off, so it is not tested" {
 		t.Errorf("%+v", e)
-	}
-
-	// Allowances: one line per account, with the freshest reading and any
-	// usage limit a loop left one of its routes on.
-	var payAcct *dockAllowance
-	for i, a := range r.Allowances {
-		if a.Account == "payments-account" {
-			payAcct = &r.Allowances[i]
-		}
-	}
-	if payAcct == nil || len(payAcct.Notes) != 1 || payAcct.Usage.Windows[0].UsedPercent != 100 ||
-		say(payAcct.Notes[0].Text) != "payments-reconciler hit a usage limit on this route on Sun 3 Mar; the provider reported a reset for Sat 9 Mar, 12:00." {
-		t.Errorf("%+v", payAcct)
-	}
-	for _, a := range r.Allowances {
-		if a.Account == "claude-code" && len(a.Notes) != 0 {
-			t.Errorf("%+v", a.Notes)
-		}
 	}
 }
 
@@ -1120,37 +1102,6 @@ func TestDockSharedLimitMatchesTheAccountNotTheGroupName(t *testing.T) {
 	}
 	if !shared["rC"] || shared["rD"] || shared["rB"] || shared["rA"] {
 		t.Errorf("%v", shared)
-	}
-	allow, _ := dockAllowances(routes, nil, dockNow)
-	subs, limited := []string{}, 0
-	for _, x := range allow {
-		subs = append(subs, x.Sub)
-		if len(x.Notes) > 0 {
-			limited++
-		}
-	}
-	if len(allow) != 4 || limited != 1 || strings.Contains(strings.Join(subs, "|"), "account 1") {
-		t.Errorf("%d allowances, %d limited: %v", len(allow), limited, subs)
-	}
-}
-
-// Unknown routes retain configured labels without inferred account numbering.
-func TestDockAllowancesTellApartLinesThatShareAName(t *testing.T) {
-	routes := []dockRoute{
-		{Key: "rA", Provider: "example", Account: "example", Tool: "BB thread", Model: "example-large"},
-		{Key: "rB", Provider: "example", Account: "example", Tool: "Codex CLI", Model: "example-small", Effort: "high", identity: "context-a"},
-		{Key: "rC", Provider: "example", Account: "example", Tool: "Codex CLI", identity: "context-a"},
-		{Key: "rD", Provider: "example", Account: "example", Tool: "Codex CLI", identity: "context-b"},
-	}
-	allow, _ := dockAllowances(routes, nil, dockNow)
-	want := []string{"1 route: BB thread, model example-large · account unknown", "1 route: Codex CLI, model example-small, effort high · account unknown", "1 route: Codex CLI · account unknown", "1 route: Codex CLI · account unknown"}
-	if len(allow) != len(want) {
-		t.Fatalf("%d blocks, want %d", len(allow), len(want))
-	}
-	for i, a := range allow {
-		if a.Sub != want[i] || a.Routes != 1 || a.Assignment != "Not assigned to an account." {
-			t.Errorf("block %d: %+v", i, a)
-		}
 	}
 }
 
@@ -1821,20 +1772,6 @@ func TestDockSharedLimitNeedsARecordedAccountIdentity(t *testing.T) {
 	if n := shares(r); n != 0 {
 		t.Errorf("%d sharing claims with no recorded account identity", n)
 	}
-	unidentified := 0
-	for _, a := range r.Allowances {
-		if strings.Contains(a.Sub, "account unknown") {
-			unidentified++
-		}
-		for _, note := range a.Notes {
-			if strings.Contains(say(note.Text, dockNow), "on this account") {
-				t.Errorf("%q", say(note.Text, dockNow))
-			}
-		}
-	}
-	if unidentified != len(r.Allowances) || len(r.Allowances) != len(r.Routes) {
-		t.Errorf("%d of %d allowance lines unidentified, %d routes", unidentified, len(r.Allowances), len(r.Routes))
-	}
 	// Both first routes select the same account directory: now they do share it.
 	if n := shares(build(true)); n != 1 {
 		t.Errorf("%d sharing claims with a recorded account identity", n)
@@ -2019,25 +1956,20 @@ func TestDockLimitNotesTakeTheResetFromTheReading(t *testing.T) {
 	}
 	none := dockUsageTarget{Availability: "unavailable", Windows: []dockUsageWindow{}}
 	cases := []struct {
-		name          string
-		eventReset    *time.Time
-		usage         dockUsageTarget
-		allow, shares string
+		name       string
+		eventReset *time.Time
+		usage      dockUsageTarget
+		shares     string
 	}{
 		{"event has a reset", &reported, reading(100, &windowReset),
-			"example-loop hit a usage limit on this route on Mon 4 Mar; the provider reported a reset for Sat 9 Mar, 12:00.",
 			"; the provider reported a reset for Sat 9 Mar."},
 		{"event lacks a reset, the reading's used-up window has one", nil, reading(100, &windowReset),
-			"example-loop hit a usage limit on this route on Mon 4 Mar; no reset was reported with the limit, and the usage reading shows the 7-day allowance resetting Thu 7 Mar, 12:00.",
 			"; no reset was reported with the limit, and the usage reading shows the 7-day allowance resetting Thu 7 Mar."},
 		{"event lacks a reset, the reading has a reset but nothing used up", nil, reading(40, &windowReset),
-			"example-loop hit a usage limit on this route on Mon 4 Mar; no reset was reported with the limit; the usage reading shows when each window resets.",
 			"; no reset was reported with the limit; the usage reading shows when each window resets."},
 		{"neither has a reset", nil, reading(100, nil),
-			"example-loop hit a usage limit on this route on Mon 4 Mar; no reset time was reported.",
 			"; no reset time was reported."},
 		{"no reading at all", nil, none,
-			"example-loop hit a usage limit on this route on Mon 4 Mar; no reset time was reported.",
 			"; no reset time was reported."},
 	}
 	for _, c := range cases {
@@ -2065,16 +1997,6 @@ func TestDockLimitNotesTakeTheResetFromTheReading(t *testing.T) {
 			want := "Shares its account with a route where example-loop hit a usage limit on Mon 4 Mar" + c.shares + " This route's own test result below is separate."
 			if shares != want {
 				t.Errorf("route note\n got %q\nwant %q", shares, want)
-			}
-			allow, _ := dockAllowances(routes, nil, dockNow)
-			got := []string{}
-			for _, x := range allow {
-				for _, n := range x.Notes {
-					got = append(got, say(n.Text, dockNow))
-				}
-			}
-			if len(got) != 1 || got[0] != c.allow {
-				t.Errorf("allowance notes\n got %q\nwant %q", got, c.allow)
 			}
 		})
 	}

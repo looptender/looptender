@@ -9,7 +9,7 @@ Login wording is scoped to the selected CLI: "Selected CLI reports login" or
 "Selected CLI reports no login". It does not classify every BB session or a
 provider account globally. Another running session can have a different context.
 
-**View recorded usage** opens Routes and its existing Allowances section.
+**View recorded usage** opens Routes.
 Those readings belong to configured route groups and retain their own source
 and age. Where a route explicitly names a catalog entry, that association is
 owner-assigned rather than verified account identity; selected-context quota
@@ -471,11 +471,10 @@ The label and ID are shown as they are in the Accounts view. A loop's page
 shows a route that names a consistent entry as "on *Label* · assigned by you ·
 identity not verified" (for a BB thread route, "not verified for BB threads"),
 and a route that names none as "Not assigned to an account." with its account
-group. The Allowances strip on Routes combines headings only for consistent explicit
-catalog assignments. Each route retains its own dated probe reading and windows;
-a shared context never selects one route's windows for another. Other routes
-keep their configured group and route labels and say why no account label is
-used. Selected-context subscription quota on Accounts is separate evidence,
+group. Each route on Routes retains its own dated probe reading and windows;
+a shared context never selects one route's windows for another. Routes keep
+their configured group and route labels, and Routes does not group them under
+a catalog account label. Selected-context subscription quota on Accounts is separate evidence,
 never a substitute for route readings.
 
 ## Change a selection deliberately
