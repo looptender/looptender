@@ -33,24 +33,27 @@ var checkFailedText = map[string]string{
 	"schema_unavailable":  "the status output was not recognized",
 }
 
-// cardStatus says what a person needs to know about c. A quota view that
-// requires a selection review means this reader's environment does not match
-// the entry's binding, whatever an earlier check from elsewhere recorded.
+// cardStatus says what a person needs to know about c. A binding that does
+// not hold in this reader's environment needs review, whatever an earlier
+// check from elsewhere recorded; it is said before "unsupported", since a
+// provider whose sign-in is not checked still has a binding and quota.
 func cardStatus(c Card) Status {
+	// Whether this reader's environment matches the binding: from Bound
+	// (QuotaViews) once quota is attached, else from the recorded check.
 	review := c.Attention == "context_changed"
 	if c.Quota != nil {
-		review = c.Quota.Reason == "selection_review_required"
+		review = c.Quota.unbound
 	}
 	switch {
-	case c.Reason == "unsupported" || !supported(c.Provider):
-		return Status{State: StatusUnsupported, Text: "Sign-in is not checked for this provider."}
-	case review:
+	case review && supported(c.Provider):
 		s := Status{State: StatusNeedsReview, Text: "Needs review: its selection was recorded in a different environment.", Action: "review_selection",
-			ActionText: "Review the selection once; it then stays valid from the panel, the menu and any terminal."}
-		if c.Selection == "inherited" {
+			ActionText: "Review the selection once; it then holds from any environment with the same login settings."}
+		if c.Selection == "inherited" && explicitDirectorySupported(c.Provider) {
 			s.ActionText = "Review the selection, or select its account directory explicitly: inherited sign-in follows whichever environment starts looptender."
 		}
 		return s
+	case c.Reason == "unsupported" || !supported(c.Provider):
+		return Status{State: StatusUnsupported, Text: "Sign-in is not checked for this provider."}
 	case c.Attention == "context_changed":
 		// Recorded by a check from another environment; this one matches.
 		return Status{State: StatusNotChecked, Text: "The last check ran in a different environment.", Action: "check", ActionText: "Check again."}

@@ -497,55 +497,73 @@ selection mode/account directory, home/config locations and the environment
 variables that can select the selected provider's login. Values are
 fingerprinted with a per-catalog keyed digest, never copied into storage.
 
-An account connected once must stay usable from the panel, the native menu,
-a terminal and an agent thread, which all start looptender with different
-environments; the panel, for one, starts with only `PATH`, `HOME`, locale and
-`XDG_` locations. So fingerprint definition 4 binds only what can select a
-different login, and every input in that list still changes the binding:
+The panel, the native menu, a terminal and an agent thread all start
+looptender with different environments; the panel, for one, starts with only
+`PATH`, `HOME`, `USER`, locale and `XDG_` locations. Fingerprint definition 4
+binds the inputs below and leaves out the per-session ones that made an entry
+look changed in every other session. The list is what was found by reading the
+provider tools' own variable names (Claude Code 2.1.326, Codex 0.163.0 and
+the installed `agy`), not a proof that nothing else can select a login: a
+later release may read a new variable, and an unknown name in a tool's own
+namespace stays bound for that reason.
 
-| Class | Bound for | Examples |
+| Class | Bound for | Variables |
 |---|---|---|
 | Configuration locations | every provider | `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME` |
+| Effective user name | every provider | `USER`, as Claude Code resolves it for its macOS keychain item: the value when set and non-empty, else the operating system's user name, and one fixed account name for a value outside `[a-zA-Z0-9._-]`. So a panel that passes `USER` and a menu app without it agree when they would read the same item. The other tools also read `USER`; whether it selects their login was not established, so it is bound for them too. |
 | Configuration directory | an inherited selection of that provider; an explicit selection binds its own directory instead | `CLAUDE_CONFIG_DIR`, `CODEX_HOME` |
-| Credential and backend families | the provider they configure | Claude Code: `ANTHROPIC_*`; Codex: `OPENAI_*`; Antigravity: `GEMINI_*` |
-| Cloud credentials | every provider | `AWS_*`, `GOOGLE_*`, `AZURE_*` |
-| The tool's own namespace | the provider it belongs to; an unknown name stays bound | Claude Code: `CLAUDE_*` (such as `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`); Codex: `CODEX_*` (such as `CODEX_API_KEY`); Antigravity: `AGY_*`, `ANTIGRAVITY_*` |
+| Credential and backend families | the provider they configure | Claude Code: `ANTHROPIC_*` (including `ANTHROPIC_CONFIG_DIR`); Codex: `OPENAI_*`; Antigravity: `GEMINI_*` |
+| Cloud credentials, projects and endpoints | every provider | `AWS_*`, `GOOGLE_*`, `AZURE_*`, `CLOUDSDK_*` (such as `CLOUDSDK_CONFIG`, `CLOUDSDK_CORE_PROJECT`), `GCLOUD_*`, `GCE_METADATA_*` (the metadata credential endpoint), `CLOUD_ML_REGION`, `CLOUD_CODE_URL` (Antigravity's backend) |
+| The tool's own namespace | the provider it belongs to; an unknown name stays bound | Claude Code: `CLAUDE_*` (such as `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_SECURESTORAGE_CONFIG_DIR`); Codex: `CODEX_*` (such as `CODEX_API_KEY`); Antigravity: `AGY_*`, `ANTIGRAVITY_*` |
 
-Not bound, because none of them can select a login:
+Not bound:
 
 - Session identity, tool invocation and per-session model options in a tool's
-  namespace: the caller-session list that supervised turns already drop (see
+  namespace, each checked in the tool not to select authentication: the
+  caller-session list that supervised turns already drop (see
   [what a supervised session inherits](operations.md#what-a-supervised-session-inherits)),
   `CLAUDE_AGENT_SDK_VERSION`, `CLAUDE_CODE_CHILD_SESSION`,
-  `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_EXECPATH`, `CLAUDE_EFFORT`,
-  `CLAUDE_CODE_EFFORT_LEVEL`, `CLAUDE_CODE_DISABLE_1M_CONTEXT`,
-  `CODEX_TOOL_CALL_ID`, `CODEX_THREAD_ID`, `CODEX_SANDBOX`,
-  `CODEX_SANDBOX_NETWORK_DISABLED`, and any name in those namespaces ending in
-  `_SESSION_ID`, `_PID` or `_TMPDIR`. Exact names, in any letter case on
+  `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_REMOTE_SESSION_ID`,
+  `CLAUDE_CODE_BRIDGE_SESSION_ID`, `CLAUDE_CODE_DISABLE_NESTED_SESSION_ID`,
+  `CLAUDE_CODE_EXECPATH`, `CLAUDE_CODE_TMPDIR`, `CLAUDE_TMPDIR`,
+  `CLAUDE_EFFORT`, `CLAUDE_CODE_EFFORT_LEVEL`, `CLAUDE_CODE_DISABLE_1M_CONTEXT`,
+  `CODEX_TOOL_CALL_ID`, `CODEX_THREAD_ID`, `CODEX_SANDBOX` and
+  `CODEX_SANDBOX_NETWORK_DISABLED`. Exact names only, in any letter case on
   Windows; Unix excludes only the exact case. A near name such as
-  `CLAUDE_CODE_SESSION_ID_EXTRA` stays bound.
+  `CLAUDE_CODE_SESSION_ID_EXTRA`, or `CODEX_SESSION_ID`, stays bound.
 - Another provider's variables: `CLAUDE_CONFIG_DIR` does not select a Codex
   login, and `OPENAI_API_KEY` does not select a Claude Code one.
+- `LOGNAME`, which none of the tools reads.
 - Proxies and CA bundles (`HTTPS_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`,
   `NODE_EXTRA_CA_CERTS` and the others): they carry requests and do not choose
   the credentials sent. A sandboxed agent session sets its own proxy, which
-  made every check from one look like a changed context.
+  made every check from one look like a changed context. A proxy whose
+  certificate is trusted can still change what a status or quota command
+  reports; the binding never attested identity.
 
-All of them still pass through to the status command as before; only
-`envvar.SupervisorSession` is removed from execution.
+Known limitation: a Codex `config.toml` may name any variable as a model
+provider's `env_key`. Such a name is not bound unless it falls in a bound
+class. `codex login status` reads `auth.json`, `OPENAI_API_KEY` and
+`CODEX_API_KEY`, which are covered.
+
+All of these variables still pass through to the provider's command as
+before; only `envvar.SupervisorSession` is removed from execution.
 
 An inherited selection reads its login from whatever environment runs the
 check. If a terminal or agent thread sets `CLAUDE_CONFIG_DIR` and the panel
 does not, the two would run different logins, and the binding correctly
-differs. To use one account from everywhere, select its directory explicitly
-(`--selection explicit_directory --account-dir FOLDER`).
+differs. To use one account from several environments, select its directory
+explicitly (`--selection explicit_directory --account-dir FOLDER`); the
+binding then holds wherever the other bound inputs are the same.
 
 **Definition-3 bindings (v0.3.0).** A binding recorded by v0.3.0 is accepted
 only where its own rule still matches exactly: the next check from such an
 environment records the definition-4 digest in its place, and quota saved
-under it stays readable until then. Elsewhere the drift guard cannot be
-verified, so the entry needs one explicit review, as definition-2 bindings do;
-after that it compares under definition 4 from every environment.
+under it stays readable until then. That includes Antigravity entries, whose
+check asks no CLI but still records the binding. Elsewhere the drift guard
+cannot be verified, so the entry needs one explicit review, as definition-2
+bindings do; after that it compares under definition 4 in every environment
+with the same bound inputs.
 
 **Definition-2 bindings require review.** A valid tagged definition-2 catalog
 binding is never silently accepted or rewritten: review and explicitly update

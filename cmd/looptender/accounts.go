@@ -278,7 +278,10 @@ func accountCheckWithEnv(ctx context.Context, dir, id, caller string, run accoun
 	if !accountContextExists(selected) || !accepted {
 		o.Reason = "context_changed"
 	} else if selected.Provider != "claude-code" && selected.Provider != "codex" {
+		// No CLI is asked, but the accepted binding is still recorded in
+		// place of an earlier definition's (accounts.Bound).
 		o.Reason = "unsupported"
+		o.Context = bound
 	} else {
 		// Recorded under the current definition; this replaces a binding
 		// recorded by an earlier build (accounts.Bound).

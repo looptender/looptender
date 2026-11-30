@@ -69,7 +69,10 @@ type QuotaFile struct {
 	Entries       []QuotaEntry `json:"entries"`
 }
 type QuotaView struct {
-	Details             *QuotaDetails `json:"-"` // internal evidence; shared summary is the public projection
+	Details *QuotaDetails `json:"-"` // internal evidence; shared summary is the public projection
+	// unbound is true when the reader's environment does not match the
+	// entry's binding (Bound), whatever the cache holds. Card status reads it.
+	unbound             bool
 	Summary             *QuotaSummary `json:"summary,omitempty"`
 	State               string        `json:"state"`
 	Reason              string        `json:"reason,omitempty"`
@@ -340,10 +343,11 @@ func QuotaViews(dir string, catalog File, env []string, now time.Time) map[strin
 		}
 		if e.Provider != "codex" && e.Provider != "claude-code" && e.Provider != "antigravity" {
 			v.Reason = "unsupported_provider"
-		} else if err != nil {
+		} else if bound, ok := Bound(catalog, e, env); err != nil {
 			v.Reason = "cache_unavailable"
+			v.unbound = !ok
 		} else {
-			bound, ok := Bound(catalog, e, env)
+			v.unbound = !ok
 			if !ok {
 				v.Reason = "selection_review_required"
 			}

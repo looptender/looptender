@@ -36,6 +36,12 @@ func TestContextInputsByVariableClass(t *testing.T) {
 		{"location", "HOME", all},
 		{"location", "XDG_CONFIG_HOME", all},
 		{"location", "APPDATA", all},
+		{"location", "USERPROFILE", all},
+		{"location", "LOCALAPPDATA", all},
+		{"location", "XDG_STATE_HOME", all},
+		// Claude Code's keychain service name derives from these.
+		{"config directory", "CLAUDE_SECURESTORAGE_CONFIG_DIR", claude},
+		{"config directory", "ANTHROPIC_CONFIG_DIR", claude},
 		// The provider's configuration directory, unless the entry selects one.
 		{"config directory", "CLAUDE_CONFIG_DIR", []string{"claude inherited"}},
 		{"config directory", "CODEX_HOME", []string{"codex inherited"}},
@@ -52,10 +58,22 @@ func TestContextInputsByVariableClass(t *testing.T) {
 		{"cloud", "AWS_PROFILE", all},
 		{"cloud", "GOOGLE_APPLICATION_CREDENTIALS", all},
 		{"cloud", "AZURE_OPENAI_API_KEY", all},
+		// Vertex and Antigravity credential locations, projects and endpoints.
+		{"cloud", "CLOUDSDK_CONFIG", all},
+		{"cloud", "CLOUDSDK_CORE_PROJECT", all},
+		{"cloud", "GCLOUD_PROJECT", all},
+		{"cloud", "CLOUD_ML_REGION", all},
+		{"cloud", "GCE_METADATA_HOST", all},
+		{"cloud", "GCE_METADATA_IP", all},
+		{"cloud", "CLOUD_CODE_URL", all},
 		// An unknown variable in a tool's namespace fails closed.
 		{"unknown tool variable", "CLAUDE_CODE_EXAMPLE_FUTURE", claude},
 		{"unknown tool variable", "CODEX_EXAMPLE_FUTURE", codex},
 		{"unknown tool variable", "CLAUDE_CODE_SESSION_ID_EXTRA", claude},
+		// Exact names only: an unlisted session-like name stays bound.
+		{"unknown tool variable", "CODEX_SESSION_ID", codex},
+		{"unknown tool variable", "CLAUDE_CODE_EXAMPLE_PID", claude},
+		{"unknown tool variable", "CLAUDE_CODE_EXAMPLE_TMPDIR", claude},
 		// Session identity, per invocation and per-session model options.
 		{"session", "CLAUDE_CODE_SESSION_ID", none},
 		{"session", "CLAUDE_PID", none},
@@ -63,6 +81,9 @@ func TestContextInputsByVariableClass(t *testing.T) {
 		{"session", "CLAUDE_CODE_ENTRYPOINT", none},
 		{"session", "CLAUDE_CODE_CHILD_SESSION", none},
 		{"session", "CLAUDE_CODE_SESSION_ATTENDED", none},
+		{"session", "CLAUDE_CODE_REMOTE_SESSION_ID", none},
+		{"session", "CLAUDE_CODE_BRIDGE_SESSION_ID", none},
+		{"session", "CLAUDE_CODE_DISABLE_NESTED_SESSION_ID", none},
 		{"session", "CLAUDE_AGENT_SDK_VERSION", none},
 		{"session", "CLAUDE_CODE_EXECPATH", none},
 		{"session", "CLAUDE_CODE_TMPDIR", none},
@@ -71,7 +92,6 @@ func TestContextInputsByVariableClass(t *testing.T) {
 		{"session", "CLAUDE_CODE_DISABLE_1M_CONTEXT", none},
 		{"session", "CODEX_TOOL_CALL_ID", none},
 		{"session", "CODEX_THREAD_ID", none},
-		{"session", "CODEX_SESSION_ID", none},
 		{"session", "CODEX_SANDBOX", none},
 		{"session", "CODEX_SANDBOX_NETWORK_DISABLED", none},
 		{"session", "BB_THREAD_ID", none},
@@ -82,8 +102,9 @@ func TestContextInputsByVariableClass(t *testing.T) {
 		{"transport", "NO_PROXY", none},
 		{"transport", "SSL_CERT_FILE", none},
 		{"transport", "NODE_EXTRA_CA_CERTS", none},
-		// Another tool's variables do not select this tool's login.
-		{"other tool", "PATH", none},
+		// Read by none of the tools.
+		{"other", "PATH", none},
+		{"other", "LOGNAME", none},
 	} {
 		for _, windows := range []bool{false, true} {
 			for _, label := range all {
@@ -210,5 +231,71 @@ func TestQuotaViewKeepsEvidenceOfAVerifiedDefinition3Binding(t *testing.T) {
 	other := []string{"HOME=/example", "OPENAI_API_KEY=fictional-private-value", "CODEX_THREAD_ID=example-two"}
 	if v := QuotaViews(dir, f, other, at)[e.ID]; v.State == "reported" || v.Reason != "selection_review_required" {
 		t.Fatal("evidence reused where the old binding cannot be verified", v)
+	}
+}
+
+// Letter case: Windows folds names, Unix does not.
+func TestContextInputsMixedCase(t *testing.T) {
+	f := File{Salt: strings.Repeat("cd", 16)}
+	e := Entry{Provider: "claude-code", Mode: "inherited", CLI: "/example/bin/claude", Workdir: "/example/projects"}
+	for _, tc := range []struct {
+		name               string
+		windows, unixBinds bool
+	}{
+		// The supervisor-session list is matched in any case on both.
+		{"Claude_Code_Session_Id", false, false},
+		// A session name on Windows; on Unix an unlisted name in CLAUDE_.
+		{"CLAUDE_effort", false, true},
+		{"CODEX_thread_id", false, false}, // not a Claude Code input at all
+		{"anthropic_api_key", true, false},
+		{"Claude_Config_Dir", true, false},
+		{"Cloudsdk_Config", true, false},
+		{"Cloud_Ml_Region", true, false},
+		{"Claude_Effort", false, false},
+	} {
+		for _, windows := range []bool{false, true} {
+			a := contextForOS(f, e, []string{"HOME=/example/home", tc.name + "=example-a"}, windows)
+			b := contextForOS(f, e, []string{"HOME=/example/home", tc.name + "=example-b"}, windows)
+			want := tc.unixBinds
+			if windows {
+				want = tc.windows
+			}
+			if (a != b) != want {
+				t.Errorf("%s windows=%t: binds=%t, want %t", tc.name, windows, a != b, want)
+			}
+		}
+	}
+}
+
+// Claude Code reads its macOS keychain item under the effective user name,
+// so a different one reads a different login.
+func TestContextBindsTheEffectiveUser(t *testing.T) {
+	saved := osUserName
+	t.Cleanup(func() { osUserName = saved })
+	osUserName = func() (string, error) { return "example-amos", nil }
+	f := File{Salt: strings.Repeat("cd", 16)}
+	for _, provider := range []string{"claude-code", "codex", "antigravity"} {
+		e := Entry{Provider: provider, Mode: "inherited", CLI: "/example/bin/tool", Workdir: "/example/projects"}
+		for _, windows := range []bool{false, true} {
+			ctx := func(env ...string) string {
+				return contextForOS(f, e, append([]string{"HOME=/example/home"}, env...), windows)
+			}
+			if ctx("USER=example-amos") == ctx("USER=example-naomi") {
+				t.Errorf("%s windows=%t: another USER kept the binding", provider, windows)
+			}
+			// A panel that passes USER and a menu app without it read the same item.
+			if ctx() != ctx("USER=example-amos") || ctx("USER=") != ctx() {
+				t.Errorf("%s windows=%t: unset USER differs from the operating system's name", provider, windows)
+			}
+			// Claude Code maps any name outside its pattern to one fixed account.
+			if ctx("USER=example amos") != ctx("USER=example/naomi") || ctx("USER=example amos") == ctx() {
+				t.Errorf("%s windows=%t: invalid USER not folded to the fixed account", provider, windows)
+			}
+		}
+	}
+	osUserName = func() (string, error) { return "", os.ErrNotExist }
+	e := Entry{Provider: "claude-code", Mode: "inherited", CLI: "/example/bin/claude", Workdir: "/example/projects"}
+	if contextForOS(f, e, nil, false) != contextForOS(f, e, []string{"USER=example amos"}, false) {
+		t.Error("no user name available is not the fixed account")
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -212,28 +213,82 @@ func contextForOS(f File, e Entry, env []string, windows bool) string {
 
 // Variables in a tool's own namespace (CLAUDE_, CODEX_) that identify or
 // describe one agent session or tool invocation, or set a per-session model
-// option. None of them selects a login, and each differs between the agent
-// thread, terminal, panel and menu app that may run a check. Exact names, in
-// any letter case on Windows. envvar.SupervisorSession names are excluded too.
+// option. Each was checked not to select authentication in the provider tool
+// (Claude Code 2.1.326, Codex 0.163.0); each differs between the agent thread,
+// terminal, panel and menu app that may run a check. Exact names only, in any
+// letter case on Windows, so a name not listed stays bound.
+// envvar.SupervisorSession names are excluded too.
 var contextSessionNames = []string{
 	"CLAUDE_AGENT_SDK_VERSION", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ATTENDED",
-	"CLAUDE_CODE_EXECPATH", "CLAUDE_EFFORT", "CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_DISABLE_1M_CONTEXT",
+	"CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_CODE_DISABLE_NESTED_SESSION_ID",
+	"CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_TMPDIR", "CLAUDE_TMPDIR",
+	"CLAUDE_EFFORT", "CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_DISABLE_1M_CONTEXT",
 	"CODEX_TOOL_CALL_ID", "CODEX_THREAD_ID", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED",
 }
-
-// Suffixes, within a tool's namespace, of per-session identity and scratch
-// locations (CLAUDE_CODE_SESSION_ID, CLAUDE_PID, CLAUDE_CODE_TMPDIR).
-var contextSessionSuffixes = []string{"_SESSION_ID", "_PID", "_TMPDIR"}
 
 // Locations every provider reads its configuration and stored login from.
 var contextLocations = []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_STATE_HOME"}
 
+// Cloud credential and endpoint selectors, bound for every provider: Claude
+// Code reads CLOUDSDK_CONFIG (the gcloud credentials location), GCLOUD_PROJECT,
+// CLOUD_ML_REGION and GCE_METADATA_HOST/_IP (the metadata credential
+// endpoint) for Vertex; Antigravity reads CLOUD_CODE_URL (its backend) and
+// CLOUDSDK_CORE_PROJECT.
+var contextCloudPrefixes = []string{"AWS_", "GOOGLE_", "AZURE_", "CLOUDSDK_", "GCLOUD_", "GCE_METADATA_"}
+var contextCloudNames = []string{"CLOUD_ML_REGION", "CLOUD_CODE_URL"}
+
+// contextUserKey holds the effective login user name. It cannot collide with
+// an environment name, which never contains a space.
+const contextUserKey = " effective user"
+
+var contextUserName = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
+
+// osUserName is the operating system's name for the current user; a test
+// replaces it.
+var osUserName = func() (string, error) {
+	u, err := user.Current()
+	if err != nil {
+		return "", err
+	}
+	name := u.Username
+	if i := strings.LastIndex(name, `\`); i >= 0 {
+		name = name[i+1:]
+	}
+	return name, nil
+}
+
+// effectiveUser is the account name Claude Code 2.1.326 uses for its macOS
+// keychain item: USER when set and non-empty, else the operating system's
+// user name, and "claude-code-user" for a name outside [a-zA-Z0-9._-] or
+// when neither is available. A different value reads a different stored
+// login. It is bound for every provider: the other tools also read USER, and
+// whether it selects their login is not established. LOGNAME is not read by
+// any of them.
+func effectiveUser(env []string, windows bool) string {
+	name := ""
+	for _, pair := range env {
+		k, v, ok := strings.Cut(pair, "=")
+		if ok && environmentKey(k, windows) == environmentKey("USER", windows) {
+			name = v // last wins, as for execution
+		}
+	}
+	if name == "" {
+		if n, err := osUserName(); err == nil {
+			name = n
+		}
+	}
+	if !contextUserName.MatchString(name) {
+		return "claude-code-user"
+	}
+	return name
+}
+
 // contextFamilies lists, per provider, the variable prefixes that can select
 // its login, credentials or backend. A tool namespace (the second group) is
-// filtered by contextSessionNames and contextSessionSuffixes; every other
-// variable in it stays bound, so an unknown one fails closed.
+// filtered by contextSessionNames; every other variable in it stays bound, so
+// an unknown one fails closed.
 func contextFamilies(provider string) (credential, tool []string) {
-	cloud := []string{"AWS_", "GOOGLE_", "AZURE_"}
+	cloud := contextCloudPrefixes
 	switch provider {
 	case "claude-code":
 		return append([]string{"ANTHROPIC_"}, cloud...), []string{"CLAUDE_"}
@@ -246,13 +301,14 @@ func contextFamilies(provider string) (credential, tool []string) {
 }
 
 // contextInputs returns the environment inputs of definition 4: the
-// configuration locations, the selected provider's credential families and the
-// selected tool's own namespace without its session variables. Not inputs:
-// another provider's variables (a Codex login is not selected by
-// CLAUDE_CONFIG_DIR), proxies and CA bundles (they carry requests, they do
-// not choose the credentials sent), and session or invocation identity.
-// The entry's provider, mode, executable, account directory and working
-// directory are bound separately by contextDigest.
+// configuration locations, the effective user name, the selected provider's
+// credential families, cloud selectors and the selected tool's own namespace
+// without its session variables. Not inputs: another provider's variables
+// (a Codex login is not selected by CLAUDE_CONFIG_DIR), proxies and CA
+// bundles (they carry requests, they do not choose the credentials sent), and
+// session or invocation identity. The entry's provider, mode, executable,
+// account directory and working directory are bound separately by
+// contextDigest.
 func contextInputs(e Entry, env []string, windows bool) map[string]string {
 	credential, tool := contextFamilies(e.Provider)
 	has := func(k string, prefixes []string) bool {
@@ -263,30 +319,22 @@ func contextInputs(e Entry, env []string, windows bool) map[string]string {
 		}
 		return false
 	}
-	session := func(k string) bool {
-		for _, n := range contextSessionNames {
+	named := func(k string, names []string) bool {
+		for _, n := range names {
 			if k == environmentKey(n, windows) {
-				return true
-			}
-		}
-		for _, s := range contextSessionSuffixes {
-			if strings.HasSuffix(k, environmentKey(s, windows)) {
 				return true
 			}
 		}
 		return false
 	}
-	m := map[string]string{}
+	m := map[string]string{contextUserKey: effectiveUser(env, windows)}
 	for _, pair := range env {
 		k, v, ok := strings.Cut(pair, "=")
 		if !ok || envvar.IsSupervisorSession(k) {
 			continue
 		}
 		k = environmentKey(k, windows)
-		relevant := has(k, credential) || (has(k, tool) && !session(k))
-		for _, name := range contextLocations {
-			relevant = relevant || k == environmentKey(name, windows)
-		}
+		relevant := has(k, credential) || named(k, contextCloudNames) || named(k, contextLocations) || (has(k, tool) && !named(k, contextSessionNames))
 		if relevant {
 			m[k] = v
 		}
