@@ -641,3 +641,35 @@ test("built CLI and plugin agree at the 1 MiB UTF-8 stdin boundary without invok
     await assert.rejects(access(destination)); await assert.rejects(access(trap));
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("a refusal to continue a held loop comes back as its code, loop and hold; the override flag is never passed", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "keepgoing-plugin-succession-")));
+  try {
+    const target = { threadId: "thr_example", environmentId: "env_example", projectId: "proj_example", hostId: "host_example", project: root, provider: "codex" };
+    const input = { bin: "keepgoing", target, name: "example-next", task: "Fictional private task", dryRun: true, succeeds: "/private/example-prev/looptender.yaml" };
+    const seen: string[][] = [];
+    for (const successionHold of ["unavailable", "restricted", "refused", "refusal_unrecovered", "unknown_outcome", "error", "deadline", "send_limit", "no_progress"] as const) {
+      const data = { schemaVersion: 1, outcome: "refused", refusal: { code: "predecessor_held", otherLoop: "example-prev", successionHold, configPath: "/private/example-prev/looptender.yaml" } };
+      const r = await setupOnHost(input, undefined, async (_bin, args) => { seen.push(args); return { code: 1, data }; });
+      assert.deepEqual(r, { refused: { code: "predecessor_held", otherLoop: "example-prev", successionHold } });
+      assert.ok(!JSON.stringify(r).includes("/private"));
+    }
+    // An unknown hold is not believed.
+    const unknown = await setupOnHost(input, undefined, async () => ({ code: 1, data: { schemaVersion: 1, outcome: "refused", refusal: { code: "predecessor_held", otherLoop: "example-prev", successionHold: "something_else" } } }));
+    assert.ok(!("refused" in unknown));
+    for (const dryRun of [true, false]) await setupOnHost({ ...input, dryRun }, undefined, async (_bin, args) => { seen.push(args); return { code: 1, data: null }; }).catch(() => undefined);
+    assert.ok(seen.length > 0 && seen.every(a => a.includes("--succeeds") && !a.some(x => /accept-predecessor-hold/.test(x))));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("setupOnHost: a CLI that refuses --succeeds-via is reported as too old and never asked again without it", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "keepgoing-succeeds-old-")));
+  try {
+    const target = { threadId: "thr_next_example", environmentId: "env_example", projectId: "proj_example", hostId: "host_example", project: root, provider: "codex" };
+    const calls: string[][] = [];
+    const run: Execute = async (_bin, args) => { calls.push(args); return { code: 2, data: null, emptyStdout: true, timedOut: false }; };
+    const r = await setupOnHost({ bin: "keepgoing", target, name: "example-next", task: "Continue example", dryRun: true, succeeds: "/private/example-old/looptender.yaml", succeedsVia: "bb-plugin-form", takeover: "none" }, undefined, run);
+    assert.deepEqual(r, { failed: { kind: "too_old" } });
+    assert.ok(calls.length >= 1 && calls.every(a => a.includes("--succeeds-via")), "every call carried --succeeds-via");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

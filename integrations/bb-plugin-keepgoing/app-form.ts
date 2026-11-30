@@ -61,54 +61,19 @@ export function moveByPerson(config: string, from: string, to: string, recoverin
 }
 
 /**
- * Why an earlier loop must not be continued through this plugin at all,
- * marker or not: a new loop starts with fresh limits and counters and none
- * of its holds. Read from the earlier loop's `status --json`, structured
- * fields only. A loop held for a refused or restricted turn, with an
- * unexplained error or outcome, at a loop-wide or usage limit, or awaiting
- * a person stays where it is until a person resolves it.
+ * Whether a held earlier loop may be continued is looptender's decision,
+ * not this plugin's: `init --succeeds` judges it (the succession guard)
+ * under the earlier loop's locks, at the preview and again at creation, and
+ * reports a refusal in structured form (setup-contract.ts). The plugin
+ * shows that refusal and never passes the person's override.
  */
-export const predecessorHolds = ["unavailable", "restricted", "refused", "refusal_unrecovered", "unknown_outcome", "error", "deadline", "send_limit", "no_progress", "limit_wait", "awaiting_person"] as const;
-export type PredecessorHold = (typeof predecessorHolds)[number];
 
-const obj = (v: unknown): Record<string, unknown> | undefined => typeof v === "object" && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : undefined;
-
-/** The first reason the earlier loop cannot be continued here, or null. An unreadable answer is a reason. */
-export function predecessorHold(status: unknown): PredecessorHold | null {
-  const s = obj(status);
-  const control = obj(s?.control), state = obj(s?.state);
-  if (!s || !control || typeof s.controlState !== "string") return "unavailable";
-  if (Array.isArray(s.unreadable) && s.unreadable.length > 0) return "unavailable";
-  const question = obj(control.question)?.kind;
-  if (question === "restricted" || (typeof state?.declineHeldTarget === "string" && state.declineHeldTarget !== "")) return "restricted";
-  if (question === "refused") return "refused";
-  const streak = obj(state?.refusals)?.streak;
-  if (typeof streak === "number" && streak > 0) return "refusal_unrecovered";
-  if (state?.newThreadIntent != null || (Array.isArray(control.briefHold) && control.briefHold.length > 0)) return "unknown_outcome";
-  if (state?.lastState === "error") return "error";
-  if (s.deadlineReached === true) return "deadline";
-  if (obj(s.sendAllowance)?.reached === true) return "send_limit";
-  if (obj(s.noProgress)?.availability === "flagged") return "no_progress";
-  if (s.limitWait != null) return "limit_wait";
-  if (control.awaitingUser === true || s.controlState === "awaiting user") return "awaiting_person";
-  return null;
-}
-
-const holdText: Record<PredecessorHold, string> = {
-  unavailable: "its status could not be read, so a refused turn, a reached limit or a person's question cannot be ruled out",
-  awaiting_person: "it is waiting for a person",
-  restricted: "it is held because the provider denied permission for the request or the account",
-  refused: "it is held with a question after a long streak of declined turns",
-  refusal_unrecovered: "its latest turn was declined and no turn has finished since without a refusal",
-  unknown_outcome: "a conversation it was creating, or a brief it was sending, has no recorded outcome",
-  error: "its last observed state is an error",
-  deadline: "its deadline has passed",
-  send_limit: "its send limit is spent",
-  no_progress: "its no-progress timeout passed without Git progress",
-  limit_wait: "it is waiting out a usage limit",
-};
-
-/** What a continue call is told when the earlier loop is held for one of these. Fixed text and the loop's name only. */
-export function predecessorHeldMessage(loop: string, hold: PredecessorHold): string {
-  return `looptender does not continue loop ${loop} from this plugin: ${holdText[hold]}. A new loop would start with fresh limits and counters and none of its holds. Nothing was created. A person reviews loop ${loop} and resolves it from the looptender panel or a terminal outside BB.`;
-}
+/**
+ * A looptender older than this plugin does not know --succeeds-via or
+ * --via, and refuses them as a usage error. The plugin never retries
+ * without them: that would record the continuation as a person's, or the
+ * move as an unattributed one. It says so instead.
+ */
+export const tooOldToContinue = "The looptender on this host did not accept the argument this plugin uses to record that a continuation was asked through the plugin; it is probably older than the plugin. The plugin does not continue a loop without that record, so nothing was created. Install the looptender build that matches this plugin, or continue the loop from an ordinary terminal.";
+export const tooOldToMove = "The looptender on this host did not accept the argument this plugin uses to record that a move was asked through the plugin; it is probably older than the plugin. Nothing was moved, and the saved move request was removed. Install the looptender build that matches this plugin, or move the loop from an ordinary terminal.";
+export const tooOldToRecover = "The looptender on this host did not accept the argument this plugin uses to record that a move was asked through the plugin; it is probably older than the plugin. Nothing was recovered; the saved move request is kept. Install the looptender build that matches this plugin, or recover the move from an ordinary terminal.";

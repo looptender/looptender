@@ -1,7 +1,7 @@
 import { TASK_MAX_BYTES, taskBytes, taskTextProblem } from "./task-text.ts";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { goalLabel } from "./status-details.ts";
-import { fallbackSlug, slugFromPredecessor, slugFromTitle, type ContinuationCandidate, type SetupResult, type ThreadSetupMeta } from "./setup-contract.ts";
+import { fallbackSlug, slugFromPredecessor, slugFromTitle, successionFreshLine, type ContinuationCandidate, type SetupPlan, type SetupResult, type ThreadSetupMeta } from "./setup-contract.ts";
 import type { z } from "zod";
 import type { setupInput } from "./setup-contract.ts";
 import { SetupStyles } from "./setup-style.tsx";
@@ -25,6 +25,22 @@ function formatThreadSetup(meta: ThreadSetupMeta | undefined): string | undefine
 // loop's configuration path: when this host lists it as continuable, the panel
 // opens on Continue existing with it chosen. Nothing more: the person still
 // previews and creates, and may switch to New loop.
+// What the form says about idle spacing while it is being filled in.
+export const IDLE_SPACING_HELP_ON = "A wake that changed nothing is followed by a longer wait: 10 minutes, doubling to 50 minutes at most. The cap sits under an assumed one-hour prompt-cache lifetime; the saving is unmeasured.";
+export const IDLE_SPACING_HELP_OFF = "Left out: an idle thread is woken at every check.";
+/**
+ * The review's line for idle spacing, from the plan looptender itself
+ * reported: what it will write, or why it writes none. Fixed wording; only
+ * the two durations come from the plan.
+ */
+export function idleSpacingReview(s: SetupPlan["idleSpacing"]): string {
+  if (!s) return "Not written: this looptender does not set up idle spacing. An idle thread is woken at every check.";
+  if (s.written) return `Spaced when the last wake changed nothing: the next waits ${s.first ?? "a set time"}, doubling to ${s.max ?? "a set cap"} at most (progress.idle_spacing, no hold). The cap sits under an assumed one-hour prompt-cache lifetime; the saving is unmeasured. Clear "Space idle wakes that change nothing" to leave it out.`;
+  if (s.reason === "declined") return "Not written, as chosen: an idle thread is woken at every check.";
+  if (s.reason === "observed_session") return "Not written: looptender only observes this session and sends it nothing, so there is no idle wake to space.";
+  return "Not written.";
+}
+
 export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = false, continueFrom }: { threadId: string; call: Call; onChanged(): void; onClose?(): void; hideStart?: boolean; continueFrom?: string }) {
   const [intent, setIntent] = useState<"new" | "continue">("new");
   const [threadTitle, setThreadTitle] = useState<string | undefined>();
@@ -36,6 +52,8 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
   const [name, setName] = useState(() => fallbackSlug(threadId));
   const [nameEdited, setNameEdited] = useState(false);
   const [withGoal, setWithGoal] = useState(true);
+  // Idle spacing is written into a new setup unless the person clears this.
+  const [spaceIdle, setSpaceIdle] = useState(true);
   // Off unless chosen: following the list also turns on handoff.
   const [followStandard, setFollowStandard] = useState(false);
   const [standardRoutes, setStandardRoutes] = useState(false);
@@ -156,6 +174,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
               mode,
               ...(mode === "conversation" ? { note } : { task }),
               withGoal,
+              ...(spaceIdle ? {} : { idleSpacing: "off" as const }),
               ...(succeeds ? { succeeds } : {}),
               ...(result?.ticket ? { ticket: result.ticket } : {}),
               // The app form's cooperative marker (app-form.ts): not proof of a person.
@@ -356,6 +375,9 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
         <label className="choice" data-checked={withGoal} data-disabled={busy}><input type="checkbox" aria-label="Record a goal for this task" aria-describedby={`kgs-h-goal-${threadId}`} checked={withGoal} disabled={busy} onChange={e => { setWithGoal(e.target.checked); edit(); }} />
           <span className="t">Record a goal for this task</span>
           <span className="help" id={`kgs-h-goal-${threadId}`}>{withGoal ? "Saves task privately and shares goal revisions." : "Copies task into wake instructions without a goal."}</span></label>
+        <label className="choice" data-checked={spaceIdle} data-disabled={busy}><input type="checkbox" aria-label="Space idle wakes that change nothing" aria-describedby={`kgs-h-idle-${threadId}`} checked={spaceIdle} disabled={busy} onChange={e => { setSpaceIdle(e.target.checked); edit(); }} />
+          <span className="t">Space idle wakes that change nothing</span>
+          <span className="help" id={`kgs-h-idle-${threadId}`}>{spaceIdle ? IDLE_SPACING_HELP_ON : IDLE_SPACING_HELP_OFF}</span></label>
         {standardRoutes && <label className="choice" data-checked={followStandard} data-disabled={busy}><input type="checkbox" aria-label="Follow my standard route list for handoffs" aria-describedby={`kgs-h-std-${threadId}`} checked={followStandard} disabled={busy} onChange={e => { setFollowStandard(e.target.checked); edit(); }} />
           <span className="t">Follow my standard route list for handoffs</span>
           <span className="help" id={`kgs-h-std-${threadId}`}>Hands off on a rate limit to matching standard routes.</span></label>}
@@ -376,7 +398,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
     {result?.plan && <div ref={previewRef} tabIndex={-1} className="card" role="group" aria-label="Setup preview">
       <h4>Preview: nothing created yet</h4>
       <dl>
-        {result.plan.succeeds && <><dt>Continues</dt><dd>{result.plan.succeeds.displayName ? `${result.plan.succeeds.displayName} (${result.plan.succeeds.loop})` : result.plan.succeeds.loop} — archived automatically after first completed check</dd></>}
+        {result.plan.succeeds && <><dt>Continues</dt><dd>{result.plan.succeeds.displayName ? `${result.plan.succeeds.displayName} (${result.plan.succeeds.loop})` : result.plan.succeeds.loop} — archived automatically after first completed check</dd><dt>Not carried over</dt><dd>{successionFreshLine}</dd></>}
         <dt>Setup</dt><dd>{previewSetupLabel}</dd>
         <dt>Loop</dt><dd>{result.plan.loop}</dd>
         <dt>Handoff</dt><dd>{handoffSummary}</dd>
@@ -395,6 +417,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
           <dt>Configuration</dt><dd>{result.plan.configPath}</dd>
           <dt>Task</dt><dd>{result.plan.withGoal ? "Recorded as goal revision 1 referencing a private task snapshot." : "Copied into the wake instructions; no goal record."}</dd>
           <dt>Checks</dt><dd>Every {result.plan.limits.interval}. Idle threads can wake on a check; stall nudges are spaced at least {result.plan.limits.wakeEvery} apart.</dd>
+          <dt>Idle wakes</dt><dd aria-label="Idle wakes">{idleSpacingReview(result.plan.idleSpacing)}</dd>
           <dt>Limits</dt><dd>Stall after {result.plan.limits.stallAfter}; {result.plan.limits.maxNudges} nudges; {result.plan.limits.maxReprompts} error re-prompts with {result.plan.limits.backoff} backoff.</dd>
           {result.plan.routes && <><dt>Routes</dt><dd><div aria-label="Routes">
             <span>Follows your standard route list. Handoff on a rate limit is turned on. On a rate limit the loop hands off to, in order:</span>

@@ -91,6 +91,9 @@ const cliPlan = z.object({
   fallbacks: z.array(z.unknown()).length(0),
   limits: planSchema.shape.limits.extend({ failoverOn: z.array(z.unknown()).length(0) }),
   newThreadOffer: z.object({ provider: z.string().min(1).max(64), model: z.string().min(1).max(256) }).optional(),
+  // What init did about idle spacing. Its sentence (`text`) is for a
+  // terminal and is not read.
+  idleSpacing: planSchema.shape.idleSpacing,
 });
 // A setup with a takeover: one new-thread fallback, handoff on a rate limit.
 const takeoverPlan = cliPlan.extend({
@@ -146,8 +149,8 @@ export async function standardRoutesOnHost(input: { bin: string; target: SetupTa
     return { available: false };
   }
 }
-export async function setupOnHost(input: { bin: string; target: SetupTarget; name: string; task: string; dryRun: boolean; withGoal?: boolean; bounds?: Bounds; followStandard?: true; takeover?: TakeoverChoice; succeeds?: string; succeedsVia?: "bb-plugin-form" }, signal?: AbortSignal, run: Execute = execute): Promise<{ plan: z.infer<typeof planSchema>; registration?: Publication; warnings?: string[] } | { refused: Refusal } | { noRoutes: true } | { failed: SetupFailure }> {
-  const { bin, target, name, task, dryRun, withGoal = false, bounds, followStandard, takeover, succeeds, succeedsVia } = input;
+export async function setupOnHost(input: { bin: string; target: SetupTarget; name: string; task: string; dryRun: boolean; withGoal?: boolean; bounds?: Bounds; followStandard?: true; takeover?: TakeoverChoice; succeeds?: string; noIdleSpacing?: true; succeedsVia?: "bb-plugin-form" }, signal?: AbortSignal, run: Execute = execute): Promise<{ plan: z.infer<typeof planSchema>; registration?: Publication; warnings?: string[] } | { refused: Refusal } | { noRoutes: true } | { failed: SetupFailure }> {
+  const { bin, target, name, task, dryRun, withGoal = false, bounds, followStandard, takeover, succeeds, noIdleSpacing, succeedsVia } = input;
   const taskProblem = taskTextProblem(task);
   if (taskProblem) throw new Error(taskProblem);
   const project = await realpath(target.project);
@@ -163,12 +166,14 @@ export async function setupOnHost(input: { bin: string; target: SetupTarget; nam
   if (takeover === "none") args.push("--new-thread-provider", "none");
   else if (takeover === "detect") args.push("--detect-takeover");
   else if (takeover) args.push("--new-thread-provider", takeover.provider, "--new-thread-model", takeover.model);
+  if (noIdleSpacing) args.push("--no-idle-spacing");
   if (dryRun) args.push("--dry-run");
   // When continuing a predecessor (--succeeds), run `init` without
   // BB_THREAD_ID: the BB plugin acts outside any thread, and `init --succeeds`
   // checks BB_THREAD_ID against the predecessor's owner. BB gives no calling
   // thread to pass instead; --succeeds-via records that the plugin asked.
   const initThread = succeeds ? "" : target.threadId;
+  let lastArgs = args;
   let result = await run(bin, args, task, initThread, signal);
   // A CLI too old to know --detect-takeover or --new-thread-provider refuses
   // it as a usage error with nothing printed: asked again without it, it
@@ -180,8 +185,19 @@ export async function setupOnHost(input: { bin: string; target: SetupTarget; nam
           const i = args.indexOf("--new-thread-provider");
           return i >= 0 ? [...args.slice(0, i), ...args.slice(i + 2)] : args;
         })();
+    lastArgs = fallbackArgs;
     result = await run(bin, fallbackArgs, task, initThread, signal);
   }
+  // A CLI too old to know --no-idle-spacing refuses it the same way. Such a
+  // CLI writes no idle spacing at all, which is what was asked: asked again
+  // without the flag, its plan carries no idleSpacing and none is written.
+  if (noIdleSpacing && refusesFlag({ code: result.code, emptyStdout: result.emptyStdout ?? false, timedOut: result.timedOut ?? false })) {
+    result = await run(bin, lastArgs.filter(a => a !== "--no-idle-spacing"), task, initThread, signal);
+  }
+  // A CLI too old to know --succeeds-via refuses it the same way. Never
+  // asked again without it: that would record the succession as a
+  // person's. Said plainly instead (app-form.ts).
+  if (succeeds && refusesFlag({ code: result.code, emptyStdout: result.emptyStdout ?? false, timedOut: result.timedOut ?? false })) return { failed: { kind: "too_old" } };
   // keepgoing's own refusal, when it reports one in a structured form. Only
   // the code and the other loop's name cross back; never its stderr.
   const refused = result.code !== 0 ? refusedReportSchema.safeParse(result.data) : undefined;
@@ -205,6 +221,9 @@ export async function setupOnHost(input: { bin: string; target: SetupTarget; nam
     const goal = z.object({ promptContext: z.literal(true), titleSource: z.literal("loop_name"), specificationSource: z.literal("task_snapshot"), record: goalSummarySchema.optional() }).safeParse(p.goal);
     if (!goal.success || p.taskPath !== join(dirname(p.configPath), "task.md") || (dryRun ? goal.data.record !== undefined : goal.data.record?.revision !== 1)) throw new Error("Goal setup could not be verified. A disabled setup may exist; inspect the destination before retrying.");
   } else if (p.goal !== undefined) throw new Error("Setup unexpectedly included a goal. No supervisor was started.");
+  // Turned off, it must not come back written. (Left on, a CLI may still
+  // leave it out, with its reason, or predate it: the plan then says so.)
+  if (noIdleSpacing && p.idleSpacing?.written) throw new Error("Setup reported idle spacing that was turned off. No supervisor was started.");
   const { startJson, fallbacks, routes: _routes, newThreadOffer, ...plan } = p as typeof p & { routes?: string; newThreadOffer?: { provider: string; model: string } };
   const nt = taking?.success ? taking.data.fallbacks[0].newThread : undefined;
   const takeoverFields = { ...(nt ? { takeover: { provider: nt.provider, model: nt.model, permission: nt.permission, text: nt.text } } : {}), ...(newThreadOffer ? { takeoverOffer: newThreadOffer } : {}) };

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"strings"
 
@@ -39,6 +40,11 @@ func viaCallerProblem(destination string) string {
 	}
 	return ""
 }
+
+// errViaOverride refuses a person's override through the BB plugin: the
+// plugin cannot tell a person from an agent, so a declaration it asks for
+// never carries --accept-predecessor-hold.
+var errViaOverride = errors.New("--accept-predecessor-hold is a person's, from an ordinary terminal outside BB, and is never taken with --succeeds-via")
 
 // viaOrigin is the control-history origin for a --via value: "" for none.
 // ok is false for a value that is not one of the two.

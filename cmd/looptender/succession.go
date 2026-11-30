@@ -9,6 +9,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -64,6 +65,9 @@ type continuedFromView struct {
 	Waiting     string     `json:"waiting,omitempty"`
 	CancelledAt *time.Time `json:"cancelledAt,omitempty"`
 	Cancelled   string     `json:"cancelled,omitempty"`
+	// Override is set when a person continued the earlier loop despite its
+	// succession hold.
+	Override *control.SuccessionOverride `json:"override,omitempty"`
 }
 
 // continuedRef is the loop that continues an archived one.
@@ -155,19 +159,36 @@ func inheritedAutomaticName(n loopNaming, labels []string) string {
 
 // declareSuccession records on succ that it continues pred. The caller must
 // own pred or be a person outside BB. succ takes pred's display name unless a
-// person has set one for it. via is a --succeeds-via value: a declaration
-// asked through the BB plugin is recorded as such (successionByBBPluginForm
-// or successionByBBPlugin), never as a person's.
-func declareSuccession(pred, succ *config.Config, source, via string, now time.Time) (control.Succession, error) {
+// person has set one for it.
+//
+// A predecessor with a control.SuccessionHold is refused unless a person
+// passed the override (checkSuccessionGuard); the override is recorded on
+// the successor. The guard is judged, and the record saved, under the
+// predecessor's tick and control locks: opts says which the caller holds.
+//
+// opts.via is a --succeeds-via value: a declaration asked through the BB
+// plugin is recorded as such (successionByBBPluginForm or
+// successionByBBPlugin), never as a person's. Only the plugin's own call,
+// with no BB thread identity and no supervisor marker, may pass it, and
+// never with the override: the plugin cannot tell a person from an agent.
+func declareSuccession(pred, succ *config.Config, source string, now time.Time, opts successionOpts) (control.Succession, error) {
 	if samePath(pred.Loop.StateDir, succ.Loop.StateDir) {
 		return control.Succession{}, errors.New("a loop cannot succeed itself")
 	}
-	if via != "" {
-		// Only the BB plugin's own call, with no BB thread identity, may
-		// say how it was asked; never in place of a caller's identity.
+	if opts.via != "" {
 		if why := viaCallerProblem(""); why != "" {
 			return control.Succession{}, errors.New(why)
 		}
+		if opts.accept {
+			return control.Succession{}, errViaOverride
+		}
+	}
+	if !opts.locked {
+		release, err := lockPredecessor(pred, opts.tickHeld)
+		if err != nil {
+			return control.Succession{}, err
+		}
+		defer release()
 	}
 	caller := os.Getenv("BB_THREAD_ID")
 	ctl, err := control.Load(pred.Loop.StateDir)
@@ -193,17 +214,21 @@ func declareSuccession(pred, succ *config.Config, source, via string, now time.T
 	if a, _ := control.LoadArchive(pred.Loop.StateDir); a != nil && a.ContinuedIn != nil && !samePath(a.ContinuedIn.StateDir, succ.Loop.StateDir) {
 		return control.Succession{}, fmt.Errorf("loop %s is already continued in loop %s", pred.Loop.Name, a.ContinuedIn.Loop)
 	}
+	override, err := checkSuccessionGuard(pred, opts.accept, now)
+	if err != nil {
+		return control.Succession{}, err
+	}
 	by := "person"
 	if caller != "" {
 		by = caller
 	}
-	switch via {
+	switch opts.via {
 	case viaBBPluginForm:
 		by = successionByBBPluginForm
 	case viaBBPlugin:
 		by = successionByBBPlugin
 	}
-	s := control.Succession{From: control.LoopRef{Loop: pred.Loop.Name, Config: pred.Path(), StateDir: pred.Loop.StateDir, Thread: bbThreadOf(pred),
+	s := control.Succession{Override: override, From: control.LoopRef{Loop: pred.Loop.Name, Config: pred.Path(), StateDir: pred.Loop.StateDir, Thread: bbThreadOf(pred),
 		RegistryID: registryIDOf(pred.Loop.StateDir), At: now.UTC()}, Source: source, By: by, DeclaredAt: now.UTC(),
 		FromHeld: !ctl.Supervising(), FromControlAt: ctl.UpdatedAt}
 	if o := ctl.Ownership; o != nil {
@@ -215,6 +240,9 @@ func declareSuccession(pred, succ *config.Config, source, via string, now time.T
 	}
 	if err := control.SaveSuccession(succ.Loop.StateDir, s); err != nil {
 		return s, err
+	}
+	if override != nil {
+		recordSuccessionOverride(succ, pred.Loop.Name, *override)
 	}
 	// Written now, before any check, so the successor's first title read
 	// cannot name it first; a name a person set stays.
@@ -233,14 +261,7 @@ func completeSuccession(e env, cfg *config.Config, now time.Time) {
 	if err != nil || s == nil || s.ArchivedAt != nil || s.CancelledAt != nil {
 		return
 	}
-	cancel := func(why string) {
-		at := now.UTC()
-		s.CancelledAt, s.Cancelled, s.Waiting = &at, why+"; nothing was archived, and a new declaration is needed to archive it", ""
-		_ = state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "control", Action: "succession_cancelled", Reason: s.From.Loop})
-		if err := control.SaveSuccession(cfg.Loop.StateDir, *s); err != nil {
-			e.errf("warning: the succession record could not be updated: %v", err)
-		}
-	}
+	cancel := func(why string) { cancelSuccession(e, cfg, s, why, now) }
 	if now.Sub(s.DeclaredAt) > successionPendingMax {
 		cancel(fmt.Sprintf("no check of this loop archived it within %s of the declaration", state.ShortDuration(successionPendingMax)))
 		return
@@ -257,28 +278,43 @@ func completeSuccession(e env, cfg *config.Config, now time.Time) {
 	note += ", whose first check completed " + st.LastCheck.At.UTC().Format(time.RFC3339)
 	// Judged under the predecessor's control lock, on its record as it is
 	// now: the authority the declaration had must still hold.
-	check := func(f control.File) error {
-		owner, generation := "", uint64(0)
-		if o := f.Ownership; o != nil {
-			owner, generation = o.ThreadID, o.Generation
+	check := func(f control.File) error { return successionAuthority(cfg, s, f) }
+	// The guard is judged again here, under the earlier loop's tick lock
+	// and, inside ArchiveLoopFor, its control lock: a refusal, an unknown
+	// outcome, an error or a limit reached there since the declaration
+	// cancels the succession instead of archiving its hold away.
+	_, pred := pendingPredecessor(cfg)
+	var heldCode string
+	guarded := func(f control.File) error {
+		// The declaration's authority first: a record the earlier loop never
+		// agreed to is cancelled as before. Then the guard, before the
+		// changed-record rule, so a hold raised since the declaration is
+		// named and this loop held.
+		err := check(f)
+		if errors.Is(err, errSuccessionUnmarked) || errors.Is(err, errSuccessionOwner) || errors.Is(err, errSuccessionAuthority) {
+			return err
 		}
-		m := control.LoadSucceededBy(s.From.StateDir)
-		switch {
-		case m == nil || !samePath(m.StateDir, cfg.Loop.StateDir) || !m.DeclaredAt.Equal(s.DeclaredAt):
-			return errSuccessionUnmarked
-		case owner != s.FromOwner || generation != s.FromGeneration:
-			return errSuccessionOwner
-		case s.By != "person" && s.By != successionByBBPluginForm && s.By != s.FromOwner:
-			// The app form's marker is taken as a person's request, as
-			// the plugin's form is a person's; it is cooperative, and
-			// status says so. Without the marker it is no authority.
-			return errSuccessionAuthority
-		case s.FromHeld && !f.UpdatedAt.Equal(s.FromControlAt):
-			return errSuccessionChanged
+		if heldCode = pendingSuccessionHold(s, pred, now); heldCode != "" {
+			return errSuccessionHeld
 		}
-		return nil
+		return err
 	}
-	_, _, err = control.ArchiveLoopFor(s.From.StateDir, note, now, check, me)
+	if pred != nil {
+		tick, err := lock.Acquire(pred.Loop.StateDir)
+		if err != nil {
+			s.Waiting = "the predecessor is being checked; the next completed check tries again"
+			if err := control.SaveSuccession(cfg.Loop.StateDir, *s); err != nil {
+				e.errf("warning: the succession record could not be updated: %v", err)
+			}
+			return
+		}
+		defer tick.Release()
+	}
+	_, _, err = control.ArchiveLoopFor(s.From.StateDir, note, now, guarded, me)
+	if errors.Is(err, errSuccessionHeld) {
+		cancelForHold(e, cfg, s, heldCode, now)
+		return
+	}
 	switch {
 	case errors.Is(err, control.ErrArchiveSupervising):
 		s.Waiting = "the predecessor is still supervising; pause or stop it, and the next completed check archives it"
@@ -312,7 +348,7 @@ func lineageOf(stateDir string) ([]lineageStep, *continuedFromView) {
 		}
 		step := lineageStep{Loop: s.From.Loop, Thread: s.From.Thread, Key: refKey(s.From.RegistryID), ArchivedAt: s.ArchivedAt}
 		if first == nil {
-			first = &continuedFromView{lineageStep: step, Source: s.Source, Via: successionVia(s.By), DeclaredAt: s.DeclaredAt, Waiting: s.Waiting, CancelledAt: s.CancelledAt, Cancelled: s.Cancelled}
+			first = &continuedFromView{lineageStep: step, Source: s.Source, Via: successionVia(s.By), DeclaredAt: s.DeclaredAt, Waiting: s.Waiting, CancelledAt: s.CancelledAt, Cancelled: s.Cancelled, Override: s.Override}
 		}
 		if s.CancelledAt != nil {
 			break // a cancelled succession is no part of the line of work
@@ -335,15 +371,18 @@ func listLineageOf(steps []lineageStep, from *continuedFromView) *listLineage {
 
 // succeededByCmd records, for archive -c OLD --succeeded-by NEW, that NEW
 // continues OLD; OLD is archived after NEW's first completed check.
-func succeededByCmd(e env, pred *config.Config, newPath string, now time.Time, asJSON bool) int {
+func succeededByCmd(e env, pred *config.Config, newPath string, now time.Time, asJSON, accept bool) int {
 	succ, err := config.Load(newPath)
 	if err != nil {
 		e.errf("archive --succeeded-by: the successor's configuration could not be loaded: %v; nothing written", err)
 		return exitUsage
 	}
-	s, err := declareSuccession(pred, succ, "declared", "", now)
+	s, err := declareSuccession(pred, succ, "declared", now, successionOpts{accept: accept})
 	if err != nil {
 		e.errf("archive --succeeded-by refused: %v; nothing written", err)
+		if errors.Is(err, lock.ErrHeld) {
+			return exitSkipped
+		}
 		return exitFailed
 	}
 	text := fmt.Sprintf("Recorded: loop %s continues loop %s, and is shown by its name. Loop %s is archived after the first check of %s that completes from now, if it is held then; until then neither changes.", succ.Loop.Name, pred.Loop.Name, pred.Loop.Name, succ.Loop.Name)
@@ -373,7 +412,15 @@ func supersedeSuccession(e env, pred *config.Config, successorThread string, now
 	}
 	switch len(found) {
 	case 1:
-		if _, err := declareSuccession(pred, found[0], "supersede", "", now); err != nil {
+		// transfer supersede holds this loop's tick lock.
+		if _, err := declareSuccession(pred, found[0], "supersede", now, successionOpts{tickHeld: true}); err != nil {
+			var held *predecessorHeldError
+			if errors.As(err, &held) {
+				// This loop is superseded now and cannot be resumed, so the
+				// usual remedy does not apply.
+				e.errf("supersede: the successor loop %s was not recorded as continuing this one: %s. This loop is superseded and keeps its hold and records; it is not archived by a succession. A person who has reviewed this can record the succession from an ordinary terminal outside BB with looptender archive -c %s --succeeded-by %s %s", found[0].Loop.Name, control.SuccessionHoldText(held.Hold), commandQuote(pred.Path()), commandQuote(found[0].Path()), acceptPredecessorHoldFlag)
+				return
+			}
 			e.errf("supersede: the successor loop %s was not recorded as continuing this one: %v", found[0].Loop.Name, err)
 			return
 		}
@@ -409,4 +456,31 @@ func successionVia(by string) string {
 		return by
 	}
 	return ""
+}
+
+// successionAuthority is whether the authority a declaration had still
+// holds, on the predecessor's control record f as it is now: its mark names
+// this successor and declaration, its owner is unchanged, the declarer was
+// its owner or a person, and a predecessor held at the declaration has not
+// changed since.
+func successionAuthority(cfg *config.Config, s *control.Succession, f control.File) error {
+	owner, generation := "", uint64(0)
+	if o := f.Ownership; o != nil {
+		owner, generation = o.ThreadID, o.Generation
+	}
+	m := control.LoadSucceededBy(s.From.StateDir)
+	switch {
+	case m == nil || !samePath(m.StateDir, cfg.Loop.StateDir) || !m.DeclaredAt.Equal(s.DeclaredAt):
+		return errSuccessionUnmarked
+	case owner != s.FromOwner || generation != s.FromGeneration:
+		return errSuccessionOwner
+	case s.By != "person" && s.By != successionByBBPluginForm && s.By != s.FromOwner:
+		// The app form's marker is taken as a person's request, as the
+		// plugin's form is a person's; it is cooperative, and status says
+		// so. Without the marker it is no authority.
+		return errSuccessionAuthority
+	case s.FromHeld && !f.UpdatedAt.Equal(s.FromControlAt):
+		return errSuccessionChanged
+	}
+	return nil
 }

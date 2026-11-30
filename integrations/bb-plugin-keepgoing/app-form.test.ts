@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { createFakePluginHost, makeThreadResponse, makeHostResponse } from "@get-bb/plugin-sdk/testing";
 import plugin from "./server.ts";
 import { hostContract } from "./host-contract.ts";
-import { predecessorHold, predecessorHolds, type PredecessorHold } from "./app-form.ts";
+import { tooOldToContinue, tooOldToMove } from "./app-form.ts";
+import { successionHolds } from "./setup-contract.ts";
 
 // Every RPC method and action, from each kind of caller BB reports to a
 // handler ("client": the app, the bb CLI and agents alike; "plugin": another
@@ -19,11 +20,14 @@ const callers = [{ kind: "client" as const }, { kind: "plugin" as const, pluginI
 /** Host operations that change something, as the fake host saw them. */
 const MUTATING = new Set(["init:create", "pause", "stop", "resume", "start", "startChecks", "transfer:apply", "transfer:recover"]);
 
-async function world(options: { earlier?: Record<string, unknown>; applyFails?: boolean } = {}) {
+// The CLI's succession guard is looptender's decision, under the earlier
+// loop's locks; the fake host answers for it. hold(dryRun, n) says whether
+// the n-th init call (from 1) is refused for a predecessor hold, and which.
+async function world(options: { earlier?: Record<string, unknown>; applyFails?: boolean; hold?: (dryRun: boolean, n: number) => string | undefined; tooOld?: boolean } = {}) {
   const record = { id: "record-example", threadId: SOURCE, projectId: "proj_example", environmentId: "env_example", hostId: "host_example", project: "/projects/example", provider: "codex", loop: "example-loop", configPath: RECORD_CONFIG };
   const ops: string[] = [];
   const seen: { succeedsVia?: string; transferVia?: string } = {};
-  let target = SOURCE, moved = false;
+  let target = SOURCE, moved = false, inits = 0;
   const earlier = options.earlier ?? { controlState: "paused", control: { enabled: true, paused: true }, state: {} };
   const host = makeHostResponse({ id: record.hostId, status: "connected" });
   const environment = { id: record.environmentId, projectId: record.projectId, hostId: host.id, path: record.project, isGitRepo: true, status: "ready", hostLifecycle: "active", lifecycle: { phase: "active" } };
@@ -39,6 +43,10 @@ async function world(options: { earlier?: Record<string, unknown>; applyFails?: 
     experimental_callHostRpc: async ({ method, input }) => {
       if (method === "init") {
         const p = hostContract.init.input.parse(input);
+        inits++;
+        if (p.succeeds && options.tooOld) { ops.push("init:refused"); return { failed: { kind: "too_old" as const } }; }
+        const code = p.succeeds ? options.hold?.(p.dryRun, inits) : undefined;
+        if (code) { ops.push("init:refused"); return { refused: { code: "predecessor_held" as const, otherLoop: "example-earlier", successionHold: code as (typeof successionHolds)[number] } }; }
         ops.push(p.dryRun ? "init:preview" : "init:create");
         if (!p.dryRun && p.succeeds) seen.succeedsVia = p.succeedsVia ?? "(none)";
         return { plan: plan(p.target.threadId, p.name) };
@@ -51,6 +59,7 @@ async function world(options: { earlier?: Record<string, unknown>; applyFails?: 
         ops.push(`transfer:${p.operation}`);
         if (p.operation === "preview") return { code: 0, data: { schemaVersion: 1, outcome: "preview", compatibility: "compatible_metadata", applySupported: true, from: identity(target), to: identity(p.destination.threadId), configuredProvider: "codex", configuredQuotaGroup: "primary", controls: { enabled: true, paused: false, stop: false, awaitingUser: false, completed: false }, owner: SOURCE } };
         seen.transferVia = p.via ?? "(none)";
+        if (options.tooOld) return { code: 2, data: null, tooOld: true as const };
         if (options.applyFails) return { code: 1, data: null };
         target = p.destination.threadId; moved = true;
         return { code: 0, data: { outcome: "applied" } };
@@ -117,6 +126,17 @@ const rows: Row[] = [
     assert.equal(w.seen.succeedsVia, "bb-plugin-form", "recorded as asked through the plugin's form, never as a person");
     return r;
   }, mutates: ["init:create"], ok: true },
+  // A normal handoff: the earlier loop awaits a person because its own thread
+  // set await-user. The guard allows it; the marker is still needed.
+  ...([true, false]).map((marker): Row => ({
+    name: `continue an own await-user handoff, marker ${marker}`,
+    options: { earlier: { controlState: "awaiting user", control: { enabled: true, awaitingUser: true }, state: {} } },
+    run: async (w, c) => {
+      const p = await w.call("setup", continuePreview(true), c);
+      return w.call("setup", continueCreate(p.ticket, marker ? "ticket" : "none"), c);
+    },
+    mutates: marker ? ["init:create"] : [], ok: marker,
+  })),
   // Moving a loop: the marker, bound to the ticket; the destination's consent is not asserted without it.
   ...(["none", "other-ticket", "recover-form"] as const).map((marker): Row => ({
     name: `transfer apply, marker ${marker}`,
@@ -168,48 +188,43 @@ for (const row of rows) {
   }
 }
 
-// A held earlier loop cannot be continued through the plugin at all, marker
-// or not: a new loop would start with fresh limits and none of its holds.
-const held: Record<PredecessorHold, Record<string, unknown>> = {
-  unavailable: { controlState: "paused", control: { paused: true }, state: {}, unreadable: [{ file: "state.json", problem: "malformed", remedy: "x" }] },
-  awaiting_person: { controlState: "awaiting user", control: { awaitingUser: true }, state: {} },
-  restricted: { controlState: "awaiting user", control: { question: { kind: "restricted" } }, state: {} },
-  refused: { controlState: "paused", control: { question: { kind: "refused" } }, state: {} },
-  refusal_unrecovered: { controlState: "paused", control: { paused: true }, state: { refusals: { streak: 1 } } },
-  unknown_outcome: { controlState: "paused", control: { paused: true }, state: { newThreadIntent: { at: "2026-01-01T00:00:00Z" } } },
-  error: { controlState: "paused", control: { paused: true }, state: { lastState: "error" } },
-  deadline: { controlState: "paused", control: { paused: true }, state: {}, deadlineReached: true },
-  send_limit: { controlState: "paused", control: { paused: true }, state: {}, sendAllowance: { max: 3, reached: true } },
-  no_progress: { controlState: "paused", control: { paused: true }, state: {}, noProgress: { availability: "flagged", text: "x" } },
-  limit_wait: { controlState: "enabled", control: { enabled: true }, state: {}, limitWait: { until: "2026-01-01T00:00:00Z" } },
-};
-
-test("every predecessor hold is named, and a clean held loop is none", () => {
-  for (const code of predecessorHolds) assert.equal(predecessorHold(held[code]), code, code);
-  assert.equal(predecessorHold({ controlState: "paused", control: { paused: true }, state: {} }), null);
-  assert.equal(predecessorHold(undefined), "unavailable");
-});
-
-for (const code of predecessorHolds) {
-  test(`a predecessor held for ${code} is not continued, even with the marker`, async () => {
-    const w = await world({ earlier: held[code] });
+// A held earlier loop that the guard refuses is not continued through the
+// plugin, marker or not: the refusal is shown, nothing is created, and the
+// override is never sent. Every code the guard reports is covered.
+for (const code of successionHolds) {
+  test(`the guard's ${code} refusal is shown and nothing is created, even with the marker`, async () => {
+    const w = await world({ hold: () => code });
     try {
-      const r = await w.call("setup", continuePreview(true), callers[0]);
-      assert.equal(r.ok, false); assert.match(r.message ?? "", /does not continue loop example-earlier/);
-      assert.deepEqual(w.ops.filter(o => o.startsWith("init")), [], "no init ran");
+      const r = await w.call("setup", continuePreview(true), callers[0]) as { ok?: boolean; refused?: { code: string; successionHold?: string }; message?: string };
+      assert.equal(r.ok, false); assert.equal(r.refused?.code, "predecessor_held"); assert.equal(r.refused?.successionHold, code);
+      assert.match(r.message ?? "", /example-earlier/);
+      assert.deepEqual(w.mutations(), []);
     } finally { await w.harness.lifecycle.dispose(); }
   });
 }
 
-test("a predecessor held between preview and create is not continued", async () => {
-  const earlier: Record<string, unknown> = { controlState: "paused", control: { paused: true }, state: {} };
-  const w = await world({ earlier });
+test("a hold the guard reports between preview and create stops the create", async () => {
+  // Calls: 1 preview, 2 the re-check just before create.
+  const w = await world({ hold: (_dry, n) => n >= 2 ? "error" : undefined });
   try {
     const p = await w.call("setup", continuePreview(true), callers[0]);
     assert.equal(p.ok, true, p.message);
-    Object.assign(earlier, held.awaiting_person);
-    const r = await w.call("setup", continueCreate(p.ticket, "ticket"), callers[0]);
-    assert.equal(r.ok, false); assert.match(r.message ?? "", /waiting for a person/);
+    const r = await w.call("setup", continueCreate(p.ticket, "ticket"), callers[0]) as { ok?: boolean; refused?: { code: string } };
+    assert.equal(r.ok, false); assert.equal(r.refused?.code, "predecessor_held");
     assert.deepEqual(w.mutations(), []);
+  } finally { await w.harness.lifecycle.dispose(); }
+});
+
+test("an older looptender is refused clearly for continue and move, never retried without the flag", async () => {
+  const w = await world({ tooOld: true });
+  try {
+    const c = await w.call("setup", continuePreview(true), callers[0]);
+    assert.equal(c.ok, false); assert.equal(c.message, tooOldToContinue);
+    const p = await w.call("transfer", transfer("preview"), callers[0]);
+    const m = await w.call("transfer", transfer("apply", { ticket: p.ticket, appForm: { form: "move", ticket: p.ticket } }), callers[0]);
+    assert.equal(m.ok, false); assert.equal(m.message, tooOldToMove);
+    assert.deepEqual(w.ops.filter(o => o === "transfer:apply"), ["transfer:apply"], "asked once");
+    const list = await w.call("transfer", transfer("list"), callers[0]) as { choices?: { pending: boolean }[] };
+    assert.equal(list.choices?.[0]?.pending, false, "no saved move request is left behind");
   } finally { await w.harness.lifecycle.dispose(); }
 });

@@ -113,7 +113,7 @@ func TestSuccessionViaBBPluginIsRecordedAsSuch(t *testing.T) {
 			// As the plugin runs it: no BB thread identity at all.
 			t.Setenv("BB_THREAD_ID", "")
 			os.Unsetenv("BB_THREAD_ID")
-			s, err := declareSuccession(oldCfg, newCfg, "declared", tc.via, time.Now())
+			s, err := declareSuccession(oldCfg, newCfg, "declared", time.Now(), successionOpts{via: tc.via})
 			if err != nil || s.By != tc.by {
 				t.Fatalf("declared by %q: %v", s.By, err)
 			}
@@ -157,7 +157,7 @@ func TestSucceedsViaIsRefusedFromAnIdentifiedCaller(t *testing.T) {
 			for k, v := range env {
 				t.Setenv(k, v)
 			}
-			if _, err := declareSuccession(oldCfg, newCfg, "declared", viaBBPluginForm, time.Now()); err == nil {
+			if _, err := declareSuccession(oldCfg, newCfg, "declared", time.Now(), successionOpts{via: viaBBPluginForm}); err == nil {
 				t.Fatal("declared")
 			}
 			if s, _ := control.LoadSuccession(newCfg.Loop.StateDir); s != nil {
@@ -173,7 +173,7 @@ func TestSucceedsViaIsRefusedFromAnIdentifiedCaller(t *testing.T) {
 	// non-owner, or recorded under its own thread.
 	_, _, oldCfg, newCfg := successionWorld(t)
 	t.Setenv("BB_THREAD_ID", "thr_other_example")
-	if s, err := declareSuccession(oldCfg, newCfg, "declared", "", time.Now()); err == nil && s.By != "thr_other_example" {
+	if s, err := declareSuccession(oldCfg, newCfg, "declared", time.Now(), successionOpts{}); err == nil && s.By != "thr_other_example" {
 		t.Fatalf("by %q", s.By)
 	}
 }
@@ -187,5 +187,25 @@ func TestInitSucceedsViaNeedsSucceedsAndAKnownValue(t *testing.T) {
 		if code, _, errs := runWith(args...); code != exitUsage || !strings.Contains(errs, "--succeeds-via") {
 			t.Errorf("%v: %d %s", args, code, errs)
 		}
+	}
+}
+
+// A person's override of the succession guard is never taken through the BB
+// plugin, which cannot tell a person from an agent: --accept-predecessor-hold
+// with --succeeds-via is refused even from a process with no BB identity,
+// and nothing is recorded.
+func TestSucceedsViaNeverTakesTheOverride(t *testing.T) {
+	_, _, oldCfg, newCfg := successionWorld(t)
+	t.Setenv("BB_THREAD_ID", "")
+	os.Unsetenv("BB_THREAD_ID")
+	if _, err := declareSuccession(oldCfg, newCfg, "declared", time.Now(), successionOpts{via: viaBBPluginForm, accept: true}); err == nil || !strings.Contains(err.Error(), "--accept-predecessor-hold") {
+		t.Fatalf("declared: %v", err)
+	}
+	if s, _ := control.LoadSuccession(newCfg.Loop.StateDir); s != nil {
+		t.Fatalf("recorded: %+v", s)
+	}
+	code, _, errs := runWith("init", "--non-interactive", "--succeeds", oldCfg.Path(), "--succeeds-via", viaBBPluginForm, "--accept-predecessor-hold")
+	if code != exitFailed || !strings.Contains(errs, "--accept-predecessor-hold") {
+		t.Fatalf("init: %d %s", code, errs)
 	}
 }

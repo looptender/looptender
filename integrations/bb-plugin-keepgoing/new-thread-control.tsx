@@ -5,6 +5,9 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { SetupStyles } from "./setup-style.tsx";
 import { DEFAULT_BOUNDS, TIMEOUT_CHOICES, boundsPhrase, boundsSchema, marker, type Bounds, type NewThreadInput, type NewThreadResult, type StartMode } from "./new-thread-contract.ts";
 
+// Said before the thread is sent, since this path has no review step.
+export const NEW_THREAD_IDLE_SPACING = "A looptender that sets up idle spacing also spaces idle wakes that change nothing: 10 minutes, doubling to 50 minutes at most (the cap sits under an assumed one-hour prompt-cache lifetime; the saving is unmeasured). Sending with this button creates the setup with it, and there is no switch for it here. To set a thread up without it, turn this off, send the thread as a normal thread, then open Add to Looptender on that thread and clear the option before creating. For a loop that already has it, remove progress.idle_spacing from its configuration.";
+
 export type NewThreadCall = (input: NewThreadInput) => Promise<NewThreadResult>;
 /** The part of BB's composer handle this control uses. */
 export interface ComposerHandle {
@@ -133,6 +136,7 @@ export function KeepGoingBanner({ composer, call }: { composer: ComposerHandle; 
       <p id={`kgs-effect-${key}`}>{sendEffect(mode)}</p>
       <p className="help">{mode === "automatic" ? "Supervision starts once the thread exists. If anything about the start is uncertain, the setup is left switched off with the reason." : "Nothing runs until you start it from the new thread."}</p>
       <p className="help">{boundsPhrase(draft.bounds)}</p>
+      <p className="help" aria-label="Idle wakes">{NEW_THREAD_IDLE_SPACING}</p>
       <div className="actions">
         <div className="row">
           <button type="button" className="btn primary" aria-describedby={`kgs-effect-${key}`} disabled={busy || blocked} title={blocked ? composer.submittingBlockedReason ?? sendEffect(mode) : sendEffect(mode)} onClick={() => void send()}>{sendLabel(mode)}</button>

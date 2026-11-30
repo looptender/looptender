@@ -36,3 +36,10 @@ test("host boundary rejects other environments, unknown operations and invalid r
     await assert.rejects(h.experimental_call("transfer", { bin: "keepgoing", record, destination, operation: "recover", recoveryId: "untrusted" }));
   } finally { await h.experimental_dispose(); }
 });
+test("host move reports a CLI that refuses --via as too old, without retrying", async () => {
+  for (const operation of ["apply", "recover"] as const) {
+    let calls = 0;
+    const r = await transferOnHost({ bin: "keepgoing", record, destination, operation, recoveryId: "move_" + "c".repeat(32), via: "bb-plugin-form" }, undefined, async () => { calls++; return { code: 2, data: null, emptyStdout: true, timedOut: false }; });
+    assert.equal("tooOld" in r && r.tooOld, true); assert.equal(calls, 1);
+  }
+});

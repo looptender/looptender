@@ -546,12 +546,7 @@ export default async function plugin(bb: BbPluginApi) {
       const result = await allLoops(threadId);
       if (result.loops.length || result.errors.length) throw new Error("Existing or unverified supervision");
     },
-    init: (bin, target, name, task, dryRun, withGoal, bounds, followStandard, takeover, succeeds, succeedsVia) => host.call("init", { bin, target, name, task, dryRun, withGoal, ...(bounds ? { bounds } : {}), ...(followStandard ? { followStandard: true as const } : {}), ...(takeover ? { takeover } : {}), ...(succeeds ? { succeeds } : {}), ...(succeeds && succeedsVia ? { succeedsVia } : {}) }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) }),
-    // A read, as the target thread: the earlier loop's status before it is continued.
-    predecessorStatus: async (bin, target, configPath) => {
-      const r = await host.call("command", { bin, record: { ...target, id: "predecessor-status", configPath, loop: "predecessor" }, operation: "status" }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) });
-      return r.code === 0 || (r.code === 1 && hasUnreadable(r.data)) ? r.data : undefined;
-    },
+    init: (bin, target, name, task, dryRun, withGoal, bounds, followStandard, takeover, succeeds, noIdleSpacing, succeedsVia) => host.call("init", { bin, target, name, task, dryRun, withGoal, ...(bounds ? { bounds } : {}), ...(followStandard ? { followStandard: true as const } : {}), ...(takeover ? { takeover } : {}), ...(succeeds ? { succeeds } : {}), ...(noIdleSpacing ? { noIdleSpacing: true as const } : {}), ...(succeeds && succeedsVia ? { succeedsVia } : {}) }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) }),
     standardRoutes: async (bin, target) => (await host.call("standardRoutes", { bin, target }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) })).available,
     command: hostCommand,
     // Only thread metadata, never content: a thread BB reports as pending has

@@ -1,4 +1,4 @@
-import { fromAppForm, moveByPerson, VIA_APP_FORM } from "./app-form.ts";
+import { fromAppForm, moveByPerson, tooOldToMove, tooOldToRecover, VIA_APP_FORM } from "./app-form.ts";
 import { publicationMessage, type Publication } from "./registry-contract.ts";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -14,7 +14,7 @@ export interface TransferDependencies {
   saveIntents(intents: MoveIntent[]): Promise<void>;
   guard(destination: string, record: SetupRecord): Promise<void>;
   command(bin: string, record: SetupRecord, operation: "status"): Promise<{ code: number; data: unknown }>;
-  transfer(intent: MoveIntent, operation: "preview" | "apply" | "recover", recoveryId?: string, via?: typeof VIA_APP_FORM): Promise<{ code: number; data: unknown; registration?: Publication }>;
+  transfer(intent: MoveIntent, operation: "preview" | "apply" | "recover", recoveryId?: string, via?: typeof VIA_APP_FORM): Promise<{ code: number; data: unknown; registration?: Publication; tooOld?: true }>;
   changed(): void;
 }
 const identity = z.object({ thread: z.string(), project: z.string(), environment: z.string(), host: z.string(), provider: z.string() });
@@ -129,10 +129,14 @@ export function createTransferController(d: TransferDependencies) {
       let publication: Publication | undefined;
       if (p) {
         if (p.from !== pending.record.threadId || p.to !== pending.destination.threadId) throw new PolicyError("Pending move identity changed; inspect the host.");
-        publication = (await d.transfer(pending, "recover", p.id, VIA_APP_FORM)).registration;
+        const r = await d.transfer(pending, "recover", p.id, VIA_APP_FORM);
+        if (r.tooOld) return { ok: false, message: tooOldToRecover };
+        publication = r.registration;
       } else {
         await preview(pending);
-        publication = (await d.transfer(pending, "apply", undefined, VIA_APP_FORM)).registration;
+        const r = await d.transfer(pending, "apply", undefined, VIA_APP_FORM);
+        if (r.tooOld) return { ok: false, message: tooOldToRecover };
+        publication = r.registration;
       }
       const completed = await inspect(pending, publication);
       return completed.moved ? { ...completed, message: completed.message + publicationMessage(publication) } : offerRecovery(completed, pending);
@@ -162,6 +166,12 @@ export function createTransferController(d: TransferDependencies) {
     await d.saveIntents([...intents, intent]);
     d.changed();
     const applied = await d.transfer(intent, "apply", undefined, VIA_APP_FORM);
+    if (applied.tooOld) {
+      // The CLI refused the arguments before doing anything: no move began.
+      await d.saveIntents((await d.intents()).filter(x => x.record.id !== intent.record.id));
+      d.changed();
+      return { ok: false, message: tooOldToMove };
+    }
     const completed = await inspect(intent, applied.registration);
     return completed.moved ? { ...completed, message: completed.message + publicationMessage(applied.registration) } : offerRecovery(completed, intent);
   };

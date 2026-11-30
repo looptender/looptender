@@ -476,8 +476,6 @@ test("continuationCandidates and threadTitle are surfaced on inspect; succeeds i
     candidateQueries.push(configPath);
     return candidates;
   };
-  // A paused earlier loop with nothing held for a person: continuable.
-  f.d.predecessorStatus = async () => ({ controlState: "paused", control: { enabled: true, paused: true }, state: {} });
   const form = { form: "continue" as const };
   let seenSucceeds: string | undefined;
   const baseInit = f.d.init;
@@ -568,5 +566,32 @@ test("preview digest binds task whitespace and unchanged creation receives every
     assert.equal(created.ok, change === "");
     assert.deepEqual(seen, change === "" ? [task, task, task] : [task]);
     assert.ok(!f.calls.includes("start"));
+  }
+});
+
+test("a Continue preview or create refused because the earlier loop is held for a refused turn creates nothing and offers no override", async () => {
+  const candidates = [
+    { configPath: "/private/example-prev/looptender.yaml", loop: "example-prev", project: "example", sameProject: true, controlState: "awaiting user", archived: false },
+  ];
+  const held = { code: "predecessor_held" as const, otherLoop: "example-prev", successionHold: "refused" as const };
+  for (const at of ["preview", "create"] as const) {
+    const f = fixture();
+    f.d.continuationCandidates = async () => candidates;
+    const init = f.d.init;
+    f.d.init = async (bin, target, name, task, dry, goal, bounds, follow, choice, succeeds) => {
+      assert.equal(succeeds, candidates[0]!.configPath);
+      if ((at === "preview" && dry) || (at === "create" && !dry)) { f.calls.push(dry ? "preview" : "create"); return { refused: held }; }
+      return init(bin, target, name, task, dry, goal, bounds, follow, choice, succeeds);
+    };
+    const request = { threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: candidates[0]!.configPath };
+    // As the app's form sends it (app-form.ts).
+    const p = await f.controller.call({ action: "preview", ...request, appForm: { form: "continue" } });
+    const r = at === "preview" ? p : await f.controller.call({ action: "create", ...request, ticket: p.ticket, appForm: { form: "continue", ticket: p.ticket! } });
+    assert.equal(r.ok, false, at); assert.deepEqual(r.refused, held);
+    assert.equal(r.plan, undefined, `${at}: no preview is shown`);
+    assert.match(r.message, /it would continue the work of loop example-prev, and it is held with a question after a long streak of turns the model or provider declined/);
+    assert.match(r.message, /Nothing was created/);
+    assert.equal(f.records().length, 0, `${at}: no reference is saved`);
+    assert.ok(!f.calls.includes("start"), `${at}: nothing is started`);
   }
 });
