@@ -723,6 +723,9 @@ type statusOut struct {
 	// Lineage the whole chain of earlier loops, oldest first.
 	ContinuedFrom *continuedFromView `json:"continuedFrom,omitempty"`
 	Lineage       []lineageStep      `json:"lineage,omitempty"`
+	// SuccessorThread is the BB thread this loop's work was declared handed
+	// to (successor_thread.go): a declaration only, never inferred.
+	SuccessorThread *successorThreadView `json:"successorThread,omitempty"`
 	// Unreadable lists the records status could not read. The rest of the
 	// output is what it could; the command still exits 1.
 	Unreadable      []unreadableRecord `json:"unreadable,omitempty"`
@@ -1158,6 +1161,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if a := out.Archived; a != nil {
 		fmt.Fprintf(w, "archived:  %s; listed apart, needs nobody, and checked by no daemon. Resume and enable are refused until `looptender unarchive -c %s`, which resumes nothing\n", archiveSince(a), shellQuote(cfg.Path()))
+	}
+	if s := out.SuccessorThread; s != nil {
+		fmt.Fprintf(w, "handed to: BB thread %s (declared %s; nothing was moved or resumed)\n", s.Thread, when(s.DeclaredAt))
 	}
 	if c := out.ContinuedFrom; c != nil {
 		line := "continues: loop " + c.Loop
@@ -1612,6 +1618,7 @@ func readStatus(ctx context.Context, cfg *config.Config, now time.Time, staleAft
 	}
 	out.Naming = namingOf(l, out.TargetAgent.BBThread)
 	out.Lineage, out.ContinuedFrom = lineageOf(l.StateDir)
+	out.SuccessorThread = successorThreadOf(l.StateDir)
 	out.NewThreads = newThreadStatus{Created: st.NewThreadsCreated, Max: l.Limits.MaxNewThreads, Pending: st.NewThreadIntent != nil}
 	out.SuccessorPlans = successorPlans(cfg)
 	if s := st.ChildSuccessors; s != nil || st.ChildSuccessorsCreated > 0 {
@@ -1991,6 +1998,13 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 				return control.ErrAssignment
 			}
 			if err := control.CheckAssignmentAwaitUser(cfg.Loop.StateDir, b); err != nil {
+				return err
+			}
+		}
+		if cmd == "complete" && f.AwaitingUser {
+			// Completion ends an awaiting-user hold, so a supervised session
+			// cannot use it to clear its own hold even without assignment_completion.
+			if err := checkHoldClearer(cfg, caller); err != nil {
 				return err
 			}
 		}
