@@ -37,8 +37,6 @@ type initOptions struct {
 	name, project, directory, task, taskFile             string
 	displayName                                          string // --display-name: the line of work's name every list shows
 	succeeds                                             string // --succeeds: the configuration of the loop this one continues
-	repositoryFlags                                      repositoryFlags
-	repositories                                         []initRepository // progress.repositories, chosen by chooseInitRepositories
 	deadline                                             string
 	agent, thread, provider, account, group, model       string
 	routes                                               string          // standard or own; "" is own
@@ -55,6 +53,11 @@ type initOptions struct {
 	stall, wake, backoff, interval               time.Duration
 	nudges, reprompts, probeCap                  int
 	nonInteractive, dryRun, withGoal, allowShare bool
+
+	// progress.repositories: --repository as given, and the list chosen by
+	// chooseInitRepositories (init_repositories.go).
+	repositoryFlags repositoryFlags
+	repositories    []initRepository
 }
 
 type initFallback struct {
@@ -79,7 +82,6 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.StringVar(&o.name, "name", "", "loop name: lowercase letters, digits, hyphens")
 	fs.StringVar(&o.project, "project", "", "existing Git project with a commit (default: current directory)")
 	fs.StringVar(&o.succeeds, "succeeds", "", "the configuration of the loop this one continues: it is archived after this loop's first completed check, and this loop takes its display name")
-	fs.Var(&o.repositoryFlags, "repository", "a Git repository this loop tracks for progress, repeatable (default: the project, or with --succeeds the repositories the continued loop tracked)")
 	fs.StringVar(&o.displayName, "display-name", "", "the name every list shows for this line of work (default: the BB thread's title at the first check, else --name); never a provider or model")
 	fs.StringVar(&o.directory, "directory", "", "new private setup directory outside any checkout")
 	fs.StringVar(&o.memoryWork, "memory-work", "", "absolute WORK resource reference; setup does not read or create it")
@@ -113,6 +115,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.StringVar(&o.newThread.Reasoning, "new-thread-reasoning", "", "bb: the reasoning level of that new conversation")
 	fs.BoolVar(&o.detectTakeover, "detect-takeover", false, "bb, with --non-interactive: ask bb which other provider is usable for a takeover and name it (newThreadOffer in --json); runs bb provider list and models, nothing else")
 	fs.StringVar(&o.newThread.Permission, "new-thread-permission-mode", "", "bb: its permission mode: accept-edits (default), auto or full")
+	fs.Var(&o.repositoryFlags, "repository", "a Git repository this loop tracks for progress, repeatable (default: the project, or with --succeeds the repositories the continued loop tracked)")
 	fs.DurationVar(&o.stall, "stall-after", config.DefaultStallAfter, "time without Git progress before nudging")
 	fs.DurationVar(&o.wake, "wake-every", config.DefaultMinWakeInterval, "minimum time since last send before a stall nudge; idle wakes follow check interval")
 	fs.DurationVar(&o.backoff, "backoff", config.DefaultBackoff, "delay between error re-prompts")
