@@ -1,10 +1,14 @@
 """Regressions for native docs scope, plan-based skipping, and the race runner entry point."""
 from pathlib import Path
 import re
+import importlib.util
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = (ROOT / '.github/workflows/checks.yml').read_text()
+_spec = importlib.util.spec_from_file_location('ci_gate', ROOT / 'scripts/ci-gate.py')
+GATE = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(GATE)
 SCOPE = "steps.scope.outputs.scope != 'docs'"
 
 JOB_FLAGS = {
@@ -57,6 +61,10 @@ def validate(text):
         flag = JOB_FLAGS[job]
         want_if = f"if: needs.plan.outputs.duplicate != 'true' && needs.plan.outputs.{flag} != 'false'"
         assert re.search(r'^    needs: plan$', part, re.M) and want_if in part, f'{job} must follow the plan ({want_if})'
+        # The gate's own table of which plan flag permits skipping each job
+        # must match the flag in the job's `if`, or a planned skip fails it.
+        in_if = re.search(r"^    if: .*needs\.plan\.outputs\.(run_\w+) != 'false'", part, re.M)
+        assert in_if and GATE.JOB_PLAN_FLAGS.get(job) == in_if[1], f'ci-gate.py JOB_PLAN_FLAGS must map {job} to its if flag'
     for job, output in (('race', 'os'), ('checks', 'checks_os')):
         part = re.search(r'^  ' + job + r':\n(.*?)(?=^  [a-z][a-z-]*:|\Z)', body, re.M | re.S)[1]
         assert 'fail-fast: false' in part, f'a failing {job} leg must not cancel the others'
@@ -115,6 +123,18 @@ class WorkflowTests(unittest.TestCase):
                          ('fail-fast: false # each gate reports its own result', '')):
             with self.subTest(old=old), self.assertRaises(AssertionError):
                 validate(WORKFLOW.replace(old, new, 1))
+
+    def test_a_gate_flag_table_that_forgets_or_mismatches_a_job_is_rejected(self):
+        saved = dict(GATE.JOB_PLAN_FLAGS)
+        try:
+            for mutate in (lambda: GATE.JOB_PLAN_FLAGS.pop('windows-tasks'),
+                           lambda: GATE.JOB_PLAN_FLAGS.update({'windows-tasks': 'run_race'})):
+                GATE.JOB_PLAN_FLAGS.clear(); GATE.JOB_PLAN_FLAGS.update(saved)
+                mutate()
+                with self.assertRaises(AssertionError):
+                    validate(WORKFLOW)
+        finally:
+            GATE.JOB_PLAN_FLAGS.clear(); GATE.JOB_PLAN_FLAGS.update(saved)
 
     def test_a_gate_missing_a_job_is_rejected(self):
         for job in ('bb-plugin', 'windows-acl', 'windows-tasks', 'windows-processes', 'race', 'checks'):
