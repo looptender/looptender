@@ -106,6 +106,8 @@ Control:
                            Neither changes a hold; unarchive resumes nothing
   successor --thread ID    Declare the BB thread where this loop's work continues (--clear removes it);
                            a declaration only: it moves, resumes, archives and creates nothing
+  decisions set --path FILE Name the loop's decisions record, a private file outside any repository
+                           (show [--private], clear); looptender only stats it, never opens it
   display-name [NAME]      Show, or set, the one name every list shows for this line of work
                            (never a provider or model; the slug and the BB thread keep theirs)
   session reset            Forget a headless target's saved session, so its next turn starts
@@ -244,6 +246,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return routesCommand(e, rest)
 	case "successor":
 		return successorCommand(e, rest)
+	case "decisions":
+		return decisionsCommand(e, rest)
 	case "transfer":
 		if len(rest) > 0 && rest[0] == "reconcile" {
 			return transferReconcileCommand(e, rest, doctorExec, doctorExecLimit(inventoryListLimit))
@@ -253,7 +257,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			// more than doctor's 64 KiB.
 			return transferInventoryCommand(e, rest, doctorExec, doctorExecLimit(inventoryListLimit))
 		}
-		return transferCommand(e, rest, transferExec)
+		code := transferCommand(e, rest, transferExec)
+		if code == exitOK && len(rest) > 0 && (rest[0] == "preview" || rest[0] == "apply") {
+			if p := transferConfigArg(rest[1:]); p != "" {
+				if cfg, err := config.Load(p); err == nil {
+					printDecisionsNotice(e, cfg, "this loop is moving to another thread")
+				}
+			}
+		}
+		return code
 	case "assignment":
 		return assignmentCommand(e, rest, doctorExecLimit(inventoryListLimit))
 	case "goal":
@@ -349,6 +361,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		waitFor:     fs.Duration("for", 0, "wait: how long before the wait becomes an ordinary await-user (default 24h, at most 7 days)"),
 		withdraw:    fs.Bool("withdraw", false, "await-user: the owner thread takes back the await-user it set (needs --note)"),
 		succeededBy: fs.String("succeeded-by", "", "archive: the configuration of the loop that continues this one; this loop is archived after its first completed check"),
+		acceptHold:  fs.Bool("accept-predecessor-hold", false, "archive --succeeded-by: a person continues this loop despite its succession hold, after reading why; only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker"),
 		id:          fs.String("id", "", "fallbacks check: only this candidate"),
 		exact:       fs.Bool("exact", false, "fallbacks check: probe the target model, not the cheap one"),
 		discard:     fs.Bool("discard-pending-thread", false, "retarget: give up on a BB thread creation whose outcome is unknown, after checking BB for the thread yourself"),
@@ -378,6 +391,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	if *f.succeededBy != "" && cmd != "archive" {
 		e.errf("--succeeded-by is only supported by archive")
+		return exitUsage
+	}
+	if *f.acceptHold && *f.succeededBy == "" {
+		e.errf("--accept-predecessor-hold is only supported by archive --succeeded-by and init --succeeds")
 		return exitUsage
 	}
 	if *f.reviewFile != "" && cmd != "complete" {
@@ -503,6 +520,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if !checkSecondLoop(e, cfg, "enable", *f.allowShare) {
 			return exitFailed
 		}
+		// A loop that continues another is not turned on while the earlier
+		// loop has a succession hold no person overrode.
+		if code, ok := refuseStartForSuccession(e, cfg, "enable", false); !ok {
+			return code
+		}
 		code := controlCmd(e, cfg, cmd, *f.note, *f.takeOver)
 		if code == exitOK {
 			noteSupervisor(cfg)
@@ -517,7 +539,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return exitUsage
 		}
 		if *f.succeededBy != "" {
-			return succeededByCmd(e, cfg, *f.succeededBy, now, *f.asJSON)
+			return succeededByCmd(e, cfg, *f.succeededBy, now, *f.asJSON, *f.acceptHold)
 		}
 		return archiveCmd(e, cfg, *f.note, now, *f.asJSON)
 	case "display-name":
@@ -537,7 +559,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		return unarchiveCmd(e, cfg, *f.asJSON)
 	case "complete":
-		return completionCommand(e, cfg, *f.note, *f.reviewFile)
+		code := completionCommand(e, cfg, *f.note, *f.reviewFile)
+		if code == exitOK {
+			printDecisionsNotice(e, cfg, "the loop was marked complete")
+		}
+		return code
 	case "wait":
 		if len(positional) != 0 || *f.until == "" {
 			e.errf("usage: looptender wait --until host-session|network|time:RFC3339|limit-reset [--for DURATION] [--note TEXT] [-c looptender.yaml]")
@@ -604,6 +630,7 @@ type cliFlags struct {
 	reviewFile, succeededBy, until  *string
 	waitFor                         *time.Duration
 	withdraw                        *bool
+	acceptHold                      *bool
 	client                          *string
 	target                          *string
 	here                            *bool

@@ -1,10 +1,14 @@
 import { z } from "zod";
 import { recordSchema, targetSchema } from "./setup-contract.ts";
+import { appFormSchema } from "./app-form.ts";
 
 const id = z.string().min(1).max(200);
 export const transferInput = z.object({
   action: z.enum(["list", "preview", "apply", "inspect", "recover"]),
   threadId: id, recordId: id.optional(), ticket: id.optional(),
+  // The app form's cooperative marker (app-form.ts), sent with apply and
+  // recover. An agent can send it too; it is not proof of a person.
+  appForm: appFormSchema.optional(),
 });
 export const holdsSchema = z.object({
   enabled: z.boolean(), paused: z.boolean(), stop: z.boolean(), awaitingUser: z.boolean(), completed: z.boolean().default(false),
@@ -18,6 +22,9 @@ export const transferResult = z.object({
   ok: z.boolean(), message: z.string(), ticket: id.optional(),
   choices: z.array(z.object({ id, loop: z.string(), from: id, pending: z.boolean() })).max(32).optional(),
   summary: moveSummarySchema.optional(), canRecover: z.boolean().optional(), moved: z.boolean().optional(),
+  // With canRecover: single-use, five minutes, bound to this saved move. The
+  // app form's recover marker carries it (app-form.ts).
+  recoveryTicket: id.optional(),
 });
 export type TransferResult = z.infer<typeof transferResult>;
 // Private plugin recovery references; no prompts, control notes or CLI output.
@@ -29,4 +36,7 @@ export const transferHostInput = z.object({
   bin: z.string().min(1).max(4096), record: recordSchema, destination: targetSchema,
   operation: z.enum(["preview", "apply", "recover"]),
   recoveryId: z.string().regex(/^move_[0-9a-f]{32}$/).optional(),
+  // How the move was asked for, recorded by looptender (transfer --via):
+  // never as a person's. Absent means without the app form's marker.
+  via: z.literal("bb-plugin-form").optional(),
 });

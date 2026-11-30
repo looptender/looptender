@@ -3,7 +3,7 @@ import { taskTextSchema } from "./task-text.ts";
 import { publicationSchema } from "./registry-contract.ts";
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { targetSchema, recordSchema, planSchema, refusalSchema, failureSchema, continuationCandidateSchema } from "./setup-contract.ts";
+import { targetSchema, recordSchema, planSchema, refusalSchema, failureSchema, continuationCandidateSchema, decisionsChoiceSchema } from "./setup-contract.ts";
 import { transferHostInput } from "./transfer-contract.ts";
 import { attachHostInput, attachHostResult } from "./attach-contract.ts";
 import { boundsSchema } from "./new-thread-contract.ts";
@@ -15,10 +15,17 @@ export const hostContract = defineRpcContract({
   continuityAttemptStatus: { input: continuityRequestSchema, output: continuityAttemptStatusOutput },
   continuityCheck: { input: continuityHostInput, output: continuityHostOutput },
   attachment: { input: attachHostInput, output: attachHostResult },
-  transfer: { input: transferHostInput, output: z.object({ code: z.number().int(), data: z.unknown(), registration: publicationSchema.optional() }) },
+  transfer: { input: transferHostInput, output: z.object({ code: z.number().int(), data: z.unknown(), registration: publicationSchema.optional(), tooOld: z.literal(true).optional() }) },
   init: {
     input: z.object({ bin: text, target: targetSchema, name: text, task: taskTextSchema, dryRun: z.boolean(), withGoal: z.boolean().optional(), bounds: boundsSchema.optional(), followStandard: z.literal(true).optional(),
       succeeds: text.optional(),
+      // How a succession was asked for, recorded by looptender
+      // (init --succeeds-via): never as a person's. Absent means without
+      // the app form's marker.
+      succeedsVia: z.literal("bb-plugin-form").optional(),
+      // Leave loop.progress.idle_spacing out of the new configuration.
+      noIdleSpacing: z.literal(true).optional(),
+      decisionsRecord: decisionsChoiceSchema.optional(),
       repositories: z.array(text).min(1).max(32).optional(),
       // Provider and model labels from init's own offer, or none to decline.
       takeover: z.union([z.literal("none"), z.literal("detect"), z.object({ provider: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/), model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/) })]).optional() }),

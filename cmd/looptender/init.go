@@ -37,12 +37,21 @@ type initOptions struct {
 	name, project, directory, task, taskFile             string
 	displayName                                          string // --display-name: the line of work's name every list shows
 	succeeds                                             string // --succeeds: the configuration of the loop this one continues
-	deadline                                             string
-	agent, thread, provider, account, group, model       string
-	routes                                               string          // standard or own; "" is own
-	accountID                                            string          // --account: a catalog entry the person names for the first route
-	accountEntry                                         *accounts.Entry // the entry named or picked; nil for none
-	fallbacks                                            []initFallback
+	// The decisions record (init_decisions.go): --decisions-record names
+	// a file, --create-decisions-record creates it empty, and
+	// --no-decisions-record declines one inherited through --succeeds.
+	decisionsPath                                  string
+	createDecisions, noDecisions                   bool
+	decisions                                      *initDecisionsPlan
+	succeedsVia                                    string // --succeeds-via: the declaration was asked through the BB plugin (via.go)
+	acceptPredecessorHold                          bool   // --accept-predecessor-hold: a person continues it despite a succession hold
+	predecessorLocked                              bool   // the --succeeds loop's tick and control locks are held for the record
+	deadline                                       string
+	agent, thread, provider, account, group, model string
+	routes                                         string          // standard or own; "" is own
+	accountID                                      string          // --account: a catalog entry the person names for the first route
+	accountEntry                                   *accounts.Entry // the entry named or picked; nil for none
+	fallbacks                                      []initFallback
 	// newThread is the takeover fallback asked for (Provider "none" when
 	// declined); offer is a usable provider found when none was asked for.
 	newThread newThreadChoice
@@ -53,6 +62,8 @@ type initOptions struct {
 	stall, wake, backoff, interval               time.Duration
 	nudges, reprompts, probeCap                  int
 	nonInteractive, dryRun, withGoal, allowShare bool
+	noIdleSpacing                                bool            // --no-idle-spacing: leave progress.idle_spacing out
+	idleSpacing                                  initIdleSpacing // what the plan did about it
 
 	// progress.repositories: --repository as given, and the list chosen by
 	// chooseInitRepositories (init_repositories.go).
@@ -83,6 +94,11 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.StringVar(&o.name, "name", "", "loop name: lowercase letters, digits, hyphens")
 	fs.StringVar(&o.project, "project", "", "existing Git project with a commit (default: current directory)")
 	fs.StringVar(&o.succeeds, "succeeds", "", "the configuration of the loop this one continues: it is archived after this loop's first completed check, and this loop takes its display name")
+	fs.StringVar(&o.succeedsVia, "succeeds-via", "", "with --succeeds: "+viaFlagHelp)
+	fs.StringVar(&o.decisionsPath, "decisions-record", "", "the loop's decisions record: a private file outside any repository where the agent keeps the person's standing decisions; looptender only stats it, never opens it")
+	fs.BoolVar(&o.createDecisions, "create-decisions-record", false, "with --decisions-record, create that file empty (mode 0600); refused if it exists or is inside a Git worktree")
+	fs.BoolVar(&o.noDecisions, "no-decisions-record", false, "with --succeeds, do not carry over the earlier loop's decisions record")
+	fs.BoolVar(&o.acceptPredecessorHold, "accept-predecessor-hold", false, "with --succeeds: a person continues a held loop despite its succession hold, after reading why; only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker")
 	fs.StringVar(&o.displayName, "display-name", "", "the name every list shows for this line of work (default: the BB thread's title at the first check, else --name); never a provider or model")
 	fs.StringVar(&o.directory, "directory", "", "new private setup directory outside any checkout")
 	fs.StringVar(&o.memoryWork, "memory-work", "", "absolute WORK resource reference; setup does not read or create it")
@@ -126,6 +142,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.IntVar(&o.probeCap, "probe-daily-cap", 2, "scheduled probes per fallback per UTC day; exact/manual probes are additional")
 	fs.BoolVar(&o.nonInteractive, "non-interactive", false, "require missing inputs as flags; do not prompt")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "preview the resolved setup without writing files")
+	fs.BoolVar(&o.noIdleSpacing, "no-idle-spacing", false, "leave progress.idle_spacing out of the new configuration: an idle session is then woken at every eligible check (setup otherwise writes first 10m, max 50m)")
 	fs.BoolVar(&o.allowShare, "allow-second-loop", false, "set up this loop even though another enabled loop supervises the same session")
 	fs.BoolVar(&asJSON, "json", false, "print a versioned setup result; requires --non-interactive")
 	if err := fs.Parse(args); err != nil {
@@ -144,6 +161,20 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	}
 	visited := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	if _, ok := viaOrigin(o.succeedsVia); !ok || (visited["succeeds-via"] && (o.succeeds == "" || o.succeedsVia == "")) {
+		e.errf("init: --succeeds-via is %s or %s, and only with --succeeds", viaBBPluginForm, viaBBPlugin)
+		return exitUsage
+	}
+	if visited["succeeds-via"] {
+		if why := viaCallerProblem(""); why != "" {
+			e.errf("init: --succeeds-via refused: %s; nothing was created", why)
+			return exitFailed
+		}
+		if o.acceptPredecessorHold {
+			e.errf("init: %v; nothing was created", errViaOverride)
+			return exitFailed
+		}
+	}
 	if err := initMemoryAdmission(&o, visited, runtime.GOOS); err != nil {
 		e.errf("init: %v", err)
 		return exitUsage
@@ -180,6 +211,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		e.errf("init: %v", err)
 		return exitUsage
 	}
+	if err := planInitDecisions(e, &o, cfg); err != nil {
+		e.errf("init: %v", err)
+		return exitUsage
+	}
 	// Setting up a loop on a session another enabled loop supervises is
 	// refused here, in the preview too, rather than at the first start.
 	others := findOtherLoops(cfg)
@@ -190,6 +225,16 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		}
 		return exitFailed
 	}
+	// A new loop starts with fresh limits and counters and none of the
+	// earlier loop's holds: continuing one held for a refused, restricted or
+	// policy-blocked turn, or at a loop-wide limit, needs a person. Judged
+	// here, before anything is written, and in the preview too.
+	releasePredecessor, code, refused := initSuccessionGuard(e, o, cfg, asJSON)
+	if refused {
+		return code
+	}
+	defer releasePredecessor()
+	o.predecessorLocked = o.succeeds != "" && !o.dryRun
 	for _, w := range sharedLoopWarnings(cfg, others) {
 		e.errf("warning: %s", w)
 	}
@@ -213,6 +258,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 			// stdout carries the one JSON object.
 			if o.memory == nil {
 				initRecordNames(e, o, filepath.Join(o.directory, config.FileName), e.stderr)
+				initRecordDecisions(e, o, cfg.Loop.StateDir, e.stderr)
 			}
 		}
 		return printInitJSON(e, o, cfg, goal)
@@ -237,6 +283,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	}
 	printInitAccount(e.stdout, cfg.Loop.Agent)
 	fmt.Fprintf(e.stdout, "Limits: stall nudge spacing >= %s; stall %s; %d nudges; %d error re-prompts with %s backoff; check every %s\n", o.wake, o.stall, o.nudges, o.reprompts, o.backoff, o.interval)
+	fmt.Fprintln(e.stdout, o.idleSpacing.Text)
 	if o.noProgressTimeout > 0 {
 		fmt.Fprintf(e.stdout, "No-progress timeout: %s without verified Git changes (includes downtime; resume does not reset)\n", o.noProgressTimeout)
 	}
@@ -275,6 +322,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		fmt.Fprintln(e.stdout, "This invocation does not enable or start supervision. Existing provider permissions are inherited; account identity and access have not been verified.")
 	}
 	printInitMemory(e.stdout, o)
+	if o.succeeds != "" {
+		fmt.Fprintln(e.stdout, successionFreshText)
+	}
+	printInitDecisions(e.stdout, o)
 	if o.dryRun {
 		fmt.Fprintln(e.stdout, "Dry run: no files written.")
 		return exitOK
@@ -290,6 +341,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	cfgPath := filepath.Join(o.directory, config.FileName)
 	if o.memory == nil {
 		initRecordNames(e, o, cfgPath, e.stdout)
+		initRecordDecisions(e, o, cfg.Loop.StateDir, e.stdout)
 	}
 	if goal != nil {
 		printGoal(e, goal.Summary(), false)
@@ -761,8 +813,13 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	}
 	// Keep the output small and explicit, especially failover_on: [] (the
 	// config struct's omitempty would otherwise restore the default on reload).
+	// New setups space idle wakes that change nothing, unless declined. An
+	// existing configuration is never touched, and one without the key
+	// behaves as before.
+	var spacing *config.IdleSpacing
+	spacing, o.idleSpacing = setupIdleSpacing(o.noIdleSpacing, false)
 	loop := map[string]any{"name": o.name, "state_dir": filepath.Join(o.directory, "state"), "adapter": primary.Adapter, "provider": primary.Provider, "group": primary.Group, "prompt_file": "prompt.md",
-		"progress": config.Progress{Repositories: repositoryPaths(o.repositories), StallAfter: config.Duration{Duration: o.stall}, MinWakeInterval: config.Duration{Duration: o.wake}, MaxNudges: o.nudges},
+		"progress": config.Progress{Repositories: repositoryPaths(o.repositories), StallAfter: config.Duration{Duration: o.stall}, MinWakeInterval: config.Duration{Duration: o.wake}, MaxNudges: o.nudges, IdleSpacing: spacing},
 		"errors":   map[string]any{"max_reprompts": o.reprompts, "backoff": o.backoff.String(), "failover_on": []string{}}, "daemon": config.Daemon{Interval: config.Duration{Duration: o.interval}}}
 	if primary.Account != "" {
 		loop["account"] = primary.Account
@@ -811,6 +868,9 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	b, err := yaml.Marshal(map[string]any{"version": 1, "loop": loop})
 	if err != nil {
 		return fail(err)
+	}
+	if spacing != nil {
+		b = append([]byte(setupIdleSpacingComment), b...)
 	}
 	cfg, err := config.Parse(b)
 	if err != nil {
@@ -1215,10 +1275,11 @@ func initRecordNames(e env, o initOptions, cfgPath string, tell io.Writer) {
 		case perr != nil || serr != nil:
 			e.errf("init: warning: the succession was not recorded: a configuration could not be loaded; record it with looptender archive -c OLD --succeeded-by %s", commandQuote(cfgPath))
 		default:
-			if _, err := declareSuccession(pred, succ, "declared", time.Now()); err != nil {
+			if _, err := declareSuccession(pred, succ, "declared", time.Now(), successionOpts{accept: o.acceptPredecessorHold, locked: o.predecessorLocked, via: o.succeedsVia}); err != nil {
 				e.errf("init: warning: the succession was not recorded: %v", err)
 			} else {
 				fmt.Fprintf(tell, "This loop continues loop %s and is shown by its name; %s is archived after this loop's first completed check.\n", pred.Loop.Name, pred.Loop.Name)
+				printDecisionsNotice(e, pred, "a successor loop was declared")
 			}
 		}
 	}

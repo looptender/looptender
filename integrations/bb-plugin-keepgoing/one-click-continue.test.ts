@@ -21,7 +21,7 @@ function world(controlState: string, opts: { child?: boolean; missingAtCreate?: 
   f.d.threadLinks = async () => ({ parentThreadId: opts.child ? "thr_parent_example" : null, sourceThreadId: null });
   if (opts.guardHold) {
     const baseInit = f.d.init;
-    f.d.init = async (...args: Parameters<typeof baseInit>) => (args[9] ? { refused: { code: "predecessor_held", otherLoop: "example-coordinator", successionHold: opts.guardHold } as never } : baseInit(...args));
+    f.d.init = async (...args: Parameters<typeof baseInit>) => (args[6]?.succeeds ? { refused: { code: "predecessor_held", otherLoop: "example-coordinator", successionHold: opts.guardHold } as never } : baseInit(...args));
   }
   const baseCommand = f.d.command;
   f.d.command = async (bin: string, record: SetupRecord, op: "status" | "doctor" | "start", json?: true) => {
@@ -29,8 +29,9 @@ function world(controlState: string, opts: { child?: boolean; missingAtCreate?: 
     if (op === "start" && opts.startFails) return { code: 1, data: null };
     return baseCommand(bin, record, op, json);
   };
-  const preview = () => f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: PRED });
-  const create = (ticket?: string) => { creating = true; return f.controller.call({ action: "create", threadId: "thr_example", ticket, task: "Fictional private task", succeeds: PRED }); };
+  // The app form's marker (app-form.ts), as the Continue form sends it.
+  const preview = () => f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: PRED, appForm: { form: "continue" } });
+  const create = (ticket?: string) => { creating = true; return f.controller.call({ action: "create", threadId: "thr_example", ticket, task: "Fictional private task", succeeds: PRED, appForm: { form: "continue", ...(ticket ? { ticket } : {}) } }); };
   return { f, commands, preview, create, candidate };
 }
 
@@ -112,11 +113,11 @@ test("continuing is refused on a child lane, and repositories are bound to the p
   const w = world("awaiting user");
   const seen: (string[] | undefined)[] = [];
   const baseInit = w.f.d.init;
-  w.f.d.init = async (...args: Parameters<typeof baseInit>) => { seen.push(args[10]); return baseInit(...args); };
-  const p = await w.f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: PRED, repositories: ["/projects/example", "/projects/old-example"] });
+  w.f.d.init = async (...args: Parameters<typeof baseInit>) => { seen.push(args[6]?.repositories); return baseInit(...args); };
+  const p = await w.f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: PRED, repositories: ["/projects/example", "/projects/old-example"], appForm: { form: "continue" } });
   assert.equal(p.ok, true, p.message);
   assert.deepEqual(seen.at(-1), ["/projects/example", "/projects/old-example"]);
-  const changed = await w.f.controller.call({ action: "create", threadId: "thr_example", ticket: p.ticket, task: "Fictional private task", succeeds: PRED, repositories: ["/projects/example"] });
+  const changed = await w.f.controller.call({ action: "create", threadId: "thr_example", ticket: p.ticket, task: "Fictional private task", succeeds: PRED, repositories: ["/projects/example"], appForm: { form: "continue", ticket: p.ticket! } });
   assert.equal(changed.ok, false, "a different list than previewed is refused");
   const without = await w.f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", repositories: ["/projects/example"] });
   assert.equal(without.ok, false); assert.match(without.message, /only when continuing/);

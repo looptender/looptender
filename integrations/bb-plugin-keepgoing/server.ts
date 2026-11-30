@@ -546,7 +546,7 @@ export default async function plugin(bb: BbPluginApi) {
       const result = await allLoops(threadId);
       if (result.loops.length || result.errors.length) throw new Error("Existing or unverified supervision");
     },
-    init: (bin, target, name, task, dryRun, withGoal, bounds, followStandard, takeover, succeeds, repositories) => host.call("init", { bin, target, name, task, dryRun, withGoal, ...(bounds ? { bounds } : {}), ...(followStandard ? { followStandard: true as const } : {}), ...(takeover ? { takeover } : {}), ...(succeeds ? { succeeds } : {}), ...(repositories?.length ? { repositories } : {}) }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) }),
+    init: (bin, target, name, task, dryRun, withGoal, o = {}) => host.call("init", { bin, target, name, task, dryRun, withGoal, ...(o.bounds ? { bounds: o.bounds } : {}), ...(o.followStandard ? { followStandard: true as const } : {}), ...(o.takeover ? { takeover: o.takeover } : {}), ...(o.succeeds ? { succeeds: o.succeeds } : {}), ...(o.noIdleSpacing ? { noIdleSpacing: true as const } : {}), ...(o.decisionsRecord ? { decisionsRecord: o.decisionsRecord } : {}), ...(o.succeeds && o.succeedsVia ? { succeedsVia: o.succeedsVia } : {}), ...(o.repositories?.length ? { repositories: o.repositories } : {}) }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) }),
     standardRoutes: async (bin, target) => (await host.call("standardRoutes", { bin, target }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) })).available,
     command: hostCommand,
     // Only thread metadata, never content: a thread BB reports as pending has
@@ -642,7 +642,7 @@ export default async function plugin(bb: BbPluginApi) {
       if (result.errors.length || result.loops.some(l => l.managedId !== record.id)) throw new Error("Existing or unverified supervision");
     },
     command: hostCommand,
-    transfer: (intent, operation, recoveryId) => host.call("transfer", { bin: intent.bin, record: intent.record, destination: intent.destination, operation, ...(recoveryId ? { recoveryId } : {}) }, { hostId: intent.record.hostId, signal: AbortSignal.timeout(30_000) }),
+    transfer: (intent, operation, recoveryId, via) => host.call("transfer", { bin: intent.bin, record: intent.record, destination: intent.destination, operation, ...(recoveryId ? { recoveryId } : {}), ...(via && operation !== "preview" ? { via } : {}) }, { hostId: intent.record.hostId, signal: AbortSignal.timeout(30_000) }),
     changed: () => bb.realtime.publish(CHANGED, { at: Date.now() }),
   });
   // Browser setup requests never carry loop-wide limits; the New thread flow

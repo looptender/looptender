@@ -186,6 +186,9 @@ func successorCommand(e env, args []string) int {
 		if json.NewEncoder(e.stdout).Encode(v) != nil {
 			return exitFailed
 		}
+		if outcome == successorDeclared || outcome == successorReplaced {
+			printDecisionsNotice(e, cfg, "a successor thread was declared")
+		}
 		return exitOK
 	}
 	switch outcome {
@@ -199,6 +202,9 @@ func successorCommand(e env, args []string) int {
 		fmt.Fprintf(e.stdout, "Loop %s declares %s as its successor thread, where its work continues.\n", cfg.Loop.Name, *thread)
 	}
 	fmt.Fprintln(e.stdout, "This is a declaration only: nothing was moved, resumed, archived or created, and the loop's holds are unchanged.")
+	if outcome == successorDeclared || outcome == successorReplaced {
+		printDecisionsNotice(e, cfg, "a successor thread was declared")
+	}
 	return exitOK
 }
 

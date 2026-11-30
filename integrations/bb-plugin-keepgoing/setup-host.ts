@@ -8,7 +8,7 @@ import { z } from "zod";
 import { refusesFlag, withClientFlag } from "./client-flag.ts";
 import { execProgram } from "./executable.ts";
 import { goalSummarySchema } from "./status-details.ts";
-import { planSchema, refusedReportSchema, continuationCandidateSchema, type ContinuationCandidate, type Refusal, type SetupFailure, type SetupTarget, type SetupRecord } from "./setup-contract.ts";
+import { planSchema, refusedReportSchema, continuationCandidateSchema, type ContinuationCandidate, type Refusal, type SetupFailure, type SetupTarget, type SetupRecord, type DecisionsChoice } from "./setup-contract.ts";
 import { durationMs, type Bounds } from "./new-thread-contract.ts";
 
 // code is the real exit code (1 when there is none); emptyStdout and
@@ -91,6 +91,10 @@ const cliPlan = z.object({
   fallbacks: z.array(z.unknown()).length(0),
   limits: planSchema.shape.limits.extend({ failoverOn: z.array(z.unknown()).length(0) }),
   newThreadOffer: z.object({ provider: z.string().min(1).max(64), model: z.string().min(1).max(256) }).optional(),
+  // What init did about idle spacing. Its sentence (`text`) is for a
+  // terminal and is not read.
+  idleSpacing: planSchema.shape.idleSpacing,
+  decisionsRecord: planSchema.shape.decisionsRecord,
   repositories: planSchema.shape.repositories,
 });
 // A setup with a takeover: one new-thread fallback, handoff on a rate limit.
@@ -147,15 +151,21 @@ export async function standardRoutesOnHost(input: { bin: string; target: SetupTa
     return { available: false };
   }
 }
-export async function setupOnHost(input: { bin: string; target: SetupTarget; name: string; task: string; dryRun: boolean; withGoal?: boolean; bounds?: Bounds; followStandard?: true; takeover?: TakeoverChoice; succeeds?: string; repositories?: string[] }, signal?: AbortSignal, run: Execute = execute): Promise<{ plan: z.infer<typeof planSchema>; registration?: Publication; warnings?: string[] } | { refused: Refusal } | { noRoutes: true } | { failed: SetupFailure }> {
-  const { bin, target, name, task, dryRun, withGoal = false, bounds, followStandard, takeover, succeeds, repositories } = input;
+export async function setupOnHost(input: { bin: string; target: SetupTarget; name: string; task: string; dryRun: boolean; withGoal?: boolean; bounds?: Bounds; followStandard?: true; takeover?: TakeoverChoice; succeeds?: string; noIdleSpacing?: true; decisionsRecord?: DecisionsChoice; succeedsVia?: "bb-plugin-form"; repositories?: string[] }, signal?: AbortSignal, run: Execute = execute): Promise<{ plan: z.infer<typeof planSchema>; registration?: Publication; warnings?: string[] } | { refused: Refusal } | { noRoutes: true } | { failed: SetupFailure }> {
+  const { bin, target, name, task, dryRun, withGoal = false, bounds, followStandard, takeover, succeeds, noIdleSpacing, decisionsRecord, succeedsVia, repositories } = input;
   const taskProblem = taskTextProblem(task);
   if (taskProblem) throw new Error(taskProblem);
   const project = await realpath(target.project);
   const args = ["init", "--non-interactive", "--json", "--name", name, "--agent", "bb", "--thread", target.threadId, "--provider", target.provider, "--project", project, "--task-file", "-"];
   if (withGoal) args.push("--with-goal");
-  if (succeeds) args.push("--succeeds", succeeds);
+  // A succession declared here is recorded as asked through the BB plugin,
+  // never as a person's: the plugin cannot tell who called it (app-form.ts).
+  if (succeeds) args.push("--succeeds", succeeds, "--succeeds-via", succeedsVia ?? "bb-plugin");
   for (const r of repositories ?? []) args.push("--repository", r);
+  // Only the person's choice: decline the carried-over record, name a file
+  // at the path they typed, or have setup create it there empty.
+  if (decisionsRecord === "decline") args.push("--no-decisions-record");
+  else if (decisionsRecord) args.push("--decisions-record", decisionsRecord.path, ...(decisionsRecord.create ? ["--create-decisions-record"] : []));
   // Loop-wide bounds are fixed values from a closed list, never free text.
   if (bounds) args.push("--max-sends", String(bounds.maxSends), "--no-progress-timeout", bounds.noProgressTimeout);
   if (followStandard) args.push("--routes", "standard");
@@ -163,11 +173,14 @@ export async function setupOnHost(input: { bin: string; target: SetupTarget; nam
   if (takeover === "none") args.push("--new-thread-provider", "none");
   else if (takeover === "detect") args.push("--detect-takeover");
   else if (takeover) args.push("--new-thread-provider", takeover.provider, "--new-thread-model", takeover.model);
+  if (noIdleSpacing) args.push("--no-idle-spacing");
   if (dryRun) args.push("--dry-run");
   // When continuing a predecessor (--succeeds), run `init` without
   // BB_THREAD_ID: the BB plugin acts outside any thread, and `init --succeeds`
-  // checks BB_THREAD_ID against the predecessor's owner.
+  // checks BB_THREAD_ID against the predecessor's owner. BB gives no calling
+  // thread to pass instead; --succeeds-via records that the plugin asked.
   const initThread = succeeds ? "" : target.threadId;
+  let lastArgs = args;
   let result = await run(bin, args, task, initThread, signal);
   // A CLI too old to know --detect-takeover or --new-thread-provider refuses
   // it as a usage error with nothing printed: asked again without it, it
@@ -179,8 +192,19 @@ export async function setupOnHost(input: { bin: string; target: SetupTarget; nam
           const i = args.indexOf("--new-thread-provider");
           return i >= 0 ? [...args.slice(0, i), ...args.slice(i + 2)] : args;
         })();
+    lastArgs = fallbackArgs;
     result = await run(bin, fallbackArgs, task, initThread, signal);
   }
+  // A CLI too old to know --no-idle-spacing refuses it the same way. Such a
+  // CLI writes no idle spacing at all, which is what was asked: asked again
+  // without the flag, its plan carries no idleSpacing and none is written.
+  if (noIdleSpacing && refusesFlag({ code: result.code, emptyStdout: result.emptyStdout ?? false, timedOut: result.timedOut ?? false })) {
+    result = await run(bin, lastArgs.filter(a => a !== "--no-idle-spacing"), task, initThread, signal);
+  }
+  // A CLI too old to know --succeeds-via refuses it the same way. Never
+  // asked again without it: that would record the succession as a
+  // person's. Said plainly instead (app-form.ts).
+  if (succeeds && refusesFlag({ code: result.code, emptyStdout: result.emptyStdout ?? false, timedOut: result.timedOut ?? false })) return { failed: { kind: "too_old" } };
   // keepgoing's own refusal, when it reports one in a structured form. Only
   // the code and the other loop's name cross back; never its stderr.
   const refused = result.code !== 0 ? refusedReportSchema.safeParse(result.data) : undefined;
@@ -207,6 +231,14 @@ export async function setupOnHost(input: { bin: string; target: SetupTarget; nam
     const goal = z.object({ promptContext: z.literal(true), titleSource: z.literal("loop_name"), specificationSource: z.literal("task_snapshot"), record: goalSummarySchema.optional() }).safeParse(p.goal);
     if (!goal.success || p.taskPath !== join(dirname(p.configPath), "task.md") || (dryRun ? goal.data.record !== undefined : goal.data.record?.revision !== 1)) throw new Error("Goal setup could not be verified. A disabled setup may exist; inspect the destination before retrying.");
   } else if (p.goal !== undefined) throw new Error("Setup unexpectedly included a goal. No supervisor was started.");
+  // Turned off, it must not come back written. (Left on, a CLI may still
+  // leave it out, with its reason, or predate it: the plan then says so.)
+  if (noIdleSpacing && p.idleSpacing?.written) throw new Error("Setup reported idle spacing that was turned off. No supervisor was started.");
+  // A record is reported exactly as asked for, or carried over from the loop
+  // this one continues; anything else is not believed.
+  const dr = p.decisionsRecord;
+  const asked = typeof decisionsRecord === "object" ? decisionsRecord : undefined;
+  if (asked ? dr?.source !== (asked.create ? "created" : "named") || dr.path !== asked.path : dr !== undefined && (decisionsRecord === "decline" || !(succeeds && dr.source === "inherited"))) throw new Error("Setup did not report the decisions record that was asked for. Nothing was started.");
   const { startJson, fallbacks, routes: _routes, newThreadOffer, ...plan } = p as typeof p & { routes?: string; newThreadOffer?: { provider: string; model: string } };
   const nt = taking?.success ? taking.data.fallbacks[0].newThread : undefined;
   const takeoverFields = { ...(nt ? { takeover: { provider: nt.provider, model: nt.model, permission: nt.permission, text: nt.text } } : {}), ...(newThreadOffer ? { takeoverOffer: newThreadOffer } : {}) };

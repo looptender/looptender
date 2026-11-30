@@ -3,6 +3,7 @@ import { publicationSchema } from "./registry-contract.ts";
 import { z } from "zod";
 import { goalSummarySchema, goalStateSchema } from "./status-details.ts";
 import { predecessorSchema } from "./predecessor.ts";
+import { appFormSchema, tooOldToContinue } from "./app-form.ts";
 
 const text = z.string().min(1).max(4096);
 export const targetSchema = z.object({
@@ -43,6 +44,20 @@ export const continuationCandidateSchema = z.object({
 });
 export type ContinuationCandidate = z.infer<typeof continuationCandidateSchema>;
 
+/**
+ * A decisions record path the person types: absolute, at most 1024 bytes,
+ * printable characters and spaces only, like the CLI's own check. The CLI
+ * checks again and refuses links, worktrees and loop directories.
+ */
+export const decisionsRecordPathSchema = z.string().min(2).max(1024).regex(/^(\/|[A-Za-z]:[\\/])[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]*$/u, "an absolute path of printable characters");
+/**
+ * The person's choice about the decisions record: a file to name (create:
+ * false) or to create empty (create: true), or "decline" to not carry over
+ * the earlier loop's record when continuing one. Left out, setup carries
+ * the earlier record over when continuing, and names none otherwise.
+ */
+export const decisionsChoiceSchema = z.union([z.literal("decline"), z.object({ path: decisionsRecordPathSchema, create: z.boolean() })]);
+export type DecisionsChoice = z.infer<typeof decisionsChoiceSchema>;
 export const planSchema = z.object({
   withGoal: z.literal(true).optional(),
   loop: text, project: text, configPath: text, stateDir: text,
@@ -75,6 +90,13 @@ export const planSchema = z.object({
   // A provider looptender found usable for a takeover, so the person can
   // turn it on or off. Provider and model labels only.
   takeoverOffer: z.object({ provider: z.string().max(64), model: z.string().max(256) }).optional(),
+  // What setup does about loop.progress.idle_spacing, from the CLI's own
+  // report: the waits it writes, or the fixed reason it leaves the key out.
+  // Absent from a CLI that predates it, which writes no idle spacing.
+  idleSpacing: z.object({ written: z.boolean(), first: z.string().max(32).optional(), max: z.string().max(32).optional(), reason: z.string().max(64).optional() }).optional(),
+  // The loop's decisions record, as init reports it: created empty when the
+  // person asked, or carried over from the loop this one continues.
+  decisionsRecord: z.object({ path: text, source: z.enum(["created", "named", "inherited"]), from: z.string().max(200).optional() }).optional(),
 });
 export type SetupPlan = z.infer<typeof planSchema>;
 /**
@@ -117,6 +139,14 @@ export const setupInput = z.object({
   // The takeover by a new conversation on another provider, when one is
   // usable: on unless turned off.
   takeover: z.enum(["on", "off"]).optional(),
+  // The app form's cooperative marker (app-form.ts), sent with `succeeds`.
+  // An agent can send it too; it is not proof of a person.
+  appForm: appFormSchema.optional(),
+  // Idle spacing in the new configuration: on unless turned off.
+  idleSpacing: z.enum(["on", "off"]).optional(),
+  // The decisions record choice (decisionsChoiceSchema). Off unless the
+  // person chooses.
+  decisionsRecord: decisionsChoiceSchema.optional(),
 });
 /**
  * A refusal keepgoing reports in a structured form. The plugin shows a fixed
@@ -124,16 +154,70 @@ export const setupInput = z.object({
  * no path, no account, no text from the CLI. The name must be a loop name.
  * A refusal is never overridden from the plugin.
  */
-export const refusalSchema = z.object({
-  code: z.literal("second_loop_on_session"),
-  otherLoop: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
-  held: z.enum(["paused", "stopped", "completed", "awaiting a person"]).optional(),
-  archived: z.boolean().optional(),
-});
+const loopName = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
+/**
+ * Why `init --succeeds` will not continue a loop without a person: the
+ * earlier loop is held for a refused, restricted or policy-blocked turn, or
+ * at a loop-wide limit. A new loop would start with fresh limits and none of
+ * its holds. The override is a person's, from an ordinary terminal; the
+ * plugin cannot tell a person from an agent, so it never offers it.
+ */
+export const successionHolds = ["unavailable", "restricted", "refused", "refusal_unrecovered", "unknown_outcome", "error", "deadline", "send_limit", "no_progress",
+  // Holds the earlier loop's own thread could not clear (the hold-clearer rule).
+  "pending_transfer", "stopped", "paused", "completed", "waiting", "awaiting_person", "hold_origin_unknown"] as const;
+type SuccessionHoldCode = (typeof successionHolds)[number];
+const isKnownHold = (code: string): code is SuccessionHoldCode => (successionHolds as readonly string[]).includes(code);
+export const refusalSchema = z.discriminatedUnion("code", [
+  z.object({
+    code: z.literal("second_loop_on_session"),
+    otherLoop: loopName,
+    held: z.enum(["paused", "stopped", "completed", "awaiting a person"]).optional(),
+    archived: z.boolean().optional(),
+  }),
+  z.object({
+    code: z.literal("predecessor_held"),
+    otherLoop: loopName,
+    // A code from a newer looptender is kept and shown as an unknown hold,
+    // so the refusal still reads as one rather than as a failed setup.
+    successionHold: z.string().regex(/^[a-z][a-z_]{0,39}$/),
+  }),
+]);
 export type Refusal = z.infer<typeof refusalSchema>;
+const successionHoldText: Record<SuccessionHoldCode, string> = {
+  pending_transfer: "a transfer of it is pending, and its outcome is not settled",
+  stopped: "a stop is requested on it, which only a person's resume clears",
+  paused: "it is paused, which only a person's resume clears",
+  completed: "it is marked complete, which only a person's resume reopens",
+  waiting: "it is waiting for a condition the supervisor checks, which its own thread cannot take back",
+  awaiting_person: "it is waiting for a person: an await-user its own thread did not set, or one it set on top of another hold",
+  hold_origin_unknown: "it is waiting for a person, and its history cannot confirm that its own thread set that hold",
+  unavailable: "its records could not be read, so a refused or restricted turn or a reached limit cannot be ruled out",
+  restricted: "it is held because the provider denied permission for the request or the account (a restricted turn)",
+  refused: "it is held with a question after a long streak of turns the model or provider declined",
+  refusal_unrecovered: "its latest turn was declined by the model or provider and no turn has finished since without a refusal",
+  unknown_outcome: "a conversation it was creating, or a brief it was sending, has an outcome that is not recorded, so another thread may already be working on the task",
+  error: "its last observed state is an error (an auth error, an error that outlasted its re-prompts, or one of an unknown class)",
+  deadline: "its deadline has passed",
+  send_limit: "its send limit is spent",
+  no_progress: "its no-progress timeout passed without Git progress",
+};
+/** What the preview of a continuing setup says is not carried over. */
+export const successionFreshLine = "Starts with its own limits and counters: send count, no-progress clock, re-prompts, nudges and refusals start at zero, and the deadline is this setup's. The earlier loop's holds and question stay on it and are not carried; a deadline or send limit reached there is not inherited.";
 /** What `keepgoing init --json` and `start` print on stdout when they refuse. */
 export const refusedReportSchema = z.object({ schemaVersion: z.literal(1), outcome: z.literal("refused"), refusal: refusalSchema });
 export function refusalMessage(r: Refusal, command: "init" | "start"): string {
+  if (r.code === "predecessor_held") {
+    const hold = r.successionHold;
+    const why = isKnownHold(hold) ? successionHoldText[hold] : `it is held for a reason this version of the plugin does not describe (${hold})`;
+    const remedy = !isKnownHold(hold)
+      ? `Look at loop ${r.otherLoop} with looptender status, and resolve its hold there.`
+      : hold === "paused" || hold === "stopped" || hold === "completed" || hold === "waiting" || hold === "awaiting_person" || hold === "hold_origin_unknown"
+        ? `A coordinator that hands its work on holds its own loop with await-user from its own thread, not with pause; a person reviews loop ${r.otherLoop} and resumes it, after which its coordinator can do that.`
+        : hold === "pending_transfer"
+          ? `Settle the transfer of loop ${r.otherLoop} first.`
+          : `Resolve it on loop ${r.otherLoop}: a person reviews why and resumes it from the looptender panel or a terminal outside BB.`;
+    return `looptender refused to ${command === "init" ? "set up" : "start"} this loop: it ${command === "init" ? "would continue" : "continues"} the work of loop ${r.otherLoop}, and ${why}. A new loop would start with fresh limits and counters and none of its holds. ${command === "init" ? "Nothing was created." : "Nothing was started."} ${remedy} Only a person may continue it in a new loop anyway, from an ordinary terminal outside BB with init --succeeds and --accept-predecessor-hold; it is not offered here.`;
+  }
   const state = r.held ? `registered and enabled, held: ${r.held}` : "registered and enabled; current activity is unverified";
   return `looptender refused to ${command === "init" ? "set up" : "start"} this loop: loop ${r.otherLoop} is ${state}${r.archived ? "; archived" : ""} for this thread's session. ${command === "init" ? "Nothing was created." : "Nothing was started."} ${r.archived ? "A person must unarchive it before reuse; unarchive resumes nothing. " : ""}To reuse it, a person must review its task, routes, limits and holds, then explicitly resume from the looptender panel or a terminal outside BB; resume clears other holds too. For a fresh attachment, disable ${r.otherLoop} first, then preview and attach the new loop. Pause or archive alone does not release this registration guard.`;
 }
@@ -144,7 +228,8 @@ export function refusalMessage(r: Refusal, command: "init" | "start"): string {
  * these fields cross back from the host, never the command's other output.
  */
 export const failureSchema = z.object({
-  kind: z.enum(["timeout", "exit", "output", "exists", "written"]),
+  // too_old: the CLI refused --succeeds-via as an unknown argument (app-form.ts).
+  kind: z.enum(["timeout", "exit", "output", "exists", "written", "too_old"]),
   seconds: z.number().int().positive().max(3600).optional(),
   code: z.number().int().min(0).max(255).optional(),
   line: z.string().max(240).optional(),
@@ -158,6 +243,7 @@ export type SetupFailure = z.infer<typeof failureSchema>;
  */
 export function failureMessage(f: SetupFailure, creating: boolean, name?: string): string {
   const what = creating ? "Creating the setup" : "The preview";
+  if (f.kind === "too_old") return tooOldToContinue;
   switch (f.kind) {
     case "timeout":
       return creating

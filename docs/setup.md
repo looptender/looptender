@@ -86,6 +86,8 @@ Review the printed `doctor` command, then explicitly start. Goal creation never 
 
 Use [goal revise](goals.md#revise-explicitly) to change the title or references with the expected ID/revision. Editing the original task file does not update the snapshot. Editing a referenced file does not increment the goal revision or track its contents; preserve new specifications in separate files and revise their references when history matters. Goal metadata does not bind completion to a revision or prove useful progress. The rebuilt BB setup flow now uses this contract; its live deployment, the timed first-loop walkthrough and revision-bound results remain unfinished.
 
+A coordinator's setup can also name a [decisions record](decisions-record.md): a private file outside every repository, where the agent keeps the person's standing decisions. Name an existing file with `init --decisions-record FILE`, have setup create it empty with `--create-decisions-record`, or name it later with `looptender decisions set -c CONFIG --path FILE`. With `--succeeds`, the earlier loop's record is carried over unless you replace or decline it. With `prompt_goal`, every full wake then points at it.
+
 Goal task input is bounded to 1 MiB of UTF-8 text; file input must be a regular file. Offline fixtures cover the released BB/Claude Code/Codex setup paths and the v0.2.0 Cursor path, preview/create consistency, source-copy behavior, fresh composition after goal revision, preserved holds, private output and cleanup. No live provider or installed loop was changed.
 
 ## Scripted setup
@@ -105,6 +107,16 @@ looptender init --non-interactive \
 Add `--dry-run` to preview without writing files. `looptender init --help` lists all flags. Input ending or cancellation while answering the wizard writes no setup. Existing setups are never overwritten; edit their private configuration or choose a new name/directory.
 
 In v0.1.3 or newer, optional `--no-progress-timeout 2h` holds after two hours without verified Git metadata changes. The baseline survives turns, restart and resume. Downtime counts through v0.1.5; v0.2.0 does not count time in which no check ran or the network was down. Choose it only when Git activity is a suitable progress signal. See [no-progress timeout](operations.md#no-progress-timeout).
+
+**Idle spacing in a new setup (unreleased).** `init` writes `progress.idle_spacing: {first: 10m, max: 50m}` into the configuration of a new loop, for every target it wakes: an idle session whose last wake changed nothing looptender can see is then woken after 10, 20 and 40 minutes and every 50 minutes after that, instead of at every check. See [spacing idle wakes that changed nothing](configuration.md#spacing-idle-wakes-that-changed-nothing). The plan says so before anything is written, in `--dry-run` too, and the written file carries a comment beside it. Three things to know:
+
+- The 50-minute cap is setup's choice, not the key's default: `idle_spacing: {}` still means `first: 10m`, `max: 2h`. The cap is kept under an assumed one-hour prompt-cache lifetime, so a spaced wake starts its turn while the provider probably still holds the conversation's cache. That lifetime is an assumption and the saving is unmeasured.
+- `--no-idle-spacing` leaves the key out; the loop is then woken at every eligible check, as every loop was before. Removing the key from the file later does the same. `hold_after` is never written by setup.
+- It is left out, with the reason stated, where it could do nothing: an observed session (`--agent sessionpipe`), which looptender never wakes.
+
+The key itself shipped in v0.3.0. A supervisor from v0.3.0 or later loads a file written this way; a build from before v0.3.0 refuses a configuration that has the key, so do not run a loop set up by this build under an older binary (remove the key first, or set up with `--no-idle-spacing`).
+
+Only new setups get it. `init` never overwrites an existing setup, no command adds the key to an existing configuration, and a configuration without the key behaves exactly as before.
 
 In v0.1.3 or newer, optional `--max-sends 20` caps automatic send attempts with a persistent counter; failed attempts count and resume does not reset it. Zero or omission leaves accounting disabled. See [send allowance](operations.md#total-send-allowance).
 
@@ -163,6 +175,7 @@ Schema version 1 has these fields:
 | `taskPath`, `goal` | Additive fields in v0.1.5, present only with `--with-goal`. `taskPath` identifies the private snapshot; `goal` describes `promptContext: true`, `titleSource: "loop_name"`, `specificationSource: "task_snapshot"`, and, after creation only, `record` with generated ID/revision/state. Preview has no saved record. Private task text and goal references are omitted. |
 | `taskBinding` | `snapshot`: task input is imported once into `promptPath` (or `taskPath` for goal setup in v0.1.5); the original input is not tracked. Added in v0.1.4; absent in older results means this metadata is unavailable. |
 | `taskSource` | `inline`, `file`, or `stdin`; never the task text or source filename. |
+| `idleSpacing` | Unreleased. What setup did about `progress.idle_spacing`: `written` (`true` with `first` and `max`, the waits written, for example `10m0s` and `50m0s`), or `false` with `reason`, `declined` (`--no-idle-spacing`) or `observed_session`. `text` is the sentence the terminal prints. Absent from a build that predates it, which writes no idle spacing. Also in the sessionpipe setup result. |
 | `primary` | An `agent` reference (adapter, provider, group, and applicable thread/workdir/model fields) and `account` selection (`inherited` or `explicit_directory`). BB inherits the existing thread's login/model. |
 | `fallbacks` | Ordered array of `{id, target}`, each target with the same shape as `primary`; empty array for a single agent. |
 | `limits` | `wakeEvery`, `stallAfter`, `interval`, `backoff` as Go duration strings; `maxNudges`, `maxReprompts`, and `failoverOn` (empty or rate-limit-only); optional `deadline`, `maxSends` and `noProgressTimeout` (v0.1.3+). |
@@ -235,6 +248,10 @@ looptender telegram disconnect
 
 Pairing writes the bot token to a private `0600` `token.env` file and locks `pairing.json` strictly to the paired `allowed_user_id` and `allowed_chat_id` via a one-time `?start=pair_<nonce>` deep link. Default `alerts` mode sends redacted event summaries only (`loop.report.format: telegram`); `--mode chat` requires explicit `--accept-non-e2e` because Telegram Bot API traffic is not end-to-end encrypted. Current coverage uses offline HTTP stand-ins and terminal QR decoding only; phone scanning, delivery/poller diagnostics, background service wiring, `TG5` and live Telegram verification remain open. Add `--qr` to setup for a local terminal QR of the same link; the plain link is always printed. QR needs ANSI black/white colors and Unicode half-block characters without wrapping. Encoding failure or an unsuitable terminal leaves the text link as the fallback. `doctor --telegram --offline` supplies local pairing/token-file-presence diagnostics only. See [Telegram remote channel](telegram.md).
 
+
+### Continuing an existing loop (unreleased)
+
+`init --succeeds OLD_CONFIG` sets up a new loop that continues OLD, after OLD's coordinator declared the new thread as its successor and held OLD with `await-user` from its own thread (not `pause`, which is refused), and the BB plugin's **Continue existing** and **Continue <loop> here** run it. The new loop starts with its own limits and counters, and OLD's holds are not carried; the preview says so. When OLD is held for a refused, restricted or policy-blocked turn, or has reached its deadline, send limit or no-progress timeout, init refuses and writes nothing, naming the reason: resolve it on OLD instead. It decides and records under OLD's locks. The same holds for an unexplained error, an unknown outcome, any hold OLD's own thread could not clear (anything but an await-user that thread set itself), and a fresh `init` on a thread a held loop declared as its successor. Only a person may override: `--accept-predecessor-hold` is accepted only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker, and every BB thread is refused. The override is recorded; see [a held predecessor](operations.md#a-held-predecessor-that-needs-a-person-first-unreleased).
 
 ### Successor naming in unreleased source
 

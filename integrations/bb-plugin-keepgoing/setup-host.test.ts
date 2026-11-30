@@ -7,6 +7,10 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { firstErrorLine, setupOnHost, commandOnHost, standardRoutesOnHost, execute, type Execute } from "./setup-host.ts";
 
+// Every code the CLI's succession guard gives (control.SuccessionHold),
+// written out here so dropping one from the plugin fails these tests.
+const guardHoldCodes = ["unavailable", "restricted", "refused", "refusal_unrecovered", "unknown_outcome", "error", "deadline", "send_limit", "no_progress", "pending_transfer", "stopped", "paused", "completed", "waiting", "awaiting_person", "hold_origin_unknown"] as const;
+
 // The plan from a setup that keepgoing did not refuse.
 // A result the plugin must not accept: setup rejects it, or reports that the command failed.
 async function failsClosed(p: Promise<unknown>, expect?: (r: unknown) => boolean): Promise<void> {
@@ -414,7 +418,7 @@ test("an existing directory is 'exists'; 'files may already exist' is a possible
   assert.equal(firstErrorLine(`warning: x\ninit: cannot read ${home}/private/task.md`), "init: cannot read ~/private/task.md");
 });
 
-test("setupOnHost passes --succeeds without BB_THREAD_ID and surfaces init warnings", async () => {
+test("setupOnHost passes --succeeds without BB_THREAD_ID, records it as asked through the plugin, and surfaces init warnings", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "keepgoing-succeeds-host-")));
   try {
     const target = { threadId: "thr_next_example", environmentId: "env_example", projectId: "proj_example", hostId: "host_example", project: root, provider: "codex" };
@@ -431,6 +435,10 @@ test("setupOnHost passes --succeeds without BB_THREAD_ID and surfaces init warni
     assert.equal(seenThreads[0], "");
     const idx = seenArgs.indexOf("--succeeds");
     assert.ok(idx > 0 && seenArgs[idx + 1] === oldConfig);
+    // Recorded as asked through the plugin, never as a person's.
+    assert.equal(seenArgs[seenArgs.indexOf("--succeeds-via") + 1], "bb-plugin");
+    await setupOnHost({ bin: "keepgoing", target, name: "example-old-2", task: "Continue example", dryRun: false, succeeds: oldConfig, succeedsVia: "bb-plugin-form" }, undefined, run);
+    assert.equal(seenArgs[seenArgs.indexOf("--succeeds-via") + 1], "bb-plugin-form");
     assert.ok("plan" in r);
     assert.deepEqual(r.warnings, ["init: warning: the succession was not recorded: fictional reason"]);
   } finally { await rm(root, { recursive: true, force: true }); }
@@ -635,5 +643,86 @@ test("built CLI and plugin agree at the 1 MiB UTF-8 stdin boundary without invok
       await assert.rejects(access(destination));
     }
     await assert.rejects(access(destination)); await assert.rejects(access(trap));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("a refusal to continue a held loop comes back as its code, loop and hold; the override flag is never passed", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "keepgoing-plugin-succession-")));
+  try {
+    const target = { threadId: "thr_example", environmentId: "env_example", projectId: "proj_example", hostId: "host_example", project: root, provider: "codex" };
+    const input = { bin: "keepgoing", target, name: "example-next", task: "Fictional private task", dryRun: true, succeeds: "/private/example-prev/looptender.yaml" };
+    const seen: string[][] = [];
+    for (const successionHold of guardHoldCodes) {
+      const data = { schemaVersion: 1, outcome: "refused", refusal: { code: "predecessor_held", otherLoop: "example-prev", successionHold, configPath: "/private/example-prev/looptender.yaml" } };
+      const r = await setupOnHost(input, undefined, async (_bin, args) => { seen.push(args); return { code: 1, data }; });
+      assert.deepEqual(r, { refused: { code: "predecessor_held", otherLoop: "example-prev", successionHold } });
+      assert.ok(!JSON.stringify(r).includes("/private"));
+    }
+    // A code from a newer looptender is still a refusal, not a failed setup.
+    const unknown = await setupOnHost(input, undefined, async () => ({ code: 1, data: { schemaVersion: 1, outcome: "refused", refusal: { code: "predecessor_held", otherLoop: "example-prev", successionHold: "example_future_hold" } } }));
+    assert.deepEqual(unknown, { refused: { code: "predecessor_held", otherLoop: "example-prev", successionHold: "example_future_hold" } });
+    // A code that is not code-shaped (text, a path) is not believed.
+    for (const successionHold of ["Some Text", "/private/example", ""]) {
+      const odd = await setupOnHost(input, undefined, async () => ({ code: 1, data: { schemaVersion: 1, outcome: "refused", refusal: { code: "predecessor_held", otherLoop: "example-prev", successionHold } } }));
+      assert.ok(!("refused" in odd), successionHold);
+    }
+    for (const dryRun of [true, false]) await setupOnHost({ ...input, dryRun }, undefined, async (_bin, args) => { seen.push(args); return { code: 1, data: null }; }).catch(() => undefined);
+    assert.ok(seen.length > 0 && seen.every(a => a.includes("--succeeds") && !a.some(x => /accept-predecessor-hold/.test(x))));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("setupOnHost: a CLI that refuses --succeeds-via is reported as too old and never asked again without it", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "keepgoing-succeeds-old-")));
+  try {
+    const target = { threadId: "thr_next_example", environmentId: "env_example", projectId: "proj_example", hostId: "host_example", project: root, provider: "codex" };
+    const calls: string[][] = [];
+    const run: Execute = async (_bin, args) => { calls.push(args); return { code: 2, data: null, emptyStdout: true, timedOut: false }; };
+    const r = await setupOnHost({ bin: "keepgoing", target, name: "example-next", task: "Continue example", dryRun: true, succeeds: "/private/example-old/looptender.yaml", succeedsVia: "bb-plugin-form", takeover: "none" }, undefined, run);
+    assert.deepEqual(r, { failed: { kind: "too_old" } });
+    assert.ok(calls.length >= 1 && calls.every(a => a.includes("--succeeds-via")), "every call carried --succeeds-via");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("a decisions record travels only as the person's choice, and must come back as asked", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "keepgoing-decisions-host-")));
+  try {
+    const target = { threadId: "thr_example", environmentId: "env_example", projectId: "proj_example", hostId: "host_example", project: root, provider: "codex" };
+    const path = "/private/example/decisions/release-prep.md";
+    const base = { schemaVersion: 1, outcome: "preview", loop: "example-loop", project: root, configPath: join(root, "outside", "looptender.yaml"), stateDir: join(root, "outside", "state"), primary: { agent: { adapter: "bb", bbThread: target.threadId, provider: target.provider } }, fallbacks: [], limits: { wakeEvery: "1h", interval: "5m", stallAfter: "30m", backoff: "10m", maxNudges: 3, maxReprompts: 3, failoverOn: [] } };
+    let reply: Record<string, unknown> = {};
+    let seen: string[] = [];
+    const run: Execute = async (_bin, args) => { seen = args; return { code: 0, data: reply }; };
+    const plain = { bin: "keepgoing", target, name: "example-loop", task: "Fictional private task", dryRun: true };
+    const continuing = { ...plain, succeeds: "/private/example-old/looptender.yaml" };
+    const flags = () => seen.filter(a => a.includes("decisions-record") || a === path);
+    // Create: both flags, reported as created at that path.
+    reply = { ...base, decisionsRecord: { path, source: "created" } };
+    const created = planned(await setupOnHost({ ...plain, decisionsRecord: { path, create: true } }, undefined, run));
+    assert.deepEqual(flags(), ["--decisions-record", path, "--create-decisions-record"]);
+    assert.deepEqual(created.plan.decisionsRecord, { path, source: "created" });
+    // Name an existing file: one flag, reported as named.
+    reply = { ...base, decisionsRecord: { path, source: "named" } };
+    planned(await setupOnHost({ ...plain, decisionsRecord: { path, create: false } }, undefined, run));
+    assert.deepEqual(flags(), ["--decisions-record", path]);
+    // Reported otherwise: not believed.
+    for (const r of [{ path: "/private/example/other.md", source: "named" }, { path, source: "created" }, undefined]) {
+      reply = { ...base, ...(r ? { decisionsRecord: r } : {}) };
+      await failsClosed(setupOnHost({ ...plain, decisionsRecord: { path, create: false } }, undefined, run));
+    }
+    // Decline a carried-over record: the flag, and nothing reported.
+    reply = { ...base };
+    planned(await setupOnHost({ ...continuing, decisionsRecord: "decline" }, undefined, run));
+    assert.deepEqual(flags(), ["--no-decisions-record"]);
+    reply = { ...base, decisionsRecord: { path, source: "inherited", from: "example-old" } };
+    await failsClosed(setupOnHost({ ...continuing, decisionsRecord: "decline" }, undefined, run));
+    // Not chosen: no flag; a reported record is believed only when carried over.
+    reply = { ...base };
+    planned(await setupOnHost(plain, undefined, run));
+    assert.deepEqual(flags(), []);
+    reply = { ...base, decisionsRecord: { path, source: "created" } };
+    await failsClosed(setupOnHost(plain, undefined, run));
+    reply = { ...base, decisionsRecord: { path, source: "inherited", from: "example-old" } };
+    await failsClosed(setupOnHost(plain, undefined, run));
+    assert.equal(planned(await setupOnHost(continuing, undefined, run)).plan.decisionsRecord?.source, "inherited");
   } finally { await rm(root, { recursive: true, force: true }); }
 });

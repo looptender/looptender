@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -198,8 +199,11 @@ func TestDetectNewThreadOfferRespectsOverallBudget(t *testing.T) {
 		t.Fatalf("unexpected defaults: budget=%v query=%v", newThreadDetectBudget, newThreadQueryTime)
 	}
 	oldBudget, oldQuery := newThreadDetectBudget, newThreadQueryTime
-	newThreadDetectBudget = 750 * time.Millisecond
-	newThreadQueryTime = 5 * time.Second
+	// Shorter than the per-query time, so only the overall budget can end the
+	// stalled query; long enough that the fast first query finishes inside it
+	// on a loaded machine once the stand-in has been run once (below).
+	newThreadDetectBudget = 2 * time.Second
+	newThreadQueryTime = 10 * time.Second
 	t.Cleanup(func() {
 		newThreadDetectBudget = oldBudget
 		newThreadQueryTime = oldQuery
@@ -213,14 +217,25 @@ func TestDetectNewThreadOfferRespectsOverallBudget(t *testing.T) {
 		}
 	}
 	bbScript := "#!/bin/sh\n" +
+		"if [ \"$1\" = --warm ]; then exit 0; fi\n" +
 		"printf '%s\\n' \"$*\" >> '" + callsFile + "'\n" +
 		"if [ \"$1\" = provider ] && [ \"$2\" = list ]; then\n" +
 		"  printf '%s' '[{\"id\":\"claude-code\",\"available\":true},{\"id\":\"codex\",\"available\":true}]'\n" +
 		"  exit 0\n" +
 		"fi\n" +
-		"exec sleep 10\n"
+		"exec sleep 30\n"
 	if err := os.WriteFile(filepath.Join(binDir, "bb"), []byte(bbScript), 0o700); err != nil {
 		t.Fatal(err)
+	}
+
+	// Run the new stand-in once, outside the budget, and without logging a
+	// call. The first run of a freshly written executable can take seconds on
+	// macOS (the system assesses it), and that is not what this test measures.
+	for _, tool := range []string{"bb", "claude", "codex"} {
+		warm := exec.Command(filepath.Join(binDir, tool), "--warm")
+		if out, err := warm.CombinedOutput(); err != nil {
+			t.Fatalf("warm %s: %v %s", tool, err, out)
+		}
 	}
 
 	lookPath := func(name string) (string, error) {
@@ -237,7 +252,7 @@ func TestDetectNewThreadOfferRespectsOverallBudget(t *testing.T) {
 	if offer != nil {
 		t.Fatalf("expected nil offer on stalled bb, got %+v", offer)
 	}
-	if elapsed >= 2500*time.Millisecond {
+	if elapsed >= 6*time.Second {
 		t.Fatalf("detectNewThreadOffer exceeded overall budget: %v", elapsed)
 	}
 	rawCalls, err := os.ReadFile(callsFile)

@@ -417,7 +417,7 @@ func timelineKinds(r incident.Record) []string {
 		}
 	case "control":
 		kinds = append(kinds, "control")
-		if c := r.ControlChange; c != nil && (c.OwnershipChanged || c.Operation == "daemon_takeover" || c.Operation == "transfer_begin" || c.Operation == "transfer_finish") {
+		if c := r.ControlChange; c != nil && (c.OwnershipChanged || c.Operation == "daemon_takeover" || isTransferOperation(c.Operation)) {
 			kinds = append(kinds, "ownership")
 		}
 	case "retarget":
@@ -713,10 +713,16 @@ func describeIncident(r incident.Record) string {
 		}
 		return fmt.Sprintf("session reset %s: a target's saved session was forgotten on purpose, so its next turn starts a new conversation; controls %s unchanged; recorded build %s", who, timelineGate(r.ControlBefore), r.Build)
 	}
+	if r.Kind == "control" && r.ControlChange != nil && r.ControlChange.Operation == successionOverrideOp {
+		return fmt.Sprintf("succession override: a person continued an earlier loop in this one despite its succession hold, from a terminal with no BB thread identity; this loop's limits and counters started fresh; controls %s unchanged; status shows the hold; recorded build %s", timelineGate(r.ControlBefore), r.Build)
+	}
 	if r.Kind == "control" && r.ControlChange != nil {
 		text := fmt.Sprintf("control %s saved: %s -> %s; recorded build %s; this is not provider or delivery evidence", r.ControlChange.Operation, timelineGate(r.ControlBefore), timelineGate(r.ControlAfter), r.Build)
 		if r.ControlChange.OwnershipChanged {
 			text += "; loop owner changed (identity withheld)"
+		}
+		if via := viaText(viaOfOperation(r.ControlChange.Operation)); via != "" {
+			text += "; " + via
 		}
 		if caller := r.ControlChange.Caller; caller != "" && caller != "unavailable" {
 			text += "; run by " + map[string]string{"owner_thread": "the owning BB thread", "other_thread": "another BB thread", "terminal": "a terminal with no BB thread identity", "client": "a registered local client"}[caller]
