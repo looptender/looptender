@@ -487,7 +487,7 @@ jobs:
   # The required checks are "Build and test (ubuntu-24.04)" and "Build and
   # test (macos-15)". They are this job, a gate that passes only when every
   # other job in this workflow passed: the race partitions, the other checks,
-  # the BB plugin job and both Windows jobs. Branch protection requires only
+  # the BB plugin job and all three Windows jobs. Branch protection requires only
   # these names, so any job the gate does not wait for cannot block a merge.
   # scripts/ci-workflow-test.py fails if a job of this workflow is missing from
   # `needs`. Both gates wait for all of them, so no extra required context is
