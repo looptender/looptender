@@ -28,6 +28,8 @@ func accountUsageSchedulerMode(ctx context.Context, dir string, env []string, no
 	}
 	var held *lock.Lock
 	var identity os.FileInfo
+	var lastDefault, lastReview time.Time
+	defaultWork := false
 	lockPath := filepath.Join(dir, "usage-scheduler.lock")
 	defer func() {
 		if held != nil {
@@ -43,11 +45,16 @@ func accountUsageSchedulerMode(ctx context.Context, dir string, env []string, no
 			return
 		}
 
-		if exitWhenUnused && !accountUsageHasGrant(dir, env) {
+		// Work by default: an account a default grant would be issued for.
+		// Looked for from local files only, at most once a minute.
+		if at := now(); lastDefault.IsZero() || at.Sub(lastDefault) >= accountUsageDefaultReview || at.Before(lastDefault) {
+			lastDefault, defaultWork = at, accountUsageDefaultWork(dir, env, at)
+		}
+		if exitWhenUnused && !defaultWork && !accountUsageHasGrant(dir, env) {
 			return
 		}
 		f, err := accounts.LoadUsagePolling(dir)
-		if err == nil && len(f.Entries) > 0 {
+		if err == nil && (len(f.Entries) > 0 || defaultWork) {
 			if held == nil {
 				held, err = accounts.UsageSchedulerGuard(dir)
 				if err == nil {
@@ -66,6 +73,13 @@ func accountUsageSchedulerMode(ctx context.Context, dir string, env []string, no
 				at := now().UTC()
 				err = accounts.UpdateUsagePolling(dir, func(f *accounts.UsagePolling) error { f.SchedulerAt = &at; return nil })
 				if err == nil {
+					// Only the elected owner issues and revokes default
+					// grants, before it looks for due reads.
+					if lastReview.IsZero() || at.Sub(lastReview) >= accountUsageDefaultReview || at.Before(lastReview) {
+						lastReview = at
+						accountUsageDefaultReviewGrants(dir, env, now)
+						defaultWork = false
+					}
 					accountUsagePollDue(ctx, dir, env, now, run)
 				}
 			}
@@ -97,27 +111,55 @@ func startAccountUsageSchedulerWith(ctx context.Context, directory string, offli
 	return func() { cancel(); <-done }
 }
 
+// usageDefaultIdleText words, for a card with no grant, why no usage updates
+// run or that they are about to: one fixed sentence per reason.
+var usageDefaultIdleText = map[string]string{
+	usageDefaultDeviceOff:      "Keep usage updated: off for this device",
+	usageDefaultAccountOff:     "Keep usage updated: off for this account",
+	usageDefaultUnsupported:    "Keep usage updated: no model-free usage read for this provider here",
+	usageDefaultNeedsReview:    "Usage updates not running: this selection needs review",
+	usageDefaultUnverifiable:   "Usage updates not running: the selected program or directory could not be verified",
+	accounts.StatusNotSignedIn: "Usage updates not running: not signed in",
+	accounts.StatusNotChecked:  "Usage updates not running: check this account once to turn them on",
+	accounts.StatusCheckFailed: "Usage updates not running: the last sign-in check failed",
+	accounts.StatusUnsupported: "Keep usage updated: sign-in is not checked for this provider",
+	usageDefaultStoppedReason:  "Usage updates stopped after failed reads",
+}
+
 // Projection performs file reads only. SchedulerAt is a recent owner heartbeat,
 // not a successful provider timestamp, and is never presented as one.
+//
+// A card with no grant says what the default would do: nothing, with the
+// reason, or that updates start once a worker runs. A default grant is worded
+// as on by default with its own cadence; one that stopped after failed reads
+// says so with the fixed reason and how to start it again.
 func attachAccountUsageUpdating(view *accounts.View, dir string, env []string, at time.Time) {
 	settings, err := accounts.LoadUsagePolling(dir)
+	_, cands, _, refresh, defaultsOK := accountUsageDefaultCandidates(dir, env, at)
 	for i := range view.Cards {
 		c := &view.Cards[i]
 		status := &accounts.UsageUpdating{State: "off", Text: "Keep usage updated: off"}
 		c.UsageUpdating = status
-		if err != nil {
+		if err != nil || !defaultsOK {
 			status.State = "unavailable"
 			status.Text = "Usage update settings unavailable"
 			continue
 		}
+		granted := false
 		for _, p := range settings.Entries {
 			if p.ID != c.ID {
 				continue
 			}
+			granted = true
+			byDefault := refresh.DefaultGrant(p.ID, p.Grant)
 			status.State = "paused"
 			status.Text = "Usage updates paused: selection changed; review and enable again"
 			selection, err := accountQuotaCapture(dir, p.ID, env)
 			if err != nil || !panelQuotaProviderSupported(selection.Entry.Provider) || !accountUsageMatches(p, selection) {
+				break
+			}
+			if stopped, ok := refresh.StoppedFor(p.ID, p.Grant); ok && byDefault {
+				status.Text = "Usage updates stopped after failed reads (" + stopped.Reason + "); check the account, then enable again"
 				break
 			}
 			status.NextAt = &p.NextAt
@@ -126,12 +168,27 @@ func attachAccountUsageUpdating(view *accounts.View, dir string, env []string, a
 			if settings.SchedulerAt != nil && !settings.SchedulerAt.After(at) && at.Sub(*settings.SchedulerAt) <= time.Minute {
 				status.State = "enabled"
 				status.Text = "Keep usage updated: enabled · checks at least 5 minutes apart"
+				if byDefault {
+					status.Text = "Keep usage updated: on by default · checks about every 15 minutes"
+				}
 				if p.Failures > 0 {
 					status.State = "backoff"
 					status.Text = "Usage updates waiting after a failed fetch; earlier evidence retains its time"
 				}
 			}
 			break
+		}
+		if granted {
+			continue
+		}
+		grant, reason := usageDefaultGrant(refresh.Off, cands[c.ID])
+		if grant {
+			status.State = "waiting"
+			status.Text = "Keep usage updated: on by default · starts while the menu or a non-offline panel/dock is running"
+			continue
+		}
+		if text := usageDefaultIdleText[reason]; text != "" {
+			status.Text = text
 		}
 	}
 }

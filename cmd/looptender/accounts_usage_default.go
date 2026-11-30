@@ -1,0 +1,422 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"errors"
+	"time"
+
+	"github.com/looptender/looptender/internal/accounts"
+	"github.com/looptender/looptender/internal/lock"
+)
+
+// Usage updates that are on by default. A connected account whose sign-in a
+// person checked, whose selection still holds here and whose provider has a
+// model-free reader gets a polling grant without a click, unless the device
+// switch or the account's own switch is off. Everything else is the existing
+// opt-in worker: the same reader, locks, reservation and owners. A grant a
+// person made keeps its own cadence and is never replaced or removed here.
+const (
+	// accountUsageDefaultCadence is how often a default grant is read. A
+	// five-hour window moves a few percent in this time at most, and it is
+	// three short provider processes an hour for an account nobody asked to
+	// watch closely. A person's own grant stays at accountUsageCadence.
+	accountUsageDefaultCadence = 15 * time.Minute
+	// accountUsageDefaultJitter spreads accounts so they do not start
+	// together; it is added to every wait, never subtracted, so the floor
+	// between two reads of one account is the cadence itself.
+	accountUsageDefaultJitter = 3 * time.Minute
+	// accountUsageDefaultStopAfter is how many reads in a row may fail
+	// before default updates stop for that account until a person acts:
+	// with the backoff below, about four and a half hours.
+	accountUsageDefaultStopAfter = 6
+	// accountUsageDefaultReview is how often the worker looks for accounts
+	// to grant or revoke. It reads local files only.
+	accountUsageDefaultReview = time.Minute
+)
+
+// Fixed reasons a default grant is not issued. They are shown, never matched
+// on by a decision.
+const (
+	usageDefaultDeviceOff     = "device_off"
+	usageDefaultAccountOff    = "account_off"
+	usageDefaultUnsupported   = "unsupported_provider"
+	usageDefaultNeedsReview   = "needs_review"
+	usageDefaultUnverifiable  = "selection_unverifiable"
+	usageDefaultByPerson      = "granted_by_person"
+	usageDefaultAlready       = "already_granted"
+	usageDefaultStoppedReason = "stopped_after_failures"
+)
+
+// usageDefaultCandidate is what is known of one account, from local records
+// only: the card's status from the last sign-in check, whether its binding
+// holds in this process, whether its provider has a model-free reader here,
+// whether its files could be verified, and what grant it has.
+type usageDefaultCandidate struct {
+	Status       string // accounts.Status* of the card
+	Bound        bool   // the selection's binding holds in this environment
+	Supported    bool   // a model-free reader exists for the provider on this platform
+	Stamped      bool   // the executable and directories could be verified
+	AccountOff   bool   // a person turned updates off for this account
+	HasGrant     bool   // usage-polling.json has an entry for the account
+	DefaultGrant bool   // that entry was issued by default
+	GrantMatches bool   // that entry still matches the selection
+	Stopped      bool   // default updates stopped for that entry after failures
+}
+
+// usageDefaultGrant says whether a default grant is issued for c now, and
+// the fixed reason when it is not. It is a pure function. A grant is issued
+// only for a signed-in, bound, supported, verifiable account with both
+// switches on, that has no grant of a person's and no matching default
+// grant. A provider whose sign-in looptender has no check for (its card says
+// so) counts as connected when its usage read is supported: there is nothing
+// a person could check first, and a read that finds no login fails and
+// counts toward the stop. A default grant that no longer matches (the executable was updated
+// in place, say) is issued again; one that stopped after failures is not,
+// until its selection changes or a person turns updates on.
+func usageDefaultGrant(deviceOff bool, c usageDefaultCandidate) (bool, string) {
+	switch {
+	case deviceOff:
+		return false, usageDefaultDeviceOff
+	case c.AccountOff:
+		return false, usageDefaultAccountOff
+	case !c.Supported:
+		return false, usageDefaultUnsupported
+	case !c.Bound || c.Status == accounts.StatusNeedsReview:
+		return false, usageDefaultNeedsReview
+	case c.Status != accounts.StatusSignedIn && c.Status != accounts.StatusUnsupported:
+		if c.Status == "" {
+			return false, accounts.StatusNotChecked
+		}
+		return false, c.Status
+	case !c.Stamped:
+		return false, usageDefaultUnverifiable
+	case c.HasGrant && !c.DefaultGrant:
+		return false, usageDefaultByPerson
+	case c.HasGrant && c.GrantMatches && c.Stopped:
+		return false, usageDefaultStoppedReason
+	case c.HasGrant && c.GrantMatches:
+		return false, usageDefaultAlready
+	}
+	return true, ""
+}
+
+// usageDefaultKeeps says whether an existing default grant stays in place
+// when usageDefaultGrant declined with reason. It stays only when it is
+// simply already there, or stopped (so the reason stays visible). For every
+// other reason (a switch turned off, a sign-in no longer reported, a
+// selection that needs review) the default grant is revoked: nothing is read
+// for an account that is no longer eligible.
+func usageDefaultKeeps(reason string) bool {
+	return reason == usageDefaultAlready || reason == usageDefaultStoppedReason
+}
+
+// usageReadCannotHeal says a failed read's reason will not change by waiting:
+// the selected program is not one the reader accepts, its isolation cannot be
+// established, its reply is not understood, or the account is of a kind that
+// has no subscription windows. Reading again would only repeat it.
+func usageReadCannotHeal(reason string) bool {
+	switch reason {
+	case "unverified_cli", "isolation_unavailable", "unsupported", "unsupported_provider", "schema_unavailable",
+		"no_account", "api_key", "account_type", "output_limit", "unknown_bucket", "unknown_windows":
+		return true
+	}
+	return false
+}
+
+// usageDefaultStops says whether default updates stop for an account after a
+// read failed with reason, the failures-th failure in a row. A provider's
+// refusal cannot be told from another failed status read (provider text is
+// discarded), so the rule is a budget: no failure of any kind is retried
+// without end.
+func usageDefaultStops(failures int, reason string) bool {
+	return usageReadCannotHeal(reason) || failures >= accountUsageDefaultStopAfter
+}
+
+// usageDefaultJitter is a wait of zero up to accountUsageDefaultJitter for
+// id at at, the same for the same arguments. It needs no random source and
+// keeps no state.
+func usageDefaultJitter(id string, at time.Time) time.Duration {
+	h := sha256.New()
+	h.Write([]byte(id))
+	var b [8]byte
+	binary.BigEndian.PutUint64(b[:], uint64(at.Unix()))
+	h.Write(b[:])
+	n := binary.BigEndian.Uint64(h.Sum(nil)[:8])
+	return time.Duration(n%uint64(accountUsageDefaultJitter/time.Second+1)) * time.Second
+}
+
+// usageDefaultDelay is the wait before the next read of a default grant
+// after failures failures in a row: the cadence, doubled per failure up to
+// an hour, plus the jitter. It is never under the cadence.
+func usageDefaultDelay(failures int, id string, at time.Time) time.Duration {
+	delay := accountUsageDefaultCadence
+	for n := 0; n < failures && delay < time.Hour; n++ {
+		delay *= 2
+	}
+	if delay > time.Hour {
+		delay = time.Hour
+	}
+	return delay + usageDefaultJitter(id, at)
+}
+
+// accountUsageDefaultCandidates gathers, from local files only, what
+// usageDefaultGrant needs for every account in the catalog. ok is false when
+// the catalog or either settings record cannot be read: nothing is then
+// granted or revoked.
+func accountUsageDefaultCandidates(dir string, env []string, at time.Time) (ids []string, cands map[string]usageDefaultCandidate, selections map[string]accountQuotaSelection, refresh accounts.UsageRefresh, ok bool) {
+	refresh, err := accounts.LoadUsageRefresh(dir)
+	if err != nil {
+		return nil, nil, nil, refresh, false
+	}
+	catalog, err := accounts.Load(dir)
+	if err != nil {
+		return nil, nil, nil, refresh, false
+	}
+	polling, err := accounts.LoadUsagePolling(dir)
+	if err != nil {
+		return nil, nil, nil, refresh, false
+	}
+	view := accounts.Project(catalog, at)
+	accounts.AttachQuota(&view, accounts.QuotaViews(dir, catalog, env, at))
+	cands, selections = map[string]usageDefaultCandidate{}, map[string]accountQuotaSelection{}
+	for _, card := range view.Cards {
+		c := usageDefaultCandidate{Status: card.Status.State, Supported: panelQuotaProviderSupported(card.Provider), AccountOff: refresh.AccountOff(card.ID)}
+		s, err := accountQuotaCapture(dir, card.ID, env)
+		if err == nil {
+			c.Bound = true
+			c.Stamped = accountUsageStamp(s) != ""
+			selections[card.ID] = s
+		} else if _, bound := accounts.Bound(catalog, entryOf(catalog, card.ID), env); bound {
+			c.Bound = true // bound, but its files could not be verified
+		}
+		for _, p := range polling.Entries {
+			if p.ID != card.ID {
+				continue
+			}
+			c.HasGrant = true
+			c.DefaultGrant = refresh.DefaultGrant(p.ID, p.Grant)
+			c.GrantMatches = err == nil && accountUsageMatches(p, s)
+			_, c.Stopped = refresh.StoppedFor(p.ID, p.Grant)
+		}
+		ids = append(ids, card.ID)
+		cands[card.ID] = c
+	}
+	return ids, cands, selections, refresh, true
+}
+
+func entryOf(f accounts.File, id string) accounts.Entry {
+	if e := accounts.Find(&f, id); e != nil {
+		return *e
+	}
+	return accounts.Entry{}
+}
+
+// accountUsageDefaultWork reports, from local files only, whether a worker
+// has anything to do by default: an account a default grant would be issued
+// for. It writes nothing and starts nothing.
+func accountUsageDefaultWork(dir string, env []string, at time.Time) bool {
+	ids, cands, _, refresh, ok := accountUsageDefaultCandidates(dir, env, at)
+	if !ok {
+		return false
+	}
+	for _, id := range ids {
+		if grant, _ := usageDefaultGrant(refresh.Off, cands[id]); grant {
+			return true
+		}
+	}
+	return false
+}
+
+// accountUsageDefaultReviewGrants issues and revokes default grants. It is
+// called by the elected worker only. It contacts no provider: it reads the
+// catalog and saved records, and writes the two settings records. A failure
+// to write leaves things as they were.
+func accountUsageDefaultReviewGrants(dir string, env []string, now func() time.Time) {
+	at := now().UTC()
+	ids, cands, selections, refresh, ok := accountUsageDefaultCandidates(dir, env, at)
+	if !ok {
+		return
+	}
+	for _, id := range ids {
+		c := cands[id]
+		grant, reason := usageDefaultGrant(refresh.Off, c)
+		switch {
+		case grant:
+			s := selections[id]
+			_ = grantAccountUsageDefault(dir, s, at)
+		case c.HasGrant && c.DefaultGrant && !usageDefaultKeeps(reason):
+			_ = revokeAccountUsageDefault(dir, id)
+		}
+	}
+	// A default grant for an account that left the catalog goes too.
+	polling, err := accounts.LoadUsagePolling(dir)
+	if err != nil {
+		return
+	}
+	for _, p := range polling.Entries {
+		if _, listed := cands[p.ID]; !listed && refresh.DefaultGrant(p.ID, p.Grant) {
+			_ = revokeAccountUsageDefault(dir, p.ID)
+		}
+	}
+}
+
+// grantAccountUsageDefault writes a default grant for s: a polling entry
+// bound to the selection as it is now, first due after its jitter, and a
+// note in the refresh record that the grant is a default one. The note is
+// written first, so an interrupted grant is at worst a note with no entry.
+func grantAccountUsageDefault(dir string, s accountQuotaSelection, at time.Time) error {
+	stamp := accountUsageStamp(s)
+	if stamp == "" {
+		return accounts.ErrChanged
+	}
+	grant, err := panelRandom(16)
+	if err != nil {
+		return err
+	}
+	id := s.Entry.ID
+	if err := accounts.UpdateUsageRefresh(dir, func(f *accounts.UsageRefresh) error {
+		if f.Off || f.AccountOff(id) {
+			return accounts.ErrChanged // turned off since it was looked at
+		}
+		f.Granted = append(withoutGrant(f.Granted, id), accounts.UsageDefaultGrant{ID: id, Grant: grant})
+		f.Stopped = withoutStopped(f.Stopped, id)
+		return nil
+	}); err != nil {
+		return err
+	}
+	return accounts.UpdateUsagePolling(dir, func(f *accounts.UsagePolling) error {
+		entries := f.Entries[:0]
+		for _, p := range f.Entries {
+			if p.ID != id {
+				entries = append(entries, p)
+			}
+		}
+		f.Entries = append(entries, accounts.UsagePoll{ID: id, Revision: s.Entry.Revision, Binding: s.Bound, Executable: stamp, Grant: grant, NextAt: at.Add(usageDefaultJitter(id, at))})
+		return nil
+	})
+}
+
+// revokeAccountUsageDefault removes the default grant of id, and only a
+// default one: an entry whose grant is not the one on record as default is a
+// person's and is left alone.
+func revokeAccountUsageDefault(dir, id string) error {
+	refresh, err := accounts.LoadUsageRefresh(dir)
+	if err != nil {
+		return err
+	}
+	if err := accounts.UpdateUsagePolling(dir, func(f *accounts.UsagePolling) error {
+		entries := f.Entries[:0]
+		for _, p := range f.Entries {
+			if p.ID != id || !refresh.DefaultGrant(p.ID, p.Grant) {
+				entries = append(entries, p)
+			}
+		}
+		f.Entries = entries
+		return nil
+	}); err != nil {
+		return err
+	}
+	return accounts.UpdateUsageRefresh(dir, func(f *accounts.UsageRefresh) error {
+		f.Granted = withoutGrant(f.Granted, id)
+		f.Stopped = withoutStopped(f.Stopped, id)
+		return nil
+	})
+}
+
+func withoutGrant(in []accounts.UsageDefaultGrant, id string) []accounts.UsageDefaultGrant {
+	out := []accounts.UsageDefaultGrant{}
+	for _, g := range in {
+		if g.ID != id {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+func withoutStopped(in []accounts.UsageStopped, id string) []accounts.UsageStopped {
+	out := []accounts.UsageStopped{}
+	for _, s := range in {
+		if s.ID != id {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// setAccountUsageOff records a person's choice for one account: off adds it
+// to the accounts that get no default updates, on removes it. Either way an
+// earlier stop after failures is forgotten: the person has looked.
+func setAccountUsageOff(dir, id string, off bool) error {
+	return usageSettingsRetry(func() error { return setAccountUsageOffOnce(dir, id, off) })
+}
+
+func setAccountUsageOffOnce(dir, id string, off bool) error {
+	return accounts.UpdateUsageRefresh(dir, func(f *accounts.UsageRefresh) error {
+		kept := []string{}
+		for _, x := range f.AccountsOff {
+			if x != id {
+				kept = append(kept, x)
+			}
+		}
+		if off {
+			kept = append(kept, id)
+		}
+		// Off: the grant is gone. On: the grant is now the person's own.
+		f.Granted = withoutGrant(f.Granted, id)
+		f.AccountsOff = kept
+		f.Stopped = withoutStopped(f.Stopped, id)
+		return nil
+	})
+}
+
+// setAccountUsageDeviceOff turns default usage updates off or on for this
+// device. Turning them off revokes every default grant at once; grants a
+// person made are not touched.
+func setAccountUsageDeviceOff(dir string, off bool) error {
+	return usageSettingsRetry(func() error { return setAccountUsageDeviceOffOnce(dir, off) })
+}
+
+func setAccountUsageDeviceOffOnce(dir string, off bool) error {
+	if err := accounts.UpdateUsageRefresh(dir, func(f *accounts.UsageRefresh) error { f.Off = off; return nil }); err != nil {
+		return err
+	}
+	if !off {
+		return nil
+	}
+	refresh, err := accounts.LoadUsageRefresh(dir)
+	if err != nil {
+		return err
+	}
+	for _, g := range refresh.Granted {
+		if err := revokeAccountUsageDefault(dir, g.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// noteAccountUsageRead adds one automatic read to the record a person can
+// see. A failure to save it changes nothing else.
+func noteAccountUsageRead(dir string, r accounts.UsageRead) {
+	_ = accounts.UpdateUsageRefresh(dir, func(f *accounts.UsageRefresh) error {
+		f.Reads = append(f.Reads, r)
+		return nil
+	})
+}
+
+// usageSettingsRetry runs a person's settings change again for a short,
+// bounded time while a worker holds a settings lock for one of its own brief
+// writes. The locks do not wait; without this a click could be refused
+// because a worker happened to be saving a read. Any other error, and the
+// lock still held after about a second, is returned as it is.
+func usageSettingsRetry(change func() error) error {
+	var err error
+	for range 50 {
+		if err = change(); !errors.Is(err, lock.ErrHeld) {
+			return err
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return err
+}
