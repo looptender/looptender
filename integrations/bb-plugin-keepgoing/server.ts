@@ -284,8 +284,8 @@ export default async function plugin(bb: BbPluginApi) {
     listener => host.experimental_onWorkerExit(({ hostId }) => listener(hostId)), undefined,
     (request, options) => host.call("continuityAttemptStatus", request, options));
   const records = async () => z.array(recordSchema).max(32).parse(await bb.storage.kv.get("setups.v1") ?? []);
-  const hostCommand = (bin: string, record: z.infer<typeof recordSchema>, operation: "status" | "doctor" | "start" | "startChecks" | "pause" | "resume" | "stop", json?: true, readSignal?: AbortSignal) =>
-    host.call("command", { bin, record, operation, ...(json ? { json } : {}) }, { hostId: record.hostId, signal: readSignal ?? AbortSignal.timeout(30_000) });
+  const hostCommand = (bin: string, record: z.infer<typeof recordSchema>, operation: "status" | "doctor" | "start" | "startChecks" | "pause" | "resume" | "stop", json?: true, readSignal?: AbortSignal, asPerson?: true) =>
+    host.call("command", { bin, record, operation, ...(json ? { json } : {}), ...(asPerson ? { asPerson } : {}) }, { hostId: record.hostId, signal: readSignal ?? AbortSignal.timeout(30_000) });
   const resolveTarget = async (threadId: string, readSignal?: AbortSignal) => {
     const signal = readSignal ?? AbortSignal.timeout(10_000);
     signal.throwIfAborted();
@@ -533,7 +533,7 @@ export default async function plugin(bb: BbPluginApi) {
       const result = await allLoops(threadId);
       if (result.loops.length || result.errors.length) throw new Error("Existing or unverified supervision");
     },
-    init: (bin, target, name, task, dryRun, withGoal, bounds, followStandard, takeover, succeeds) => host.call("init", { bin, target, name, task, dryRun, withGoal, ...(bounds ? { bounds } : {}), ...(followStandard ? { followStandard: true as const } : {}), ...(takeover ? { takeover } : {}), ...(succeeds ? { succeeds } : {}) }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) }),
+    init: (bin, target, name, task, dryRun, withGoal, bounds, followStandard, takeover, succeeds, repositories) => host.call("init", { bin, target, name, task, dryRun, withGoal, ...(bounds ? { bounds } : {}), ...(followStandard ? { followStandard: true as const } : {}), ...(takeover ? { takeover } : {}), ...(succeeds ? { succeeds } : {}), ...(repositories?.length ? { repositories } : {}) }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) }),
     standardRoutes: async (bin, target) => (await host.call("standardRoutes", { bin, target }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) })).available,
     command: hostCommand,
     // Only thread metadata, never content: a thread BB reports as pending has

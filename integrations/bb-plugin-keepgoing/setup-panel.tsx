@@ -32,6 +32,12 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
   const [candidates, setCandidates] = useState<ContinuationCandidate[]>([]);
   const [succeedsPath, setSucceedsPath] = useState("");
   // Set when the form was opened to continue a loop that a fresh check no longer names.
+  // Continue existing: the repositories the new loop will track. The plan
+  // reports them (from the earlier loop by default); the person may edit the
+  // list, one path per line, and preview again to use it. `sentRepos` is the
+  // list the current preview was made with, sent again on create.
+  const [repoText, setRepoText] = useState<string | undefined>();
+  const [sentRepos, setSentRepos] = useState<string[] | undefined>();
   const [continueGone, setContinueGone] = useState<"gone" | "unconfirmed" | undefined>();
   const [name, setName] = useState(() => fallbackSlug(threadId));
   const [nameEdited, setNameEdited] = useState(false);
@@ -108,6 +114,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
   function selectIntent(next: "new" | "continue") {
     if (next === intent) return;
     setIntent(next);
+    setRepoText(undefined); setSentRepos(undefined);
     edit();
     if (!nameEdited) {
       const existingLoops = candidates.map(c => c.loop);
@@ -121,6 +128,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
 
   function selectPredecessor(configPath: string) {
     setSucceedsPath(configPath);
+    setRepoText(undefined); setSentRepos(undefined);
     edit();
     const match = candidates.find(c => c.configPath === configPath);
     if (match && !nameEdited) {
@@ -144,6 +152,8 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
     try {
       const follow = followStandard && standardRoutes;
       const succeeds = intent === "continue" && succeedsPath ? succeedsPath : undefined;
+      const typedRepos = (repoText ?? "").split("\n").map(l => l.trim()).filter(Boolean);
+      const repositories = !succeeds ? undefined : action === "create" ? sentRepos : repoText !== undefined && typedRepos.length ? typedRepos : undefined;
       // BB's RPC layer refuses an input with an undefined value anywhere in it
       // ("is not a JSON value"), before the request leaves the browser; so a
       // key with nothing to say is left out, never set to undefined.
@@ -157,6 +167,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
               ...(mode === "conversation" ? { note } : { task }),
               withGoal,
               ...(succeeds ? { succeeds } : {}),
+              ...(repositories ? { repositories } : {}),
               ...(result?.ticket ? { ticket: result.ticket } : {}),
               ...(follow ? { followStandard: true } : { takeover: effectiveTakeover }),
             }
@@ -171,6 +182,10 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
         setTakeoverNone(true);
       }
       if (r.threadMeta) setThreadMeta(r.threadMeta);
+      if (action === "preview" && r.ok && r.plan?.succeeds) {
+        setSentRepos(repositories);
+        if (r.plan.repositories) setRepoText(r.plan.repositories.map(x => x.path).join("\n"));
+      }
       const keepStarted = action === "inspect" && result?.started === true && r.started === undefined && !r.canStart;
       if (r.started === true) {
         setStartMode(/user service installed/i.test(r.message) ? "service" : "background");
@@ -195,6 +210,8 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
   useEffect(() => { if (result?.ticket && !busy) previewRef.current?.focus(); }, [result?.ticket, busy]);
   useEffect(() => { if (created && result?.record) doneRef.current?.focus(); }, [created, result?.record]);
   const edit = () => { setResult(undefined); setStartMode(null); };
+  const previewedRepoText = result?.plan?.succeeds && result.plan.repositories ? result.plan.repositories.map(x => x.path).join("\n") : undefined;
+  const reposChanged = previewedRepoText !== undefined && repoText !== undefined && (repoText ?? "").split("\n").map(l => l.trim()).filter(Boolean).join("\n") !== previewedRepoText;
   const following = followStandard && standardRoutes;
   const threadSummary = formatThreadSetup(result?.threadMeta ?? threadMeta);
   const message = result && <p className="msg" role={result.ok ? "status" : "alert"}>{result.message}</p>;
@@ -379,9 +396,18 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
         <dt>Loop</dt><dd>{result.plan.loop}</dd>
         <dt>Handoff</dt><dd>{handoffSummary}</dd>
       </dl>
+      {result.plan.succeeds && result.plan.repositories && <div className="field" aria-label="Repositories to track">
+        <label htmlFor={`kgs-repos-${threadId}`}>Repositories this loop tracks for progress (one per line)</label>
+        <textarea id={`kgs-repos-${threadId}`} aria-label="Repositories this loop tracks" rows={Math.min(6, Math.max(2, result.plan.repositories.length + 1))} value={repoText ?? ""} disabled={busy} onChange={e => setRepoText(e.target.value)} />
+        <ul className="help" aria-label="Repository notes">{result.plan.repositories.map(r => <li key={r.path}>{r.path}: {r.from === "predecessor" ? "tracked by the loop you continue" : r.from === "flag" ? "as you chose" : "this thread's checkout"}{r.inProject ? "" : ". Not inside this thread's checkout: it is still tracked; remove it here if the work no longer happens there"}.</li>)}</ul>
+      </div>}
       {result.ticket && <div className="actions">
-        <div className="row"><button type="button" className="btn primary" disabled={busy} onClick={() => void act("create")}>Create setup</button></div>
-        <span className="help">Create setup saves the configuration and leaves supervision switched off.</span>
+        <div className="row"><button type="button" className="btn primary" disabled={busy || reposChanged} aria-describedby={reposChanged ? `kgs-why-repos-${threadId}` : undefined} onClick={() => void act("create")}>{result.plan.succeeds ? "Create and continue" : "Create setup"}</button>
+          {reposChanged && <button type="button" className="btn" disabled={busy} onClick={() => void act("preview")}>Preview again</button>}</div>
+        {reposChanged && <span id={`kgs-why-repos-${threadId}`} className="help">You changed the repositories: preview again to use them.</span>}
+        <span className="help">{result.plan.succeeds
+          ? result.plan.succeeds.held ? "Create and continue saves this setup, leaves the earlier loop as it is (already held), and starts this loop." : "Create and continue saves this setup, pauses the earlier loop (it still supervises), and starts this loop, so one loop supervises. Nothing is resumed or cleared."
+          : "Create setup saves the configuration and leaves supervision switched off."}</span>
       </div>}
       <details>
         <summary>Details: paths, task &amp; limits</summary>

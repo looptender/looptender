@@ -510,7 +510,7 @@ test("Continue a loop mode selects a predecessor, derives slug, explains auto-ar
     assert.equal(nameInput.value, "auth-work-2");
     fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
     await ui.findByText(/Auth Work \(auth-work\) — archived automatically after first completed check/);
-    fireEvent.click(ui.getByRole("button", { name: "Create setup" }));
+    fireEvent.click(ui.getByRole("button", { name: "Create and continue" }));
     await ui.findByText("init: warning: fictional notice");
     const createCall = seen.find(c => c.action === "create")!;
     assert.equal(createCall.succeeds, candidates[0]!.configPath);

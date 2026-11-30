@@ -14,10 +14,10 @@ export interface SetupDependencies {
   records(): Promise<SetupRecord[]>;
   save(records: SetupRecord[]): Promise<void>;
   guard(threadId: string): Promise<void>;
-  init(bin: string, target: SetupTarget, name: string, task: string, dryRun: boolean, withGoal: boolean, bounds?: Bounds, followStandard?: boolean, takeover?: TakeoverChoice, succeeds?: string): Promise<{ plan: SetupPlan; registration?: Publication; warnings?: string[] } | { refused: Refusal } | { noRoutes: true } | { failed: SetupFailure }>;
+  init(bin: string, target: SetupTarget, name: string, task: string, dryRun: boolean, withGoal: boolean, bounds?: Bounds, followStandard?: boolean, takeover?: TakeoverChoice, succeeds?: string, repositories?: string[]): Promise<{ plan: SetupPlan; registration?: Publication; warnings?: string[] } | { refused: Refusal } | { noRoutes: true } | { failed: SetupFailure }>;
   // Whether the host's looptender has a standard route list with routes.
   standardRoutes(bin: string, target: SetupTarget): Promise<boolean>;
-  command(bin: string, record: SetupRecord, operation: "status" | "doctor" | "start", json?: true): Promise<{ code: number; data: unknown; registration?: Publication; method?: "service" | "background" }>;
+  command(bin: string, record: SetupRecord, operation: "status" | "doctor" | "start" | "pause", json?: true, readSignal?: AbortSignal, asPerson?: true): Promise<{ code: number; data: unknown; registration?: Publication; method?: "service" | "background" }>;
   // What BB's metadata for the thread says about whether it has had a turn.
   // Optional: absent means "unknown", and the built-in task covers that.
   conversation?(threadId: string): Promise<"none" | "unknown">;
@@ -54,7 +54,7 @@ export const MAX_SETUPS = 32;
 export const SCAN_SHARE_MS = 60_000;
 
 export function createSetupController(d: SetupDependencies) {
-  const previews = new Map<string, { target: SetupTarget; name: string; taskHash: string; withGoal: boolean; followStandard: boolean; takeover: "on" | "off"; choice?: TakeoverChoice; succeeds?: string; succeedsMeta?: { configPath: string; loop: string; displayName?: string }; bounds?: Bounds; bin: string; plan: SetupPlan; expires: number }>();
+  const previews = new Map<string, { target: SetupTarget; name: string; taskHash: string; withGoal: boolean; followStandard: boolean; takeover: "on" | "off"; choice?: TakeoverChoice; succeeds?: string; succeedsMeta?: { configPath: string; loop: string; displayName?: string; held?: boolean }; repositories?: string[]; bounds?: Bounds; bin: string; plan: SetupPlan; expires: number }>();
   const offers = new Map<string, { provider: string; model: string }>();
   let queue: Promise<unknown> = Promise.resolve();
   const serialize = <T>(fn: () => Promise<T>): Promise<T> => {
@@ -93,6 +93,36 @@ export function createSetupController(d: SetupDependencies) {
     const onlyUnsupervised = result.code !== 0 && blocking.length === 0 && checks.some(c => c.status === "error");
     const canStart = !r.registryId && goal.goalState !== "unavailable" && (result.code === 0 || onlyUnsupervised) && checks.some(c => c.id === "agent.primary.target" && c.status === "ok") && blocking.length === 0 && ["disabled", "enabled"].includes(s.data.controlState) && s.data.daemon?.state !== "responsive";
     return { ok: true, record: r, ...goal, checks, canStart, message: r.registryId ? "Imported loop reference saved. This panel does not start imported loops; inspect check evidence and use the host CLI separately when appropriate." : canStart ? "Review the diagnostics, then start background supervision when ready." : "Setup is saved. Existing holds, a responding daemon, or diagnostic failures prevent another start here." };
+  };
+  // Continuing a loop is one reviewed action: the new loop is created (and
+  // the succession recorded), the earlier loop is paused if it still
+  // supervises, and the new loop is started, so one loop supervises after
+  // the click. The pause runs only on a loop that is still enabled: one
+  // already held is left exactly as it is, since a later change to a
+  // predecessor held at the declaration cancels the succession. Nothing is
+  // resumed or cleared. If the pause fails, the new loop is not started.
+  const continueAfterCreate = async (bin: string, target: SetupTarget, record: SetupRecord, succeeds: string, meta: { loop: string; displayName?: string }, warnings: string[] | undefined, registration: Publication | undefined): Promise<SetupResult> => {
+    const name = meta.displayName ?? meta.loop;
+    const extra = { ...(warnings?.length ? { warnings } : {}) };
+    let paused: "paused" | "held" | "failed" = "held";
+    try {
+      const now = (await d.continuationCandidates?.(bin, target, succeeds) ?? []).find(c => c.configPath === succeeds);
+      if (!now) paused = "failed";
+      else if (now.controlState === "enabled") {
+        // As a person, the plugin's own controls do: no BB thread identity.
+        const result = await d.command(bin, { ...record, configPath: succeeds, loop: meta.loop }, "pause", undefined, undefined, true);
+        paused = result.code === 0 ? "paused" : "failed";
+      }
+    } catch { paused = "failed"; }
+    d.changed();
+    if (paused === "failed") {
+      let inspected: SetupResult = { ok: true, record, canStart: false, message: "" };
+      try { inspected = await inspect(bin, record); } catch { /* shown below */ }
+      return { ...inspected, ...extra, continued: { loop: meta.loop, predecessor: "not_paused", started: false }, message: `This loop was created and continues ${name}, but ${name} could not be paused, so this loop was not started: two loops would supervise. Pause ${name} (its card, or looptender pause), then start this loop here.` + publicationMessage(registration) };
+    }
+    const held = paused === "paused" ? `${name} was paused; it is archived after this loop's first completed check.` : `${name} was already held and is left as it is; it is archived after this loop's first completed check.`;
+    const started = await handle({ action: "start", threadId: record.threadId });
+    return { ...started, ...extra, continued: { loop: meta.loop, predecessor: paused, started: started.started === true }, message: started.started === true ? `${held} ${started.message}` : `${held} This loop was created but not started: ${started.message} Start it here once that is resolved.` };
   };
   const handle = async (raw: z.infer<typeof setupInput>, bounds?: Bounds): Promise<SetupResult> => {
     // Direct callers get the same recoverable task error as the RPC schema.
@@ -147,18 +177,23 @@ export function createSetupController(d: SetupDependencies) {
     // A takeover is opt-in ("off" by default) so non-Claude threads never
     // silently default to another provider's model.
     const takeover = followStandard ? "off" : input.takeover ?? "off";
+    if (input.repositories && !input.succeeds) throw new SetupPolicyError("Repositories are chosen only when continuing an existing loop.");
+    const repositories = input.succeeds ? input.repositories : undefined;
+    // Continuing is never offered on a child lane: it is covered through its
+    // parent's loop, and continuing would hold the earlier loop for it.
+    if (input.succeeds && (input.action === "preview" || input.action === "create") && d.threadLinks && (await d.threadLinks(input.threadId)).parentThreadId) throw new SetupPolicyError("This thread is a child lane, covered through its parent thread's loop. Continue the loop on the parent thread instead.");
     const taskProblem = taskTextProblem(task);
     if (taskProblem) throw new SetupPolicyError(taskProblem);
     if (input.action === "preview") {
       if (!input.name) throw new SetupPolicyError("Enter a loop name using lowercase letters, digits, and hyphens.");
       for (const [key, p] of previews) if (p.expires < Date.now()) previews.delete(key);
       if (previews.size >= 64) throw new SetupPolicyError("Too many pending previews. Wait five minutes and retry.");
-      let succeedsMeta: { configPath: string; loop: string; displayName?: string } | undefined;
+      let succeedsMeta: { configPath: string; loop: string; displayName?: string; held?: boolean } | undefined;
       if (input.succeeds) {
         const candidates = await d.continuationCandidates?.(bin, target, input.succeeds) ?? [];
         const match = candidates.find(c => c.configPath === input.succeeds);
         if (!match) throw new SetupPolicyError("The selected loop to continue is not registered or configured on this host.");
-        succeedsMeta = { configPath: match.configPath, loop: match.loop, ...(match.displayName ? { displayName: match.displayName } : {}) };
+        succeedsMeta = { configPath: match.configPath, loop: match.loop, ...(match.displayName ? { displayName: match.displayName } : {}), held: match.controlState !== "enabled" };
       }
       // When takeover is off, pass "none" directly so preview skips
       // --detect-takeover; only detect when takeover is requested ("on") and
@@ -168,27 +203,27 @@ export function createSetupController(d: SetupDependencies) {
       let previewed: Awaited<ReturnType<SetupDependencies["init"]>>;
       const offerKey = `${bin}\0${target.threadId}\0${target.provider}`;
       if (followStandard) {
-        previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, undefined, input.succeeds);
+        previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, undefined, input.succeeds, repositories);
       } else if (takeover === "off") {
         choice = "none";
-        previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, choice, input.succeeds);
+        previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, choice, input.succeeds, repositories);
       } else {
         const cached = offers.get(offerKey);
         if (cached) {
           offer = cached;
           choice = { provider: cached.provider, model: cached.model };
-          previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, choice, input.succeeds);
+          previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, choice, input.succeeds, repositories);
           if ("failed" in previewed || "noRoutes" in previewed || "refused" in previewed || previewed.plan.takeover?.provider !== choice.provider || previewed.plan.takeover?.model !== choice.model) {
             offers.delete(offerKey);
           }
         } else {
-          previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, "detect", input.succeeds);
+          previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, "detect", input.succeeds, repositories);
           if (!("failed" in previewed || "noRoutes" in previewed || "refused" in previewed)) {
             offer = previewed.plan.takeoverOffer;
             if (offer) {
               offers.set(offerKey, offer);
               choice = { provider: offer.provider, model: offer.model };
-              previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, choice, input.succeeds);
+              previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, choice, input.succeeds, repositories);
               if (!("failed" in previewed) && ("noRoutes" in previewed || "refused" in previewed)) {
                 offers.delete(offerKey);
                 throw new SetupPolicyError("The resolved setup changed. Preview again before creating it.");
@@ -211,16 +246,17 @@ export function createSetupController(d: SetupDependencies) {
       // Following the list must come back as exactly that, with the routes
       // to show; not following must come back with none.
       if (followStandard !== (plan.routes !== undefined)) throw new SetupPolicyError("Setup did not report the route choice that was asked for. Nothing was created.");
-      previews.set(ticket, { target, name: input.name, taskHash: digest(task), withGoal, followStandard, takeover: plan.takeover ? "on" : "off", choice, ...(input.succeeds ? { succeeds: input.succeeds, succeedsMeta } : {}), bounds, bin, plan, expires: Date.now() + 300_000 });
+      previews.set(ticket, { target, name: input.name, taskHash: digest(task), withGoal, followStandard, takeover: plan.takeover ? "on" : "off", choice, ...(input.succeeds ? { succeeds: input.succeeds, succeedsMeta } : {}), ...(repositories ? { repositories } : {}), bounds, bin, plan, expires: Date.now() + 300_000 });
       let threadMeta: ThreadSetupMeta | undefined;
       try { threadMeta = (await d.threadMeta?.(input.threadId)) ?? { provider: target.provider }; } catch { threadMeta = { provider: target.provider }; }
-      return { ok: true, ticket, plan, ...(threadMeta ? { threadMeta } : {}), ...(builtIn ? { task } : {}), message: followStandard ? "Preview only. Creating this setup leaves supervision disabled. It follows your standard route list and hands off to it on a rate limit." : plan.takeover ? `Preview only. Creating this setup leaves supervision disabled. ${plan.takeover.text}` : "Preview only. Creating this setup leaves supervision disabled; fallbacks and automatic handoffs are off." };
+      const continuing = succeedsMeta ? ` ${continuingSentence(succeedsMeta)}` : "";
+      return { ok: true, ticket, plan, ...(threadMeta ? { threadMeta } : {}), ...(builtIn ? { task } : {}), message: (succeedsMeta ? `Preview only. Nothing changes until you create it.${continuing}` : "") || (followStandard ? "Preview only. Creating this setup leaves supervision disabled. It follows your standard route list and hands off to it on a rate limit." : plan.takeover ? `Preview only. Creating this setup leaves supervision disabled. ${plan.takeover.text}` : "Preview only. Creating this setup leaves supervision disabled; fallbacks and automatic handoffs are off.") };
     }
     const preview = previews.get(input.ticket ?? "");
     previews.delete(input.ticket ?? ""); // one attempt, including failure; never replay a creation
-    if (!preview || preview.expires < Date.now() || preview.bin !== bin || preview.withGoal !== withGoal || preview.followStandard !== followStandard || preview.takeover !== takeover || preview.succeeds !== input.succeeds || !equal(preview.bounds, bounds) || preview.taskHash !== digest(task) || !equal(preview.target, target)) throw new SetupPolicyError("The preview expired or its task, goal choice, route choice, target, or binary changed. Preview again.");
+    if (!preview || preview.expires < Date.now() || preview.bin !== bin || preview.withGoal !== withGoal || preview.followStandard !== followStandard || preview.takeover !== takeover || preview.succeeds !== input.succeeds || !equal(preview.repositories, repositories) || !equal(preview.bounds, bounds) || preview.taskHash !== digest(task) || !equal(preview.target, target)) throw new SetupPolicyError("The preview expired or its task, goal choice, route choice, target, or binary changed. Preview again.");
     if (records.length >= MAX_SETUPS) throw new SetupPolicyError(`The plugin already has ${MAX_SETUPS} saved setups; manage existing loops before adding another.`);
-    const fresh = await d.init(bin, target, preview.name, task, true, withGoal, bounds, followStandard, preview.choice, preview.succeeds);
+    const fresh = await d.init(bin, target, preview.name, task, true, withGoal, bounds, followStandard, preview.choice, preview.succeeds, preview.repositories);
     if ("failed" in fresh) return { ok: false, message: failureMessage(fresh.failed, false, preview.name) };
     if ("noRoutes" in fresh) throw new SetupPolicyError("The resolved setup changed. Preview again before creating it.");
     if ("refused" in fresh) return { ok: false, refused: fresh.refused, message: refusalMessage(fresh.refused, "init") };
@@ -228,7 +264,7 @@ export function createSetupController(d: SetupDependencies) {
     void _o; void _s1;
     const same = (p: SetupPlan) => { const { takeoverOffer: _x, succeeds: _s2, ...rest } = p; void _x; void _s2; return equal(rest, previewedPlan); };
     if (!same(fresh.plan)) throw new SetupPolicyError("The resolved setup changed. Preview again before creating it.");
-    const created = await d.init(bin, target, preview.name, task, false, withGoal, bounds, followStandard, preview.choice, preview.succeeds);
+    const created = await d.init(bin, target, preview.name, task, false, withGoal, bounds, followStandard, preview.choice, preview.succeeds, preview.repositories);
     if ("failed" in created) return { ok: false, message: failureMessage(created.failed, true, preview.name) };
     if ("noRoutes" in created) throw new SetupPolicyError("Setup result changed. A disabled configuration may exist; inspect the destination before retrying.");
     // Refused at creation, after a preview that passed: keepgoing checks
@@ -239,6 +275,7 @@ export function createSetupController(d: SetupDependencies) {
     try { await d.save([...records, record]); }
     catch { return { ok: false, record, ...(created.warnings?.length ? { warnings: created.warnings } : {}), message: "A disabled setup was created, but the plugin could not save its reference. Keep the displayed config path for recovery; do not recreate or start it automatically." + publicationMessage(created.registration) }; }
     d.changed();
+    if (preview.succeeds && preview.succeedsMeta) return continueAfterCreate(bin, target, record, preview.succeeds, preview.succeedsMeta, created.warnings, created.registration);
     try { const result = await inspect(bin, record); return { ...result, ...(created.warnings?.length ? { warnings: created.warnings } : {}), message: result.message + publicationMessage(created.registration) }; }
     catch { return { ok: true, record, canStart: false, ...(created.warnings?.length ? { warnings: created.warnings } : {}), message: "Setup was saved, but target diagnostics are unavailable. Retry diagnostics before starting." + publicationMessage(created.registration) }; }
   };
@@ -348,6 +385,14 @@ export function createSetupController(d: SetupDependencies) {
 }
 
 class SetupPolicyError extends Error {}
+
+/** What creating a continuing setup will do, said in the preview. */
+function continuingSentence(meta: { loop: string; displayName?: string; held?: boolean }): string {
+  const name = meta.displayName ?? meta.loop;
+  return meta.held
+    ? `Creating it continues ${name}, which is already held and is left as it is, and starts this loop.`
+    : `Creating it continues ${name}, pauses ${name} (it still supervises), and starts this loop, so one loop supervises. Nothing is resumed or cleared.`;
+}
 
 /**
  * For an error nothing above anticipated. Only the error's name is used, never

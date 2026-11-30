@@ -19,6 +19,7 @@ export const hostContract = defineRpcContract({
   init: {
     input: z.object({ bin: text, target: targetSchema, name: text, task: taskTextSchema, dryRun: z.boolean(), withGoal: z.boolean().optional(), bounds: boundsSchema.optional(), followStandard: z.literal(true).optional(),
       succeeds: text.optional(),
+      repositories: z.array(text).min(1).max(32).optional(),
       // Provider and model labels from init's own offer, or none to decline.
       takeover: z.union([z.literal("none"), z.literal("detect"), z.object({ provider: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/), model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/) })]).optional() }),
     // A plan, or keepgoing's own structured refusal.
@@ -36,7 +37,7 @@ export const hostContract = defineRpcContract({
   },
   command: {
     // `json` is honoured for start only, and only set when the CLI advertised it.
-    input: z.object({ bin: text, record: recordSchema, operation: z.enum(["status", "doctor", "start", "startChecks", "pause", "resume", "stop"]), json: z.literal(true).optional() }),
+    input: z.object({ bin: text, record: recordSchema, operation: z.enum(["status", "doctor", "start", "startChecks", "pause", "resume", "stop"]), json: z.literal(true).optional(), asPerson: z.literal(true).optional() }),
     output: z.object({ code: z.number().int(), data: z.unknown(), registration: publicationSchema.optional(), method: z.enum(["service", "background"]).optional() }),
   },
 });
