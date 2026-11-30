@@ -3,7 +3,7 @@ import { taskTextSchema } from "./task-text.ts";
 import { publicationSchema } from "./registry-contract.ts";
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { targetSchema, recordSchema, planSchema, refusalSchema, failureSchema, continuationCandidateSchema } from "./setup-contract.ts";
+import { targetSchema, recordSchema, planSchema, refusalSchema, failureSchema, continuationCandidateSchema, decisionsRecordPathSchema } from "./setup-contract.ts";
 import { transferHostInput } from "./transfer-contract.ts";
 import { attachHostInput, attachHostResult } from "./attach-contract.ts";
 import { boundsSchema } from "./new-thread-contract.ts";
@@ -19,6 +19,7 @@ export const hostContract = defineRpcContract({
   init: {
     input: z.object({ bin: text, target: targetSchema, name: text, task: taskTextSchema, dryRun: z.boolean(), withGoal: z.boolean().optional(), bounds: boundsSchema.optional(), followStandard: z.literal(true).optional(),
       succeeds: text.optional(),
+      decisionsRecord: decisionsRecordPathSchema.optional(),
       // Provider and model labels from init's own offer, or none to decline.
       takeover: z.union([z.literal("none"), z.literal("detect"), z.object({ provider: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/), model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/) })]).optional() }),
     // A plan, or keepgoing's own structured refusal.

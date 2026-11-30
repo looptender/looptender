@@ -42,6 +42,53 @@ Another BB thread, and a session started by another loop's supervisor, are refus
 
 So the agent may name or clear its own record. That is deliberate: the record is a pointer to where the agent writes, not a hold, and naming it releases, approves or permits nothing. `by` in the reference says who named it: `person`, `supervised session`, `setup` or the BB thread. The person can see that in `decisions show` and replace or clear it.
 
+## At setup
+
+`init` can name the record, or create it:
+
+```sh
+looptender init ... --decisions-record /private/example/decisions/release-prep.md                            # an existing file
+looptender init ... --decisions-record /private/example/decisions/release-prep.md --create-decisions-record  # create it empty
+```
+
+The preview, including `--dry-run` and `--json` (`decisionsRecord`: `path`, `source`, `from`), says which record the loop will name and how it was chosen. Every check above applies before anything is written, plus these, all against the new setup's own directory too:
+
+- `--create-decisions-record` creates the file only after the setup is written, empty, with mode 0600 and an exclusive create, so it never replaces anything.
+- It is refused when something is already at the path, when the folder does not exist or is reached through a symbolic link, or when the path is inside a Git worktree, a loop's state or configuration directory, or looptender's own directories.
+- After it is created, looptender never writes the file again.
+
+The BB plugin's **Add to Looptender** form offers the same under **Options**:
+
+- **Create a decisions record** starts unchecked.
+- When checked, it asks for the absolute path of a new file. That is sent only as `--decisions-record PATH --create-decisions-record`.
+- The preview shows the path and how it was chosen, and the preview's ticket binds the choice: changing it at creation means previewing again.
+
+## Through succession, transfer and retarget
+
+- **`init --succeeds OLD`.** Without `--decisions-record`, the new loop carries over OLD's record, and the preview says `carried over from loop OLD`.
+  - `--decisions-record FILE` replaces it, and `--no-decisions-record` declines it.
+  - The baseline is taken when the new loop names it, so `unchanged since it was named` means unchanged since this loop started.
+  - A predecessor whose record is missing or unsupported carries nothing over, with a warning that says why.
+  - A two-step lineage keeps the same record.
+- **Transfer and retarget** keep the loop's state directory, and with it the reference, unchanged. With `prompt_goal`, the wake and any handoff brief on the new route carry the same pointer, whatever the provider.
+- **A declared successor thread** (`looptender successor`) moves nothing. Continuing the loop there is a reviewed `init --succeeds`, which carries the record as above.
+
+## A note when the work moves or ends
+
+These commands print one note on stderr when the loop names a record and that record is missing or unchanged since it was named:
+
+- `successor --thread`;
+- `archive --succeeded-by`;
+- `init --succeeds`, about the earlier loop's record;
+- a successful `transfer preview` or `transfer apply`;
+- `complete`.
+
+```text
+note: a successor thread was declared, and this loop's decisions record is unchanged since it was named 2030-01-02T03:04:05Z. Check that every standing decision is in it before the work moves on. looptender has not read it; nothing was sent, held or refused because of this.
+```
+
+The note is the command's own output. It never names the path, keeps JSON on stdout as one object, and sends, holds, clears and refuses nothing. A loop that names no record, or whose record has changed, gets no note.
+
 ## What looptender does with it
 
 The reference is `decisions-record.json` in the loop's state directory. It holds:

@@ -307,7 +307,7 @@ test("each step has exactly one prominent button, and the choices are form contr
     assert.deepEqual(primaries(ui), ["Preview setup"]);
     // Selection is by radio and checkbox, grouped under headings; the only buttons are actions.
     assert.deepEqual([...ui.container.querySelectorAll("fieldset > legend")].map(l => l.textContent), ["What should the loop keep going?", "Options"]);
-    assert.equal(ui.container.querySelectorAll("input[type=radio]").length, 2); assert.equal(ui.container.querySelectorAll("input[type=checkbox]").length, 1);
+    assert.equal(ui.container.querySelectorAll("input[type=radio]").length, 2); assert.equal(ui.container.querySelectorAll("input[type=checkbox]").length, 2);
     assert.deepEqual([...ui.container.querySelectorAll('button:not([role="tab"])')].map(b => b.textContent), ["Check cross-provider takeover", "Preview setup"]);
     assert.deepEqual([...ui.container.querySelectorAll('[role="tab"]')].map(b => b.textContent), ["New loop", "Continue existing"]);
     assert.ok(ui.container.querySelector("label[for]"), "labelled fields");
@@ -776,5 +776,31 @@ test("large pasted tasks remain whole, use UTF-8 bytes, and recover after valida
     paste(whitespace);
     assert.match(ui.getByRole("alert").textContent!, /1048576 UTF-8 bytes/);
     assert.equal(field.value, whitespace);
+  } finally { cleanup(); }
+});
+
+test("the decisions record is unchecked by default, needs an absolute path, and is sent only when checked", async () => {
+  const inputs: Record<string, unknown>[] = [];
+  const call = async (input: Record<string, unknown>): Promise<SetupResult> => {
+    inputs.push(input);
+    if (input.action === "preview") return { ok: true, message: "Preview only", plan: { ...plan, ...(input.decisionsRecord ? { decisionsRecord: { path: String(input.decisionsRecord), source: "created" as const } } : {}) }, ticket: "example-ticket" };
+    return { ok: true, message: "Nothing set up yet" };
+  };
+  const ui = render(<SetupPanel threadId="thr_example" call={call as never} onChanged={() => {}} />);
+  try {
+    await ui.findByText("Nothing set up yet");
+    const box = ui.getByLabelText("Create a decisions record") as HTMLInputElement;
+    assert.equal(box.checked, false);
+    assert.equal(ui.queryByLabelText("Decisions record file"), null);
+    fireEvent.click(box);
+    const field = ui.getByLabelText("Decisions record file") as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "relative.md" } });
+    assert.equal((ui.getByRole("button", { name: "Preview setup" }) as HTMLButtonElement).disabled, true);
+    fireEvent.change(field, { target: { value: "/private/example/decisions/release-prep.md" } });
+    fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
+    await ui.findByRole("button", { name: "Create setup" });
+    const sent = inputs.find(i => i.action === "preview");
+    assert.equal(sent?.decisionsRecord, "/private/example/decisions/release-prep.md");
+    assert.ok(ui.getByText(/created empty when the setup is created; looptender never opens it/));
   } finally { cleanup(); }
 });

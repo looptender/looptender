@@ -1,0 +1,6 @@
+- Unreleased: the decisions record at setup, through succession and at handoffs.
+  - `init --decisions-record FILE` names an existing record. `--create-decisions-record` creates it empty (mode 0600, exclusive) after the setup is written, never over an existing file or inside a Git worktree, a loop's directories or looptender's own.
+  - With `--succeeds`, the earlier loop's record is carried over; the preview shows it, and `--decisions-record` replaces it or `--no-decisions-record` declines it.
+  - Transfer and retarget keep it.
+  - `successor`, `archive --succeeded-by`, `init --succeeds`, `transfer preview`/`apply` and `complete` print one stderr note when the named record is missing or unchanged since it was named. The note never names the path, and sends, holds or refuses nothing.
+  - The BB plugin's setup form offers **Create a decisions record**, unchecked. See [decisions record](docs/decisions-record.md).

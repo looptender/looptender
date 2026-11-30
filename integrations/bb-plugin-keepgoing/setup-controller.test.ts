@@ -567,3 +567,31 @@ test("preview digest binds task whitespace and unchanged creation receives every
     assert.ok(!f.calls.includes("start"));
   }
 });
+
+test("a decisions record binds the preview, is passed through every init call, and is off unless asked", async () => {
+  const f = fixture(); const seen: (string | undefined)[] = [];
+  const path = "/private/example/decisions/release-prep.md";
+  f.d.init = async (_bin, _target, _name, _task, dry, _withGoal, _bounds, _follow, _takeover, _succeeds, decisionsRecord) => {
+    seen.push(decisionsRecord); f.calls.push(dry ? "preview" : "create");
+    return { plan: { ...f.plan, ...(decisionsRecord ? { decisionsRecord: { path: decisionsRecord, source: "created" as const } } : {}) } };
+  };
+  const request = { threadId: f.target.threadId, name: "example-loop", task: "Fictional private task" };
+  const plain = await f.controller.call({ ...request, action: "preview" });
+  assert.equal(plain.plan?.decisionsRecord, undefined); assert.deepEqual(seen, [undefined]);
+  const p = await f.controller.call({ ...request, action: "preview", decisionsRecord: path });
+  assert.equal(p.plan?.decisionsRecord?.path, path);
+  // Dropping or changing it at creation invalidates the preview.
+  const dropped = await f.controller.call({ ...request, action: "create", ticket: p.ticket });
+  assert.equal(dropped.ok, false); assert.ok(!f.calls.includes("create"));
+  const again = await f.controller.call({ ...request, action: "preview", decisionsRecord: path });
+  const created = await f.controller.call({ ...request, action: "create", ticket: again.ticket, decisionsRecord: path });
+  assert.equal(created.ok, true);
+  assert.ok(seen.slice(1).every(s => s === path) && seen.length >= 5);
+  assert.ok(!f.calls.includes("start"));
+});
+
+test("the decisions record path must be absolute and printable before it is ever sent", async () => {
+  const { decisionsRecordPathSchema } = await import("./setup-contract.ts");
+  for (const ok of ["/private/example/decisions.md", "C:\\private\\decisions.md", "/private/example/décisions notes.md"]) assert.ok(decisionsRecordPathSchema.safeParse(ok).success, ok);
+  for (const bad of ["decisions.md", "/private/a\nb.md", "/private/a\u001b[2Jb.md", "/private/a\u202eb.md", "/" + "a".repeat(1100)]) assert.ok(!decisionsRecordPathSchema.safeParse(bad).success, JSON.stringify(bad));
+});

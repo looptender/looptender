@@ -43,6 +43,12 @@ export const continuationCandidateSchema = z.object({
 });
 export type ContinuationCandidate = z.infer<typeof continuationCandidateSchema>;
 
+/**
+ * A decisions record path the person types: absolute, at most 1024 bytes,
+ * printable characters and spaces only, like the CLI's own check. The CLI
+ * checks again and refuses links, worktrees and loop directories.
+ */
+export const decisionsRecordPathSchema = z.string().min(2).max(1024).regex(/^(\/|[A-Za-z]:[\\/])[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]*$/u, "an absolute path of printable characters");
 export const planSchema = z.object({
   withGoal: z.literal(true).optional(),
   loop: text, project: text, configPath: text, stateDir: text,
@@ -67,6 +73,9 @@ export const planSchema = z.object({
   // A provider looptender found usable for a takeover, so the person can
   // turn it on or off. Provider and model labels only.
   takeoverOffer: z.object({ provider: z.string().max(64), model: z.string().max(256) }).optional(),
+  // The loop's decisions record, as init reports it: created empty when the
+  // person asked, or carried over from the loop this one continues.
+  decisionsRecord: z.object({ path: text, source: z.enum(["created", "named", "inherited"]), from: z.string().max(200).optional() }).optional(),
 });
 export type SetupPlan = z.infer<typeof planSchema>;
 /**
@@ -106,6 +115,9 @@ export const setupInput = z.object({
   // The takeover by a new conversation on another provider, when one is
   // usable: on unless turned off.
   takeover: z.enum(["on", "off"]).optional(),
+  // Create an empty decisions record at this absolute path. Off unless the
+  // person checks it and names the file.
+  decisionsRecord: decisionsRecordPathSchema.optional(),
 });
 /**
  * A refusal keepgoing reports in a structured form. The plugin shows a fixed

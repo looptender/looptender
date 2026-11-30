@@ -91,6 +91,7 @@ const cliPlan = z.object({
   fallbacks: z.array(z.unknown()).length(0),
   limits: planSchema.shape.limits.extend({ failoverOn: z.array(z.unknown()).length(0) }),
   newThreadOffer: z.object({ provider: z.string().min(1).max(64), model: z.string().min(1).max(256) }).optional(),
+  decisionsRecord: planSchema.shape.decisionsRecord,
 });
 // A setup with a takeover: one new-thread fallback, handoff on a rate limit.
 const takeoverPlan = cliPlan.extend({
@@ -146,14 +147,16 @@ export async function standardRoutesOnHost(input: { bin: string; target: SetupTa
     return { available: false };
   }
 }
-export async function setupOnHost(input: { bin: string; target: SetupTarget; name: string; task: string; dryRun: boolean; withGoal?: boolean; bounds?: Bounds; followStandard?: true; takeover?: TakeoverChoice; succeeds?: string }, signal?: AbortSignal, run: Execute = execute): Promise<{ plan: z.infer<typeof planSchema>; registration?: Publication; warnings?: string[] } | { refused: Refusal } | { noRoutes: true } | { failed: SetupFailure }> {
-  const { bin, target, name, task, dryRun, withGoal = false, bounds, followStandard, takeover, succeeds } = input;
+export async function setupOnHost(input: { bin: string; target: SetupTarget; name: string; task: string; dryRun: boolean; withGoal?: boolean; bounds?: Bounds; followStandard?: true; takeover?: TakeoverChoice; succeeds?: string; decisionsRecord?: string }, signal?: AbortSignal, run: Execute = execute): Promise<{ plan: z.infer<typeof planSchema>; registration?: Publication; warnings?: string[] } | { refused: Refusal } | { noRoutes: true } | { failed: SetupFailure }> {
+  const { bin, target, name, task, dryRun, withGoal = false, bounds, followStandard, takeover, succeeds, decisionsRecord } = input;
   const taskProblem = taskTextProblem(task);
   if (taskProblem) throw new Error(taskProblem);
   const project = await realpath(target.project);
   const args = ["init", "--non-interactive", "--json", "--name", name, "--agent", "bb", "--thread", target.threadId, "--provider", target.provider, "--project", project, "--task-file", "-"];
   if (withGoal) args.push("--with-goal");
   if (succeeds) args.push("--succeeds", succeeds);
+  // Only ever a record the person asked setup to create, at the path they typed.
+  if (decisionsRecord) args.push("--decisions-record", decisionsRecord, "--create-decisions-record");
   // Loop-wide bounds are fixed values from a closed list, never free text.
   if (bounds) args.push("--max-sends", String(bounds.maxSends), "--no-progress-timeout", bounds.noProgressTimeout);
   if (followStandard) args.push("--routes", "standard");
@@ -202,6 +205,10 @@ export async function setupOnHost(input: { bin: string; target: SetupTarget; nam
     const goal = z.object({ promptContext: z.literal(true), titleSource: z.literal("loop_name"), specificationSource: z.literal("task_snapshot"), record: goalSummarySchema.optional() }).safeParse(p.goal);
     if (!goal.success || p.taskPath !== join(dirname(p.configPath), "task.md") || (dryRun ? goal.data.record !== undefined : goal.data.record?.revision !== 1)) throw new Error("Goal setup could not be verified. A disabled setup may exist; inspect the destination before retrying.");
   } else if (p.goal !== undefined) throw new Error("Setup unexpectedly included a goal. No supervisor was started.");
+  // A record is reported exactly as asked for, or carried over from the loop
+  // this one continues; anything else is not believed.
+  const dr = p.decisionsRecord;
+  if (decisionsRecord ? dr?.source !== "created" || dr.path !== decisionsRecord : dr !== undefined && !(succeeds && dr.source === "inherited")) throw new Error("Setup did not report the decisions record that was asked for. Nothing was started.");
   const { startJson, fallbacks, routes: _routes, newThreadOffer, ...plan } = p as typeof p & { routes?: string; newThreadOffer?: { provider: string; model: string } };
   const nt = taking?.success ? taking.data.fallbacks[0].newThread : undefined;
   const takeoverFields = { ...(nt ? { takeover: { provider: nt.provider, model: nt.model, permission: nt.permission, text: nt.text } } : {}), ...(newThreadOffer ? { takeoverOffer: newThreadOffer } : {}) };

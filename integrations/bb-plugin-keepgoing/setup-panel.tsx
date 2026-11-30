@@ -1,7 +1,7 @@
 import { TASK_MAX_BYTES, taskBytes, taskTextProblem } from "./task-text.ts";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { goalLabel } from "./status-details.ts";
-import { fallbackSlug, slugFromPredecessor, slugFromTitle, type ContinuationCandidate, type SetupResult, type ThreadSetupMeta } from "./setup-contract.ts";
+import { decisionsRecordPathSchema, fallbackSlug, slugFromPredecessor, slugFromTitle, type ContinuationCandidate, type SetupResult, type ThreadSetupMeta } from "./setup-contract.ts";
 import type { z } from "zod";
 import type { setupInput } from "./setup-contract.ts";
 import { SetupStyles } from "./setup-style.tsx";
@@ -36,6 +36,10 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
   const [name, setName] = useState(() => fallbackSlug(threadId));
   const [nameEdited, setNameEdited] = useState(false);
   const [withGoal, setWithGoal] = useState(true);
+  // Off unless chosen: create an empty decisions record at a path the
+  // person types, outside any repository.
+  const [decisionsOn, setDecisionsOn] = useState(false);
+  const [decisionsPath, setDecisionsPath] = useState("");
   // Off unless chosen: following the list also turns on handoff.
   const [followStandard, setFollowStandard] = useState(false);
   const [standardRoutes, setStandardRoutes] = useState(false);
@@ -99,6 +103,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
   const empty = conversation === "none";
   const mode = chosen ?? (empty ? "own" : "conversation");
   const nameOk = NAME.test(name);
+  const decisionsOk = !decisionsOn || decisionsRecordPathSchema.safeParse(decisionsPath).success;
   const taskNeeded = mode === "own" && !task.trim();
   const taskProblem = mode === "own" ? taskTextProblem(task) : null;
   const taskByteCount = taskBytes(task);
@@ -157,6 +162,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
               ...(mode === "conversation" ? { note } : { task }),
               withGoal,
               ...(succeeds ? { succeeds } : {}),
+              ...(decisionsOn && decisionsOk && decisionsPath ? { decisionsRecord: decisionsPath } : {}),
               ...(result?.ticket ? { ticket: result.ticket } : {}),
               ...(follow ? { followStandard: true } : { takeover: effectiveTakeover }),
             }
@@ -281,7 +287,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
     </section>;
   }
   const busyText = pending === "preview" ? "Previewing (creates nothing)…" : pending === "create" ? "Creating setup…" : "Checking setup…";
-  const optionSummary = [withGoal ? "goal on" : "goal off", following ? "standard routes" : takeover === "on" && offer ? `takeover: ${offer.provider}` : null].filter(Boolean).join(" · ");
+  const optionSummary = [withGoal ? "goal on" : "goal off", decisionsOn ? "decisions record" : null, following ? "standard routes" : takeover === "on" && offer ? `takeover: ${offer.provider}` : null].filter(Boolean).join(" · ");
   const previewSetupLabel = formatThreadSetup(result?.threadMeta ?? threadMeta) ?? result?.plan?.provider;
   const handoffSummary = result?.plan?.routes
     ? `Standard route list (${result.plan.routes.apply.length} route${result.plan.routes.apply.length === 1 ? "" : "s"}) on rate limit.`
@@ -354,6 +360,12 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
         <label className="choice" data-checked={withGoal} data-disabled={busy}><input type="checkbox" aria-label="Record a goal for this task" aria-describedby={`kgs-h-goal-${threadId}`} checked={withGoal} disabled={busy} onChange={e => { setWithGoal(e.target.checked); edit(); }} />
           <span className="t">Record a goal for this task</span>
           <span className="help" id={`kgs-h-goal-${threadId}`}>{withGoal ? "Saves task privately and shares goal revisions." : "Copies task into wake instructions without a goal."}</span></label>
+        <label className="choice" data-checked={decisionsOn} data-disabled={busy}><input type="checkbox" aria-label="Create a decisions record" aria-describedby={`kgs-h-dec-${threadId}`} checked={decisionsOn} disabled={busy} onChange={e => { setDecisionsOn(e.target.checked); edit(); }} />
+          <span className="t">Create a decisions record</span>
+          <span className="help" id={`kgs-h-dec-${threadId}`}>An empty private file where the agent keeps your standing decisions. looptender never opens it.</span></label>
+        {decisionsOn && <div className="field"><label htmlFor={`kgs-dec-${threadId}`}>Decisions record file <span className="help">(absolute path to a new file in a private folder outside any repository)</span></label>
+          <input id={`kgs-dec-${threadId}`} type="text" aria-label="Decisions record file" aria-invalid={!decisionsOk && decisionsPath.length > 0} value={decisionsPath} disabled={busy} maxLength={1024} onChange={e => { setDecisionsPath(e.target.value.replace(/[\r\n]/g, "")); edit(); }} />
+          {!decisionsOk && <span className="err" role="alert">Enter an absolute path to a new file.</span>}</div>}
         {standardRoutes && <label className="choice" data-checked={followStandard} data-disabled={busy}><input type="checkbox" aria-label="Follow my standard route list for handoffs" aria-describedby={`kgs-h-std-${threadId}`} checked={followStandard} disabled={busy} onChange={e => { setFollowStandard(e.target.checked); edit(); }} />
           <span className="t">Follow my standard route list for handoffs</span>
           <span className="help" id={`kgs-h-std-${threadId}`}>Hands off on a rate limit to matching standard routes.</span></label>}
@@ -367,7 +379,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
       </fieldset>
     </details>
     {!result?.plan && <div className="actions">
-      <div className="row"><button type="button" className="btn primary" disabled={busy || !!taskProblem || !nameOk || continueMissing} aria-describedby={taskNeeded ? `kgs-why-${threadId}` : continueMissing ? `kgs-why-cont-${threadId}` : undefined} onClick={() => void act("preview")}>Preview setup</button></div>
+      <div className="row"><button type="button" className="btn primary" disabled={busy || !!taskProblem || !nameOk || continueMissing || !decisionsOk} aria-describedby={taskNeeded ? `kgs-why-${threadId}` : continueMissing ? `kgs-why-cont-${threadId}` : undefined} onClick={() => void act("preview")}>Preview setup</button></div>
       {continueMissing && <span id={`kgs-why-cont-${threadId}`} className="help">Choose a loop to continue.</span>}
       {!continueMissing && taskNeeded && <span id={`kgs-why-${threadId}`} className="help">Write the task to preview the setup.</span>}
     </div>}
@@ -391,6 +403,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
           {(result.threadMeta ?? threadMeta)?.model && <><dt>Model</dt><dd>{(result.threadMeta ?? threadMeta)?.modelLabel ? `${(result.threadMeta ?? threadMeta)?.modelLabel} (${(result.threadMeta ?? threadMeta)?.model})` : (result.threadMeta ?? threadMeta)?.model}</dd></>}
           <dt>Project</dt><dd>{result.plan.project}</dd>
           <dt>Configuration</dt><dd>{result.plan.configPath}</dd>
+          {result.plan.decisionsRecord && <><dt>Decisions record</dt><dd>{result.plan.decisionsRecord.path} — {result.plan.decisionsRecord.source === "created" ? "created empty when the setup is created" : result.plan.decisionsRecord.source === "inherited" ? `carried over from ${result.plan.decisionsRecord.from ?? "the loop this continues"}` : "named"}; looptender never opens it</dd></>}
           <dt>Task</dt><dd>{result.plan.withGoal ? "Recorded as goal revision 1 referencing a private task snapshot." : "Copied into the wake instructions; no goal record."}</dd>
           <dt>Checks</dt><dd>Every {result.plan.limits.interval}. Idle threads can wake on a check; stall nudges are spaced at least {result.plan.limits.wakeEvery} apart.</dd>
           <dt>Limits</dt><dd>Stall after {result.plan.limits.stallAfter}; {result.plan.limits.maxNudges} nudges; {result.plan.limits.maxReprompts} error re-prompts with {result.plan.limits.backoff} backoff.</dd>
