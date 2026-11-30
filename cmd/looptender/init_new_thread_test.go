@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -185,5 +187,64 @@ func TestTakeoverReadiness(t *testing.T) {
 	save(&probe.Result{At: now.Add(-50 * time.Hour), OK: true})
 	if got := takeoverReadiness(cfg, "codex", "codex", now); !strings.Contains(got, "passed") || !strings.Contains(got, "2d 2h ago") || !strings.Contains(got, "in quota group codex") {
 		t.Fatal(got)
+	}
+}
+
+func TestDetectNewThreadOfferRespectsOverallBudget(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell fixture")
+	}
+	if newThreadDetectBudget != 6*time.Second || newThreadQueryTime != 2500*time.Millisecond {
+		t.Fatalf("unexpected defaults: budget=%v query=%v", newThreadDetectBudget, newThreadQueryTime)
+	}
+	oldBudget, oldQuery := newThreadDetectBudget, newThreadQueryTime
+	newThreadDetectBudget = 750 * time.Millisecond
+	newThreadQueryTime = 5 * time.Second
+	t.Cleanup(func() {
+		newThreadDetectBudget = oldBudget
+		newThreadQueryTime = oldQuery
+	})
+
+	binDir := t.TempDir()
+	callsFile := filepath.Join(binDir, "calls")
+	for _, tool := range []string{"claude", "codex"} {
+		if err := os.WriteFile(filepath.Join(binDir, tool), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bbScript := "#!/bin/sh\n" +
+		"printf '%s\\n' \"$*\" >> '" + callsFile + "'\n" +
+		"if [ \"$1\" = provider ] && [ \"$2\" = list ]; then\n" +
+		"  printf '%s' '[{\"id\":\"claude-code\",\"available\":true},{\"id\":\"codex\",\"available\":true}]'\n" +
+		"  exit 0\n" +
+		"fi\n" +
+		"exec sleep 10\n"
+	if err := os.WriteFile(filepath.Join(binDir, "bb"), []byte(bbScript), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	lookPath := func(name string) (string, error) {
+		p := filepath.Join(binDir, name)
+		if _, err := os.Stat(p); err != nil {
+			return "", err
+		}
+		return p, nil
+	}
+
+	start := time.Now()
+	offer := detectNewThreadOffer(context.Background(), "acp-antigravity", lookPath)
+	elapsed := time.Since(start)
+	if offer != nil {
+		t.Fatalf("expected nil offer on stalled bb, got %+v", offer)
+	}
+	if elapsed >= 2500*time.Millisecond {
+		t.Fatalf("detectNewThreadOffer exceeded overall budget: %v", elapsed)
+	}
+	rawCalls, err := os.ReadFile(callsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rawCalls), "provider list --json") || !strings.Contains(string(rawCalls), "provider models claude-code --json") {
+		t.Fatalf("expected provider list and claude-code query, got:\n%s", rawCalls)
 	}
 }

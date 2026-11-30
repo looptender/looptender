@@ -241,7 +241,7 @@ func creationFixture(t *testing.T, goal bool) (*initCreation, map[string][]byte,
 	memoryInitNative(t)
 	f := newMemorySetupFixture(t)
 	o := initOptions{name: "example-loop", agent: "codex", project: f.project, directory: f.destination, task: "Fictional task", withGoal: goal, nudges: 2, reprompts: 2, probeCap: 2, stall: config.DefaultStallAfter, wake: config.DefaultMinWakeInterval, backoff: config.DefaultBackoff, interval: config.DefaultDaemonInterval}
-	files, _, e := planInit(&o, f.lookPath)
+	files, _, e := planInit(context.Background(), &o, f.lookPath)
 	if e != nil {
 		t.Fatal(e)
 	}

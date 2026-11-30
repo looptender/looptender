@@ -580,11 +580,11 @@ export default async function plugin(bb: BbPluginApi) {
         ...(reasoningLevel ? { reasoningLevel } : {}),
       };
     },
-    continuationCandidates: async (bin, target) => {
+    continuationCandidates: async (bin, target, configPath) => {
       const recs = await records();
       const sameHostRecs = recs.filter(r => r.hostId === target.hostId);
       const extraPaths = [...new Set([...sameHostRecs.map(r => r.configPath), ...(await configured()).paths])].slice(0, 128);
-      const res = await host.call("continuationCandidates", { bin, target, extraPaths }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) });
+      const res = await host.call("continuationCandidates", { bin, target, extraPaths, ...(configPath ? { configPath } : {}) }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) });
       const sameProjectPaths = new Set(sameHostRecs.filter(r => r.projectId === target.projectId || r.project === target.project).map(r => r.configPath));
       const enriched = res.candidates.map(c => sameProjectPaths.has(c.configPath) ? { ...c, sameProject: true } : c);
       enriched.sort((a, b) => {

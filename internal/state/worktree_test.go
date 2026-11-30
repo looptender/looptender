@@ -289,3 +289,26 @@ func TestFingerprintIgnoresShowSignature(t *testing.T) {
 		t.Fatal("log.showSignature changed the fingerprint")
 	}
 }
+
+func TestFingerprintContext(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	repo, _ := gitRepo(t)
+	want, err := Fingerprint([]string{repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := FingerprintContext(context.Background(), []string{repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Fatalf("got %q want %q", got, want)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := FingerprintContext(ctx, []string{repo}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled context returned %v, want context.Canceled", err)
+	}
+}

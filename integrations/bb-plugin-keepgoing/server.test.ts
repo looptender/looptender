@@ -145,7 +145,7 @@ test("inspect, preview, create, and start preserve non-Claude thread provider an
     assert.equal(started.ok, true);
     assert.equal(started.started, true);
     assert.deepEqual(seenProviders, ["acp-antigravity", "acp-antigravity", "acp-antigravity"]);
-    assert.deepEqual(seenTakeovers, ["detect", undefined, undefined]);
+    assert.deepEqual(seenTakeovers, ["none", "none", "none"]);
     assert.deepEqual(harness.inspection.sdk.callsTo("threads.timeline"), []);
     assert.deepEqual(harness.inspection.sdk.callsTo("threads.output"), []);
   } finally { await harness.lifecycle.dispose(); }

@@ -403,15 +403,24 @@ test("a takeover the CLI offers is off by default, can be opted into, and binds 
     };
     const p = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", ...(takeover === "on" ? { takeover } : {}) });
     assert.equal(p.ok, true, p.message);
-    assert.deepEqual(p.plan?.takeoverOffer, offer, "the offer stays available in Options to turn on");
     if (takeover === "on") {
-      assert.deepEqual(seen, ["detect", offer]); assert.equal(p.plan?.takeover?.provider, "claude-code"); assert.match(p.message, /a new conversation on claude-code takes over/);
+      assert.deepEqual(seen, ["detect", offer]);
+      assert.deepEqual(p.plan?.takeoverOffer, offer, "the offer stays available in Options to turn on");
+      assert.equal(p.plan?.takeover?.provider, "claude-code");
+      assert.match(p.message, /a new conversation on claude-code takes over/);
     } else {
-      assert.deepEqual(seen, ["detect", "none"]); assert.equal(p.plan?.takeover, undefined);
+      assert.deepEqual(seen, ["none"], "takeover off skips --detect-takeover and passes none directly");
+      assert.equal(p.plan?.takeover, undefined);
+      assert.equal(p.plan?.takeoverOffer, undefined);
     }
     // Created with the previewed choice, never re-detected; a changed choice is refused.
     assert.equal((await f.controller.call({ action: "create", threadId: "thr_example", ticket: p.ticket, task: "Fictional private task", takeover: takeover === "on" ? "off" : "on" })).ok, false);
     const again = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", takeover });
+    if (takeover === "on") {
+      assert.deepEqual(seen.slice(-1), [offer], "subsequent preview reuses cached offer without re-detecting");
+    } else {
+      assert.deepEqual(seen.slice(-1), ["none"]);
+    }
     const created = await f.controller.call({ action: "create", threadId: "thr_example", ticket: again.ticket, task: "Fictional private task", takeover });
     assert.equal(created.ok, true, created.message);
     assert.deepEqual(seen.slice(-2), takeover === "on" ? [offer, offer] : ["none", "none"]);
@@ -444,7 +453,16 @@ test("a CLI that offers no takeover is asked nothing more", async () => {
     const p = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", takeover });
     assert.equal(p.ok, true); assert.equal(p.plan?.takeover, undefined); assert.equal(p.plan?.takeoverOffer, undefined);
   }
-  assert.deepEqual(seen, ["detect", "detect"], "only asked what is usable: no provider or model flags");
+  assert.deepEqual(seen, ["detect", "none"], "on asks what is usable; off passes none directly");
+});
+
+test("a takeover: on preview that finds no offer binds the ticket to takeover: off so Create succeeds", async () => {
+  const f = fixture();
+  const p = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", takeover: "on" });
+  assert.equal(p.ok, true);
+  assert.equal(p.plan?.takeover, undefined);
+  const created = await f.controller.call({ action: "create", threadId: "thr_example", ticket: p.ticket, task: "Fictional private task", takeover: "off" });
+  assert.equal(created.ok, true, created.message);
 });
 
 test("continuationCandidates and threadTitle are surfaced on inspect; succeeds is validated and bound to preview", async () => {
@@ -452,8 +470,12 @@ test("continuationCandidates and threadTitle are surfaced on inspect; succeeds i
   const candidates = [
     { configPath: "/private/example-prev/looptender.yaml", loop: "example-prev", displayName: "Example Work", project: "example", sameProject: true, controlState: "paused", archived: false },
   ];
+  const candidateQueries: Array<string | undefined> = [];
   f.d.threadTitle = async () => "Fix token refresh (Claude 4)";
-  f.d.continuationCandidates = async () => candidates;
+  f.d.continuationCandidates = async (_bin, _target, configPath) => {
+    candidateQueries.push(configPath);
+    return candidates;
+  };
   let seenSucceeds: string | undefined;
   const baseInit = f.d.init;
   f.d.init = async (bin, target, name, task, dry, goal, bounds, follow, choice, succeeds) => {
@@ -475,6 +497,7 @@ test("continuationCandidates and threadTitle are surfaced on inspect; succeeds i
   assert.equal(p.ok, true, p.message);
   assert.equal(seenSucceeds, candidates[0]!.configPath);
   assert.deepEqual(p.plan?.succeeds, { configPath: candidates[0]!.configPath, loop: "example-prev", displayName: "Example Work" });
+  assert.deepEqual(candidateQueries, [undefined, "/private/unknown/looptender.yaml", candidates[0]!.configPath], "inspect lists all; preview queries only the selected succeeds path");
 
   // Changing or dropping succeeds invalidates the preview ticket.
   const mismatched = await f.controller.call({ action: "create", threadId: "thr_example", ticket: p.ticket, task: "Fictional private task" });

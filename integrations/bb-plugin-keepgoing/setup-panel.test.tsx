@@ -231,14 +231,21 @@ test("on a thread with no turn yet, the typed task stays the default through pre
   } finally { cleanup(); }
 });
 
-test("takeover is off by default, can be enabled in Options, and previewed", async () => {
+test("takeover is off by default, can be checked on demand in Options, and toggled", async () => {
   const sent: Array<string | undefined> = [];
   const offer = { provider: "claude-code", model: "example-claude-model" };
   const call = async (input: { action: string; takeover?: "on" | "off" }): Promise<SetupResult> => {
     if (input.action !== "preview") return { ok: true, message: "No loop is set up for this thread yet." };
     sent.push(input.takeover);
-    const takeover = input.takeover === "on" ? { takeover: { ...offer, permission: "accept-edits", text: "On a usage limit on codex: a new conversation on claude-code takes over." } } : {};
-    return { ok: true, message: input.takeover === "on" ? "Preview with takeover" : "Preview without takeover", plan: { ...plan, ...takeover, takeoverOffer: offer }, ticket: "example-ticket" };
+    if (input.takeover === "on") {
+      return {
+        ok: true,
+        message: "Preview with takeover",
+        plan: { ...plan, takeover: { ...offer, permission: "accept-edits", text: "On a usage limit on codex: a new conversation on claude-code takes over." }, takeoverOffer: offer },
+        ticket: "example-ticket",
+      };
+    }
+    return { ok: true, message: "Preview without takeover", plan, ticket: "example-ticket" };
   };
   const ui = render(<SetupPanel threadId="thr_example" call={call} onChanged={() => {}} />);
   try {
@@ -246,14 +253,42 @@ test("takeover is off by default, can be enabled in Options, and previewed", asy
     fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
     await ui.findByText("Preview without takeover");
     assert.ok(ui.getByText("No fallbacks; automatic handoff is off."));
-    const box = ui.getByRole("checkbox", { name: "Take over on a usage limit" }) as HTMLInputElement;
-    assert.equal(box.checked, false);
-    fireEvent.click(box);
-    assert.equal(ui.queryByRole("button", { name: "Create setup" }), null, "turning it on invalidates the preview");
-    fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
+    assert.equal(ui.queryByRole("checkbox", { name: "Take over on a usage limit" }), null);
+
+    // Triggering on-demand takeover detection in Options runs detection and surfaces the offer checkbox.
+    fireEvent.click(ui.getByRole("button", { name: "Check cross-provider takeover" }));
     await ui.findByText("Preview with takeover");
     assert.ok(ui.getByText("On a usage limit on codex: a new conversation on claude-code takes over."));
-    assert.deepEqual(sent, ["off", "on"]);
+    const box = ui.getByRole("checkbox", { name: "Take over on a usage limit" }) as HTMLInputElement;
+    assert.equal(box.checked, true);
+
+    // Unchecking disables takeover and invalidates the preview; re-previewing skips detection.
+    fireEvent.click(box);
+    assert.equal(ui.queryByRole("button", { name: "Create setup" }), null, "turning it off invalidates the preview");
+    fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
+    await ui.findByText("Preview without takeover");
+    assert.equal((ui.getByRole("checkbox", { name: "Take over on a usage limit" }) as HTMLInputElement).checked, false);
+    assert.deepEqual(sent, ["off", "on", "off"]);
+  } finally { cleanup(); }
+});
+
+test("checking cross-provider takeover when no other provider is usable says so without enabling takeover and Create uses off", async () => {
+  const sent: Array<{ action: string; takeover?: "on" | "off" }> = [];
+  const call = async (input: { action: string; takeover?: "on" | "off" }): Promise<SetupResult> => {
+    if (input.action === "preview" || input.action === "create") sent.push({ action: input.action, takeover: input.takeover });
+    if (input.action === "preview") return { ok: true, message: "Preview without takeover", plan, ticket: "example-ticket" };
+    if (input.action === "create") return { ok: true, message: "Saved disabled", record, canStart: true, checks: [] };
+    return { ok: true, message: "No loop is set up for this thread yet." };
+  };
+  const ui = render(<SetupPanel threadId="thr_example" call={call} onChanged={() => {}} />);
+  try {
+    await ui.findByText("No loop is set up for this thread yet.");
+    fireEvent.click(ui.getByRole("button", { name: "Check cross-provider takeover" }));
+    await ui.findByText("No other usable takeover provider was found on this host.");
+    assert.equal(ui.queryByRole("checkbox", { name: "Take over on a usage limit" }), null);
+    fireEvent.click(ui.getByRole("button", { name: "Create setup" }));
+    await ui.findByText("Saved disabled");
+    assert.deepEqual(sent, [{ action: "preview", takeover: "on" }, { action: "create", takeover: "off" }]);
   } finally { cleanup(); }
 });
 
@@ -273,7 +308,7 @@ test("each step has exactly one prominent button, and the choices are form contr
     // Selection is by radio and checkbox, grouped under headings; the only buttons are actions.
     assert.deepEqual([...ui.container.querySelectorAll("fieldset > legend")].map(l => l.textContent), ["What should the loop keep going?", "Options"]);
     assert.equal(ui.container.querySelectorAll("input[type=radio]").length, 2); assert.equal(ui.container.querySelectorAll("input[type=checkbox]").length, 1);
-    assert.deepEqual([...ui.container.querySelectorAll('button:not([role="tab"])')].map(b => b.textContent), ["Preview setup"]);
+    assert.deepEqual([...ui.container.querySelectorAll('button:not([role="tab"])')].map(b => b.textContent), ["Check cross-provider takeover", "Preview setup"]);
     assert.deepEqual([...ui.container.querySelectorAll('[role="tab"]')].map(b => b.textContent), ["New loop", "Continue existing"]);
     assert.ok(ui.container.querySelector("label[for]"), "labelled fields");
     fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));

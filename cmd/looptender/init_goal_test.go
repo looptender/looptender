@@ -174,7 +174,7 @@ func TestInitGoalRejectsInvalidTaskAndCleansFailedCreation(t *testing.T) {
 	o.nudges = config.DefaultMaxNudges
 	o.reprompts = config.DefaultMaxReprompts
 	o.probeCap = 2
-	files, _, err := planInit(&o, f.lookPath)
+	files, _, err := planInit(context.Background(), &o, f.lookPath)
 	if err != nil {
 		t.Fatal(err)
 	}
