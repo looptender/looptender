@@ -460,6 +460,17 @@ A succession is never guessed from a repository or a name. It is declared:
 
 `status --json` carries `continuedFrom` (`loop`, `thread`, `key`, `source`, `declaredAt`, `archivedAt` or `waiting`) and `lineage`, the whole chain of earlier loops, oldest first; `status` prints `continues:` and, on the earlier loop, `continued in:`. `client status`, `panel list` and the dock report carry only `lineage: {count, from}`, the number of earlier loops and the key of the one it continues, and an archived loop's `continuedIn` there is its successor's key alone: a list nests archived earlier loops under the row they continue in, and the loop's own status has the chain. A handoff within a loop (a takeover by a new thread, `transfer apply`) keeps its loop and is not a succession. looptender archives only its own loops, never a BB thread.
 
+### Declaring where the work went (unreleased)
+
+When the conversation that owns a loop hands its work to another BB thread (BB's **Hand off to new thread**, or `bb thread spawn` with a `Continue from @thread:` prompt), nothing structured links the two: the reference is prompt text, and looptender never reads it. The owner, or a person, records the link explicitly:
+
+```sh
+looptender successor -c OLD_CONFIG --thread NEW_THREAD_ID   # declare or replace
+looptender successor -c OLD_CONFIG --clear                  # remove
+```
+
+This writes `successor-thread.json` (`thread`, `by`, `declaredAt`) in the loop's own state directory, a file of its own that older builds neither read nor rewrite. No control, state or history record changes, and no format version rises. `status --json` carries it as `successorThread`, and `status` prints `handed to:`. It is a declaration of where the work went and nothing more. It moves, resumes, archives and creates nothing, changes no hold, and grants the named thread no authority over the loop. From inside BB it is accepted only from the loop's owner thread, or from the loop's own thread when it has no recorded owner. The named successor cannot set or clear it. The loop's own thread is refused as its successor. An unreadable declaration declares nothing, and `--clear` removes it. The BB plugin offers **Continue <loop> here** on the declared thread; continuing remains a reviewed `init --succeeds`, which then archives the earlier loop as described above.
+
 ### One name per line of work
 
 Every surface shows one display name through the shared naming contract. A person
