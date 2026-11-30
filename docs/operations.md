@@ -510,7 +510,7 @@ Some cases are never answered as `current`:
 
 Limits and access:
 
-- `--project DIR` matches only loops that list DIR among their progress repositories. A loop without one is never found that way. Every answer lists such loops under `unscoped` and the text names them, since one may be supervising the same project unseen; check them with `--loop NAME`.
+- `--project DIR` matches only loops that list DIR among their progress repositories. A loop without one is never found that way. Every JSON answer lists such loops under `unscoped`. The text names them on a `--project` answer that finds a loop or a chain, since one may be supervising the same project unseen; check them with `--loop NAME`. A `--project` answer of `none` says instead that a loop without progress repositories is found only with `--loop NAME`. A `--loop` answer's text does not repeat them.
 - Archived loops that ended a separate line of work are not rivals to a live one.
 - Titles, notes and prompts are never read.
 - It is read-only: it reads the registry and each loop's records and changes nothing. Like `status`, it is available to any local caller, including a supervised session. It prints loop names, BB thread IDs and control states, never configuration or state paths.

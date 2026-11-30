@@ -128,3 +128,38 @@ func TestRegistryCurrentFollowsRecords(t *testing.T) {
 		t.Fatalf("unscoped: %+v", v)
 	}
 }
+
+// A --project answer that finds a loop names, in its text, the registered
+// loops that list no progress repositories, since one may be supervising
+// the same project unseen.
+func TestRegistryCurrentProjectTextNamesUnscopedLoops(t *testing.T) {
+	f := newFixture(t)
+	base, err := os.ReadFile(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := t.TempDir()
+	scoped := strings.Replace(strings.Replace(string(base), "name: example-loop", "name: scoped-loop", 1), "state_dir: state", "state_dir: state-scoped", 1)
+	scoped = strings.Replace(scoped, "  prompt: ", "  progress:\n    repositories: ["+project+"]\n  prompt: ", 1)
+	scopedCfg := filepath.Join(filepath.Dir(f.cfg), "scoped.yaml")
+	if err := os.WriteFile(scopedCfg, []byte(scoped), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, cfg := range []string{f.cfg, scopedCfg} {
+		var errb bytes.Buffer
+		if code := run(context.Background(), []string{"registry", "add", "-c", cfg}, &bytes.Buffer{}, &errb); code != exitOK {
+			t.Fatal(errb.String())
+		}
+	}
+	var out bytes.Buffer
+	run(context.Background(), []string{"registry", "current", "--project", project}, &out, &bytes.Buffer{})
+	text := out.String()
+	if !strings.Contains(text, "loop scoped-loop") || !strings.Contains(text, "1 registered loop(s) list no progress repositories, so --project cannot see them, and one may be supervising this project too: example-loop. Check them with --loop NAME.") {
+		t.Fatalf("text: %s", text)
+	}
+	out.Reset()
+	run(context.Background(), []string{"registry", "current", "--loop", "scoped-loop"}, &out, &bytes.Buffer{})
+	if strings.Contains(out.String(), "list no progress repositories") {
+		t.Fatalf("a --loop answer does not carry the --project hint: %s", out.String())
+	}
+}
