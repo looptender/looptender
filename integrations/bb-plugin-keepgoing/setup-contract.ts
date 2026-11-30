@@ -195,7 +195,15 @@ export const setupResult = z.object({
 export type SetupResult = z.infer<typeof setupResult>;
 
 const LOOP_SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const QUALIFIER_WORD = /\b(claude|codex|gpt|gemini|opus|sonnet|haiku|cursor|antigravity|openai|anthropic|grok|llama|deepseek|qwen|mistral|o1|o3|o4|medium|low|high|max|fast|mini|pro|flash|lite|hydrogen)\b/i;
+const MAX_SLUG_LEN = 64;
+const QUALIFIER_WORD = /\b(claude|codex|gpt|gemini|opus|sonnet|haiku|cursor|antigravity|openai|anthropic|grok|llama|deepseek|qwen|mistral|o1|o3|o4|medium|low|high|max|fast|mini|pro|flash|lite|hydrogen|neon)\b/i;
+const KNOWN_PROVIDER_TOKENS: Record<string, string> = {
+  "acp-antigravity": "antigravity",
+  "claude-code": "claude",
+  codex: "codex",
+  cursor: "cursor",
+};
+const TRAILING_PROVIDER_OR_NUM = /(?:-\d+|-(?:claude-code|claude|codex|antigravity|cursor))+$/;
 
 export function fallbackSlug(threadId: string): string {
   return `bb-${threadId.replace(/[^a-z0-9-]/g, "-").slice(0, 50)}`;
@@ -210,12 +218,41 @@ function toSlug(raw: string): string {
     .replace(/-+$/g, "");
 }
 
+function capToken(raw: string): string | undefined {
+  const token = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 16)
+    .replace(/-+$/g, "");
+  return token || undefined;
+}
+
+function joinSlug(stem: string, suffix: string): string {
+  const maxStem = MAX_SLUG_LEN - 1 - suffix.length;
+  if (maxStem <= 0) return suffix.slice(0, MAX_SLUG_LEN).replace(/^-+|-+$/g, "");
+  const trimmed = stem.slice(0, maxStem).replace(/-+$/g, "") || "loop";
+  return `${trimmed}-${suffix}`;
+}
+
 /**
- * Derive a clean lowercase hyphenated loop slug from a BB thread title,
- * stripping trailing provider/model qualifiers and falling back to `bb-<id>`
- * when no usable title exists.
+ * Derive a short lowercase slug token identifying a thread's provider,
+ * or `undefined` when no usable provider metadata is present.
  */
-export function slugFromTitle(title: string | null | undefined, threadId: string): string {
+export function providerSlugToken(meta?: ThreadSetupMeta): string | undefined {
+  if (!meta) return undefined;
+  const provider = meta.provider.trim().toLowerCase();
+  if (Object.hasOwn(KNOWN_PROVIDER_TOKENS, provider)) {
+    return KNOWN_PROVIDER_TOKENS[provider];
+  }
+  if (provider.startsWith("acp-")) {
+    const rest = capToken(provider.slice(4));
+    if (rest) return rest;
+  }
+  return capToken(meta.providerLabel ?? "") ?? capToken(meta.provider);
+}
+
+function titleToBaseSlug(title: string | null | undefined, threadId: string): string {
   if (!title) return fallbackSlug(threadId);
   let cleaned = title.trim();
   // Strip trailing parenthetical or separator provider/model qualifiers.
@@ -238,12 +275,47 @@ export function slugFromTitle(title: string | null | undefined, threadId: string
 }
 
 /**
+ * Derive a clean lowercase hyphenated loop slug from a BB thread title,
+ * stripping trailing provider/model qualifiers, falling back to `bb-<id>`
+ * when no usable title exists, and disambiguating collisions against existing
+ * loops using the thread's provider token when available.
+ */
+export function slugFromTitle(
+  title: string | null | undefined,
+  threadId: string,
+  existingLoops: string[] = [],
+  threadMeta?: ThreadSetupMeta,
+): string {
+  const base = titleToBaseSlug(title, threadId);
+  if (existingLoops.length === 0) return base;
+  const taken = new Set(existingLoops);
+  if (!taken.has(base)) return base;
+
+  const providerToken = providerSlugToken(threadMeta);
+  if (providerToken && base !== providerToken && !base.endsWith(`-${providerToken}`)) {
+    const withProvider = joinSlug(base, providerToken);
+    if (LOOP_SLUG.test(withProvider) && !taken.has(withProvider)) {
+      return withProvider;
+    }
+  }
+  for (let n = 2; n < 102; n++) {
+    const candidate = joinSlug(base, String(n));
+    if (LOOP_SLUG.test(candidate) && !taken.has(candidate)) {
+      return candidate;
+    }
+  }
+  return fallbackSlug(threadId);
+}
+
+/**
  * Derive a clean default slug for a loop that continues an existing loop,
+ * preferring a provider-suffixed slug when thread metadata provides one and
  * avoiding collisions with existing loop names on the host.
  */
 export function slugFromPredecessor(
   predecessor: { loop: string; displayName?: string },
   existingLoops: string[] = [],
+  threadMeta?: ThreadSetupMeta,
 ): string {
   const taken = new Set(existingLoops);
   let base = predecessor.loop;
@@ -254,11 +326,26 @@ export function slugFromPredecessor(
     }
   }
   const numbered = base.match(/^(.*)-(\d+)$/);
-  const stem = toSlug(numbered ? numbered[1]! : base).slice(0, 56).replace(/-+$/g, "") || "loop";
+  const stripped = base.replace(TRAILING_PROVIDER_OR_NUM, "");
+  const stem = toSlug(stripped || base).slice(0, 56).replace(/-+$/g, "") || "loop";
+  const providerToken = providerSlugToken(threadMeta);
+  if (providerToken) {
+    const first = joinSlug(stem, providerToken);
+    if (LOOP_SLUG.test(first) && !taken.has(first) && first !== predecessor.loop) {
+      return first;
+    }
+    for (let n = 2; n < 102; n++) {
+      const candidate = joinSlug(stem, `${providerToken}-${n}`);
+      if (LOOP_SLUG.test(candidate) && !taken.has(candidate) && candidate !== predecessor.loop) {
+        return candidate;
+      }
+    }
+    return fallbackSlug(stem);
+  }
   let n = numbered ? Number(numbered[2]) + 1 : 2;
   for (let i = 0; i < 100; i++, n++) {
-    const candidate = `${stem}-${n}`;
-    if (LOOP_SLUG.test(candidate) && !taken.has(candidate)) return candidate;
+    const candidate = joinSlug(stem, String(n));
+    if (LOOP_SLUG.test(candidate) && !taken.has(candidate) && candidate !== predecessor.loop) return candidate;
   }
   return fallbackSlug(stem);
 }
