@@ -55,6 +55,12 @@ type initOptions struct {
 	nonInteractive, dryRun, withGoal, allowShare bool
 	noIdleSpacing                                bool            // --no-idle-spacing: leave progress.idle_spacing out
 	idleSpacing                                  initIdleSpacing // what the plan did about it
+
+	// progress.repositories: --repository as given, and the list chosen by
+	// chooseInitRepositories (init_repositories.go).
+	repositoryFlags        repositoryFlags
+	repositories           []initRepository
+	repositoriesNotCarried string // why the continued loop's repositories were not carried, "" when they were or none were asked
 }
 
 type initFallback struct {
@@ -112,6 +118,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.StringVar(&o.newThread.Reasoning, "new-thread-reasoning", "", "bb: the reasoning level of that new conversation")
 	fs.BoolVar(&o.detectTakeover, "detect-takeover", false, "bb, with --non-interactive: ask bb which other provider is usable for a takeover and name it (newThreadOffer in --json); runs bb provider list and models, nothing else")
 	fs.StringVar(&o.newThread.Permission, "new-thread-permission-mode", "", "bb: its permission mode: accept-edits (default), auto or full")
+	fs.Var(&o.repositoryFlags, "repository", "a Git repository this loop tracks for progress, repeatable (default: the project, or with --succeeds the repositories the continued loop tracked)")
 	fs.DurationVar(&o.stall, "stall-after", config.DefaultStallAfter, "time without Git progress before nudging")
 	fs.DurationVar(&o.wake, "wake-every", config.DefaultMinWakeInterval, "minimum time since last send before a stall nudge; idle wakes follow check interval")
 	fs.DurationVar(&o.backoff, "backoff", config.DefaultBackoff, "delay between error re-prompts")
@@ -214,6 +221,16 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		return printInitJSON(e, o, cfg, goal)
 	}
 	fmt.Fprintf(e.stdout, "Loop: %s\nTarget: %s\nProvider: %s; quota group: %s\nProject: %s\nConfiguration: %s\nState: %s\n", o.name, cfg.Loop.Agent.Describe(), cfg.Loop.Provider, cfg.Loop.Group, o.project, filepath.Join(o.directory, config.FileName), cfg.Loop.StateDir)
+	for _, r := range o.repositories {
+		where := "inside the project"
+		if !r.InProject {
+			where = "outside the project"
+		}
+		fmt.Fprintf(e.stdout, "Tracks: %s (%s; %s)\n", r.Path, where, map[string]string{"flag": "chosen with --repository", "predecessor": "tracked by the loop this one continues", "project": "the project"}[r.From])
+	}
+	if o.repositoriesNotCarried != "" {
+		fmt.Fprintf(e.stdout, "Not carried: %s\n", o.repositoriesNotCarried)
+	}
 	fmt.Fprintln(e.stdout, initBindingNotice(o))
 	if o.agent == "cursor" {
 		fmt.Fprintln(e.stdout, initCursorNotice)
@@ -581,6 +598,19 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	if _, err := state.FingerprintContext(ctx, []string{o.project}); err != nil {
 		return fail(fmt.Errorf("project needs readable Git worktree metadata and an initial commit: %w", err))
 	}
+	inherited, notCarried := predecessorRepositories(o.succeeds)
+	if len(o.repositoryFlags) == 0 {
+		o.repositoriesNotCarried = notCarried
+	}
+	o.repositories, err = chooseInitRepositories(o.project, o.repositoryFlags, inherited, existingDirectory)
+	if err != nil {
+		return fail(err)
+	}
+	for _, r := range o.repositories {
+		if _, err := state.FingerprintContext(ctx, []string{r.Path}); err != nil {
+			return fail(fmt.Errorf("repository %s needs readable Git worktree metadata and an initial commit: %w", r.Path, err))
+		}
+	}
 	if o.taskFile != "" && o.taskFile != "-" {
 		b, err := readSetupTask(o.taskFile)
 		if err != nil {
@@ -741,7 +771,7 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	var spacing *config.IdleSpacing
 	spacing, o.idleSpacing = setupIdleSpacing(o.noIdleSpacing, false)
 	loop := map[string]any{"name": o.name, "state_dir": filepath.Join(o.directory, "state"), "adapter": primary.Adapter, "provider": primary.Provider, "group": primary.Group, "prompt_file": "prompt.md",
-		"progress": config.Progress{Repositories: []string{o.project}, StallAfter: config.Duration{Duration: o.stall}, MinWakeInterval: config.Duration{Duration: o.wake}, MaxNudges: o.nudges, IdleSpacing: spacing},
+		"progress": config.Progress{Repositories: repositoryPaths(o.repositories), StallAfter: config.Duration{Duration: o.stall}, MinWakeInterval: config.Duration{Duration: o.wake}, MaxNudges: o.nudges, IdleSpacing: spacing},
 		"errors":   map[string]any{"max_reprompts": o.reprompts, "backoff": o.backoff.String(), "failover_on": []string{}}, "daemon": config.Daemon{Interval: config.Duration{Duration: o.interval}}}
 	if primary.Account != "" {
 		loop["account"] = primary.Account
