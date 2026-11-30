@@ -1,7 +1,7 @@
 import { TASK_MAX_BYTES, taskBytes, taskTextProblem } from "./task-text.ts";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { goalLabel } from "./status-details.ts";
-import { fallbackSlug, slugFromPredecessor, slugFromTitle, type ContinuationCandidate, type SetupResult, type ThreadSetupMeta } from "./setup-contract.ts";
+import { fallbackSlug, slugFromPredecessor, slugFromTitle, successionFreshLine, type ContinuationCandidate, type SetupResult, type ThreadSetupMeta } from "./setup-contract.ts";
 import type { z } from "zod";
 import type { setupInput } from "./setup-contract.ts";
 import { SetupStyles } from "./setup-style.tsx";
@@ -374,7 +374,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
     {result?.plan && <div ref={previewRef} tabIndex={-1} className="card" role="group" aria-label="Setup preview">
       <h4>Preview: nothing created yet</h4>
       <dl>
-        {result.plan.succeeds && <><dt>Continues</dt><dd>{result.plan.succeeds.displayName ? `${result.plan.succeeds.displayName} (${result.plan.succeeds.loop})` : result.plan.succeeds.loop} — archived automatically after first completed check</dd></>}
+        {result.plan.succeeds && <><dt>Continues</dt><dd>{result.plan.succeeds.displayName ? `${result.plan.succeeds.displayName} (${result.plan.succeeds.loop})` : result.plan.succeeds.loop} — archived automatically after first completed check</dd><dt>Not carried over</dt><dd>{successionFreshLine}</dd></>}
         <dt>Setup</dt><dd>{previewSetupLabel}</dd>
         <dt>Loop</dt><dd>{result.plan.loop}</dd>
         <dt>Handoff</dt><dd>{handoffSummary}</dd>
