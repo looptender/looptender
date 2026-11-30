@@ -78,7 +78,7 @@ A lane reports with a path and a few lines: the pull request or file, the commit
 
 ## Record approvals verbatim, with their source
 
-When a person approves something, copy their exact words into the ledger with where they said it (the conversation and message, or the pull request comment). Then:
+When a person approves something, copy their exact words into the ledger with where they said it (the conversation and message, or the pull request comment). A pull request comment counts only when an agent cannot post from the same account; see [taking the approval](decision-prs.md#taking-the-approval). Then:
 
 - A request is not an approval. "Could you look at merging this?" asks for a look.
 - Nothing transfers by implication. Approval to merge one pull request does not approve the next, approval given to one lane does not pass to another, and an approval does not survive a change of coordinator unless the ledger records it.
