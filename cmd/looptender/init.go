@@ -143,6 +143,12 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		e.errf("init: --succeeds-via is %s or %s, and only with --succeeds", viaBBPluginForm, viaBBPlugin)
 		return exitUsage
 	}
+	if visited["succeeds-via"] {
+		if why := viaCallerProblem(""); why != "" {
+			e.errf("init: --succeeds-via refused: %s; nothing was created", why)
+			return exitFailed
+		}
+	}
 	if err := initMemoryAdmission(&o, visited, runtime.GOOS); err != nil {
 		e.errf("init: %v", err)
 		return exitUsage

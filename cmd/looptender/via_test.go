@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -25,7 +26,9 @@ func TestTransferViaBBPluginIsRecordedAsSuch(t *testing.T) {
 			path, dir := transferApplyFixture(t)
 			args := []string{"apply", "--from", "thr_source", "--thread", "thr_destination"}
 			if tc.via != "" {
-				args = append(args, "--via", tc.via)
+				// As the plugin runs a move: as the destination, taking ownership.
+				t.Setenv("BB_THREAD_ID", "thr_destination")
+				args = append(args, "--via", tc.via, "--take-over")
 			}
 			if code, out := callTransferApply(t, path, nil, args...); code != exitOK {
 				t.Fatal(code, out)
@@ -56,6 +59,32 @@ func TestTransferViaBBPluginIsRecordedAsSuch(t *testing.T) {
 	}
 }
 
+// --via is the BB plugin's, which runs a move as the destination thread. Any
+// other BB thread, or a process a supervisor started, is refused, so the
+// flag never relabels a caller's own move.
+func TestTransferViaRefusesAnotherCaller(t *testing.T) {
+	for name, env := range map[string]map[string]string{
+		"source thread":     {"BB_THREAD_ID": "thr_source"},
+		"supervised":        {"BB_THREAD_ID": "thr_destination", "LOOPTENDER_SUPERVISED_LOOP": "/private/state"},
+		"supervised legacy": {"BB_THREAD_ID": "thr_destination", "KEEPGOING_SUPERVISED_LOOP": "/private/state"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path, dir := transferApplyFixture(t)
+			for k, v := range env {
+				t.Setenv(k, v)
+			}
+			before, _ := control.Load(dir)
+			code, out := callTransferApply(t, path, nil, "apply", "--from", "thr_source", "--thread", "thr_destination", "--take-over", "--via", viaBBPluginForm)
+			if code != exitFailed || !strings.Contains(out, "--via refused") {
+				t.Fatal(code, out)
+			}
+			if after, _ := control.Load(dir); after.PendingTransfer != nil || after.UpdatedAt != before.UpdatedAt {
+				t.Fatal("a refused --via changed the control record")
+			}
+		})
+	}
+}
+
 func TestTransferViaRefusesAnUnknownValue(t *testing.T) {
 	path, dir := transferApplyFixture(t)
 	before, _ := control.Load(dir)
@@ -81,7 +110,9 @@ func TestSuccessionViaBBPluginIsRecordedAsSuch(t *testing.T) {
 	} {
 		t.Run(tc.via, func(t *testing.T) {
 			f, _, oldCfg, newCfg := successionWorld(t)
+			// As the plugin runs it: no BB thread identity at all.
 			t.Setenv("BB_THREAD_ID", "")
+			os.Unsetenv("BB_THREAD_ID")
 			s, err := declareSuccession(oldCfg, newCfg, "declared", tc.via, time.Now())
 			if err != nil || s.By != tc.by {
 				t.Fatalf("declared by %q: %v", s.By, err)
@@ -107,6 +138,43 @@ func TestSuccessionViaBBPluginIsRecordedAsSuch(t *testing.T) {
 				t.Fatalf("not cancelled: %+v", got)
 			}
 		})
+	}
+}
+
+// A BB thread, or a process a supervisor started, cannot use --succeeds-via
+// to hide its identity: a non-owner thread that tried it got the earlier
+// loop archived, where its own declaration is cancelled. It is refused, and
+// nothing is recorded; without the flag it is recorded under its thread.
+func TestSucceedsViaIsRefusedFromAnIdentifiedCaller(t *testing.T) {
+	for name, env := range map[string]map[string]string{
+		"other thread":      {"BB_THREAD_ID": "thr_other_example"},
+		"empty thread":      {"BB_THREAD_ID": ""},
+		"supervised":        {"LOOPTENDER_SUPERVISED_LOOP": "/private/state"},
+		"supervised legacy": {"KEEPGOING_SUPERVISED_LOOP": "/private/state"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, oldCfg, newCfg := successionWorld(t)
+			for k, v := range env {
+				t.Setenv(k, v)
+			}
+			if _, err := declareSuccession(oldCfg, newCfg, "declared", viaBBPluginForm, time.Now()); err == nil {
+				t.Fatal("declared")
+			}
+			if s, _ := control.LoadSuccession(newCfg.Loop.StateDir); s != nil {
+				t.Fatalf("recorded: %+v", s)
+			}
+			code, _, errs := runWith("init", "--non-interactive", "--succeeds", oldCfg.Path(), "--succeeds-via", viaBBPluginForm)
+			if code != exitFailed || !strings.Contains(errs, "--succeeds-via refused") {
+				t.Fatalf("init: %d %s", code, errs)
+			}
+		})
+	}
+	// The same thread without the flag keeps its identity: refused as a
+	// non-owner, or recorded under its own thread.
+	_, _, oldCfg, newCfg := successionWorld(t)
+	t.Setenv("BB_THREAD_ID", "thr_other_example")
+	if s, err := declareSuccession(oldCfg, newCfg, "declared", "", time.Now()); err == nil && s.By != "thr_other_example" {
+		t.Fatalf("by %q", s.By)
 	}
 }
 

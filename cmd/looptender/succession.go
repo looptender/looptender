@@ -162,6 +162,13 @@ func declareSuccession(pred, succ *config.Config, source, via string, now time.T
 	if samePath(pred.Loop.StateDir, succ.Loop.StateDir) {
 		return control.Succession{}, errors.New("a loop cannot succeed itself")
 	}
+	if via != "" {
+		// Only the BB plugin's own call, with no BB thread identity, may
+		// say how it was asked; never in place of a caller's identity.
+		if why := viaCallerProblem(""); why != "" {
+			return control.Succession{}, errors.New(why)
+		}
+	}
 	caller := os.Getenv("BB_THREAD_ID")
 	ctl, err := control.Load(pred.Loop.StateDir)
 	if err != nil {

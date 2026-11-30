@@ -153,6 +153,19 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 	if ctl.SupersededBy != "" {
 		return fail(control.ErrSuperseded)
 	}
+	// --via is the BB plugin's, which runs a move as its destination thread.
+	if *via != "" {
+		destination := *to
+		if cmd == "recover" {
+			destination = ""
+			if ctl.PendingTransfer != nil {
+				destination = ctl.PendingTransfer.To
+			}
+		}
+		if why := viaCallerProblem(destination); why != "" {
+			return fail(errors.New("--via refused: " + why))
+		}
+	}
 	var p control.PendingBBTransfer
 	var edit *config.BBTransferEdit
 	if cmd == "apply" {

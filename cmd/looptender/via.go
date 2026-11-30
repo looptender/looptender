@@ -1,6 +1,11 @@
 package main
 
-import "strings"
+import (
+	"os"
+	"strings"
+
+	"github.com/looptender/looptender/internal/control"
+)
 
 // A succession or move made through the BB plugin is recorded as made
 // through the plugin (--via), never as a person's. The plugin runs looptender
@@ -15,6 +20,25 @@ const (
 )
 
 const viaFlagHelp = "record that this was asked through the BB plugin: bb-plugin-form (with the app form's marker, which an agent can also send) or bb-plugin (without it); never a verified person"
+
+// viaCallerProblem says why this process may not pass --succeeds-via or
+// --via, "" when it may. The BB plugin runs `init --succeeds` with neither
+// BB_THREAD_ID nor a supervisor marker, and a move as its destination
+// thread; destination is that thread ("" for init). Any other caller would
+// use the flag to hide its own identity behind the plugin's attribution, so
+// it is refused, and the flag never stands in for an identity. A variable
+// that is present counts, even empty.
+func viaCallerProblem(destination string) string {
+	for _, name := range []string{control.SupervisedLoopVar, "KEEPGOING_SUPERVISED_LOOP"} {
+		if _, ok := os.LookupEnv(name); ok {
+			return "this process was started by a loop's supervisor (" + name + " is set); only the BB plugin's own call records that it was asked through the plugin"
+		}
+	}
+	if thread, ok := os.LookupEnv("BB_THREAD_ID"); ok && (destination == "" || thread != destination) {
+		return "BB_THREAD_ID is set; this records only how the BB plugin was asked, never in place of a BB thread's identity"
+	}
+	return ""
+}
 
 // viaOrigin is the control-history origin for a --via value: "" for none.
 // ok is false for a value that is not one of the two.
