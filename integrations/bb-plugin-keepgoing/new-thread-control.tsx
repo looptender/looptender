@@ -5,6 +5,9 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { SetupStyles } from "./setup-style.tsx";
 import { DEFAULT_BOUNDS, TIMEOUT_CHOICES, boundsPhrase, boundsSchema, marker, type Bounds, type NewThreadInput, type NewThreadResult, type StartMode } from "./new-thread-contract.ts";
 
+// Said before the thread is sent, since this path has no review step.
+export const NEW_THREAD_IDLE_SPACING = "A looptender that sets up idle spacing also spaces idle wakes that change nothing: 10 minutes, doubling to 50 minutes at most (the cap sits under an assumed one-hour prompt-cache lifetime; the saving is unmeasured). To leave that out, add the thread from its own Add to Looptender form and clear the option, or remove progress.idle_spacing from the loop's configuration.";
+
 export type NewThreadCall = (input: NewThreadInput) => Promise<NewThreadResult>;
 /** The part of BB's composer handle this control uses. */
 export interface ComposerHandle {
@@ -133,6 +136,7 @@ export function KeepGoingBanner({ composer, call }: { composer: ComposerHandle; 
       <p id={`kgs-effect-${key}`}>{sendEffect(mode)}</p>
       <p className="help">{mode === "automatic" ? "Supervision starts once the thread exists. If anything about the start is uncertain, the setup is left switched off with the reason." : "Nothing runs until you start it from the new thread."}</p>
       <p className="help">{boundsPhrase(draft.bounds)}</p>
+      <p className="help" aria-label="Idle wakes">{NEW_THREAD_IDLE_SPACING}</p>
       <div className="actions">
         <div className="row">
           <button type="button" className="btn primary" aria-describedby={`kgs-effect-${key}`} disabled={busy || blocked} title={blocked ? composer.submittingBlockedReason ?? sendEffect(mode) : sendEffect(mode)} onClick={() => void send()}>{sendLabel(mode)}</button>

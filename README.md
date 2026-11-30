@@ -206,7 +206,7 @@ Sign in to a supported agent CLI first, or use an existing BB thread. From a Git
 looptender init
 ```
 
-1. Choose a task, an agent and operating limits. The default is one agent with no fallbacks.
+1. Choose a task, an agent and operating limits. The default is one agent with no fallbacks. Unreleased: a new setup also spaces idle wakes that change nothing (`progress.idle_spacing`, 10 minutes doubling to 50 at most; `--no-idle-spacing` leaves it out, and the saving is unmeasured).
 2. Review the plan. Creation writes a **disabled** private setup outside the checkout; it runs no agent, probe, login or scheduler.
 3. Run the `doctor` command setup prints, and read its warnings.
 4. Run the printed `start --foreground` command to enable and supervise the loop, or `--background` to detach. Background mode installs no service.
