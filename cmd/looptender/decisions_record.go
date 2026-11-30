@@ -13,6 +13,8 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/userdir"
 )
 
 // A loop's decisions record is a file the person owns, outside every
@@ -65,14 +67,19 @@ func (c decisionsCaller) by() string {
 }
 
 // checkDecisionsRecordPath is why a path cannot be named, or nil. The file
-// must already exist as a regular file outside any Git worktree.
-func checkDecisionsRecordPath(path string) (control.DecisionsRecordObservation, error) {
+// must already exist as a regular file, every folder on its path must be a
+// real folder, and it must lie outside any Git worktree, any loop's state
+// or configuration directory (roots), and looptender's own directories.
+func checkDecisionsRecordPath(path string, roots []string) (control.DecisionsRecordObservation, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
-		return control.DecisionsRecordObservation{}, errors.New("--path must be an absolute path with no . or .. parts")
+		return control.DecisionsRecordObservation{}, errors.New("the path must be absolute, with no . or .. parts")
 	}
 	o := control.ObserveDecisionsRecord(path)
 	switch o.State {
 	case control.DecisionsRecordPresent:
+		if control.DecisionsRecordUnder(path, roots) {
+			return o, errors.New("the file is unsupported: it is inside a loop's state or configuration directory, or looptender's own")
+		}
 		return o, nil
 	case control.DecisionsRecordMissing:
 		return o, errors.New("no file is there; create it first (an empty file is fine), outside any repository")
@@ -166,7 +173,7 @@ func decisionsCommand(e env, args []string) int {
 			return exitFailed
 		}
 	} else {
-		o, err := checkDecisionsRecordPath(*path)
+		o, err := checkDecisionsRecordPath(*path, decisionsForbiddenRoots(cfg))
 		if err != nil {
 			e.errf("decisions set refused, nothing written: %v", err)
 			return exitFailed
@@ -264,7 +271,30 @@ func decisionsShow(e env, cfg *config.Config, private, asJSON bool) int {
 	}
 	fmt.Fprintln(e.stdout, decisionsRecordLine(v))
 	if v.Path != "" {
-		fmt.Fprintf(e.stdout, "path: %s\n", v.Path)
+		fmt.Fprintf(e.stdout, "path: %s\n", control.DecisionsRecordPathText(v.Path))
 	}
 	return exitOK
+}
+
+// decisionsForbiddenRoots are the folders a decisions record may not be in:
+// this loop's state and configuration directories, every registered loop's,
+// and looptender's own per-user directories. The registry gives names and
+// paths only.
+func decisionsForbiddenRoots(cfg *config.Config, extra ...string) []string {
+	roots := append([]string{cfg.Loop.StateDir, filepath.Dir(cfg.Path())}, extra...)
+	if d, err := userdir.Config(); err == nil {
+		roots = append(roots, d)
+	}
+	if d, err := userdir.State(); err == nil {
+		roots = append(roots, d)
+	}
+	if dir, err := registryDirectory(""); err == nil {
+		roots = append(roots, dir)
+		if f, err := registry.Load(dir); err == nil {
+			for _, entry := range f.Entries {
+				roots = append(roots, entry.StateDir, filepath.Dir(entry.ConfigPath))
+			}
+		}
+	}
+	return roots
 }
