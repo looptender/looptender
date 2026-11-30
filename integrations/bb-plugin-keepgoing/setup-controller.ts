@@ -202,7 +202,7 @@ export function createSetupController(d: SetupDependencies) {
       // Following the list must come back as exactly that, with the routes
       // to show; not following must come back with none.
       if (followStandard !== (plan.routes !== undefined)) throw new SetupPolicyError("Setup did not report the route choice that was asked for. Nothing was created.");
-      previews.set(ticket, { target, name: input.name, taskHash: digest(task), withGoal, followStandard, takeover, choice, ...(input.succeeds ? { succeeds: input.succeeds, succeedsMeta } : {}), bounds, bin, plan, expires: Date.now() + 300_000 });
+      previews.set(ticket, { target, name: input.name, taskHash: digest(task), withGoal, followStandard, takeover: plan.takeover ? "on" : "off", choice, ...(input.succeeds ? { succeeds: input.succeeds, succeedsMeta } : {}), bounds, bin, plan, expires: Date.now() + 300_000 });
       let threadMeta: ThreadSetupMeta | undefined;
       try { threadMeta = (await d.threadMeta?.(input.threadId)) ?? { provider: target.provider }; } catch { threadMeta = { provider: target.provider }; }
       return { ok: true, ticket, plan, ...(threadMeta ? { threadMeta } : {}), ...(builtIn ? { task } : {}), message: followStandard ? "Preview only. Creating this setup leaves supervision disabled. It follows your standard route list and hands off to it on a rate limit." : plan.takeover ? `Preview only. Creating this setup leaves supervision disabled. ${plan.takeover.text}` : "Preview only. Creating this setup leaves supervision disabled; fallbacks and automatic handoffs are off." };

@@ -456,6 +456,15 @@ test("a CLI that offers no takeover is asked nothing more", async () => {
   assert.deepEqual(seen, ["detect", "none"], "on asks what is usable; off passes none directly");
 });
 
+test("a takeover: on preview that finds no offer binds the ticket to takeover: off so Create succeeds", async () => {
+  const f = fixture();
+  const p = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", takeover: "on" });
+  assert.equal(p.ok, true);
+  assert.equal(p.plan?.takeover, undefined);
+  const created = await f.controller.call({ action: "create", threadId: "thr_example", ticket: p.ticket, task: "Fictional private task", takeover: "off" });
+  assert.equal(created.ok, true, created.message);
+});
+
 test("continuationCandidates and threadTitle are surfaced on inspect; succeeds is validated and bound to preview", async () => {
   const f = fixture();
   const candidates = [

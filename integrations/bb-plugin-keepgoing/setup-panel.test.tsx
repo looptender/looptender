@@ -272,12 +272,13 @@ test("takeover is off by default, can be checked on demand in Options, and toggl
   } finally { cleanup(); }
 });
 
-test("checking cross-provider takeover when no other provider is usable says so without enabling takeover", async () => {
-  const sent: Array<string | undefined> = [];
+test("checking cross-provider takeover when no other provider is usable says so without enabling takeover and Create uses off", async () => {
+  const sent: Array<{ action: string; takeover?: "on" | "off" }> = [];
   const call = async (input: { action: string; takeover?: "on" | "off" }): Promise<SetupResult> => {
-    if (input.action !== "preview") return { ok: true, message: "No loop is set up for this thread yet." };
-    sent.push(input.takeover);
-    return { ok: true, message: "Preview without takeover", plan, ticket: "example-ticket" };
+    if (input.action === "preview" || input.action === "create") sent.push({ action: input.action, takeover: input.takeover });
+    if (input.action === "preview") return { ok: true, message: "Preview without takeover", plan, ticket: "example-ticket" };
+    if (input.action === "create") return { ok: true, message: "Saved disabled", record, canStart: true, checks: [] };
+    return { ok: true, message: "No loop is set up for this thread yet." };
   };
   const ui = render(<SetupPanel threadId="thr_example" call={call} onChanged={() => {}} />);
   try {
@@ -285,7 +286,9 @@ test("checking cross-provider takeover when no other provider is usable says so 
     fireEvent.click(ui.getByRole("button", { name: "Check cross-provider takeover" }));
     await ui.findByText("No other usable takeover provider was found on this host.");
     assert.equal(ui.queryByRole("checkbox", { name: "Take over on a usage limit" }), null);
-    assert.deepEqual(sent, ["on"]);
+    fireEvent.click(ui.getByRole("button", { name: "Create setup" }));
+    await ui.findByText("Saved disabled");
+    assert.deepEqual(sent, [{ action: "preview", takeover: "on" }, { action: "create", takeover: "off" }]);
   } finally { cleanup(); }
 });
 
