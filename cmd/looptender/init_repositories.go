@@ -55,18 +55,19 @@ func chooseInitRepositories(project string, given, predecessor []string, resolve
 	return out, nil
 }
 
-// predecessorRepositories is the continued loop's progress.repositories,
-// nil when its configuration cannot be loaded (the succession then warns,
-// as it always has).
-func predecessorRepositories(succeeds string) []string {
+// predecessorRepositories is the continued loop's progress.repositories.
+// When its configuration cannot be loaded, it returns why, so the plan says
+// that only the project is tracked instead of dropping the inheritance
+// silently (the succession itself then warns after creation, as it always has).
+func predecessorRepositories(succeeds string) ([]string, string) {
 	if succeeds == "" {
-		return nil
+		return nil, ""
 	}
 	pred, err := config.Load(succeeds)
 	if err != nil {
-		return nil
+		return nil, "the configuration of the loop this one continues could not be loaded, so its repositories are not carried and only the project is tracked; choose them with --repository"
 	}
-	return pred.Loop.Progress.Repositories
+	return pred.Loop.Progress.Repositories, ""
 }
 
 // repositoryFlags is --repository, repeated.

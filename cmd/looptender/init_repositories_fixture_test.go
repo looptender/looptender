@@ -57,3 +57,37 @@ func TestInitSucceedsCarriesRepositories(t *testing.T) {
 		t.Fatalf("written: %v %v", next.Loop.Progress.Repositories, err)
 	}
 }
+
+// A1: when the continued loop's configuration cannot be loaded, the plan
+// says so and that only the project is tracked; it is never silent.
+// A2: a repository that is not a Git repository with a commit is refused.
+func TestInitRepositoriesNotCarriedAndNotGit(t *testing.T) {
+	f := newSetupFixture(t)
+	broken := filepath.Join(f.root, "broken.yaml")
+	if err := os.WriteFile(broken, []byte("not: [a loop"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"--non-interactive", "--name", "example-next", "--agent", "codex", "--project", f.project, "--directory", filepath.Join(f.root, "private", "next"), "--task", "Continue the fictional example task.", "--succeeds", broken, "--dry-run"}
+	code, out, errOut := f.run(t, append(append([]string{}, args...), "--json"), "")
+	if code != 0 {
+		t.Fatalf("%d %s", code, errOut)
+	}
+	var r initReport
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Repositories) != 1 || r.Repositories[0].From != "project" || !strings.Contains(r.RepositoriesNotCarried, "could not be loaded") || !strings.Contains(r.RepositoriesNotCarried, "only the project is tracked") {
+		t.Fatalf("not carried: %+v %q", r.Repositories, r.RepositoriesNotCarried)
+	}
+	if code, out, _ := f.run(t, args, ""); code != 0 || !strings.Contains(out, "Not carried: the configuration of the loop this one continues could not be loaded") {
+		t.Fatalf("text: %d %s", code, out)
+	}
+	plain := filepath.Join(f.root, "not-a-repository")
+	if err := os.Mkdir(plain, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut = f.run(t, []string{"--non-interactive", "--name", "example-other", "--agent", "codex", "--project", f.project, "--directory", filepath.Join(f.root, "private", "other"), "--task", "Fictional task.", "--repository", plain, "--dry-run"}, "")
+	if code == 0 || !strings.Contains(errOut, "repository "+plain+" needs readable Git worktree metadata") {
+		t.Fatalf("not a repository: %d %s", code, errOut)
+	}
+}

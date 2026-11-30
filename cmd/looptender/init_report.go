@@ -73,14 +73,18 @@ type initReport struct {
 	// Repositories are the Git repositories the loop tracks for progress,
 	// each with whether it lies inside Project (init_repositories.go).
 	Repositories []initRepository `json:"repositories"`
-	ConfigPath   string           `json:"configPath"`
-	StateDir     string           `json:"stateDir"`
-	PromptPath   string           `json:"promptPath"`
-	TaskPath     string           `json:"taskPath,omitempty"`
-	Goal         *initGoalReport  `json:"goal,omitempty"`
-	TaskSource   string           `json:"taskSource"`  // stdin, file, inline
-	TaskBinding  string           `json:"taskBinding"` // snapshot
-	Primary      initTarget       `json:"primary"`
+	// RepositoriesNotCarried says why the continued loop's repositories were
+	// not carried (its configuration could not be loaded): only the project
+	// is tracked. Absent when they were carried, or none were asked for.
+	RepositoriesNotCarried string          `json:"repositoriesNotCarried,omitempty"`
+	ConfigPath             string          `json:"configPath"`
+	StateDir               string          `json:"stateDir"`
+	PromptPath             string          `json:"promptPath"`
+	TaskPath               string          `json:"taskPath,omitempty"`
+	Goal                   *initGoalReport `json:"goal,omitempty"`
+	TaskSource             string          `json:"taskSource"`  // stdin, file, inline
+	TaskBinding            string          `json:"taskBinding"` // snapshot
+	Primary                initTarget      `json:"primary"`
 	// Routes is standard for a loop that follows the standard list (its
 	// fallbacks are that list as it resolves for the loop now), own for a
 	// loop with fallbacks of its own, and none.
@@ -165,7 +169,7 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 	r := initReport{
 		Memory:        memoryInitReport(o, runtime.GOOS),
 		SchemaVersion: 1, Version: version, Outcome: "created", StartJSON: true, Loop: o.name,
-		Project: o.project, Repositories: o.repositories, ConfigPath: cfgPath, StateDir: cfg.Loop.StateDir,
+		Project: o.project, Repositories: o.repositories, RepositoriesNotCarried: o.repositoriesNotCarried, ConfigPath: cfgPath, StateDir: cfg.Loop.StateDir,
 		PromptPath: filepath.Join(o.directory, "prompt.md"), TaskSource: "inline", TaskBinding: "snapshot",
 		Primary: initTargetOf(cfg.Loop.Agent), Fallbacks: []initFallbackRef{},
 		Limits: initLimits{MaxSends: o.maxSends, WakeEvery: o.wake.String(), StallAfter: o.stall.String(), Interval: o.interval.String(), Backoff: o.backoff.String(), MaxNudges: o.nudges, MaxReprompts: o.reprompts, FailoverOn: []string{}, Deadline: o.deadline},
