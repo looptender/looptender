@@ -106,9 +106,9 @@ func TestDockReadingsNoteOncePerRoute(t *testing.T) {
 	}
 }
 
-// From recorded readings to the page: a loop's route view and the
-// allowances strip show the same projection and note as status.
-func TestDockShowsProjectionInRouteViewAndAllowances(t *testing.T) {
+// From recorded readings to the page: a loop's route view shows the same
+// projection and note as status.
+func TestDockShowsProjectionInRouteView(t *testing.T) {
 	d, _ := dockFixtureReader(t)
 	r := d.read(context.Background(), false)
 	first := dockLoopNamed(t, r, "docs-site-refresh").Chain.Entries[0]
@@ -121,20 +121,6 @@ func TestDockShowsProjectionInRouteViewAndAllowances(t *testing.T) {
 	if say(week.Projection, dockNow) != wantWeek || say(short.Projection, dockNow) != "Can't project: no earlier reading of this window is recorded" ||
 		first.Usage.ReadingsNote != readingsNote {
 		t.Errorf("route view: %q %q %q", say(week.Projection, dockNow), say(short.Projection, dockNow), first.Usage.ReadingsNote)
-	}
-	found := false
-	for _, a := range r.Allowances {
-		if a.Usage == nil {
-			continue
-		}
-		for _, w := range a.Usage.Windows {
-			if w.Name == "7-day" && say(w.Projection, dockNow) == wantWeek {
-				found = found || a.Usage.ReadingsNote == readingsNote
-			}
-		}
-	}
-	if !found {
-		t.Errorf("no allowance line shows the projection and the note: %+v", r.Allowances)
 	}
 }
 

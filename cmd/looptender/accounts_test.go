@@ -256,11 +256,11 @@ func TestAccountsBrowserFixture(t *testing.T) {
 	}
 	r := reader.read(context.Background(), false)
 	// Exercise the existing destination's stale-window and unknown-reading UI.
-	if len(r.Allowances) < 3 || len(r.Allowances[2].Usage.Windows) == 0 {
+	if len(r.Routes) < 3 || len(r.Routes[2].Usage.Windows) == 0 {
 		t.Fatal("usage fixture missing")
 	}
-	r.Allowances[2].Usage.Availability = "stale"
-	r.Allowances[2].Usage.Windows[0].Stale = true
+	r.Routes[2].Usage.Availability = "stale"
+	r.Routes[2].Usage.Windows[0].Stale = true
 	raw, err := json.Marshal(r)
 	if err != nil {
 		t.Fatal(err)
