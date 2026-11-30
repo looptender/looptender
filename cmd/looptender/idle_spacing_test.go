@@ -140,3 +140,85 @@ func TestIdleSpacingSpacesUnchangedIdleWakes(t *testing.T) {
 		t.Fatalf("after a person's message: %v", r)
 	}
 }
+
+// A loop that never sets the key is woken at every check and status says,
+// from the record of those wakes, how many followed one that changed nothing
+// and how many the rule at its defaults would have made wait. The fake
+// thread's log records each wake's request and turn; only typed events are
+// read. Nothing is withheld, and a dry-run check adds nothing to the record.
+func TestIdleSpacingOffStatusCountsUnchangedWakes(t *testing.T) {
+	f := newFixture(t)
+	if code, _, errs := f.run("enable"); code != exitOK {
+		t.Fatal(errs)
+	}
+	var events []string
+	turn := func() {
+		n := len(events)
+		events = append(events,
+			fmt.Sprintf(`{"seq":%d,"type":"client/turn/requested","data":{"initiator":"user"}}`, n+1),
+			fmt.Sprintf(`{"seq":%d,"type":"turn/started","data":{}}`, n+2),
+			fmt.Sprintf(`{"seq":%d,"type":"turn/completed","data":{"status":"completed"}}`, n+3))
+		write(t, filepath.Join(f.bbDir, "thr_primary.log"), "["+strings.Join(events, ",")+"]", 0o600)
+	}
+	if code, out, _ := f.run("status", "--now", "2026-11-16T11:59:00Z"); code != exitOK || strings.Contains(out, "idle spacing:") {
+		t.Fatalf("status before any wake: %s", out)
+	}
+	for i, at := range []string{"2026-11-16T12:00:00Z", "2026-11-16T12:05:00Z", "2026-11-16T12:10:00Z", "2026-11-16T12:15:00Z", "2026-11-16T12:20:00Z"} {
+		if i == 3 {
+			turn() // a person's message, which looptender did not send
+		}
+		if r := f.tickAt(at); r["action"] != "wake" || r["reason"] != "idle" {
+			t.Fatalf("%s: %v", at, r)
+		}
+		turn() // the wake's own request and its turn, which ends
+	}
+	if code, out, errs := f.run("tick", "--dry-run", "--now", "2026-11-16T12:25:00Z"); code != exitOK {
+		t.Fatalf("dry run: %s %s", out, errs)
+	}
+	if n := strings.Count(f.read("thr_primary.told"), "Continue the fictional loop."); n != 5 {
+		t.Fatalf("told %d times", n)
+	}
+	code, out, errs := f.run("status", "--json", "--now", "2026-11-16T12:26:00Z")
+	var status statusOut
+	if err := json.Unmarshal([]byte(out), &status); err != nil || code != exitOK {
+		t.Fatalf("status: %d %s %s", code, out, errs)
+	}
+	s := status.IdleSpacing
+	// 12:05 waits, 12:10 is let through, 12:15 follows the message, 12:20 waits.
+	want := idleRepeatStatus{Since: "2026-11-16", Wakes: 5, Unchanged: 3, WouldWait: 2, ReplayFirst: "10m0s", ReplayMax: "2h0m0s",
+		Days: []state.IdleRepeatDay{{Day: "2026-11-16", Wakes: 5, Unchanged: 3, WouldWait: 2}}}
+	if s.Enabled || s.SpacedTotal != 0 || s.WhileOff == nil || fmt.Sprint(*s.WhileOff) != fmt.Sprint(want) {
+		t.Fatalf("status: %+v %+v", s, s.WhileOff)
+	}
+	line := "idle spacing: off; of 5 idle wake(s) sent since 2026-11-16, 3 followed one that changed nothing looptender watches; " +
+		"progress.idle_spacing at its defaults (first 10m0s, max 2h0m0s) would have made 2 of them wait (an estimate; none was withheld)\n"
+	if code, out, _ := f.run("status", "--now", "2026-11-16T12:26:00Z"); code != exitOK || !strings.Contains(out, line) {
+		t.Fatalf("status text: %s", out)
+	}
+}
+
+func TestIdleRepeatText(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		days []state.IdleRepeatDay
+		want string
+	}{
+		{"no wake on record: nothing shown", nil, ""},
+		{"a day with no wake: nothing shown", []state.IdleRepeatDay{{Day: "2026-11-16"}}, ""},
+		{"wakes, none unchanged: no estimate", []state.IdleRepeatDay{{Day: "2026-11-16", Wakes: 4}},
+			"of 4 idle wake(s) sent since 2026-11-16, 0 followed one that changed nothing looptender watches"},
+		{"days are added", []state.IdleRepeatDay{{Day: "2026-11-15", Wakes: 4, Unchanged: 3, WouldWait: 2}, {Day: "2026-11-16", Wakes: 6, Unchanged: 2}},
+			"of 10 idle wake(s) sent since 2026-11-15, 5 followed one that changed nothing looptender watches; " +
+				"progress.idle_spacing at its defaults (first 10m0s, max 2h0m0s) would have made 2 of them wait (an estimate; none was withheld)"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := describeIdleRepeat(c.days)
+			if (r == nil) != (c.want == "") {
+				t.Fatalf("status %+v", r)
+			}
+			if r != nil && idleRepeatText(r) != c.want {
+				t.Fatalf("text %q", idleRepeatText(r))
+			}
+		})
+	}
+}

@@ -312,7 +312,7 @@ The fingerprint covers every worktree of each repository. It includes `HEAD`, `g
 
 Without `repositories` the no-progress flag is not available: it reads "not available: no progress source is configured", never "no progress".
 
-Idle wakes follow the supervisor's check cadence, subject to other gates. `min_wake_interval` spaces stall nudges; it does not throttle idle wakes. `max_nudges` resets when a turn ends and is not a loop-wide work budget. Without `idle_spacing`, which is the default, an idle session is woken at every eligible check.
+Idle wakes follow the supervisor's check cadence, subject to other gates. `min_wake_interval` spaces stall nudges; it does not throttle idle wakes. `max_nudges` resets when a turn ends and is not a loop-wide work budget. Without `idle_spacing`, which is the default, an idle session is woken at every eligible check. Such a loop's `status` counts the idle wakes that followed one which changed nothing; see [before turning it on](#spacing-idle-wakes-that-changed-nothing).
 
 ### Spacing idle wakes that changed nothing
 
@@ -342,6 +342,14 @@ An idle wake counts as having changed nothing only once the adapter accepted it 
 It only spaces. It adds no hold, never shortens any other wait, and never overrides a stop, pause, hold, the operating window, child-work suppression, a limit wait or the error rules, all of which come first. A switch-back and a child-error notice are not idle wakes and are never spaced. A spaced check sends nothing, so it spends no `max_sends` and refunds none. The daemon keeps its usual interval; a check that comes before the next idle wake is due records `idle; previous idle wakes changed nothing looptender can see; next idle wake spaced` (cause `idle_unchanged`) and does nothing else.
 
 `status` prints an `idle spacing:` line with the next idle wake's due time and the fixed reason code `idle_unchanged`; `status --json` has `idleSpacing` with `nextIdleWakeAt`, `wait`, `unchanged`, `spacedTotal` and `days`, the count of spaced wakes per UTC day and reason code, kept for 31 days. That history is diagnostic only and never a decision input. The record lives in `state.json` and survives a restart.
+
+**Before turning it on.** Unreleased, fixture-tested only. A loop that does not set the key is woken exactly as before, and each check that sends an ordinary idle wake also records, in `idle-repeat.json` in the state directory, whether that wake followed an idle wake after which none of the facts above changed, and whether the rule at its defaults (`first: 10m`, `max: 2h`) would have made it wait. `status` then says, for example:
+
+```text
+idle spacing: off; of 40 idle wake(s) sent since 2026-11-16, 14 followed one that changed nothing looptender watches; progress.idle_spacing at its defaults (first 10m0s, max 2h0m0s) would have made 9 of them wait (an estimate; none was withheld)
+```
+
+`status --json` has the same figures in `idleSpacing.whileOff`: `since`, `wakes`, `unchanged`, `wouldWait`, `replayFirst`, `replayMax` and `days`, per UTC day and kept for 31 days. The first two counts are records of what happened. `wouldWait` is an estimate of a loop that ran differently: it replays the rule over the wakes that were sent and takes a wake that changed nothing to be one that would have changed nothing whenever it was sent. It counts wakes, not tokens or allowance, and is not a measured saving. Nothing reads the record to decide anything, no wake is withheld because of it, and nothing turns the key on: that stays a person's edit of the configuration. A failed send, a dry-run check and a check with the key on add nothing to it; a session or a direct lane seen in error ends the run of unchanged wakes, as under the rule. The record is its own file, so the state format does not change and an earlier build neither reads nor rewrites it; a record that cannot be read is left as it is and `status` shows no figures.
 
 **Known limits.** Anything that is not one of the facts above is invisible to the rule, and a wake can be late by up to `max` unless something else changes. Choose `max` with that in mind. What does not start the spacing over:
 

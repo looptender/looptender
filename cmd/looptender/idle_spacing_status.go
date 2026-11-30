@@ -28,10 +28,46 @@ type idleSpacingStatus struct {
 	// in Days. It is history, never a decision input.
 	SpacedTotal int                   `json:"spacedTotal"`
 	Days        []state.IdleSpacedDay `json:"days,omitempty"`
+	// WhileOff counts the idle wakes sent while the rule was off, for the
+	// days idle-repeat.json keeps. Absent when none is on record or the
+	// record cannot be read. It is history and an estimate, never a
+	// decision input.
+	WhileOff *idleRepeatStatus `json:"whileOff,omitempty"`
 }
 
-func describeIdleSpacing(st state.File, p config.Progress) idleSpacingStatus {
-	out := idleSpacingStatus{SpacedTotal: st.IdleSpacedTotal(), Days: st.IdleSpacedDays}
+// idleRepeatStatus is what a loop with idle spacing off was sent, from
+// idle-repeat.json. Wakes are ordinary idle wakes the adapter
+// accepted; Unchanged those sent with no watched fact changed since the idle
+// wake before; WouldWait those of Unchanged the rule would have made wait at
+// ReplayFirst and ReplayMax, its defaults. WouldWait is an estimate: it takes
+// a wake that changed nothing to be one that would have changed nothing
+// whenever it was sent. No wake was withheld.
+type idleRepeatStatus struct {
+	Since       string                `json:"since"` // first UTC day on record
+	Wakes       int                   `json:"wakes"`
+	Unchanged   int                   `json:"unchanged"`
+	WouldWait   int                   `json:"wouldWait"`
+	ReplayFirst string                `json:"replayFirst"`
+	ReplayMax   string                `json:"replayMax"`
+	Days        []state.IdleRepeatDay `json:"days"`
+}
+
+func describeIdleRepeat(days []state.IdleRepeatDay) *idleRepeatStatus {
+	out := idleRepeatStatus{ReplayFirst: config.DefaultIdleSpacingFirst.String(), ReplayMax: config.DefaultIdleSpacingMax.String(), Days: days}
+	for _, d := range days {
+		out.Wakes += d.Wakes
+		out.Unchanged += d.Unchanged
+		out.WouldWait += d.WouldWait
+	}
+	if out.Wakes == 0 {
+		return nil
+	}
+	out.Since = days[0].Day
+	return &out
+}
+
+func describeIdleSpacing(st state.File, p config.Progress, whileOff []state.IdleRepeatDay) idleSpacingStatus {
+	out := idleSpacingStatus{SpacedTotal: st.IdleSpacedTotal(), Days: st.IdleSpacedDays, WhileOff: describeIdleRepeat(whileOff)}
 	first, max := p.IdleSpacingWaits()
 	if max <= 0 {
 		return out
@@ -48,10 +84,22 @@ func describeIdleSpacing(st state.File, p config.Progress) idleSpacingStatus {
 	return out
 }
 
+// idleRepeatText is the sentence status prints for WhileOff.
+func idleRepeatText(r *idleRepeatStatus) string {
+	text := fmt.Sprintf("of %d idle wake(s) sent since %s, %d followed one that changed nothing looptender watches", r.Wakes, r.Since, r.Unchanged)
+	if r.Unchanged == 0 {
+		return text
+	}
+	return text + fmt.Sprintf("; progress.idle_spacing at its defaults (first %s, max %s) would have made %d of them wait (an estimate; none was withheld)", r.ReplayFirst, r.ReplayMax, r.WouldWait)
+}
+
 func printIdleSpacing(w io.Writer, s idleSpacingStatus, now time.Time) {
 	if !s.Enabled {
 		if s.SpacedTotal > 0 {
 			fmt.Fprintf(w, "idle spacing: off; %d idle wake(s) were spaced while it was on (history)\n", s.SpacedTotal)
+		}
+		if r := s.WhileOff; r != nil {
+			fmt.Fprintf(w, "idle spacing: off; %s\n", idleRepeatText(r))
 		}
 		return
 	}
