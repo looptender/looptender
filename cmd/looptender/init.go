@@ -37,6 +37,8 @@ type initOptions struct {
 	name, project, directory, task, taskFile             string
 	displayName                                          string // --display-name: the line of work's name every list shows
 	succeeds                                             string // --succeeds: the configuration of the loop this one continues
+	repositoryFlags                                      repositoryFlags
+	repositories                                         []initRepository // progress.repositories, chosen by chooseInitRepositories
 	deadline                                             string
 	agent, thread, provider, account, group, model       string
 	routes                                               string          // standard or own; "" is own
@@ -77,6 +79,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.StringVar(&o.name, "name", "", "loop name: lowercase letters, digits, hyphens")
 	fs.StringVar(&o.project, "project", "", "existing Git project with a commit (default: current directory)")
 	fs.StringVar(&o.succeeds, "succeeds", "", "the configuration of the loop this one continues: it is archived after this loop's first completed check, and this loop takes its display name")
+	fs.Var(&o.repositoryFlags, "repository", "a Git repository this loop tracks for progress, repeatable (default: the project, or with --succeeds the repositories the continued loop tracked)")
 	fs.StringVar(&o.displayName, "display-name", "", "the name every list shows for this line of work (default: the BB thread's title at the first check, else --name); never a provider or model")
 	fs.StringVar(&o.directory, "directory", "", "new private setup directory outside any checkout")
 	fs.StringVar(&o.memoryWork, "memory-work", "", "absolute WORK resource reference; setup does not read or create it")
@@ -211,6 +214,13 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		return printInitJSON(e, o, cfg, goal)
 	}
 	fmt.Fprintf(e.stdout, "Loop: %s\nTarget: %s\nProvider: %s; quota group: %s\nProject: %s\nConfiguration: %s\nState: %s\n", o.name, cfg.Loop.Agent.Describe(), cfg.Loop.Provider, cfg.Loop.Group, o.project, filepath.Join(o.directory, config.FileName), cfg.Loop.StateDir)
+	for _, r := range o.repositories {
+		where := "inside the project"
+		if !r.InProject {
+			where = "outside the project"
+		}
+		fmt.Fprintf(e.stdout, "Tracks: %s (%s; %s)\n", r.Path, where, map[string]string{"flag": "chosen with --repository", "predecessor": "tracked by the loop this one continues", "project": "the project"}[r.From])
+	}
 	fmt.Fprintln(e.stdout, initBindingNotice(o))
 	if o.agent == "cursor" {
 		fmt.Fprintln(e.stdout, initCursorNotice)
@@ -577,6 +587,15 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	if _, err := state.FingerprintContext(ctx, []string{o.project}); err != nil {
 		return fail(fmt.Errorf("project needs readable Git worktree metadata and an initial commit: %w", err))
 	}
+	o.repositories, err = chooseInitRepositories(o.project, o.repositoryFlags, predecessorRepositories(o.succeeds), existingDirectory)
+	if err != nil {
+		return fail(err)
+	}
+	for _, r := range o.repositories {
+		if _, err := state.FingerprintContext(ctx, []string{r.Path}); err != nil {
+			return fail(fmt.Errorf("repository %s needs readable Git worktree metadata and an initial commit: %w", r.Path, err))
+		}
+	}
 	if o.taskFile != "" && o.taskFile != "-" {
 		b, err := readSetupTask(o.taskFile)
 		if err != nil {
@@ -732,7 +751,7 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	// Keep the output small and explicit, especially failover_on: [] (the
 	// config struct's omitempty would otherwise restore the default on reload).
 	loop := map[string]any{"name": o.name, "state_dir": filepath.Join(o.directory, "state"), "adapter": primary.Adapter, "provider": primary.Provider, "group": primary.Group, "prompt_file": "prompt.md",
-		"progress": config.Progress{Repositories: []string{o.project}, StallAfter: config.Duration{Duration: o.stall}, MinWakeInterval: config.Duration{Duration: o.wake}, MaxNudges: o.nudges},
+		"progress": config.Progress{Repositories: repositoryPaths(o.repositories), StallAfter: config.Duration{Duration: o.stall}, MinWakeInterval: config.Duration{Duration: o.wake}, MaxNudges: o.nudges},
 		"errors":   map[string]any{"max_reprompts": o.reprompts, "backoff": o.backoff.String(), "failover_on": []string{}}, "daemon": config.Daemon{Interval: config.Duration{Duration: o.interval}}}
 	if primary.Account != "" {
 		loop["account"] = primary.Account
