@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -195,6 +196,59 @@ class PackagedMemory(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertNotIn(str(self.data), r.stdout.decode())
 
+    @staticmethod
+    def _has_admitted_ancestors(path):
+        resolved = path.resolve()
+        if resolved == ROOT or ROOT in resolved.parents:
+            return False
+        uid = os.geteuid()
+        current = resolved
+        while True:
+            st = os.lstat(current)
+            if (not stat.S_ISDIR(st.st_mode) or stat.S_ISLNK(st.st_mode)
+                    or st.st_uid not in (0, uid) or (st.st_mode & 0o022) != 0):
+                return False
+            if current.parent == current:
+                return True
+            current = current.parent
+
+    def _admitted_temp_dir(self):
+        uid = os.geteuid()
+        candidates = [
+            os.environ.get('RUNNER_TEMP'),
+            os.environ.get('TMPDIR'),
+            os.environ.get('XDG_RUNTIME_DIR'),
+            tempfile.gettempdir(),
+            str(BINARY.parent),
+            str(ROOT.parent),
+            os.environ.get('HOME'),
+        ]
+        seen = set()
+        for raw in candidates:
+            if not raw:
+                continue
+            try:
+                candidate = Path(raw).resolve()
+            except OSError:
+                continue
+            if candidate in seen:
+                continue
+            seen.add(candidate)
+            try:
+                if not self._has_admitted_ancestors(candidate):
+                    continue
+                temp = tempfile.TemporaryDirectory(prefix='memory-ref-admitted-', dir=candidate)
+            except OSError:
+                continue
+            resolved = Path(temp.name).resolve()
+            if self._has_admitted_ancestors(resolved):
+                st = os.lstat(resolved)
+                if st.st_uid == uid and (st.st_mode & 0o077) == 0:
+                    self.addCleanup(temp.cleanup)
+                    return resolved
+            temp.cleanup()
+        self.fail('no private admitted ancestor chain available outside checkout')
+
     def test_setup_without_interpreter_retains_references(self):
         self.env['PATH'] = str(self.cwd)
         config = self.data / 'missing.yaml'
@@ -202,11 +256,24 @@ class PackagedMemory(unittest.TestCase):
         self.assertFalse(config.exists())
         self.assertEqual(list(self.cwd.iterdir()), [])
 
+        admitted = self._admitted_temp_dir()
+        admitted_home = admitted / 'home'
+        admitted_config = admitted / 'config'
+        admitted_home.mkdir(mode=0o700)
+        admitted_config.mkdir(mode=0o700)
+        self.env['HOME'] = str(admitted_home)
+        self.env['USERPROFILE'] = str(admitted_home)
+        self.env['XDG_CONFIG_HOME'] = str(admitted_config)
+
         def snapshot():
-            return {str(p.relative_to(self.base)): (
-                p.lstat().st_mode,
-                os.readlink(p) if p.is_symlink() else p.read_bytes() if p.is_file() else None,
-            ) for p in self.base.rglob('*')}
+            trees = {}
+            for label, tree_root in (('base', self.base), ('admitted', admitted)):
+                for p in tree_root.rglob('*'):
+                    trees[f'{label}:{p.relative_to(tree_root)}'] = (
+                        p.lstat().st_mode,
+                        os.readlink(p) if p.is_symlink() else p.read_bytes() if p.is_file() else None,
+                    )
+            return trees
 
         def opaque(*parts):
             # Identity contract: SHA256 of the compact UTF-8 JSON string array.
@@ -262,7 +329,52 @@ class PackagedMemory(unittest.TestCase):
         self.assertFalse(v['objectiveComplete'])
         self.assertEqual(v['autoAction'], 'none')
         self.assertNotIn(str(self.base), r.stdout.decode())
+        self.assertNotIn(str(admitted), r.stdout.decode())
         self.assertEqual(snapshot(), before, 'setup changed fixture or runtime files')
+
+        # Explicit unsafe-ancestor refusal control: a group/other-writable
+        # ancestor (e.g. Linux /tmp 1777) must cause ancestor_unavailable
+        # rather than absent_optional.
+        unsafe = admitted / 'unsafe-ancestor'
+        unsafe.mkdir(mode=0o755)
+        self.addCleanup(lambda: unsafe.exists() and os.chmod(unsafe, 0o700))
+        os.chmod(unsafe, 0o1777)
+        self.assertNotEqual(os.lstat(unsafe).st_mode & 0o022, 0)
+        unsafe_home = unsafe / 'home'
+        unsafe_config = unsafe / 'config'
+        unsafe_home.mkdir(mode=0o700)
+        unsafe_config.mkdir(mode=0o700)
+        self.env['HOME'] = str(unsafe_home)
+        self.env['USERPROFILE'] = str(unsafe_home)
+        self.env['XDG_CONFIG_HOME'] = str(unsafe_config)
+
+        before_unsafe = snapshot()
+        r_unsafe = self.call(['setup', '--all', '--preview', '--json', '--config', config])
+        self.assertNotEqual(r_unsafe.returncode, 0)
+        u = json.loads(r_unsafe.stdout)
+        unsafe_refs = u['referenceInventory']
+        self.assertEqual(unsafe_refs['status'], 'observed')
+        unsafe_config_home = (unsafe_home / 'Library' / 'Application Support'
+                              if sys.platform == 'darwin' else unsafe_config)
+        unsafe_expected = []
+        for i, (name, role) in enumerate((('looptender', 'current_setup_root'),
+                                         ('keepgoing', 'legacy_setup_root'))):
+            ref = opaque('memory_references_v1', 'root', str(i), 'default:' + name,
+                         str(unsafe_config_home / name / 'loops'))
+            unsafe_expected.append({'ref': ref, 'role': role, 'required': False})
+        self.assertEqual(unsafe_refs['selection'], unsafe_expected)
+        self.assertEqual({o['ref'] for o in unsafe_refs['producer']['observations']},
+                         {s['ref'] for s in unsafe_expected})
+        for observation in unsafe_refs['producer']['observations']:
+            self.assertEqual(observation['status'], 'unavailable')
+            self.assertEqual(observation['reasons'], ['ancestor_unavailable'])
+            self.assertIsNone(observation['entries'])
+        self.assertFalse(unsafe_refs['producer']['enumerationComplete'])
+        self.assertFalse(unsafe_refs['enumerationComplete'])
+        self.assertFalse(unsafe_refs['configCoverageComplete'])
+        self.assertNotIn(str(self.base), r_unsafe.stdout.decode())
+        self.assertNotIn(str(admitted), r_unsafe.stdout.decode())
+        self.assertEqual(snapshot(), before_unsafe, 'setup changed fixture or runtime files')
 
 if __name__ == '__main__':
     if sys.platform not in {'darwin', 'linux'}:

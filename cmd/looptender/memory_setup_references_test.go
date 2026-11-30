@@ -648,9 +648,29 @@ func TestMemoryInventorySetupReferencesPartialAndAbsent(t *testing.T) {
 func TestMemoryInventorySetupReferencesMetadataOverflow(t *testing.T) {
 	// Acquisition is trapped: use an uncreated fictional path of fixed byte
 	// length so repeated host fields cannot vary with the runner's TMPDIR.
-	root := "/fictional"
+	// Verify both OS root literals remain printable ASCII and yield exact
+	// 64-byte paths (guarding against accidental control-character escapes).
+	rootLiterals := []struct {
+		root string
+		sep  string
+	}{
+		{"/fictional", "/"},
+		{`C:\fictional`, `\`},
+	}
+	for _, spec := range rootLiterals {
+		for i := 0; i < len(spec.root); i++ {
+			if spec.root[i] < 0x20 || spec.root[i] >= 0x7f {
+				t.Fatalf("overflow fixture root %q contains non-printable byte 0x%02x", spec.root, spec.root[i])
+			}
+		}
+		joined := spec.root + spec.sep + strings.Repeat("p", 64-len(spec.root)-1)
+		if len(joined) != 64 {
+			t.Fatalf("overflow fixture path %q has length %d, want 64", joined, len(joined))
+		}
+	}
+	root := rootLiterals[0].root
 	if runtime.GOOS == "windows" {
-		root = `C:ictional`
+		root = rootLiterals[1].root
 	}
 	base := filepath.Join(root, strings.Repeat("p", 64-len(root)-1))
 	if len(base) != 64 || !inventoryPath(base) {
