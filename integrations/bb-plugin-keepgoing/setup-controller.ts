@@ -17,7 +17,7 @@ export interface SetupDependencies {
   init(bin: string, target: SetupTarget, name: string, task: string, dryRun: boolean, withGoal: boolean, bounds?: Bounds, followStandard?: boolean, takeover?: TakeoverChoice, succeeds?: string, repositories?: string[]): Promise<{ plan: SetupPlan; registration?: Publication; warnings?: string[] } | { refused: Refusal } | { noRoutes: true } | { failed: SetupFailure }>;
   // Whether the host's looptender has a standard route list with routes.
   standardRoutes(bin: string, target: SetupTarget): Promise<boolean>;
-  command(bin: string, record: SetupRecord, operation: "status" | "doctor" | "start" | "pause", json?: true, readSignal?: AbortSignal, asPerson?: true, note?: string): Promise<{ code: number; data: unknown; registration?: Publication; method?: "service" | "background" }>;
+  command(bin: string, record: SetupRecord, operation: "status" | "doctor" | "start", json?: true): Promise<{ code: number; data: unknown; registration?: Publication; method?: "service" | "background" }>;
   // What BB's metadata for the thread says about whether it has had a turn.
   // Optional: absent means "unknown", and the built-in task covers that.
   conversation?(threadId: string): Promise<"none" | "unknown">;
@@ -54,7 +54,7 @@ export const MAX_SETUPS = 32;
 export const SCAN_SHARE_MS = 60_000;
 
 export function createSetupController(d: SetupDependencies) {
-  const previews = new Map<string, { target: SetupTarget; name: string; taskHash: string; withGoal: boolean; followStandard: boolean; takeover: "on" | "off"; choice?: TakeoverChoice; succeeds?: string; succeedsMeta?: { configPath: string; loop: string; displayName?: string; held?: boolean; thread?: string; declared?: boolean }; repositories?: string[]; bounds?: Bounds; bin: string; plan: SetupPlan; expires: number }>();
+  const previews = new Map<string, { target: SetupTarget; name: string; taskHash: string; withGoal: boolean; followStandard: boolean; takeover: "on" | "off"; choice?: TakeoverChoice; succeeds?: string; succeedsMeta?: { configPath: string; loop: string; displayName?: string; held?: boolean; thread?: string }; repositories?: string[]; bounds?: Bounds; bin: string; plan: SetupPlan; expires: number }>();
   const offers = new Map<string, { provider: string; model: string }>();
   let queue: Promise<unknown> = Promise.resolve();
   const serialize = <T>(fn: () => Promise<T>): Promise<T> => {
@@ -94,51 +94,33 @@ export function createSetupController(d: SetupDependencies) {
     const canStart = !r.registryId && goal.goalState !== "unavailable" && (result.code === 0 || onlyUnsupervised) && checks.some(c => c.id === "agent.primary.target" && c.status === "ok") && blocking.length === 0 && ["disabled", "enabled"].includes(s.data.controlState) && s.data.daemon?.state !== "responsive";
     return { ok: true, record: r, ...goal, checks, canStart, message: r.registryId ? "Imported loop reference saved. This panel does not start imported loops; inspect check evidence and use the host CLI separately when appropriate." : canStart ? "Review the diagnostics, then start background supervision when ready." : "Setup is saved. Existing holds, a responding daemon, or diagnostic failures prevent another start here." };
   };
-  // Continuing a loop is one reviewed action: the new loop is created (and
-  // the succession recorded), the earlier loop is paused if it still
-  // supervises, and the new loop is started, so one loop supervises after
-  // the click. The pause runs only on a loop that is still enabled: one
-  // already held is left exactly as it is, since a later change to a
-  // predecessor held at the declaration cancels the succession. Nothing is
-  // resumed or cleared. If the pause fails, the new loop is not started.
-  //
-  // Whose pause it is: the plugin's RPC cannot tell a person's click from an
-  // agent's `bb plugin rpc call` (the SDK reports both as a "client"), so the
-  // pause takes the person's authority (no BB thread identity) only when the
-  // earlier loop's owner declared this thread its successor (`looptender
-  // successor`, judged under its control lock). Otherwise it runs as this
-  // thread, and the earlier loop's ownership rules decide. The pause carries
-  // a note naming the successor loop.
+  // Continuing a loop is one reviewed action, offered only when it leaves
+  // one supervising loop: init --succeeds (its guard, judged in the dry run,
+  // allows a succession only from an earlier loop that holds itself with its
+  // own await-user, or that is otherwise not holding a hold its thread could
+  // not clear) and the earlier loop is not supervising. Create then creates
+  // the new loop and starts it. Nothing is done to the earlier loop: the new
+  // loop's first completed check archives it. If the earlier loop is found
+  // supervising again, or is no longer listed, at Create, the new loop is
+  // created but not started, and the result says why.
   const continueAfterCreate = async (bin: string, target: SetupTarget, record: SetupRecord, succeeds: string, meta: { loop: string; displayName?: string }, warnings: string[] | undefined, registration: Publication | undefined): Promise<SetupResult> => {
     const name = meta.displayName ?? meta.loop;
     const extra = { ...(warnings?.length ? { warnings } : {}) };
-    let paused: "paused" | "held" | "failed" = "held";
-    let why: "missing" | "refused" | "error" | undefined;
-    let supervising: string | undefined;
+    let blocked: string | undefined;
     try {
       const now = (await d.continuationCandidates?.(bin, target, succeeds) ?? []).find(c => c.configPath === succeeds);
-      if (!now) { paused = "failed"; why = "missing"; }
-      else if (now.controlState === "enabled") {
-        supervising = now.threadId;
-        const declared = now.successorThread === record.threadId;
-        const note = `held by Create setup in the looptender BB plugin: a person continued this work in loop ${record.loop} (${record.threadId})`;
-        const result = await d.command(bin, { ...record, configPath: succeeds, loop: meta.loop }, "pause", undefined, undefined, declared ? true : undefined, note);
-        if (result.code === 0) paused = "paused";
-        else { paused = "failed"; why = declared ? "error" : "refused"; }
-      }
-    } catch { paused = "failed"; why = "error"; }
+      if (!now) blocked = `${name} is no longer listed on this host, so whether it still supervises cannot be told`;
+      else if (now.controlState === "enabled") blocked = `${name} is supervising${now.threadId ? ` ${now.threadId}` : ""} again`;
+    } catch { blocked = `${name} could not be read`; }
     d.changed();
-    const on = supervising ? `, which was supervising ${supervising}` : "";
-    if (paused === "failed") {
+    if (blocked) {
       let inspected: SetupResult = { ok: true, record, canStart: false, message: "" };
       try { inspected = await inspect(bin, record); } catch { /* shown below */ }
-      const reason = why === "missing" ? `${name} is no longer listed on this host, so whether it still supervises cannot be told` : why === "refused" ? `${name} could not be paused from this thread: it did not name this thread as its successor, and its owner rules refused the pause` : `${name} could not be paused`;
-      const next = why === "refused" ? `Pause ${name} from its own thread or the looptender panel (or have its coordinator run looptender successor --thread ${record.threadId} and continue again), then start this loop here.` : `Pause ${name} (its card, or looptender pause) if it still supervises, then start this loop here.`;
-      return { ...inspected, ...extra, continued: { loop: meta.loop, predecessor: "not_paused", started: false }, message: `This loop was created and continues ${name}, but ${reason}, so this loop was not started: two loops could supervise. ${next}` + publicationMessage(registration) };
+      return { ...inspected, ...extra, continued: { loop: meta.loop, started: false }, message: `This loop was created and continues ${name}, but ${blocked}, so this loop was not started: two loops could supervise. ${supervisingHint(name, record.threadId)} Then start this loop here.` + publicationMessage(registration) };
     }
-    const held = paused === "paused" ? `Paused ${name}${on}; it is archived after this loop's first completed check.` : `${name} was already held and is left as it is; it is archived after this loop's first completed check.`;
     const started = await handle({ action: "start", threadId: record.threadId });
-    return { ...started, ...extra, continued: { loop: meta.loop, predecessor: paused, started: started.started === true }, message: started.started === true ? `${held} ${started.message}` : `${held} This loop was created but not started: ${started.message} Start it here once that is resolved.` };
+    const archived = `${name} is left as it is and is archived after this loop's first completed check.`;
+    return { ...started, ...extra, continued: { loop: meta.loop, started: started.started === true }, message: started.started === true ? `${started.message} ${archived}` : `This loop was created but not started: ${started.message} Start it here once that is resolved. ${archived}` };
   };
   const handle = async (raw: z.infer<typeof setupInput>, bounds?: Bounds): Promise<SetupResult> => {
     // Direct callers get the same recoverable task error as the RPC schema.
@@ -204,12 +186,12 @@ export function createSetupController(d: SetupDependencies) {
       if (!input.name) throw new SetupPolicyError("Enter a loop name using lowercase letters, digits, and hyphens.");
       for (const [key, p] of previews) if (p.expires < Date.now()) previews.delete(key);
       if (previews.size >= 64) throw new SetupPolicyError("Too many pending previews. Wait five minutes and retry.");
-      let succeedsMeta: { configPath: string; loop: string; displayName?: string; held?: boolean; thread?: string; declared?: boolean } | undefined;
+      let succeedsMeta: { configPath: string; loop: string; displayName?: string; held?: boolean; thread?: string } | undefined;
       if (input.succeeds) {
         const candidates = await d.continuationCandidates?.(bin, target, input.succeeds) ?? [];
         const match = candidates.find(c => c.configPath === input.succeeds);
         if (!match) throw new SetupPolicyError("The selected loop to continue is not registered or configured on this host.");
-        succeedsMeta = { configPath: match.configPath, loop: match.loop, ...(match.displayName ? { displayName: match.displayName } : {}), held: match.controlState !== "enabled", ...(match.threadId ? { thread: match.threadId } : {}), declared: match.successorThread === input.threadId };
+        succeedsMeta = { configPath: match.configPath, loop: match.loop, ...(match.displayName ? { displayName: match.displayName } : {}), held: match.controlState !== "enabled", ...(match.threadId ? { thread: match.threadId } : {}) };
       }
       // When takeover is off, pass "none" directly so preview skips
       // --detect-takeover; only detect when takeover is requested ("on") and
@@ -250,13 +232,26 @@ export function createSetupController(d: SetupDependencies) {
       }
       if ("failed" in previewed) return { ok: false, message: failureMessage(previewed.failed, false, input.name) };
       if ("noRoutes" in previewed) return { ok: false, message: "None of your standard route list's routes applies to this thread, so this setup cannot follow it. Clear the choice to set it up without other routes." };
-      if ("refused" in previewed) return { ok: false, refused: previewed.refused, message: refusalMessage(previewed.refused, "init") };
+      if ("refused" in previewed) {
+        // The succession guard's structured refusal, from init's own dry run:
+        // add the one thing that makes the click available.
+        const why = previewed.refused as { code: string; successionHold?: string };
+        const hint = succeedsMeta && why.code === "predecessor_held" ? ` ${refusedHint(why.successionHold, succeedsMeta.displayName ?? succeedsMeta.loop, input.threadId)}` : "";
+        return { ok: false, refused: previewed.refused, message: refusalMessage(previewed.refused, "init") + hint };
+      }
       offer ??= previewed.plan.takeoverOffer;
       const plan: SetupPlan = { ...previewed.plan, ...(offer ? { takeoverOffer: offer } : {}), ...(succeedsMeta ? { succeeds: succeedsMeta } : {}) };
       if (typeof choice === "object" && (plan.takeover?.provider !== choice.provider || plan.takeover?.model !== choice.model)) throw new SetupPolicyError("Setup did not report the takeover that was asked for. Nothing was created.");
       if (typeof choice !== "object" && plan.takeover) throw new SetupPolicyError("Setup reported a takeover that was not asked for. Nothing was created.");
       // Asked-for loop-wide limits must be exactly what keepgoing reports it
       // will write. Creation is then bound to this plan, so they cannot change.
+      // Still supervising: the guard allows the succession (the archive waits
+      // until it is held), but creating and starting now would leave two
+      // supervising loops. The preview says so, and offers no Create.
+      if (succeedsMeta && !succeedsMeta.held) {
+        const name = succeedsMeta.displayName ?? succeedsMeta.loop;
+        return { ok: true, plan, message: `Create is not offered yet: ${name} is still supervising${succeedsMeta.thread ? ` ${succeedsMeta.thread}` : ""}, and continuing it now would leave two supervising loops. ${supervisingHint(name, input.threadId)} Then preview again.` };
+      }
       if (bounds) { const reported = planBounds(plan.limits); if (!reported || !sameBounds(reported, bounds)) throw new SetupPolicyError("Setup did not report the loop-wide limits that were asked for. Nothing was created."); }
       const ticket = randomUUID();
       // Following the list must come back as exactly that, with the routes
@@ -403,13 +398,34 @@ export function createSetupController(d: SetupDependencies) {
 class SetupPolicyError extends Error {}
 
 /** What creating a continuing setup will do, said in the preview, before Create. */
-function continuingSentence(meta: { loop: string; displayName?: string; held?: boolean; thread?: string; declared?: boolean }): string {
+function continuingSentence(meta: { loop: string; displayName?: string; held?: boolean }): string {
   const name = meta.displayName ?? meta.loop;
-  if (meta.held) return `Creating it continues ${name}, which is already held and is left as it is, and starts this loop.`;
-  const on = meta.thread ? `, which is supervising ${meta.thread}` : ", which is supervising";
-  return meta.declared
-    ? `This will pause ${name}${on}, and start this loop, so one loop supervises. ${name} named this thread as its successor. Nothing is resumed or cleared.`
-    : `This will try to pause ${name}${on}, and then start this loop. ${name} did not name this thread as its successor, so the pause runs as this thread and its owner rules decide; if they refuse, this loop is created but not started, and the result says what to do.`;
+  return `Create continues ${name}, which holds itself and is left as it is, and starts this loop, so one loop supervises. ${name} is archived after this loop's first completed check.`;
+}
+
+/** The one thing that makes Create available while the earlier loop still supervises. */
+function supervisingHint(name: string, thread: string): string {
+  return `To continue here, ${name}'s coordinator holds itself from its own thread: looptender successor --thread ${thread}, then looptender await-user.`;
+}
+
+/**
+ * The one thing that makes Create available after the succession guard
+ * refused, by the guard's own code. Holds the earlier loop's thread could
+ * not clear itself are made clear by that coordinator holding itself
+ * instead; holds for a refused or restricted turn, an error or a limit are
+ * resolved on the earlier loop. Either way a person may continue from an
+ * ordinary terminal with the override, which the plugin never offers.
+ */
+function refusedHint(hold: string | undefined, name: string, thread: string): string {
+  const terminal = "or a person continues it from an ordinary terminal outside BB with looptender init --succeeds and --accept-predecessor-hold";
+  switch (hold) {
+    case "paused": case "stopped": case "completed": case "waiting": case "awaiting_person": case "hold_origin_unknown":
+      return `Create becomes available when ${name} holds itself with its own await-user, which only its coordinator can set: a person resumes it, and its coordinator then runs looptender successor --thread ${thread} and looptender await-user from its own thread; ${terminal}.`;
+    case "pending_transfer":
+      return `Create becomes available once the transfer of ${name} is settled; ${terminal}.`;
+    default:
+      return `Create becomes available once that is resolved on ${name}; ${terminal}.`;
+  }
 }
 
 /**

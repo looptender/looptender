@@ -50,10 +50,9 @@ export const planSchema = z.object({
   // Set when this setup continues an existing loop (--succeeds). `held` is
   // whether that loop already cannot supervise; when it still can, creating
   // the setup pauses it (one supervising loop after the click).
-  // `thread` is the BB thread the earlier loop supervises; `declared` is
-  // whether its owner named this thread its successor (looptender successor),
-  // which decides whose authority the pause takes.
-  succeeds: z.object({ configPath: text, loop: text, displayName: z.string().max(120).optional(), held: z.boolean().optional(), thread: z.string().max(200).optional(), declared: z.boolean().optional() }).optional(),
+  // `thread` is the BB thread the earlier loop is bound to; `held` is whether
+  // it is not supervising now (Create is offered only then).
+  succeeds: z.object({ configPath: text, loop: text, displayName: z.string().max(120).optional(), held: z.boolean().optional(), thread: z.string().max(200).optional() }).optional(),
   // The Git repositories the loop will track (init --json repositories):
   // inProject says whether each lies inside the thread's checkout; from is
   // flag, predecessor or project. Absent from a looptender without it.
@@ -216,10 +215,9 @@ export const setupResult = z.object({
   predecessor: predecessorSchema.optional(),
   // Present when inspect was asked for the predecessor: whether the check ran.
   predecessorChecked: z.boolean().optional(),
-  // Set by a create that continued a loop: whether the earlier loop was
-  // paused by it, was already held, or could not be paused (then this loop
-  // was not started), and whether this loop was started.
-  continued: z.object({ loop: text, predecessor: z.enum(["paused", "held", "not_paused"]), started: z.boolean() }).optional(),
+  // Set by a create that continued a loop: whether this loop was started
+  // (the earlier loop is never changed by it).
+  continued: z.object({ loop: text, started: z.boolean() }).optional(),
   // Any non-fatal warnings printed by `init` (for example if --succeeds
   // could not be recorded on the predecessor).
   warnings: z.array(z.string().max(400)).max(16).optional(),

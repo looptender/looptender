@@ -88,13 +88,23 @@ When a loop is found, the banner says **looptender: continue <loop> here** inste
 
 An offer is re-checked every 30 seconds. A failed check returns the banner to **Add to Looptender**. The thread's own loop always wins; with one, no predecessor is asked for. A child lane is never offered this and never scanned. Banners on one host share a loop scan made in the last minute (the form's own check is always fresh). A looptender build without `successorThread` declares nothing, and only forks are matched.
 
-**Continuing a loop is one reviewed click (unreleased).** In **Continue existing** (also reached with **Continue <loop> here**), the preview lists the Git repositories the new loop will track. They are pre-filled from the loop being continued (`init --succeeds` carries its `progress.repositories`), and the list is editable, one path per line. Any repository outside this thread's checkout gets a line saying so; it is still tracked unless removed. An edited list is used only after **Preview again**, and **Create setup** stays disabled until then. **Create setup** then, in that one action:
+**Continuing a loop is one reviewed click (unreleased).** In **Continue existing** (also reached with **Continue <loop> here**), the preview lists the Git repositories the new loop will track. They are pre-filled from the loop being continued (`init --succeeds` carries its `progress.repositories`), and the list is editable, one path per line. Any repository outside this thread's checkout gets a line saying so; it is still tracked unless removed. An edited list is used only after **Preview again**, and **Create setup** stays disabled until then.
 
-1. creates the new loop and records the succession (`init --succeeds`, with its own refusals);
-2. pauses the earlier loop if it still supervises, so it stops waking the retired thread, with the note `held by Create setup in the looptender BB plugin: a person continued this work in loop <new> (<thread>)`. The plugin's RPC cannot tell a person from an agent, so the pause takes a person's authority (no BB thread identity) only when the earlier loop's owner declared this thread its successor (`looptender successor`). Otherwise it runs as this thread, and the earlier loop's ownership decides. Before Create, the form says "This will pause <loop>, which is supervising <thread>", or that it will try to; afterwards the result says what it did. A loop that is already held is left exactly as it is; nothing is resumed or cleared;
-3. starts the new loop through the same diagnostics-gated start as **Start background supervision**. The plugin registers it as for any setup.
+**Create setup** is offered for a continuation only when it leaves one supervising loop:
 
-The result says what happened and what is left: the earlier loop is archived by the new loop's first completed check. If the earlier loop cannot be paused, the new loop is created but not started, so two loops never supervise at once, and the result says to pause the earlier loop and then start this one. If diagnostics block the start, the result says so, and **Start** stays on the card.
+- **The succession guard allows it.** It is judged by `init --succeeds` in the preview's dry run: the earlier loop holds itself with an await-user its own thread set, with nothing under it. It is the handoff convention's last step.
+- **The earlier loop is not supervising.**
+
+Create then creates the new loop and starts it through the same diagnostics-gated start as **Start background supervision**. The plugin registers it as for any setup. Nothing is done to the earlier loop: the new loop's first completed check archives it.
+
+In every other state the preview offers no Create and says in plain words why, and the one thing that makes the click available:
+
+- **Still supervising:** its coordinator holds itself from its own thread, with `looptender successor --thread <this thread>` and then `looptender await-user`.
+- **A hold its thread could not clear** (paused, stopped, completed, a wait, a person's or another thread's await-user, an origin that cannot be confirmed): a person resumes it, and its coordinator then holds itself.
+- **A refused or restricted turn, an error or a limit:** it is resolved on the earlier loop.
+- **In any case**, a person may continue it from an ordinary terminal outside BB with `init --succeeds` and `--accept-predecessor-hold`; the plugin never offers that.
+
+The guard's refusal comes from its structured report, never from the plugin's own reading. At Create the earlier loop is checked again: if it is supervising again, or no longer listed, the new loop is created but not started, and the result says what to do.
 
 This works across BB projects and providers on the same host: the new loop is set up on the new thread in its own project, so no transfer between environments is involved. Continuing is not offered on a child lane. Limits, check spacing, the goal and the task are the new setup's own, not carried from the earlier loop.
 

@@ -37,7 +37,7 @@ export const hostContract = defineRpcContract({
   },
   command: {
     // `json` is honoured for start only, and only set when the CLI advertised it.
-    input: z.object({ bin: text, record: recordSchema, operation: z.enum(["status", "doctor", "start", "startChecks", "pause", "resume", "stop"]), json: z.literal(true).optional(), asPerson: z.literal(true).optional(), note: z.string().min(1).max(400).optional() }),
+    input: z.object({ bin: text, record: recordSchema, operation: z.enum(["status", "doctor", "start", "startChecks", "pause", "resume", "stop"]), json: z.literal(true).optional() }),
     output: z.object({ code: z.number().int(), data: z.unknown(), registration: publicationSchema.optional(), method: z.enum(["service", "background"]).optional() }),
   },
 });

@@ -257,17 +257,22 @@ placeholder titles.
 What each side of a handoff does, also when the new thread is in another BB
 project on the same host (the declaration is described just below):
 
-- **The outgoing coordinator** runs, from its own thread, before it holds the
-  loop:
-  `looptender successor -c <its config> --thread <new thread id>`.
+- **The outgoing coordinator** runs, from its own thread, as its last two
+  steps: `looptender successor -c <its config> --thread <new thread id>`, then
+  `looptender await-user -c <its config> --note "<handed to the new thread>"`.
+  The await-user holds the loop by its own hand, which is the only hold a
+  succession may take over.
 - **The person** then sees, on the new thread, **looptender: continue <loop>
   here** in place of **Add to Looptender**. One click opens the reviewed
   **Continue existing** form, which shows the repositories the new loop will
-  track. **Create setup** creates the new loop, pauses the earlier one if it
-  still supervises (so it stops waking the retired thread), and starts the
-  new one. Nothing else is needed from a terminal.
+  track. **Create setup** creates and starts the new loop, and the earlier loop
+  is archived at its first completed check. Nothing else is needed from a
+  terminal.
+- **If the earlier loop still supervises or holds otherwise**, the form says
+  so and names the one step that makes Create available. A person may always
+  continue it from an ordinary terminal with `--accept-predecessor-hold`.
 - **Without the declaration**, the person picks the loop in **Continue
-  existing** themselves, and the same one click follows.
+  existing** themselves, and the same rules apply.
 
 When you hand a supervised loop's work to a new thread, declare it from the
 loop's own (owner) thread before you hold the loop:

@@ -297,8 +297,8 @@ export default async function plugin(bb: BbPluginApi) {
     listener => host.experimental_onWorkerExit(({ hostId }) => listener(hostId)), undefined,
     (request, options) => host.call("continuityAttemptStatus", request, options));
   const records = async () => z.array(recordSchema).max(32).parse(await bb.storage.kv.get("setups.v1") ?? []);
-  const hostCommand = (bin: string, record: z.infer<typeof recordSchema>, operation: "status" | "doctor" | "start" | "startChecks" | "pause" | "resume" | "stop", json?: true, readSignal?: AbortSignal, asPerson?: true, note?: string) =>
-    host.call("command", { bin, record, operation, ...(json ? { json } : {}), ...(asPerson ? { asPerson } : {}), ...(note && operation === "pause" ? { note } : {}) }, { hostId: record.hostId, signal: readSignal ?? AbortSignal.timeout(30_000) });
+  const hostCommand = (bin: string, record: z.infer<typeof recordSchema>, operation: "status" | "doctor" | "start" | "startChecks" | "pause" | "resume" | "stop", json?: true, readSignal?: AbortSignal) =>
+    host.call("command", { bin, record, operation, ...(json ? { json } : {}) }, { hostId: record.hostId, signal: readSignal ?? AbortSignal.timeout(30_000) });
   const resolveTarget = async (threadId: string, readSignal?: AbortSignal) => {
     const signal = readSignal ?? AbortSignal.timeout(10_000);
     signal.throwIfAborted();

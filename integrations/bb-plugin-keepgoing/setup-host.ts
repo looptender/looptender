@@ -302,7 +302,7 @@ export async function continuationCandidatesOnHost(
   });
   return { candidates, ...(moved.size ? { movedThreads: [...moved].slice(0, 128) } : {}) };
 }
-export async function commandOnHost(input: { bin: string; record: SetupRecord; operation: "status" | "doctor" | "start" | "pause" | "resume" | "stop"; json?: true; asPerson?: true; note?: string }, signal?: AbortSignal, run: Execute = execute) {
+export async function commandOnHost(input: { bin: string; record: SetupRecord; operation: "status" | "doctor" | "start" | "pause" | "resume" | "stop"; json?: true }, signal?: AbortSignal, run: Execute = execute) {
   const { bin, record, operation } = input;
   const args: string[] = [operation];
   if (operation === "status" || operation === "doctor") args.push("--json");
@@ -312,11 +312,8 @@ export async function commandOnHost(input: { bin: string; record: SetupRecord; o
   if (operation === "status") {
     return withClientFlag(bin, (extra) => run(bin, [...args, ...extra, "-c", record.configPath], "", record.threadId, signal), (r) => ({ code: r.code, emptyStdout: r.emptyStdout ?? false, timedOut: r.timedOut ?? false }));
   }
-  if (operation === "pause" && input.note) args.push("--note", input.note);
   args.push("-c", record.configPath);
-  // asPerson (a pause only): run without BB_THREAD_ID, as init --succeeds
-  // does, for the earlier loop a person's reviewed Continue holds.
-  const result = await run(bin, args, "", input.asPerson && operation === "pause" ? "" : record.threadId, signal);
+  const result = await run(bin, args, "", record.threadId, signal);
   // Only a confirmed start gets publication; failures and reads do not.
   const started = result.code === 0 && (input.json !== true || z.object({ schemaVersion: z.literal(1), outcome: z.literal("started") }).safeParse(result.data).success);
   return operation === "start" && started ? { ...result, registration: await publishReference(bin, record.configPath, record.threadId, record.provider, signal, run) } : result;

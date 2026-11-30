@@ -20,14 +20,10 @@ function formatThreadSetup(meta: ThreadSetupMeta | undefined): string | undefine
   return meta.reasoningLevel ? `${base} (${meta.reasoningLevel})` : base;
 }
 
-/** Under Create, in plain words: what it will do to the earlier loop. */
-function continueLine(p: { loop: string; displayName?: string; held?: boolean; thread?: string; declared?: boolean }): string {
+/** Under Create, in plain words: what it does, and that the earlier loop is not changed. */
+function continueLine(p: { loop: string; displayName?: string }): string {
   const name = p.displayName ?? p.loop;
-  if (p.held) return `Create setup saves this setup, leaves ${name} as it is (already held), and starts this loop.`;
-  const on = p.thread ? `, which is supervising ${p.thread}` : "";
-  return p.declared
-    ? `This will pause ${name}${on}, and start this loop. Nothing is resumed or cleared.`
-    : `This will try to pause ${name}${on}, as this thread; if its owner refuses, this loop is created but not started.`;
+  return `Create setup saves this setup and starts this loop. ${name} holds itself and is left as it is; it is archived after this loop's first completed check.`;
 }
 
 // `hideStart` leaves starting to another control on the same thread, so a
