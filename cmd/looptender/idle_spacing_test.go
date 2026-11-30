@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -151,7 +153,24 @@ func TestIdleSpacingHoldAfterHoldsAndResumeWakes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// hold_after needs a tracked repository: without one validate refuses it.
 	write(t, f.cfg, string(raw)+"  progress: {idle_spacing: {first: 10m, max: 2h, hold_after: 1}}\n", 0o600)
+	if code, _, errs := f.run("validate"); code == exitOK || !strings.Contains(errs, "loop.progress.idle_spacing.hold_after needs loop.progress.repositories") {
+		t.Fatalf("validate without repositories: %d %s", code, errs)
+	}
+	repo := filepath.Join(f.dir, "example-repo")
+	if err := os.MkdirAll(repo, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-q"}, {"-c", "commit.gpgsign=false", "commit", "--allow-empty", "-q", "-m", "test: init fictional repo"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=Example", "GIT_AUTHOR_EMAIL=example@example.com", "GIT_COMMITTER_NAME=Example", "GIT_COMMITTER_EMAIL=example@example.com")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git: %s %v", out, err)
+		}
+	}
+	write(t, f.cfg, string(raw)+"  progress: {repositories: ["+repo+"], idle_spacing: {first: 10m, max: 2h, hold_after: 1}}\n", 0o600)
 	if code, _, errs := f.run("validate"); code != exitOK {
 		t.Fatal(errs)
 	}
@@ -197,6 +216,35 @@ func TestIdleSpacingHoldAfterHoldsAndResumeWakes(t *testing.T) {
 	if code, out, _ := f.run("timeline", "--json"); code != exitOK || !strings.Contains(out, `"idle_unchanged_hold"`) {
 		t.Fatalf("timeline: %s", out)
 	}
+	// The panel says why from the cause the history recorded for the hold
+	// (asserted in the timeline above), and what resume does.
+	need := dockHoldNeed(&status, &dockHold{Cause: "idle_unchanged_hold"}, false)
+	if need.Waiting != "limit" || need.By != "check" || need.Reason != "Idle wakes in a row changed nothing looptender watches." ||
+		need.Action != "See why, then resume, which wakes it again and starts the count over, or mark it finished." {
+		t.Fatalf("panel hold: %+v", need)
+	}
+	if got := dockReason("idle_unchanged_hold"); got != "idle wakes in a row changed nothing looptender watches" {
+		t.Fatalf("panel cause wording: %q", got)
+	}
+	// The hold is a person's to clear: the supervised session, by its BB
+	// thread or as a process the supervisor started, is refused resume, and
+	// the control record does not change.
+	cfg, _ := config.Load(f.cfg)
+	ctlPath := filepath.Join(cfg.Loop.StateDir, control.FileName)
+	held, _ := os.ReadFile(ctlPath)
+	for _, who := range []func(){
+		func() { t.Setenv("BB_THREAD_ID", "thr_primary") },
+		func() { t.Setenv("BB_THREAD_ID", ""); t.Setenv(control.SupervisedLoopVar, cfg.Loop.StateDir) },
+	} {
+		who()
+		code, _, errs := f.run("resume")
+		after, _ := os.ReadFile(ctlPath)
+		if code == exitOK || !strings.Contains(errs, "supervised session") || string(after) != string(held) {
+			t.Fatalf("resume from the supervised session: %d %s", code, errs)
+		}
+	}
+	t.Setenv("BB_THREAD_ID", "")
+	t.Setenv(control.SupervisedLoopVar, "")
 	if code, _, errs := f.run("resume"); code != exitOK {
 		t.Fatal(errs)
 	}

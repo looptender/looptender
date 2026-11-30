@@ -220,7 +220,7 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 1000,
-                  "description": "opt-in: hold for a person in place of the idle wake that would follow this many idle wakes in a row that changed nothing; 0 or absent never holds"
+                  "description": "opt-in: hold for a person in place of the idle wake that would follow this many idle wakes in a row that changed nothing; needs progress.repositories; 0 or absent never holds"
                 }
               }
             }

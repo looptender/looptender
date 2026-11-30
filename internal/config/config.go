@@ -931,6 +931,9 @@ func (c *Config) Validate() error {
 		if s.HoldAfter < 0 || s.HoldAfter > maxFlagAfter {
 			add("loop.progress.idle_spacing.hold_after must be between 0 (off) and 1000")
 		}
+		if s.HoldAfter > 0 && len(l.Progress.Repositories) == 0 {
+			add("loop.progress.idle_spacing.hold_after needs loop.progress.repositories: without them looptender cannot see a commit, so a working session could be held")
+		}
 	}
 	for _, f := range []struct {
 		name string

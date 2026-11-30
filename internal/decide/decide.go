@@ -351,7 +351,9 @@ const IdleHoldReason = " idle wake(s) in a row changed nothing looptender watche
 // send: the wait after the last unchanged wake has passed, so anything that
 // changes in that time prevents it. It never holds on a comparison with a
 // fact missing, with spacing off, or when the wake would carry a child-error
-// notice, which is a change.
+// notice, which is a change. An observed session that opted in to wakes is
+// never held either (observedWake turns the key off): it is woken as
+// without the key.
 func idleHold(in Input) bool {
 	s := in.IdleSpacing
 	return s.HoldAfter > 0 && s.Verified && s.Max > 0 && s.First > 0 && s.Unchanged >= s.HoldAfter && !childErrorNoticeDue(in)
@@ -529,6 +531,9 @@ func observedWake(in Input) Decision {
 	}
 	ordinary := in
 	ordinary.ObservedOnly, ordinary.ObservedWake = false, false
+	// Never held under idle_spacing.hold_after: looptender only observes
+	// this session, and its turn counts are another program's.
+	ordinary.IdleSpacing.HoldAfter = 0
 	d := decideRules(ordinary)
 	switch {
 	case d.Action == None, d.Action == AwaitUser:

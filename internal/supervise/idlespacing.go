@@ -26,10 +26,17 @@ func (t *tick) idleFacts(obs decide.Observation, ctl control.File) (now, afterWa
 	return now, afterWake
 }
 
-// idleFactsVerified is idleFacts, and whether every fact could be read: the
-// goal record, and the session's turn counts, which only some adapters have.
-// A digest with a fact missing still compares equal to itself, which is
-// enough to space a wake and not enough to hold a loop.
+// idleFactsVerified is idleFacts, and whether every fact is there and could
+// be read: the Git progress fingerprint, which a loop with no
+// progress.repositories does not have, the goal record, and the session's
+// turn counts, which only some adapters have. A digest with a fact missing
+// still compares equal to itself, which is enough to space a wake and not
+// enough to hold a loop: without repositories a session that commits on
+// every wake would look unchanged.
+//
+// With idle_spacing.hold_after set, its value is part of the digest, so the
+// count behind a hold starts when the key is set or changed and never
+// includes wakes from before. A loop without the key has the digest it had.
 func (t *tick) idleFactsVerified(obs decide.Observation, ctl control.File) (now, afterWake string, verified bool) {
 	ts := func(v time.Time) string { return strconv.FormatInt(v.UnixNano(), 10) }
 	goal := "none"
@@ -61,6 +68,9 @@ func (t *tick) idleFactsVerified(obs decide.Observation, ctl control.File) (now,
 		"handoff=" + ts(t.st.LastHandoffAt),
 		"timing=" + ts(step) + "/" + ts(retarget),
 	}
+	if n := t.loop.Progress.IdleSpacingHoldAfter(); n > 0 {
+		parts = append(parts, "hold_after="+strconv.Itoa(n))
+	}
 	digest := func(turns string) string {
 		sum := sha256.Sum256([]byte(strings.Join(append(parts, "turns="+turns), "\n")))
 		return hex.EncodeToString(sum[:12])
@@ -75,7 +85,7 @@ func (t *tick) idleFactsVerified(obs decide.Observation, ctl control.File) (now,
 		return digest("unknown"), digest("unknown"), false
 	}
 	count := func(r, s int64) string { return strconv.FormatInt(r, 10) + "/" + strconv.FormatInt(s, 10) }
-	return digest(count(c.Requests, c.Starts)), digest(count(c.Requests+1, c.Starts+1)), goal != "unavailable"
+	return digest(count(c.Requests, c.Starts)), digest(count(c.Requests+1, c.Starts+1)), goal != "unavailable" && len(t.loop.Progress.Repositories) > 0
 }
 
 // idleSpacingInput returns the rule's input for this check. With the key off

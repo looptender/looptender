@@ -145,6 +145,10 @@ func TestIdleHoldTable(t *testing.T) {
 		{"an active session follows the stall rule", func(i *Input) { i.Obs.State = Active }, None, false, ""},
 		{"an unknown state: nothing", func(i *Input) { i.Obs.State = Unknown }, None, false, ""},
 		{"an observed-only session is never held", func(i *Input) { i.ObservedOnly = true }, None, false, ""},
+		{"an observed session that opted in to wakes is never held: woken as without the key", func(i *Input) { i.ObservedOnly, i.ObservedWake = true, true }, Wake, false, ""},
+		{"an observed session with wakes, the wait not passed: spaced as without the key", func(i *Input) {
+			i.ObservedOnly, i.ObservedWake, i.IdleSpacing.SinceIdleWake = true, true, 5*m
+		}, None, false, IdleUnchanged},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
