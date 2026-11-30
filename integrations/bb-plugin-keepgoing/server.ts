@@ -7,7 +7,7 @@ import { usageEvents } from "./usage-events.ts";
 // CLI; every decision stays in keepgoing.
 import { publicationSchema } from "./registry-contract.ts";
 import { BUILD_LABEL } from "./build-label.ts";
-import { cutAtWord, recordsUnreadable, isBuildLabel, pluginBuildLine, shortNote, notShownLine, lastLabel, limitWaitListingTag, checkSchema, movedSchema, runtimeSchema, daemonSchema, detailsSchema, goalDetails, limitWaitSchema, scheduleSchema } from "./status-details.ts";
+import { cutAtWord, listingState, recordsUnreadable, isBuildLabel, pluginBuildLine, shortNote, notShownLine, lastLabel, limitWaitListingTag, checkSchema, movedSchema, runtimeSchema, daemonSchema, detailsSchema, goalDetails, limitWaitSchema, scheduleSchema } from "./status-details.ts";
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { hostContract } from "./host-contract.ts";
@@ -99,6 +99,7 @@ export type LoopView = z.infer<typeof loopSchema>;
 const sendAllowanceShape = z.object({ max: z.number(), used: z.number().optional(), remaining: z.number().optional(), reached: z.boolean(), error: z.string().optional() });
 const unreadableShape = z.object({ file: z.string(), problem: z.string(), offset: z.number().optional(), remedy: z.string() });
 const noProgressShape = z.object({ availability: z.string(), text: z.string() });
+const continuedInShape = z.object({ loop: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/), thread: z.string().regex(/^thr_[A-Za-z0-9_-]{1,128}$/).optional() }).passthrough();
 const archivedShape = z.object({ at: z.string().optional(), hold: z.string().optional(), unreadable: z.boolean().optional() }).passthrough();
 const freshnessShape = z.object({ state: z.string(), text: z.string(), detail: z.string().optional(), command: z.unknown().optional(), action: z.string().optional() });
 const waitShape = z.object({ until: z.string(), untilTime: z.string().optional(), expiresAt: z.string().optional() });
@@ -129,11 +130,14 @@ function lenient(s: { wait?: unknown; archived?: unknown; archiveLapsed?: unknow
   };
   // An archive record that is malformed, flagged unreadable or has no usable date fails safe: it is kept as
   // "unreadable", so the card offers no resume command and never prints an empty date.
-  let archived: { at?: string; hold?: string; unreadable?: boolean } | undefined;
+  let archived: { at?: string; hold?: string; unreadable?: boolean; continuedIn?: { loop: string; thread?: string } } | undefined;
   if (s.archived !== undefined && s.archived !== null) {
     const a = archivedShape.safeParse(s.archived);
     const dated = a.success && !a.data.unreadable && !!a.data.at && !Number.isNaN(Date.parse(a.data.at)) && !a.data.at.startsWith("0001-");
-    if (a.success && dated) archived = { at: a.data.at, ...(a.data.hold ? { hold: a.data.hold } : {}) };
+    // archived.continuedIn: the loop a succession archived this one for (structured; a malformed one is left out).
+    const next = a.success ? continuedInShape.safeParse(a.data.continuedIn) : undefined;
+    const continuedIn = next?.success ? { loop: next.data.loop, ...(next.data.thread ? { thread: next.data.thread } : {}) } : undefined;
+    if (a.success && dated) archived = { at: a.data.at, ...(a.data.hold ? { hold: a.data.hold } : {}), ...(continuedIn ? { continuedIn } : {}) };
     else { archived = { unreadable: true }; if (!a.success) unparsed.push("archived"); }
   }
   const archiveLapsed = pick("archiveLapsed", z.object({ at: z.string().optional() }).passthrough(), s.archiveLapsed);
@@ -362,7 +366,7 @@ export default async function plugin(bb: BbPluginApi) {
       ...(f.unparsed.length ? { unparsed: f.unparsed.slice(0, 8) } : {}),
       ...(f.noProgress?.availability === "flagged" ? { noProgress: { text: f.noProgress.text.slice(0, 400) } } : {}),
       ...(f.wait ? { wait: { until: f.wait.until.slice(0, 60), ...(f.wait.untilTime ? { untilTime: f.wait.untilTime.slice(0, 40) } : {}), ...(f.wait.expiresAt ? { expiresAt: f.wait.expiresAt.slice(0, 40) } : {}) } } : {}),
-      ...(f.archived ? { archived: { ...(f.archived.at ? { at: f.archived.at.slice(0, 40) } : {}), ...(f.archived.hold ? { hold: f.archived.hold.slice(0, 40) } : {}), ...(f.archived.unreadable ? { unreadable: true } : {}) } } : {}),
+      ...(f.archived ? { archived: { ...(f.archived.at ? { at: f.archived.at.slice(0, 40) } : {}), ...(f.archived.hold ? { hold: f.archived.hold.slice(0, 40) } : {}), ...(f.archived.unreadable ? { unreadable: true } : {}), ...(f.archived.continuedIn ? { continuedIn: f.archived.continuedIn } : {}) } } : {}),
       ...(f.archiveLapsed ? { archiveLapsed: { ...(f.archiveLapsed.at ? { at: f.archiveLapsed.at.slice(0, 40) } : {}) } } : {}),
       ...(f.freshness ? { buildFreshness: { state: f.freshness.state.slice(0, 24), text: cutAtWord(f.freshness.text, 200), ...(f.freshness.detail ? { detail: cutAtWord(f.freshness.detail, 600) } : {}), ...projectFreshnessCommand(f.freshness.command), ...(f.freshness.action ? { action: cutAtWord(f.freshness.action, 600) } : {}) } } : {}),
       ...(target.observed || target.adapter === "sessionpipe" ? { observed: true, ...(target.wakes ? { observedWakes: true } : {}) } : {}),
@@ -764,7 +768,7 @@ export default async function plugin(bb: BbPluginApi) {
       if (command === "usage-events") return usageEvents(bb.sdk, argv.slice(1));
       if (command === "status" && name === undefined) {
         const { loops, errors } = await allLoops(null);
-        const lines = loops.map((l) => `${l.loop}\t${recordsUnreadable(l.details) ? "records unreadable" : l.controlState}\treference=${l.referenceSource ?? "unavailable"}\ttarget=${l.target}\tlast=${lastLabel(l.lastState, l.details)}${l.details?.schedule?.overdue ? "\tschedule=overdue" : ""}${l.details?.disk ? `\tdisk=${l.details.disk.level}` : ""}${limitWaitListingTag(l.details)}${l.note ? `\t(${shortNote(l.note)})` : ""}`);
+        const lines = loops.map((l) => `${l.loop}\t${recordsUnreadable(l.details) ? "records unreadable" : listingState(l.controlState, l.details)}\treference=${l.referenceSource ?? "unavailable"}\ttarget=${l.target}\tlast=${lastLabel(l.lastState, l.details)}${l.details?.schedule?.overdue ? "\tschedule=overdue" : ""}${l.details?.disk ? `\tdisk=${l.details.disk.level}` : ""}${limitWaitListingTag(l.details)}${l.note ? `\t(${shortNote(l.note)})` : ""}`);
         // Registered loops this plugin was not told about: said, with how to add one.
         let notShown = "";
         try {

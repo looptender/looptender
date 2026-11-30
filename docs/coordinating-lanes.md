@@ -261,3 +261,33 @@ loop's own (owner) thread before you hold the loop:
 the declaration is what lets the BB plugin offer **Continue <loop> here** on
 the new thread. It moves, resumes and archives nothing
 ([details](operations.md#declaring-where-the-work-went-unreleased)).
+
+To reach another project's coordinator, resolve the current one first:
+`looptender registry current --project <project dir>` (or `--loop <name>`,
+`--json`). It follows succession and successor declarations to the end of the
+chain and names the current loop and its thread. When the outcome is not
+`current` (ambiguous, pending, broken, a cycle, or archived), it says so and
+does not guess; ask the person. Do not reuse a thread id from an old log. A
+retired coordinator's thread may still accept a message without acting on it,
+and looptender never replies or forwards from it
+([details](operations.md#which-loop-carries-the-work-now-unreleased)).
+
+**Retired coordinators and the Looptender section.** After a handoff, the
+retired coordinator's BB thread is archived, by a person or by the incoming
+coordinator as a convention it follows itself: `bb thread archive <old thread
+id>`, for example `bb thread archive thr_retired_example`. Check before
+archiving. Archiving also archives the thread's children, hidden forks and
+lifecycle dependents. An environment is retired once no live thread uses it;
+a managed worktree is then removed from disk once its provider's grace window
+passes, and uncommitted changes in it cannot be recovered. A project checkout
+is never removed. Make sure every lane's work is committed or pushed first. Live
+supervised coordinators sit in a BB thread section named "Looptender", and
+their lanes nest under them in the sidebar. The BB plugin already puts a
+thread set up through it into that section, by default. For a thread set up
+another way, create the section once with
+`bb thread section create Looptender`, and move a coordinator into it with
+`bb thread update thr_coordinator_example --section <section id>`, taking
+the id from `bb thread section list`. looptender itself does none of this for
+the conversation it leaves: it never modifies, messages, archives or moves
+that thread. Archiving stays a person's action, or a coordinator's by
+convention.

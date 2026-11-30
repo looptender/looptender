@@ -74,3 +74,31 @@ test("the display name is shown where the card shows a name, with the slug as se
     assert.ok(ui.container.querySelector("[title]")!.getAttribute("title")!.includes("Loop Release notes for 2.4 (release-2-4)"));
   } finally { ui.lifecycle.unmount(); cleanup(); }
 });
+
+async function listing(status: object) {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "keepgoing-archive-")));
+  const program = join(dir, "stand-in");
+  await writeStandIn(program, `#!/bin/sh\ncat <<'JSON'\n${JSON.stringify(status)}\nJSON\n`);
+  const { bb, harness } = createFakePluginHost({ pluginId: "keepgoing", settings: { keepgoingPath: program, configs: join(dir, "looptender.yaml") } });
+  await plugin(bb);
+  try { return String((await harness.behavior.runCli(["status"])).stdout); }
+  finally { await harness.lifecycle.dispose(); await rm(dir, { recursive: true, force: true }); }
+}
+
+test("a loop a succession archived says where its work continues, on the card and in bb looptender status", async () => {
+  const continued = { ...healthy, archived: { at: "2026-01-01T00:00:00Z", hold: "awaiting user", continuedIn: { loop: "next-coordinator", thread: "thr_next_example", key: "k_example" } } };
+  const { loops } = await forThread(continued);
+  assert.deepEqual(loops[0]!.details.archived.continuedIn, { loop: "next-coordinator", thread: "thr_next_example" });
+  const ui = card([loop({}, { archived: loops[0]!.details.archived })]);
+  try {
+    await ui.findByText("looptender: continued in next-coordinator (thr_next_example)");
+    assert.ok(ui.getByText(/^Continued in next-coordinator \(thr_next_example\): archived since .*; its successor carries the work, so this loop is not resumed\.$/));
+    assert.equal(ui.queryByText("looptender: archived"), null);
+  } finally { ui.lifecycle.unmount(); cleanup(); }
+  const line = (await listing(continued)).split("\n")[0]!;
+  assert.match(line, /^example-loop\tcontinued in next-coordinator \(thr_next_example\)\t/, "not the hold word it kept");
+  assert.match((await listing({ ...healthy, archived: { at: "2026-01-01T00:00:00Z", hold: "awaiting user" } })).split("\n")[0]!, /^example-loop\tarchived\t/);
+  assert.match((await listing({ ...healthy, controlState: "superseded", control: { supersededBy: "thr_next_example" } })).split("\n")[0]!, /^example-loop\tsuperseded \(successor thread thr_next_example\)\t/);
+  const malformed = await forThread({ ...healthy, archived: { at: "2026-01-01T00:00:00Z", continuedIn: { loop: "Not A Slug", thread: "x" } } });
+  assert.equal(malformed.loops[0]!.details.archived.continuedIn, undefined, "a malformed continuedIn is left out");
+});
