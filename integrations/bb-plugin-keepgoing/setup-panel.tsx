@@ -39,6 +39,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
   // be toggled in Options.
   const [takeover, setTakeover] = useState<"on" | "off">("off");
   const [offer, setOffer] = useState<{ provider: string; model: string }>();
+  const [takeoverNone, setTakeoverNone] = useState(false);
   const [task, setTask] = useState("");
   // "Keep this conversation going" sends a fixed task; "own" sends the typed
   // one. Undecided until the thread's metadata is read: a thread with nothing
@@ -119,10 +120,11 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
     (next === "new" ? newTabRef : continueTabRef).current?.focus();
   }
 
-  async function act(action: Action) {
+  async function act(action: Action, takeoverOverride?: "on" | "off") {
     if ((action === "preview" || action === "create") && taskProblem) return;
     setBusy(true); setPending(action);
     const began = Date.now();
+    const effectiveTakeover = takeoverOverride ?? takeover;
     try {
       const follow = followStandard && standardRoutes;
       const succeeds = intent === "continue" && succeedsPath ? succeedsPath : undefined;
@@ -140,11 +142,18 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
               withGoal,
               ...(succeeds ? { succeeds } : {}),
               ...(result?.ticket ? { ticket: result.ticket } : {}),
-              ...(follow ? { followStandard: true } : { takeover }),
+              ...(follow ? { followStandard: true } : { takeover: effectiveTakeover }),
             }
           : {}),
       });
-      if (r.plan?.takeoverOffer) setOffer(r.plan.takeoverOffer);
+      if (r.plan?.takeoverOffer) {
+        setOffer(r.plan.takeoverOffer);
+        setTakeoverNone(false);
+        if (effectiveTakeover === "on") setTakeover("on");
+      } else if (action === "preview" && effectiveTakeover === "on" && r.ok) {
+        setTakeover("off");
+        setTakeoverNone(true);
+      }
       if (r.threadMeta) setThreadMeta(r.threadMeta);
       const keepStarted = action === "inspect" && result?.started === true && r.started === undefined && !r.canStart;
       if (r.started === true) {
@@ -334,6 +343,10 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
         {offer && !following && <label className="choice" data-checked={takeover === "on"} data-disabled={busy}><input type="checkbox" aria-label="Take over on a usage limit" aria-describedby={`kgs-h-take-${threadId}`} checked={takeover === "on"} disabled={busy} onChange={e => { setTakeover(e.target.checked ? "on" : "off"); edit(); }} />
           <span className="t">On a usage limit, start a new conversation on {offer.provider} ({offer.model}) that takes over</span>
           <span className="help" id={`kgs-h-take-${threadId}`}>Optional cross-provider takeover when this provider hits a limit.</span></label>}
+        {!offer && !following && <div className="actions">
+          <div className="row"><button type="button" className="btn" disabled={busy || !!taskProblem || taskNeeded || !nameOk || continueMissing} aria-describedby={`kgs-h-take-check-${threadId}`} onClick={() => void act("preview", "on")}>Check cross-provider takeover</button></div>
+          <span id={`kgs-h-take-check-${threadId}`} className="help">{takeoverNone ? "No other usable takeover provider was found on this host." : (taskNeeded || !!taskProblem || continueMissing) ? "Enter a loop name and task or predecessor first to check cross-provider takeover." : "Optional: checks whether another provider can take over on a usage limit."}</span>
+        </div>}
       </fieldset>
     </details>
     {!result?.plan && <div className="actions">

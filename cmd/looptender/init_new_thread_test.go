@@ -199,7 +199,7 @@ func TestDetectNewThreadOfferRespectsOverallBudget(t *testing.T) {
 	}
 	oldBudget, oldQuery := newThreadDetectBudget, newThreadQueryTime
 	newThreadDetectBudget = 250 * time.Millisecond
-	newThreadQueryTime = 180 * time.Millisecond
+	newThreadQueryTime = 5 * time.Second
 	t.Cleanup(func() {
 		newThreadDetectBudget = oldBudget
 		newThreadQueryTime = oldQuery
