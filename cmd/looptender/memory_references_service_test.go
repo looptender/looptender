@@ -15,11 +15,17 @@ import (
 	"testing"
 )
 
-func referenceServiceFixture(t *testing.T, platform string) (serviceHost, servicePlan, []byte) {
+func referenceServiceInputs(t *testing.T, platform string) (serviceHost, string, string) {
 	t.Helper()
 	base := t.TempDir()
 	h := serviceHost{platform: platform, home: filepath.Join(base, "fictional-home"), configHome: filepath.Join(base, "config"), uid: 1001, executable: filepath.Join(base, "bin", "looptender"), searchPath: "private-do-not-display"}
-	p, e := newServicePlan(h, filepath.Join(base, "state"), filepath.Join(base, "space 中文", "loop.yaml"))
+	return h, filepath.Join(base, "state"), filepath.Join(base, "space 中文", "loop.yaml")
+}
+
+func referenceServiceFixture(t *testing.T, platform string) (serviceHost, servicePlan, []byte) {
+	t.Helper()
+	h, dir, cfg := referenceServiceInputs(t, platform)
+	p, e := newServicePlan(h, dir, cfg)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -32,6 +38,15 @@ func referenceServiceFixture(t *testing.T, platform string) (serviceHost, servic
 func TestMemoryInventoryReferencesServiceDecoder(t *testing.T) {
 	for _, platform := range []string{"darwin", "linux"} {
 		t.Run(platform, func(t *testing.T) {
+			if runtime.GOOS == "windows" && platform == "linux" {
+				// Native clean Windows paths contain backslashes, which the
+				// systemd executable policy refuses. Assert that boundary rather
+				// than inventing a positive cross-host systemd plan. The darwin
+				// model still runs the entire decoder corpus on Windows.
+				h, dir, cfg := referenceServiceInputs(t, platform)
+				referenceServiceSystemdPathRefusal(t, h, dir, cfg)
+				return
+			}
 			h, p, raw := referenceServiceFixture(t, platform)
 			decoded, e := parseMemoryReferenceService(raw, h, p.StateDir)
 			if e != nil || decoded != p {
@@ -83,6 +98,44 @@ func TestMemoryInventoryReferencesServiceDecoder(t *testing.T) {
 		})
 	}
 }
+
+// This portable fixture exercises the same refusal on Unix too, where a
+// backslash can be a literal filename character. No executable is created/run.
+func TestMemoryInventoryReferencesServiceSystemdPathRefusal(t *testing.T) {
+	h, dir, cfg := referenceServiceInputs(t, "linux")
+	if runtime.GOOS != "windows" {
+		h.executable = filepath.Join(filepath.Dir(h.executable), `loop\tender`)
+	}
+	referenceServiceSystemdPathRefusal(t, h, dir, cfg)
+}
+
+func referenceServiceSystemdPathRefusal(t *testing.T, h serviceHost, dir, cfg string) {
+	t.Helper()
+	if !strings.Contains(h.executable, `\`) {
+		t.Fatal("fixture must exercise a backslash-containing executable")
+	}
+	// First prove native path/type/identity validity under the other modeled
+	// backend, so an unrelated malformed fixture cannot satisfy the refusal.
+	compatible := h
+	compatible.platform = "darwin"
+	if _, err := newServicePlan(compatible, dir, cfg); err != nil {
+		t.Fatal("native paths must be valid before testing systemd refusal", err)
+	}
+	const want = "systemd executable path must not contain quotes or backslashes; install the binary at a stable path"
+	p, err := newServicePlan(h, dir, cfg)
+	if err == nil || err.Error() != want {
+		t.Fatalf("systemd native-path refusal: got %v, want %q", err, want)
+	}
+	raw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := parseMemoryReferenceService(raw, h, dir)
+	if !errors.Is(err, errMemoryReferences) || decoded != (servicePlan{}) {
+		t.Fatalf("decoder must refuse the whole systemd plan: got %+v, %v", decoded, err)
+	}
+}
+
 func TestMemoryInventoryReferencesServiceCapture(t *testing.T) {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		t.Skip("native private service acquisition unsupported; no-IO refusal covered")
