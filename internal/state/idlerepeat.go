@@ -23,11 +23,20 @@ const IdleRepeatFileName = "idle-repeat.json"
 
 const maxIdleRepeatBytes = 16 << 10
 
+// IdleRepeatVersion is the layout of IdleRepeatFileName this build reads and
+// writes. A record with any other version is not read: its counts may mean
+// something else.
+const IdleRepeatVersion = 1
+
+// maxIdleRepeatFacts bounds the digest kept in the record.
+const maxIdleRepeatFacts = 128
+
 // IdleRepeatRecord is the content of IdleRepeatFileName. Days is newest last
 // and at most IdleSpacedDaysKept days.
 type IdleRepeatRecord struct {
-	Last *IdleRepeat     `json:"last,omitempty"`
-	Days []IdleRepeatDay `json:"days,omitempty"`
+	Version int             `json:"version"`
+	Last    *IdleRepeat     `json:"last,omitempty"`
+	Days    []IdleRepeatDay `json:"days,omitempty"`
 }
 
 // IdleRepeat is the last idle wake of a loop with idle spacing off. Facts is
@@ -75,11 +84,43 @@ func (r *IdleRepeatRecord) Count(unchanged, wouldWait bool, at time.Time) {
 	}
 }
 
-// LoadIdleRepeat reads the record; an empty record when there is none.
+// valid checks a loaded record: this build's version, at most
+// IdleSpacedDaysKept days, each a real UTC date after the one before, and
+// counts that can have been counted (0 <= wouldWait <= unchanged <= wakes).
+// The error names the rule broken and never quotes the record.
+func (r *IdleRepeatRecord) valid() error {
+	if r.Version != IdleRepeatVersion {
+		return errors.New("version not supported by this build")
+	}
+	if len(r.Days) > IdleSpacedDaysKept {
+		return errors.New("too many days")
+	}
+	prev := ""
+	for _, d := range r.Days {
+		if t, err := time.Parse(time.DateOnly, d.Day); err != nil || t.Format(time.DateOnly) != d.Day {
+			return errors.New("a day is not a date")
+		}
+		if d.Day <= prev {
+			return errors.New("days are not in order")
+		}
+		prev = d.Day
+		if d.WouldWait < 0 || d.WouldWait > d.Unchanged || d.Unchanged > d.Wakes {
+			return errors.New("counts are inconsistent")
+		}
+	}
+	if l := r.Last; l != nil && (l.ReplayUnchanged < 0 || len(l.Facts) > maxIdleRepeatFacts) {
+		return errors.New("last wake is malformed")
+	}
+	return nil
+}
+
+// LoadIdleRepeat reads the record; an empty record when there is none. A
+// record that cannot be read, is too large, has another version or fails
+// valid is an error: callers show it as unavailable and count nothing.
 func LoadIdleRepeat(stateDir string) (*IdleRepeatRecord, error) {
 	f, err := snapshot.OpenRecord(filepath.Join(stateDir, IdleRepeatFileName))
 	if errors.Is(err, os.ErrNotExist) {
-		return &IdleRepeatRecord{}, nil
+		return &IdleRepeatRecord{Version: IdleRepeatVersion}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -96,11 +137,15 @@ func LoadIdleRepeat(stateDir string) (*IdleRepeatRecord, error) {
 	if err := json.Unmarshal(b, &r); err != nil {
 		return nil, fmt.Errorf("%s: %w", IdleRepeatFileName, err)
 	}
+	if err := r.valid(); err != nil {
+		return nil, fmt.Errorf("%s: %w", IdleRepeatFileName, err)
+	}
 	return &r, nil
 }
 
-// SaveIdleRepeat replaces the record.
+// SaveIdleRepeat replaces the record, at this build's version.
 func SaveIdleRepeat(stateDir string, r *IdleRepeatRecord) error {
+	r.Version = IdleRepeatVersion
 	b, err := json.Marshal(r)
 	if err != nil {
 		return err

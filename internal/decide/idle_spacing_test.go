@@ -139,12 +139,13 @@ func TestReplayIdleSpacingMatchesDecide(t *testing.T) {
 	m := time.Minute
 	t0 := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	first, max := 10*m, 2*time.Hour
-	changed := map[int]bool{30: true, 31: true, 70: true}
+	changed := map[int]bool{30: true, 31: true, 70: true} // then 130 quiet checks: the wait reaches its cap
 	var replay IdleReplay
 	var ruleLast time.Time
 	ruleUnchanged := 0
 	wouldWait := 0
-	for i := 0; i < 120; i++ {
+	capped := false
+	for i := 0; i < 200; i++ {
 		now := t0.Add(time.Duration(i) * 5 * m)
 		var spaced bool
 		replay, spaced = ReplayIdleSpacing(replay, first, max, i > 0 && !changed[i], now)
@@ -165,9 +166,10 @@ func TestReplayIdleSpacingMatchesDecide(t *testing.T) {
 		if d.Action != Wake {
 			t.Fatalf("check %d: %+v", i, d)
 		}
+		capped = capped || (!ruleLast.IsZero() && now.Sub(ruleLast) == max)
 		ruleLast, ruleUnchanged = now, in.IdleSpacing.Unchanged
 	}
-	if wouldWait == 0 || wouldWait == 119 {
-		t.Fatalf("would wait %d of 120: the timeline proves nothing", wouldWait)
+	if wouldWait == 0 || wouldWait == 199 || !capped {
+		t.Fatalf("would wait %d of 200, a wake let through at the cap: %v: the timeline proves too little", wouldWait, capped)
 	}
 }
