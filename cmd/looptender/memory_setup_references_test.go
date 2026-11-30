@@ -644,3 +644,164 @@ func TestMemoryInventorySetupReferencesPartialAndAbsent(t *testing.T) {
 		}
 	}
 }
+
+func TestMemoryInventorySetupReferencesMetadataOverflow(t *testing.T) {
+	base := t.TempDir()
+	for _, combined := range []bool{false, true} {
+		selection := memorySetupReferenceSelection{ConfigHome: base, Home: base, Platform: "linux", UID: 17, HostKnown: true}
+		roots, services := 6000, 0
+		if combined {
+			roots, services = 1800, 1800
+		}
+		for i := 0; i < roots; i++ {
+			selection.Roots = append(selection.Roots, filepath.Join(base, fmt.Sprintf("r%04d", i)))
+		}
+		for i := 0; i < services; i++ {
+			selection.Services = append(selection.Services, filepath.Join(base, fmt.Sprintf("s%04d", i)))
+		}
+		// The flag lists fit separately. In the combined case each canonical
+		// selection also fits alone; only their combined metadata exceeds the bound.
+		if !referenceFits(selection.Roots, inventoryMetadataMax) || !referenceFits(selection.Services, inventoryMetadataMax) {
+			t.Fatal("fixture only exercises flag-list bounds")
+		}
+		q := selection.request(memorySetupRequest(nil, nil, "", "explicit"))
+		if _, _, err := referenceRequest(q); err == nil {
+			t.Fatal("fixture does not exceed canonical selection bound")
+		}
+		if combined {
+			for _, rootOnly := range []bool{false, true} {
+				part := q
+				if rootOnly {
+					part.SavedServices = nil
+				} else {
+					part.Roots = nil
+				}
+				if _, _, err := referenceRequest(part); err != nil {
+					t.Fatal("individual canonical selection should fit", err)
+				}
+			}
+		}
+		for _, private := range []bool{false, true} {
+			t.Run(fmt.Sprintf("combined=%v/private=%v", combined, private), func(t *testing.T) {
+				deps := setupTestDeps(t)
+				deps.configHome = func() (string, error) { return base, nil }
+				deps.home = func() (string, error) { return base, nil }
+				deps.uid = func() (uint32, bool) { return 17, true }
+				deps.availability = func(string) string { t.Fatal("overflow assessed resources"); return "" }
+				args := []string{"--max-bytes", fmt.Sprint(memoryMax)}
+				if private {
+					args = append(args, "--private")
+				}
+				for _, p := range selection.Roots {
+					args = append(args, "--setup-root", p)
+				}
+				for _, p := range selection.Services {
+					args = append(args, "--saved-service-state-dir", p)
+				}
+				code, raw, diag := setupTestCall(t, deps, args...)
+				v := setupTestDecode(t, raw)
+				if code != exitFailed || v.Inventory != nil || v.ReferenceInventory != nil || v.Reason != "selection_unavailable" || diag != "" {
+					t.Fatal("oversized selection returned partial report", code, v)
+				}
+				want, _ := json.Marshal(memorySetupEnvelope(nil, memoryInventoryRequest{}, false, "not_assessed", "selection_unavailable"))
+				if !bytes.Equal(raw, append(want, '\n')) {
+					t.Fatal("whole refusal retained selected metadata")
+				}
+			})
+		}
+	}
+}
+
+func TestMemoryInventorySetupReferencesBoundedPolicySelection(t *testing.T) {
+	base := t.TempDir()
+	for _, unknown := range []bool{false, true} {
+		for _, private := range []bool{false, true} {
+			t.Run(fmt.Sprintf("unknown=%v/private=%v", unknown, private), func(t *testing.T) {
+				deps := setupTestDeps(t)
+				deps.configHome = func() (string, error) {
+					if unknown {
+						return "", errMemoryReferences
+					}
+					return base, nil
+				}
+				deps.home = func() (string, error) {
+					if unknown {
+						return "", errMemoryReferences
+					}
+					return base, nil
+				}
+				deps.uid = func() (uint32, bool) { return 17, !unknown }
+				deps.locations = func(string, string, error) ([]string, error) { return nil, errMemoryInventory }
+				deps.availability = func(string) string { t.Fatal("policy refusal assessed resources"); return "" }
+				args := []string{"--max-bytes", fmt.Sprint(memoryMax)}
+				if private {
+					args = append(args, "--private")
+				}
+				want := []memorySetupReferenceSelector{}
+				offset := 2
+				if unknown {
+					want = append(want, memorySetupReferenceSelector{setupReferenceOracle(referenceDomain, "default_selection"), "default_setup_selection_unknown", false})
+					offset = 0
+				} else {
+					for i, name := range []string{"looptender", "keepgoing"} {
+						role := "current_setup_root"
+						if i == 1 {
+							role = "legacy_setup_root"
+						}
+						want = append(want, memorySetupReferenceSelector{setupReferenceOracle(referenceDomain, "root", fmt.Sprint(i), "default:"+name, filepath.Join(base, name, "loops")), role, false})
+					}
+				}
+				for i := 0; i < 300; i++ {
+					p := filepath.Join(base, fmt.Sprint(i))
+					args = append(args, "--setup-root", p)
+					want = append(want, memorySetupReferenceSelector{setupReferenceOracle(referenceDomain, "root", fmt.Sprint(i+offset), fmt.Sprintf("setup_root:%d:%s", i, memoryDigest(p)), p), "custom_setup_root", true})
+				}
+				for i := 0; i < 2; i++ {
+					p := filepath.Join(base, "same-state")
+					args = append(args, "--saved-service-state-dir", p)
+					want = append(want, memorySetupReferenceSelector{setupReferenceOracle(referenceDomain, "service", fmt.Sprint(i), "saved_service_selection", fmt.Sprintf("service:%d:%s", i, memoryDigest(p))), "saved_service", true})
+				}
+				code, raw, _ := setupTestCall(t, deps, args...)
+				v := setupTestDecode(t, raw)
+				if code != exitFailed || v.Inventory == nil || v.ReferenceInventory == nil || v.ReferenceInventory.Producer != nil || !reflect.DeepEqual(v.ReferenceInventory.Selection, want) {
+					t.Fatal("bounded policy selection lost")
+				}
+				if private {
+					p := v.ReferenceInventory.Private
+					if p == nil || len(p.Selection.Roots) != 300 || len(p.Selection.SavedServices) != 2 || (p.Selection.SavedServices[0].UID == nil) != unknown {
+						t.Fatal("private policy provenance lost")
+					}
+				} else if bytes.Contains(raw, []byte(base)) {
+					t.Fatal("public policy leaked path")
+				}
+			})
+		}
+	}
+}
+
+func TestMemoryInventorySetupReferencesConstructionRefusal(t *testing.T) {
+	selected := memorySetupReferenceSelection{Roots: []string{"relative"}}
+	req := memorySetupRequest(nil, nil, "", "explicit")
+	if refs, err := memorySetupReferenceSelectors(selected.request(req)); err == nil || refs != nil {
+		t.Fatal("construction failure became shortened selectors")
+	}
+	if memorySetupReferencesUnobserved(selected, req, true) != nil {
+		t.Fatal("construction failure became policy view")
+	}
+	deps := setupTestDeps(t)
+	deps.configHome = func() (string, error) { return "relative", nil }
+	_, invalidRaw, _ := setupTestCall(t, deps)
+	invalid := setupTestDecode(t, invalidRaw)
+	if invalid.Inventory != nil || invalid.ReferenceInventory != nil || invalid.Reason != "selection_unavailable" {
+		t.Fatal("invalid constructed selection acquired or returned partial display")
+	}
+	deps = setupTestDeps(t)
+	deps.captureReferences = func(context.Context, memoryReferenceRequest) (memoryReferenceInventoryResult, error) {
+		return memoryReferenceInventoryResult{Producer: memoryReferenceResult{Selection: selected.request(req)}}, nil
+	}
+	_, raw, _ := setupTestCall(t, deps)
+	v := setupTestDecode(t, raw)
+	if v.Inventory != nil || v.ReferenceInventory != nil || v.Reason != "selection_unavailable" {
+		t.Fatal("invalid captured selection became display")
+	}
+}

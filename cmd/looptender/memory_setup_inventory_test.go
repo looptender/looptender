@@ -187,8 +187,8 @@ func TestMemoryInventorySetupSelectionRefusal(t *testing.T) {
 			}
 			_, raw, diagnostic := setupTestCall(t, deps, extra...)
 			r := setupTestDecode(t, raw)
-			if r.Inventory == nil { // Huge selection may only fit the bounded whole refusal.
-				if mode != "metadata-overflow" || r.Reason != "output_unavailable" {
+			if r.Inventory == nil { // Unrepresentable selection is refused before acquisition.
+				if mode != "metadata-overflow" || r.ReferenceInventory != nil || r.Reason != "selection_unavailable" {
 					t.Fatal(r)
 				}
 				return

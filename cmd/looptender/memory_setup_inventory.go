@@ -127,6 +127,10 @@ func memorySetupInventory(e env, source string, dirs []string, selectionErr erro
 		selectionErr = errMemoryInventory
 	}
 	refReq := selected.request(req)
+	// Unrepresentable selection is a whole refusal, not a shortened policy view.
+	if _, err := memorySetupReferenceSelectors(refReq); err != nil {
+		return memorySetupFailure(e, budget, "selection_unavailable")
+	}
 	if _, _, err := referenceRequest(refReq); err != nil {
 		selectionErr = errMemoryReferences
 	}
@@ -142,6 +146,9 @@ func memorySetupInventory(e env, source string, dirs []string, selectionErr erro
 		report := memorySetupUnobserved(req)
 		envelope := memorySetupEnvelope(&report, req, private, "not_assessed", "selection_unavailable")
 		envelope.ReferenceInventory = memorySetupReferencesUnobserved(selected, req, private)
+		if envelope.ReferenceInventory == nil {
+			return memorySetupFailure(e, budget, "selection_unavailable")
+		}
 		return memorySetupWrite(e, envelope, budget)
 	}
 	ctx := e.ctx
@@ -155,6 +162,9 @@ func memorySetupInventory(e env, source string, dirs []string, selectionErr erro
 		return memorySetupFailure(e, budget, "inventory_unavailable")
 	}
 	envelope := memorySetupReferenceEnvelope(composite, req, private, deps.availability(source))
+	if envelope.ReferenceInventory == nil {
+		return memorySetupFailure(e, budget, "selection_unavailable")
+	}
 	if len(upgrades) == 1 {
 		d := memoryUpgradeDependencies()
 		if deps.upgrade != nil {

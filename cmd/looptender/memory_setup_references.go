@@ -132,31 +132,38 @@ type memorySetupReferenceView struct {
 
 // Selectors describe scope, not observed membership. Their identities use the
 // producer's original request order, never its sorted observation positions.
-func memorySetupReferenceSelectors(req memoryReferenceRequest) []memorySetupReferenceSelector {
+func memorySetupReferenceSelectors(req memoryReferenceRequest) ([]memorySetupReferenceSelector, error) {
 	out := []memorySetupReferenceSelector{}
 	// The original registry request can be invalid on a no-acquisition refusal;
 	// validate the root-only selection independently, without reading anything.
 	rootRequest := memoryReferenceRequest{ConfigHome: req.ConfigHome, OmitDefaults: req.OmitDefaults, Roots: req.Roots}
 	_, roots, err := referenceRequest(rootRequest)
-	if err != nil || req.ConfigHome == "" || req.OmitDefaults {
+	// Match the canonical expanded-selection bound, including service metadata.
+	// Policy refusals may have missing host or invalid registry metadata, but
+	// their complete selected scope must still be representable within this bound.
+	if err != nil || !referenceFits(struct {
+		Request memoryReferenceRequest
+		Roots   []memoryReferenceRoot
+	}{req, roots}, inventoryMetadataMax) {
+		return nil, errMemoryReferences
+	}
+	if req.ConfigHome == "" || req.OmitDefaults {
 		out = append(out, memorySetupReferenceSelector{inventoryRef(referenceDomain, "default_selection"), "default_setup_selection_unknown", false})
 	}
-	if err == nil {
-		for i, r := range roots {
-			role := "custom_setup_root"
-			if !req.OmitDefaults && req.ConfigHome != "" && i < 2 {
-				role = "current_setup_root"
-				if i == 1 {
-					role = "legacy_setup_root"
-				}
+	for i, r := range roots {
+		role := "custom_setup_root"
+		if !req.OmitDefaults && req.ConfigHome != "" && i < 2 {
+			role = "current_setup_root"
+			if i == 1 {
+				role = "legacy_setup_root"
 			}
-			out = append(out, memorySetupReferenceSelector{inventoryRef(referenceDomain, "root", fmt.Sprint(i), r.ID, r.Path), role, r.Required})
 		}
+		out = append(out, memorySetupReferenceSelector{inventoryRef(referenceDomain, "root", fmt.Sprint(i), r.ID, r.Path), role, r.Required})
 	}
 	for i, s := range req.SavedServices {
 		out = append(out, memorySetupReferenceSelector{inventoryRef(referenceDomain, "service", fmt.Sprint(i), s.SourceID, s.OccurrenceID), "saved_service", true})
 	}
-	return out
+	return out, nil
 }
 func memorySetupReferencePrivateView(req memoryReferenceRequest, original, generated []memoryInventoryExplicit, hostKnown bool) *memorySetupReferencePrivate {
 	s := memorySetupReferenceSelectionPrivate{Inventory: req.Inventory, ConfigHome: req.ConfigHome, OmitDefaults: req.OmitDefaults, Roots: req.Roots, SavedServices: []memorySetupReferenceServicePrivate{}}
@@ -172,13 +179,21 @@ func memorySetupReferencePrivateView(req memoryReferenceRequest, original, gener
 }
 func memorySetupReferencesUnobserved(selected memorySetupReferenceSelection, req memoryInventoryRequest, private bool) *memorySetupReferenceView {
 	r := selected.request(req)
-	v := &memorySetupReferenceView{Status: "not_acquired", Reason: "selection_unavailable", Selection: memorySetupReferenceSelectors(r)}
+	selectors, err := memorySetupReferenceSelectors(r)
+	if err != nil {
+		return nil
+	}
+	v := &memorySetupReferenceView{Status: "not_acquired", Reason: "selection_unavailable", Selection: selectors}
 	if private {
 		v.Private = memorySetupReferencePrivateView(r, req.Explicit, nil, selected.HostKnown)
 	}
 	return v
 }
 func memorySetupReferenceEnvelope(r memoryReferenceInventoryResult, req memoryInventoryRequest, private bool, availability string) memorySetupReport {
+	selectors, err := memorySetupReferenceSelectors(r.Producer.Selection)
+	if err != nil {
+		return memorySetupEnvelope(nil, memoryInventoryRequest{}, false, "not_assessed", "selection_unavailable")
+	}
 	out := memorySetupEnvelope(&r.Collector, req, private, availability, "")
 	local := memorySetupReferenceSummary{r.Collector.EnumerationComplete, r.Collector.ConfigCoverageComplete, r.Collector.ReservedBytes, r.Collector.AcceptedBytes}
 	combined := memorySetupReferenceSummary{r.EnumerationComplete, r.ConfigCoverageComplete, r.ReservedBytes, r.AcceptedBytes}
@@ -196,7 +211,7 @@ func memorySetupReferenceEnvelope(r memoryReferenceInventoryResult, req memoryIn
 		}
 		producer.Observations = append(producer.Observations, v)
 	}
-	out.ReferenceInventory = &memorySetupReferenceView{Status: "observed", Producer: producer, CollectorSelectedSourcesOnly: local, memorySetupReferenceSummary: combined, Selection: memorySetupReferenceSelectors(r.Producer.Selection)}
+	out.ReferenceInventory = &memorySetupReferenceView{Status: "observed", Producer: producer, CollectorSelectedSourcesOnly: local, memorySetupReferenceSummary: combined, Selection: selectors}
 	if private {
 		out.ReferenceInventory.Private = memorySetupReferencePrivateView(r.Producer.Selection, r.OriginalExplicit, r.Producer.References, true)
 	}
