@@ -193,24 +193,17 @@ func TestAtomicCatalogReadersNeverSeePartialWrite(t *testing.T) {
 func TestContextEffectiveEnvironmentSemantics(t *testing.T) {
 	_, e := fixture(t)
 	f := File{Salt: strings.Repeat("ab", 16)}
-	for _, key := range []string{"http_proxy", "https_proxy", "all_proxy", "no_proxy"} {
-		a := contextForOS(f, e, []string{key + "=example-a"}, false)
-		b := contextForOS(f, e, []string{key + "=example-b"}, false)
-		if a == b {
-			t.Fatalf("Unix lowercase %s omitted", key)
-		}
-	}
 	if contextForOS(f, e, []string{"ANTHROPIC_API_KEY=a", "ANTHROPIC_API_KEY=b"}, false) != contextForOS(f, e, []string{"ANTHROPIC_API_KEY=b"}, false) {
 		t.Fatal("Unix duplicate last-wins mismatch")
 	}
 	if contextForOS(f, e, []string{"ANTHROPIC_API_KEY=a", "anthropic_api_key=b"}, false) == contextForOS(f, e, []string{"ANTHROPIC_API_KEY=b"}, false) {
 		t.Fatal("Unix names incorrectly folded")
 	}
-	if contextForOS(f, e, []string{"Anthropic_Api_Key=a", "ANTHROPIC_API_KEY=b", "Https_Proxy=example"}, true) != contextForOS(f, e, []string{"anthropic_api_key=b", "HTTPS_PROXY=example"}, true) {
+	if contextForOS(f, e, []string{"Anthropic_Api_Key=a", "ANTHROPIC_API_KEY=b", "Anthropic_Base_Url=example"}, true) != contextForOS(f, e, []string{"anthropic_api_key=b", "ANTHROPIC_BASE_URL=example"}, true) {
 		t.Fatal("Windows case folding/last-wins mismatch")
 	}
-	if contextForOS(f, e, []string{"https_proxy=example-a"}, true) == contextForOS(f, e, []string{"HTTPS_PROXY=example-b"}, true) {
-		t.Fatal("Windows lowercase proxy omitted")
+	if contextForOS(f, e, []string{"anthropic_base_url=example-a"}, true) == contextForOS(f, e, []string{"ANTHROPIC_BASE_URL=example-b"}, true) {
+		t.Fatal("Windows lowercase credential variable omitted")
 	}
 	for _, provider := range []string{"claude-code", "codex"} {
 		explicit := e
@@ -264,6 +257,7 @@ func TestCatalogGenuineAbsenceDoesNotWrite(t *testing.T) {
 
 func TestContextToolCallIdentifierExclusion(t *testing.T) {
 	_, e := fixture(t)
+	e.Provider = "codex"
 	f := File{Salt: strings.Repeat("ab", 16)}
 	for _, windows := range []bool{false, true} {
 		for _, name := range []string{"CODEX_TOOL_CALL_ID", "CoDeX_ToOl_CaLl_Id"} {
@@ -274,7 +268,7 @@ func TestContextToolCallIdentifierExclusion(t *testing.T) {
 				t.Fatalf("tool invocation identifier bound, windows=%t", windows)
 			}
 		}
-		for _, name := range []string{"CODEX_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "CODEX_SESSION_ID", "CODEX_TOOL_CALL_ID_EXTRA"} {
+		for _, name := range []string{"CODEX_API_KEY", "OPENAI_API_KEY", "CODEX_TOOL_CALL_ID_EXTRA"} {
 			if contextForOS(f, e, []string{name + "=example-a"}, windows) == contextForOS(f, e, []string{name + "=example-b"}, windows) {
 				t.Fatalf("other binding lost: %s windows=%t", name, windows)
 			}

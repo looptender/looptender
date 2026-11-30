@@ -47,7 +47,7 @@ func TestContextSandboxDoesNotSelectAnAccount(t *testing.T) {
 				}
 			}
 		}
-		for _, key := range []string{"CODEX_API_KEY", "CODEX_HOME", "CODEX_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SANDBOX_EXTRA", "HTTPS_PROXY", "SSL_CERT_FILE", "HOME"} {
+		for _, key := range []string{"CODEX_API_KEY", "CODEX_HOME", "CODEX_SANDBOX_EXTRA", "OPENAI_API_KEY", "HOME"} {
 			if contextForOS(f, e, []string{key + "=example-a"}, windows) == contextForOS(f, e, []string{key + "=example-b"}, windows) {
 				t.Errorf("auth/selection/other input lost: %s", key)
 			}

@@ -30,7 +30,7 @@ func TestQuotaPreTagRecoveryDistinguishesSavedContext(t *testing.T) {
 	if v.State != "reported" || v.Windows[0].UsedPercent != 64 {
 		t.Fatal("same-context legacy evidence lost", v)
 	}
-	changed := append(append([]string{}, env...), "HTTPS_PROXY=https://example.com")
+	changed := append(append([]string{}, env...), "OPENAI_BASE_URL=https://example.com")
 	v = QuotaViews(dir, f, changed, at)[e.ID]
 	if v.Reason != "selection_review_required" || v.State != "unavailable" || len(v.Windows) != 0 {
 		t.Fatal("mismatched legacy cache needs explicit selection review", v)

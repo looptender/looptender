@@ -32,7 +32,8 @@ func testPanelSelectionRecovery(t *testing.T, provider string) {
 	}
 	for _, mode := range modes {
 		t.Run(mode, func(t *testing.T) {
-			key := "CODEX_SESSION_ID"
+			// A terminal credential the panel's startup environment lacks.
+			key := "CODEX_API_KEY"
 			switch provider {
 			case "claude-code":
 				key = "CLAUDE_CODE_OAUTH_TOKEN"
@@ -197,7 +198,8 @@ func testPanelSelectionDrift(t *testing.T, provider string) {
 					t.Fatal(err)
 				}
 			case "environment":
-				c.quotaEnv = append(c.quotaEnv, "OPENAI_API_KEY=fictional-sensitive-value")
+				key := map[string]string{"codex": "OPENAI_API_KEY", "claude-code": "ANTHROPIC_API_KEY", "antigravity": "GEMINI_API_KEY"}[provider]
+				c.quotaEnv = append(c.quotaEnv, key+"=fictional-sensitive-value")
 			case "caller":
 				c.caller = "thr_example_other"
 			case "cli":

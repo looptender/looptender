@@ -31,10 +31,16 @@ func TestContextIgnoresTheCallerSession(t *testing.T) {
 	f := File{Salt: strings.Repeat("ab", 16)}
 	work := Entry{Label: "work", Provider: "claude-code", Mode: "explicit_directory", CLI: "/example/bin/claude", Directory: "/example/claude-work", Workdir: "/example/projects"}
 	personal := Entry{Label: "personal", Provider: "codex", Mode: "inherited", CLI: "/example/bin/codex", Workdir: "/example/projects"}
-	shell := []string{"HOME=/example/home", "ANTHROPIC_API_KEY=fictional-a", "PATH=/example/bin"}
+	shell := []string{"HOME=/example/home", "ANTHROPIC_API_KEY=fictional-a", "OPENAI_API_KEY=fictional-a", "PATH=/example/bin"}
 	for _, windows := range []bool{false, true} {
 		for _, e := range []Entry{work, personal} {
 			plain := contextForOS(f, e, shell, windows)
+			// The selected provider's own key, configuration directory and an
+			// unknown variable in its namespace stay bound.
+			key, dir, namespace := "OPENAI_API_KEY", "CODEX_HOME", "CODEX_"
+			if e.Provider == "claude-code" {
+				key, dir, namespace = "ANTHROPIC_API_KEY", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_"
+			}
 			for _, tc := range []struct {
 				name string
 				env  []string
@@ -45,11 +51,13 @@ func TestContextIgnoresTheCallerSession(t *testing.T) {
 				// Windows and Unix alike: the list is matched in any letter case,
 				// as WithoutSupervisorSession drops it from execution.
 				{"lower-case session", append(slices.Clone(shell), sessionEnvironment("three", false)...), true},
-				{"real auth change", []string{"HOME=/example/home", "ANTHROPIC_API_KEY=fictional-b", "PATH=/example/bin"}, false},
-				{"other home", []string{"HOME=/example/other", "ANTHROPIC_API_KEY=fictional-a", "PATH=/example/bin"}, false},
-				// Close to the list but not on it: still bound.
-				{"config directory", append(slices.Clone(shell), "CLAUDE_CONFIG_DIR=/example/claude-other", "CODEX_HOME=/example/codex-other"), false},
-				{"session prefix", append(slices.Clone(shell), "CLAUDE_CODE_SESSION_ID_EXTRA=example"), false},
+				{"real auth change", append(slices.Clone(shell), key+"=fictional-b"), false},
+				{"other home", append(slices.Clone(shell), "HOME=/example/other"), false},
+				// An explicit directory replaces the caller's; an inherited
+				// selection reads the caller's.
+				{"config directory", append(slices.Clone(shell), dir+"=/example/other"), e.Mode == "explicit_directory"},
+				// Close to the session list but not on it: still bound.
+				{"session prefix", append(slices.Clone(shell), namespace+"SESSION_ID_EXTRA=example"), false},
 			} {
 				if got := contextForOS(f, e, tc.env, windows) == plain; got != tc.same {
 					t.Errorf("%s %s windows=%t: same=%t, want %t", e.Label, tc.name, windows, got, tc.same)

@@ -232,6 +232,9 @@ func accountsCommand(e env, args []string, run accountRun) int {
 		}
 		for _, c := range view.Cards {
 			fmt.Fprintf(e.stdout, "%s  %s  %s  %s  revision %s\n", c.ID, c.Label, c.Provider, c.Auth.State, revisions[c.ID])
+			if line := strings.TrimSpace(c.Status.Text + " " + c.Status.ActionText); line != "" {
+				fmt.Fprintf(e.stdout, "    %s\n", line)
+			}
 		}
 		fmt.Fprintln(e.stdout, "Selection and login reports do not verify identity, quota or model access. No route or loop was changed.")
 	}
@@ -275,7 +278,10 @@ func accountCheckWithEnv(ctx context.Context, dir, id, caller string, run accoun
 	if !accountContextExists(selected) || !accepted {
 		o.Reason = "context_changed"
 	} else if selected.Provider != "claude-code" && selected.Provider != "codex" {
+		// No CLI is asked, but the accepted binding is still recorded in
+		// place of an earlier definition's (accounts.Bound).
 		o.Reason = "unsupported"
+		o.Context = bound
 	} else {
 		// Recorded under the current definition; this replaces a binding
 		// recorded by an earlier build (accounts.Bound).
