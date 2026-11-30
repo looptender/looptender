@@ -43,13 +43,13 @@ test("Continue existing reviews the repositories to track, says what Create and 
     assert.equal(seen.find(c => c.action === "preview")!.repositories, undefined, "the first preview lets init carry the earlier loop's list");
 
     fireEvent.change(repos, { target: { value: "/projects/new-example\n/projects/old-example" } });
-    const create = ui.getByRole("button", { name: "Create and continue" }) as HTMLButtonElement;
+    const create = ui.getByRole("button", { name: "Create setup" }) as HTMLButtonElement;
     assert.equal(create.disabled, true, "an edited list must be previewed first");
     assert.ok(ui.getByText("You changed the repositories: preview again to use them."));
     fireEvent.click(ui.getByRole("button", { name: "Preview again" }));
     await ui.findByText(/\/projects\/new-example: as you chose\./);
     assert.deepEqual(seen.filter(c => c.action === "preview").at(-1)!.repositories, ["/projects/new-example", "/projects/old-example"]);
-    fireEvent.click(ui.getByRole("button", { name: "Create and continue" }));
+    fireEvent.click(ui.getByRole("button", { name: "Create setup" }));
     await ui.findByText(/Example Coordinator was paused/);
     const sent = seen.find(c => c.action === "create")!;
     assert.deepEqual(sent.repositories, ["/projects/new-example", "/projects/old-example"], "create sends exactly the previewed list");

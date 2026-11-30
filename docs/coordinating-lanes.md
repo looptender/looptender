@@ -251,3 +251,18 @@ loop's own (owner) thread before you hold the loop:
 the declaration is what lets the BB plugin offer **Continue <loop> here** on
 the new thread. It moves, resumes and archives nothing
 ([details](operations.md#declaring-where-the-work-went-unreleased)).
+
+What each side does, also when the new thread is in another BB project on
+the same host:
+
+- **The outgoing coordinator** runs, from its own thread, before it holds the
+  loop:
+  `looptender successor -c <its config> --thread <new thread id>`.
+- **The person** then sees, on the new thread, **looptender: continue <loop>
+  here** in place of **Add to Looptender**. One click opens the reviewed
+  **Continue existing** form, which shows the repositories the new loop will
+  track. **Create setup** creates the new loop, pauses the earlier one if it
+  still supervises (so it stops waking the retired thread), and starts the
+  new one. Nothing else is needed from a terminal.
+- **Without the declaration**, the person picks the loop in **Continue
+  existing** themselves, and the same one click follows.

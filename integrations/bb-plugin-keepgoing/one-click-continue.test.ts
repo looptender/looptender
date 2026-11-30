@@ -105,3 +105,9 @@ test("on the host: chosen repositories are passed and must come back as asked; t
     assert.deepEqual(threads, ["", "thr_next_example"], "only the reviewed continue pauses as a person");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("the declared-successor offer does not depend on the project: a successor in another BB project on the host is offered the loop", async () => {
+  const { pickPredecessor } = await import("./predecessor.ts");
+  const declaring: ContinuationCandidate = { configPath: PRED, loop: "example-coordinator", sameProject: false, project: "old-example", controlState: "awaiting user", archived: false, threadId: "thr_retired_example", successorThread: "thr_successor_example" };
+  assert.equal(pickPredecessor("thr_successor_example", [], [declaring])?.via, "declared");
+});

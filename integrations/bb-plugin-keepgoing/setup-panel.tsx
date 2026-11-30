@@ -402,11 +402,11 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
         <ul className="help" aria-label="Repository notes">{result.plan.repositories.map(r => <li key={r.path}>{r.path}: {r.from === "predecessor" ? "tracked by the loop you continue" : r.from === "flag" ? "as you chose" : "this thread's checkout"}{r.inProject ? "" : ". Not inside this thread's checkout: it is still tracked; remove it here if the work no longer happens there"}.</li>)}</ul>
       </div>}
       {result.ticket && <div className="actions">
-        <div className="row"><button type="button" className="btn primary" disabled={busy || reposChanged} aria-describedby={reposChanged ? `kgs-why-repos-${threadId}` : undefined} onClick={() => void act("create")}>{result.plan.succeeds ? "Create and continue" : "Create setup"}</button>
+        <div className="row"><button type="button" className="btn primary" disabled={busy || reposChanged} aria-describedby={reposChanged ? `kgs-why-repos-${threadId}` : undefined} onClick={() => void act("create")}>Create setup</button>
           {reposChanged && <button type="button" className="btn" disabled={busy} onClick={() => void act("preview")}>Preview again</button>}</div>
         {reposChanged && <span id={`kgs-why-repos-${threadId}`} className="help">You changed the repositories: preview again to use them.</span>}
         <span className="help">{result.plan.succeeds
-          ? result.plan.succeeds.held ? "Create and continue saves this setup, leaves the earlier loop as it is (already held), and starts this loop." : "Create and continue saves this setup, pauses the earlier loop (it still supervises), and starts this loop, so one loop supervises. Nothing is resumed or cleared."
+          ? result.plan.succeeds.held ? "Create setup saves this setup, leaves the earlier loop as it is (already held), and starts this loop." : "Create setup saves this setup, pauses the earlier loop (it still supervises), and starts this loop, so one loop supervises. Nothing is resumed or cleared."
           : "Create setup saves the configuration and leaves supervision switched off."}</span>
       </div>}
       <details>
