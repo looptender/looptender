@@ -1,0 +1,1 @@
+- BB coordination and plugin UI: documented immediate `bb thread update --title` renaming for continuation threads started via `Continue from @thread:<id>`, and elevated the New-thread composer's plain-Enter caveat into a `role="note"` callout tied to the banner's send button.

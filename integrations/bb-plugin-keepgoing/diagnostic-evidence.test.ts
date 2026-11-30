@@ -30,7 +30,7 @@ test("legacy, failed probes, malformed and future clocks never acquire a sample 
     assert.deepEqual(diskEvidence(details(disk), false, clock), { state: "unavailable", age: "measurement time/provenance unavailable" });
     assert.doesNotMatch(diskLine(details(disk), false, clock), /2099|0s old/);
   }
-  assert.match(diskSummary(details({ level: "unknown", message: "No sample" })), /disk: unavailable$/);
+  assert.match(diskSummary(details({ level: "unknown", message: "No sample" })), /disk: unverified \(measurement evidence unavailable\)$/);
 });
 
 test("held registration refusal explains person-controlled choices without calling it active", () => {

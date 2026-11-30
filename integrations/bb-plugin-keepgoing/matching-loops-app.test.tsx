@@ -32,14 +32,15 @@ test("card retains retired, active and completed matches; pending controls follo
     fireEvent.click(region(active.loop).getByRole("button", { name: /^Pause / }));
     assert.deepEqual(calls, [{ configPath: active.configPath, action: "pause", managedId: active.managedId, expectedThreadId: "thr_example_matches" }]);
     loops = [completed, retired, active]; await ui.behavior.emitRealtime("changed", {});
+    await waitFor(() => assert.equal(ui.getAllByRole("region")[0]?.getAttribute("aria-label"), `Loop ${completed.loop}`));
     assert.equal((region(active.loop).getByRole("button", { name: /^Pause / }) as HTMLButtonElement).disabled, true);
     loops = [completed, active]; await ui.behavior.emitRealtime("changed", {});
-    assert.equal(ui.queryByRole("region", { name: `Loop ${retired.loop}` }), null);
+    await waitFor(() => assert.equal(ui.queryByRole("region", { name: `Loop ${retired.loop}` }) === null, true));
     assert.equal((region(active.loop).getByRole("button", { name: /^Pause / }) as HTMLButtonElement).disabled, true);
     resolve({ ok: true, message: "Paused" });
     await waitFor(() => assert.equal((region(active.loop).getByRole("button", { name: /^Pause / }) as HTMLButtonElement).disabled, false));
     loops = [completed]; await ui.behavior.emitRealtime("changed", {});
-    assert.equal(ui.queryByRole("button", { name: /^Pause / }), null);
+    await waitFor(() => assert.equal(ui.queryByRole("button", { name: /^Pause / }) === null, true));
     loops = [active, retired]; await ui.behavior.emitRealtime("changed", {});
     await ui.findByRole("button", { name: /^Pause / });
     failed = true; await ui.behavior.emitRealtime("changed", {});
@@ -122,13 +123,16 @@ test("duplicate names have stable visible references and explicit path disclosur
       assert.ok(region().getByText(second.configPath));
       assert.ok(!ui.container.textContent?.includes(second.managedId));
       loops = [second, first]; await ui.behavior.emitRealtime("changed", {});
+      await waitFor(() => assert.equal(ui.getAllByRole("region", { name: /^Loop / })[0]?.getAttribute("aria-label"), name));
       assert.equal(region().getByText("Configuration reference").closest("details")!.open, true);
       fireEvent.click(region().getByRole("button", { name: /^Pause / }));
       await waitFor(() => assert.equal(calls.length, 1));
       assert.deepEqual(calls[0], { configPath: second.configPath, action: "pause", managedId: second.managedId, expectedThreadId: threadId });
       // Removing a different match must not recycle reference 1 onto this record.
       loops = [second]; await ui.behavior.emitRealtime("changed", {});
+      await waitFor(() => assert.equal(ui.getAllByRole("region", { name: /^Loop / }).length, 1));
       loops = [second, first]; await ui.behavior.emitRealtime("changed", {});
+      await ui.findByRole("region", { name });
       assert.ok(region().getByText(second.configPath));
       assert.equal(ui.getAllByRole("region", { name: /^Loop / }).length, 2);
     } finally { ui.lifecycle.unmount(); cleanup(); }

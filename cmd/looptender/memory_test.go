@@ -190,6 +190,7 @@ func TestMemoryNoSourceOrInterpreterReturnsUnavailable(t *testing.T) {
 	}
 }
 func TestMemorySetupExactReferenceAccountingAndReadOnly(t *testing.T) {
+	isolateMemorySetupHome(t)
 	memorySupported(t)
 	regdir, cfg, entry, regraw := memoryInventoryFixture(t)
 	missing := filepath.Join(filepath.Dir(cfg), "missing.yaml")
@@ -229,6 +230,7 @@ func TestMemorySetupExactReferenceAccountingAndReadOnly(t *testing.T) {
 }
 
 func TestMemorySetupMissingInvalidAndEmptyDistinct(t *testing.T) {
+	isolateMemorySetupHome(t)
 	memorySupported(t)
 	for _, kind := range []string{"missing", "invalid", "empty", "duplicate"} {
 		t.Run(kind, func(t *testing.T) {
@@ -327,6 +329,7 @@ func TestMemoryRealSourceBridge(t *testing.T) {
 }
 
 func TestMemorySetupBothMissingLocationsAndExplicitReference(t *testing.T) {
+	isolateMemorySetupHome(t)
 	memorySupported(t)
 	dir := t.TempDir()
 	dirs := []string{filepath.Join(dir, "looptender", "registry"), filepath.Join(dir, "keepgoing", "registry")}
@@ -352,6 +355,7 @@ func TestMemorySetupBothMissingLocationsAndExplicitReference(t *testing.T) {
 }
 
 func TestMemoryConflictingRegistrySelectionRetained(t *testing.T) {
+	isolateMemorySetupHome(t)
 	memorySupported(t)
 	first, second := t.TempDir(), t.TempDir()
 	t.Setenv("LOOPTENDER_REGISTRY_DIR", first)
@@ -370,6 +374,7 @@ func TestMemoryConflictingRegistrySelectionRetained(t *testing.T) {
 }
 
 func TestMemoryInspectionBoundRetainsEveryReference(t *testing.T) {
+	isolateMemorySetupHome(t)
 	memorySupported(t)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "large.yaml")
@@ -398,4 +403,14 @@ func TestMemoryInspectionBoundRetainsEveryReference(t *testing.T) {
 	if r.Inventory.Occurrences[12].Status != "unprocessed" || !slices.Contains(r.Inventory.Occurrences[12].Reasons, "budget_unavailable") {
 		t.Fatal(r.Inventory.Occurrences[12])
 	}
+}
+
+// Automatic setup roots must never point tests at the user's configurations.
+func isolateMemorySetupHome(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	t.Setenv("APPDATA", filepath.Join(home, "config"))
+	return home
 }

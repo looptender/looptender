@@ -45,7 +45,8 @@ test("off shows only the switch; on explains once, states the bound and the plai
     await w.ui.findByText("Sends your message and creates a looptender setup for the new thread, switched off until you start it.");
     assert.equal(toggle.getAttribute("aria-checked"), "true");
     assert.ok(w.ui.getByText(boundsPhrase(DEFAULT_BOUNDS)));
-    assert.ok(w.ui.getByText("A plain Enter sends without looptender."));
+    const note = w.ui.getByRole("note");
+    assert.equal(note.textContent, 'Click "Send and create setup" above to add this thread — pressing Enter sends a normal thread without Looptender.');
     assert.equal(w.ui.queryAllByText(/Keep going is on/).length, 0, "the banner does not repeat the switch");
     assert.equal(w.ui.container.querySelector("details")?.open, false);
     assert.deepEqual(w.calls.map(c => c.action), ["check"]); assert.equal(w.submits.length, 0);
@@ -102,6 +103,8 @@ test("automatic mode says in the control that supervision starts once the thread
     fireEvent.click(w.ui.getByRole("switch"));
     await w.ui.findByText("Sends your message, creates a looptender setup for the new thread and starts supervising it.");
     assert.ok(w.ui.getByText(boundsPhrase(DEFAULT_BOUNDS)));
+    const note = w.ui.getByRole("note");
+    assert.equal(note.textContent, 'Click "Send and start supervising" above to add this thread — pressing Enter sends a normal thread without Looptender.');
     // The mode on screen at the press is what the request carries.
     fireEvent.click(w.ui.getByRole("button", { name: /^Send and (create setup|start supervising)$/ }));
     await waitFor(() => assert.equal(w.submits.length, 1));

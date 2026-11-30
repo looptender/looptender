@@ -16,6 +16,20 @@ NEVER = lambda: None
 
 
 class PlanTests(unittest.TestCase):
+    def test_ready_memory_setup_reference_paths_select_native_subset(self):
+        for stem in ('memory_setup_inventory', 'memory_setup_references'):
+            for suffix in ('.go', '_test.go'):
+                source = 'cmd/looptender/' + stem + suffix
+                with self.subTest(source=source):
+                    ready = plan.plan('pull_request', 'false', NEVER, lambda: [source])
+                    self.assertTrue(ready[4]['run_macos_race'])
+                    self.assertTrue(ready[4]['run_race'])
+                    self.assertTrue(ready[4]['run_windows'])
+                    draft = plan.plan('pull_request', 'true', NEVER, lambda: [source])
+                    self.assertFalse(draft[4]['run_macos_race'])
+                    self.assertTrue(draft[4]['run_race'])
+                    self.assertTrue(draft[4]['run_windows'])
+
     def test_ready_memory_reference_paths_select_native_subset(self):
         for stem in ('memory_references', 'memory_references_directory', 'memory_references_service'):
             for suffix in ('.go', '_test.go'):

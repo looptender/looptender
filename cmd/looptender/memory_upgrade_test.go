@@ -245,7 +245,7 @@ func TestMemoryInventoryUpgradePublicAndBounds(t *testing.T) {
 func TestMemoryInventoryUpgradeCommandAndDelivery(t *testing.T) {
 	r, _, _, d := upgradeFixture(t)
 	deps := setupTestDeps(t)
-	deps.capture = captureMemoryInventory
+	deps.captureReferences = setupTestCapture(captureMemoryInventory)
 	deps.upgrade = &d
 	args := []string{"--all", "--preview", "--json", "--private", "--config", r.Target, "--upgrade-config", r.Target, "--upgrade-occurrence", "0", "--memory-work", r.Binding.WorkFile, "--memory-work-id", r.Binding.WorkID, "--upgrade-scope", r.Scope}
 	var out bytes.Buffer

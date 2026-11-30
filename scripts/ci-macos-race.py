@@ -90,6 +90,7 @@ CMD_TEST_GLOBS = (
     'cmd/looptender/memory_references_service_test.go',
     'cmd/looptender/memory_inventory_admission_test.go',
     'cmd/looptender/memory_setup_inventory_test.go',
+    'cmd/looptender/memory_setup_references_test.go',
     'cmd/looptender/memory_config_test.go',
 )
 

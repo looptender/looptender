@@ -5,7 +5,7 @@ import { JSDOM } from "jsdom";
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "https://example.com" });
 Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
 Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true });
-const { cleanup, act, within } = await import("@testing-library/react");
+const { cleanup, act, within, waitFor } = await import("@testing-library/react");
 const { loadPluginApp, renderSlot } = await import("@get-bb/plugin-sdk/testing/app");
 const app = await loadPluginApp(() => import("./app.tsx"));
 const seg = app.threadContextSegments[0]!;
@@ -88,8 +88,8 @@ test("settled disk displays cross age thresholds during one pending refresh with
     assert.equal(calls, 1); assert.match(state(), /recent/);
     const metadataReads = lineageCalls;
     now += 20_000; // 30-second-old sample; start the second read and leave it pending.
-    await act(async () => { await summary.behavior.emitRealtime("changed", {}); });
-    assert.equal(calls, 2); assert.match(state(), /cached/);
+    await summary.behavior.emitRealtime("changed", {});
+    await waitFor(() => assert.equal(calls, 2)); assert.match(state(), /cached/);
     now += 100_000; // No new read or external-store notification at this boundary.
     await act(async () => { for (const callback of intervals.values()) callback(); });
     assert.match(state(), /stale/);

@@ -777,8 +777,9 @@ The explicit one-config upgrade below also supports guarded `--apply --expect`. 
 replaces the earlier preview's `locations`/`references` view; `inspect` and `brief`
 retain version 1. Here `--all` accounts for **all selected references**, not all
 loops on a device. Without `--directory` or a registry environment override,
-both current and legacy registry locations are selected. Default locations are
-optional: absent optional registries have zero entries, missing required or
+both current and legacy registry locations are selected. Both normal setup roots
+are included independently of registry selection; see [finite setup references](#finite-setup-reference-production-source-only)
+for custom-root and saved-service flags. Default locations are optional: absent optional registries have zero entries, missing required or
 invalid registries have null membership, and captured empty registries have zero
 entries. None establishes the universe of configured loops.
 
@@ -802,7 +803,8 @@ incomplete; a required fallback failure remains unavailable. A supplied but unus
 standard selector is reported separately and is not a captured source.
 
 Public JSON retains every ordered collector ref, status, reason, repeat/runtime
-group and coverage field. It exposes opaque correlation refs rather than paths,
+group field. Detached coverage summaries include producer failures, with local
+collector summaries retained separately. It exposes opaque correlation refs rather than paths,
 loop labels, registration IDs or source hashes. `--private` adds only declared and
 captured identity, registry selection roles and ordered source
 kind/path/hash/byte/problem metadata; it
@@ -845,8 +847,10 @@ Complete display output defaults to 256 KiB, adjustable with `--max-bytes` up to
 1 MiB. Overflow refuses the whole output without dropping records. Inputs retain
 the canonical private-file and byte limits. Setup acquisition is bounded to
 1 MiB per source and a conservative 12 MiB aggregate reservation budget with a
-cooperative ten-second context. Two registries leave room for four config captures;
-one or no registry leaves room for five. Known late occurrences remain unprocessed
+cooperative ten-second context. Root enumeration and saved-service acquisition
+spend from that same aggregate before collector work; they do not reset its budget.
+The remaining allowance determines how many config captures can run. Known late
+occurrences remain unprocessed
 with budget/cancellation reasons. These limits do not interrupt filesystem calls.
 The complete setup JSON envelope, private expansion and newline must fit
 `--max-bytes` (default 256 KiB, maximum 1 MiB); overflow refuses the whole inventory.
@@ -1045,13 +1049,58 @@ readers, custom prompt guidance, periodic consumption or deployment acceptance.
 
 ### Finite setup reference production (source-only)
 
-The command layer contains an unwired `captureMemoryReferenceInventory` API for
-future normal setup accounting. It enumerates one level below both selected
-current and legacy setup roots and reads only explicitly selected saved managed
-service records. It adds every admitted occurrence to the existing strict
-configuration collector, preserving original explicit-config order and indices.
+`memory setup --all --preview --json` calls `captureMemoryReferenceInventory`
+once. It includes the current `looptender/loops` and legacy `keepgoing/loops`
+roots under the selected configuration home, even with a custom registry. Both
+`looptender.yaml` and `keepgoing.yaml` are considered in each immediate child;
+there is no per-loop enrollment and no recursive search. Original `--config`
+order, repeated occurrences and zero-based upgrade indices stay unchanged.
 Generated occurrences cannot become explicit upgrade targets or launch profiles.
-No CLI command calls this producer yet; `memory setup` selection is unchanged.
+
+Repeat `--setup-root /private/example/setups` to select additional required
+parent directories, or `--saved-service-state-dir /private/example/state` to
+select saved managed-service declarations for the current user/platform. The
+latter does not discover service state directories or inspect a service manager.
+Use `--config` for an arbitrary individual file. Paths must be absolute and
+clean; duplicate selections retain separate identities. Each path and the whole
+request are byte bounded, with no new root/service count ceiling. Config home is
+selected once and reused for registry defaults, roots and service metadata.
+Missing host metadata refuses acquisition while retaining known selected scopes.
+`--standard-routes` remains explicit; source defaults do not discover it.
+
+The existing v2 operation, exit behavior and conservative global fields remain.
+The additive `referenceInventory` contains the full producer observations,
+combined enumeration/configuration coverage and acquisition totals, and a
+`selection` mapping from current/legacy/custom/service roles to opaque refs.
+An unavailable default selection has an explicit unknown marker. The displayed
+`inventory` uses the same combined summaries, while
+`referenceInventory.collectorSelectedSourcesOnly` retains the local collector
+summaries. Ordered collector rows and their statuses/reasons are unchanged.
+Private output additionally retains exact selection metadata, original versus
+generated references, parent edges, lossless base64 names, record digests and
+config-reference edges. Config, prompt, account and service executable/PATH
+contents are never included. Registry-policy/selection refusal has
+`producer: null`; unsupported platforms refuse before any source or host reads.
+
+For example, this manual preview includes the normal roots plus two finite
+selections, without changing configuration or reading WORK:
+
+```sh
+looptender memory setup --all --preview --json --private \
+  --setup-root /private/example/setups \
+  --saved-service-state-dir /private/example/state
+```
+
+An explicit direct-only upgrade also binds a bounded, domain-separated selection
+digest into its private `--expect` token: configuration home/default policy,
+ordered root identities/paths/required flags, and ordered saved-service selection
+and host metadata. Adding, removing, reordering or duplicating a selection changes
+the token even if a failed source emitted no references. This binds selected
+inputs; it does **not** prove producer roots or saved-service observations remain
+unchanged through rename. Existing cooperative target/source and direct-scope
+revalidation remains the final write check; generated observations are historical.
+Generated rows can require a conservative target-disagreement refusal, never grant
+new target eligibility or resident compatibility.
 
 A composite result retains source failures and private provenance alongside the
 collector report. Combined configuration coverage requires complete enumeration
@@ -1078,5 +1127,9 @@ optional roots differ from unread membership. Other users/devices, arbitrary
 custom directories, unselected service state directories, external schedulers and
 resident readers remain unknown. This API reads no WORK, transcripts or controls,
 changes no configuration or holds, and supplies no write/continuation authority.
-Command wiring, installed validation and all-loop setup/upgrade acceptance remain
-separate work.
+Installed validation, recurring consumption and all-loop setup/upgrade acceptance
+remain separate work. Resource availability stays independent of reference and
+configuration coverage. The complete command envelope, including private
+provenance and newline, must fit `--max-bytes` (default 256 KiB, maximum 1 MiB);
+overflow withholds it whole. Explicit upgrade preflight checks that same enriched
+envelope before staging or rename. No provenance is dropped to make it fit.
