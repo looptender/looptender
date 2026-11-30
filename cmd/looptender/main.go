@@ -506,6 +506,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if !checkSecondLoop(e, cfg, "enable", *f.allowShare) {
 			return exitFailed
 		}
+		// A loop that continues another is not turned on while the earlier
+		// loop has a succession hold no person overrode.
+		if code, ok := refuseStartForSuccession(e, cfg, "enable", false); !ok {
+			return code
+		}
 		code := controlCmd(e, cfg, cmd, *f.note, *f.takeOver)
 		if code == exitOK {
 			noteSupervisor(cfg)

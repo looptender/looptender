@@ -279,3 +279,98 @@ func recordSuccessionOverride(succ *config.Config, from string, o control.Succes
 	_ = incident.Append(succ.Loop.StateDir, incident.Record{Kind: "control", CheckStartedAt: now, Build: version, ControlBefore: gate, ControlAfter: gate,
 		ControlChange: &incident.ControlChange{Operation: successionOverrideOp, SaveObservedAt: now, Caller: "terminal", OwnerPresentBefore: ctl.Ownership != nil, OwnerPresentAfter: ctl.Ownership != nil}})
 }
+
+// errSuccessionHeld cancels a pending succession at the archive step: the
+// earlier loop has a SuccessionHold that no person overrode.
+var errSuccessionHeld = errors.New("the earlier loop has a succession hold")
+
+// pendingPredecessor is the earlier loop of a succession that is neither
+// archived nor cancelled, with its configuration; nil when there is none.
+// An earlier loop whose configuration cannot be loaded is returned with a
+// nil configuration.
+func pendingPredecessor(cfg *config.Config) (*control.Succession, *config.Config) {
+	s, err := control.LoadSuccession(cfg.Loop.StateDir)
+	if err != nil || s == nil || s.ArchivedAt != nil || s.CancelledAt != nil {
+		return nil, nil
+	}
+	pred, err := config.Load(s.From.Config)
+	if err != nil || !samePath(pred.Loop.StateDir, s.From.StateDir) {
+		return s, nil
+	}
+	return s, pred
+}
+
+// pendingSuccessionHold is the earlier loop's SuccessionHold as it is now,
+// unless a person's override recorded on the succession covers it.
+// Judged by the caller under the earlier loop's locks.
+func pendingSuccessionHold(s *control.Succession, pred *config.Config, now time.Time) string {
+	code := control.SuccessionHoldUnavailable
+	if pred != nil {
+		code = control.SuccessionHold(successionGuardInput(pred, now))
+	}
+	if code == "" || (s.Override != nil && s.Override.Hold == code) {
+		return ""
+	}
+	return code
+}
+
+// startSuccessionGuard re-judges, when a loop with a pending succession is
+// started or enabled, the earlier loop under its tick and control locks:
+// a refusal or a limit reached there since the declaration refuses the
+// start. A person's override recorded for that same hold lets it start.
+func startSuccessionGuard(cfg *config.Config) error {
+	s, pred := pendingPredecessor(cfg)
+	if s == nil {
+		return nil
+	}
+	if pred != nil {
+		release, err := lockPredecessor(pred, false)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
+	if code := pendingSuccessionHold(s, pred, time.Now()); code != "" {
+		return &predecessorHeldError{Loop: s.From.Loop, Hold: code}
+	}
+	return nil
+}
+
+// refuseStartForSuccession prints the start-time refusal; ok is false when
+// the command must stop.
+func refuseStartForSuccession(e env, cfg *config.Config, command string, asJSON bool) (code int, ok bool) {
+	err := startSuccessionGuard(cfg)
+	if err == nil {
+		return exitOK, true
+	}
+	e.errf("%s refused, nothing changed: loop %s continues loop %s, which has changed since the succession was declared: %v", command, cfg.Loop.Name, func() string {
+		var h *predecessorHeldError
+		if errors.As(err, &h) {
+			return h.Loop
+		}
+		return "its earlier loop"
+	}(), err)
+	if asJSON {
+		printPredecessorHeld(e, err)
+	}
+	if errors.Is(err, lock.ErrHeld) {
+		return exitSkipped, false
+	}
+	return exitFailed, false
+}
+
+// holdForSuccession holds the new loop for a person when its succession is
+// cancelled by the guard: it started with fresh limits and counters while
+// the earlier loop is held for a reason only a person settles.
+func holdForSuccession(e env, cfg *config.Config, from, code string) {
+	note := "the loop this one continues (" + from + ") has a succession hold: " + code + "; a person resolves it there, or continues it with " + acceptPredecessorHoldFlag
+	if _, err := updateControlWithHistory(cfg.Loop.StateDir, "await-user", func(f *control.File) error {
+		f.AwaitingUser = true
+		if f.Note == "" {
+			f.Note = note
+		}
+		return nil
+	}); err != nil {
+		e.errf("warning: this loop could not be held after its succession was cancelled: %v", err)
+	}
+}

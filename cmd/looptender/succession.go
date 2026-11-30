@@ -273,7 +273,43 @@ func completeSuccession(e env, cfg *config.Config, now time.Time) {
 		}
 		return nil
 	}
-	_, _, err = control.ArchiveLoopFor(s.From.StateDir, note, now, check, me)
+	// The guard is judged again here, under the earlier loop's tick lock
+	// and, inside ArchiveLoopFor, its control lock: a refusal, an unknown
+	// outcome, an error or a limit reached there since the declaration
+	// cancels the succession instead of archiving its hold away.
+	_, pred := pendingPredecessor(cfg)
+	var heldCode string
+	guarded := func(f control.File) error {
+		// The declaration's authority first: a record the earlier loop never
+		// agreed to is cancelled as before. Then the guard, before the
+		// changed-record rule, so a hold raised since the declaration is
+		// named and this loop held.
+		err := check(f)
+		if errors.Is(err, errSuccessionUnmarked) || errors.Is(err, errSuccessionOwner) || errors.Is(err, errSuccessionAuthority) {
+			return err
+		}
+		if heldCode = pendingSuccessionHold(s, pred, now); heldCode != "" {
+			return errSuccessionHeld
+		}
+		return err
+	}
+	if pred != nil {
+		tick, err := lock.Acquire(pred.Loop.StateDir)
+		if err != nil {
+			s.Waiting = "the predecessor is being checked; the next completed check tries again"
+			if err := control.SaveSuccession(cfg.Loop.StateDir, *s); err != nil {
+				e.errf("warning: the succession record could not be updated: %v", err)
+			}
+			return
+		}
+		defer tick.Release()
+	}
+	_, _, err = control.ArchiveLoopFor(s.From.StateDir, note, now, guarded, me)
+	if errors.Is(err, errSuccessionHeld) {
+		cancel(fmt.Sprintf("the earlier loop %s %s, and no person overrode that hold (%s)", s.From.Loop, control.SuccessionHoldText(heldCode), heldCode))
+		holdForSuccession(e, cfg, s.From.Loop, heldCode)
+		return
+	}
 	switch {
 	case errors.Is(err, control.ErrArchiveSupervising):
 		s.Waiting = "the predecessor is still supervising; pause or stop it, and the next completed check archives it"

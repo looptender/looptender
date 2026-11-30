@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -329,4 +330,75 @@ func TestInitOnADeclaredSuccessorThreadNeedsTheGuard(t *testing.T) {
 	if code, _, errOut := f.run(t, fresh, ""); code != 0 {
 		t.Fatalf("declaration cleared: %s", errOut)
 	}
+}
+
+// A succession declared while the earlier loop was clear is judged again
+// when the new loop is turned on and at the archive step: a refusal raised
+// on the earlier loop since then refuses enable and start, and a new loop
+// already running has its succession cancelled with the reason, the
+// earlier loop left unarchived, and is itself held for a person.
+func TestSuccessionGuardIsJudgedAgainAtStartAndArchive(t *testing.T) {
+	t.Run("enable and start", func(t *testing.T) {
+		f, old, oldCfg := guardWorld(t, nil)
+		if code, _, errs := runWith("archive", "-c", old, "--succeeded-by", f.cfg); code != exitOK {
+			t.Fatal(errs)
+		}
+		setQuestion(t, oldCfg.Loop.StateDir, control.QuestionRefused)
+		if code, _, errs := f.run("enable", "--allow-second-loop"); code != exitFailed || !strings.Contains(errs, "enable refused, nothing changed") || !strings.Contains(errs, "long streak of turns") {
+			t.Fatalf("enable: %d %s", code, errs)
+		}
+		if code, _, errs := f.run("start", "--background", "--json", "--allow-second-loop"); code != exitFailed || !strings.Contains(errs, "start refused, nothing changed") {
+			t.Fatalf("start: %d %s", code, errs)
+		}
+		newCfg, _ := config.Load(f.cfg)
+		if ctl, _ := control.Load(newCfg.Loop.StateDir); ctl.Enabled {
+			t.Fatal("enabled")
+		}
+	})
+	for _, heldAtDeclaration := range []bool{true, false} {
+		t.Run(fmt.Sprintf("archive step held at declaration %v", heldAtDeclaration), func(t *testing.T) {
+			f, old, oldCfg := guardWorld(t, nil)
+			if !heldAtDeclaration {
+				// Supervising when declared: the archive waits for a hold, and
+				// the hold that comes is a refusal.
+				if code, _, errs := runWith("resume", "-c", old); code != exitOK {
+					t.Fatal(errs)
+				}
+			}
+			if code, _, errs := runWith("archive", "-c", old, "--succeeded-by", f.cfg); code != exitOK {
+				t.Fatal(errs)
+			}
+			if code, _, errs := f.run("enable", "--allow-second-loop"); code != exitOK {
+				t.Fatal(errs)
+			}
+			setQuestion(t, oldCfg.Loop.StateDir, control.QuestionRestricted)
+			f.tick()
+			notArchived(t, oldCfg)
+			newCfg, _ := config.Load(f.cfg)
+			s := successionOf(t, newCfg)
+			if s.CancelledAt == nil || !strings.Contains(s.Cancelled, "no person overrode that hold (restricted)") {
+				t.Fatalf("succession: %+v", s)
+			}
+			if ctl, _ := control.Load(newCfg.Loop.StateDir); !ctl.AwaitingUser || !strings.Contains(ctl.Note, "succession hold: restricted") {
+				t.Fatalf("new loop not held: %+v", ctl)
+			}
+			if ctl, _ := control.Load(oldCfg.Loop.StateDir); ctl.Question == nil || ctl.Question.Kind != control.QuestionRestricted {
+				t.Fatalf("earlier loop changed: %+v", ctl)
+			}
+		})
+	}
+	t.Run("a person's override for that hold", func(t *testing.T) {
+		f, old, oldCfg := guardWorld(t, nil)
+		setQuestion(t, oldCfg.Loop.StateDir, control.QuestionRestricted)
+		if code, _, errs := runWith("archive", "-c", old, "--succeeded-by", f.cfg, "--accept-predecessor-hold"); code != exitOK {
+			t.Fatal(errs)
+		}
+		if code, _, errs := f.run("enable", "--allow-second-loop"); code != exitOK {
+			t.Fatalf("enable after override: %s", errs)
+		}
+		f.tick()
+		if a, _ := control.LoadArchive(oldCfg.Loop.StateDir); a == nil {
+			t.Fatal("not archived after a person's override")
+		}
+	})
 }
