@@ -375,6 +375,16 @@ test("detection is asked for with --detect-takeover, and an older CLI that refus
     const failing: Execute = async (_bin, args) => { seen.push(args); return { code: 1, data: null, emptyStdout: true, timedOut: false }; };
     await failsClosed(setupOnHost({ bin: "keepgoing", target, name: "example-loop", task: "Fictional private task", dryRun: true, takeover: "detect" }, undefined, failing));
     assert.equal(seen.length, 1);
+
+    // When takeover is "none", --new-thread-provider none is passed (no --detect-takeover),
+    // and an older CLI that refuses it is retried without both flag tokens.
+    seen.length = 0;
+    const oldNone: Execute = async (_bin, args) => { seen.push(args); return args.includes("--new-thread-provider") ? { code: 2, data: null, emptyStdout: true, timedOut: false } : { code: 0, data: reply }; };
+    const nonePlan = planned(await setupOnHost({ bin: "keepgoing", target, name: "example-loop", task: "Fictional private task", dryRun: true, takeover: "none" }, undefined, oldNone));
+    assert.equal(seen.length, 2);
+    assert.ok(seen[0]!.includes("--new-thread-provider") && seen[0]!.includes("none") && !seen[0]!.includes("--detect-takeover"));
+    assert.ok(!seen[1]!.includes("--new-thread-provider") && !seen[1]!.includes("none"));
+    assert.equal(nonePlan.plan.takeoverOffer, undefined);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -452,6 +462,31 @@ test("continuationCandidatesOnHost lists and sorts same-project active loops fir
     assert.equal(res.candidates[0]!.sameProject, true);
     assert.equal(res.candidates[0]!.archived, false);
     assert.equal(res.candidates[2]!.archived, true);
+
+    // When configPath is specified, only that loop is probed — never unrelated loops.
+    const probed: string[][] = [];
+    const trackingRun: Execute = async (bin, args, stdin, threadId, signal) => {
+      probed.push(args);
+      return run(bin, args, stdin, threadId, signal);
+    };
+    const singleExtra = await continuationCandidatesOnHost({ bin: "keepgoing", target, extraPaths: ["/p/same.yaml", "/p/superseded.yaml"], configPath: "/p/same.yaml" }, undefined, trackingRun);
+    assert.deepEqual(singleExtra.candidates.map(c => c.loop), ["same-loop"]);
+    assert.deepEqual(probed, [["status", "--json", "-c", "/p/same.yaml"]]);
+
+    probed.length = 0;
+    const singleReg = await continuationCandidatesOnHost({ bin: "keepgoing", target, extraPaths: ["/p/same.yaml"], configPath: "/p/other.yaml" }, undefined, trackingRun);
+    assert.deepEqual(singleReg.candidates.map(c => c.loop), ["other-loop"]);
+    assert.deepEqual(probed, [["registry", "list", "--private", "--json"], ["status", "--json", "-c", "/p/other.yaml"]]);
+
+    probed.length = 0;
+    const unknown = await continuationCandidatesOnHost({ bin: "keepgoing", target, extraPaths: ["/p/same.yaml"], configPath: "/p/unknown.yaml" }, undefined, trackingRun);
+    assert.deepEqual(unknown.candidates, []);
+    assert.deepEqual(probed, [["registry", "list", "--private", "--json"]]);
+
+    probed.length = 0;
+    const superseded = await continuationCandidatesOnHost({ bin: "keepgoing", target, extraPaths: ["/p/same.yaml", "/p/superseded.yaml"], configPath: "/p/superseded.yaml" }, undefined, trackingRun);
+    assert.deepEqual(superseded.candidates, []);
+    assert.deepEqual(probed, [["status", "--json", "-c", "/p/superseded.yaml"]]);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

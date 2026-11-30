@@ -39,18 +39,31 @@ type newThreadOffer struct {
 	Model    string `json:"model"`
 }
 
-// newThreadQueryTime bounds each bb metadata query.
-const newThreadQueryTime = 5 * time.Second
+var (
+	// newThreadDetectBudget bounds the whole provider/model metadata probe so
+	// --detect-takeover finishes well inside caller deadlines even when bb stalls.
+	newThreadDetectBudget = 6 * time.Second
+	// newThreadQueryTime bounds each bb metadata query.
+	newThreadQueryTime = 2500 * time.Millisecond
+)
 
 // detectNewThreadOffer finds a usable provider other than primary. It is a
 // variable so fixtures can stand in for bb.
 var detectNewThreadOffer = func(ctx context.Context, primary string, lookPath func(string) (string, error)) *newThreadOffer {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	cli, err := lookPath("bb")
 	if err != nil {
 		return nil
 	}
+	bctx, bcancel := context.WithTimeout(ctx, newThreadDetectBudget)
+	defer bcancel()
 	query := func(args ...string) []byte {
-		qctx, cancel := context.WithTimeout(ctx, newThreadQueryTime)
+		if bctx.Err() != nil {
+			return nil
+		}
+		qctx, cancel := context.WithTimeout(bctx, newThreadQueryTime)
 		defer cancel()
 		b, err := doctorExecBounded(qctx, cli, args, nil, "", 1<<20)
 		if err != nil || qctx.Err() != nil {
@@ -70,6 +83,9 @@ var detectNewThreadOffer = func(ctx context.Context, primary string, lookPath fu
 		available[p.ID] = p.Available
 	}
 	for _, p := range newThreadProviders {
+		if bctx.Err() != nil {
+			return nil
+		}
 		if p == primary || !available[p] {
 			continue
 		}

@@ -38,7 +38,19 @@ const fingerprintPrefix = "kg3"
 // including a locked one whose volume is absent, is an error, because an
 // unreadable worktree is not evidence that nothing changed.
 func Fingerprint(repositories []string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), FingerprintTimeout)
+	return FingerprintContext(context.Background(), repositories)
+}
+
+// FingerprintContext summarises the working state of every worktree of the
+// given repositories under ctx (and at most FingerprintTimeout).
+func FingerprintContext(ctx context.Context, repositories []string) (string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, FingerprintTimeout)
 	defer cancel()
 	missing := 0
 	digests := map[string]string{}

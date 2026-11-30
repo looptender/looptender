@@ -167,10 +167,17 @@ export async function setupOnHost(input: { bin: string; target: SetupTarget; nam
   // checks BB_THREAD_ID against the predecessor's owner.
   const initThread = succeeds ? "" : target.threadId;
   let result = await run(bin, args, task, initThread, signal);
-  // A CLI too old to know --detect-takeover refuses it as a usage error with
-  // nothing printed: asked again without it, it offers nothing, as before.
-  if (takeover === "detect" && refusesFlag({ code: result.code, emptyStdout: result.emptyStdout ?? false, timedOut: result.timedOut ?? false })) {
-    result = await run(bin, args.filter(a => a !== "--detect-takeover"), task, initThread, signal);
+  // A CLI too old to know --detect-takeover or --new-thread-provider refuses
+  // it as a usage error with nothing printed: asked again without it, it
+  // offers nothing, as before.
+  if ((takeover === "detect" || takeover === "none") && refusesFlag({ code: result.code, emptyStdout: result.emptyStdout ?? false, timedOut: result.timedOut ?? false })) {
+    const fallbackArgs = takeover === "detect"
+      ? args.filter(a => a !== "--detect-takeover")
+      : (() => {
+          const i = args.indexOf("--new-thread-provider");
+          return i >= 0 ? [...args.slice(0, i), ...args.slice(i + 2)] : args;
+        })();
+    result = await run(bin, fallbackArgs, task, initThread, signal);
   }
   // keepgoing's own refusal, when it reports one in a structured form. Only
   // the code and the other loop's name cross back; never its stderr.
@@ -220,18 +227,23 @@ const candidateStatusShape = z.object({
  * continue (`--succeeds`), prioritizing non-archived loops in the same project.
  */
 export async function continuationCandidatesOnHost(
-  input: { bin: string; target: SetupTarget; extraPaths?: string[] },
+  input: { bin: string; target: SetupTarget; extraPaths?: string[]; configPath?: string },
   signal?: AbortSignal,
   run: Execute = execute,
 ): Promise<{ candidates: ContinuationCandidate[] }> {
   const paths = new Set<string>();
-  try {
-    const reg = await run(input.bin, ["registry", "list", "--private", "--json"], "", input.target.threadId, signal);
-    const parsed = reg.code === 0 ? registryListShape.safeParse(reg.data) : undefined;
-    if (parsed?.success) for (const e of parsed.data.entries) paths.add(e.configPath);
-  } catch { /* registry may not exist yet */ }
+  const inExtra = !!input.configPath && (input.extraPaths ?? []).includes(input.configPath);
+  if (!inExtra) {
+    try {
+      const reg = await run(input.bin, ["registry", "list", "--private", "--json"], "", input.target.threadId, signal);
+      const parsed = reg.code === 0 ? registryListShape.safeParse(reg.data) : undefined;
+      if (parsed?.success) for (const e of parsed.data.entries) paths.add(e.configPath);
+    } catch { /* registry may not exist yet */ }
+  }
   for (const p of input.extraPaths ?? []) paths.add(p);
-  const allPaths = [...paths].slice(0, 128);
+  const allPaths = input.configPath
+    ? (paths.has(input.configPath) ? [input.configPath] : [])
+    : [...paths].slice(0, 128);
   const projectBase = basename(await realpath(input.target.project).catch(() => input.target.project));
   const candidates: ContinuationCandidate[] = [];
   const queue = [...allPaths];

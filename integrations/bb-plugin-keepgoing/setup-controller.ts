@@ -25,7 +25,8 @@ export interface SetupDependencies {
   // Thread provider/model metadata from BB (never transcript content).
   threadMeta?(threadId: string): Promise<ThreadSetupMeta | undefined>;
   // Existing loops on this host that a new setup can continue (--succeeds).
-  continuationCandidates?(bin: string, target: SetupTarget): Promise<ContinuationCandidate[]>;
+  // When `configPath` is set, validate only that loop rather than scanning all.
+  continuationCandidates?(bin: string, target: SetupTarget, configPath?: string): Promise<ContinuationCandidate[]>;
   changed(): void;
 }
 const agent = z.object({ adapter: z.literal("bb"), bbThread: z.string(), provider: z.string() });
@@ -45,6 +46,7 @@ export const MAX_SETUPS = 32;
 
 export function createSetupController(d: SetupDependencies) {
   const previews = new Map<string, { target: SetupTarget; name: string; taskHash: string; withGoal: boolean; followStandard: boolean; takeover: "on" | "off"; choice?: TakeoverChoice; succeeds?: string; succeedsMeta?: { configPath: string; loop: string; displayName?: string }; bounds?: Bounds; bin: string; plan: SetupPlan; expires: number }>();
+  const offers = new Map<string, { provider: string; model: string }>();
   let queue: Promise<unknown> = Promise.resolve();
   const serialize = <T>(fn: () => Promise<T>): Promise<T> => {
     const next = queue.then(fn, fn);
@@ -144,26 +146,52 @@ export function createSetupController(d: SetupDependencies) {
       if (previews.size >= 64) throw new SetupPolicyError("Too many pending previews. Wait five minutes and retry.");
       let succeedsMeta: { configPath: string; loop: string; displayName?: string } | undefined;
       if (input.succeeds) {
-        const candidates = await d.continuationCandidates?.(bin, target) ?? [];
+        const candidates = await d.continuationCandidates?.(bin, target, input.succeeds) ?? [];
         const match = candidates.find(c => c.configPath === input.succeeds);
         if (!match) throw new SetupPolicyError("The selected loop to continue is not registered or configured on this host.");
         succeedsMeta = { configPath: match.configPath, loop: match.loop, ...(match.displayName ? { displayName: match.displayName } : {}) };
       }
-      // init is asked first which provider is usable (an older CLI that does
-      // not know how is asked nothing). When it offers a takeover, it is
-      // previewed for real when on, or declined explicitly when off.
+      // When takeover is off, pass "none" directly so preview skips
+      // --detect-takeover; only detect when takeover is requested ("on") and
+      // no offer is cached yet for this binary and target.
       let choice: TakeoverChoice | undefined;
-      let previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, followStandard ? undefined : "detect", input.succeeds);
+      let offer: { provider: string; model: string } | undefined;
+      let previewed: Awaited<ReturnType<SetupDependencies["init"]>>;
+      const offerKey = `${bin}\0${target.threadId}\0${target.provider}`;
+      if (followStandard) {
+        previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, undefined, input.succeeds);
+      } else if (takeover === "off") {
+        choice = "none";
+        previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, choice, input.succeeds);
+      } else {
+        const cached = offers.get(offerKey);
+        if (cached) {
+          offer = cached;
+          choice = { provider: cached.provider, model: cached.model };
+          previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, choice, input.succeeds);
+          if ("failed" in previewed || "noRoutes" in previewed || "refused" in previewed || previewed.plan.takeover?.provider !== choice.provider || previewed.plan.takeover?.model !== choice.model) {
+            offers.delete(offerKey);
+          }
+        } else {
+          previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, "detect", input.succeeds);
+          if (!("failed" in previewed || "noRoutes" in previewed || "refused" in previewed)) {
+            offer = previewed.plan.takeoverOffer;
+            if (offer) {
+              offers.set(offerKey, offer);
+              choice = { provider: offer.provider, model: offer.model };
+              previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, choice, input.succeeds);
+              if (!("failed" in previewed) && ("noRoutes" in previewed || "refused" in previewed)) {
+                offers.delete(offerKey);
+                throw new SetupPolicyError("The resolved setup changed. Preview again before creating it.");
+              }
+            }
+          }
+        }
+      }
       if ("failed" in previewed) return { ok: false, message: failureMessage(previewed.failed, false, input.name) };
       if ("noRoutes" in previewed) return { ok: false, message: "None of your standard route list's routes applies to this thread, so this setup cannot follow it. Clear the choice to set it up without other routes." };
       if ("refused" in previewed) return { ok: false, refused: previewed.refused, message: refusalMessage(previewed.refused, "init") };
-      const offer = previewed.plan.takeoverOffer;
-      if (offer) {
-        choice = takeover === "on" ? { provider: offer.provider, model: offer.model } : "none";
-        previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, choice, input.succeeds);
-        if ("failed" in previewed) return { ok: false, message: failureMessage(previewed.failed, false, input.name) };
-        if ("noRoutes" in previewed || "refused" in previewed) throw new SetupPolicyError("The resolved setup changed. Preview again before creating it.");
-      }
+      offer ??= previewed.plan.takeoverOffer;
       const plan: SetupPlan = { ...previewed.plan, ...(offer ? { takeoverOffer: offer } : {}), ...(succeedsMeta ? { succeeds: succeedsMeta } : {}) };
       if (typeof choice === "object" && (plan.takeover?.provider !== choice.provider || plan.takeover?.model !== choice.model)) throw new SetupPolicyError("Setup did not report the takeover that was asked for. Nothing was created.");
       if (typeof choice !== "object" && plan.takeover) throw new SetupPolicyError("Setup reported a takeover that was not asked for. Nothing was created.");
@@ -262,7 +290,7 @@ export function createSetupController(d: SetupDependencies) {
       }
       return result;
     },
-    dispose: () => previews.clear(),
+    dispose: () => { previews.clear(); offers.clear(); },
   };
 }
 

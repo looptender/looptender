@@ -168,7 +168,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		}
 		o.task = task
 	}
-	files, cfg, err := planInit(&o, lookPath)
+	files, cfg, err := planInit(e.ctx, &o, lookPath)
 	if err != nil {
 		e.errf("init: %v", err)
 		return exitUsage
@@ -547,7 +547,7 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 	return str("directory", "New private setup directory (blank uses user configuration directory)", &o.directory, "")
 }
 
-func planInit(o *initOptions, lookPath func(string) (string, error)) (map[string][]byte, *config.Config, error) {
+func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string, error)) (map[string][]byte, *config.Config, error) {
 	fail := func(err error) (map[string][]byte, *config.Config, error) {
 		if o.memory != nil {
 			return nil, nil, snapshot.ErrCreation
@@ -574,7 +574,7 @@ func planInit(o *initOptions, lookPath func(string) (string, error)) (map[string
 	if err != nil {
 		return fail(fmt.Errorf("project: %w", err))
 	}
-	if _, err := state.Fingerprint([]string{o.project}); err != nil {
+	if _, err := state.FingerprintContext(ctx, []string{o.project}); err != nil {
 		return fail(fmt.Errorf("project needs readable Git worktree metadata and an initial commit: %w", err))
 	}
 	if o.taskFile != "" && o.taskFile != "-" {
