@@ -102,6 +102,8 @@ Control:
   archive | unarchive      List a loop that is not supervising apart (--note TEXT), or normally again;
                            an archived loop needs nobody and cannot be resumed until unarchived.
                            Neither changes a hold; unarchive resumes nothing
+  successor --thread ID    Declare the BB thread where this loop's work continues (--clear removes it);
+                           a declaration only: it moves, resumes, archives and creates nothing
   display-name [NAME]      Show, or set, the one name every list shows for this line of work
                            (never a provider or model; the slug and the BB thread keep theirs)
   session reset            Forget a headless target's saved session, so its next turn starts
@@ -238,6 +240,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return accountsCommand(e, rest, accountExec)
 	case "routes":
 		return routesCommand(e, rest)
+	case "successor":
+		return successorCommand(e, rest)
 	case "transfer":
 		if len(rest) > 0 && rest[0] == "reconcile" {
 			return transferReconcileCommand(e, rest, doctorExec, doctorExecLimit(inventoryListLimit))
