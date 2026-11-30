@@ -81,8 +81,18 @@ A lane reports with a path and a few lines: the pull request or file, the commit
 When a person approves something, copy their exact words into the ledger with where they said it (the conversation and message, or the pull request comment). A pull request comment counts only when an agent cannot post from the same account; see [taking the approval](decision-prs.md#taking-the-approval). Then:
 
 - A request is not an approval. "Could you look at merging this?" asks for a look.
-- Nothing transfers by implication. Approval to merge one pull request does not approve the next, approval given to one lane does not pass to another, and an approval does not survive a change of coordinator unless the ledger records it.
+- Nothing transfers by implication. Approval to merge one pull request does not approve the next, approval given to one lane does not pass to another, and an approval does not survive a change of coordinator unless the ledger or the durable record records it.
 - A lane acts on an approval only when the coordinator hands it the recorded words and their source.
+
+## Keep standing decisions in the durable record
+
+A ledger in one conversation's storage is a working record. A new coordinator gets it only when pointed at it, and another provider or a session without access to that storage does not get it at all. Provider memory exists for some agents and not others. The durable record is what every later session gets without being pointed at it. When a person makes a decision that matters beyond the current conversation, such as a scope, a priority, a boundary or an answer to a design question:
+
+- **Record it in the same turn, in the project's durable record**: the file or document the person or the project's instructions name for this, for example `notes/decisions.md` in a private folder the person owns. Record the person's words verbatim, the date, where they said it and what the decision covers. Then say in the conversation that it is recorded and where.
+- **If no durable record is named, tell the person** and keep the decision in the ledger until they name one. Do not choose a place they did not configure.
+- **Before handing coordination to another conversation**, check that every standing decision in the ledger is also in the durable record. The incoming coordinator reads the durable record first.
+
+A wake is not a decision, and neither is the task text it carries. An approval of one pull request or one action is not a standing decision; it stays in the ledger. Recording a decision grants nothing. An approval still follows [record approvals verbatim](#record-approvals-verbatim-with-their-source), and a hold still needs a person. Standing wake policy version 9 carries this rule as one short line. A loop following policy updates receives it at its next permitted wake, and a new setup writes it. looptender does not read, write or check the durable record.
 
 ## Choose each lane's model and effort when starting it
 
@@ -251,3 +261,33 @@ loop's own (owner) thread before you hold the loop:
 the declaration is what lets the BB plugin offer **Continue <loop> here** on
 the new thread. It moves, resumes and archives nothing
 ([details](operations.md#declaring-where-the-work-went-unreleased)).
+
+To reach another project's coordinator, resolve the current one first:
+`looptender registry current --project <project dir>` (or `--loop <name>`,
+`--json`). It follows succession and successor declarations to the end of the
+chain and names the current loop and its thread. When the outcome is not
+`current` (ambiguous, pending, broken, a cycle, or archived), it says so and
+does not guess; ask the person. Do not reuse a thread id from an old log. A
+retired coordinator's thread may still accept a message without acting on it,
+and looptender never replies or forwards from it
+([details](operations.md#which-loop-carries-the-work-now-unreleased)).
+
+**Retired coordinators and the Looptender section.** After a handoff, the
+retired coordinator's BB thread is archived, by a person or by the incoming
+coordinator as a convention it follows itself: `bb thread archive <old thread
+id>`, for example `bb thread archive thr_retired_example`. Check before
+archiving. Archiving also archives the thread's children, hidden forks and
+lifecycle dependents. An environment is retired once no live thread uses it;
+a managed worktree is then removed from disk once its provider's grace window
+passes, and uncommitted changes in it cannot be recovered. A project checkout
+is never removed. Make sure every lane's work is committed or pushed first. Live
+supervised coordinators sit in a BB thread section named "Looptender", and
+their lanes nest under them in the sidebar. The BB plugin already puts a
+thread set up through it into that section, by default. For a thread set up
+another way, create the section once with
+`bb thread section create Looptender`, and move a coordinator into it with
+`bb thread update thr_coordinator_example --section <section id>`, taking
+the id from `bb thread section list`. looptender itself does none of this for
+the conversation it leaves: it never modifies, messages, archives or moves
+that thread. Archiving stays a person's action, or a coordinator's by
+convention.

@@ -53,6 +53,8 @@ type initOptions struct {
 	stall, wake, backoff, interval               time.Duration
 	nudges, reprompts, probeCap                  int
 	nonInteractive, dryRun, withGoal, allowShare bool
+	noIdleSpacing                                bool            // --no-idle-spacing: leave progress.idle_spacing out
+	idleSpacing                                  initIdleSpacing // what the plan did about it
 
 	// progress.repositories: --repository as given, and the list chosen by
 	// chooseInitRepositories (init_repositories.go).
@@ -126,6 +128,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.IntVar(&o.probeCap, "probe-daily-cap", 2, "scheduled probes per fallback per UTC day; exact/manual probes are additional")
 	fs.BoolVar(&o.nonInteractive, "non-interactive", false, "require missing inputs as flags; do not prompt")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "preview the resolved setup without writing files")
+	fs.BoolVar(&o.noIdleSpacing, "no-idle-spacing", false, "leave progress.idle_spacing out of the new configuration: an idle session is then woken at every eligible check (setup otherwise writes first 10m, max 50m)")
 	fs.BoolVar(&o.allowShare, "allow-second-loop", false, "set up this loop even though another enabled loop supervises the same session")
 	fs.BoolVar(&asJSON, "json", false, "print a versioned setup result; requires --non-interactive")
 	if err := fs.Parse(args); err != nil {
@@ -237,6 +240,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	}
 	printInitAccount(e.stdout, cfg.Loop.Agent)
 	fmt.Fprintf(e.stdout, "Limits: stall nudge spacing >= %s; stall %s; %d nudges; %d error re-prompts with %s backoff; check every %s\n", o.wake, o.stall, o.nudges, o.reprompts, o.backoff, o.interval)
+	fmt.Fprintln(e.stdout, o.idleSpacing.Text)
 	if o.noProgressTimeout > 0 {
 		fmt.Fprintf(e.stdout, "No-progress timeout: %s without verified Git changes (includes downtime; resume does not reset)\n", o.noProgressTimeout)
 	}
@@ -761,8 +765,13 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	}
 	// Keep the output small and explicit, especially failover_on: [] (the
 	// config struct's omitempty would otherwise restore the default on reload).
+	// New setups space idle wakes that change nothing, unless declined. An
+	// existing configuration is never touched, and one without the key
+	// behaves as before.
+	var spacing *config.IdleSpacing
+	spacing, o.idleSpacing = setupIdleSpacing(o.noIdleSpacing, false)
 	loop := map[string]any{"name": o.name, "state_dir": filepath.Join(o.directory, "state"), "adapter": primary.Adapter, "provider": primary.Provider, "group": primary.Group, "prompt_file": "prompt.md",
-		"progress": config.Progress{Repositories: repositoryPaths(o.repositories), StallAfter: config.Duration{Duration: o.stall}, MinWakeInterval: config.Duration{Duration: o.wake}, MaxNudges: o.nudges},
+		"progress": config.Progress{Repositories: repositoryPaths(o.repositories), StallAfter: config.Duration{Duration: o.stall}, MinWakeInterval: config.Duration{Duration: o.wake}, MaxNudges: o.nudges, IdleSpacing: spacing},
 		"errors":   map[string]any{"max_reprompts": o.reprompts, "backoff": o.backoff.String(), "failover_on": []string{}}, "daemon": config.Daemon{Interval: config.Duration{Duration: o.interval}}}
 	if primary.Account != "" {
 		loop["account"] = primary.Account
@@ -811,6 +820,9 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	b, err := yaml.Marshal(map[string]any{"version": 1, "loop": loop})
 	if err != nil {
 		return fail(err)
+	}
+	if spacing != nil {
+		b = append([]byte(setupIdleSpacingComment), b...)
 	}
 	cfg, err := config.Parse(b)
 	if err != nil {
