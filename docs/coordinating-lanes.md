@@ -81,18 +81,18 @@ A lane reports with a path and a few lines: the pull request or file, the commit
 When a person approves something, copy their exact words into the ledger with where they said it (the conversation and message, or the pull request comment). Then:
 
 - A request is not an approval. "Could you look at merging this?" asks for a look.
-- Nothing transfers by implication. Approval to merge one pull request does not approve the next, approval given to one lane does not pass to another, and an approval does not survive a change of coordinator unless the ledger records it.
+- Nothing transfers by implication. Approval to merge one pull request does not approve the next, approval given to one lane does not pass to another, and an approval does not survive a change of coordinator unless the ledger or the durable record records it.
 - A lane acts on an approval only when the coordinator hands it the recorded words and their source.
 
 ## Keep standing decisions in the durable record
 
-A ledger in one conversation's storage is a working record. It does not reach the next session, a new coordinator or another provider. Provider memory exists for some agents and not others. When a person makes a decision that matters beyond the current conversation, such as a scope, a priority, a boundary or an answer to a design question:
+A ledger in one conversation's storage is a working record. A new coordinator gets it only when pointed at it, and another provider or a session without access to that storage does not get it at all. Provider memory exists for some agents and not others. The durable record is what every later session gets without being pointed at it. When a person makes a decision that matters beyond the current conversation, such as a scope, a priority, a boundary or an answer to a design question:
 
 - **Record it in the same turn, in the project's durable record**: the file or document the person or the project's instructions name for this, for example `notes/decisions.md` in a private folder the person owns. Record the person's words verbatim, the date, where they said it and what the decision covers. Then say in the conversation that it is recorded and where.
 - **If no durable record is named, tell the person** and keep the decision in the ledger until they name one. Do not choose a place they did not configure.
 - **Before handing coordination to another conversation**, check that every standing decision in the ledger is also in the durable record. The incoming coordinator reads the durable record first.
 
-Recording a decision grants nothing. An approval still follows [record approvals verbatim](#record-approvals-verbatim-with-their-source), and a hold still needs a person. Standing wake policy version 9 carries this rule as one short line. A loop following policy updates receives it at its next permitted wake, and a new setup writes it. looptender does not read, write or check the durable record.
+A wake is not a decision, and neither is the task text it carries. An approval of one pull request or one action is not a standing decision; it stays in the ledger. Recording a decision grants nothing. An approval still follows [record approvals verbatim](#record-approvals-verbatim-with-their-source), and a hold still needs a person. Standing wake policy version 9 carries this rule as one short line. A loop following policy updates receives it at its next permitted wake, and a new setup writes it. looptender does not read, write or check the durable record.
 
 ## Choose each lane's model and effort when starting it
 

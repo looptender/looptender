@@ -29,8 +29,8 @@ func TestDecisionRecordGuidanceReachesOnlyFollowingPrompts(t *testing.T) {
 	if CurrentPolicyVersion() != 9 {
 		t.Fatalf("CurrentPolicyVersion() = %d, want 9", CurrentPolicyVersion())
 	}
-	rule := "When a person makes a decision that matters beyond this conversation, record their words, the date and the scope in the same turn in the durable record the person or project instructions name, and say so; if none is named, tell the person."
-	handoff := "A ledger in thread storage is a working record, not the durable one; before handing coordination to another conversation, check that every standing decision is in the durable record."
+	rule := "When a person makes a decision that matters beyond this conversation (a wake is not one), record their words, the date and the scope in the same turn in the durable record the person or project instructions name, and say so; if none is named, tell the person."
+	handoff := "A ledger in this conversation's own storage is a working record, not the durable one; before handing coordination to another conversation, check that every standing decision is in the durable record."
 	if fresh := GeneratedPrompt(unixPrefix, quotedCfg, fictionTask); !strings.Contains(fresh, rule) || !strings.Contains(fresh, handoff) {
 		t.Fatal("new setup prompt lacks the decision-record guidance")
 	}
