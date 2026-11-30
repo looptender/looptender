@@ -58,18 +58,19 @@ test("an earlier loop still supervising: the preview offers no Create and says w
   assert.deepEqual(w.commands.filter(c => c.configPath === PRED), []);
 });
 
-test("a hold the guard refuses: no Create, the guard's refusal, and the one thing that makes the click available", async () => {
+test("a hold the guard refuses: no Create, and the guard's own reason and remedy", async () => {
   for (const [hold, want] of [
-    ["paused", /Create becomes available when Example Coordinator holds itself with its own await-user, which only its coordinator can set: a person resumes it, and its coordinator then runs looptender successor --thread thr_example and looptender await-user from its own thread; or a person continues it from an ordinary terminal outside BB with looptender init --succeeds and --accept-predecessor-hold\.$/],
-    ["awaiting_person", /holds itself with its own await-user/],
-    ["pending_transfer", /once the transfer of Example Coordinator is settled/],
-    ["restricted", /Create becomes available once that is resolved on Example Coordinator; or a person continues it from an ordinary terminal/],
+    ["paused", /it is paused, which only a person's resume clears\. .*A coordinator that hands its work on holds its own loop with await-user from its own thread, not with pause/],
+    ["awaiting_person", /holds its own loop with await-user from its own thread/],
+    ["pending_transfer", /Settle the transfer of loop example-coordinator first\./],
+    ["restricted", /Resolve it on loop example-coordinator/],
   ] as const) {
     const w = world("paused", { guardHold: hold });
     const p = await w.preview();
     assert.equal(p.ok, false, hold); assert.equal(p.ticket, undefined, hold);
     assert.equal((p.refused as { code: string } | undefined)?.code, "predecessor_held", hold);
     assert.match(p.message, want, hold);
+    assert.match(p.message, /--accept-predecessor-hold; it is not offered here\.$/, hold);
   }
 });
 
@@ -93,6 +94,7 @@ test("created, then the start fails: the result says so and what is left", async
   const p = await w.preview();
   const created = await w.create(p.ticket);
   assert.deepEqual(created.continued, { loop: "example-coordinator", started: false });
+  assert.equal(created.ok, true, "the setup was created");
   assert.match(created.message, /^This loop was created but not started: .* Start it here once that is resolved\. Example Coordinator is left as it is/);
 });
 

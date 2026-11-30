@@ -154,7 +154,8 @@ export function createSetupController(d: SetupDependencies) {
     }
     const started = await handle({ action: "start", threadId: record.threadId });
     const archived = `${name} is left as it is and is archived after this loop's first completed check.`;
-    return { ...started, ...extra, continued: { loop: meta.loop, started: started.started === true }, message: started.started === true ? `${started.message} ${archived}` : `This loop was created but not started: ${started.message} Start it here once that is resolved. ${archived}` };
+    // Created either way: a start that is blocked leaves a saved setup, said as such.
+    return { ...started, ok: started.started === true || !!started.record, ...extra, continued: { loop: meta.loop, started: started.started === true }, message: started.started === true ? `${started.message} ${archived}` : `This loop was created but not started: ${started.message} Start it here once that is resolved. ${archived}` };
   };
   const handle = async (raw: z.infer<typeof setupInput>, bounds?: Bounds): Promise<SetupResult> => {
     // Direct callers get the same recoverable task error as the RPC schema.
@@ -273,13 +274,9 @@ export function createSetupController(d: SetupDependencies) {
       }
       if ("failed" in previewed) return { ok: false, message: failureMessage(previewed.failed, false, input.name) };
       if ("noRoutes" in previewed) return { ok: false, message: "None of your standard route list's routes applies to this thread, so this setup cannot follow it. Clear the choice to set it up without other routes." };
-      if ("refused" in previewed) {
-        // The succession guard's structured refusal, from init's own dry run:
-        // add the one thing that makes the click available.
-        const why = previewed.refused as { code: string; successionHold?: string };
-        const hint = succeedsMeta && why.code === "predecessor_held" ? ` ${refusedHint(why.successionHold, succeedsMeta.displayName ?? succeedsMeta.loop, input.threadId)}` : "";
-        return { ok: false, refused: previewed.refused, message: refusalMessage(previewed.refused, "init") + hint };
-      }
+      // The succession guard's structured refusal, from init's own dry run,
+      // in its own words: why, and the step that makes continuing possible.
+      if ("refused" in previewed) return { ok: false, refused: previewed.refused, message: refusalMessage(previewed.refused, "init") };
       offer ??= previewed.plan.takeoverOffer;
       const plan: SetupPlan = { ...previewed.plan, ...(offer ? { takeoverOffer: offer } : {}), ...(succeedsMeta ? { succeeds: succeedsMeta } : {}) };
       if (typeof choice === "object" && (plan.takeover?.provider !== choice.provider || plan.takeover?.model !== choice.model)) throw new SetupPolicyError("Setup did not report the takeover that was asked for. Nothing was created.");
@@ -449,26 +446,6 @@ function continuingSentence(meta: { loop: string; displayName?: string; held?: b
 /** The one thing that makes Create available while the earlier loop still supervises. */
 function supervisingHint(name: string, thread: string): string {
   return `To continue here, ${name}'s coordinator holds itself from its own thread: looptender successor --thread ${thread}, then looptender await-user.`;
-}
-
-/**
- * The one thing that makes Create available after the succession guard
- * refused, by the guard's own code. Holds the earlier loop's thread could
- * not clear itself are made clear by that coordinator holding itself
- * instead; holds for a refused or restricted turn, an error or a limit are
- * resolved on the earlier loop. Either way a person may continue from an
- * ordinary terminal with the override, which the plugin never offers.
- */
-function refusedHint(hold: string | undefined, name: string, thread: string): string {
-  const terminal = "or a person continues it from an ordinary terminal outside BB with looptender init --succeeds and --accept-predecessor-hold";
-  switch (hold) {
-    case "paused": case "stopped": case "completed": case "waiting": case "awaiting_person": case "hold_origin_unknown":
-      return `Create becomes available when ${name} holds itself with its own await-user, which only its coordinator can set: a person resumes it, and its coordinator then runs looptender successor --thread ${thread} and looptender await-user from its own thread; ${terminal}.`;
-    case "pending_transfer":
-      return `Create becomes available once the transfer of ${name} is settled; ${terminal}.`;
-    default:
-      return `Create becomes available once that is resolved on ${name}; ${terminal}.`;
-  }
 }
 
 /**

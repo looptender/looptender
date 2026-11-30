@@ -106,7 +106,7 @@ In every other state the preview offers no Create and says in plain words why, a
 - **A refused or restricted turn, an error or a limit:** it is resolved on the earlier loop.
 - **In any case**, a person may continue it from an ordinary terminal outside BB with `init --succeeds` and `--accept-predecessor-hold`; the plugin never offers that.
 
-The guard's refusal comes from its structured report, never from the plugin's own reading. At Create the earlier loop is checked again: if it is supervising again, or no longer listed, the new loop is created but not started, and the result says what to do.
+The guard's refusal comes from its structured report, in its own words, never from the plugin's own reading. Create runs only as the marked `setup` create from the app's form (see the app form's marker above); the start it adds runs inside that same call, and the succession is recorded as asked through the plugin's form. At Create the earlier loop is checked again: if it is supervising again, or no longer listed, the new loop is created but not started, and the result says what to do.
 
 This works across BB projects and providers on the same host: the new loop is set up on the new thread in its own project, so no transfer between environments is involved. Continuing is not offered on a child lane. Limits, check spacing, the goal and the task are the new setup's own, not carried from the earlier loop.
 
