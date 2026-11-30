@@ -476,6 +476,9 @@ test("continuationCandidates and threadTitle are surfaced on inspect; succeeds i
     candidateQueries.push(configPath);
     return candidates;
   };
+  // A paused earlier loop with nothing held for a person: continuable.
+  f.d.predecessorStatus = async () => ({ controlState: "paused", control: { enabled: true, paused: true }, state: {} });
+  const form = { form: "continue" as const };
   let seenSucceeds: string | undefined;
   const baseInit = f.d.init;
   f.d.init = async (bin, target, name, task, dry, goal, bounds, follow, choice, succeeds) => {
@@ -489,11 +492,11 @@ test("continuationCandidates and threadTitle are surfaced on inspect; succeeds i
   assert.deepEqual(inspected.continuationCandidates, candidates);
 
   // Arbitrary browser-supplied configPath not in continuationCandidates is refused.
-  const bad = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: "/private/unknown/looptender.yaml" });
+  const bad = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: "/private/unknown/looptender.yaml", appForm: form });
   assert.equal(bad.ok, false);
   assert.match(bad.message, /not registered or configured/);
 
-  const p = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: candidates[0]!.configPath });
+  const p = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: candidates[0]!.configPath, appForm: form });
   assert.equal(p.ok, true, p.message);
   assert.equal(seenSucceeds, candidates[0]!.configPath);
   assert.deepEqual(p.plan?.succeeds, { configPath: candidates[0]!.configPath, loop: "example-prev", displayName: "Example Work" });
@@ -503,8 +506,8 @@ test("continuationCandidates and threadTitle are surfaced on inspect; succeeds i
   const mismatched = await f.controller.call({ action: "create", threadId: "thr_example", ticket: p.ticket, task: "Fictional private task" });
   assert.equal(mismatched.ok, false);
 
-  const p2 = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: candidates[0]!.configPath });
-  const created = await f.controller.call({ action: "create", threadId: "thr_example", ticket: p2.ticket, task: "Fictional private task", succeeds: candidates[0]!.configPath });
+  const p2 = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: candidates[0]!.configPath, appForm: form });
+  const created = await f.controller.call({ action: "create", threadId: "thr_example", ticket: p2.ticket, task: "Fictional private task", succeeds: candidates[0]!.configPath, appForm: { ...form, ticket: p2.ticket! } });
   assert.equal(created.ok, true, created.message);
   assert.deepEqual(created.warnings, ["init: warning: example non-fatal notice"]);
 });

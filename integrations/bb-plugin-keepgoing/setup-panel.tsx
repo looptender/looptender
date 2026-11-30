@@ -158,6 +158,8 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
               withGoal,
               ...(succeeds ? { succeeds } : {}),
               ...(result?.ticket ? { ticket: result.ticket } : {}),
+              // The app form's cooperative marker (app-form.ts): not proof of a person.
+              ...(succeeds ? { appForm: { form: "continue", ...(action === "create" && result?.ticket ? { ticket: result.ticket } : {}) } } : {}),
               ...(follow ? { followStandard: true } : { takeover: effectiveTakeover }),
             }
           : {}),

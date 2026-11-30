@@ -1,3 +1,4 @@
+import { fromAppForm, moveByPerson, VIA_APP_FORM } from "./app-form.ts";
 import { publicationMessage, type Publication } from "./registry-contract.ts";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -13,7 +14,7 @@ export interface TransferDependencies {
   saveIntents(intents: MoveIntent[]): Promise<void>;
   guard(destination: string, record: SetupRecord): Promise<void>;
   command(bin: string, record: SetupRecord, operation: "status"): Promise<{ code: number; data: unknown }>;
-  transfer(intent: MoveIntent, operation: "preview" | "apply" | "recover", recoveryId?: string): Promise<{ code: number; data: unknown; registration?: Publication }>;
+  transfer(intent: MoveIntent, operation: "preview" | "apply" | "recover", recoveryId?: string, via?: typeof VIA_APP_FORM): Promise<{ code: number; data: unknown; registration?: Publication }>;
   changed(): void;
 }
 const identity = z.object({ thread: z.string(), project: z.string(), environment: z.string(), host: z.string(), provider: z.string() });
@@ -99,6 +100,8 @@ export function createTransferController(d: TransferDependencies) {
       if (pending.bin !== await d.binary()) throw new PolicyError("The looptender binary setting changed. Restore it before recovering this saved request.");
       const result = await inspect(pending);
       if (input.action !== "recover" || result.moved || !result.canRecover) return result;
+      // Recovery completes a move: the same marker rule as apply (app-form.ts).
+      if (!fromAppForm(input.appForm, "recover")) return { ok: false, message: moveByPerson(pending.record.configPath, pending.record.threadId, pending.destination.threadId, true) };
       await validateTargets(pending);
       const status = await d.command(pending.bin, { ...pending.record, ...pending.destination }, "status");
       const s = statusSchema.safeParse(status.data);
@@ -107,10 +110,10 @@ export function createTransferController(d: TransferDependencies) {
       let publication: Publication | undefined;
       if (p) {
         if (p.from !== pending.record.threadId || p.to !== pending.destination.threadId) throw new PolicyError("Pending move identity changed; inspect the host.");
-        publication = (await d.transfer(pending, "recover", p.id)).registration;
+        publication = (await d.transfer(pending, "recover", p.id, VIA_APP_FORM)).registration;
       } else {
         await preview(pending);
-        publication = (await d.transfer(pending, "apply")).registration;
+        publication = (await d.transfer(pending, "apply", undefined, VIA_APP_FORM)).registration;
       }
       const completed = await inspect(pending, publication);
       return completed.moved ? { ...completed, message: completed.message + publicationMessage(publication) } : completed;
@@ -127,6 +130,10 @@ export function createTransferController(d: TransferDependencies) {
       tickets.set(ticket, { intent, preview: p, expires: Date.now() + 300_000 });
       return { ok: true, ticket, summary: summary(intent, p), message: "Moving transfers loop ownership and adds an awaiting-user hold. Model and account identity are unverified. No thread or timer is created or stopped." };
     }
+    // A move asserts the destination's consent to take ownership, which the
+    // plugin cannot verify: without the app form's cooperative marker for
+    // this ticket, nothing is asserted and the ticket stays usable.
+    if (!fromAppForm(input.appForm, "move", input.ticket ?? "")) return { ok: false, message: moveByPerson(record.configPath, record.threadId, intent.destination.threadId, false) };
     const ticket = tickets.get(input.ticket ?? "");
     tickets.delete(input.ticket ?? "");
     if (!ticket || ticket.expires < Date.now() || !equal(ticket.intent, intent)) throw new PolicyError("The preview expired or the setup changed. Preview again.");
@@ -135,7 +142,7 @@ export function createTransferController(d: TransferDependencies) {
     // Persist first. Reload/lost responses must leave a visible recovery path.
     await d.saveIntents([...intents, intent]);
     d.changed();
-    const applied = await d.transfer(intent, "apply");
+    const applied = await d.transfer(intent, "apply", undefined, VIA_APP_FORM);
     const completed = await inspect(intent, applied.registration);
     return completed.moved ? { ...completed, message: completed.message + publicationMessage(applied.registration) } : completed;
   };

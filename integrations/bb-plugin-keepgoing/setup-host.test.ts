@@ -414,7 +414,7 @@ test("an existing directory is 'exists'; 'files may already exist' is a possible
   assert.equal(firstErrorLine(`warning: x\ninit: cannot read ${home}/private/task.md`), "init: cannot read ~/private/task.md");
 });
 
-test("setupOnHost passes --succeeds without BB_THREAD_ID and surfaces init warnings", async () => {
+test("setupOnHost passes --succeeds without BB_THREAD_ID, records it as asked through the plugin, and surfaces init warnings", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "keepgoing-succeeds-host-")));
   try {
     const target = { threadId: "thr_next_example", environmentId: "env_example", projectId: "proj_example", hostId: "host_example", project: root, provider: "codex" };
@@ -431,6 +431,10 @@ test("setupOnHost passes --succeeds without BB_THREAD_ID and surfaces init warni
     assert.equal(seenThreads[0], "");
     const idx = seenArgs.indexOf("--succeeds");
     assert.ok(idx > 0 && seenArgs[idx + 1] === oldConfig);
+    // Recorded as asked through the plugin, never as a person's.
+    assert.equal(seenArgs[seenArgs.indexOf("--succeeds-via") + 1], "bb-plugin");
+    await setupOnHost({ bin: "keepgoing", target, name: "example-old-2", task: "Continue example", dryRun: false, succeeds: oldConfig, succeedsVia: "bb-plugin-form" }, undefined, run);
+    assert.equal(seenArgs[seenArgs.indexOf("--succeeds-via") + 1], "bb-plugin-form");
     assert.ok("plan" in r);
     assert.deepEqual(r.warnings, ["init: warning: the succession was not recorded: fictional reason"]);
   } finally { await rm(root, { recursive: true, force: true }); }

@@ -1,4 +1,5 @@
 import { taskTextProblem } from "./task-text.ts";
+import { continueByPerson, fromAppForm, predecessorHold, predecessorHeldMessage, VIA_APP_FORM } from "./app-form.ts";
 import { publicationMessage, type Publication } from "./registry-contract.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -14,7 +15,7 @@ export interface SetupDependencies {
   records(): Promise<SetupRecord[]>;
   save(records: SetupRecord[]): Promise<void>;
   guard(threadId: string): Promise<void>;
-  init(bin: string, target: SetupTarget, name: string, task: string, dryRun: boolean, withGoal: boolean, bounds?: Bounds, followStandard?: boolean, takeover?: TakeoverChoice, succeeds?: string): Promise<{ plan: SetupPlan; registration?: Publication; warnings?: string[] } | { refused: Refusal } | { noRoutes: true } | { failed: SetupFailure }>;
+  init(bin: string, target: SetupTarget, name: string, task: string, dryRun: boolean, withGoal: boolean, bounds?: Bounds, followStandard?: boolean, takeover?: TakeoverChoice, succeeds?: string, succeedsVia?: typeof VIA_APP_FORM): Promise<{ plan: SetupPlan; registration?: Publication; warnings?: string[] } | { refused: Refusal } | { noRoutes: true } | { failed: SetupFailure }>;
   // Whether the host's looptender has a standard route list with routes.
   standardRoutes(bin: string, target: SetupTarget): Promise<boolean>;
   command(bin: string, record: SetupRecord, operation: "status" | "doctor" | "start", json?: true): Promise<{ code: number; data: unknown; registration?: Publication; method?: "service" | "background" }>;
@@ -25,6 +26,9 @@ export interface SetupDependencies {
   threadTitle?(threadId: string): Promise<string | undefined>;
   // Thread provider/model metadata from BB (never transcript content).
   threadMeta?(threadId: string): Promise<ThreadSetupMeta | undefined>;
+  // The earlier loop's `status --json`, read before continuing it; anything
+  // unreadable is undefined. Absent: no loop can be continued.
+  predecessorStatus?(bin: string, target: SetupTarget, configPath: string): Promise<unknown>;
   // Existing loops on this host that a new setup can continue (--succeeds).
   // When `configPath` is set, validate only that loop rather than scanning all.
   continuationCandidates?(bin: string, target: SetupTarget, configPath?: string): Promise<ContinuationCandidate[]>;
@@ -65,6 +69,15 @@ export function createSetupController(d: SetupDependencies) {
   const sameTarget = async (r: SetupRecord) => {
     const now = await d.target(r.threadId);
     if (!equal(now, targetOf(r))) throw new SetupPolicyError("The thread's environment or provider changed. Setup does not transfer an existing loop.");
+  };
+  // Whether the earlier loop must not be continued here, whatever marker the
+  // call carries: held for a refused or restricted turn, an unexplained
+  // error or outcome, at a limit, or awaiting a person (app-form.ts).
+  const predecessorRefusal = async (bin: string, target: SetupTarget, configPath: string, loop: string): Promise<string | null> => {
+    let status: unknown;
+    try { status = await d.predecessorStatus?.(bin, target, configPath); } catch { status = undefined; }
+    const hold = predecessorHold(status);
+    return hold ? predecessorHeldMessage(loop, hold) : null;
   };
   const inspect = async (bin: string, saved: SetupRecord): Promise<SetupResult> => {
     let r = saved;
@@ -138,6 +151,10 @@ export function createSetupController(d: SetupDependencies) {
       return { ...result, canStart: false, ok: confirmed, started: confirmed, message: confirmed ? startedText + publicationMessage(start.registration) + (publicationSaved ? "" : " The plugin could not record this publication result; inspect references separately before retrying anything.") : "Start could not be confirmed. Check loop status before retrying; no holds were cleared." };
     }
     if (existing) throw new SetupPolicyError("This thread already has a saved setup. Use its diagnostics and controls.");
+    // Continuing an earlier loop is a person's action; the plugin cannot tell
+    // who called it, so it takes the app form's cooperative marker, bound to
+    // the preview ticket on create (app-form.ts). Not proof of a person.
+    if (input.succeeds && !fromAppForm(input.appForm, "continue", input.action === "create" ? input.ticket ?? "" : undefined)) return { ok: false, message: continueByPerson(input.succeeds) };
     await d.guard(input.threadId);
     const target = await d.target(input.threadId);
     const builtIn = input.mode === "conversation";
@@ -159,6 +176,8 @@ export function createSetupController(d: SetupDependencies) {
         const match = candidates.find(c => c.configPath === input.succeeds);
         if (!match) throw new SetupPolicyError("The selected loop to continue is not registered or configured on this host.");
         succeedsMeta = { configPath: match.configPath, loop: match.loop, ...(match.displayName ? { displayName: match.displayName } : {}) };
+        const held = await predecessorRefusal(bin, target, match.configPath, match.loop);
+        if (held) return { ok: false, message: held };
       }
       // When takeover is off, pass "none" directly so preview skips
       // --detect-takeover; only detect when takeover is requested ("on") and
@@ -168,27 +187,27 @@ export function createSetupController(d: SetupDependencies) {
       let previewed: Awaited<ReturnType<SetupDependencies["init"]>>;
       const offerKey = `${bin}\0${target.threadId}\0${target.provider}`;
       if (followStandard) {
-        previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, undefined, input.succeeds);
+        previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, undefined, input.succeeds, input.succeeds ? VIA_APP_FORM : undefined);
       } else if (takeover === "off") {
         choice = "none";
-        previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, choice, input.succeeds);
+        previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, choice, input.succeeds, input.succeeds ? VIA_APP_FORM : undefined);
       } else {
         const cached = offers.get(offerKey);
         if (cached) {
           offer = cached;
           choice = { provider: cached.provider, model: cached.model };
-          previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, choice, input.succeeds);
+          previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, choice, input.succeeds, input.succeeds ? VIA_APP_FORM : undefined);
           if ("failed" in previewed || "noRoutes" in previewed || "refused" in previewed || previewed.plan.takeover?.provider !== choice.provider || previewed.plan.takeover?.model !== choice.model) {
             offers.delete(offerKey);
           }
         } else {
-          previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, "detect", input.succeeds);
+          previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, "detect", input.succeeds, input.succeeds ? VIA_APP_FORM : undefined);
           if (!("failed" in previewed || "noRoutes" in previewed || "refused" in previewed)) {
             offer = previewed.plan.takeoverOffer;
             if (offer) {
               offers.set(offerKey, offer);
               choice = { provider: offer.provider, model: offer.model };
-              previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, choice, input.succeeds);
+              previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, choice, input.succeeds, input.succeeds ? VIA_APP_FORM : undefined);
               if (!("failed" in previewed) && ("noRoutes" in previewed || "refused" in previewed)) {
                 offers.delete(offerKey);
                 throw new SetupPolicyError("The resolved setup changed. Preview again before creating it.");
@@ -220,7 +239,12 @@ export function createSetupController(d: SetupDependencies) {
     previews.delete(input.ticket ?? ""); // one attempt, including failure; never replay a creation
     if (!preview || preview.expires < Date.now() || preview.bin !== bin || preview.withGoal !== withGoal || preview.followStandard !== followStandard || preview.takeover !== takeover || preview.succeeds !== input.succeeds || !equal(preview.bounds, bounds) || preview.taskHash !== digest(task) || !equal(preview.target, target)) throw new SetupPolicyError("The preview expired or its task, goal choice, route choice, target, or binary changed. Preview again.");
     if (records.length >= MAX_SETUPS) throw new SetupPolicyError(`The plugin already has ${MAX_SETUPS} saved setups; manage existing loops before adding another.`);
-    const fresh = await d.init(bin, target, preview.name, task, true, withGoal, bounds, followStandard, preview.choice, preview.succeeds);
+    if (preview.succeeds) {
+      // Read again just before creating: the earlier loop may have been held since the preview.
+      const held = await predecessorRefusal(bin, target, preview.succeeds, preview.succeedsMeta?.loop ?? "");
+      if (held) return { ok: false, message: held };
+    }
+    const fresh = await d.init(bin, target, preview.name, task, true, withGoal, bounds, followStandard, preview.choice, preview.succeeds, preview.succeeds ? VIA_APP_FORM : undefined);
     if ("failed" in fresh) return { ok: false, message: failureMessage(fresh.failed, false, preview.name) };
     if ("noRoutes" in fresh) throw new SetupPolicyError("The resolved setup changed. Preview again before creating it.");
     if ("refused" in fresh) return { ok: false, refused: fresh.refused, message: refusalMessage(fresh.refused, "init") };
@@ -228,7 +252,7 @@ export function createSetupController(d: SetupDependencies) {
     void _o; void _s1;
     const same = (p: SetupPlan) => { const { takeoverOffer: _x, succeeds: _s2, ...rest } = p; void _x; void _s2; return equal(rest, previewedPlan); };
     if (!same(fresh.plan)) throw new SetupPolicyError("The resolved setup changed. Preview again before creating it.");
-    const created = await d.init(bin, target, preview.name, task, false, withGoal, bounds, followStandard, preview.choice, preview.succeeds);
+    const created = await d.init(bin, target, preview.name, task, false, withGoal, bounds, followStandard, preview.choice, preview.succeeds, preview.succeeds ? VIA_APP_FORM : undefined);
     if ("failed" in created) return { ok: false, message: failureMessage(created.failed, true, preview.name) };
     if ("noRoutes" in created) throw new SetupPolicyError("Setup result changed. A disabled configuration may exist; inspect the destination before retrying.");
     // Refused at creation, after a preview that passed: keepgoing checks

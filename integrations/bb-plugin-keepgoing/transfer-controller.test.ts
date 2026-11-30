@@ -35,7 +35,8 @@ function fixture() {
     },
   };
   const controller = createTransferController(d);
-  const call = (action: "list" | "preview" | "apply" | "inspect" | "recover", ticket?: string) => controller.call({ action, threadId: destination.threadId, recordId: record.id, ticket });
+  // As the app's form calls it: apply and recover carry its cooperative marker.
+  const call = (action: "list" | "preview" | "apply" | "inspect" | "recover", ticket?: string) => controller.call({ action, threadId: destination.threadId, recordId: record.id, ticket, ...(action === "apply" && ticket ? { appForm: { form: "move" as const, ticket } } : action === "recover" ? { appForm: { form: "recover" as const } } : {}) });
   return { d, controller, call, calls, preview, finish, records: () => records, intents: () => intents, setPending: () => { pending = { version: 1, id: "move_" + "a".repeat(32), from: source.threadId, to: destination.threadId }; held = true; } };
 }
 
@@ -106,7 +107,7 @@ test("pending CLI move recovers explicitly by observed ID; no CLI record retries
     f.d.transfer = run;
     const reloaded = createTransferController(f.d);
     const list = await reloaded.call({ action: "list", threadId: destination.threadId }); assert.equal(list.choices?.[0].pending, true);
-    const result = await reloaded.call({ action: "recover", threadId: destination.threadId, recordId: record.id });
+    const result = await reloaded.call({ action: "recover", threadId: destination.threadId, recordId: record.id, appForm: { form: "recover" } });
     assert.equal(result.moved, true, result.message); assert.equal(f.calls.filter(c => c === "recover").length, pending ? 1 : 0);
     assert.equal(f.calls.filter(c => c === "apply").length, pending ? 1 : 2);
   }
@@ -116,7 +117,7 @@ test("unsupported post-state cannot change registration; another destination can
   const f = fixture(); const p = await f.call("preview");
   f.d.command = async () => ({ code: 0, data: { control: { pendingTransfer: { id: "PRIVATE-UNKNOWN" } } } });
   const r = await f.call("apply", p.ticket); assert.equal(r.ok, false); assert.equal(f.intents().length, 1); assert.equal(f.records()[0].threadId, source.threadId);
-  assert.equal((await f.controller.call({ action: "recover", threadId: "thr_other", recordId: record.id })).ok, false);
+  assert.equal((await f.controller.call({ action: "recover", threadId: "thr_other", recordId: record.id, appForm: { form: "recover" } })).ok, false);
   assert.ok(!f.calls.includes("recover")); assert.ok(!JSON.stringify(r).includes("PRIVATE"));
 });
 

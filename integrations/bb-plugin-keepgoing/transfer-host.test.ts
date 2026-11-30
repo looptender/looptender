@@ -15,6 +15,14 @@ test("host move uses fixed argv, destination caller and explicit takeover only f
       assert.equal(args.includes("--from"), operation === "apply");
       assert.equal(args.includes("--id"), operation === "recover");
       if (operation === "recover") assert.equal(args[args.indexOf("--id") + 1], id);
+      // A move is recorded as asked through the plugin, never as a person's.
+      assert.equal(args.includes("--via") ? args[args.indexOf("--via") + 1] : undefined, operation === "preview" ? undefined : "bb-plugin");
+      return { code: 0, data: null };
+    });
+  }
+  for (const operation of ["apply", "recover"] as const) {
+    await transferOnHost({ bin: "keepgoing", record, destination, operation, recoveryId: "move_" + "b".repeat(32), via: "bb-plugin-form" }, undefined, async (_bin, args) => {
+      assert.equal(args[args.indexOf("--via") + 1], "bb-plugin-form");
       return { code: 0, data: null };
     });
   }

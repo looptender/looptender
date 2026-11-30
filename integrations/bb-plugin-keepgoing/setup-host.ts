@@ -146,14 +146,16 @@ export async function standardRoutesOnHost(input: { bin: string; target: SetupTa
     return { available: false };
   }
 }
-export async function setupOnHost(input: { bin: string; target: SetupTarget; name: string; task: string; dryRun: boolean; withGoal?: boolean; bounds?: Bounds; followStandard?: true; takeover?: TakeoverChoice; succeeds?: string }, signal?: AbortSignal, run: Execute = execute): Promise<{ plan: z.infer<typeof planSchema>; registration?: Publication; warnings?: string[] } | { refused: Refusal } | { noRoutes: true } | { failed: SetupFailure }> {
-  const { bin, target, name, task, dryRun, withGoal = false, bounds, followStandard, takeover, succeeds } = input;
+export async function setupOnHost(input: { bin: string; target: SetupTarget; name: string; task: string; dryRun: boolean; withGoal?: boolean; bounds?: Bounds; followStandard?: true; takeover?: TakeoverChoice; succeeds?: string; succeedsVia?: "bb-plugin-form" }, signal?: AbortSignal, run: Execute = execute): Promise<{ plan: z.infer<typeof planSchema>; registration?: Publication; warnings?: string[] } | { refused: Refusal } | { noRoutes: true } | { failed: SetupFailure }> {
+  const { bin, target, name, task, dryRun, withGoal = false, bounds, followStandard, takeover, succeeds, succeedsVia } = input;
   const taskProblem = taskTextProblem(task);
   if (taskProblem) throw new Error(taskProblem);
   const project = await realpath(target.project);
   const args = ["init", "--non-interactive", "--json", "--name", name, "--agent", "bb", "--thread", target.threadId, "--provider", target.provider, "--project", project, "--task-file", "-"];
   if (withGoal) args.push("--with-goal");
-  if (succeeds) args.push("--succeeds", succeeds);
+  // A succession declared here is recorded as asked through the BB plugin,
+  // never as a person's: the plugin cannot tell who called it (app-form.ts).
+  if (succeeds) args.push("--succeeds", succeeds, "--succeeds-via", succeedsVia ?? "bb-plugin");
   // Loop-wide bounds are fixed values from a closed list, never free text.
   if (bounds) args.push("--max-sends", String(bounds.maxSends), "--no-progress-timeout", bounds.noProgressTimeout);
   if (followStandard) args.push("--routes", "standard");
@@ -164,7 +166,8 @@ export async function setupOnHost(input: { bin: string; target: SetupTarget; nam
   if (dryRun) args.push("--dry-run");
   // When continuing a predecessor (--succeeds), run `init` without
   // BB_THREAD_ID: the BB plugin acts outside any thread, and `init --succeeds`
-  // checks BB_THREAD_ID against the predecessor's owner.
+  // checks BB_THREAD_ID against the predecessor's owner. BB gives no calling
+  // thread to pass instead; --succeeds-via records that the plugin asked.
   const initThread = succeeds ? "" : target.threadId;
   let result = await run(bin, args, task, initThread, signal);
   // A CLI too old to know --detect-takeover or --new-thread-provider refuses

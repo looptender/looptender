@@ -3,6 +3,7 @@ import { publicationSchema } from "./registry-contract.ts";
 import { z } from "zod";
 import { goalSummarySchema, goalStateSchema } from "./status-details.ts";
 import { predecessorSchema } from "./predecessor.ts";
+import { appFormSchema } from "./app-form.ts";
 
 const text = z.string().min(1).max(4096);
 export const targetSchema = z.object({
@@ -106,6 +107,9 @@ export const setupInput = z.object({
   // The takeover by a new conversation on another provider, when one is
   // usable: on unless turned off.
   takeover: z.enum(["on", "off"]).optional(),
+  // The app form's cooperative marker (app-form.ts), sent with `succeeds`.
+  // An agent can send it too; it is not proof of a person.
+  appForm: appFormSchema.optional(),
 });
 /**
  * A refusal keepgoing reports in a structured form. The plugin shows a fixed

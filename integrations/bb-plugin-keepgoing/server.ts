@@ -546,7 +546,12 @@ export default async function plugin(bb: BbPluginApi) {
       const result = await allLoops(threadId);
       if (result.loops.length || result.errors.length) throw new Error("Existing or unverified supervision");
     },
-    init: (bin, target, name, task, dryRun, withGoal, bounds, followStandard, takeover, succeeds) => host.call("init", { bin, target, name, task, dryRun, withGoal, ...(bounds ? { bounds } : {}), ...(followStandard ? { followStandard: true as const } : {}), ...(takeover ? { takeover } : {}), ...(succeeds ? { succeeds } : {}) }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) }),
+    init: (bin, target, name, task, dryRun, withGoal, bounds, followStandard, takeover, succeeds, succeedsVia) => host.call("init", { bin, target, name, task, dryRun, withGoal, ...(bounds ? { bounds } : {}), ...(followStandard ? { followStandard: true as const } : {}), ...(takeover ? { takeover } : {}), ...(succeeds ? { succeeds } : {}), ...(succeeds && succeedsVia ? { succeedsVia } : {}) }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) }),
+    // A read, as the target thread: the earlier loop's status before it is continued.
+    predecessorStatus: async (bin, target, configPath) => {
+      const r = await host.call("command", { bin, record: { ...target, id: "predecessor-status", configPath, loop: "predecessor" }, operation: "status" }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) });
+      return r.code === 0 || (r.code === 1 && hasUnreadable(r.data)) ? r.data : undefined;
+    },
     standardRoutes: async (bin, target) => (await host.call("standardRoutes", { bin, target }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) })).available,
     command: hostCommand,
     // Only thread metadata, never content: a thread BB reports as pending has
@@ -642,7 +647,7 @@ export default async function plugin(bb: BbPluginApi) {
       if (result.errors.length || result.loops.some(l => l.managedId !== record.id)) throw new Error("Existing or unverified supervision");
     },
     command: hostCommand,
-    transfer: (intent, operation, recoveryId) => host.call("transfer", { bin: intent.bin, record: intent.record, destination: intent.destination, operation, ...(recoveryId ? { recoveryId } : {}) }, { hostId: intent.record.hostId, signal: AbortSignal.timeout(30_000) }),
+    transfer: (intent, operation, recoveryId, via) => host.call("transfer", { bin: intent.bin, record: intent.record, destination: intent.destination, operation, ...(recoveryId ? { recoveryId } : {}), ...(via && operation !== "preview" ? { via } : {}) }, { hostId: intent.record.hostId, signal: AbortSignal.timeout(30_000) }),
     changed: () => bb.realtime.publish(CHANGED, { at: Date.now() }),
   });
   // Browser setup requests never carry loop-wide limits; the New thread flow

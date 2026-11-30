@@ -52,7 +52,7 @@ test("SDK transfer routes verified host identities and moves the registration wi
   try {
     const p = transferResult.parse(await f.harness.behavior.callRpc("transfer", { ...f.input, action: "preview", configPath: "/untrusted", bin: "untrusted" }));
     assert.equal(p.ok, true, p.message);
-    const r = transferResult.parse(await f.harness.behavior.callRpc("transfer", { ...f.input, action: "apply", ticket: p.ticket }));
+    const r = transferResult.parse(await f.harness.behavior.callRpc("transfer", { ...f.input, action: "apply", ticket: p.ticket, appForm: { form: "move", ticket: p.ticket } }));
     assert.equal(r.moved, true, r.message); assert.ok(!f.operations.includes("resume")); assert.ok(!f.operations.includes("start"));
     const old = await f.harness.behavior.callRpc("forThread", { threadId: "thr_source" }) as { loops: unknown[] }; assert.equal(old.loops.length, 0);
     const next = await f.harness.behavior.callRpc("forThread", { threadId: "thr_destination" }) as { loops: { supervising: boolean; controlState: string }[] };
@@ -72,7 +72,7 @@ test("SDK reload retains uncertain move, blocks resume/start and reconciles with
   const f = await fixture(); let harness = f.harness;
   try {
     const p = transferResult.parse(await harness.behavior.callRpc("transfer", { ...f.input, action: "preview" })); f.setLost();
-    const r = transferResult.parse(await harness.behavior.callRpc("transfer", { ...f.input, action: "apply", ticket: p.ticket })); assert.equal(r.ok, false); assert.ok(!JSON.stringify(r).includes("PRIVATE"));
+    const r = transferResult.parse(await harness.behavior.callRpc("transfer", { ...f.input, action: "apply", ticket: p.ticket, appForm: { form: "move", ticket: p.ticket } })); assert.equal(r.ok, false); assert.ok(!JSON.stringify(r).includes("PRIVATE"));
     harness = (await harness.lifecycle.reload(plugin)).harness;
     const view = await harness.behavior.callRpc("forThread", { threadId: "thr_destination" }) as { loops: { controlState: string }[] }; assert.equal(view.loops[0].controlState, "move requires inspection");
     const resume = await harness.behavior.callRpc("control", { managedId: f.record.id, configPath: f.record.configPath, action: "resume" }) as { ok: boolean }; assert.equal(resume.ok, false);
@@ -90,9 +90,9 @@ test("concurrent setup/apply cannot duplicate a destination; restrictive stop do
     let release!: () => void, entered!: () => void;
     const gate = new Promise<void>(r => { release = r; }), ready = new Promise<void>(r => { entered = r; });
     f.setWait(async () => { entered(); await gate; });
-    const applying = f.harness.behavior.callRpc("transfer", { ...f.input, action: "apply", ticket: p.ticket });
+    const applying = f.harness.behavior.callRpc("transfer", { ...f.input, action: "apply", ticket: p.ticket, appForm: { form: "move", ticket: p.ticket } });
     await ready;
-    const duplicate = f.harness.behavior.callRpc("transfer", { ...f.input, action: "apply", ticket: p.ticket });
+    const duplicate = f.harness.behavior.callRpc("transfer", { ...f.input, action: "apply", ticket: p.ticket, appForm: { form: "move", ticket: p.ticket } });
     const creating = f.harness.behavior.callRpc("setup", { threadId: "thr_destination", action: "preview", name: "duplicate", task: "Fictional task" });
     try {
       await f.harness.behavior.callRpc("control", { configPath: f.record.configPath, managedId: f.record.id, action: "stop" });
