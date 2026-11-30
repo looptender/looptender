@@ -54,9 +54,11 @@ func laneModelsDue(direct map[string]string, rec map[string]state.LaneModel, now
 // action, so it can change neither, within what is left of the check's time,
 // and reads nothing in a dry run. Only a complete, verified listing is used:
 // entries of lanes no longer listed are dropped then, and never on an
-// incomplete one. A record that cannot be read is left as it is. A failed
-// read of a lane leaves that lane for a later check. Nothing here is read by
-// a decision.
+// incomplete one. A record that cannot be read is left as it is. A lane
+// whose read fails or runs out of time is recorded as not reported, so it is
+// counted and waits laneModelRetry like any lane with no model. When the
+// check has too little time left, no lane is read and the rest wait for a
+// later check. Nothing here is read by a decision.
 func (t *tick) readLaneModels(a adapter.Adapter, target string, obs decide.Observation) {
 	r, ok := a.(adapter.LaneModelReader)
 	dc := obs.DirectChildren
@@ -94,7 +96,9 @@ func (t *tick) readLaneModels(a adapter.Adapter, target string, obs decide.Obser
 		got, err := r.ReadLaneModel(ctx, direct[key])
 		cancel()
 		if err != nil {
-			continue
+			// Not reported, with its read time: it is counted, and read
+			// again only after laneModelRetry, not at every check.
+			got.Model, got.Effort = "", ""
 		}
 		rec[key] = state.LaneModel{Key: key, Provider: got.Provider, Model: got.Model, Effort: got.Effort, ReadAt: t.now}
 		changed = true

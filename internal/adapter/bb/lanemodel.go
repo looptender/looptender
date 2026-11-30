@@ -14,6 +14,15 @@ import (
 // for its first turn request. BB writes that request first.
 const laneModelEvents = 8
 
+// laneModelMaxOutput bounds the output of that read. The first request's
+// event carries the lane's first input, which can be long; output over the
+// bound is refused before anything is parsed, and the lane is not reported.
+const laneModelMaxOutput = 1 << 20
+
+// errLaneLog is the only error a failed log read gives. It carries no
+// command output.
+var errLaneLog = errors.New("lane log unavailable")
+
 var (
 	laneProviderName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,39}$`)
 	laneEffortName   = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,23}$`)
@@ -34,7 +43,10 @@ func plainName(s string, pattern *regexp.Regexp) string {
 // the first client/turn/requested event at the start of the lane's log: the
 // typed fields only, never the request's input or any other event's data.
 // A BB that reports neither field, or a lane with no turn request yet,
-// gives empty values and no error.
+// gives empty values and no error. The request's input arrives inside the
+// same event; it is never decoded, kept or returned. A log that cannot be
+// read, or whose output is over laneModelMaxOutput, is an error that still
+// carries the provider, so the caller can record the lane as not reported.
 func (a *Adapter) ReadLaneModel(ctx context.Context, id string) (adapter.LaneModel, error) {
 	provider, direct := a.childProviders[id]
 	if !direct || !childIDPattern.MatchString(id) || id == a.cfg.Thread {
@@ -42,12 +54,12 @@ func (a *Adapter) ReadLaneModel(ctx context.Context, id string) (adapter.LaneMod
 	}
 	m := adapter.LaneModel{Provider: provider}
 	out, err := a.run(ctx, "", "thread", "log", id, "--json", "--limit", strconv.Itoa(laneModelEvents))
-	if err != nil || ctx.Err() != nil {
-		return adapter.LaneModel{}, errors.New("lane log unavailable")
+	if err != nil || ctx.Err() != nil || len(out) > laneModelMaxOutput {
+		return m, errLaneLog
 	}
 	var events []event
 	if json.Unmarshal(out, &events) != nil {
-		return adapter.LaneModel{}, errors.New("lane log unavailable")
+		return m, errLaneLog
 	}
 	for _, e := range events {
 		if e.Type != "client/turn/requested" {

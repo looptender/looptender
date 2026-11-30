@@ -126,7 +126,8 @@ type LaneModelReader interface {
 	// ReadLaneModel reads one lane that the adapter's last observation
 	// verified as a direct child; any other ID is an error. A field the
 	// provider did not report, or reported in a form that is not a plain
-	// name, is empty.
+	// name, is empty. When the lane cannot be read the error comes with
+	// whatever is known without the read (the provider, or nothing).
 	ReadLaneModel(ctx context.Context, id string) (LaneModel, error)
 }
 

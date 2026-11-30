@@ -37,9 +37,12 @@ func TestReadLaneModel(t *testing.T) {
 		{"values that are not plain names are dropped", show(`"Example Provider"`), `[{"seq":1,"type":"client/turn/requested","data":{"execution":{"model":"a model with spaces","reasoningLevel":"Very High!"}}}]`, false, adapter.LaneModel{}, false},
 		{"values of the wrong type are dropped", show(`"example-provider"`), `[{"seq":1,"type":"client/turn/requested","data":{"execution":{"model":7,"reasoningLevel":["high"]}}}]`, false, adapter.LaneModel{Provider: "example-provider"}, false},
 		{"an over-long model is dropped", show(`"example-provider"`), `[{"seq":1,"type":"client/turn/requested","data":{"execution":{"model":"` + strings.Repeat("m", 81) + `","reasoningLevel":"high"}}}]`, false, adapter.LaneModel{Provider: "example-provider", Effort: "high"}, false},
-		{"the log cannot be read", show(`"example-provider"`), `[`, false, adapter.LaneModel{}, true},
-		{"the log command fails", show(`"example-provider"`), `[` + laneRequest + `]`, true, adapter.LaneModel{}, true},
-		{"an error envelope in place of events", show(`"example-provider"`), `{"ok":false,"error":{"code":"thread_not_found"}}`, false, adapter.LaneModel{}, true},
+		// A lane that cannot be read is an error that still names its provider.
+		{"the log cannot be read", show(`"example-provider"`), `[`, false, adapter.LaneModel{Provider: "example-provider"}, true},
+		{"the log command fails", show(`"example-provider"`), `[` + laneRequest + `]`, true, adapter.LaneModel{Provider: "example-provider"}, true},
+		{"an error envelope in place of events", show(`"example-provider"`), `{"ok":false,"error":{"code":"thread_not_found"}}`, false, adapter.LaneModel{Provider: "example-provider"}, true},
+		{"output at the bound is read", show(`"example-provider"`), `[` + laneRequest + `]` + strings.Repeat(" ", laneModelMaxOutput-len(`[`+laneRequest+`]`)), false, adapter.LaneModel{Provider: "example-provider", Model: "example-model-large", Effort: "medium"}, false},
+		{"output over the bound is refused unparsed", show(`"example-provider"`), `[` + laneRequest + `]` + strings.Repeat(" ", laneModelMaxOutput), false, adapter.LaneModel{Provider: "example-provider"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, _ := newFake(`{"thread":{"status":"idle"}}`, `[]`, false)
