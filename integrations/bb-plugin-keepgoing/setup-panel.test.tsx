@@ -4,6 +4,10 @@ import { JSDOM } from "jsdom";
 import type { SetupResult } from "./setup-contract.ts";
 import { refusalMessage } from "./setup-contract.ts";
 
+// Every code the CLI's succession guard gives (control.SuccessionHold),
+// written out here so dropping one from the plugin fails these tests.
+const guardHoldCodes = ["unavailable", "restricted", "refused", "refusal_unrecovered", "unknown_outcome", "error", "deadline", "send_limit", "no_progress", "pending_transfer", "stopped", "paused", "completed", "waiting", "awaiting_person", "hold_origin_unknown"] as const;
+
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "https://example.com" });
 Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
 Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true });
@@ -807,4 +811,30 @@ test("a Continue preview refused because the earlier loop is held for a restrict
     assert.equal(ui.queryByRole("button", { name: /Create|Start|anyway|override|accept/i }), null);
     assert.equal(ui.queryByRole("checkbox", { name: /accept|override/i }), null);
   } finally { ui.unmount(); cleanup(); }
+});
+
+test("the Continue form shows the guard's reason for every hold code, and an unknown one, with no override", async () => {
+  const candidates = [
+    { configPath: "/private/auth-work/looptender.yaml", loop: "auth-work", displayName: "Auth Work", project: "example", sameProject: true, controlState: "awaiting user", archived: false },
+  ];
+  for (const hold of [...guardHoldCodes, "example_future_hold"]) {
+    const refused = { code: "predecessor_held" as const, otherLoop: "auth-work", successionHold: hold };
+    const message = refusalMessage(refused, "init");
+    const call = async (input: Record<string, unknown>): Promise<SetupResult> => {
+      if (input.action === "inspect") return { ok: true, message: "No loop yet", continuationCandidates: candidates };
+      if (input.action === "preview") return { ok: false, refused, message };
+      return { ok: true, message: "No loop yet" };
+    };
+    const ui = render(<SetupPanel threadId="thr_example" call={call as never} onChanged={() => {}} />);
+    try {
+      await ui.findByText("No loop yet");
+      fireEvent.click(ui.getByRole("tab", { name: /Continue existing/ }));
+      fireEvent.change(ui.getByLabelText("Loop to continue"), { target: { value: candidates[0]!.configPath } });
+      fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
+      const alert = await ui.findByRole("alert");
+      assert.equal(alert.textContent, message, hold);
+      assert.equal(ui.queryByRole("button", { name: /Create|Start|anyway|override|accept/i }), null, hold);
+      assert.equal(ui.queryByRole("checkbox", { name: /accept|override/i }), null, hold);
+    } finally { ui.unmount(); cleanup(); }
+  }
 });
