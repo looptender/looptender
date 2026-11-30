@@ -269,3 +269,39 @@ func TestDecisionsRecordDocumentedExampleRuns(t *testing.T) {
 		}
 	}
 }
+
+// Retarget and transfer keep the loop's state directory, and with it the
+// reference, byte for byte.
+func TestDecisionsRecordSurvivesRetargetAndTransfer(t *testing.T) {
+	private, _ := filepath.EvalSymlinks(t.TempDir())
+	record := filepath.Join(private, "decisions.md")
+	os.WriteFile(record, nil, 0o600)
+	name := func(dir string) []byte {
+		t.Helper()
+		o := control.ObserveDecisionsRecord(record)
+		if err := control.SaveDecisionsRecord(dir, control.DecisionsRecord{Path: record, By: "person", NamedAt: time.Now().UTC(), Baseline: o.Stamp}); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(filepath.Join(dir, control.DecisionsRecordFileName))
+		return b
+	}
+
+	f := newFixture(t)
+	dir := archiveFixtureDir(t, f)
+	before := name(dir)
+	if code, out, errs := f.run("retarget", "claude-other-account"); code != exitOK {
+		t.Fatalf("retarget: %d %s %s", code, out, errs)
+	}
+	if after, _ := os.ReadFile(filepath.Join(dir, control.DecisionsRecordFileName)); !bytes.Equal(before, after) {
+		t.Fatal("retarget changed the reference")
+	}
+
+	path, tdir := transferApplyFixture(t)
+	before = name(tdir)
+	if code, out := callTransferApply(t, path, nil, "apply", "--from", "thr_source", "--thread", "thr_destination"); code != exitOK {
+		t.Fatal(code, out)
+	}
+	if after, _ := os.ReadFile(filepath.Join(tdir, control.DecisionsRecordFileName)); !bytes.Equal(before, after) {
+		t.Fatal("transfer changed the reference")
+	}
+}
