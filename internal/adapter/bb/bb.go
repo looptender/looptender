@@ -35,6 +35,9 @@ type Adapter struct {
 	// childTitles is the title field of each verified direct child's show
 	// reply in the last childWork, by ID, for display only.
 	childTitles map[string]string
+	// turnEndedAt is the latest turn's end as the last Observe's log scan
+	// found it; zero when unknown. For adapter.TurnEndReader only.
+	turnEndedAt time.Time
 	// lanes is the lane log summaries, loaded once per adapter.
 	lanes map[string]laneSummary
 	// laneKey is the secret that salts lane hashes in bb-lanes.json.
@@ -140,7 +143,9 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 		return obs, nil // Child input already requires a hold; no parent log needed.
 	}
 	sig := a.signals(ctx)
+	a.turnEndedAt = time.Time{}
 	if sig.ok {
+		a.turnEndedAt = sig.turnEndedAt
 		obs.ModelFallback = sig.fallbackSeq
 		obs.ChildOutcome = sig.childOutcome
 		obs.Turns = &decide.TurnCounts{Requests: sig.turnRequests, Starts: sig.turnStarts}
@@ -255,7 +260,16 @@ func (a *Adapter) retryExpired(state decide.State, sig signals) bool {
 // so one check uses one clock for its observation and its decision.
 func (a *Adapter) CheckAt(t time.Time) { a.now = func() time.Time { return t } }
 
+// LastTurnEndedAt implements adapter.TurnEndReader: the bounded time of the
+// supervised thread's latest turn/completed event, as the last Observe read
+// it. Not known when that Observe did not scan the log, when no turn has
+// completed since the log summary began, or when a turn has started since.
+func (a *Adapter) LastTurnEndedAt() (time.Time, bool) {
+	return a.turnEndedAt, !a.turnEndedAt.IsZero()
+}
+
 type signals struct {
+	turnEndedAt  time.Time // bounded time of the latest turn/completed, zero when a turn has started since
 	retryAt      time.Time // bounded time of the newest retry notice
 	lastEventAt  time.Time // bounded time of the newest event of any kind
 	evidence     evidence.Detail
@@ -284,7 +298,7 @@ type signals struct {
 // started count, so a stale error from an earlier turn is ignored.
 func (a *Adapter) signals(ctx context.Context) signals {
 	c, ok := a.scan(ctx)
-	s := signals{class: decide.ErrUnknown, ok: ok, blocked: c.Blocked, resetsAt: c.ResetsAt, window: c.Window, model: c.Model, pending: len(c.Pending) > 0, lastEventAt: c.LastEventAt, turnStartedMs: c.TurnStartedMs,
+	s := signals{class: decide.ErrUnknown, ok: ok, blocked: c.Blocked, resetsAt: c.ResetsAt, window: c.Window, model: c.Model, pending: len(c.Pending) > 0, lastEventAt: c.LastEventAt, turnEndedAt: c.TurnEndedAt, turnStartedMs: c.TurnStartedMs,
 		turnStartSeq: c.TurnStartSeq, toolsRunning: c.ToolsUncertain || len(c.OpenTools) > 0, fallbackSeq: c.FallbackSeq, childOutcome: c.ChildOutcomeSeq,
 		turnRequests: c.TurnRequests, turnStarts: c.TurnStarts}
 	if c.Error != nil {

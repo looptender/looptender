@@ -117,6 +117,15 @@ type SignalExitReporter interface {
 	SignalExits() int
 }
 
+// TurnEndReader is implemented by adapters that know when the supervised
+// conversation's latest turn ended, from a structured event time. It is
+// diagnostic: the time is recorded and shown, and is never an input to a
+// decision. ok is false when no turn end is known, or a turn has started
+// since.
+type TurnEndReader interface {
+	LastTurnEndedAt() (at time.Time, ok bool)
+}
+
 // ContextReader is implemented by adapters whose provider reports how much
 // of the model's context window the supervised conversation uses. The reading
 // is diagnostic only: it is recorded and shown, and is never an input to a

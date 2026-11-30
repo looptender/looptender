@@ -37,10 +37,13 @@ type fakeAdapter struct {
 	// value is an adapter that cannot say.
 	convKey   string
 	convKnown bool
+	// turnEnded is what LastTurnEndedAt reports; zero is not known.
+	turnEnded time.Time
 }
 
-func (f *fakeAdapter) Name() string                    { return "fake" }
-func (f *fakeAdapter) ConversationKey() (string, bool) { return f.convKey, f.convKnown }
+func (f *fakeAdapter) LastTurnEndedAt() (time.Time, bool) { return f.turnEnded, !f.turnEnded.IsZero() }
+func (f *fakeAdapter) Name() string                       { return "fake" }
+func (f *fakeAdapter) ConversationKey() (string, bool)    { return f.convKey, f.convKnown }
 func (f *fakeAdapter) Observe(context.Context) (decide.Observation, error) {
 	f.observed++
 	if f.onObserve != nil {
