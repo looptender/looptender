@@ -287,7 +287,7 @@ func completeSuccession(e env, cfg *config.Config, now time.Time) {
 	}
 	switch {
 	case errors.Is(err, control.ErrArchiveSupervising):
-		s.Waiting = "the predecessor is still supervising; pause or stop it, and the next completed check archives it"
+		s.Waiting = "the predecessor is still supervising; its own thread holds it with await-user, and the next completed check archives it (a pause or stop is a person's hold, which the guard refuses unless a person overrides)"
 	case errors.Is(err, errSuccessionUnmarked), errors.Is(err, errSuccessionOwner), errors.Is(err, errSuccessionAuthority), errors.Is(err, errSuccessionChanged), errors.Is(err, control.ErrContinuedElsewhere):
 		cancel(err.Error())
 		return
@@ -355,7 +355,7 @@ func succeededByCmd(e env, pred *config.Config, newPath string, now time.Time, a
 		}
 		return exitFailed
 	}
-	text := fmt.Sprintf("Recorded: loop %s continues loop %s, and is shown by its name. Loop %s is archived after the first check of %s that completes from now, if it is held then; until then neither changes.", succ.Loop.Name, pred.Loop.Name, pred.Loop.Name, succ.Loop.Name)
+	text := fmt.Sprintf("Recorded: loop %s continues loop %s, and is shown by its name. Loop %s is archived after the first check of %s that completes from now, if it is held then by its own thread's await-user; until then neither changes.", succ.Loop.Name, pred.Loop.Name, pred.Loop.Name, succ.Loop.Name)
 	printArchiveOut(e, archiveOut{Loop: pred.Loop.Name, Outcome: "succession_recorded", Text: text}, asJSON)
 	printDecisionsNotice(e, pred, "a successor loop was declared")
 	_ = s

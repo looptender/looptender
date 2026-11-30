@@ -147,7 +147,11 @@ const loopName = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
  * its holds. The override is a person's, from an ordinary terminal; the
  * plugin cannot tell a person from an agent, so it never offers it.
  */
-export const successionHolds = ["unavailable", "restricted", "refused", "refusal_unrecovered", "unknown_outcome", "error", "deadline", "send_limit", "no_progress"] as const;
+export const successionHolds = ["unavailable", "restricted", "refused", "refusal_unrecovered", "unknown_outcome", "error", "deadline", "send_limit", "no_progress",
+  // Holds the earlier loop's own thread could not clear (the hold-clearer rule).
+  "pending_transfer", "stopped", "paused", "completed", "waiting", "awaiting_person", "hold_origin_unknown"] as const;
+type SuccessionHoldCode = (typeof successionHolds)[number];
+const isKnownHold = (code: string): code is SuccessionHoldCode => (successionHolds as readonly string[]).includes(code);
 export const refusalSchema = z.discriminatedUnion("code", [
   z.object({
     code: z.literal("second_loop_on_session"),
@@ -158,11 +162,20 @@ export const refusalSchema = z.discriminatedUnion("code", [
   z.object({
     code: z.literal("predecessor_held"),
     otherLoop: loopName,
-    successionHold: z.enum(successionHolds),
+    // A code from a newer looptender is kept and shown as an unknown hold,
+    // so the refusal still reads as one rather than as a failed setup.
+    successionHold: z.string().regex(/^[a-z][a-z_]{0,39}$/),
   }),
 ]);
 export type Refusal = z.infer<typeof refusalSchema>;
-const successionHoldText: Record<(typeof successionHolds)[number], string> = {
+const successionHoldText: Record<SuccessionHoldCode, string> = {
+  pending_transfer: "a transfer of it is pending, and its outcome is not settled",
+  stopped: "a stop is requested on it, which only a person's resume clears",
+  paused: "it is paused, which only a person's resume clears",
+  completed: "it is marked complete, which only a person's resume reopens",
+  waiting: "it is waiting for a condition the supervisor checks, which its own thread cannot take back",
+  awaiting_person: "it is waiting for a person: an await-user its own thread did not set, or one it set on top of another hold",
+  hold_origin_unknown: "it is waiting for a person, and its history cannot confirm that its own thread set that hold",
   unavailable: "its records could not be read, so a refused or restricted turn or a reached limit cannot be ruled out",
   restricted: "it is held because the provider denied permission for the request or the account (a restricted turn)",
   refused: "it is held with a question after a long streak of turns the model or provider declined",
@@ -179,7 +192,16 @@ export const successionFreshLine = "Starts with its own limits and counters: sen
 export const refusedReportSchema = z.object({ schemaVersion: z.literal(1), outcome: z.literal("refused"), refusal: refusalSchema });
 export function refusalMessage(r: Refusal, command: "init" | "start"): string {
   if (r.code === "predecessor_held") {
-    return `looptender refused to ${command === "init" ? "set up" : "start"} this loop: it ${command === "init" ? "would continue" : "continues"} the work of loop ${r.otherLoop}, and ${successionHoldText[r.successionHold]}. A new loop would start with fresh limits and counters and none of its holds. ${command === "init" ? "Nothing was created." : "Nothing was started."} Resolve it on loop ${r.otherLoop}: a person reviews why and resumes it from the looptender panel or a terminal outside BB. Only a person may continue it in a new loop anyway, from an ordinary terminal outside BB with init --succeeds and --accept-predecessor-hold; it is not offered here.`;
+    const hold = r.successionHold;
+    const why = isKnownHold(hold) ? successionHoldText[hold] : `it is held for a reason this version of the plugin does not describe (${hold})`;
+    const remedy = !isKnownHold(hold)
+      ? `Look at loop ${r.otherLoop} with looptender status, and resolve its hold there.`
+      : hold === "paused" || hold === "stopped" || hold === "completed" || hold === "waiting" || hold === "awaiting_person" || hold === "hold_origin_unknown"
+        ? `A coordinator that hands its work on holds its own loop with await-user from its own thread, not with pause; a person reviews loop ${r.otherLoop} and resumes it, after which its coordinator can do that.`
+        : hold === "pending_transfer"
+          ? `Settle the transfer of loop ${r.otherLoop} first.`
+          : `Resolve it on loop ${r.otherLoop}: a person reviews why and resumes it from the looptender panel or a terminal outside BB.`;
+    return `looptender refused to ${command === "init" ? "set up" : "start"} this loop: it ${command === "init" ? "would continue" : "continues"} the work of loop ${r.otherLoop}, and ${why}. A new loop would start with fresh limits and counters and none of its holds. ${command === "init" ? "Nothing was created." : "Nothing was started."} ${remedy} Only a person may continue it in a new loop anyway, from an ordinary terminal outside BB with init --succeeds and --accept-predecessor-hold; it is not offered here.`;
   }
   const state = r.held ? `registered and enabled, held: ${r.held}` : "registered and enabled; current activity is unverified";
   return `looptender refused to ${command === "init" ? "set up" : "start"} this loop: loop ${r.otherLoop} is ${state}${r.archived ? "; archived" : ""} for this thread's session. ${command === "init" ? "Nothing was created." : "Nothing was started."} ${r.archived ? "A person must unarchive it before reuse; unarchive resumes nothing. " : ""}To reuse it, a person must review its task, routes, limits and holds, then explicitly resume from the looptender panel or a terminal outside BB; resume clears other holds too. For a fresh attachment, disable ${r.otherLoop} first, then preview and attach the new loop. Pause or archive alone does not release this registration guard.`;

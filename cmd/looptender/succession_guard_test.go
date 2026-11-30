@@ -113,6 +113,20 @@ func TestSuccessionGuardOverEveryHold(t *testing.T) {
 		{name: "paused: a person's or the thread's own; only a resume clears it", setup: func(t *testing.T, dir string) {
 			control.Update(dir, func(c *control.File) { c.AwaitingUser, c.Paused = false, true })
 		}, hold: control.SuccessionHoldPaused},
+		{name: "own await-user set on top of another await-user (a check's)", setup: func(t *testing.T, dir string) {
+			cfg := filepath.Join(filepath.Dir(dir), "keepgoing.yaml")
+			control.Update(dir, func(c *control.File) { c.AwaitingUser, c.Note = true, "target gone (archived, deleted, or not found)" })
+			t.Setenv("BB_THREAD_ID", exampleOldOwner)
+			if code, _, errs := runWith("await-user", "-c", cfg, "--note", "handed off"); code != exitOK {
+				t.Fatal(errs)
+			}
+			t.Setenv("BB_THREAD_ID", "")
+			// The record says it is the thread's own question; what is under
+			// it is not, so it is refused.
+			if h, _ := control.LoadSelfHold(dir, control.OwnQuestionFileName); h == nil || !h.Before.AwaitingUser {
+				t.Fatalf("own question not recorded over the earlier await-user: %+v", h)
+			}
+		}, hold: control.SuccessionHoldAwaitingPerson},
 		{name: "stop requested", setup: func(t *testing.T, dir string) {
 			control.Update(dir, func(c *control.File) { c.AwaitingUser, c.Stop = false, true })
 		}, hold: control.SuccessionHoldStopped},
@@ -230,6 +244,9 @@ func TestSuccessionGuardOverEveryHold(t *testing.T) {
 				return
 			}
 			if code != exitFailed || s != nil || !strings.Contains(errs, control.SuccessionHoldText(tc.hold)) || !strings.Contains(errs, acceptPredecessorHoldFlag) || !strings.Contains(errs, "nothing written") {
+				t.Fatalf("refused: %d %q %+v", code, errs, s)
+			}
+			if tc.hold == control.SuccessionHoldPaused && !strings.Contains(errs, "a person who paused it in order to hand it on continues it here with --accept-predecessor-hold from an ordinary terminal outside BB") {
 				t.Fatalf("refused: %d %q %+v", code, errs, s)
 			}
 			if _, err := os.Stat(filepath.Join(oldCfg.Loop.StateDir, "succeeded-by.json")); !os.IsNotExist(err) {
