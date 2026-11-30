@@ -255,7 +255,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			// more than doctor's 64 KiB.
 			return transferInventoryCommand(e, rest, doctorExec, doctorExecLimit(inventoryListLimit))
 		}
-		return transferCommand(e, rest, transferExec)
+		code := transferCommand(e, rest, transferExec)
+		if code == exitOK && len(rest) > 0 && (rest[0] == "preview" || rest[0] == "apply") {
+			if p := transferConfigArg(rest[1:]); p != "" {
+				if cfg, err := config.Load(p); err == nil {
+					printDecisionsNotice(e, cfg.Loop.StateDir, "this loop is moving to another thread")
+				}
+			}
+		}
+		return code
 	case "assignment":
 		return assignmentCommand(e, rest, doctorExecLimit(inventoryListLimit))
 	case "goal":
@@ -539,7 +547,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		return unarchiveCmd(e, cfg, *f.asJSON)
 	case "complete":
-		return completionCommand(e, cfg, *f.note, *f.reviewFile)
+		code := completionCommand(e, cfg, *f.note, *f.reviewFile)
+		if code == exitOK {
+			printDecisionsNotice(e, cfg.Loop.StateDir, "the loop was marked complete")
+		}
+		return code
 	case "wait":
 		if len(positional) != 0 || *f.until == "" {
 			e.errf("usage: looptender wait --until host-session|network|time:RFC3339|limit-reset [--for DURATION] [--note TEXT] [-c looptender.yaml]")

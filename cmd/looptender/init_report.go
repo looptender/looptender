@@ -90,6 +90,8 @@ type initReport struct {
 	// NewThreadOffer is a usable provider for a takeover that was not asked
 	// for: pass --new-thread-provider and --new-thread-model to set it up.
 	NewThreadOffer *newThreadOffer `json:"newThreadOffer,omitempty"`
+	// DecisionsRecord is the decisions record setup names (init_decisions.go).
+	DecisionsRecord *initDecisionsReport `json:"decisionsRecord,omitempty"`
 }
 
 type initTarget struct {
@@ -210,6 +212,9 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 		r.TaskSource = "stdin"
 	} else if o.taskFile != "" {
 		r.TaskSource = "file"
+	}
+	if d := o.decisions; d != nil {
+		r.DecisionsRecord = &initDecisionsReport{Path: d.Path, Source: d.Source, From: d.From}
 	}
 	r.NewThreadOffer = o.offer
 	r.Routes = "none"

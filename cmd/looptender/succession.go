@@ -320,6 +320,7 @@ func succeededByCmd(e env, pred *config.Config, newPath string, now time.Time, a
 	}
 	text := fmt.Sprintf("Recorded: loop %s continues loop %s, and is shown by its name. Loop %s is archived after the first check of %s that completes from now, if it is held then; until then neither changes.", succ.Loop.Name, pred.Loop.Name, pred.Loop.Name, succ.Loop.Name)
 	printArchiveOut(e, archiveOut{Loop: pred.Loop.Name, Outcome: "succession_recorded", Text: text}, asJSON)
+	printDecisionsNotice(e, pred.Loop.StateDir, "a successor loop was declared")
 	_ = s
 	return exitOK
 }

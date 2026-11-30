@@ -40,6 +40,7 @@ func decisionsRecordFiles() []decisionsSource {
 	return []decisionsSource{
 		{path: "decisions_record.go"},
 		{path: filepath.Join(cmd, "decisions_record.go")},
+		{path: filepath.Join(cmd, "init_decisions.go")},
 		{path: filepath.Join("..", "prompt", "prompt.go"), only: "ComposeGoal"},
 	}
 }
@@ -54,9 +55,9 @@ func init() {
 		"io/fs.ErrNotExist", "io/fs.ModeSymlink",
 		"os.Lstat", "os.MkdirAll", "os.Remove", "os.ErrNotExist", "os.Getenv",
 		"path/filepath.Join", "path/filepath.Dir", "path/filepath.Clean", "path/filepath.IsAbs", "path/filepath.Rel", "path/filepath.Separator",
-		"strconv.QuoteToGraphic", "strings.HasPrefix",
+		"strconv.QuoteToGraphic", "strings.HasPrefix", "strings.TrimPrefix", "io.Writer",
 		"time.Time", "time.Now", "unicode.IsGraphic", "unicode/utf8.ValidString",
-		"github.com/looptender/looptender/internal/config.Config", "github.com/looptender/looptender/internal/config.Load", "github.com/looptender/looptender/internal/config.Loop",
+		"github.com/looptender/looptender/internal/config.Config", "github.com/looptender/looptender/internal/config.Load", "github.com/looptender/looptender/internal/config.Loop", "github.com/looptender/looptender/internal/config.DefaultPath",
 		"github.com/looptender/looptender/internal/lock.AcquireNamed", "github.com/looptender/looptender/internal/lock.Control", "github.com/looptender/looptender/internal/lock.ErrHeld",
 		"github.com/looptender/looptender/internal/registry.Load", "github.com/looptender/looptender/internal/prompt.DecisionsRecordObserver",
 		"github.com/looptender/looptender/internal/userdir.Config", "github.com/looptender/looptender/internal/userdir.State",
@@ -71,12 +72,14 @@ func init() {
 var decisionsScopedRefs = map[string]map[string]bool{
 	"LoadDecisionsRecord": {"github.com/looptender/looptender/internal/snapshot.OpenRecord": true, "io.ReadAll": true, "io.LimitReader": true},
 	"":                    {"path/filepath.EvalSymlinks": true},
+	// Setup creates the record empty: write-only, exclusive, closed at once.
+	"initRecordDecisions": {"os.OpenFile": true, "os.O_WRONLY": true, "os.O_CREATE": true, "os.O_EXCL": true},
 }
 
 // decisionsSamePackage are the same-package functions each file may call.
 var decisionsSamePackage = map[string][]string{
 	"decisions_record.go": {"writeAtomic", "decisionsLstat", "decisionsResolve"},
-	"cmd":                 {"bbThreadOf", "configDefault", "configFlagHelp", "registryDirectory", "supervisedBy", "when"},
+	"cmd":                 {"bbThreadOf", "configDefault", "configFlagHelp", "registryDirectory", "supervisedBy", "when", "checkDecisionsRecordPath", "decisionsForbiddenRoots"},
 	"prompt.go":           {"ComposeGoal", "DecisionsRecordObserver", "decisionsRecordUnusable"},
 }
 
