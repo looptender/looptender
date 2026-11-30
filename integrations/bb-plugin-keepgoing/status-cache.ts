@@ -26,9 +26,13 @@ export function createStatusCache<T>(key: (value: T) => string, changed: (id: st
       e.value = { ...e.value, attempted: true, failed: true }; changed(id, [], true); notify();
     }, timeoutMs);
     e.cancelTimeout = () => clearTimeout(timeout);
+    const skipped = Symbol();
     // call() has no cancellation contract. Keep the physical slot through settlement.
-    Promise.resolve().then(e.load).then(result => {
-      if (timedOut || !e.users || generation !== e.generation) return;
+    Promise.resolve().then<Result<T> | typeof skipped>(() => {
+      if (!e.users || generation !== e.generation || !e.load) return skipped;
+      return e.load();
+    }).then(result => {
+      if (result === skipped || timedOut || !e.users || generation !== e.generation) return;
       const counts = new Map<string, number>();
       for (const row of result.loops) counts.set(key(row), (counts.get(key(row)) ?? 0) + 1);
       const duplicate = [...counts.values()].some(count => count > 1);

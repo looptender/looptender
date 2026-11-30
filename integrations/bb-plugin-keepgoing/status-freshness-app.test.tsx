@@ -30,3 +30,7 @@ test('actual focus return requests status again without waiting for polling',asy
  let calls=0;const ui=renderSlot(app.threadContextCardRows[0]!,{threadId:'thr_example_focus',projectId:'proj_example',environment:null},{rpc:{forThread:()=>{calls++;return {loops:[row()],errors:[]};}}});
  try{await ui.findByText('looptender: enabled');assert.equal(calls,1);await act(async()=>{window.dispatchEvent(new dom.window.Event('focus'));});await waitFor(()=>assert.equal(calls,2));}finally{ui.lifecycle.unmount();cleanup();}
 });
+test('actual card unmount before queued read cannot begin RPC',async()=>{
+ let calls=0;const ui=renderSlot(app.threadContextCardRows[0]!,{threadId:'thr_unmount_before_read',projectId:'proj_example',environment:null},{rpc:{forThread:()=>{calls++;return {loops:[],errors:[]};}}});
+ ui.lifecycle.unmount();cleanup();await act(async()=>{for(let n=0;n<40;n++)await Promise.resolve();});assert.equal(calls,0);
+});

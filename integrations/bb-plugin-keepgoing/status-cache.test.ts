@@ -37,3 +37,15 @@ test("focus/pageshow/visible bursts coalesce and disposal cancels timers/listene
 test('partial duplicate identity never renews complete age; different threads never share evidence',async t=>{
  t.mock.timers.enable({apis:['setTimeout','Date'],now:1000});let response=result('a');const c=createStatusCache<Row>(x=>x.id);const off=c.attach('one',async()=>response),other=c.attach('two',async()=>({loops:[],errors:[]}));c.refresh('one');c.refresh('two');await flush();t.mock.timers.tick(3000);response={loops:[{id:'a',observed:4},{id:'a',observed:5}],errors:[]};c.refresh('one',true);await flush();assert.equal(c.snapshot('one')!.at,1000);assert.equal(c.snapshot('one')!.failed,true);assert.deepEqual(c.snapshot('one')!.loops,result('a').loops);assert.deepEqual(c.snapshot('two')!.loops,[]);off();other();
 });
+test('last unmount before queued microtask skips orphan loader and settles cleanly',async()=>{
+ let calls=0,remountCalls=0;const c=createStatusCache<Row>(x=>x.id);
+ const off=c.attach('t',async()=>{calls++;return result('orphan');});
+ c.refresh('t');off();await flush();
+ assert.equal(calls,0);assert.equal(c.snapshot('t'),undefined);
+ const off2=c.attach('t',async()=>{calls++;return result('first');});
+ const off3=c.attach('t',async()=>{remountCalls++;return result('second');});
+ c.refresh('t');off2();off3();
+ const off4=c.attach('t',async()=>{remountCalls++;return result('active');});
+ c.refresh('t');await flush();
+ assert.equal(calls,0);assert.equal(remountCalls,1);assert.deepEqual(c.snapshot('t')!.loops,result('active').loops);off4();
+});
