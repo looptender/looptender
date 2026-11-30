@@ -1,1 +1,0 @@
-- Add an unconsumed internal quota-ingestion bridge with checked transaction validation, original publication-proof mapping and a single acquisition claim across recovered Begin handles. Fictional storage and stand-in RPC fixtures cover uncertainty and supersession; no real backend, runtime caller, pooling permission or dispatch is added.

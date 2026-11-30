@@ -1,7 +1,0 @@
-- Unreleased: the decisions record at setup, through succession and at handoffs.
-  - `init --decisions-record FILE` names an existing record. `--create-decisions-record` creates it empty (mode 0600, exclusive) after the setup is written, never over an existing file or inside a Git worktree, a loop's directories or looptender's own. On Linux and macOS it follows no symbolic link in any component; on Windows it removes the file again if the folder moved during the create.
-  - With `--succeeds`, the earlier loop's record is carried over after being checked again. The preview shows it; `--decisions-record` replaces it and `--no-decisions-record` declines it.
-  - Transfer and retarget keep it.
-  - `successor`, `archive --succeeded-by`, `init --succeeds`, `transfer preview`/`apply` and `complete` print one stderr note when the named record is missing, unsupported, unavailable, or unchanged since it was named. They observe it as `status` does, never name the path, and send, hold or refuse nothing.
-  - The BB plugin's setup form offers **Use a decisions record file**, unchecked, with an option to create it, and when continuing a loop, **Carry over the decisions record**.
-  - The plugin README now says which plugin calls an agent can reach and as whom the CLI then runs. See [decisions record](docs/decisions-record.md).

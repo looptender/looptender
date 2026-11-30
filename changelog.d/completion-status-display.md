@@ -1,1 +1,0 @@
-- Clarify that native menu supervision is a configuration fact and a completion declaration suppresses ordinary wakes. BB status preserves missing or inconsistent control evidence as unreadable instead of displaying enabled or watching. Existing completion and project-verification caveats remain; this display change adds no recovery or control authority.

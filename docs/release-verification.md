@@ -10,6 +10,32 @@ Every release archive is checked for three things:
 - **Third-party notices.** `THIRD_PARTY_NOTICES` reproduces the terms of the Go runtime and standard library and of every module linked into the executable. `scripts/build-release.sh` runs `scripts/third-party-notices.sh --check` first and stops when the file does not match the modules of the six release targets, so a module added without its notice cannot be released. Pull-request CI runs the same check. After adding or updating a module, run `scripts/third-party-notices.sh`, read the result and commit it.
 - **Homebrew formula.** The tap is a separate repository. Its license field names the Sustainable Use License, and its install check confirms these files are present ([v0.2.0 evidence](#v020-release-and-package-evidence)).
 
+## v0.4.0 release preparation
+
+**v0.4.0** collects everything merged since v0.3.0 and prepares **BB plugin v0.5.0** and **macOS menu app 0.2.0** (source only) with the same tag. This is the pre-tag record. The tag goes on the merge commit of the preparation pull request, after a candidate built from that commit has been installed and tried on the maintainer's machine. Nothing below is a claim about the published release; published-asset evidence is added after publication, as for v0.3.0.
+
+**Scope.** Branched from `origin/main` at `3e0765fb` (#675, the last change of the release set), with the changelog compile and every hand edit made again from that commit. It compiles `changelog.d/` into [CHANGELOG.md](../CHANGELOG.md), sets the plugin, menu and bundled-component versions, writes [the release notes](releases/v0.4.0.md), and changes only the minimum "unreleased" wording needed for a truthful tag (README, install page, availability version guide, roadmap header and one stale line, plugin README pin). The full "unreleased" sweep, about 600 mentions, is a separate documentation change after publication. No roadmap box is checked.
+
+**State format, known before any candidate.** A build from `main` reports build-adoption state format 8 and incident journal schema 15 (v0.3.0: 6 and 14), in source on this commit and in the maintainer's own read-only preflight on 2026-11-30 (`__adopt-build --probe` of a scratch build from the then-tip, #674, before #675; not reproduced here), and no merge on 2026-11-30 changed either value. Loops migrate one way, per loop, on the first write by the new build. The candidate's own probe is a placeholder below.
+
+Preparation checks, run on this branch (head at the time of writing: the commit of this record's parent) on macOS arm64, before any candidate build or tag. They are checks of the branch, not of an installed candidate; a check not listed here was not run:
+- **Versions.** `TestBundledComponentVersions` and the other version tests in `cmd/looptender` passed with `bundledPluginVersion` 0.5.0 and `bundledMenuVersion` 0.2.0 equal to the plugin's `package.json` and `integrations/macos/VERSION`. The plugin typecheck passed, and `npm test` ran 668 tests: 663 passed, 5 skipped, none failed.
+- **Notices, formatting and resources.** `scripts/third-party-notices.sh --check`, `python3 -B scripts/generate-memory-resources.py --check` and `gofmt -l .` reported nothing to fix.
+- **Contribution check.** `scripts/check-contributions.sh` passed on the branch (see the pull request for the command and range).
+
+**Placeholders, to be filled in from the maintainer's run and the release run; empty means not done:**
+- Candidate: `<v0.4.0-rc label>` built from `<commit SHA of the preparation merge>` with `scripts/build-release.sh`. Archive checksums and inventory: `<recorded here>`. Executable version output and SHA-256: `<recorded here>`.
+- `scripts/smoke-release.py`, `scripts/smoke-recovery.py --include-cursor` and `scripts/smoke-memory-package.py` against the unpacked macOS arm64 candidate: `<results>`.
+- Live run on the maintainer's machine: date `<DATE>`; runbook sections covered `<SECTIONS>`; state migration and backup `<result>`; rollback practised on a throwaway loop `<result>`.
+- PR CI run, jobs and commit: `<link>`. Release run: `<link>`.
+
+**Not run (as of this preparation):**
+- the full `go test ./...` suite locally (PR CI and the release workflow run it);
+- `bb plugin build` bundle generation for plugin v0.5.0 and a live Git plugin install from the `v0.4.0` tag;
+- native execution of the Linux, Windows and Intel macOS archives;
+- downloaded-asset verification against the published release, and the Homebrew formula update and install check;
+- the live walkthroughs tracked in [availability](availability.md) and [the roadmap](roadmap.md).
+
 ## v0.3.0 release and package evidence
 
 [v0.3.0](https://github.com/looptender/looptender/releases/tag/v0.3.0) tags `0e76932e4cbc2f39a7e226894f42c0f12dc1700c`, the merge of #562, and includes BB plugin v0.4.0 source. The [Build and publish job](https://github.com/looptender/looptender/actions/runs/45677197987) passed on that commit: Go tests, six archive builds, archive verification, the native Linux amd64 package smoke check, and publication.

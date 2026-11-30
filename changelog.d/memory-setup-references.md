@@ -1,1 +1,0 @@
-- Include normal current and legacy setup roots in manual memory setup accounting, with optional finite custom-root and saved-service selections, complete source provenance and conservative combined coverage. Bind these selections into explicit direct-only upgrade expectations without expanding target eligibility. Installed all-loop and recurring coverage remain unverified.

@@ -1,1 +1,0 @@
-- Add an explicit `runs --cooperative-daemon-sample` local diagnostic for newly instrumented exclusive daemon acquisitions. Keep default file-only inspection, unavailable run references, unsupported-platform results and the absence of kernel-holder or blocker claims explicit.

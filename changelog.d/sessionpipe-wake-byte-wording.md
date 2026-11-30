@@ -1,1 +1,0 @@
-- Correct Sessionpipe wake refusal wording to identify Looptender's unchanged 20,000-byte limit on the composed wake. Document the separate downstream text and encoded-request constraints without claiming downstream acceptance.

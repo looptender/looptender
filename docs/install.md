@@ -13,21 +13,21 @@ looptender version
 
 The [Homebrew formula](https://github.com/looptender/homebrew-tap) installs a prebuilt `keepgoing` binary and provides `looptender` as a symlink to it. Consult the tap for its pinned release and checksums. Both names run the same released code. Installation and upgrade fixtures passed on macOS arm64; Intel macOS and Linux remain unverified. Existing installations need their tap receipt and command conflicts checked before changing packages; see the tap's [installation guidance](https://github.com/looptender/homebrew-tap#existing-installations).
 
-Or download a [release archive](https://github.com/looptender/looptender/releases/tag/v0.2.0) for macOS, Linux or Windows and verify it against the published SHA-256 checksums. The archives contain `keepgoing`. The [package verification record](release-verification.md) identifies the paths tested; not every OS/architecture has had a native installation walkthrough.
+Or download a [release archive](https://github.com/looptender/looptender/releases/tag/v0.4.0) for macOS, Linux or Windows and verify it against the published SHA-256 `checksums.txt` ([how](releases/v0.4.0.md#unsigned-archives-and-the-checksum)). The archives are unsigned and not notarized, and the executable inside is named `keepgoing`. The [package verification record](release-verification.md) identifies the paths tested; not every OS/architecture has had a native installation walkthrough.
 
 With Go 1.24 or newer:
 
 ```sh
-go install github.com/connorburgess/keepgoing-agents/cmd/keepgoing@v0.2.0
+go install github.com/looptender/looptender/cmd/looptender@v0.4.0
 ```
 
-The Go command above installs the released `keepgoing` executable. For unreleased source, `go install github.com/looptender/looptender/cmd/looptender@main` installs only `looptender`. That module's `@latest` needs a release declaring the same module path; use the pinned command above for v0.2.0.
+The Go command above installs the released v0.4.0 source as `looptender`; `@main` installs the current source the same way, and `@latest` selects the newest tagged release. v0.3.0 and later declare the module path `github.com/looptender/looptender`; v0.2.0 and earlier declared `github.com/connorburgess/keepgoing-agents`, which this command does not install.
 
-The documentation's examples use `looptender`, which Homebrew and a source install provide. A v0.2.0 release archive and the pinned `go install` above provide only `keepgoing`: use that name in the examples, or link `looptender` to it. Existing schedulers need the executable named by their saved command, and a source install creates no `keepgoing` alias. Source-only features are marked **unreleased**.
+The documentation's examples use `looptender`, which Homebrew and a source install provide. A release archive, including v0.4.0's, provides only `keepgoing`: use that name in the examples, or link `looptender` to it. A `go install` provides only `looptender`. Existing schedulers need the executable named by their saved command, and a source install creates no `keepgoing` alias. Pages that still mark a feature **unreleased** are being reconciled; at the v0.4.0 tag that wording means the feature is in v0.4.0 unless the page says it is planned.
 
 `go install` with `@latest` selects a tagged release, not `main`. These builds report `dev` because they lack the release build label; inspect `go version -m /path/to/looptender` for the module version. Prebuilt archives carry an embedded version label.
 
-[CLI v0.2.0 and BB plugin v0.3.0](releases/v0.2.0.md) are released from one tag. If your package source still provides v0.1.5, use a published v0.2.0 archive. The plugin has a separate [pinned installation path](../integrations/bb-plugin-keepgoing/README.md#install); Homebrew does not install it.
+[CLI v0.4.0 and BB plugin v0.5.0](releases/v0.4.0.md) are released from one tag. If your package source still provides an older release, use a published v0.4.0 archive or upgrade the package; read [upgrading from v0.3.0](releases/v0.4.0.md#upgrading-from-v030) first, because saved state moves one way. The plugin has a separate [pinned installation path](../integrations/bb-plugin-keepgoing/README.md#install); Homebrew does not install it.
 
 ## Development build
 
@@ -68,4 +68,4 @@ compatibility and ordinary existing/new-loop rollout remain separate acceptance.
 
 ## The BB plugin
 
-Plugin v0.3.0, the released one, runs the executable its `keepgoingPath` setting names, `keepgoing` by default. In source after it, the plugin runs `looptender` from the BB server's `PATH`, or `keepgoing` when only that is there; to name a path explicitly, set `looptenderPath`. A value saved under `keepgoingPath` is still used while `looptenderPath` is empty. The plugin's source is `integrations/bb-plugin-keepgoing`; see its [installation guide](../integrations/bb-plugin-keepgoing/README.md#install).
+Plugin v0.5.0, the released one, runs `looptender` from the BB server's `PATH`, or `keepgoing` when only that is there; to name a path explicitly, set `looptenderPath`. A value saved under `keepgoingPath` is still used while `looptenderPath` is empty. The plugin's source is `integrations/bb-plugin-keepgoing`; see its [installation guide](../integrations/bb-plugin-keepgoing/README.md#install).

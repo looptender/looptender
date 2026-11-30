@@ -1,1 +1,0 @@
-- Refuse `complete` from a loop's supervised session when the loop is already awaiting a person, even when `loop.assignment_completion` is off.
