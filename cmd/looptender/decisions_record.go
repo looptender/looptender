@@ -74,12 +74,9 @@ func checkDecisionsRecordPath(path string, roots []string) (control.DecisionsRec
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return control.DecisionsRecordObservation{}, errors.New("the path must be absolute, with no . or .. parts")
 	}
-	o := control.ObserveDecisionsRecord(path)
+	o := observeDecisionsRecord(path, roots)
 	switch o.State {
 	case control.DecisionsRecordPresent:
-		if control.DecisionsRecordUnder(path, roots) {
-			return o, errors.New("the file is unsupported: it is inside a loop's state or configuration directory, or looptender's own")
-		}
 		return o, nil
 	case control.DecisionsRecordMissing:
 		return o, errors.New("no file is there; create it first (an empty file is fine), outside any repository")
@@ -218,9 +215,26 @@ type decisionsRecordView struct {
 	Path                string `json:"path,omitempty"`
 }
 
+// decisionsRecordLocation is why a record inside a loop's state or
+// configuration directory, or looptender's own, is unsupported.
+const decisionsRecordLocation = "it is inside a loop's state or configuration directory, or looptender's own"
+
+// observeDecisionsRecord is control.ObserveDecisionsRecord with the location
+// refusals that need the loop and the registry: a present record inside one
+// of roots is unsupported, at every observation, so a loop registered after
+// the record was named is noticed and the record is not followed.
+func observeDecisionsRecord(path string, roots []string) control.DecisionsRecordObservation {
+	o := control.ObserveDecisionsRecord(path)
+	if o.State == control.DecisionsRecordPresent && control.DecisionsRecordUnder(path, roots) {
+		return control.DecisionsRecordObservation{State: control.DecisionsRecordUnsupported, Reason: decisionsRecordLocation}
+	}
+	return o
+}
+
 // decisionsRecordOf is the loop's reference as observed now, nil when the
 // loop names none.
-func decisionsRecordOf(stateDir string) *decisionsRecordView {
+func decisionsRecordOf(cfg *config.Config) *decisionsRecordView {
+	stateDir := cfg.Loop.StateDir
 	r, err := control.LoadDecisionsRecord(stateDir)
 	if err != nil {
 		return &decisionsRecordView{State: control.DecisionsRecordUnavailable, Reason: control.DecisionsRecordFileName + " could not be read; name the record again with looptender decisions set, or clear it"}
@@ -228,7 +242,7 @@ func decisionsRecordOf(stateDir string) *decisionsRecordView {
 	if r == nil {
 		return nil
 	}
-	o := control.ObserveDecisionsRecord(r.Path)
+	o := observeDecisionsRecord(r.Path, decisionsForbiddenRoots(cfg))
 	v := &decisionsRecordView{State: o.State, Reason: o.Reason, NamedAt: r.NamedAt, UnchangedSinceNamed: r.Unchanged(o)}
 	if o.State == control.DecisionsRecordPresent {
 		v.ChangedAt = o.Stamp.ModTime
@@ -250,7 +264,7 @@ func decisionsRecordLine(v *decisionsRecordView) string {
 }
 
 func decisionsShow(e env, cfg *config.Config, private, asJSON bool) int {
-	v := decisionsRecordOf(cfg.Loop.StateDir)
+	v := decisionsRecordOf(cfg)
 	if v != nil && private {
 		if r, err := control.LoadDecisionsRecord(cfg.Loop.StateDir); err == nil && r != nil {
 			v.Path = r.Path

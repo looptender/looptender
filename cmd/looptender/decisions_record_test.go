@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -174,6 +175,81 @@ func TestDecisionsCommandNamesShowsAndClearsWithoutThePath(t *testing.T) {
 	for _, e := range f.hooks.events {
 		if b, _ := json.Marshal(e); strings.Contains(string(b), "fictional-private-decisions") {
 			t.Fatal("a report carried the record's path")
+		}
+	}
+}
+
+// A loop registered after the record was named, whose configuration folder
+// holds the record, makes it unsupported at the next observation: it is
+// shown with the reason, not followed.
+func TestDecisionsRecordLocationIsCheckedAtEveryObservation(t *testing.T) {
+	f := newFixture(t)
+	private, _ := filepath.EvalSymlinks(t.TempDir())
+	record := filepath.Join(private, "decisions.md")
+	os.WriteFile(record, nil, 0o600)
+	if code, _, errs := f.run("decisions", "set", "--path", record); code != exitOK {
+		t.Fatal(errs)
+	}
+	if _, text, _ := f.run("status"); !strings.Contains(text, "decisions record: present") {
+		t.Fatalf("before: %s", text)
+	}
+	regDir, err := registryDirectory("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.Add(regDir, "later-loop", filepath.Join(private, "looptender.yaml"), filepath.Join(private, "state")); err != nil {
+		t.Fatal(err)
+	}
+	_, text, _ := f.run("status")
+	if !strings.Contains(text, "decisions record: unsupported: it is inside a loop's state or configuration directory") || strings.Contains(text, record) {
+		t.Fatalf("after: %s", text)
+	}
+	_, out, _ := f.run("status", "--json")
+	if !strings.Contains(out, `"state": "unsupported"`) || strings.Contains(out, record) {
+		t.Fatalf("json: %s", out)
+	}
+}
+
+// The commands docs/decisions-record.md shows run as written, with its
+// fictional /private/example mapped onto a temporary folder.
+func TestDecisionsRecordDocumentedExampleRuns(t *testing.T) {
+	f := newFixture(t)
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	setup := filepath.Join(root, "release-prep")
+	os.MkdirAll(setup, 0o700)
+	for _, name := range []string{filepath.Base(f.cfg), "fallbacks.yaml"} {
+		b, err := os.ReadFile(filepath.Join(f.dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		target := name
+		if name == filepath.Base(f.cfg) {
+			target = "looptender.yaml"
+		}
+		os.WriteFile(filepath.Join(setup, target), b, 0o600)
+	}
+	os.MkdirAll(filepath.Join(root, "decisions"), 0o700)
+	os.WriteFile(filepath.Join(root, "decisions", "release-prep.md"), nil, 0o600)
+	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "decisions-record.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var commands [][]string
+	for _, line := range strings.Split(string(doc), "\n") {
+		if !strings.HasPrefix(line, "looptender decisions ") {
+			continue
+		}
+		line, _, _ = strings.Cut(line, "#")
+		fields := strings.Fields(strings.ReplaceAll(line, "/private/example", root))
+		commands = append(commands, fields[1:])
+	}
+	if len(commands) != 4 {
+		t.Fatalf("documented commands: %d", len(commands))
+	}
+	for _, args := range commands {
+		var out, errb bytes.Buffer
+		if code := run(context.Background(), args, &out, &errb); code != exitOK {
+			t.Fatalf("%v: %d %s %s", args, code, out.String(), errb.String())
 		}
 	}
 }

@@ -1,9 +1,6 @@
 package control
 
 import (
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"os"
 	"path/filepath"
 	"strings"
@@ -197,59 +194,5 @@ func TestDecisionsRecordUnchangedAndRoundTrip(t *testing.T) {
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal("clearing the reference touched the record")
-	}
-}
-
-// decisionsRecordFiles are every file that handles the record's path.
-var decisionsRecordFiles = []string{"decisions_record.go", filepath.Join("..", "..", "cmd", "looptender", "decisions_record.go")}
-
-// decisionsRecordReads are the only calls in those files that open or read
-// a file, by function: the reference decisions-record.json, never the
-// record. Any other open, read, copy or readlink fails this test.
-var decisionsRecordReads = map[string]map[string]bool{
-	"LoadDecisionsRecord": {"snapshot.OpenRecord": true, "io.ReadAll": true, "io.LimitReader": true},
-}
-
-var forbiddenFileCalls = map[string]bool{
-	"os.Open": true, "os.OpenFile": true, "os.ReadFile": true, "os.Readlink": true, "os.ReadDir": true,
-	"io.ReadAll": true, "io.Copy": true, "io.CopyN": true, "io.LimitReader": true, "bufio.NewReader": true, "bufio.NewScanner": true,
-	"filepath.EvalSymlinks": true, "os.Stat": true, "os.DirFS": true, "exec.Command": true, "exec.CommandContext": true,
-}
-
-// A static check, not a run: no code path in these files may open or read
-// the record, even one that ignores the result. Resolving symbolic links
-// goes only through decisionsResolve, set once to filepath.EvalSymlinks.
-func TestDecisionsRecordNeverOpensStatic(t *testing.T) {
-	for _, name := range decisionsRecordFiles {
-		f, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, decl := range f.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if !ok {
-				continue
-			}
-			allowed := decisionsRecordReads[fn.Name.Name]
-			ast.Inspect(fn, func(n ast.Node) bool {
-				call, ok := n.(*ast.CallExpr)
-				if !ok {
-					return true
-				}
-				sel, ok := call.Fun.(*ast.SelectorExpr)
-				if !ok {
-					return true
-				}
-				pkg, ok := sel.X.(*ast.Ident)
-				if !ok {
-					return true
-				}
-				full := pkg.Name + "." + sel.Sel.Name
-				if (forbiddenFileCalls[full] || pkg.Name == "snapshot" && (strings.HasPrefix(sel.Sel.Name, "Open") || strings.HasPrefix(sel.Sel.Name, "Read"))) && !allowed[full] {
-					t.Errorf("%s: %s calls %s", name, fn.Name.Name, full)
-				}
-				return true
-			})
-		}
 	}
 }

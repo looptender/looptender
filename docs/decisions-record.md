@@ -12,13 +12,13 @@ A loop can **name** its record. looptender then keeps a reference to it and tell
 
 ## Name the record
 
-Create the file yourself. An empty file is fine. Keep it in a private folder of its own, outside any repository and outside the loop's setup directory, for example `/private/example/decisions/`. Name it by its resolved path: on macOS that means `/private/tmp/…` rather than `/tmp/…`, because `/tmp` is a symbolic link. Then:
+Create the file yourself. An empty file is fine. Keep it in a private folder of its own, outside any repository and outside the loop's setup directory: for example `/private/example/decisions/` for a loop set up in `/private/example/release-prep/`. Name it by its resolved path: on macOS that means `/private/tmp/…` rather than `/tmp/…`, because `/tmp` is a symbolic link. Then:
 
 ```sh
-looptender decisions set -c /private/example/looptender.yaml --path /private/example/decisions/release-prep.md
-looptender decisions show -c /private/example/looptender.yaml            # state, never the path
-looptender decisions show -c /private/example/looptender.yaml --private  # also the path
-looptender decisions clear -c /private/example/looptender.yaml           # the reference, never the file
+looptender decisions set -c /private/example/release-prep/looptender.yaml --path /private/example/decisions/release-prep.md
+looptender decisions show -c /private/example/release-prep/looptender.yaml            # state, never the path
+looptender decisions show -c /private/example/release-prep/looptender.yaml --private  # also the path
+looptender decisions clear -c /private/example/release-prep/looptender.yaml           # the reference, never the file
 ```
 
 `set` is refused, and writes nothing, when the path:
@@ -28,6 +28,8 @@ looptender decisions clear -c /private/example/looptender.yaml           # the r
 - is a symbolic link or not a regular file, or any folder on its path is a symbolic link. The folder path is resolved, and every refusal applies to that resolved path, so a link into a repository is refused.
 - lies inside a Git worktree, meaning the file's folder or any folder above it holds a `.git` entry. A record there could be committed and published.
 - lies inside a loop's state directory (a folder above it holds `control.json` or `state.json`), inside this loop's or any registered loop's state or configuration directory, or inside looptender's own per-user directories.
+
+Every one of these checks runs again each time `status` observes the record. A record that a loop registered later now surrounds shows as `unsupported` with the reason, and is not followed.
 
 Who may name or clear the record is judged under the control lock, as for the [successor thread](operations.md#declaring-where-the-work-went-unreleased):
 
@@ -65,13 +67,21 @@ That is all looptender keeps.
   - resolves the folder path, which reads symbolic-link targets, never the record;
   - runs one `lstat` on the file;
   - resolves the folder path again;
-  - runs `lstat` for `.git`, `control.json` and `state.json` in each folder above.
+  - runs `lstat` for `.git`, `control.json` and `state.json` in each folder above;
+  - compares the path with the state and configuration directories of this loop and every registered loop, and with looptender's own directories.
 
   A path whose folders are, or become, symbolic links between the two resolutions is unsupported: it is refused, not followed. Each observation repeats every check, so a swap between two observations is seen by the next one. The checks cannot bind what the agent opens later; looptender itself never opens the file. A record no one may open still shows as present.
 
 **What it never does.** looptender never opens, reads, copies or writes the record, and never recreates a missing one. The path goes only to the loop's own agent: in the goal context of a wake and, through it, of a handoff or switch-back brief to another route. It never goes into reports, webhooks, Telegram, `status` or the panel. Naming, changing or losing the record sends nothing, sets or clears no hold, and refuses no other command.
 
-**What is tested where.** A static test fails on any open, read, copy or readlink call in the files that handle the record. The only allowed read is of the reference `decisions-record.json`. The table tests of the observation run on Linux, macOS and Windows. The symbolic-link and unreadable-file cases run on Unix only; a junction or other reparse point on Windows is resolved by the same folder check, but no test covers it.
+**What is tested where.** A static test parses the code that handles the record: the two `decisions_record.go` files, and `ComposeGoal` in the prompt package.
+
+- It fails on any reference to an imported package's member that is not on its list, under any import alias and whether called or used as a function value. That covers an open, a read, a copy, readlink, a subprocess or a helper in another package.
+- It fails on a call of a same-package helper that is not on its list.
+- It fails when `LoadDecisionsRecord` is called from any other file.
+- The only allowed read is of the reference `decisions-record.json`.
+- It does not look at method calls on values (a file handle can come only from an open, which it covers), reflection, cgo, or what the agent does with the path.
+ The table tests of the observation run on Linux, macOS and Windows. The symbolic-link and unreadable-file cases run on Unix only; a junction or other reparse point on Windows is resolved by the same folder check, but no test covers it.
 
 **The limit of never reading it.** "Unchanged" means the same modification time and size. An edit that keeps both is not detected. A changed file says nothing about whether the right decision was written. Only the agent and the person can make the record true.
 
