@@ -106,6 +106,16 @@ Add `--dry-run` to preview without writing files. `looptender init --help` lists
 
 In v0.1.3 or newer, optional `--no-progress-timeout 2h` holds after two hours without verified Git metadata changes. The baseline survives turns, restart and resume. Downtime counts through v0.1.5; v0.2.0 does not count time in which no check ran or the network was down. Choose it only when Git activity is a suitable progress signal. See [no-progress timeout](operations.md#no-progress-timeout).
 
+**Idle spacing in a new setup (unreleased).** `init` writes `progress.idle_spacing: {first: 10m, max: 50m}` into the configuration of a new loop, for every target it wakes: an idle session whose last wake changed nothing looptender can see is then woken after 10, 20 and 40 minutes and every 50 minutes after that, instead of at every check. See [spacing idle wakes that changed nothing](configuration.md#spacing-idle-wakes-that-changed-nothing). The plan says so before anything is written, in `--dry-run` too, and the written file carries a comment beside it. Three things to know:
+
+- The 50-minute cap is setup's choice, not the key's default: `idle_spacing: {}` still means `first: 10m`, `max: 2h`. The cap is kept under an assumed one-hour prompt-cache lifetime, so a spaced wake starts its turn while the provider probably still holds the conversation's cache. That lifetime is an assumption and the saving is unmeasured.
+- `--no-idle-spacing` leaves the key out; the loop is then woken at every eligible check, as every loop was before. Removing the key from the file later does the same. `hold_after` is never written by setup.
+- It is left out, with the reason stated, where it could do nothing: an observed session (`--agent sessionpipe`), which looptender never wakes.
+
+The key itself shipped in v0.3.0. A supervisor from v0.3.0 or later loads a file written this way; a build from before v0.3.0 refuses a configuration that has the key, so do not run a loop set up by this build under an older binary (remove the key first, or set up with `--no-idle-spacing`).
+
+Only new setups get it. `init` never overwrites an existing setup, no command adds the key to an existing configuration, and a configuration without the key behaves exactly as before.
+
 In v0.1.3 or newer, optional `--max-sends 20` caps automatic send attempts with a persistent counter; failed attempts count and resume does not reset it. Zero or omission leaves accounting disabled. See [send allowance](operations.md#total-send-allowance).
 
 In v0.1.3 or newer, optional `--deadline "2030-01-01T18:00:00Z"` sets an absolute cutoff, shown in both text and JSON previews. It requires a timezone. The next ordinary check at or after the deadline holds future supervision; it does not stop a running agent. Changing the cutoff does not clear an existing hold. See [deadline behavior](operations.md#loop-deadline). `--wake-every` controls stall-nudge spacing; idle wakes follow the check interval and other gates. Neither it nor `--max-nudges` is a loop-wide turn budget.
@@ -163,6 +173,7 @@ Schema version 1 has these fields:
 | `taskPath`, `goal` | Additive fields in v0.1.5, present only with `--with-goal`. `taskPath` identifies the private snapshot; `goal` describes `promptContext: true`, `titleSource: "loop_name"`, `specificationSource: "task_snapshot"`, and, after creation only, `record` with generated ID/revision/state. Preview has no saved record. Private task text and goal references are omitted. |
 | `taskBinding` | `snapshot`: task input is imported once into `promptPath` (or `taskPath` for goal setup in v0.1.5); the original input is not tracked. Added in v0.1.4; absent in older results means this metadata is unavailable. |
 | `taskSource` | `inline`, `file`, or `stdin`; never the task text or source filename. |
+| `idleSpacing` | Unreleased. What setup did about `progress.idle_spacing`: `written` (`true` with `first` and `max`, the waits written, for example `10m0s` and `50m0s`), or `false` with `reason`, `declined` (`--no-idle-spacing`) or `observed_session`. `text` is the sentence the terminal prints. Absent from a build that predates it, which writes no idle spacing. Also in the sessionpipe setup result. |
 | `primary` | An `agent` reference (adapter, provider, group, and applicable thread/workdir/model fields) and `account` selection (`inherited` or `explicit_directory`). BB inherits the existing thread's login/model. |
 | `fallbacks` | Ordered array of `{id, target}`, each target with the same shape as `primary`; empty array for a single agent. |
 | `limits` | `wakeEvery`, `stallAfter`, `interval`, `backoff` as Go duration strings; `maxNudges`, `maxReprompts`, and `failoverOn` (empty or rate-limit-only); optional `deadline`, `maxSends` and `noProgressTimeout` (v0.1.3+). |
