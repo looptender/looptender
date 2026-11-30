@@ -1994,6 +1994,13 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 				return err
 			}
 		}
+		if cmd == "complete" && f.AwaitingUser {
+			// Completion ends an awaiting-user hold, so a supervised session
+			// cannot use it to clear its own hold even without assignment_completion.
+			if err := checkHoldClearer(cfg, caller); err != nil {
+				return err
+			}
+		}
 		if cmd == "complete" && cfg.Loop.AssignmentCompletion {
 			if err := completionReview.check(cfg, *f); err != nil {
 				return err
