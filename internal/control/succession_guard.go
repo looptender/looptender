@@ -193,7 +193,7 @@ func SuccessionHoldText(code string) string {
 	case SuccessionHoldWaiting:
 		return "it is waiting for a condition the supervisor checks, which its thread cannot take back"
 	case SuccessionHoldAwaitingPerson:
-		return "it is waiting for a person: an await-user its own thread did not set, or one set on top of another hold"
+		return "it is waiting for a person: an await-user its own thread did not set, or one it set on top of another hold (another await-user, a pause) that it could not clear"
 	case SuccessionHoldOriginUnknown:
 		return "it is waiting for a person, and its control history cannot confirm that its own thread set that hold"
 	}
@@ -223,13 +223,18 @@ func SuccessionHoldRemedy(code string) string {
 		return "inspect the work on the earlier loop before resuming it"
 	case SuccessionHoldPendingTransfer:
 		return "finish or recover the transfer on the earlier loop first"
-	case SuccessionHoldStopped, SuccessionHoldPaused, SuccessionHoldCompleted, SuccessionHoldAwaitingPerson, SuccessionHoldOriginUnknown:
+	case SuccessionHoldPaused:
+		return "a person who paused it in order to hand it on continues it here with " + acceptPredecessorHoldFlagText + " from an ordinary terminal outside BB; otherwise they review the earlier loop and resume it (a coordinator handing off holds itself with await-user from its own thread instead)"
+	case SuccessionHoldStopped, SuccessionHoldCompleted, SuccessionHoldAwaitingPerson, SuccessionHoldOriginUnknown:
 		return "a person reviews the earlier loop and resumes it, or decides to continue it here"
 	case SuccessionHoldWaiting:
 		return "let the wait end on the earlier loop, or a person resumes it"
 	}
 	return ""
 }
+
+// acceptPredecessorHoldFlagText is the override flag, as remedies name it.
+const acceptPredecessorHoldFlagText = "--accept-predecessor-hold"
 
 // SuccessionOverride records that a loop was continued despite a
 // SuccessionHold, after a person read it. Only a person may override: a

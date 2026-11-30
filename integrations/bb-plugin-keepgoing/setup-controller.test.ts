@@ -1,7 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createSetupController, type SetupDependencies } from "./setup-controller.ts";
-import type { SetupRecord, SetupTarget, SetupPlan } from "./setup-contract.ts";
+import { type SetupRecord, type SetupTarget, type SetupPlan } from "./setup-contract.ts";
+import { setupOnHost } from "./setup-host.ts";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+// Every code the CLI's succession guard gives (control.SuccessionHold),
+// written out here so dropping one from the plugin fails these tests.
+const guardHoldCodes = ["unavailable", "restricted", "refused", "refusal_unrecovered", "unknown_outcome", "error", "deadline", "send_limit", "no_progress", "pending_transfer", "stopped", "paused", "completed", "waiting", "awaiting_person", "hold_origin_unknown"] as const;
 
 export function fixture() {
   const target: SetupTarget = { threadId: "thr_example", environmentId: "env_example", projectId: "proj_example", hostId: "host_example", project: "/projects/example", provider: "codex" };
@@ -592,4 +600,45 @@ test("a Continue preview or create refused because the earlier loop is held for 
     assert.equal(f.records().length, 0, `${at}: no reference is saved`);
     assert.ok(!f.calls.includes("start"), `${at}: nothing is started`);
   }
+});
+
+// Every code the succession guard can give, and one from a newer looptender,
+// reaches the Continue form as a refusal with the guard's reason, through
+// the host's parsing of init's JSON: nothing is created, no preview is shown,
+// and no override is offered.
+test("each succession hold code, and an unknown future one, comes back from the host as the guard's reason, never as a failed setup", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "keepgoing-plugin-holds-")));
+  try {
+    const candidates = [{ configPath: "/private/example-prev/looptender.yaml", loop: "example-prev", project: "example", sameProject: true, controlState: "awaiting user", archived: false }];
+    const words: Record<string, RegExp> = {
+      pending_transfer: /a transfer of it is pending/, stopped: /a stop is requested on it/, paused: /it is paused, which only a person's resume clears/,
+      completed: /it is marked complete/, waiting: /waiting for a condition the supervisor checks/, awaiting_person: /it is waiting for a person: an await-user its own thread did not set/,
+      hold_origin_unknown: /its history cannot confirm that its own thread set that hold/,
+      example_future_hold: /held for a reason this version of the plugin does not describe \(example_future_hold\)/,
+    };
+    for (const hold of [...guardHoldCodes, "example_future_hold"]) {
+      const f = fixture();
+      f.d.continuationCandidates = async () => candidates;
+      f.d.init = async (bin, target, name, task, dry, _goal, _bounds, _follow, _choice, succeeds) => {
+        f.calls.push(dry ? "preview" : "create");
+        // What the host returns for init's structured refusal on stdout.
+        return setupOnHost({ bin, target: { ...target, project: root }, name, task, dryRun: dry, ...(succeeds ? { succeeds } : {}) }, undefined,
+          async () => ({ code: 1, data: { schemaVersion: 1, outcome: "refused", refusal: { code: "predecessor_held", otherLoop: "example-prev", successionHold: hold } } }));
+      };
+      const r = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: candidates[0]!.configPath });
+      assert.equal(r.ok, false, hold);
+      assert.deepEqual(r.refused, { code: "predecessor_held", otherLoop: "example-prev", successionHold: hold }, hold);
+      assert.equal(r.plan, undefined, hold);
+      assert.match(r.message, /^looptender refused to set up this loop: it would continue the work of loop example-prev, and /, hold);
+      if (words[hold]) assert.match(r.message, words[hold]!, hold);
+      assert.match(r.message, /Nothing was created\./, hold);
+      assert.match(r.message, /it is not offered here\.$/, hold);
+      assert.ok(!/failed|exit 1/i.test(r.message), `${hold}: reads as a failure`);
+      if (["paused", "stopped", "completed", "waiting", "awaiting_person", "hold_origin_unknown"].includes(hold)) {
+        assert.match(r.message, /holds its own loop with await-user from its own thread, not with pause/, hold);
+      }
+      assert.equal(f.records().length, 0, hold);
+      assert.ok(!f.calls.includes("start"), hold);
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
