@@ -47,3 +47,12 @@ test("held registration refusal explains person-controlled choices without calli
   }
   assert.match(refusalMessage({ code: "second_loop_on_session", otherLoop: "example-loop" }, "start"), /current activity is unverified.*Nothing was started/);
 });
+
+test("a start refused because the loop it continues gained a succession hold says nothing was started", () => {
+  const r = refusalSchema.parse({ code: "predecessor_held", otherLoop: "example-prev", successionHold: "error" });
+  const start = refusalMessage(r, "start");
+  assert.match(start, /^looptender refused to start this loop: it continues the work of loop example-prev, and its last observed state is an error/);
+  assert.match(start, /Nothing was started\./);
+  assert.ok(!/Nothing was created/.test(start));
+  assert.match(refusalMessage(r, "init"), /refused to set up this loop: it would continue the work of loop example-prev.*Nothing was created\./);
+});
