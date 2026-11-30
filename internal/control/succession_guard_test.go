@@ -12,20 +12,25 @@ func TestSuccessionHoldTable(t *testing.T) {
 		in   SuccessionGuardInput
 		want string
 	}{
-		// Holds and states that are not a reason: they reach the guard as
-		// nothing at all, since none of its inputs is set.
-		{"running, no hold", SuccessionGuardInput{}, ""},
-		{"paused", SuccessionGuardInput{}, ""},
-		{"stop requested", SuccessionGuardInput{}, ""},
-		{"disabled", SuccessionGuardInput{}, ""},
-		{"completed", SuccessionGuardInput{}, ""},
-		{"await-user by a person or the session", SuccessionGuardInput{}, ""},
-		{"await-user for a lane's question", SuccessionGuardInput{}, ""},
-		{"per-episode allowance spent (episodeHold)", SuccessionGuardInput{}, ""},
-		{"nudges spent on a stall with no error", SuccessionGuardInput{}, ""},
-		{"target gone or session lost", SuccessionGuardInput{}, ""},
-		{"an unknown question kind", SuccessionGuardInput{QuestionKind: "example-future-kind"}, ""},
+		// Not a reason: no hold, or only holds the earlier loop's own thread
+		// could clear.
+		{"running, no hold (the archive waits for a hold)", SuccessionGuardInput{}, ""},
+		{"disabled only (enable is open to the owner thread)", SuccessionGuardInput{}, ""},
+		{"own await-user the owner thread could withdraw", SuccessionGuardInput{AwaitingUser: true, OwnQuestion: true}, ""},
+		{"nudges spent on a stall with no error, not held", SuccessionGuardInput{}, ""},
+		{"an unknown question kind, not held", SuccessionGuardInput{QuestionKind: "example-future-kind"}, ""},
 		{"a refusal streak that recovered", SuccessionGuardInput{RefusalStreak: 0}, ""},
+
+		// Holds the earlier loop's own thread could not clear.
+		{"pending transfer", SuccessionGuardInput{PendingTransfer: true}, SuccessionHoldPendingTransfer},
+		{"stop requested", SuccessionGuardInput{Stop: true}, SuccessionHoldStopped},
+		{"paused", SuccessionGuardInput{Paused: true}, SuccessionHoldPaused},
+		{"completed", SuccessionGuardInput{Completed: true}, SuccessionHoldCompleted},
+		{"a wait in force", SuccessionGuardInput{AwaitingUser: true, Waiting: true}, SuccessionHoldWaiting},
+		{"await-user by a person, another thread or a check", SuccessionGuardInput{AwaitingUser: true}, SuccessionHoldAwaitingPerson},
+		{"own await-user whose origin cannot be confirmed", SuccessionGuardInput{AwaitingUser: true, OwnQuestionUnconfirmed: true}, SuccessionHoldOriginUnknown},
+		{"own await-user on top of a pause", SuccessionGuardInput{AwaitingUser: true, Paused: true}, SuccessionHoldPaused},
+		{"an unknown question kind while awaiting", SuccessionGuardInput{QuestionKind: "example-future-kind", AwaitingUser: true}, SuccessionHoldAwaitingPerson},
 
 		// Reasons.
 		{"records unreadable", SuccessionGuardInput{Unreadable: true}, SuccessionHoldUnavailable},
@@ -48,6 +53,10 @@ func TestSuccessionHoldTable(t *testing.T) {
 		{"error over a limit", SuccessionGuardInput{LastStateError: true, DeadlineReached: true}, SuccessionHoldError},
 		{"deadline over send limit over progress", SuccessionGuardInput{DeadlineReached: true, SendLimitReached: true, NoProgressReached: true}, SuccessionHoldDeadline},
 		{"send limit over progress", SuccessionGuardInput{SendLimitReached: true, NoProgressReached: true}, SuccessionHoldSendLimit},
+		{"limits over a pause", SuccessionGuardInput{NoProgressReached: true, Paused: true}, SuccessionHoldNoProgress},
+		{"stop over pause", SuccessionGuardInput{Stop: true, Paused: true}, SuccessionHoldStopped},
+		{"a wait over an own question", SuccessionGuardInput{AwaitingUser: true, Waiting: true, OwnQuestion: true}, SuccessionHoldWaiting},
+		{"a restriction over an own question", SuccessionGuardInput{AwaitingUser: true, OwnQuestion: true, QuestionKind: QuestionRestricted}, SuccessionHoldRestricted},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := SuccessionHold(tc.in)

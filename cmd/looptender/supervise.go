@@ -241,6 +241,11 @@ func tickOnce(e env, cfg *config.Config, now time.Time, dryRun, fixedNow bool, l
 		e.errf("%v; no tick performed; reload and retry", err)
 		return exitSkipped
 	}
+	// A loop that continues another is judged against the earlier loop's
+	// succession hold before anything is sent, not only at the archive step.
+	if code, stop := guardSuccessionBeforeTick(e, cfg, dryRun, time.Now()); stop {
+		return code
+	}
 	opts := tickOptions(e, cfg, dryRun)
 	if fixedNow {
 		opts.Now = now

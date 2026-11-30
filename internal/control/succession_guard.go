@@ -42,6 +42,37 @@ const (
 	// loop.limits.no_progress_timeout had passed without Git progress at
 	// the loop's latest progress observation (progress.json).
 	SuccessionHoldNoProgress = "no_progress"
+
+	// The holds below are judged by who may clear them: a succession must
+	// not get rid of a hold the earlier loop's own thread would not be
+	// allowed to clear (the hold-clearer rule). The only hold that thread
+	// may take back is an await-user it set itself (await-user --withdraw).
+
+	// A BB transfer of the loop is pending (control.pendingTransfer): its
+	// outcome is not settled.
+	SuccessionHoldPendingTransfer = "pending_transfer"
+	// A stop is requested (control.stop); only a resume clears it.
+	SuccessionHoldStopped = "stopped"
+	// The loop is paused (control.paused); only a resume clears it, and the
+	// loop's own thread may not resume.
+	SuccessionHoldPaused = "paused"
+	// The loop is marked complete (control.completed); only a resume
+	// reopens it.
+	SuccessionHoldCompleted = "completed"
+	// A wait for a condition (wait.json in force): it ends when the
+	// supervisor sees the condition, or becomes an ordinary await-user;
+	// the thread cannot take it back.
+	SuccessionHoldWaiting = "waiting"
+	// An await-user the loop's own thread did not set, or set on top of
+	// another hold: a person's, another thread's, or one a check raised for
+	// a person (a pending interaction or permission prompt, a deferred
+	// interaction, target gone, session lost, a stall or idle hold, a spent
+	// per-episode allowance).
+	SuccessionHoldAwaitingPerson = "awaiting_person"
+	// An await-user recorded as the owner thread's own question whose
+	// origin the control history cannot confirm (the history was trimmed
+	// or cannot be read): refused, as its origin cannot be established.
+	SuccessionHoldOriginUnknown = "hold_origin_unknown"
 )
 
 // SuccessionGuardInput is what is known about the earlier loop. Every field
@@ -66,14 +97,30 @@ type SuccessionGuardInput struct {
 	DeadlineReached   bool
 	SendLimitReached  bool
 	NoProgressReached bool
+	// The control flags, from control.json.
+	PendingTransfer, Stop, Paused, Completed, AwaitingUser bool
+	// Waiting: a wait (looptender wait) is in force.
+	Waiting bool
+	// OwnQuestion: the await-user is the owner thread's own question, which
+	// that thread could withdraw now (own-question.json not withdrawn, the
+	// control record unchanged since, the history's last control change
+	// that await-user by the owner thread), and withdrawing it would leave
+	// no other hold.
+	OwnQuestion bool
+	// OwnQuestionUnconfirmed: own-question.json says so and the control
+	// record is unchanged since, but the history cannot confirm it.
+	OwnQuestionUnconfirmed bool
 }
 
 // SuccessionHold returns the code of the first reason the earlier loop must
 // not be continued by a new loop without a person, or "" when there is none.
-// It is pure. Every other hold (a pause, a stop, a completion, a person's
-// or the session's await-user, a lane's question, nudges spent on a stall
-// with no error) is no reason: those are the ordinary states of a loop
-// being handed on, and their records stay on the earlier loop.
+// It is pure. No hold is no reason (the loop is still supervising; the
+// archive waits until it is held). The await-user the owner thread set
+// itself, with nothing under it, is no reason: that thread could take it
+// back, and it is the ordinary state of a coordinator that handed off.
+// Disabled, superseded and archived are no reason by themselves: enable
+// is open to the owner thread, and the other two are declarations by the
+// owner or a person; the holds under them are judged as above.
 func SuccessionHold(in SuccessionGuardInput) string {
 	switch {
 	case in.Unreadable:
@@ -94,6 +141,22 @@ func SuccessionHold(in SuccessionGuardInput) string {
 		return SuccessionHoldSendLimit
 	case in.NoProgressReached:
 		return SuccessionHoldNoProgress
+	case in.PendingTransfer:
+		return SuccessionHoldPendingTransfer
+	case in.Stop:
+		return SuccessionHoldStopped
+	case in.Paused:
+		return SuccessionHoldPaused
+	case in.Completed:
+		return SuccessionHoldCompleted
+	case in.AwaitingUser && in.Waiting:
+		return SuccessionHoldWaiting
+	case in.AwaitingUser && in.OwnQuestion:
+		return "" // the thread's own question: it could take it back itself
+	case in.AwaitingUser && in.OwnQuestionUnconfirmed:
+		return SuccessionHoldOriginUnknown
+	case in.AwaitingUser:
+		return SuccessionHoldAwaitingPerson
 	}
 	return ""
 }
@@ -119,6 +182,20 @@ func SuccessionHoldText(code string) string {
 		return "its loop.limits.max_sends attempts are spent"
 	case SuccessionHoldNoProgress:
 		return "its loop.limits.no_progress_timeout passed without Git progress"
+	case SuccessionHoldPendingTransfer:
+		return "a transfer of it is pending"
+	case SuccessionHoldStopped:
+		return "a stop is requested on it, which only a person's resume clears"
+	case SuccessionHoldPaused:
+		return "it is paused, which only a person's resume clears"
+	case SuccessionHoldCompleted:
+		return "it is marked complete, which only a person's resume reopens"
+	case SuccessionHoldWaiting:
+		return "it is waiting for a condition the supervisor checks, which its thread cannot take back"
+	case SuccessionHoldAwaitingPerson:
+		return "it is waiting for a person: an await-user its own thread did not set, or one set on top of another hold"
+	case SuccessionHoldOriginUnknown:
+		return "it is waiting for a person, and its control history cannot confirm that its own thread set that hold"
 	}
 	return ""
 }
@@ -144,6 +221,12 @@ func SuccessionHoldRemedy(code string) string {
 		return "raise the limit on the earlier loop and resume it"
 	case SuccessionHoldNoProgress:
 		return "inspect the work on the earlier loop before resuming it"
+	case SuccessionHoldPendingTransfer:
+		return "finish or recover the transfer on the earlier loop first"
+	case SuccessionHoldStopped, SuccessionHoldPaused, SuccessionHoldCompleted, SuccessionHoldAwaitingPerson, SuccessionHoldOriginUnknown:
+		return "a person reviews the earlier loop and resumes it, or decides to continue it here"
+	case SuccessionHoldWaiting:
+		return "let the wait end on the earlier loop, or a person resumes it"
 	}
 	return ""
 }

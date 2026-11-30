@@ -231,14 +231,7 @@ func completeSuccession(e env, cfg *config.Config, now time.Time) {
 	if err != nil || s == nil || s.ArchivedAt != nil || s.CancelledAt != nil {
 		return
 	}
-	cancel := func(why string) {
-		at := now.UTC()
-		s.CancelledAt, s.Cancelled, s.Waiting = &at, why+"; nothing was archived, and a new declaration is needed to archive it", ""
-		_ = state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "control", Action: "succession_cancelled", Reason: s.From.Loop})
-		if err := control.SaveSuccession(cfg.Loop.StateDir, *s); err != nil {
-			e.errf("warning: the succession record could not be updated: %v", err)
-		}
-	}
+	cancel := func(why string) { cancelSuccession(e, cfg, s, why, now) }
 	if now.Sub(s.DeclaredAt) > successionPendingMax {
 		cancel(fmt.Sprintf("no check of this loop archived it within %s of the declaration", state.ShortDuration(successionPendingMax)))
 		return
@@ -255,24 +248,7 @@ func completeSuccession(e env, cfg *config.Config, now time.Time) {
 	note += ", whose first check completed " + st.LastCheck.At.UTC().Format(time.RFC3339)
 	// Judged under the predecessor's control lock, on its record as it is
 	// now: the authority the declaration had must still hold.
-	check := func(f control.File) error {
-		owner, generation := "", uint64(0)
-		if o := f.Ownership; o != nil {
-			owner, generation = o.ThreadID, o.Generation
-		}
-		m := control.LoadSucceededBy(s.From.StateDir)
-		switch {
-		case m == nil || !samePath(m.StateDir, cfg.Loop.StateDir) || !m.DeclaredAt.Equal(s.DeclaredAt):
-			return errSuccessionUnmarked
-		case owner != s.FromOwner || generation != s.FromGeneration:
-			return errSuccessionOwner
-		case s.By != "person" && s.By != s.FromOwner:
-			return errSuccessionAuthority
-		case s.FromHeld && !f.UpdatedAt.Equal(s.FromControlAt):
-			return errSuccessionChanged
-		}
-		return nil
-	}
+	check := func(f control.File) error { return successionAuthority(cfg, s, f) }
 	// The guard is judged again here, under the earlier loop's tick lock
 	// and, inside ArchiveLoopFor, its control lock: a refusal, an unknown
 	// outcome, an error or a limit reached there since the declaration
@@ -306,8 +282,7 @@ func completeSuccession(e env, cfg *config.Config, now time.Time) {
 	}
 	_, _, err = control.ArchiveLoopFor(s.From.StateDir, note, now, guarded, me)
 	if errors.Is(err, errSuccessionHeld) {
-		cancel(fmt.Sprintf("the earlier loop %s %s, and no person overrode that hold (%s)", s.From.Loop, control.SuccessionHoldText(heldCode), heldCode))
-		holdForSuccession(e, cfg, s.From.Loop, heldCode)
+		cancelForHold(e, cfg, s, heldCode, now)
 		return
 	}
 	switch {
@@ -443,4 +418,28 @@ func lineageDirs(stateDir string) []string {
 		dir = s.From.StateDir
 	}
 	return out
+}
+
+// successionAuthority is whether the authority a declaration had still
+// holds, on the predecessor's control record f as it is now: its mark names
+// this successor and declaration, its owner is unchanged, the declarer was
+// its owner or a person, and a predecessor held at the declaration has not
+// changed since.
+func successionAuthority(cfg *config.Config, s *control.Succession, f control.File) error {
+	owner, generation := "", uint64(0)
+	if o := f.Ownership; o != nil {
+		owner, generation = o.ThreadID, o.Generation
+	}
+	m := control.LoadSucceededBy(s.From.StateDir)
+	switch {
+	case m == nil || !samePath(m.StateDir, cfg.Loop.StateDir) || !m.DeclaredAt.Equal(s.DeclaredAt):
+		return errSuccessionUnmarked
+	case owner != s.FromOwner || generation != s.FromGeneration:
+		return errSuccessionOwner
+	case s.By != "person" && s.By != s.FromOwner:
+		return errSuccessionAuthority
+	case s.FromHeld && !f.UpdatedAt.Equal(s.FromControlAt):
+		return errSuccessionChanged
+	}
+	return nil
 }

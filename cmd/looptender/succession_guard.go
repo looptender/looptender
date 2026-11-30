@@ -13,6 +13,7 @@ import (
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/supervise"
 )
 
 // acceptPredecessorHoldFlag is the flag a person passes to continue a loop
@@ -53,6 +54,16 @@ func successionGuardInput(pred *config.Config, now time.Time) control.Succession
 	if err != nil {
 		in.Unreadable = true
 		return in
+	}
+	in.PendingTransfer, in.Stop, in.Paused, in.Completed, in.AwaitingUser = ctl.PendingTransfer != nil, ctl.Stop, ctl.Paused, ctl.Completed, ctl.AwaitingUser
+	if ctl.AwaitingUser {
+		in.Waiting = waitOf(pred.Loop.StateDir, ctl) != nil
+		own, unconfirmed, err := ownQuestionOf(pred.Loop.StateDir, ctl)
+		if err != nil {
+			in.Unreadable = true
+			return in
+		}
+		in.OwnQuestion, in.OwnQuestionUnconfirmed = own, unconfirmed
 	}
 	in.DeclineHeld = st.DeclineHeldTarget != ""
 	in.RefusalStreak = st.Refusals.Streak
@@ -363,7 +374,7 @@ func refuseStartForSuccession(e env, cfg *config.Config, command string, asJSON 
 // cancelled by the guard: it started with fresh limits and counters while
 // the earlier loop is held for a reason only a person settles.
 func holdForSuccession(e env, cfg *config.Config, from, code string) {
-	note := "the loop this one continues (" + from + ") has a succession hold: " + code + "; a person resolves it there, or continues it with " + acceptPredecessorHoldFlag
+	note := "the loop this one continued (" + from + ") has a succession hold: " + code + "; the succession was cancelled. A person resolves the hold there, or records a new succession with archive -c ITS_CONFIG --succeeded-by THIS_CONFIG " + acceptPredecessorHoldFlag + " from an ordinary terminal outside BB"
 	if _, err := updateControlWithHistory(cfg.Loop.StateDir, "await-user", func(f *control.File) error {
 		f.AwaitingUser = true
 		if f.Note == "" {
@@ -373,4 +384,102 @@ func holdForSuccession(e env, cfg *config.Config, from, code string) {
 	}); err != nil {
 		e.errf("warning: this loop could not be held after its succession was cancelled: %v", err)
 	}
+}
+
+// ownQuestionOf says whether the loop's await-user is its owner thread's own
+// question, which that thread could withdraw now, by the same tests as
+// await-user --withdraw: own-question.json not withdrawn, the control record
+// unchanged since and the owner the same, and the history's last control
+// change that await-user, saved by the owner thread. own also needs the
+// record from before it to have held nothing, so withdrawing it would leave
+// no other hold. unconfirmed: the record and the control record agree, but
+// the history does not show it (trimmed or unreadable), so its origin
+// cannot be established. err: the record exists and cannot be read.
+func ownQuestionOf(stateDir string, ctl control.File) (own, unconfirmed bool, err error) {
+	h, err := control.LoadSelfHold(stateDir, control.OwnQuestionFileName)
+	if err != nil {
+		return false, false, err
+	}
+	if h == nil || h.WithdrawnAt != nil || h.Caller != "owner_thread" || !h.Unchanged(ctl) {
+		return false, false, nil
+	}
+	if t, g := ownerOf(ctl); t == "" || t != h.Thread || g != h.Generation {
+		return false, false, nil
+	}
+	last := lastControlChange(stateDir)
+	if last == nil || last.ControlChange.Operation != "await-user" || last.ControlChange.Caller != "owner_thread" || last.ControlAfter == nil || !last.ControlAfter.AwaitingUser {
+		return false, true, nil
+	}
+	b := h.Before
+	return !b.Paused && !b.Stop && !b.AwaitingUser && !b.Completed && b.PendingTransfer == nil, false, nil
+}
+
+// cancelSuccession ends a pending succession without archiving, with why.
+func cancelSuccession(e env, cfg *config.Config, s *control.Succession, why string, now time.Time) {
+	at := now.UTC()
+	s.CancelledAt, s.Cancelled, s.Waiting = &at, why+"; nothing was archived, and a new declaration is needed to archive it", ""
+	_ = state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "control", Action: "succession_cancelled", Reason: s.From.Loop})
+	if err := control.SaveSuccession(cfg.Loop.StateDir, *s); err != nil {
+		e.errf("warning: the succession record could not be updated: %v", err)
+	}
+}
+
+// cancelForHold cancels a pending succession for the earlier loop's
+// succession hold and holds this loop for a person.
+func cancelForHold(e env, cfg *config.Config, s *control.Succession, code string, now time.Time) {
+	cancelSuccession(e, cfg, s, fmt.Sprintf("the earlier loop %s: %s, and no person overrode that hold (%s)", s.From.Loop, control.SuccessionHoldText(code), code), now)
+	holdForSuccession(e, cfg, s.From.Loop, code)
+}
+
+// guardSuccessionBeforeTick judges, before a check of a loop whose
+// succession is pending can send anything, the earlier loop under its tick
+// and control locks. A succession hold no person overrode cancels the
+// succession and holds this loop, and the check does not run. A loop that
+// is held already, or has a stop to carry out, is left to its check: it
+// sends nothing, and a stop wins. stop reports that the check must not run.
+func guardSuccessionBeforeTick(e env, cfg *config.Config, dryRun bool, now time.Time) (code int, stop bool) {
+	s, pred := pendingPredecessor(cfg)
+	if s == nil {
+		return exitOK, false
+	}
+	ctl, err := control.Load(cfg.Loop.StateDir)
+	if err != nil || !ctl.Supervising() || ctl.Stop {
+		return exitOK, false
+	}
+	if pred != nil {
+		release, err := lockPredecessor(pred, false)
+		if err != nil {
+			recordRuntimeEvent(e, cfg.Loop.StateDir, "check_refused", "succession_predecessor_busy", "", dryRun, "failed")
+			e.errf("loop %s continues loop %s, whose locks are held; nothing checked or sent, the next check tries again", cfg.Loop.Name, s.From.Loop)
+			return exitSkipped, true
+		}
+		defer release()
+	}
+	// A record whose authority no longer holds (no matching mark, an owner
+	// that changed) is cancelled by the archive step as before; the guard
+	// judges only a succession the earlier loop agreed to.
+	pf, err := control.Load(s.From.StateDir)
+	if err == nil {
+		if aerr := successionAuthority(cfg, s, pf); errors.Is(aerr, errSuccessionUnmarked) || errors.Is(aerr, errSuccessionOwner) || errors.Is(aerr, errSuccessionAuthority) {
+			return exitOK, false
+		}
+	}
+	hold := pendingSuccessionHold(s, pred, now)
+	if hold == "" {
+		return exitOK, false
+	}
+	recordRuntimeEvent(e, cfg.Loop.StateDir, "check_refused", "succession_hold", "", dryRun, "failed")
+	e.errf("loop %s continues loop %s, which %s; no person overrode that hold, so nothing was checked or sent", cfg.Loop.Name, s.From.Loop, control.SuccessionHoldText(hold))
+	action := "await_user"
+	if dryRun {
+		action = "none"
+	} else {
+		cancelForHold(e, cfg, s, hold, now)
+	}
+	// One result, as every completed check prints, so a scheduler or a
+	// person reading it sees why nothing was sent.
+	out, _ := json.Marshal(supervise.Result{At: now.UTC(), Loop: cfg.Loop.Name, State: "not observed", Window: "not checked", Action: action,
+		Reason: "the loop this one continues (" + s.From.Loop + ") has a succession hold (" + hold + "); the succession is cancelled and this loop is held for a person"})
+	fmt.Fprintln(e.stdout, string(out))
+	return exitOK, true
 }

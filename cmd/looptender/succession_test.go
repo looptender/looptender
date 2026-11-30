@@ -23,11 +23,12 @@ func successionWorld(t *testing.T) (*fixture, string, *config.Config, *config.Co
 	t.Helper()
 	f := newFixture(t)
 	old := secondLoop(t, f, "example-old", nil)
-	for _, args := range [][]string{{"enable", "-c", old, "--allow-second-loop"}, {"pause", "-c", old}, {"display-name", "-c", old, "Example line of work"}} {
-		if code, _, errs := runWith(args...); code != exitOK {
-			t.Fatalf("%v: %s", args, errs)
-		}
+	if code, _, errs := runWith("display-name", "-c", old, "Example line of work"); code != exitOK {
+		t.Fatal(errs)
 	}
+	// Held as a coordinator that handed off holds itself: its owner
+	// thread's own await-user, which a succession may archive.
+	handOff(t, old)
 	if code, _, errs := f.run("enable", "--allow-second-loop"); code != exitOK {
 		t.Fatal(errs)
 	}
@@ -62,10 +63,10 @@ func TestDeclaredSuccessionArchivesThePredecessorAfterTheFirstCheck(t *testing.T
 		t.Fatalf("tick: %v", r)
 	}
 	a, _ := control.LoadArchive(oldCfg.Loop.StateDir)
-	if a == nil || a.ContinuedIn == nil || a.ContinuedIn.Loop != "example-loop" || !strings.Contains(a.Note, "continued in loop example-loop") || a.Hold != "paused" {
+	if a == nil || a.ContinuedIn == nil || a.ContinuedIn.Loop != "example-loop" || !strings.Contains(a.Note, "continued in loop example-loop") || a.Hold != "awaiting user" {
 		t.Fatalf("archive: %+v", a)
 	}
-	if ctl, _ := control.Load(oldCfg.Loop.StateDir); !ctl.Paused {
+	if ctl, _ := control.Load(oldCfg.Loop.StateDir); !ctl.AwaitingUser {
 		t.Fatal("the predecessor's hold changed")
 	}
 	_, js, _ := f.run("status", "--json")
@@ -207,8 +208,8 @@ func TestSuccessionIsCancelledWhenThePredecessorsOwnerChanges(t *testing.T) {
 }
 
 // A person who resumes the predecessor after declaring has decided not to
-// switch: holding it again later archives nothing; the succession is
-// cancelled and status says so.
+// switch: pausing it again later archives nothing; the succession is
+// cancelled with the person's hold named, and status says so.
 func TestSuccessionIsCancelledWhenThePredecessorIsResumed(t *testing.T) {
 	f, old, oldCfg, newCfg := successionWorld(t)
 	if code, _, errs := runWith("archive", "-c", old, "--succeeded-by", f.cfg); code != exitOK {
@@ -221,7 +222,9 @@ func TestSuccessionIsCancelledWhenThePredecessorIsResumed(t *testing.T) {
 	}
 	f.tick()
 	notArchived(t, oldCfg)
-	if s := successionOf(t, newCfg); s.CancelledAt == nil || !strings.Contains(s.Cancelled, "resumed or held again") {
+	// The pause is a person's hold, which the earlier loop's own thread
+	// could not clear: the guard names it, and this loop is held as well.
+	if s := successionOf(t, newCfg); s.CancelledAt == nil || !strings.Contains(s.Cancelled, "no person overrode that hold (paused)") {
 		t.Fatalf("%+v", s)
 	}
 	if _, text, _ := f.run("status"); !strings.Contains(text, "continues: loop example-old") || !strings.Contains(text, ", cancelled ") {

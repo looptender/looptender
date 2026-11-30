@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,21 +16,37 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/incident"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/state"
 )
 
-// guardWorld is successionWorld with the predecessor's configuration
-// edited: a paused, enabled predecessor and the fixture's loop as successor.
-func guardWorld(t *testing.T, edit func(string) string) (*fixture, string, *config.Config) {
+// exampleOldOwner is the earlier loop's owner thread in these fixtures:
+// the coordinator that hands off.
+const exampleOldOwner = "thr_example_old_owner"
+
+// handOff enables the loop at path from its owner thread and has that
+// thread set an await-user on it, as a coordinator that handed off does:
+// the one hold its own thread could take back.
+func handOff(t *testing.T, path string) {
 	t.Helper()
-	f := newFixture(t)
-	old := secondLoop(t, f, "example-old", edit)
-	for _, args := range [][]string{{"enable", "-c", old, "--allow-second-loop"}, {"pause", "-c", old}} {
+	t.Setenv("BB_THREAD_ID", exampleOldOwner)
+	for _, args := range [][]string{{"enable", "-c", path, "--allow-second-loop"}, {"await-user", "-c", path, "--note", "handed off to a new thread"}} {
 		if code, _, errs := runWith(args...); code != exitOK {
 			t.Fatalf("%v: %s", args, errs)
 		}
 	}
+	t.Setenv("BB_THREAD_ID", "")
+}
+
+// guardWorld is successionWorld with the predecessor's configuration
+// edited: an enabled predecessor its owner thread holds with its own
+// await-user, and the fixture's loop as successor.
+func guardWorld(t *testing.T, edit func(string) string) (*fixture, string, *config.Config) {
+	t.Helper()
+	f := newFixture(t)
+	old := secondLoop(t, f, "example-old", edit)
+	handOff(t, old)
 	oldCfg, err := config.Load(old)
 	if err != nil {
 		t.Fatal(err)
@@ -79,25 +96,75 @@ func TestSuccessionGuardOverEveryHold(t *testing.T) {
 		setup func(t *testing.T, dir string)
 		hold  string // "" allowed
 	}{
-		{name: "paused"},
-		{name: "stop requested", setup: func(t *testing.T, dir string) {
-			control.Update(dir, func(c *control.File) { c.Stop = true })
+		// Allowed: the owner thread's own await-user, which it could take
+		// back, is the world's state (a coordinator that handed off).
+		{name: "own await-user set by the owner thread (handed off)"},
+		{name: "not held: still supervising (the archive waits for a hold)", setup: func(t *testing.T, dir string) {
+			control.Update(dir, func(c *control.File) { c.AwaitingUser = false })
 		}},
-		{name: "disabled", setup: func(t *testing.T, dir string) {
-			control.Update(dir, func(c *control.File) { c.Enabled = false })
-		}},
-		{name: "completed", setup: func(t *testing.T, dir string) {
-			control.Update(dir, func(c *control.File) { c.Completed = true })
-		}},
-		{name: "await-user with a note naming a refusal (notes are never read)", setup: func(t *testing.T, dir string) {
-			control.Update(dir, func(c *control.File) { c.AwaitingUser, c.Note = true, "provider denied permission; refused" })
-		}},
-		{name: "per-episode allowance spent", setup: func(t *testing.T, dir string) {
-			control.Update(dir, func(c *control.File) { c.AwaitingUser, c.EpisodeHold = true, true })
+		{name: "disabled only (enable is open to the owner thread)", setup: func(t *testing.T, dir string) {
+			control.Update(dir, func(c *control.File) { c.AwaitingUser, c.Enabled = false, false })
 		}},
 		{name: "stall: nudges spent with no error", setup: func(t *testing.T, dir string) {
 			editState(t, dir, func(s *state.File) { s.LastState, s.Nudges = "idle", 3 })
 		}},
+
+		// Refused: holds the earlier loop's own thread could not clear.
+		{name: "paused: a person's or the thread's own; only a resume clears it", setup: func(t *testing.T, dir string) {
+			control.Update(dir, func(c *control.File) { c.AwaitingUser, c.Paused = false, true })
+		}, hold: control.SuccessionHoldPaused},
+		{name: "stop requested", setup: func(t *testing.T, dir string) {
+			control.Update(dir, func(c *control.File) { c.AwaitingUser, c.Stop = false, true })
+		}, hold: control.SuccessionHoldStopped},
+		{name: "completed", setup: func(t *testing.T, dir string) {
+			control.Update(dir, func(c *control.File) { c.AwaitingUser, c.Completed = false, true })
+		}, hold: control.SuccessionHoldCompleted},
+		{name: "pending transfer", setup: func(t *testing.T, dir string) {
+			control.Update(dir, func(c *control.File) {
+				c.PendingTransfer = &control.PendingBBTransfer{Version: 1, ID: "move_0123456789abcdef0123456789abcdef", From: "thr_primary", To: "thr_example_destination"}
+			})
+		}, hold: control.SuccessionHoldPendingTransfer},
+		{name: "await-user set by someone else (a note naming a refusal is never read)", setup: func(t *testing.T, dir string) {
+			control.Update(dir, func(c *control.File) { c.AwaitingUser, c.Note = true, "provider denied permission; refused" })
+		}, hold: control.SuccessionHoldAwaitingPerson},
+		{name: "await-user a check raised for a person (pending interaction, target gone, session lost)", setup: func(t *testing.T, dir string) {
+			control.Update(dir, func(c *control.File) { c.AwaitingUser, c.Note = true, "target gone (archived, deleted, or not found)" })
+		}, hold: control.SuccessionHoldAwaitingPerson},
+		{name: "per-episode allowance spent", setup: func(t *testing.T, dir string) {
+			control.Update(dir, func(c *control.File) { c.AwaitingUser, c.EpisodeHold = true, true })
+		}, hold: control.SuccessionHoldAwaitingPerson},
+		{name: "own await-user set on top of a pause", setup: func(t *testing.T, dir string) {
+			control.Update(dir, func(c *control.File) { c.AwaitingUser = false })
+			runWith("pause", "-c", filepath.Join(filepath.Dir(dir), "keepgoing.yaml"))
+			t.Setenv("BB_THREAD_ID", exampleOldOwner)
+			runWith("await-user", "-c", filepath.Join(filepath.Dir(dir), "keepgoing.yaml"), "--note", "handed off")
+			t.Setenv("BB_THREAD_ID", "")
+		}, hold: control.SuccessionHoldPaused},
+		{name: "own await-user set on top of a person's await-user", setup: func(t *testing.T, dir string) {
+			cfg := filepath.Join(filepath.Dir(dir), "keepgoing.yaml")
+			if code, _, errs := runWith("await-user", "-c", cfg, "--note", "a person's question"); code != exitOK {
+				t.Fatal(errs)
+			}
+			t.Setenv("BB_THREAD_ID", exampleOldOwner)
+			if code, _, errs := runWith("await-user", "-c", cfg, "--note", "handed off"); code != exitOK {
+				t.Fatal(errs)
+			}
+			t.Setenv("BB_THREAD_ID", "")
+		}, hold: control.SuccessionHoldAwaitingPerson},
+		{name: "own await-user whose origin the history cannot confirm", setup: func(t *testing.T, dir string) {
+			if err := os.Remove(filepath.Join(dir, incident.FileName)); err != nil {
+				t.Fatal(err)
+			}
+		}, hold: control.SuccessionHoldOriginUnknown},
+		{name: "own-question record unreadable", setup: func(t *testing.T, dir string) {
+			write(t, filepath.Join(dir, control.OwnQuestionFileName), "{not json", 0o600)
+		}, hold: control.SuccessionHoldUnavailable},
+		{name: "a wait in force", setup: func(t *testing.T, dir string) {
+			ctl, _ := control.Load(dir)
+			if err := control.SaveSelfHold(dir, control.WaitFileName, control.SelfHold{Caller: "owner_thread", Thread: exampleOldOwner, SetAt: now, Until: "network", After: ctl}); err != nil {
+				t.Fatal(err)
+			}
+		}, hold: control.SuccessionHoldWaiting},
 		{name: "refusal streak recovered", setup: func(t *testing.T, dir string) {
 			editState(t, dir, func(s *state.File) { s.Refusals.Total, s.Refusals.Recovered = 3, 3 })
 		}},
@@ -181,6 +248,7 @@ func TestSuccessionGuardOverride(t *testing.T) {
 		name string
 		env  map[string]string
 	}{
+		{"the predecessor's owner thread", map[string]string{"BB_THREAD_ID": exampleOldOwner}},
 		{"the predecessor's target thread", map[string]string{"BB_THREAD_ID": "thr_primary"}},
 		{"a lane of the predecessor", map[string]string{"BB_THREAD_ID": "thr_lane_example"}},
 		{"another coordinator or any other thread", map[string]string{"BB_THREAD_ID": "thr_operator_example"}},
@@ -196,7 +264,14 @@ func TestSuccessionGuardOverride(t *testing.T) {
 			}
 			code, _, errs := runWith("archive", "-c", old, "--succeeded-by", succ, "--accept-predecessor-hold")
 			succCfg, _ := config.Load(succ)
-			if s, _ := control.LoadSuccession(succCfg.Loop.StateDir); code != exitFailed || s != nil || !strings.Contains(errs, "is a person's: it is accepted only from an ordinary terminal outside BB") {
+			// The owner thread passes the ownership check and meets the
+			// override rule; other threads are already refused as callers
+			// that do not own the loop. Either way nothing is written.
+			want := "different thread from the predecessor's owner"
+			if tc.env["BB_THREAD_ID"] == exampleOldOwner || tc.env["BB_THREAD_ID"] == "" {
+				want = "is a person's: it is accepted only from an ordinary terminal outside BB"
+			}
+			if s, _ := control.LoadSuccession(succCfg.Loop.StateDir); code != exitFailed || s != nil || !strings.Contains(errs, want) {
 				t.Fatalf("%d %s %+v", code, errs, s)
 			}
 		})
@@ -401,4 +476,79 @@ func TestSuccessionGuardIsJudgedAgainAtStartAndArchive(t *testing.T) {
 			t.Fatal("not archived after a person's override")
 		}
 	})
+}
+
+// A check of a running new loop judges the earlier loop before it sends
+// anything: enabled while the earlier loop was clear, then the earlier loop
+// is refused; the next tick sends nothing, cancels the succession and
+// holds the new loop.
+func TestSuccessionGuardRunsBeforeTheFirstSend(t *testing.T) {
+	f, old, oldCfg := guardWorld(t, nil)
+	if code, _, errs := runWith("archive", "-c", old, "--succeeded-by", f.cfg); code != exitOK {
+		t.Fatal(errs)
+	}
+	if code, _, errs := f.run("enable", "--allow-second-loop"); code != exitOK {
+		t.Fatal(errs)
+	}
+	setQuestion(t, oldCfg.Loop.StateDir, control.QuestionRefused)
+	r := f.tick()
+	if r["action"] != "await_user" || !strings.Contains(fmt.Sprint(r["reason"]), "succession hold (refused)") {
+		t.Fatalf("tick: %v", r)
+	}
+	newCfg, _ := config.Load(f.cfg)
+	st, _ := state.Load(newCfg.Loop.StateDir)
+	if !st.LastSentAt.IsZero() || !st.LastWakeAt.IsZero() {
+		t.Fatalf("sent: %+v", st)
+	}
+	if used, _ := state.LoadLedger(newCfg.Loop.StateDir); used.Seq != 0 {
+		t.Fatalf("a send was recorded: %+v", used)
+	}
+	notArchived(t, oldCfg)
+	if s := successionOf(t, newCfg); s.CancelledAt == nil {
+		t.Fatalf("not cancelled: %+v", s)
+	}
+	if ctl, _ := control.Load(newCfg.Loop.StateDir); !ctl.AwaitingUser {
+		t.Fatal("new loop not held")
+	}
+}
+
+// The handoff that must keep working: the earlier coordinator's own thread
+// set await-user on its loop; a person continues it the way the plugin does
+// (init --succeeds with no BB thread identity and no override), starts the
+// new loop, and its first check archives the earlier loop.
+func TestSuccessionOfAnOwnAwaitUserThroughThePluginPath(t *testing.T) {
+	f, old, oldCfg := guardWorld(t, nil)
+	project := t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + filepath.Join(project, "no-hooks"), "commit", "--allow-empty", "-q", "-m", "test: initialize fictional project"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = project
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=Example", "GIT_AUTHOR_EMAIL=example@example.com", "GIT_COMMITTER_NAME=Example", "GIT_COMMITTER_EMAIL=example@example.com")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git: %s %v", out, err)
+		}
+	}
+	dest := filepath.Join(f.dir, "private", "example-next")
+	t.Setenv("BB_THREAD_ID", "")
+	code, out, errs := runWith("init", "--non-interactive", "--json", "--name", "example-next", "--agent", "bb", "--thread", "thr_next_example", "--provider", "claude-code", "--project", project, "--directory", dest, "--task", "Continue the fictional example task.", "--succeeds", old)
+	if code != exitOK {
+		t.Fatalf("init: %d %s %s", code, out, errs)
+	}
+	next := filepath.Join(dest, config.FileName)
+	nextCfg, err := config.Load(next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errs := runWith("enable", "-c", next); code != exitOK {
+		t.Fatalf("enable: %s", errs)
+	}
+	if code, out, errs := runWith("tick", "-c", next); code != exitOK {
+		t.Fatalf("tick: %d %s %s", code, out, errs)
+	}
+	a, _ := control.LoadArchive(oldCfg.Loop.StateDir)
+	if a == nil || a.ContinuedIn == nil || a.ContinuedIn.Loop != "example-next" {
+		t.Fatalf("not archived: %+v", a)
+	}
+	if s := successionOf(t, nextCfg); s.Override != nil || s.CancelledAt != nil {
+		t.Fatalf("succession: %+v", s)
+	}
 }
