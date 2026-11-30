@@ -270,27 +270,40 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(len(self.spawn_events()), 2)  # one timed-out local request plus one explicitly separate fixture request
 
     def test_a_timeout_names_the_call_without_values(self):
-        sys.path.insert(0, str(SCRIPTS)); from coordinator import describe_call
+        sys.path.insert(0, str(SCRIPTS)); import coordinator; from coordinator import describe_call
         for executable, args, want in (
             ("/private/home/user/bin/bb", ["thread", "show", "thr_example", "--json"], "bb thread show"),
+            ("/x/bb", ["thread", "interactions", "list", "thr_example", "--json"], "bb thread interactions"),
             ("/x/keepgoing", ["assignment", "inventory", "-c", "/private/home/user/loop.yaml", "--json"], "keepgoing assignment inventory"),
             ("/x/keepgoing", ["status", "-c", "/private/home/user/loop.yaml", "--json"], "keepgoing status"),
-            ("bb", ["--title", "PRIVATE title", "thread"], "bb"),
             ("bb", ["thread", "spawn", "--prompt-file", "-", "--title", "PRIVATE"], "bb thread spawn"),
-            ("bb", ["thread", "/private/home/user/secret"], "bb thread"),
+            # Lower-case values in the first positions are not subcommands.
+            ("bb", ["thread", "example-model-name"], "bb"),
+            ("bb", ["example-model-name", "show"], "bb"),
+            ("bb", ["thread", "abcdefabcdef0123token"], "bb"),
+            ("keepgoing", ["assignment", "export"], "keepgoing"),
+            ("keepgoing", ["doctor"], "keepgoing"),
+            ("keepgoing", ["thread", "show"], "keepgoing"),
+            ("bb", ["status"], "bb"),
+            ("other", ["thread", "show"], "other"),
+            ("bb", ["--title", "PRIVATE title", "thread"], "bb"),
+            ("bb", ["thread", "/private/home/user/secret"], "bb"),
             ("bb", ["Thread", "show"], "bb"),
             ("bb", ["a" * 500, "show"], "bb"),
             ("bb", [], "bb"),
             ("bb", [None, 5], "bb"),
-            ("/x/" + "n" * 300, ["thread"], "n" * 24 + " thread"),
-            ("/x/b b;rm", ["thread"], "bbrm thread"),
+            ("bb", None, "bb"),
+            ("/x/" + "n" * 300, ["thread"], "n" * 24),
+            ("/x/b b;rm", ["thread"], "bbrm"),
             ("", [], "unknown"),
         ):
-            with self.subTest(executable=executable[:20], args=args[:3]):
+            with self.subTest(executable=executable[:20], args=str(args)[:40]):
                 got = describe_call(executable, args)
                 self.assertEqual(got, want)
                 self.assertLessEqual(len(got), 24 + 1 + 24 + 1 + 24)
-                for secret in ("PRIVATE", "/private", "thr_example", "--"):
+                if " " in got:
+                    self.assertIn(tuple(got.split(" ")[1:]), coordinator.CALL_NAMES[got.split(" ")[0]])
+                for secret in ("PRIVATE", "/private", "thr_example", "--", "example-model", "token"):
                     self.assertNotIn(secret, got)
 
     def test_the_structured_refusal_carries_the_call(self):

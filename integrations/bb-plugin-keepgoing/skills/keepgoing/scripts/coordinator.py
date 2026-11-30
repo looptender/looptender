@@ -91,22 +91,28 @@ def check_sources(g):
         require(file_hash(item["path"])[0] == item["sha256"], "source_changed")
 
 
-CALL_WORD = re.compile(r"[a-z][a-z0-9-]{0,23}")
+# The calls this tool makes, by executable: the leading words of each. Only
+# these are ever printed, so no value (a model, a token-like word, a title) can
+# appear whatever sits in those argument positions.
+CALL_NAMES = {
+    "bb": {("thread", "show"), ("thread", "interactions"), ("thread", "spawn")},
+    "keepgoing": {("status",), ("assignment", "show"), ("assignment", "inventory"), ("assignment", "review")},
+}
 
 
 def describe_call(executable, args):
-    """Which call, for a timeout: the executable's name and up to two leading
-    words of its arguments, and nothing else. The arguments of a real call
-    carry thread and project identifiers, a model, a title, the configuration
-    path and a prompt file, so only plain lower-case subcommand words are
-    kept, and the first argument that is not one (a flag, an identifier, a
-    path) ends the description."""
-    words = []
-    for arg in args[:2]:
-        if not isinstance(arg, str) or not CALL_WORD.fullmatch(arg):
-            break
-        words.append(arg)
-    return " ".join([re.sub(r"[^A-Za-z0-9._-]", "", os.path.basename(str(executable)))[:24] or "unknown"] + words)
+    """Which call, for a timeout: the executable's base name, and the leading
+    words of its arguments only when they are one of the calls this tool makes
+    (CALL_NAMES). The arguments of a real call carry thread and project
+    identifiers, a model, a title, the configuration path and a prompt file,
+    so anything else is left out."""
+    name = re.sub(r"[^A-Za-z0-9._-]", "", os.path.basename(str(executable)))[:24] or "unknown"
+    known = CALL_NAMES.get(name, ())
+    lead = tuple(args[:2]) if isinstance(args, (list, tuple)) else ()
+    for words in (lead, lead[:1]):
+        if words in known:
+            return " ".join((name,) + words)
+    return name
 
 
 class CommandTimedOut(Refused):
