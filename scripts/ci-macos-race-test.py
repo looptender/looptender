@@ -109,7 +109,7 @@ class MacOSRaceTests(unittest.TestCase):
             self.assertLessEqual(names, selected)
             omitted = tuple(p for p in patterns if p != source)
             self.assertFalse(names & set(macos_race.collect_tests(macos_race.ROOT, omitted)))
-        # Both prefixes are already selected by the native Windows storage job.
+        # Both prefixes are already selected by the native Windows tasks, accounts and runs job.
         workflow = (macos_race.ROOT / '.github/workflows/checks.yml').read_text()
         self.assertIn('^(TestCapturedConfig|TestMemoryInventory)', workflow)
         for source in ('cmd/looptender/memory_config.go', 'internal/config/memory.go'):
@@ -125,7 +125,7 @@ class MacOSRaceTests(unittest.TestCase):
             macos_race.ROOT, macos_race.CMD_TEST_GLOBS)))
         omitted = tuple(p for p in macos_race.CMD_TEST_GLOBS if p != source)
         self.assertFalse(names & set(macos_race.collect_tests(macos_race.ROOT, omitted)))
-        # The existing native Windows storage step already selects these names.
+        # The existing native Windows tasks, accounts and runs step already selects these names.
         workflow = (macos_race.ROOT / '.github/workflows/checks.yml').read_text()
         self.assertIn('^(TestCapturedConfig|TestMemoryInventory)', workflow)
 
