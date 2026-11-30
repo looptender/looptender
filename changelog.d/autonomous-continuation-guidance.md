@@ -1,0 +1,1 @@
+- Add standing wake policy version 8 and matching coordinator documentation and BB skill guidance instructing supervised agents to take the next concrete action on already-authorized, non-destructive work instead of ending turns with confirmation questions, while reserving `await-user` for genuine human gates and preserving all holds and approval boundaries.
