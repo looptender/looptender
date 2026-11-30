@@ -98,9 +98,10 @@ test("the choice made at preview reaches every init and cannot change at creatio
   const f = fixture();
   const seen: (boolean | undefined)[] = [];
   const init = f.d.init;
-  f.d.init = async (bin, target, name, task, dry, goal, bounds, follow, takeover, succeeds, noIdleSpacing) => {
+  f.d.init = async (bin, target, name, task, dry, goal, options) => {
+    const noIdleSpacing = options?.noIdleSpacing;
     seen.push(noIdleSpacing);
-    const r = await init(bin, target, name, task, dry, goal, bounds, follow, takeover, succeeds);
+    const r = await init(bin, target, name, task, dry, goal, { ...options, noIdleSpacing: undefined });
     return "plan" in r ? { plan: { ...r.plan, idleSpacing: noIdleSpacing ? DECLINED : WRITTEN } } : r;
   };
   const call = (action: "preview" | "create", idleSpacing?: "on" | "off", ticket?: string) =>
@@ -129,8 +130,8 @@ test("the choice made at preview reaches every init and cannot change at creatio
     assert.equal(f.records().length, 0);
   }
   // A looptender that writes the key although it was turned off is not trusted.
-  f.d.init = async (bin, target, name, task, dry, goal, bounds, follow, takeover, succeeds) => {
-    const r = await init(bin, target, name, task, dry, goal, bounds, follow, takeover, succeeds);
+  f.d.init = async (bin, target, name, task, dry, goal, options) => {
+    const r = await init(bin, target, name, task, dry, goal, options);
     return "plan" in r ? { plan: { ...r.plan, idleSpacing: WRITTEN } } : r;
   };
   const untrusted = await call("preview", "off");

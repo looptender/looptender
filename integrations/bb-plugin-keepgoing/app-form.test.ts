@@ -26,7 +26,7 @@ const MUTATING = new Set(["init:create", "pause", "stop", "resume", "start", "st
 async function world(options: { earlier?: Record<string, unknown>; applyFails?: boolean; hold?: (dryRun: boolean, n: number) => string | undefined; tooOld?: boolean } = {}) {
   const record = { id: "record-example", threadId: SOURCE, projectId: "proj_example", environmentId: "env_example", hostId: "host_example", project: "/projects/example", provider: "codex", loop: "example-loop", configPath: RECORD_CONFIG };
   const ops: string[] = [];
-  const seen: { succeedsVia?: string; transferVia?: string } = {};
+  const seen: { succeedsVia?: string; transferVia?: string; everyVia: string[] } = { everyVia: [] };
   let target = SOURCE, moved = false, inits = 0;
   const earlier = options.earlier ?? { controlState: "paused", control: { enabled: true, paused: true }, state: {} };
   const host = makeHostResponse({ id: record.hostId, status: "connected" });
@@ -49,6 +49,7 @@ async function world(options: { earlier?: Record<string, unknown>; applyFails?: 
         if (code) { ops.push("init:refused"); return { refused: { code: "predecessor_held" as const, otherLoop: "example-earlier", successionHold: code as (typeof successionHolds)[number] } }; }
         ops.push(p.dryRun ? "init:preview" : "init:create");
         if (!p.dryRun && p.succeeds) seen.succeedsVia = p.succeedsVia ?? "(none)";
+        if (p.succeeds) seen.everyVia.push(p.succeedsVia ?? "(none)");
         return { plan: plan(p.target.threadId, p.name) };
       }
       if (method === "continuationCandidates") return { candidates: [{ configPath: EARLIER, loop: "example-earlier", sameProject: true, controlState: "paused", archived: false }] };
@@ -124,6 +125,7 @@ const rows: Row[] = [
     const p = await w.call("setup", continuePreview(true), c);
     const r = await w.call("setup", continueCreate(p.ticket, "ticket"), c);
     assert.equal(w.seen.succeedsVia, "bb-plugin-form", "recorded as asked through the plugin's form, never as a person");
+    assert.deepEqual([...new Set(w.seen.everyVia)], ["bb-plugin-form"], "every init --succeeds, preview and re-check included, says how it was asked");
     return r;
   }, mutates: ["init:create"], ok: true },
   // A normal handoff: the earlier loop awaits a person because its own thread

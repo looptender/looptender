@@ -44,6 +44,20 @@ export const continuationCandidateSchema = z.object({
 });
 export type ContinuationCandidate = z.infer<typeof continuationCandidateSchema>;
 
+/**
+ * A decisions record path the person types: absolute, at most 1024 bytes,
+ * printable characters and spaces only, like the CLI's own check. The CLI
+ * checks again and refuses links, worktrees and loop directories.
+ */
+export const decisionsRecordPathSchema = z.string().min(2).max(1024).regex(/^(\/|[A-Za-z]:[\\/])[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]*$/u, "an absolute path of printable characters");
+/**
+ * The person's choice about the decisions record: a file to name (create:
+ * false) or to create empty (create: true), or "decline" to not carry over
+ * the earlier loop's record when continuing one. Left out, setup carries
+ * the earlier record over when continuing, and names none otherwise.
+ */
+export const decisionsChoiceSchema = z.union([z.literal("decline"), z.object({ path: decisionsRecordPathSchema, create: z.boolean() })]);
+export type DecisionsChoice = z.infer<typeof decisionsChoiceSchema>;
 export const planSchema = z.object({
   withGoal: z.literal(true).optional(),
   loop: text, project: text, configPath: text, stateDir: text,
@@ -72,6 +86,9 @@ export const planSchema = z.object({
   // report: the waits it writes, or the fixed reason it leaves the key out.
   // Absent from a CLI that predates it, which writes no idle spacing.
   idleSpacing: z.object({ written: z.boolean(), first: z.string().max(32).optional(), max: z.string().max(32).optional(), reason: z.string().max(64).optional() }).optional(),
+  // The loop's decisions record, as init reports it: created empty when the
+  // person asked, or carried over from the loop this one continues.
+  decisionsRecord: z.object({ path: text, source: z.enum(["created", "named", "inherited"]), from: z.string().max(200).optional() }).optional(),
 });
 export type SetupPlan = z.infer<typeof planSchema>;
 /**
@@ -116,6 +133,9 @@ export const setupInput = z.object({
   appForm: appFormSchema.optional(),
   // Idle spacing in the new configuration: on unless turned off.
   idleSpacing: z.enum(["on", "off"]).optional(),
+  // The decisions record choice (decisionsChoiceSchema). Off unless the
+  // person chooses.
+  decisionsRecord: decisionsChoiceSchema.optional(),
 });
 /**
  * A refusal keepgoing reports in a structured form. The plugin shows a fixed

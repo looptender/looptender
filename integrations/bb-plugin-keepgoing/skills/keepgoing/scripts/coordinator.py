@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import selectors
 import signal
@@ -90,6 +91,37 @@ def check_sources(g):
         require(file_hash(item["path"])[0] == item["sha256"], "source_changed")
 
 
+# The calls this tool makes, by executable: the leading words of each. Only
+# these are ever printed, so no value (a model, a token-like word, a title) can
+# appear whatever sits in those argument positions.
+CALL_NAMES = {
+    "bb": {("thread", "show"), ("thread", "interactions"), ("thread", "spawn")},
+    "keepgoing": {("status",), ("assignment", "show"), ("assignment", "inventory"), ("assignment", "review")},
+}
+
+
+def describe_call(executable, args):
+    """Which call, for a timeout: the executable's base name, and the leading
+    words of its arguments only when they are one of the calls this tool makes
+    (CALL_NAMES). The arguments of a real call carry thread and project
+    identifiers, a model, a title, the configuration path and a prompt file,
+    so anything else is left out."""
+    name = re.sub(r"[^A-Za-z0-9._-]", "", os.path.basename(str(executable)))[:24] or "unknown"
+    known = CALL_NAMES.get(name, ())
+    lead = tuple(args[:2]) if isinstance(args, (list, tuple)) else ()
+    for words in (lead, lead[:1]):
+        if words in known:
+            return " ".join((name,) + words)
+    return name
+
+
+class CommandTimedOut(Refused):
+    """The same refusal, `command_timeout`, that also says which call."""
+    def __init__(self, call):
+        super().__init__("command_timeout")
+        self.call = call
+
+
 class Commands:
     """Same streaming subprocess adapter for production and fake executables."""
     def __init__(self, grant):
@@ -115,7 +147,8 @@ class Commands:
                 process.stdin.close()
             sent = 0
             while selector.get_map():
-                require(time.monotonic() < end, "command_timeout")
+                if time.monotonic() >= end:
+                    raise CommandTimedOut(describe_call(self.grant[executable]["path"], args))
                 for key, _ in selector.select(max(0, end - time.monotonic())):
                     if key.fileobj is process.stdin:
                         count = os.write(process.stdin.fileno(), stdin[sent:sent + 65536])
@@ -338,7 +371,10 @@ def main():
         print(json.dumps(result, sort_keys=True))
         return 0
     except (Refused, OSError, KeyError, TypeError, ValueError, AttributeError, StopIteration) as error:
-        print(json.dumps({"action": "workflow_unavailable", "reason": str(error) if isinstance(error, Refused) else "evidence_unavailable", "nextAction": "inspect_private_grant_sources_journal_and_current_assignment_evidence"}))
+        out = {"action": "workflow_unavailable", "reason": str(error) if isinstance(error, Refused) else "evidence_unavailable", "nextAction": "inspect_private_grant_sources_journal_and_current_assignment_evidence"}
+        if isinstance(error, CommandTimedOut):
+            out["call"] = error.call
+        print(json.dumps(out))
         return 1
 
 

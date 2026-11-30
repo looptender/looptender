@@ -682,3 +682,47 @@ test("setupOnHost: a CLI that refuses --succeeds-via is reported as too old and 
     assert.ok(calls.length >= 1 && calls.every(a => a.includes("--succeeds-via")), "every call carried --succeeds-via");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("a decisions record travels only as the person's choice, and must come back as asked", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "keepgoing-decisions-host-")));
+  try {
+    const target = { threadId: "thr_example", environmentId: "env_example", projectId: "proj_example", hostId: "host_example", project: root, provider: "codex" };
+    const path = "/private/example/decisions/release-prep.md";
+    const base = { schemaVersion: 1, outcome: "preview", loop: "example-loop", project: root, configPath: join(root, "outside", "looptender.yaml"), stateDir: join(root, "outside", "state"), primary: { agent: { adapter: "bb", bbThread: target.threadId, provider: target.provider } }, fallbacks: [], limits: { wakeEvery: "1h", interval: "5m", stallAfter: "30m", backoff: "10m", maxNudges: 3, maxReprompts: 3, failoverOn: [] } };
+    let reply: Record<string, unknown> = {};
+    let seen: string[] = [];
+    const run: Execute = async (_bin, args) => { seen = args; return { code: 0, data: reply }; };
+    const plain = { bin: "keepgoing", target, name: "example-loop", task: "Fictional private task", dryRun: true };
+    const continuing = { ...plain, succeeds: "/private/example-old/looptender.yaml" };
+    const flags = () => seen.filter(a => a.includes("decisions-record") || a === path);
+    // Create: both flags, reported as created at that path.
+    reply = { ...base, decisionsRecord: { path, source: "created" } };
+    const created = planned(await setupOnHost({ ...plain, decisionsRecord: { path, create: true } }, undefined, run));
+    assert.deepEqual(flags(), ["--decisions-record", path, "--create-decisions-record"]);
+    assert.deepEqual(created.plan.decisionsRecord, { path, source: "created" });
+    // Name an existing file: one flag, reported as named.
+    reply = { ...base, decisionsRecord: { path, source: "named" } };
+    planned(await setupOnHost({ ...plain, decisionsRecord: { path, create: false } }, undefined, run));
+    assert.deepEqual(flags(), ["--decisions-record", path]);
+    // Reported otherwise: not believed.
+    for (const r of [{ path: "/private/example/other.md", source: "named" }, { path, source: "created" }, undefined]) {
+      reply = { ...base, ...(r ? { decisionsRecord: r } : {}) };
+      await failsClosed(setupOnHost({ ...plain, decisionsRecord: { path, create: false } }, undefined, run));
+    }
+    // Decline a carried-over record: the flag, and nothing reported.
+    reply = { ...base };
+    planned(await setupOnHost({ ...continuing, decisionsRecord: "decline" }, undefined, run));
+    assert.deepEqual(flags(), ["--no-decisions-record"]);
+    reply = { ...base, decisionsRecord: { path, source: "inherited", from: "example-old" } };
+    await failsClosed(setupOnHost({ ...continuing, decisionsRecord: "decline" }, undefined, run));
+    // Not chosen: no flag; a reported record is believed only when carried over.
+    reply = { ...base };
+    planned(await setupOnHost(plain, undefined, run));
+    assert.deepEqual(flags(), []);
+    reply = { ...base, decisionsRecord: { path, source: "created" } };
+    await failsClosed(setupOnHost(plain, undefined, run));
+    reply = { ...base, decisionsRecord: { path, source: "inherited", from: "example-old" } };
+    await failsClosed(setupOnHost(plain, undefined, run));
+    assert.equal(planned(await setupOnHost(continuing, undefined, run)).plan.decisionsRecord?.source, "inherited");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

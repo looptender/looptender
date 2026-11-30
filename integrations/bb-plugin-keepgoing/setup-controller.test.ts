@@ -56,9 +56,10 @@ test("loop-wide bounds given at preview are passed to every init and cannot be d
   const seen: unknown[] = [];
   const init = f.d.init;
   // The CLI reports the limits it was asked for, as it does.
-  f.d.init = async (bin, target, name, task, dry, goal, bounds) => {
+  f.d.init = async (bin, target, name, task, dry, goal, options) => {
+    const bounds = options?.bounds;
     seen.push(bounds);
-    const r = await init(bin, target, name, task, dry, goal, bounds);
+    const r = await init(bin, target, name, task, dry, goal, options);
     return bounds && "plan" in r ? { plan: { ...r.plan, limits: { ...r.plan.limits, maxSends: bounds.maxSends, noProgressTimeout: `${parseInt(bounds.noProgressTimeout)}h0m0s` } } } : r;
   };
   const bounds = { maxSends: 40, noProgressTimeout: "24h" as const };
@@ -154,10 +155,10 @@ test("keepgoing's refusal to set up a second loop is shown in plain words with t
   for (const at of ["preview", "create"] as const) {
     const f = fixture();
     const init = f.d.init;
-    f.d.init = async (bin, target, name, task, dry, goal, bounds) => {
+    f.d.init = async (bin, target, name, task, dry, goal, options) => {
       // Refused at preview, or only when creation re-checks (another loop was enabled in between).
       if ((at === "preview" && dry) || (at === "create" && !dry)) { f.calls.push(dry ? "preview" : "create"); return { refused }; }
-      return init(bin, target, name, task, dry, goal, bounds);
+      return init(bin, target, name, task, dry, goal, options);
     };
     const p = await f.preview();
     const r = at === "preview" ? p : await f.create(p.ticket);
@@ -254,9 +255,10 @@ test("following the standard list is offered only when available, bound to the p
   const routes = { list: "standard" as const, handoffOn: "rate_limit" as const, apply: [{ id: "codex-large", model: "example-large", group: "codex-large" }] };
   const seen: (boolean | undefined)[] = [];
   const init = f.d.init;
-  f.d.init = async (bin, target, name, task, dry, goal, bounds, follow) => {
+  f.d.init = async (bin, target, name, task, dry, goal, options) => {
+    const follow = options?.followStandard;
     seen.push(follow);
-    const r = await init(bin, target, name, task, dry, goal, bounds, follow);
+    const r = await init(bin, target, name, task, dry, goal, options);
     return follow && "plan" in r ? { plan: { ...r.plan, routes } } : r;
   };
   const call = (action: "preview" | "create", followStandard?: boolean, ticket?: string) => f.controller.call({ action, threadId: "thr_example", name: "example-loop", task: "Fictional private task", ticket, ...(followStandard ? { followStandard } : {}) });
@@ -403,7 +405,8 @@ test("a takeover the CLI offers is off by default, can be opted into, and binds 
     const f = fixture();
     const seen: unknown[] = [];
     const offer = { provider: "claude-code", model: "example-claude-model" };
-    f.d.init = async (_bin, _target, _name, _task, dry, _goal, _bounds, _follow, choice) => {
+    f.d.init = async (_bin, _target, _name, _task, dry, _goal, options) => {
+      const choice = options?.takeover;
       seen.push(choice ?? "none asked"); f.calls.push(dry ? "preview" : "create");
       if (choice === "detect") return { plan: { ...structuredClone(f.plan), takeoverOffer: offer } };
       if (choice === "none" || choice === undefined) return { plan: structuredClone(f.plan) };
@@ -456,7 +459,7 @@ test("a CLI that offers no takeover is asked nothing more", async () => {
   const f = fixture();
   const seen: unknown[] = [];
   const init = f.d.init;
-  f.d.init = async (...args) => { seen.push(args[8] ?? "none asked"); return init(...args); };
+  f.d.init = async (...args) => { seen.push(args[6]?.takeover ?? "none asked"); return init(...args); };
   for (const takeover of ["on", "off"] as const) {
     const p = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", takeover });
     assert.equal(p.ok, true); assert.equal(p.plan?.takeover, undefined); assert.equal(p.plan?.takeoverOffer, undefined);
@@ -487,9 +490,9 @@ test("continuationCandidates and threadTitle are surfaced on inspect; succeeds i
   const form = { form: "continue" as const };
   let seenSucceeds: string | undefined;
   const baseInit = f.d.init;
-  f.d.init = async (bin, target, name, task, dry, goal, bounds, follow, choice, succeeds) => {
-    seenSucceeds = succeeds;
-    const res = await baseInit(bin, target, name, task, dry, goal, bounds, follow, choice, succeeds);
+  f.d.init = async (bin, target, name, task, dry, goal, options) => {
+    seenSucceeds = options?.succeeds;
+    const res = await baseInit(bin, target, name, task, dry, goal, options);
     if ("plan" in res && !dry) return { ...res, warnings: ["init: warning: example non-fatal notice"] };
     return res;
   };
@@ -586,10 +589,10 @@ test("a Continue preview or create refused because the earlier loop is held for 
     const f = fixture();
     f.d.continuationCandidates = async () => candidates;
     const init = f.d.init;
-    f.d.init = async (bin, target, name, task, dry, goal, bounds, follow, choice, succeeds) => {
-      assert.equal(succeeds, candidates[0]!.configPath);
+    f.d.init = async (bin, target, name, task, dry, goal, options) => {
+      assert.equal(options?.succeeds, candidates[0]!.configPath);
       if ((at === "preview" && dry) || (at === "create" && !dry)) { f.calls.push(dry ? "preview" : "create"); return { refused: held }; }
-      return init(bin, target, name, task, dry, goal, bounds, follow, choice, succeeds);
+      return init(bin, target, name, task, dry, goal, options);
     };
     const request = { threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: candidates[0]!.configPath };
     // As the app's form sends it (app-form.ts).
@@ -602,6 +605,40 @@ test("a Continue preview or create refused because the earlier loop is held for 
     assert.equal(f.records().length, 0, `${at}: no reference is saved`);
     assert.ok(!f.calls.includes("start"), `${at}: nothing is started`);
   }
+});
+
+test("a decisions record choice binds the preview, is passed through every init call, and is off unless asked", async () => {
+  const f = fixture(); const seen: unknown[] = [];
+  const path = "/private/example/decisions/release-prep.md";
+  f.d.init = async (_bin, _target, _name, _task, dry, _withGoal, options) => {
+    const decisionsRecord = options?.decisionsRecord;
+    seen.push(decisionsRecord); f.calls.push(dry ? "preview" : "create");
+    return { plan: { ...f.plan, ...(typeof decisionsRecord === "object" ? { decisionsRecord: { path: decisionsRecord.path, source: decisionsRecord.create ? "created" as const : "named" as const } } : {}) } };
+  };
+  const request = { threadId: f.target.threadId, name: "example-loop", task: "Fictional private task" };
+  const plain = await f.controller.call({ ...request, action: "preview" });
+  assert.equal(plain.plan?.decisionsRecord, undefined); assert.deepEqual(seen, [undefined]);
+  const choice = { path, create: true };
+  const p = await f.controller.call({ ...request, action: "preview", decisionsRecord: choice });
+  assert.equal(p.plan?.decisionsRecord?.path, path);
+  // Dropping or changing it at creation invalidates the preview.
+  for (const changed of [undefined, { path, create: false }, "decline" as const]) {
+    const again = await f.controller.call({ ...request, action: "preview", decisionsRecord: choice });
+    const r = await f.controller.call({ ...request, action: "create", ticket: again.ticket, ...(changed ? { decisionsRecord: changed } : {}) });
+    assert.equal(r.ok, false); assert.ok(!f.calls.includes("create"));
+  }
+  void p;
+  const again = await f.controller.call({ ...request, action: "preview", decisionsRecord: choice });
+  const created = await f.controller.call({ ...request, action: "create", ticket: again.ticket, decisionsRecord: { ...choice } });
+  assert.equal(created.ok, true);
+  assert.ok(seen.slice(1).every(s => JSON.stringify(s) === JSON.stringify(choice)) && seen.length >= 7);
+  assert.ok(!f.calls.includes("start"));
+});
+
+test("the decisions record path must be absolute and printable before it is ever sent", async () => {
+  const { decisionsRecordPathSchema } = await import("./setup-contract.ts");
+  for (const ok of ["/private/example/decisions.md", "C:\\private\\decisions.md", "/private/example/décisions notes.md"]) assert.ok(decisionsRecordPathSchema.safeParse(ok).success, ok);
+  for (const bad of ["decisions.md", "/private/a\nb.md", "/private/a\u001b[2Jb.md", "/private/a\u202eb.md", "/" + "a".repeat(1100)]) assert.ok(!decisionsRecordPathSchema.safeParse(bad).success, JSON.stringify(bad));
 });
 
 // Every code the succession guard can give, and one from a newer looptender,
@@ -621,7 +658,8 @@ test("each succession hold code, and an unknown future one, comes back from the 
     for (const hold of [...guardHoldCodes, "example_future_hold"]) {
       const f = fixture();
       f.d.continuationCandidates = async () => candidates;
-      f.d.init = async (bin, target, name, task, dry, _goal, _bounds, _follow, _choice, succeeds) => {
+      f.d.init = async (bin, target, name, task, dry, _goal, options) => {
+        const succeeds = options?.succeeds;
         f.calls.push(dry ? "preview" : "create");
         // What the host returns for init's structured refusal on stdout.
         return setupOnHost({ bin, target: { ...target, project: root }, name, task, dryRun: dry, ...(succeeds ? { succeeds } : {}) }, undefined,
