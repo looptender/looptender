@@ -297,7 +297,7 @@ Where it is shown: after each `usage` line that has windows, `fallbacks list` pr
 - `readings`, `ignoredLaterReadings`, `spanSeconds` and `resetsInSeconds`;
 - the rules used: `minReadings`, `minSpanSeconds`, `maxAgeSeconds`, `maxAheadSpans` and `rounding`.
 
-Each `usage` object has `readingsFromProbesOnly`, true on every route today. The note about probes is not added for a window that has reset, which needs no readings. The [panel](dock.md#what-the-page-shows) shows the same words under each window of a route card and in the allowances strip.
+Each `usage` object has `readingsFromProbesOnly`, true on every route today. The note about probes is not added for a window that has reset, which needs no readings. The [panel](dock.md#what-the-page-shows) shows the same words under each window of a route card.
 
 How much a projection can say depends on how often the account is probed:
 - It needs three readings over at least six hours in one window instance, and readings covering at least a quarter of the time left to the reset.

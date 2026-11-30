@@ -1956,25 +1956,20 @@ func TestDockLimitNotesTakeTheResetFromTheReading(t *testing.T) {
 	}
 	none := dockUsageTarget{Availability: "unavailable", Windows: []dockUsageWindow{}}
 	cases := []struct {
-		name          string
-		eventReset    *time.Time
-		usage         dockUsageTarget
-		allow, shares string
+		name       string
+		eventReset *time.Time
+		usage      dockUsageTarget
+		shares     string
 	}{
 		{"event has a reset", &reported, reading(100, &windowReset),
-			"example-loop hit a usage limit on this route on Mon 4 Mar; the provider reported a reset for Sat 9 Mar, 12:00.",
 			"; the provider reported a reset for Sat 9 Mar."},
 		{"event lacks a reset, the reading's used-up window has one", nil, reading(100, &windowReset),
-			"example-loop hit a usage limit on this route on Mon 4 Mar; no reset was reported with the limit, and the usage reading shows the 7-day allowance resetting Thu 7 Mar, 12:00.",
 			"; no reset was reported with the limit, and the usage reading shows the 7-day allowance resetting Thu 7 Mar."},
 		{"event lacks a reset, the reading has a reset but nothing used up", nil, reading(40, &windowReset),
-			"example-loop hit a usage limit on this route on Mon 4 Mar; no reset was reported with the limit; the usage reading shows when each window resets.",
 			"; no reset was reported with the limit; the usage reading shows when each window resets."},
 		{"neither has a reset", nil, reading(100, nil),
-			"example-loop hit a usage limit on this route on Mon 4 Mar; no reset time was reported.",
 			"; no reset time was reported."},
 		{"no reading at all", nil, none,
-			"example-loop hit a usage limit on this route on Mon 4 Mar; no reset time was reported.",
 			"; no reset time was reported."},
 	}
 	for _, c := range cases {
