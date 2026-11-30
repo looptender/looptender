@@ -21,7 +21,7 @@ test("SDK RPC resolves host metadata, persists references, and routes controls w
   const state = { goal: { ...goal, title: "PRIVATE TITLE" }, loop: "example-loop", target: "primary", controlState: "disabled", control: {}, window: "open", state: {}, primaryAgent: agent, targetAgent: agent, daemon: { state: "not_recorded" } };
   const { bb, harness } = createFakePluginHost({
     pluginId: "keepgoing", settings: { keepgoingPath: "keepgoing", configs: "" },
-    sdk: { threads: { get: async () => thread }, environments: { get: async () => environment }, hosts: { get: async () => host } },
+    sdk: { threads: { get: async () => thread, update: async () => thread }, environments: { get: async () => environment }, hosts: { get: async () => host }, threadSections: { list: async () => [], create: async ({ name }: { name: string }) => ({ id: "sec_looptender_example", name, createdAt: 1, updatedAt: 1 }) } },
     experimental_callHostRpc: async ({ method, input, hostId }) => {
       assert.equal(hostId, host.id);
       if (method === "init") {

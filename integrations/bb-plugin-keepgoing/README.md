@@ -90,6 +90,10 @@ When a loop is found, the banner says **looptender: continue <loop> here** inste
 
 An offer is re-checked every 30 seconds. A failed check returns the banner to **Add to Looptender**. The thread's own loop always wins; with one, no predecessor is asked for. A child lane is never offered this and never scanned. Banners on one host share a loop scan made in the last minute (the form's own check is always fresh). A looptender build without `successorThread` declares nothing, and only forks are matched.
 
+**The Looptender thread section (unreleased; on by default).** When a person puts a thread under supervision here, the plugin moves that thread into BB's "Looptender" thread section, creating the section if it is missing. This covers **Create setup** in Add to Looptender, Continue existing, **Continue <loop> here**, and the New thread screen. It uses the plugin SDK's `threadSections` and `threads.update`. The owner chose this as the standard structure, so it is on by default; turn off "Put supervised threads in the Looptender section" in the plugin's settings to leave every thread where it is.
+
+Only the thread just put under supervision moves, and only once its setup is saved. A preview moves nothing. A child lane is not moved, because lanes follow their parent in the sidebar. A thread a person has already placed in a section stays there, and so does an archived thread. Attaching a registered loop or moving supervision here does not place the thread. Nothing is moved, archived, renamed or messaged when a loop is later superseded, paused, completed or removed: looptender never modifies the conversation it leaves, and archiving a retired coordinator stays a person's action (see [coordinating lanes](../../docs/coordinating-lanes.md)). Placement runs after setup returns, so it never fails or delays setup. A failure is written once per plugin session to the plugin's log.
+
 ### Recovery and verification limits
 
 - Failed/expired previews require a new preview. Changing task text or name clears the UI preview. Target/provider/environment changes require a new setup review; existing loops are never silently transferred.
