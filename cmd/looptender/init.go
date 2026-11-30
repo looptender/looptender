@@ -43,8 +43,9 @@ type initOptions struct {
 	decisionsPath                                  string
 	createDecisions, noDecisions                   bool
 	decisions                                      *initDecisionsPlan
-	acceptPredecessorHold                          bool // --accept-predecessor-hold: a person continues it despite a succession hold
-	predecessorLocked                              bool // the --succeeds loop's tick and control locks are held for the record
+	succeedsVia                                    string // --succeeds-via: the declaration was asked through the BB plugin (via.go)
+	acceptPredecessorHold                          bool   // --accept-predecessor-hold: a person continues it despite a succession hold
+	predecessorLocked                              bool   // the --succeeds loop's tick and control locks are held for the record
 	deadline                                       string
 	agent, thread, provider, account, group, model string
 	routes                                         string          // standard or own; "" is own
@@ -93,6 +94,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.StringVar(&o.name, "name", "", "loop name: lowercase letters, digits, hyphens")
 	fs.StringVar(&o.project, "project", "", "existing Git project with a commit (default: current directory)")
 	fs.StringVar(&o.succeeds, "succeeds", "", "the configuration of the loop this one continues: it is archived after this loop's first completed check, and this loop takes its display name")
+	fs.StringVar(&o.succeedsVia, "succeeds-via", "", "with --succeeds: "+viaFlagHelp)
 	fs.StringVar(&o.decisionsPath, "decisions-record", "", "the loop's decisions record: a private file outside any repository where the agent keeps the person's standing decisions; looptender only stats it, never opens it")
 	fs.BoolVar(&o.createDecisions, "create-decisions-record", false, "with --decisions-record, create that file empty (mode 0600); refused if it exists or is inside a Git worktree")
 	fs.BoolVar(&o.noDecisions, "no-decisions-record", false, "with --succeeds, do not carry over the earlier loop's decisions record")
@@ -159,6 +161,20 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	}
 	visited := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	if _, ok := viaOrigin(o.succeedsVia); !ok || (visited["succeeds-via"] && (o.succeeds == "" || o.succeedsVia == "")) {
+		e.errf("init: --succeeds-via is %s or %s, and only with --succeeds", viaBBPluginForm, viaBBPlugin)
+		return exitUsage
+	}
+	if visited["succeeds-via"] {
+		if why := viaCallerProblem(""); why != "" {
+			e.errf("init: --succeeds-via refused: %s; nothing was created", why)
+			return exitFailed
+		}
+		if o.acceptPredecessorHold {
+			e.errf("init: %v; nothing was created", errViaOverride)
+			return exitFailed
+		}
+	}
 	if err := initMemoryAdmission(&o, visited, runtime.GOOS); err != nil {
 		e.errf("init: %v", err)
 		return exitUsage
@@ -1259,7 +1275,7 @@ func initRecordNames(e env, o initOptions, cfgPath string, tell io.Writer) {
 		case perr != nil || serr != nil:
 			e.errf("init: warning: the succession was not recorded: a configuration could not be loaded; record it with looptender archive -c OLD --succeeded-by %s", commandQuote(cfgPath))
 		default:
-			if _, err := declareSuccession(pred, succ, "declared", time.Now(), successionOpts{accept: o.acceptPredecessorHold, locked: o.predecessorLocked}); err != nil {
+			if _, err := declareSuccession(pred, succ, "declared", time.Now(), successionOpts{accept: o.acceptPredecessorHold, locked: o.predecessorLocked, via: o.succeedsVia}); err != nil {
 				e.errf("init: warning: the succession was not recorded: %v", err)
 			} else {
 				fmt.Fprintf(tell, "This loop continues loop %s and is shown by its name; %s is archived after this loop's first completed check.\n", pred.Loop.Name, pred.Loop.Name)

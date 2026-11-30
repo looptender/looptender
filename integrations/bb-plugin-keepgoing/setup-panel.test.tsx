@@ -523,6 +523,9 @@ test("Continue a loop mode selects a predecessor, derives slug, explains auto-ar
     const createCall = seen.find(c => c.action === "create")!;
     assert.equal(createCall.succeeds, candidates[0]!.configPath);
     assert.equal(createCall.name, "auth-work-2");
+    // The app form's cooperative marker: on the preview, and bound to the ticket on create.
+    assert.deepEqual(seen.find(c => c.action === "preview")!.appForm, { form: "continue" });
+    assert.deepEqual(createCall.appForm, { form: "continue", ticket: "t1" });
   } finally { cleanup(); }
 });
 

@@ -3,6 +3,7 @@ import { publicationSchema } from "./registry-contract.ts";
 import { z } from "zod";
 import { goalSummarySchema, goalStateSchema } from "./status-details.ts";
 import { predecessorSchema } from "./predecessor.ts";
+import { appFormSchema, tooOldToContinue } from "./app-form.ts";
 
 const text = z.string().min(1).max(4096);
 export const targetSchema = z.object({
@@ -127,6 +128,9 @@ export const setupInput = z.object({
   // The takeover by a new conversation on another provider, when one is
   // usable: on unless turned off.
   takeover: z.enum(["on", "off"]).optional(),
+  // The app form's cooperative marker (app-form.ts), sent with `succeeds`.
+  // An agent can send it too; it is not proof of a person.
+  appForm: appFormSchema.optional(),
   // Idle spacing in the new configuration: on unless turned off.
   idleSpacing: z.enum(["on", "off"]).optional(),
   // The decisions record choice (decisionsChoiceSchema). Off unless the
@@ -213,7 +217,8 @@ export function refusalMessage(r: Refusal, command: "init" | "start"): string {
  * these fields cross back from the host, never the command's other output.
  */
 export const failureSchema = z.object({
-  kind: z.enum(["timeout", "exit", "output", "exists", "written"]),
+  // too_old: the CLI refused --succeeds-via as an unknown argument (app-form.ts).
+  kind: z.enum(["timeout", "exit", "output", "exists", "written", "too_old"]),
   seconds: z.number().int().positive().max(3600).optional(),
   code: z.number().int().min(0).max(255).optional(),
   line: z.string().max(240).optional(),
@@ -227,6 +232,7 @@ export type SetupFailure = z.infer<typeof failureSchema>;
  */
 export function failureMessage(f: SetupFailure, creating: boolean, name?: string): string {
   const what = creating ? "Creating the setup" : "The preview";
+  if (f.kind === "too_old") return tooOldToContinue;
   switch (f.kind) {
     case "timeout":
       return creating

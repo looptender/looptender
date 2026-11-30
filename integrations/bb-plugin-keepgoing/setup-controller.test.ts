@@ -487,6 +487,7 @@ test("continuationCandidates and threadTitle are surfaced on inspect; succeeds i
     candidateQueries.push(configPath);
     return candidates;
   };
+  const form = { form: "continue" as const };
   let seenSucceeds: string | undefined;
   const baseInit = f.d.init;
   f.d.init = async (bin, target, name, task, dry, goal, options) => {
@@ -500,11 +501,11 @@ test("continuationCandidates and threadTitle are surfaced on inspect; succeeds i
   assert.deepEqual(inspected.continuationCandidates, candidates);
 
   // Arbitrary browser-supplied configPath not in continuationCandidates is refused.
-  const bad = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: "/private/unknown/looptender.yaml" });
+  const bad = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: "/private/unknown/looptender.yaml", appForm: form });
   assert.equal(bad.ok, false);
   assert.match(bad.message, /not registered or configured/);
 
-  const p = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: candidates[0]!.configPath });
+  const p = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: candidates[0]!.configPath, appForm: form });
   assert.equal(p.ok, true, p.message);
   assert.equal(seenSucceeds, candidates[0]!.configPath);
   assert.deepEqual(p.plan?.succeeds, { configPath: candidates[0]!.configPath, loop: "example-prev", displayName: "Example Work" });
@@ -514,8 +515,8 @@ test("continuationCandidates and threadTitle are surfaced on inspect; succeeds i
   const mismatched = await f.controller.call({ action: "create", threadId: "thr_example", ticket: p.ticket, task: "Fictional private task" });
   assert.equal(mismatched.ok, false);
 
-  const p2 = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: candidates[0]!.configPath });
-  const created = await f.controller.call({ action: "create", threadId: "thr_example", ticket: p2.ticket, task: "Fictional private task", succeeds: candidates[0]!.configPath });
+  const p2 = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: candidates[0]!.configPath, appForm: form });
+  const created = await f.controller.call({ action: "create", threadId: "thr_example", ticket: p2.ticket, task: "Fictional private task", succeeds: candidates[0]!.configPath, appForm: { ...form, ticket: p2.ticket! } });
   assert.equal(created.ok, true, created.message);
   assert.deepEqual(created.warnings, ["init: warning: example non-fatal notice"]);
 });
@@ -594,8 +595,9 @@ test("a Continue preview or create refused because the earlier loop is held for 
       return init(bin, target, name, task, dry, goal, options);
     };
     const request = { threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: candidates[0]!.configPath };
-    const p = await f.controller.call({ action: "preview", ...request });
-    const r = at === "preview" ? p : await f.controller.call({ action: "create", ...request, ticket: p.ticket });
+    // As the app's form sends it (app-form.ts).
+    const p = await f.controller.call({ action: "preview", ...request, appForm: { form: "continue" } });
+    const r = at === "preview" ? p : await f.controller.call({ action: "create", ...request, ticket: p.ticket, appForm: { form: "continue", ticket: p.ticket! } });
     assert.equal(r.ok, false, at); assert.deepEqual(r.refused, held);
     assert.equal(r.plan, undefined, `${at}: no preview is shown`);
     assert.match(r.message, /it would continue the work of loop example-prev, and it is held with a question after a long streak of turns the model or provider declined/);
@@ -663,7 +665,8 @@ test("each succession hold code, and an unknown future one, comes back from the 
         return setupOnHost({ bin, target: { ...target, project: root }, name, task, dryRun: dry, ...(succeeds ? { succeeds } : {}) }, undefined,
           async () => ({ code: 1, data: { schemaVersion: 1, outcome: "refused", refusal: { code: "predecessor_held", otherLoop: "example-prev", successionHold: hold } } }));
       };
-      const r = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: candidates[0]!.configPath });
+      // As the app's form sends it (app-form.ts).
+      const r = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: candidates[0]!.configPath, appForm: { form: "continue" } });
       assert.equal(r.ok, false, hold);
       assert.deepEqual(r.refused, { code: "predecessor_held", otherLoop: "example-prev", successionHold: hold }, hold);
       assert.equal(r.plan, undefined, hold);

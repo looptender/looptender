@@ -150,14 +150,16 @@ export async function standardRoutesOnHost(input: { bin: string; target: SetupTa
     return { available: false };
   }
 }
-export async function setupOnHost(input: { bin: string; target: SetupTarget; name: string; task: string; dryRun: boolean; withGoal?: boolean; bounds?: Bounds; followStandard?: true; takeover?: TakeoverChoice; succeeds?: string; noIdleSpacing?: true; decisionsRecord?: DecisionsChoice }, signal?: AbortSignal, run: Execute = execute): Promise<{ plan: z.infer<typeof planSchema>; registration?: Publication; warnings?: string[] } | { refused: Refusal } | { noRoutes: true } | { failed: SetupFailure }> {
-  const { bin, target, name, task, dryRun, withGoal = false, bounds, followStandard, takeover, succeeds, noIdleSpacing, decisionsRecord } = input;
+export async function setupOnHost(input: { bin: string; target: SetupTarget; name: string; task: string; dryRun: boolean; withGoal?: boolean; bounds?: Bounds; followStandard?: true; takeover?: TakeoverChoice; succeeds?: string; noIdleSpacing?: true; decisionsRecord?: DecisionsChoice; succeedsVia?: "bb-plugin-form" }, signal?: AbortSignal, run: Execute = execute): Promise<{ plan: z.infer<typeof planSchema>; registration?: Publication; warnings?: string[] } | { refused: Refusal } | { noRoutes: true } | { failed: SetupFailure }> {
+  const { bin, target, name, task, dryRun, withGoal = false, bounds, followStandard, takeover, succeeds, noIdleSpacing, decisionsRecord, succeedsVia } = input;
   const taskProblem = taskTextProblem(task);
   if (taskProblem) throw new Error(taskProblem);
   const project = await realpath(target.project);
   const args = ["init", "--non-interactive", "--json", "--name", name, "--agent", "bb", "--thread", target.threadId, "--provider", target.provider, "--project", project, "--task-file", "-"];
   if (withGoal) args.push("--with-goal");
-  if (succeeds) args.push("--succeeds", succeeds);
+  // A succession declared here is recorded as asked through the BB plugin,
+  // never as a person's: the plugin cannot tell who called it (app-form.ts).
+  if (succeeds) args.push("--succeeds", succeeds, "--succeeds-via", succeedsVia ?? "bb-plugin");
   // Only the person's choice: decline the carried-over record, name a file
   // at the path they typed, or have setup create it there empty.
   if (decisionsRecord === "decline") args.push("--no-decisions-record");
@@ -173,7 +175,8 @@ export async function setupOnHost(input: { bin: string; target: SetupTarget; nam
   if (dryRun) args.push("--dry-run");
   // When continuing a predecessor (--succeeds), run `init` without
   // BB_THREAD_ID: the BB plugin acts outside any thread, and `init --succeeds`
-  // checks BB_THREAD_ID against the predecessor's owner.
+  // checks BB_THREAD_ID against the predecessor's owner. BB gives no calling
+  // thread to pass instead; --succeeds-via records that the plugin asked.
   const initThread = succeeds ? "" : target.threadId;
   let lastArgs = args;
   let result = await run(bin, args, task, initThread, signal);
@@ -196,6 +199,10 @@ export async function setupOnHost(input: { bin: string; target: SetupTarget; nam
   if (noIdleSpacing && refusesFlag({ code: result.code, emptyStdout: result.emptyStdout ?? false, timedOut: result.timedOut ?? false })) {
     result = await run(bin, lastArgs.filter(a => a !== "--no-idle-spacing"), task, initThread, signal);
   }
+  // A CLI too old to know --succeeds-via refuses it the same way. Never
+  // asked again without it: that would record the succession as a
+  // person's. Said plainly instead (app-form.ts).
+  if (succeeds && refusesFlag({ code: result.code, emptyStdout: result.emptyStdout ?? false, timedOut: result.timedOut ?? false })) return { failed: { kind: "too_old" } };
   // keepgoing's own refusal, when it reports one in a structured form. Only
   // the code and the other loop's name cross back; never its stderr.
   const refused = result.code !== 0 ? refusedReportSchema.safeParse(result.data) : undefined;

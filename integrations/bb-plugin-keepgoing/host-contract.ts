@@ -15,10 +15,14 @@ export const hostContract = defineRpcContract({
   continuityAttemptStatus: { input: continuityRequestSchema, output: continuityAttemptStatusOutput },
   continuityCheck: { input: continuityHostInput, output: continuityHostOutput },
   attachment: { input: attachHostInput, output: attachHostResult },
-  transfer: { input: transferHostInput, output: z.object({ code: z.number().int(), data: z.unknown(), registration: publicationSchema.optional() }) },
+  transfer: { input: transferHostInput, output: z.object({ code: z.number().int(), data: z.unknown(), registration: publicationSchema.optional(), tooOld: z.literal(true).optional() }) },
   init: {
     input: z.object({ bin: text, target: targetSchema, name: text, task: taskTextSchema, dryRun: z.boolean(), withGoal: z.boolean().optional(), bounds: boundsSchema.optional(), followStandard: z.literal(true).optional(),
       succeeds: text.optional(),
+      // How a succession was asked for, recorded by looptender
+      // (init --succeeds-via): never as a person's. Absent means without
+      // the app form's marker.
+      succeedsVia: z.literal("bb-plugin-form").optional(),
       // Leave loop.progress.idle_spacing out of the new configuration.
       noIdleSpacing: z.literal(true).optional(),
       decisionsRecord: decisionsChoiceSchema.optional(),

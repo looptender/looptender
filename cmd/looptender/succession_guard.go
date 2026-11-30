@@ -273,6 +273,9 @@ func initSuccessionGuard(e env, o initOptions, cfg *config.Config, asJSON bool) 
 // holds the predecessor's tick lock, locked that it holds both.
 type successionOpts struct {
 	accept, tickHeld, locked bool
+	// via is a --succeeds-via value ("" for none): the declaration was
+	// asked through the BB plugin (via.go).
+	via string
 }
 
 // successionOverrideOp is the control incident operation an override is

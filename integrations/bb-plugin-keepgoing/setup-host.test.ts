@@ -418,7 +418,7 @@ test("an existing directory is 'exists'; 'files may already exist' is a possible
   assert.equal(firstErrorLine(`warning: x\ninit: cannot read ${home}/private/task.md`), "init: cannot read ~/private/task.md");
 });
 
-test("setupOnHost passes --succeeds without BB_THREAD_ID and surfaces init warnings", async () => {
+test("setupOnHost passes --succeeds without BB_THREAD_ID, records it as asked through the plugin, and surfaces init warnings", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "keepgoing-succeeds-host-")));
   try {
     const target = { threadId: "thr_next_example", environmentId: "env_example", projectId: "proj_example", hostId: "host_example", project: root, provider: "codex" };
@@ -435,6 +435,10 @@ test("setupOnHost passes --succeeds without BB_THREAD_ID and surfaces init warni
     assert.equal(seenThreads[0], "");
     const idx = seenArgs.indexOf("--succeeds");
     assert.ok(idx > 0 && seenArgs[idx + 1] === oldConfig);
+    // Recorded as asked through the plugin, never as a person's.
+    assert.equal(seenArgs[seenArgs.indexOf("--succeeds-via") + 1], "bb-plugin");
+    await setupOnHost({ bin: "keepgoing", target, name: "example-old-2", task: "Continue example", dryRun: false, succeeds: oldConfig, succeedsVia: "bb-plugin-form" }, undefined, run);
+    assert.equal(seenArgs[seenArgs.indexOf("--succeeds-via") + 1], "bb-plugin-form");
     assert.ok("plan" in r);
     assert.deepEqual(r.warnings, ["init: warning: the succession was not recorded: fictional reason"]);
   } finally { await rm(root, { recursive: true, force: true }); }
@@ -664,6 +668,18 @@ test("a refusal to continue a held loop comes back as its code, loop and hold; t
     }
     for (const dryRun of [true, false]) await setupOnHost({ ...input, dryRun }, undefined, async (_bin, args) => { seen.push(args); return { code: 1, data: null }; }).catch(() => undefined);
     assert.ok(seen.length > 0 && seen.every(a => a.includes("--succeeds") && !a.some(x => /accept-predecessor-hold/.test(x))));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("setupOnHost: a CLI that refuses --succeeds-via is reported as too old and never asked again without it", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "keepgoing-succeeds-old-")));
+  try {
+    const target = { threadId: "thr_next_example", environmentId: "env_example", projectId: "proj_example", hostId: "host_example", project: root, provider: "codex" };
+    const calls: string[][] = [];
+    const run: Execute = async (_bin, args) => { calls.push(args); return { code: 2, data: null, emptyStdout: true, timedOut: false }; };
+    const r = await setupOnHost({ bin: "keepgoing", target, name: "example-next", task: "Continue example", dryRun: true, succeeds: "/private/example-old/looptender.yaml", succeedsVia: "bb-plugin-form", takeover: "none" }, undefined, run);
+    assert.deepEqual(r, { failed: { kind: "too_old" } });
+    assert.ok(calls.length >= 1 && calls.every(a => a.includes("--succeeds-via")), "every call carried --succeeds-via");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

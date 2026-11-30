@@ -11,8 +11,9 @@ const choices = [{ id: "record", loop: "example-loop", from: "thr_source", pendi
 const summary = { loop: "example-loop", from: "thr_source", to: "thr_destination", provider: "codex", holds: { enabled: true, paused: true, stop: true, awaitingUser: false, completed: true } };
 test("move panel shows targets and holds, requires preview and move clicks, never resumes", async () => {
   const calls: string[] = [];
-  const call = async ({ action }: { action: string }): Promise<TransferResult> => {
-    calls.push(action);
+  const markers: unknown[] = [];
+  const call = async ({ action, appForm }: { action: string; appForm?: unknown }): Promise<TransferResult> => {
+    calls.push(action); markers.push(appForm);
     if (action === "list") return { ok: true, choices, message: "Choose a loop" };
     if (action === "preview") return { ok: true, summary, ticket: "ticket", message: "Preview only" };
     return { ok: true, moved: true, message: "Moved; awaiting explicit resume" };
@@ -27,16 +28,19 @@ test("move panel shows targets and holds, requires preview and move clicks, neve
     assert.ok(!calls.includes("apply"));
     fireEvent.click(ui.getByRole("button", { name: "Move and keep held" }));
     await ui.findByText("Moved; awaiting explicit resume"); assert.deepEqual(calls, ["list", "preview", "apply"]);
+    // The app form's cooperative marker, bound to the ticket, on apply only.
+    assert.deepEqual(markers, [undefined, undefined, { form: "move", ticket: "ticket" }]);
     assert.equal(ui.queryByRole("button", { name: "Move and keep held" }), null);
   } finally { cleanup(); }
 });
 test("selection changes discard tickets and lost responses expose status without replay", async () => {
   const calls: string[] = [];
-  const call = async ({ action }: { action: string }): Promise<TransferResult> => {
-    calls.push(action);
+  let recovering: unknown;
+  const call = async ({ action, appForm }: { action: string; appForm?: unknown }): Promise<TransferResult> => {
+    calls.push(action); if (action === "recover") recovering = appForm;
     if (action === "list") return { ok: true, choices, message: "Choose" };
     if (action === "preview") return { ok: true, summary, ticket: "ticket", message: "Preview" };
-    if (action === "inspect") return { ok: false, canRecover: true, message: "Pending recovery" };
+    if (action === "inspect") return { ok: false, canRecover: true, recoveryTicket: "recovery-ticket", message: "Pending recovery" };
     if (action === "recover") return { ok: true, moved: true, message: "Recovered and held" };
     throw new Error("PRIVATE-ERROR");
   };
@@ -53,6 +57,7 @@ test("selection changes discard tickets and lost responses expose status without
     assert.equal(calls.filter(c => c === "apply").length, 1);
     fireEvent.click(ui.getByRole("button", { name: "Check move status" })); await ui.findByText("Pending recovery"); assert.ok(!calls.includes("recover"));
     fireEvent.click(ui.getByRole("button", { name: "Recover move" })); await ui.findByText("Recovered and held");
+    assert.deepEqual(recovering, { form: "recover", ticket: "recovery-ticket" });
   } finally { cleanup(); }
 });
 
