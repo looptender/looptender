@@ -29,6 +29,16 @@ export interface InitOptions {
   // cooperative marker was checked (app-form.ts). Never a person.
   succeedsVia?: typeof VIA_APP_FORM;
 }
+/**
+ * The continuation fields of one setup action, built once and passed to
+ * every init call for it (each preview path, the re-check and create), so
+ * no call can name an earlier loop without saying how it was asked: through
+ * the BB plugin's form, never as a person (app-form.ts). Built only after
+ * the marker check.
+ */
+function continuationOf(succeeds: string | undefined): Pick<InitOptions, "succeeds" | "succeedsVia"> {
+  return succeeds ? { succeeds, succeedsVia: VIA_APP_FORM } : {};
+}
 export interface SetupDependencies {
   target(threadId: string): Promise<SetupTarget>;
   binary(): Promise<string>;
@@ -177,6 +187,7 @@ export function createSetupController(d: SetupDependencies) {
     const taskProblem = taskTextProblem(task);
     if (taskProblem) throw new SetupPolicyError(taskProblem);
     if (input.action === "preview") {
+      const continuation = continuationOf(input.succeeds);
       if (!input.name) throw new SetupPolicyError("Enter a loop name using lowercase letters, digits, and hyphens.");
       for (const [key, p] of previews) if (p.expires < Date.now()) previews.delete(key);
       if (previews.size >= 64) throw new SetupPolicyError("Too many pending previews. Wait five minutes and retry.");
@@ -195,27 +206,27 @@ export function createSetupController(d: SetupDependencies) {
       let previewed: Awaited<ReturnType<SetupDependencies["init"]>>;
       const offerKey = `${bin}\0${target.threadId}\0${target.provider}`;
       if (followStandard) {
-        previewed = await d.init(bin, target, input.name, task, true, withGoal, { bounds, followStandard, takeover: undefined, succeeds: input.succeeds, ...(input.succeeds ? { succeedsVia: VIA_APP_FORM } : {}), noIdleSpacing: noIdleSpacing, decisionsRecord: input.decisionsRecord });
+        previewed = await d.init(bin, target, input.name, task, true, withGoal, { bounds, followStandard, takeover: undefined, ...continuation, noIdleSpacing: noIdleSpacing, decisionsRecord: input.decisionsRecord });
       } else if (takeover === "off") {
         choice = "none";
-        previewed = await d.init(bin, target, input.name, task, true, withGoal, { bounds, followStandard, takeover: choice, succeeds: input.succeeds, ...(input.succeeds ? { succeedsVia: VIA_APP_FORM } : {}), noIdleSpacing: noIdleSpacing, decisionsRecord: input.decisionsRecord });
+        previewed = await d.init(bin, target, input.name, task, true, withGoal, { bounds, followStandard, takeover: choice, ...continuation, noIdleSpacing: noIdleSpacing, decisionsRecord: input.decisionsRecord });
       } else {
         const cached = offers.get(offerKey);
         if (cached) {
           offer = cached;
           choice = { provider: cached.provider, model: cached.model };
-          previewed = await d.init(bin, target, input.name, task, true, withGoal, { bounds, followStandard, takeover: choice, succeeds: input.succeeds, ...(input.succeeds ? { succeedsVia: VIA_APP_FORM } : {}), noIdleSpacing: noIdleSpacing, decisionsRecord: input.decisionsRecord });
+          previewed = await d.init(bin, target, input.name, task, true, withGoal, { bounds, followStandard, takeover: choice, ...continuation, noIdleSpacing: noIdleSpacing, decisionsRecord: input.decisionsRecord });
           if ("failed" in previewed || "noRoutes" in previewed || "refused" in previewed || previewed.plan.takeover?.provider !== choice.provider || previewed.plan.takeover?.model !== choice.model) {
             offers.delete(offerKey);
           }
         } else {
-          previewed = await d.init(bin, target, input.name, task, true, withGoal, { bounds, followStandard, takeover: "detect", succeeds: input.succeeds, ...(input.succeeds ? { succeedsVia: VIA_APP_FORM } : {}), noIdleSpacing: noIdleSpacing, decisionsRecord: input.decisionsRecord });
+          previewed = await d.init(bin, target, input.name, task, true, withGoal, { bounds, followStandard, takeover: "detect", ...continuation, noIdleSpacing: noIdleSpacing, decisionsRecord: input.decisionsRecord });
           if (!("failed" in previewed || "noRoutes" in previewed || "refused" in previewed)) {
             offer = previewed.plan.takeoverOffer;
             if (offer) {
               offers.set(offerKey, offer);
               choice = { provider: offer.provider, model: offer.model };
-              previewed = await d.init(bin, target, input.name, task, true, withGoal, { bounds, followStandard, takeover: choice, succeeds: input.succeeds, ...(input.succeeds ? { succeedsVia: VIA_APP_FORM } : {}), noIdleSpacing: noIdleSpacing, decisionsRecord: input.decisionsRecord });
+              previewed = await d.init(bin, target, input.name, task, true, withGoal, { bounds, followStandard, takeover: choice, ...continuation, noIdleSpacing: noIdleSpacing, decisionsRecord: input.decisionsRecord });
               if (!("failed" in previewed) && ("noRoutes" in previewed || "refused" in previewed)) {
                 offers.delete(offerKey);
                 throw new SetupPolicyError("The resolved setup changed. Preview again before creating it.");
@@ -248,7 +259,8 @@ export function createSetupController(d: SetupDependencies) {
     previews.delete(input.ticket ?? ""); // one attempt, including failure; never replay a creation
     if (!preview || preview.expires < Date.now() || preview.bin !== bin || preview.withGoal !== withGoal || preview.followStandard !== followStandard || preview.takeover !== takeover || preview.noIdleSpacing !== noIdleSpacing || preview.succeeds !== input.succeeds || !equal(preview.decisionsRecord, input.decisionsRecord) || !equal(preview.bounds, bounds) || preview.taskHash !== digest(task) || !equal(preview.target, target)) throw new SetupPolicyError("The preview expired or its task, goal choice, route choice, target, or binary changed. Preview again.");
     if (records.length >= MAX_SETUPS) throw new SetupPolicyError(`The plugin already has ${MAX_SETUPS} saved setups; manage existing loops before adding another.`);
-    const fresh = await d.init(bin, target, preview.name, task, true, withGoal, { bounds, followStandard, takeover: preview.choice, succeeds: preview.succeeds, ...(preview.succeeds ? { succeedsVia: VIA_APP_FORM } : {}), noIdleSpacing: preview.noIdleSpacing, decisionsRecord: preview.decisionsRecord });
+    const continuation = continuationOf(preview.succeeds);
+    const fresh = await d.init(bin, target, preview.name, task, true, withGoal, { bounds, followStandard, takeover: preview.choice, ...continuation, noIdleSpacing: preview.noIdleSpacing, decisionsRecord: preview.decisionsRecord });
     if ("failed" in fresh) return { ok: false, message: failureMessage(fresh.failed, false, preview.name) };
     if ("noRoutes" in fresh) throw new SetupPolicyError("The resolved setup changed. Preview again before creating it.");
     if ("refused" in fresh) return { ok: false, refused: fresh.refused, message: refusalMessage(fresh.refused, "init") };
@@ -256,7 +268,7 @@ export function createSetupController(d: SetupDependencies) {
     void _o; void _s1;
     const same = (p: SetupPlan) => { const { takeoverOffer: _x, succeeds: _s2, ...rest } = p; void _x; void _s2; return equal(rest, previewedPlan); };
     if (!same(fresh.plan)) throw new SetupPolicyError("The resolved setup changed. Preview again before creating it.");
-    const created = await d.init(bin, target, preview.name, task, false, withGoal, { bounds, followStandard, takeover: preview.choice, succeeds: preview.succeeds, ...(preview.succeeds ? { succeedsVia: VIA_APP_FORM } : {}), noIdleSpacing: preview.noIdleSpacing, decisionsRecord: preview.decisionsRecord });
+    const created = await d.init(bin, target, preview.name, task, false, withGoal, { bounds, followStandard, takeover: preview.choice, ...continuation, noIdleSpacing: preview.noIdleSpacing, decisionsRecord: preview.decisionsRecord });
     if ("failed" in created) return { ok: false, message: failureMessage(created.failed, true, preview.name) };
     if ("noRoutes" in created) throw new SetupPolicyError("Setup result changed. A disabled configuration may exist; inspect the destination before retrying.");
     // Refused at creation, after a preview that passed: keepgoing checks

@@ -50,7 +50,8 @@ async function world(options: { earlier?: Record<string, unknown>; applyFails?: 
         ops.push(p.dryRun ? "init:preview" : "init:create");
         if (!p.dryRun && p.succeeds) seen.succeedsVia = p.succeedsVia ?? "(none)";
         if (p.succeeds) seen.everyVia.push(p.succeedsVia ?? "(none)");
-        return { plan: plan(p.target.threadId, p.name) };
+        // Following the standard route list comes back with its routes, as init reports them.
+        return { plan: { ...plan(p.target.threadId, p.name), ...(p.followStandard ? { routes: { list: "standard" as const, apply: [{ id: "route-example", model: "example-model", group: "example-group" }], handoffOn: "rate_limit" as const } } : {}) } };
       }
       if (method === "continuationCandidates") return { candidates: [{ configPath: EARLIER, loop: "example-earlier", sameProject: true, controlState: "paused", archived: false }] };
       if (method === "standardRoutes") return { available: false };
@@ -128,6 +129,18 @@ const rows: Row[] = [
     assert.deepEqual([...new Set(w.seen.everyVia)], ["bb-plugin-form"], "every init --succeeds, preview and re-check included, says how it was asked");
     return r;
   }, mutates: ["init:create"], ok: true },
+  // Every preview path names the earlier loop only with the plugin's attribution:
+  // the takeover-off path above, the standard route list, and takeover detection.
+  ...([["standard route list", { followStandard: true }], ["takeover detection", { takeover: "on" }]] as const).map(([path, extra]): Row => ({
+    name: `continue preview by the ${path}, with marker`,
+    run: async (w, c) => {
+      const r = await w.call("setup", { ...continuePreview(true), ...extra }, c);
+      assert.ok(w.seen.everyVia.length > 0, "init ran with succeeds");
+      assert.deepEqual([...new Set(w.seen.everyVia)], ["bb-plugin-form"], `${path}: every init --succeeds says how it was asked`);
+      return r;
+    },
+    mutates: [], ok: true,
+  })),
   // A normal handoff: the earlier loop awaits a person because its own thread
   // set await-user. The guard allows it; the marker is still needed.
   ...([true, false]).map((marker): Row => ({
