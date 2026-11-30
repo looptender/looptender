@@ -22,11 +22,48 @@ var frozenPolicyHeads = []string{
 	"30e658cf218750f0b84a9c2f915d979bb7bfb84df7a1b35bc6be3a862abe878f",
 	"bd85cf2fbdb683264ff51a67a07502571034766db1b969407c6f1e18fa9dae40",
 	"01e4c6f1e93bbc9e5886d05b88bd9a663d8034fd1ebf497c1c1fdd98ef99ddc0",
+	"f4acc22185c6c809d92c6a31a5a2084bfde23b2f7054515df23ee2ad6489dd6a",
+}
+
+func TestDecisionRecordGuidanceReachesOnlyFollowingPrompts(t *testing.T) {
+	if CurrentPolicyVersion() != 9 {
+		t.Fatalf("CurrentPolicyVersion() = %d, want 9", CurrentPolicyVersion())
+	}
+	rule := "When a person makes a decision that matters beyond this conversation (a wake is not one), record their words, the date and the scope in the same turn in the durable record the person or project instructions name, and say so; if none is named, tell the person."
+	handoff := "A ledger in this conversation's own storage is a working record, not the durable one; before handing coordination to another conversation, check that every standing decision is in the durable record."
+	if fresh := GeneratedPrompt(unixPrefix, quotedCfg, fictionTask); !strings.Contains(fresh, rule) || !strings.Contains(fresh, handoff) {
+		t.Fatal("new setup prompt lacks the decision-record guidance")
+	}
+	old := GeneratedPromptVersion(8, unixPrefix, quotedCfg, fictionTask)
+	if strings.Contains(old, "durable record") {
+		t.Fatal("version 8 already carries the decision-record guidance")
+	}
+	loop := writePrompt(t, old, true)
+	got := sent(t, loop)
+	for _, want := range []string{rule, handoff,
+		`proceed with the next concrete action instead of ending a turn with confirmation questions`,
+		"Keep approval-dependent actions held.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("following wake lacks %q", want)
+		}
+	}
+	if !strings.HasSuffix(got, fictionTask) {
+		t.Fatal("lost task in following prompt")
+	}
+	if raw, _ := os.ReadFile(loop.PromptFile); string(raw) != old {
+		t.Fatal("following wake rewrote the saved prompt")
+	}
+	// An edited/unrecorded v8 prompt must not acquire v9 wording silently.
+	unrecorded := writePrompt(t, old, false)
+	if got := sent(t, unrecorded); got != strings.TrimSpace(old) || strings.Contains(got, "durable record") {
+		t.Fatal("unrecorded v8 prompt acquired v9 guidance")
+	}
 }
 
 func TestAutonomousContinuationGuidanceReachesOnlyFollowingPrompts(t *testing.T) {
-	if CurrentPolicyVersion() != 8 {
-		t.Fatalf("CurrentPolicyVersion() = %d, want 8", CurrentPolicyVersion())
+	if CurrentPolicyVersion() < 8 {
+		t.Fatalf("CurrentPolicyVersion() = %d, want at least 8", CurrentPolicyVersion())
 	}
 	old := GeneratedPromptVersion(7, unixPrefix, quotedCfg, fictionTask)
 	loop := writePrompt(t, old, true)
