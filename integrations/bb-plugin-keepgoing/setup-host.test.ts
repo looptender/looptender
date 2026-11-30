@@ -7,6 +7,10 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { firstErrorLine, setupOnHost, commandOnHost, standardRoutesOnHost, execute, type Execute } from "./setup-host.ts";
 
+// Every code the CLI's succession guard gives (control.SuccessionHold),
+// written out here so dropping one from the plugin fails these tests.
+const guardHoldCodes = ["unavailable", "restricted", "refused", "refusal_unrecovered", "unknown_outcome", "error", "deadline", "send_limit", "no_progress", "pending_transfer", "stopped", "paused", "completed", "waiting", "awaiting_person", "hold_origin_unknown"] as const;
+
 // The plan from a setup that keepgoing did not refuse.
 // A result the plugin must not accept: setup rejects it, or reports that the command failed.
 async function failsClosed(p: Promise<unknown>, expect?: (r: unknown) => boolean): Promise<void> {
@@ -648,15 +652,20 @@ test("a refusal to continue a held loop comes back as its code, loop and hold; t
     const target = { threadId: "thr_example", environmentId: "env_example", projectId: "proj_example", hostId: "host_example", project: root, provider: "codex" };
     const input = { bin: "keepgoing", target, name: "example-next", task: "Fictional private task", dryRun: true, succeeds: "/private/example-prev/looptender.yaml" };
     const seen: string[][] = [];
-    for (const successionHold of ["unavailable", "restricted", "refused", "refusal_unrecovered", "unknown_outcome", "error", "deadline", "send_limit", "no_progress"] as const) {
+    for (const successionHold of guardHoldCodes) {
       const data = { schemaVersion: 1, outcome: "refused", refusal: { code: "predecessor_held", otherLoop: "example-prev", successionHold, configPath: "/private/example-prev/looptender.yaml" } };
       const r = await setupOnHost(input, undefined, async (_bin, args) => { seen.push(args); return { code: 1, data }; });
       assert.deepEqual(r, { refused: { code: "predecessor_held", otherLoop: "example-prev", successionHold } });
       assert.ok(!JSON.stringify(r).includes("/private"));
     }
-    // An unknown hold is not believed.
-    const unknown = await setupOnHost(input, undefined, async () => ({ code: 1, data: { schemaVersion: 1, outcome: "refused", refusal: { code: "predecessor_held", otherLoop: "example-prev", successionHold: "something_else" } } }));
-    assert.ok(!("refused" in unknown));
+    // A code from a newer looptender is still a refusal, not a failed setup.
+    const unknown = await setupOnHost(input, undefined, async () => ({ code: 1, data: { schemaVersion: 1, outcome: "refused", refusal: { code: "predecessor_held", otherLoop: "example-prev", successionHold: "example_future_hold" } } }));
+    assert.deepEqual(unknown, { refused: { code: "predecessor_held", otherLoop: "example-prev", successionHold: "example_future_hold" } });
+    // A code that is not code-shaped (text, a path) is not believed.
+    for (const successionHold of ["Some Text", "/private/example", ""]) {
+      const odd = await setupOnHost(input, undefined, async () => ({ code: 1, data: { schemaVersion: 1, outcome: "refused", refusal: { code: "predecessor_held", otherLoop: "example-prev", successionHold } } }));
+      assert.ok(!("refused" in odd), successionHold);
+    }
     for (const dryRun of [true, false]) await setupOnHost({ ...input, dryRun }, undefined, async (_bin, args) => { seen.push(args); return { code: 1, data: null }; }).catch(() => undefined);
     assert.ok(seen.length > 0 && seen.every(a => a.includes("--succeeds") && !a.some(x => /accept-predecessor-hold/.test(x))));
   } finally { await rm(root, { recursive: true, force: true }); }

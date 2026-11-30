@@ -1,6 +1,9 @@
 package control
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // Every hold kind and recorded cause a loop can be in, and whether a new
 // loop may continue it without a person. The ordinary holds of a loop being
@@ -30,6 +33,10 @@ func TestSuccessionHoldTable(t *testing.T) {
 		{"await-user by a person, another thread or a check", SuccessionGuardInput{AwaitingUser: true}, SuccessionHoldAwaitingPerson},
 		{"own await-user whose origin cannot be confirmed", SuccessionGuardInput{AwaitingUser: true, OwnQuestionUnconfirmed: true}, SuccessionHoldOriginUnknown},
 		{"own await-user on top of a pause", SuccessionGuardInput{AwaitingUser: true, Paused: true}, SuccessionHoldPaused},
+		// An own await-user set on top of another await-user: withdrawing it
+		// would leave the one underneath, which the thread could not clear,
+		// so it is not an own question the guard lets through.
+		{"own await-user on top of another await-user", SuccessionGuardInput{AwaitingUser: true, OwnQuestion: false}, SuccessionHoldAwaitingPerson},
 		{"an unknown question kind while awaiting", SuccessionGuardInput{QuestionKind: "example-future-kind", AwaitingUser: true}, SuccessionHoldAwaitingPerson},
 
 		// Reasons.
@@ -64,6 +71,9 @@ func TestSuccessionHoldTable(t *testing.T) {
 				t.Fatalf("SuccessionHold(%+v) = %q, want %q", tc.in, got, tc.want)
 			}
 			if got != "" && (SuccessionHoldText(got) == "" || SuccessionHoldRemedy(got) == "") {
+				t.Fatalf("no text for %q", got)
+			}
+			if got == SuccessionHoldPaused && !strings.Contains(SuccessionHoldRemedy(got), "paused it in order to hand it on continues it here with --accept-predecessor-hold") {
 				t.Fatalf("no text for %q", got)
 			}
 		})
