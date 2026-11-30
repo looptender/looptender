@@ -32,6 +32,10 @@ func (t *tick) readTurnUsage(a adapter.Adapter, target string, d decide.Decision
 	if !ok {
 		return
 	}
-	t.st.NoteTurnUsage(target, state.TurnUsageReading{Turn: u.ID, At: t.now, Input: u.Input, CachedInput: u.CachedInput,
-		CacheWriteInput: u.CacheWriteInput, Output: u.Output, ReasoningOutput: u.ReasoningOutput})
+	if t.st.NoteTurnUsage(target, state.TurnUsageReading{Turn: u.ID, At: t.now, Input: u.Input, CachedInput: u.CachedInput,
+		CacheWriteInput: u.CacheWriteInput, Output: u.Output, ReasoningOutput: u.ReasoningOutput}) {
+		// A turn recorded for the first time: when it is the turn the last
+		// idle wake started, its counts label that wake. Evidence only.
+		t.relabelWakeCache(u)
+	}
 }
