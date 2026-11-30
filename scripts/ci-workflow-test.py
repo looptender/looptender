@@ -10,6 +10,7 @@ SCOPE = "steps.scope.outputs.scope != 'docs'"
 JOB_FLAGS = {
     'bb-plugin': 'run_bb_plugin',
     'windows-acl': 'run_windows',
+    'windows-tasks': 'run_windows',
     'windows-processes': 'run_windows',
     'race': 'run_race',
     'checks': 'run_checks',
@@ -17,7 +18,7 @@ JOB_FLAGS = {
 
 
 def validate(text):
-    for job in ('windows-acl', 'windows-processes'):
+    for job in ('windows-acl', 'windows-tasks', 'windows-processes'):
         match = re.search(r'^  ' + job + r':\n(.*?)(?=^  [a-z][a-z-]*:|\Z)', text, re.M | re.S)
         assert match, f'missing {job}'
         steps = re.split(r'^      - ', match[1], flags=re.M)[1:]
@@ -116,7 +117,7 @@ class WorkflowTests(unittest.TestCase):
                 validate(WORKFLOW.replace(old, new, 1))
 
     def test_a_gate_missing_a_job_is_rejected(self):
-        for job in ('bb-plugin', 'windows-acl', 'windows-processes', 'race', 'checks'):
+        for job in ('bb-plugin', 'windows-acl', 'windows-tasks', 'windows-processes', 'race', 'checks'):
             with self.subTest(job=job), self.assertRaises(AssertionError):
                 validate(re.sub(r'^(    needs: \[.*)\b' + job + r'\b,? ?(.*\])$', r'\1\2', WORKFLOW, count=1, flags=re.M)
                          .replace(', ]', ']'))
