@@ -245,7 +245,7 @@ jobs:
     permissions:
       contents: read
       actions: read # the timeout note reads this run's steps
-    timeout-minutes: 12
+    timeout-minutes: 1 # control: the job must be cancelled at its limit and fail both gates; never merge
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
