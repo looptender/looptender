@@ -644,7 +644,7 @@ test("a refusal to continue a held loop comes back as its code, loop and hold; t
     const target = { threadId: "thr_example", environmentId: "env_example", projectId: "proj_example", hostId: "host_example", project: root, provider: "codex" };
     const input = { bin: "keepgoing", target, name: "example-next", task: "Fictional private task", dryRun: true, succeeds: "/private/example-prev/looptender.yaml" };
     const seen: string[][] = [];
-    for (const successionHold of ["unavailable", "restricted", "refused", "refusal_unrecovered", "deadline", "send_limit", "no_progress"] as const) {
+    for (const successionHold of ["unavailable", "restricted", "refused", "refusal_unrecovered", "unknown_outcome", "error", "deadline", "send_limit", "no_progress"] as const) {
       const data = { schemaVersion: 1, outcome: "refused", refusal: { code: "predecessor_held", otherLoop: "example-prev", successionHold, configPath: "/private/example-prev/looptender.yaml" } };
       const r = await setupOnHost(input, undefined, async (_bin, args) => { seen.push(args); return { code: 1, data }; });
       assert.deepEqual(r, { refused: { code: "predecessor_held", otherLoop: "example-prev", successionHold } });

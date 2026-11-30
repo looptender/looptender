@@ -587,7 +587,7 @@ test("a Continue preview or create refused because the earlier loop is held for 
     const r = at === "preview" ? p : await f.controller.call({ action: "create", ...request, ticket: p.ticket });
     assert.equal(r.ok, false, at); assert.deepEqual(r.refused, held);
     assert.equal(r.plan, undefined, `${at}: no preview is shown`);
-    assert.match(r.message, /refused to continue loop example-prev here: it is held with a question after a long streak of turns the model or provider declined/);
+    assert.match(r.message, /it would continue the work of loop example-prev, and it is held with a question after a long streak of turns the model or provider declined/);
     assert.match(r.message, /Nothing was created/);
     assert.equal(f.records().length, 0, `${at}: no reference is saved`);
     assert.ok(!f.calls.includes("start"), `${at}: nothing is started`);
