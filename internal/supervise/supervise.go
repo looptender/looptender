@@ -287,6 +287,12 @@ type tick struct {
 	// facts as they will be once a wake sent now has started its turn; empty
 	// when the rule is off or the session is in error.
 	idleFactsAfterWake string
+	// idleRepeat, idleRepeatAfterWake and idleRepeatUnchanged are the same
+	// for a loop with idle spacing off, kept for status only; idleRepeat is
+	// nil when nothing is to be counted. See idleRepeatInput.
+	idleRepeat          *state.IdleRepeatRecord
+	idleRepeatAfterWake string
+	idleRepeatUnchanged bool
 	// incidentLimitWaitReport is set only by the check that detects a long limit wait.
 	incidentLimitWaitReport string
 	// incidentTurnRetry is set only by a check that asked the provider to retry a failed turn.

@@ -331,6 +331,39 @@ func idleSpaced(in Input) bool {
 	return wait > 0 && s.SinceIdleWake >= 0 && s.SinceIdleWake < wait && !childErrorNoticeDue(in)
 }
 
+// IdleReplay is where a replay of IdleSpacing stands for a loop that has the
+// rule off: the last idle wake the rule would have let through, and the count
+// of unchanged idle wakes it would hold on record after it. It is diagnostic
+// history: no decision reads it.
+type IdleReplay struct {
+	LastWakeAt time.Time
+	Unchanged  int
+}
+
+// ReplayIdleSpacing says what IdleSpacing with first and max would have done
+// with an idle wake that was sent at now, on a loop that has the rule off.
+// unchanged says that none of the facts the rule watches changed since the
+// idle wake before this one. It returns the replay after this wake and
+// whether the rule would have made the wake wait. A wake after a change, or
+// the first on record, is let through and starts the count over. A wake the
+// rule would have made wait leaves the replay as it was: under the rule it
+// was not sent. The verdict is idleSpaced's own, so a clock set back never
+// counts as a wait and a rule that is off never spaces.
+//
+// It is an estimate of a loop that ran differently: it takes a wake that
+// changed nothing to be one that would have changed nothing whenever it was
+// sent.
+func ReplayIdleSpacing(r IdleReplay, first, max time.Duration, unchanged bool, now time.Time) (IdleReplay, bool) {
+	if !unchanged || r.LastWakeAt.IsZero() {
+		return IdleReplay{LastWakeAt: now}, false
+	}
+	n := r.Unchanged + 1
+	if idleSpaced(Input{IdleSpacing: IdleSpacing{First: first, Max: max, Unchanged: n, SinceIdleWake: now.Sub(r.LastWakeAt)}}) {
+		return r, true
+	}
+	return IdleReplay{LastWakeAt: now, Unchanged: n}, false
+}
+
 // Failover is the supervisor's view of whether a handoff is possible.
 type Failover struct {
 	// Eligible: the error class is one the loop fails over on.

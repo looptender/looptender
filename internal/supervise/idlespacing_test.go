@@ -3,6 +3,8 @@ package supervise
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -112,5 +114,167 @@ func TestIdleSpacingIgnoresFailedWakes(t *testing.T) {
 	}
 	if st.IdleSpacing != nil {
 		t.Fatalf("failed wakes recorded: %+v", st.IdleSpacing)
+	}
+}
+
+func idleRepeatRecord(t *testing.T, dir string) *state.IdleRepeatRecord {
+	t.Helper()
+	r, err := state.LoadIdleRepeat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// A loop with idle spacing off is woken at every check, exactly as before,
+// and keeps a record for status of the wakes that followed one which changed
+// nothing, with what the rule at its defaults would have done with each. The
+// fake counts each wake's request and turn, as BB's log does. Checks run
+// every 5 minutes for 50 minutes; a person's message arrives before the
+// seventh. The rule would have let the wakes at 0 and 10 minutes through,
+// then the one at 30 that follows the message, then the one at 40; the
+// other seven wait. state.json gains nothing.
+func TestIdleRepeatRecordsUnchangedWakesWhileOff(t *testing.T) {
+	w := newWorld(t, true, false)
+	turns := &decide.TurnCounts{}
+	p := w.primary(decide.Observation{State: decide.Idle, Turns: turns})
+	p.onSend = func() { turns.Requests++; turns.Starts++ }
+	for i := range 11 {
+		if i == 6 {
+			turns.Requests++ // a turn looptender did not ask for
+			turns.Starts++
+		}
+		before := len(p.sent)
+		res := runTick(t, w, t0.Add(time.Duration(i)*5*time.Minute))
+		if res.Action != string(decide.Wake) || len(p.sent) != before+1 {
+			t.Fatalf("check %d: not woken: %+v", i, res)
+		}
+	}
+	st, err := state.Load(w.cfg.Loop.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.IdleSpacing != nil || len(st.IdleSpacedDays) != 0 {
+		t.Fatalf("spacing record kept while off: %+v %+v", st.IdleSpacing, st.IdleSpacedDays)
+	}
+	rec := idleRepeatRecord(t, w.cfg.Loop.StateDir)
+	want := state.IdleRepeatDay{Day: "2026-11-09", Wakes: 11, Unchanged: 9, WouldWait: 7}
+	if len(rec.Days) != 1 || rec.Days[0] != want {
+		t.Fatalf("days %+v, want %+v", rec.Days, want)
+	}
+	if r := rec.Last; r == nil || !r.ReplayWakeAt.Equal(t0.Add(40*time.Minute)) || r.ReplayUnchanged != 1 {
+		t.Fatalf("replay %+v", r)
+	}
+}
+
+// A failed wake and a dry-run check count nothing.
+func TestIdleRepeatIgnoresFailedAndDryRunWakes(t *testing.T) {
+	w := newWorld(t, true, false)
+	p := w.primary(decide.Observation{State: decide.Idle, Turns: &decide.TurnCounts{}})
+	p.sendErr = errors.New("uncertain delivery")
+	_, _ = Tick(context.Background(), w.cfg, w.opts(t0))
+	p.sendErr = nil
+	o := w.opts(t0.Add(5 * time.Minute))
+	o.DryRun = true
+	if _, err := Tick(context.Background(), w.cfg, o); err != nil {
+		t.Fatal(err)
+	}
+	if rec := idleRepeatRecord(t, w.cfg.Loop.StateDir); rec.Last != nil || len(rec.Days) != 0 {
+		t.Fatalf("recorded: %+v", rec)
+	}
+}
+
+// What ends a run of unchanged wakes under the rule ends it here too, and
+// with the rule on nothing is counted and the history stays.
+func TestIdleRepeatRecordBoundaries(t *testing.T) {
+	m := time.Minute
+	ended := &decide.TurnCounts{Requests: 1, Starts: 1}
+	newTick := func(t *testing.T) (*tick, decide.Observation, control.File) {
+		loop := config.Loop{Name: "example-loop", StateDir: t.TempDir()}
+		tk := &tick{loop: loop, now: t0}
+		obs := decide.Observation{State: decide.Idle, Turns: &decide.TurnCounts{}}
+		ctl := control.File{UpdatedAt: t0.Add(-time.Hour)}
+		tk.recordIdleWake(decide.Input{IdleSpacing: tk.idleSpacingInput(obs, ctl)}, false)
+		tk.now = t0.Add(5 * m)
+		obs.Turns = ended
+		return tk, obs, ctl
+	}
+	day := func(t *testing.T, tk *tick) state.IdleRepeatDay {
+		rec := idleRepeatRecord(t, tk.loop.StateDir)
+		if len(rec.Days) != 1 {
+			t.Fatalf("days %+v", rec.Days)
+		}
+		return rec.Days[0]
+	}
+	t.Run("nothing changed: counted and would wait", func(t *testing.T) {
+		tk, obs, ctl := newTick(t)
+		tk.recordIdleWake(decide.Input{IdleSpacing: tk.idleSpacingInput(obs, ctl)}, false)
+		if got := day(t, tk); got != (state.IdleRepeatDay{Day: "2026-11-09", Wakes: 2, Unchanged: 1, WouldWait: 1}) {
+			t.Fatalf("%+v", got)
+		}
+	})
+	t.Run("a wake that carries a child-error notice is a change", func(t *testing.T) {
+		tk, obs, ctl := newTick(t)
+		tk.recordIdleWake(decide.Input{IdleSpacing: tk.idleSpacingInput(obs, ctl)}, true)
+		if got := day(t, tk); got != (state.IdleRepeatDay{Day: "2026-11-09", Wakes: 2}) {
+			t.Fatalf("%+v", got)
+		}
+	})
+	t.Run("a control change is a change", func(t *testing.T) {
+		tk, obs, ctl := newTick(t)
+		ctl.UpdatedAt = t0.Add(m)
+		tk.recordIdleWake(decide.Input{IdleSpacing: tk.idleSpacingInput(obs, ctl)}, false)
+		if got := day(t, tk); got != (state.IdleRepeatDay{Day: "2026-11-09", Wakes: 2}) {
+			t.Fatalf("%+v", got)
+		}
+	})
+	for name, mut := range map[string]func(*decide.Observation){
+		"the session in error ends the run":   func(o *decide.Observation) { o.State = decide.Error },
+		"a direct lane in error ends the run": func(o *decide.Observation) { o.ErroredChildren = []string{"thr_example_lane"} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			tk, obs, ctl := newTick(t)
+			mut(&obs)
+			tk.idleSpacingInput(obs, ctl)
+			if rec := idleRepeatRecord(t, tk.loop.StateDir); rec.Last != nil || len(rec.Days) != 1 {
+				t.Fatalf("record %+v", rec)
+			}
+		})
+	}
+	t.Run("the rule turned on: nothing counted, history kept, input the rule's own", func(t *testing.T) {
+		tk, obs, ctl := newTick(t)
+		tk.loop.Progress.IdleSpacing = &config.IdleSpacing{First: config.Duration{Duration: 10 * m}, Max: config.Duration{Duration: 2 * time.Hour}}
+		in := tk.idleSpacingInput(obs, ctl)
+		if in.Unchanged != 0 {
+			t.Fatalf("input %+v", in)
+		}
+		tk.recordIdleWake(decide.Input{IdleSpacing: in}, false)
+		if got := day(t, tk); got.Wakes != 1 {
+			t.Fatalf("counted while on: %+v", got)
+		}
+	})
+	t.Run("a record that cannot be read: nothing counted, the file left alone", func(t *testing.T) {
+		tk, obs, ctl := newTick(t)
+		path := filepath.Join(tk.loop.StateDir, state.IdleRepeatFileName)
+		if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		tk.recordIdleWake(decide.Input{IdleSpacing: tk.idleSpacingInput(obs, ctl)}, false)
+		if b, _ := os.ReadFile(path); string(b) != "{" {
+			t.Fatalf("file rewritten: %s", b)
+		}
+	})
+}
+
+// The record changes no decision: with the rule off, the input Decide gets is
+// the zero input whatever the record holds.
+func TestIdleRepeatFeedsNoDecision(t *testing.T) {
+	tk := &tick{loop: config.Loop{Name: "example-loop", StateDir: t.TempDir()}, now: t0}
+	rec := &state.IdleRepeatRecord{Last: &state.IdleRepeat{Facts: "example", ReplayWakeAt: t0.Add(-time.Minute), ReplayUnchanged: 9}}
+	if err := state.SaveIdleRepeat(tk.loop.StateDir, rec); err != nil {
+		t.Fatal(err)
+	}
+	if in := tk.idleSpacingInput(decide.Observation{State: decide.Idle}, control.File{}); in != (decide.IdleSpacing{}) {
+		t.Fatalf("input %+v", in)
 	}
 }

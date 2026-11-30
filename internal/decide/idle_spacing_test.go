@@ -92,3 +92,84 @@ func TestIdleSpacingTable(t *testing.T) {
 		})
 	}
 }
+
+func TestReplayIdleSpacing(t *testing.T) {
+	m := time.Minute
+	t0 := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
+	first, max := 10*m, 2*time.Hour
+	for _, c := range []struct {
+		name       string
+		r          IdleReplay
+		first, max time.Duration
+		unchanged  bool
+		after      time.Duration // since the replay's last wake
+		want       IdleReplay
+		spaced     bool
+	}{
+		{"no wake on record: let through", IdleReplay{}, first, max, true, 0, IdleReplay{LastWakeAt: t0}, false},
+		{"a changed fact: let through, count starts over", IdleReplay{LastWakeAt: t0, Unchanged: 4}, first, max, false, 5 * m, IdleReplay{LastWakeAt: t0.Add(5 * m)}, false},
+		{"first unchanged wake inside the first wait: would wait", IdleReplay{LastWakeAt: t0}, first, max, true, 5 * m, IdleReplay{LastWakeAt: t0}, true},
+		{"just short of the first wait: would wait", IdleReplay{LastWakeAt: t0}, first, max, true, 10*m - 1, IdleReplay{LastWakeAt: t0}, true},
+		{"at the first wait: let through and counted", IdleReplay{LastWakeAt: t0}, first, max, true, 10 * m, IdleReplay{LastWakeAt: t0.Add(10 * m), Unchanged: 1}, false},
+		{"second unchanged wake waits twice as long", IdleReplay{LastWakeAt: t0, Unchanged: 1}, first, max, true, 15 * m, IdleReplay{LastWakeAt: t0, Unchanged: 1}, true},
+		{"second unchanged wake after its wait", IdleReplay{LastWakeAt: t0, Unchanged: 1}, first, max, true, 20 * m, IdleReplay{LastWakeAt: t0.Add(20 * m), Unchanged: 2}, false},
+		{"the wait is capped", IdleReplay{LastWakeAt: t0, Unchanged: 40}, first, max, true, 2 * time.Hour, IdleReplay{LastWakeAt: t0.Add(2 * time.Hour), Unchanged: 41}, false},
+		{"under the cap: would wait", IdleReplay{LastWakeAt: t0, Unchanged: 40}, first, max, true, 2*time.Hour - m, IdleReplay{LastWakeAt: t0, Unchanged: 40}, true},
+		{"clock set back: never a wait", IdleReplay{LastWakeAt: t0, Unchanged: 3}, first, max, true, -3 * time.Hour, IdleReplay{LastWakeAt: t0.Add(-3 * time.Hour), Unchanged: 4}, false},
+		{"rule off: never a wait", IdleReplay{LastWakeAt: t0, Unchanged: 3}, first, 0, true, m, IdleReplay{LastWakeAt: t0.Add(m), Unchanged: 4}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, spaced := ReplayIdleSpacing(c.r, c.first, c.max, c.unchanged, c.r.LastWakeAt.Add(c.after))
+			if c.r.LastWakeAt.IsZero() {
+				got, spaced = ReplayIdleSpacing(c.r, c.first, c.max, c.unchanged, t0)
+			}
+			if got != c.want || spaced != c.spaced {
+				t.Fatalf("got %+v spaced=%v, want %+v spaced=%v", got, spaced, c.want, c.spaced)
+			}
+		})
+	}
+}
+
+// The replay agrees with the rule itself. A loop with the rule off is woken
+// at every 5-minute check and no wake changes anything, except where changed
+// says so. The same timeline is run through Decide with the rule on, keeping
+// the record the supervisor keeps: the checks at which Decide spaces the wake
+// are exactly the wakes the replay says would have waited.
+func TestReplayIdleSpacingMatchesDecide(t *testing.T) {
+	m := time.Minute
+	t0 := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
+	first, max := 10*m, 2*time.Hour
+	changed := map[int]bool{30: true, 31: true, 70: true} // then 130 quiet checks: the wait reaches its cap
+	var replay IdleReplay
+	var ruleLast time.Time
+	ruleUnchanged := 0
+	wouldWait := 0
+	capped := false
+	for i := 0; i < 200; i++ {
+		now := t0.Add(time.Duration(i) * 5 * m)
+		var spaced bool
+		replay, spaced = ReplayIdleSpacing(replay, first, max, i > 0 && !changed[i], now)
+
+		in := base()
+		in.IdleSpacing = IdleSpacing{First: first, Max: max}
+		if !ruleLast.IsZero() && !changed[i] {
+			in.IdleSpacing.Unchanged, in.IdleSpacing.SinceIdleWake = ruleUnchanged+1, now.Sub(ruleLast)
+		}
+		d := Decide(in)
+		if got := d.IdleWait == IdleUnchanged; got != spaced {
+			t.Fatalf("check %d: Decide spaced=%v (%s), replay spaced=%v", i, got, d.Reason, spaced)
+		}
+		if spaced {
+			wouldWait++
+			continue
+		}
+		if d.Action != Wake {
+			t.Fatalf("check %d: %+v", i, d)
+		}
+		capped = capped || (!ruleLast.IsZero() && now.Sub(ruleLast) == max)
+		ruleLast, ruleUnchanged = now, in.IdleSpacing.Unchanged
+	}
+	if wouldWait == 0 || wouldWait == 199 || !capped {
+		t.Fatalf("would wait %d of 200, a wake let through at the cap: %v: the timeline proves too little", wouldWait, capped)
+	}
+}
