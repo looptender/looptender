@@ -447,6 +447,7 @@ func (h *panelHandler) served(w http.ResponseWriter) func(session string) {
 			out.AccountUsageUpdating = true
 			out.AccountCheck = true
 			out.AccountRemove = true
+			out.AccountOrder = true
 			out.SendAllowanceEdit = h.changes.caller == ""
 			out.AccountConnectProviders = panelConnectProvidersFor(runtime.GOOS, runtime.GOARCH)
 			out.ChangesText = txt("Changes allowed for "+dockSpan(now.Sub(since))+": started with looptender panel --allow-changes at ", tm(since, "clock"), ". "+panelExposure+" looptender panel stop turns them off.")

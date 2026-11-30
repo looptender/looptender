@@ -923,6 +923,9 @@ func ReadView(dir string, now time.Time) View {
 	if logins, err := LoadLogins(dir); err == nil {
 		AttachLogins(&v, logins)
 	}
+	if order, err := LoadOrder(dir); err == nil {
+		SortCards(&v, Ordered(f, order))
+	}
 	return v
 }
 
