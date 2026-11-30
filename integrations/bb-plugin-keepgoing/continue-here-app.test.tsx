@@ -14,16 +14,24 @@ const candidates = [
   { configPath: "/private/example/other/looptender.yaml", loop: "other-loop", sameProject: true, controlState: "paused", archived: false },
   { configPath: predecessor.configPath, loop: predecessor.loop, displayName: predecessor.displayName, sameProject: true, controlState: "awaiting user", archived: false, threadId: "thr_earlier" },
 ];
-function rpc(over: { lineage?: unknown; predecessor?: () => unknown } = {}) {
+function rpc(over: { lineage?: unknown; predecessor?: () => unknown; fresh?: unknown; loops?: object[] } = {}) {
   const setupCalls: string[] = [];
+  const inspects: Array<Record<string, unknown>> = [];
   let predecessorCalls = 0;
   return {
-    setupCalls, get predecessorCalls() { return predecessorCalls; },
+    setupCalls, inspects, get predecessorCalls() { return predecessorCalls; },
     rpc: {
-      forThread: () => ({ loops: [], errors: [] }),
+      forThread: () => ({ loops: over.loops ?? [], errors: [] }),
       transfer: () => ({ ok: true, message: "No moves", choices: [] }),
       attachment: () => ({ ok: true, candidates: [], message: "r" }),
-      setup: (input: unknown) => { setupCalls.push((input as { action: string }).action); return { ok: true, message: "No saved setup", threadTitle: "Example coordinator · Codex", continuationCandidates: candidates, predecessor }; },
+      // The form's own inspect answers the predecessor fresh, and only when asked.
+      setup: (input: unknown) => {
+        const i = input as { action: string; predecessor?: true };
+        setupCalls.push(i.action);
+        if (i.action === "inspect") inspects.push(i);
+        const fresh = "fresh" in over ? over.fresh : predecessor;
+        return { ok: true, message: "No saved setup", threadTitle: "Example coordinator · Codex", continuationCandidates: candidates, ...(i.predecessor && fresh ? { predecessor: fresh } : {}) };
+      },
       newThread: () => ({ ok: true, message: "", outcome: { state: "none", message: "" } }),
       lineage: () => over.lineage ?? { child: false },
       predecessor: () => { predecessorCalls++; return over.predecessor ? over.predecessor() : { predecessor }; },
@@ -48,7 +56,7 @@ test("expanded, it says where the loop is and opens Continue existing with that 
   const fake = rpc();
   const ui = renderSlot({ component: seg.details! }, props(), { rpc: fake.rpc });
   try {
-    const region = await ui.findByRole("region", { name: "Continue Example Coordinator here" });
+    const region = await ui.findByRole("region", { name: "Example Coordinator on an earlier thread" });
     assert.match(region.textContent ?? "", /This thread was continued from an earlier thread\. Loop Example Coordinator \(example-coordinator\) supervises that thread \(awaiting user\), not this one\./);
     assert.equal(ui.getByRole("link", { name: "an earlier thread" }).getAttribute("href"), "#thread-thr_earlier");
     fireEvent.click(ui.getByRole("button", { name: "Continue Example Coordinator here" }));
@@ -57,6 +65,8 @@ test("expanded, it says where the loop is and opens Continue existing with that 
     const select = ui.getByRole("combobox", { name: "Loop to continue" }) as HTMLSelectElement;
     assert.equal(select.value, predecessor.configPath);
     assert.ok(fake.setupCalls.every(a => a === "inspect"), `only inspected: ${fake.setupCalls.join(",")}`);
+    assert.equal(fake.inspects.length, 1, "the collapsed different-loop form is not mounted, so it does not inspect");
+    assert.equal(fake.inspects[0]!.predecessor, true, "the form asks afresh");
     // The person may still choose a new loop instead.
     fireEvent.click(ui.getByRole("tab", { name: "New loop" }));
     assert.equal(ui.getByRole("tab", { name: "New loop" }).getAttribute("aria-selected"), "true");
@@ -102,4 +112,45 @@ test("nothing about setup is drawn while the predecessor is pending", async () =
     release();
     await ui.findByRole("button", { name: "looptender: continue Example Coordinator here" });
   } finally { ui.lifecycle.unmount(); cleanup(); }
+});
+
+test("a stale banner answer never preselects: the form's fresh check wins", async () => {
+  const other = { configPath: candidates[0]!.configPath, loop: "other-loop", controlState: "paused", threadId: "thr_earlier" };
+  for (const fresh of [null, other]) {
+    const fake = rpc({ fresh });
+    const ui = renderSlot({ component: seg.details! }, props(), { rpc: fake.rpc });
+    try {
+      fireEvent.click(await ui.findByRole("button", { name: "Continue Example Coordinator here" }));
+      await ui.findByText(/That loop no longer supervises the earlier thread, so none is chosen/);
+      assert.equal(ui.getByRole("tab", { name: "New loop" }).getAttribute("aria-selected"), "true");
+      assert.equal(ui.queryByRole("combobox", { name: "Loop to continue" }), null);
+    } finally { ui.lifecycle.unmount(); cleanup(); }
+  }
+});
+
+test("the thread's own loop wins: no predecessor is asked or offered", async () => {
+  const own = { loop: "own-loop", configPath: "/private/example/own/looptender.yaml", controlState: "enabled", note: null, target: "primary", supervising: true, lastState: null, lastWakeAt: "0001-01-01T00:00:00Z", checkedAt: null, handoffs: 0, fallbacks: null, referenceSource: "plugin_setting",
+    details: { readAt: "2026-01-01T00:00:00Z", completed: false, targetThread: "thr_example", targetAdapter: "bb", targetConfigured: true, runtime: null, daemon: null, lastCheck: null } };
+  const fake = rpc({ loops: [own] });
+  const ui = renderSlot({ component: seg.summary }, props(), { rpc: fake.rpc });
+  try {
+    await ui.findByRole("button", { name: /^looptender: enabled/ });
+    await new Promise(r => setTimeout(r, 200));
+    assert.equal(ui.queryByText(/continue .* here/), null);
+    assert.equal(fake.predecessorCalls, 0);
+  } finally { ui.lifecycle.unmount(); cleanup(); }
+});
+
+test("a failed refresh after an offer returns the banner to the generic entry", async () => {
+  let calls = 0;
+  const fake = rpc({ predecessor: () => { calls++; if (calls > 1) throw new Error("down"); return { predecessor }; } });
+  const realNow = Date.now;
+  const ui = renderSlot({ component: seg.summary }, props(), { rpc: fake.rpc });
+  try {
+    await ui.findByRole("button", { name: "looptender: continue Example Coordinator here" });
+    // Past the offer's refresh age; the next 5 s tick asks again and fails.
+    Date.now = () => realNow() + 31_000;
+    await ui.findByRole("button", { name: "Add to Looptender" }, { timeout: 10_000 });
+    assert.ok(calls >= 2);
+  } finally { Date.now = realNow; ui.lifecycle.unmount(); cleanup(); }
 });

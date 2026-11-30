@@ -30,6 +30,9 @@ export interface SetupDependencies {
   continuationCandidates?(bin: string, target: SetupTarget, configPath?: string): Promise<ContinuationCandidate[]>;
   // A thread's BB lineage (parent and "Continue from" source), metadata only.
   threadLinks?(threadId: string): Promise<ThreadLinks>;
+  // Every loop's bound thread for a predecessor search: the continuable
+  // candidates, and the threads whose loop was continued elsewhere.
+  predecessorScan?(bin: string, target: SetupTarget): Promise<{ candidates: ContinuationCandidate[]; movedThreads: string[] }>;
   changed(): void;
 }
 const agent = z.object({ adapter: z.literal("bb"), bbThread: z.string(), provider: z.string() });
@@ -236,6 +239,17 @@ export function createSetupController(d: SetupDependencies) {
     try { const result = await inspect(bin, record); return { ...result, ...(created.warnings?.length ? { warnings: created.warnings } : {}), message: result.message + publicationMessage(created.registration) }; }
     catch { return { ok: true, record, canStart: false, ...(created.warnings?.length ? { warnings: created.warnings } : {}), message: "Setup was saved, but target diagnostics are unavailable. Retry diagnostics before starting." + publicationMessage(created.registration) }; }
   };
+  // A thread with no source (a child lane, or one made by hand) is answered
+  // from its own metadata, without resolving a host or scanning loops.
+  const findPredecessor = async (threadId: string, knownBin?: string, knownTarget?: SetupTarget): Promise<Predecessor | undefined> => {
+    if (!d.threadLinks || !d.predecessorScan) return undefined;
+    const chain = await sourceChain(threadId, d.threadLinks);
+    if (!chain.length) return undefined;
+    const bin = knownBin ?? await d.binary();
+    const target = knownTarget ?? await d.target(threadId);
+    const scan = await d.predecessorScan(bin, target);
+    return pickPredecessor(chain, scan.candidates, scan.movedThreads);
+  };
   return {
     // Serialize mutations and previews so concurrent clients cannot create two
     // loops for one thread or overwrite the stored record list.
@@ -282,10 +296,13 @@ export function createSetupController(d: SetupDependencies) {
             continuationCandidates = await d.continuationCandidates(resolvedBin, resolvedTarget);
           }
         } catch { /* none listed */ }
+        // Asked only by a form opened to continue one loop, so an ordinary
+        // inspect does no lineage walk; the form trusts this fresh answer, not
+        // the banner's cached one.
         let predecessor: Predecessor | undefined;
-        try {
-          if (continuationCandidates && d.threadLinks) predecessor = pickPredecessor(await sourceChain(input.threadId, d.threadLinks), continuationCandidates);
-        } catch { /* not offered */ }
+        if (input.predecessor && resolvedBin && resolvedTarget) {
+          try { predecessor = await findPredecessor(input.threadId, resolvedBin, resolvedTarget); } catch { /* not offered */ }
+        }
         return {
           ...result,
           ...(predecessor ? { predecessor } : {}),
@@ -305,12 +322,7 @@ export function createSetupController(d: SetupDependencies) {
      * source (a child lane, or one made by hand) is answered without a scan.
      */
     predecessor: async (threadId: string): Promise<{ predecessor?: Predecessor }> => {
-      if (!d.threadLinks || !d.continuationCandidates) return {};
-      const chain = await sourceChain(threadId, d.threadLinks);
-      if (!chain.length) return {};
-      const bin = await d.binary();
-      const target = await d.target(threadId);
-      const found = pickPredecessor(chain, await d.continuationCandidates(bin, target));
+      const found = await findPredecessor(threadId);
       return found ? { predecessor: found } : {};
     },
     dispose: () => { previews.clear(); offers.clear(); },

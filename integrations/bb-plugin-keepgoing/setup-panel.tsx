@@ -31,6 +31,8 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
   const [threadMeta, setThreadMeta] = useState<ThreadSetupMeta | undefined>();
   const [candidates, setCandidates] = useState<ContinuationCandidate[]>([]);
   const [succeedsPath, setSucceedsPath] = useState("");
+  // Set when the form was opened to continue a loop that a fresh check no longer names.
+  const [continueGone, setContinueGone] = useState(false);
   const [name, setName] = useState(() => fallbackSlug(threadId));
   const [nameEdited, setNameEdited] = useState(false);
   const [withGoal, setWithGoal] = useState(true);
@@ -67,7 +69,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
   const panelId = `kgs-tabpanel-${uid}`;
   useEffect(() => {
     let mounted = true;
-    call({ action: "inspect", threadId }).then(r => {
+    call({ action: "inspect", threadId, ...(continueFrom ? { predecessor: true as const } : {}) }).then(r => {
       if (!mounted) return;
       setResult(r);
       setStandardRoutes(r.standardRoutes === true);
@@ -79,7 +81,10 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
       if (r.threadTitle || existingLoops.length > 0) {
         setName(prev => prev === fallbackSlug(threadId) ? slugFromTitle(r.threadTitle, threadId, existingLoops, r.threadMeta) : prev);
       }
-      const preselected = continueFrom ? (r.continuationCandidates ?? []).find(c => c.configPath === continueFrom) : undefined;
+      // The caller's choice may be stale: preselect only what this fresh
+      // inspect still names as the loop this thread takes over.
+      const preselected = continueFrom && r.predecessor?.configPath === continueFrom ? (r.continuationCandidates ?? []).find(c => c.configPath === continueFrom) : undefined;
+      if (continueFrom && !preselected) setContinueGone(true);
       if (preselected) {
         setIntent("continue");
         setSucceedsPath(preselected.configPath);
@@ -300,6 +305,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
         Continue existing{candidates.length > 0 ? ` (${candidates.length})` : ""}
       </button>
     </div>
+    {continueGone && <p className="help" role="status">That loop no longer supervises the earlier thread, so none is chosen. Choose a loop to continue, or set up a new one.</p>}
     <div className="kgs-intent-help">
       <p className="help"><strong>New loop:</strong> For a brand-new goal on this thread. (If you&apos;re continuing an existing supervised BB thread directly, it&apos;s already covered.)</p>
       <p className="help"><strong>Continue existing:</strong> You opened a new BB thread to take over an older loop&apos;s goal (e.g. after a model/context switch) — inherits its name and archives the old loop after the first check.</p>

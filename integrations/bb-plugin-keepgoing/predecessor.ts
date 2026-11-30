@@ -37,16 +37,20 @@ export async function sourceChain(threadId: string, linksOf: (id: string) => Pro
 }
 
 /**
- * The nearest thread in the chain that any continuable loop is bound to
- * decides: one such loop is the predecessor; two or more are ambiguous and
- * none is offered. Archived loops are left to the person's own choice.
+ * The nearest thread in the chain that any loop is bound to decides: one
+ * continuable loop there is the predecessor; two or more are ambiguous; a
+ * thread whose only loops are archived or were continued elsewhere
+ * (`movedThreads`) offers none. Only a thread no loop is bound to is passed
+ * over, so an older, unrelated loop is never offered past it.
  */
-export function pickPredecessor(chain: string[], candidates: ContinuationCandidate[]): Predecessor | undefined {
+export function pickPredecessor(chain: string[], candidates: ContinuationCandidate[], movedThreads: readonly string[] = []): Predecessor | undefined {
   for (const id of chain) {
-    const bound = candidates.filter(c => c.threadId === id && !c.archived && c.controlState !== "superseded");
+    const any = candidates.filter(c => c.threadId === id);
+    const bound = any.filter(c => !c.archived && c.controlState !== "superseded");
     if (bound.length > 1) return undefined;
     const only = bound[0];
-    if (only) return predecessorSchema.parse({ configPath: only.configPath, loop: only.loop, ...(only.displayName ? { displayName: only.displayName } : {}), controlState: only.controlState, threadId: id });
+    if (!only) { if (any.length || movedThreads.includes(id)) return undefined; continue; }
+    return predecessorSchema.parse({ configPath: only.configPath, loop: only.loop, ...(only.displayName ? { displayName: only.displayName } : {}), controlState: only.controlState, threadId: id });
   }
   return undefined;
 }

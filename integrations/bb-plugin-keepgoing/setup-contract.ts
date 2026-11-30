@@ -95,6 +95,9 @@ export const setupInput = z.object({
   task: taskTextSchema.optional(), ticket: text.optional(),
   // Configuration path of an existing loop this setup continues (--succeeds).
   succeeds: text.optional(),
+  // On inspect: also answer which loop this thread takes over, fresh. Asked
+  // only by a form opened to continue a particular loop.
+  predecessor: z.literal(true).optional(),
   // Follow the person's standard route list for handoffs. Off unless chosen.
   followStandard: z.boolean().optional(),
   // The takeover by a new conversation on another provider, when one is
@@ -193,7 +196,8 @@ export const setupResult = z.object({
   // ordered with same-project non-archived loops first.
   continuationCandidates: z.array(continuationCandidateSchema).max(128).optional(),
   // The one candidate bound to the thread this one was continued from in BB,
-  // when lineage establishes it; the panel preselects it only when asked.
+  // when lineage establishes it; answered only when inspect asks for it. The
+  // panel preselects a loop only when this fresh answer names it.
   predecessor: predecessorSchema.optional(),
   // Any non-fatal warnings printed by `init` (for example if --succeeds
   // could not be recorded on the predecessor).

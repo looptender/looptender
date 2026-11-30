@@ -26,20 +26,27 @@ test("one continuable loop on the nearest supervised source is the predecessor; 
   assert.equal(pickPredecessor(["thr_old"], [candidate({ threadId: "thr_old", archived: true })]), undefined);
   assert.equal(pickPredecessor(["thr_old"], [candidate({ threadId: "thr_old", controlState: "superseded" })]), undefined);
   assert.equal(pickPredecessor(["thr_old"], [candidate({})]), undefined, "a candidate with no bound thread never matches");
+  const older = candidate({ configPath: "/private/example/older.yaml", loop: "older-loop", threadId: "thr_older" });
+  assert.equal(pickPredecessor(["thr_old", "thr_older"], [older], ["thr_old"]), undefined, "a thread whose loop moved on stops the walk: an older loop is never offered past it");
+  assert.equal(pickPredecessor(["thr_old", "thr_older"], [candidate({ threadId: "thr_old", archived: true }), older]), undefined, "an archived loop's thread stops it too");
+  assert.equal(pickPredecessor(["thr_old"], [bound], ["thr_old"])?.loop, "example-coordinator", "a live loop beside one that moved on is still offered");
 });
 
-test("the controller answers predecessor without a loop scan when there is no source, and inspect carries the same answer", async () => {
+test("the controller answers predecessor without a loop scan when there is no source, and inspect answers it only when asked", async () => {
   const f = fixture();
   let scans = 0;
   const bound = candidate({ threadId: "thr_old" });
-  f.d.continuationCandidates = async () => { scans++; return [bound]; };
+  f.d.predecessorScan = async () => { scans++; return { candidates: [bound], movedThreads: [] }; };
   f.d.threadLinks = links({});
   assert.deepEqual(await f.controller.predecessor("thr_example"), {});
   assert.equal(scans, 0);
   f.d.threadLinks = links({ thr_example: { sourceThreadId: "thr_old" } });
   assert.equal((await f.controller.predecessor("thr_example")).predecessor?.configPath, bound.configPath);
-  const inspected = await f.controller.call({ action: "inspect", threadId: "thr_example" });
-  assert.equal(inspected.predecessor?.loop, "example-coordinator");
+  scans = 0;
+  const plain = await f.controller.call({ action: "inspect", threadId: "thr_example" });
+  assert.equal(plain.predecessor, undefined); assert.equal(scans, 0, "an ordinary inspect does no predecessor work");
+  const asked = await f.controller.call({ action: "inspect", threadId: "thr_example", predecessor: true });
+  assert.equal(asked.predecessor?.loop, "example-coordinator");
   assert.deepEqual(f.calls.filter(c => c === "preview" || c === "create"), [], "nothing is previewed or created");
   f.d.threadLinks = links({ thr_example: { parentThreadId: "thr_parent", sourceThreadId: "thr_old" } });
   assert.deepEqual(await f.controller.predecessor("thr_example"), {});
@@ -51,8 +58,10 @@ test("continuation candidates carry the BB thread a loop is bound to, from statu
   const statuses: Record<string, unknown> = {
     "/p/bb.yaml": { loop: "bb-loop", controlState: "awaiting user", primaryAgent: { adapter: "bb", bbThread: "thr_old", provider: "claude-code" } },
     "/p/other.yaml": { loop: "other-loop", controlState: "paused", primaryAgent: { adapter: "command" } },
+    "/p/moved.yaml": { loop: "moved-loop", controlState: "superseded", primaryAgent: { adapter: "bb", bbThread: "thr_moved", provider: "codex" } },
   };
   const res = await continuationCandidatesOnHost({ bin: "keepgoing", target, extraPaths: Object.keys(statuses) }, undefined, async (_bin, args) =>
     args[0] === "status" ? { code: 0, data: statuses[args[args.indexOf("-c") + 1]!] } : { code: 1, data: null });
   assert.deepEqual(Object.fromEntries(res.candidates.map(c => [c.loop, c.threadId])), { "bb-loop": "thr_old", "other-loop": undefined });
+  assert.deepEqual(res.movedThreads, ["thr_moved"], "a superseded loop is not a candidate, but its thread is reported as moved on");
 });

@@ -167,33 +167,42 @@ function useLineage(threadId: string, loopsKey = "") {
 
 // The loop this thread takes over, from BB's "Continue from" lineage and the
 // loops' bound threads (see predecessor.ts). Asked only for a thread with no
-// loop of its own that is not a child lane; cached and refreshed like the
-// lineage. While the first answer is pending nothing depends on it is drawn;
-// a failed lookup reads as "none", so setup is offered exactly as before.
-type PredecessorEntry = { value?: Predecessor | null; at: number; failures: number; inflight: boolean };
+// loop of its own that is not a child lane; refreshed like the lineage, and at
+// once whenever the thread's loop list changes. While the first answer is
+// pending nothing that depends on it is drawn. A failed lookup reads as
+// "none", also after an earlier answer, so the banner is as before and never
+// keeps offering a loop it can no longer confirm. The answer only words the
+// banner: the form it opens checks again and preselects only what it confirms.
+const loopsKeyOf = (loops: LoopView[]) => loops.map(l => `${loopKey(l)}:${l.controlState}`).join(",");
+type PredecessorEntry = { value?: Predecessor | null; at: number; failures: number; inflight: boolean; key?: string };
 const predecessorCache = new Map<string, PredecessorEntry>();
-function usePredecessor(threadId: string, enabled: boolean): { predecessor?: Predecessor; pending: boolean } {
+const OFFER_TTL_MS = 30_000;
+function usePredecessor(threadId: string, enabled: boolean, loopsKey: string): { predecessor?: Predecessor; pending: boolean } {
   const rpc = useRpc<typeof rpcContract>();
   const [, bump] = useState(0);
   useEffect(() => {
     if (!enabled) return;
-    const check = () => {
+    const check = (force: boolean) => {
       const entry = predecessorCache.get(threadId);
-      if (!lineageDue(entry, Date.now())) return;
-      predecessorCache.set(threadId, { ...(entry ?? { at: 0, failures: 0 }), inflight: true });
+      const now = Date.now();
+      // An offer is re-asked sooner than "none": only an offer can mislead.
+      const due = lineageDue(entry, now) || (!!entry?.value && now - entry.at >= OFFER_TTL_MS);
+      if (entry?.inflight || (!force && !due)) return;
+      predecessorCache.set(threadId, { ...(entry ?? { at: 0, failures: 0 }), inflight: true, key: loopsKey });
       rpc.call("predecessor", { threadId })
-        .then(r => predecessorCache.set(threadId, { value: r.predecessor ?? null, at: Date.now(), failures: 0, inflight: false }))
-        .catch(() => predecessorCache.set(threadId, { value: entry?.value, at: Date.now(), failures: (entry?.failures ?? 0) + 1, inflight: false }))
+        .then(r => predecessorCache.set(threadId, { value: r.predecessor ?? null, at: Date.now(), failures: 0, inflight: false, key: loopsKey }))
+        .catch(() => predecessorCache.set(threadId, { value: null, at: Date.now(), failures: (entry?.failures ?? 0) + 1, inflight: false, key: loopsKey }))
         .finally(() => bump(n => n + 1));
     };
-    check();
-    const timer = setInterval(check, 5_000);
+    const known = predecessorCache.get(threadId);
+    check(!!known && known.key !== loopsKey);
+    const timer = setInterval(() => check(false), 5_000);
     return () => clearInterval(timer);
-  }, [rpc, threadId, enabled]);
+  }, [rpc, threadId, enabled, loopsKey]);
   if (!enabled) return { pending: false };
   const e = predecessorCache.get(threadId);
   if (e?.value) return { predecessor: e.value, pending: false };
-  return { pending: !e || (e.value === undefined && e.failures === 0) };
+  return { pending: !e || e.value === undefined };
 }
 
 // Only the display clock advances here: no RPC, cache timestamp or sample changes.
@@ -468,14 +477,16 @@ const predecessorName = (p: Predecessor) => p.displayName ?? p.loop;
 function ContinueHere({ threadId, predecessor, onChanged, onClose }: { threadId: string; predecessor: Predecessor; onChanged(): void; onClose?(): void }) {
   const nav = useBbNavigate();
   const [continuing, setContinuing] = useState(false);
+  // The other form is mounted only once opened: it inspects and scans loops.
+  const [other, setOther] = useState(false);
   const name = predecessorName(predecessor);
   if (continuing) return <ThreadSetup key={`continue-${threadId}`} threadId={threadId} onChanged={onChanged} onClose={onClose ?? (() => setContinuing(false))} continueFrom={predecessor.configPath} />;
-  return <section aria-label={`Continue ${name} here`} className="kg-t" style={{ display: "grid", gap: 8, padding: "4px 12px 8px", fontSize: 12, overflowWrap: "anywhere", minWidth: 0 }}>
+  return <section aria-label={`${name} on an earlier thread`} className="kg-t" style={{ display: "grid", gap: 8, padding: "4px 12px 8px", fontSize: 12, overflowWrap: "anywhere", minWidth: 0 }}>
     <div>This thread was continued from <a href={`#thread-${predecessor.threadId}`} onClick={e => { e.preventDefault(); nav.toThread(predecessor.threadId); }}>an earlier thread</a>. Loop <strong>{name}</strong>{predecessor.displayName ? <span style={{ opacity: 0.7 }}> ({predecessor.loop})</span> : null} supervises that thread ({predecessor.controlState}), not this one.</div>
     <div style={{ opacity: 0.85 }}>Continuing it here opens a setup for this thread that takes over its goal and name. You review it first; nothing is created, moved or resumed until you create it.</div>
     <div className="kg-actions" style={actionsStyle}><button type="button" {...kg} style={buttonStyle} onClick={() => setContinuing(true)}>{`Continue ${name} here`}</button></div>
-    <details className="kgs-more"><summary>Set up a different loop instead</summary>
-      <ThreadSetup key={`other-${threadId}`} threadId={threadId} onChanged={onChanged} onClose={onClose} />
+    <details className="kgs-more" onToggle={e => setOther(e.currentTarget.open)}><summary>Set up a different loop instead</summary>
+      {other && <ThreadSetup key={`other-${threadId}`} threadId={threadId} onChanged={onChanged} onClose={onClose} />}
     </details>
   </section>;
 }
@@ -613,7 +624,7 @@ function CardRow({ threadId }: { threadId: string }) {
   // entry button, one quiet line, and setup kept in a collapsed "more" below.
   const quiet = loaded && !failed && !loops.length && lineage.child;
   const waitingOnLineage = loaded && !failed && !loops.length && lineage.pending;
-  const takeOver = usePredecessor(threadId, loaded && !failed && !loops.length && !lineage.pending && !lineage.child);
+  const takeOver = usePredecessor(threadId, loaded && !failed && !loops.length && !lineage.pending && !lineage.child, loopsKeyOf(loops));
   if (quiet) return <div>
     <SetupStyles />
     {lineage.coveredBy && <ContextRow icon="Repeat" label={<>Covered by <a href={`#thread-${lineage.coveredBy.threadId}`} onClick={e => { e.preventDefault(); nav.toThread(lineage.coveredBy!.threadId); }}>{lineage.coveredBy.loop}</a></>} title="This thread is covered through its parent thread's loop" />}
@@ -716,7 +727,7 @@ function BannerSummary({ threadId, isExpanded, onToggle }: { threadId: string; i
   const only = loops.length === 1 ? loops[0] : undefined;
   const lineage = useLineage(threadId, loops.map(l => `${loopKey(l)}:${l.controlState}`).join(","));
   const noLoop = loaded && !failed && !loops.length;
-  const takeOver = usePredecessor(threadId, noLoop && !lineage.pending && !lineage.child);
+  const takeOver = usePredecessor(threadId, noLoop && !lineage.pending && !lineage.child, loopsKeyOf(loops));
   // Nothing while the lineage or the predecessor is pending; on a child, no "Add to Looptender" entry.
   if (noLoop && (lineage.pending || takeOver.pending)) return null;
   const childText = noLoop && lineage.child ? (lineage.coveredBy ? `Covered by ${lineage.coveredBy.loop}` : "looptender") : undefined;
@@ -739,7 +750,7 @@ function BannerDetails({ threadId, isExpanded, onToggle }: { threadId: string; i
   const created = outcomeLabel(outcome, loop?.controlState, loop?.supervising);
   const lineage = useLineage(threadId, loops.map(l => `${loopKey(l)}:${l.controlState}`).join(","));
   const nav = useBbNavigate();
-  const takeOver = usePredecessor(threadId, loaded && !failed && !loops.length && !lineage.pending && !lineage.child);
+  const takeOver = usePredecessor(threadId, loaded && !failed && !loops.length && !lineage.pending && !lineage.child, loopsKeyOf(loops));
   if (!isExpanded) return null;
   const childNoLoop = loaded && !failed && !loops.length && lineage.child;
   if (loaded && !failed && !loops.length && (lineage.pending || takeOver.pending)) return null;

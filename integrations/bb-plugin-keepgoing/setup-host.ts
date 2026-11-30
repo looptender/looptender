@@ -231,7 +231,7 @@ export async function continuationCandidatesOnHost(
   input: { bin: string; target: SetupTarget; extraPaths?: string[]; configPath?: string },
   signal?: AbortSignal,
   run: Execute = execute,
-): Promise<{ candidates: ContinuationCandidate[] }> {
+): Promise<{ candidates: ContinuationCandidate[]; movedThreads?: string[] }> {
   const paths = new Set<string>();
   const inExtra = !!input.configPath && (input.extraPaths ?? []).includes(input.configPath);
   if (!inExtra) {
@@ -247,6 +247,10 @@ export async function continuationCandidatesOnHost(
     : [...paths].slice(0, 128);
   const projectBase = basename(await realpath(input.target.project).catch(() => input.target.project));
   const candidates: ContinuationCandidate[] = [];
+  // BB threads whose loop was continued elsewhere (superseded, or archived as
+  // continued): such a thread is supervised work that moved on, not a thread
+  // with no loop, so a predecessor search stops there.
+  const moved = new Set<string>();
   const queue = [...allPaths];
   const worker = async () => {
     while (queue.length > 0) {
@@ -257,13 +261,13 @@ export async function continuationCandidatesOnHost(
         const parsed = candidateStatusShape.safeParse(res.data);
         if (!parsed.success) continue;
         const s = parsed.data;
-        if (s.controlState === "superseded" || s.archived?.continuedIn !== undefined || s.control?.supersededBy !== undefined) continue;
+        const bound = s.primaryAgent?.adapter === "bb" && s.primaryAgent.bbThread && s.primaryAgent.bbThread.length <= 200 ? s.primaryAgent.bbThread : undefined;
+        if (s.controlState === "superseded" || s.archived?.continuedIn !== undefined || s.control?.supersededBy !== undefined) { if (bound) moved.add(bound); continue; }
         const rawDisplay = s.naming?.displayName?.replace(/\s+/g, " ").trim().slice(0, 120);
         const displayName = rawDisplay && rawDisplay !== s.loop ? rawDisplay : undefined;
         const project = s.naming?.project?.replace(/\s+/g, " ").trim().slice(0, 120);
         const sameProject = !!projectBase && project === projectBase;
         const archived = s.archived !== undefined && s.archived !== null;
-        const bound = s.primaryAgent?.adapter === "bb" && s.primaryAgent.bbThread && s.primaryAgent.bbThread.length <= 200 ? s.primaryAgent.bbThread : undefined;
         candidates.push(continuationCandidateSchema.parse({
           configPath,
           loop: s.loop,
@@ -284,7 +288,7 @@ export async function continuationCandidatesOnHost(
     if (diff !== 0) return diff;
     return (a.displayName ?? a.loop).localeCompare(b.displayName ?? b.loop);
   });
-  return { candidates };
+  return { candidates, ...(moved.size ? { movedThreads: [...moved].slice(0, 128) } : {}) };
 }
 export async function commandOnHost(input: { bin: string; record: SetupRecord; operation: "status" | "doctor" | "start" | "pause" | "resume" | "stop"; json?: true }, signal?: AbortSignal, run: Execute = execute) {
   const { bin, record, operation } = input;

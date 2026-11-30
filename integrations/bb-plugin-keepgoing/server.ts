@@ -522,6 +522,8 @@ export default async function plugin(bb: BbPluginApi) {
     },
     changed: () => bb.realtime.publish(CHANGED, { at: Date.now() }),
   });
+  // The loops this host's setups and the plugin's settings name, beside the registry.
+  const continuationPaths = (sameHost: { configPath: string }[], configuredPaths: string[]) => [...new Set([...sameHost.map(r => r.configPath), ...configuredPaths])].slice(0, 128);
   const setup = createSetupController({
     target: resolveTarget,
     binary: async () => (await configured()).bin,
@@ -592,10 +594,15 @@ export default async function plugin(bb: BbPluginApi) {
         ...(reasoningLevel ? { reasoningLevel } : {}),
       };
     },
+    predecessorScan: async (bin, target) => {
+      const extraPaths = continuationPaths((await records()).filter(r => r.hostId === target.hostId), (await configured()).paths);
+      const res = await host.call("continuationCandidates", { bin, target, extraPaths }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) });
+      return { candidates: res.candidates, movedThreads: res.movedThreads ?? [] };
+    },
     continuationCandidates: async (bin, target, configPath) => {
       const recs = await records();
       const sameHostRecs = recs.filter(r => r.hostId === target.hostId);
-      const extraPaths = [...new Set([...sameHostRecs.map(r => r.configPath), ...(await configured()).paths])].slice(0, 128);
+      const extraPaths = continuationPaths(sameHostRecs, (await configured()).paths);
       const res = await host.call("continuationCandidates", { bin, target, extraPaths, ...(configPath ? { configPath } : {}) }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) });
       const sameProjectPaths = new Set(sameHostRecs.filter(r => r.projectId === target.projectId || r.project === target.project).map(r => r.configPath));
       const enriched = res.candidates.map(c => sameProjectPaths.has(c.configPath) ? { ...c, sameProject: true } : c);
