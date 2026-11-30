@@ -11,18 +11,24 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/lock"
 )
 
 // A loop's successor thread is a declaration of where its work went: the
 // conversation that owns the loop, or a person, names the BB thread the work
-// was handed to, so a person looking at that thread can be offered to
+// continues in, so a person looking at that thread can be offered to
 // continue the loop there. It moves, resumes, archives and creates nothing,
 // grants the named thread no authority, and is never inferred from a prompt,
 // a title or a note. A person can clear or replace it.
 
-// successorRequest is everything the decision needs.
+// successorRequest is everything the decision needs, read under the loop's
+// control lock.
 type successorRequest struct {
-	Caller     string // BB_THREAD_ID; "" for a person outside BB
+	Caller string // BB_THREAD_ID; "" outside BB
+	// Supervised is the supervisor marker (LOOPTENDER_SUPERVISED_LOOP) of a
+	// process with no BB_THREAD_ID: "" for none, "this" when it names this
+	// loop (its own headless session), "other" when it names another loop.
+	Supervised string
 	Owner      string // the loop's recorded owner thread; "" when it has none
 	OwnerErr   error  // control.CheckOwner for the caller
 	LoopThread string // the loop's configured BB thread
@@ -54,6 +60,10 @@ func decideSuccessor(r successorRequest) (string, error) {
 	if !r.Clear && r.Thread == r.LoopThread {
 		return "", errSuccessorSelf
 	}
+	// A session another loop's supervisor started is not a person.
+	if r.Caller == "" && r.Supervised == "other" {
+		return "", errSuccessorNotOwner
+	}
 	if r.Caller != "" {
 		if r.OwnerErr != nil {
 			return "", fmt.Errorf("%w (%v)", errSuccessorNotOwner, r.OwnerErr)
@@ -80,7 +90,7 @@ func successorCommand(e env, args []string) int {
 	fs := flag.NewFlagSet("successor", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	path := fs.String("c", "", configFlagHelp("loop configuration path"))
-	thread := fs.String("thread", "", "the BB thread this loop's work was handed to (a declaration only)")
+	thread := fs.String("thread", "", "the BB thread where this loop's work continues (a declaration only)")
 	clear := fs.Bool("clear", false, "remove the declaration")
 	asJSON := fs.Bool("json", false, "machine-readable result")
 	if err := fs.Parse(args); err != nil {
@@ -105,6 +115,19 @@ func successorCommand(e env, args []string) int {
 		return exitUsage
 	}
 	dir := cfg.Loop.StateDir
+	// Ownership is judged, and the declaration written, under the control
+	// lock every ownership change takes, so a thread that has just lost the
+	// loop cannot still write it. The lock is not waited for.
+	held, err := lock.AcquireNamed(dir, lock.Control)
+	if err != nil {
+		if errors.Is(err, lock.ErrHeld) {
+			e.errf("successor: the loop's control record is being changed; nothing written, try again")
+			return exitSkipped
+		}
+		e.errf("successor: the control lock could not be taken; nothing written")
+		return exitFailed
+	}
+	defer held.Release()
 	ctl, err := control.Load(dir)
 	if err != nil {
 		e.errf("successor: the control record could not be read; nothing written")
@@ -116,6 +139,12 @@ func successorCommand(e env, args []string) int {
 		return exitFailed
 	}
 	req := successorRequest{Caller: os.Getenv("BB_THREAD_ID"), OwnerErr: control.CheckOwner(ctl, os.Getenv("BB_THREAD_ID"), false), LoopThread: bbThreadOf(cfg), Thread: *thread, Clear: *clear}
+	if req.Caller == "" && os.Getenv(control.SupervisedLoopVar) != "" {
+		req.Supervised = "other"
+		if supervisedBy(dir) {
+			req.Supervised = "this"
+		}
+	}
 	if ctl.Ownership != nil {
 		req.Owner = ctl.Ownership.ThreadID
 	}
@@ -135,8 +164,11 @@ func successorCommand(e env, args []string) int {
 	switch outcome {
 	case successorDeclared, successorReplaced:
 		by := "person"
-		if req.Caller != "" {
+		switch {
+		case req.Caller != "":
 			by = req.Caller
+		case req.Supervised == "this":
+			by = "supervised session"
 		}
 		err = control.SaveSuccessorThread(dir, control.SuccessorThread{Thread: *thread, By: by, DeclaredAt: time.Now().UTC()})
 	case successorCleared:
@@ -164,25 +196,54 @@ func successorCommand(e env, args []string) int {
 	case successorUnchanged:
 		fmt.Fprintf(e.stdout, "Loop %s already declares %s as its successor thread; nothing changed.\n", cfg.Loop.Name, *thread)
 	default:
-		fmt.Fprintf(e.stdout, "Loop %s declares %s as the thread its work was handed to.\n", cfg.Loop.Name, *thread)
+		fmt.Fprintf(e.stdout, "Loop %s declares %s as its successor thread, where its work continues.\n", cfg.Loop.Name, *thread)
 	}
 	fmt.Fprintln(e.stdout, "This is a declaration only: nothing was moved, resumed, archived or created, and the loop's holds are unchanged.")
 	return exitOK
 }
 
-// successorThreadView is the declaration as status shows it.
+// successorThreadView is the declaration as status shows it. Superseded
+// says why a later, real move makes it stale; Unavailable says why the
+// record could not be read (then Thread is empty and nothing is declared).
 type successorThreadView struct {
-	Thread     string    `json:"thread"`
-	By         string    `json:"by"`
-	DeclaredAt time.Time `json:"declaredAt"`
+	Thread      string    `json:"thread,omitempty"`
+	By          string    `json:"by,omitempty"`
+	DeclaredAt  time.Time `json:"declaredAt,omitzero"`
+	Superseded  string    `json:"superseded,omitempty"`
+	Unavailable string    `json:"unavailable,omitempty"`
 }
 
-// successorThreadOf is the loop's declaration, or nil when there is none or
-// it cannot be read: an unreadable declaration declares nothing.
-func successorThreadOf(stateDir string) *successorThreadView {
+// successorThreadOf is the loop's declaration, nil when there is none. A
+// declaration a later succession, supersession or move has overtaken is
+// shown with why, so status never presents it as current; an unreadable
+// record is shown as unavailable, and declares nothing.
+func successorThreadOf(stateDir string, ctl control.File, archived *archiveView, boundThreads ...string) *successorThreadView {
 	s, err := control.LoadSuccessorThread(stateDir)
-	if err != nil || s == nil {
+	if err != nil {
+		return &successorThreadView{Unavailable: control.SuccessorThreadFileName + " could not be read; clear it with looptender successor --clear"}
+	}
+	if s == nil {
 		return nil
 	}
-	return &successorThreadView{Thread: s.Thread, By: s.By, DeclaredAt: s.DeclaredAt}
+	v := &successorThreadView{Thread: s.Thread, By: s.By, DeclaredAt: s.DeclaredAt, Superseded: successorOvertaken(stateDir, s.Thread, ctl, archived, boundThreads)}
+	return v
+}
+
+// successorOvertaken is why a declaration no longer says where the work is,
+// or "" while it does.
+func successorOvertaken(stateDir, thread string, ctl control.File, archived *archiveView, boundThreads []string) string {
+	switch {
+	case ctl.SupersededBy != "":
+		return "the loop was superseded"
+	case archived != nil && archived.ContinuedIn != nil:
+		return "the loop is continued in loop " + archived.ContinuedIn.Loop
+	case control.LoadSucceededBy(stateDir) != nil:
+		return "a successor loop has been declared for this loop"
+	}
+	for _, b := range boundThreads {
+		if b != "" && b == thread {
+			return "the loop now supervises that thread"
+		}
+	}
+	return ""
 }

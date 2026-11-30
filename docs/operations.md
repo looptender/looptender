@@ -462,14 +462,24 @@ A succession is never guessed from a repository or a name. It is declared:
 
 ### Declaring where the work went (unreleased)
 
-When the conversation that owns a loop hands its work to another BB thread (BB's **Hand off to new thread**, or `bb thread spawn` with a `Continue from @thread:` prompt), nothing structured links the two: the reference is prompt text, and looptender never reads it. The owner, or a person, records the link explicitly:
+When the conversation that owns a loop moves its work to another BB thread (with BB's **Hand off to new thread**, or `bb thread spawn` with a `Continue from @thread:` prompt), nothing structured links the two threads. The reference is prompt text, and looptender never reads it. The owner, or a person, records the link explicitly:
 
 ```sh
 looptender successor -c OLD_CONFIG --thread NEW_THREAD_ID   # declare or replace
 looptender successor -c OLD_CONFIG --clear                  # remove
 ```
 
-This writes `successor-thread.json` (`thread`, `by`, `declaredAt`) in the loop's own state directory, a file of its own that older builds neither read nor rewrite. No control, state or history record changes, and no format version rises. `status --json` carries it as `successorThread`, and `status` prints `handed to:`. It is a declaration of where the work went and nothing more. It moves, resumes, archives and creates nothing, changes no hold, and grants the named thread no authority over the loop. From inside BB it is accepted only from the loop's owner thread, or from the loop's own thread when it has no recorded owner. The named successor cannot set or clear it. The loop's own thread is refused as its successor. An unreadable declaration declares nothing, and `--clear` removes it. The BB plugin offers **Continue <loop> here** on the declared thread; continuing remains a reviewed `init --succeeds`, which then archives the earlier loop as described above.
+This writes `successor-thread.json` (`thread`, `by`, `declaredAt`) in the loop's own state directory. It is a file of its own, which older builds neither read nor rewrite. No control, state or history record changes, and no format version rises. `status --json` carries it as `successorThread`, and `status` prints `successor thread:`.
+
+It declares where the work continues and nothing more. It moves, resumes, archives and creates nothing, changes no hold, and grants the named thread no authority over the loop. Who may set or clear it:
+
+- **Under the control lock.** Ownership is judged, and the file written, under the control lock that every ownership change takes. While another command holds that lock, the command refuses (exit 2) and writes nothing.
+- **From inside BB.** Only the loop's owner thread is accepted, or the loop's own thread when it has no recorded owner. The named successor cannot set or clear it, and the loop's own thread is refused as its successor.
+- **Outside BB.** A process that carries another loop's supervisor marker (`LOOPTENDER_SUPERVISED_LOOP`) is not taken for a person. The loop's own headless session may declare, and is recorded as `supervised session`.
+
+The declaration is not erased by later moves. A later succession, a supersession, or the loop now supervising the declared thread overtakes it: status then shows it with `superseded` and the reason, and the BB plugin no longer offers it. An unreadable record declares nothing; status shows `successorThread.unavailable` with the remedy, `--clear`.
+
+The BB plugin offers **Continue <loop> here** on the declared thread. Continuing remains a reviewed `init --succeeds`, which then archives the earlier loop as described above. `client status`, `panel list` and the dock do not carry the declaration.
 
 ### One name per line of work
 

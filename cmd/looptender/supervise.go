@@ -1163,7 +1163,14 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		fmt.Fprintf(w, "archived:  %s; listed apart, needs nobody, and checked by no daemon. Resume and enable are refused until `looptender unarchive -c %s`, which resumes nothing\n", archiveSince(a), shellQuote(cfg.Path()))
 	}
 	if s := out.SuccessorThread; s != nil {
-		fmt.Fprintf(w, "handed to: BB thread %s (declared %s; nothing was moved or resumed)\n", s.Thread, when(s.DeclaredAt))
+		switch {
+		case s.Unavailable != "":
+			fmt.Fprintf(w, "successor thread: unavailable: %s\n", s.Unavailable)
+		case s.Superseded != "":
+			fmt.Fprintf(w, "successor thread: BB thread %s, declared %s, superseded: %s\n", s.Thread, when(s.DeclaredAt), s.Superseded)
+		default:
+			fmt.Fprintf(w, "successor thread: BB thread %s (declared %s; nothing was moved or resumed)\n", s.Thread, when(s.DeclaredAt))
+		}
 	}
 	if c := out.ContinuedFrom; c != nil {
 		line := "continues: loop " + c.Loop
@@ -1618,7 +1625,7 @@ func readStatus(ctx context.Context, cfg *config.Config, now time.Time, staleAft
 	}
 	out.Naming = namingOf(l, out.TargetAgent.BBThread)
 	out.Lineage, out.ContinuedFrom = lineageOf(l.StateDir)
-	out.SuccessorThread = successorThreadOf(l.StateDir)
+	out.SuccessorThread = successorThreadOf(l.StateDir, ctl, out.Archived, out.PrimaryAgent.BBThread, out.TargetAgent.BBThread)
 	out.NewThreads = newThreadStatus{Created: st.NewThreadsCreated, Max: l.Limits.MaxNewThreads, Pending: st.NewThreadIntent != nil}
 	out.SuccessorPlans = successorPlans(cfg)
 	if s := st.ChildSuccessors; s != nil || st.ChildSuccessorsCreated > 0 {

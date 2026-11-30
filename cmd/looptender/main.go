@@ -102,7 +102,7 @@ Control:
   archive | unarchive      List a loop that is not supervising apart (--note TEXT), or normally again;
                            an archived loop needs nobody and cannot be resumed until unarchived.
                            Neither changes a hold; unarchive resumes nothing
-  successor --thread ID    Declare the BB thread this loop's work was handed to (--clear removes it);
+  successor --thread ID    Declare the BB thread where this loop's work continues (--clear removes it);
                            a declaration only: it moves, resumes, archives and creates nothing
   display-name [NAME]      Show, or set, the one name every list shows for this line of work
                            (never a provider or model; the slug and the BB thread keep theirs)
