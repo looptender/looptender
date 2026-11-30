@@ -19,6 +19,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/lock"
 )
 
 type setupFixture struct{ root, project, destination string }
@@ -405,6 +406,109 @@ func TestInitSucceedsRecordsTheSuccession(t *testing.T) {
 		}
 		if n := namingOf(next.Loop, ""); n.DisplayName != "example-loop" || n.NameSource != "inherited_title" {
 			t.Fatalf("%v: name %+v", asJSON, n)
+		}
+	}
+}
+
+// init --succeeds from a loop held for a restricted turn is refused before
+// anything is written, in the preview too, with a structured refusal in
+// JSON; a person's --accept-predecessor-hold continues it and is recorded.
+// An allowed preview says that limits, counters and holds start fresh.
+func TestInitSucceedsRefusesARestrictedPredecessor(t *testing.T) {
+	f := newSetupFixture(t)
+	if code, _, errOut := f.run(t, f.args(), ""); code != 0 {
+		t.Fatal(errOut)
+	}
+	pred := filepath.Join(f.destination, config.FileName)
+	predCfg, err := config.Load(pred)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(f.root, "private", "example-next")
+	base := []string{"--non-interactive", "--name", "example-next", "--agent", "codex", "--project", f.project, "--directory", dest, "--task", "Continue the fictional example task.", "--succeeds", pred}
+
+	// Allowed: the preview says what is not carried over.
+	code, out, errOut := f.run(t, append(append([]string{}, base...), "--dry-run"), "")
+	if code != 0 || !strings.Contains(out, successionFreshText) {
+		t.Fatalf("allowed preview: %d %s %s", code, out, errOut)
+	}
+	code, out, _ = f.run(t, append(append([]string{}, base...), "--dry-run", "--json"), "")
+	if code != 0 || !strings.Contains(out, "a deadline or send limit reached there is not inherited") {
+		t.Fatalf("allowed JSON preview: %d %s", code, out)
+	}
+
+	if _, err := control.Update(predCfg.Loop.StateDir, func(c *control.File) {
+		q, err := control.NewQuestion(control.QuestionRestricted, "test", "primary", time.Now(), nil, *c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.AwaitingUser, c.Question = true, q
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, extra := range [][]string{{"--dry-run"}, {}, {"--json"}, {"--json", "--dry-run"}} {
+		code, out, errOut := f.run(t, append(append([]string{}, base...), extra...), "")
+		if code != exitFailed || !strings.Contains(errOut, "init refused, nothing written") || !strings.Contains(errOut, "restricted turn") {
+			t.Fatalf("%v: %d %s %s", extra, code, out, errOut)
+		}
+		if _, err := os.Stat(dest); !os.IsNotExist(err) {
+			t.Fatalf("%v: setup written: %v", extra, err)
+		}
+		if len(extra) > 0 && extra[0] == "--json" {
+			var r struct {
+				Outcome string `json:"outcome"`
+				Refusal struct {
+					Code           string `json:"code"`
+					OtherLoop      string `json:"otherLoop"`
+					SuccessionHold string `json:"successionHold"`
+				} `json:"refusal"`
+			}
+			if json.Unmarshal([]byte(out), &r) != nil || r.Outcome != "refused" || r.Refusal.Code != "predecessor_held" || r.Refusal.OtherLoop != "example-loop" || r.Refusal.SuccessionHold != "restricted" {
+				t.Fatalf("JSON refusal: %s", out)
+			}
+		}
+	}
+	// The flag alone is a usage error.
+	if code, _, _ := f.run(t, append(base[:len(base)-2:len(base)-2], "--accept-predecessor-hold"), ""); code != exitUsage {
+		t.Fatalf("flag without --succeeds: %d", code)
+	}
+	// A person overrides; the record names them.
+	code, out, errOut = f.run(t, append(append([]string{}, base...), "--accept-predecessor-hold"), "")
+	if code != 0 || !strings.Contains(errOut, "recorded as accepted by a person") {
+		t.Fatalf("override: %d %s %s", code, out, errOut)
+	}
+	next, err := config.Load(filepath.Join(dest, config.FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, err := control.LoadSuccession(next.Loop.StateDir); err != nil || s == nil || s.Override == nil || s.Override.By != "person" || s.Override.Hold != "restricted" {
+		t.Fatalf("record: %+v %v", s, err)
+	}
+}
+
+// init --succeeds takes the earlier loop's tick and control locks before
+// it writes, and keeps them until the succession is recorded: while either
+// is held it creates nothing and says to try again.
+func TestInitSucceedsTakesThePredecessorsLocksBeforeWriting(t *testing.T) {
+	for _, name := range []string{lock.Tick, lock.Control} {
+		f := newSetupFixture(t)
+		if code, _, errOut := f.run(t, f.args(), ""); code != 0 {
+			t.Fatal(errOut)
+		}
+		pred := filepath.Join(f.destination, config.FileName)
+		predCfg, _ := config.Load(pred)
+		dest := filepath.Join(f.root, "private", "example-next")
+		held, err := lock.AcquireNamed(predCfg.Loop.StateDir, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, out, errOut := f.run(t, []string{"--non-interactive", "--name", "example-next", "--agent", "codex", "--project", f.project, "--directory", dest, "--task", "Continue the fictional example task.", "--succeeds", pred}, "")
+		held.Release()
+		if code != exitSkipped || !strings.Contains(errOut, "try again") {
+			t.Fatalf("%s: %d %s %s", name, code, out, errOut)
+		}
+		if _, err := os.Stat(dest); !os.IsNotExist(err) {
+			t.Fatalf("%s: setup written: %v", name, err)
 		}
 	}
 }

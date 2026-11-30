@@ -197,6 +197,9 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 	if o.memory != nil {
 		r.Limitations = append(r.Limitations, initMemoryPeriodicNotice)
 	}
+	if o.succeeds != "" {
+		r.Limitations = append(r.Limitations, successionFreshText)
+	}
 	if o.agent == "cursor" {
 		r.Limitations = append(r.Limitations, initCursorNotice)
 	}

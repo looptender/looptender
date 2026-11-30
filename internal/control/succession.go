@@ -60,6 +60,11 @@ type Succession struct {
 	// Waiting is why the predecessor is not archived yet, after a check
 	// that tried; empty before the first try and once it is archived.
 	Waiting string `json:"waiting,omitempty"`
+	// Override is set when the succession was declared despite a
+	// SuccessionHold on the predecessor (--accept-predecessor-hold). A file
+	// of the same version: builds from before it ignore it, and one that
+	// rewrites the record drops it; the runs.jsonl event stays.
+	Override *SuccessionOverride `json:"override,omitempty"`
 }
 
 // ErrSuccessionUnreadable is a record that exists and cannot be read.

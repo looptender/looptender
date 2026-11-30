@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import type { SetupResult } from "./setup-contract.ts";
+import { refusalMessage } from "./setup-contract.ts";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "https://example.com" });
 Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
@@ -511,6 +512,7 @@ test("Continue a loop mode selects a predecessor, derives slug, explains auto-ar
     assert.equal(nameInput.value, "auth-work-2");
     fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
     await ui.findByText(/Auth Work \(auth-work\) — archived automatically after first completed check/);
+    assert.ok(ui.getByText(/a deadline or send limit reached there is not inherited/));
     fireEvent.click(ui.getByRole("button", { name: "Create setup" }));
     await ui.findByText("init: warning: fictional notice");
     const createCall = seen.find(c => c.action === "create")!;
@@ -778,4 +780,31 @@ test("large pasted tasks remain whole, use UTF-8 bytes, and recover after valida
     assert.match(ui.getByRole("alert").textContent!, /1048576 UTF-8 bytes/);
     assert.equal(field.value, whitespace);
   } finally { cleanup(); }
+});
+
+test("a Continue preview refused because the earlier loop is held for a restricted turn shows why, and no override", async () => {
+  const candidates = [
+    { configPath: "/private/auth-work/looptender.yaml", loop: "auth-work", displayName: "Auth Work", project: "example", sameProject: true, controlState: "awaiting user", archived: false },
+  ];
+  const refused = { code: "predecessor_held" as const, otherLoop: "auth-work", successionHold: "restricted" as const };
+  const message = refusalMessage(refused, "init");
+  const call = async (input: Record<string, unknown>): Promise<SetupResult> => {
+    if (input.action === "inspect") return { ok: true, message: "No loop yet", continuationCandidates: candidates };
+    if (input.action === "preview") return { ok: false, refused, message };
+    return { ok: true, message: "No loop yet" };
+  };
+  const ui = render(<SetupPanel threadId="thr_example" call={call as never} onChanged={() => {}} />);
+  try {
+    await ui.findByText("No loop yet");
+    fireEvent.click(ui.getByRole("tab", { name: /Continue existing/ }));
+    fireEvent.change(ui.getByLabelText("Loop to continue"), { target: { value: candidates[0]!.configPath } });
+    fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
+    const alert = await ui.findByRole("alert");
+    assert.equal(alert.textContent, message);
+    assert.match(message, /restricted turn/);
+    assert.match(message, /Resolve it on loop auth-work/);
+    assert.match(message, /it is not offered here/);
+    assert.equal(ui.queryByRole("button", { name: /Create|Start|anyway|override|accept/i }), null);
+    assert.equal(ui.queryByRole("checkbox", { name: /accept|override/i }), null);
+  } finally { ui.unmount(); cleanup(); }
 });

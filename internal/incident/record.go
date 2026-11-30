@@ -269,7 +269,7 @@ func tierOf(r Record) string {
 	case "control":
 		c := r.ControlChange
 		if !sameControls(r.ControlBefore, r.ControlAfter) || (c != nil && (c.OwnershipChanged || c.Operation == "daemon_takeover" || c.Operation == "transfer_begin" || c.Operation == "transfer_finish" || c.Operation == "supersede" ||
-			c.Operation == "session_reset_by_thread" || c.Operation == "session_reset_by_terminal")) {
+			c.Operation == "session_reset_by_thread" || c.Operation == "session_reset_by_terminal" || c.Operation == "succession_override")) {
 			// A session reset changes which conversation has the loop.
 			return TierKey
 		}
@@ -583,7 +583,10 @@ func clean(r Record) Record {
 				// A wait for a condition the supervisor checks (looptender
 				// wait), its end when the condition held or its time ran out,
 				// and the owner thread taking back its own await-user.
-				"wait", "wait_cleared", "wait_expired", "await-user_withdrawn", "completion_renewal")
+				"wait", "wait_cleared", "wait_expired", "await-user_withdrawn", "completion_renewal",
+				// A person continued a held loop in this new one despite its
+				// succession hold (--accept-predecessor-hold).
+				"succession_override")
 			c.Caller = oneOf(c.Caller, "unavailable", "owner_thread", "other_thread", "terminal", "client")
 			c.NewEpisode = c.NewEpisode && (c.Operation == "resume" || c.Operation == "panel_resume")
 			if !questionIDPattern.MatchString(c.QuestionID) {

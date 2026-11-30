@@ -241,6 +241,11 @@ func tickOnce(e env, cfg *config.Config, now time.Time, dryRun, fixedNow bool, l
 		e.errf("%v; no tick performed; reload and retry", err)
 		return exitSkipped
 	}
+	// A loop that continues another is judged against the earlier loop's
+	// succession hold before anything is sent, not only at the archive step.
+	if code, stop := guardSuccessionBeforeTick(e, cfg, dryRun, time.Now()); stop {
+		return code
+	}
 	opts := tickOptions(e, cfg, dryRun)
 	if fixedNow {
 		opts.Now = now
@@ -1205,6 +1210,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 			line += fmt.Sprintf("; %d earlier loops in this line of work", n)
 		}
 		fmt.Fprintln(w, line)
+		if o := c.Override; o != nil {
+			fmt.Fprintf(w, "continued despite: %s (%s); accepted by a person; this loop's limits and counters started fresh\n", o.Hold, control.SuccessionHoldText(o.Hold))
+		}
 	}
 	if a := out.Archived; a != nil && a.ContinuedIn != nil {
 		line := "continued in: loop " + a.ContinuedIn.Loop

@@ -119,16 +119,48 @@ export const setupInput = z.object({
  * no path, no account, no text from the CLI. The name must be a loop name.
  * A refusal is never overridden from the plugin.
  */
-export const refusalSchema = z.object({
-  code: z.literal("second_loop_on_session"),
-  otherLoop: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
-  held: z.enum(["paused", "stopped", "completed", "awaiting a person"]).optional(),
-  archived: z.boolean().optional(),
-});
+const loopName = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
+/**
+ * Why `init --succeeds` will not continue a loop without a person: the
+ * earlier loop is held for a refused, restricted or policy-blocked turn, or
+ * at a loop-wide limit. A new loop would start with fresh limits and none of
+ * its holds. The override is a person's, from an ordinary terminal; the
+ * plugin cannot tell a person from an agent, so it never offers it.
+ */
+export const successionHolds = ["unavailable", "restricted", "refused", "refusal_unrecovered", "unknown_outcome", "error", "deadline", "send_limit", "no_progress"] as const;
+export const refusalSchema = z.discriminatedUnion("code", [
+  z.object({
+    code: z.literal("second_loop_on_session"),
+    otherLoop: loopName,
+    held: z.enum(["paused", "stopped", "completed", "awaiting a person"]).optional(),
+    archived: z.boolean().optional(),
+  }),
+  z.object({
+    code: z.literal("predecessor_held"),
+    otherLoop: loopName,
+    successionHold: z.enum(successionHolds),
+  }),
+]);
 export type Refusal = z.infer<typeof refusalSchema>;
+const successionHoldText: Record<(typeof successionHolds)[number], string> = {
+  unavailable: "its records could not be read, so a refused or restricted turn or a reached limit cannot be ruled out",
+  restricted: "it is held because the provider denied permission for the request or the account (a restricted turn)",
+  refused: "it is held with a question after a long streak of turns the model or provider declined",
+  refusal_unrecovered: "its latest turn was declined by the model or provider and no turn has finished since without a refusal",
+  unknown_outcome: "a conversation it was creating, or a brief it was sending, has an outcome that is not recorded, so another thread may already be working on the task",
+  error: "its last observed state is an error (an auth error, an error that outlasted its re-prompts, or one of an unknown class)",
+  deadline: "its deadline has passed",
+  send_limit: "its send limit is spent",
+  no_progress: "its no-progress timeout passed without Git progress",
+};
+/** What the preview of a continuing setup says is not carried over. */
+export const successionFreshLine = "Starts with its own limits and counters: send count, no-progress clock, re-prompts, nudges and refusals start at zero, and the deadline is this setup's. The earlier loop's holds and question stay on it and are not carried; a deadline or send limit reached there is not inherited.";
 /** What `keepgoing init --json` and `start` print on stdout when they refuse. */
 export const refusedReportSchema = z.object({ schemaVersion: z.literal(1), outcome: z.literal("refused"), refusal: refusalSchema });
 export function refusalMessage(r: Refusal, command: "init" | "start"): string {
+  if (r.code === "predecessor_held") {
+    return `looptender refused to ${command === "init" ? "set up" : "start"} this loop: it ${command === "init" ? "would continue" : "continues"} the work of loop ${r.otherLoop}, and ${successionHoldText[r.successionHold]}. A new loop would start with fresh limits and counters and none of its holds. ${command === "init" ? "Nothing was created." : "Nothing was started."} Resolve it on loop ${r.otherLoop}: a person reviews why and resumes it from the looptender panel or a terminal outside BB. Only a person may continue it in a new loop anyway, from an ordinary terminal outside BB with init --succeeds and --accept-predecessor-hold; it is not offered here.`;
+  }
   const state = r.held ? `registered and enabled, held: ${r.held}` : "registered and enabled; current activity is unverified";
   return `looptender refused to ${command === "init" ? "set up" : "start"} this loop: loop ${r.otherLoop} is ${state}${r.archived ? "; archived" : ""} for this thread's session. ${command === "init" ? "Nothing was created." : "Nothing was started."} ${r.archived ? "A person must unarchive it before reuse; unarchive resumes nothing. " : ""}To reuse it, a person must review its task, routes, limits and holds, then explicitly resume from the looptender panel or a terminal outside BB; resume clears other holds too. For a fresh attachment, disable ${r.otherLoop} first, then preview and attach the new loop. Pause or archive alone does not release this registration guard.`;
 }
