@@ -481,6 +481,25 @@ The declaration is not erased by later moves. A later succession, a supersession
 
 The BB plugin offers **Continue <loop> here** on the declared thread. Continuing remains a reviewed `init --succeeds`, which then archives the earlier loop as described above. `client status`, `panel list` and the dock do not carry the declaration.
 
+### Which loop carries the work now (unreleased)
+
+After a handoff or a succession, the loops of one line of work, and the threads they ran on, stay registered. `looptender registry current --project DIR` (or `--loop NAME`; `--json` for the versioned answer) says which registered loop, on which BB thread, carries a project's or a loop's work now. It starts from the loops whose progress repositories include DIR, or from the named loop, and follows the structured records to the end of each chain, in this order:
+
+1. A succession: a successor's `continued-from.json` that is not cancelled, or the archive's `continuedIn`.
+2. A supersession's successor thread (`transfer supersede`), to the loop on that thread.
+3. A successor-thread declaration (`looptender successor`), to the loop on that thread.
+
+The answer is `current` (exit 0) with that loop and thread, and every superseded loop is listed with where its work went. Anything it cannot settle exits 1 and is named, never resolved by guessing:
+
+- `ambiguous`: two live lines of work, or a loop continued by two loops.
+- `pending`: a thread is named as the successor, and no registered loop is on it yet. The thread is given.
+- `broken`: a recorded successor that is not registered, or a loop whose records cannot be read.
+- `cycle`.
+- `archived`: the line of work ends in an archived loop.
+- `none`: no registered loop matches.
+
+Archived loops that ended a separate line of work are not rivals to a live one. Titles, notes and prompts are never read. It reads the registry and each loop's records and changes nothing.
+
 ### One name per line of work
 
 Every surface shows one display name through the shared naming contract. A person
