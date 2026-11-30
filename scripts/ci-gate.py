@@ -16,6 +16,7 @@ JOB_PLAN_FLAGS = {
     'checks': 'run_checks',
     'bb-plugin': 'run_bb_plugin',
     'windows-acl': 'run_windows',
+    'windows-tasks': 'run_windows',
     'windows-processes': 'run_windows',
 }
 
