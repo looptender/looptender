@@ -302,7 +302,7 @@ export async function continuationCandidatesOnHost(
   });
   return { candidates, ...(moved.size ? { movedThreads: [...moved].slice(0, 128) } : {}) };
 }
-export async function commandOnHost(input: { bin: string; record: SetupRecord; operation: "status" | "doctor" | "start" | "pause" | "resume" | "stop"; json?: true; asPerson?: true }, signal?: AbortSignal, run: Execute = execute) {
+export async function commandOnHost(input: { bin: string; record: SetupRecord; operation: "status" | "doctor" | "start" | "pause" | "resume" | "stop"; json?: true; asPerson?: true; note?: string }, signal?: AbortSignal, run: Execute = execute) {
   const { bin, record, operation } = input;
   const args: string[] = [operation];
   if (operation === "status" || operation === "doctor") args.push("--json");
@@ -312,6 +312,7 @@ export async function commandOnHost(input: { bin: string; record: SetupRecord; o
   if (operation === "status") {
     return withClientFlag(bin, (extra) => run(bin, [...args, ...extra, "-c", record.configPath], "", record.threadId, signal), (r) => ({ code: r.code, emptyStdout: r.emptyStdout ?? false, timedOut: r.timedOut ?? false }));
   }
+  if (operation === "pause" && input.note) args.push("--note", input.note);
   args.push("-c", record.configPath);
   // asPerson (a pause only): run without BB_THREAD_ID, as init --succeeds
   // does, for the earlier loop a person's reviewed Continue holds.

@@ -50,7 +50,10 @@ export const planSchema = z.object({
   // Set when this setup continues an existing loop (--succeeds). `held` is
   // whether that loop already cannot supervise; when it still can, creating
   // the setup pauses it (one supervising loop after the click).
-  succeeds: z.object({ configPath: text, loop: text, displayName: z.string().max(120).optional(), held: z.boolean().optional() }).optional(),
+  // `thread` is the BB thread the earlier loop supervises; `declared` is
+  // whether its owner named this thread its successor (looptender successor),
+  // which decides whose authority the pause takes.
+  succeeds: z.object({ configPath: text, loop: text, displayName: z.string().max(120).optional(), held: z.boolean().optional(), thread: z.string().max(200).optional(), declared: z.boolean().optional() }).optional(),
   // The Git repositories the loop will track (init --json repositories):
   // inProject says whether each lies inside the thread's checkout; from is
   // flag, predecessor or project. Absent from a looptender without it.

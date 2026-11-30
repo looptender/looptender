@@ -20,6 +20,16 @@ function formatThreadSetup(meta: ThreadSetupMeta | undefined): string | undefine
   return meta.reasoningLevel ? `${base} (${meta.reasoningLevel})` : base;
 }
 
+/** Under Create, in plain words: what it will do to the earlier loop. */
+function continueLine(p: { loop: string; displayName?: string; held?: boolean; thread?: string; declared?: boolean }): string {
+  const name = p.displayName ?? p.loop;
+  if (p.held) return `Create setup saves this setup, leaves ${name} as it is (already held), and starts this loop.`;
+  const on = p.thread ? `, which is supervising ${p.thread}` : "";
+  return p.declared
+    ? `This will pause ${name}${on}, and start this loop. Nothing is resumed or cleared.`
+    : `This will try to pause ${name}${on}, as this thread; if its owner refuses, this loop is created but not started.`;
+}
+
 // `hideStart` leaves starting to another control on the same thread, so a
 // thread never shows two buttons that start the same loop. `continueFrom` is a
 // loop's configuration path: when this host lists it as continuable, the panel
@@ -406,7 +416,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
           {reposChanged && <button type="button" className="btn" disabled={busy} onClick={() => void act("preview")}>Preview again</button>}</div>
         {reposChanged && <span id={`kgs-why-repos-${threadId}`} className="help">You changed the repositories: preview again to use them.</span>}
         <span className="help">{result.plan.succeeds
-          ? result.plan.succeeds.held ? "Create setup saves this setup, leaves the earlier loop as it is (already held), and starts this loop." : "Create setup saves this setup, pauses the earlier loop (it still supervises), and starts this loop, so one loop supervises. Nothing is resumed or cleared."
+          ? continueLine(result.plan.succeeds)
           : "Create setup saves the configuration and leaves supervision switched off."}</span>
       </div>}
       <details>

@@ -496,7 +496,7 @@ test("continuationCandidates and threadTitle are surfaced on inspect; succeeds i
   const p = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: candidates[0]!.configPath });
   assert.equal(p.ok, true, p.message);
   assert.equal(seenSucceeds, candidates[0]!.configPath);
-  assert.deepEqual(p.plan?.succeeds, { configPath: candidates[0]!.configPath, loop: "example-prev", displayName: "Example Work", held: true });
+  assert.deepEqual(p.plan?.succeeds, { configPath: candidates[0]!.configPath, loop: "example-prev", displayName: "Example Work", held: true, declared: false });
   assert.deepEqual(candidateQueries, [undefined, "/private/unknown/looptender.yaml", candidates[0]!.configPath], "inspect lists all; preview queries only the selected succeeds path");
 
   // Changing or dropping succeeds invalidates the preview ticket.

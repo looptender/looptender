@@ -25,7 +25,7 @@ test("Continue existing reviews the repositories to track, says what Create and 
     if (input.action === "preview") {
       const asked = input.repositories as string[] | undefined;
       const repositories = (asked ?? ["/projects/old-example"]).map(path => ({ path, inProject: path.startsWith("/projects/new-example"), from: asked ? "flag" as const : "predecessor" as const }));
-      return { ok: true, message: "Preview only. Nothing changes until you create it.", ticket: `t${seen.length}`, plan: { ...plan, succeeds: { configPath: PRED, loop: "example-coordinator", displayName: "Example Coordinator", held: false }, repositories } };
+      return { ok: true, message: "Preview only. Nothing changes until you create it.", ticket: `t${seen.length}`, plan: { ...plan, succeeds: { configPath: PRED, loop: "example-coordinator", displayName: "Example Coordinator", held: false, thread: "thr_retired_example", declared: true }, repositories } };
     }
     if (input.action === "create") return { ok: true, message: "Example Coordinator was paused; it is archived after this loop's first completed check. Background supervision started.", record: { id: "rec", loop: plan.loop, configPath: plan.configPath, threadId: "thr_example", project: plan.project, provider: "codex", environmentId: "env", projectId: "proj", hostId: "host" }, canStart: false, started: true, continued: { loop: "example-coordinator", predecessor: "paused", started: true } };
     return { ok: true, message: "No loop yet" };
@@ -39,7 +39,7 @@ test("Continue existing reviews the repositories to track, says what Create and 
     const repos = await ui.findByLabelText("Repositories this loop tracks") as HTMLTextAreaElement;
     assert.equal(repos.value, "/projects/old-example");
     assert.ok(ui.getByText(/\/projects\/old-example: tracked by the loop you continue\. Not inside this thread's checkout: it is still tracked; remove it here if the work no longer happens there\./));
-    assert.ok(ui.getByText(/pauses the earlier loop \(it still supervises\), and starts this loop, so one loop supervises/));
+    assert.ok(ui.getByText("This will pause Example Coordinator, which is supervising thr_retired_example, and start this loop. Nothing is resumed or cleared."));
     assert.equal(seen.find(c => c.action === "preview")!.repositories, undefined, "the first preview lets init carry the earlier loop's list");
 
     fireEvent.change(repos, { target: { value: "/projects/new-example\n/projects/old-example" } });
