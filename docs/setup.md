@@ -86,6 +86,8 @@ Review the printed `doctor` command, then explicitly start. Goal creation never 
 
 Use [goal revise](goals.md#revise-explicitly) to change the title or references with the expected ID/revision. Editing the original task file does not update the snapshot. Editing a referenced file does not increment the goal revision or track its contents; preserve new specifications in separate files and revise their references when history matters. Goal metadata does not bind completion to a revision or prove useful progress. The rebuilt BB setup flow now uses this contract; its live deployment, the timed first-loop walkthrough and revision-bound results remain unfinished.
 
+A coordinator's setup can also name a [decisions record](decisions-record.md): a private file outside every repository, where the agent keeps the person's standing decisions. Name it after setup with `looptender decisions set -c CONFIG --path FILE`. With `prompt_goal`, every full wake then points at it.
+
 Goal task input is bounded to 1 MiB of UTF-8 text; file input must be a regular file. Offline fixtures cover the released BB/Claude Code/Codex setup paths and the v0.2.0 Cursor path, preview/create consistency, source-copy behavior, fresh composition after goal revision, preserved holds, private output and cleanup. No live provider or installed loop was changed.
 
 ## Scripted setup
