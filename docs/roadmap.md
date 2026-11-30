@@ -117,7 +117,7 @@ See [integrations.md](integrations.md) for what is verified live.
 
 **BB plugin.** `integrations/bb-plugin-keepgoing` shows keepgoing's state in each supervised thread's context banner or card and adds `bb looptender status`, `pause`, `resume`, and `stop`.
 
-**Homebrew.** `brew install looptender/tap/looptender` installs the published `keepgoing` binary of the latest release and a `looptender` symlink from the [canonical tap](https://github.com/looptender/homebrew-tap). Both names run the same released code; source-only features are not included. [Tap PR #7](https://github.com/looptender/homebrew-tap/pull/7) added the formula rename and executable link, with disposable install/upgrade fixtures on macOS arm64. Intel macOS, Linux and existing owner installations remain separate verification; running loops and services are not updated by this packaging change.
+**Homebrew.** `brew install looptender/tap/looptender` installs the `keepgoing` binary of the release the tap's formula names and a `looptender` symlink from the [canonical tap](https://github.com/looptender/homebrew-tap). Both names run the same released code; source-only features are not included. [Tap PR #7](https://github.com/looptender/homebrew-tap/pull/7) added the formula rename and executable link, with disposable install/upgrade fixtures on macOS arm64. Intel macOS, Linux and existing owner installations remain separate verification; running loops and services are not updated by this packaging change.
 
 **Switch-back.** With `switch_back` on, the loop returns to the primary between the fallback's turns once the primary's limit resets and it passes an exact probe.
 

@@ -184,7 +184,7 @@ What has been verified for each, and what is still open, is in [availability](do
 
 *Released in v0.4.0*
 
-The latest release is **v0.4.0** (30 November 2026; [release notes](docs/releases/v0.4.0.md)), and it is alpha. Install with Homebrew:
+The latest release is **v0.4.0** (30 November 2026; [release notes](docs/releases/v0.4.0.md)), and it is alpha. Install with Homebrew (the tap's formula is updated only after a release is published, so until then `brew` installs the previous release; a release archive works at once):
 
 ```sh
 brew install looptender/tap/looptender
