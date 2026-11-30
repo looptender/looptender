@@ -1,1 +1,0 @@
-- Add the primary-only Cursor factory runner to shared offline adapter conformance using a fictional CLI, including exact resume, owned stop, failure/output bounds and prompt privacy. Typed-error and waiting cases remain unsupported; runtime behavior and live-provider acceptance are unchanged.

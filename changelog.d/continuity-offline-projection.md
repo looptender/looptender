@@ -1,1 +1,0 @@
-- Add a manual source-only continuity projection over the canonical WORK and coverage modules. Explicit filesystem inputs can expose conditional independent work, omitted declarations and retained finding history; the tool supplies no capture producer, scheduler, dispatch or continuation authority.

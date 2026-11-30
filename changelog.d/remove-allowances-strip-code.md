@@ -1,1 +1,0 @@
-- Remove the dead allowances strip. The panel page stopped showing it when Routes was simplified, and its code, tests and fixture tool had no caller. The `allowances` and `allowancesOmitted` fields are gone from `GET /api/v1/dock`; `schemaVersion` stays 1, and the macOS menu, the BB plugin and `client` commands never read them.
