@@ -24,6 +24,9 @@ func TestResolveCurrent(t *testing.T) {
 	declared := func(th string) func(*currentNode) { return func(c *currentNode) { c.Declared = th } }
 	archived := func(c *currentNode) { c.Archived = true }
 	unreadable := func(c *currentNode) { c.Unreadable = "its control record could not be read" }
+	inProject := func(c *currentNode) { c.Projects = []string{"/projects/example"} }
+	successionUnknown := func(c *currentNode) { c.SuccessionUnknown = true }
+	archiveUnreadable := func(c *currentNode) { c.Unreadable = "its archive record (archive.json) could not be read" }
 	cases := []struct {
 		name       string
 		nodes      []currentNode
@@ -50,6 +53,16 @@ func TestResolveCurrent(t *testing.T) {
 		{"an archived line of work", []currentNode{n("done", "thr_done", "completed", archived)}, []string{"done"}, currentArchived, []string{"done"}, nil, ""},
 		{"an archived loop beside a live one is not a rival", []currentNode{n("done", "thr_done", "completed", archived), n("live", "thr_live", "enabled")}, []string{"done", "live"}, currentFound, []string{"live"}, nil, ""},
 		{"nothing matches", []currentNode{n("a", "thr_a", "enabled")}, nil, currentNone, nil, nil, ""},
+		// F1: never "current" past a record that could not be read.
+		{"an unreadable archive record on the loop asked about", []currentNode{n("coord", "thr_one", "awaiting user", archiveUnreadable, inProject)}, []string{"coord"}, currentBroken, nil, nil, "archive.json"},
+		{"another loop's unreadable continued-from.json unsettles a live answer", []currentNode{n("coord", "thr_one", "enabled"), n("other", "thr_other", "enabled", successionUnknown)}, []string{"coord"}, currentBroken, []string{"coord"}, nil, "continued-from.json could not be read"},
+		{"it unsettles a pending answer too", []currentNode{n("old", "thr_old", "awaiting user", declared("thr_new")), n("other", "thr_other", "paused", successionUnknown)}, []string{"old"}, currentBroken, nil, nil, "may continue"},
+		// F2: a succession whose earlier loop still supervises is not settled.
+		{"a succession from a loop that is still enabled", []currentNode{n("old", "thr_old", "enabled", succ("new")), n("new", "thr_new", "enabled")}, []string{"old", "new"}, currentAmbiguous, []string{"old", "new"}, nil, "old is still enabled, so both may be supervising"},
+		{"a succession from an archived loop is settled even if its control still says enabled", []currentNode{n("old", "thr_old", "enabled", archived, succ("new")), n("new", "thr_new", "enabled")}, []string{"old"}, currentFound, []string{"new"}, []string{"old>new:succession"}, ""},
+		// F3: a registered loop whose configuration is gone is reported.
+		{"an unavailable loop is listed beside a current one", []currentNode{n("coord", "thr_one", "enabled"), n("gone", "", "", unreadable)}, []string{"coord"}, currentFound, []string{"coord"}, nil, "1 registered loop(s) could not be read and were not considered: gone"},
+		{"with nothing else found, an unavailable loop makes the answer broken, not none", []currentNode{n("gone", "", "", unreadable)}, nil, currentBroken, nil, nil, "not considered: gone"},
 	}
 	for _, c := range cases {
 		starts := make([]string, len(c.starts))

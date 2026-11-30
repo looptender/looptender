@@ -44,6 +44,9 @@ type currentNode struct {
 	SupersededBy string
 	Declared     string
 	Unreadable   string // why the loop's records could not be read
+	// SuccessionUnknown: this loop's continued-from.json exists and could
+	// not be read, so it may continue any loop. No chain is settled then.
+	SuccessionUnknown bool
 }
 
 // How a loop's work moved on.
@@ -85,6 +88,10 @@ type currentAnswer struct {
 	Superseded []currentStep    `json:"superseded"`
 	Pending    []currentStep    `json:"pending,omitempty"`
 	Problems   []string         `json:"problems,omitempty"`
+	// Unavailable is registered loops whose configuration could not be
+	// loaded: their project is unknown, so a --project query cannot tell
+	// whether they belong to it.
+	Unavailable []string `json:"unavailable,omitempty"`
 }
 
 // walkEnd is where one chain ends.
@@ -93,16 +100,13 @@ type walkEnd struct {
 	node    *currentNode
 	step    *currentStep
 	problem string
+	live    []currentLoopRef // loops that may both be supervising
 }
 
 // resolveCurrent is the pure decision: from the start loops (a project's
 // loops, or one named loop), follow each chain to its end and combine them.
 func resolveCurrent(nodes []currentNode, starts []string) currentAnswer {
 	ans := currentAnswer{Current: []currentLoopRef{}, Superseded: []currentStep{}}
-	if len(starts) == 0 {
-		ans.Outcome = currentNone
-		return ans
-	}
 	byKey := map[string]*currentNode{}
 	for i := range nodes {
 		byKey[nodes[i].Key] = &nodes[i]
@@ -173,6 +177,12 @@ func resolveCurrent(nodes []currentNode, starts []string) currentAnswer {
 				return walkEnd{kind: currentAmbiguous, node: cur, problem: fmt.Sprintf("loop %s is continued by more than one loop: %s", cur.Loop, strings.Join(names, ", "))}
 			}
 			to := next[0].ref()
+			// The earlier loop is archived only at the successor's first
+			// completed check, and only if it is held then: while it is
+			// still enabled, both may be supervising.
+			if via == viaSuccession && !cur.Archived && cur.ControlState == "enabled" {
+				return walkEnd{kind: currentAmbiguous, node: cur, live: []currentLoopRef{ref, to}, problem: fmt.Sprintf("loop %s is continued by loop %s, and %s is still enabled, so both may be supervising", cur.Loop, next[0].Loop, cur.Loop)}
+			}
 			addStep(currentStep{currentLoopRef: ref, Via: via, To: &to}, cur.Key)
 			cur = next[0]
 		}
@@ -206,6 +216,7 @@ func resolveCurrent(nodes []currentNode, starts []string) currentAnswer {
 	}
 	for _, e := range other {
 		ans.Problems = append(ans.Problems, e.problem)
+		ans.Current = append(ans.Current, e.live...)
 	}
 	for _, e := range live {
 		if e.kind == currentFound {
@@ -215,6 +226,8 @@ func resolveCurrent(nodes []currentNode, starts []string) currentAnswer {
 		}
 	}
 	switch {
+	case len(starts) == 0:
+		ans.Outcome = currentNone
 	case len(other) == 1 && len(live) == 0:
 		ans.Outcome = other[0].kind
 	case len(other) > 0:
@@ -228,6 +241,42 @@ func resolveCurrent(nodes []currentNode, starts []string) currentAnswer {
 		ans.Outcome = currentArchived
 		for _, e := range archived {
 			ans.Current = append(ans.Current, e.node.ref())
+		}
+	}
+	// A loop reached by two walks is named once.
+	seenLoop := map[currentLoopRef]bool{}
+	uniq := ans.Current[:0]
+	for _, c := range ans.Current {
+		if !seenLoop[c] {
+			seenLoop[c] = true
+			uniq = append(uniq, c)
+		}
+	}
+	ans.Current = uniq
+	// A record that could not be read may redirect any chain: never answer
+	// "current" (or "pending") past it.
+	for i := range nodes {
+		if nodes[i].SuccessionUnknown {
+			ans.Problems = append(ans.Problems, fmt.Sprintf("loop %s's continued-from.json could not be read, so it may continue one of these loops", nodes[i].Loop))
+			if ans.Outcome == currentFound || ans.Outcome == currentPending || ans.Outcome == currentArchived || ans.Outcome == currentNone {
+				ans.Outcome = currentBroken
+			}
+		}
+	}
+	started := map[string]bool{}
+	for _, k := range starts {
+		started[k] = true
+	}
+	for i := range nodes {
+		if nodes[i].Unreadable != "" && len(nodes[i].Projects) == 0 && !started[nodes[i].Key] {
+			ans.Unavailable = append(ans.Unavailable, nodes[i].Loop)
+		}
+	}
+	if len(ans.Unavailable) > 0 {
+		sort.Strings(ans.Unavailable)
+		ans.Problems = append(ans.Problems, fmt.Sprintf("%d registered loop(s) could not be read and were not considered: %s", len(ans.Unavailable), strings.Join(ans.Unavailable, ", ")))
+		if ans.Outcome == currentNone {
+			ans.Outcome = currentBroken
 		}
 	}
 	return ans
@@ -270,13 +319,18 @@ func currentNodes(entries []registry.Entry) []currentNode {
 			continue
 		}
 		n.ControlState, n.SupersededBy = ctl.Summary(), ctl.SupersededBy
-		if a, err := control.LoadArchive(e.StateDir); err == nil && a != nil {
+		a, err := control.LoadArchive(e.StateDir)
+		if err != nil {
+			n.Unreadable = "its archive record (archive.json) could not be read"
+		} else if a != nil {
 			n.Archived = true
 			if a.ContinuedIn != nil && a.ContinuedIn.StateDir != "" {
 				n.Successors = append(n.Successors, canonDir(a.ContinuedIn.StateDir))
 			}
 		}
-		if d, err := control.LoadSuccessorThread(e.StateDir); err == nil && d != nil {
+		if d, err := control.LoadSuccessorThread(e.StateDir); err != nil {
+			n.Unreadable = "its successor-thread declaration (successor-thread.json) could not be read"
+		} else if d != nil {
 			n.Declared = d.Thread
 		}
 		nodes = append(nodes, n)
@@ -284,7 +338,11 @@ func currentNodes(entries []registry.Entry) []currentNode {
 	// A successor's own record names the loop it continues.
 	for i := range nodes {
 		s, err := control.LoadSuccession(nodes[i].Key)
-		if err != nil || s == nil || s.CancelledAt != nil {
+		if err != nil {
+			nodes[i].SuccessionUnknown = true
+			continue
+		}
+		if s == nil || s.CancelledAt != nil {
 			continue
 		}
 		from := canonDir(s.From.StateDir)

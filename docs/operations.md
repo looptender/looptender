@@ -498,7 +498,18 @@ The answer is `current` (exit 0) with that loop and thread, and every superseded
 - `archived`: the line of work ends in an archived loop.
 - `none`: no registered loop matches.
 
-Archived loops that ended a separate line of work are not rivals to a live one. Titles, notes and prompts are never read. It reads the registry and each loop's records and changes nothing.
+Some cases are never answered as `current`:
+
+- **Unreadable records.** An archive, succession or successor-thread record that exists and cannot be read makes the answer `broken` and is named. Any loop's unreadable `continued-from.json` counts, since it may continue one of these loops.
+- **An earlier loop still enabled.** A succession whose earlier loop is not archived and is still enabled is `ambiguous`, with both loops named, because both may be supervising. The earlier loop is archived only at the successor's first completed check, and only if it is held then.
+- **Missing configuration.** A registered loop whose configuration cannot be loaded is listed under `unavailable`, since its project is unknown. When nothing else matches, the answer is `broken`, not `none`.
+
+Limits and access:
+
+- A successor thread is matched against each loop's configured primary BB thread. A loop that is now running on a fallback thread is not found on that thread, and the answer is `pending`.
+- Archived loops that ended a separate line of work are not rivals to a live one.
+- Titles, notes and prompts are never read.
+- It is read-only: it reads the registry and each loop's records and changes nothing. Like `status`, it is available to any local caller, including a supervised session. It prints loop names, BB thread IDs and control states, never configuration or state paths.
 
 ### One name per line of work
 

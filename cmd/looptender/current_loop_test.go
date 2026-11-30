@@ -6,6 +6,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,5 +57,21 @@ func TestRegistryCurrentFollowsRecords(t *testing.T) {
 	var errb bytes.Buffer
 	if code := run(context.Background(), []string{"registry", "current"}, &bytes.Buffer{}, &errb); code != exitUsage {
 		t.Fatalf("no query: %d", code)
+	}
+	// A record that exists and cannot be read is never read past.
+	if err := control.ClearSuccessorThread(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{control.SuccessionFileName, control.ArchiveFileName} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("{not json"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if code, v := current("--loop", "example-loop"); code != exitFailed || v.Outcome != currentBroken || !strings.Contains(strings.Join(v.Problems, "; "), "could not be read") {
+			t.Fatalf("unreadable %s: %d %+v", name, code, v)
+		}
+		os.Remove(filepath.Join(dir, name))
+	}
+	if code, v := current("--loop", "example-loop"); code != exitOK || v.Outcome != currentFound {
+		t.Fatalf("readable again: %d %+v", code, v)
 	}
 }

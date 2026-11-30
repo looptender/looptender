@@ -264,12 +264,15 @@ and looptender never replies or forwards from it
 retired coordinator's BB thread is archived, by a person or by the incoming
 coordinator as a convention it follows itself: `bb thread archive <old thread
 id>`, for example `bb thread archive thr_retired_example`. Check before
-archiving. Archiving also archives the thread's children and hidden forks,
-and retires their environments. A managed worktree is removed from disk once
-its provider's grace window passes, and uncommitted changes in it cannot be
-recovered. Make sure every lane's work is committed or pushed first. Live
+archiving. Archiving also archives the thread's children, hidden forks and
+lifecycle dependents. An environment is retired once no live thread uses it;
+a managed worktree is then removed from disk once its provider's grace window
+passes, and uncommitted changes in it cannot be recovered. A project checkout
+is never removed. Make sure every lane's work is committed or pushed first. Live
 supervised coordinators sit in a BB thread section named "Looptender", and
-their lanes nest under them in the sidebar. Create the section once with
+their lanes nest under them in the sidebar. The BB plugin already puts a
+thread set up through it into that section, by default. For a thread set up
+another way, create the section once with
 `bb thread section create Looptender`, and move a coordinator into it with
 `bb thread update thr_coordinator_example --section <section id>`, taking
 the id from `bb thread section list`. looptender itself does none of this for
