@@ -21,8 +21,8 @@ import { z } from "zod";
  * step that changes something, the preview ticket it acts on. A call
  * without it is refused, with where a person does it instead. That stops a
  * caller that does not set out to get round it: an agent that finds the
- * method and calls it as offered. An agent that copies the marker gets
- * through. What the plugin records is therefore "asked through the BB
+ * method and calls it as offered. It can be forged, so it is no barrier to
+ * a caller that sets out to get round it. What the plugin records is therefore "asked through the BB
  * plugin's app form", never "a person" (`--succeeds-via`, `--via`).
  */
 export const appFormSchema = z.object({
