@@ -86,7 +86,7 @@ When a person approves something, copy their exact words into the ledger with wh
 
 ## Choose each lane's model and effort when starting it
 
-Decide the model and the effort level as part of creating the lane, from the work in its handoff file, and record the choice in the ledger row. A lane does not inherit a sensible choice by default, and looptender does not route lanes: its [routes](glossary.md) apply to the loop's own conversation only.
+Decide the model and the effort level as part of creating the lane, from the work in its handoff file, and record the choice in the ledger row. A lane does not inherit a sensible choice by default, and looptender does not route lanes: its [routes](glossary.md) apply to the loop's own conversation only. Unreleased: for a BB loop that opts in with `bb.children.record_models`, `status` counts the direct lanes by the provider, model and effort each was [started with](operations.md#what-lanes-were-started-with), so a person can see whether this convention is being followed; nothing acts on it.
 
 How to choose, also a convention that looptender does not enforce:
 
@@ -136,7 +136,7 @@ Point the coordinator at this page, or a copy of it, from its handoff file rathe
 
 looptender supervises the loop's own conversation. For a BB loop it also knows the loop's direct lanes by count and state, and acts on them in two cases only. The rules are in [architecture](architecture.md#rules-that-do-not-bend) and the [glossary](glossary.md); in short:
 
-- **Does:** count lanes and their states; let a working lane keep the loop from looking idle, and allow an ordinary parent wake when no child is active, without inferring completion; escalate a lane's pending question to a person; report lanes in error; retry a failed lane's turn when the loop opts in with `bb.children.retry_errored` ([lane recovery](operations.md#lane-recovery)); stop lanes when a person asks with `stop --lanes`; say in a handoff brief how many lanes were working. See [BB child awareness](operations.md#bb-child-awareness).
+- **Does:** count lanes and their states; let a working lane keep the loop from looking idle, and allow an ordinary parent wake when no child is active, without inferring completion; escalate a lane's pending question to a person; report lanes in error; retry a failed lane's turn when the loop opts in with `bb.children.retry_errored` ([lane recovery](operations.md#lane-recovery)); stop lanes when a person asks with `stop --lanes`; say in a handoff brief how many lanes were working; and, unreleased and only with `bb.children.record_models`, count the direct lanes in `status` by the provider, model and effort each was started with. See [BB child awareness](operations.md#bb-child-awareness).
 - **Does not:** create, message or move a lane; read a lane's message text; maintain an automatic assignment ledger or know about lanes not yet created; record or check approvals; choose a lane's model or effort; limit nesting or report size.
 
 The unreleased opt-in record below adds explicit assignment evidence and an explicit awaiting-user precondition; it does not add automatic scheduling or approval authority. Remaining planned coordinator support is listed in the [roadmap](roadmap.md#coordinating-lanes-planned).
@@ -241,3 +241,11 @@ immediately rename the new BB thread with
 (see [names](glossary.md#names)). Keeping the title specific to the work prevents
 BB and looptender display names from staying on `"Continue from ..."` or generic
 placeholder titles.
+
+When you hand a supervised loop's work to a new thread, declare it from the
+loop's own (owner) thread before you hold the loop:
+`looptender successor -c <config> --thread <new thread id>`. The handoff's
+`Continue from @thread:` reference is prompt text that looptender never reads;
+the declaration is what lets the BB plugin offer **Continue <loop> here** on
+the new thread. It moves, resumes and archives nothing
+([details](operations.md#declaring-where-the-work-went-unreleased)).

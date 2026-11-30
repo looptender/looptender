@@ -38,6 +38,10 @@ type Adapter struct {
 	// turnEndedAt is the latest turn's end as the last Observe's log scan
 	// found it; zero when unknown. For adapter.TurnEndReader only.
 	turnEndedAt time.Time
+	// childProviders is the providerId field of each verified direct child's
+	// show reply in the last childWork, by ID ("" when not reported), for
+	// the lane model record only.
+	childProviders map[string]string
 	// lanes is the lane log summaries, loaded once per adapter.
 	lanes map[string]laneSummary
 	// laneKey is the secret that salts lane hashes in bb-lanes.json.

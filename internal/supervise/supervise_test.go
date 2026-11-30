@@ -39,6 +39,25 @@ type fakeAdapter struct {
 	convKnown bool
 	// turnEnded is what LastTurnEndedAt reports; zero is not known.
 	turnEnded time.Time
+	// laneModels is what ReadLaneModel answers, by lane ID; a lane not in
+	// it cannot be read. laneReads lists the lanes asked for.
+	laneModels map[string]adapter.LaneModel
+	laneReads  []string
+	// onLaneRead, when set, runs in place of the answer: a slow BB.
+	onLaneRead func(ctx context.Context)
+}
+
+func (f *fakeAdapter) ReadLaneModel(ctx context.Context, id string) (adapter.LaneModel, error) {
+	f.laneReads = append(f.laneReads, id)
+	if f.onLaneRead != nil {
+		f.onLaneRead(ctx)
+		return adapter.LaneModel{Provider: "example-provider"}, errors.New("lane unavailable")
+	}
+	m, ok := f.laneModels[id]
+	if !ok {
+		return adapter.LaneModel{Provider: "example-provider"}, errors.New("lane unavailable")
+	}
+	return m, nil
 }
 
 func (f *fakeAdapter) LastTurnEndedAt() (time.Time, bool) { return f.turnEnded, !f.turnEnded.IsZero() }

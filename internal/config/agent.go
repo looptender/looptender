@@ -80,6 +80,12 @@ type BBChildren struct {
 	// episode lasts until every retried lane has stayed out of error for
 	// progress.min_wake_interval. Zero means the default.
 	MaxPerEpisode int `yaml:"max_per_episode,omitempty"`
+	// RecordModels lets keepgoing read the typed execution fields of each
+	// direct lane's first turn request, to record which model and effort
+	// level the lane was started with, for status. Off by default: without
+	// it (and without retry_errored) no lane's log is ever read. It acts on
+	// no lane and feeds no decision.
+	RecordModels bool `yaml:"record_models,omitempty"`
 }
 
 // Lane recovery defaults and ceilings.
@@ -89,6 +95,11 @@ const (
 	MaxLanesPerCheck       = 20
 	MaxLanesPerEpisode     = 100
 )
+
+// RecordLaneModels reports whether the lane model record is switched on.
+func (b *BB) RecordLaneModels() bool {
+	return b != nil && b.Children != nil && b.Children.RecordModels
+}
 
 // RetryErroredLanes reports whether lane recovery is switched on.
 func (b *BB) RetryErroredLanes() bool {

@@ -1364,9 +1364,12 @@ func (t *tick) run() error {
 		}
 	}
 	// After the decision and the action, so it can change neither; within
-	// what is left of the budget, and never for a lane.
+	// what is left of the budget. The context and turn usage are never read
+	// for a lane; the lane model record reads only each direct lane's first
+	// turn request, a few lanes a check.
 	t.readContext(a, target, d, obs, t.st.LastState)
 	t.readTurnUsage(a, target, d, obs)
+	t.readLaneModels(a, target, obs)
 	if res.Action == string(d.Action) {
 		t.noteIdleSpacing(t.decisionInput, d)
 	}

@@ -415,6 +415,8 @@ Unreleased: every loop keeps `wake-cache.json` in its state directory, the per-d
 
 Unreleased: a loop with `progress.idle_spacing` off keeps `idle-repeat.json` in its state directory, the per-day counts behind the `idle spacing: off; ...` line of `status` and `idleSpacing.whileOff` in `status --json` ([before turning it on](configuration.md#spacing-idle-wakes-that-changed-nothing)). It is not part of the incident journal or of `state.json`, holds a version, a digest and counts only (no identifier and no text), and is read by no decision. A record this build cannot read or validate is shown as unavailable and left alone.
 
+Unreleased: a BB loop that sets `bb.children.record_models` keeps `lane-models.json` in its state directory, the record behind the `lanes by model:` line of `status` and `laneModels` in `status --json` ([what lanes were started with](operations.md#what-lanes-were-started-with)). It holds hashed lane keys, plain provider, model and effort names and read times, never a thread ID, a title or message text, and is read by no decision.
+
 Replacement adds the operation `panel_replace_build` without a path or build label. Undo restores only the binary and adds no history or control record. Earlier development builds could write `panel_undo_replace_build`; that operation remains readable for compatibility. These operation names need no schema bump: an older build reads an unknown operation as "unavailable". See [build replacement](dock.md#changes-from-the-page-keepgoing-panel).
 
 Incident schema 13 (returns and manual probes) records two events that left no trace before:

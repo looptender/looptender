@@ -1410,7 +1410,7 @@ A lane whose status is `error` is not running work. It does not keep the parent 
 
 v0.2.0 tells the session that owns the lanes, and records the count:
 
-- Each BB check lists the verified lanes in error, from the status field alone. looptender never sends a message to a lane or creates one, and stops one only when a person asks with [`stop --lanes`](#stopping-the-lanes-too). Unless [lane recovery](#lane-recovery) is switched on, it also never retries a lane and never reads a lane's log; with it on, it may ask BB to retry a failed lane's turn, and to decide that it reads the typed fields of that lane's log, never its message text.
+- Each BB check lists the verified lanes in error, from the status field alone. looptender never sends a message to a lane or creates one, and stops one only when a person asks with [`stop --lanes`](#stopping-the-lanes-too). Unless [lane recovery](#lane-recovery) is switched on, it also never retries a lane and never reads a lane's log (the opt-in `bb.children.record_models`, unreleased, reads two typed fields of each lane's first turn request and nothing else: see [what lanes were started with](#what-lanes-were-started-with)); with it on, it may ask BB to retry a failed lane's turn, and to decide that it reads the typed fields of that lane's log, never its message text.
 - When the parent is woken, or re-prompted after an error of its own, and a lane has newly entered error, that message ends with a fixed notice: a `[keepgoing:child-errors count=N]` line, then wording saying N direct child threads were in error and that looptender has not touched them. In v0.2.0 the notice asks the session to decide whether to retry or replace that work. **Unreleased source** replaces that guidance with a reminder to reconcile current structured execution/pending input with the explicit assignment outcome before choosing an authorized action. The new reminder warns that idle, error and disappearance do not establish completion, and preserves completed/superseded work, active retries and runtime holds. Both versions hold the count only: no lane ID, title, task text or error detail.
 - Only growth is announced. looptender keeps a short hash of each lane it has announced, never the IDs. A lane not in that record triggers the notice; a set that only shrinks does not, so retrying one lane, or archiving or deleting an errored one, says nothing.
 - A recovered lane is forgotten slowly. A lane stays in the record until it has been out of error for `progress.min_wake_interval` (default `60m`). Failing again before that is the same failure and says nothing, so a lane that flaps between error and a provider retry is announced once, not on every re-failure, and does not cause a wake each time. A lane that has been out of error that long and fails again is announced again. This is the same rule, in the same code, as the owner report below; the two keep separate records only because they are told at different times.
@@ -1504,6 +1504,39 @@ The command exits 0 when the stop was carried out and recorded, even if the chec
 **Finding bb.** The panel and the menu run with the system's PATH (`/usr/bin:/bin:/usr/sbin:/sbin` on macOS), and a loop whose configuration names a bare `bb` finds it only with the PATH its checks run with. So every check records, in `state.json` (`bbPath`), the absolute path of the `bb` executable it actually started: a fact about this machine, nothing read from bb's output. When a stop is carried out from a command, or a review counts the lanes, and the configured command is a bare name not on that command's PATH, the recorded path is used, if it is still an executable regular file, owned by this user or root and not writable by everyone (its link followed). If no such path is recorded, the command says so plainly: "bb could not be found from here", and the stop is saved and left to the next check, which stops the lanes. The page's and the menu's review then offer the options without `immediately`. A configuration that names a path is used as it is.
 
 **Rollback.** A build without this change reads an unsettled `stop:lane` or `report:stop_lanes` record as a send to the agent: it warns with the lane's hash and moves the time of the last send. It also drops `laneStop` from `state.json`, so going forward again with the stop still in force walks the lanes again and sends a second stop report. `control.json`'s `stopLanesAt` is ignored by it.
+
+### What lanes were started with
+
+Unreleased, fixture-tested only, and off unless the loop sets `bb.children.record_models: true`. With it, a check also records which provider, model and effort level each direct lane was started with, and `status` counts the lanes by them:
+
+```yaml
+loop:
+  bb:
+    thread: thr_example123
+    children: {record_models: true}
+```
+
+It is opt-in because the model and effort are only in the lane's event log, and without this key (or [lane recovery](#lane-recovery)) looptender never reads a lane's log. A loop that does not set it behaves exactly as before: no lane's log is read, nothing is recorded, and `status` shows no such line. A build from before this key refuses a configuration that sets it.
+
+```text
+lanes by model: 7 direct lane(s) on record at the check of 2026-11-16T12:00:00Z: 4 on example-provider, model example-model-large, effort medium; 2 on example-provider, model example-model-small, effort low; 1 on other-provider, model and effort not reported (from each lane's first turn request, as BB reported it; a later change of model or effort is not seen)
+```
+
+`status --json` has `laneModels`: `availability` (`recorded`), `checkedAt`, `lanes`, `notReported` (lanes with no model on record), `byModel` (rows of `provider`, `model`, `effort` and `lanes`, largest first; an empty field was not reported) and `source`. The object and the line are absent for a loop with no record: one that never set the key, is not on BB, or has not been checked since. Turning the key off stops the reads and leaves the record, which `status` goes on showing with its check time until the file is removed.
+
+Where the values come from, and nothing else is read for them:
+
+- **Provider:** the `providerId` field of the lane's `bb thread show <id> --json` reply, which the listing above already fetches. The adapter decodes that field at every check, with or without this key; without the key it is held in memory for the check and goes nowhere.
+- **Model and effort:** the `execution.model` and `execution.reasoningLevel` fields of the lane's first `client/turn/requested` event, from one `bb thread log <id> --json --limit 8` read of the start of its log. Only those two typed fields are decoded. The request's input is part of the same event, so BB returns it with the read; it is never decoded, kept or shown, and neither is the lane's title or any other event. Output over 1 MiB is refused before anything is parsed.
+
+It is the model and effort the lane was **started** with. A model or effort changed later, for example with `bb thread update`, is not seen, and neither is a provider's own fallback to another model. A value that is not a short plain name is dropped. A BB that does not report a field, a lane whose first request is not written yet, and a lane whose log cannot be read (the command fails, runs out of time or returns too much) are all on record and counted as `not reported`; such a lane is read again an hour later, not at every check, and a lane with a model on record is never read again.
+
+It is evidence for a person choosing lane models, for example against the [lane model convention](coordinating-lanes.md#choose-each-lanes-model-and-effort-when-starting-it). No decision, wake, hold, handoff or report reads it; looptender still does not choose, check or change a lane's model. A check reads at most 4 lanes, each within 3 seconds and never longer than the time the check has left after what its reports have reserved; with under a second left it reads none. The reads come after the check's decision and action, so a loop with many lanes, or a slow BB, fills its record over several checks and holds none up. Only a complete, verified listing is used: lanes that are no longer direct lanes leave the record then, and an incomplete listing changes nothing. A dry run reads and writes nothing.
+
+The record is `lane-models.json` in the state directory: at most 200 entries of a hashed lane key, three plain names and a read time, with a `version`. It is its own file, so the state format and the incident journal do not change and an earlier build neither reads nor rewrites it. A record that cannot be read, is too large, has another version or fails validation is left as it is, no check adds to it, and `status` says `lanes by model: unavailable; ...`; removing the file makes the next checks read the lanes again.
+
+Not verified: a live BB, a BB older or newer than the one whose event shape the fixtures copy (0.48-era `client/turn/requested` with `execution.model` and `execution.reasoningLevel`), and providers other than those BB reports these fields for. The panel does not show the counts.
+
 
 ## One loop per session
 

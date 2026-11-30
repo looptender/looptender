@@ -261,6 +261,10 @@
               "type": "boolean",
               "description": "opt in to asking BB to retry a lane's failed turn by reference; default false"
             },
+            "record_models": {
+              "type": "boolean",
+              "description": "opt in to reading the typed execution fields of each direct lane's first turn request, to record the model and effort it was started with for status; default false"
+            },
             "max_per_check": {
               "type": "integer",
               "minimum": 0,

@@ -6,6 +6,7 @@ import { goalDetails } from "./status-details.ts";
 import { conversationTask, checkSchema, failureMessage, refusalMessage, refusedReportSchema, setupInput, targetOf, statusFollowsStandard, type ContinuationCandidate, type Refusal, type SetupFailure, type SetupTarget, type SetupPlan, type SetupRecord, type SetupResult, type ThreadSetupMeta } from "./setup-contract.ts";
 import { planBounds, sameBounds, type Bounds } from "./new-thread-contract.ts";
 import type { TakeoverChoice } from "./setup-host.ts";
+import { lineageOf, pickPredecessor, type Predecessor, type ThreadLinks } from "./predecessor.ts";
 
 export interface SetupDependencies {
   target(threadId: string): Promise<SetupTarget>;
@@ -27,6 +28,11 @@ export interface SetupDependencies {
   // Existing loops on this host that a new setup can continue (--succeeds).
   // When `configPath` is set, validate only that loop rather than scanning all.
   continuationCandidates?(bin: string, target: SetupTarget, configPath?: string): Promise<ContinuationCandidate[]>;
+  // A thread's BB lineage (parent and "Continue from" source), metadata only.
+  threadLinks?(threadId: string): Promise<ThreadLinks>;
+  // Every loop's bound thread for a predecessor search: the continuable
+  // candidates, and the threads whose loop was continued elsewhere.
+  predecessorScan?(bin: string, target: SetupTarget): Promise<{ candidates: ContinuationCandidate[]; movedThreads: string[] }>;
   changed(): void;
 }
 const agent = z.object({ adapter: z.literal("bb"), bbThread: z.string(), provider: z.string() });
@@ -43,6 +49,9 @@ const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 
 /** The most setups the plugin keeps a reference to. There is no removal yet. */
 export const MAX_SETUPS = 32;
+/** How long one host's loop scan answers banners, on any thread: the form's
+ *  own check is always fresh, so a banner may be this much behind. */
+export const SCAN_SHARE_MS = 60_000;
 
 export function createSetupController(d: SetupDependencies) {
   const previews = new Map<string, { target: SetupTarget; name: string; taskHash: string; withGoal: boolean; followStandard: boolean; takeover: "on" | "off"; choice?: TakeoverChoice; succeeds?: string; succeedsMeta?: { configPath: string; loop: string; displayName?: string }; bounds?: Bounds; bin: string; plan: SetupPlan; expires: number }>();
@@ -233,6 +242,28 @@ export function createSetupController(d: SetupDependencies) {
     try { const result = await inspect(bin, record); return { ...result, ...(created.warnings?.length ? { warnings: created.warnings } : {}), message: result.message + publicationMessage(created.registration) }; }
     catch { return { ok: true, record, canStart: false, ...(created.warnings?.length ? { warnings: created.warnings } : {}), message: "Setup was saved, but target diagnostics are unavailable. Retry diagnostics before starting." + publicationMessage(created.registration) }; }
   };
+  // A child lane is answered from its own metadata, without resolving a host
+  // or scanning loops. Any other thread needs a scan, since a held loop may
+  // declare it as its successor; banners for several threads on one host share
+  // a scan made in the last few seconds. A form's own check (`fresh`) never does.
+  const scans = new Map<string, { at: number; scan: Promise<{ candidates: ContinuationCandidate[]; movedThreads: string[] }> }>();
+  const findPredecessor = async (threadId: string, fresh: boolean, knownBin?: string, knownTarget?: SetupTarget): Promise<Predecessor | undefined> => {
+    if (!d.threadLinks || !d.predecessorScan) return undefined;
+    const { child, chain } = await lineageOf(threadId, d.threadLinks);
+    if (child) return undefined;
+    const bin = knownBin ?? await d.binary();
+    const target = knownTarget ?? await d.target(threadId);
+    const key = JSON.stringify([bin, target.hostId]);
+    const now = Date.now();
+    let entry = fresh ? undefined : scans.get(key);
+    if (!entry || now - entry.at >= SCAN_SHARE_MS) {
+      entry = { at: now, scan: d.predecessorScan(bin, target) };
+      scans.set(key, entry);
+      entry.scan.catch(() => { if (scans.get(key) === entry) scans.delete(key); });
+    }
+    const scan = await entry.scan;
+    return pickPredecessor(threadId, chain, scan.candidates, scan.movedThreads);
+  };
   return {
     // Serialize mutations and previews so concurrent clients cannot create two
     // loops for one thread or overwrite the stored record list.
@@ -279,8 +310,20 @@ export function createSetupController(d: SetupDependencies) {
             continuationCandidates = await d.continuationCandidates(resolvedBin, resolvedTarget);
           }
         } catch { /* none listed */ }
+        // Asked only by a form opened to continue one loop, so an ordinary
+        // inspect does no lineage walk; the form trusts this fresh answer, not
+        // the banner's cached one.
+        // `predecessorChecked` says the check ran, so a form can tell "this loop
+        // no longer continues here" from "it could not be confirmed".
+        let predecessor: Predecessor | undefined;
+        let predecessorChecked = false;
+        if (input.predecessor && resolvedBin && resolvedTarget) {
+          try { predecessor = await findPredecessor(input.threadId, true, resolvedBin, resolvedTarget); predecessorChecked = true; } catch { /* not confirmed */ }
+        }
         return {
           ...result,
+          ...(predecessor ? { predecessor } : {}),
+          ...(input.predecessor ? { predecessorChecked } : {}),
           ...(standardRoutes ? { standardRoutes: true as const } : {}),
           conversation,
           ...(threadTitle ? { threadTitle } : {}),
@@ -290,7 +333,17 @@ export function createSetupController(d: SetupDependencies) {
       }
       return result;
     },
-    dispose: () => { previews.clear(); offers.clear(); },
+    /**
+     * The loop this thread takes over, when BB's "Continue from" lineage says
+     * which thread it continues and exactly one continuable loop is bound to
+     * it. Read only: it creates, moves and resumes nothing. A thread with no
+     * source (a child lane, or one made by hand) is answered without a scan.
+     */
+    predecessor: async (threadId: string): Promise<{ predecessor?: Predecessor }> => {
+      const found = await findPredecessor(threadId, false);
+      return found ? { predecessor: found } : {};
+    },
+    dispose: () => { previews.clear(); offers.clear(); scans.clear(); },
   };
 }
 
