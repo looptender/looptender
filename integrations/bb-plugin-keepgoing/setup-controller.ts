@@ -6,6 +6,7 @@ import { goalDetails } from "./status-details.ts";
 import { conversationTask, checkSchema, failureMessage, refusalMessage, refusedReportSchema, setupInput, targetOf, statusFollowsStandard, type ContinuationCandidate, type Refusal, type SetupFailure, type SetupTarget, type SetupPlan, type SetupRecord, type SetupResult, type ThreadSetupMeta } from "./setup-contract.ts";
 import { planBounds, sameBounds, type Bounds } from "./new-thread-contract.ts";
 import type { TakeoverChoice } from "./setup-host.ts";
+import { pickPredecessor, sourceChain, type Predecessor, type ThreadLinks } from "./predecessor.ts";
 
 export interface SetupDependencies {
   target(threadId: string): Promise<SetupTarget>;
@@ -27,6 +28,8 @@ export interface SetupDependencies {
   // Existing loops on this host that a new setup can continue (--succeeds).
   // When `configPath` is set, validate only that loop rather than scanning all.
   continuationCandidates?(bin: string, target: SetupTarget, configPath?: string): Promise<ContinuationCandidate[]>;
+  // A thread's BB lineage (parent and "Continue from" source), metadata only.
+  threadLinks?(threadId: string): Promise<ThreadLinks>;
   changed(): void;
 }
 const agent = z.object({ adapter: z.literal("bb"), bbThread: z.string(), provider: z.string() });
@@ -279,8 +282,13 @@ export function createSetupController(d: SetupDependencies) {
             continuationCandidates = await d.continuationCandidates(resolvedBin, resolvedTarget);
           }
         } catch { /* none listed */ }
+        let predecessor: Predecessor | undefined;
+        try {
+          if (continuationCandidates && d.threadLinks) predecessor = pickPredecessor(await sourceChain(input.threadId, d.threadLinks), continuationCandidates);
+        } catch { /* not offered */ }
         return {
           ...result,
+          ...(predecessor ? { predecessor } : {}),
           ...(standardRoutes ? { standardRoutes: true as const } : {}),
           conversation,
           ...(threadTitle ? { threadTitle } : {}),
@@ -289,6 +297,21 @@ export function createSetupController(d: SetupDependencies) {
         };
       }
       return result;
+    },
+    /**
+     * The loop this thread takes over, when BB's "Continue from" lineage says
+     * which thread it continues and exactly one continuable loop is bound to
+     * it. Read only: it creates, moves and resumes nothing. A thread with no
+     * source (a child lane, or one made by hand) is answered without a scan.
+     */
+    predecessor: async (threadId: string): Promise<{ predecessor?: Predecessor }> => {
+      if (!d.threadLinks || !d.continuationCandidates) return {};
+      const chain = await sourceChain(threadId, d.threadLinks);
+      if (!chain.length) return {};
+      const bin = await d.binary();
+      const target = await d.target(threadId);
+      const found = pickPredecessor(chain, await d.continuationCandidates(bin, target));
+      return found ? { predecessor: found } : {};
     },
     dispose: () => { previews.clear(); offers.clear(); },
   };

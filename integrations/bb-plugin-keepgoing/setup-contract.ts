@@ -2,6 +2,7 @@ import { taskTextSchema } from "./task-text.ts";
 import { publicationSchema } from "./registry-contract.ts";
 import { z } from "zod";
 import { goalSummarySchema, goalStateSchema } from "./status-details.ts";
+import { predecessorSchema } from "./predecessor.ts";
 
 const text = z.string().min(1).max(4096);
 export const targetSchema = z.object({
@@ -33,6 +34,9 @@ export const continuationCandidateSchema = z.object({
   sameProject: z.boolean(),
   controlState: z.string().max(64),
   archived: z.boolean(),
+  // The BB thread the loop supervises, from `status --json`'s primary agent
+  // (structured, never a note): how a thread continued from it is matched.
+  threadId: z.string().max(200).optional(),
 });
 export type ContinuationCandidate = z.infer<typeof continuationCandidateSchema>;
 
@@ -188,6 +192,9 @@ export const setupResult = z.object({
   // Existing loops on this host that this thread can continue (--succeeds),
   // ordered with same-project non-archived loops first.
   continuationCandidates: z.array(continuationCandidateSchema).max(128).optional(),
+  // The one candidate bound to the thread this one was continued from in BB,
+  // when lineage establishes it; the panel preselects it only when asked.
+  predecessor: predecessorSchema.optional(),
   // Any non-fatal warnings printed by `init` (for example if --succeeds
   // could not be recorded on the predecessor).
   warnings: z.array(z.string().max(400)).max(16).optional(),

@@ -15,6 +15,7 @@ import { targetOf, statusFollowsStandard, recordSchema, setupInput, setupResult,
 import { createTransferController } from "./transfer-controller.ts";
 import { transferInput, transferResult, moveIntentSchema } from "./transfer-contract.ts";
 import { walkLineage } from "./lineage.ts";
+import { predecessorSchema } from "./predecessor.ts";
 import { createSetupController, MAX_SETUPS } from "./setup-controller.ts";
 import { createNewThreadController } from "./new-thread-controller.ts";
 import { newThreadInput, newThreadResult, startModeSchema, type Bounds } from "./new-thread-contract.ts";
@@ -198,6 +199,12 @@ export const rpcContract = defineRpcContract({
   lineage: {
     input: z.object({ threadId: z.string().min(1).max(200) }),
     output: z.object({ child: z.boolean(), coveredBy: z.object({ threadId: z.string(), loop: z.string() }).optional() }),
+  },
+  // The loop on the thread this one was continued from in BB, when exactly one
+  // can be continued. Read only; continuing it is the person's reviewed setup.
+  predecessor: {
+    input: z.object({ threadId: z.string().min(1).max(200) }),
+    output: z.object({ predecessor: predecessorSchema.optional() }),
   },
   control: {
     input: z.object({ configPath: z.string().min(1).max(1000), action: actionSchema, managedId: z.string().optional(), expectedThreadId: z.string().min(1).max(200).optional() }),
@@ -533,6 +540,11 @@ export default async function plugin(bb: BbPluginApi) {
       const t = await bb.sdk.threads.get({ threadId, signal: AbortSignal.timeout(10_000) });
       return t.status === "pending" || t.runtime?.displayStatus === "pending" || t.runtime?.displayStatus === "provisioning" ? "none" : "unknown";
     },
+    // BB's lineage fields only: a parent (child lane) and a "Continue from" source.
+    threadLinks: async threadId => {
+      const t = await bb.sdk.threads.get({ threadId, signal: AbortSignal.timeout(10_000) });
+      return { parentThreadId: t.parentThreadId ?? null, sourceThreadId: t.sourceThreadId ?? null };
+    },
     threadTitle: async threadId => {
       const t = await bb.sdk.threads.get({ threadId, signal: AbortSignal.timeout(10_000) });
       const raw = (t.title ?? t.titleFallback ?? "").trim();
@@ -699,6 +711,7 @@ export default async function plugin(bb: BbPluginApi) {
       async id => (await bb.sdk.threads.get({ threadId: id, signal: AbortSignal.timeout(10_000) })).parentThreadId ?? null,
       async id => (await allLoops(id)).loops[0]?.loop,
     ),
+    predecessor: ({ threadId }) => setup.predecessor(threadId),
     control: ({ configPath, action, managedId, expectedThreadId }) => action === "resume" ? serialize(() => control(configPath, action, managedId, expectedThreadId)) : control(configPath, action, managedId, expectedThreadId),
     startChecks: ({ configPath, managedId, expectedThreadId }) => serialize(() => startChecks(configPath, managedId, expectedThreadId)),
   });

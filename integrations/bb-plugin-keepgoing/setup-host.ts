@@ -220,6 +220,7 @@ const candidateStatusShape = z.object({
   control: z.object({ supersededBy: z.unknown().optional() }).passthrough().optional(),
   archived: z.object({ continuedIn: z.unknown().optional() }).passthrough().optional(),
   naming: z.object({ displayName: z.string().optional(), project: z.string().optional() }).passthrough().optional(),
+  primaryAgent: z.object({ adapter: z.string().optional(), bbThread: z.string().optional() }).passthrough().optional(),
 });
 
 /**
@@ -262,6 +263,7 @@ export async function continuationCandidatesOnHost(
         const project = s.naming?.project?.replace(/\s+/g, " ").trim().slice(0, 120);
         const sameProject = !!projectBase && project === projectBase;
         const archived = s.archived !== undefined && s.archived !== null;
+        const bound = s.primaryAgent?.adapter === "bb" && s.primaryAgent.bbThread && s.primaryAgent.bbThread.length <= 200 ? s.primaryAgent.bbThread : undefined;
         candidates.push(continuationCandidateSchema.parse({
           configPath,
           loop: s.loop,
@@ -270,6 +272,7 @@ export async function continuationCandidatesOnHost(
           sameProject,
           controlState: s.controlState.slice(0, 64),
           archived,
+          ...(bound ? { threadId: bound } : {}),
         }));
       } catch { /* skip unreadable loop */ }
     }

@@ -21,8 +21,11 @@ function formatThreadSetup(meta: ThreadSetupMeta | undefined): string | undefine
 }
 
 // `hideStart` leaves starting to another control on the same thread, so a
-// thread never shows two buttons that start the same loop.
-export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = false }: { threadId: string; call: Call; onChanged(): void; onClose?(): void; hideStart?: boolean }) {
+// thread never shows two buttons that start the same loop. `continueFrom` is a
+// loop's configuration path: when this host lists it as continuable, the panel
+// opens on Continue existing with it chosen. Nothing more: the person still
+// previews and creates, and may switch to New loop.
+export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = false, continueFrom }: { threadId: string; call: Call; onChanged(): void; onClose?(): void; hideStart?: boolean; continueFrom?: string }) {
   const [intent, setIntent] = useState<"new" | "continue">("new");
   const [threadTitle, setThreadTitle] = useState<string | undefined>();
   const [threadMeta, setThreadMeta] = useState<ThreadSetupMeta | undefined>();
@@ -75,6 +78,12 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
       const existingLoops = (r.continuationCandidates ?? []).map(c => c.loop);
       if (r.threadTitle || existingLoops.length > 0) {
         setName(prev => prev === fallbackSlug(threadId) ? slugFromTitle(r.threadTitle, threadId, existingLoops, r.threadMeta) : prev);
+      }
+      const preselected = continueFrom ? (r.continuationCandidates ?? []).find(c => c.configPath === continueFrom) : undefined;
+      if (preselected) {
+        setIntent("continue");
+        setSucceedsPath(preselected.configPath);
+        setName(prev => prev === fallbackSlug(threadId) || prev === slugFromTitle(r.threadTitle, threadId, existingLoops, r.threadMeta) ? slugFromPredecessor(preselected, existingLoops, r.threadMeta) : prev);
       }
     })
       .catch(e => { if (mounted) setResult({ ok: false, message: lostMessage("inspect", e, 0, name) }); })
