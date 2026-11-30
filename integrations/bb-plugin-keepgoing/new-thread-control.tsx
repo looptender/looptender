@@ -138,7 +138,7 @@ export function KeepGoingBanner({ composer, call }: { composer: ComposerHandle; 
           <button type="button" className="btn primary" aria-describedby={`kgs-effect-${key}`} disabled={busy || blocked} title={blocked ? composer.submittingBlockedReason ?? sendEffect(mode) : sendEffect(mode)} onClick={() => void send()}>{sendLabel(mode)}</button>
           <button type="button" className="btn" disabled={busy} onClick={() => setDraft(key, { on: false, notice: "", bounds: DEFAULT_BOUNDS })}>Turn off</button>
         </div>
-        <span className="help">A plain Enter sends without looptender.</span>
+        <p className="warn" role="note">{`Click "${sendLabel(mode)}" above to add this thread — pressing Enter sends a normal thread without Looptender.`}</p>
       </div>
       <details>
         <summary>Details and limits</summary>

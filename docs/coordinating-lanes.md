@@ -231,3 +231,11 @@ Verify matching completion and subsequent continuity; request acceptance and a
 smaller context alone do not prove completion or subscription savings. Prefer
 one result pointer after verification to repeated status relays. Automatic compact
 policy and expanded successor creation still need dedicated contract review.
+
+When an agent starts a continuation thread via `"Continue from @thread:<id>"`
+(or a manual continuation), read the predecessor's title and handoff first and
+immediately rename the new BB thread with
+`bb thread update "$BB_THREAD_ID" --title "<project> · <goal> (<provider>)"`
+(see [names](glossary.md#names)). Keeping the title specific to the work prevents
+BB and looptender display names from staying on `"Continue from ..."` or generic
+placeholder titles.
