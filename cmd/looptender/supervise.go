@@ -684,6 +684,9 @@ type statusOut struct {
 	Savings savingsStatus `json:"savings"`
 	// IdleSpacing is loop.progress.idle_spacing and its history.
 	IdleSpacing idleSpacingStatus `json:"idleSpacing"`
+	// LaneModels is what the loop's direct lanes were started with, by
+	// provider, model and effort; absent when there is no record.
+	LaneModels *laneModelsStatus `json:"laneModels,omitempty"`
 	// Refusals is the refusal gauge in words and counts.
 	Refusals                 refusalStatus            `json:"refusals"`
 	Lanes                    lanesStatus              `json:"laneRecovery"`
@@ -1099,6 +1102,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		// target is in state.json: with it unreadable the "state:
 		// unavailable" line below covers this too.
 		printLanes(w, out.Lanes)
+		printLaneModels(w, out.LaneModels)
 		printChildReport(w, out.ChildErrorReport, loopHeld(out.Control, out.controlUnreadable))
 	}
 	fmt.Fprintf(w, "task:      %s", out.TaskSource)
@@ -1540,6 +1544,7 @@ func readStatus(ctx context.Context, cfg *config.Config, now time.Time, staleAft
 		out.UsageLimit = describeUsageLimit(u, cfg, loopHeld(ctl, out.controlUnreadable), now)
 	}
 	out.IdleSpacing = describeIdleSpacing(st, l.Progress, loadIdleRepeatRead(l.StateDir))
+	out.LaneModels = loadLaneModelsStatus(l.StateDir)
 	out.TurnRetry = describeTurnRetry(st.LastTurnRetry)
 	out.ContextWindow = describeContext(st.Context, st.Target(), activeBB(cfg, st.Target()) != nil, now)
 	out.ContextWindowReset = contextWindowWouldOf(cfg, st, ctl, out.controlUnreadable, graph, now)

@@ -117,6 +117,28 @@ type SignalExitReporter interface {
 	SignalExits() int
 }
 
+// LaneModelReader is implemented by adapters that can say which provider,
+// model and effort level a direct lane of the supervised conversation was
+// started with, from structured fields only. It is diagnostic: what it
+// returns is recorded and shown, and is never an input to a decision, a
+// send, a wake or a hold. It never reads a lane's title or message text.
+type LaneModelReader interface {
+	// ReadLaneModel reads one lane that the adapter's last observation
+	// verified as a direct child; any other ID is an error. A field the
+	// provider did not report, or reported in a form that is not a plain
+	// name, is empty. When the lane cannot be read the error comes with
+	// whatever is known without the read (the provider, or nothing).
+	ReadLaneModel(ctx context.Context, id string) (LaneModel, error)
+}
+
+// LaneModel is what a lane was started with. Model and Effort are those of
+// its first turn request; a later change of either is not seen.
+type LaneModel struct {
+	Provider string
+	Model    string
+	Effort   string
+}
+
 // ContextReader is implemented by adapters whose provider reports how much
 // of the model's context window the supervised conversation uses. The reading
 // is diagnostic only: it is recorded and shown, and is never an input to a
