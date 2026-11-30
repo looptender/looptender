@@ -1,0 +1,1 @@
+- BB plugin: `Add to Looptender` derives provider-aware default loop slugs when continuing an existing loop or disambiguating a fresh loop name collision, strips `Neon` model qualifiers from thread titles, and enforces the 64-character slug limit.

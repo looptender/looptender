@@ -72,8 +72,9 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
       setThreadTitle(r.threadTitle);
       if (r.threadMeta) setThreadMeta(r.threadMeta);
       if (r.continuationCandidates) setCandidates(r.continuationCandidates);
-      if (r.threadTitle) {
-        setName(prev => prev === fallbackSlug(threadId) ? slugFromTitle(r.threadTitle, threadId) : prev);
+      const existingLoops = (r.continuationCandidates ?? []).map(c => c.loop);
+      if (r.threadTitle || existingLoops.length > 0) {
+        setName(prev => prev === fallbackSlug(threadId) ? slugFromTitle(r.threadTitle, threadId, existingLoops, r.threadMeta) : prev);
       }
     })
       .catch(e => { if (mounted) setResult({ ok: false, message: lostMessage("inspect", e, 0, name) }); })
@@ -95,10 +96,11 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
     setIntent(next);
     edit();
     if (!nameEdited) {
+      const existingLoops = candidates.map(c => c.loop);
       if (next === "continue" && selectedCandidate) {
-        setName(slugFromPredecessor(selectedCandidate, candidates.map(c => c.loop)));
+        setName(slugFromPredecessor(selectedCandidate, existingLoops, threadMeta));
       } else if (next === "new") {
-        setName(slugFromTitle(threadTitle, threadId));
+        setName(slugFromTitle(threadTitle, threadId, existingLoops, threadMeta));
       }
     }
   }
@@ -108,7 +110,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
     edit();
     const match = candidates.find(c => c.configPath === configPath);
     if (match && !nameEdited) {
-      setName(slugFromPredecessor(match, candidates.map(c => c.loop)));
+      setName(slugFromPredecessor(match, candidates.map(c => c.loop), threadMeta));
     }
   }
 
