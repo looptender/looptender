@@ -394,3 +394,66 @@ func TestLateEndedDoesNotOverwriteNewerWake(t *testing.T) {
 		t.Fatalf("newer wake overwritten: %+v (ok=%v)", got, ok)
 	}
 }
+
+// The ceiling applies to the whole composed wake, counted in bytes. The fake
+// command records stdin so Unicode, whitespace and escaping cannot be clipped
+// or rewritten unnoticed at this boundary.
+func TestWakeByteLimitPreservesAcceptedStdin(t *testing.T) {
+	for _, tc := range []struct{ name, text string }{
+		{"ascii_at_limit", strings.Repeat("x", 20000)},
+		{"accent_at_limit", strings.Repeat("é", 10000)},
+		{"astral_at_limit", strings.Repeat("😀", 5000)},
+		{"whitespace_and_escaping_at_limit", " \t\r\n\"\\" + strings.Repeat("x", 19991) + "\r\n "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if len(tc.text) != 20000 {
+				t.Fatalf("fixture has %d bytes", len(tc.text))
+			}
+			w := newWakeFixture(t, "answer")
+			w.a.ackWindow = 10 * time.Second
+			if err := w.a.Send(t.Context(), tc.text, adapter.ModeAuto); err != nil {
+				t.Fatal(err)
+			}
+			if rec := w.outcome(t); rec.Outcome != "answered" {
+				t.Fatalf("outcome: %+v", rec)
+			}
+			log := w.logged(t)
+			_, rest, ok := strings.Cut(log, "\nstdin=")
+			if !ok {
+				t.Fatal("missing stdin record")
+			}
+			got, _, ok := strings.Cut(rest, "\nchained=")
+			if !ok || got != tc.text {
+				t.Fatal("accepted stdin was changed or truncated")
+			}
+			args, _, _ := strings.Cut(log, "\n")
+			if args != "args=ask "+harness+":"+session+" --quiet --text -" {
+				t.Fatalf("unexpected arguments: %q", args)
+			}
+		})
+	}
+}
+
+func TestWakeByteLimitRefusesBeforeCommandOrState(t *testing.T) {
+	for _, tc := range []struct{ name, text string }{
+		{"ascii_over_limit", strings.Repeat("x", 20001)},
+		{"accent_under_character_limit", strings.Repeat("é", 10001)},
+		{"astral_under_character_limit", strings.Repeat("😀", 5001)},
+		{"composed_notice_crosses_limit", strings.Repeat("x", 19990) + "\nFictional contextual notice."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWakeFixture(t, "answer")
+			w.a.dir = filepath.Join(t.TempDir(), "not-created")
+			var ns adapter.ErrNotStarted
+			err := w.a.Send(t.Context(), tc.text, adapter.ModeAuto)
+			if !errors.As(err, &ns) || ns.Reason != "the composed wake text exceeds looptender's 20,000-byte limit" {
+				t.Fatalf("unexpected refusal: %v", err)
+			}
+			for _, path := range []string{w.log, w.a.dir} {
+				if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("refused wake created command output or state: %v", err)
+				}
+			}
+		})
+	}
+}
