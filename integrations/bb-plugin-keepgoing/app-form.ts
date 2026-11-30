@@ -27,7 +27,8 @@ import { z } from "zod";
  */
 export const appFormSchema = z.object({
   form: z.enum(["continue", "move", "recover"]),
-  // The preview ticket the form acts on: required for create and apply.
+  // The ticket the form acts on: the preview ticket for create and apply,
+  // the recovery ticket a saved move was offered for recover.
   ticket: z.string().min(1).max(200).optional(),
 }).strict();
 export type AppForm = z.infer<typeof appFormSchema>;

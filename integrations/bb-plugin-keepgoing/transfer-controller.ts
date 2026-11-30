@@ -43,6 +43,24 @@ class PolicyError extends Error {}
 
 export function createTransferController(d: TransferDependencies) {
   const tickets = new Map<string, { intent: MoveIntent; preview: z.infer<typeof previewSchema>; expires: number }>();
+  // A recovery the person was offered: bound to one saved move (its setup
+  // and destination), single-use and short-lived. The app form's recover
+  // marker must name it.
+  const recoveries = new Map<string, { recordId: string; destination: string; expires: number }>();
+  const offerRecovery = (r: TransferResult, i: MoveIntent): TransferResult => {
+    if (!r.canRecover || r.moved) return r;
+    for (const [k, v] of recoveries) if (v.expires < Date.now()) recoveries.delete(k);
+    if (recoveries.size >= 64) return r;
+    const recoveryTicket = randomUUID();
+    recoveries.set(recoveryTicket, { recordId: i.record.id, destination: i.destination.threadId, expires: Date.now() + 300_000 });
+    return { ...r, recoveryTicket };
+  };
+  const recoveryFor = (i: MoveIntent, ticket: string | undefined) => {
+    const r = recoveries.get(ticket ?? "");
+    if (!r || r.expires < Date.now() || r.recordId !== i.record.id || r.destination !== i.destination.threadId) return false;
+    recoveries.delete(ticket ?? "");
+    return true;
+  };
   const validateTargets = async (i: MoveIntent) => {
     if (!equal(await d.target(i.record.threadId), savedTarget(i.record)) || !equal(await d.target(i.destination.threadId), i.destination) || !compatible(i.record, i.destination)) throw new PolicyError("Thread, provider or environment changed. No move was authorized; inspect the saved setup.");
     await d.guard(i.destination.threadId, i.record);
@@ -99,9 +117,10 @@ export function createTransferController(d: TransferDependencies) {
       if (pending.destination.threadId !== input.threadId || !["inspect", "recover"].includes(input.action)) throw new PolicyError("This setup has a saved move request. Open its destination and check move status before continuing.");
       if (pending.bin !== await d.binary()) throw new PolicyError("The looptender binary setting changed. Restore it before recovering this saved request.");
       const result = await inspect(pending);
-      if (input.action !== "recover" || result.moved || !result.canRecover) return result;
-      // Recovery completes a move: the same marker rule as apply (app-form.ts).
-      if (!fromAppForm(input.appForm, "recover")) return { ok: false, message: moveByPerson(pending.record.configPath, pending.record.threadId, pending.destination.threadId, true) };
+      if (input.action !== "recover" || result.moved || !result.canRecover) return offerRecovery(result, pending);
+      // Recovery completes a move: the same marker rule as apply, bound to
+      // the recovery this saved move was offered (app-form.ts).
+      if (!fromAppForm(input.appForm, "recover") || !recoveryFor(pending, input.appForm?.ticket)) return offerRecovery({ ...result, ok: false, message: moveByPerson(pending.record.configPath, pending.record.threadId, pending.destination.threadId, true) }, pending);
       await validateTargets(pending);
       const status = await d.command(pending.bin, { ...pending.record, ...pending.destination }, "status");
       const s = statusSchema.safeParse(status.data);
@@ -116,7 +135,7 @@ export function createTransferController(d: TransferDependencies) {
         publication = (await d.transfer(pending, "apply", undefined, VIA_APP_FORM)).registration;
       }
       const completed = await inspect(pending, publication);
-      return completed.moved ? { ...completed, message: completed.message + publicationMessage(publication) } : completed;
+      return completed.moved ? { ...completed, message: completed.message + publicationMessage(publication) } : offerRecovery(completed, pending);
     }
     if (input.action === "inspect" || input.action === "recover") return { ok: false, message: "No saved move request. Refresh the list before previewing another move." };
     const record = records.find(r => r.id === input.recordId);
@@ -144,13 +163,13 @@ export function createTransferController(d: TransferDependencies) {
     d.changed();
     const applied = await d.transfer(intent, "apply", undefined, VIA_APP_FORM);
     const completed = await inspect(intent, applied.registration);
-    return completed.moved ? { ...completed, message: completed.message + publicationMessage(applied.registration) } : completed;
+    return completed.moved ? { ...completed, message: completed.message + publicationMessage(applied.registration) } : offerRecovery(completed, intent);
   };
   return {
     call: async (input: z.infer<typeof transferInput>): Promise<TransferResult> => {
       try { return await handle(input); }
       catch (e) { return { ok: false, message: e instanceof PolicyError ? e.message : "Move could not be confirmed. Check move status before retrying; a saved request or held CLI move may already exist. Private host output was withheld." }; }
     },
-    dispose: () => tickets.clear(),
+    dispose: () => { tickets.clear(); recoveries.clear(); },
   };
 }

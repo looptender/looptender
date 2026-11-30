@@ -21,7 +21,7 @@ export function TransferPanel({ threadId, call, onChanged }: { threadId: string;
     try {
       const r = await call({ action, threadId, ...(selected ? { recordId: selected } : {}), ...(action === "apply" && result?.ticket ? { ticket: result.ticket } : {}),
         // The app form's cooperative marker (app-form.ts): not proof of a person.
-        ...(action === "apply" && result?.ticket ? { appForm: { form: "move", ticket: result.ticket } } : action === "recover" ? { appForm: { form: "recover" } } : {}) });
+        ...(action === "apply" && result?.ticket ? { appForm: { form: "move", ticket: result.ticket } } : action === "recover" ? { appForm: { form: "recover", ...(result?.recoveryTicket ? { ticket: result.recoveryTicket } : {}) } } : {}) });
       setResult(r);
       if (r.choices) setChoices(r.choices);
       if (r.moved || action === "apply" || action === "recover") onChanged();

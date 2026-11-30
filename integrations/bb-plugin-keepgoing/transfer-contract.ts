@@ -22,6 +22,9 @@ export const transferResult = z.object({
   ok: z.boolean(), message: z.string(), ticket: id.optional(),
   choices: z.array(z.object({ id, loop: z.string(), from: id, pending: z.boolean() })).max(32).optional(),
   summary: moveSummarySchema.optional(), canRecover: z.boolean().optional(), moved: z.boolean().optional(),
+  // With canRecover: single-use, five minutes, bound to this saved move. The
+  // app form's recover marker carries it (app-form.ts).
+  recoveryTicket: id.optional(),
 });
 export type TransferResult = z.infer<typeof transferResult>;
 // Private plugin recovery references; no prompts, control notes or CLI output.

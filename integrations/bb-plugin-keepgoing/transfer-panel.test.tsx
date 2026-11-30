@@ -40,7 +40,7 @@ test("selection changes discard tickets and lost responses expose status without
     calls.push(action); if (action === "recover") recovering = appForm;
     if (action === "list") return { ok: true, choices, message: "Choose" };
     if (action === "preview") return { ok: true, summary, ticket: "ticket", message: "Preview" };
-    if (action === "inspect") return { ok: false, canRecover: true, message: "Pending recovery" };
+    if (action === "inspect") return { ok: false, canRecover: true, recoveryTicket: "recovery-ticket", message: "Pending recovery" };
     if (action === "recover") return { ok: true, moved: true, message: "Recovered and held" };
     throw new Error("PRIVATE-ERROR");
   };
@@ -57,7 +57,7 @@ test("selection changes discard tickets and lost responses expose status without
     assert.equal(calls.filter(c => c === "apply").length, 1);
     fireEvent.click(ui.getByRole("button", { name: "Check move status" })); await ui.findByText("Pending recovery"); assert.ok(!calls.includes("recover"));
     fireEvent.click(ui.getByRole("button", { name: "Recover move" })); await ui.findByText("Recovered and held");
-    assert.deepEqual(recovering, { form: "recover" });
+    assert.deepEqual(recovering, { form: "recover", ticket: "recovery-ticket" });
   } finally { cleanup(); }
 });
 

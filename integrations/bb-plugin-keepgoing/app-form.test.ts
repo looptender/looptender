@@ -139,17 +139,18 @@ const rows: Row[] = [
     assert.equal(r.moved, true, r.message);
     return r;
   }, mutates: ["transfer:apply"], ok: true },
-  ...([false, true]).map((marker): Row => ({
+  ...(["none", "no-ticket", "other-ticket", "its-recovery"] as const).map((marker): Row => ({
     name: `transfer recover, marker ${marker}`, options: { applyFails: true },
     run: async (w, c) => {
       const p = await w.call("transfer", transfer("preview"), c);
-      const failed = await w.call("transfer", transfer("apply", { ticket: p.ticket, appForm: { form: "move", ticket: p.ticket } }), c);
-      assert.equal(failed.canRecover, true, failed.message);
+      const failed = await w.call("transfer", transfer("apply", { ticket: p.ticket, appForm: { form: "move", ticket: p.ticket } }), c) as { canRecover?: boolean; recoveryTicket?: string; message?: string };
+      assert.equal(failed.canRecover, true, failed.message); assert.ok(failed.recoveryTicket);
       w.ops.splice(0);
-      const r = await w.call("transfer", transfer("recover", marker ? { appForm: { form: "recover" } } : {}), c);
+      const appForm = { none: undefined, "no-ticket": { form: "recover" }, "other-ticket": { form: "recover", ticket: p.ticket }, "its-recovery": { form: "recover", ticket: failed.recoveryTicket } }[marker];
+      const r = await w.call("transfer", transfer("recover", appForm ? { appForm } : {}), c);
       return { ...r, ok: !r.message?.includes("person's action") };
     },
-    mutates: marker ? ["transfer:apply"] : [], ok: marker,
+    mutates: marker === "its-recovery" ? ["transfer:apply"] : [], ok: marker === "its-recovery",
   })),
 ];
 
