@@ -236,7 +236,7 @@ Disk warnings have their own visible banner status, separate from completion, wi
 
 Checked 2026-11-30 against this plugin's source and the installed BB CLI.
 
-- **Every plugin RPC method can be called from a shell.** The plugin registers its methods under the id `keepgoing`: `setup`, `newThread`, `attachment`, `transfer`, `control`, `startChecks`, `forThread`, `lineage`, `predecessor`. `bb plugin rpc list` and `bb plugin rpc inspect keepgoing` show none of them ("No discoverable RPC methods"). Even so, `bb plugin rpc call keepgoing <method> --input-file FILE` reaches each one from any shell that can run `bb`, including an agent's command in a BB thread. Checked with the read-only `forThread` and a fictional thread ID.
+- **Every plugin RPC method can be called from a shell.** The plugin registers its methods under the id `keepgoing`: `setup`, `newThread`, `attachment`, `transfer`, `control`, `startChecks`, `forThread`, `lineage`, `predecessor`. BB's RPC listing shows none of them as discoverable. Even so, BB's command-line RPC call reaches each one from any shell that can run `bb`, including an agent's command in a BB thread. Checked with the read-only `forThread` and a fictional thread ID.
 - **The plugin cannot tell who called.** Its SDK passes a handler the input and no caller identity. A click in the panel's form, an agent's `bb plugin rpc call` and `bb looptender` arrive the same way. For that reason the plugin never resumes a loop.
 - **`setup` takes every action it offers the form:** `inspect`, `preview`, `create` and `start`, with every option the form has.
 - **As whom the CLI runs.** It runs on the host, in the BB plugin host's process, as the person's own operating-system account, with that process's environment.

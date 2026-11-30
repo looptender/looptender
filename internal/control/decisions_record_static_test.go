@@ -76,7 +76,7 @@ var decisionsScopedRefs = map[string]map[string]bool{
 	"":                    {"path/filepath.EvalSymlinks": true},
 	// Setup creates the record empty: write-only, exclusive, closed at once.
 	"createDecisionsRecordEmpty": {
-		"os.OpenFile": true, "os.O_WRONLY": true, "os.O_CREATE": true, "os.O_EXCL": true,
+		"os.OpenFile": true, "os.SameFile": true, "os.O_WRONLY": true, "os.O_CREATE": true, "os.O_EXCL": true,
 		"golang.org/x/sys/unix.Open": true, "golang.org/x/sys/unix.Openat": true, "golang.org/x/sys/unix.Close": true,
 		"golang.org/x/sys/unix.O_RDONLY": true, "golang.org/x/sys/unix.O_WRONLY": true, "golang.org/x/sys/unix.O_DIRECTORY": true, "golang.org/x/sys/unix.O_NOFOLLOW": true,
 		"golang.org/x/sys/unix.O_CLOEXEC": true, "golang.org/x/sys/unix.O_CREAT": true, "golang.org/x/sys/unix.O_EXCL": true, "strings.Split": true,

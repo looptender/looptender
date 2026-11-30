@@ -55,7 +55,7 @@ The preview, including `--dry-run` and `--json` (`decisionsRecord`: `path`, `sou
 
 - `--create-decisions-record` creates the file only after the setup is written, empty, with mode 0600 and an exclusive create, so it never replaces anything.
 - On Linux and macOS the create follows no symbolic link in any component. Each folder is opened from `/` with `O_NOFOLLOW`, relative to the one before, and the file is created exclusively relative to the last. A folder swapped for a link after the checks makes the create fail, and nothing appears behind the link.
-- On Windows the folder is checked again after the create. If it now resolves elsewhere, the empty file is removed; a swap and swap-back between the two checks is not detected.
+- On Windows the folder is checked again after the create. If it now resolves elsewhere, the empty file is removed, but only after `lstat` at the path shows it is the same file the create made. A swap and swap-back between the two checks is not detected.
 - It is refused when something is already at the path, when the folder does not exist or is reached through a symbolic link, or when the path is inside a Git worktree, a loop's state or configuration directory, or looptender's own directories.
 - After it is created, looptender never writes the file again.
 
