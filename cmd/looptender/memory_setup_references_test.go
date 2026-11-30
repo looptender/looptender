@@ -646,7 +646,16 @@ func TestMemoryInventorySetupReferencesPartialAndAbsent(t *testing.T) {
 }
 
 func TestMemoryInventorySetupReferencesMetadataOverflow(t *testing.T) {
-	base := t.TempDir()
+	// Acquisition is trapped: use an uncreated fictional path of fixed byte
+	// length so repeated host fields cannot vary with the runner's TMPDIR.
+	root := "/fictional"
+	if runtime.GOOS == "windows" {
+		root = `C:ictional`
+	}
+	base := filepath.Join(root, strings.Repeat("p", 64-len(root)-1))
+	if len(base) != 64 || !inventoryPath(base) {
+		t.Fatal("overflow fixture must use a valid fixed 64-byte native absolute path")
+	}
 	for _, combined := range []bool{false, true} {
 		selection := memorySetupReferenceSelection{ConfigHome: base, Home: base, Platform: "linux", UID: 17, HostKnown: true}
 		roots, services := 6000, 0
