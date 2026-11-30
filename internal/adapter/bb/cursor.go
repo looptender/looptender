@@ -71,9 +71,10 @@ type Cursor struct {
 	// requested input (client/...), and
 	// ScannedAt the local time of the last complete scan. See eventTime.
 	LastEventAt time.Time `json:"lastEventAt,omitempty"`
-	// TurnEndedAt is the bounded time of the latest turn/completed event,
-	// whatever its status; zero once a later turn has started, and for a
-	// summary made before this field. Diagnostic only.
+	// TurnEndedAt is BB's own createdAt of the latest turn/completed event,
+	// whatever its status. Zero when that event carried no usable time or
+	// one after the scan that read it, once a later turn has started, and
+	// for a summary made before this field. Diagnostic only.
 	TurnEndedAt time.Time `json:"turnEndedAt,omitempty"`
 	ScannedAt   time.Time `json:"scannedAt,omitempty"`
 	// AnsweringRequest is set by requested input and cleared by the next
@@ -294,7 +295,14 @@ func (c *Cursor) apply(e event, seenAt time.Time) {
 		}
 	case e.Type == "item/agentMessage/delta" || e.Type == "item/started" || e.Type == "turn/completed":
 		if e.Type == "turn/completed" {
-			c.TurnEndedAt = when // the event's time only; its data is read below as before
+			// The event's own time, or none. Unlike the times above it is
+			// not bounded by the scans: a missing or implausible time, or
+			// one after this scan, would otherwise become the scan time and
+			// read as a turn that ended just now.
+			c.TurnEndedAt = time.Time{}
+			if at := e.time(); !at.IsZero() && !at.After(seenAt) {
+				c.TurnEndedAt = at
+			}
 		}
 		// Consume event metadata only. A new item the model produced is the
 		// model answering again: a provider that recovers straight into a

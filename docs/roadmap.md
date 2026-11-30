@@ -64,7 +64,7 @@ savings.
   selecting a proactive policy. Unreleased, fixture-tested only: `status` counts
   idle wakes that came inside or past an assumed prompt-cache lifetime, from turn
   times, or from per-turn token counts where an agent reports them (BB loops
-  report none), and says when `idle_spacing.max` is not under that lifetime
+  report none), and says when `idle_spacing.max` is longer than that lifetime
   ([configuration](configuration.md#idle-wakes-and-the-prompt-cache)). It moves
   no wake and selects no policy; live readings and any default remain open. No fixed-time cadence or assumed quota savings;
   provider automatic thresholds stay unknown unless supported metadata/config

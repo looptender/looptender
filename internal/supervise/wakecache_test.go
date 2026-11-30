@@ -212,3 +212,21 @@ func TestWakeCacheRelabelsFromTheWakesOwnTurn(t *testing.T) {
 		}
 	})
 }
+
+// recordWakeCache counts nothing in a dry run. No check reaches it in one
+// today (a dry run never sends), so it is called directly.
+func TestWakeCacheRecordsNothingInADryRunDirectly(t *testing.T) {
+	w := newWorld(t, true, false)
+	p := w.primary(decide.Observation{State: decide.Idle})
+	p.turnEnded = t0.Add(-time.Minute)
+	tk := &tick{loop: w.cfg.Loop, cfg: w.cfg, now: t0, res: &Result{}, opts: Options{DryRun: true}}
+	tk.recordWakeCache(p)
+	if f := readWakeCache(t, w); f != nil {
+		t.Fatalf("a dry run recorded %+v", f)
+	}
+	tk.opts.DryRun = false
+	tk.recordWakeCache(p)
+	if f := readWakeCache(t, w); f == nil || f.Days[0].Warm != 1 {
+		t.Fatalf("not recorded outside a dry run: %+v", f)
+	}
+}

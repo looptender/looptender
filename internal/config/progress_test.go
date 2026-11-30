@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestNoProgressConfig(t *testing.T) {
@@ -96,5 +97,39 @@ func TestIdleSpacingHoldAfterConfig(t *testing.T) {
 	_, err = Parse([]byte(valid + "  progress: {idle_spacing: {hold_after: 3}}\n"))
 	if err == nil || !strings.Contains(err.Error(), "loop.progress.idle_spacing.hold_after needs loop.progress.repositories") {
 		t.Fatalf("refusal does not name the key and what it needs: %v", err)
+	}
+}
+
+func TestPromptCacheLifetimeConfig(t *testing.T) {
+	c, err := Parse([]byte(valid))
+	if err != nil || c.Loop.Progress.CacheLifetime() != time.Hour || c.Loop.Progress.PromptCacheLifetime.Duration != 0 {
+		t.Fatalf("default: %v %v", c.Loop.Progress.CacheLifetime(), err)
+	}
+	for _, tc := range []struct {
+		value string
+		ok    bool
+		want  time.Duration
+	}{
+		{"1m", true, time.Minute},
+		{"5m", true, 5 * time.Minute},
+		{"1h", true, time.Hour},
+		{"24h", true, 24 * time.Hour},
+		{"30s", false, 0},
+		{"59s", false, 0},
+		{"24h1s", false, 0},
+		{"25h", false, 0},
+		{"-1h", false, 0},
+		{"soon", false, 0},
+	} {
+		c, err := Parse([]byte(valid + "  progress: {prompt_cache_lifetime: " + tc.value + "}\n"))
+		if (err == nil) != tc.ok {
+			t.Fatalf("%s: %v", tc.value, err)
+		}
+		if err == nil && c.Loop.Progress.CacheLifetime() != tc.want {
+			t.Fatalf("%s: %v", tc.value, c.Loop.Progress.CacheLifetime())
+		}
+	}
+	if _, err := Parse([]byte(valid + "  progress: {prompt_cache_lifetime: 25h}\n")); err == nil || !strings.Contains(err.Error(), "loop.progress.prompt_cache_lifetime must be between 1m and 24h") {
+		t.Fatalf("refusal does not name the key and its bounds: %v", err)
 	}
 }

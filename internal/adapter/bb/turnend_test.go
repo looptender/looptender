@@ -40,16 +40,34 @@ func TestCursorKeepsTheLatestTurnEnd(t *testing.T) {
 	if !c.TurnEndedAt.Equal(seen.Add(-10 * time.Second)) {
 		t.Fatalf("a failed turn's end: %v", c.TurnEndedAt)
 	}
-	// A time ahead of the scan, or none, is the scan time: never later.
-	var d Cursor
-	d.apply(ev(1, "turn/completed", seen.Add(time.Hour), `{}`), seen)
-	if !d.TurnEndedAt.Equal(seen) {
-		t.Fatalf("a source clock ahead: %v", d.TurnEndedAt)
+	// A turn end is the event's own time or nothing: an event with no time,
+	// a time that cannot be read, an implausible one or one after the scan
+	// that read it records no turn end, never the scan time.
+	for name, e := range map[string]event{
+		"no createdAt":                {Seq: 1, Type: "turn/completed"},
+		"a createdAt of another type": {Seq: 1, Type: "turn/completed", CreatedAt: json.RawMessage(`"2026-11-16T12:00:00Z"`)},
+		"an implausible createdAt":    {Seq: 1, Type: "turn/completed", CreatedAt: json.RawMessage(`12`)},
+		"a createdAt after the scan":  ev(1, "turn/completed", seen.Add(time.Hour), `{}`),
+		"a createdAt years ahead":     ev(1, "turn/completed", seen.AddDate(4, 0, 0), `{}`),
+	} {
+		d := Cursor{TurnEndedAt: ended} // an earlier turn's end must not survive either
+		d.apply(e, seen)
+		if !d.TurnEndedAt.IsZero() {
+			t.Fatalf("%s: recorded %v", name, d.TurnEndedAt)
+		}
 	}
+	// It is not raised to the previous scan: a turn that ended before it
+	// keeps its own, earlier time.
+	d := Cursor{ScannedAt: seen.Add(-5 * time.Minute)}
+	d.apply(ev(1, "turn/completed", seen.Add(-3*time.Hour), `{}`), seen)
+	if !d.TurnEndedAt.Equal(seen.Add(-3 * time.Hour)) {
+		t.Fatalf("raised to the previous scan: %v", d.TurnEndedAt)
+	}
+	// At the scan time exactly is kept.
 	d = Cursor{}
-	d.apply(event{Seq: 1, Type: "turn/completed"}, seen)
+	d.apply(ev(1, "turn/completed", seen, `{}`), seen)
 	if !d.TurnEndedAt.Equal(seen) {
-		t.Fatalf("no event time: %v", d.TurnEndedAt)
+		t.Fatalf("at the scan: %v", d.TurnEndedAt)
 	}
 }
 

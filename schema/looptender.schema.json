@@ -205,7 +205,7 @@
             },
             "prompt_cache_lifetime": {
               "$ref": "#/$defs/duration",
-              "description": "how long the provider is taken to keep the conversation's prompt cache after a turn, for the warm or cold label status gives each idle wake; changes no wake; default 1h (an assumption, not a provider guarantee), 1m to 24h"
+              "description": "how long the provider is taken to keep the conversation's prompt cache after a turn, for the warm or cold label status gives each idle wake (an estimate that leans warm near the lifetime); changes no wake; default 1h (an assumption, not a provider guarantee), 1m to 24h"
             },
             "idle_spacing": {
               "type": "object",

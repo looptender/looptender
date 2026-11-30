@@ -32,8 +32,15 @@ type wakeCacheStatus struct {
 	Unknown        *int                 `json:"unknown,omitempty"`
 	FromTokens     *int                 `json:"fromTokens,omitempty"`
 	Days           []state.WakeCacheDay `json:"days,omitempty"`
+	// TimesLeanWarm is set when any label was made from turn times: such a
+	// label is an estimate that leans warm near the lifetime, because the
+	// cache's clock starts at the turn's last request, before the turn ends.
+	TimesLeanWarm bool `json:"timesLeanWarm"`
 	// SpacingPastLifetime is set when loop.progress.idle_spacing is on and
-	// its max is at least the lifetime: its longest waits then wake past it.
+	// its max is longer than the lifetime: its longest waits can then come
+	// past it. A wait runs from a wake's send and the lifetime from that
+	// wake's turn's end, so whether a given wait does depends on how long
+	// the turn ran.
 	SpacingPastLifetime bool   `json:"spacingPastLifetime"`
 	SpacingMax          string `json:"spacingMax,omitempty"`
 }
@@ -70,7 +77,8 @@ func describeWakeCache(f *state.WakeCache, err error, p config.Progress) *wakeCa
 			out.LifetimeSource = "the lifetime in force when these wakes were counted; the next idle wake starts a new record"
 		}
 	}
-	if _, max := p.IdleSpacingWaits(); max > 0 && max >= lifetime {
+	out.TimesLeanWarm = warm+cold > tokens
+	if _, max := p.IdleSpacingWaits(); max > 0 && max > lifetime {
 		out.SpacingPastLifetime, out.SpacingMax = true, max.String()
 	}
 	return out
@@ -83,19 +91,22 @@ func printWakeCache(w io.Writer, s *wakeCacheStatus) {
 		fmt.Fprintf(w, "idle wakes and the prompt cache: unavailable; the record (%s) cannot be read or is not this build's; remove it and counting starts again\n", state.WakeCacheName)
 	default:
 		total := *s.Warm + *s.Cold + *s.Unknown
-		how := "labelled from turn times, an estimate"
+		// What the warm and cold labels were made from; said beside them,
+		// not beside the unknown count, which has no source.
+		how := ""
 		switch labelled := *s.Warm + *s.Cold; {
 		case labelled == 0:
-			how = "no turn end time or token count was on record for them"
 		case *s.FromTokens == labelled:
-			how = "labelled from token counts"
+			how = "; warm and cold labelled from their turns' token counts"
 		case *s.FromTokens > 0:
-			how = fmt.Sprintf("%d labelled from token counts, the rest from turn times, an estimate", *s.FromTokens)
+			how = fmt.Sprintf("; warm and cold labelled from turn times against a lifetime of %s, an estimate that leans warm near the lifetime, except %d labelled from their turns' token counts", s.Lifetime, *s.FromTokens)
+		default:
+			how = fmt.Sprintf("; warm and cold labelled from turn times against a lifetime of %s, an estimate that leans warm near the lifetime", s.Lifetime)
 		}
-		fmt.Fprintf(w, "idle wakes and the prompt cache: of %d idle wake(s) counted on UTC days since %s, %d warm (inside %s of the previous turn's end), %d cold (past it), %d unknown (%s; lifetime: %s); none was withheld or moved",
-			total, s.Since, *s.Warm, s.Lifetime, *s.Cold, *s.Unknown, how, s.LifetimeSource)
+		fmt.Fprintf(w, "idle wakes and the prompt cache: of %d idle wake(s) counted on UTC days since %s, %d warm, %d cold%s; %d unknown (nothing on record to label them from); lifetime %s (%s); none was withheld or moved",
+			total, s.Since, *s.Warm, *s.Cold, how, *s.Unknown, s.Lifetime, s.LifetimeSource)
 		if s.SpacingPastLifetime {
-			fmt.Fprintf(w, "; idle_spacing.max %s is not under that lifetime, so its longest waits wake cold", s.SpacingMax)
+			fmt.Fprintf(w, "; idle_spacing.max %s is longer than that lifetime, so its longest waits can come past it and wake cold, depending on how long the turn before ran", s.SpacingMax)
 		}
 		fmt.Fprintln(w)
 	}

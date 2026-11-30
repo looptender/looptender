@@ -260,10 +260,11 @@ func (a *Adapter) retryExpired(state decide.State, sig signals) bool {
 // so one check uses one clock for its observation and its decision.
 func (a *Adapter) CheckAt(t time.Time) { a.now = func() time.Time { return t } }
 
-// LastTurnEndedAt implements adapter.TurnEndReader: the bounded time of the
+// LastTurnEndedAt implements adapter.TurnEndReader: the time BB gave the
 // supervised thread's latest turn/completed event, as the last Observe read
 // it. Not known when that Observe did not scan the log, when no turn has
-// completed since the log summary began, or when a turn has started since.
+// completed since the log summary began, when the event carried no usable
+// time or one after the scan, or when a turn has started since.
 func (a *Adapter) LastTurnEndedAt() (time.Time, bool) {
 	return a.turnEndedAt, !a.turnEndedAt.IsZero()
 }
