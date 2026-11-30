@@ -219,6 +219,9 @@ type sessionRefusal struct {
 	OtherLoop string `json:"otherLoop"`
 	Held      string `json:"held,omitempty"`
 	Archived  bool   `json:"archived,omitempty"`
+	// SuccessionHold is set with code predecessor_held: why the loop this
+	// setup continues needs a person first (control.SuccessionHold).
+	SuccessionHold string `json:"successionHold,omitempty"`
 }
 
 const refusalSecondLoop = "second_loop_on_session"

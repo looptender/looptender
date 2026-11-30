@@ -146,7 +146,11 @@ func inheritedAutomaticName(n loopNaming, labels []string) string {
 // declareSuccession records on succ that it continues pred. The caller must
 // own pred or be a person outside BB. succ takes pred's display name unless a
 // person has set one for it.
-func declareSuccession(pred, succ *config.Config, source string, now time.Time) (control.Succession, error) {
+//
+// A predecessor held for a refused, restricted or policy-blocked turn, or at
+// a loop-wide limit, is refused unless accept is set by a person
+// (checkSuccessionGuard); the override is recorded on the successor.
+func declareSuccession(pred, succ *config.Config, source string, now time.Time, accept bool) (control.Succession, error) {
 	if samePath(pred.Loop.StateDir, succ.Loop.StateDir) {
 		return control.Succession{}, errors.New("a loop cannot succeed itself")
 	}
@@ -174,11 +178,15 @@ func declareSuccession(pred, succ *config.Config, source string, now time.Time) 
 	if a, _ := control.LoadArchive(pred.Loop.StateDir); a != nil && a.ContinuedIn != nil && !samePath(a.ContinuedIn.StateDir, succ.Loop.StateDir) {
 		return control.Succession{}, fmt.Errorf("loop %s is already continued in loop %s", pred.Loop.Name, a.ContinuedIn.Loop)
 	}
+	override, _, err := checkSuccessionGuard(pred, succ, accept, now)
+	if err != nil {
+		return control.Succession{}, err
+	}
 	by := "person"
 	if caller != "" {
 		by = caller
 	}
-	s := control.Succession{From: control.LoopRef{Loop: pred.Loop.Name, Config: pred.Path(), StateDir: pred.Loop.StateDir, Thread: bbThreadOf(pred),
+	s := control.Succession{Override: override, From: control.LoopRef{Loop: pred.Loop.Name, Config: pred.Path(), StateDir: pred.Loop.StateDir, Thread: bbThreadOf(pred),
 		RegistryID: registryIDOf(pred.Loop.StateDir), At: now.UTC()}, Source: source, By: by, DeclaredAt: now.UTC(),
 		FromHeld: !ctl.Supervising(), FromControlAt: ctl.UpdatedAt}
 	if o := ctl.Ownership; o != nil {
@@ -190,6 +198,9 @@ func declareSuccession(pred, succ *config.Config, source string, now time.Time) 
 	}
 	if err := control.SaveSuccession(succ.Loop.StateDir, s); err != nil {
 		return s, err
+	}
+	if override != nil {
+		_ = state.Append(succ.Loop.StateDir, state.Event{Loop: succ.Loop.Name, Event: "control", Action: "succession_override", Reason: override.Hold, Extra: map[string]any{"from": pred.Loop.Name, "by": override.By}})
 	}
 	// Written now, before any check, so the successor's first title read
 	// cannot name it first; a name a person set stays.
@@ -307,13 +318,13 @@ func listLineageOf(steps []lineageStep, from *continuedFromView) *listLineage {
 
 // succeededByCmd records, for archive -c OLD --succeeded-by NEW, that NEW
 // continues OLD; OLD is archived after NEW's first completed check.
-func succeededByCmd(e env, pred *config.Config, newPath string, now time.Time, asJSON bool) int {
+func succeededByCmd(e env, pred *config.Config, newPath string, now time.Time, asJSON, accept bool) int {
 	succ, err := config.Load(newPath)
 	if err != nil {
 		e.errf("archive --succeeded-by: the successor's configuration could not be loaded: %v; nothing written", err)
 		return exitUsage
 	}
-	s, err := declareSuccession(pred, succ, "declared", now)
+	s, err := declareSuccession(pred, succ, "declared", now, accept)
 	if err != nil {
 		e.errf("archive --succeeded-by refused: %v; nothing written", err)
 		return exitFailed
@@ -345,7 +356,7 @@ func supersedeSuccession(e env, pred *config.Config, successorThread string, now
 	}
 	switch len(found) {
 	case 1:
-		if _, err := declareSuccession(pred, found[0], "supersede", now); err != nil {
+		if _, err := declareSuccession(pred, found[0], "supersede", now, false); err != nil {
 			e.errf("supersede: the successor loop %s was not recorded as continuing this one: %v", found[0].Loop.Name, err)
 			return
 		}
