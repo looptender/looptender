@@ -251,6 +251,7 @@ func TestMemoryPackageOutputWaitsForCleanup(t *testing.T) {
 	}
 }
 func TestMemoryPackageSetupAvailabilityPreservesRows(t *testing.T) {
+	isolateMemorySetupHome(t)
 	memorySupported(t)
 	// A valid path to an unexecuted stand-in is only interpreter_unverified.
 	parent := t.TempDir()
@@ -270,6 +271,16 @@ func TestMemoryPackageSetupAvailabilityPreservesRows(t *testing.T) {
 		if len(rows) != 1 || rows[0].Ref != inventoryRef("explicit_config", "explicit:0:"+memoryDigest(config)) || rows[0].SourceRef != inventoryRef("explicit_config") || rows[0].Status != "unavailable" || rows[0].Private != nil {
 			t.Fatal("opaque occurrence lost", out)
 		}
+		refs := r.ReferenceInventory
+		if refs == nil || refs.Status != "observed" || refs.Producer == nil || len(refs.Selection) != 2 || len(refs.Producer.Observations) != 2 || refs.ConfigCoverageComplete || r.Inventory.ConfigCoverageComplete {
+			t.Fatal("resource availability erased composite", out)
+		}
+		for i, role := range []string{"current_setup_root", "legacy_setup_root"} {
+			if refs.Selection[i].Role != role {
+				t.Fatal("default role lost", out)
+			}
+		}
+
 	}
 	code, out := memoryTestCall("setup", "--all", "--preview", "--json", "--directory", directory, "--config", config)
 	checkRows(out)

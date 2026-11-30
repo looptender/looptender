@@ -231,6 +231,28 @@ class PackagedMemory(unittest.TestCase):
             'sourceRef': opaque('explicit_config'), 'status': 'unavailable',
             'reasons': ['alias_equivalence_unassessed', 'configuration_unavailable'],
         }])
+        references = v['referenceInventory']
+        self.assertEqual(references['status'], 'observed')
+        expected = []
+        # os.UserConfigDir ignores XDG_CONFIG_HOME on native macOS.
+        config_home = (Path(self.env['HOME']) / 'Library' / 'Application Support'
+                       if sys.platform == 'darwin' else Path(self.env['XDG_CONFIG_HOME']))
+        for i, (name, role) in enumerate((('looptender', 'current_setup_root'),
+                                         ('keepgoing', 'legacy_setup_root'))):
+            ref = opaque('memory_references_v1', 'root', str(i), 'default:' + name,
+                         str(config_home / name / 'loops'))
+            expected.append({'ref': ref, 'role': role, 'required': False})
+        self.assertEqual(references['selection'], expected)
+        self.assertEqual({o['ref'] for o in references['producer']['observations']},
+                         {s['ref'] for s in expected})
+        for observation in references['producer']['observations']:
+            self.assertEqual(observation['status'], 'absent_optional')
+            self.assertEqual(observation['entries'], 0)
+        self.assertFalse(references['enumerationComplete'])
+        self.assertFalse(references['configCoverageComplete'])
+        self.assertFalse(references['collectorSelectedSourcesOnly']['enumerationComplete'])
+        self.assertTrue(references['producer']['enumerationComplete'])
+        self.assertNotIn('private', references)
         self.assertFalse(inventory['enumerationComplete'])
         self.assertFalse(inventory['configCoverageComplete'])
         self.assertEqual(inventory['globalCoverage'], 'unavailable')

@@ -129,6 +129,8 @@ def needs_macos_race(files):
                  'cmd/looptender/init_memory_create.go', 'cmd/looptender/init_memory_create_test.go',
                  'cmd/looptender/memory.go', 'cmd/looptender/memory_test.go',
                  'cmd/looptender/memory_config.go', 'cmd/looptender/memory_config_test.go',
+                 'cmd/looptender/memory_setup_inventory.go', 'cmd/looptender/memory_setup_inventory_test.go',
+                 'cmd/looptender/memory_setup_references.go', 'cmd/looptender/memory_setup_references_test.go',
                  'cmd/looptender/memory_references.go', 'cmd/looptender/memory_references_test.go',
                  'cmd/looptender/memory_references_directory.go', 'cmd/looptender/memory_references_directory_test.go',
                  'cmd/looptender/memory_references_service.go', 'cmd/looptender/memory_references_service_test.go'):

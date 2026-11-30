@@ -8,25 +8,32 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"runtime"
 	"time"
 
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/userdir"
 )
 
 type memorySetupDeps struct {
-	locations    func(string) ([]string, error)
-	directory    func(string) (string, error)
-	capture      func(context.Context, memoryInventoryRequest) (memoryInventoryReport, error)
-	availability func(string) string
-	platform     string
-	upgrade      *memoryUpgradeDeps
+	locations         func(string, string, error) ([]string, error)
+	configHome        func() (string, error)
+	home              func() (string, error)
+	uid               func() (uint32, bool)
+	directory         func(string) (string, error)
+	captureReferences func(context.Context, memoryReferenceRequest) (memoryReferenceInventoryResult, error)
+	availability      func(string) string
+	platform          string
+	upgrade           *memoryUpgradeDeps
 }
 
 func memorySetupDependencies() memorySetupDeps {
-	return memorySetupDeps{locations: memoryLocations, directory: registryDirectory, capture: captureMemoryInventory, availability: memoryAvailability, platform: runtime.GOOS}
+	return memorySetupDeps{locations: memoryLocationsAt, configHome: userdir.ConfigHome, home: os.UserHomeDir, uid: memoryCurrentUID, directory: registryDirectory, captureReferences: func(ctx context.Context, req memoryReferenceRequest) (memoryReferenceInventoryResult, error) {
+		return captureMemoryReferenceInventory(ctx, req, memoryReferenceAccess())
+	}, availability: memoryAvailability, platform: runtime.GOOS}
 }
 
 func memorySetupCommand(e env, args []string, deps memorySetupDeps) int {
@@ -42,6 +49,9 @@ func memorySetupCommand(e env, args []string, deps memorySetupDeps) int {
 	directory := fs.String("directory", "", "select one private registry directory")
 	standard := fs.String("standard-routes", "", "explicit standard routes assessment input")
 	var configs memoryConfigs
+	var roots, services memorySetupPaths
+	fs.Var(&roots, "setup-root", "additional required absolute setup parent; immediate children only")
+	fs.Var(&services, "saved-service-state-dir", "required absolute saved-service state directory; declaration only")
 	fs.Var(&configs, "config", "additional absolute config reference; repeatable")
 	upgrade, upgradeUsed := memoryUpgradeFlags(fs)
 	parseErr := fs.Parse(args)
@@ -60,7 +70,22 @@ func memorySetupCommand(e env, args []string, deps memorySetupDeps) int {
 	if !memoryPlatformSupported(deps.platform) {
 		return memorySetupFailure(e, *budget, "unsupported_platform")
 	}
-	dirs, selectionErr := deps.locations(*directory)
+	home, homeErr := deps.configHome()
+	if homeErr != nil {
+		home = ""
+	}
+	selected := memorySetupReferenceSelection{ConfigHome: home, Roots: roots, Services: services}
+	dirs, selectionErr := deps.locations(*directory, home, homeErr)
+	if len(services) != 0 {
+		var err error
+		selected.Home, err = deps.home()
+		uid, known := deps.uid()
+		selected.UID, selected.HostKnown = int(uid), known && err == nil && inventoryPath(selected.Home)
+		if !selected.HostKnown {
+			selectionErr = errMemoryReferences
+		}
+	}
+	selected.Platform = deps.platform
 	selection := "explicit"
 	if *directory == "" {
 		if value, _ := envvar.RegistryDir.Lookup(); value == "" && selectionErr == nil {
@@ -69,14 +94,19 @@ func memorySetupCommand(e env, args []string, deps memorySetupDeps) int {
 	}
 	if hasUpgrade {
 		upgrade.SourceRoot = *source
-		return memorySetupInventory(e, *source, dirs, selectionErr, configs, *standard, *private, *budget, selection, deps, upgrade)
+		return memorySetupInventory(e, *source, dirs, selectionErr, configs, *standard, *private, *budget, selection, deps, selected, upgrade)
 	}
-	return memorySetupInventory(e, *source, dirs, selectionErr, configs, *standard, *private, *budget, selection, deps)
+	return memorySetupInventory(e, *source, dirs, selectionErr, configs, *standard, *private, *budget, selection, deps, selected)
 }
 
 // Retained internal selection seam; all acquisition goes through the same v2 adapter.
 func memorySetupSelected(e env, source string, dirs []string, selectionErr error, configs []string, private bool, budget int, selection string) int {
-	return memorySetupInventory(e, source, dirs, selectionErr, configs, "", private, budget, selection, memorySetupDependencies())
+	deps := memorySetupDependencies()
+	home, err := deps.configHome()
+	if err != nil {
+		home = ""
+	}
+	return memorySetupInventory(e, source, dirs, selectionErr, configs, "", private, budget, selection, deps, memorySetupReferenceSelection{ConfigHome: home, Platform: deps.platform})
 }
 
 func memorySetupRequest(dirs, configs []string, standard, selection string) memoryInventoryRequest {
@@ -90,11 +120,15 @@ func memorySetupRequest(dirs, configs []string, standard, selection string) memo
 	return req
 }
 
-func memorySetupInventory(e env, source string, dirs []string, selectionErr error, configs []string, standard string, private bool, budget int, selection string, deps memorySetupDeps, upgrades ...*memoryUpgradeRequest) int {
+func memorySetupInventory(e env, source string, dirs []string, selectionErr error, configs []string, standard string, private bool, budget int, selection string, deps memorySetupDeps, selected memorySetupReferenceSelection, upgrades ...*memoryUpgradeRequest) int {
 	req := memorySetupRequest(dirs, configs, standard, selection)
 	// Metadata validation precedes directory policy reads and all acquisition.
 	if validateInventoryRequest(&req) != nil {
 		selectionErr = errMemoryInventory
+	}
+	refReq := selected.request(req)
+	if _, _, err := referenceRequest(refReq); err != nil {
+		selectionErr = errMemoryReferences
 	}
 	if selectionErr == nil {
 		for _, s := range req.Registries {
@@ -106,7 +140,9 @@ func memorySetupInventory(e env, source string, dirs []string, selectionErr erro
 	}
 	if selectionErr != nil {
 		report := memorySetupUnobserved(req)
-		return memorySetupWrite(e, memorySetupEnvelope(&report, req, private, "not_assessed", "selection_unavailable"), budget)
+		envelope := memorySetupEnvelope(&report, req, private, "not_assessed", "selection_unavailable")
+		envelope.ReferenceInventory = memorySetupReferencesUnobserved(selected, req, private)
+		return memorySetupWrite(e, envelope, budget)
 	}
 	ctx := e.ctx
 	if ctx == nil {
@@ -114,17 +150,23 @@ func memorySetupInventory(e env, source string, dirs []string, selectionErr erro
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	report, err := deps.capture(ctx, req)
+	composite, err := deps.captureReferences(ctx, refReq)
 	if err != nil {
 		return memorySetupFailure(e, budget, "inventory_unavailable")
 	}
-	envelope := memorySetupEnvelope(&report, req, private, deps.availability(source), "")
+	envelope := memorySetupReferenceEnvelope(composite, req, private, deps.availability(source))
 	if len(upgrades) == 1 {
 		d := memoryUpgradeDependencies()
 		if deps.upgrade != nil {
 			d = *deps.upgrade
 		}
-		out, ok := memoryUpgradeRun(ctx, *upgrades[0], req, report, envelope, private, budget, d)
+		selectionDigest, err := memorySetupReferenceDigest(refReq)
+		if err != nil {
+			return memorySetupFailure(e, budget, "selection_unavailable")
+		}
+		upgrade := *upgrades[0]
+		upgrade.ReferenceSelection = selectionDigest
+		out, ok := memoryUpgradeRun(ctx, upgrade, req, composite.Collector, envelope, private, budget, d)
 		return memoryUpgradeWrite(e, out, budget, ok)
 	}
 	return memorySetupWrite(e, envelope, budget)
@@ -200,6 +242,7 @@ type memorySetupReport struct {
 	Inventory                 *memorySetupInventoryView `json:"inventory"`
 	StandardRoutesSelector    *memorySetupSelector      `json:"standardRoutesSelector,omitempty"`
 	Reason                    string                    `json:"reason,omitempty"`
+	ReferenceInventory        *memorySetupReferenceView `json:"referenceInventory"`
 	Upgrade                   *memoryUpgradeView        `json:"upgrade,omitempty"`
 }
 

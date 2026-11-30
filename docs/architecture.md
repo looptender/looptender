@@ -587,9 +587,15 @@ coverage validation and optional offline projection stay in their existing Pytho
 modules; no second ledger or gate schema is introduced. The brief is derived
 display output, never canonical input or authority. No BB installation is required.
 
-Setup v2 performs one strict config-only inventory capture without Python or
-staging. It preserves selected registry/explicit occurrence order and the
-collector's status, reason, repeat/group and coverage fields. Applicable fallback
+Setup v2 performs one canonical reference/strict-config composite capture without
+Python or staging. The command pins configuration home once, includes normal
+current/legacy setup roots, and passes ordered additional root/saved-service
+selectors to the existing producer. It preserves original explicit indices and
+all collector rows, statuses, reasons and repeat/group fields. A detached display
+uses combined source/configuration coverage and acquisition totals, retaining
+collector-only summaries separately. Default roles map to opaque source refs;
+private output retains the complete allowed producer provenance. Generated
+references never expand upgrade eligibility or become launch profiles. Applicable fallback
 sources and explicitly selected standard routes use the existing captured loader;
 no ambient standard-route discovery, prompt, WORK or runtime reads are added.
 Private acquired descriptors and same-buffer registry admission apply to setup
@@ -614,6 +620,12 @@ runtime lock is introduced. Scope input selects finite direct profiles, not a
 compatibility certificate: selected file equality relies on the stated trusted
 controlled-launch premise and is not loaded-image proof. Known resident/service/
 scheduled/client profiles refuse; no daemoninfo or adoption behavior changes.
+An optional domain-separated selection digest binds validated configuration-home,
+default policy and ordered root/service/host inputs into the upgrade expectation;
+callers without it retain legacy fingerprint encoding. Selection binding is not
+root/service observation revalidation through rename. Existing cooperative target
+and direct-scope checks remain unchanged. Complete reference/private output joins
+the prepublication size guard before any config staging.
 Daemon/service consumption, hooks, schedules and all-loop installation remain
 unwired. Source acceptance does not establish installed or natural-run coverage
 across all configured loops.
