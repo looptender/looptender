@@ -4,7 +4,7 @@ Looptender's direction is an operations layer for agent work and automations.
 Supervision is the current delivered foundation; unified automation management
 and scheduling are planned capabilities within that broader direction.
 
-For current installation and command names, see the [README](../README.md#install). Release **v0.3.0** and BB plugin **v0.4.0** source are published from the same tag ([notes](releases/v0.3.0.md)), with [published package evidence](release-verification.md#v030-release-and-package-evidence). Tagged plugin installation, live walkthroughs and other unverified acceptance gates remain open. Unreleased source work is tracked separately below. Earlier milestone and verification records retain their original package labels. Documentation and packaging changes do not close live acceptance gaps.
+For current installation and command names, see the [README](../README.md#install). Release **v0.4.0** and BB plugin **v0.5.0** are published from the same tag ([notes](releases/v0.4.0.md)); the [release record](release-verification.md#v040-release-preparation) says what was verified and what was not. The previous release, **v0.3.0** with BB plugin v0.4.0, has [published package evidence](release-verification.md#v030-release-and-package-evidence). Tagged plugin installation, live walkthroughs and other unverified acceptance gates remain open. Items below that still say "unreleased" were in the source at the v0.4.0 tag; their labels are being reconciled in a follow-up, and no checkbox changes with this release. Earlier milestone and verification records retain their original package labels. Documentation and packaging changes do not close live acceptance gaps.
 
 ## HIGH PRIORITY: conserve subscription usage
 
@@ -117,7 +117,7 @@ See [integrations.md](integrations.md) for what is verified live.
 
 **BB plugin.** `integrations/bb-plugin-keepgoing` shows keepgoing's state in each supervised thread's context banner or card and adds `bb looptender status`, `pause`, `resume`, and `stop`.
 
-**Homebrew.** `brew install looptender/tap/looptender` installs the published v0.2.0 `keepgoing` binary and a `looptender` symlink from the [canonical tap](https://github.com/looptender/homebrew-tap). Both names run the same released code; source-only features are not included. [Tap PR #7](https://github.com/looptender/homebrew-tap/pull/7) added the formula rename and executable link, with disposable install/upgrade fixtures on macOS arm64. Intel macOS, Linux and existing owner installations remain separate verification; running loops and services are not updated by this packaging change.
+**Homebrew.** `brew install looptender/tap/looptender` installs the published `keepgoing` binary of the latest release and a `looptender` symlink from the [canonical tap](https://github.com/looptender/homebrew-tap). Both names run the same released code; source-only features are not included. [Tap PR #7](https://github.com/looptender/homebrew-tap/pull/7) added the formula rename and executable link, with disposable install/upgrade fixtures on macOS arm64. Intel macOS, Linux and existing owner installations remain separate verification; running loops and services are not updated by this packaging change.
 
 **Switch-back.** With `switch_back` on, the loop returns to the primary between the fallback's turns once the primary's limit resets and it passes an exact probe.
 
@@ -242,6 +242,7 @@ These priorities are planning decisions, not new verification claims. Maintain s
 
 ### Current release and verification status
 
+- [ ] Publish CLI v0.4.0 and BB plugin v0.5.0 from one tag, and verify CLI package parity. Left unchecked: published-asset checks, Homebrew and tagged plugin installation are recorded only after publication, in the [release record](release-verification.md#v040-release-preparation).
 - [x] Publish CLI v0.3.0 and BB plugin v0.4.0 source from one tag, and verify CLI package parity. All six published archives passed checksum and exact-inventory checks; the downloaded macOS arm64 executable passed both stand-in smoke scripts. Homebrew fresh, upgrade, alias and legacy-upgrade checks passed. See [v0.3.0 evidence](release-verification.md#v030-release-and-package-evidence). Tagged plugin installation and live walkthroughs remain open.
 
 - [x] Publish CLI v0.2.0 and BB plugin v0.3.0 from one tag, and verify CLI package parity. All six downloaded archives passed checksum and exact-inventory checks, and the downloaded macOS arm64 executable passed both smoke scripts with stand-ins. The Homebrew formula, with its licence field changed, passed a fresh macOS arm64 install. See [v0.2.0 evidence](release-verification.md#v020-release-and-package-evidence).
