@@ -280,8 +280,11 @@ export function diskEvidence(d: StatusDetails | undefined, refreshFailed = false
 
 export function diskSummary(d: StatusDetails | undefined, refreshFailed = false, now = Date.now()): string {
   const evidence = diskEvidence(d, refreshFailed, now);
-  if (d?.disk?.level === "unknown") return `State-volume disk: unavailable${refreshFailed ? " (stale; refresh failed)" : ""}`;
-  return `State-volume disk: ${d?.disk?.level ?? "unavailable"} (${refreshFailed ? "stale; refresh failed" : evidence.state === "unavailable" ? "measurement evidence unavailable" : evidence.state})`;
+  if (evidence.state === "unavailable") {
+    const previous = d?.disk?.level === "low" || d?.disk?.level === "critical" ? `; previously reported ${d.disk.level}` : "";
+    return `State-volume disk: unverified${previous} (measurement evidence unavailable${refreshFailed ? "; refresh failed" : ""})`;
+  }
+  return `State-volume disk: ${d?.disk?.level} (${refreshFailed ? "stale; refresh failed" : evidence.state})`;
 }
 export function diskLine(d: StatusDetails, refreshFailed = false, now = Date.now()): string {
   const evidence = diskEvidence(d, refreshFailed, now);

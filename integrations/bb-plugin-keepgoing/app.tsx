@@ -12,6 +12,7 @@ import {
   useRealtime,
   useRpc,
 } from "@get-bb/plugin-sdk/app";
+import { createStatusCache, watchStatusReturn, statusAge } from "./status-cache";
 import { freshnessCommandGuidance } from "./freshness-command";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { LoopView, rpcContract } from "./server";
@@ -29,10 +30,10 @@ type Rpc = ReturnType<typeof useRpc<typeof rpcContract>>;
 
 // One cached lookup per thread, shared by the card row, the banner segment,
 // and its visibility check, so a thread is fetched once per refresh.
-const STALE_MS = 25_000;
 const START_CHECKS_MAX_MS = 120_000;
 type StartingEntry = { baselineCheckAt: string | null; refreshes: number; startedAt: number };
-const cache = new Map<string, { loops: LoopView[]; at: number; inflight: boolean; failed: boolean; references: Map<string, number> }>();
+const statusCache = createStatusCache<LoopView>(loopKey, reconcileStartingChecks);
+const watches = new Map<string, { count: number; dispose(): void; invalidate(): void }>();
 const startingChecks = new Map<string, Map<string, StartingEntry>>();
 const listeners = new Set<() => void>();
 const notify = () => {
@@ -112,25 +113,26 @@ function reconcileStartingChecks(threadId: string, loops: LoopView[], failed: bo
   else startingChecks.set(threadId, next);
 }
 
-function fetchLoops(rpc: Rpc, threadId: string, force = false) {
-  const entry = cache.get(threadId);
-  if (entry?.inflight || (!force && entry && Date.now() - entry.at < STALE_MS)) return;
-  cache.set(threadId, { loops: entry?.loops ?? [], at: entry?.at ?? 0, inflight: true, failed: entry?.failed ?? false, references: entry?.references ?? new Map() });
-  notify(); // Repaint retained evidence immediately, even if this refresh remains pending.
-  rpc
-    .call("forThread", { threadId })
-    .then((result) => {
-      const references = new Map(entry?.references);
-      for (const loop of result.loops) if (!references.has(loopKey(loop))) references.set(loopKey(loop), references.size + 1);
-      const failed = result.errors.length > 0;
-      cache.set(threadId, { loops: result.loops, at: Date.now(), inflight: false, failed, references });
-      reconcileStartingChecks(threadId, result.loops, failed);
-    })
-    .catch(() => {
-      cache.set(threadId, { loops: entry?.loops ?? [], at: Date.now(), inflight: false, failed: true, references: entry?.references ?? new Map() });
-      reconcileStartingChecks(threadId, [], true);
-    })
-    .finally(notify);
+function fetchLoops(_rpc: Rpc, threadId: string, force = false) {
+  statusCache.refresh(threadId, force);
+}
+function watchLoops(rpc: Rpc, threadId: string) {
+  const detach = statusCache.attach(threadId, () => rpc.call("forThread", { threadId }));
+  let watch = watches.get(threadId);
+  if (!watch) {
+    let invalidation: ReturnType<typeof setTimeout> | undefined;
+    const invalidate = () => {
+      if (invalidation !== undefined) return;
+      invalidation = setTimeout(() => { invalidation = undefined; statusCache.refresh(threadId, true); }, 250);
+    };
+    const stopReturn = watchStatusReturn(() => statusCache.refresh(threadId, true), window, document);
+    const poll = setInterval(() => statusCache.refresh(threadId), 30_000);
+    watch = { count: 0, invalidate, dispose() { clearInterval(poll); clearTimeout(invalidation); stopReturn(); } };
+    watches.set(threadId, watch);
+  }
+  watch.count++;
+  fetchLoops(rpc, threadId);
+  return () => { detach(); if (--watch!.count === 0) { watch!.dispose(); watches.delete(threadId); } };
 }
 
 // Whether a thread is a child, and which ancestor's loop covers it. Cached per
@@ -183,26 +185,25 @@ function useDiskDisplayClock(active: boolean) {
 
 function useLoops(threadId: string) {
   const rpc = useRpc<typeof rpcContract>();
-  const entry = useSyncExternalStore(subscribe, () => cache.get(threadId));
+  const entry = useSyncExternalStore(statusCache.subscribe, () => statusCache.snapshot(threadId));
   const starting = useSyncExternalStore(subscribe, () => startingChecks.get(threadId));
-  useDiskDisplayClock(!!entry?.loops.some(loop => loop.details?.disk));
-  const refresh = useCallback(() => fetchLoops(rpc, threadId, true), [rpc, threadId]);
+  useDiskDisplayClock(!!entry);
+  // A completed action needs an immediate observation; realtime bursts coalesce.
+  // Both paths share the pending-request fence and bounded trailing read.
+  const refresh = useCallback(() => statusCache.refresh(threadId, true), [threadId]);
+  const changed = useCallback(() => watches.get(threadId)?.invalidate(), [threadId]);
   const hasStarting = !!starting?.size;
-  useEffect(() => {
-    fetchLoops(rpc, threadId);
-    const timer = setInterval(() => fetchLoops(rpc, threadId), 30_000);
-    return () => clearInterval(timer);
-  }, [rpc, threadId]);
+  useEffect(() => watchLoops(rpc, threadId), [rpc, threadId]);
   useEffect(() => {
     if (!hasStarting) return;
     const timer = setInterval(() => {
-      const current = cache.get(threadId);
+      const current = statusCache.snapshot(threadId);
       if (!current?.at || Date.now() - current.at >= 3_500) fetchLoops(rpc, threadId, true);
     }, 4_000);
     return () => clearInterval(timer);
   }, [rpc, threadId, hasStarting]);
-  useRealtime("changed", refresh);
-  return { loops: entry?.loops ?? [], references: entry?.references ?? new Map<string, number>(), starting, refresh, failed: entry?.failed ?? false, loaded: !!entry?.at };
+  useRealtime("changed", changed);
+  return { loops: entry?.loops ?? [], references: entry?.references ?? new Map<string, number>(), starting, refresh, failed: entry?.failed ?? false, loaded: entry?.attempted ?? false, freshness: statusAge(entry?.at ?? 0, entry?.failed ?? false, entry?.inflight ?? false) };
 }
 
 // The running build after the state word, so a narrow card never cuts the
@@ -453,7 +454,12 @@ const KEEPING_GOING = "looptender: keeping this going";
 
 // Stable record/config identity keeps pending controls attached to the same loop
 // when a status refresh changes order or removes another reference.
-function loopKey(loop: LoopView) { return JSON.stringify([loop.configPath, loop.managedId ?? null]); }
+function observationAge(loop: LoopView): string {
+  const at = Date.parse(loop.details?.readAt ?? "");
+  const now = Date.now();
+  return `Loop snapshot read: ${Number.isFinite(at) && at > 0 && at <= now ? `${Math.floor((now - at) / 1000)}s ago` : "time unavailable"} (not a disk measurement)`;
+}
+function loopKey(loop: LoopView) { return JSON.stringify([loop.configPath, loop.managedId ?? null, loop.managedHostId ?? null, loop.managedThreadId ?? null]); }
 
 // The name the card shows: looptender's display name when it has one, else the slug.
 const nameOf = (l: LoopView) => l.displayName ?? l.loop;
@@ -535,6 +541,7 @@ function CardLoop({ loop, name, threadId, starting, refresh, failed, created, sh
       action={<>{!failed && created !== KEEPING_GOING && <><StartChecksButton loop={loop} threadId={threadId} starting={starting} onDone={refresh} /><ToggleButton loop={loop} threadId={threadId} onDone={refresh} /></>}</>} />
     {!failed && <ObservedRole loop={loop} />}
     {!failed && <BuildFreshness loop={loop} />}
+    <div style={{ fontSize: 12 }}>{observationAge(loop)}</div>
     <Reasons loop={loop} failed={failed} />
     {/* Everything the tooltip holds, in the card itself: reachable by keyboard and touch. */}
     <LoopDetails {...splitDetails(loop, reasonLines(loop.controlState, loop.note, loop.details, failed))} />
@@ -542,7 +549,7 @@ function CardLoop({ loop, name, threadId, starting, refresh, failed, created, sh
 }
 
 function CardRow({ threadId }: { threadId: string }) {
-  const { loops, references, starting, refresh, failed, loaded } = useLoops(threadId);
+  const { loops, references, starting, refresh, failed, loaded, freshness } = useLoops(threadId);
   const { outcome, start, control, loop } = useThreadOutcome(threadId, loops);
   const created = outcomeLabel(outcome, loop?.controlState, loop?.supervising);
   const [open, setOpen] = useState(false);
@@ -564,6 +571,7 @@ function CardRow({ threadId }: { threadId: string }) {
   return <div>
     <SetupStyles />
     <FocusStyle />
+    <div role="status" aria-live="off" aria-label="Status freshness" style={{ fontSize: 12 }}>{freshness}</div>
     {failed && <StatusWarning refresh={refresh} />}
     {loaded && !failed && <NewThreadOutcome threadId={threadId} outcome={outcome} controlState={loop?.controlState} supervising={loop?.supervising} start={start} control={control} onChanged={refresh} showLabel={false} />}
     {!loaded ? <ContextRow icon="Repeat" label="looptender: checking status" /> : !loops.length ? <ContextRow icon="Repeat" label="looptender" action={!failed && <button type="button" className="kgs-chip" {...kg} style={buttonStyle} onClick={() => setOpen(!open)} aria-expanded={open}>Add to Looptender</button>} /> : loops.map(l => <CardLoop key={loopKey(l)} loop={l} name={referenceName(l, loops, references)} threadId={threadId} starting={!!starting?.has(loopKey(l))} refresh={refresh} failed={failed} created={l === loop ? created : null} showName={loops.length > 1} />)}
@@ -642,7 +650,7 @@ const chipTextStyle = {
 } as const;
 
 function BannerSummary({ threadId, isExpanded, onToggle }: { threadId: string; isExpanded: boolean; onToggle(): void }) {
-  const { loops, starting, failed, loaded } = useLoops(threadId);
+  const { loops, starting, failed, loaded, freshness } = useLoops(threadId);
   const { outcome, loop } = useThreadOutcome(threadId, loops);
   const created = outcomeLabel(outcome, loop?.controlState, loop?.supervising);
   const only = loops.length === 1 ? loops[0] : undefined;
@@ -653,6 +661,7 @@ function BannerSummary({ threadId, isExpanded, onToggle }: { threadId: string; i
   const childText = noLoop && lineage.child ? (lineage.coveredBy ? `Covered by ${lineage.coveredBy.loop}` : "looptender") : undefined;
   const text = failed ? "looptender: status unavailable" : !loaded ? "looptender: checking status" : loops.length > 1 ? `looptender: ${loops.length} matching loops` : created ?? (only ? chipLabel(only, !!starting?.has(loopKey(only))) : childText ?? "Add to Looptender");
   return <><FocusStyle />
+    <span role="status" aria-live="off" aria-label="Status freshness" style={{ fontSize: 12 }}>{freshness}</span>
     <button type="button" data-kg="chip" onClick={onToggle} aria-expanded={isExpanded} title={failed ? "Status could not be refreshed. Open details to retry." : loops.length ? summaryTitle(loops, starting) : childText ? "This thread is a child; setup is in the details" : "Set up a loop for this thread"}
       style={chipButtonStyle}>
       <span style={chipTextStyle}>{text}</span>
@@ -663,7 +672,7 @@ function BannerSummary({ threadId, isExpanded, onToggle }: { threadId: string; i
 
 
 function BannerDetails({ threadId, isExpanded, onToggle }: { threadId: string; isExpanded: boolean; onToggle(): void }) {
-  const { loops, references, starting, refresh, failed, loaded } = useLoops(threadId);
+  const { loops, references, starting, refresh, failed, loaded, freshness } = useLoops(threadId);
   const { outcome, start, control, loop } = useThreadOutcome(threadId, loops);
   const created = outcomeLabel(outcome, loop?.controlState, loop?.supervising);
   const lineage = useLineage(threadId, loops.map(l => `${loopKey(l)}:${l.controlState}`).join(","));
@@ -681,6 +690,7 @@ function BannerDetails({ threadId, isExpanded, onToggle }: { threadId: string; i
   return <div className="kg-banner-body">
     <FocusStyle />
     <SetupStyles />
+    <div role="status" aria-live="off" aria-label="Status freshness" style={{ fontSize: 12 }}>{freshness}</div>
     {failed && <StatusWarning refresh={refresh} />}
     {loaded && !failed && <NewThreadOutcome threadId={threadId} outcome={outcome} controlState={loop?.controlState} supervising={loop?.supervising} start={start} control={control} onChanged={refresh} showLabel={false} />}
     {loops.map(l => {
@@ -693,6 +703,7 @@ function BannerDetails({ threadId, isExpanded, onToggle }: { threadId: string; i
           {failed && <div>Previous snapshot</div>}
           <div><strong>Loop {name}</strong><Slug loop={l} />{loops.length > 1 || failed ? <>: {l === loop ? created ?? label(l, isStarting) : label(l, isStarting)}</> : null}</div>
           {!failed && observedRoleLabel(l.details) && <div>{observedRoleLabel(l.details)}</div>}
+          <div>{observationAge(l)}</div>
           <ReferenceDetails loop={l} name={name} />
           <BuildFreshness loop={l} />
           {reasons.length > 0 && <ul aria-label="Why" style={{ ...plainList, paddingTop: 4 }}>{reasons.map((line, i) => <li key={i}>{line}</li>)}</ul>}

@@ -1,3 +1,4 @@
+import { createStatusReads } from "./status-reads.ts";
 import { projectFreshnessCommand } from "./freshness-command";
 import { registerContinuity } from "./continuity-registration.ts";
 import { usageEvents } from "./usage-events.ts";
@@ -78,6 +79,7 @@ const loopSchema = z.object({
   publication: publicationSchema.optional(),
   managedId: z.string().optional(),
   managedThreadId: z.string().optional(),
+  managedHostId: z.string().optional(),
   controlState: z.string(),
   note: z.string().nullable(),
   target: z.string(),
@@ -209,8 +211,8 @@ export const rpcContract = defineRpcContract({
 
 const CHANGED = "changed";
 
-function run(bin: string, args: string[]): Promise<{ code: number; stdout: string; stderr: string; timedOut: boolean }> {
-  return execProgram(bin, args, { timeout: 15_000, maxBuffer: 1 << 20 }).then(({ error, stdout, stderr }) => {
+function run(bin: string, args: string[], signal?: AbortSignal): Promise<{ code: number; stdout: string; stderr: string; timedOut: boolean }> {
+  return execProgram(bin, args, { timeout: 15_000, maxBuffer: 1 << 20, ...(signal ? { signal } : {}) }).then(({ error, stdout, stderr }) => {
     const timedOut = !!error && error.killed === true;
     const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
     return { code, stdout, stderr, timedOut };
@@ -250,6 +252,9 @@ export default async function plugin(bb: BbPluginApi) {
     },
   });
 
+  const statusReads = createStatusReads();
+  bb.onDispose(() => statusReads.dispose());
+
   const configured = async () => {
     const values = await settings.get();
     const { configs } = values;
@@ -272,21 +277,24 @@ export default async function plugin(bb: BbPluginApi) {
     listener => host.experimental_onWorkerExit(({ hostId }) => listener(hostId)), undefined,
     (request, options) => host.call("continuityAttemptStatus", request, options));
   const records = async () => z.array(recordSchema).max(32).parse(await bb.storage.kv.get("setups.v1") ?? []);
-  const hostCommand = (bin: string, record: z.infer<typeof recordSchema>, operation: "status" | "doctor" | "start" | "startChecks" | "pause" | "resume" | "stop", json?: true) =>
-    host.call("command", { bin, record, operation, ...(json ? { json } : {}) }, { hostId: record.hostId, signal: AbortSignal.timeout(30_000) });
-  const resolveTarget = async (threadId: string) => {
-    const signal = AbortSignal.timeout(10_000);
+  const hostCommand = (bin: string, record: z.infer<typeof recordSchema>, operation: "status" | "doctor" | "start" | "startChecks" | "pause" | "resume" | "stop", json?: true, readSignal?: AbortSignal) =>
+    host.call("command", { bin, record, operation, ...(json ? { json } : {}) }, { hostId: record.hostId, signal: readSignal ?? AbortSignal.timeout(30_000) });
+  const resolveTarget = async (threadId: string, readSignal?: AbortSignal) => {
+    const signal = readSignal ?? AbortSignal.timeout(10_000);
+    signal.throwIfAborted();
     const t = await bb.sdk.threads.get({ threadId, signal });
     if (t.id !== threadId || t.archivedAt !== null || t.deletedAt !== null || !t.environmentId) throw new Error("Target unavailable");
+    signal.throwIfAborted();
     const e = await bb.sdk.environments.get({ environmentId: t.environmentId, signal });
     if (e.id !== t.environmentId || e.projectId !== t.projectId || e.status !== "ready" || e.lifecycle.phase !== "active" || e.hostLifecycle !== "active" || !e.isGitRepo || !e.path) throw new Error("Environment unavailable");
+    signal.throwIfAborted();
     const h = await bb.sdk.hosts.get({ hostId: e.hostId, signal });
     if (h.id !== e.hostId || h.status !== "connected" || h.lifecycle.phase !== "active") throw new Error("Host unavailable");
     return targetSchema.parse({ threadId, environmentId: e.id, projectId: t.projectId, hostId: e.hostId, project: e.path, provider: t.providerId });
   };
 
-  const status = async (bin: string, configPath: string) => {
-    const result = await withClientFlag(bin, (extra) => run(bin, ["status", "--json", ...extra, "-c", configPath]), (r) => ({ code: r.code, emptyStdout: r.stdout === "", timedOut: r.timedOut }));
+  const status = async (bin: string, configPath: string, signal?: AbortSignal) => {
+    const result = await withClientFlag(bin, (extra) => { signal?.throwIfAborted(); return run(bin, ["status", "--json", ...extra, "-c", configPath], signal); }, (r) => ({ code: r.code, emptyStdout: r.stdout === "", timedOut: r.timedOut }));
     // status exits 1 and still prints what it could read when a record cannot
     // be read; that is shown, not hidden behind an unavailable status.
     if (result.code !== 0 && !(result.code === 1 && hasUnreadable(result.stdout))) throw new Error(`${configPath}: looptender status exited ${result.code}`);
@@ -361,42 +369,43 @@ export default async function plugin(bb: BbPluginApi) {
     };
   };
 
-  const verifyImported = async (bin: string, record: z.infer<typeof recordSchema>) => {
+  const verifyImported = async (bin: string, record: z.infer<typeof recordSchema>, readSignal?: AbortSignal) => {
     if (!record.registryId) return;
-    const target = await resolveTarget(record.threadId);
+    const target = await resolveTarget(record.threadId, readSignal);
     if (JSON.stringify(target) !== JSON.stringify(targetOf(record))) throw new Error("Imported target changed");
-    const result = await host.call("attachment", { bin, target, registryId: record.registryId }, { hostId: record.hostId, signal: AbortSignal.timeout(30_000) });
+    readSignal?.throwIfAborted();
+    const result = await host.call("attachment", { bin, target, registryId: record.registryId }, { hostId: record.hostId, signal: readSignal ?? AbortSignal.timeout(30_000) });
     if (result.snapshot?.entry.configPath !== record.configPath || result.snapshot?.entry.stateDir !== record.registryStateDir || result.snapshot?.entry.loop !== record.loop) throw new Error("Imported binding changed");
   };
   const allLoops = async (threadId: string | null) => {
-    const { bin, paths } = await configured();
-    const loops: LoopView[] = [];
-    const errors: string[] = [];
-    for (const configPath of paths) {
-      try {
-        const s = await status(bin, configPath);
+    const result = await statusReads.read<LoopView>(async signal => {
+      const values = await settings.get(); signal.throwIfAborted();
+      if (Buffer.byteLength(values.configs, "utf8") > 65_536) throw new Error("Reference inventory exceeds bound");
+      const paths = values.configs.split("\n").map(x => x.trim()).filter(x => x && !x.startsWith("#"));
+      const bin = configuredProgram(values);
+      const moving = await intents(); signal.throwIfAborted();
+      const saved = await records(); signal.throwIfAborted();
+      const tasks: Array<(signal: AbortSignal) => Promise<LoopView | null>> = paths.map(configPath => async signal => {
+        const s = await status(bin, configPath, signal);
         const matches = threadId === null || s.primaryAgent.bbThread === threadId || s.targetAgent?.bbThread === threadId;
-        if (matches) loops.push({ ...view(s, configPath, threadId), referenceSource: "plugin_setting" });
-      } catch {
-        errors.push("A configured loop reference is unavailable; inspect the private Loop configs setting on its host.");
+        return matches ? { ...view(s, configPath, threadId), referenceSource: "plugin_setting" } : null;
+      });
+      for (const record of saved) {
+        const move = moving.find(i => i.record.id === record.id);
+        if (threadId !== null && record.threadId !== threadId && move?.destination.threadId !== threadId) continue;
+        tasks.push(async signal => {
+          await verifyImported(bin, record, signal); signal.throwIfAborted();
+          const result = await hostCommand(bin, record, "status", undefined, signal);
+          signal.throwIfAborted();
+          if (result.code !== 0 && !(result.code === 1 && hasUnreadable(result.data))) throw new Error("status failed");
+          const displayed = view(statusSchema.parse(result.data), record.configPath, threadId);
+          if (move) { displayed.controlState = "move requires inspection"; displayed.note = `Move requested to ${move.destination.threadId}; check move status there before resuming.`; }
+          return { ...displayed, referenceSource: record.registryId ? "registry_attachment" : "plugin_setup", ...(record.publication ? { publication: record.publication } : {}), ...(record.registryId ? { imported: true } : {}), managedId: record.id, managedThreadId: record.threadId, managedHostId: record.hostId };
+        });
       }
-    }
-    const moving = await intents();
-    for (const record of await records()) {
-      const move = moving.find(i => i.record.id === record.id);
-      if (threadId !== null && record.threadId !== threadId && move?.destination.threadId !== threadId) continue;
-      try {
-        await verifyImported(bin, record);
-        const result = await hostCommand(bin, record, "status");
-        if (result.code !== 0 && !(result.code === 1 && hasUnreadable(result.data))) throw new Error("status failed");
-        const displayed = view(statusSchema.parse(result.data), record.configPath, threadId);
-        // A partial move is not a normal Resume action, even if the host has
-        // already committed but the plugin reference is not reconciled yet.
-        if (move) { displayed.controlState = "move requires inspection"; displayed.note = `Move requested to ${move.destination.threadId}; check move status there before resuming.`; }
-        loops.push({ ...displayed, referenceSource: record.registryId ? "registry_attachment" : "plugin_setup", ...(record.publication ? { publication: record.publication } : {}), ...(record.registryId ? { imported: true } : {}), managedId: record.id, managedThreadId: record.threadId });
-      } catch { errors.push(`${record.loop}: host status unavailable`); }
-    }
-    return { loops, errors };
+      return tasks;
+    });
+    return { loops: result.values, errors: result.unavailable ? [`A configured loop reference is unavailable; ${result.unavailable} reference(s) or inventory reads unavailable/incomplete. Omitted references are not known absent. Inspect the private Loop configs setting and registered hosts.`] : [] };
   };
 
   // Control only registered loops: the path comes from the browser,
@@ -731,7 +740,8 @@ export default async function plugin(bb: BbPluginApi) {
       }
       const parsed = actionSchema.safeParse(command);
       if (!parsed.success || !name || rest.length > 0) return { exitCode: 2, stderr: "Usage: bb looptender status | pause <loop> | resume <loop> | stop <loop>" };
-      const { loops } = await allLoops(null);
+      const { loops, errors } = await allLoops(null);
+      if (errors.length) return { exitCode: 1, stderr: "Loop references are incomplete; cannot resolve a unique loop name. Use the CLI on its host with an explicit configuration." };
       const matches = loops.filter((l) => l.loop === name);
       if (matches.length > 1) return { exitCode: 1, stderr: "That loop name is ambiguous across hosts/configs; use the thread's controls or the CLI on its host." };
       const loop = matches[0];

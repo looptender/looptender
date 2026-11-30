@@ -281,3 +281,13 @@ test("control projection distinguishes missing, unreadable, contradictory and ol
     assert.deepEqual(harness.inspection.sdk.callsTo("threads.spawn"), []);
   } finally { await harness.lifecycle.dispose(); }
 });
+
+test("disk low/critical without usable measurement provenance is explicitly unverified", async () => {
+  const {diskSummary} = await import('./status-details.ts');
+  const now=Date.parse('2026-01-01T00:00:00Z');
+  for(const level of ['low','critical'] as const) for(const extra of [{},{source:'filesystem' as const},{source:'filesystem' as const,measuredAt:'2027-01-01T00:00:00Z'}]) {
+    const text=diskSummary({disk:{level,message:'Recorded',...extra}} as Parameters<typeof diskSummary>[0],false,now);
+    assert.match(text,/unverified; previously reported/);assert.ok(!text.startsWith(`State-volume disk: ${level}`));
+  }
+  assert.match(diskSummary({disk:{level:'low',message:'Measured',source:'filesystem',measuredAt:'2025-12-31T23:59:50Z'}} as Parameters<typeof diskSummary>[0],false,now),/^State-volume disk: low \(recent\)/);
+});
