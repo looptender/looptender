@@ -15,6 +15,7 @@ import { targetOf, statusFollowsStandard, recordSchema, setupInput, setupResult,
 import { createTransferController } from "./transfer-controller.ts";
 import { transferInput, transferResult, moveIntentSchema } from "./transfer-contract.ts";
 import { walkLineage } from "./lineage.ts";
+import { createThreadPlacer } from "./thread-section.ts";
 import { predecessorSchema } from "./predecessor.ts";
 import { createSetupController, MAX_SETUPS } from "./setup-controller.ts";
 import { createNewThreadController } from "./new-thread-controller.ts";
@@ -256,6 +257,14 @@ export default async function plugin(bb: BbPluginApi) {
       options: ["automatic", "manual"],
       experimental_optionLabels: { automatic: "Start automatically", manual: "Review first; I start it" },
       default: "automatic",
+    },
+    // On by default: the owner chose the "Looptender" section as the
+    // standard structure. Turning it off leaves every thread where it is.
+    looptenderSection: {
+      type: "boolean",
+      label: "Put supervised threads in the Looptender section",
+      description: "When you put a thread under supervision here (Add to Looptender, Continue existing, Continue here, or the New thread screen), move that thread into the \"Looptender\" thread section, creating it if needed. Only that thread moves; a child lane and a thread you already put in a section stay where they are, and nothing is moved, archived or renamed when a loop later ends.",
+      default: true,
     },
   });
 
@@ -634,9 +643,24 @@ export default async function plugin(bb: BbPluginApi) {
   });
   // Browser setup requests never carry loop-wide limits; the New thread flow
   // supplies them from its own closed list.
+  const placer = createThreadPlacer({
+    enabled: async () => (await settings.get()).looptenderSection !== false,
+    thread: async threadId => {
+      const t = await bb.sdk.threads.get({ threadId, signal: AbortSignal.timeout(10_000) });
+      return { parentThreadId: t.parentThreadId ?? null, sectionId: t.sectionId ?? null, archived: t.archivedAt !== null };
+    },
+    sections: () => bb.sdk.threadSections.list({ signal: AbortSignal.timeout(10_000) }),
+    createSection: name => bb.sdk.threadSections.create({ name }),
+    assign: async (threadId, sectionId) => { await bb.sdk.threads.update({ threadId, sectionId }); },
+    report: message => bb.log.warn(message),
+  });
   const setupCall = (input: z.infer<typeof setupInput>, bounds?: Bounds) => serialize(async () => {
     if (input.action === "start" && (await intents()).some(i => i.record.threadId === input.threadId || i.destination.threadId === input.threadId)) return { ok: false, canStart: false, message: "A saved move requires inspection before starting supervision." };
-    return setup.call(input, bounds);
+    const result = await setup.call(input, bounds);
+    // Only a setup this call created and saved places its own thread; not
+    // awaited, so placement never delays or fails setup.
+    if (input.action === "create" && result.ok && result.record) void placer.place(result.record.threadId);
+    return result;
   });
   let hookAvailable = false;
   const newThread = createNewThreadController({
