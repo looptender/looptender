@@ -1,0 +1,44 @@
+package accounts
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestCardStatusSaysOneStateAndOneAction(t *testing.T) {
+	present := Evidence{State: "reported_present"}
+	review := &QuotaView{Reason: "selection_review_required"}
+	matches := &QuotaView{Reason: "not_checked"}
+	for _, tc := range []struct {
+		name   string
+		card   Card
+		state  string
+		action string
+	}{
+		{"never checked", Card{Provider: "codex", Auth: Evidence{State: "unchecked"}}, StatusNotChecked, "check"},
+		{"signed in", Card{Provider: "codex", Auth: present}, StatusSignedIn, ""},
+		{"signed in, old check", Card{Provider: "codex", Auth: Evidence{State: "reported_present", CheckAgain: true}}, StatusSignedIn, "check"},
+		{"not signed in", Card{Provider: "claude-code", Auth: Evidence{State: "reported_absent"}}, StatusNotSignedIn, "sign_in"},
+		{"check failed", Card{Provider: "codex", Auth: Evidence{State: "unavailable"}, Attention: "check_failed", Reason: "timeout"}, StatusCheckFailed, "check"},
+		{"unsupported", Card{Provider: "antigravity", Reason: "unsupported"}, StatusUnsupported, ""},
+		// This reader's environment does not match the binding, although the
+		// last check (from the session that added it) reported a login.
+		{"signed in elsewhere, needs review here", Card{Provider: "claude-code", Selection: "explicit_directory", Auth: present, Quota: review}, StatusNeedsReview, "review_selection"},
+		{"recorded drift, no quota yet", Card{Provider: "codex", Selection: "inherited", Attention: "context_changed"}, StatusNeedsReview, "review_selection"},
+		// Another environment's check recorded drift; this reader matches.
+		{"recorded drift, matches here", Card{Provider: "codex", Attention: "context_changed", Reason: "context_changed", Quota: matches}, StatusNotChecked, "check"},
+	} {
+		s := cardStatus(tc.card)
+		if s.State != tc.state || s.Action != tc.action || s.Text == "" || (s.Action != "") != (s.ActionText != "") {
+			t.Errorf("%s: %+v, want %s/%s", tc.name, s, tc.state, tc.action)
+		}
+		if strings.Contains(strings.ToLower(s.Text+s.ActionText), "quota") {
+			t.Errorf("%s: the state line implies a quota: %+v", tc.name, s)
+		}
+	}
+	inherited := cardStatus(Card{Provider: "codex", Selection: "inherited", Quota: review})
+	explicit := cardStatus(Card{Provider: "codex", Selection: "explicit_directory", Quota: review})
+	if !strings.Contains(inherited.ActionText, "explicitly") || strings.Contains(explicit.ActionText, "explicitly") {
+		t.Error("only an inherited selection is told to select its directory explicitly", inherited, explicit)
+	}
+}

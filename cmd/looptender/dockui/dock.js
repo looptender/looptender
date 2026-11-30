@@ -3205,6 +3205,29 @@
             : " Open Full mode or update the selection before checking again.")
         : "");
   }
+  var ACCOUNT_STATE_NEEDS = { needs_review: true, not_signed_in: true, check_failed: true };
+  // The card's one plain line: state, the one action that changes it, and
+  // when and by what the login was last reported. Quota is shown separately
+  // and only from a reading.
+  function accountStateLine(c) {
+    var s = c.status, wrap = el("div", "account-state");
+    wrap.dataset.state = s.state;
+    var line = el("span", "account-state-line");
+    if (ACCOUNT_STATE_NEEDS[s.state]) line.appendChild(tag("needs", "Needs you"));
+    line.appendChild(el("strong", null, s.text));
+    wrap.appendChild(line);
+    if (s.actionText) wrap.appendChild(el("span", "sub account-state-action", s.actionText));
+    var a = c.auth || {};
+    if (s.state !== "not_checked" && a.observedAt && (a.state === "reported_present" || a.state === "reported_absent")) {
+      var age = accountClock("span", "sub account-age", "checked", a.observedAt);
+      age.dataset.checkAgain = a.checkAgain ? "true" : "false";
+      wrap.appendChild(age);
+    }
+    if (s.state === "not_checked" && c.localAuth) {
+      wrap.appendChild(el("span", "sub", c.localAuth === "file_present" ? "A local login file is present; the CLI has not been asked yet." : c.localAuth === "file_expired" ? "The local login file has expired; sign in again, then check." : "No local login file was found."));
+    }
+    return wrap;
+  }
   // What on a card needs a person, in words; the warning style is kept for
   // these and never used for age alone. A failed check or a changed context
   // is said once, by failedCheckLine.
@@ -4249,7 +4272,10 @@
       if (badgeWrap.childNodes.length) identity.appendChild(badgeWrap);
       summary.appendChild(identity);
       var status = el("span", "account-status");
-      if (c.auth && c.auth.state === "unchecked" && c.localAuth) {
+      if (c.status && c.status.state) {
+        // One plain line from the server: the state and the one action.
+        status.appendChild(accountStateLine(c));
+      } else if (c.auth && c.auth.state === "unchecked" && c.localAuth) {
         var localWrap = el("div", "account-evidence");
         localWrap.appendChild(el("span", null, c.localAuth === "file_present" ? "Local login file present" : c.localAuth === "file_expired" ? "Local login file expired" : "No local login file"));
         localWrap.appendChild(el("span", "sub", c.localAuth === "file_present" ? "Credential file found; CLI check has not run" : c.localAuth === "file_expired" ? "Saved token expired; sign in again and check" : "Not checked with CLI yet"));
@@ -4260,7 +4286,9 @@
       // The login and plan shown are the last good check; say when and why the
       // latest one failed, once, with the warning when it needs a person.
       var failed = c.attention === "check_failed" || c.attention === "context_changed" || !!c.failedCheckAt;
-      if (c.needsPerson) {
+      if (c.status && c.status.state) {
+        // Said once by the state line.
+      } else if (c.needsPerson) {
         var need = el("span", "account-attention");
         need.appendChild(tag("needs", "Needs you"));
         need.appendChild(el("span", null, failed ? failedCheckLine(c) : ACCOUNT_ATTENTION[c.attention] || "Something on this account needs a look."));

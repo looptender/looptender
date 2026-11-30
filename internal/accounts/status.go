@@ -1,0 +1,76 @@
+package accounts
+
+// Status is a card's one plain line: the state of the account as this reader
+// sees it, and the one action that changes it. It is derived from the card's
+// login evidence and, once quota is attached, from whether the current
+// environment still matches the entry's binding. It never implies a quota
+// reading; quota stays on the card's Quota.
+type Status struct {
+	// State is one of the Status* values.
+	State string `json:"state"`
+	Text  string `json:"text"`
+	// Action names what fixes it: "review_selection", "sign_in", "check",
+	// or "" when nothing is needed.
+	Action     string `json:"action,omitempty"`
+	ActionText string `json:"actionText,omitempty"`
+}
+
+const (
+	StatusSignedIn    = "signed_in"
+	StatusNotSignedIn = "not_signed_in"
+	StatusNeedsReview = "needs_review"
+	StatusCheckFailed = "check_failed"
+	StatusNotChecked  = "not_checked"
+	StatusUnsupported = "unsupported"
+)
+
+var checkFailedText = map[string]string{
+	"version_unavailable": "the selected CLI did not report its version",
+	"command_unavailable": "the selected CLI could not be run",
+	"timeout":             "the status command timed out",
+	"cancelled":           "the check was cancelled",
+	"status_unavailable":  "the status command failed",
+	"schema_unavailable":  "the status output was not recognized",
+}
+
+// cardStatus says what a person needs to know about c. A quota view that
+// requires a selection review means this reader's environment does not match
+// the entry's binding, whatever an earlier check from elsewhere recorded.
+func cardStatus(c Card) Status {
+	review := c.Attention == "context_changed"
+	if c.Quota != nil {
+		review = c.Quota.Reason == "selection_review_required"
+	}
+	switch {
+	case c.Reason == "unsupported" || !supported(c.Provider):
+		return Status{State: StatusUnsupported, Text: "Sign-in is not checked for this provider."}
+	case review:
+		s := Status{State: StatusNeedsReview, Text: "Needs review: its selection was recorded in a different environment.", Action: "review_selection",
+			ActionText: "Review the selection once; it then stays valid from the panel, the menu and any terminal."}
+		if c.Selection == "inherited" {
+			s.ActionText = "Review the selection, or select its account directory explicitly: inherited sign-in follows whichever environment starts looptender."
+		}
+		return s
+	case c.Attention == "context_changed":
+		// Recorded by a check from another environment; this one matches.
+		return Status{State: StatusNotChecked, Text: "The last check ran in a different environment.", Action: "check", ActionText: "Check again."}
+	case c.Attention == "check_failed":
+		why := checkFailedText[c.Reason]
+		if why == "" {
+			why = "it did not establish a result"
+		}
+		return Status{State: StatusCheckFailed, Text: "Last check failed: " + why + ".", Action: "check", ActionText: "Check again."}
+	case c.Auth.State == "reported_absent":
+		return Status{State: StatusNotSignedIn, Text: "Not signed in.", Action: "sign_in", ActionText: "Sign in with the provider's own tool for this selection, then check again."}
+	case c.Auth.State == "reported_present":
+		s := Status{State: StatusSignedIn, Text: "Signed in."}
+		if c.Plan.Value != "" {
+			s.Text = "Signed in · " + c.Plan.Text + " plan."
+		}
+		if c.Auth.CheckAgain {
+			s.Action, s.ActionText = "check", "Check again to confirm; the last check is over a day old."
+		}
+		return s
+	}
+	return Status{State: StatusNotChecked, Text: "Not checked yet.", Action: "check", ActionText: "Check this account."}
+}

@@ -200,15 +200,82 @@ func planEvidence(provider string, o *Observation, now time.Time) Evidence {
 	return p
 }
 
-// Context fingerprints relevant effective auth inputs without retaining values.
-// It does not read credentials or attest provider identity. The variables of
-// the session that ran the command (envvar.SupervisorSession) are not inputs:
-// they change between agent sessions and tool calls, and a check does not
-// pass them to the provider.
+// Context fingerprints the effective inputs that can select a login, without
+// retaining values. It does not read credentials or attest provider identity.
+// See contextInputs for what is and is not an input.
 func Context(f File, e Entry, env []string) string {
 	return contextForOS(f, e, env, runtime.GOOS == "windows")
 }
 func contextForOS(f File, e Entry, env []string, windows bool) string {
+	return contextDigest(f, e, contextInputs(e, env, windows), contextDefinition, windows)
+}
+
+// Variables in a tool's own namespace (CLAUDE_, CODEX_) that identify or
+// describe one agent session or tool invocation, or set a per-session model
+// option. None of them selects a login, and each differs between the agent
+// thread, terminal, panel and menu app that may run a check. Exact names, in
+// any letter case on Windows. envvar.SupervisorSession names are excluded too.
+var contextSessionNames = []string{
+	"CLAUDE_AGENT_SDK_VERSION", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ATTENDED",
+	"CLAUDE_CODE_EXECPATH", "CLAUDE_EFFORT", "CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_DISABLE_1M_CONTEXT",
+	"CODEX_TOOL_CALL_ID", "CODEX_THREAD_ID", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED",
+}
+
+// Suffixes, within a tool's namespace, of per-session identity and scratch
+// locations (CLAUDE_CODE_SESSION_ID, CLAUDE_PID, CLAUDE_CODE_TMPDIR).
+var contextSessionSuffixes = []string{"_SESSION_ID", "_PID", "_TMPDIR"}
+
+// Locations every provider reads its configuration and stored login from.
+var contextLocations = []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_STATE_HOME"}
+
+// contextFamilies lists, per provider, the variable prefixes that can select
+// its login, credentials or backend. A tool namespace (the second group) is
+// filtered by contextSessionNames and contextSessionSuffixes; every other
+// variable in it stays bound, so an unknown one fails closed.
+func contextFamilies(provider string) (credential, tool []string) {
+	cloud := []string{"AWS_", "GOOGLE_", "AZURE_"}
+	switch provider {
+	case "claude-code":
+		return append([]string{"ANTHROPIC_"}, cloud...), []string{"CLAUDE_"}
+	case "codex":
+		return append([]string{"OPENAI_"}, cloud...), []string{"CODEX_"}
+	case "antigravity":
+		return append([]string{"GEMINI_"}, cloud...), []string{"AGY_", "ANTIGRAVITY_"}
+	}
+	return append([]string{"ANTHROPIC_", "OPENAI_", "GEMINI_"}, cloud...), []string{"CLAUDE_", "CODEX_", "AGY_", "ANTIGRAVITY_"}
+}
+
+// contextInputs returns the environment inputs of definition 4: the
+// configuration locations, the selected provider's credential families and the
+// selected tool's own namespace without its session variables. Not inputs:
+// another provider's variables (a Codex login is not selected by
+// CLAUDE_CONFIG_DIR), proxies and CA bundles (they carry requests, they do
+// not choose the credentials sent), and session or invocation identity.
+// The entry's provider, mode, executable, account directory and working
+// directory are bound separately by contextDigest.
+func contextInputs(e Entry, env []string, windows bool) map[string]string {
+	credential, tool := contextFamilies(e.Provider)
+	has := func(k string, prefixes []string) bool {
+		for _, p := range prefixes {
+			if strings.HasPrefix(k, environmentKey(p, windows)) {
+				return true
+			}
+		}
+		return false
+	}
+	session := func(k string) bool {
+		for _, n := range contextSessionNames {
+			if k == environmentKey(n, windows) {
+				return true
+			}
+		}
+		for _, s := range contextSessionSuffixes {
+			if strings.HasSuffix(k, environmentKey(s, windows)) {
+				return true
+			}
+		}
+		return false
+	}
 	m := map[string]string{}
 	for _, pair := range env {
 		k, v, ok := strings.Cut(pair, "=")
@@ -216,8 +283,29 @@ func contextForOS(f File, e Entry, env []string, windows bool) string {
 			continue
 		}
 		k = environmentKey(k, windows)
-		// Tool invocation identity and the execution sandbox marker do not
-		// select authentication. Keep both in the executed environment.
+		relevant := has(k, credential) || (has(k, tool) && !session(k))
+		for _, name := range contextLocations {
+			relevant = relevant || k == environmentKey(name, windows)
+		}
+		if relevant {
+			m[k] = v
+		}
+	}
+	return m
+}
+
+// contextInputsDefinition3 is the input rule of definition 3, kept only to
+// verify a binding recorded by v0.3.0 before replacing it (Bound). It bound
+// every provider's prefixes, proxies and CA bundles, and every tool-namespace
+// variable except the supervisor-session names and two Codex markers.
+func contextInputsDefinition3(e Entry, env []string, windows bool) map[string]string {
+	m := map[string]string{}
+	for _, pair := range env {
+		k, v, ok := strings.Cut(pair, "=")
+		if !ok || envvar.IsSupervisorSession(k) {
+			continue
+		}
+		k = environmentKey(k, windows)
 		if k == environmentKey("CODEX_TOOL_CALL_ID", windows) || k == environmentKey("CODEX_SANDBOX", windows) {
 			continue
 		}
@@ -242,6 +330,10 @@ func contextForOS(f File, e Entry, env []string, windows bool) string {
 			m[k] = v
 		}
 	}
+	return m
+}
+
+func contextDigest(f File, e Entry, m map[string]string, definition string, windows bool) string {
 	if e.Mode == "explicit_directory" {
 		switch e.Provider {
 		case "claude-code":
@@ -257,7 +349,7 @@ func contextForOS(f File, e Entry, env []string, windows bool) string {
 	sort.Strings(keys)
 	key, _ := hex.DecodeString(f.Salt)
 	h := hmac.New(sha256.New, key)
-	_, _ = h.Write([]byte(contextDefinition + "\n"))
+	_, _ = h.Write([]byte(definition + "\n"))
 	enc := json.NewEncoder(h)
 	_ = enc.Encode([]string{e.Provider, e.Mode, e.CLI, e.Directory, e.Workdir})
 	for _, k := range keys {
@@ -272,7 +364,10 @@ func contextForOS(f File, e Entry, env []string, windows bool) string {
 // binding recorded by an earlier build, whose digest is a plain 32-byte HMAC
 // that also covered the caller's session variables, is recognizable without a
 // new stored field that earlier builds would refuse.
-const contextDefinition = "looptender accounts context 3"
+const contextDefinition = "looptender accounts context 4"
+
+// contextDefinition3 is the definition v0.3.0 records.
+const contextDefinition3 = "looptender accounts context 3"
 
 // Retain the keyed tag family so definition-2 readers also recognize new
 // bindings as protected and refuse them rather than treating them as pre-tag.
@@ -304,19 +399,32 @@ func taggedDefinition(f File, digest, definition string) bool {
 	return hmac.Equal(b[24:], contextTagForDefinition(key, b[:24], definition))
 }
 
-// Definition-2 tagged bindings require an explicit selection update before
-// use: silently treating them as pre-tag legacy would discard their drift guard.
-//
 // Bound returns the context a check records for e under env, and whether e's
-// binding accepts it. A binding computed under the current definition must
-// match exactly. A pre-tag binding recorded by an earlier build cannot be compared,
-// because its digest covered the session variables of whichever session added
-// the entry; it is accepted, and the check replaces it with the current
-// digest, so every later check compares exactly. The entry's provider,
-// executable, working directory and account directory are bound either way.
+// binding accepts it.
+//
+//   - A binding computed under the current definition must match exactly.
+//   - A definition-3 binding (v0.3.0) is accepted only when the definition-3
+//     digest of env matches it exactly: its drift guard is verified under the
+//     rule it was recorded with, and the check then records the current
+//     digest in its place. One that does not match requires an explicit
+//     selection update, as definition-2 bindings do: silently accepting it
+//     would discard its drift guard.
+//   - A pre-tag binding recorded by an earlier build cannot be compared,
+//     because its digest covered the session variables of whichever session
+//     added the entry; it is accepted, and the check replaces it with the
+//     current digest, so every later check compares exactly.
+//
+// The entry's provider, executable, working directory and account directory
+// are bound either way.
 func Bound(f File, e Entry, env []string) (string, bool) {
-	current := Context(f, e, env)
-	return current, current == e.Context || !protectedDefinition(f, e.Context)
+	return boundForOS(f, e, env, runtime.GOOS == "windows")
+}
+func boundForOS(f File, e Entry, env []string, windows bool) (string, bool) {
+	current := contextForOS(f, e, env, windows)
+	if current == e.Context || !protectedDefinition(f, e.Context) {
+		return current, true
+	}
+	return current, contextDigest(f, e, contextInputsDefinition3(e, env, windows), contextDefinition3, windows) == e.Context
 }
 func checkDir(dir string) error {
 	st, err := os.Lstat(dir)
@@ -581,6 +689,8 @@ type Card struct {
 	// Routes is one of the Routes* values when the caller compared the
 	// card with the routes (LinkRoutes); empty when it did not.
 	Routes string `json:"routes,omitempty"`
+	// Status is the card's one plain line (status.go).
+	Status Status `json:"status"`
 }
 type View struct {
 	State    string `json:"state"`
@@ -666,6 +776,7 @@ func Project(f File, now time.Time) View {
 		}
 		c.Attention = attention(e, c)
 		c.NeedsPerson = c.Attention != ""
+		c.Status = cardStatus(c)
 		v.Cards = append(v.Cards, c)
 	}
 	return v

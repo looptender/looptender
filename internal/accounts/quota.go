@@ -354,7 +354,9 @@ func QuotaViews(dir string, catalog File, env []string, now time.Time) map[strin
 				if !ok {
 					break
 				}
-				if x.Revision != e.Revision || x.Context != bound {
+				// Evidence saved under the accepted binding stays valid while a
+				// verified definition-3 binding awaits its next check (Bound).
+				if x.Revision != e.Revision || (x.Context != bound && (x.Context != e.Context || !protectedDefinition(catalog, e.Context))) {
 					v.Reason = "context_changed"
 					if e.Context != bound {
 						v.Reason = "selection_review_required"
@@ -410,6 +412,7 @@ func AttachQuota(v *View, readings map[string]QuotaView) {
 			q, ok := readings[v.Cards[i].ID]
 			if ok {
 				v.Cards[i].Quota = &q
+				v.Cards[i].Status = cardStatus(v.Cards[i])
 			}
 		}
 	}

@@ -616,6 +616,9 @@ html:not(.has-script) .needs-script { visibility: hidden; }
 .account-evidence .tag { align-self: flex-start; }
 .account-note { margin: 0; padding: .5rem .75rem; background: var(--sunk); border: 1px solid var(--line-2); border-radius: var(--radius); }
 .account-card.is-attention { border-color: var(--warn); }
+.account-state { display: flex; flex-direction: column; gap: .2rem; color: var(--ink); font-size: .875rem; }
+.account-state-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem; }
+.account-state-line .tag { margin-left: 0; }
 .account-attention { display: flex; flex-direction: column; gap: .3rem; margin-top: .5rem; color: var(--ink); font-size: .875rem; }
 .account-attention .tag { align-self: flex-start; margin-left: 0; }
 .account-hint { margin: 0; font-size: .8125rem; overflow-wrap: anywhere; }

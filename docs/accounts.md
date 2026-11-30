@@ -330,6 +330,19 @@ existing consumers, and adds
 `ageSeconds` and `checkAgain`. Each card adds `needsPerson` and, when it is
 true, `attention`: `no_login`, `check_failed` or `context_changed`.
 
+Each card also carries `status`, the one plain line the Accounts page shows
+first: `state` is `signed_in`, `not_signed_in`, `needs_review`,
+`check_failed`, `not_checked` or `unsupported`, with `text`, and, when
+something would change it, `action` (`review_selection`, `sign_in` or `check`)
+and `actionText`. `needs_review` comes from whether the reader's own
+environment matches the entry's binding, so a card that reports a login from
+the session that added it still says it needs review in a panel where that
+binding does not hold, and a context change recorded by another session's
+check is not repeated where the binding does hold. The line never states a
+quota; quota windows (used share, reset time and reading age) appear only from
+a saved reading, and otherwise the card says why there is none.
+`looptender accounts add` and `update` print the same line under each entry.
+
 ## Several accounts of one provider
 
 One person can keep several accounts of the same provider apart. Each account
@@ -480,36 +493,65 @@ It does not rename/move a provider directory. A changed context is not silently
 accepted by check: review and update it explicitly first.
 
 Context binding includes provider, canonical executable and working directory,
-selection mode/account directory, home/config locations and effective
-authentication-related environment prefixes and proxy/TLS inputs. Values are
+selection mode/account directory, home/config locations and the environment
+variables that can select the selected provider's login. Values are
 fingerprinted with a per-catalog keyed digest, never copied into storage.
 
-The following variables describe the execution running the command, not the
-account context, and are not bound:
+An account connected once must stay usable from the panel, the native menu,
+a terminal and an agent thread, which all start looptender with different
+environments; the panel, for one, starts with only `PATH`, `HOME`, locale and
+`XDG_` locations. So fingerprint definition 4 binds only what can select a
+different login, and every input in that list still changes the binding:
 
-- The exact CODEX_TOOL_CALL_ID name identifies one agent tool invocation.
-  CODEX_SANDBOX describes the execution sandbox, not the selected login.
-  Windows applies its existing case-insensitive name comparison; Unix excludes
-  only that exact case. Its value still passes through to execution.
-- The caller-session list that supervised turns already drop (see
-  [what a supervised session inherits](operations.md#what-a-supervised-session-inherits)):
-  BB_THREAD_ID, BB_THREAD_STORAGE, BB_PROJECT_ID, BB_ENVIRONMENT_ID,
-  CLAUDE_CODE_SESSION_ID, CLAUDE_CODE_MESSAGING_SOCKET,
-  CLAUDE_CODE_MESSAGING_TOKEN, CLAUDE_PID, CLAUDECODE and
-  CLAUDE_CODE_ENTRYPOINT. They are matched by exact name in any letter case,
-  never by prefix, so CLAUDE_CONFIG_DIR and other CLAUDE_ inputs stay bound.
-  They change between agent sessions and tool calls, so the same account
-  context looked changed when added in one session and checked in another.
-  The status commands do not receive them either.
+| Class | Bound for | Examples |
+|---|---|---|
+| Configuration locations | every provider | `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME` |
+| Configuration directory | an inherited selection of that provider; an explicit selection binds its own directory instead | `CLAUDE_CONFIG_DIR`, `CODEX_HOME` |
+| Credential and backend families | the provider they configure | Claude Code: `ANTHROPIC_*`; Codex: `OPENAI_*`; Antigravity: `GEMINI_*` |
+| Cloud credentials | every provider | `AWS_*`, `GOOGLE_*`, `AZURE_*` |
+| The tool's own namespace | the provider it belongs to; an unknown name stays bound | Claude Code: `CLAUDE_*` (such as `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`); Codex: `CODEX_*` (such as `CODEX_API_KEY`); Antigravity: `AGY_*`, `ANTIGRAVITY_*` |
 
-All other bindings remain.
+Not bound, because none of them can select a login:
 
-**Definition-2 bindings require review.** Fingerprint definition 3 excludes only
-the additional CODEX_SANDBOX marker. A valid tagged definition-2 catalog binding is never
-silently accepted or rewritten: review and explicitly update the same selection
-(even if its paths are unchanged), then refresh quota. Definition-2 quota cache
-evidence is not reused under a new definition-3 binding. Reads do not modify
-either file. In a panel with changes allowed, open Accounts and choose
+- Session identity, tool invocation and per-session model options in a tool's
+  namespace: the caller-session list that supervised turns already drop (see
+  [what a supervised session inherits](operations.md#what-a-supervised-session-inherits)),
+  `CLAUDE_AGENT_SDK_VERSION`, `CLAUDE_CODE_CHILD_SESSION`,
+  `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_EXECPATH`, `CLAUDE_EFFORT`,
+  `CLAUDE_CODE_EFFORT_LEVEL`, `CLAUDE_CODE_DISABLE_1M_CONTEXT`,
+  `CODEX_TOOL_CALL_ID`, `CODEX_THREAD_ID`, `CODEX_SANDBOX`,
+  `CODEX_SANDBOX_NETWORK_DISABLED`, and any name in those namespaces ending in
+  `_SESSION_ID`, `_PID` or `_TMPDIR`. Exact names, in any letter case on
+  Windows; Unix excludes only the exact case. A near name such as
+  `CLAUDE_CODE_SESSION_ID_EXTRA` stays bound.
+- Another provider's variables: `CLAUDE_CONFIG_DIR` does not select a Codex
+  login, and `OPENAI_API_KEY` does not select a Claude Code one.
+- Proxies and CA bundles (`HTTPS_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`,
+  `NODE_EXTRA_CA_CERTS` and the others): they carry requests and do not choose
+  the credentials sent. A sandboxed agent session sets its own proxy, which
+  made every check from one look like a changed context.
+
+All of them still pass through to the status command as before; only
+`envvar.SupervisorSession` is removed from execution.
+
+An inherited selection reads its login from whatever environment runs the
+check. If a terminal or agent thread sets `CLAUDE_CONFIG_DIR` and the panel
+does not, the two would run different logins, and the binding correctly
+differs. To use one account from everywhere, select its directory explicitly
+(`--selection explicit_directory --account-dir FOLDER`).
+
+**Definition-3 bindings (v0.3.0).** A binding recorded by v0.3.0 is accepted
+only where its own rule still matches exactly: the next check from such an
+environment records the definition-4 digest in its place, and quota saved
+under it stays readable until then. Elsewhere the drift guard cannot be
+verified, so the entry needs one explicit review, as definition-2 bindings do;
+after that it compares under definition 4 from every environment.
+
+**Definition-2 bindings require review.** A valid tagged definition-2 catalog
+binding is never silently accepted or rewritten: review and explicitly update
+the same selection (even if its paths are unchanged), then refresh quota.
+Definition-2 quota cache evidence is not reused under a newer binding. Reads do
+not modify either file. In a panel with changes allowed, open Accounts and choose
 **Review selection for this panel…**. The review retains the exact provider,
 label, executable, account-directory selection and working directory; it binds
 a new revision to that panel's startup environment. Review the displayed paths
@@ -525,9 +567,9 @@ The single-use review pins the current revision, startup caller, effective
 context and native path identities. Drift, a concurrent check/refresh, expiry or
 replay refuses publication; a lost reply is never retried automatically. This
 recovery supports selected Claude Code and Codex contexts; it makes no provider call. Claude retrieval afterward still requires its separately reviewed platform, native-image and isolation checks. The guard-tag family is retained so definition-2 readers also
-refuse new definition-3 bindings instead of treating them as pre-tag legacy.
-Authentication, provider, executable, directory, home/config,
-proxy/TLS and other environment checks remain; the actual execution environment
+refuse newer bindings instead of treating them as pre-tag legacy.
+Authentication, provider, executable, directory, home/config
+and other environment checks remain; the actual execution environment
 and caller authority are unchanged.
 
 **Entries recorded before keyed tags.** Earlier builds bound those session
@@ -544,9 +586,8 @@ are verified as before. To bind deliberately instead, review the entry and
 use an explicit revision-bound same-selection update before checking. An older
 build checking an entry bound by this build reports a changed context.
 Environment duplicates use last-wins semantics. Windows names are compared
-case-insensitively, including provider prefixes and proxy names. Unix names
-remain case-sensitive; lowercase http_proxy/https_proxy/all_proxy/no_proxy are
-also bound as separate relevant inputs. Explicit account-directory overrides
+case-insensitively, including provider prefixes. Unix names
+remain case-sensitive. Explicit account-directory overrides
 use those same platform name semantics in both fingerprinting and execution.
 Paths are revalidated before and after checks; status is committed only if
 the selected revision/context still match under the catalog lock.
