@@ -255,7 +255,8 @@ BB and looptender display names from staying on `"Continue from ..."` or generic
 placeholder titles.
 
 When you hand a supervised loop's work to a new thread, declare it from the
-loop's own (owner) thread before you hold the loop:
+loop's own (owner) thread, then hold the loop with `await-user` from that
+same thread:
 `looptender successor -c <config> --thread <new thread id>`. The handoff's
 `Continue from @thread:` reference is prompt text that looptender never reads;
 the declaration is what lets the BB plugin offer **Continue <loop> here** on
@@ -263,8 +264,9 @@ the new thread. It moves, resumes and archives nothing
 ([details](operations.md#declaring-where-the-work-went-unreleased)).
 
 Hold your own loop with `await-user` from your own thread when you hand off,
-not with `pause`: that await-user is the one hold a succession may archive,
-because your thread could take it back. Do not hand off to escape a hold. A loop held for a refused or restricted turn,
+not with `pause`, before or after the new loop is set up: that await-user is
+the one hold a succession may archive, because your thread could take it
+back, and a pause is refused. Do not hand off to escape a hold. A loop held for a refused or restricted turn,
 an unexplained error or an unknown outcome, at its deadline, send limit or
 no-progress timeout, or by any hold its own thread could not clear (a pause,
 a stop, a person's await-user, a pending interaction), cannot be continued by
