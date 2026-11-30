@@ -302,6 +302,10 @@ type Progress struct {
 type IdleSpacing struct {
 	First Duration `yaml:"first,omitempty"`
 	Max   Duration `yaml:"max,omitempty"`
+	// HoldAfter, when above zero, holds the loop for a person in place of
+	// the idle wake that would follow that many idle wakes in a row which
+	// changed nothing. Zero, the default, never holds.
+	HoldAfter FlagCount `yaml:"hold_after,omitempty"`
 }
 
 // Defaults and bounds of loop.progress.idle_spacing.
@@ -317,6 +321,14 @@ func (p Progress) IdleSpacingWaits() (first, max time.Duration) {
 		return 0, 0
 	}
 	return p.IdleSpacing.First.Duration, p.IdleSpacing.Max.Duration
+}
+
+// IdleSpacingHoldAfter is idle_spacing.hold_after; zero when off.
+func (p Progress) IdleSpacingHoldAfter() int {
+	if p.IdleSpacing == nil {
+		return 0
+	}
+	return int(p.IdleSpacing.HoldAfter)
 }
 
 // FlagCount is a whole number of events. YAML would otherwise read 2.5 as 2
@@ -915,6 +927,12 @@ func (c *Config) Validate() error {
 		}
 		if s.Max.Duration < s.First.Duration || s.Max.Duration > maxIdleSpacing {
 			add("loop.progress.idle_spacing.max must be at least idle_spacing.first and at most 24h")
+		}
+		if s.HoldAfter < 0 || s.HoldAfter > maxFlagAfter {
+			add("loop.progress.idle_spacing.hold_after must be between 0 (off) and 1000")
+		}
+		if s.HoldAfter > 0 && len(l.Progress.Repositories) == 0 {
+			add("loop.progress.idle_spacing.hold_after needs loop.progress.repositories: without them looptender cannot see a commit, so a working session could be held")
 		}
 	}
 	for _, f := range []struct {

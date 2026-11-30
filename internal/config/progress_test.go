@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -55,5 +56,45 @@ func TestIdleSpacingConfig(t *testing.T) {
 		if first.String() != tc.first || max.String() != tc.max {
 			t.Fatalf("%s: %v %v", tc.block, first, max)
 		}
+	}
+}
+
+func TestIdleSpacingHoldAfterConfig(t *testing.T) {
+	c, err := Parse([]byte(valid))
+	if err != nil || c.Loop.Progress.IdleSpacingHoldAfter() != 0 {
+		t.Fatalf("default is not off: %v %v", c.Loop.Progress.IdleSpacingHoldAfter(), err)
+	}
+	const repos = "repositories: [/example/repo], "
+	for _, tc := range []struct {
+		block string
+		valid bool
+		want  int
+	}{
+		{"{idle_spacing: {}}", true, 0},
+		{"{idle_spacing: {hold_after: 0}}", true, 0},
+		{"{" + repos + "idle_spacing: {hold_after: 0}}", true, 0},
+		{"{" + repos + "idle_spacing: {hold_after: 1}}", true, 1},
+		{"{" + repos + "idle_spacing: {first: 15m, max: 1h, hold_after: 6}}", true, 6},
+		{"{" + repos + "idle_spacing: {hold_after: 1000}}", true, 1000},
+		{"{" + repos + "idle_spacing: {hold_after: 1001}}", false, 0},
+		{"{" + repos + "idle_spacing: {hold_after: -1}}", false, 0},
+		{"{" + repos + "idle_spacing: {hold_after: 2.5}}", false, 0},
+		{"{" + repos + "idle_spacing: {hold_after: yes}}", false, 0},
+		// Without repositories looptender cannot see a commit: refused,
+		// with the key and what it needs named.
+		{"{idle_spacing: {hold_after: 3}}", false, 0},
+		{"{repositories: [], idle_spacing: {hold_after: 3}}", false, 0},
+	} {
+		c, err := Parse([]byte(valid + "  progress: " + tc.block + "\n"))
+		if (err == nil) != tc.valid {
+			t.Fatalf("%s: %v", tc.block, err)
+		}
+		if err == nil && c.Loop.Progress.IdleSpacingHoldAfter() != tc.want {
+			t.Fatalf("%s: %d", tc.block, c.Loop.Progress.IdleSpacingHoldAfter())
+		}
+	}
+	_, err = Parse([]byte(valid + "  progress: {idle_spacing: {hold_after: 3}}\n"))
+	if err == nil || !strings.Contains(err.Error(), "loop.progress.idle_spacing.hold_after needs loop.progress.repositories") {
+		t.Fatalf("refusal does not name the key and what it needs: %v", err)
 	}
 }

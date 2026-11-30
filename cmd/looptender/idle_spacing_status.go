@@ -17,6 +17,10 @@ type idleSpacingStatus struct {
 	Enabled bool   `json:"enabled"`
 	First   string `json:"first,omitempty"`
 	Max     string `json:"max,omitempty"`
+	// HoldAfter is idle_spacing.hold_after: the loop is held for a person
+	// in place of the idle wake that would follow that many unchanged
+	// ones. Absent when off.
+	HoldAfter int `json:"holdAfter,omitempty"`
 	// Unchanged counts consecutive idle wakes after which no watched fact
 	// changed, up to the last one.
 	Unchanged  int        `json:"unchanged,omitempty"`
@@ -100,7 +104,7 @@ func describeIdleSpacing(st state.File, p config.Progress, whileOff idleRepeatRe
 		out.WhileOff = describeIdleRepeat(whileOff)
 		return out
 	}
-	out.Enabled, out.First, out.Max = true, first.String(), max.String()
+	out.Enabled, out.First, out.Max, out.HoldAfter = true, first.String(), max.String(), p.IdleSpacingHoldAfter()
 	if r := st.IdleSpacing; r != nil && !r.LastWakeAt.IsZero() {
 		at := r.LastWakeAt
 		out.Unchanged, out.LastWakeAt = r.Unchanged, &at
@@ -139,7 +143,11 @@ func printIdleSpacing(w io.Writer, s idleSpacingStatus, now time.Time) {
 		}
 		return
 	}
-	fmt.Fprintf(w, "idle spacing: on (first %s, max %s); %d idle wake(s) spaced on record", s.First, s.Max, s.SpacedTotal)
+	fmt.Fprintf(w, "idle spacing: on (first %s, max %s", s.First, s.Max)
+	if s.HoldAfter > 0 {
+		fmt.Fprintf(w, ", holds for a person after %d unchanged idle wake(s) in a row", s.HoldAfter)
+	}
+	fmt.Fprintf(w, "); %d idle wake(s) spaced on record", s.SpacedTotal)
 	switch {
 	case s.LastWakeAt == nil:
 		fmt.Fprint(w, "; no idle wake on record, so the next is not spaced")

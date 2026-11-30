@@ -23,6 +23,22 @@ import (
 // turn. A session error is handled apart: it clears the record. Nothing here
 // reads transcript or message text, and the digest holds no identifier.
 func (t *tick) idleFacts(obs decide.Observation, ctl control.File) (now, afterWake string) {
+	now, afterWake, _ = t.idleFactsVerified(obs, ctl)
+	return now, afterWake
+}
+
+// idleFactsVerified is idleFacts, and whether every fact is there and could
+// be read: the Git progress fingerprint, which a loop with no
+// progress.repositories does not have, the goal record, and the session's
+// turn counts, which only some adapters have. A digest with a fact missing
+// still compares equal to itself, which is enough to space a wake and not
+// enough to hold a loop: without repositories a session that commits on
+// every wake would look unchanged.
+//
+// With idle_spacing.hold_after set, its value is part of the digest, so the
+// count behind a hold starts when the key is set or changed and never
+// includes wakes from before. A loop without the key has the digest it had.
+func (t *tick) idleFactsVerified(obs decide.Observation, ctl control.File) (now, afterWake string, verified bool) {
 	ts := func(v time.Time) string { return strconv.FormatInt(v.UnixNano(), 10) }
 	goal := "none"
 	if g, err := control.LoadGoal(t.loop.StateDir); err != nil {
@@ -53,6 +69,9 @@ func (t *tick) idleFacts(obs decide.Observation, ctl control.File) (now, afterWa
 		"handoff=" + ts(t.st.LastHandoffAt),
 		"timing=" + ts(step) + "/" + ts(retarget),
 	}
+	if n := t.loop.Progress.IdleSpacingHoldAfter(); n > 0 {
+		parts = append(parts, "hold_after="+strconv.Itoa(n))
+	}
 	digest := func(turns string) string {
 		sum := sha256.Sum256([]byte(strings.Join(append(parts, "turns="+turns), "\n")))
 		return hex.EncodeToString(sum[:12])
@@ -64,10 +83,10 @@ func (t *tick) idleFacts(obs decide.Observation, ctl control.File) (now, afterWa
 	// anyone else's message, the facts differ.
 	c := obs.Turns
 	if c == nil {
-		return digest("unknown"), digest("unknown")
+		return digest("unknown"), digest("unknown"), false
 	}
 	count := func(r, s int64) string { return strconv.FormatInt(r, 10) + "/" + strconv.FormatInt(s, 10) }
-	return digest(count(c.Requests, c.Starts)), digest(count(c.Requests+1, c.Starts+1))
+	return digest(count(c.Requests, c.Starts)), digest(count(c.Requests+1, c.Starts+1)), goal != "unavailable" && len(t.loop.Progress.Repositories) > 0
 }
 
 // idleSpacingInput returns the rule's input for this check. With the key off
@@ -86,8 +105,11 @@ func (t *tick) idleSpacingInput(obs decide.Observation, ctl control.File) decide
 		return decide.IdleSpacing{}
 	}
 	var now string
-	now, t.idleFactsAfterWake = t.idleFacts(obs, ctl)
-	in := decide.IdleSpacing{First: first, Max: max}
+	var verified bool
+	now, t.idleFactsAfterWake, verified = t.idleFactsVerified(obs, ctl)
+	// Equal digests mean the facts read the same way at the last idle wake,
+	// so a comparison verified now was verified then.
+	in := decide.IdleSpacing{First: first, Max: max, HoldAfter: t.loop.Progress.IdleSpacingHoldAfter(), Verified: verified}
 	if r := t.st.IdleSpacing; r != nil && !r.LastWakeAt.IsZero() && r.Facts == now {
 		in.Unchanged = r.Unchanged + 1
 		in.SinceIdleWake = t.now.Sub(r.LastWakeAt)

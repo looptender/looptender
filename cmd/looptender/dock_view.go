@@ -2495,6 +2495,9 @@ func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 	case "stall_limit":
 		n.Waiting, n.By = "limit", "check"
 		n.Reason, n.Action = "No progress after repeated nudges.", "See why, then resume or mark it finished."
+	case incident.IdleHoldCause:
+		n.Waiting, n.By = "limit", "check"
+		n.Reason, n.Action = "Idle wakes in a row changed nothing looptender watches.", "See why, then resume, which wakes it again and starts the count over, or mark it finished."
 	case "refusal_ask":
 		n.Waiting, n.By = "limit", "check"
 		n.Reason, n.Action = "The model or provider declined turn after turn, and a continue did not clear it.", "Look at the conversation, then decide how the loop goes on: looptender resume continues, looptender pause or stop ends it. Starting a fresh session from here is coming, not yet available."

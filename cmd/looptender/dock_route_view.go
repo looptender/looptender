@@ -149,6 +149,7 @@ var dockReasons = map[string]string{
 	"send_limit":                "its limit on messages sent was reached",
 	"git_limit":                 "no Git progress within its time limit",
 	"stall_limit":               "no progress after repeated nudges",
+	incident.IdleHoldCause:      "idle wakes in a row changed nothing looptender watches",
 	"stall_limit_held":          "no progress after nudges held back because the turn looked hung",
 	"nudge_held":                "a nudge held back because the turn looked hung",
 	"hung_wait":                 "the turn looked hung; nudges are held back",

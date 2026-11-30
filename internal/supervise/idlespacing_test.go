@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -276,5 +277,183 @@ func TestIdleRepeatFeedsNoDecision(t *testing.T) {
 	}
 	if in := tk.idleSpacingInput(decide.Observation{State: decide.Idle}, control.File{}); in != (decide.IdleSpacing{}) {
 		t.Fatalf("input %+v", in)
+	}
+}
+
+// holdAfterWorld is a loop with idle spacing, hold_after and one tracked
+// repository, whose fingerprint is w's fp: a test changes it to commit.
+type holdWorld struct {
+	*world
+	fp string
+}
+
+func holdAfterWorld(t *testing.T, holdAfter int) *holdWorld {
+	w := newWorld(t, true, false)
+	w.cfg.Loop.Progress.Repositories = []string{"/example/repo"}
+	w.cfg.Loop.Progress.IdleSpacing = &config.IdleSpacing{First: config.Duration{Duration: 10 * time.Minute}, Max: config.Duration{Duration: 2 * time.Hour}, HoldAfter: config.FlagCount(holdAfter)}
+	return &holdWorld{world: w, fp: "unchanged"}
+}
+
+func (w *holdWorld) opts(now time.Time) Options {
+	o := w.world.opts(now)
+	o.Fingerprint = func([]string) (string, error) { return w.fp, nil }
+	return o
+}
+
+func (w *holdWorld) tick(t *testing.T, now time.Time) Result {
+	t.Helper()
+	res, err := Tick(context.Background(), w.cfg, w.opts(now))
+	if err != nil {
+		t.Fatalf("tick: %v", err)
+	}
+	return res
+}
+
+type holdStep struct {
+	min  int
+	want decide.Action
+}
+
+func (w *holdWorld) run(t *testing.T, steps []holdStep) {
+	t.Helper()
+	for _, s := range steps {
+		if res := w.tick(t, t0.Add(time.Duration(s.min)*time.Minute)); res.Action != string(s.want) {
+			t.Fatalf("minute %d: %+v, want %s", s.min, res, s.want)
+		}
+	}
+}
+
+// countingPrimary is an idle session whose log counts each wake's request and
+// turn, as BB's does.
+func (w *holdWorld) countingPrimary() (*fakeAdapter, *decide.TurnCounts) {
+	turns := &decide.TurnCounts{}
+	p := w.primary(decide.Observation{State: decide.Idle, Turns: turns})
+	p.onSend = func() { turns.Requests++; turns.Starts++ }
+	return p, turns
+}
+
+// idle_spacing.hold_after: 2, on a loop that tracks a repository. Wakes go at
+// 0 and 10 minutes; both change nothing, so at 30 minutes, when the third
+// would be sent, the loop is held for a person instead, with the reason.
+// Nothing more is sent while it is held. A resume is a control change: the
+// next check wakes and the count starts over.
+func TestIdleHoldAfterHoldsInPlaceOfTheNextWake(t *testing.T) {
+	w := holdAfterWorld(t, 2)
+	p, _ := w.countingPrimary()
+	w.run(t, []holdStep{{0, decide.Wake}, {5, decide.None}, {10, decide.Wake}, {15, decide.None}, {25, decide.None}, {30, decide.AwaitUser}, {35, decide.None}, {200, decide.None}})
+	if len(p.sent) != 2 {
+		t.Fatalf("sent %d", len(p.sent))
+	}
+	ctl, err := control.Load(w.cfg.Loop.StateDir)
+	if err != nil || !ctl.AwaitingUser || ctl.EpisodeHold || ctl.Note != "2"+decide.IdleHoldReason {
+		t.Fatalf("control %+v %v", ctl, err)
+	}
+	// What resume does to the control record, without the command.
+	if _, err := control.Update(w.cfg.Loop.StateDir, func(f *control.File) { f.AwaitingUser, f.Note = false, "" }); err != nil {
+		t.Fatal(err)
+	}
+	if ctl, _ = control.Load(w.cfg.Loop.StateDir); !ctl.UpdatedAt.After(t0) {
+		t.Fatalf("control save time %v", ctl.UpdatedAt)
+	}
+	if res := w.tick(t, t0.Add(205*time.Minute)); res.Action != string(decide.Wake) || len(p.sent) != 3 {
+		t.Fatalf("after resume: %+v", res)
+	}
+	st, err := state.Load(w.cfg.Loop.StateDir)
+	if err != nil || st.IdleSpacing == nil || st.IdleSpacing.Unchanged != 0 {
+		t.Fatalf("count after resume: %+v %v", st.IdleSpacing, err)
+	}
+}
+
+// A comparison with a fact missing never holds: the loop is spaced exactly as
+// without the key and woken when the wait has passed. A loop with no
+// progress.repositories is such a loop: looptender cannot see a commit, so a
+// session that commits on every wake would look unchanged. (validate refuses
+// that configuration; the check does not rely on it.)
+func TestIdleHoldAfterNeverHoldsOnAnIncompleteComparison(t *testing.T) {
+	for name, mut := range map[string]func(t *testing.T, w *holdWorld, p *fakeAdapter){
+		"no repositories tracked":            func(_ *testing.T, w *holdWorld, _ *fakeAdapter) { w.cfg.Loop.Progress.Repositories = nil },
+		"an adapter that cannot count turns": func(_ *testing.T, _ *holdWorld, p *fakeAdapter) { p.obs.Turns = nil; p.onSend = nil },
+		"a goal record that cannot be read": func(t *testing.T, w *holdWorld, _ *fakeAdapter) {
+			if err := os.WriteFile(filepath.Join(w.cfg.Loop.StateDir, "goal.json"), []byte("{"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"hold_after off": func(_ *testing.T, w *holdWorld, _ *fakeAdapter) { w.cfg.Loop.Progress.IdleSpacing.HoldAfter = 0 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := holdAfterWorld(t, 2)
+			p, _ := w.countingPrimary()
+			mut(t, w, p)
+			w.run(t, []holdStep{{0, decide.Wake}, {5, decide.None}, {10, decide.Wake}, {25, decide.None}, {30, decide.Wake}, {65, decide.None}, {70, decide.Wake}})
+			if ctl, err := control.Load(w.cfg.Loop.StateDir); err != nil || ctl.AwaitingUser {
+				t.Fatalf("held: %+v %v", ctl, err)
+			}
+		})
+	}
+}
+
+// A session that commits on every wake is never held, and is woken at every
+// check as without spacing: verified Git progress starts the count over.
+func TestIdleHoldAfterNeverHoldsASessionThatCommits(t *testing.T) {
+	w := holdAfterWorld(t, 1)
+	p, _ := w.countingPrimary()
+	for i := range 8 {
+		w.fp = "commit-" + strconv.Itoa(i)
+		if res := w.tick(t, t0.Add(time.Duration(i)*5*time.Minute)); res.Action != string(decide.Wake) {
+			t.Fatalf("check %d: %+v", i, res)
+		}
+	}
+	if ctl, err := control.Load(w.cfg.Loop.StateDir); err != nil || ctl.AwaitingUser || len(p.sent) != 8 {
+		t.Fatalf("held or not woken: %+v sent %d %v", ctl, len(p.sent), err)
+	}
+}
+
+// Wakes from before the key was set, or before its value changed, are not
+// counted toward a hold: a loop that had spaced four unchanged wakes and is
+// then given hold_after: 2 is woken at its next check, and held only after
+// two more unchanged wakes.
+func TestIdleHoldAfterCountsFromWhenTheKeyIsSet(t *testing.T) {
+	w := holdAfterWorld(t, 0)
+	p, _ := w.countingPrimary()
+	w.run(t, []holdStep{{0, decide.Wake}, {10, decide.Wake}, {30, decide.Wake}, {70, decide.Wake}, {150, decide.Wake}})
+	if st, err := state.Load(w.cfg.Loop.StateDir); err != nil || st.IdleSpacing == nil || st.IdleSpacing.Unchanged != 4 {
+		t.Fatalf("before the key: %+v %v", st.IdleSpacing, err)
+	}
+	w.cfg.Loop.Progress.IdleSpacing.HoldAfter = 2
+	w.run(t, []holdStep{{155, decide.Wake}, {160, decide.None}, {165, decide.Wake}, {180, decide.None}, {185, decide.AwaitUser}})
+	if ctl, err := control.Load(w.cfg.Loop.StateDir); err != nil || ctl.Note != "2"+decide.IdleHoldReason || len(p.sent) != 7 {
+		t.Fatalf("hold: %+v sent %d %v", ctl, len(p.sent), err)
+	}
+	// A loop without the key has the digest it had before the key existed.
+	plain := holdAfterWorld(t, 0)
+	a, _ := plain.tickFacts(t)
+	plain.cfg.Loop.Progress.IdleSpacing.HoldAfter = 3
+	b, _ := plain.tickFacts(t)
+	plain.cfg.Loop.Progress.IdleSpacing = nil
+	c, _ := plain.tickFacts(t)
+	if a == b || a != c {
+		t.Fatalf("digests: no key %s, key %s, no spacing %s", a, b, c)
+	}
+}
+
+func (w *holdWorld) tickFacts(t *testing.T) (now, after string) {
+	t.Helper()
+	tk := &tick{loop: w.cfg.Loop, now: t0}
+	return tk.idleFacts(decide.Observation{State: decide.Idle, Turns: &decide.TurnCounts{}}, control.File{})
+}
+
+// A dry-run check says it would hold and holds nothing.
+func TestIdleHoldAfterDryRunHoldsNothing(t *testing.T) {
+	w := holdAfterWorld(t, 1)
+	w.countingPrimary()
+	w.tick(t, t0)
+	o := w.opts(t0.Add(10 * time.Minute))
+	o.DryRun = true
+	res, err := Tick(context.Background(), w.cfg, o)
+	if err != nil || res.Action != string(decide.AwaitUser) {
+		t.Fatalf("dry run: %+v %v", res, err)
+	}
+	if ctl, err := control.Load(w.cfg.Loop.StateDir); err != nil || ctl.AwaitingUser {
+		t.Fatalf("held by a dry run: %+v %v", ctl, err)
 	}
 }

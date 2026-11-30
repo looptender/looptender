@@ -285,6 +285,15 @@ type IdleSpacing struct {
 	// SinceIdleWake is the time since the last idle wake. Negative (the
 	// clock was set back) counts as the wait having passed.
 	SinceIdleWake time.Duration
+	// HoldAfter, above zero, holds the loop for a person in place of the
+	// idle wake that would follow that many unchanged ones. Zero is off.
+	HoldAfter int
+	// Verified says the comparison behind Unchanged had every fact it
+	// watches: the session's turn counts and the goal record could be read,
+	// at the last idle wake and now. Only the hold needs it: spacing alone
+	// delays a wake, a hold stops them, so it is never taken on a
+	// comparison with a fact missing.
+	Verified bool
 }
 
 // TurnCounts counts events in a session's own log since it began. Requests
@@ -329,6 +338,25 @@ func idleSpaced(in Input) bool {
 	s := in.IdleSpacing
 	wait := IdleSpacingWait(s.First, s.Max, s.Unchanged)
 	return wait > 0 && s.SinceIdleWake >= 0 && s.SinceIdleWake < wait && !childErrorNoticeDue(in)
+}
+
+// IdleHoldReason ends the reason of the hold idle_spacing.hold_after takes,
+// after the count. It says why and what resume does; callers match the
+// Decision's IdleHold, never this text.
+const IdleHoldReason = " idle wake(s) in a row changed nothing looptender watches (loop.progress.idle_spacing.hold_after); " +
+	"inspect the work, then resume: the session is woken again and the count starts over"
+
+// idleHold reports whether the idle wake now due is replaced by a hold under
+// IdleSpacing.HoldAfter. It holds only in place of a wake the spacing would
+// send: the wait after the last unchanged wake has passed, so anything that
+// changes in that time prevents it. It never holds on a comparison with a
+// fact missing, with spacing off, or when the wake would carry a child-error
+// notice, which is a change. An observed session that opted in to wakes is
+// never held either (observedWake turns the key off): it is woken as
+// without the key.
+func idleHold(in Input) bool {
+	s := in.IdleSpacing
+	return s.HoldAfter > 0 && s.Verified && s.Max > 0 && s.First > 0 && s.Unchanged >= s.HoldAfter && !childErrorNoticeDue(in)
 }
 
 // IdleReplay is where a replay of IdleSpacing stands for a loop that has the
@@ -452,6 +480,8 @@ type Decision struct {
 	// IdleSpacing spaces. IdleWait is set only when that wake was spaced.
 	IdleWake bool
 	IdleWait IdleWait
+	// IdleHold marks the hold taken under IdleSpacing.HoldAfter.
+	IdleHold bool
 	// QuotaSwitch is set only when the opt-in quota switch threshold caused
 	// this Handoff at turn end.
 	QuotaSwitch bool
@@ -534,6 +564,9 @@ func observedWake(in Input) Decision {
 	}
 	ordinary := in
 	ordinary.ObservedOnly, ordinary.ObservedWake = false, false
+	// Never held under idle_spacing.hold_after: looptender only observes
+	// this session, and its turn counts are another program's.
+	ordinary.IdleSpacing.HoldAfter = 0
 	d := decideRules(ordinary)
 	switch {
 	case d.Action == None, d.Action == AwaitUser:
@@ -684,6 +717,11 @@ func decideRules(in Input) Decision {
 		// a switch-back or a child-error notice is never spaced.
 		if idleSpaced(in) {
 			return Decision{Action: None, Reason: IdleSpacedReason, IdleWait: IdleUnchanged}
+		}
+		// Opt-in, and only with no lane working: in place of the wake the
+		// spacing would now send after HoldAfter unchanged ones.
+		if o.ActiveChildren == 0 && idleHold(in) {
+			return Decision{Action: AwaitUser, Reason: itoa(in.IdleSpacing.Unchanged) + IdleHoldReason, IdleHold: true}
 		}
 		if o.ActiveChildren > 0 {
 			if in.SinceWake < in.MinWakeInterval {
