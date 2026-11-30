@@ -1,0 +1,5 @@
+- Unreleased: a loop can name a decisions record, a private file outside every repository where the agent keeps the person's standing decisions. Name it with `looptender decisions set -c CONFIG --path FILE`, inspect it with `decisions show` (the path only with `--private`) and remove the reference with `decisions clear`.
+  - The reference is `decisions-record.json`, a file of its own in the state directory; no control, state, goal or journal format changes.
+  - `status` and `status --json` (`decisionsRecord`) show present, missing, unsupported or unavailable, when the file last changed, and whether it is unchanged since it was named. They never show the path.
+  - With `prompt_goal`, the goal context of each full wake carries the path as a pointer.
+  - looptender only `lstat`s the file and its parent folders. It never opens, copies or writes the record, refuses symbolic links and paths inside a Git worktree, puts no path in reports, and sends, holds or refuses nothing because of it. See [decisions record](docs/decisions-record.md).

@@ -76,6 +76,12 @@ progress; a changed prompt alone does not establish faster completion.
 
 A lane reports with a path and a few lines: the pull request or file, the commit, what was checked, and what is open. Anything longer goes in a file whose path the report names. Do not restate a brief or a diff in a report; the coordinator reads the file if it needs the detail, and every restatement is read again on every later turn of the coordinator.
 
+## A decisions record the loop names
+
+Keep a person's standing decisions in one file per line of work. The person owns it, and it sits outside every repository. Record the person's words verbatim, with the date, where they were said and what they cover, and say in the conversation that you recorded them. A ledger in one conversation's storage reaches a new coordinator only when that coordinator is pointed at it. A named record reaches every later wake.
+
+Name the file with `looptender decisions set`. The loop then points every full `prompt_goal` wake at it, and `status` shows whether it is there and when it last changed, without ever opening it. See [decisions record](decisions-record.md).
+
 ## Record approvals verbatim, with their source
 
 When a person approves something, copy their exact words into the ledger with where they said it (the conversation and message, or the pull request comment). A pull request comment counts only when an agent cannot post from the same account; see [taking the approval](decision-prs.md#taking-the-approval). Then:

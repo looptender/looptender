@@ -729,6 +729,9 @@ type statusOut struct {
 	// SuccessorThread is the BB thread this loop's work was declared handed
 	// to (successor_thread.go): a declaration only, never inferred.
 	SuccessorThread *successorThreadView `json:"successorThread,omitempty"`
+	// DecisionsRecord is what lstat says about the loop's decisions record
+	// (decisions_record.go): never its path or content.
+	DecisionsRecord *decisionsRecordView `json:"decisionsRecord,omitempty"`
 	// Unreadable lists the records status could not read. The rest of the
 	// output is what it could; the command still exits 1.
 	Unreadable      []unreadableRecord `json:"unreadable,omitempty"`
@@ -1175,6 +1178,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		default:
 			fmt.Fprintf(w, "successor thread: BB thread %s (declared %s; nothing was moved or resumed)\n", s.Thread, when(s.DeclaredAt))
 		}
+	}
+	if d := out.DecisionsRecord; d != nil {
+		fmt.Fprintln(w, decisionsRecordLine(d))
 	}
 	if c := out.ContinuedFrom; c != nil {
 		line := "continues: loop " + c.Loop
@@ -1631,6 +1637,7 @@ func readStatus(ctx context.Context, cfg *config.Config, now time.Time, staleAft
 	out.Naming = namingOf(l, out.TargetAgent.BBThread)
 	out.Lineage, out.ContinuedFrom = lineageOf(l.StateDir)
 	out.SuccessorThread = successorThreadOf(l.StateDir, ctl, out.Archived, out.PrimaryAgent.BBThread, out.TargetAgent.BBThread)
+	out.DecisionsRecord = decisionsRecordOf(l.StateDir)
 	out.NewThreads = newThreadStatus{Created: st.NewThreadsCreated, Max: l.Limits.MaxNewThreads, Pending: st.NewThreadIntent != nil}
 	out.SuccessorPlans = successorPlans(cfg)
 	if s := st.ChildSuccessors; s != nil || st.ChildSuccessorsCreated > 0 {

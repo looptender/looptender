@@ -37,7 +37,7 @@ A manually created successor with separate loop state has no inferred relationsh
 tools/continuity/memory.py   canonical manual inspection and complete structured brief, using the canonical core
 internal/memoryresources    pure validation of binary-embedded generated Python resources; command-only use
 tools/continuity/core        canonical Python WORK/checkpoint/coverage validation and bounded filesystem reads; source-only, outside BB
-cmd/looptender               CLI: start, service, tick, daemon, status, context, timeline, goal, assignment, registry, client status/pause/stop/prepare-resume/resume/review/apply, dock, panel, telegram, transfer, control, fallbacks, report, adapter check, pr-backlog, pr-ready, ci-wait, net-retry
+cmd/looptender               CLI: start, service, tick, daemon, status, context, timeline, goal, decisions, assignment, registry, client status/pause/stop/prepare-resume/resume/review/apply, dock, panel, telegram, transfer, control, fallbacks, report, adapter check, pr-backlog, pr-ready, ci-wait, net-retry
 internal/legacyretire       explicit manual legacy retirement: private attempt journal, application guards and Darwin native observer; no replacement launch
 internal/textfile           whole bounded regular-file reads for setup task imports; raw bytes only, caller-owned text policy
 internal/config             a loop's configuration file (looptender.yaml, or keepgoing.yaml) and fallbacks.yaml: loading, defaults, validation

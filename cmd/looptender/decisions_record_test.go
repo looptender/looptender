@@ -1,0 +1,147 @@
+//go:build unix
+
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/state"
+)
+
+func TestDecideDecisionsCallerTable(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		in   decisionsCaller
+		ok   bool
+	}{
+		{"person outside BB", decisionsCaller{}, true},
+		{"the loop's own headless session", decisionsCaller{Supervised: "this"}, true},
+		{"another loop's session", decisionsCaller{Supervised: "other"}, false},
+		{"the owner thread", decisionsCaller{Caller: "thr_owner", Owner: "thr_owner", LoopThread: "thr_loop"}, true},
+		{"the loop's thread with no owner", decisionsCaller{Caller: "thr_loop", LoopThread: "thr_loop"}, true},
+		{"another thread with no owner", decisionsCaller{Caller: "thr_other", LoopThread: "thr_loop"}, false},
+		{"not the owner", decisionsCaller{Caller: "thr_other", Owner: "thr_owner", OwnerErr: fmt.Errorf("owned by another thread"), LoopThread: "thr_loop"}, false},
+	} {
+		if err := decideDecisionsCaller(c.in); (err == nil) != c.ok {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
+// Naming the record writes one file of its own and changes no control or
+// state record; status shows what lstat says and never the path; only
+// decisions show --private prints it; refused paths write nothing.
+func TestDecisionsCommandNamesShowsAndClearsWithoutThePath(t *testing.T) {
+	f := newFixture(t)
+	dir := archiveFixtureDir(t, f)
+	if code, _, errs := f.run("await-user", "--note", "fictional question"); code != exitOK {
+		t.Fatal(errs)
+	}
+	private := t.TempDir()
+	record := filepath.Join(private, "fictional-private-decisions.md")
+	os.WriteFile(record, nil, 0o600)
+	named := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	os.Chtimes(record, named, named)
+
+	// Refusals write nothing.
+	repo := filepath.Join(private, "repo")
+	os.MkdirAll(filepath.Join(repo, ".git"), 0o700)
+	inRepo := filepath.Join(repo, "decisions.md")
+	os.WriteFile(inRepo, nil, 0o600)
+	link := filepath.Join(private, "link.md")
+	os.Symlink(record, link)
+	for _, c := range []struct{ path, want string }{
+		{inRepo, "inside a Git worktree"},
+		{link, "symbolic link"},
+		{filepath.Join(private, "absent.md"), "create it first"},
+		{"relative.md", "absolute path"},
+	} {
+		if code, _, errs := f.run("decisions", "set", "--path", c.path); code != exitFailed || !strings.Contains(errs, c.want) {
+			t.Fatalf("set %s: %d %s", c.path, code, errs)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, control.DecisionsRecordFileName)); err == nil {
+		t.Fatal("a refused set wrote the reference")
+	}
+	// Another BB thread cannot name it.
+	t.Setenv("BB_THREAD_ID", "thr_unrelated")
+	if code, _, errs := f.run("decisions", "set", "--path", record); code != exitFailed || !strings.Contains(errs, "only the thread that owns the loop") {
+		t.Fatalf("other thread: %d %s", code, errs)
+	}
+	t.Setenv("BB_THREAD_ID", "")
+
+	records := []string{control.FileName, state.FileName}
+	before := map[string][]byte{}
+	for _, name := range records {
+		before[name], _ = os.ReadFile(filepath.Join(dir, name))
+	}
+	if code, out, errs := f.run("decisions", "set", "--path", record, "--json"); code != exitOK || !strings.Contains(out, `"outcome":"named"`) {
+		t.Fatalf("set: %d %s %s", code, out, errs)
+	}
+	for _, name := range records {
+		if after, _ := os.ReadFile(filepath.Join(dir, name)); !bytes.Equal(before[name], after) {
+			t.Fatalf("%s changed", name)
+		}
+	}
+	// The hold is untouched.
+	if _, text, _ := f.run("status"); !strings.Contains(text, "decisions record: present, unchanged since it was named") || strings.Contains(text, record) {
+		t.Fatalf("status text: %s", text)
+	}
+	_, out, _ := f.run("status", "--json")
+	var st struct {
+		DecisionsRecord *decisionsRecordView `json:"decisionsRecord"`
+		Control         struct {
+			AwaitingUser bool `json:"awaiting_user"`
+		} `json:"control"`
+	}
+	if err := json.Unmarshal([]byte(out), &st); err != nil || st.DecisionsRecord == nil || st.DecisionsRecord.State != "present" || !st.DecisionsRecord.UnchangedSinceNamed || strings.Contains(out, record) {
+		t.Fatalf("status json: %v %s", err, out)
+	}
+	if _, out, _ := f.run("decisions", "show"); strings.Contains(out, record) {
+		t.Fatalf("show without --private printed the path: %s", out)
+	}
+	if _, out, _ := f.run("decisions", "show", "--private"); !strings.Contains(out, "path: "+record) {
+		t.Fatalf("show --private: %s", out)
+	}
+
+	// A change is seen from lstat alone; then a missing file.
+	os.WriteFile(record, []byte("2030-01-03 · scope · \"fictional words\"\n"), 0o600)
+	if _, text, _ := f.run("status"); !strings.Contains(text, "decisions record: present, changed ") {
+		t.Fatalf("changed: %s", text)
+	}
+	os.Remove(record)
+	if _, text, _ := f.run("status"); !strings.Contains(text, "decisions record: missing") {
+		t.Fatalf("missing: %s", text)
+	}
+	if _, err := os.Stat(record); err == nil {
+		t.Fatal("status recreated the record")
+	}
+	if code, out, _ := f.run("decisions", "clear", "--json"); code != exitOK || !strings.Contains(out, `"outcome":"cleared"`) {
+		t.Fatalf("clear: %d %s", code, out)
+	}
+	if _, out, _ := f.run("status", "--json"); strings.Contains(out, "decisionsRecord") {
+		t.Fatalf("cleared reference still shown: %s", out)
+	}
+	if code, out, _ := f.run("decisions", "clear"); code != exitOK || !strings.Contains(out, "names no decisions record") {
+		t.Fatalf("clear none: %d %s", code, out)
+	}
+	if code, _, _ := f.run("decisions", "set"); code != exitUsage {
+		t.Fatal("set without --path")
+	}
+	if code, _, _ := f.run("decisions", "bogus"); code != exitUsage {
+		t.Fatal("unknown subcommand")
+	}
+	for _, e := range f.hooks.events {
+		if b, _ := json.Marshal(e); strings.Contains(string(b), "fictional-private-decisions") {
+			t.Fatal("a report carried the record's path")
+		}
+	}
+}

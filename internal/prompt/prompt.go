@@ -225,7 +225,14 @@ func ComposeGoal(loop config.Loop, text string) (Message, error) {
 		ID       string           `json:"id"`
 		Revision uint64           `json:"revision"`
 		Spec     control.GoalSpec `json:"spec"`
-	}{g.ID, current.Revision, current.Spec}
+		// DecisionsRecord is the path of the loop's decisions record, when
+		// it names one: a pointer like the goal's references, never read.
+		// An unreadable reference is left out; it never stops a wake.
+		DecisionsRecord string `json:"decisionsRecord,omitempty"`
+	}{ID: g.ID, Revision: current.Revision, Spec: current.Spec}
+	if r, err := control.LoadDecisionsRecord(loop.StateDir); err == nil && r != nil {
+		context.DecisionsRecord = r.Path
+	}
 	b, err := json.MarshalIndent(context, "", "  ")
 	if err != nil {
 		return Message{}, errors.New("could not compose current goal context")

@@ -162,3 +162,30 @@ func TestWithLimitedLanes(t *testing.T) {
 		t.Fatal("a line for no lane")
 	}
 }
+
+// A decisions record is carried as a pointer in the goal context, only with
+// prompt_goal, and an unreadable reference never stops a wake.
+func TestGoalContextCarriesDecisionsRecordPointer(t *testing.T) {
+	loop := config.Loop{Name: "example-loop", StateDir: t.TempDir(), Prompt: "Continue the fictional task."}
+	spec := control.GoalSpec{Title: "fictional", ObjectiveRefs: []string{"o.md"}, AcceptanceRefs: []string{"a.md"}}
+	if _, err := control.WriteGoal(loop.StateDir, loop.Name, "", spec, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	record := filepath.Join(t.TempDir(), "decisions.md")
+	r := control.DecisionsRecord{Path: record, By: "person", NamedAt: time.Now().UTC(), Baseline: control.DecisionsRecordStamp{ModTime: time.Now().UTC()}}
+	if err := control.SaveDecisionsRecord(loop.StateDir, r); err != nil {
+		t.Fatal(err)
+	}
+	if text, _ := Wake(loop); strings.Contains(text, record) {
+		t.Fatal("pointer sent without prompt_goal")
+	}
+	loop.PromptGoal = true
+	text, err := Wake(loop)
+	if err != nil || !strings.Contains(text, `"decisionsRecord": "`+record+`"`) {
+		t.Fatalf("with prompt_goal: %v %s", err, text)
+	}
+	os.WriteFile(filepath.Join(loop.StateDir, control.DecisionsRecordFileName), []byte("{"), 0o600)
+	if text, err := Wake(loop); err != nil || strings.Contains(text, "decisionsRecord") {
+		t.Fatalf("unreadable reference: %v %s", err, text)
+	}
+}
