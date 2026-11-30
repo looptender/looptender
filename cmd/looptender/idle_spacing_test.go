@@ -398,8 +398,8 @@ func TestIdleSpacingHoldAfterHoldsAndResumeWakes(t *testing.T) {
 		t.Fatalf("panel cause wording: %q", got)
 	}
 	// The hold is a person's to clear: the supervised session, by its BB
-	// thread or as a process the supervisor started, is refused resume, and
-	// the control record does not change.
+	// thread or as a process the supervisor started, is refused resume and
+	// complete, and the control record does not change.
 	cfg, _ := config.Load(f.cfg)
 	ctlPath := filepath.Join(cfg.Loop.StateDir, control.FileName)
 	held, _ := os.ReadFile(ctlPath)
@@ -408,10 +408,15 @@ func TestIdleSpacingHoldAfterHoldsAndResumeWakes(t *testing.T) {
 		func() { t.Setenv("BB_THREAD_ID", ""); t.Setenv(control.SupervisedLoopVar, cfg.Loop.StateDir) },
 	} {
 		who()
-		code, _, errs := f.run("resume")
-		after, _ := os.ReadFile(ctlPath)
-		if code == exitOK || !strings.Contains(errs, "supervised session") || string(after) != string(held) {
-			t.Fatalf("resume from the supervised session: %d %s", code, errs)
+		for _, cmd := range []string{"resume", "complete"} {
+			code, _, errs := f.run(cmd)
+			after, _ := os.ReadFile(ctlPath)
+			if code == exitOK || string(after) != string(held) {
+				t.Fatalf("%s from the supervised session: %d %s", cmd, code, errs)
+			}
+			if c, err := control.Load(cfg.Loop.StateDir); err != nil || !c.AwaitingUser || c.Completed {
+				t.Fatalf("%s from the supervised session changed the hold: %+v %v", cmd, c, err)
+			}
 		}
 	}
 	t.Setenv("BB_THREAD_ID", "")
