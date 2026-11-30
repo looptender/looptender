@@ -78,9 +78,11 @@ test("continuation candidates carry the bound BB thread and a declared successor
     "/p/bb.yaml": { loop: "bb-loop", controlState: "awaiting user", primaryAgent: { adapter: "bb", bbThread: "thr_old", provider: "claude-code" }, successorThread: { thread: "thr_new", by: "person", declaredAt: "2026-01-01T00:00:00Z" } },
     "/p/other.yaml": { loop: "other-loop", controlState: "paused", primaryAgent: { adapter: "command" }, successorThread: { thread: "Continue from @thread:thr_new" } },
     "/p/moved.yaml": { loop: "moved-loop", controlState: "superseded", primaryAgent: { adapter: "bb", bbThread: "thr_moved", provider: "codex" } },
+    "/p/overtaken.yaml": { loop: "overtaken-loop", controlState: "awaiting user", successorThread: { thread: "thr_new", superseded: "a successor loop has been declared for this loop" } },
+    "/p/unavailable.yaml": { loop: "unavailable-loop", controlState: "awaiting user", successorThread: { unavailable: "successor-thread.json could not be read" } },
   };
   const res = await continuationCandidatesOnHost({ bin: "keepgoing", target, extraPaths: Object.keys(statuses) }, undefined, async (_bin, args) =>
     args[0] === "status" ? { code: 0, data: statuses[args[args.indexOf("-c") + 1]!] } : { code: 1, data: null });
-  assert.deepEqual(Object.fromEntries(res.candidates.map(c => [c.loop, [c.threadId, c.successorThread]])), { "bb-loop": ["thr_old", "thr_new"], "other-loop": [undefined, undefined] }, "only a thread ID is taken as a declaration");
+  assert.deepEqual(Object.fromEntries(res.candidates.map(c => [c.loop, [c.threadId, c.successorThread]])), { "bb-loop": ["thr_old", "thr_new"], "other-loop": [undefined, undefined], "overtaken-loop": [undefined, undefined], "unavailable-loop": [undefined, undefined] }, "only a current thread ID is taken as a declaration; an overtaken or unreadable one declares nothing");
   assert.deepEqual(res.movedThreads, ["thr_moved"], "a superseded loop is not a candidate, but its thread is reported as moved on");
 });

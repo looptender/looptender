@@ -49,8 +49,9 @@ const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 
 /** The most setups the plugin keeps a reference to. There is no removal yet. */
 export const MAX_SETUPS = 32;
-/** How long one host's loop scan answers other threads' banners. */
-export const SCAN_SHARE_MS = 15_000;
+/** How long one host's loop scan answers banners, on any thread: the form's
+ *  own check is always fresh, so a banner may be this much behind. */
+export const SCAN_SHARE_MS = 60_000;
 
 export function createSetupController(d: SetupDependencies) {
   const previews = new Map<string, { target: SetupTarget; name: string; taskHash: string; withGoal: boolean; followStandard: boolean; takeover: "on" | "off"; choice?: TakeoverChoice; succeeds?: string; succeedsMeta?: { configPath: string; loop: string; displayName?: string }; bounds?: Bounds; bin: string; plan: SetupPlan; expires: number }>();

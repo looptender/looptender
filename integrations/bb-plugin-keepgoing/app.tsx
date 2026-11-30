@@ -208,12 +208,21 @@ function usePredecessor(threadId: string, enabled: boolean): { predecessor?: Pre
 // open, with what was typed in it, until it is closed or the thread has a
 // loop, even if a later check no longer offers that loop (the form made its
 // own check when it opened).
-const continuing = new Map<string, string>();
-const setContinuing = (threadId: string, configPath: string | undefined) => {
-  if (configPath) continuing.set(threadId, configPath); else continuing.delete(threadId);
+// It belongs to the surface it was opened in (the banner or the card); the
+// other surface says where it is instead of opening a second form.
+type Surface = "banner" | "card";
+type Continuing = { configPath: string; name: string; surface: Surface };
+const continuing = new Map<string, Continuing>();
+const setContinuing = (threadId: string, entry: Continuing | undefined) => {
+  if (entry) continuing.set(threadId, entry);
+  else if (!continuing.delete(threadId)) return; // nothing to end: no re-render
   notify();
 };
 const useContinuing = (threadId: string) => useSyncExternalStore(subscribe, () => continuing.get(threadId));
+/** Once the thread has a loop, a form opened to continue one is done. */
+function useEndContinuing(threadId: string, hasLoop: boolean) {
+  useEffect(() => { if (hasLoop) setContinuing(threadId, undefined); }, [threadId, hasLoop]);
+}
 
 // Only the display clock advances here: no RPC, cache timestamp or sample changes.
 // A pending/slow refresh must not freeze the age of retained filesystem evidence.
@@ -495,18 +504,19 @@ function PredecessorSentence({ predecessor }: { predecessor: Predecessor }) {
 // A thread the work of a held loop was handed to, or forked from its thread:
 // say which loop exists and where, and offer the one action, continuing it
 // here, as the Continue existing review with that loop chosen.
-function ContinueHere({ threadId, predecessor, onChanged, onClose }: { threadId: string; predecessor?: Predecessor; onChanged(): void; onClose?(): void }) {
+function ContinueHere({ threadId, surface, predecessor, onChanged, onClose }: { threadId: string; surface: Surface; predecessor?: Predecessor; onChanged(): void; onClose?(): void }) {
   const open = useContinuing(threadId);
   // The other form is mounted only once opened: it inspects and scans loops.
   const [other, setOther] = useState(false);
   const close = () => { setContinuing(threadId, undefined); onClose?.(); };
-  if (open) return <ThreadSetup key={`continue-${threadId}`} threadId={threadId} onChanged={onChanged} onClose={close} continueFrom={open} />;
+  if (open && open.surface !== surface) return <div className="kg-t" role="status" style={{ padding: "4px 12px 8px", fontSize: 12 }}>{`Continuing ${open.name} in the ${open.surface === "banner" ? "banner above the composer" : "thread's context card"}.`}</div>;
+  if (open) return <ThreadSetup key={`continue-${threadId}`} threadId={threadId} onChanged={onChanged} onClose={close} continueFrom={open.configPath} />;
   if (!predecessor) return null;
   const name = predecessorName(predecessor);
   return <section aria-label={`${name} on an earlier thread`} className="kg-t" style={{ display: "grid", gap: 8, padding: "4px 12px 8px", fontSize: 12, overflowWrap: "anywhere", minWidth: 0 }}>
     <PredecessorSentence predecessor={predecessor} />
     <div style={{ opacity: 0.85 }}>Continuing it here opens a setup for this thread that takes over its goal and name. You review it first; nothing is created, moved or resumed until you create it.</div>
-    <div className="kg-actions" style={actionsStyle}><button type="button" {...kg} style={buttonStyle} onClick={() => setContinuing(threadId, predecessor.configPath)}>{`Continue ${name} here`}</button></div>
+    <div className="kg-actions" style={actionsStyle}><button type="button" {...kg} style={buttonStyle} onClick={() => setContinuing(threadId, { configPath: predecessor.configPath, name, surface })}>{`Continue ${name} here`}</button></div>
     <details className="kgs-more" onToggle={e => setOther(e.currentTarget.open)}><summary>Set up a different loop instead</summary>
       {other && <ThreadSetup key={`other-${threadId}`} threadId={threadId} onChanged={onChanged} onClose={onClose} />}
     </details>
@@ -648,6 +658,7 @@ function CardRow({ threadId }: { threadId: string }) {
   const waitingOnLineage = loaded && !failed && !loops.length && lineage.pending;
   const takeOver = usePredecessor(threadId, loaded && !failed && !loops.length && !lineage.pending && !lineage.child);
   const openContinue = useContinuing(threadId);
+  useEndContinuing(threadId, loaded && loops.length > 0);
   if (quiet) return <div>
     <SetupStyles />
     {lineage.coveredBy && <ContextRow icon="Repeat" label={<>Covered by <a href={`#thread-${lineage.coveredBy.threadId}`} onClick={e => { e.preventDefault(); nav.toThread(lineage.coveredBy!.threadId); }}>{lineage.coveredBy.loop}</a></>} title="This thread is covered through its parent thread's loop" />}
@@ -658,14 +669,14 @@ function CardRow({ threadId }: { threadId: string }) {
   if (loaded && !failed && !loops.length && openContinue) return <div>
     <SetupStyles />
     <FocusStyle />
-    <ContinueHere threadId={threadId} onChanged={refresh} />
+    <ContinueHere threadId={threadId} surface="card" onChanged={refresh} />
   </div>;
   if (waitingOnLineage || takeOver.pending) return <div><SetupStyles /></div>;
   if (takeOver.predecessor) return <div>
     <SetupStyles />
     <FocusStyle />
     <ContextRow icon="Repeat" label={`looptender: ${predecessorName(takeOver.predecessor)} is on an earlier thread`} title={takeOver.predecessor.via === "declared" ? "A held loop declares this thread as the one its work was handed to" : "This thread was forked from a supervised thread; its loop has not been continued here"} />
-    <ContinueHere threadId={threadId} predecessor={takeOver.predecessor} onChanged={refresh} />
+    <ContinueHere threadId={threadId} surface="card" predecessor={takeOver.predecessor} onChanged={refresh} />
   </div>;
   return <div>
     <SetupStyles />
@@ -780,13 +791,14 @@ function BannerDetails({ threadId, isExpanded, onToggle }: { threadId: string; i
   const nav = useBbNavigate();
   const takeOver = usePredecessor(threadId, loaded && !failed && !loops.length && !lineage.pending && !lineage.child);
   const openContinue = useContinuing(threadId);
+  useEndContinuing(threadId, loaded && loops.length > 0);
   if (!isExpanded) return null;
   const childNoLoop = loaded && !failed && !loops.length && lineage.child;
   if (loaded && !failed && !loops.length && !openContinue && (lineage.pending || takeOver.pending)) return null;
   if (loaded && !failed && !loops.length && (takeOver.predecessor || openContinue)) return <div className="kg-banner-body">
     <FocusStyle />
     <SetupStyles />
-    <ContinueHere threadId={threadId} predecessor={takeOver.predecessor} onChanged={refresh} onClose={onToggle} />
+    <ContinueHere threadId={threadId} surface="banner" predecessor={takeOver.predecessor} onChanged={refresh} onClose={onToggle} />
   </div>;
   if (childNoLoop) return <div className="kg-banner-body">
     <SetupStyles />

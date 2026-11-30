@@ -223,7 +223,7 @@ const candidateStatusShape = z.object({
   primaryAgent: z.object({ adapter: z.string().optional(), bbThread: z.string().optional() }).passthrough().optional(),
   // A declaration by the loop's owner or a person (`looptender successor`);
   // absent from builds without it.
-  successorThread: z.object({ thread: z.string() }).passthrough().optional(),
+  successorThread: z.object({ thread: z.string().optional(), superseded: z.string().optional(), unavailable: z.string().optional() }).passthrough().optional(),
 });
 
 /**
@@ -271,7 +271,9 @@ export async function continuationCandidatesOnHost(
         const project = s.naming?.project?.replace(/\s+/g, " ").trim().slice(0, 120);
         const sameProject = !!projectBase && project === projectBase;
         const archived = s.archived !== undefined && s.archived !== null;
-        const declared = s.successorThread && /^thr_[A-Za-z0-9_-]{1,128}$/.test(s.successorThread.thread) ? s.successorThread.thread : undefined;
+        // A declaration the CLI marks overtaken by a later move, or could not read, declares nothing.
+        const d = s.successorThread;
+        const declared = d?.thread && !d.superseded && !d.unavailable && /^thr_[A-Za-z0-9_-]{1,128}$/.test(d.thread) ? d.thread : undefined;
         candidates.push(continuationCandidateSchema.parse({
           configPath,
           loop: s.loop,

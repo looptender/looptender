@@ -192,3 +192,40 @@ test("when the form's own check fails it says the loop could not be confirmed, n
     assert.equal(ui.queryByText(/no longer continues here/), null);
   } finally { ui.lifecycle.unmount(); cleanup(); }
 });
+
+test("one Continue form per thread: the other surface says where it is open", async () => {
+  const fake = rpc();
+  const p = props();
+  const banner = renderSlot({ component: seg.details! }, p, { rpc: fake.rpc });
+  const card = renderSlot(app.threadContextCardRows[0]!, { threadId: p.threadId, projectId: "proj_example", environment: null }, { rpc: fake.rpc });
+  try {
+    await card.findByRole("button", { name: "Continue Example Coordinator here" });
+    fireEvent.click(await banner.findByRole("button", { name: "Continue Example Coordinator here" }));
+    await banner.findByRole("textbox", { name: "Loop name" });
+    await card.findByText("Continuing Example Coordinator in the banner above the composer.");
+    assert.equal(card.container.querySelector('input[aria-label="Loop name"]'), null, "no second form in the card");
+  } finally { banner.lifecycle.unmount(); card.lifecycle.unmount(); cleanup(); }
+});
+
+test("once the thread has a loop, the open Continue form is ended and does not come back later", async () => {
+  const own = { loop: "own-loop", configPath: "/private/example/own/looptender.yaml", controlState: "disabled", note: null, target: "primary", supervising: true, lastState: null, lastWakeAt: "0001-01-01T00:00:00Z", checkedAt: null, handoffs: 0, fallbacks: null, referenceSource: "plugin_setting",
+    details: { readAt: "2026-01-01T00:00:00Z", completed: false, targetThread: "thr_example", targetAdapter: "bb", targetConfigured: true, runtime: null, daemon: null, lastCheck: null } };
+  let loops: object[] = [];
+  const fake = rpc();
+  const thread = { ...fake.rpc, forThread: () => ({ loops, errors: [] }) };
+  const p = props();
+  const ui = renderSlot({ component: seg.details! }, p, { rpc: thread });
+  try {
+    fireEvent.click(await ui.findByRole("button", { name: "Continue Example Coordinator here" }));
+    await ui.findByRole("textbox", { name: "Loop name" });
+  } finally { ui.lifecycle.unmount(); cleanup(); }
+  loops = [own];
+  const withLoop = renderSlot({ component: seg.details! }, p, { rpc: thread });
+  try { await withLoop.findByRole("region", { name: "Loop own-loop" }, { timeout: 10_000 }); } finally { withLoop.lifecycle.unmount(); cleanup(); }
+  loops = [];
+  const after = renderSlot({ component: seg.details! }, p, { rpc: thread });
+  try {
+    await after.findByRole("button", { name: "Continue Example Coordinator here" }, { timeout: 10_000 });
+    assert.equal(after.container.querySelector('input[aria-label="Loop name"]'), null, "the old form is not reopened");
+  } finally { after.lifecycle.unmount(); cleanup(); }
+});
