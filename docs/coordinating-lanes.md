@@ -252,9 +252,13 @@ the declaration is what lets the BB plugin offer **Continue <loop> here** on
 the new thread. It moves, resumes and archives nothing
 ([details](operations.md#declaring-where-the-work-went-unreleased)).
 
-Do not hand off to escape a hold. A loop held for a refused or restricted turn,
-an unexplained error or an unknown outcome, or at its deadline, send limit or
-no-progress timeout, cannot be continued by a new loop: `init --succeeds` and the plugin's Continue forms refuse it, and so does a
+Hold your own loop with `await-user` from your own thread when you hand off,
+not with `pause`: that await-user is the one hold a succession may archive,
+because your thread could take it back. Do not hand off to escape a hold. A loop held for a refused or restricted turn,
+an unexplained error or an unknown outcome, at its deadline, send limit or
+no-progress timeout, or by any hold its own thread could not clear (a pause,
+a stop, a person's await-user, a pending interaction), cannot be continued by
+a new loop: `init --succeeds` and the plugin's Continue forms refuse it, and so does a
 fresh `init` on a thread the held loop declared as its successor.
 Only a person may override: `--accept-predecessor-hold` is accepted only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker, and every BB thread is refused. A coordinator or a lane never passes it. Await-user with the reason
 and let a person resolve it on the existing loop
