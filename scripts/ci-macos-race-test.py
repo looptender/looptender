@@ -53,6 +53,21 @@ class MacOSRaceTests(unittest.TestCase):
         self.assertIn('^(TestCapturedConfig|TestMemoryInventory)', workflow)
         self.assertTrue(ci_plan.needs_macos_race(['cmd/looptender/memory_upgrade_file_unix.go']))
 
+    def test_memory_setup_references_exact_selection_and_omission(self):
+        source = 'cmd/looptender/memory_setup_references_test.go'
+        names = macos_race.TEST_FUNC.findall((macos_race.ROOT / source).read_text())
+        self.assertTrue(names)
+        self.assertEqual(len(names), len(set(names)))
+        self.assertTrue(all(n.startswith('TestMemoryInventorySetupReferences') for n in names))
+        selected = macos_race.collect_tests(macos_race.ROOT, macos_race.CMD_TEST_GLOBS)
+        self.assertLessEqual(set(names), set(selected))
+        omitted = tuple(p for p in macos_race.CMD_TEST_GLOBS if p != source)
+        self.assertFalse(set(names) & set(macos_race.collect_tests(macos_race.ROOT, omitted)))
+        workflow = (macos_race.ROOT / '.github/workflows/checks.yml').read_text()
+        self.assertIn('^(TestCapturedConfig|TestMemoryInventory)', workflow)
+        for suffix in ('.go', '_test.go'):
+            self.assertTrue(ci_plan.needs_macos_race(['cmd/looptender/memory_setup_references' + suffix]))
+
     def test_memory_reference_selection_and_omission(self):
         for source in ('cmd/looptender/memory_references_test.go',
                        'cmd/looptender/memory_references_directory_test.go',

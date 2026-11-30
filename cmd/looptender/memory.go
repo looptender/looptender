@@ -380,6 +380,11 @@ func memoryReportShape(report map[string]json.RawMessage) bool {
 
 func memoryDigest(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }
 func memoryLocations(directory string) ([]string, error) {
+	home, err := userdir.ConfigHome()
+	return memoryLocationsAt(directory, home, err)
+}
+
+func memoryLocationsAt(directory, home string, homeErr error) ([]string, error) {
 	if directory != "" {
 		return []string{directory}, nil
 	}
@@ -396,9 +401,8 @@ func memoryLocations(directory string) ([]string, error) {
 	if path != "" {
 		return []string{path}, nil
 	}
-	home, err := userdir.ConfigHome()
-	if err != nil {
-		return nil, err
+	if homeErr != nil {
+		return nil, homeErr
 	}
 	return []string{filepath.Join(home, userdir.Name, "registry"), filepath.Join(home, userdir.LegacyName, "registry")}, nil
 }

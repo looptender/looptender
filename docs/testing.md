@@ -1295,3 +1295,32 @@ skips unsupported native replacement fixtures. Selection and Linux/Windows
 cross-compilation are not native execution. Record exact-head Darwin race,
 assertion-control results, remaining native platform gaps and live acceptance
 separately; no mock establishes installed-reader compatibility or all-loop setup.
+
+
+## Setup reference command wiring fixtures (unreleased)
+
+`TestMemoryInventorySetupReferences*` in `memory_setup_references_test.go` checks
+one pinned home/composite call, exact current/legacy role-to-ref identities,
+ordered repeated custom/service selections, complete combined/local summaries,
+MI-R1 row retention, private parent/raw-name/config edges, and early unsupported
+no-I/O refusal. Native ordinary fixtures use the real composite, strict collector
+and saved-service parser without invoking a service manager. All setup fixtures
+isolate home/config selection; they must not enumerate ambient user setups.
+
+Selection-binding fixtures change every root/service field and order, including
+zero-reference failed sources, while keeping the target unchanged. Tokens must
+change and stale apply must refuse; unchanged selection and absent-input legacy
+encoding stay stable. Generated occurrences cannot expand original upgrade
+indices. Private reference provenance participates in the prepublication output
+guard and full-envelope/newline sizing. Short/error output attempts once.
+Guard-removal controls cover these boundaries without editing the candidate.
+
+The relocated artifact's named setup test retains exact opaque references without
+an interpreter and proves no fixture/runtime writes. Inspect/brief and canonical
+resources remain unchanged. The macOS selector names the exact added test file
+and tests omission; planner tests cover only the new/modified setup adapter paths.
+Existing Linux discovery and Windows `TestMemoryInventory` selection include the
+names without workflow changes. Report native Darwin fixtures, Linux/Windows
+compilation, later hosted execution and skips separately. Windows acquisition and
+upgrade remain unsupported. No test establishes installed all-loop coverage,
+resident compatibility, recurring consumption or lifecycle deployment acceptance.

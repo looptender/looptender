@@ -28,12 +28,15 @@ func setupTestCall(t *testing.T, deps memorySetupDeps, extra ...string) (int, []
 func setupTestDeps(t *testing.T) memorySetupDeps {
 	t.Helper()
 	return memorySetupDeps{
-		locations: func(string) ([]string, error) { return nil, nil },
+		locations: func(string, string, error) ([]string, error) { return nil, nil },
 		directory: func(string) (string, error) { t.Fatal("unexpected directory access"); return "", errMemory },
-		capture: func(context.Context, memoryInventoryRequest) (memoryInventoryReport, error) {
+		captureReferences: func(context.Context, memoryReferenceRequest) (memoryReferenceInventoryResult, error) {
 			t.Fatal("unexpected capture")
-			return memoryInventoryReport{}, errMemory
+			return memoryReferenceInventoryResult{}, errMemory
 		},
+		configHome:   func() (string, error) { return "", nil },
+		home:         func() (string, error) { t.Fatal("unexpected home selection"); return "", errMemory },
+		uid:          func() (uint32, bool) { t.Fatal("unexpected uid selection"); return 0, false },
 		availability: func(string) string { return "unavailable" }, platform: "linux",
 	}
 }
@@ -71,7 +74,7 @@ func TestMemoryInventorySetupStrictRequest(t *testing.T) {
 	deps := setupTestDeps(t)
 	calls := 0
 	checked := []string{}
-	deps.locations = func(d string) ([]string, error) {
+	deps.locations = func(d, _ string, _ error) ([]string, error) {
 		if d != "selected" {
 			t.Fatal(d)
 		}
@@ -81,7 +84,7 @@ func TestMemoryInventorySetupStrictRequest(t *testing.T) {
 		checked = append(checked, p)
 		return filepath.Join(base, "different-canonical"), nil
 	}
-	deps.capture = func(ctx context.Context, req memoryInventoryRequest) (memoryInventoryReport, error) {
+	deps.captureReferences = setupTestCapture(func(ctx context.Context, req memoryInventoryRequest) (memoryInventoryReport, error) {
 		calls++
 		deadline, ok := ctx.Deadline()
 		if !ok || time.Until(deadline) <= 0 || time.Until(deadline) > 10*time.Second {
@@ -97,7 +100,7 @@ func TestMemoryInventorySetupStrictRequest(t *testing.T) {
 			t.Fatalf("exact ordered request changed: %#v", req)
 		}
 		return memorySetupUnobserved(req), nil
-	}
+	})
 	code, raw, _ := setupTestCall(t, deps, "--directory", "selected", "--config", cfg, "--config", cfg, "--standard-routes", standard)
 	if code != exitFailed || calls != 1 || !reflect.DeepEqual(checked, dirs) {
 		t.Fatal(code, calls, checked)
@@ -126,10 +129,10 @@ func TestMemoryInventorySetupExactRows(t *testing.T) {
 	}
 	deps := setupTestDeps(t)
 	calls := 0
-	deps.capture = func(context.Context, memoryInventoryRequest) (memoryInventoryReport, error) {
+	deps.captureReferences = setupTestCapture(func(context.Context, memoryInventoryRequest) (memoryInventoryReport, error) {
 		calls++
 		return report, nil
-	}
+	})
 	for _, status := range []string{"unavailable", "embedded_available", "override_available"} {
 		deps.availability = func(string) string { return status }
 		code, raw, _ := setupTestCall(t, deps)
@@ -170,7 +173,7 @@ func TestMemoryInventorySetupSelectionRefusal(t *testing.T) {
 					selected = append(selected, filepath.Join(base, strings.Repeat("a", 3500)+fmt.Sprint(i)))
 				}
 			}
-			deps.locations = func(string) ([]string, error) {
+			deps.locations = func(string, string, error) ([]string, error) {
 				if mode == "conflict" {
 					return selected, errors.New("fictional-private-error")
 				}
@@ -184,8 +187,8 @@ func TestMemoryInventorySetupSelectionRefusal(t *testing.T) {
 			}
 			_, raw, diagnostic := setupTestCall(t, deps, extra...)
 			r := setupTestDecode(t, raw)
-			if r.Inventory == nil { // Huge selection may only fit the bounded whole refusal.
-				if mode != "metadata-overflow" || r.Reason != "output_unavailable" {
+			if r.Inventory == nil { // Unrepresentable selection is refused before acquisition.
+				if mode != "metadata-overflow" || r.ReferenceInventory != nil || r.Reason != "selection_unavailable" {
 					t.Fatal(r)
 				}
 				return
@@ -210,13 +213,13 @@ func TestMemoryInventorySetupSelectionRefusal(t *testing.T) {
 	for _, n := range []int{256, 257} {
 		deps := setupTestDeps(t)
 		calls := 0
-		deps.capture = func(_ context.Context, req memoryInventoryRequest) (memoryInventoryReport, error) {
+		deps.captureReferences = setupTestCapture(func(_ context.Context, req memoryInventoryRequest) (memoryInventoryReport, error) {
 			calls++
 			if len(req.Explicit) != 256 {
 				t.Fatal(len(req.Explicit))
 			}
 			return memorySetupUnobserved(req), nil
-		}
+		})
 		args := []string{}
 		for i := 0; i < n; i++ {
 			args = append(args, "--config", cfg)
@@ -404,9 +407,9 @@ func TestMemoryInventorySetupVersionCompatibility(t *testing.T) {
 		}
 	}
 	deps = setupTestDeps(t)
-	deps.capture = func(context.Context, memoryInventoryRequest) (memoryInventoryReport, error) {
+	deps.captureReferences = setupTestCapture(func(context.Context, memoryInventoryRequest) (memoryInventoryReport, error) {
 		return memoryInventoryReport{}, errors.New("fictional-parser-secret")
-	}
+	})
 	_, raw, _ = setupTestCall(t, deps)
 	if r := setupTestDecode(t, raw); r.Reason != "inventory_unavailable" || r.Inventory != nil || bytes.Contains(raw, []byte("fictional-parser-secret")) {
 		t.Fatal(r)
@@ -414,15 +417,16 @@ func TestMemoryInventorySetupVersionCompatibility(t *testing.T) {
 }
 
 func TestMemoryInventorySetupRealCollector(t *testing.T) {
+	isolateMemorySetupHome(t)
 	memorySupported(t)
 	dir, path, entry, _ := memoryInventoryFixture(t)
 	deps := memorySetupDependencies()
 	deps.availability = func(string) string { return "unavailable" }
 	calls := 0
-	deps.capture = func(ctx context.Context, req memoryInventoryRequest) (memoryInventoryReport, error) {
+	deps.captureReferences = setupTestCapture(func(ctx context.Context, req memoryInventoryRequest) (memoryInventoryReport, error) {
 		calls++
 		return captureMemoryInventory(ctx, req)
-	}
+	})
 	code, raw, _ := setupTestCall(t, deps, "--directory", dir, "--config", path, "--config", path, "--private")
 	r := setupTestDecode(t, raw)
 	refs := []string{inventoryRef("registry:0:"+memoryDigest(dir), entry.ID), inventoryRef("explicit_config", "explicit:0:"+memoryDigest(path)), inventoryRef("explicit_config", "explicit:1:"+memoryDigest(path))}
@@ -457,7 +461,7 @@ func TestMemoryInventorySetupCollectorInteraction(t *testing.T) {
 			var captured memoryInventoryReport
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			deps.capture = func(_ context.Context, req memoryInventoryRequest) (memoryInventoryReport, error) {
+			deps.captureReferences = setupTestCapture(func(_ context.Context, req memoryInventoryRequest) (memoryInventoryReport, error) {
 				if mode == "drift-budget" || mode == "stable" {
 					req.MaxAcquireBytes = 4 * (config.CaptureMaxBytes + 1)
 				}
@@ -495,7 +499,7 @@ func TestMemoryInventorySetupCollectorInteraction(t *testing.T) {
 				var err error
 				captured, err = collectMemoryInventory(ctx, req, access)
 				return captured, err
-			}
+			})
 			_, raw, _ := setupTestCall(t, deps, "--config", path, "--config", path, "--config", path)
 			setupPublicInventory(t, captured, raw)
 			r := setupTestDecode(t, raw)
@@ -530,6 +534,7 @@ func TestMemoryInventorySetupCollectorInteraction(t *testing.T) {
 }
 
 func TestMemoryInventorySetupSelectedSources(t *testing.T) {
+	isolateMemorySetupHome(t)
 	memorySupported(t)
 	const fallbacks = "version: 1\ncandidates:\n  - id: fictional-fallback\n    adapter: bb\n    provider: codex\n    bb: {thread: thr_example456}\n"
 	const standard = "version: 1\nroutes:\n  - id: fictional-route\n    provider: claude-code\n    model: example-model\n    effort: high\n    group: example-account\n    enter: same_conversation\n"
@@ -608,7 +613,7 @@ func TestMemoryInventorySetupReservationAndCancellation(t *testing.T) {
 	for _, mode := range []string{"budget", "before", "during"} {
 		t.Run(mode, func(t *testing.T) {
 			deps := setupTestDeps(t)
-			deps.locations = func(string) ([]string, error) { return dirs, nil }
+			deps.locations = func(string, string, error) ([]string, error) { return dirs, nil }
 			deps.directory = func(p string) (string, error) { return p, nil }
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -617,7 +622,7 @@ func TestMemoryInventorySetupReservationAndCancellation(t *testing.T) {
 			}
 			regs, configs := 0, 0
 			var captured memoryInventoryReport
-			deps.capture = func(_ context.Context, req memoryInventoryRequest) (memoryInventoryReport, error) {
+			deps.captureReferences = setupTestCapture(func(_ context.Context, req memoryInventoryRequest) (memoryInventoryReport, error) {
 				var err error
 				captured, err = collectMemoryInventory(ctx, req, memoryInventoryIO{
 					registry: func(p string) ([]byte, error) {
@@ -642,7 +647,7 @@ func TestMemoryInventorySetupReservationAndCancellation(t *testing.T) {
 					},
 				})
 				return captured, err
-			}
+			})
 			args := []string{"--directory", dirs[0]}
 			for i := 0; i < 6; i++ {
 				args = append(args, "--config", path)
@@ -696,7 +701,7 @@ func TestMemoryInventorySetupAliasGroups(t *testing.T) {
 	for _, shared := range []bool{false, true} {
 		deps := setupTestDeps(t)
 		var captured memoryInventoryReport
-		deps.capture = func(ctx context.Context, req memoryInventoryRequest) (memoryInventoryReport, error) {
+		deps.captureReferences = setupTestCapture(func(ctx context.Context, req memoryInventoryRequest) (memoryInventoryReport, error) {
 			var err error
 			captured, err = collectMemoryInventory(ctx, req, memoryInventoryIO{config: func(p string, o config.CaptureOptions) (config.CapturedConfig, error) {
 				if p != paths[0] && p != paths[1] {
@@ -711,7 +716,7 @@ func TestMemoryInventorySetupAliasGroups(t *testing.T) {
 				return config.CapturedConfig{Config: c, Complete: true, Sources: []config.SourceCapture{{Kind: config.SourceConfig, Path: p, SHA256: "same", Bytes: 10}}}, nil
 			}})
 			return captured, err
-		}
+		})
 		args := []string{}
 		for _, p := range paths {
 			args = append(args, "--config", p)
@@ -760,5 +765,14 @@ func TestMemoryInventorySetupSelectionRoles(t *testing.T) {
 				t.Fatal("selection role lost", row)
 			}
 		}
+	}
+}
+
+// Existing collector-boundary fixtures retain their exact assertions; new
+// reference wiring fixtures exercise the actual producer separately.
+func setupTestCapture(capture func(context.Context, memoryInventoryRequest) (memoryInventoryReport, error)) func(context.Context, memoryReferenceRequest) (memoryReferenceInventoryResult, error) {
+	return func(ctx context.Context, req memoryReferenceRequest) (memoryReferenceInventoryResult, error) {
+		r, e := capture(ctx, req.Inventory)
+		return memoryReferenceInventoryResult{Producer: memoryReferenceResult{Selection: req, EnumerationComplete: true, Observations: []memoryReferenceObservation{}, References: []memoryInventoryExplicit{}}, Collector: r, OriginalExplicit: req.Inventory.Explicit, EnumerationComplete: r.EnumerationComplete, ConfigCoverageComplete: r.ConfigCoverageComplete, ReservedBytes: r.ReservedBytes, AcceptedBytes: r.AcceptedBytes}, e
 	}
 }

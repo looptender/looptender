@@ -18,13 +18,14 @@ import (
 )
 
 type memoryUpgradeRequest struct {
-	SourceRoot string
-	Target     string
-	Occurrence int
-	Scope      string
-	Binding    config.Memory
-	Apply      bool
-	Expect     string
+	SourceRoot         string
+	ReferenceSelection string // Optional bounded selection digest; not live source revalidation.
+	Target             string
+	Occurrence         int
+	Scope              string
+	Binding            config.Memory
+	Apply              bool
+	Expect             string
 }
 
 func memoryUpgradeFlags(fs *flag.FlagSet) (*memoryUpgradeRequest, func() bool) {
@@ -52,7 +53,7 @@ func memoryUpgradeFlags(fs *flag.FlagSet) (*memoryUpgradeRequest, func() bool) {
 	}
 }
 func (r memoryUpgradeRequest) valid(req memoryInventoryRequest) bool {
-	return inventoryPath(r.Target) && inventoryPath(r.Scope) && inventoryPath(r.Binding.WorkFile) && r.Binding.Validate() == nil && (r.Binding.PreviousFile == nil || inventoryPath(*r.Binding.PreviousFile)) && r.Occurrence >= 0 && r.Occurrence < len(req.Explicit) && req.Explicit[r.Occurrence].ConfigPath == r.Target && ((r.Apply && len(r.Expect) == 64) || (!r.Apply && r.Expect == ""))
+	return validMemoryReferenceSelection(r.ReferenceSelection) && inventoryPath(r.Target) && inventoryPath(r.Scope) && inventoryPath(r.Binding.WorkFile) && r.Binding.Validate() == nil && (r.Binding.PreviousFile == nil || inventoryPath(*r.Binding.PreviousFile)) && r.Occurrence >= 0 && r.Occurrence < len(req.Explicit) && req.Explicit[r.Occurrence].ConfigPath == r.Target && ((r.Apply && len(r.Expect) == 64) || (!r.Apply && r.Expect == ""))
 }
 
 type memoryUpgradeView struct {
@@ -232,6 +233,13 @@ func memoryUpgradeRun(ctx context.Context, r memoryUpgradeRequest, req memoryInv
 		Scope              upgradeScopeObservation
 		Original, Proposed string
 	}{r.SourceRoot, private, budget, "looptender-memory-upgrade-v1", req, r.Target, r.Occurrence, r.Binding, bound, path, scope, upgradeHash(raw), upgradeHash(proposed)})
+	// Preserve the exact legacy fingerprint when no reference selection was supplied.
+	// This binds selected inputs, not persistence of producer observations through rename.
+	if r.ReferenceSelection != "" {
+		fingerprint, _ = json.Marshal(struct{ Domain, Legacy, ReferenceSelection string }{
+			"looptender-memory-upgrade-reference-selection-v1", upgradeHash(fingerprint), r.ReferenceSelection,
+		})
+	}
 	token := upgradeHash(fingerprint)
 	if private {
 		v.Private = &memoryUpgradePrivate{token, upgradeHash(raw), upgradeHash(proposed), scope.SHA256, scope.StartupSHA256}
