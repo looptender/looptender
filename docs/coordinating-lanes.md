@@ -165,6 +165,8 @@ When work is already authorized and non-destructive under existing controls, pro
 
 For example, fictional PR42 awaits the owner's merge approval, while PR43 has an already-authorized independent review and PR44 has an already-authorized test fix. Keep PR42's merge held, perform the PR43 review and PR44 fix, then report their evidence. Do not repeatedly ask to merge PR42 without new information. Ask a person when only approval-dependent work remains. A runtime hold already in place still wins, subject only to the existing narrow owner-question withdrawal below; general resume is not available to the supervised session.
 
+When the action that needs a person is a change with a diff, carry it as a draft pull request with the `needs-decision` label and the person as assignee, and keep going: see [decisions as pull requests](decision-prs.md). Anything private, and a question with no diff, stays with `await-user`.
+
 If the owner thread set a whole-loop `await-user` question that is now obsolete, it may run:
 
 ```sh
