@@ -46,10 +46,20 @@ type lineageStep struct {
 	ArchivedAt *time.Time `json:"archivedAt,omitempty"`
 }
 
+// Succession.By for a declaration asked through the BB plugin, with and
+// without its app form's marker (via.go). Neither is a verified person.
+const (
+	successionByBBPluginForm = "bb_plugin_form"
+	successionByBBPlugin     = "bb_plugin"
+)
+
 // continuedFromView is the successor's record as status shows it.
 type continuedFromView struct {
 	lineageStep
-	Source      string     `json:"source"`
+	Source string `json:"source"`
+	// Via is set only for a declaration asked through the BB plugin:
+	// bb_plugin_form (with the app form's cooperative marker) or bb_plugin.
+	Via         string     `json:"via,omitempty"`
 	DeclaredAt  time.Time  `json:"declaredAt"`
 	Waiting     string     `json:"waiting,omitempty"`
 	CancelledAt *time.Time `json:"cancelledAt,omitempty"`
@@ -145,8 +155,10 @@ func inheritedAutomaticName(n loopNaming, labels []string) string {
 
 // declareSuccession records on succ that it continues pred. The caller must
 // own pred or be a person outside BB. succ takes pred's display name unless a
-// person has set one for it.
-func declareSuccession(pred, succ *config.Config, source string, now time.Time) (control.Succession, error) {
+// person has set one for it. via is a --succeeds-via value: a declaration
+// asked through the BB plugin is recorded as such (successionByBBPluginForm
+// or successionByBBPlugin), never as a person's.
+func declareSuccession(pred, succ *config.Config, source, via string, now time.Time) (control.Succession, error) {
 	if samePath(pred.Loop.StateDir, succ.Loop.StateDir) {
 		return control.Succession{}, errors.New("a loop cannot succeed itself")
 	}
@@ -177,6 +189,12 @@ func declareSuccession(pred, succ *config.Config, source string, now time.Time) 
 	by := "person"
 	if caller != "" {
 		by = caller
+	}
+	switch via {
+	case viaBBPluginForm:
+		by = successionByBBPluginForm
+	case viaBBPlugin:
+		by = successionByBBPlugin
 	}
 	s := control.Succession{From: control.LoopRef{Loop: pred.Loop.Name, Config: pred.Path(), StateDir: pred.Loop.StateDir, Thread: bbThreadOf(pred),
 		RegistryID: registryIDOf(pred.Loop.StateDir), At: now.UTC()}, Source: source, By: by, DeclaredAt: now.UTC(),
@@ -243,7 +261,10 @@ func completeSuccession(e env, cfg *config.Config, now time.Time) {
 			return errSuccessionUnmarked
 		case owner != s.FromOwner || generation != s.FromGeneration:
 			return errSuccessionOwner
-		case s.By != "person" && s.By != s.FromOwner:
+		case s.By != "person" && s.By != successionByBBPluginForm && s.By != s.FromOwner:
+			// The app form's marker is taken as a person's request, as
+			// the plugin's form is a person's; it is cooperative, and
+			// status says so. Without the marker it is no authority.
 			return errSuccessionAuthority
 		case s.FromHeld && !f.UpdatedAt.Equal(s.FromControlAt):
 			return errSuccessionChanged
@@ -284,7 +305,7 @@ func lineageOf(stateDir string) ([]lineageStep, *continuedFromView) {
 		}
 		step := lineageStep{Loop: s.From.Loop, Thread: s.From.Thread, Key: refKey(s.From.RegistryID), ArchivedAt: s.ArchivedAt}
 		if first == nil {
-			first = &continuedFromView{lineageStep: step, Source: s.Source, DeclaredAt: s.DeclaredAt, Waiting: s.Waiting, CancelledAt: s.CancelledAt, Cancelled: s.Cancelled}
+			first = &continuedFromView{lineageStep: step, Source: s.Source, Via: successionVia(s.By), DeclaredAt: s.DeclaredAt, Waiting: s.Waiting, CancelledAt: s.CancelledAt, Cancelled: s.Cancelled}
 		}
 		if s.CancelledAt != nil {
 			break // a cancelled succession is no part of the line of work
@@ -313,7 +334,7 @@ func succeededByCmd(e env, pred *config.Config, newPath string, now time.Time, a
 		e.errf("archive --succeeded-by: the successor's configuration could not be loaded: %v; nothing written", err)
 		return exitUsage
 	}
-	s, err := declareSuccession(pred, succ, "declared", now)
+	s, err := declareSuccession(pred, succ, "declared", "", now)
 	if err != nil {
 		e.errf("archive --succeeded-by refused: %v; nothing written", err)
 		return exitFailed
@@ -345,7 +366,7 @@ func supersedeSuccession(e env, pred *config.Config, successorThread string, now
 	}
 	switch len(found) {
 	case 1:
-		if _, err := declareSuccession(pred, found[0], "supersede", now); err != nil {
+		if _, err := declareSuccession(pred, found[0], "supersede", "", now); err != nil {
 			e.errf("supersede: the successor loop %s was not recorded as continuing this one: %v", found[0].Loop.Name, err)
 			return
 		}
@@ -373,4 +394,12 @@ func lineageDirs(stateDir string) []string {
 		dir = s.From.StateDir
 	}
 	return out
+}
+
+// successionVia is continuedFromView.Via for a recorded Succession.By.
+func successionVia(by string) string {
+	if by == successionByBBPluginForm || by == successionByBBPlugin {
+		return by
+	}
+	return ""
 }

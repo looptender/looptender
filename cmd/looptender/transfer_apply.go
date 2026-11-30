@@ -92,6 +92,7 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 	leaveChildren := fs.Bool("leave-children", false, "leave the source thread's child threads where they are (by default they move to the destination); recover uses it only when apply was interrupted before recording its choice")
 	asJSON := fs.Bool("json", false, "machine-readable result")
 	timeout := fs.Duration("timeout", 5*time.Second, "timeout per BB metadata query (at most 30s)")
+	via := fs.String("via", "", viaFlagHelp)
 	if err := fs.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fs.SetOutput(e.stdout)
@@ -107,6 +108,11 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 	}
 	if err := providerFlags.validate(fs, cmd == "recover"); err != nil {
 		e.errf("transfer: %v", err)
+		return exitUsage
+	}
+	origin, ok := viaOrigin(*via)
+	if !ok {
+		e.errf("transfer: --via must be %s or %s", viaBBPluginForm, viaBBPlugin)
 		return exitUsage
 	}
 	fail := func(err error) int {
@@ -228,7 +234,7 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 		return fail(err)
 	}
 	if cmd == "apply" {
-		_, err = updateControlWithHistory(cfg.Loop.StateDir, "transfer_begin", func(f *control.File) error {
+		_, err = updateControlFrom(cfg.Loop.StateDir, "transfer_begin", origin, func(f *control.File) error {
 			if f.PendingTransfer != nil {
 				return control.ErrTransferPending
 			}
@@ -292,7 +298,7 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 	if err != nil || fresh.Loop.StateDir != cfg.Loop.StateDir || fresh.SourceDigest() != p.After {
 		return pendingFail(errors.New("replacement configuration could not be verified"))
 	}
-	f, err := updateControlWithHistory(cfg.Loop.StateDir, "transfer_finish", func(f *control.File) error {
+	f, err := updateControlFrom(cfg.Loop.StateDir, "transfer_finish", origin, func(f *control.File) error {
 		if f.PendingTransfer == nil || *f.PendingTransfer != p || !f.AwaitingUser {
 			return errors.New("pending transfer changed")
 		}

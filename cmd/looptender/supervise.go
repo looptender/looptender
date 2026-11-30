@@ -1195,6 +1195,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		default:
 			line += ", archived after this loop's first check that completes"
 		}
+		if via := viaText(c.Via); via != "" {
+			line += "; declared " + via
+		}
 		if n := len(out.Lineage); n > 1 {
 			line += fmt.Sprintf("; %d earlier loops in this line of work", n)
 		}

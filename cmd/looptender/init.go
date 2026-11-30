@@ -37,6 +37,7 @@ type initOptions struct {
 	name, project, directory, task, taskFile             string
 	displayName                                          string // --display-name: the line of work's name every list shows
 	succeeds                                             string // --succeeds: the configuration of the loop this one continues
+	succeedsVia                                          string // --succeeds-via: the declaration was asked through the BB plugin (via.go)
 	deadline                                             string
 	agent, thread, provider, account, group, model       string
 	routes                                               string          // standard or own; "" is own
@@ -77,6 +78,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.StringVar(&o.name, "name", "", "loop name: lowercase letters, digits, hyphens")
 	fs.StringVar(&o.project, "project", "", "existing Git project with a commit (default: current directory)")
 	fs.StringVar(&o.succeeds, "succeeds", "", "the configuration of the loop this one continues: it is archived after this loop's first completed check, and this loop takes its display name")
+	fs.StringVar(&o.succeedsVia, "succeeds-via", "", "with --succeeds: "+viaFlagHelp)
 	fs.StringVar(&o.displayName, "display-name", "", "the name every list shows for this line of work (default: the BB thread's title at the first check, else --name); never a provider or model")
 	fs.StringVar(&o.directory, "directory", "", "new private setup directory outside any checkout")
 	fs.StringVar(&o.memoryWork, "memory-work", "", "absolute WORK resource reference; setup does not read or create it")
@@ -137,6 +139,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	}
 	visited := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	if _, ok := viaOrigin(o.succeedsVia); !ok || (visited["succeeds-via"] && (o.succeeds == "" || o.succeedsVia == "")) {
+		e.errf("init: --succeeds-via is %s or %s, and only with --succeeds", viaBBPluginForm, viaBBPlugin)
+		return exitUsage
+	}
 	if err := initMemoryAdmission(&o, visited, runtime.GOOS); err != nil {
 		e.errf("init: %v", err)
 		return exitUsage
@@ -1185,7 +1191,7 @@ func initRecordNames(e env, o initOptions, cfgPath string, tell io.Writer) {
 		case perr != nil || serr != nil:
 			e.errf("init: warning: the succession was not recorded: a configuration could not be loaded; record it with looptender archive -c OLD --succeeded-by %s", commandQuote(cfgPath))
 		default:
-			if _, err := declareSuccession(pred, succ, "declared", time.Now()); err != nil {
+			if _, err := declareSuccession(pred, succ, "declared", o.succeedsVia, time.Now()); err != nil {
 				e.errf("init: warning: the succession was not recorded: %v", err)
 			} else {
 				fmt.Fprintf(tell, "This loop continues loop %s and is shown by its name; %s is archived after this loop's first completed check.\n", pred.Loop.Name, pred.Loop.Name)

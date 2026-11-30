@@ -417,7 +417,7 @@ func timelineKinds(r incident.Record) []string {
 		}
 	case "control":
 		kinds = append(kinds, "control")
-		if c := r.ControlChange; c != nil && (c.OwnershipChanged || c.Operation == "daemon_takeover" || c.Operation == "transfer_begin" || c.Operation == "transfer_finish") {
+		if c := r.ControlChange; c != nil && (c.OwnershipChanged || c.Operation == "daemon_takeover" || isTransferOperation(c.Operation)) {
 			kinds = append(kinds, "ownership")
 		}
 	case "retarget":
@@ -717,6 +717,9 @@ func describeIncident(r incident.Record) string {
 		text := fmt.Sprintf("control %s saved: %s -> %s; recorded build %s; this is not provider or delivery evidence", r.ControlChange.Operation, timelineGate(r.ControlBefore), timelineGate(r.ControlAfter), r.Build)
 		if r.ControlChange.OwnershipChanged {
 			text += "; loop owner changed (identity withheld)"
+		}
+		if via := viaText(viaOfOperation(r.ControlChange.Operation)); via != "" {
+			text += "; " + via
 		}
 		if caller := r.ControlChange.Caller; caller != "" && caller != "unavailable" {
 			text += "; run by " + map[string]string{"owner_thread": "the owning BB thread", "other_thread": "another BB thread", "terminal": "a terminal with no BB thread identity", "client": "a registered local client"}[caller]

@@ -269,6 +269,7 @@ func tierOf(r Record) string {
 	case "control":
 		c := r.ControlChange
 		if !sameControls(r.ControlBefore, r.ControlAfter) || (c != nil && (c.OwnershipChanged || c.Operation == "daemon_takeover" || c.Operation == "transfer_begin" || c.Operation == "transfer_finish" || c.Operation == "supersede" ||
+			c.Operation == "bb_plugin_form_transfer_begin" || c.Operation == "bb_plugin_form_transfer_finish" || c.Operation == "bb_plugin_transfer_begin" || c.Operation == "bb_plugin_transfer_finish" ||
 			c.Operation == "session_reset_by_thread" || c.Operation == "session_reset_by_terminal")) {
 			// A session reset changes which conversation has the loop.
 			return TierKey
@@ -573,6 +574,9 @@ func clean(r Record) Record {
 				"panel_pause", "panel_stop", "panel_resume",
 				// Controls saved from the paired Telegram remote channel.
 				"telegram_pause", "telegram_stop", "telegram_resume",
+				// A move asked for through the BB plugin, with or without its
+				// app form's marker (cooperative; not a verified person).
+				"bb_plugin_form_transfer_begin", "bb_plugin_form_transfer_finish", "bb_plugin_transfer_begin", "bb_plugin_transfer_finish",
 				// A question the loop raised for a person, and its end.
 				"question_raised", "question_answered", "question_withdrawn",
 				// The file that runs a loop's checks, replaced with the panel's
