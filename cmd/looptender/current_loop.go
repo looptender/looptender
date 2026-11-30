@@ -13,6 +13,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/state"
 )
 
 // registry current answers "which loop, on which thread, carries this work
@@ -27,13 +28,22 @@ import (
 
 // currentNode is one registered loop as the resolver sees it.
 type currentNode struct {
-	Key          string   // canonical state directory
-	ID           string   // registry ID
-	Loop         string   // slug
-	Thread       string   // the loop's configured BB thread, "" for none
+	Key  string // canonical state directory
+	ID   string // registry ID
+	Loop string // slug
+	// Thread is the BB thread the loop's recorded target runs on now (its
+	// primary, or the route it handed off to); Configured the primary
+	// thread its configuration names. Route is "primary" or the route id.
+	Thread       string
+	Configured   string
+	Route        string
 	Projects     []string // canonical progress repositories
 	ControlState string
-	Archived     bool
+	// Supervising is the control package's rule: enabled and not held.
+	// Archived is its rule too (control.Archived): an archive record on a
+	// loop that supervises again has lapsed and does not count.
+	Supervising bool
+	Archived    bool
 	// Successors are state directories of loops recorded as continuing this
 	// one: a successor's continued-from.json that is not cancelled, or this
 	// loop's archive's continuedIn. (succeeded-by.json alone is not used: a
@@ -68,10 +78,15 @@ const (
 )
 
 type currentLoopRef struct {
-	Loop         string `json:"loop"`
-	ID           string `json:"id,omitempty"`
-	Thread       string `json:"thread,omitempty"`
-	ControlState string `json:"controlState,omitempty"`
+	Loop string `json:"loop"`
+	ID   string `json:"id,omitempty"`
+	// Thread is where the loop's recorded target runs now; Route says
+	// which (primary, or a route id), and ConfiguredThread is the primary
+	// thread its configuration names when that differs.
+	Thread           string `json:"thread,omitempty"`
+	Route            string `json:"route,omitempty"`
+	ConfiguredThread string `json:"configuredThread,omitempty"`
+	ControlState     string `json:"controlState,omitempty"`
 }
 
 // currentStep is a superseded loop and where its work went.
@@ -114,7 +129,7 @@ func resolveCurrent(nodes []currentNode, starts []string) currentAnswer {
 	onThread := func(thread, except string) []*currentNode {
 		var out []*currentNode
 		for i := range nodes {
-			if nodes[i].Thread == thread && nodes[i].Key != except {
+			if (nodes[i].Thread == thread || nodes[i].Configured == thread) && nodes[i].Key != except {
 				out = append(out, &nodes[i])
 			}
 		}
@@ -151,7 +166,7 @@ func resolveCurrent(nodes []currentNode, starts []string) currentAnswer {
 					}
 					next = append(next, n)
 				}
-			case cur.SupersededBy != "" || (cur.Declared != "" && cur.Declared != cur.Thread):
+			case cur.SupersededBy != "" || (cur.Declared != "" && cur.Declared != cur.Thread && cur.Declared != cur.Configured):
 				thread := cur.SupersededBy
 				via = viaSupersede
 				if thread == "" {
@@ -177,11 +192,12 @@ func resolveCurrent(nodes []currentNode, starts []string) currentAnswer {
 				return walkEnd{kind: currentAmbiguous, node: cur, problem: fmt.Sprintf("loop %s is continued by more than one loop: %s", cur.Loop, strings.Join(names, ", "))}
 			}
 			to := next[0].ref()
-			// The earlier loop is archived only at the successor's first
-			// completed check, and only if it is held then: while it is
-			// still enabled, both may be supervising.
-			if via == viaSuccession && !cur.Archived && cur.ControlState == "enabled" {
-				return walkEnd{kind: currentAmbiguous, node: cur, live: []currentLoopRef{ref, to}, problem: fmt.Sprintf("loop %s is continued by loop %s, and %s is still enabled, so both may be supervising", cur.Loop, next[0].Loop, cur.Loop)}
+			// A link is settled only once the earlier loop cannot supervise:
+			// held or archived. A succession archives it only at the
+			// successor's first completed check, and only if it is held then;
+			// a declaration holds nothing. While it still supervises, both may.
+			if cur.Supervising {
+				return walkEnd{kind: currentAmbiguous, node: cur, live: []currentLoopRef{ref, to}, problem: fmt.Sprintf("loop %s is continued by loop %s (%s), and %s still supervises, so both may be supervising", cur.Loop, next[0].Loop, via, cur.Loop)}
 			}
 			addStep(currentStep{currentLoopRef: ref, Via: via, To: &to}, cur.Key)
 			cur = next[0]
@@ -283,7 +299,29 @@ func resolveCurrent(nodes []currentNode, starts []string) currentAnswer {
 }
 
 func (n *currentNode) ref() currentLoopRef {
-	return currentLoopRef{Loop: n.Loop, ID: n.ID, Thread: n.Thread, ControlState: n.ControlState}
+	r := currentLoopRef{Loop: n.Loop, ID: n.ID, Thread: n.Thread, Route: n.Route, ControlState: n.ControlState}
+	if n.Configured != n.Thread {
+		r.ConfiguredThread = n.Configured
+	}
+	return r
+}
+
+// currentTargetThread is the BB thread the loop's recorded target runs on,
+// as status reports it: the primary, or the route it handed off to once that
+// route's thread exists. "" when the target is not a BB thread.
+func currentTargetThread(cfg *config.Config, st state.File) (string, string) {
+	if st.Target() == state.Primary {
+		return bbThreadOf(cfg), "primary"
+	}
+	if c, ok := effectiveRoutes(cfg, st).Find(st.Target()); ok && !c.Disabled {
+		if a, known := st.CandidateAgent(c); known {
+			if a.Adapter == "bb" && a.BB != nil {
+				return a.BB.Thread, st.Target()
+			}
+			return "", st.Target()
+		}
+	}
+	return bbThreadOf(cfg), "primary"
 }
 
 // canonDir compares state directories as the registry stores them.
@@ -306,7 +344,14 @@ func currentNodes(entries []registry.Entry) []currentNode {
 			nodes = append(nodes, n)
 			continue
 		}
-		n.Thread = bbThreadOf(cfg)
+		n.Configured = bbThreadOf(cfg)
+		st, err := state.Load(e.StateDir)
+		if err != nil {
+			n.Thread, n.Unreadable = n.Configured, "its state record (state.json) could not be read"
+			nodes = append(nodes, n)
+			continue
+		}
+		n.Thread, n.Route = currentTargetThread(cfg, st)
 		for _, r := range cfg.Loop.Progress.Repositories {
 			if p, err := canonicalFuturePath(r); err == nil {
 				n.Projects = append(n.Projects, p)
@@ -318,12 +363,12 @@ func currentNodes(entries []registry.Entry) []currentNode {
 			nodes = append(nodes, n)
 			continue
 		}
-		n.ControlState, n.SupersededBy = ctl.Summary(), ctl.SupersededBy
+		n.ControlState, n.SupersededBy, n.Supervising = ctl.Summary(), ctl.SupersededBy, ctl.Supervising()
 		a, err := control.LoadArchive(e.StateDir)
 		if err != nil {
 			n.Unreadable = "its archive record (archive.json) could not be read"
 		} else if a != nil {
-			n.Archived = true
+			n.Archived = control.Archived(a, ctl)
 			if a.ContinuedIn != nil && a.ContinuedIn.StateDir != "" {
 				n.Successors = append(n.Successors, canonDir(a.ContinuedIn.StateDir))
 			}
@@ -439,6 +484,9 @@ func registryCurrent(e env, args []string) int {
 	nodes := currentNodes(f.Entries)
 	out.currentAnswer = resolveCurrent(nodes, currentStarts(nodes, out.Project, *loop))
 	out.Text = currentText(out.currentAnswer)
+	if out.Project != "" && out.Outcome == currentNone {
+		out.Text += "  --project matches only loops that list this directory among their progress repositories; a loop without one is found with --loop NAME.\n"
+	}
 	if *asJSON {
 		if json.NewEncoder(e.stdout).Encode(out) != nil {
 			return exitFailed
@@ -454,7 +502,14 @@ func registryCurrent(e env, args []string) int {
 
 func refText(r currentLoopRef) string {
 	s := "loop " + r.Loop
-	if r.Thread != "" {
+	switch {
+	case r.Thread != "" && r.Route != "" && r.Route != "primary":
+		s += " (BB thread " + r.Thread + ", its current target on route " + r.Route
+		if r.ConfiguredThread != "" {
+			s += "; configured thread " + r.ConfiguredThread
+		}
+		s += ")"
+	case r.Thread != "":
 		s += " (BB thread " + r.Thread + ")"
 	}
 	return s

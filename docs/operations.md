@@ -498,15 +498,19 @@ The answer is `current` (exit 0) with that loop and thread, and every superseded
 - `archived`: the line of work ends in an archived loop.
 - `none`: no registered loop matches.
 
+The rule: it answers `current` only when exactly one loop could be supervising, and every record on the way was read. A link from one loop to the next counts only once the earlier loop cannot supervise: it must be held (paused, stop requested, awaiting user, disabled, completed, superseded) or archived. This applies to every kind of link, a succession declared or completed, a supersession, or a successor declaration. Archived follows the control package's own rule: an archive record on a loop that supervises again has lapsed and counts for nothing.
+
+The loop is named with the BB thread its recorded target runs on now, its primary or the route it handed off to (`route`), and with its configured thread (`configuredThread`) when that differs. A successor thread matches either one.
+
 Some cases are never answered as `current`:
 
 - **Unreadable records.** An archive, succession or successor-thread record that exists and cannot be read makes the answer `broken` and is named. Any loop's unreadable `continued-from.json` counts, since it may continue one of these loops.
-- **An earlier loop still enabled.** A succession whose earlier loop is not archived and is still enabled is `ambiguous`, with both loops named, because both may be supervising. The earlier loop is archived only at the successor's first completed check, and only if it is held then.
+- **An earlier loop still supervising.** A link from a loop that is still enabled and unheld is `ambiguous`, with both loops named, because both may be supervising. A succession archives the earlier loop only at the successor's first completed check, and only if it is held then; a declaration holds nothing.
 - **Missing configuration.** A registered loop whose configuration cannot be loaded is listed under `unavailable`, since its project is unknown. When nothing else matches, the answer is `broken`, not `none`.
 
 Limits and access:
 
-- A successor thread is matched against each loop's configured primary BB thread. A loop that is now running on a fallback thread is not found on that thread, and the answer is `pending`.
+- `--project DIR` matches only loops that list DIR among their progress repositories. A loop without one is never found that way: the answer is `none`, and the text says to use `--loop NAME`.
 - Archived loops that ended a separate line of work are not rivals to a live one.
 - Titles, notes and prompts are never read.
 - It is read-only: it reads the registry and each loop's records and changes nothing. Like `status`, it is available to any local caller, including a supervised session. It prints loop names, BB thread IDs and control states, never configuration or state paths.

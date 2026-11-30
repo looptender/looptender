@@ -42,6 +42,9 @@ func TestRegistryCurrentFollowsRecords(t *testing.T) {
 	if code, v := current("--loop", "no-such-loop"); code != exitFailed || v.Outcome != currentNone {
 		t.Fatalf("unknown loop: %d %+v", code, v)
 	}
+	if code, v := current("--project", t.TempDir()); code != exitFailed || v.Outcome != currentNone || !strings.Contains(v.Text, "a loop without one is found with --loop NAME") {
+		t.Fatalf("unmatched project: %d %+v", code, v)
+	}
 	if err := control.SaveSuccessorThread(dir, control.SuccessorThread{Thread: "thr_successor", By: "person", DeclaredAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
@@ -73,5 +76,34 @@ func TestRegistryCurrentFollowsRecords(t *testing.T) {
 	}
 	if code, v := current("--loop", "example-loop"); code != exitOK || v.Outcome != currentFound {
 		t.Fatalf("readable again: %d %+v", code, v)
+	}
+	// An archive record on a loop that supervises has lapsed (control's
+	// rule): the loop is live, not archived.
+	if err := os.WriteFile(filepath.Join(dir, control.ArchiveFileName), []byte(`{"version":1,"at":"2026-01-01T00:00:00Z","hold":"awaiting user"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, v := current("--loop", "example-loop"); code != exitOK || v.Outcome != currentFound {
+		t.Fatalf("lapsed archive on a supervising loop: %d %+v", code, v)
+	}
+	os.Remove(filepath.Join(dir, control.ArchiveFileName))
+	// An unreadable successor-thread.json is never read past either.
+	if err := os.WriteFile(filepath.Join(dir, control.SuccessorThreadFileName), []byte(`{"version":2}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, v := current("--loop", "example-loop"); code != exitFailed || v.Outcome != currentBroken || !strings.Contains(strings.Join(v.Problems, "; "), "successor-thread.json") {
+		t.Fatalf("unreadable successor-thread.json: %d %+v", code, v)
+	}
+	os.Remove(filepath.Join(dir, control.SuccessorThreadFileName))
+	// After a handoff to a route on another BB thread, the answer names
+	// that thread, says it is the current target, and keeps the configured one.
+	if code, out, errs := f.run("retarget", "codex-main"); code != exitOK {
+		t.Fatalf("retarget: %d %s %s", code, out, errs)
+	}
+	code, v = current("--loop", "example-loop")
+	if code != exitOK || len(v.Current) != 1 || v.Current[0].Thread != "thr_codex" || v.Current[0].Route != "codex-main" || v.Current[0].ConfiguredThread != "thr_primary" {
+		t.Fatalf("after retarget: %d %+v", code, v)
+	}
+	if !strings.Contains(v.Text, "BB thread thr_codex, its current target on route codex-main; configured thread thr_primary") {
+		t.Fatalf("text: %s", v.Text)
 	}
 }

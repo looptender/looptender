@@ -7,7 +7,8 @@ import (
 
 func TestResolveCurrent(t *testing.T) {
 	n := func(key, thread, state string, mod ...func(*currentNode)) currentNode {
-		c := currentNode{Key: "/state/" + key, Loop: key, Thread: thread, ControlState: state}
+		// As the control package rules: only an enabled, unheld loop supervises.
+		c := currentNode{Key: "/state/" + key, Loop: key, Thread: thread, Configured: thread, Route: "primary", ControlState: state, Supervising: state == "enabled"}
 		for _, m := range mod {
 			m(&c)
 		}
@@ -22,7 +23,7 @@ func TestResolveCurrent(t *testing.T) {
 	}
 	superseded := func(th string) func(*currentNode) { return func(c *currentNode) { c.SupersededBy = th } }
 	declared := func(th string) func(*currentNode) { return func(c *currentNode) { c.Declared = th } }
-	archived := func(c *currentNode) { c.Archived = true }
+	archived := func(c *currentNode) { c.Archived, c.Supervising = true, false }
 	unreadable := func(c *currentNode) { c.Unreadable = "its control record could not be read" }
 	inProject := func(c *currentNode) { c.Projects = []string{"/projects/example"} }
 	successionUnknown := func(c *currentNode) { c.SuccessionUnknown = true }
@@ -58,8 +59,14 @@ func TestResolveCurrent(t *testing.T) {
 		{"another loop's unreadable continued-from.json unsettles a live answer", []currentNode{n("coord", "thr_one", "enabled"), n("other", "thr_other", "enabled", successionUnknown)}, []string{"coord"}, currentBroken, []string{"coord"}, nil, "continued-from.json could not be read"},
 		{"it unsettles a pending answer too", []currentNode{n("old", "thr_old", "awaiting user", declared("thr_new")), n("other", "thr_other", "paused", successionUnknown)}, []string{"old"}, currentBroken, nil, nil, "may continue"},
 		// F2: a succession whose earlier loop still supervises is not settled.
-		{"a succession from a loop that is still enabled", []currentNode{n("old", "thr_old", "enabled", succ("new")), n("new", "thr_new", "enabled")}, []string{"old", "new"}, currentAmbiguous, []string{"old", "new"}, nil, "old is still enabled, so both may be supervising"},
-		{"a succession from an archived loop is settled even if its control still says enabled", []currentNode{n("old", "thr_old", "enabled", archived, succ("new")), n("new", "thr_new", "enabled")}, []string{"old"}, currentFound, []string{"new"}, []string{"old>new:succession"}, ""},
+		{"a succession from a loop that is still enabled", []currentNode{n("old", "thr_old", "enabled", succ("new")), n("new", "thr_new", "enabled")}, []string{"old", "new"}, currentAmbiguous, []string{"old", "new"}, nil, "old still supervises, so both may be supervising"},
+		// D2: an archive record on a loop that supervises again has lapsed (control.Archived): it is no archive.
+		{"a lapsed archive with continuedIn on a loop enabled again", []currentNode{n("old", "thr_old", "enabled", succ("new")), n("new", "thr_new", "enabled")}, []string{"old"}, currentAmbiguous, []string{"old", "new"}, nil, "both may be supervising"},
+		{"a lapsed-archive loop beside another live loop is a rival", []currentNode{n("lapsed", "thr_lapsed", "enabled"), n("live", "thr_live", "enabled")}, []string{"lapsed", "live"}, currentAmbiguous, []string{"lapsed", "live"}, nil, "2 lines of work"},
+		// D1: a declaration holds nothing.
+		{"a declaration from a loop that still supervises", []currentNode{n("old", "thr_old", "enabled", declared("thr_new")), n("new", "thr_new", "enabled")}, []string{"old"}, currentAmbiguous, []string{"old", "new"}, nil, "(declared), and old still supervises"},
+		// D3: a successor thread matches the loop's current target too.
+		{"a successor on a fallback thread is found there", []currentNode{n("old", "thr_old", "awaiting user", declared("thr_fallback")), n("new", "thr_fallback", "enabled", func(c *currentNode) { c.Configured, c.Route = "thr_configured", "fallback-1" })}, []string{"old"}, currentFound, []string{"new"}, []string{"old>new:declared"}, ""},
 		// F3: a registered loop whose configuration is gone is reported.
 		{"an unavailable loop is listed beside a current one", []currentNode{n("coord", "thr_one", "enabled"), n("gone", "", "", unreadable)}, []string{"coord"}, currentFound, []string{"coord"}, nil, "1 registered loop(s) could not be read and were not considered: gone"},
 		{"with nothing else found, an unavailable loop makes the answer broken, not none", []currentNode{n("gone", "", "", unreadable)}, nil, currentBroken, nil, nil, "not considered: gone"},
@@ -82,6 +89,69 @@ func TestResolveCurrent(t *testing.T) {
 		}
 		if c.outcome == currentPending && (len(got.Pending) != 1 || got.Pending[0].ToThread != "thr_new" || got.Pending[0].Via != viaDeclared) {
 			t.Errorf("%s: pending %+v", c.name, got.Pending)
+		}
+	}
+}
+
+// Every state of the earlier loop crossed with every kind of link: the
+// answer is "current" only when the earlier loop cannot supervise, so that
+// exactly one loop could be supervising; otherwise both are named.
+func TestResolveCurrentEarlierStateByLink(t *testing.T) {
+	type earlier struct {
+		name        string
+		state       string
+		supervising bool
+		archived    bool // control.Archived: a record and a loop that does not supervise
+	}
+	states := []earlier{
+		{"enabled", "enabled", true, false},
+		{"paused", "paused", false, false},
+		{"stop requested", "stop requested", false, false},
+		{"awaiting user", "awaiting user", false, false},
+		{"disabled", "disabled", false, false},
+		{"completed", "completed", false, false},
+		{"archived", "awaiting user", false, true},
+		{"archive lapsed (enabled again)", "enabled", true, false},
+	}
+	links := []struct {
+		name  string
+		apply func(old *currentNode)
+		via   string
+	}{
+		{"succession declared", func(o *currentNode) { o.Successors = []string{"/state/new"} }, viaSuccession},
+		{"succession completed", func(o *currentNode) {
+			o.Successors = []string{"/state/new"}
+			// The archive record is there; whether it counts is control's rule.
+		}, viaSuccession},
+		{"supersession", func(o *currentNode) {
+			o.SupersededBy, o.ControlState = "thr_new", "superseded"
+			o.Supervising = false // control.Gate: a superseded loop never supervises
+		}, viaSupersede},
+		{"successor declaration", func(o *currentNode) { o.Declared = "thr_new" }, viaDeclared},
+	}
+	for _, st := range states {
+		for _, l := range links {
+			old := currentNode{Key: "/state/old", Loop: "old", Thread: "thr_old", Configured: "thr_old", Route: "primary", ControlState: st.state, Supervising: st.supervising, Archived: st.archived}
+			if l.name == "succession completed" && st.supervising {
+				old.Archived = false // a record on a loop that supervises has lapsed
+			}
+			l.apply(&old)
+			nodes := []currentNode{old, {Key: "/state/new", Loop: "new", Thread: "thr_new", Configured: "thr_new", Route: "primary", ControlState: "enabled", Supervising: true}}
+			got := resolveCurrent(nodes, []string{"/state/old"})
+			name := st.name + " × " + l.name
+			var cur []string
+			for _, r := range got.Current {
+				cur = append(cur, r.Loop)
+			}
+			if nodes[0].Supervising {
+				if got.Outcome != currentAmbiguous || strings.Join(cur, ",") != "old,new" {
+					t.Errorf("%s: want ambiguous with both, got %s %v %v", name, got.Outcome, cur, got.Problems)
+				}
+				continue
+			}
+			if got.Outcome != currentFound || strings.Join(cur, ",") != "new" || len(got.Superseded) != 1 || got.Superseded[0].Via != l.via {
+				t.Errorf("%s: want current=new via %s, got %s %v %+v %v", name, l.via, got.Outcome, cur, got.Superseded, got.Problems)
+			}
 		}
 	}
 }
