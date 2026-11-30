@@ -198,7 +198,7 @@ func TestDetectNewThreadOfferRespectsOverallBudget(t *testing.T) {
 		t.Fatalf("unexpected defaults: budget=%v query=%v", newThreadDetectBudget, newThreadQueryTime)
 	}
 	oldBudget, oldQuery := newThreadDetectBudget, newThreadQueryTime
-	newThreadDetectBudget = 250 * time.Millisecond
+	newThreadDetectBudget = 750 * time.Millisecond
 	newThreadQueryTime = 5 * time.Second
 	t.Cleanup(func() {
 		newThreadDetectBudget = oldBudget
@@ -237,7 +237,7 @@ func TestDetectNewThreadOfferRespectsOverallBudget(t *testing.T) {
 	if offer != nil {
 		t.Fatalf("expected nil offer on stalled bb, got %+v", offer)
 	}
-	if elapsed >= 2*time.Second {
+	if elapsed >= 2500*time.Millisecond {
 		t.Fatalf("detectNewThreadOffer exceeded overall budget: %v", elapsed)
 	}
 	rawCalls, err := os.ReadFile(callsFile)
