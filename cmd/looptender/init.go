@@ -56,8 +56,9 @@ type initOptions struct {
 
 	// progress.repositories: --repository as given, and the list chosen by
 	// chooseInitRepositories (init_repositories.go).
-	repositoryFlags repositoryFlags
-	repositories    []initRepository
+	repositoryFlags        repositoryFlags
+	repositories           []initRepository
+	repositoriesNotCarried string // why the continued loop's repositories were not carried, "" when they were or none were asked
 }
 
 type initFallback struct {
@@ -223,6 +224,9 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 			where = "outside the project"
 		}
 		fmt.Fprintf(e.stdout, "Tracks: %s (%s; %s)\n", r.Path, where, map[string]string{"flag": "chosen with --repository", "predecessor": "tracked by the loop this one continues", "project": "the project"}[r.From])
+	}
+	if o.repositoriesNotCarried != "" {
+		fmt.Fprintf(e.stdout, "Not carried: %s\n", o.repositoriesNotCarried)
 	}
 	fmt.Fprintln(e.stdout, initBindingNotice(o))
 	if o.agent == "cursor" {
@@ -590,7 +594,11 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	if _, err := state.FingerprintContext(ctx, []string{o.project}); err != nil {
 		return fail(fmt.Errorf("project needs readable Git worktree metadata and an initial commit: %w", err))
 	}
-	o.repositories, err = chooseInitRepositories(o.project, o.repositoryFlags, predecessorRepositories(o.succeeds), existingDirectory)
+	inherited, notCarried := predecessorRepositories(o.succeeds)
+	if len(o.repositoryFlags) == 0 {
+		o.repositoriesNotCarried = notCarried
+	}
+	o.repositories, err = chooseInitRepositories(o.project, o.repositoryFlags, inherited, existingDirectory)
 	if err != nil {
 		return fail(err)
 	}
