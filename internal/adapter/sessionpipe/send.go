@@ -177,7 +177,7 @@ func (a *Adapter) Send(ctx context.Context, prompt string, mode adapter.Mode) er
 		return adapter.ErrNotStarted{Reason: "the wake text is empty"}
 	}
 	if len(prompt) > 20000 {
-		return adapter.ErrNotStarted{Reason: "the wake text is over the 20,000 characters sessionpipe ask carries"}
+		return adapter.ErrNotStarted{Reason: "the composed wake text exceeds looptender's 20,000-byte limit"}
 	}
 	if _, pending := PendingWake(a.dir, a.now()); pending {
 		return adapter.ErrNotStarted{Reason: "the previous wake is still being delivered or answered"}

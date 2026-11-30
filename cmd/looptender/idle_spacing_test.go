@@ -143,6 +143,177 @@ func TestIdleSpacingSpacesUnchangedIdleWakes(t *testing.T) {
 	}
 }
 
+// A loop that never sets the key is woken at every check and status says,
+// from the record of those wakes, how many followed one that changed nothing
+// and how many the rule at its defaults would have made wait. The fake
+// thread's log records each wake's request and turn; only typed events are
+// read. Nothing is withheld, and a dry-run check adds nothing to the record.
+func TestIdleSpacingOffStatusCountsUnchangedWakes(t *testing.T) {
+	f := newFixture(t)
+	if code, _, errs := f.run("enable"); code != exitOK {
+		t.Fatal(errs)
+	}
+	var events []string
+	turn := func() {
+		n := len(events)
+		events = append(events,
+			fmt.Sprintf(`{"seq":%d,"type":"client/turn/requested","data":{"initiator":"user"}}`, n+1),
+			fmt.Sprintf(`{"seq":%d,"type":"turn/started","data":{}}`, n+2),
+			fmt.Sprintf(`{"seq":%d,"type":"turn/completed","data":{"status":"completed"}}`, n+3))
+		write(t, filepath.Join(f.bbDir, "thr_primary.log"), "["+strings.Join(events, ",")+"]", 0o600)
+	}
+	if code, out, _ := f.run("status", "--now", "2026-11-16T11:59:00Z"); code != exitOK || strings.Contains(out, "idle spacing:") {
+		t.Fatalf("status before any wake: %s", out)
+	}
+	for i, at := range []string{"2026-11-16T12:00:00Z", "2026-11-16T12:05:00Z", "2026-11-16T12:10:00Z", "2026-11-16T12:15:00Z", "2026-11-16T12:20:00Z"} {
+		if i == 3 {
+			turn() // a person's message, which looptender did not send
+		}
+		if r := f.tickAt(at); r["action"] != "wake" || r["reason"] != "idle" {
+			t.Fatalf("%s: %v", at, r)
+		}
+		turn() // the wake's own request and its turn, which ends
+	}
+	if code, out, errs := f.run("tick", "--dry-run", "--now", "2026-11-16T12:25:00Z"); code != exitOK {
+		t.Fatalf("dry run: %s %s", out, errs)
+	}
+	if n := strings.Count(f.read("thr_primary.told"), "Continue the fictional loop."); n != 5 {
+		t.Fatalf("told %d times", n)
+	}
+	code, out, errs := f.run("status", "--json", "--now", "2026-11-16T12:26:00Z")
+	var status statusOut
+	if err := json.Unmarshal([]byte(out), &status); err != nil || code != exitOK {
+		t.Fatalf("status: %d %s %s", code, out, errs)
+	}
+	s := status.IdleSpacing
+	// 12:05 waits, 12:10 is let through, 12:15 follows the message, 12:20 waits.
+	off := s.WhileOff
+	if s.Enabled || s.SpacedTotal != 0 || off == nil || off.Availability != "recorded" || off.Reason != "" || off.Since != "2026-11-16" ||
+		*off.Wakes != 5 || *off.Unchanged != 3 || *off.WouldWait != 2 || off.ReplayFirst != "10m0s" || off.ReplayMax != "2h0m0s" ||
+		len(off.Days) != 1 || off.Days[0] != (state.IdleRepeatDay{Day: "2026-11-16", Wakes: 5, Unchanged: 3, WouldWait: 2}) {
+		t.Fatalf("status: %+v %+v", s, off)
+	}
+	line := "idle spacing: off; of 5 idle wake(s) counted while idle spacing was off, on UTC days since 2026-11-16, 3 followed one that changed nothing looptender watches; " +
+		"progress.idle_spacing at its defaults (first 10m0s, max 2h0m0s) would have made 2 of them wait (an estimate; none was withheld)\n"
+	if code, out, _ := f.run("status", "--now", "2026-11-16T12:26:00Z"); code != exitOK || !strings.Contains(out, line) {
+		t.Fatalf("status text: %s", out)
+	}
+}
+
+// A record that cannot be read, or is another version's, is said to be
+// unavailable in text and JSON, not shown as no wakes; the check counts
+// nothing and leaves the file as it is, and the loop is woken as before.
+func TestIdleSpacingOffStatusSaysAnUnreadableRecord(t *testing.T) {
+	for name, raw := range map[string]string{
+		"malformed":       "{",
+		"a later version": `{"version":2,"days":[{"day":"2026-11-16","wakes":9,"unchanged":9,"wouldWait":9}]}`,
+		"inconsistent":    `{"version":1,"days":[{"day":"2026-11-16","wakes":1,"unchanged":5}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			if code, _, errs := f.run("enable"); code != exitOK {
+				t.Fatal(errs)
+			}
+			cfg, _ := config.Load(f.cfg)
+			path := filepath.Join(cfg.Loop.StateDir, state.IdleRepeatFileName)
+			write(t, path, raw, 0o600)
+			for _, at := range []string{"2026-11-16T12:00:00Z", "2026-11-16T12:05:00Z"} {
+				if r := f.tickAt(at); r["action"] != "wake" {
+					t.Fatalf("%s: %v", at, r)
+				}
+			}
+			if b, _ := os.ReadFile(path); string(b) != raw {
+				t.Fatalf("file rewritten: %s", b)
+			}
+			code, out, errs := f.run("status", "--json", "--now", "2026-11-16T12:06:00Z")
+			var status statusOut
+			if err := json.Unmarshal([]byte(out), &status); err != nil || code != exitOK {
+				t.Fatalf("status: %d %s %s", code, out, errs)
+			}
+			off := status.IdleSpacing.WhileOff
+			if off == nil || off.Availability != "unavailable" || off.Reason != "record_unreadable" || off.Wakes != nil || off.Unchanged != nil || off.WouldWait != nil || off.Since != "" || len(off.Days) != 0 {
+				t.Fatalf("whileOff: %+v", off)
+			}
+			line := "idle spacing: off; the record of idle wakes (idle-repeat.json) cannot be read or is not this build's; nothing is counted until it is removed\n"
+			if code, out, _ := f.run("status", "--now", "2026-11-16T12:06:00Z"); code != exitOK || !strings.Contains(out, line) || strings.Count(out, "idle spacing:") != 1 {
+				t.Fatalf("status text: %s", out)
+			}
+		})
+	}
+}
+
+// With the rule on, status shows the rule's own counts and leaves out what
+// was counted while it was off.
+func TestIdleSpacingOnLeavesOutWhatWasCountedWhileOff(t *testing.T) {
+	on := config.Progress{IdleSpacing: &config.IdleSpacing{First: config.Duration{Duration: 10 * time.Minute}, Max: config.Duration{Duration: 2 * time.Hour}}}
+	read := idleRepeatRead{Days: []state.IdleRepeatDay{{Day: "2026-11-16", Wakes: 4, Unchanged: 3, WouldWait: 2}}}
+	if s := describeIdleSpacing(state.File{}, on, read); !s.Enabled || s.WhileOff != nil {
+		t.Fatalf("on: %+v", s)
+	}
+	if s := describeIdleSpacing(state.File{}, on, idleRepeatRead{Unreadable: true}); s.WhileOff != nil {
+		t.Fatalf("on, unreadable: %+v", s.WhileOff)
+	}
+	if s := describeIdleSpacing(state.File{}, config.Progress{}, read); s.Enabled || s.WhileOff == nil {
+		t.Fatalf("off: %+v", s)
+	}
+}
+
+// status prints one idle spacing line while the rule is off, whatever is on
+// record, and none when nothing is.
+func TestIdleSpacingOffPrintsOneLine(t *testing.T) {
+	spaced := state.File{IdleSpacedDays: []state.IdleSpacedDay{{Day: "2026-11-10", Counts: map[string]int{"idle_unchanged": 3}}}}
+	counted := idleRepeatRead{Days: []state.IdleRepeatDay{{Day: "2026-11-16", Wakes: 4}}}
+	const wakes = "of 4 idle wake(s) counted while idle spacing was off, on UTC days since 2026-11-16, 0 followed one that changed nothing looptender watches"
+	const history = "3 idle wake(s) were spaced while it was on (history)"
+	for _, c := range []struct {
+		name string
+		st   state.File
+		read idleRepeatRead
+		want string
+	}{
+		{"nothing on record", state.File{}, idleRepeatRead{}, ""},
+		{"spaced history only", spaced, idleRepeatRead{}, "idle spacing: off; " + history + "\n"},
+		{"counted while off only", state.File{}, counted, "idle spacing: off; " + wakes + "\n"},
+		{"both: one line", spaced, counted, "idle spacing: off; " + wakes + "; " + history + "\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var b strings.Builder
+			printIdleSpacing(&b, describeIdleSpacing(c.st, config.Progress{}, c.read), time.Time{})
+			if b.String() != c.want {
+				t.Fatalf("got %q", b.String())
+			}
+		})
+	}
+}
+
+func TestIdleRepeatText(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		in   idleRepeatRead
+		want string
+	}{
+		{"no wake on record: nothing shown", idleRepeatRead{}, ""},
+		{"a day with no wake: nothing shown", idleRepeatRead{Days: []state.IdleRepeatDay{{Day: "2026-11-16"}}}, ""},
+		{"a record that cannot be read: said, with no count", idleRepeatRead{Unreadable: true},
+			"the record of idle wakes (idle-repeat.json) cannot be read or is not this build's; nothing is counted until it is removed"},
+		{"wakes, none unchanged: no estimate", idleRepeatRead{Days: []state.IdleRepeatDay{{Day: "2026-11-16", Wakes: 4}}},
+			"of 4 idle wake(s) counted while idle spacing was off, on UTC days since 2026-11-16, 0 followed one that changed nothing looptender watches"},
+		{"days are added", idleRepeatRead{Days: []state.IdleRepeatDay{{Day: "2026-11-15", Wakes: 4, Unchanged: 3, WouldWait: 2}, {Day: "2026-11-16", Wakes: 6, Unchanged: 2}}},
+			"of 10 idle wake(s) counted while idle spacing was off, on UTC days since 2026-11-15, 5 followed one that changed nothing looptender watches; " +
+				"progress.idle_spacing at its defaults (first 10m0s, max 2h0m0s) would have made 2 of them wait (an estimate; none was withheld)"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := describeIdleRepeat(c.in)
+			if (r == nil) != (c.want == "") {
+				t.Fatalf("status %+v", r)
+			}
+			if r != nil && idleRepeatText(r) != c.want {
+				t.Fatalf("text %q", idleRepeatText(r))
+			}
+		})
+	}
+}
+
 // idle_spacing.hold_after through the built command: after one idle wake
 // that changed nothing, the wake that would follow is replaced by a hold for
 // a person. status says why and what resume does, the history gives the

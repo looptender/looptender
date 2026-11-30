@@ -21,6 +21,37 @@ var frozenPolicyHeads = []string{
 	"aaf25014203140f353a18ea1025548fdce6070214c84cb5b7369ceec0987aceb",
 	"30e658cf218750f0b84a9c2f915d979bb7bfb84df7a1b35bc6be3a862abe878f",
 	"bd85cf2fbdb683264ff51a67a07502571034766db1b969407c6f1e18fa9dae40",
+	"01e4c6f1e93bbc9e5886d05b88bd9a663d8034fd1ebf497c1c1fdd98ef99ddc0",
+}
+
+func TestAutonomousContinuationGuidanceReachesOnlyFollowingPrompts(t *testing.T) {
+	if CurrentPolicyVersion() != 8 {
+		t.Fatalf("CurrentPolicyVersion() = %d, want 8", CurrentPolicyVersion())
+	}
+	old := GeneratedPromptVersion(7, unixPrefix, quotedCfg, fictionTask)
+	loop := writePrompt(t, old, true)
+	got := sent(t, loop)
+	for _, rule := range []string{
+		`When work is already authorized and non-destructive, proceed with the next concrete action instead of ending a turn with confirmation questions like "Want me to..." or "Should I..."`,
+		"reserve questions for genuine human gates using await-user without relaxing holds, approvals, or permission boundaries.",
+		"Keep approval-dependent actions held.",
+		"Do not use resume, unset caller identity or edit runtime files to bypass a hold.",
+	} {
+		if !strings.Contains(got, rule) {
+			t.Errorf("following wake lacks %q", rule)
+		}
+	}
+	if !strings.HasSuffix(got, fictionTask) {
+		t.Fatal("lost task in following prompt")
+	}
+	if raw, _ := os.ReadFile(loop.PromptFile); string(raw) != old {
+		t.Fatal("following wake rewrote the saved prompt")
+	}
+	// An edited/unrecorded v7 prompt must not acquire v8 wording silently.
+	unrecorded := writePrompt(t, old, false)
+	if got := sent(t, unrecorded); got != strings.TrimSpace(old) || strings.Contains(got, "confirmation questions") {
+		t.Fatal("unrecorded v7 prompt acquired v8 guidance")
+	}
 }
 
 func TestCoordinatorQuestionGuidanceReachesOnlyFollowingPrompts(t *testing.T) {

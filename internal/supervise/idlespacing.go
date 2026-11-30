@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/state"
@@ -95,9 +96,12 @@ func (t *tick) idleFactsVerified(obs decide.Observation, ctl control.File) (now,
 // child listing's status: while one is, idle wakes are not spaced.
 func (t *tick) idleSpacingInput(obs decide.Observation, ctl control.File) decide.IdleSpacing {
 	first, max := t.loop.Progress.IdleSpacingWaits()
-	t.idleFactsAfterWake = ""
+	t.idleFactsAfterWake, t.idleRepeat = "", nil
 	if max <= 0 || obs.State == decide.Error || len(obs.ErroredChildren) > 0 {
 		t.st.IdleSpacing = nil
+		if max <= 0 {
+			t.idleRepeatInput(obs, ctl)
+		}
 		return decide.IdleSpacing{}
 	}
 	var now string
@@ -113,11 +117,66 @@ func (t *tick) idleSpacingInput(obs decide.Observation, ctl control.File) decide
 	return in
 }
 
+// idleRepeatInput is the same comparison for a loop with the key off, kept
+// in its own record (state.IdleRepeatFileName) for status only: whether the
+// idle wake on record changed none of the facts the rule watches. It returns
+// nothing and feeds no decision. As under the rule, a session or a direct
+// lane in error ends the run of unchanged wakes. A record that cannot be
+// read is left alone and nothing is counted at this check.
+func (t *tick) idleRepeatInput(obs decide.Observation, ctl control.File) {
+	if t.opts.DryRun {
+		return
+	}
+	rec, err := state.LoadIdleRepeat(t.loop.StateDir)
+	if err != nil {
+		return
+	}
+	if obs.State == decide.Error || len(obs.ErroredChildren) > 0 {
+		if rec.Last != nil {
+			rec.Last = nil
+			t.saveIdleRepeat(rec)
+		}
+		return
+	}
+	t.idleRepeat = rec
+	var now string
+	now, t.idleRepeatAfterWake = t.idleFacts(obs, ctl)
+	t.idleRepeatUnchanged = rec.Last != nil && rec.Last.Facts == now
+}
+
+func (t *tick) saveIdleRepeat(rec *state.IdleRepeatRecord) {
+	if err := state.SaveIdleRepeat(t.loop.StateDir, rec); err != nil {
+		t.warn("the record of idle wakes could not be saved: %v", err)
+	}
+}
+
+// recordIdleRepeat is recordIdleWake for a loop with the key off: it counts
+// the wake, whether it followed an idle wake that changed nothing, and
+// whether idle spacing at its defaults would have made it wait, replayed by
+// decide.ReplayIdleSpacing. A wake that carried a child-error notice counts
+// as a change. Nothing here is read by a decision.
+func (t *tick) recordIdleRepeat(childNotice bool) {
+	rec := t.idleRepeat
+	if rec == nil {
+		return
+	}
+	var replay decide.IdleReplay
+	if r := rec.Last; r != nil {
+		replay = decide.IdleReplay{LastWakeAt: r.ReplayWakeAt, Unchanged: r.ReplayUnchanged}
+	}
+	unchanged := t.idleRepeatUnchanged && !childNotice
+	replay, wouldWait := decide.ReplayIdleSpacing(replay, config.DefaultIdleSpacingFirst, config.DefaultIdleSpacingMax, unchanged, t.now)
+	rec.Count(unchanged, wouldWait, t.now)
+	rec.Last = &state.IdleRepeat{Facts: t.idleRepeatAfterWake, ReplayWakeAt: replay.LastWakeAt, ReplayUnchanged: replay.Unchanged}
+	t.saveIdleRepeat(rec)
+}
+
 // recordIdleWake runs once the adapter accepted an ordinary idle wake. A
 // failed send records nothing: it started no turn, so it is not a wake that
 // changed nothing. A wake that carried a child-error notice starts the count
 // over: the notice is a change.
 func (t *tick) recordIdleWake(in decide.Input, childNotice bool) {
+	t.recordIdleRepeat(childNotice)
 	if t.idleFactsAfterWake == "" {
 		return
 	}

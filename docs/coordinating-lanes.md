@@ -161,6 +161,8 @@ Hold the action that needs approval and continue independent authorized tasks un
 
 Repeat an approval question only when material new information arrives or the decision changes. Enter awaiting-user only when all remaining authorized work requires a person. A recorded pending approval is neither an approval nor a reason to abandon unrelated work. Use each obligation’s actual repositories and artifact revisions: unchanged root Git history cannot establish whether a child’s deployment or documentation work is accepted. A child handoff is stage evidence, not whole-objective acceptance.
 
+When work is already authorized and non-destructive under existing controls, proceed directly with the next concrete action instead of ending a turn with filler confirmation questions such as "Want me to..." or "Should I..." (including in Antigravity coordinator threads). Reserve questions for genuine human gates through `looptender await-user`, keeping holds, approvals, and permission boundaries intact.
+
 For example, fictional PR42 awaits the owner's merge approval, while PR43 has an already-authorized independent review and PR44 has an already-authorized test fix. Keep PR42's merge held, perform the PR43 review and PR44 fix, then report their evidence. Do not repeatedly ask to merge PR42 without new information. Ask a person when only approval-dependent work remains. A runtime hold already in place still wins, subject only to the existing narrow owner-question withdrawal below; general resume is not available to the supervised session.
 
 If the owner thread set a whole-loop `await-user` question that is now obsolete, it may run:

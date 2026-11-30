@@ -1526,7 +1526,7 @@ func readStatus(ctx context.Context, cfg *config.Config, now time.Time, staleAft
 	if u, err := state.LoadUsageLimit(l.StateDir); err == nil {
 		out.UsageLimit = describeUsageLimit(u, cfg, loopHeld(ctl, out.controlUnreadable), now)
 	}
-	out.IdleSpacing = describeIdleSpacing(st, l.Progress)
+	out.IdleSpacing = describeIdleSpacing(st, l.Progress, loadIdleRepeatRead(l.StateDir))
 	out.TurnRetry = describeTurnRetry(st.LastTurnRetry)
 	out.ContextWindow = describeContext(st.Context, st.Target(), activeBB(cfg, st.Target()) != nil, now)
 	out.ContextWindowReset = contextWindowWouldOf(cfg, st, ctl, out.controlUnreadable, graph, now)
@@ -1991,6 +1991,13 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 				return control.ErrAssignment
 			}
 			if err := control.CheckAssignmentAwaitUser(cfg.Loop.StateDir, b); err != nil {
+				return err
+			}
+		}
+		if cmd == "complete" && f.AwaitingUser {
+			// Completion ends an awaiting-user hold, so a supervised session
+			// cannot use it to clear its own hold even without assignment_completion.
+			if err := checkHoldClearer(cfg, caller); err != nil {
 				return err
 			}
 		}

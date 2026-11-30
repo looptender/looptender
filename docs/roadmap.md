@@ -39,6 +39,12 @@ savings.
   without losing useful progress, owner messages, pending interactions or lane
   obligations. Prove avoided sends with fictional before/after regressions and
   live exact-target evidence; withheld checks alone are not avoided model turns.
+  Unreleased, fixture-tested only: a loop with `progress.idle_spacing` off now
+  counts the idle wakes that followed one which changed no watched fact, and how
+  many the rule at its defaults would have made wait, in `status`
+  ([configuration](configuration.md#spacing-idle-wakes-that-changed-nothing)).
+  That is evidence for choosing the opt-in, not an avoided send; installed and
+  live acceptance remain open.
 - [ ] Attribute redundant retries, duplicate assignments and lane startup/review
   overhead using structured attempt, task/revision and ownership evidence.
   Compare equivalent workloads with useful completions, acceptance quality,
