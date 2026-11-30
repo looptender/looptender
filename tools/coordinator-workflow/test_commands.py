@@ -259,14 +259,55 @@ class CommandTests(unittest.TestCase):
         commands = Commands(self.grant)
         started = time.monotonic()
         with patch.dict(os.environ, self.env, clear=True):
-            with self.assertRaisesRegex(Refused, "command_timeout"):
+            with self.assertRaisesRegex(Refused, "command_timeout") as caught:
                 commands.call("bb", ["thread", "spawn"], timeout=0.2)
+        self.assertEqual(caught.exception.call, "bb thread spawn")
         self.assertLess(time.monotonic() - started, 3)
         # Huge private stderr never blocks or enters returned stdout.
         self.world = self.read_world(); self.world["mode"] = "stderr_spawn"; self.save_world()
         out = self.run_flow()
         self.assertEqual(out["action"], "dispatched_new_child")
         self.assertEqual(len(self.spawn_events()), 2)  # one timed-out local request plus one explicitly separate fixture request
+
+    def test_a_timeout_names_the_call_without_values(self):
+        sys.path.insert(0, str(SCRIPTS)); from coordinator import describe_call
+        for executable, args, want in (
+            ("/private/home/user/bin/bb", ["thread", "show", "thr_example", "--json"], "bb thread show"),
+            ("/x/keepgoing", ["assignment", "inventory", "-c", "/private/home/user/loop.yaml", "--json"], "keepgoing assignment inventory"),
+            ("/x/keepgoing", ["status", "-c", "/private/home/user/loop.yaml", "--json"], "keepgoing status"),
+            ("bb", ["--title", "PRIVATE title", "thread"], "bb"),
+            ("bb", ["thread", "spawn", "--prompt-file", "-", "--title", "PRIVATE"], "bb thread spawn"),
+            ("bb", ["thread", "/private/home/user/secret"], "bb thread"),
+            ("bb", ["Thread", "show"], "bb"),
+            ("bb", ["a" * 500, "show"], "bb"),
+            ("bb", [], "bb"),
+            ("bb", [None, 5], "bb"),
+            ("/x/" + "n" * 300, ["thread"], "n" * 24 + " thread"),
+            ("/x/b b;rm", ["thread"], "bbrm thread"),
+            ("", [], "unknown"),
+        ):
+            with self.subTest(executable=executable[:20], args=args[:3]):
+                got = describe_call(executable, args)
+                self.assertEqual(got, want)
+                self.assertLessEqual(len(got), 24 + 1 + 24 + 1 + 24)
+                for secret in ("PRIVATE", "/private", "thr_example", "--"):
+                    self.assertNotIn(secret, got)
+
+    def test_the_structured_refusal_carries_the_call(self):
+        sys.path.insert(0, str(SCRIPTS)); import coordinator
+        import io
+        from contextlib import redirect_stdout
+        argv = ["coordinator.py", "--grant", str(self.grant_file), "--journal", str(self.journal), "--assignment-revision", "1", "--private"]
+        for error, want in ((coordinator.CommandTimedOut("bb thread show"), {"reason": "command_timeout", "call": "bb thread show"}),
+                            (coordinator.Refused("command_failed"), {"reason": "command_failed"})):
+            with self.subTest(reason=str(error)), patch.object(coordinator, "advance", side_effect=error), patch.object(sys, "argv", argv), patch.dict(os.environ, self.env, clear=True):
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    self.assertEqual(coordinator.main(), 1)
+                got = json.loads(out.getvalue())
+                self.assertEqual(got["action"], "workflow_unavailable")
+                self.assertEqual({k: got.get(k) for k in want}, want)
+                self.assertEqual("call" in got, "call" in want)
 
     @unittest.skipUnless(os.environ.get("KEEPGOING_TEST_BINARY"), "actual CLI fixture requires the explicitly built test binary")
     def test_actual_cli_assignment_writer_and_saved_controls(self):

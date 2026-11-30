@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import selectors
 import signal
@@ -90,6 +91,31 @@ def check_sources(g):
         require(file_hash(item["path"])[0] == item["sha256"], "source_changed")
 
 
+CALL_WORD = re.compile(r"[a-z][a-z0-9-]{0,23}")
+
+
+def describe_call(executable, args):
+    """Which call, for a timeout: the executable's name and up to two leading
+    words of its arguments, and nothing else. The arguments of a real call
+    carry thread and project identifiers, a model, a title, the configuration
+    path and a prompt file, so only plain lower-case subcommand words are
+    kept, and the first argument that is not one (a flag, an identifier, a
+    path) ends the description."""
+    words = []
+    for arg in args[:2]:
+        if not isinstance(arg, str) or not CALL_WORD.fullmatch(arg):
+            break
+        words.append(arg)
+    return " ".join([re.sub(r"[^A-Za-z0-9._-]", "", os.path.basename(str(executable)))[:24] or "unknown"] + words)
+
+
+class CommandTimedOut(Refused):
+    """The same refusal, `command_timeout`, that also says which call."""
+    def __init__(self, call):
+        super().__init__("command_timeout")
+        self.call = call
+
+
 class Commands:
     """Same streaming subprocess adapter for production and fake executables."""
     def __init__(self, grant):
@@ -115,7 +141,8 @@ class Commands:
                 process.stdin.close()
             sent = 0
             while selector.get_map():
-                require(time.monotonic() < end, "command_timeout")
+                if time.monotonic() >= end:
+                    raise CommandTimedOut(describe_call(self.grant[executable]["path"], args))
                 for key, _ in selector.select(max(0, end - time.monotonic())):
                     if key.fileobj is process.stdin:
                         count = os.write(process.stdin.fileno(), stdin[sent:sent + 65536])
@@ -338,7 +365,10 @@ def main():
         print(json.dumps(result, sort_keys=True))
         return 0
     except (Refused, OSError, KeyError, TypeError, ValueError, AttributeError, StopIteration) as error:
-        print(json.dumps({"action": "workflow_unavailable", "reason": str(error) if isinstance(error, Refused) else "evidence_unavailable", "nextAction": "inspect_private_grant_sources_journal_and_current_assignment_evidence"}))
+        out = {"action": "workflow_unavailable", "reason": str(error) if isinstance(error, Refused) else "evidence_unavailable", "nextAction": "inspect_private_grant_sources_journal_and_current_assignment_evidence"}
+        if isinstance(error, CommandTimedOut):
+            out["call"] = error.call
+        print(json.dumps(out))
         return 1
 
 
