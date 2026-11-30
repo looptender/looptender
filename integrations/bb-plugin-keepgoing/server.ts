@@ -15,6 +15,7 @@ import { targetOf, statusFollowsStandard, recordSchema, setupInput, setupResult,
 import { createTransferController } from "./transfer-controller.ts";
 import { transferInput, transferResult, moveIntentSchema } from "./transfer-contract.ts";
 import { walkLineage } from "./lineage.ts";
+import { predecessorSchema } from "./predecessor.ts";
 import { createSetupController, MAX_SETUPS } from "./setup-controller.ts";
 import { createNewThreadController } from "./new-thread-controller.ts";
 import { newThreadInput, newThreadResult, startModeSchema, type Bounds } from "./new-thread-contract.ts";
@@ -198,6 +199,12 @@ export const rpcContract = defineRpcContract({
   lineage: {
     input: z.object({ threadId: z.string().min(1).max(200) }),
     output: z.object({ child: z.boolean(), coveredBy: z.object({ threadId: z.string(), loop: z.string() }).optional() }),
+  },
+  // The loop on the thread this one was continued from in BB, when exactly one
+  // can be continued. Read only; continuing it is the person's reviewed setup.
+  predecessor: {
+    input: z.object({ threadId: z.string().min(1).max(200) }),
+    output: z.object({ predecessor: predecessorSchema.optional() }),
   },
   control: {
     input: z.object({ configPath: z.string().min(1).max(1000), action: actionSchema, managedId: z.string().optional(), expectedThreadId: z.string().min(1).max(200).optional() }),
@@ -515,6 +522,8 @@ export default async function plugin(bb: BbPluginApi) {
     },
     changed: () => bb.realtime.publish(CHANGED, { at: Date.now() }),
   });
+  // The loops this host's setups and the plugin's settings name, beside the registry.
+  const continuationPaths = (sameHost: { configPath: string }[], configuredPaths: string[]) => [...new Set([...sameHost.map(r => r.configPath), ...configuredPaths])].slice(0, 128);
   const setup = createSetupController({
     target: resolveTarget,
     binary: async () => (await configured()).bin,
@@ -532,6 +541,11 @@ export default async function plugin(bb: BbPluginApi) {
     conversation: async threadId => {
       const t = await bb.sdk.threads.get({ threadId, signal: AbortSignal.timeout(10_000) });
       return t.status === "pending" || t.runtime?.displayStatus === "pending" || t.runtime?.displayStatus === "provisioning" ? "none" : "unknown";
+    },
+    // BB's lineage fields only: a parent (child lane) and a "Continue from" source.
+    threadLinks: async threadId => {
+      const t = await bb.sdk.threads.get({ threadId, signal: AbortSignal.timeout(10_000) });
+      return { parentThreadId: t.parentThreadId ?? null, sourceThreadId: t.sourceThreadId ?? null };
     },
     threadTitle: async threadId => {
       const t = await bb.sdk.threads.get({ threadId, signal: AbortSignal.timeout(10_000) });
@@ -580,10 +594,15 @@ export default async function plugin(bb: BbPluginApi) {
         ...(reasoningLevel ? { reasoningLevel } : {}),
       };
     },
+    predecessorScan: async (bin, target) => {
+      const extraPaths = continuationPaths((await records()).filter(r => r.hostId === target.hostId), (await configured()).paths);
+      const res = await host.call("continuationCandidates", { bin, target, extraPaths }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) });
+      return { candidates: res.candidates, movedThreads: res.movedThreads ?? [] };
+    },
     continuationCandidates: async (bin, target, configPath) => {
       const recs = await records();
       const sameHostRecs = recs.filter(r => r.hostId === target.hostId);
-      const extraPaths = [...new Set([...sameHostRecs.map(r => r.configPath), ...(await configured()).paths])].slice(0, 128);
+      const extraPaths = continuationPaths(sameHostRecs, (await configured()).paths);
       const res = await host.call("continuationCandidates", { bin, target, extraPaths, ...(configPath ? { configPath } : {}) }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) });
       const sameProjectPaths = new Set(sameHostRecs.filter(r => r.projectId === target.projectId || r.project === target.project).map(r => r.configPath));
       const enriched = res.candidates.map(c => sameProjectPaths.has(c.configPath) ? { ...c, sameProject: true } : c);
@@ -699,6 +718,7 @@ export default async function plugin(bb: BbPluginApi) {
       async id => (await bb.sdk.threads.get({ threadId: id, signal: AbortSignal.timeout(10_000) })).parentThreadId ?? null,
       async id => (await allLoops(id)).loops[0]?.loop,
     ),
+    predecessor: ({ threadId }) => setup.predecessor(threadId),
     control: ({ configPath, action, managedId, expectedThreadId }) => action === "resume" ? serialize(() => control(configPath, action, managedId, expectedThreadId)) : control(configPath, action, managedId, expectedThreadId),
     startChecks: ({ configPath, managedId, expectedThreadId }) => serialize(() => startChecks(configPath, managedId, expectedThreadId)),
   });

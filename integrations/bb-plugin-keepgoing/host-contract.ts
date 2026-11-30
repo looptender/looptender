@@ -27,7 +27,7 @@ export const hostContract = defineRpcContract({
   // Existing loops on this host that a new setup can continue (--succeeds).
   continuationCandidates: {
     input: z.object({ bin: text, target: targetSchema, extraPaths: z.array(text).max(128).optional(), configPath: text.optional() }),
-    output: z.object({ candidates: z.array(continuationCandidateSchema).max(128) }),
+    output: z.object({ candidates: z.array(continuationCandidateSchema).max(128), movedThreads: z.array(z.string().max(200)).max(128).optional() }),
   },
   // Whether the host's looptender has a standard route list with routes.
   standardRoutes: {
