@@ -215,6 +215,12 @@
                 "max": {
                   "$ref": "#/$defs/duration",
                   "description": "cap of the wait, which doubles with each further unchanged wake; default 2h, at most 24h"
+                },
+                "hold_after": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000,
+                  "description": "opt-in: hold for a person in place of the idle wake that would follow this many idle wakes in a row that changed nothing; 0 or absent never holds"
                 }
               }
             }

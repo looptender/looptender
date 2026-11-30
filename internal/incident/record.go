@@ -699,6 +699,9 @@ func Cause(reason string) string {
 	case decide.IdleSpacedReason:
 		return string(decide.IdleUnchanged)
 	}
+	if strings.HasSuffix(reason, decide.IdleHoldReason) {
+		return IdleHoldCause
+	}
 	// The stall rule's hold after nudges that were held back.
 	if strings.HasPrefix(reason, "no progress after ") && strings.Contains(reason, decide.HeldNudgesClause+")") {
 		return "stall_limit_held"
@@ -716,6 +719,10 @@ func Cause(reason string) string {
 	return "other"
 }
 
+// IdleHoldCause is the cause of the hold loop.progress.idle_spacing.hold_after
+// takes after that many idle wakes in a row that changed nothing.
+const IdleHoldCause = "idle_unchanged_hold"
+
 // DecisionCause prefers the engine's typed limit-wait rule, which survives any
 // text the supervisor appends to a reason, over matching the reason itself.
 func DecisionCause(d decide.Decision) string {
@@ -725,11 +732,14 @@ func DecisionCause(d decide.Decision) string {
 	if d.IdleWait != "" {
 		return cleanCause(string(d.IdleWait))
 	}
+	if d.IdleHold {
+		return IdleHoldCause
+	}
 	return Cause(d.Reason)
 }
 
 func cleanCause(value string) string {
-	return oneOf(value, "unavailable", "disabled", "paused", "awaiting_user", "completed", "retrying", "retry_unverified", "retry_silent", "handoff_deferred", "network_down", "deadline", "send_limit", "git_limit", "stall_limit", "stall_limit_held", "nudge_held", "hung_wait", "stall", "idle", "active", "child_input", "child_busy", "child_error", "child_unverified", "input", "stop", "limit_wait", "limit_no_fallback", "limit_failover_disabled", "limit_refusal_unrecovered", "restricted", "refused_continue", "refused_wait", "refusal_ask", "decline_acknowledged", "idle_unchanged",
+	return oneOf(value, "unavailable", "disabled", "paused", "awaiting_user", "completed", "retrying", "retry_unverified", "retry_silent", "handoff_deferred", "network_down", "deadline", "send_limit", "git_limit", "stall_limit", "stall_limit_held", "nudge_held", "hung_wait", "stall", "idle", "active", "child_input", "child_busy", "child_error", "child_unverified", "input", "stop", "limit_wait", "limit_no_fallback", "limit_failover_disabled", "limit_refusal_unrecovered", "restricted", "refused_continue", "refused_wait", "refusal_ask", "decline_acknowledged", "idle_unchanged", IdleHoldCause,
 		TimingStepUp, TimingStepDown, TimingReturn, TimingRepair,
 		"near_reset_unused", "projected_over_down_at", "reset_passed", "runs_out_since_step_up", "left_configuration", "unsettled_step", "route_left_configuration", "other")
 }

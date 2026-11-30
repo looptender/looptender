@@ -57,3 +57,33 @@ func TestIdleSpacingConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestIdleSpacingHoldAfterConfig(t *testing.T) {
+	c, err := Parse([]byte(valid))
+	if err != nil || c.Loop.Progress.IdleSpacingHoldAfter() != 0 {
+		t.Fatalf("default is not off: %v %v", c.Loop.Progress.IdleSpacingHoldAfter(), err)
+	}
+	for _, tc := range []struct {
+		block string
+		valid bool
+		want  int
+	}{
+		{"{}", true, 0},
+		{"{hold_after: 0}", true, 0},
+		{"{hold_after: 1}", true, 1},
+		{"{first: 15m, max: 1h, hold_after: 6}", true, 6},
+		{"{hold_after: 1000}", true, 1000},
+		{"{hold_after: 1001}", false, 0},
+		{"{hold_after: -1}", false, 0},
+		{"{hold_after: 2.5}", false, 0},
+		{"{hold_after: yes}", false, 0},
+	} {
+		c, err := Parse([]byte(valid + "  progress: {idle_spacing: " + tc.block + "}\n"))
+		if (err == nil) != tc.valid {
+			t.Fatalf("%s: %v", tc.block, err)
+		}
+		if err == nil && c.Loop.Progress.IdleSpacingHoldAfter() != tc.want {
+			t.Fatalf("%s: %d", tc.block, c.Loop.Progress.IdleSpacingHoldAfter())
+		}
+	}
+}

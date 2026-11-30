@@ -3,6 +3,8 @@ package supervise
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -112,5 +114,106 @@ func TestIdleSpacingIgnoresFailedWakes(t *testing.T) {
 	}
 	if st.IdleSpacing != nil {
 		t.Fatalf("failed wakes recorded: %+v", st.IdleSpacing)
+	}
+}
+
+func holdAfterWorld(t *testing.T, holdAfter int) *world {
+	w := newWorld(t, true, false)
+	w.cfg.Loop.Progress.IdleSpacing = &config.IdleSpacing{First: config.Duration{Duration: 10 * time.Minute}, Max: config.Duration{Duration: 2 * time.Hour}, HoldAfter: config.FlagCount(holdAfter)}
+	return w
+}
+
+// idle_spacing.hold_after: 2. The fake counts each wake's request and turn,
+// as BB's log does. Wakes go at 0 and 10 minutes; both change nothing, so at
+// 30 minutes, when the third would be sent, the loop is held for a person
+// instead, with the reason. Nothing more is sent while it is held. A resume
+// is a control change: the next check wakes and the count starts over.
+func TestIdleHoldAfterHoldsInPlaceOfTheNextWake(t *testing.T) {
+	w := holdAfterWorld(t, 2)
+	turns := &decide.TurnCounts{}
+	p := w.primary(decide.Observation{State: decide.Idle, Turns: turns})
+	p.onSend = func() { turns.Requests++; turns.Starts++ }
+	steps := []struct {
+		min  int
+		want decide.Action
+	}{{0, decide.Wake}, {5, decide.None}, {10, decide.Wake}, {15, decide.None}, {25, decide.None}, {30, decide.AwaitUser}, {35, decide.None}, {200, decide.None}}
+	for _, s := range steps {
+		if res := runTick(t, w, t0.Add(time.Duration(s.min)*time.Minute)); res.Action != string(s.want) {
+			t.Fatalf("minute %d: %+v, want %s", s.min, res, s.want)
+		}
+	}
+	if len(p.sent) != 2 {
+		t.Fatalf("sent %d", len(p.sent))
+	}
+	ctl, err := control.Load(w.cfg.Loop.StateDir)
+	if err != nil || !ctl.AwaitingUser || ctl.EpisodeHold || ctl.Note != "2"+decide.IdleHoldReason {
+		t.Fatalf("control %+v %v", ctl, err)
+	}
+	// What resume does to the control record, without the command.
+	if _, err := control.Update(w.cfg.Loop.StateDir, func(f *control.File) { f.AwaitingUser, f.Note = false, "" }); err != nil {
+		t.Fatal(err)
+	}
+	at := t0.Add(205 * time.Minute)
+	ctl, _ = control.Load(w.cfg.Loop.StateDir)
+	if !ctl.UpdatedAt.After(t0) {
+		t.Fatalf("control save time %v", ctl.UpdatedAt)
+	}
+	if res := runTick(t, w, at); res.Action != string(decide.Wake) || len(p.sent) != 3 {
+		t.Fatalf("after resume: %+v", res)
+	}
+	st, err := state.Load(w.cfg.Loop.StateDir)
+	if err != nil || st.IdleSpacing == nil || st.IdleSpacing.Unchanged != 0 {
+		t.Fatalf("count after resume: %+v %v", st.IdleSpacing, err)
+	}
+}
+
+// A comparison with a fact missing never holds: the loop is spaced exactly as
+// without the key and woken when the wait has passed.
+func TestIdleHoldAfterNeverHoldsOnAnIncompleteComparison(t *testing.T) {
+	for name, mut := range map[string]func(t *testing.T, w *world, p *fakeAdapter){
+		"an adapter that cannot count turns": func(_ *testing.T, _ *world, p *fakeAdapter) { p.obs.Turns = nil; p.onSend = nil },
+		"a goal record that cannot be read": func(t *testing.T, w *world, _ *fakeAdapter) {
+			if err := os.WriteFile(filepath.Join(w.cfg.Loop.StateDir, "goal.json"), []byte("{"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"hold_after off": func(_ *testing.T, w *world, _ *fakeAdapter) { w.cfg.Loop.Progress.IdleSpacing.HoldAfter = 0 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := holdAfterWorld(t, 2)
+			turns := &decide.TurnCounts{}
+			p := w.primary(decide.Observation{State: decide.Idle, Turns: turns})
+			p.onSend = func() { turns.Requests++; turns.Starts++ }
+			mut(t, w, p)
+			for _, s := range []struct {
+				min  int
+				want decide.Action
+			}{{0, decide.Wake}, {5, decide.None}, {10, decide.Wake}, {25, decide.None}, {30, decide.Wake}, {65, decide.None}, {70, decide.Wake}} {
+				if res := runTick(t, w, t0.Add(time.Duration(s.min)*time.Minute)); res.Action != string(s.want) {
+					t.Fatalf("minute %d: %+v, want %s", s.min, res, s.want)
+				}
+			}
+			if ctl, err := control.Load(w.cfg.Loop.StateDir); err != nil || ctl.AwaitingUser {
+				t.Fatalf("held: %+v %v", ctl, err)
+			}
+		})
+	}
+}
+
+// A dry-run check says it would hold and holds nothing.
+func TestIdleHoldAfterDryRunHoldsNothing(t *testing.T) {
+	w := holdAfterWorld(t, 1)
+	turns := &decide.TurnCounts{}
+	p := w.primary(decide.Observation{State: decide.Idle, Turns: turns})
+	p.onSend = func() { turns.Requests++; turns.Starts++ }
+	runTick(t, w, t0)
+	o := w.opts(t0.Add(10 * time.Minute))
+	o.DryRun = true
+	res, err := Tick(context.Background(), w.cfg, o)
+	if err != nil || res.Action != string(decide.AwaitUser) {
+		t.Fatalf("dry run: %+v %v", res, err)
+	}
+	if ctl, err := control.Load(w.cfg.Loop.StateDir); err != nil || ctl.AwaitingUser {
+		t.Fatalf("held by a dry run: %+v %v", ctl, err)
 	}
 }
