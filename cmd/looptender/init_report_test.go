@@ -316,8 +316,21 @@ func TestInitBBPreservesExplicitNonClaudeProvider(t *testing.T) {
 			if r.Primary.Agent.Adapter != "bb" || r.Primary.Agent.Provider != provider || r.Primary.Agent.Group != provider || len(r.Fallbacks) != 0 || r.NewThreadOffer != nil {
 				t.Fatalf("unexpected report for %s: %+v", provider, r)
 			}
-			if strings.Contains(out, "claude") {
-				t.Fatalf("unexpected claude mention in report for %s: %s", provider, out)
+			// Look for the word in what setup decided about the agent, not in
+			// the whole report: its paths and commands carry the temporary
+			// directory and the test binary's location, which may contain the
+			// word (a CI workspace or a sandbox named after the tool does).
+			decided, err := json.Marshal(struct {
+				Primary   initTarget
+				Routes    string
+				Fallbacks []initFallbackRef
+				Offer     *newThreadOffer
+			}{r.Primary, r.Routes, r.Fallbacks, r.NewThreadOffer})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(decided), "claude") {
+				t.Fatalf("unexpected claude mention in setup's decisions for %s: %s", provider, decided)
 			}
 			cfg, err := config.Load(r.ConfigPath)
 			if err != nil {
