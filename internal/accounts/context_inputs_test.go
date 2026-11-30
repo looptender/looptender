@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -146,15 +147,21 @@ func TestContextBindsSelectedPaths(t *testing.T) {
 }
 
 // pinnedDefinition3 is a definition-3 digest computed independently of the
-// package: the inputs below are those v0.3.0 bound for these variables.
-func pinnedDefinition3(f File, e Entry, inputs [][2]string) string {
+// package: the inputs below are those v0.3.0 bound for these variables, given
+// in sorted order. On Windows v0.3.0 folded each name to lower case before
+// encoding it, so a Windows binding carries lower-case names.
+func pinnedDefinition3(f File, e Entry, windows bool, inputs [][2]string) string {
 	key, _ := hex.DecodeString(f.Salt)
 	h := hmac.New(sha256.New, key)
 	h.Write([]byte("looptender accounts context 3\n"))
 	enc := json.NewEncoder(h)
 	enc.Encode([]string{e.Provider, e.Mode, e.CLI, e.Directory, e.Workdir})
 	for _, kv := range inputs {
-		enc.Encode([]string{kv[0], kv[1]})
+		name := kv[0]
+		if windows {
+			name = strings.ToLower(name)
+		}
+		enc.Encode([]string{name, kv[1]})
 	}
 	sum := h.Sum(nil)[:24]
 	tag := hmac.New(sha256.New, key)
@@ -164,42 +171,45 @@ func pinnedDefinition3(f File, e Entry, inputs [][2]string) string {
 }
 
 // A v0.3.0 binding is replaced only where its own rule still matches; elsewhere
-// it needs a person's review, as before.
+// it needs a person's review, as before. Both name rules, whatever the host.
 func TestBoundUpgradesAVerifiedDefinition3Binding(t *testing.T) {
-	dir, e, _ := quotaFixture(t)
+	_, e, _ := quotaFixture(t)
+	f := File{Salt: strings.Repeat("cd", 16)}
 	added := []string{"HOME=/example", "OPENAI_API_KEY=fictional-private-value", "HTTPS_PROXY=http://127.0.0.1:4100", "CODEX_THREAD_ID=example-one"}
-	f, _ := Load(dir)
-	// Sorted keys, as definition 3 encoded them.
-	old := pinnedDefinition3(f, e, [][2]string{{"CODEX_THREAD_ID", "example-one"}, {"HOME", "/example"}, {"HTTPS_PROXY", "http://127.0.0.1:4100"}, {"OPENAI_API_KEY", "fictional-private-value"}})
-	if !protectedDefinition(f, old) {
-		t.Fatal("definition-3 fixture not protected")
-	}
-	if err := Update(dir, func(f *File) error { f.Entries[0].Context = old; return nil }); err != nil {
-		t.Fatal(err)
-	}
-	f, _ = Load(dir)
-	e = f.Entries[0]
-	if got, ok := boundForOS(f, e, added, false); !ok || got != contextForOS(f, e, added, false) || got == old {
-		t.Fatal("verified definition-3 binding was not upgraded to the current digest")
-	}
-	for name, env := range map[string][]string{
-		"another session's proxy": {"HOME=/example", "OPENAI_API_KEY=fictional-private-value", "HTTPS_PROXY=http://127.0.0.1:4200", "CODEX_THREAD_ID=example-one"},
-		"another thread":          {"HOME=/example", "OPENAI_API_KEY=fictional-private-value", "HTTPS_PROXY=http://127.0.0.1:4100", "CODEX_THREAD_ID=example-two"},
-		"another key":             {"HOME=/example", "OPENAI_API_KEY=fictional-other", "HTTPS_PROXY=http://127.0.0.1:4100", "CODEX_THREAD_ID=example-one"},
-	} {
-		if _, ok := Bound(f, e, env); ok {
-			t.Errorf("%s: unverifiable definition-3 binding accepted without review", name)
+	inputs := [][2]string{{"CODEX_THREAD_ID", "example-one"}, {"HOME", "/example"}, {"HTTPS_PROXY", "http://127.0.0.1:4100"}, {"OPENAI_API_KEY", "fictional-private-value"}}
+	for _, windows := range []bool{false, true} {
+		e := e
+		e.Context = pinnedDefinition3(f, e, windows, inputs)
+		if !protectedDefinition(f, e.Context) {
+			t.Fatal("definition-3 fixture not protected")
 		}
-	}
-	// Once the current digest is recorded, the session and transport
-	// differences no longer matter; the key still does.
-	current, _ := Bound(f, e, added)
-	e.Context = current
-	if _, ok := Bound(f, e, []string{"HOME=/example", "OPENAI_API_KEY=fictional-private-value", "CODEX_THREAD_ID=example-two"}); !ok {
-		t.Error("current binding refused another session")
-	}
-	if _, ok := Bound(f, e, []string{"HOME=/example", "OPENAI_API_KEY=fictional-other"}); ok {
-		t.Error("current binding accepted another key")
+		if got, ok := boundForOS(f, e, added, windows); !ok || got != contextForOS(f, e, added, windows) || got == e.Context {
+			t.Fatalf("windows=%t: verified definition-3 binding was not upgraded to the current digest", windows)
+		}
+		// The other platform's name rule is a different binding.
+		other := e
+		other.Context = pinnedDefinition3(f, e, !windows, inputs)
+		if _, ok := boundForOS(f, other, added, windows); ok {
+			t.Errorf("windows=%t: a binding under the other name rule was accepted", windows)
+		}
+		for name, env := range map[string][]string{
+			"another session's proxy": {"HOME=/example", "OPENAI_API_KEY=fictional-private-value", "HTTPS_PROXY=http://127.0.0.1:4200", "CODEX_THREAD_ID=example-one"},
+			"another thread":          {"HOME=/example", "OPENAI_API_KEY=fictional-private-value", "HTTPS_PROXY=http://127.0.0.1:4100", "CODEX_THREAD_ID=example-two"},
+			"another key":             {"HOME=/example", "OPENAI_API_KEY=fictional-other", "HTTPS_PROXY=http://127.0.0.1:4100", "CODEX_THREAD_ID=example-one"},
+		} {
+			if _, ok := boundForOS(f, e, env, windows); ok {
+				t.Errorf("windows=%t %s: unverifiable definition-3 binding accepted without review", windows, name)
+			}
+		}
+		// Once the current digest is recorded, the session and transport
+		// differences no longer matter; the key still does.
+		e.Context, _ = boundForOS(f, e, added, windows)
+		if _, ok := boundForOS(f, e, []string{"HOME=/example", "OPENAI_API_KEY=fictional-private-value", "CODEX_THREAD_ID=example-two"}, windows); !ok {
+			t.Errorf("windows=%t: current binding refused another session", windows)
+		}
+		if _, ok := boundForOS(f, e, []string{"HOME=/example", "OPENAI_API_KEY=fictional-other"}, windows); ok {
+			t.Errorf("windows=%t: current binding accepted another key", windows)
+		}
 	}
 }
 
@@ -213,7 +223,8 @@ func TestQuotaViewKeepsEvidenceOfAVerifiedDefinition3Binding(t *testing.T) {
 		t.Fatal(err)
 	}
 	f, _ := Load(dir)
-	old := pinnedDefinition3(f, e, [][2]string{{"CODEX_THREAD_ID", "example-one"}, {"HOME", "/example"}, {"OPENAI_API_KEY", "fictional-private-value"}})
+	// QuotaViews applies this host's name rule.
+	old := pinnedDefinition3(f, e, runtime.GOOS == "windows", [][2]string{{"CODEX_THREAD_ID", "example-one"}, {"HOME", "/example"}, {"OPENAI_API_KEY", "fictional-private-value"}})
 	if err := Update(dir, func(f *File) error { f.Entries[0].Context = old; return nil }); err != nil {
 		t.Fatal(err)
 	}
