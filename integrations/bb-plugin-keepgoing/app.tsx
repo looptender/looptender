@@ -16,7 +16,7 @@ import { createStatusCache, watchStatusReturn, statusAge } from "./status-cache"
 import { freshnessCommandGuidance } from "./freshness-command";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { LoopView, rpcContract } from "./server";
-import { diagnosticLines, diskLine, diskSummary, dateLabel, buildSummary, reasonLines, boundedTitle, recordsUnreadable, freshnessToShow, lastLabel, archivedLine, firstSentenceOf, observedRoleLabel } from "./status-details";
+import { diagnosticLines, diskLine, diskSummary, dateLabel, buildSummary, reasonLines, boundedTitle, recordsUnreadable, freshnessToShow, lastLabel, archivedLine, listingState, firstSentenceOf, observedRoleLabel } from "./status-details";
 import { lineageDue, type LineageEntry } from "./lineage";
 import type { Predecessor } from "./predecessor";
 import { heldSentence, isWait, isObserved, waitFor, resumeCommand, PhoneResumeLink } from "./held-card";
@@ -282,7 +282,7 @@ function label(loop: LoopView, starting = false): string {
 function stateLabel(loop: LoopView, starting = false): string {
   // status exits 1 and says which record it could not read; the control state beside it cannot be trusted.
   if (recordsUnreadable(loop.details)) return "looptender: records unreadable";
-  if (loop.details?.archived) return loop.details.archived.unreadable || !loop.details.archived.at ? "looptender: archive record unreadable" : "looptender: archived";
+  if (loop.details?.archived) return loop.details.archived.unreadable || !loop.details.archived.at ? "looptender: archive record unreadable" : loop.details.archived.continuedIn ? `looptender: ${listingState(loop.controlState, loop.details)}` : "looptender: archived";
   // Also reject contradictory snapshots from an older projection before a
   // positive enabled/watching label. Archive and other holds keep precedence.
   if (loop.controlState === "enabled" && loop.details?.completed) return "looptender: records unreadable";

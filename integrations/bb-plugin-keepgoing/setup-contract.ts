@@ -67,6 +67,10 @@ export const planSchema = z.object({
   // A provider looptender found usable for a takeover, so the person can
   // turn it on or off. Provider and model labels only.
   takeoverOffer: z.object({ provider: z.string().max(64), model: z.string().max(256) }).optional(),
+  // What setup does about loop.progress.idle_spacing, from the CLI's own
+  // report: the waits it writes, or the fixed reason it leaves the key out.
+  // Absent from a CLI that predates it, which writes no idle spacing.
+  idleSpacing: z.object({ written: z.boolean(), first: z.string().max(32).optional(), max: z.string().max(32).optional(), reason: z.string().max(64).optional() }).optional(),
 });
 export type SetupPlan = z.infer<typeof planSchema>;
 /**
@@ -106,6 +110,8 @@ export const setupInput = z.object({
   // The takeover by a new conversation on another provider, when one is
   // usable: on unless turned off.
   takeover: z.enum(["on", "off"]).optional(),
+  // Idle spacing in the new configuration: on unless turned off.
+  idleSpacing: z.enum(["on", "off"]).optional(),
 });
 /**
  * A refusal keepgoing reports in a structured form. The plugin shows a fixed

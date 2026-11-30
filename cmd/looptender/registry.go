@@ -37,13 +37,16 @@ func registryCommand(e env, args []string) int {
 	if len(args) > 0 && args[0] == "reconcile" {
 		return registryReconcile(e, args[1:])
 	}
+	if len(args) > 0 && args[0] == "current" {
+		return registryCurrent(e, args[1:])
+	}
 	if len(args) == 0 {
-		e.errf("registry needs add, list, remove, or reconcile")
+		e.errf("registry needs add, list, remove, reconcile, or current")
 		return exitUsage
 	}
 	op := args[0]
 	if op != "add" && op != "list" && op != "remove" {
-		e.errf("registry needs add, list, remove, or reconcile")
+		e.errf("registry needs add, list, remove, reconcile, or current")
 		return exitUsage
 	}
 	fs := flag.NewFlagSet("registry "+op, flag.ContinueOnError)

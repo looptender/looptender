@@ -19,7 +19,7 @@ from pathlib import Path
 # CI_WINDOWS_INVENTORY_ROOT lets the test point it at a fixture tree.
 ROOT = Path(os.environ.get('CI_WINDOWS_INVENTORY_ROOT') or Path(__file__).resolve().parents[1])
 WORKFLOW = ROOT / '.github/workflows/checks.yml'
-WINDOWS_JOBS = ('windows-acl', 'windows-processes')
+WINDOWS_JOBS = ('windows-acl', 'windows-tasks', 'windows-processes')
 TEST_FUNC = re.compile(r'^func ((?:Test|Example|Fuzz)\w*)\(', re.M)
 OTHER_OS = ('linux', 'darwin', 'freebsd', 'netbsd', 'openbsd', 'solaris', 'aix', 'js', 'plan9', 'ios', 'android', 'illumos', 'dragonfly')
 

@@ -308,7 +308,8 @@ test("each step has exactly one prominent button, and the choices are form contr
     assert.deepEqual(primaries(ui), ["Preview setup"]);
     // Selection is by radio and checkbox, grouped under headings; the only buttons are actions.
     assert.deepEqual([...ui.container.querySelectorAll("fieldset > legend")].map(l => l.textContent), ["What should the loop keep going?", "Options"]);
-    assert.equal(ui.container.querySelectorAll("input[type=radio]").length, 2); assert.equal(ui.container.querySelectorAll("input[type=checkbox]").length, 1);
+    assert.equal(ui.container.querySelectorAll("input[type=radio]").length, 2); // The goal choice and the idle spacing choice.
+    assert.equal(ui.container.querySelectorAll("input[type=checkbox]").length, 2);
     assert.deepEqual([...ui.container.querySelectorAll('button:not([role="tab"])')].map(b => b.textContent), ["Check cross-provider takeover", "Preview setup"]);
     assert.deepEqual([...ui.container.querySelectorAll('[role="tab"]')].map(b => b.textContent), ["New loop", "Continue existing"]);
     assert.ok(ui.container.querySelector("label[for]"), "labelled fields");
