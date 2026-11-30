@@ -236,6 +236,10 @@ looptender telegram disconnect
 Pairing writes the bot token to a private `0600` `token.env` file and locks `pairing.json` strictly to the paired `allowed_user_id` and `allowed_chat_id` via a one-time `?start=pair_<nonce>` deep link. Default `alerts` mode sends redacted event summaries only (`loop.report.format: telegram`); `--mode chat` requires explicit `--accept-non-e2e` because Telegram Bot API traffic is not end-to-end encrypted. Current coverage uses offline HTTP stand-ins and terminal QR decoding only; phone scanning, delivery/poller diagnostics, background service wiring, `TG5` and live Telegram verification remain open. Add `--qr` to setup for a local terminal QR of the same link; the plain link is always printed. QR needs ANSI black/white colors and Unicode half-block characters without wrapping. Encoding failure or an unsuitable terminal leaves the text link as the fallback. `doctor --telegram --offline` supplies local pairing/token-file-presence diagnostics only. See [Telegram remote channel](telegram.md).
 
 
+### Continuing an existing loop (unreleased)
+
+`init --succeeds OLD_CONFIG` sets up a new loop that continues OLD, and the BB plugin's **Continue existing** and **Continue <loop> here** run it. The new loop starts with its own limits and counters, and OLD's holds are not carried; the preview says so. When OLD is held for a refused, restricted or policy-blocked turn, or has reached its deadline, send limit or no-progress timeout, init refuses and writes nothing, naming the reason: resolve it on OLD instead. A person can continue anyway from an ordinary terminal with `--accept-predecessor-hold`, which is recorded; see [a held predecessor](operations.md#a-held-predecessor-that-needs-a-person-first-unreleased).
+
 ### Successor naming in unreleased source
 
 No naming option or BB cloud title service is needed. An existing opt-in

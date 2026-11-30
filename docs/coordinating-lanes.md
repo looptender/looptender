@@ -251,3 +251,11 @@ loop's own (owner) thread before you hold the loop:
 the declaration is what lets the BB plugin offer **Continue <loop> here** on
 the new thread. It moves, resumes and archives nothing
 ([details](operations.md#declaring-where-the-work-went-unreleased)).
+
+Do not hand off to escape a hold. A loop held for a refused or restricted turn,
+or at its deadline, send limit or no-progress timeout, cannot be continued by a
+new loop: `init --succeeds` and the plugin's Continue forms refuse it, and
+`--accept-predecessor-hold` is a person's flag, refused from the loop's own
+thread, its supervised processes and the new thread. Await-user with the reason
+and let a person resolve it on the existing loop
+([details](operations.md#a-held-predecessor-that-needs-a-person-first-unreleased)).

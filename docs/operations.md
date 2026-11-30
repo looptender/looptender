@@ -458,6 +458,28 @@ A succession is never guessed from a repository or a name. It is declared:
 - `looptender archive -c OLD --succeeded-by NEW_CONFIG`, or `looptender init ... --succeeds OLD_CONFIG` for a new loop; both are refused from a BB thread that does not own OLD;
 - or recorded by `transfer supersede`, when exactly one registered loop supervises the successor thread it names.
 
+#### A held predecessor that needs a person first (unreleased)
+
+A new loop starts with its own state directory: its send count, no-progress clock, re-prompt and nudge counts and refusal record start at zero, its deadline is its own configuration's, and the earlier loop's holds and open question stay on the earlier loop. So a succession is refused, before anything is written, when the earlier loop is in one of these states, read from its structured records only (never a note, title or transcript):
+
+| Code | Read from | Meaning |
+| --- | --- | --- |
+| `restricted` | an open question of kind `restricted` in `control.json`, or `declineHeldTarget` in `state.json` | the provider denied permission for the request or the account ([a restricted turn holds](#a-restricted-turn-holds)) |
+| `refused` | an open question of kind `refused` | a long streak of turns the model or provider declined, BB's `policy` category among them ([the question](#the-question)) |
+| `refusal_unrecovered` | `refusals.streak` above 0 in `state.json` | a refused turn not yet followed by one that finished without a refusal, held or not |
+| `deadline` | `loop.limits.deadline` | the deadline has passed |
+| `send_limit` | `sends.json` against `loop.limits.max_sends` | the send limit is spent |
+| `no_progress` | `progress.json` against `loop.limits.no_progress_timeout` | the timeout had passed without Git progress at the loop's latest progress observation; time it spent held and unchecked does not count |
+| `unavailable` | any of those records exists and cannot be read | none of the above can be ruled out |
+
+Every other hold is no reason: a pause, a stop, a completion, a person's or the session's await-user, a lane's question, a spent per-episode allowance or an unconfirmed brief. Those stay on the earlier loop, as before.
+
+The refusal applies to `init --succeeds` (in the preview too), `archive --succeeded-by`, and the succession `transfer supersede` would record; supersede still fences the earlier loop, and says the successor was not recorded. It names the reason and what to do instead: resolve it on the earlier loop (fix access and resume, answer its question, revise the limit) rather than continuing it. `init --json` prints `{"outcome":"refused","refusal":{"code":"predecessor_held","otherLoop":…,"successionHold":…}}`.
+
+A person who has read the reason can continue it anyway with `--accept-predecessor-hold` on `init --succeeds` or `archive --succeeded-by`. The flag is refused, as a [hold clearer](#the-supervised-session-cannot-clear-its-own-hold) is, from the earlier loop's current target thread and from anything its supervisor started; also from any process carrying a loop's supervisor marker, and from the new loop's own BB thread. The override is saved on the new loop's `continued-from.json` as `override` (`hold`, and `by`: `person` without a BB identity, or the BB thread that ran it) and in its `runs.jsonl` as `succession_override`. It changes nothing on the earlier loop: its hold, question and records stay. Like the other ownership guards this is cooperative: a process that unsets `BB_THREAD_ID` and the marker is taken for a person. The BB plugin never offers the flag, because it cannot tell a person from an agent.
+
+Within one loop nothing starts over, so these moves are not refused: `transfer apply` keeps the counters and adds an awaiting-user hold, `enable --take-over` moves only the claim, and `retarget` is already a person's move under the hold-clearer rule. A loop created without `--succeeds` is not linked to any earlier loop and is not checked.
+
 `status --json` carries `continuedFrom` (`loop`, `thread`, `key`, `source`, `declaredAt`, `archivedAt` or `waiting`) and `lineage`, the whole chain of earlier loops, oldest first; `status` prints `continues:` and, on the earlier loop, `continued in:`. `client status`, `panel list` and the dock report carry only `lineage: {count, from}`, the number of earlier loops and the key of the one it continues, and an archived loop's `continuedIn` there is its successor's key alone: a list nests archived earlier loops under the row they continue in, and the loop's own status has the chain. A handoff within a loop (a takeover by a new thread, `transfer apply`) keeps its loop and is not a succession. looptender archives only its own loops, never a BB thread.
 
 ### Declaring where the work went (unreleased)
