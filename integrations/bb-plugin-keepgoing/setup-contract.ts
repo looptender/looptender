@@ -37,6 +37,9 @@ export const continuationCandidateSchema = z.object({
   // The BB thread the loop supervises, from `status --json`'s primary agent
   // (structured, never a note): how a thread continued from it is matched.
   threadId: z.string().max(200).optional(),
+  // The BB thread the loop's owner or a person declared its work was handed
+  // to (`looptender successor`, `status --json` successorThread).
+  successorThread: z.string().max(200).optional(),
 });
 export type ContinuationCandidate = z.infer<typeof continuationCandidateSchema>;
 
@@ -199,6 +202,8 @@ export const setupResult = z.object({
   // when lineage establishes it; answered only when inspect asks for it. The
   // panel preselects a loop only when this fresh answer names it.
   predecessor: predecessorSchema.optional(),
+  // Present when inspect was asked for the predecessor: whether the check ran.
+  predecessorChecked: z.boolean().optional(),
   // Any non-fatal warnings printed by `init` (for example if --succeeds
   // could not be recorded on the predecessor).
   warnings: z.array(z.string().max(400)).max(16).optional(),

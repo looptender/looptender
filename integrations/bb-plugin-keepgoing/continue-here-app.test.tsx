@@ -9,12 +9,12 @@ const { loadPluginApp, renderSlot } = await import("@get-bb/plugin-sdk/testing/a
 const app = await loadPluginApp(() => import("./app.tsx"));
 
 // A thread made with BB's "Continue from" a supervised thread whose loop is held there.
-const predecessor = { configPath: "/private/example/coordinator/looptender.yaml", loop: "example-coordinator", displayName: "Example Coordinator", controlState: "awaiting user", threadId: "thr_earlier" };
+const predecessor = { configPath: "/private/example/coordinator/looptender.yaml", loop: "example-coordinator", displayName: "Example Coordinator", controlState: "awaiting user", via: "fork", threadId: "thr_earlier" };
 const candidates = [
   { configPath: "/private/example/other/looptender.yaml", loop: "other-loop", sameProject: true, controlState: "paused", archived: false },
   { configPath: predecessor.configPath, loop: predecessor.loop, displayName: predecessor.displayName, sameProject: true, controlState: "awaiting user", archived: false, threadId: "thr_earlier" },
 ];
-function rpc(over: { lineage?: unknown; predecessor?: () => unknown; fresh?: unknown; loops?: object[] } = {}) {
+function rpc(over: { lineage?: unknown; predecessor?: () => unknown; fresh?: unknown; checked?: boolean; loops?: object[] } = {}) {
   const setupCalls: string[] = [];
   const inspects: Array<Record<string, unknown>> = [];
   let predecessorCalls = 0;
@@ -30,7 +30,7 @@ function rpc(over: { lineage?: unknown; predecessor?: () => unknown; fresh?: unk
         setupCalls.push(i.action);
         if (i.action === "inspect") inspects.push(i);
         const fresh = "fresh" in over ? over.fresh : predecessor;
-        return { ok: true, message: "No saved setup", threadTitle: "Example coordinator · Codex", continuationCandidates: candidates, ...(i.predecessor && fresh ? { predecessor: fresh } : {}) };
+        return { ok: true, message: "No saved setup", threadTitle: "Example coordinator · Codex", continuationCandidates: candidates, ...(i.predecessor && fresh ? { predecessor: fresh } : {}), ...(i.predecessor ? { predecessorChecked: over.checked ?? true } : {}) };
       },
       newThread: () => ({ ok: true, message: "", outcome: { state: "none", message: "" } }),
       lineage: () => over.lineage ?? { child: false },
@@ -47,7 +47,7 @@ test("the banner on a thread continued from a supervised one names the loop and 
   const ui = renderSlot({ component: seg.summary }, props(), { rpc: fake.rpc });
   try {
     const chip = await ui.findByRole("button", { name: "looptender: continue Example Coordinator here" });
-    assert.match(chip.getAttribute("title") ?? "", /supervises the thread this one was continued from \(awaiting user\)/);
+    assert.match(chip.getAttribute("title") ?? "", /supervises the thread this one was forked from \(awaiting user\)/);
     assert.equal(ui.queryByText("Add to Looptender"), null);
   } finally { ui.lifecycle.unmount(); cleanup(); }
 });
@@ -57,7 +57,7 @@ test("expanded, it says where the loop is and opens Continue existing with that 
   const ui = renderSlot({ component: seg.details! }, props(), { rpc: fake.rpc });
   try {
     const region = await ui.findByRole("region", { name: "Example Coordinator on an earlier thread" });
-    assert.match(region.textContent ?? "", /This thread was continued from an earlier thread\. Loop Example Coordinator \(example-coordinator\) supervises that thread \(awaiting user\), not this one\./);
+    assert.match(region.textContent ?? "", /This thread was forked from an earlier thread\. Loop Example Coordinator \(example-coordinator\) supervises that thread \(awaiting user\), not this one\./);
     assert.equal(ui.getByRole("link", { name: "an earlier thread" }).getAttribute("href"), "#thread-thr_earlier");
     fireEvent.click(ui.getByRole("button", { name: "Continue Example Coordinator here" }));
     const tab = await ui.findByRole("tab", { name: /Continue existing/ });
@@ -115,13 +115,13 @@ test("nothing about setup is drawn while the predecessor is pending", async () =
 });
 
 test("a stale banner answer never preselects: the form's fresh check wins", async () => {
-  const other = { configPath: candidates[0]!.configPath, loop: "other-loop", controlState: "paused", threadId: "thr_earlier" };
+  const other = { configPath: candidates[0]!.configPath, loop: "other-loop", controlState: "paused", via: "fork", threadId: "thr_earlier" };
   for (const fresh of [null, other]) {
     const fake = rpc({ fresh });
     const ui = renderSlot({ component: seg.details! }, props(), { rpc: fake.rpc });
     try {
       fireEvent.click(await ui.findByRole("button", { name: "Continue Example Coordinator here" }));
-      await ui.findByText(/That loop no longer supervises the earlier thread, so none is chosen/);
+      await ui.findByText(/That loop no longer continues here, so none is chosen/);
       assert.equal(ui.getByRole("tab", { name: "New loop" }).getAttribute("aria-selected"), "true");
       assert.equal(ui.queryByRole("combobox", { name: "Loop to continue" }), null);
     } finally { ui.lifecycle.unmount(); cleanup(); }
@@ -153,4 +153,42 @@ test("a failed refresh after an offer returns the banner to the generic entry", 
     await ui.findByRole("button", { name: "Add to Looptender" }, { timeout: 10_000 });
     assert.ok(calls >= 2);
   } finally { Date.now = realNow; ui.lifecycle.unmount(); cleanup(); }
+});
+
+test("a handoff thread a held loop declared as its successor is offered it, in the declaration's words", async () => {
+  const declared = { ...predecessor, via: "declared" };
+  const fake = rpc({ predecessor: () => ({ predecessor: declared }) });
+  const ui = renderSlot({ component: seg.details! }, props(), { rpc: fake.rpc });
+  try {
+    const region = await ui.findByRole("region", { name: "Example Coordinator on an earlier thread" });
+    assert.match(region.textContent ?? "", /Loop Example Coordinator \(example-coordinator\), on an earlier thread, declares this thread as the one its work was handed to\. It is awaiting user and does not supervise this thread\./);
+    assert.ok(ui.getByRole("button", { name: "Continue Example Coordinator here" }));
+  } finally { ui.lifecycle.unmount(); cleanup(); }
+});
+
+test("an open Continue form, and what was typed in it, survive a later check that fails", async () => {
+  let calls = 0;
+  const fake = rpc({ predecessor: () => { calls++; if (calls > 1) throw new Error("down"); return { predecessor }; } });
+  const realNow = Date.now;
+  const ui = renderSlot({ component: seg.details! }, props(), { rpc: fake.rpc });
+  try {
+    fireEvent.click(await ui.findByRole("button", { name: "Continue Example Coordinator here" }));
+    const name = await ui.findByRole("textbox", { name: "Loop name" }) as HTMLInputElement;
+    fireEvent.change(name, { target: { value: "typed-by-person" } });
+    Date.now = () => realNow() + 31_000;
+    await waitFor(() => assert.ok(calls >= 2), { timeout: 10_000 });
+    await new Promise(r => setTimeout(r, 100));
+    assert.equal((ui.getByRole("textbox", { name: "Loop name" }) as HTMLInputElement).value, "typed-by-person");
+    assert.equal(fake.inspects.length, 1, "the form was not remounted");
+  } finally { Date.now = realNow; ui.lifecycle.unmount(); cleanup(); }
+});
+
+test("when the form's own check fails it says the loop could not be confirmed, not that it moved", async () => {
+  const fake = rpc({ fresh: null, checked: false });
+  const ui = renderSlot({ component: seg.details! }, props(), { rpc: fake.rpc });
+  try {
+    fireEvent.click(await ui.findByRole("button", { name: "Continue Example Coordinator here" }));
+    await ui.findByText(/Could not confirm that loop still continues here, so none is chosen/);
+    assert.equal(ui.queryByText(/no longer continues here/), null);
+  } finally { ui.lifecycle.unmount(); cleanup(); }
 });

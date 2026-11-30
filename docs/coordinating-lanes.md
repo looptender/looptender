@@ -241,3 +241,11 @@ immediately rename the new BB thread with
 (see [names](glossary.md#names)). Keeping the title specific to the work prevents
 BB and looptender display names from staying on `"Continue from ..."` or generic
 placeholder titles.
+
+When you hand a supervised loop's work to a new thread, declare it from the
+loop's own (owner) thread before you hold the loop:
+`looptender successor -c <config> --thread <new thread id>`. The handoff's
+`Continue from @thread:` reference is prompt text that looptender never reads;
+the declaration is what lets the BB plugin offer **Continue <loop> here** on
+the new thread. It moves, resumes and archives nothing
+([details](operations.md#declaring-where-the-work-went-unreleased)).

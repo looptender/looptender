@@ -221,6 +221,9 @@ const candidateStatusShape = z.object({
   archived: z.object({ continuedIn: z.unknown().optional() }).passthrough().optional(),
   naming: z.object({ displayName: z.string().optional(), project: z.string().optional() }).passthrough().optional(),
   primaryAgent: z.object({ adapter: z.string().optional(), bbThread: z.string().optional() }).passthrough().optional(),
+  // A declaration by the loop's owner or a person (`looptender successor`);
+  // absent from builds without it.
+  successorThread: z.object({ thread: z.string() }).passthrough().optional(),
 });
 
 /**
@@ -268,6 +271,7 @@ export async function continuationCandidatesOnHost(
         const project = s.naming?.project?.replace(/\s+/g, " ").trim().slice(0, 120);
         const sameProject = !!projectBase && project === projectBase;
         const archived = s.archived !== undefined && s.archived !== null;
+        const declared = s.successorThread && /^thr_[A-Za-z0-9_-]{1,128}$/.test(s.successorThread.thread) ? s.successorThread.thread : undefined;
         candidates.push(continuationCandidateSchema.parse({
           configPath,
           loop: s.loop,
@@ -277,6 +281,7 @@ export async function continuationCandidatesOnHost(
           controlState: s.controlState.slice(0, 64),
           archived,
           ...(bound ? { threadId: bound } : {}),
+          ...(declared ? { successorThread: declared } : {}),
         }));
       } catch { /* skip unreadable loop */ }
     }
