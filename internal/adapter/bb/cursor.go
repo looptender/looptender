@@ -71,6 +71,11 @@ type Cursor struct {
 	// requested input (client/...), and
 	// ScannedAt the local time of the last complete scan. See eventTime.
 	LastEventAt time.Time `json:"lastEventAt,omitempty"`
+	// TurnEndedAt is BB's own createdAt of the latest turn/completed event,
+	// whatever its status. Zero when that event carried no usable time or
+	// one after the scan that read it, once a later turn has started, and
+	// for a summary made before this field. Diagnostic only.
+	TurnEndedAt time.Time `json:"turnEndedAt,omitempty"`
 	ScannedAt   time.Time `json:"scannedAt,omitempty"`
 	// AnsweringRequest is set by requested input and cleared by the next
 	// event that is thread activity. While it is set, the first
@@ -260,7 +265,7 @@ func (c *Cursor) apply(e event, seenAt time.Time) {
 		c.TurnSeq, c.Error = e.Seq, nil
 		c.TurnStarts++
 		c.TurnStartSeq, c.OpenTools, c.ToolsUncertain = e.Seq, nil, false
-		c.TurnStartedMs = 0
+		c.TurnStartedMs, c.TurnEndedAt = 0, time.Time{}
 		if at := e.time(); !at.IsZero() {
 			c.TurnStartedMs = at.UnixMilli()
 		}
@@ -289,6 +294,16 @@ func (c *Cursor) apply(e event, seenAt time.Time) {
 			c.setError(&errorSignal{Evidence: evidence.Clean(evidence.Detail{Source: "bb_provider_error", Category: d.Info.Category, Code: d.Info.ProviderCode, HTTPStatus: d.Info.HTTPStatus}), Seq: e.Seq, Class: firstKnown(d.Info.Category, httpCode(d.Info.HTTPStatus), d.Info.ProviderCode), WillRetry: d.WillRetry != nil && *d.WillRetry, RetryKnown: d.WillRetry != nil, At: when})
 		}
 	case e.Type == "item/agentMessage/delta" || e.Type == "item/started" || e.Type == "turn/completed":
+		if e.Type == "turn/completed" {
+			// The event's own time, or none. Unlike the times above it is
+			// not bounded by the scans: a missing or implausible time, or
+			// one after this scan, would otherwise become the scan time and
+			// read as a turn that ended just now.
+			c.TurnEndedAt = time.Time{}
+			if at := e.time(); !at.IsZero() && !at.After(seenAt) {
+				c.TurnEndedAt = at
+			}
+		}
 		// Consume event metadata only. A new item the model produced is the
 		// model answering again: a provider that recovers straight into a
 		// tool call starts a tool item and may not write a message for a long

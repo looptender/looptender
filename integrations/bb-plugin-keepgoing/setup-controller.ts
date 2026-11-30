@@ -8,13 +8,29 @@ import { planBounds, sameBounds, type Bounds } from "./new-thread-contract.ts";
 import type { TakeoverChoice } from "./setup-host.ts";
 import { lineageOf, pickPredecessor, type Predecessor, type ThreadLinks } from "./predecessor.ts";
 
+/**
+ * Everything init takes beyond the target, the task and the goal choice,
+ * as one object, so a new option is a new field rather than another
+ * trailing positional parameter every caller must line up.
+ */
+export interface InitOptions {
+  bounds?: Bounds;
+  followStandard?: boolean;
+  takeover?: TakeoverChoice;
+  // Configuration path of the loop this setup continues (--succeeds).
+  succeeds?: string;
+  // Leave loop.progress.idle_spacing out of the new configuration.
+  noIdleSpacing?: boolean;
+  // The person's decisions record choice (decisionsChoiceSchema).
+  decisionsRecord?: DecisionsChoice;
+}
 export interface SetupDependencies {
   target(threadId: string): Promise<SetupTarget>;
   binary(): Promise<string>;
   records(): Promise<SetupRecord[]>;
   save(records: SetupRecord[]): Promise<void>;
   guard(threadId: string): Promise<void>;
-  init(bin: string, target: SetupTarget, name: string, task: string, dryRun: boolean, withGoal: boolean, bounds?: Bounds, followStandard?: boolean, takeover?: TakeoverChoice, succeeds?: string, decisionsRecord?: DecisionsChoice): Promise<{ plan: SetupPlan; registration?: Publication; warnings?: string[] } | { refused: Refusal } | { noRoutes: true } | { failed: SetupFailure }>;
+  init(bin: string, target: SetupTarget, name: string, task: string, dryRun: boolean, withGoal: boolean, options?: InitOptions): Promise<{ plan: SetupPlan; registration?: Publication; warnings?: string[] } | { refused: Refusal } | { noRoutes: true } | { failed: SetupFailure }>;
   // Whether the host's looptender has a standard route list with routes.
   standardRoutes(bin: string, target: SetupTarget): Promise<boolean>;
   command(bin: string, record: SetupRecord, operation: "status" | "doctor" | "start", json?: true): Promise<{ code: number; data: unknown; registration?: Publication; method?: "service" | "background" }>;
@@ -54,7 +70,7 @@ export const MAX_SETUPS = 32;
 export const SCAN_SHARE_MS = 60_000;
 
 export function createSetupController(d: SetupDependencies) {
-  const previews = new Map<string, { target: SetupTarget; name: string; taskHash: string; withGoal: boolean; followStandard: boolean; takeover: "on" | "off"; choice?: TakeoverChoice; succeeds?: string; succeedsMeta?: { configPath: string; loop: string; displayName?: string }; decisionsRecord?: DecisionsChoice; bounds?: Bounds; bin: string; plan: SetupPlan; expires: number }>();
+  const previews = new Map<string, { target: SetupTarget; name: string; taskHash: string; withGoal: boolean; followStandard: boolean; takeover: "on" | "off"; noIdleSpacing: boolean; choice?: TakeoverChoice; succeeds?: string; succeedsMeta?: { configPath: string; loop: string; displayName?: string }; decisionsRecord?: DecisionsChoice; bounds?: Bounds; bin: string; plan: SetupPlan; expires: number }>();
   const offers = new Map<string, { provider: string; model: string }>();
   let queue: Promise<unknown> = Promise.resolve();
   const serialize = <T>(fn: () => Promise<T>): Promise<T> => {
@@ -144,6 +160,8 @@ export function createSetupController(d: SetupDependencies) {
     const task = builtIn ? conversationTask(input.note) : input.task ?? "";
     const withGoal = input.withGoal ?? false;
     const followStandard = input.followStandard ?? false;
+    // Idle spacing is written unless the person turned it off.
+    const noIdleSpacing = input.idleSpacing === "off";
     // A takeover is opt-in ("off" by default) so non-Claude threads never
     // silently default to another provider's model.
     const takeover = followStandard ? "off" : input.takeover ?? "off";
@@ -168,27 +186,27 @@ export function createSetupController(d: SetupDependencies) {
       let previewed: Awaited<ReturnType<SetupDependencies["init"]>>;
       const offerKey = `${bin}\0${target.threadId}\0${target.provider}`;
       if (followStandard) {
-        previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, undefined, input.succeeds, input.decisionsRecord);
+        previewed = await d.init(bin, target, input.name, task, true, withGoal, { bounds, followStandard, takeover: undefined, succeeds: input.succeeds, noIdleSpacing: noIdleSpacing, decisionsRecord: input.decisionsRecord });
       } else if (takeover === "off") {
         choice = "none";
-        previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, choice, input.succeeds, input.decisionsRecord);
+        previewed = await d.init(bin, target, input.name, task, true, withGoal, { bounds, followStandard, takeover: choice, succeeds: input.succeeds, noIdleSpacing: noIdleSpacing, decisionsRecord: input.decisionsRecord });
       } else {
         const cached = offers.get(offerKey);
         if (cached) {
           offer = cached;
           choice = { provider: cached.provider, model: cached.model };
-          previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, choice, input.succeeds, input.decisionsRecord);
+          previewed = await d.init(bin, target, input.name, task, true, withGoal, { bounds, followStandard, takeover: choice, succeeds: input.succeeds, noIdleSpacing: noIdleSpacing, decisionsRecord: input.decisionsRecord });
           if ("failed" in previewed || "noRoutes" in previewed || "refused" in previewed || previewed.plan.takeover?.provider !== choice.provider || previewed.plan.takeover?.model !== choice.model) {
             offers.delete(offerKey);
           }
         } else {
-          previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, "detect", input.succeeds, input.decisionsRecord);
+          previewed = await d.init(bin, target, input.name, task, true, withGoal, { bounds, followStandard, takeover: "detect", succeeds: input.succeeds, noIdleSpacing: noIdleSpacing, decisionsRecord: input.decisionsRecord });
           if (!("failed" in previewed || "noRoutes" in previewed || "refused" in previewed)) {
             offer = previewed.plan.takeoverOffer;
             if (offer) {
               offers.set(offerKey, offer);
               choice = { provider: offer.provider, model: offer.model };
-              previewed = await d.init(bin, target, input.name, task, true, withGoal, bounds, followStandard, choice, input.succeeds, input.decisionsRecord);
+              previewed = await d.init(bin, target, input.name, task, true, withGoal, { bounds, followStandard, takeover: choice, succeeds: input.succeeds, noIdleSpacing: noIdleSpacing, decisionsRecord: input.decisionsRecord });
               if (!("failed" in previewed) && ("noRoutes" in previewed || "refused" in previewed)) {
                 offers.delete(offerKey);
                 throw new SetupPolicyError("The resolved setup changed. Preview again before creating it.");
@@ -207,20 +225,21 @@ export function createSetupController(d: SetupDependencies) {
       // Asked-for loop-wide limits must be exactly what keepgoing reports it
       // will write. Creation is then bound to this plan, so they cannot change.
       if (bounds) { const reported = planBounds(plan.limits); if (!reported || !sameBounds(reported, bounds)) throw new SetupPolicyError("Setup did not report the loop-wide limits that were asked for. Nothing was created."); }
+      if (noIdleSpacing && plan.idleSpacing?.written) throw new SetupPolicyError("Setup reported idle spacing that was turned off. Nothing was created.");
       const ticket = randomUUID();
       // Following the list must come back as exactly that, with the routes
       // to show; not following must come back with none.
       if (followStandard !== (plan.routes !== undefined)) throw new SetupPolicyError("Setup did not report the route choice that was asked for. Nothing was created.");
-      previews.set(ticket, { target, name: input.name, taskHash: digest(task), withGoal, followStandard, takeover: plan.takeover ? "on" : "off", choice, ...(input.succeeds ? { succeeds: input.succeeds, succeedsMeta } : {}), ...(input.decisionsRecord ? { decisionsRecord: input.decisionsRecord } : {}), bounds, bin, plan, expires: Date.now() + 300_000 });
+      previews.set(ticket, { target, name: input.name, taskHash: digest(task), withGoal, followStandard, takeover: plan.takeover ? "on" : "off", noIdleSpacing, choice, ...(input.succeeds ? { succeeds: input.succeeds, succeedsMeta } : {}), ...(input.decisionsRecord ? { decisionsRecord: input.decisionsRecord } : {}), bounds, bin, plan, expires: Date.now() + 300_000 });
       let threadMeta: ThreadSetupMeta | undefined;
       try { threadMeta = (await d.threadMeta?.(input.threadId)) ?? { provider: target.provider }; } catch { threadMeta = { provider: target.provider }; }
       return { ok: true, ticket, plan, ...(threadMeta ? { threadMeta } : {}), ...(builtIn ? { task } : {}), message: followStandard ? "Preview only. Creating this setup leaves supervision disabled. It follows your standard route list and hands off to it on a rate limit." : plan.takeover ? `Preview only. Creating this setup leaves supervision disabled. ${plan.takeover.text}` : "Preview only. Creating this setup leaves supervision disabled; fallbacks and automatic handoffs are off." };
     }
     const preview = previews.get(input.ticket ?? "");
     previews.delete(input.ticket ?? ""); // one attempt, including failure; never replay a creation
-    if (!preview || preview.expires < Date.now() || preview.bin !== bin || preview.withGoal !== withGoal || preview.followStandard !== followStandard || preview.takeover !== takeover || preview.succeeds !== input.succeeds || !equal(preview.decisionsRecord, input.decisionsRecord) || !equal(preview.bounds, bounds) || preview.taskHash !== digest(task) || !equal(preview.target, target)) throw new SetupPolicyError("The preview expired or its task, goal choice, route choice, target, or binary changed. Preview again.");
+    if (!preview || preview.expires < Date.now() || preview.bin !== bin || preview.withGoal !== withGoal || preview.followStandard !== followStandard || preview.takeover !== takeover || preview.noIdleSpacing !== noIdleSpacing || preview.succeeds !== input.succeeds || !equal(preview.decisionsRecord, input.decisionsRecord) || !equal(preview.bounds, bounds) || preview.taskHash !== digest(task) || !equal(preview.target, target)) throw new SetupPolicyError("The preview expired or its task, goal choice, route choice, target, or binary changed. Preview again.");
     if (records.length >= MAX_SETUPS) throw new SetupPolicyError(`The plugin already has ${MAX_SETUPS} saved setups; manage existing loops before adding another.`);
-    const fresh = await d.init(bin, target, preview.name, task, true, withGoal, bounds, followStandard, preview.choice, preview.succeeds, preview.decisionsRecord);
+    const fresh = await d.init(bin, target, preview.name, task, true, withGoal, { bounds, followStandard, takeover: preview.choice, succeeds: preview.succeeds, noIdleSpacing: preview.noIdleSpacing, decisionsRecord: preview.decisionsRecord });
     if ("failed" in fresh) return { ok: false, message: failureMessage(fresh.failed, false, preview.name) };
     if ("noRoutes" in fresh) throw new SetupPolicyError("The resolved setup changed. Preview again before creating it.");
     if ("refused" in fresh) return { ok: false, refused: fresh.refused, message: refusalMessage(fresh.refused, "init") };
@@ -228,7 +247,7 @@ export function createSetupController(d: SetupDependencies) {
     void _o; void _s1;
     const same = (p: SetupPlan) => { const { takeoverOffer: _x, succeeds: _s2, ...rest } = p; void _x; void _s2; return equal(rest, previewedPlan); };
     if (!same(fresh.plan)) throw new SetupPolicyError("The resolved setup changed. Preview again before creating it.");
-    const created = await d.init(bin, target, preview.name, task, false, withGoal, bounds, followStandard, preview.choice, preview.succeeds, preview.decisionsRecord);
+    const created = await d.init(bin, target, preview.name, task, false, withGoal, { bounds, followStandard, takeover: preview.choice, succeeds: preview.succeeds, noIdleSpacing: preview.noIdleSpacing, decisionsRecord: preview.decisionsRecord });
     if ("failed" in created) return { ok: false, message: failureMessage(created.failed, true, preview.name) };
     if ("noRoutes" in created) throw new SetupPolicyError("Setup result changed. A disabled configuration may exist; inspect the destination before retrying.");
     // Refused at creation, after a preview that passed: keepgoing checks

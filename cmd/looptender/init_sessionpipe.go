@@ -59,6 +59,9 @@ type initSessionpipeReport struct {
 	SinkCommand   string           `json:"sinkCommand"`
 	Next          []string         `json:"next"`
 	Limitations   []string         `json:"limitations"`
+	// IdleSpacing says the key was left out and why: an observed session is
+	// sent nothing, so there is no idle wake to space.
+	IdleSpacing initIdleSpacing `json:"idleSpacing"`
 }
 
 // setupSessionpipe sets up a loop on an observed sessionpipe session. It has
@@ -188,6 +191,7 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 	if asJSON {
 		r := initSessionpipeReport{Memory: memoryInitReport(o, runtime.GOOS), SchemaVersion: 1, Version: version, Outcome: "created", Loop: o.name, Adapter: config.SessionpipeAdapter, Observed: true,
 			Session: session, EventsFile: eventsFile, ConfigPath: cfgPath, StateDir: cfg.Loop.StateDir, SinkCommand: sink,
+			IdleSpacing: observedIdleSpacing(),
 			Next:        []string{sink, doctorCmd, startCmd},
 			Limitations: []string{sessionpipeObservedNotice, "Setup runs no sessionpipe command and changes nothing in sessionpipe; the sink is yours to add.", "Error classes and usage limits are not read: sessionpipe sends them only above tier 0."}}
 		if o.memory != nil {
@@ -205,6 +209,7 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 	}
 	fmt.Fprintf(e.stdout, "Loop: %s\nTarget: %s\nEvents file: %s\nConfiguration: %s\nState: %s\n", o.name, cfg.Loop.Agent.Describe(), eventsFile, cfgPath, cfg.Loop.StateDir)
 	fmt.Fprintln(e.stdout, sessionpipeObservedNotice)
+	fmt.Fprintln(e.stdout, observedIdleSpacing().Text)
 	printInitMemory(e.stdout, o)
 	if o.dryRun {
 		fmt.Fprintln(e.stdout, "Dry run: no files written.")

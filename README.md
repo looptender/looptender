@@ -12,6 +12,9 @@ Its product direction is to coordinate what runs next, when and where it runs, a
 
 Latest release: **v0.3.0** (26 November 2026; [release notes](docs/releases/v0.3.0.md)). Every capability below is labelled **Released in v0.3.0**, **Released in v0.2.0**, **In source, not yet released**, or **Planned**.
 
+
+> **Status: alpha.** looptender is alpha software, and every 0.x release, including the next one, is alpha; it stays alpha until version 1.0. In practice: most behaviour is verified by fixtures, stand-in agents and CI rather than on real machines, commands, interfaces and saved-state formats can change between releases (the [release notes](docs/releases/v0.3.0.md) and [changelog](CHANGELOG.md) say what changed), and you should expect rough edges. What is and is not verified is in [Where it stands](#where-it-stands), [availability](docs/availability.md) and [testing](docs/testing.md). Report bugs on the [issue tracker](https://github.com/looptender/looptender/issues); report security problems as described in [SECURITY.md](SECURITY.md).
+
 ## How it works
 
 *Released in v0.2.0*
@@ -206,7 +209,7 @@ Sign in to a supported agent CLI first, or use an existing BB thread. From a Git
 looptender init
 ```
 
-1. Choose a task, an agent and operating limits. The default is one agent with no fallbacks.
+1. Choose a task, an agent and operating limits. The default is one agent with no fallbacks. Unreleased: a new setup also spaces idle wakes that change nothing (`progress.idle_spacing`, 10 minutes doubling to 50 at most; `--no-idle-spacing` leaves it out, and the saving is unmeasured).
 2. Review the plan. Creation writes a **disabled** private setup outside the checkout; it runs no agent, probe, login or scheduler.
 3. Run the `doctor` command setup prints, and read its warnings.
 4. Run the printed `start --foreground` command to enable and supervise the loop, or `--background` to detach. Background mode installs no service.

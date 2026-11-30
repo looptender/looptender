@@ -37,6 +37,8 @@ type fakeAdapter struct {
 	// value is an adapter that cannot say.
 	convKey   string
 	convKnown bool
+	// turnEnded is what LastTurnEndedAt reports; zero is not known.
+	turnEnded time.Time
 	// laneModels is what ReadLaneModel answers, by lane ID; a lane not in
 	// it cannot be read. laneReads lists the lanes asked for.
 	laneModels map[string]adapter.LaneModel
@@ -58,8 +60,9 @@ func (f *fakeAdapter) ReadLaneModel(ctx context.Context, id string) (adapter.Lan
 	return m, nil
 }
 
-func (f *fakeAdapter) Name() string                    { return "fake" }
-func (f *fakeAdapter) ConversationKey() (string, bool) { return f.convKey, f.convKnown }
+func (f *fakeAdapter) LastTurnEndedAt() (time.Time, bool) { return f.turnEnded, !f.turnEnded.IsZero() }
+func (f *fakeAdapter) Name() string                       { return "fake" }
+func (f *fakeAdapter) ConversationKey() (string, bool)    { return f.convKey, f.convKnown }
 func (f *fakeAdapter) Observe(context.Context) (decide.Observation, error) {
 	f.observed++
 	if f.onObserve != nil {

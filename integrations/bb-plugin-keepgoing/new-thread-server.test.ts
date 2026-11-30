@@ -35,7 +35,7 @@ async function world(options: { mode?: "manual" | "automatic"; storedMode?: unkn
   const flags = { failStart: false, dropLimits: false };
   const { bb, harness } = createFakePluginHost({
     pluginId: "keepgoing", settings: { keepgoingPath: options.program === "missing" ? join(dir, "absent") : program, configs: "", ...(options.mode ? { newThreadStart: options.mode } : {}) },
-    sdk: { threads: { get: async () => thread }, environments: { get: async () => environment }, hosts: { get: async () => host } },
+    sdk: { threads: { get: async () => thread, update: async () => thread }, environments: { get: async () => environment }, hosts: { get: async () => host }, threadSections: { list: async () => [], create: async ({ name }: { name: string }) => ({ id: "sec_looptender_example", name, createdAt: 1, updatedAt: 1 }) } },
     experimental_callHostRpc: async ({ method, input, hostId }) => {
       assert.equal(hostId, host.id); hostCalls.push({ method, input });
       if (method === "init" && options.cli) {
@@ -132,8 +132,11 @@ test("review-first mode: a marked first message creates one bounded, switched-of
 
     const outcome = (await w.rpc({ action: "outcome", threadId: "thr_new" })).outcome!;
     assert.equal(outcome.state, "ready"); assert.equal(outcome.loop, inits[0].name); assert.deepEqual(outcome.bounds, DEFAULT_BOUNDS);
-    // The plugin learned of the thread; it created, messaged and changed none.
-    for (const call of ["threads.spawn", "threads.send", "threads.fork", "threads.update", "threads.create", "threads.archive"]) assert.deepEqual(w.harness.inspection.sdk.callsTo(call), [], call);
+    // The plugin learned of the thread; it created and messaged none. The one
+    // change is the default placement of that thread, and only it, in the
+    // Looptender section (thread-section.ts).
+    for (const call of ["threads.spawn", "threads.send", "threads.fork", "threads.create", "threads.archive"]) assert.deepEqual(w.harness.inspection.sdk.callsTo(call), [], call);
+    assert.deepEqual(w.harness.inspection.sdk.callsTo("threads.update"), [[{ threadId: "thr_new", sectionId: "sec_looptender_example" }]]);
     // The task is in no stored value, log line or reply.
     for (const key of ["setups.v1", "moves.v1"]) assert.ok(!/fictional/i.test(JSON.stringify(await w.bb.storage.kv.get(key) ?? null)), "no task text, and no title made from it, is stored");
     assert.equal(w.harness.inspection.logEntries.length, 0);

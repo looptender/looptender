@@ -638,6 +638,26 @@ test("built CLI and plugin agree at the 1 MiB UTF-8 stdin boundary without invok
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("a refusal to continue a held loop comes back as its code, loop and hold; the override flag is never passed", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "keepgoing-plugin-succession-")));
+  try {
+    const target = { threadId: "thr_example", environmentId: "env_example", projectId: "proj_example", hostId: "host_example", project: root, provider: "codex" };
+    const input = { bin: "keepgoing", target, name: "example-next", task: "Fictional private task", dryRun: true, succeeds: "/private/example-prev/looptender.yaml" };
+    const seen: string[][] = [];
+    for (const successionHold of ["unavailable", "restricted", "refused", "refusal_unrecovered", "unknown_outcome", "error", "deadline", "send_limit", "no_progress"] as const) {
+      const data = { schemaVersion: 1, outcome: "refused", refusal: { code: "predecessor_held", otherLoop: "example-prev", successionHold, configPath: "/private/example-prev/looptender.yaml" } };
+      const r = await setupOnHost(input, undefined, async (_bin, args) => { seen.push(args); return { code: 1, data }; });
+      assert.deepEqual(r, { refused: { code: "predecessor_held", otherLoop: "example-prev", successionHold } });
+      assert.ok(!JSON.stringify(r).includes("/private"));
+    }
+    // An unknown hold is not believed.
+    const unknown = await setupOnHost(input, undefined, async () => ({ code: 1, data: { schemaVersion: 1, outcome: "refused", refusal: { code: "predecessor_held", otherLoop: "example-prev", successionHold: "something_else" } } }));
+    assert.ok(!("refused" in unknown));
+    for (const dryRun of [true, false]) await setupOnHost({ ...input, dryRun }, undefined, async (_bin, args) => { seen.push(args); return { code: 1, data: null }; }).catch(() => undefined);
+    assert.ok(seen.length > 0 && seen.every(a => a.includes("--succeeds") && !a.some(x => /accept-predecessor-hold/.test(x))));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("a decisions record travels only as the person's choice, and must come back as asked", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "keepgoing-decisions-host-")));
   try {

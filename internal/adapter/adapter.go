@@ -117,6 +117,15 @@ type SignalExitReporter interface {
 	SignalExits() int
 }
 
+// TurnEndReader is implemented by adapters that know when the supervised
+// conversation's latest turn ended, from a structured event time. It is
+// diagnostic: the time is recorded and shown, and is never an input to a
+// decision. ok is false when no turn end is known, or a turn has started
+// since.
+type TurnEndReader interface {
+	LastTurnEndedAt() (at time.Time, ok bool)
+}
+
 // LaneModelReader is implemented by adapters that can say which provider,
 // model and effort level a direct lane of the supervised conversation was
 // started with, from structured fields only. It is diagnostic: what it

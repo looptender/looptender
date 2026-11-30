@@ -307,7 +307,8 @@ A saved session identity is checked again each time it is read. A value that is 
 | `min_wake_interval` | `60m` | Minimum gap between a nudge and anything sent before it: a wake, nudge, re-prompt, or handoff. |
 | `flag_after_sends` | `6` | Messages sent with no recorded change to the repositories that raise the [no-progress flag](dock.md#the-no-progress-flag): wakes, nudges, re-prompts, notices about failed lanes, and briefs sent on a move to another route or back, each by the send's own result, and turn retries the provider accepted. `0` turns this fact off. A whole number from 0 to 1000. The flag only informs: it never holds, pauses, moves or stops anything. A binary from before this key refuses a configuration that sets it. |
 | `flag_after_errors` | `4` | Checks that found an error or retried the turn, with no recorded change to the repositories, that raise the same flag; `0` turns this fact off. A whole number from 0 to 1000. A binary from before this key refuses a configuration that sets it. |
-| `idle_spacing` | off | Opt-in. Spaces idle wakes after which nothing changed that looptender can see: `{first: 10m, max: 2h}`, with `idle_spacing: {}` taking those defaults. Its own opt-in `hold_after: N` (off by default, unreleased) holds for a person in place of the wake that would follow N unchanged ones. See [spacing idle wakes that changed nothing](#spacing-idle-wakes-that-changed-nothing). Unreleased; a binary from before this key refuses a configuration that sets it. |
+| `idle_spacing` | off | Off when absent. Spaces idle wakes after which nothing changed that looptender can see: `{first: 10m, max: 2h}`, with `idle_spacing: {}` taking those defaults. Unreleased: [a new setup writes it](setup.md#scripted-setup) as `{first: 10m, max: 50m}` unless declined; existing configurations are not changed. Its own opt-in `hold_after: N` (off by default, unreleased) holds for a person in place of the wake that would follow N unchanged ones. See [spacing idle wakes that changed nothing](#spacing-idle-wakes-that-changed-nothing). In v0.3.0 (`first` and `max`); a build from before v0.3.0 refuses a configuration that sets it. |
+| `prompt_cache_lifetime` | `1h` | Unreleased. How long the provider is taken to keep the conversation's prompt cache after a turn, `1m` to `24h`. It is used only to label idle wakes warm or cold in `status`; it changes no wake. The default is an assumption, not a provider guarantee: see [idle wakes and the prompt cache](#idle-wakes-and-the-prompt-cache). A build from before this key refuses a configuration that sets it. |
 
 The fingerprint covers every worktree of each repository. It includes `HEAD`, `git status --porcelain` for tracked files, and the size and modification time of tracked files that differ from `HEAD`. Untracked files, file contents, and transcripts are never read.
 
@@ -317,7 +318,9 @@ Idle wakes follow the supervisor's check cadence, subject to other gates. `min_w
 
 ### Spacing idle wakes that changed nothing
 
-Unreleased, fixture-tested only. With `progress.idle_spacing` set, an idle session whose previous idle wake changed nothing looptender can see is not woken at every check. After one such wake the next waits `first` (default `10m`, at least `1m`) from it; each further one in a row doubles the wait, up to `max` (default `2h`, at least `first`, at most `24h`). At the defaults: 10m, 20m, 40m, 80m, then 2h.
+**Where the key comes from.** A configuration without `idle_spacing` is not spaced, and no command adds the key to an existing configuration. Unreleased: `init`, and so the BB plugin's setup, writes `idle_spacing: {first: 10m, max: 50m}` into a new loop's configuration unless the person declines it (`--no-idle-spacing`, or the option in the plugin's form), and leaves it out for a session it only observes. The 50-minute cap is what setup writes, kept under an assumed one-hour prompt-cache lifetime; it is not the key's default, which stays `max: 2h`, and the saving is unmeasured. Details in [setup](setup.md#scripted-setup).
+
+In v0.3.0, fixture-tested only. With `progress.idle_spacing` set, an idle session whose previous idle wake changed nothing looptender can see is not woken at every check. After one such wake the next waits `first` (default `10m`, at least `1m`) from it; each further one in a row doubles the wait, up to `max` (default `2h`, at least `first`, at most `24h`). At the defaults: 10m, 20m, 40m, 80m, then 2h.
 
 ```yaml
 loop:
@@ -381,6 +384,33 @@ The count starts when the key is set. Setting `hold_after`, or changing its valu
 - a daemon restart: the record persists in `state.json`, by design.
 
 The cap is not derived from any provider's prompt-cache lifetime, which this project does not know.
+
+### Idle wakes and the prompt cache
+
+Unreleased, fixture-tested only. A provider that caches the conversation's prompt makes a turn that starts while the cache is alive read its history cheaply, and a turn that starts after it has expired pay for the whole history again. Whether an idle wake came inside or past that lifetime is therefore the difference between a cheap wake and an expensive one. looptender now counts it, for every loop and with nothing to turn on:
+
+```text
+idle wakes and the prompt cache: of 20 idle wake(s) counted on UTC days since 2026-11-16, 12 warm, 5 cold; warm and cold labelled from turn times against a lifetime of 1h0m0s, an estimate that leans warm near the lifetime; 3 unknown (nothing on record to label them from); lifetime 1h0m0s (default; an assumption, not a provider guarantee); none was withheld or moved
+```
+
+`status --json` has `wakeCache`: `availability` (`recorded`), `lifetime`, `lifetimeSource`, `since`, `warm`, `cold`, `unknown`, `fromTokens`, `timesLeanWarm` (true when any label was made from turn times, which lean warm as described below), `days` (per UTC day, kept for 31 days), `spacingPastLifetime` and `spacingMax`. The line says what the warm and cold labels were made from beside those two figures; the unknown count has no source. The object and the line are absent until an idle wake has been counted.
+
+**It is evidence only.** A wake is labelled after the adapter accepted it. No wake is withheld, delayed, moved or sent because of a label, the spacing rule does not read it, and no decision, hold, handoff or report does. Nothing here keeps a cache warm.
+
+**How a wake is labelled.**
+
+- **From turn times** (every BB loop). The label compares the time of the wake with the time the previous turn ended: `warm` when less than the lifetime passed, `cold` when the lifetime or more passed. The turn's end is the time BB gave its `turn/completed` event in the thread's log: the event's own time, and none when BB gave no time, one that cannot be read, or one after the check that read it. Only the event's type and time are used. It is an estimate and it leans warm: the cache's clock starts at the turn's last request, somewhat before the turn ended, so a wake labelled warm close to the lifetime may still have missed the cache. A wake labelled cold came after the lifetime by either clock.
+- **From token counts**, where the agent reports them per turn. When the turn an idle wake started reports its input tokens with the tokens read from the cache as part of them, and no separate cache-write count, the wake's label is replaced: `warm` when at least half of the input was read from the cache, `cold` when less was. `fromTokens` counts these. Counts of any other shape are not read, and the label from times stays. Today only a headless Codex loop reports such counts. **A BB loop reports no per-turn token counts to looptender, for Claude Code or for Codex, so every BB wake is labelled from turn times.**
+- **Unknown** when neither is there: no turn end on record (the first wake after a build with this change starts, a log that could not be read, a check that did not scan the log, a `turn/completed` event with no usable time, every adapter other than BB), or a turn end later than the wake. Unknown is never a guess in either direction.
+
+**The lifetime.** `progress.prompt_cache_lifetime` (default `1h`, `1m` to `24h`). The default is an assumption. Anthropic's documentation gives five minutes as the default lifetime of a cached prompt and one hour as an option, each counted from the start of the request that wrote or read the cache, and does not say which a subscription session gets; one hour is what a Claude Code client has stated for its own subscription sessions, and it has said that a session in usage overage drops to five minutes. Other providers differ. Set the key to what you believe applies; `lifetimeSource` says whether the figure was configured or is the default. Changing it starts a new record at the next idle wake, since the old labels were made with the old lifetime.
+
+**When the spacing can go past it.** With `idle_spacing` on and its `max` longer than the lifetime, the line ends `; idle_spacing.max 2h0m0s is longer than that lifetime, so its longest waits can come past it and wake cold, depending on how long the turn before ran`, and `spacingPastLifetime` is true. "Can", because the two clocks start at different moments: a spacing wait runs from the previous wake's send, and the lifetime from the end of the turn that wake started. A wake after a wait of W comes W minus that turn's length after the turn ended. So a `max` equal to the lifetime always wakes inside it, and at the defaults (`max: 2h`, lifetime `1h`) the waits of 10, 20 and 40 minutes are inside it, a wait of 80 minutes is past it only when the turn before ran under 20 minutes, and a wait of 2 hours is past it unless that turn ran over an hour. The counts above say what actually happened. Nothing is changed for you; choosing a `max` under the lifetime, or `hold_after`, is a person's edit.
+
+The record is `wake-cache.json` in the state directory: a `version`, the lifetime, the latest wake's time and label, and per-day counts. It is its own file, so the state format and the incident journal do not change and an earlier build neither reads nor rewrites it. One existing file does gain a field: the BB log summary (`bb-cursor.json` under the target's directory) now carries `turnEndedAt`. It is not part of the state format; an earlier build ignores the field when it reads the summary and drops it when it next saves, so after going back to one and forward again the next wake is unknown until a turn completes. A record that cannot be read, is too large, has another version or holds counts that could not have been counted is left as it is, nothing is counted, and `status` says `idle wakes and the prompt cache: unavailable; ...`; removing the file starts the count again. A failed send and a dry run count nothing.
+
+Not verified: a live provider, whether a subscription allowance counts a cached read for less (no provider documents it), and the lifetime itself.
+
 
 ## limits
 

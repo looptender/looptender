@@ -67,26 +67,36 @@ type initReport struct {
 	Outcome       string           `json:"outcome"` // preview or created
 	// StartJSON says this build's start accepts --background --json, which
 	// reports a refusal as a code and the other loop's name.
-	StartJSON   bool            `json:"startJson"`
-	Loop        string          `json:"loop"`
-	Project     string          `json:"project"`
-	ConfigPath  string          `json:"configPath"`
-	StateDir    string          `json:"stateDir"`
-	PromptPath  string          `json:"promptPath"`
-	TaskPath    string          `json:"taskPath,omitempty"`
-	Goal        *initGoalReport `json:"goal,omitempty"`
-	TaskSource  string          `json:"taskSource"`  // stdin, file, inline
-	TaskBinding string          `json:"taskBinding"` // snapshot
-	Primary     initTarget      `json:"primary"`
+	StartJSON bool   `json:"startJson"`
+	Loop      string `json:"loop"`
+	Project   string `json:"project"`
+	// Repositories are the Git repositories the loop tracks for progress,
+	// each with whether it lies inside Project (init_repositories.go).
+	Repositories []initRepository `json:"repositories"`
+	// RepositoriesNotCarried says why the continued loop's repositories were
+	// not carried (its configuration could not be loaded): only the project
+	// is tracked. Absent when they were carried, or none were asked for.
+	RepositoriesNotCarried string          `json:"repositoriesNotCarried,omitempty"`
+	ConfigPath             string          `json:"configPath"`
+	StateDir               string          `json:"stateDir"`
+	PromptPath             string          `json:"promptPath"`
+	TaskPath               string          `json:"taskPath,omitempty"`
+	Goal                   *initGoalReport `json:"goal,omitempty"`
+	TaskSource             string          `json:"taskSource"`  // stdin, file, inline
+	TaskBinding            string          `json:"taskBinding"` // snapshot
+	Primary                initTarget      `json:"primary"`
 	// Routes is standard for a loop that follows the standard list (its
 	// fallbacks are that list as it resolves for the loop now), own for a
 	// loop with fallbacks of its own, and none.
-	Routes      string            `json:"routes"`
-	Fallbacks   []initFallbackRef `json:"fallbacks"`
-	Limits      initLimits        `json:"limits"`
-	Probes      *initProbePolicy  `json:"probes,omitempty"`
-	Next        initNextCommands  `json:"next"`
-	Limitations []string          `json:"limitations"`
+	Routes    string            `json:"routes"`
+	Fallbacks []initFallbackRef `json:"fallbacks"`
+	Limits    initLimits        `json:"limits"`
+	// IdleSpacing is what setup did about loop.progress.idle_spacing: the
+	// values it wrote, or why it left the key out.
+	IdleSpacing initIdleSpacing  `json:"idleSpacing"`
+	Probes      *initProbePolicy `json:"probes,omitempty"`
+	Next        initNextCommands `json:"next"`
+	Limitations []string         `json:"limitations"`
 	// NewThreadOffer is a usable provider for a takeover that was not asked
 	// for: pass --new-thread-provider and --new-thread-model to set it up.
 	NewThreadOffer *newThreadOffer `json:"newThreadOffer,omitempty"`
@@ -164,10 +174,11 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 	r := initReport{
 		Memory:        memoryInitReport(o, runtime.GOOS),
 		SchemaVersion: 1, Version: version, Outcome: "created", StartJSON: true, Loop: o.name,
-		Project: o.project, ConfigPath: cfgPath, StateDir: cfg.Loop.StateDir,
+		Project: o.project, Repositories: o.repositories, RepositoriesNotCarried: o.repositoriesNotCarried, ConfigPath: cfgPath, StateDir: cfg.Loop.StateDir,
 		PromptPath: filepath.Join(o.directory, "prompt.md"), TaskSource: "inline", TaskBinding: "snapshot",
 		Primary: initTargetOf(cfg.Loop.Agent), Fallbacks: []initFallbackRef{},
-		Limits: initLimits{MaxSends: o.maxSends, WakeEvery: o.wake.String(), StallAfter: o.stall.String(), Interval: o.interval.String(), Backoff: o.backoff.String(), MaxNudges: o.nudges, MaxReprompts: o.reprompts, FailoverOn: []string{}, Deadline: o.deadline},
+		IdleSpacing: o.idleSpacing,
+		Limits:      initLimits{MaxSends: o.maxSends, WakeEvery: o.wake.String(), StallAfter: o.stall.String(), Interval: o.interval.String(), Backoff: o.backoff.String(), MaxNudges: o.nudges, MaxReprompts: o.reprompts, FailoverOn: []string{}, Deadline: o.deadline},
 		Next: initNextCommands{
 			Doctor:          []string{keepgoingExecutable(), "doctor", "--json", "-c", cfgPath},
 			StartForeground: []string{keepgoingExecutable(), "start", "--foreground", "-c", cfgPath},
@@ -187,6 +198,9 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 	}
 	if o.memory != nil {
 		r.Limitations = append(r.Limitations, initMemoryPeriodicNotice)
+	}
+	if o.succeeds != "" {
+		r.Limitations = append(r.Limitations, successionFreshText)
 	}
 	if o.agent == "cursor" {
 		r.Limitations = append(r.Limitations, initCursorNotice)

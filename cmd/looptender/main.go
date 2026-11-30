@@ -78,6 +78,8 @@ Local client discovery:
   accounts list|add|update|remove|check|usage  Select private account contexts; explicit status only, no model calls
   accounts connect|disconnect  Connect a subscription: a new private directory, the provider's own sign-in, a label; or take one out of the list
   registry add|list|remove|reconcile  Register private loop references; never start supervision
+  registry current         Which registered loop and thread carry a project's or a loop's work now
+                           (--project DIR | --loop NAME), following succession and successor records
   migrate                  Say what moving the per-user directories from keepgoing/ to looptender/ would do;
                            --apply moves them and leaves a link, --undo --apply moves them back
   dock                     Serve the read-only looptender panel for every registered loop on 127.0.0.1
@@ -359,6 +361,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		waitFor:     fs.Duration("for", 0, "wait: how long before the wait becomes an ordinary await-user (default 24h, at most 7 days)"),
 		withdraw:    fs.Bool("withdraw", false, "await-user: the owner thread takes back the await-user it set (needs --note)"),
 		succeededBy: fs.String("succeeded-by", "", "archive: the configuration of the loop that continues this one; this loop is archived after its first completed check"),
+		acceptHold:  fs.Bool("accept-predecessor-hold", false, "archive --succeeded-by: a person continues this loop despite its succession hold, after reading why; only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker"),
 		id:          fs.String("id", "", "fallbacks check: only this candidate"),
 		exact:       fs.Bool("exact", false, "fallbacks check: probe the target model, not the cheap one"),
 		discard:     fs.Bool("discard-pending-thread", false, "retarget: give up on a BB thread creation whose outcome is unknown, after checking BB for the thread yourself"),
@@ -388,6 +391,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	if *f.succeededBy != "" && cmd != "archive" {
 		e.errf("--succeeded-by is only supported by archive")
+		return exitUsage
+	}
+	if *f.acceptHold && *f.succeededBy == "" {
+		e.errf("--accept-predecessor-hold is only supported by archive --succeeded-by and init --succeeds")
 		return exitUsage
 	}
 	if *f.reviewFile != "" && cmd != "complete" {
@@ -513,6 +520,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if !checkSecondLoop(e, cfg, "enable", *f.allowShare) {
 			return exitFailed
 		}
+		// A loop that continues another is not turned on while the earlier
+		// loop has a succession hold no person overrode.
+		if code, ok := refuseStartForSuccession(e, cfg, "enable", false); !ok {
+			return code
+		}
 		code := controlCmd(e, cfg, cmd, *f.note, *f.takeOver)
 		if code == exitOK {
 			noteSupervisor(cfg)
@@ -527,7 +539,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return exitUsage
 		}
 		if *f.succeededBy != "" {
-			return succeededByCmd(e, cfg, *f.succeededBy, now, *f.asJSON)
+			return succeededByCmd(e, cfg, *f.succeededBy, now, *f.asJSON, *f.acceptHold)
 		}
 		return archiveCmd(e, cfg, *f.note, now, *f.asJSON)
 	case "display-name":
@@ -618,6 +630,7 @@ type cliFlags struct {
 	reviewFile, succeededBy, until  *string
 	waitFor                         *time.Duration
 	withdraw                        *bool
+	acceptHold                      *bool
 	client                          *string
 	target                          *string
 	here                            *bool

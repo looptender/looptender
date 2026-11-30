@@ -45,6 +45,7 @@ internal/envvar             the environment variables' two names: LOOPTENDER_X, 
 internal/userdir            the per-user directories and their name: looptender, or keepgoing where one already exists; the explicit move between them
 internal/prompt             opt-in current-goal context for wake and handoff messages
 internal/decide             the pure decision engine
+internal/wakecache          pure labels for an idle wake against the prompt cache (evidence, no decision)
 internal/loopcontext        the supervision context a session may read: built purely from configuration, control and state
 internal/supervise          one tick: observe, probe, decide, act, record
 internal/adapter            the Adapter interface and the code-to-class mapping

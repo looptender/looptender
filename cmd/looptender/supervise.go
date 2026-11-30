@@ -241,6 +241,11 @@ func tickOnce(e env, cfg *config.Config, now time.Time, dryRun, fixedNow bool, l
 		e.errf("%v; no tick performed; reload and retry", err)
 		return exitSkipped
 	}
+	// A loop that continues another is judged against the earlier loop's
+	// succession hold before anything is sent, not only at the archive step.
+	if code, stop := guardSuccessionBeforeTick(e, cfg, dryRun, time.Now()); stop {
+		return code
+	}
 	opts := tickOptions(e, cfg, dryRun)
 	if fixedNow {
 		opts.Now = now
@@ -684,6 +689,9 @@ type statusOut struct {
 	Savings savingsStatus `json:"savings"`
 	// IdleSpacing is loop.progress.idle_spacing and its history.
 	IdleSpacing idleSpacingStatus `json:"idleSpacing"`
+	// WakeCache is how the loop's idle wakes stood to the provider's prompt
+	// cache (warm, cold, unknown); absent when none was counted.
+	WakeCache *wakeCacheStatus `json:"wakeCache,omitempty"`
 	// LaneModels is what the loop's direct lanes were started with, by
 	// provider, model and effort; absent when there is no record.
 	LaneModels *laneModelsStatus `json:"laneModels,omitempty"`
@@ -1079,6 +1087,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		printLimitWait(w, out.LimitWait)
 		printUsageLimit(w, out.UsageLimit, now)
 		printIdleSpacing(w, out.IdleSpacing, now)
+		printWakeCache(w, out.WakeCache)
 	}
 	fmt.Fprintf(w, "progress flag: %s\n", noProgressText(out.NoProgress, loopHeld(out.Control, out.controlUnreadable)))
 	printUsageWatch(w, out.UsageWatch)
@@ -1201,6 +1210,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 			line += fmt.Sprintf("; %d earlier loops in this line of work", n)
 		}
 		fmt.Fprintln(w, line)
+		if o := c.Override; o != nil {
+			fmt.Fprintf(w, "continued despite: %s (%s); accepted by a person; this loop's limits and counters started fresh\n", o.Hold, control.SuccessionHoldText(o.Hold))
+		}
 	}
 	if a := out.Archived; a != nil && a.ContinuedIn != nil {
 		line := "continued in: loop " + a.ContinuedIn.Loop
@@ -1550,6 +1562,8 @@ func readStatus(ctx context.Context, cfg *config.Config, now time.Time, staleAft
 		out.UsageLimit = describeUsageLimit(u, cfg, loopHeld(ctl, out.controlUnreadable), now)
 	}
 	out.IdleSpacing = describeIdleSpacing(st, l.Progress, loadIdleRepeatRead(l.StateDir))
+	wakeCache, wakeCacheErr := state.LoadWakeCache(l.StateDir)
+	out.WakeCache = describeWakeCache(wakeCache, wakeCacheErr, l.Progress)
 	out.LaneModels = loadLaneModelsStatus(l.StateDir)
 	out.TurnRetry = describeTurnRetry(st.LastTurnRetry)
 	out.ContextWindow = describeContext(st.Context, st.Target(), activeBB(cfg, st.Target()) != nil, now)

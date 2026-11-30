@@ -18,6 +18,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/looptender/looptender/internal/envvar"
+	"github.com/looptender/looptender/internal/wakecache"
 )
 
 // Duration is a time.Duration that unmarshals from strings such as "30m".
@@ -294,6 +295,20 @@ type Progress struct {
 	// IdleSpacing spaces idle wakes after which no structured fact changed.
 	// Nil, the default, is off: an idle session is woken at every check.
 	IdleSpacing *IdleSpacing `yaml:"idle_spacing,omitempty"`
+	// PromptCacheLifetime is how long the provider is taken to keep the
+	// conversation's prompt cache after a turn, for the label status gives
+	// each idle wake (warm or cold). It changes no wake. Zero means
+	// wakecache.DefaultLifetime, one hour, which is an assumption and not a
+	// provider guarantee.
+	PromptCacheLifetime Duration `yaml:"prompt_cache_lifetime,omitempty"`
+}
+
+// CacheLifetime is progress.prompt_cache_lifetime, or its default.
+func (p Progress) CacheLifetime() time.Duration {
+	if d := p.PromptCacheLifetime.Duration; d > 0 {
+		return d
+	}
+	return wakecache.DefaultLifetime
 }
 
 // IdleSpacing is loop.progress.idle_spacing. After one idle wake that
@@ -920,6 +935,9 @@ func (c *Config) Validate() error {
 	}
 	if l.Progress.MaxNudges < 1 {
 		add("loop.progress.max_nudges must be at least 1")
+	}
+	if d := l.Progress.PromptCacheLifetime.Duration; d != 0 && (d < time.Minute || d > 24*time.Hour) {
+		add("loop.progress.prompt_cache_lifetime must be between 1m and 24h")
 	}
 	if s := l.Progress.IdleSpacing; s != nil {
 		if s.First.Duration < time.Minute {
