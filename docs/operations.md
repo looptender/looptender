@@ -473,7 +473,7 @@ This writes `successor-thread.json` (`thread`, `by`, `declaredAt`) in the loop's
 
 It declares where the work continues and nothing more. It moves, resumes, archives and creates nothing, changes no hold, and grants the named thread no authority over the loop. Who may set or clear it:
 
-- **Under the control lock.** Ownership is judged, and the file written, under the control lock that every ownership change takes. While another command holds that lock, the command refuses (exit 2) and writes nothing.
+- **Under the control lock.** Ownership is judged, and the file written, under the control lock that every ownership change takes. While another command holds that lock, the command refuses with exit 75 (skipped: try again) and writes nothing.
 - **From inside BB.** Only the loop's owner thread is accepted, or the loop's own thread when it has no recorded owner. The named successor cannot set or clear it, and the loop's own thread is refused as its successor.
 - **Outside BB.** A process that carries another loop's supervisor marker (`LOOPTENDER_SUPERVISED_LOOP`) is not taken for a person. The loop's own headless session may declare, and is recorded as `supervised session`.
 
