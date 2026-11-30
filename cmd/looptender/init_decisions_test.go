@@ -199,26 +199,36 @@ func TestDecisionsRecordTravelsThroughSuccessionWithNotices(t *testing.T) {
 func TestDecisionsNoticeTable(t *testing.T) {
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	state := filepath.Join(dir, "state")
-	if decisionsNotice(state, "x") != "" {
+	if decisionsNoticeFor(state, nil, "x") != "" {
 		t.Fatal("no record named: no notice")
 	}
 	path := filepath.Join(dir, "decisions.md")
 	os.WriteFile(path, nil, 0o600)
 	o := control.ObserveDecisionsRecord(path)
 	control.SaveDecisionsRecord(state, control.DecisionsRecord{Path: path, By: "person", NamedAt: time.Now().UTC(), Baseline: o.Stamp})
-	if n := decisionsNotice(state, "moment"); !strings.Contains(n, "unchanged since it was named") || strings.Contains(n, path) {
+	if n := decisionsNoticeFor(state, nil, "moment"); !strings.Contains(n, "unchanged since it was named") || strings.Contains(n, path) {
 		t.Fatalf("unchanged: %q", n)
 	}
 	os.WriteFile(path, []byte("entry\n"), 0o600)
-	if n := decisionsNotice(state, "moment"); n != "" {
+	if n := decisionsNoticeFor(state, nil, "moment"); n != "" {
 		t.Fatalf("changed: %q", n)
 	}
 	os.Remove(path)
-	if n := decisionsNotice(state, "moment"); !strings.Contains(n, "missing") {
+	if n := decisionsNoticeFor(state, nil, "moment"); !strings.Contains(n, "missing") {
 		t.Fatalf("missing: %q", n)
 	}
+	// Unsupported: a loop registered later around it (a root), or a
+	// worktree; each gets a note with the reason, never the path.
+	os.WriteFile(path, nil, 0o600)
+	if n := decisionsNoticeFor(state, []string{dir}, "moment"); !strings.Contains(n, "decisions record is unsupported: it is inside a loop's state or configuration directory") || strings.Contains(n, path) {
+		t.Fatalf("later root: %q", n)
+	}
+	os.Mkdir(filepath.Join(dir, ".git"), 0o700)
+	if n := decisionsNoticeFor(state, nil, "moment"); !strings.Contains(n, "is unsupported: it is inside a Git worktree") || strings.Contains(n, path) {
+		t.Fatalf("worktree: %q", n)
+	}
 	os.WriteFile(filepath.Join(state, control.DecisionsRecordFileName), []byte("{"), 0o600)
-	if n := decisionsNotice(state, "moment"); n != "" {
+	if n := decisionsNoticeFor(state, nil, "moment"); !strings.Contains(n, "cannot be used") {
 		t.Fatalf("unreadable reference: %q", n)
 	}
 	for _, c := range []struct {
@@ -232,5 +242,31 @@ func TestDecisionsNoticeTable(t *testing.T) {
 		if got := transferConfigArg(c.args); got != c.want {
 			t.Errorf("%v: %q", c.args, got)
 		}
+	}
+}
+
+// An inherited record is checked again when the new loop is planned: one
+// that has since become unsupported is not carried over, and the preview
+// and the JSON say so.
+func TestInitSucceedsRechecksTheInheritedRecord(t *testing.T) {
+	f := newSetupFixture(t)
+	t.Setenv(registryDirEnv, filepath.Join(f.root, "registry"))
+	records := filepath.Join(f.root, "records")
+	os.Mkdir(records, 0o700)
+	path := filepath.Join(records, "decisions.md")
+	os.WriteFile(path, nil, 0o600)
+	if code, _, errOut := f.run(t, append(f.args(), "--decisions-record", path), ""); code != exitOK {
+		t.Fatal(errOut)
+	}
+	os.Mkdir(filepath.Join(records, ".git"), 0o700)
+	b := filepath.Join(f.root, "private", "example-next")
+	args := []string{"--non-interactive", "--name", "example-next", "--agent", "codex", "--project", f.project, "--directory", b, "--task", "Continue the fictional example task.", "--succeeds", filepath.Join(f.destination, config.FileName), "--dry-run"}
+	code, out, errOut := f.run(t, args, "")
+	if code != exitOK || strings.Contains(out, "carried over") || !strings.Contains(errOut, "decisions record is not carried over: the file is unsupported: it is inside a Git worktree") {
+		t.Fatalf("text: %d %s %s", code, out, errOut)
+	}
+	code, out, errOut = f.run(t, append(args, "--json"), "")
+	if code != exitOK || strings.Contains(out, "decisionsRecord") {
+		t.Fatalf("json: %d %s %s", code, out, errOut)
 	}
 }

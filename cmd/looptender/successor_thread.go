@@ -187,7 +187,7 @@ func successorCommand(e env, args []string) int {
 			return exitFailed
 		}
 		if outcome == successorDeclared || outcome == successorReplaced {
-			printDecisionsNotice(e, dir, "a successor thread was declared")
+			printDecisionsNotice(e, cfg, "a successor thread was declared")
 		}
 		return exitOK
 	}
@@ -203,7 +203,7 @@ func successorCommand(e env, args []string) int {
 	}
 	fmt.Fprintln(e.stdout, "This is a declaration only: nothing was moved, resumed, archived or created, and the loop's holds are unchanged.")
 	if outcome == successorDeclared || outcome == successorReplaced {
-		printDecisionsNotice(e, dir, "a successor thread was declared")
+		printDecisionsNotice(e, cfg, "a successor thread was declared")
 	}
 	return exitOK
 }

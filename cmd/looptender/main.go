@@ -259,7 +259,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if code == exitOK && len(rest) > 0 && (rest[0] == "preview" || rest[0] == "apply") {
 			if p := transferConfigArg(rest[1:]); p != "" {
 				if cfg, err := config.Load(p); err == nil {
-					printDecisionsNotice(e, cfg.Loop.StateDir, "this loop is moving to another thread")
+					printDecisionsNotice(e, cfg, "this loop is moving to another thread")
 				}
 			}
 		}
@@ -549,7 +549,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "complete":
 		code := completionCommand(e, cfg, *f.note, *f.reviewFile)
 		if code == exitOK {
-			printDecisionsNotice(e, cfg.Loop.StateDir, "the loop was marked complete")
+			printDecisionsNotice(e, cfg, "the loop was marked complete")
 		}
 		return code
 	case "wait":

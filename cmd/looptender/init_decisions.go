@@ -150,12 +150,10 @@ func initRecordDecisions(e env, o initOptions, stateDir string, tell io.Writer) 
 			e.errf("init: warning: the decisions record was not created: %v; nothing was written there", err)
 			return
 		}
-		f, err := os.OpenFile(d.Path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if err != nil {
-			e.errf("init: warning: the decisions record could not be created; create it yourself and run looptender decisions set")
+		if err := createDecisionsRecordEmpty(d.Path); err != nil {
+			e.errf("init: warning: the decisions record could not be created without following a link; create it yourself and run looptender decisions set")
 			return
 		}
-		f.Close()
 	}
 	o2, err := checkDecisionsRecordPath(d.Path, d.roots)
 	if err == nil {

@@ -54,14 +54,17 @@ looptender init ... --decisions-record /private/example/decisions/release-prep.m
 The preview, including `--dry-run` and `--json` (`decisionsRecord`: `path`, `source`, `from`), says which record the loop will name and how it was chosen. Every check above applies before anything is written, plus these, all against the new setup's own directory too:
 
 - `--create-decisions-record` creates the file only after the setup is written, empty, with mode 0600 and an exclusive create, so it never replaces anything.
+- On Linux and macOS the create follows no symbolic link in any component. Each folder is opened from `/` with `O_NOFOLLOW`, relative to the one before, and the file is created exclusively relative to the last. A folder swapped for a link after the checks makes the create fail, and nothing appears behind the link.
+- On Windows the folder is checked again after the create. If it now resolves elsewhere, the empty file is removed; a swap and swap-back between the two checks is not detected.
 - It is refused when something is already at the path, when the folder does not exist or is reached through a symbolic link, or when the path is inside a Git worktree, a loop's state or configuration directory, or looptender's own directories.
 - After it is created, looptender never writes the file again.
 
 The BB plugin's **Add to Looptender** form offers the same under **Options**:
 
-- **Create a decisions record** starts unchecked.
-- When checked, it asks for the absolute path of a new file. That is sent only as `--decisions-record PATH --create-decisions-record`.
-- The preview shows the path and how it was chosen, and the preview's ticket binds the choice: changing it at creation means previewing again.
+- **Use a decisions record file** starts unchecked. When checked, it asks for an absolute path and offers **Create it as a new empty file**, checked by default. That is sent as `--decisions-record PATH`, with `--create-decisions-record` when creating.
+- When continuing a loop, **Carry over the decisions record** starts checked. Unchecked, it sends `--no-decisions-record`. A file chosen above replaces the carried-over record.
+- The preview shows the path and how it was chosen. The preview's ticket binds the choice, so changing it at creation means previewing again.
+- An agent in a BB thread can make the same choices through the plugin's RPC; see [who can call the plugin's setup](../integrations/bb-plugin-keepgoing/README.md#who-can-call-the-plugins-setup). The most it can do this way is create one empty, exclusive 0600 file at a path that passes every check above, while creating a disabled setup it could create anyway.
 
 ## Through succession, transfer and retarget
 
@@ -75,7 +78,7 @@ The BB plugin's **Add to Looptender** form offers the same under **Options**:
 
 ## A note when the work moves or ends
 
-These commands print one note on stderr when the loop names a record and that record is missing or unchanged since it was named:
+These commands print one note on stderr when the loop names a record that is missing, unsupported or unavailable, or unchanged since it was named. The record is observed as `status` observes it, with every location refusal:
 
 - `successor --thread`;
 - `archive --succeeded-by`;
@@ -86,6 +89,8 @@ These commands print one note on stderr when the loop names a record and that re
 ```text
 note: a successor thread was declared, and this loop's decisions record is unchanged since it was named 2030-01-02T03:04:05Z. Check that every standing decision is in it before the work moves on. looptender has not read it; nothing was sent, held or refused because of this.
 ```
+
+An unsupported record's note gives the fixed reason, such as `it is inside a Git worktree, which could publish it`, and asks for one in a private folder of its own.
 
 The note is the command's own output. It never names the path, keeps JSON on stdout as one object, and sends, holds, clears and refuses nothing. A loop that names no record, or whose record has changed, gets no note.
 

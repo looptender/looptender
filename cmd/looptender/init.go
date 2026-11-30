@@ -1205,7 +1205,7 @@ func initRecordNames(e env, o initOptions, cfgPath string, tell io.Writer) {
 				e.errf("init: warning: the succession was not recorded: %v", err)
 			} else {
 				fmt.Fprintf(tell, "This loop continues loop %s and is shown by its name; %s is archived after this loop's first completed check.\n", pred.Loop.Name, pred.Loop.Name)
-				printDecisionsNotice(e, pred.Loop.StateDir, "a successor loop was declared")
+				printDecisionsNotice(e, pred, "a successor loop was declared")
 			}
 		}
 	}

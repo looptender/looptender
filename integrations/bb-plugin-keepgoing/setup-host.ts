@@ -8,7 +8,7 @@ import { z } from "zod";
 import { refusesFlag, withClientFlag } from "./client-flag.ts";
 import { execProgram } from "./executable.ts";
 import { goalSummarySchema } from "./status-details.ts";
-import { planSchema, refusedReportSchema, continuationCandidateSchema, type ContinuationCandidate, type Refusal, type SetupFailure, type SetupTarget, type SetupRecord } from "./setup-contract.ts";
+import { planSchema, refusedReportSchema, continuationCandidateSchema, type ContinuationCandidate, type Refusal, type SetupFailure, type SetupTarget, type SetupRecord, type DecisionsChoice } from "./setup-contract.ts";
 import { durationMs, type Bounds } from "./new-thread-contract.ts";
 
 // code is the real exit code (1 when there is none); emptyStdout and
@@ -147,7 +147,7 @@ export async function standardRoutesOnHost(input: { bin: string; target: SetupTa
     return { available: false };
   }
 }
-export async function setupOnHost(input: { bin: string; target: SetupTarget; name: string; task: string; dryRun: boolean; withGoal?: boolean; bounds?: Bounds; followStandard?: true; takeover?: TakeoverChoice; succeeds?: string; decisionsRecord?: string }, signal?: AbortSignal, run: Execute = execute): Promise<{ plan: z.infer<typeof planSchema>; registration?: Publication; warnings?: string[] } | { refused: Refusal } | { noRoutes: true } | { failed: SetupFailure }> {
+export async function setupOnHost(input: { bin: string; target: SetupTarget; name: string; task: string; dryRun: boolean; withGoal?: boolean; bounds?: Bounds; followStandard?: true; takeover?: TakeoverChoice; succeeds?: string; decisionsRecord?: DecisionsChoice }, signal?: AbortSignal, run: Execute = execute): Promise<{ plan: z.infer<typeof planSchema>; registration?: Publication; warnings?: string[] } | { refused: Refusal } | { noRoutes: true } | { failed: SetupFailure }> {
   const { bin, target, name, task, dryRun, withGoal = false, bounds, followStandard, takeover, succeeds, decisionsRecord } = input;
   const taskProblem = taskTextProblem(task);
   if (taskProblem) throw new Error(taskProblem);
@@ -155,8 +155,10 @@ export async function setupOnHost(input: { bin: string; target: SetupTarget; nam
   const args = ["init", "--non-interactive", "--json", "--name", name, "--agent", "bb", "--thread", target.threadId, "--provider", target.provider, "--project", project, "--task-file", "-"];
   if (withGoal) args.push("--with-goal");
   if (succeeds) args.push("--succeeds", succeeds);
-  // Only ever a record the person asked setup to create, at the path they typed.
-  if (decisionsRecord) args.push("--decisions-record", decisionsRecord, "--create-decisions-record");
+  // Only the person's choice: decline the carried-over record, name a file
+  // at the path they typed, or have setup create it there empty.
+  if (decisionsRecord === "decline") args.push("--no-decisions-record");
+  else if (decisionsRecord) args.push("--decisions-record", decisionsRecord.path, ...(decisionsRecord.create ? ["--create-decisions-record"] : []));
   // Loop-wide bounds are fixed values from a closed list, never free text.
   if (bounds) args.push("--max-sends", String(bounds.maxSends), "--no-progress-timeout", bounds.noProgressTimeout);
   if (followStandard) args.push("--routes", "standard");
@@ -208,7 +210,8 @@ export async function setupOnHost(input: { bin: string; target: SetupTarget; nam
   // A record is reported exactly as asked for, or carried over from the loop
   // this one continues; anything else is not believed.
   const dr = p.decisionsRecord;
-  if (decisionsRecord ? dr?.source !== "created" || dr.path !== decisionsRecord : dr !== undefined && !(succeeds && dr.source === "inherited")) throw new Error("Setup did not report the decisions record that was asked for. Nothing was started.");
+  const asked = typeof decisionsRecord === "object" ? decisionsRecord : undefined;
+  if (asked ? dr?.source !== (asked.create ? "created" : "named") || dr.path !== asked.path : dr !== undefined && (decisionsRecord === "decline" || !(succeeds && dr.source === "inherited"))) throw new Error("Setup did not report the decisions record that was asked for. Nothing was started.");
   const { startJson, fallbacks, routes: _routes, newThreadOffer, ...plan } = p as typeof p & { routes?: string; newThreadOffer?: { provider: string; model: string } };
   const nt = taking?.success ? taking.data.fallbacks[0].newThread : undefined;
   const takeoverFields = { ...(nt ? { takeover: { provider: nt.provider, model: nt.model, permission: nt.permission, text: nt.text } } : {}), ...(newThreadOffer ? { takeoverOffer: newThreadOffer } : {}) };

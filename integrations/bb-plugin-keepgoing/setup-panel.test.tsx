@@ -779,28 +779,69 @@ test("large pasted tasks remain whole, use UTF-8 bytes, and recover after valida
   } finally { cleanup(); }
 });
 
-test("the decisions record is unchecked by default, needs an absolute path, and is sent only when checked", async () => {
+test("the decisions record is off by default, needs an absolute path, and is sent only when chosen", async () => {
   const inputs: Record<string, unknown>[] = [];
   const call = async (input: Record<string, unknown>): Promise<SetupResult> => {
     inputs.push(input);
-    if (input.action === "preview") return { ok: true, message: "Preview only", plan: { ...plan, ...(input.decisionsRecord ? { decisionsRecord: { path: String(input.decisionsRecord), source: "created" as const } } : {}) }, ticket: "example-ticket" };
+    const choice = input.decisionsRecord as { path: string; create: boolean } | undefined;
+    if (input.action === "preview") return { ok: true, message: "Preview only", plan: { ...plan, ...(choice ? { decisionsRecord: { path: choice.path, source: choice.create ? "created" as const : "named" as const } } : {}) }, ticket: "example-ticket" };
     return { ok: true, message: "Nothing set up yet" };
   };
   const ui = render(<SetupPanel threadId="thr_example" call={call as never} onChanged={() => {}} />);
   try {
     await ui.findByText("Nothing set up yet");
-    const box = ui.getByLabelText("Create a decisions record") as HTMLInputElement;
+    const box = ui.getByLabelText("Use a decisions record file") as HTMLInputElement;
     assert.equal(box.checked, false);
     assert.equal(ui.queryByLabelText("Decisions record file"), null);
+    assert.equal(ui.queryByLabelText("Carry over the decisions record"), null, "only when continuing");
     fireEvent.click(box);
     const field = ui.getByLabelText("Decisions record file") as HTMLInputElement;
+    assert.equal((ui.getByLabelText("Create it as a new empty file") as HTMLInputElement).checked, true);
     fireEvent.change(field, { target: { value: "relative.md" } });
     assert.equal((ui.getByRole("button", { name: "Preview setup" }) as HTMLButtonElement).disabled, true);
     fireEvent.change(field, { target: { value: "/private/example/decisions/release-prep.md" } });
+    fireEvent.click(ui.getByLabelText("Create it as a new empty file"));
     fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
     await ui.findByRole("button", { name: "Create setup" });
-    const sent = inputs.find(i => i.action === "preview");
-    assert.equal(sent?.decisionsRecord, "/private/example/decisions/release-prep.md");
-    assert.ok(ui.getByText(/created empty when the setup is created; looptender never opens it/));
+    assert.deepEqual(inputs.find(i => i.action === "preview")?.decisionsRecord, { path: "/private/example/decisions/release-prep.md", create: false });
+    assert.ok(ui.getByText(/release-prep\.md — named; looptender never opens it/));
+  } finally { cleanup(); }
+});
+
+test("continuing a loop, its decisions record is carried over unless declined, and another file replaces it", async () => {
+  const seen: Array<Record<string, unknown>> = [];
+  const candidates = [
+    { configPath: "/private/auth-work/looptender.yaml", loop: "auth-work", displayName: "Auth Work", project: "example", sameProject: true, controlState: "paused", archived: false },
+  ];
+  const call = async (input: Record<string, unknown>): Promise<SetupResult> => {
+    seen.push(input);
+    if (input.action === "inspect") return { ok: true, message: "No loop yet", continuationCandidates: candidates };
+    if (input.action === "preview") return { ok: true, message: "Preview only", ticket: "t1", plan: { ...plan, loop: "auth-work-2", succeeds: { configPath: candidates[0]!.configPath, loop: "auth-work" } } };
+    return { ok: true, message: "No loop yet" };
+  };
+  const ui = render(<SetupPanel threadId="thr_example" call={call as never} onChanged={() => {}} />);
+  try {
+    await ui.findByText("No loop yet");
+    fireEvent.click(ui.getByRole("tab", { name: /Continue existing/ }));
+    fireEvent.change(ui.getByLabelText("Loop to continue"), { target: { value: candidates[0]!.configPath } });
+    const carry = ui.getByLabelText("Carry over the decisions record") as HTMLInputElement;
+    assert.equal(carry.checked, true);
+    // Carried over: nothing is sent, and the CLI carries it.
+    fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
+    await ui.findByRole("button", { name: "Create setup" });
+    assert.equal(seen.filter(c => c.action === "preview").at(-1)?.decisionsRecord, undefined);
+    // Declined: sent as decline.
+    fireEvent.click(carry);
+    fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
+    await ui.findByRole("button", { name: "Create setup" });
+    assert.equal(seen.filter(c => c.action === "preview").at(-1)?.decisionsRecord, "decline");
+    // Another file replaces it, and the carry-over choice is set aside.
+    assert.ok(ui.getByText("Use another decisions record file"));
+    fireEvent.click(ui.getByLabelText("Use a decisions record file"));
+    assert.equal((ui.getByLabelText("Carry over the decisions record") as HTMLInputElement).disabled, true);
+    fireEvent.change(ui.getByLabelText("Decisions record file"), { target: { value: "/private/example/decisions/auth.md" } });
+    fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
+    await ui.findByRole("button", { name: "Create setup" });
+    assert.deepEqual(seen.filter(c => c.action === "preview").at(-1)?.decisionsRecord, { path: "/private/example/decisions/auth.md", create: true });
   } finally { cleanup(); }
 });

@@ -336,13 +336,26 @@ func init() {
 // sends nothing, holds, clears and refuses nothing, and never names the
 // path. moment says what the command just did. "" when there is nothing to
 // say: no record named, or one that has changed.
-func decisionsNotice(stateDir, moment string) string {
+func decisionsNotice(cfg *config.Config, moment string) string {
+	return decisionsNoticeFor(cfg.Loop.StateDir, decisionsForbiddenRoots(cfg), moment)
+}
+
+// decisionsNoticeFor is decisionsNotice with the roots given: the same
+// observation status uses, location refusals included. An unsupported or
+// unavailable record gets a note too, with the reason's fixed text: that is
+// when a person most needs to know the decisions are not in a safe place.
+func decisionsNoticeFor(stateDir string, roots []string, moment string) string {
 	r, err := control.LoadDecisionsRecord(stateDir)
-	if err != nil || r == nil {
+	if err != nil {
+		return fmt.Sprintf("note: %s, and this loop's decisions record cannot be used: %s could not be read. Name the record again with looptender decisions set. Nothing was sent, held or refused because of this.", moment, control.DecisionsRecordFileName)
+	}
+	if r == nil {
 		return ""
 	}
-	o := control.ObserveDecisionsRecord(r.Path)
+	o := observeDecisionsRecord(r.Path, roots)
 	switch {
+	case o.State == control.DecisionsRecordUnsupported || o.State == control.DecisionsRecordUnavailable:
+		return fmt.Sprintf("note: %s, and this loop's decisions record is %s: %s. Name one in a private folder of its own with looptender decisions set. looptender has not read it; nothing was sent, held or refused because of this.", moment, o.State, o.Reason)
 	case o.State == control.DecisionsRecordMissing:
 		return fmt.Sprintf("note: %s, and this loop's decisions record is missing: the named file is not there. Make sure every standing decision is in a record the person owns, and name it with looptender decisions set. looptender has not read it; nothing was sent, held or refused because of this.", moment)
 	case r.Unchanged(o):
@@ -353,8 +366,8 @@ func decisionsNotice(stateDir, moment string) string {
 
 // printDecisionsNotice puts decisionsNotice on stderr, so JSON on stdout
 // stays one object.
-func printDecisionsNotice(e env, stateDir, moment string) {
-	if n := decisionsNotice(stateDir, moment); n != "" {
+func printDecisionsNotice(e env, cfg *config.Config, moment string) {
+	if n := decisionsNotice(cfg, moment); n != "" {
 		e.errf("%s", n)
 	}
 }

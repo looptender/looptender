@@ -568,25 +568,30 @@ test("preview digest binds task whitespace and unchanged creation receives every
   }
 });
 
-test("a decisions record binds the preview, is passed through every init call, and is off unless asked", async () => {
-  const f = fixture(); const seen: (string | undefined)[] = [];
+test("a decisions record choice binds the preview, is passed through every init call, and is off unless asked", async () => {
+  const f = fixture(); const seen: unknown[] = [];
   const path = "/private/example/decisions/release-prep.md";
   f.d.init = async (_bin, _target, _name, _task, dry, _withGoal, _bounds, _follow, _takeover, _succeeds, decisionsRecord) => {
     seen.push(decisionsRecord); f.calls.push(dry ? "preview" : "create");
-    return { plan: { ...f.plan, ...(decisionsRecord ? { decisionsRecord: { path: decisionsRecord, source: "created" as const } } : {}) } };
+    return { plan: { ...f.plan, ...(typeof decisionsRecord === "object" ? { decisionsRecord: { path: decisionsRecord.path, source: decisionsRecord.create ? "created" as const : "named" as const } } : {}) } };
   };
   const request = { threadId: f.target.threadId, name: "example-loop", task: "Fictional private task" };
   const plain = await f.controller.call({ ...request, action: "preview" });
   assert.equal(plain.plan?.decisionsRecord, undefined); assert.deepEqual(seen, [undefined]);
-  const p = await f.controller.call({ ...request, action: "preview", decisionsRecord: path });
+  const choice = { path, create: true };
+  const p = await f.controller.call({ ...request, action: "preview", decisionsRecord: choice });
   assert.equal(p.plan?.decisionsRecord?.path, path);
   // Dropping or changing it at creation invalidates the preview.
-  const dropped = await f.controller.call({ ...request, action: "create", ticket: p.ticket });
-  assert.equal(dropped.ok, false); assert.ok(!f.calls.includes("create"));
-  const again = await f.controller.call({ ...request, action: "preview", decisionsRecord: path });
-  const created = await f.controller.call({ ...request, action: "create", ticket: again.ticket, decisionsRecord: path });
+  for (const changed of [undefined, { path, create: false }, "decline" as const]) {
+    const again = await f.controller.call({ ...request, action: "preview", decisionsRecord: choice });
+    const r = await f.controller.call({ ...request, action: "create", ticket: again.ticket, ...(changed ? { decisionsRecord: changed } : {}) });
+    assert.equal(r.ok, false); assert.ok(!f.calls.includes("create"));
+  }
+  void p;
+  const again = await f.controller.call({ ...request, action: "preview", decisionsRecord: choice });
+  const created = await f.controller.call({ ...request, action: "create", ticket: again.ticket, decisionsRecord: { ...choice } });
   assert.equal(created.ok, true);
-  assert.ok(seen.slice(1).every(s => s === path) && seen.length >= 5);
+  assert.ok(seen.slice(1).every(s => JSON.stringify(s) === JSON.stringify(choice)) && seen.length >= 7);
   assert.ok(!f.calls.includes("start"));
 });
 
