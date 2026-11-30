@@ -84,6 +84,16 @@ When a person approves something, copy their exact words into the ledger with wh
 - Nothing transfers by implication. Approval to merge one pull request does not approve the next, approval given to one lane does not pass to another, and an approval does not survive a change of coordinator unless the ledger records it.
 - A lane acts on an approval only when the coordinator hands it the recorded words and their source.
 
+## Keep standing decisions in the durable record
+
+A ledger in one conversation's storage is a working record. It does not reach the next session, a new coordinator or another provider. Provider memory exists for some agents and not others. When a person makes a decision that matters beyond the current conversation, such as a scope, a priority, a boundary or an answer to a design question:
+
+- **Record it in the same turn, in the project's durable record**: the file or document the person or the project's instructions name for this, for example `notes/decisions.md` in a private folder the person owns. Record the person's words verbatim, the date, where they said it and what the decision covers. Then say in the conversation that it is recorded and where.
+- **If no durable record is named, tell the person** and keep the decision in the ledger until they name one. Do not choose a place they did not configure.
+- **Before handing coordination to another conversation**, check that every standing decision in the ledger is also in the durable record. The incoming coordinator reads the durable record first.
+
+Recording a decision grants nothing. An approval still follows [record approvals verbatim](#record-approvals-verbatim-with-their-source), and a hold still needs a person. Standing wake policy version 9 carries this rule as one short line. A loop following policy updates receives it at its next permitted wake, and a new setup writes it. looptender does not read, write or check the durable record.
+
 ## Choose each lane's model and effort when starting it
 
 Decide the model and the effort level as part of creating the lane, from the work in its handoff file, and record the choice in the ledger row. A lane does not inherit a sensible choice by default, and looptender does not route lanes: its [routes](glossary.md) apply to the loop's own conversation only. Unreleased: for a BB loop that opts in with `bb.children.record_models`, `status` counts the direct lanes by the provider, model and effort each was [started with](operations.md#what-lanes-were-started-with), so a person can see whether this convention is being followed; nothing acts on it.
