@@ -1,0 +1,1 @@
+- Say in the README that looptender is alpha software until version 1.0, and what that means in practice.
