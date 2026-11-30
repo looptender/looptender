@@ -3,6 +3,9 @@ package main
 import (
 	"strings"
 	"testing"
+
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/state"
 )
 
 func TestResolveCurrent(t *testing.T) {
@@ -153,5 +156,38 @@ func TestResolveCurrentEarlierStateByLink(t *testing.T) {
 				t.Errorf("%s: want current=new via %s, got %s %v %+v %v", name, l.via, got.Outcome, cur, got.Superseded, got.Problems)
 			}
 		}
+	}
+}
+
+// R1: a target route the read cannot resolve names no thread; a route whose
+// thread does not exist yet names none either, and says so.
+func TestCurrentTargetThread(t *testing.T) {
+	cfg := &config.Config{Loop: config.Loop{Agent: config.Agent{Adapter: "bb", BB: &config.BB{Thread: "thr_primary"}}}}
+	cfg.FallbackSet = &config.Fallbacks{Candidates: []config.Candidate{
+		{ID: "made-later", Agent: config.Agent{Adapter: "bb", BB: &config.BB{NewThread: true}}},
+		{ID: "existing", Agent: config.Agent{Adapter: "bb", BB: &config.BB{Thread: "thr_existing"}}},
+		{ID: "off", Disabled: true, Agent: config.Agent{Adapter: "bb", BB: &config.BB{Thread: "thr_off"}}},
+	}}
+	cases := []struct{ target, thread, route, missing string }{
+		{"", "thr_primary", "primary", ""},
+		{"existing", "thr_existing", "existing", ""},
+		{"made-later", "", "made-later", "unrecorded"},
+		{"gone", "", "gone", "unresolved"},
+		{"off", "", "off", "unresolved"},
+	}
+	for _, c := range cases {
+		thread, route, missing := currentTargetThread(cfg, state.File{ActiveTarget: c.target})
+		if thread != c.thread || route != c.route || missing != c.missing {
+			t.Errorf("target %q: got %q %q %q", c.target, thread, route, missing)
+		}
+	}
+	// In the answer: an unrecorded thread keeps the loop current with a problem line.
+	nodes := []currentNode{{Key: "/state/a", Loop: "a", Route: "made-later", ControlState: "enabled", Supervising: true, ThreadUnknown: true}, {Key: "/state/b", Loop: "b", NoProjects: true}}
+	got := resolveCurrent(nodes, []string{"/state/a"})
+	if got.Outcome != currentFound || got.Current[0].Thread != "" || !strings.Contains(strings.Join(got.Problems, "; "), "route made-later, whose BB thread is not recorded yet") || strings.Join(got.Unscoped, ",") != "b" {
+		t.Errorf("unrecorded thread: %+v", got)
+	}
+	if !strings.Contains(currentText(got), "loop a (route made-later, BB thread not known)") {
+		t.Errorf("text: %s", currentText(got))
 	}
 }

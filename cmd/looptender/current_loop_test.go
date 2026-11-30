@@ -106,4 +106,25 @@ func TestRegistryCurrentFollowsRecords(t *testing.T) {
 	if !strings.Contains(v.Text, "BB thread thr_codex, its current target on route codex-main; configured thread thr_primary") {
 		t.Fatalf("text: %s", v.Text)
 	}
+	// R1: a recorded target route that can no longer be resolved is not read
+	// past: the answer is broken, naming no thread.
+	fallbacks := filepath.Join(filepath.Dir(f.cfg), "fallbacks.yaml")
+	orig, err := os.ReadFile(fallbacks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fallbacks, bytes.Replace(orig, []byte("id: codex-main"), []byte("id: codex-renamed"), 1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, v = current("--loop", "example-loop")
+	if code != exitFailed || v.Outcome != currentBroken || len(v.Current) != 0 || !strings.Contains(strings.Join(v.Problems, "; "), "route codex-main, cannot be resolved") {
+		t.Fatalf("unresolved route: %d %+v", code, v)
+	}
+	if err := os.WriteFile(fallbacks, orig, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// R2: a loop with no progress repositories is named on a --project answer.
+	if _, v := current("--project", t.TempDir()); !strings.Contains(strings.Join(v.Unscoped, ","), "example-loop") {
+		t.Fatalf("unscoped: %+v", v)
+	}
 }

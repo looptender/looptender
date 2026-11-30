@@ -500,7 +500,7 @@ The answer is `current` (exit 0) with that loop and thread, and every superseded
 
 The rule: it answers `current` only when exactly one loop could be supervising, and every record on the way was read. A link from one loop to the next counts only once the earlier loop cannot supervise: it must be held (paused, stop requested, awaiting user, disabled, completed, superseded) or archived. This applies to every kind of link, a succession declared or completed, a supersession, or a successor declaration. Archived follows the control package's own rule: an archive record on a loop that supervises again has lapsed and counts for nothing.
 
-The loop is named with the BB thread its recorded target runs on now, its primary or the route it handed off to (`route`), and with its configured thread (`configuredThread`) when that differs. A successor thread matches either one.
+The loop is named with the BB thread its recorded target runs on now, its primary or the route it handed off to (`route`), and with its configured thread (`configuredThread`) when that differs. A successor thread matches either one. A target route the read cannot resolve (its `current-route.json` missing or unreadable, or the route gone or switched off) is a record not read, and the answer is `broken`. A route whose new BB thread does not exist yet leaves the loop current with no thread named, plus a problem line saying so.
 
 Some cases are never answered as `current`:
 
@@ -510,7 +510,7 @@ Some cases are never answered as `current`:
 
 Limits and access:
 
-- `--project DIR` matches only loops that list DIR among their progress repositories. A loop without one is never found that way: the answer is `none`, and the text says to use `--loop NAME`.
+- `--project DIR` matches only loops that list DIR among their progress repositories. A loop without one is never found that way. Every answer lists such loops under `unscoped` and the text names them, since one may be supervising the same project unseen; check them with `--loop NAME`.
 - Archived loops that ended a separate line of work are not rivals to a live one.
 - Titles, notes and prompts are never read.
 - It is read-only: it reads the registry and each loop's records and changes nothing. Like `status`, it is available to any local caller, including a supervised session. It prints loop names, BB thread IDs and control states, never configuration or state paths.

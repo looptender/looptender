@@ -57,6 +57,11 @@ type currentNode struct {
 	// SuccessionUnknown: this loop's continued-from.json exists and could
 	// not be read, so it may continue any loop. No chain is settled then.
 	SuccessionUnknown bool
+	// ThreadUnknown: the loop's target is a route whose BB thread is not
+	// recorded yet. NoProjects: it lists no progress repositories, so
+	// --project cannot see it.
+	ThreadUnknown bool
+	NoProjects    bool
 }
 
 // How a loop's work moved on.
@@ -107,6 +112,9 @@ type currentAnswer struct {
 	// loaded: their project is unknown, so a --project query cannot tell
 	// whether they belong to it.
 	Unavailable []string `json:"unavailable,omitempty"`
+	// Unscoped is registered loops with no progress repositories, which a
+	// --project query cannot see.
+	Unscoped []string `json:"unscoped,omitempty"`
 }
 
 // walkEnd is where one chain ends.
@@ -269,6 +277,19 @@ func resolveCurrent(nodes []currentNode, starts []string) currentAnswer {
 		}
 	}
 	ans.Current = uniq
+	for _, c := range ans.Current {
+		for i := range nodes {
+			if nodes[i].ThreadUnknown && nodes[i].Loop == c.Loop && nodes[i].ID == c.ID {
+				ans.Problems = append(ans.Problems, fmt.Sprintf("loop %s's target is route %s, whose BB thread is not recorded yet", c.Loop, c.Route))
+			}
+		}
+	}
+	for i := range nodes {
+		if nodes[i].NoProjects {
+			ans.Unscoped = append(ans.Unscoped, nodes[i].Loop)
+		}
+	}
+	sort.Strings(ans.Unscoped)
 	// A record that could not be read may redirect any chain: never answer
 	// "current" (or "pending") past it.
 	for i := range nodes {
@@ -308,20 +329,26 @@ func (n *currentNode) ref() currentLoopRef {
 
 // currentTargetThread is the BB thread the loop's recorded target runs on,
 // as status reports it: the primary, or the route it handed off to once that
-// route's thread exists. "" when the target is not a BB thread.
-func currentTargetThread(cfg *config.Config, st state.File) (string, string) {
+// route's thread exists. The third result says what is missing: "unresolved"
+// when the recorded target route cannot be found (current-route.json missing
+// or unreadable, or the route gone or switched off), "unrecorded" when the
+// route is found and its thread does not exist yet.
+func currentTargetThread(cfg *config.Config, st state.File) (string, string, string) {
 	if st.Target() == state.Primary {
-		return bbThreadOf(cfg), "primary"
+		return bbThreadOf(cfg), "primary", ""
 	}
-	if c, ok := effectiveRoutes(cfg, st).Find(st.Target()); ok && !c.Disabled {
-		if a, known := st.CandidateAgent(c); known {
-			if a.Adapter == "bb" && a.BB != nil {
-				return a.BB.Thread, st.Target()
-			}
-			return "", st.Target()
-		}
+	c, ok := effectiveRoutes(cfg, st).Find(st.Target())
+	if !ok || c.Disabled {
+		return "", st.Target(), "unresolved"
 	}
-	return bbThreadOf(cfg), "primary"
+	a, known := st.CandidateAgent(c)
+	if !known {
+		return "", st.Target(), "unrecorded"
+	}
+	if a.Adapter == "bb" && a.BB != nil {
+		return a.BB.Thread, st.Target(), ""
+	}
+	return "", st.Target(), ""
 }
 
 // canonDir compares state directories as the registry stores them.
@@ -351,7 +378,15 @@ func currentNodes(entries []registry.Entry) []currentNode {
 			nodes = append(nodes, n)
 			continue
 		}
-		n.Thread, n.Route = currentTargetThread(cfg, st)
+		var missing string
+		n.Thread, n.Route, missing = currentTargetThread(cfg, st)
+		switch missing {
+		case "unresolved":
+			n.Unreadable = fmt.Sprintf("its current target, route %s, cannot be resolved from its records (current-route.json or the route list)", n.Route)
+		case "unrecorded":
+			n.ThreadUnknown = true
+		}
+		n.NoProjects = len(cfg.Loop.Progress.Repositories) == 0
 		for _, r := range cfg.Loop.Progress.Repositories {
 			if p, err := canonicalFuturePath(r); err == nil {
 				n.Projects = append(n.Projects, p)
@@ -486,6 +521,8 @@ func registryCurrent(e env, args []string) int {
 	out.Text = currentText(out.currentAnswer)
 	if out.Project != "" && out.Outcome == currentNone {
 		out.Text += "  --project matches only loops that list this directory among their progress repositories; a loop without one is found with --loop NAME.\n"
+	} else if out.Project != "" && len(out.Unscoped) > 0 {
+		out.Text += fmt.Sprintf("  %d registered loop(s) list no progress repositories, so --project cannot see them, and one may be supervising this project too: %s. Check them with --loop NAME.\n", len(out.Unscoped), strings.Join(out.Unscoped, ", "))
 	}
 	if *asJSON {
 		if json.NewEncoder(e.stdout).Encode(out) != nil {
@@ -511,6 +548,8 @@ func refText(r currentLoopRef) string {
 		s += ")"
 	case r.Thread != "":
 		s += " (BB thread " + r.Thread + ")"
+	case r.Route != "" && r.Route != "primary":
+		s += " (route " + r.Route + ", BB thread not known)"
 	}
 	return s
 }
