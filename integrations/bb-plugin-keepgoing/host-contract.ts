@@ -26,6 +26,7 @@ export const hostContract = defineRpcContract({
       // Leave loop.progress.idle_spacing out of the new configuration.
       noIdleSpacing: z.literal(true).optional(),
       decisionsRecord: decisionsChoiceSchema.optional(),
+      repositories: z.array(text).min(1).max(32).optional(),
       // Provider and model labels from init's own offer, or none to decline.
       takeover: z.union([z.literal("none"), z.literal("detect"), z.object({ provider: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/), model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/) })]).optional() }),
     // A plan, or keepgoing's own structured refusal.

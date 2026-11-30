@@ -28,6 +28,9 @@ export interface InitOptions {
   // --succeeds-via): set with `succeeds` only after the app form's
   // cooperative marker was checked (app-form.ts). Never a person.
   succeedsVia?: typeof VIA_APP_FORM;
+  // With succeeds: the repositories the new loop tracks (init --repository),
+  // as the person edited the previewed list.
+  repositories?: string[];
 }
 /**
  * The continuation fields of one setup action, built once and passed to
@@ -36,8 +39,8 @@ export interface InitOptions {
  * the BB plugin's form, never as a person (app-form.ts). Built only after
  * the marker check.
  */
-function continuationOf(succeeds: string | undefined): Pick<InitOptions, "succeeds" | "succeedsVia"> {
-  return succeeds ? { succeeds, succeedsVia: VIA_APP_FORM } : {};
+function continuationOf(succeeds: string | undefined, repositories?: string[]): Pick<InitOptions, "succeeds" | "succeedsVia" | "repositories"> {
+  return succeeds ? { succeeds, succeedsVia: VIA_APP_FORM, ...(repositories?.length ? { repositories } : {}) } : {};
 }
 export interface SetupDependencies {
   target(threadId: string): Promise<SetupTarget>;
@@ -85,7 +88,7 @@ export const MAX_SETUPS = 32;
 export const SCAN_SHARE_MS = 60_000;
 
 export function createSetupController(d: SetupDependencies) {
-  const previews = new Map<string, { target: SetupTarget; name: string; taskHash: string; withGoal: boolean; followStandard: boolean; takeover: "on" | "off"; noIdleSpacing: boolean; choice?: TakeoverChoice; succeeds?: string; succeedsMeta?: { configPath: string; loop: string; displayName?: string }; decisionsRecord?: DecisionsChoice; bounds?: Bounds; bin: string; plan: SetupPlan; expires: number }>();
+  const previews = new Map<string, { target: SetupTarget; name: string; taskHash: string; withGoal: boolean; followStandard: boolean; takeover: "on" | "off"; noIdleSpacing: boolean; choice?: TakeoverChoice; succeeds?: string; succeedsMeta?: { configPath: string; loop: string; displayName?: string; held?: boolean; thread?: string }; repositories?: string[]; decisionsRecord?: DecisionsChoice; bounds?: Bounds; bin: string; plan: SetupPlan; expires: number }>();
   const offers = new Map<string, { provider: string; model: string }>();
   let queue: Promise<unknown> = Promise.resolve();
   const serialize = <T>(fn: () => Promise<T>): Promise<T> => {
@@ -124,6 +127,35 @@ export function createSetupController(d: SetupDependencies) {
     const onlyUnsupervised = result.code !== 0 && blocking.length === 0 && checks.some(c => c.status === "error");
     const canStart = !r.registryId && goal.goalState !== "unavailable" && (result.code === 0 || onlyUnsupervised) && checks.some(c => c.id === "agent.primary.target" && c.status === "ok") && blocking.length === 0 && ["disabled", "enabled"].includes(s.data.controlState) && s.data.daemon?.state !== "responsive";
     return { ok: true, record: r, ...goal, checks, canStart, message: r.registryId ? "Imported loop reference saved. This panel does not start imported loops; inspect check evidence and use the host CLI separately when appropriate." : canStart ? "Review the diagnostics, then start background supervision when ready." : "Setup is saved. Existing holds, a responding daemon, or diagnostic failures prevent another start here." };
+  };
+  // Continuing a loop is one reviewed action, offered only when it leaves
+  // one supervising loop: init --succeeds (its guard, judged in the dry run,
+  // allows a succession only from an earlier loop that holds itself with its
+  // own await-user, or that is otherwise not holding a hold its thread could
+  // not clear) and the earlier loop is not supervising. Create then creates
+  // the new loop and starts it. Nothing is done to the earlier loop: the new
+  // loop's first completed check archives it. If the earlier loop is found
+  // supervising again, or is no longer listed, at Create, the new loop is
+  // created but not started, and the result says why.
+  const continueAfterCreate = async (bin: string, target: SetupTarget, record: SetupRecord, succeeds: string, meta: { loop: string; displayName?: string }, warnings: string[] | undefined, registration: Publication | undefined): Promise<SetupResult> => {
+    const name = meta.displayName ?? meta.loop;
+    const extra = { ...(warnings?.length ? { warnings } : {}) };
+    let blocked: string | undefined;
+    try {
+      const now = (await d.continuationCandidates?.(bin, target, succeeds) ?? []).find(c => c.configPath === succeeds);
+      if (!now) blocked = `${name} is no longer listed on this host, so whether it still supervises cannot be told`;
+      else if (now.controlState === "enabled") blocked = `${name} is supervising${now.threadId ? ` ${now.threadId}` : ""} again`;
+    } catch { blocked = `${name} could not be read`; }
+    d.changed();
+    if (blocked) {
+      let inspected: SetupResult = { ok: true, record, canStart: false, message: "" };
+      try { inspected = await inspect(bin, record); } catch { /* shown below */ }
+      return { ...inspected, ...extra, continued: { loop: meta.loop, started: false }, message: `This loop was created and continues ${name}, but ${blocked}, so this loop was not started: two loops could supervise. ${supervisingHint(name, succeeds, record.threadId)} Then start this loop here.` + publicationMessage(registration) };
+    }
+    const started = await handle({ action: "start", threadId: record.threadId });
+    const archived = `${name} is left as it is and is archived after this loop's first completed check.`;
+    // Created either way: a start that is blocked leaves a saved setup, said as such.
+    return { ...started, ok: started.started === true || !!started.record, ...extra, continued: { loop: meta.loop, started: started.started === true }, message: started.started === true ? `${started.message} ${archived}` : `This loop was created but not started: ${started.message} Start it here once that is resolved. ${archived}` };
   };
   const handle = async (raw: z.infer<typeof setupInput>, bounds?: Bounds): Promise<SetupResult> => {
     // Direct callers get the same recoverable task error as the RPC schema.
@@ -184,19 +216,24 @@ export function createSetupController(d: SetupDependencies) {
     // A takeover is opt-in ("off" by default) so non-Claude threads never
     // silently default to another provider's model.
     const takeover = followStandard ? "off" : input.takeover ?? "off";
+    if (input.repositories && !input.succeeds) throw new SetupPolicyError("Repositories are chosen only when continuing an existing loop.");
+    const repositories = input.succeeds ? input.repositories : undefined;
+    // Continuing is never offered on a child lane: it is covered through its
+    // parent's loop.
+    if (input.succeeds && (input.action === "preview" || input.action === "create") && d.threadLinks && (await d.threadLinks(input.threadId)).parentThreadId) throw new SetupPolicyError("This thread is a child lane, covered through its parent thread's loop. Continue the loop on the parent thread instead.");
     const taskProblem = taskTextProblem(task);
     if (taskProblem) throw new SetupPolicyError(taskProblem);
     if (input.action === "preview") {
-      const continuation = continuationOf(input.succeeds);
+      const continuation = continuationOf(input.succeeds, repositories);
       if (!input.name) throw new SetupPolicyError("Enter a loop name using lowercase letters, digits, and hyphens.");
       for (const [key, p] of previews) if (p.expires < Date.now()) previews.delete(key);
       if (previews.size >= 64) throw new SetupPolicyError("Too many pending previews. Wait five minutes and retry.");
-      let succeedsMeta: { configPath: string; loop: string; displayName?: string } | undefined;
+      let succeedsMeta: { configPath: string; loop: string; displayName?: string; held?: boolean; thread?: string } | undefined;
       if (input.succeeds) {
         const candidates = await d.continuationCandidates?.(bin, target, input.succeeds) ?? [];
         const match = candidates.find(c => c.configPath === input.succeeds);
         if (!match) throw new SetupPolicyError("The selected loop to continue is not registered or configured on this host.");
-        succeedsMeta = { configPath: match.configPath, loop: match.loop, ...(match.displayName ? { displayName: match.displayName } : {}) };
+        succeedsMeta = { configPath: match.configPath, loop: match.loop, ...(match.displayName ? { displayName: match.displayName } : {}), held: match.controlState !== "enabled", ...(match.threadId ? { thread: match.threadId } : {}) };
       }
       // When takeover is off, pass "none" directly so preview skips
       // --detect-takeover; only detect when takeover is requested ("on") and
@@ -237,6 +274,8 @@ export function createSetupController(d: SetupDependencies) {
       }
       if ("failed" in previewed) return { ok: false, message: failureMessage(previewed.failed, false, input.name) };
       if ("noRoutes" in previewed) return { ok: false, message: "None of your standard route list's routes applies to this thread, so this setup cannot follow it. Clear the choice to set it up without other routes." };
+      // The succession guard's structured refusal, from init's own dry run,
+      // in its own words: why, and the step that makes continuing possible.
       if ("refused" in previewed) return { ok: false, refused: previewed.refused, message: refusalMessage(previewed.refused, "init") };
       offer ??= previewed.plan.takeoverOffer;
       const plan: SetupPlan = { ...previewed.plan, ...(offer ? { takeoverOffer: offer } : {}), ...(succeedsMeta ? { succeeds: succeedsMeta } : {}) };
@@ -244,22 +283,30 @@ export function createSetupController(d: SetupDependencies) {
       if (typeof choice !== "object" && plan.takeover) throw new SetupPolicyError("Setup reported a takeover that was not asked for. Nothing was created.");
       // Asked-for loop-wide limits must be exactly what keepgoing reports it
       // will write. Creation is then bound to this plan, so they cannot change.
+      // Still supervising: the guard allows the succession (the archive waits
+      // until it is held), but creating and starting now would leave two
+      // supervising loops. The preview says so, and offers no Create.
+      if (succeedsMeta && !succeedsMeta.held) {
+        const name = succeedsMeta.displayName ?? succeedsMeta.loop;
+        return { ok: true, plan, message: `Create is not offered yet: ${name} is still supervising${succeedsMeta.thread ? ` ${succeedsMeta.thread}` : ""}, and continuing it now would leave two supervising loops. ${supervisingHint(name, succeedsMeta.configPath, input.threadId)} Then preview again.` };
+      }
       if (bounds) { const reported = planBounds(plan.limits); if (!reported || !sameBounds(reported, bounds)) throw new SetupPolicyError("Setup did not report the loop-wide limits that were asked for. Nothing was created."); }
       if (noIdleSpacing && plan.idleSpacing?.written) throw new SetupPolicyError("Setup reported idle spacing that was turned off. Nothing was created.");
       const ticket = randomUUID();
       // Following the list must come back as exactly that, with the routes
       // to show; not following must come back with none.
       if (followStandard !== (plan.routes !== undefined)) throw new SetupPolicyError("Setup did not report the route choice that was asked for. Nothing was created.");
-      previews.set(ticket, { target, name: input.name, taskHash: digest(task), withGoal, followStandard, takeover: plan.takeover ? "on" : "off", noIdleSpacing, choice, ...(input.succeeds ? { succeeds: input.succeeds, succeedsMeta } : {}), ...(input.decisionsRecord ? { decisionsRecord: input.decisionsRecord } : {}), bounds, bin, plan, expires: Date.now() + 300_000 });
+      previews.set(ticket, { target, name: input.name, taskHash: digest(task), withGoal, followStandard, takeover: plan.takeover ? "on" : "off", noIdleSpacing, choice, ...(input.succeeds ? { succeeds: input.succeeds, succeedsMeta } : {}), ...(repositories ? { repositories } : {}), ...(input.decisionsRecord ? { decisionsRecord: input.decisionsRecord } : {}), bounds, bin, plan, expires: Date.now() + 300_000 });
       let threadMeta: ThreadSetupMeta | undefined;
       try { threadMeta = (await d.threadMeta?.(input.threadId)) ?? { provider: target.provider }; } catch { threadMeta = { provider: target.provider }; }
-      return { ok: true, ticket, plan, ...(threadMeta ? { threadMeta } : {}), ...(builtIn ? { task } : {}), message: followStandard ? "Preview only. Creating this setup leaves supervision disabled. It follows your standard route list and hands off to it on a rate limit." : plan.takeover ? `Preview only. Creating this setup leaves supervision disabled. ${plan.takeover.text}` : "Preview only. Creating this setup leaves supervision disabled; fallbacks and automatic handoffs are off." };
+      const continuing = succeedsMeta ? ` ${continuingSentence(succeedsMeta)}` : "";
+      return { ok: true, ticket, plan, ...(threadMeta ? { threadMeta } : {}), ...(builtIn ? { task } : {}), message: (succeedsMeta ? `Preview only. Nothing changes until you create it.${continuing}` : "") || (followStandard ? "Preview only. Creating this setup leaves supervision disabled. It follows your standard route list and hands off to it on a rate limit." : plan.takeover ? `Preview only. Creating this setup leaves supervision disabled. ${plan.takeover.text}` : "Preview only. Creating this setup leaves supervision disabled; fallbacks and automatic handoffs are off.") };
     }
     const preview = previews.get(input.ticket ?? "");
     previews.delete(input.ticket ?? ""); // one attempt, including failure; never replay a creation
-    if (!preview || preview.expires < Date.now() || preview.bin !== bin || preview.withGoal !== withGoal || preview.followStandard !== followStandard || preview.takeover !== takeover || preview.noIdleSpacing !== noIdleSpacing || preview.succeeds !== input.succeeds || !equal(preview.decisionsRecord, input.decisionsRecord) || !equal(preview.bounds, bounds) || preview.taskHash !== digest(task) || !equal(preview.target, target)) throw new SetupPolicyError("The preview expired or its task, goal choice, route choice, target, or binary changed. Preview again.");
+    if (!preview || preview.expires < Date.now() || preview.bin !== bin || preview.withGoal !== withGoal || preview.followStandard !== followStandard || preview.takeover !== takeover || preview.noIdleSpacing !== noIdleSpacing || preview.succeeds !== input.succeeds || !equal(preview.repositories, repositories) || !equal(preview.decisionsRecord, input.decisionsRecord) || !equal(preview.bounds, bounds) || preview.taskHash !== digest(task) || !equal(preview.target, target)) throw new SetupPolicyError("The preview expired or its task, goal choice, route choice, target, or binary changed. Preview again.");
     if (records.length >= MAX_SETUPS) throw new SetupPolicyError(`The plugin already has ${MAX_SETUPS} saved setups; manage existing loops before adding another.`);
-    const continuation = continuationOf(preview.succeeds);
+    const continuation = continuationOf(preview.succeeds, preview.repositories);
     const fresh = await d.init(bin, target, preview.name, task, true, withGoal, { bounds, followStandard, takeover: preview.choice, ...continuation, noIdleSpacing: preview.noIdleSpacing, decisionsRecord: preview.decisionsRecord });
     if ("failed" in fresh) return { ok: false, message: failureMessage(fresh.failed, false, preview.name) };
     if ("noRoutes" in fresh) throw new SetupPolicyError("The resolved setup changed. Preview again before creating it.");
@@ -279,6 +326,7 @@ export function createSetupController(d: SetupDependencies) {
     try { await d.save([...records, record]); }
     catch { return { ok: false, record, ...(created.warnings?.length ? { warnings: created.warnings } : {}), message: "A disabled setup was created, but the plugin could not save its reference. Keep the displayed config path for recovery; do not recreate or start it automatically." + publicationMessage(created.registration) }; }
     d.changed();
+    if (preview.succeeds && preview.succeedsMeta) return continueAfterCreate(bin, target, record, preview.succeeds, preview.succeedsMeta, created.warnings, created.registration);
     try { const result = await inspect(bin, record); return { ...result, ...(created.warnings?.length ? { warnings: created.warnings } : {}), message: result.message + publicationMessage(created.registration) }; }
     catch { return { ok: true, record, canStart: false, ...(created.warnings?.length ? { warnings: created.warnings } : {}), message: "Setup was saved, but target diagnostics are unavailable. Retry diagnostics before starting." + publicationMessage(created.registration) }; }
   };
@@ -388,6 +436,18 @@ export function createSetupController(d: SetupDependencies) {
 }
 
 class SetupPolicyError extends Error {}
+
+/** What creating a continuing setup will do, said in the preview, before Create. */
+function continuingSentence(meta: { loop: string; displayName?: string; held?: boolean }): string {
+  const name = meta.displayName ?? meta.loop;
+  return `Create continues ${name}, which holds itself and is left as it is, and starts this loop, so one loop supervises. ${name} is archived after this loop's first completed check.`;
+}
+
+/** The one thing that makes Create available while the earlier loop still supervises. */
+function supervisingHint(name: string, config: string, thread: string): string {
+  // The commands exactly as docs/coordinating-lanes.md gives them for the outgoing coordinator.
+  return `To continue here, ${name}'s coordinator holds itself from its own thread: looptender successor -c ${JSON.stringify(config)} --thread ${thread}, then looptender await-user -c ${JSON.stringify(config)} --note "handed to the new thread".`;
+}
 
 /**
  * For an error nothing above anticipated. Only the error's name is used, never

@@ -95,6 +95,7 @@ const cliPlan = z.object({
   // terminal and is not read.
   idleSpacing: planSchema.shape.idleSpacing,
   decisionsRecord: planSchema.shape.decisionsRecord,
+  repositories: planSchema.shape.repositories,
 });
 // A setup with a takeover: one new-thread fallback, handoff on a rate limit.
 const takeoverPlan = cliPlan.extend({
@@ -150,8 +151,8 @@ export async function standardRoutesOnHost(input: { bin: string; target: SetupTa
     return { available: false };
   }
 }
-export async function setupOnHost(input: { bin: string; target: SetupTarget; name: string; task: string; dryRun: boolean; withGoal?: boolean; bounds?: Bounds; followStandard?: true; takeover?: TakeoverChoice; succeeds?: string; noIdleSpacing?: true; decisionsRecord?: DecisionsChoice; succeedsVia?: "bb-plugin-form" }, signal?: AbortSignal, run: Execute = execute): Promise<{ plan: z.infer<typeof planSchema>; registration?: Publication; warnings?: string[] } | { refused: Refusal } | { noRoutes: true } | { failed: SetupFailure }> {
-  const { bin, target, name, task, dryRun, withGoal = false, bounds, followStandard, takeover, succeeds, noIdleSpacing, decisionsRecord, succeedsVia } = input;
+export async function setupOnHost(input: { bin: string; target: SetupTarget; name: string; task: string; dryRun: boolean; withGoal?: boolean; bounds?: Bounds; followStandard?: true; takeover?: TakeoverChoice; succeeds?: string; noIdleSpacing?: true; decisionsRecord?: DecisionsChoice; succeedsVia?: "bb-plugin-form"; repositories?: string[] }, signal?: AbortSignal, run: Execute = execute): Promise<{ plan: z.infer<typeof planSchema>; registration?: Publication; warnings?: string[] } | { refused: Refusal } | { noRoutes: true } | { failed: SetupFailure }> {
+  const { bin, target, name, task, dryRun, withGoal = false, bounds, followStandard, takeover, succeeds, noIdleSpacing, decisionsRecord, succeedsVia, repositories } = input;
   const taskProblem = taskTextProblem(task);
   if (taskProblem) throw new Error(taskProblem);
   const project = await realpath(target.project);
@@ -160,6 +161,7 @@ export async function setupOnHost(input: { bin: string; target: SetupTarget; nam
   // A succession declared here is recorded as asked through the BB plugin,
   // never as a person's: the plugin cannot tell who called it (app-form.ts).
   if (succeeds) args.push("--succeeds", succeeds, "--succeeds-via", succeedsVia ?? "bb-plugin");
+  for (const r of repositories ?? []) args.push("--repository", r);
   // Only the person's choice: decline the carried-over record, name a file
   // at the path they typed, or have setup create it there empty.
   if (decisionsRecord === "decline") args.push("--no-decisions-record");
@@ -221,6 +223,9 @@ export async function setupOnHost(input: { bin: string; target: SetupTarget; nam
   const p = parsed.data;
   if (!isAbsolute(p.configPath) || !["looptender.yaml", "keepgoing.yaml"].includes(basename(p.configPath)) || p.stateDir !== join(dirname(p.configPath), "state")) throw new Error("Setup paths could not be verified.");
   if (p.outcome !== (dryRun ? "preview" : "created") || p.loop !== name || p.project !== project || p.primary.agent.bbThread !== target.threadId || p.primary.agent.provider !== target.provider) throw new Error("Setup returned a different target. No supervisor was started.");
+  // Chosen repositories must come back exactly as asked; an older looptender
+  // that does not report them cannot have honoured the choice.
+  if (repositories?.length && (!p.repositories || p.repositories.map(r => r.path).join("\0") !== repositories.join("\0"))) throw new Error("Setup did not report the repositories that were asked for. Nothing was created.");
   if (bounds && (p.limits.maxSends !== bounds.maxSends || durationMs(p.limits.noProgressTimeout ?? "") !== durationMs(bounds.noProgressTimeout))) throw new Error("Setup did not report the requested loop-wide limits. No supervisor was started.");
   if (withGoal) {
     const goal = z.object({ promptContext: z.literal(true), titleSource: z.literal("loop_name"), specificationSource: z.literal("task_snapshot"), record: goalSummarySchema.optional() }).safeParse(p.goal);

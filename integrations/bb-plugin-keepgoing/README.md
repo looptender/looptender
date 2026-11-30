@@ -90,6 +90,26 @@ When a loop is found, the banner says **looptender: continue <loop> here** inste
 
 An offer is re-checked every 30 seconds. A failed check returns the banner to **Add to Looptender**. The thread's own loop always wins; with one, no predecessor is asked for. A child lane is never offered this and never scanned. Banners on one host share a loop scan made in the last minute (the form's own check is always fresh). A looptender build without `successorThread` declares nothing, and only forks are matched.
 
+**Continuing a loop is one reviewed click (unreleased).** In **Continue existing** (also reached with **Continue <loop> here**), the preview lists the Git repositories the new loop will track. They are pre-filled from the loop being continued (`init --succeeds` carries its `progress.repositories`), and the list is editable, one path per line. Any repository outside this thread's checkout gets a line saying so; it is still tracked unless removed. An edited list is used only after **Preview again**, and **Create setup** stays disabled until then.
+
+**Create setup** is offered for a continuation only when it leaves one supervising loop:
+
+- **The succession guard allows it.** It is judged by `init --succeeds` in the preview's dry run: the earlier loop holds itself with an await-user its own thread set, with nothing under it. It is the handoff convention's last step.
+- **The earlier loop is not supervising.**
+
+Create then creates the new loop and starts it through the same diagnostics-gated start as **Start background supervision**. The plugin registers it as for any setup. Nothing is done to the earlier loop: the new loop's first completed check archives it.
+
+In every other state the preview offers no Create and says in plain words why, and the one thing that makes the click available:
+
+- **Still supervising:** its coordinator holds itself from its own thread, with `looptender successor -c <its config> --thread <this thread>` and then `looptender await-user -c <its config> --note "handed to the new thread"`.
+- **A hold its thread could not clear** (paused, stopped, completed, a wait, a person's or another thread's await-user, an origin that cannot be confirmed): a person resumes it, and its coordinator then holds itself.
+- **A refused or restricted turn, an error or a limit:** it is resolved on the earlier loop.
+- **In any case**, a person may continue it from an ordinary terminal outside BB with `init --succeeds` and `--accept-predecessor-hold`; the plugin never offers that.
+
+The guard's refusal comes from its structured report, in its own words, never from the plugin's own reading. Create runs only as the marked `setup` create from the app's form (see the app form's marker above); the start it adds runs inside that same call, and the succession is recorded as asked through the plugin's form. At Create the earlier loop is checked again: if it is supervising again, or no longer listed, the new loop is created but not started, and the result says what to do.
+
+This works across BB projects and providers on the same host: the new loop is set up on the new thread in its own project, so no transfer between environments is involved. Continuing a loop on another host is not covered: the plugin lists and continues only loops registered on the new thread's own host. Continuing is not offered on a child lane. Limits, check spacing, the goal and the task are the new setup's own, not carried from the earlier loop.
+
 **The Looptender thread section (unreleased; on by default).** When a person puts a thread under supervision here, the plugin moves that thread into BB's "Looptender" thread section, creating the section if it is missing. This covers **Create setup** in Add to Looptender, Continue existing, **Continue <loop> here**, and the New thread screen. It uses the plugin SDK's `threadSections` and `threads.update`. The owner chose this as the standard structure, so it is on by default; turn off "Put supervised threads in the Looptender section" in the plugin's settings to leave every thread where it is.
 
 Only the thread just put under supervision moves, and only once its setup is saved. A preview moves nothing. A child lane is not moved, because lanes follow their parent in the sidebar. A thread a person has already placed in a section stays there, and so does an archived thread. Attaching a registered loop or moving supervision here does not place the thread. Nothing is moved, archived, renamed or messaged when a loop is later superseded, paused, completed or removed: looptender never modifies the conversation it leaves, and archiving a retired coordinator stays a person's action (see [coordinating lanes](../../docs/coordinating-lanes.md)). Placement runs after setup returns, so it never fails or delays setup. A failure is written once per plugin session to the plugin's log.

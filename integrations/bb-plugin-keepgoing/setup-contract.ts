@@ -62,8 +62,15 @@ export const planSchema = z.object({
   withGoal: z.literal(true).optional(),
   loop: text, project: text, configPath: text, stateDir: text,
   threadId: text, provider: text,
-  // Set when this setup continues an existing loop (--succeeds).
-  succeeds: z.object({ configPath: text, loop: text, displayName: z.string().max(120).optional() }).optional(),
+  // Set when this setup continues an existing loop (--succeeds). `thread` is
+  // the BB thread the earlier loop is bound to; `held` is whether it is not
+  // supervising now: Create is offered only then. Create never pauses or
+  // otherwise changes the earlier loop.
+  succeeds: z.object({ configPath: text, loop: text, displayName: z.string().max(120).optional(), held: z.boolean().optional(), thread: z.string().max(200).optional() }).optional(),
+  // The Git repositories the loop will track (init --json repositories):
+  // inProject says whether each lies inside the thread's checkout; from is
+  // flag, predecessor or project. Absent from a looptender without it.
+  repositories: z.array(z.object({ path: text, inProject: z.boolean(), from: z.enum(["flag", "predecessor", "project"]) })).max(32).optional(),
   // Advertised by a CLI whose `start` accepts --json and reports a refusal in it.
   startJson: z.literal(true).optional(),
   limits: z.object({ wakeEvery: text, stallAfter: text, interval: text, backoff: text, maxNudges: z.number().int().positive(), maxReprompts: z.number().int().positive(), maxSends: z.number().int().positive().optional(), noProgressTimeout: text.optional() }),
@@ -120,6 +127,9 @@ export const setupInput = z.object({
   task: taskTextSchema.optional(), ticket: text.optional(),
   // Configuration path of an existing loop this setup continues (--succeeds).
   succeeds: text.optional(),
+  // With succeeds: the repositories the new loop tracks (init --repository),
+  // as the person edited the previewed list. Absent: init's own choice.
+  repositories: z.array(text).min(1).max(32).optional(),
   // On inspect: also answer which loop this thread takes over, fresh. Asked
   // only by a form opened to continue a particular loop.
   predecessor: z.literal(true).optional(),
@@ -290,6 +300,9 @@ export const setupResult = z.object({
   predecessor: predecessorSchema.optional(),
   // Present when inspect was asked for the predecessor: whether the check ran.
   predecessorChecked: z.boolean().optional(),
+  // Set by a create that continued a loop: whether this loop was started
+  // (the earlier loop is never changed by it).
+  continued: z.object({ loop: text, started: z.boolean() }).optional(),
   // Any non-fatal warnings printed by `init` (for example if --succeeds
   // could not be recorded on the predecessor).
   warnings: z.array(z.string().max(400)).max(16).optional(),
