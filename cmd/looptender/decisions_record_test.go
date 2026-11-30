@@ -13,7 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -207,6 +209,20 @@ func TestDecisionsRecordLocationIsCheckedAtEveryObservation(t *testing.T) {
 	_, out, _ := f.run("status", "--json")
 	if !strings.Contains(out, `"state": "unsupported"`) || strings.Contains(out, record) {
 		t.Fatalf("json: %s", out)
+	}
+	// The wake uses the same observation: no path, only that a record is
+	// configured and cannot be used.
+	cfg, err := config.Load(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := control.WriteGoal(cfg.Loop.StateDir, cfg.Loop.Name, "", control.GoalSpec{Title: "fictional", ObjectiveRefs: []string{"o.md"}, AcceptanceRefs: []string{"a.md"}}, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Loop.PromptGoal = true
+	wake, err := prompt.Wake(cfg.Loop)
+	if err != nil || strings.Contains(wake, record) || !strings.Contains(wake, "a decisions record is configured but cannot be used (unsupported)") {
+		t.Fatalf("wake: %v %s", err, wake)
 	}
 }
 

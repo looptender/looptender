@@ -171,7 +171,8 @@ func TestGoalContextCarriesDecisionsRecordPointer(t *testing.T) {
 	if _, err := control.WriteGoal(loop.StateDir, loop.Name, "", spec, "", 0); err != nil {
 		t.Fatal(err)
 	}
-	record := filepath.Join(t.TempDir(), "decisions.md")
+	folder, _ := filepath.EvalSymlinks(t.TempDir())
+	record := filepath.Join(folder, "decisions.md")
 	r := control.DecisionsRecord{Path: record, By: "person", NamedAt: time.Now().UTC(), Baseline: control.DecisionsRecordStamp{ModTime: time.Now().UTC()}}
 	if err := control.SaveDecisionsRecord(loop.StateDir, r); err != nil {
 		t.Fatal(err)
@@ -184,8 +185,30 @@ func TestGoalContextCarriesDecisionsRecordPointer(t *testing.T) {
 	if err != nil || !strings.Contains(text, `"decisionsRecord": "`+record+`"`) {
 		t.Fatalf("with prompt_goal: %v %s", err, text)
 	}
+	// A missing record is still pointed at: the agent may create it.
+	if text, _ := Wake(loop); !strings.Contains(text, `"decisionsRecord": "`+record+`"`) {
+		t.Fatalf("missing: %s", text)
+	}
+	// An unsupported record is not: the wake says only that one is
+	// configured and cannot be used.
+	os.Mkdir(filepath.Join(folder, ".git"), 0o700)
+	os.WriteFile(record, nil, 0o600)
+	text, err = Wake(loop)
+	if err != nil || strings.Contains(text, record) || !strings.Contains(text, `"decisionsRecordUnusable": "a decisions record is configured but cannot be used (unsupported)"`) {
+		t.Fatalf("unsupported: %v %s", err, text)
+	}
+	// The command's observer decides, when it sets one.
+	previous := DecisionsRecordObserver
+	DecisionsRecordObserver = func(config.Loop, string) control.DecisionsRecordObservation {
+		return control.DecisionsRecordObservation{State: control.DecisionsRecordUnsupported, Reason: "probe-reason"}
+	}
+	os.RemoveAll(filepath.Join(folder, ".git"))
+	if text, _ := Wake(loop); strings.Contains(text, record) || strings.Contains(text, "probe-reason") || !strings.Contains(text, "(unsupported)") {
+		t.Fatalf("observer: %s", text)
+	}
+	DecisionsRecordObserver = previous
 	os.WriteFile(filepath.Join(loop.StateDir, control.DecisionsRecordFileName), []byte("{"), 0o600)
-	if text, err := Wake(loop); err != nil || strings.Contains(text, "decisionsRecord") {
+	if text, err := Wake(loop); err != nil || strings.Contains(text, record) || !strings.Contains(text, "cannot be used (unavailable)") {
 		t.Fatalf("unreadable reference: %v %s", err, text)
 	}
 }

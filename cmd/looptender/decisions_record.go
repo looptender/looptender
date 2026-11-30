@@ -13,6 +13,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/userdir"
 )
@@ -295,7 +296,13 @@ func decisionsShow(e env, cfg *config.Config, private, asJSON bool) int {
 // and looptender's own per-user directories. The registry gives names and
 // paths only.
 func decisionsForbiddenRoots(cfg *config.Config, extra ...string) []string {
-	roots := append([]string{cfg.Loop.StateDir, filepath.Dir(cfg.Path())}, extra...)
+	return decisionsForbiddenRootsFor(cfg.Loop.StateDir, filepath.Dir(cfg.Path()), extra...)
+}
+
+// decisionsForbiddenRootsFor is decisionsForbiddenRoots from a state
+// directory and a configuration folder ("" when not known).
+func decisionsForbiddenRootsFor(stateDir, configDir string, extra ...string) []string {
+	roots := append([]string{stateDir, configDir}, extra...)
 	if d, err := userdir.Config(); err == nil {
 		roots = append(roots, d)
 	}
@@ -311,4 +318,13 @@ func decisionsForbiddenRoots(cfg *config.Config, extra ...string) []string {
 		}
 	}
 	return roots
+}
+
+// The wake uses the same observation as status, with the roots this loop's
+// state directory and the registry give (a wake has no configuration path;
+// a registered loop's configuration folder comes from the registry).
+func init() {
+	prompt.DecisionsRecordObserver = func(loop config.Loop, path string) control.DecisionsRecordObservation {
+		return observeDecisionsRecord(path, decisionsForbiddenRootsFor(loop.StateDir, ""))
+	}
 }

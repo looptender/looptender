@@ -211,6 +211,21 @@ func WithGoal(loop config.Loop, text string) (string, error) {
 	return m.Text, err
 }
 
+// DecisionsRecordObserver observes a loop's decisions record for a wake. By
+// default it applies the refusals that need neither the loop's
+// configuration path nor the registry; the command replaces it with the
+// observation status uses, so a wake never points at a record status shows
+// as unsupported.
+var DecisionsRecordObserver = func(loop config.Loop, path string) control.DecisionsRecordObservation {
+	return control.ObserveDecisionsRecord(path)
+}
+
+// decisionsRecordUnusable is the fixed text for a record the wake does not
+// point at: that one is configured, and the class of reason, nothing else.
+func decisionsRecordUnusable(state string) string {
+	return "a decisions record is configured but cannot be used (" + state + ")"
+}
+
 // ComposeGoal never reloads the goal after rendering to obtain provenance.
 func ComposeGoal(loop config.Loop, text string) (Message, error) {
 	if !loop.PromptGoal {
@@ -226,12 +241,24 @@ func ComposeGoal(loop config.Loop, text string) (Message, error) {
 		Revision uint64           `json:"revision"`
 		Spec     control.GoalSpec `json:"spec"`
 		// DecisionsRecord is the path of the loop's decisions record, when
-		// it names one: a pointer like the goal's references, never read.
-		// An unreadable reference is left out; it never stops a wake.
-		DecisionsRecord string `json:"decisionsRecord,omitempty"`
+		// it names one that is present or missing: a pointer like the goal's
+		// references, never read. A record that is unsupported or
+		// unavailable is not pointed at; DecisionsRecordUnusable says only
+		// that one is configured and which class of reason stops its use.
+		// Neither ever stops a wake.
+		DecisionsRecord         string `json:"decisionsRecord,omitempty"`
+		DecisionsRecordUnusable string `json:"decisionsRecordUnusable,omitempty"`
 	}{ID: g.ID, Revision: current.Revision, Spec: current.Spec}
-	if r, err := control.LoadDecisionsRecord(loop.StateDir); err == nil && r != nil {
-		context.DecisionsRecord = r.Path
+	switch r, err := control.LoadDecisionsRecord(loop.StateDir); {
+	case err != nil:
+		context.DecisionsRecordUnusable = decisionsRecordUnusable(control.DecisionsRecordUnavailable)
+	case r != nil:
+		switch o := DecisionsRecordObserver(loop, r.Path); o.State {
+		case control.DecisionsRecordPresent, control.DecisionsRecordMissing:
+			context.DecisionsRecord = r.Path
+		default:
+			context.DecisionsRecordUnusable = decisionsRecordUnusable(o.State)
+		}
 	}
 	b, err := json.MarshalIndent(context, "", "  ")
 	if err != nil {

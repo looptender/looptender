@@ -61,7 +61,9 @@ That is all looptender keeps.
 
   Neither form carries the path. The panel reads the same status, so it gets no path either.
 - **Wakes.** With [`loop.prompt_goal: true`](goals.md), the goal context each full wake carries gains `"decisionsRecord": "<path>"`. It is a pointer, like the goal's references, which looptender never reads.
-  - An unreadable reference is left out and never stops a wake.
+  - The pointer is sent only while the record is present or missing; a missing one the agent may create. Each wake observes it the same way `status` does, with every location refusal.
+  - When the record is unsupported, or the reference cannot be read, the wake carries no path. It carries only `"decisionsRecordUnusable": "a decisions record is configured but cannot be used (unsupported)"`, or `(unavailable)`, and never the reason's details.
+  - Neither ever stops a wake.
   - The one-line goal form of `prompt_goal_on_change` does not repeat the pointer.
 - **What it reads.** Each observation:
   - resolves the folder path, which reads symbolic-link targets, never the record;
@@ -78,6 +80,7 @@ That is all looptender keeps.
 
 - It fails on any reference to an imported package's member that is not on its list, under any import alias and whether called or used as a function value. That covers an open, a read, a copy, readlink, a subprocess or a helper in another package.
 - It fails on a call of a same-package helper that is not on its list.
+- It fails on a use of any member of package `control` that is neither declared in `internal/control/decisions_record.go` (which the check also reads) nor on a short explicit list: `CheckOwner`, `Load`, `LoadGoal`, `GoalSpec` and `SupervisedLoopVar`.
 - It fails when `LoadDecisionsRecord` is called from any other file.
 - The only allowed read is of the reference `decisions-record.json`.
 - It does not look at method calls on values (a file handle can come only from an open, which it covers), reflection, cgo, or what the agent does with the path.

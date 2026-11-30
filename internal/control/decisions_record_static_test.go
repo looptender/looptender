@@ -58,7 +58,7 @@ func init() {
 		"time.Time", "time.Now", "unicode.IsGraphic", "unicode/utf8.ValidString",
 		"github.com/looptender/looptender/internal/config.Config", "github.com/looptender/looptender/internal/config.Load", "github.com/looptender/looptender/internal/config.Loop",
 		"github.com/looptender/looptender/internal/lock.AcquireNamed", "github.com/looptender/looptender/internal/lock.Control", "github.com/looptender/looptender/internal/lock.ErrHeld",
-		"github.com/looptender/looptender/internal/registry.Load",
+		"github.com/looptender/looptender/internal/registry.Load", "github.com/looptender/looptender/internal/prompt.DecisionsRecordObserver",
 		"github.com/looptender/looptender/internal/userdir.Config", "github.com/looptender/looptender/internal/userdir.State",
 	} {
 		decisionsAllowedRefs[r] = true
@@ -77,16 +77,50 @@ var decisionsScopedRefs = map[string]map[string]bool{
 var decisionsSamePackage = map[string][]string{
 	"decisions_record.go": {"writeAtomic", "decisionsLstat", "decisionsResolve"},
 	"cmd":                 {"bbThreadOf", "configDefault", "configFlagHelp", "registryDirectory", "supervisedBy", "when"},
-	"prompt.go":           {"ComposeGoal"},
+	"prompt.go":           {"ComposeGoal", "DecisionsRecordObserver", "decisionsRecordUnusable"},
 }
 
-// decisionsControlRefs are members of package control, referred to without
-// an import inside it and with one from elsewhere.
-func controlMember(name string) bool {
-	return strings.Contains(name, "Decisions") || strings.Contains(name, "Goal") || name == "CheckOwner" || name == "Load" || name == "SupervisedLoopVar" || name == "File" || name == "FileName"
+// decisionsControlOthers are the members of package control, defined
+// outside decisions_record.go, that the checked files may use. Members
+// defined in decisions_record.go are checked there and allowed by name from
+// its own declarations; any other control function must be listed here on
+// purpose.
+var decisionsControlOthers = map[string]bool{
+	"CheckOwner": true, "Load": true, "LoadGoal": true, "GoalSpec": true, "SupervisedLoopVar": true,
+}
+
+// decisionsControlOwn are the top-level names decisions_record.go declares.
+func decisionsControlOwn(t *testing.T) map[string]bool {
+	t.Helper()
+	f, err := parser.ParseFile(token.NewFileSet(), "decisions_record.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := map[string]bool{}
+	for _, d := range f.Decls {
+		switch x := d.(type) {
+		case *ast.FuncDecl:
+			if x.Recv == nil {
+				own[x.Name.Name] = true
+			}
+		case *ast.GenDecl:
+			for _, sp := range x.Specs {
+				switch v := sp.(type) {
+				case *ast.TypeSpec:
+					own[v.Name.Name] = true
+				case *ast.ValueSpec:
+					for _, n := range v.Names {
+						own[n.Name] = true
+					}
+				}
+			}
+		}
+	}
+	return own
 }
 
 func TestDecisionsRecordNeverOpensStatic(t *testing.T) {
+	own := decisionsControlOwn(t)
 	builtin := map[string]bool{"len": true, "append": true, "make": true, "new": true, "string": true, "int64": true, "panic": true}
 	for _, src := range decisionsRecordFiles() {
 		fset := token.NewFileSet()
@@ -137,7 +171,10 @@ func TestDecisionsRecordNeverOpensStatic(t *testing.T) {
 						return true
 					}
 					ref := p + "." + x.Sel.Name
-					if strings.HasSuffix(p, "/internal/control") && controlMember(x.Sel.Name) {
+					if strings.HasSuffix(p, "/internal/control") {
+						if !own[x.Sel.Name] && !decisionsControlOthers[x.Sel.Name] {
+							t.Errorf("%s: %s refers to control.%s, which is neither in decisions_record.go nor listed", src.path, scopeName(scope), x.Sel.Name)
+						}
 						return true
 					}
 					if !decisionsAllowedRefs[ref] && !decisionsScopedRefs[scope][ref] {
