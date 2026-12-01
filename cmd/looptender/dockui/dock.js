@@ -4152,36 +4152,34 @@
     return ids;
   }
   // The move controls of one card: a drag handle that also moves with the
-  // arrow keys, and Move up / Move down buttons for keyboard and touch.
+  // Move up / Move down buttons, for keyboard, screen readers and touch.
+  // The move buttons a card at place `to` of n will have enabled: focus goes
+  // to the one asked for, or to the other when the move disables it.
+  function accountOrderFocusKey(id, to, n, want) {
+    if (want === "up" && to === 0) want = "down";
+    if (want === "down" && to === n - 1) want = "up";
+    return "acct-move-" + want + "-" + id;
+  }
   function accountOrderControls(cards, c, at, li) {
     var wrap = el("div", "acct-order");
-    var handleKey = "acct-drag-" + c.id;
-    function moveCard(to, key, word) {
+    function moveCard(to, word) {
       var ids = accountOrderMove(cards, c.id, to);
-      // A button that the move disables (up at the top, down at the bottom)
-      // cannot keep focus: the card's handle keeps it instead.
-      if (ids && ((to === 0 && key.indexOf("acct-move-up-") === 0) || (to === cards.length - 1 && key.indexOf("acct-move-down-") === 0))) key = handleKey;
-      if (ids) accountOrderSave(ids, key, c.label + " moved " + word + ", to place " + (to + 1) + " of " + cards.length + ".");
+      if (ids) accountOrderSave(ids, accountOrderFocusKey(c.id, to, cards.length, word), c.label + " moved " + word + ", to place " + (to + 1) + " of " + cards.length + ".");
     }
-    // The handle itself is the drag source: a span, since some browsers start
-    // no drag from a button, and the card stays undraggable, so text in it
-    // stays selectable and a press without a drag changes nothing.
+    // The handle is a pointer-only drag grip, so it is hidden from assistive
+    // technology and takes no focus: the buttons below do the same moves. It
+    // is a span, since some browsers start no drag from a button, and it is
+    // the drag source itself, so the card stays undraggable, text in it stays
+    // selectable and a press without a drag changes nothing.
     var handle = el("span", "acct-drag", "\u2195");
-    handle.setAttribute("role", "button");
-    handle.tabIndex = 0;
-    handle.dataset.focus = handleKey;
-    handle.setAttribute("aria-label", "Reorder " + c.label + ": drag, or use the up and down arrow keys");
+    handle.setAttribute("aria-hidden", "true");
+    handle.dataset.dragFor = c.id;
     handle.title = "Drag to reorder";
     handle.draggable = !accountOrder.busy;
-    if (accountOrder.busy) handle.setAttribute("aria-disabled", "true");
-    handle.addEventListener("keydown", function (event) {
-      if (event.key === "ArrowUp") { event.preventDefault(); moveCard(at - 1, handleKey, "up"); }
-      else if (event.key === "ArrowDown") { event.preventDefault(); moveCard(at + 1, handleKey, "down"); }
-    });
     wrap.appendChild(handle);
-    var up = button("\u2191", "acct-move-up-" + c.id, "acct-move", function () { moveCard(at - 1, "acct-move-up-" + c.id, "up"); }, accountOrder.busy || at === 0);
+    var up = button("\u2191", "acct-move-up-" + c.id, "acct-move", function () { moveCard(at - 1, "up"); }, accountOrder.busy || at === 0);
     up.setAttribute("aria-label", "Move " + c.label + " up"); up.title = "Move up";
-    var down = button("\u2193", "acct-move-down-" + c.id, "acct-move", function () { moveCard(at + 1, "acct-move-down-" + c.id, "down"); }, accountOrder.busy || at === cards.length - 1);
+    var down = button("\u2193", "acct-move-down-" + c.id, "acct-move", function () { moveCard(at + 1, "down"); }, accountOrder.busy || at === cards.length - 1);
     down.setAttribute("aria-label", "Move " + c.label + " down"); down.title = "Move down";
     wrap.appendChild(up); wrap.appendChild(down);
     handle.addEventListener("dragstart", function (event) {
@@ -4217,7 +4215,7 @@
       ids.splice(target, 0, from);
       var moved = cards.filter(function (x) { return x.id === from; })[0];
       accountOrder.dragging = "";
-      accountOrderSave(ids, "acct-drag-" + from, (moved ? moved.label : "Account") + " moved to place " + (target + 1) + " of " + cards.length + ".");
+      accountOrderSave(ids, accountOrderFocusKey(from, target, cards.length, "up"), (moved ? moved.label : "Account") + " moved to place " + (target + 1) + " of " + cards.length + ".");
     });
     return wrap;
   }
@@ -4440,7 +4438,7 @@
     var ordering = accountOrderSupported() && visibleAccts.length === cards.length && cards.length > 1;
     if (ordering) {
       ul.classList.add("is-orderable");
-      pane.appendChild(el("p", "sub acct-order-note", "Drag a card by its handle (\u2195), or use the \u2191 and \u2193 buttons, to choose the order shown here. Display order only: route order and loops are not changed."));
+      pane.appendChild(el("p", "sub acct-order-note", "Drag a card by its handle (\u2195), or use its \u2191 and \u2193 buttons, to choose the order shown here. Display order only: route order and loops are not changed."));
     }
     visibleAccts.forEach(function (c, at) {
       var bucketKind = classifyAccountCard(c);

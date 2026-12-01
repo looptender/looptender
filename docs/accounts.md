@@ -202,8 +202,9 @@ read it. An unreadable order file is ignored for display (entries show in
 catalog order) and replaced by the next `--set` or `--move`.
 
 In a panel started with `--allow-changes`, Accounts shows a handle and ↑ ↓
-buttons on each card. Drag a card by its handle, press the up or down arrow
-key on the handle, or use the buttons; the page saves the whole order at once
+buttons on each card. Drag a card by its handle with a pointer, or use the
+buttons from the keyboard, a screen reader or touch (the handle is a drag grip
+only and is hidden from assistive technology); the page saves the whole order at once
 and says that route order and loops are not changed. Moving is offered on the
 unfiltered list only.
 

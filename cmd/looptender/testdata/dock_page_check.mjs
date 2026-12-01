@@ -727,14 +727,18 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   await settle();
   if (posts.length !== 1 || posts[0][0] !== "api/v1/account-order" || posts[0][1].action !== "account_order" || posts[0][1].ids.join() !== "b0000000000000000000000000000002,b0000000000000000000000000000001,b0000000000000000000000000000003,b0000000000000000000000000000004") errs.push("Move down posted " + JSON.stringify(posts));
   if (labels().join() !== "Fictional Second,Fictional First,Fictional Third,Fictional Fourth") errs.push("cards after Move down: " + labels().join());
-  const handle = w.document.querySelector('[data-focus="acct-drag-b0000000000000000000000000000003"]');
-  handle.dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
-  await settle();
-  if (labels().join() !== "Fictional Second,Fictional Third,Fictional First,Fictional Fourth") errs.push("cards after ArrowUp on the handle: " + labels().join());
-  if (w.document.activeElement?.dataset?.focus !== "acct-drag-b0000000000000000000000000000003") errs.push("focus did not stay on the moved card's handle");
-  // Up to the first place disables that button: focus moves to the handle.
-  w.document.querySelector('[data-focus="acct-move-up-b0000000000000000000000000000003"]').click(); await settle();
-  if (labels()[0] !== "Fictional Third" || w.document.activeElement?.dataset?.focus !== "acct-drag-b0000000000000000000000000000003") errs.push("moving to the first place lost keyboard focus: " + (w.document.activeElement?.dataset?.focus || w.document.activeElement?.tagName));
+  // The drag grip is pointer-only: hidden from assistive technology, not focusable.
+  const grip = w.document.querySelector('[data-drag-for="b0000000000000000000000000000003"]');
+  if (!grip || grip.getAttribute("aria-hidden") !== "true" || grip.tabIndex >= 0 || grip.getAttribute("role")) errs.push("drag grip is exposed as a control");
+  // A keyboard press focuses the button first; jsdom's click() alone does not.
+  const press = async (key) => { const b = w.document.querySelector(`[data-focus="${key}"]`); b.focus(); b.click(); await settle(); };
+  const focused = () => w.document.activeElement?.dataset?.focus || w.document.activeElement?.tagName;
+  await press("acct-move-up-b0000000000000000000000000000003");
+  if (labels().join() !== "Fictional Second,Fictional Third,Fictional First,Fictional Fourth") errs.push("cards after Move up: " + labels().join());
+  if (focused() !== "acct-move-up-b0000000000000000000000000000003") errs.push("focus did not stay on the Move up button: " + focused());
+  // Up to the first place disables that button: focus moves to the card's Move down.
+  await press("acct-move-up-b0000000000000000000000000000003");
+  if (labels()[0] !== "Fictional Third" || focused() !== "acct-move-down-b0000000000000000000000000000003") errs.push("moving to the first place lost keyboard focus: " + focused());
   // A provider filter shows a non-empty part of the list: no moves.
   w.document.querySelector('[data-focus="acct-filter-prov:codex"]')?.click(); await settle();
   const shown = w.document.querySelectorAll("#pane .account-card").length;
