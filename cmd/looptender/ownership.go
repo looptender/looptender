@@ -46,14 +46,18 @@ var errOwnershipMoved = errors.New("loop ownership changed; this daemon has hand
 // was started from no BB thread or from the claiming one. A daemon started
 // without a thread identity may start on an owned loop, so it is not a
 // competing owner of the claim made after it started either. An explicit
-// claim that replaces an owner (enable --take-over, a transfer) still ends
-// every daemon bound to the earlier owner.
-func leaseFollows(lease ownerLease, identity string, owner *control.Ownership) bool {
+// claim that replaces an owner (enable --take-over, a later claim) still ends
+// every daemon bound to the earlier owner, and so does a BB transfer, even of
+// an unowned loop: its first claim has the same shape as an enable's, and
+// the transfer is told apart by the BB target it binds (enable never sets
+// one, and nothing clears ownership once it is recorded).
+func leaseFollows(lease ownerLease, identity string, f control.File) bool {
+	owner := f.Ownership
 	if owner.Follows(lease.thread, lease.generation) {
 		return true
 	}
 	return lease.thread == "" && lease.generation == 0 && owner != nil && owner.Generation == 1 && owner.Previous == nil &&
-		owner.Followed == nil && (identity == "" || identity == owner.ThreadID)
+		owner.Followed == nil && f.BBTarget == "" && (identity == "" || identity == owner.ThreadID)
 }
 
 func checkOwnership(stateDir string, lease *ownerLease) error {
@@ -70,7 +74,7 @@ func checkOwnership(stateDir string, lease *ownerLease) error {
 		}
 		current := leaseOf(f)
 		if current.thread != lease.thread || current.generation != lease.generation {
-			if !leaseFollows(*lease, lease.identity, f.Ownership) {
+			if !leaseFollows(*lease, lease.identity, f) {
 				return errOwnershipMoved
 			}
 			// Every move since this daemon bound was made by the supervisor
@@ -224,7 +228,8 @@ func publishLease(monitor *daemoninfo.Server, lease *ownerLease) {
 // it stops at its next control poll and nothing supervises the loop until
 // one is started. A loop never goes from supervised to unsupervised without
 // the command that caused it saying so.
-func reportRunningDaemon(e env, stateDir, loop string, before, after *control.Ownership) {
+func reportRunningDaemon(e env, stateDir, loop string, before *control.Ownership, f control.File) {
+	after := f.Ownership
 	if after == nil || (before != nil && before.ThreadID == after.ThreadID && before.Generation == after.Generation) {
 		return // ownership did not move: a running daemon is unaffected
 	}
@@ -248,7 +253,7 @@ func reportRunningDaemon(e env, stateDir, loop string, before, after *control.Ow
 			identity = after.ThreadID
 		}
 	}
-	if leaseFollows(lease, identity, after) {
+	if leaseFollows(lease, identity, f) {
 		fmt.Fprintf(e.stdout, "the running supervisor keeps supervising %s for this owner\n", loop)
 		return
 	}

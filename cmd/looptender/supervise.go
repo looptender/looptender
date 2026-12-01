@@ -345,6 +345,9 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 		state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "daemon", Reason: "host_readings_fixed", Error: hostcheck.FixedMessage})
 	}
 	clearStartRefused(cfg.Loop.StateDir) // a supervisor is running now
+	// Published before the first pass as well, so a command that changes
+	// ownership right after the daemon starts can say what it will do.
+	publishLease(monitor, lease)
 	monitor.SetAdoption(adopter.followMode(cfg))
 	adopter.watch(monitor)
 	defer func() {
@@ -2150,7 +2153,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 	}
 	if cmd == "enable" && f.Ownership != nil {
 		fmt.Fprintf(e.stdout, "owner: %s (generation %d)\n", f.Ownership.ThreadID, f.Ownership.Generation)
-		reportRunningDaemon(e, cfg.Loop.StateDir, cfg.Loop.Name, before.Ownership, f.Ownership)
+		reportRunningDaemon(e, cfg.Loop.StateDir, cfg.Loop.Name, before.Ownership, f)
 	}
 	if historyFailed {
 		return exitFailed
