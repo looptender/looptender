@@ -685,6 +685,73 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   w.close();
 }
 
+// Accounts display order: Move up/down and the arrow keys on the handle post
+// the whole order once, the cards move at once, and a filtered list offers no
+// move. Without accountOrder the controls are absent.
+{
+  const errs = [];
+  const vc = new VirtualConsole(); vc.on("jsdomError", (e) => errs.push(String(e.message || e)));
+  const dom = new JSDOM(html, { runScripts: "outside-only", pretendToBeVisual: true, url: "http://127.0.0.1:1/s/token/#/accounts", virtualConsole: vc });
+  const w = dom.window;
+  const posts = [];
+  const mk = (id, label, provider = "codex") => ({ id, label, provider, selection: "inherited", auth: { text: "Not checked", state: "unchecked", freshness: "unavailable" }, plan: { text: "Not checked", state: "unavailable", freshness: "unavailable", missing: "not_checked" }, configuredModel: { missing: "not_recorded" }, observedModel: { missing: "not_recorded" }, uses: "unavailable", identity: "selected_context_only", status: { state: "not_checked", text: "Not checked yet." }, quota: { state: "unavailable", reason: "not_checked" } });
+  let cardsNow = [mk("b0000000000000000000000000000001", "Fictional First"), mk("b0000000000000000000000000000002", "Fictional Second"), mk("b0000000000000000000000000000003", "Fictional Third"), mk("b0000000000000000000000000000004", "Fictional Fourth", "claude-code")];
+  let ref = 1;
+  const srvCfg = { ...clone(fixture.server), servedBy: "panel", changes: "on", form: "a".repeat(64), accountOrder: true };
+  const reply = (body) => ({ ok: true, status: 200, json: async () => clone(body), text: async () => JSON.stringify(body) });
+  w.fetch = async (url, opts) => {
+    const path = String(url).split("?")[0].replace(/^.*\/s\/[^/]+\//, "");
+    if (opts && opts.method === "POST") {
+      const body = JSON.parse(opts.body);
+      posts.push([path, body]);
+      const byId = Object.fromEntries(cardsNow.map((c) => [c.id, c]));
+      cardsNow = body.ids.map((id) => byId[id]); ref++;
+      return reply({ schemaVersion: 1, result: { outcome: "done", text: "Order saved." } });
+    }
+    const r = "e" + String(ref).padStart(31, "0");
+    if (path === "api/v1/saved-accounts") return reply({ schemaVersion: 1, reference: r, readAt: fixture.dock.readAt, accounts: { state: "available", complete: true, cards: clone(cardsNow) } });
+    if (path === "api/v1/dock") { const d = clone(fixture.dock); d.accountsReference = r; d.selectedAccounts = cardsNow.length; d.accounts = { state: "available", complete: true, cards: [] }; return reply(d); }
+    const found = { "api/v1/server": srvCfg, "api/v1/usage": fixture.usage }[path];
+    return { ok: found !== undefined, status: found !== undefined ? 200 : 404, json: async () => clone(found), text: async () => JSON.stringify(found) };
+  };
+  w.TextEncoder = TextEncoder; w.scrollTo = () => {}; w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} }); w.Element.prototype.scrollIntoView = () => {};
+  w.addEventListener("error", (e) => errs.push(String(e.message || e)));
+  w.eval(js);
+  const tick = () => new Promise((r) => setTimeout(r, 25));
+  const settle = async () => { for (let i = 0; i < 8; i++) await tick(); };
+  await settle();
+  const labels = () => [...w.document.querySelectorAll("#pane .account-card .account-name")].map((n) => n.textContent);
+  if (!w.document.querySelector("#pane .acct-order-note")?.textContent.includes("route order and loops are not changed")) errs.push("order note missing or does not say routes and loops are unchanged");
+  if (!w.document.querySelector('[data-focus="acct-move-up-b0000000000000000000000000000001"]')?.disabled) errs.push("first card's Move up is not disabled");
+  w.document.querySelector('[data-focus="acct-move-down-b0000000000000000000000000000001"]').click();
+  await settle();
+  if (posts.length !== 1 || posts[0][0] !== "api/v1/account-order" || posts[0][1].action !== "account_order" || posts[0][1].ids.join() !== "b0000000000000000000000000000002,b0000000000000000000000000000001,b0000000000000000000000000000003,b0000000000000000000000000000004") errs.push("Move down posted " + JSON.stringify(posts));
+  if (labels().join() !== "Fictional Second,Fictional First,Fictional Third,Fictional Fourth") errs.push("cards after Move down: " + labels().join());
+  // The drag grip is pointer-only: hidden from assistive technology, not focusable.
+  const grip = w.document.querySelector('[data-drag-for="b0000000000000000000000000000003"]');
+  if (!grip || grip.getAttribute("aria-hidden") !== "true" || grip.tabIndex >= 0 || grip.getAttribute("role")) errs.push("drag grip is exposed as a control");
+  // A keyboard press focuses the button first; jsdom's click() alone does not.
+  const press = async (key) => { const b = w.document.querySelector(`[data-focus="${key}"]`); b.focus(); b.click(); await settle(); };
+  const focused = () => w.document.activeElement?.dataset?.focus || w.document.activeElement?.tagName;
+  await press("acct-move-up-b0000000000000000000000000000003");
+  if (labels().join() !== "Fictional Second,Fictional Third,Fictional First,Fictional Fourth") errs.push("cards after Move up: " + labels().join());
+  if (focused() !== "acct-move-up-b0000000000000000000000000000003") errs.push("focus did not stay on the Move up button: " + focused());
+  // Up to the first place disables that button: focus moves to the card's Move down.
+  await press("acct-move-up-b0000000000000000000000000000003");
+  if (labels()[0] !== "Fictional Third" || focused() !== "acct-move-down-b0000000000000000000000000000003") errs.push("moving to the first place lost keyboard focus: " + focused());
+  // A provider filter shows a non-empty part of the list: no moves.
+  w.document.querySelector('[data-focus="acct-filter-prov:codex"]')?.click(); await settle();
+  const shown = w.document.querySelectorAll("#pane .account-card").length;
+  if (shown !== 3) errs.push("provider filter showed " + shown + " cards, expected 3");
+  if (w.document.querySelector("#pane .acct-order")) errs.push("a filtered list offered moves");
+  w.document.querySelector('[data-focus="acct-filter-all"]')?.click(); await settle();
+  srvCfg.accountOrder = false;
+  w.document.getElementById("refresh").click(); await settle();
+  if (w.document.querySelector("#pane .acct-order")) errs.push("move controls shown without accountOrder");
+  if (errs.length) failures.push("accounts display order: " + errs.join("; "));
+  w.close();
+}
+
 // Accounts page UX: eliminate duplicate "Not checked", surface local login file
 // hints, expose direct Review selection on context_changed, and run one bounded
 // auto-check pass on #/accounts open when accountCheck is enabled.

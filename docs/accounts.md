@@ -181,6 +181,33 @@ them or check with `looptender doctor`. When the panel is started with
 `--allow-changes`, each account card on the Accounts page also offers a reviewed
 **Remove from catalog** action with the same guarantees.
 
+## Choose the order Accounts shows (unreleased)
+
+    looptender accounts order [--json]
+    looptender accounts order --set ID_OR_HANDLE,ID_OR_HANDLE,... [--json]
+    looptender accounts order --id ID_OR_HANDLE --move up|down|first|last [--json]
+    looptender accounts order --reset
+
+The first form prints the order the Accounts page, `accounts list` and the
+panel show entries in. `--set` puts the named entries first, in that order,
+and keeps the rest after them in their current order; `--move` moves one entry;
+`--reset` goes back to the order the entries were added in. An entry added
+later shows last; a removed one drops out.
+
+This is display order only. It is kept in `display-order.json` beside the
+catalog, a private file of its own, so the catalog is never rewritten for it:
+no entry's revision, binding or evidence changes, and an older build that
+reads the catalog is unaffected. Route order, preferred routes and loops never
+read it. An unreadable order file is ignored for display (entries show in
+catalog order) and replaced by the next `--set` or `--move`.
+
+In a panel started with `--allow-changes`, Accounts shows a handle and ↑ ↓
+buttons on each card. Drag a card by its handle with a pointer, or use the
+buttons from the keyboard, a screen reader or touch (the handle is a drag grip
+only and is hidden from assistive technology); the page saves the whole order at once
+and says that route order and loops are not changed. Moving is offered on the
+unfiltered list only.
+
 ## Explicit status check
 
     looptender accounts check --id CONNECTION_ID --json
@@ -652,6 +679,9 @@ limit; checked shared handles allow atomic replacement while a reader remains
 open. Genuine never-created absence stays empty without creating files.
 Windows uses existing private-file/ownership conventions and filesystem ACLs.
 No new Windows ACL policy is claimed.
+
+The display order chosen with `accounts order` is display-order.json in the
+same directory (0600, at most 64 KiB, IDs only), written by its own lock.
 
 Optional --directory selects another private location outside a Git checkout.
 Reads create nothing. Writers serialize with a nonwaiting lock and flush an

@@ -4102,6 +4102,123 @@
     return box;
   }
 
+  // Display order: the person's own order for the Accounts page, saved beside
+  // the catalog (accounts order). It never changes a route's order, a loop,
+  // or an entry's revision or binding. pending holds the order just asked
+  // for, so the cards move at once and stay put until a read shows it.
+  var accountOrder = { pending: null, busy: false, dragging: "" };
+  function accountOrderSupported() {
+    return changesOn() && !!(state.server && state.server.accountOrder);
+  }
+  function accountOrderApply(cards) {
+    var p = accountOrder.pending;
+    if (!p) return cards;
+    var rank = Object.create(null);
+    p.forEach(function (id, i) { rank[id] = i; });
+    var named = cards.filter(function (c) { return c.id in rank; }), rest = cards.filter(function (c) { return !(c.id in rank); });
+    named.sort(function (x, y) { return rank[x.id] - rank[y.id]; });
+    return named.concat(rest);
+  }
+  // Saves ids as the order. focusKey is focused again once the cards move.
+  function accountOrderSave(ids, focusKey, said) {
+    if (!accountOrderSupported() || accountOrder.busy) return;
+    accountOrder.pending = ids.slice();
+    accountOrder.busy = true;
+    render(false, true);
+    if (focusKey) focusOn(focusKey);
+    post("api/v1/account-order", state.server.form, { action: "account_order", ids: ids })
+      .then(function (d) {
+        if (!d.result || d.result.outcome !== "done") throw { said: d.result && typeof d.result.text === "string" ? d.result.text : "" };
+        announce(said);
+      })
+      .catch(function (err) {
+        accountOrder.pending = null;
+        announce((err && err.said) || "The order could not be saved. Nothing was changed.");
+      })
+      .then(function () {
+        accountOrder.busy = false;
+        // The next snapshot carries the saved order; until it arrives the
+        // pending order and the kept cards hold the page where it is.
+        clearTimeout(state.timer); load(true);
+        render(false, true);
+        if (focusKey) focusOn(focusKey);
+      });
+  }
+  function accountOrderMove(cards, id, to) {
+    var ids = cards.map(function (c) { return c.id; }), at = ids.indexOf(id);
+    if (at < 0 || to < 0 || to >= ids.length || to === at) return null;
+    ids.splice(at, 1);
+    ids.splice(to, 0, id);
+    return ids;
+  }
+  // The move controls of one card: a drag handle that also moves with the
+  // Move up / Move down buttons, for keyboard, screen readers and touch.
+  // The move buttons a card at place `to` of n will have enabled: focus goes
+  // to the one asked for, or to the other when the move disables it.
+  function accountOrderFocusKey(id, to, n, want) {
+    if (want === "up" && to === 0) want = "down";
+    if (want === "down" && to === n - 1) want = "up";
+    return "acct-move-" + want + "-" + id;
+  }
+  function accountOrderControls(cards, c, at, li) {
+    var wrap = el("div", "acct-order");
+    function moveCard(to, word) {
+      var ids = accountOrderMove(cards, c.id, to);
+      if (ids) accountOrderSave(ids, accountOrderFocusKey(c.id, to, cards.length, word), c.label + " moved " + word + ", to place " + (to + 1) + " of " + cards.length + ".");
+    }
+    // The handle is a pointer-only drag grip, so it is hidden from assistive
+    // technology and takes no focus: the buttons below do the same moves. It
+    // is a span, since some browsers start no drag from a button, and it is
+    // the drag source itself, so the card stays undraggable, text in it stays
+    // selectable and a press without a drag changes nothing.
+    var handle = el("span", "acct-drag", "\u2195");
+    handle.setAttribute("aria-hidden", "true");
+    handle.dataset.dragFor = c.id;
+    handle.title = "Drag to reorder";
+    handle.draggable = !accountOrder.busy;
+    wrap.appendChild(handle);
+    var up = button("\u2191", "acct-move-up-" + c.id, "acct-move", function () { moveCard(at - 1, "up"); }, accountOrder.busy || at === 0);
+    up.setAttribute("aria-label", "Move " + c.label + " up"); up.title = "Move up";
+    var down = button("\u2193", "acct-move-down-" + c.id, "acct-move", function () { moveCard(at + 1, "down"); }, accountOrder.busy || at === cards.length - 1);
+    down.setAttribute("aria-label", "Move " + c.label + " down"); down.title = "Move down";
+    wrap.appendChild(up); wrap.appendChild(down);
+    handle.addEventListener("dragstart", function (event) {
+      if (accountOrder.busy) { event.preventDefault(); return; }
+      accountOrder.dragging = c.id;
+      li.classList.add("is-dragging");
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", c.label);
+        if (event.dataTransfer.setDragImage) event.dataTransfer.setDragImage(li, 16, 16);
+      }
+    });
+    handle.addEventListener("dragend", function () {
+      accountOrder.dragging = "";
+      li.classList.remove("is-dragging");
+      document.querySelectorAll(".account-card.is-drop-before, .account-card.is-drop-after").forEach(function (n) { n.classList.remove("is-drop-before", "is-drop-after"); });
+    });
+    li.addEventListener("dragover", function (event) {
+      if (!accountOrder.dragging || accountOrder.dragging === c.id) return;
+      event.preventDefault();
+      var box = li.getBoundingClientRect(), after = event.clientY > box.top + box.height / 2;
+      li.classList.toggle("is-drop-after", after);
+      li.classList.toggle("is-drop-before", !after);
+    });
+    li.addEventListener("dragleave", function () { li.classList.remove("is-drop-before", "is-drop-after"); });
+    li.addEventListener("drop", function (event) {
+      var from = accountOrder.dragging;
+      if (!from || from === c.id) return;
+      event.preventDefault();
+      var box = li.getBoundingClientRect(), after = event.clientY > box.top + box.height / 2;
+      var ids = cards.map(function (x) { return x.id; }).filter(function (x) { return x !== from; });
+      var target = ids.indexOf(c.id) + (after ? 1 : 0);
+      ids.splice(target, 0, from);
+      var moved = cards.filter(function (x) { return x.id === from; })[0];
+      accountOrder.dragging = "";
+      accountOrderSave(ids, accountOrderFocusKey(from, target, cards.length, "up"), (moved ? moved.label : "Account") + " moved to place " + (target + 1) + " of " + cards.length + ".");
+    });
+    return wrap;
+  }
   function renderAccounts(d, pane) {
     var a = d.accounts || {};
     var acctMode = panelAccountMode();
@@ -4174,6 +4291,9 @@
       return;
     }
     var cards = list(a.cards), uses = list(d.accountUses), byCard = Object.create(null);
+    // A pending order is dropped once a read shows it, or the cards changed.
+    if (accountOrder.pending && !accountOrder.busy && (cards.map(function (c) { return c.id; }).join() === accountOrder.pending.join() || cards.length !== accountOrder.pending.length)) accountOrder.pending = null;
+    cards = accountOrderApply(cards);
     uses.forEach(function (u) { if (u.card) byCard[u.card] = u; });
     var unnamed = uses.filter(function (u) { return u.context; });
     var mgmtPanel = renderAccountMgmtPanel(cards, acctMode);
@@ -4313,7 +4433,14 @@
     if (!d.complete || (d.registry || {}).availability !== "available") pane.appendChild(el("p", "sub", "Not every loop could be read, so some routes may be missing here."));
     var ul = el("ul", "accounts-list acct-cards"), retained = Object.create(null), retainedDet = Object.create(null);
     ul.dataset.density = state.acctDensity;
-    visibleAccts.forEach(function (c) {
+    // Moving is offered on the whole list only: a filtered list hides the
+    // neighbours a move would pass.
+    var ordering = accountOrderSupported() && visibleAccts.length === cards.length && cards.length > 1;
+    if (ordering) {
+      ul.classList.add("is-orderable");
+      pane.appendChild(el("p", "sub acct-order-note", "Drag a card by its handle (\u2195), or use its \u2191 and \u2193 buttons, to choose the order shown here. Display order only: route order and loops are not changed."));
+    }
+    visibleAccts.forEach(function (c, at) {
       var bucketKind = classifyAccountCard(c);
       var li = el("li", "account-card" + (c.needsPerson || accountFix(c) || bucketKind === "drift" || bucketKind === "rejected" ? " is-attention" : "")), details = el("details");
       details.open = Object.prototype.hasOwnProperty.call(state.accountOpen, c.id) ? !!state.accountOpen[c.id] : route().key === c.id; retained[c.id] = details.open;
@@ -4579,6 +4706,7 @@
       body.appendChild(advDetails);
       details.appendChild(body);
       details.addEventListener("toggle", function () { if (details.isConnected) state.accountOpen[c.id] = details.open; });
+      if (ordering) li.appendChild(accountOrderControls(cards, c, at, li));
       li.appendChild(details);
       ul.appendChild(li);
     });
