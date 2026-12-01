@@ -597,6 +597,7 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
     quota: { state: "reported", reason: "", summary: reported }
   });
   const quotaCard = Object.assign(base("a0000000000000000000000000000002", "Fictional Revised Codex", "codex"), {
+    usageUpdating: { state: "default_pending" },
     quota: { state: "unavailable", reason: "context_changed" }
   });
   const reviewCard = Object.assign(base("a0000000000000000000000000000003", "Fictional Unbound Claude", "claude-code"), {
@@ -652,6 +653,7 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   else {
     if (!c5.textContent.includes("Update needed") || !c5.textContent.includes("looptender accounts update") || c5.querySelector('[data-focus^="account-fix-check"]') || c5.querySelector('[data-focus^="selection-review"]')) errs.push("card with missing paths did not offer accounts update alone");
     if (!c1.querySelector(".account-summary")?.textContent.includes("Fetch failed · retrying")) errs.push("compact card hid a usage-update failure");
+    if (c2.querySelector(".account-summary")?.textContent.includes("not started yet") || !c2.textContent.includes("Updates on by default · not started yet")) errs.push("default_pending was not in the compact card's body");
     if (c1.querySelector('[data-focus^="selection-review"]') || !c1.querySelector(`[data-focus="account-fix-check-summary-${checkCard.id}"]`)) errs.push("check-elsewhere card did not offer Check again instead of Review selection");
     if (!c1.textContent.includes("Check again — not a quota limit") || !c1.querySelector(".quota-compact")?.textContent.includes("62.5% remaining")) errs.push("check-elsewhere card lost its badge or its valid quota");
     if (c2.querySelector('[data-focus^="selection-review"]') || !c2.querySelector(`[data-focus="account-fix-quota-summary-${quotaCard.id}"]`)) errs.push("revised-quota card did not offer Refresh quota instead of Review selection");
@@ -860,7 +862,8 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   if(!quotaBox.querySelector(".account-usage-updating").textContent.includes("enabled"))errs.push("clock tick hid enabled status");
   await click("Pause usage updates…");await click("Pause usage updates");await click("Close");
   if(card.usageUpdating.state!=="off"||posts.filter(p=>p.step==="confirm").length!==2)errs.push("revocation missing");
-  for(const state of ["waiting","backoff","paused"]){card.usageUpdating={state,text:"Fixture "+state};ref=(++revision).toString(16).padStart(32,"0");w.document.getElementById("refresh").click();await settle();if(!w.document.querySelector(".account-usage-updating").textContent.includes("Fixture "+state))errs.push(state+" not displayed");}
+  for(const state of ["waiting","backoff","paused","default_pending"]){card.usageUpdating={state,text:"Fixture "+state};ref=(++revision).toString(16).padStart(32,"0");w.document.getElementById("refresh").click();await settle();if(!w.document.querySelector(".account-usage-updating").textContent.includes("Fixture "+state))errs.push(state+" not displayed");
+    if(state==="default_pending"){const page=w.document.body.textContent;if(!page.includes("Updates on by default \u00B7 not started yet")||page.includes("Updates paused \u00B7 scheduler not running"))errs.push("an account not yet granted by default is labelled paused");if(!button("Pause usage updates…"))errs.push("no way to turn a default-pending account off");}}
   server.changes="off";w.document.getElementById("refresh").click();await settle();if(button("Pause usage updates…")||button("Keep usage updated…"))errs.push("read-only setting action offered");
   if(w.__renderError)errs.push(String(w.__renderError));dom.window.close();for(const e of errs)failures.push("usage updates: "+e);
 }

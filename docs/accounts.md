@@ -1232,6 +1232,139 @@ panel/CLI capability requiring a coordinated build upgrade, not a background
 supervisor login or an account identity assertion.
 
 
+## Usage kept current by default (unreleased)
+
+Not in v0.4.0. In the build after it, a connected account's saved usage and quota
+refresh on their own: the Accounts cards, the menu-bar item and `status` show a recent
+reading without a click or a per-account opt-in. It is the worker described in the next
+section, granted by default instead of one account at a time.
+
+**What is read, and what it costs.** Only the model-free readers the manual
+"Refresh subscription quota…" already uses, and only the two that check what they are
+about to run: Codex `account/rateLimits/read` through `codex app-server`, and the
+isolated native Claude usage exchange, which runs only on the one inspected build.
+Neither starts a model turn, a probe, a login or a session. A fallback or timing probe,
+which is a small paid request, is never made by this.
+
+**Antigravity is not read by default.** Its reader runs the selected `agy` with
+`--print /usage` and has no check of the build before it starts, and looptender has no
+sign-in check for the provider, so nothing establishes that a login exists or that an
+updated `agy` still treats `/usage` as a command and not as a prompt. A default must not
+be able to spend a model turn, so an Antigravity account gets a grant only when a person
+chooses **Keep usage updated…** (or `--enable`) for it, exactly as before; that grant
+keeps working and is not changed by any of this.
+
+**Which accounts.** An account is read by default only while all of these hold:
+
+- its card says **Signed in** from a sign-in check a person ran (so a provider
+  looptender has no sign-in check for, which today is Antigravity, is never read by
+  default);
+- its selection's binding holds in the process doing the reading, and its program and
+  directories are the reviewed ones;
+- its provider is Codex or Claude Code, and that model-free reader is available on this
+  platform;
+- usage updates are not turned off for the device or for that account.
+
+An account that needs review, is not signed in, was never checked, whose last check
+failed, or whose context changed gets nothing: no grant is issued, and a default grant
+it had is revoked. Each card says which of these applies. When the selected program is
+updated in place and everything else still holds, the default grant is issued again for
+the new program; a grant a person made themselves is still paused for review, as before.
+
+**How often.** About every 15 minutes per account, plus up to 3 minutes of jitter so
+accounts do not start together; never more often than 15 minutes for a default grant. A
+grant a person made keeps its 5 minutes. A five-hour window moves a few percent in 15
+minutes at most, and it is three short provider processes an hour under a person's
+login. The reading's retrieval time is always shown; for Claude the provider gives no
+time of its own and the card keeps saying so.
+
+**When a read fails.** The earlier reading keeps its own time and the card shows the
+failure with its reason; a failed read is never shown as zero. The next try waits 30
+minutes, then an hour. After six failures in a row, or at once for a failure that
+waiting cannot change (the selected program is not one the reader accepts, its reply is
+not understood, the account has no subscription windows), default updates **stop** for
+that account and the card says so with the reason. They start again when a person
+chooses **Keep usage updated…** (or `--enable`), or when the selection changes. Provider
+text is discarded by the readers, so a provider's refusal cannot be told from another
+failed status read; that is why the rule is a budget, and why no failure of any kind is
+retried without end.
+
+**Who runs it, and when it stops.** The same owners as below: the macOS menu's leased
+child, and a non-offline panel or dock process. Nothing is installed or left running for
+it. With no menu and no panel open nothing is read, and the cards show the age of what
+was saved. A supervisor's check never reads usage.
+
+**Turning it off.**
+
+```sh
+looptender accounts usage-polling --default off      # this device: no default updates
+looptender accounts usage-polling --default on
+looptender accounts usage-polling --id ACCOUNT_ID --disable   # one account
+looptender accounts usage-polling --id ACCOUNT_ID --enable    # on again, as your own grant
+looptender accounts usage-polling [--json]           # the setting, and the automatic reads on record
+```
+
+In the panel, **Pause usage updates…** on a card turns that account off and it stays
+off; **Keep usage updated…** turns it on again. Turning the device setting off revokes
+every default grant at once and leaves grants a person made. The device setting has no
+control in the panel yet.
+
+A switch turned off is recorded before any grant is removed, and a default grant is
+written while the settings are locked against a switch, so a worker that was part-way
+through granting cannot leave a grant behind an "off".
+
+**If the settings cannot be read.** While `usage-refresh.json` is damaged nothing is
+read automatically, for any account, and `--default on` and the per-account switches
+refuse. `--default off` still works: it replaces the file with a new one that says off
+for the device. Which grants were default ones is then unknown, so every automatic grant
+is removed with it, including any you made yourself; turn those on again with
+`--id ACCOUNT_ID --enable`, and `--default on` when you want the default back. The new
+file also no longer knows which accounts you had paused: after `--default on` an
+eligible account you paused before is read again, so pause it again first
+(`--id ACCOUNT_ID --disable` works while the device setting is off).
+
+**Upgrading, updating and downgrading.**
+
+- *Upgrading to this build.* An account you paused in an earlier build has no grant,
+  and an earlier build kept no record that the pause was your choice. If it is signed
+  in and eligible it is read again by default. Pause it again (the pause now lasts), or
+  use `--default off` before starting the menu or a panel.
+- *After the selected program is updated.* A default grant is issued again for the
+  updated program, so default updates carry on. A grant you made yourself is paused
+  for review, as before, and stays paused until you enable it again.
+- *Downgrading to v0.4.0 or earlier.* The earlier build does not read
+  `usage-refresh.json`. It treats every grant in `usage-polling.json` as one a person
+  made: default grants keep running, at the 5-minute cadence, without the stop after
+  failed reads, and it issues no new ones. It does not know the device or account
+  switch. To keep everything off across a downgrade, run `--default off` and pause any
+  grant of your own before downgrading.
+
+**What you can see afterwards.** `looptender accounts usage-polling` lists the last 64
+automatic reads: the time, the account by the handle `panel list` uses, whether the
+grant was the default or a person's, and the outcome with a fixed reason. These reads
+belong to no loop, so they are not in any loop's timeline.
+
+**What it does not change.** No routing or timing decision reads these readings because
+of this. Two existing opt-ins already read saved account quota where a person turned
+them on, the quota `switch_at` threshold and the usage watch; they now see fresher
+readings and are otherwise unchanged. Usage-aware timing keeps its own opt-in and its
+own probes.
+
+**Records.** The device setting, the accounts turned off, which grants are default ones,
+the stops and the last reads are in `usage-refresh.json` in the private accounts
+directory, a new strict file. `usage-polling.json` keeps its layout. Neither is part of
+a loop's state format or incident journal. An earlier build does not read the new file:
+it treats a default grant as an ordinary one (5-minute cadence, no stop), and its
+`--disable` is not remembered by a later build's default. If `usage-refresh.json` cannot
+be read, nothing is granted or read automatically, a person's own grants included, until
+it is repaired or removed, and the cards say the settings are unavailable.
+
+**Limits.** The Claude reader accepts one Claude Code build on macOS arm64; after a
+Claude Code update those cards read "unverified CLI" and stop until looptender ships a
+newer reader. A person who paused an account before this build is not remembered: that
+pause removed the grant and left no record, so the default applies until they pause it
+again. Fixture-tested only: no live provider read was made for this change.
+
 ## Automatic selected-context usage (unreleased)
 
 On Accounts in a panel started with `--allow-changes`, choose **Keep usage
@@ -1246,7 +1379,7 @@ looptender accounts usage-polling --id ACCOUNT_ID --json
 looptender accounts usage-polling --id ACCOUNT_ID --disable
 ```
 
-Existing selections stay off until enabled. Enabling itself contacts no provider.
+In v0.4.0 existing selections stay off until enabled; from the build after it an eligible account is [granted by default](#usage-kept-current-by-default-unreleased), and this section describes a grant a person makes themselves. Enabling itself contacts no provider.
 A private grant binds the current revision, effective authentication context,
 executable metadata/file identity and selected directory identities. Changed
 selections/environments, replaced directories and updated/replaced executables

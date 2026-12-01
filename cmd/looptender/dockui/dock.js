@@ -3898,7 +3898,7 @@
         box.appendChild(button("Close", "usage-update-close-" + c.id, "", function () { accountUsageChange = null; render(false, true); }));
       } else box.appendChild(el("p", "sub", "Preparing usage update review…"));
     } else if (changesOn() && state.server.accountUsageUpdating) {
-      var authorized = u && ["enabled", "waiting", "backoff", "paused"].indexOf(u.state) >= 0;
+      var authorized = u && ["enabled", "waiting", "backoff", "paused", "default_pending"].indexOf(u.state) >= 0;
       box.appendChild(button(authorized ? "Pause usage updates…" : "Keep usage updated…", "usage-update-" + c.id, "", function () { accountUsageRequest(c, !authorized, false); }));
       if (u && u.state === "paused") box.appendChild(button("Review and enable again…", "usage-update-review-" + c.id, "", function () { accountUsageRequest(c, true, false); }));
     }
@@ -4491,8 +4491,9 @@
       // stays, with the check that clears the mismatch after it.
       if ((fix === "check" || fix === "update") && !fixWithholdsQuota(c, fix)) compact.appendChild(accountFixAction(c, fix, "summary"));
       if (c.usageUpdating) {
-        var updatingLabel = ({ enabled: "Updates on", off: "Updates off", backoff: "Fetch failed \u00B7 retrying", waiting: "Updates paused \u00B7 scheduler not running", paused: "Updates paused \u00B7 selection changed", unavailable: "Update settings unavailable" })[c.usageUpdating.state];
-        // States a person may act on stay on the compact card itself.
+        var updatingLabel = ({ enabled: "Updates on", off: "Updates off", backoff: "Fetch failed \u00B7 retrying", waiting: "Updates paused \u00B7 scheduler not running", default_pending: "Updates on by default \u00B7 not started yet", paused: "Updates paused \u00B7 selection changed", unavailable: "Update settings unavailable" })[c.usageUpdating.state];
+        // States a person may act on stay on the compact card itself;
+        // default_pending only waits for the scheduler, so it is in the body.
         var updatingNeedsLook = c.usageUpdating.state === "backoff" || c.usageUpdating.state === "waiting" || c.usageUpdating.state === "paused";
         if (updatingLabel) (compactCards && !updatingNeedsLook ? more : compact).appendChild(el("span", "sub" + (updatingNeedsLook ? " account-updating-attn" : ""), updatingLabel));
       } else {
