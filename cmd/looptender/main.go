@@ -110,7 +110,7 @@ Control:
   decisions set --path FILE Name the loop's decisions record, a private file outside any repository
                            (show [--private], clear); looptender only stats it, never opens it
   display-name [NAME]      Show, or set, the one name every list shows for this line of work
-                           (never a provider or model; the slug and the BB thread keep theirs)
+                           (one line up to 80 characters; the slug and the BB thread keep theirs)
   session reset            Forget a headless target's saved session, so its next turn starts
                            a new conversation on purpose (--target NAME; default the active one)
   session clear-unconfirmed

@@ -2,7 +2,7 @@
 
 # The looptender panel: one page for every loop
 
-**Display name (unreleased).** Builds from `main` label the panel and dock as looptender, including browser titles and expired-link pages. Commands remain `keepgoing panel` and `keepgoing dock`. To see the new page, use an updated executable; an older running panel continues serving its own page until restarted. Restarting the panel leaves supervision running.
+**Display name (v0.3.0).** The panel and dock label themselves as looptender, including browser titles and expired-link pages. Commands use `looptender panel` and `looptender dock` (alongside `keepgoing panel` and `keepgoing dock`). To see a newer build's page, use an updated executable; an older running panel continues serving its own page until restarted. Restarting the panel leaves supervision running.
 
 `keepgoing dock` serves one read-only page, the looptender panel, to this computer only. It shows every [registered](local-clients.md) loop: which ones need you, and for each loop its state, the routes it prefers and the one its records name as current, its lanes, its last check and its limits. It is v0.2.0, tested with fixtures only. "Dock" is the working name of the command and of the page plus a later menu-bar or tray item; the name is not settled. Words such as loop, lane and route are defined in the [glossary](glossary.md); where a configuration key is named (`primary`, a fallback's `id`), the configuration word is kept.
 
@@ -33,7 +33,7 @@ Exit codes: 0 after an interrupt, 1 if it cannot listen, 2 for invalid flags.
 
 ## Landing view and evidence limits
 
-**Unreleased migration-review visibility.** A loop's detail includes a **Migration
+**Migration-review visibility.** A loop's detail includes a **Migration
 review** section. It reuses the validated saved summary already read by status:
 unfinished, dormant and unresolved declarations, total assignments, predecessor
 direct lanes and assignments absent from that historical listing, with the
@@ -50,13 +50,13 @@ direct lanes were observed; descendants are excluded and current lane activity
 is not established by these declarations. The panel refresh makes no additional
 BB, provider or Git query, and adds no review ID, assignment text, lane identity,
 private path or digest, including with identifiers shown. Inspect or revise the
-private record through [transfer reconcile](transfer.md#record-a-migration-review-unreleased).
+private record through [transfer reconcile](transfer.md#record-a-migration-review).
 This adds no task/goal/hold reconciliation, dispatch or resume capability.
 Fictional projection/browser checks do not establish installed-panel or live
 migration acceptance.
 
-**Draft Home layout ([#587](https://github.com/looptender/looptender/pull/587),
-inspected at `d7515005938015d2fd894c2330115bb9fbb53946`; unreleased).** On a
+**Home layout ([#587](https://github.com/looptender/looptender/pull/587),
+in v0.4.0).** On a
 populated, readable Home view, the concise build/health summary comes first,
 followed by **Setup map**, then categorized **Needs attention**. Group/router
 summaries and notices follow, then **Loops** and **Recent activity**. An unreadable
@@ -182,7 +182,7 @@ Everything under [Access](#access) holds for the panel's process too, with a ses
 
 ## What the page shows
 
-In unreleased source, an explicitly superseded loop reads **Superseded** and offers no Resume action. Its retained source holds are not requests to continue it; stop remains available. The declared successor is not registered, activated or reconciled by this action. See [manual successor retirement](transfer.md#retire-an-obsolete-loop-after-a-manual-move-unreleased).
+In v0.3.0 and newer, an explicitly superseded loop reads **Superseded** and offers no Resume action. Its retained source holds are not requests to continue it; stop remains available. The declared successor is not registered, activated or reconciled by this action. See [manual successor retirement](transfer.md#retire-an-obsolete-loop-after-a-manual-move).
 
 The page has two levels, so opening it never starts with a list of facts. The page's own footer explains the words it uses (loop, lane, route, account group, check, test, hold).
 
@@ -221,7 +221,7 @@ The route the loop's records name as current is marked, in one of two ways:
 
 The current route is not tested, so it gets no readiness verdict, only the age of its last test, unless that test recorded a failure. When another loop holds a newer usage reading or test result for the same route, the page shows it, marked as another loop's, so one route does not read differently on different pages.
 
-On the loop page under **Preferred routes**, a panel started with `--allow-changes` outside BB (unreleased UI over the per-loop routes API) identifies Full mode and offers **+ Add route** (reviewed headless CLI route add using an eligible catalog selection, optional BB model listing, order position and recorded limit label), **Manage order** (reviewed `move`, `off`, `on`, and `remove` on its own `fallbacks.yaml`, keeping the active route protected from switch-off), or **Edit standard list** and **Use own list...** when following the standard list. Previews show the chosen route or order change and actionable consequences first, with standard verification and limit boilerplate behind a collapsed disclosure; an unknown or partial save outcome stays marked uncertain across failed or unreadable selected-list reads and is never retried automatically. Reconciliation requires a usable read of the selected loop's list; an unrelated standard-list error does not block an own-list read. Only complete known boilerplate lines are collapsed, so unfamiliar warning suffixes remain visible. In `--read-only`, default Controls mode (`looptender panel`), `looptender dock`, or BB-started panels, the panel states its mode before click and **Enable route editing...** explains how to stop and restart in full mode from Terminal outside BB without simulating unsupported actions or silently changing runtime permissions.
+On the loop page under **Preferred routes**, a panel started with `--allow-changes` outside BB (v0.4.0 UI over the per-loop routes API) identifies Full mode and offers **+ Add route** (reviewed headless CLI route add using an eligible catalog selection, optional BB model listing, order position and recorded limit label), **Manage order** (reviewed `move`, `off`, `on`, and `remove` on its own `fallbacks.yaml`, keeping the active route protected from switch-off), or **Edit standard list** and **Use own list...** when following the standard list. Previews show the chosen route or order change and actionable consequences first, with standard verification and limit boilerplate behind a collapsed disclosure; an unknown or partial save outcome stays marked uncertain across failed or unreadable selected-list reads and is never retried automatically. Reconciliation requires a usable read of the selected loop's list; an unrelated standard-list error does not block an own-list read. Only complete known boilerplate lines are collapsed, so unfamiliar warning suffixes remain visible. In `--read-only`, default Controls mode (`looptender panel`), `looptender dock`, or BB-started panels, the panel states its mode before click and **Enable route editing...** explains how to stop and restart in full mode from Terminal outside BB without simulating unsupported actions or silently changing runtime permissions.
 
 **Terminal commands (advanced)** collects **Add a route to this loop** and **Change the order** in a collapsed disclosure below the interactive bar. The copy commands run nothing and change nothing; each command is for a person to run in Terminal outside BB. The loop's name comes filled in, as `--loop NAME` quoted for a shell by the server (a name too long to show in full gets the placeholder `LOOP_NAME` instead). For a loop with its own list: `looptender fallbacks add --loop NAME` (the guided setup), then `fallbacks check --id ROUTE_ID --exact --loop NAME`, said to be one real request that uses the account's quota, because a new route is used only after a check passes, and `fallbacks handoff on --loop NAME` when automatic handoff is off. Change the order gives `fallbacks move ROUTE_ID --to PLACE --loop NAME`, where place 1 is the next choice after the first; with **Show identifiers** there is one command per route with its ID filled in. For a loop that follows the [standard route list](routes.md) the same blocks give that list's `routes add`, `routes check ROUTE_ID --exact --loop NAME` and `routes move ROUTE_ID --to PLACE`, and say that every loop following the list gets the change; handoff for such a loop is set in its configuration file, which the page says in words. A value the page does not know is a placeholder in capitals with one line saying what to put there. The blocks are not shown when the loop's configuration could not be read.
 
@@ -341,7 +341,7 @@ Every loop in the report and in `panel list` says what it waits for at the data 
 
 `by` is the role the incident journal records for whoever saved the control change, not proof of who: a person may drive the owning thread, and a client is any local program registered as one. A display should not print it as "you". `reason` is one sentence in fixed words; it never carries the hold's note, a scheduler's name or any other recorded text that can hold an identifier.
 
-Unreleased `activityAt` on client snapshots, Dock loops and `panel list` loops
+`activityAt` (v0.4.0) on client snapshots, Dock loops and `panel list` loops
 is separate from freshness: it is the latest saved send, handoff, explicit move
 or repository-fingerprint change (excluding the first baseline). It does not
 use `checkedAt`, the response's `readAt`, held-back nudges or adjusted stall
@@ -450,7 +450,7 @@ keepgoing panel --allow-changes  # also build replacement, routes, send allowanc
 keepgoing panel --read-only      # nothing that changes a loop
 ```
 
-Unreleased: the panel `keepgoing panel` opens lets the page pause, stop and resume one loop at a time (and every loop at once, below), each after its review and confirmation. Before this, the panel was read-only unless started with `--allow-changes`, which read to a person as being locked out of their own loops.
+Since v0.3.0, the panel `looptender panel` opens lets the page pause, stop and resume one loop at a time (and every loop at once, below), each after its review and confirmation. Before v0.3.0, the panel was read-only unless started with `--allow-changes`, which read to a person as being locked out of their own loops.
 
 - **`--allow-changes`** also offers the riskier changes: replacing a loop's own build through the separate review below, the [route configuration editor](#configure-routes-in-the-panel) within the startup caller's authority, send-allowance edits, account selection review, isolated provider sign-in and subscription-quota reads. These stay behind the flag because each does more than set a hold: it replaces an executable, edits configuration, or runs a provider's own login or quota command.
 - **`--read-only`** opens a panel that cannot change anything. `keepgoing dock` is read-only for good: its token is in its address, which ends up in terminal scrollback and shared screens, and it runs with its terminal's environment, so it would act as whatever BB thread it was started in.
@@ -477,7 +477,7 @@ Anyone who can run `keepgoing panel` could already run `keepgoing panel --allow-
 **On a loop's page**, Pause, Stop and Resume appear as the loop's control flags allow: Pause when it is not paused, Stop when no stop is requested, Resume when any hold is set. Each opens a review before anything changes. The review is built from a fresh read and says only what the records support:
 
 - **Pause:** "keepgoing sends it nothing until it is resumed. A check already running finishes. Its route, note, other holds and ownership do not change."
-- **Stop:** in v0.2.0 the review offers the stop's options, one button each, in the same words as the menu's ([stop options](local-clients.md#reviewed-pause-stop-and-resume-client-review-client-apply)): **Stop the Conversation**, **Stop It and Its N Lanes** when lanes are running, and **Stop It, Its Lanes and Their N Queued Messages** when messages wait in lanes that have not started; that last one deletes those messages, whose text is not kept, and only it does, ([stopping the lanes too](operations.md#stopping-the-lanes-too)). Either is carried out when you confirm, as a check would carry it out, within the 20 seconds a change is given; what cannot be reached in that time, or a stop that meets a running check, is left to the next check, and the result says so. The released v0.2.0 page acts with no BB caller. In unreleased source, the startup BB caller, if any, is stopped last when the stop includes it. A confirmation can only choose an option its review offered.
+- **Stop:** in v0.2.0 the review offers the stop's options, one button each, in the same words as the menu's ([stop options](local-clients.md#reviewed-pause-stop-and-resume-client-review-client-apply)): **Stop the Conversation**, **Stop It and Its N Lanes** when lanes are running, and **Stop It, Its Lanes and Their N Queued Messages** when messages wait in lanes that have not started; that last one deletes those messages, whose text is not kept, and only it does, ([stopping the lanes too](operations.md#stopping-the-lanes-too)). Either is carried out when you confirm, as a check would carry it out, within the 20 seconds a change is given; what cannot be reached in that time, or a stop that meets a running check, is left to the next check, and the result says so. The v0.2.0 page acts with no BB caller. Since v0.3.0, the startup BB caller, if any, is stopped last when the stop includes it. A confirmation can only choose an option its review offered.
 - **Resume:** exactly what it will do, from the same function the resume saves with: which holds it clears (paused, stop requested, waiting for you, finished, and the note left with a hold, whose text is not shown); that it removes the record of a question that was open for a person when the loop was marked finished, when there is one; and that it starts a new error episode, so the re-prompt and nudge counts start over, when the hold was raised because they were spent. It also says that resume does not turn supervision on or start a turn, the loop's current route, and what is known of the next check; if supervision is off, that resume will not turn it on. A resume's own ticket is prepared only when you confirm, so opening a review, or cancelling one, never cancels a resume another client prepared; confirming does, and the review says so.
 - **A loop owned by a conversation:** when the loop's records name an owning conversation, the stop and resume reviews say so without naming it: "This loop is supervised for a conversation. Resuming here clears the holds that conversation or keepgoing set; it does not answer any question the conversation asked."
 - **The record reviewed:** every fact a review states about the loop's holds and ownership comes from one read of its control record, taken under that record's lock. The confirmation is bound to that record: if it has changed by the time the save runs (a pause from a terminal, a check that held the loop), nothing is changed and the page asks you to review again. This is checked inside the control lock, for all three actions.
@@ -494,7 +494,7 @@ Nothing is retried by itself; a new attempt is a new review. A saved hold is not
 
 **What runs.** The panel calls the same functions as `client pause|stop` and `client prepare-resume` followed by `client resume` ([registered controls](local-clients.md#registered-pause-and-stop)), in its own process. So a change takes the same locks, makes the same checks and refusals, and records the same history. The released v0.2.0 panel acts with no BB caller, including when opened from BB; it can resume a loop another conversation owns without taking over ownership.
 
-**Unreleased source caller parity:** the panel retains the exact `BB_THREAD_ID` that started the background panel, or no thread when started outside BB. Pause and stop may still place a hold on any registered loop without taking over ownership. Resume checks that retained caller before offering a review and again under the resume locks: an agent cannot resume a loop owned by another conversation; the owning conversation and a person outside BB retain the CLI behavior. The private resume ticket binds the same caller. A stop carried out immediately stops that caller last when it is included, and Stop Every Loop carries out that caller’s own loop last. Later openings of the same caller class reuse the original startup identity, even when another BB thread opens the page; they do not adopt the opener’s thread. Stop the panel and start a new process to change that identity. This is environment-based CLI parity, not human authentication. A resume of a hold looptender raised for a spent allowance starts a new error episode, as `client resume` does. The resume ticket never leaves the server. The history records each change as `panel_pause`, `panel_stop` or `panel_resume`, and the page words it "from the panel". The origin is part of the operation's value, not a separate field, because the history is decoded strictly: a binary from before such a field would refuse the whole history. **An older binary reads these values as "unavailable", and overwrites them on its next write to the history**: it saves the record back with the operation "unavailable" and without a resume's new-episode marker, so that record no longer says the change came from the panel or started an episode; its holds before and after are kept. After upgrading, restart any looptender daemon or scheduled check that still runs an older binary.
+**Caller parity (since v0.3.0):** the panel retains the exact `BB_THREAD_ID` that started the background panel, or no thread when started outside BB. Pause and stop may still place a hold on any registered loop without taking over ownership. Resume checks that retained caller before offering a review and again under the resume locks: an agent cannot resume a loop owned by another conversation; the owning conversation and a person outside BB retain the CLI behavior. The private resume ticket binds the same caller. A stop carried out immediately stops that caller last when it is included, and Stop Every Loop carries out that caller’s own loop last. Later openings of the same caller class reuse the original startup identity, even when another BB thread opens the page; they do not adopt the opener’s thread. Stop the panel and start a new process to change that identity. This is environment-based CLI parity, not human authentication. A resume of a hold looptender raised for a spent allowance starts a new error episode, as `client resume` does. The resume ticket never leaves the server. The history records each change as `panel_pause`, `panel_stop` or `panel_resume`, and the page words it "from the panel". The origin is part of the operation's value, not a separate field, because the history is decoded strictly: a binary from before such a field would refuse the whole history. **An older binary reads these values as "unavailable", and overwrites them on its next write to the history**: it saves the record back with the operation "unavailable" and without a resume's new-episode marker, so that record no longer says the change came from the panel or started an episode; its holds before and after are kept. After upgrading, restart any looptender daemon or scheduled check that still runs an older binary.
 
 **Replacing the build that runs a loop's checks.** A panel started with `--allow-changes` by a person can replace a loop's own copy of looptender, after a review and confirmation. The file must be inside the directory containing that loop's configuration, after resolving symlinks. Shared installs (`~/go/bin`, `~/.local/bin`, GOBIN, asdf, mise and package trees) are updated with the tool that installed them. A file named by another registered loop is refused, with those loops named. The selected registry and relevant default registries are all checked, with duplicate references collapsed and unreadable registries refused.
 
@@ -502,7 +502,7 @@ Nothing is retried by itself; a new attempt is a new review. A saved hold is not
 - Each check privately records its startup-bound executable's path, build label, size, modification time, device, inode and link count in `check-executable.json`. The process retains its executing image and SHA-256 from initialization, verifies that image and pathname before recording, and omits a mismatched record rather than labeling a newly installed file with old running code. Unchanged identity and label cause no rewrite. The offer requires the file still to match that identity. If it changed since its last check, the page says its build is unknown until another check. Dirty or unversioned builds and downgrades are refused.
 - **Older builds never write this record.** An existing loop must have its file replaced by hand once with a build that records it before this feature can be used. A check on an older build does not add it.
 - Symlinks, hard-linked files, files not owned by the current user, the panel's own file, shared and package-managed files, and a loop with a running daemon or service are refused. The daemon's actual lock is checked even with `--offline`, including a stopped or unresponsive daemon. Windows is refused; the panel does not start there.
-- Build actions are neither offered nor accepted when the panel process has `BB_THREAD_ID`. The background panel retains that startup identity. Change-enabled panel openings must match its immutable startup caller class: a person-started panel refuses agent openings, and an agent-started panel refuses person openings. Missing/old opening or server authority is refused. Automatic legacy-location retirement also refuses an ambiguous or cross-class change-enabled restart. Explicitly stop the panel and start a new process from the intended caller to change that class; existing agent sessions are never promoted. Pause/stop hold authority stays broad; in unreleased source, resume and immediate-stop ordering use the retained startup caller described above.
+- Build actions are neither offered nor accepted when the panel process has `BB_THREAD_ID`. The background panel retains that startup identity. Change-enabled panel openings must match its immutable startup caller class: a person-started panel refuses agent openings, and an agent-started panel refuses person openings. Missing/old opening or server authority is refused. Automatic legacy-location retirement also refuses an ambiguous or cross-class change-enabled restart. Explicitly stop the panel and start a new process from the intended caller to change that class; existing agent sessions are never promoted. Pause/stop hold authority stays broad; resume and immediate-stop ordering use the retained startup caller described above.
 - Read-only pages carry no build action. A panel started with `--allow-changes` can offer it; `keepgoing dock`, the default panel and a `--read-only` one cannot.
 - The review alone names source and target paths, shortening a resolved home directory to `~`. Preparation and confirmation bind the loaded configuration to the registered loop name and canonical state directory. Confirmation rereads that binding under the locks after it waits up to **10 seconds** for a running check, holds the tick and daemon locks, and reviews again. A daemon starting during the wait refuses the change.
 - The binary, configuration and state (at most 64 MiB) are backed up under the panel's private `build-replacements/<key>/upgrade-backups/<time>/`, not the loop's state directory. The replacement receipt is also private to the panel. The newest three backups plus any older backup needed by a live Undo are retained; failed swaps remove their partial backup.
@@ -524,7 +524,7 @@ Nothing is retried by itself; a new attempt is a new review. A saved hold is not
 
 **What this does not protect against.** Everything under [what this protects against](#access-through-keepgoing-panel) still holds, with one more consequence: *anyone who can use your browser window, or who uses a `--no-open` address within its 30 seconds, can change loops*, not only read them. Use `--read-only` when you only mean to look, `--allow-changes` only when you mean to, and `keepgoing panel stop` when you are done. A program running as you can change loops anyway, with the same commands.
 
-## Change a send allowance (unreleased)
+## Change a send allowance
 
 Open a panel with `looptender panel --allow-changes` outside a supervised thread. On a loop's page, choose **Change send allowance…**, enter a positive total (for example, 500), and choose **Review allowance**. The review shows the current total, counted attempts and remaining attempts under the proposed total. **Save send allowance** changes only `loop.limits.max_sends`; it does not resume the loop, reset its count, start a provider or restart checks. If the loop is held, Resume remains a separate reviewed action.
 
@@ -532,7 +532,7 @@ This editor cannot remove the limit or set zero. It requires a readable existing
 
 Preparation and confirmation use the panel's existing same-origin/session/anti-forgery guards at `api/v1/send-allowance/<key>/{prepare,confirm}`. Confirmation is single-use and binds the registration, loaded configuration, controls, send ledger and requested total. A running check or changed evidence requires another review. Publication holds the tick and control locks, rechecks the configuration and uses a same-directory temporary file. Arbitrary external configuration writers do not participate in these locks; stop such writers before editing. The immutable panel startup caller must be outside a supervised thread; agents cannot use this feature to extend their own allowance.
 
-If a confirmation reply is lost, read the loop and inspect its configuration before making a new review. The page never retries the confirmation. Native menu/client commands do not edit the allowance directly; use **Open Panel with Controls…**. This is unreleased source with fictional HTTP/browser coverage; installed and native-platform acceptance remain separate.
+If a confirmation reply is lost, read the loop and inspect its configuration before making a new review. The page never retries the confirmation. Native menu/client commands do not edit the allowance directly; use **Open Panel with Controls…**. Covered by fictional HTTP/browser fixtures; installed and native-platform acceptance remain separate.
 
 ## Planned slices
 
@@ -600,7 +600,7 @@ keepgoing dock --directory /private/example-scratch/registry
 ## Accounts
 
 Unreadiness, sign-in, and mode limits appear before click on `#/accounts`:
-unreleased Accounts clarity cleanup shows a pre-click mode bar (`Full mode`,
+Accounts clarity cleanup (v0.4.0) shows a pre-click mode bar (`Full mode`,
 `Controls mode`, `Read-only mode`, or `Read-only dock`), replaces non-full-mode
 dead-end sign-in buttons with management-mode guidance (**Open Management
 Panel…** / **Manage Account in Panel…** on macOS and copyable terminal restart
@@ -612,8 +612,8 @@ and states platform sign-in limits when Full mode lacks connect support on the
 host device. No live login flow, backend capability, or native app behavior is
 changed by this presentation slice.
 
-**Draft layout ([#587](https://github.com/looptender/looptender/pull/587), same
-inspected head as above; unreleased).** When selected-account records are
+**Accounts layout ([#587](https://github.com/looptender/looptender/pull/587),
+in v0.4.0).** When selected-account records are
 available, Accounts adds a five-category evidence summary, provider/review/saved-
 limit filters and **Detailed / Compact** cards. The summary separates saved
 readings, provider-freshness-unknown readings, saved limits, ended/missing quota
@@ -626,7 +626,7 @@ not zero selected accounts. These choices change presentation, not route binding
 polling grants or permission to refresh a provider. Home's saved-account read
 also adds no provider refresh; existing authorized collection remains separate.
 
-**Compact cards and the step that clears a card (unreleased).** Compact is now
+**Compact cards and the step that clears a card (v0.4.0).** Compact is now
 the default density: each card shows its label, provider and plan, the sign-in
 line, the saved quota windows (used, remaining, reset) or why quota is unknown
 with its age, and one action. The selection kind, the plan's own evidence, the
@@ -648,11 +648,11 @@ Without changes allowed, the card names the `looptender accounts check` or
 `looptender accounts usage` command instead. The line that reports check
 progress keeps its place whether or not checks run.
 
-Unreleased source adds a persistent Accounts view backed by a private selected-context catalog. Refresh reads retained evidence only. Setup/status are explicit CLI operations; sign-in stays with the official provider tool. Names are owner labels, and login, plan, model and route-use evidence remain distinct. Each card says its source and age once when login and plan come from the same check, and says why a value is missing when nothing is wrong (a plan has not been read, the catalog records no model, no route names the entry yet) in neutral text; "Needs you" stays for no login, a failed check and a changed context. One footnote at the end names the check command, `looptender accounts check --id CONNECTION_ID --json`. Under the count, **Add an account** is a closed disclosure (open when there are no accounts) with three cases, each with its `looptender accounts add` command to copy: another subscription of a provider you use (sign in with the provider's tool in a new folder, then `--selection explicit_directory --account-dir FOLDER`), a provider that manages its own login (Cursor, BB), and an API key, which gets its own entry and is never taken. After the three cases it says once: "This names the account. It does not put it in any loop. To use it, add it to a loop's order." With no accounts the page says, in three sentences, what an account, a route and a loop's order are. The **Routes** view offers the [standard route editor](#configure-routes-in-the-panel), with a concise command-reference link. Each card lists the routes that use it, the loops on each and each route's own reading, with "… allowance was out when read … · resets …" in the summary when any route's reading had a window used up that has not ended (naming the route when there are several), else "Not out when read …". Routes without an explicit catalog binding appear separately under **Routes with unknown accounts**, with each route's own recorded reading. Only registered selections count as selected accounts in the page and sidebar. Configuration contexts, providers, models and groups do not establish distinct subscriptions or match routes to selected accounts; no inferred account match or extra-account naming command is offered for these routes. A loop's page shows a bound route as "on *Label* · assigned by you · identity not verified" and an unbound one as "Not assigned to an account." See [Accounts](accounts.md) for commands, caller/privacy boundaries and unverified live acceptance.
+The persistent Accounts view (v0.3.0; refined in v0.4.0) is backed by a private selected-context catalog. Refresh reads retained evidence only. Setup/status are explicit CLI operations; sign-in stays with the official provider tool. Names are owner labels, and login, plan, model and route-use evidence remain distinct. Each card says its source and age once when login and plan come from the same check, and says why a value is missing when nothing is wrong (a plan has not been read, the catalog records no model, no route names the entry yet) in neutral text; "Needs you" stays for no login, a failed check and a changed context. One footnote at the end names the check command, `looptender accounts check --id CONNECTION_ID --json`. Under the count, **Add an account** is a closed disclosure (open when there are no accounts) with three cases, each with its `looptender accounts add` command to copy: another subscription of a provider you use (sign in with the provider's tool in a new folder, then `--selection explicit_directory --account-dir FOLDER`), a provider that manages its own login (Cursor, BB), and an API key, which gets its own entry and is never taken. After the three cases it says once: "This names the account. It does not put it in any loop. To use it, add it to a loop's order." With no accounts the page says, in three sentences, what an account, a route and a loop's order are. The **Routes** view offers the [standard route editor](#configure-routes-in-the-panel), with a concise command-reference link. Each card lists the routes that use it, the loops on each and each route's own reading, with "… allowance was out when read … · resets …" in the summary when any route's reading had a window used up that has not ended (naming the route when there are several), else "Not out when read …". Routes without an explicit catalog binding appear separately under **Routes with unknown accounts**, with each route's own recorded reading. Only registered selections count as selected accounts in the page and sidebar. Configuration contexts, providers, models and groups do not establish distinct subscriptions or match routes to selected accounts; no inferred account match or extra-account naming command is offered for these routes. A loop's page shows a bound route as "on *Label* · assigned by you · identity not verified" and an unbound one as "Not assigned to an account." See [Accounts](accounts.md) for commands, caller/privacy boundaries and unverified live acceptance.
 
 ## Configure routes in the panel
 
-Unreleased source adds a Routes editor for the standard preferred-route list.
+The Routes editor (v0.3.0) edits the standard preferred-route list.
 Open a panel **outside BB** with `looptender panel --allow-changes`. If an
 existing panel is read-only or was started by a BB thread, stop it with
 `looptender panel stop` outside BB, then open a new panel there with changes
@@ -727,7 +727,7 @@ quota capabilities. It refuses empty, control-containing or over-1024-byte
 disclosures instead of truncating authority text. Compact menu metadata keeps
 its separate 180-character limit.
 
-### Review an unchanged selection (unreleased)
+### Review an unchanged selection
 
 When a Claude Code or Codex selection needs context review, an expanded Accounts card offers
 **Review selection for this panel…** only when changes are allowed. It shows
@@ -749,7 +749,7 @@ path identities. Confirm revalidates under the catalog writer lock and refuses
 concurrent checks, drift, expiry and replay. Read-only panels cannot route the
 write. Unknown replies never trigger an automatic replay or quota refresh.
 
-### Saved account quota summaries (unreleased)
+### Saved account quota summaries
 
 Accounts now shows compact named quota windows and an expanded saved-evidence
 summary shared with the native menu's additive `panel list.accountQuotas`
@@ -760,8 +760,8 @@ partial, ended and failed-refresh states remain visible. Claude saved usage
 shows retrieval time and provider freshness unknown: the inspected experimental
 reply may be cached or seeded. It never becomes a fresh observation by being
 retrieved again. Dated route observations stay separate.
-Neither polling surface refreshes a provider by default; unreleased source can
-service explicitly enabled [automatic usage](accounts.md#automatic-selected-context-usage-unreleased)
+Neither polling surface refreshes a provider by default; in v0.4.0, it can
+service explicitly enabled [automatic usage](accounts.md#automatic-selected-context-usage)
 from a separately owned background worker; report collection never waits for
 provider IO. Explicit review can refresh Codex
 or retrieve Claude usage on Darwin arm64, subject to exact native-image and
@@ -770,7 +770,7 @@ the enabled providers; when absent, the legacy `accountQuota` capability enables
 Codex only. Read-only panels and unsupported platforms offer no provider action. See [source, cache and capability limits](accounts.md#read-selected-context-subscription-quota).
 
 Saved account cards and quota detail use a bounded companion snapshot in
-unreleased source. The main read carries only account availability/count and a
+v0.4.0. The main read carries only account availability/count and a
 snapshot reference; Accounts loads the matching saved cards without a provider
 query or additional polling timer. A first load and a failure are said
 explicitly and do not block other pages; a periodic read keeps the previous
@@ -792,7 +792,7 @@ and native projections each have a 1 MiB cap. See the
 - Additive keys on each loop in `api/v1/dock`: `checkedBy` (`kind`, `text`: how it is checked), `wakePolicy` (a warning about the standing wake policy, absent when there is none), `limitWait.afterDeadline` and `limitWait.note` (the reset falls after the deadline; a held loop's wait predates the hold), and `alsoWaiting` (why a paused loop still waits for a person). An older page ignores them, and the page shows nothing for a server that sends none.
 - A paused loop that is still waiting for a person reads as one that needs a person wherever the page and the menu draw state: the picker dot and the loop page's pill use the attention tone, the menu row uses the needs-you symbol, and a failed lane on it is not listed again under "Worth knowing" (it is under "Needs you" already).
 
-### Usage measurement exports (unreleased)
+### Usage measurement exports
 
 The Usage page separates measured provider-counter trends, observed identity-based
 avoided actions and estimated differences against controlled baselines. See the
@@ -805,7 +805,7 @@ BB Codex record and labels source, configured primary-thread scope, freshness,
 last read outcome and bounded coverage. Imported exports stay intact. Empty or
 unsupported sources do not become zero usage, and no baseline estimate is created.
 
-### Explicit automatic account usage (unreleased)
+### Explicit automatic account usage
 
 Accounts offers **Keep usage updated…** and **Pause usage updates…** in a panel
 with changes allowed. Confirmation authorizes only the reviewed selection;
@@ -816,6 +816,6 @@ for provider IO. The native menu owns one stdin-leased foreground child after an
 saved read, so Dock-only usage continues with the panel stopped. App exit/crash,
 sleep and Low Power Mode cancel that child; revocation stops selected reads. Panel idle shutdown still stops its worker and is not extended
 by usage polling. Status distinguishes enabled, backoff and paused scheduler or
-changed-selection states. In v0.4.0 defaults stay off. From the build after it an eligible Codex or Claude Code account is read by default, about every 15 minutes, with the card saying so ("Updates on by default · not started yet" until a worker has run) or saying why not; Antigravity stays opt-in ([usage kept current by default](accounts.md#usage-kept-current-by-default-unreleased)); **Pause usage updates…** then turns that account off for good. No persistent service is installed
+changed-selection states. In v0.4.0, an eligible Codex or Claude Code account is read by default, about every 15 minutes, with the card saying so ("Updates on by default · not started yet" until a worker has run) or saying why not; Antigravity stays opt-in ([usage kept current by default](accounts.md#usage-kept-current-by-default)); **Pause usage updates…** then turns that account off for good. No persistent service is installed
 or started either way. The already-running menu owns only its authorized foreground child. See [the complete cadence, lifecycle and evidence
-contract](accounts.md#automatic-selected-context-usage-unreleased).
+contract](accounts.md#automatic-selected-context-usage).

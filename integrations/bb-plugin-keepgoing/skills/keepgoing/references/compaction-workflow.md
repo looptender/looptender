@@ -1,4 +1,4 @@
-# Explicit safe-boundary compaction workflow (unreleased source)
+# Explicit safe-boundary compaction workflow (plugin v0.5.0, source-only helper)
 
 This is a coordinator-operated helper for an **existing person instruction**,
 not a daemon action or an automatic context policy. Review the

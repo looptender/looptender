@@ -77,3 +77,20 @@ func TestObservedRenameDoesNotRewriteDisplayNameProvenance(t *testing.T) {
 		})
 	}
 }
+
+func TestCleanDisplayNameIdempotentAtBoundary(t *testing.T) {
+	// 79 chars + space + more text: slicing at MaxDisplayName (80) must trim the trailing space so LoadDisplayName accepts it.
+	raw := "Example · COORDINATOR " + "012345678901234567890123456789012345678901234567890123456" + " trailing"
+	cleaned := CleanDisplayName(raw)
+	if CleanDisplayName(cleaned) != cleaned {
+		t.Fatalf("CleanDisplayName not idempotent: %q vs %q", cleaned, CleanDisplayName(cleaned))
+	}
+	dir := t.TempDir()
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := SaveDisplayName(dir, raw, DisplayNameSet, now); err != nil {
+		t.Fatal(err)
+	}
+	if dn, err := LoadDisplayName(dir); err != nil || dn == nil || dn.Name != cleaned {
+		t.Fatalf("LoadDisplayName = %+v, %v; want %q", dn, err, cleaned)
+	}
+}

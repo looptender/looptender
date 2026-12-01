@@ -2,7 +2,7 @@
 
 looptender should answer “what is running, where is its conversation, and which run is blocking it?” through durable local references. Users should be able to follow those references immediately in CLI/JSON output, without reconstructing a scheduled run from timestamps, Git history or directory searches. The optional menu and BB plugin should consume the same contract.
 
-This is a data and navigation model in progress. Three parts exist in source and are in v0.2.0: the [identity and run-boundary contract](#identity-and-run-boundary-contract-d1-internal), the [persisted reference graph](#persisted-reference-graph-d2) that records it in each loop's state directory, and the read-only [`keepgoing runs` command](#cli-navigation-d3) that shows it. It also shows [what a loop is waiting on](#what-a-loop-is-waiting-on-d4-partial): lanes and the owning conversation. Unreleased source adds read-only tick/daemon lock-state inspection, with holder/run bindings still unavailable. There is no provider-link resolver or GUI navigation. The [D1–D6 roadmap criteria](roadmap.md#priority-run-and-conversation-discoverability-planned) track delivery; D1, D2 and D3 are checked (fixture-verified; D3 also has one [live check](#live-check) on a BB target), D4 is partial, and D5–D6 are planned. The rest of the evidence is from fixtures. The plan creates no scheduler, agent orchestrator, new dashboard, graph database or server.
+This is a data and navigation model in progress. Three parts exist in v0.2.0 and later: the [identity and run-boundary contract](#identity-and-run-boundary-contract-d1-internal), the [persisted reference graph](#persisted-reference-graph-d2) that records it in each loop's state directory, and the read-only [`keepgoing runs` command](#cli-navigation-d3) that shows it. It also shows [what a loop is waiting on](#what-a-loop-is-waiting-on-d4-partial): lanes and the owning conversation, plus read-only tick/daemon lock-state inspection in v0.4.0, with holder/run bindings still unavailable. There is no provider-link resolver or GUI navigation. The [D1–D6 roadmap criteria](roadmap.md#priority-run-and-conversation-discoverability-planned) track delivery; D1, D2 and D3 are checked (fixture-verified; D3 also has one [live check](#live-check) on a BB target), D4 is partial, and D5–D6 are planned. The rest of the evidence is from fixtures. The plan creates no scheduler, agent orchestrator, new dashboard, graph database or server.
 
 ## Routine, run and chat are different nodes
 
@@ -162,14 +162,14 @@ Older builds ignore the file. Copying or deleting runtime files is outside these
 
 ## CLI navigation (D3)
 
-`keepgoing runs` shows what the graph recorded: the current run, earlier runs, their sends and the chat/session references they used. D3 is available in v0.2.0; the lock diagnostics described below are unreleased. It reads local records and read-only OS lock evidence:
+`keepgoing runs` shows what the graph recorded: the current run, earlier runs, their sends and the chat/session references they used. D3 is available in v0.2.0; the lock diagnostics described below ship in v0.4.0. It reads local records and read-only OS lock evidence:
 
 - It runs no adapter, provider command or `bb` command, and needs no provider installed.
 - It takes no lock, including the tick lock, so it works while a check, a daemon or another command is running.
 - It creates no file or directory and changes no control. It works the same for a paused, stopped, disabled, awaiting-user or completed loop.
 - Each file is read as its own snapshot. A check that finishes during a read can make the graph, control and saved target differ by one step.
 
-Graph references were recorded earlier; a session reference does not show that the conversation exists or can be resumed. Unreleased lock diagnostics are point-in-time read-only OS inspections, described under D4.
+Graph references were recorded earlier; a session reference does not show that the conversation exists or can be resumed. Lock diagnostics are point-in-time read-only OS inspections, described under D4.
 
 ### Selecting a loop
 
@@ -239,7 +239,7 @@ A lookup answers `found`, `not_recorded`, `not_recorded_or_expired` when retenti
 | run fields | `id`, `state` (`open` or `completion_declared`), `origin`, `recordedAt`, `source`, `closedAt`, `reopens`, `invocation` (the one that opened it), `triggers[]` and `omittedTriggers` (later invocations while open), `sessionEvidence`, `sessions[]`, `omittedSessions`, `goalRevisions[]`, `omittedGoalRevisions`, `attempts`, `unrecorded[]` |
 | `sessions[]` | `ref`, `provider`, `id`, `target`, `evidence`, `source`, `recordedAt`, `link` |
 | `attempts` | `total`, `unconfirmed`, and the newest three in `latest[]` with `outcome` (`intent`, `adapter_returned`, `adapter_error`) and `session` |
-| `loops[].blocker` | `availability` (`blocked`, `held`, `listed`, `none`, `unknown`), `reason`, `checkedAt`, `ageSeconds`, `stale`, `target`, `lastCheckCause`, `children[]` with `ref`, `status`, `holds` and `supervised` (`registrationId`, `loop`, `run`), `omittedChildren`, `owner`, `lock` (verified holder reference, currently `unavailable`), and unreleased `locks[]` (`name`, `availability`, `reason`, `metadata`); see [what a loop is waiting on](#what-a-loop-is-waiting-on-d4-partial) |
+| `loops[].blocker` | `availability` (`blocked`, `held`, `listed`, `none`, `unknown`), `reason`, `checkedAt`, `ageSeconds`, `stale`, `target`, `lastCheckCause`, `children[]` with `ref`, `status`, `holds` and `supervised` (`registrationId`, `loop`, `run`), `omittedChildren`, `owner`, `lock` (verified holder reference, currently `unavailable`), and `locks[]` (`name`, `availability`, `reason`, `metadata`); see [what a loop is waiting on](#what-a-loop-is-waiting-on-d4-partial) |
 | `node` | With `--id`: `ref`, `status`, `reason` (e.g. `registered_no_run_yet` / `not_recorded_in_graph` for unlinked registered references), `type`, `recordedAt`, `source`, `edges[]`, `omittedEdges`, and the run or send detail; for a chat/session, its `attempts[]`, `omittedAttempts` and `ambiguousAttempts` |
 | `omitted`, `limitations[]` | Registered loops not shown, and fixed statements of what the report cannot establish |
 
@@ -312,7 +312,7 @@ A loop that merely shares a name is never a match, and a loop is never its own b
 
 So the owner line shown to a non-owner is consistent with withholding lanes: the caller already receives that thread ID from the command that refused it, while nothing gives it a lane's.
 
-**Lock inspection (unreleased).** Text and JSON views inspect the exact `tick.lock` and `daemon.lock` files in the selected loop's runtime directory. JSON adds `blocker.locks`, one entry per lock, with `name`, `availability`, `reason` and `metadata`. The existing `blocker.lock` remains the availability of a verified holder reference. Inspection never acquires a lock, creates a directory or runtime file, writes bytes, removes a lock, or repairs permissions. It never uses the existing `lock.Held` probe, which briefly acquires the lock.
+**Lock inspection (v0.4.0, fixture-tested).** Text and JSON views inspect the exact `tick.lock` and `daemon.lock` files in the selected loop's runtime directory. JSON adds `blocker.locks`, one entry per lock, with `name`, `availability`, `reason` and `metadata`. The existing `blocker.lock` remains the availability of a verified holder reference. Inspection never acquires a lock, creates a directory or runtime file, writes bytes, removes a lock, or repairs permissions. It never uses the existing `lock.Held` probe, which briefly acquires the lock.
 
 | Lock answer | Evidence |
 | --- | --- |
@@ -328,7 +328,7 @@ The lock package stores no holder metadata: normal lock files are empty. `metada
 
 Native macOS fixtures exercise held and released locks across processes, missing/unreadable-shape files, arbitrary bytes, directories, symlinks and FIFOs; command fixtures verify redacted text/JSON and unchanged runtime trees. Linux parser fixtures cover shared/exclusive locks, waiting requests, wrong device/inode, malformed/partial/oversized tables and read failures; native Linux execution is separate evidence from cross-compilation. Windows compilation alone does not establish native execution. No installed-loop upgrade or live D4 lock-holder acceptance is claimed.
 
-### Cooperating daemon acquisition sample (unreleased)
+### Cooperating daemon acquisition sample
 
 `looptender runs --state-dir /private/example/state --cooperative-daemon-sample --json`
 opts one selected loop into a bounded live **local** endpoint challenge. It cannot

@@ -65,6 +65,7 @@ test("handoffRequestOnHost files continue requests without --accept-predecessor-
       bin: "looptender",
       target,
       name: "example-next",
+      displayName: "Example   Next\tLoop",
       task: "Continue fictional goal",
       succeeds: "/private/example-prev/looptender.yaml",
       withGoal: true,
@@ -75,6 +76,8 @@ test("handoffRequestOnHost files continue requests without --accept-predecessor-
     assert.ok(!seenArgs[0]!.includes("--accept-predecessor-hold"), "host must never pass --accept-predecessor-hold");
     assert.ok(seenArgs[0]!.includes("handoff-request"));
     assert.ok(seenArgs[0]!.includes("--kind"));
+    const dnIdx = seenArgs[0]!.indexOf("--display-name");
+    assert.ok(dnIdx >= 0 && seenArgs[0]![dnIdx + 1] === "Example Next Loop");
 
     const st = await handoffRequestOnHost({ operation: "status", bin: "looptender", target, requestId: sampleReqId }, undefined, run);
     assert.ok("request" in st);
@@ -89,6 +92,7 @@ test("setup controller offers panel approval on predecessor_held, files pending 
   const target = { threadId: "thr_next", provider: "codex", projectId: "proj_example", environmentId: "env_example", hostId: "host_example", project: "/projects/example" };
   let changedCalls = 0;
   let statusValue: "pending" | "approved" = "pending";
+  let seenDisplayName: string | undefined;
   const ctrl = createSetupController({
     target: async () => target,
     binary: async () => "looptender",
@@ -101,9 +105,12 @@ test("setup controller offers panel approval on predecessor_held, files pending 
     continuationCandidates: async () => [
       { configPath: "/private/example-prev/looptender.yaml", loop: "example-prev", controlState: "paused", archived: false, sameProject: true },
     ],
-    handoffRequestCreate: async () => ({
-      request: { id: sampleReqId, status: "pending", predecessorLoop: "example-prev", targetLoop: "example-next", expiresAt: "2030-05-02T12:00:00Z" },
-    }),
+    handoffRequestCreate: async (_bin, _target, _name, _task, _succeeds, opts) => {
+      seenDisplayName = opts?.displayName;
+      return {
+        request: { id: sampleReqId, status: "pending", predecessorLoop: "example-prev", targetLoop: "example-next", expiresAt: "2030-05-02T12:00:00Z" },
+      };
+    },
     handoffRequestStatus: async () => ({
       request: { id: sampleReqId, status: statusValue, predecessorLoop: "example-prev", targetLoop: "example-next", ...(statusValue === "approved" ? { createdLoop: "example-next" } : {}) },
     }),
@@ -126,11 +133,13 @@ test("setup controller offers panel approval on predecessor_held, files pending 
     action: "requestApproval",
     threadId: target.threadId,
     name: "example-next",
+    displayName: "Example   Next",
     task: "Continue task",
     succeeds: "/private/example-prev/looptender.yaml",
     appForm: { form: "continue" },
   });
   assert.equal(filed.ok, true);
+  assert.equal(seenDisplayName, "Example Next");
   assert.equal(filed.approvalRequest?.id, sampleReqId);
   assert.match(filed.message, /Waiting for your approval in Looptender's panel/);
 

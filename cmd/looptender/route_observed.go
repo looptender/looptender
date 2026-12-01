@@ -68,8 +68,8 @@ func (o *observedAccount) known() bool {
 }
 
 var observedUnknownText = map[string]string{
-	"not_observed":        "unknown: nothing has been observed. `looptender route-account note -c CONFIG`, run in a BB Claude thread, records what that thread runs with now.",
-	"stale":               "unknown: the last observation is more than a day old, and BB may have been given another directory since. `looptender route-account note -c CONFIG`, run in a BB Claude thread, records it again.",
+	"not_observed":        "unknown: nothing has been observed. If BB gives its Claude threads a directory (CLAUDE_CONFIG_DIR), `looptender route-account note -c CONFIG`, run in one of them, records it; on Claude's default login there is nothing to observe.",
+	"stale":               "unknown: the last observation is more than a day old, and BB may have been given another directory since. If BB gives its Claude threads a directory, `looptender route-account note -c CONFIG`, run in one of them, records it again.",
 	"record_unreadable":   "unknown: the saved observation could not be read.",
 	"catalog_unavailable": "unknown: the accounts catalog could not be read.",
 	"ambiguous":           "unknown: more than one saved account names what was observed.",
@@ -196,7 +196,7 @@ func printRouteAccount(w io.Writer, o *observedAccount, now time.Time) {
 	if o == nil {
 		return
 	}
-	fmt.Fprintf(w, "account (BB's %s threads): %s", observedProviderName(o.Provider), o.Text)
+	fmt.Fprintf(w, "account (a BB %s thread): %s", observedProviderName(o.Provider), o.Text)
 	if o.Seen != "" && o.State != observedUnknown {
 		fmt.Fprintf(w, " (%s)", o.Seen)
 	}
@@ -229,7 +229,8 @@ func observedLimitReason(o *observedAccount, u *usageLimitStatus, cards []accoun
 	}
 	// Labels are cut short here: the menu cuts the row at 180 characters,
 	// and the other account's quota is the half a person acts on.
-	text := "BB's " + observedProviderName(o.Provider) + " threads were on the directory of " + clip(o.Label, observedLineLabel)
+	// One thread, or one supervisor's start, was seen: not all of BB's.
+	text := "A BB " + observedProviderName(o.Provider) + " thread was on the directory of " + clip(o.Label, observedLineLabel)
 	if o.ObservedAt != nil {
 		text += " " + dockAgo(now, *o.ObservedAt)
 	}
@@ -301,7 +302,7 @@ func routeAccountCommand(e env, args []string) int {
 	}
 	seen := os.Getenv(observedVariable[a.Provider])
 	if seen == "" {
-		e.errf("route-account note: this thread's environment names no Claude directory, which does not show which login BB uses; nothing recorded")
+		e.errf("route-account note: this thread's environment names no Claude directory (it is on Claude's default login), so there is nothing to observe; nothing recorded")
 		return exitFailed
 	}
 	if !filepath.IsAbs(seen) || len(seen) > 4096 {
@@ -309,7 +310,7 @@ func routeAccountCommand(e env, args []string) int {
 		return exitFailed
 	}
 	now := time.Now()
-	if _, err := state.NoteRouteAccount(cfg.Loop.StateDir, a.Provider, seen, state.RouteAccountFromThread, now); err != nil {
+	if _, err := state.NoteRouteAccount(cfg.Loop.StateDir, a.Provider, seen, state.RouteAccountFromThread, now, now); err != nil {
 		e.errf("route-account note: not recorded: %v", err)
 		return exitFailed
 	}

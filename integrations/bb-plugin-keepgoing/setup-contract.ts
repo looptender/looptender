@@ -30,7 +30,7 @@ export function statusFollowsStandard(status: unknown): boolean {
 export const continuationCandidateSchema = z.object({
   configPath: text,
   loop: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
-  displayName: z.string().max(120).optional(),
+  displayName: z.string().max(160).optional(),
   project: z.string().max(120).optional(),
   sameProject: z.boolean(),
   controlState: z.string().max(64),
@@ -60,13 +60,13 @@ export const decisionsChoiceSchema = z.union([z.literal("decline"), z.object({ p
 export type DecisionsChoice = z.infer<typeof decisionsChoiceSchema>;
 export const planSchema = z.object({
   withGoal: z.literal(true).optional(),
-  loop: text, project: text, configPath: text, stateDir: text,
+  loop: text, displayName: z.string().max(160).optional(), project: text, configPath: text, stateDir: text,
   threadId: text, provider: text,
   // Set when this setup continues an existing loop (--succeeds). `thread` is
   // the BB thread the earlier loop is bound to; `held` is whether it is not
   // supervising now: Create is offered only then. Create never pauses or
   // otherwise changes the earlier loop.
-  succeeds: z.object({ configPath: text, loop: text, displayName: z.string().max(120).optional(), held: z.boolean().optional(), thread: z.string().max(200).optional() }).optional(),
+  succeeds: z.object({ configPath: text, loop: text, displayName: z.string().max(160).optional(), held: z.boolean().optional(), thread: z.string().max(200).optional() }).optional(),
   // The Git repositories the loop will track (init --json repositories):
   // inProject says whether each lies inside the thread's checkout; from is
   // flag, predecessor or project. Absent from a looptender without it.
@@ -125,6 +125,7 @@ export const setupInput = z.object({
   requestId: z.string().regex(/^hreq_[0-9a-f]{32}$/).optional(),
   withGoal: z.boolean().optional(),
   name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/).optional(),
+  displayName: z.string().min(1).max(240).optional(),
   task: taskTextSchema.optional(), ticket: text.optional(),
   // Configuration path of an existing loop this setup continues (--succeeds).
   succeeds: text.optional(),
@@ -327,6 +328,10 @@ export type SetupResult = z.infer<typeof setupResult>;
 
 const LOOP_SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const MAX_SLUG_LEN = 64;
+export const DISPLAY_NAME_MAX_CHARS = 80;
+// Non-space control and bidi-control characters are deleted (matching Go's
+// internal/state/lanetitles.go), while whitespace collapses to a single space.
+const DISPLAY_NAME_CONTROL = /[\u0000-\u0008\u000e-\u001f\u007f-\u0084\u0086-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g;
 const QUALIFIER_WORD = /\b(claude|codex|gpt|gemini|opus|sonnet|haiku|cursor|antigravity|openai|anthropic|grok|llama|deepseek|qwen|mistral|o1|o3|o4|medium|low|high|max|fast|mini|pro|flash|lite|hydrogen|neon)\b/i;
 const KNOWN_PROVIDER_TOKENS: Record<string, string> = {
   "acp-antigravity": "antigravity",
@@ -338,6 +343,68 @@ const TRAILING_PROVIDER_OR_NUM = /(?:-\d+|-(?:claude-code|claude|codex|antigravi
 
 export function fallbackSlug(threadId: string): string {
   return `bb-${threadId.replace(/[^a-z0-9-]/g, "-").slice(0, 50)}`;
+}
+
+/**
+ * Strip non-space control/bidi characters and collapse whitespace to one line
+ * before length checking, matching Go's `state.CleanLaneTitle` pre-slice stage.
+ */
+export function normalizeDisplayName(raw: string | null | undefined): string {
+  if (!raw) return "";
+  return raw.replace(DISPLAY_NAME_CONTROL, "").replace(/[\s\u0085]+/g, " ").trim();
+}
+
+/**
+ * Clean a human-readable loop display name to one printable line, matching
+ * Go's `state.CleanDisplayName` (up to 80 Unicode code points).
+ */
+export function cleanDisplayName(raw: string | null | undefined): string {
+  const singleLine = normalizeDisplayName(raw);
+  return [...singleLine].slice(0, DISPLAY_NAME_MAX_CHARS).join("").trim();
+}
+
+/**
+ * Return a human-readable suggested display name from a BB thread title, or
+ * `undefined` when the title is empty or a generic placeholder.
+ */
+export function displayNameFromTitle(title: string | null | undefined): string | undefined {
+  const cleaned = cleanDisplayName(title);
+  if (!cleaned || /^(new thread|untitled)$/i.test(cleaned)) return undefined;
+  return cleaned;
+}
+
+/**
+ * Suggest a human-readable display name when continuing an existing loop:
+ * prefer the new thread's own specific title (ignoring generic "Continue from"
+ * placeholders), falling back to the predecessor's display name or slug.
+ */
+export function displayNameFromPredecessor(
+  predecessor: { loop: string; displayName?: string },
+  threadTitle?: string | null,
+): { value: string; fromTitle: boolean } {
+  const title = displayNameFromTitle(threadTitle);
+  if (title && !/^continue from\b/i.test(title)) {
+    return { value: title, fromTitle: true };
+  }
+  return { value: cleanDisplayName(predecessor.displayName) || predecessor.loop, fromTitle: false };
+}
+
+/**
+ * Derive a valid lowercase hyphenated loop slug from a human-readable loop
+ * name (including spaces, middle dots, parentheses, and uppercase), preserving
+ * an already-valid slug as typed, or returning `""` when no slug can be formed.
+ */
+export function slugFromDisplayName(
+  displayName: string,
+  threadId: string,
+  existingLoops: string[] = [],
+  threadMeta?: ThreadSetupMeta,
+): string {
+  const cleaned = cleanDisplayName(displayName);
+  if (!cleaned) return "";
+  if (LOOP_SLUG.test(cleaned)) return cleaned;
+  if (!toSlug(cleaned)) return "";
+  return slugFromTitle(cleaned, threadId, existingLoops, threadMeta);
 }
 
 function toSlug(raw: string): string {

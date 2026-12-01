@@ -546,7 +546,7 @@ export default async function plugin(bb: BbPluginApi) {
       const result = await allLoops(threadId);
       if (result.loops.length || result.errors.length) throw new Error("Existing or unverified supervision");
     },
-    init: (bin, target, name, task, dryRun, withGoal, o = {}) => host.call("init", { bin, target, name, task, dryRun, withGoal, ...(o.bounds ? { bounds: o.bounds } : {}), ...(o.followStandard ? { followStandard: true as const } : {}), ...(o.takeover ? { takeover: o.takeover } : {}), ...(o.succeeds ? { succeeds: o.succeeds } : {}), ...(o.noIdleSpacing ? { noIdleSpacing: true as const } : {}), ...(o.decisionsRecord ? { decisionsRecord: o.decisionsRecord } : {}), ...(o.succeeds && o.succeedsVia ? { succeedsVia: o.succeedsVia } : {}), ...(o.repositories?.length ? { repositories: o.repositories } : {}) }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) }),
+    init: (bin, target, name, task, dryRun, withGoal, o = {}) => host.call("init", { bin, target, name, ...(o.displayName ? { displayName: o.displayName } : {}), task, dryRun, withGoal, ...(o.bounds ? { bounds: o.bounds } : {}), ...(o.followStandard ? { followStandard: true as const } : {}), ...(o.takeover ? { takeover: o.takeover } : {}), ...(o.succeeds ? { succeeds: o.succeeds } : {}), ...(o.noIdleSpacing ? { noIdleSpacing: true as const } : {}), ...(o.decisionsRecord ? { decisionsRecord: o.decisionsRecord } : {}), ...(o.succeeds && o.succeedsVia ? { succeedsVia: o.succeedsVia } : {}), ...(o.repositories?.length ? { repositories: o.repositories } : {}) }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) }),
     standardRoutes: async (bin, target) => (await host.call("standardRoutes", { bin, target }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) })).available,
     command: hostCommand,
     // Only thread metadata, never content: a thread BB reports as pending has
@@ -619,6 +619,7 @@ export default async function plugin(bb: BbPluginApi) {
         bin,
         target,
         name,
+        ...(o.displayName ? { displayName: o.displayName } : {}),
         task,
         succeeds,
         ...(o.withGoal ? { withGoal: true } : {}),

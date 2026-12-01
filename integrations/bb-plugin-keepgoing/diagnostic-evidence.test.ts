@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { diskEvidence, diskLine, diskSummary, type StatusDetails } from "./status-details.ts";
+import { diskChip, diskEvidence, diskLine, diskSummary, type StatusDetails } from "./status-details.ts";
 import { refusalMessage, refusalSchema } from "./setup-contract.ts";
 
 const at = "2026-01-02T03:04:05Z", clock = Date.parse(at);
@@ -16,6 +16,10 @@ test("disk ages use measurement time, not view readAt; cached and stale remain d
   assert.match(diskSummary(d, true, clock), /critical \(stale; refresh failed\)/);
   assert.match(diskLine(d, true, clock + 30_000), /30s old; measured 2026-01-02T03:04:05Z.*filesystem reading for the device volume holding loop state/);
   assert.match(diskSummary(details({ ...measured, level: "low" }), false, clock), /low \(recent\)/);
+  assert.equal(diskChip(details({ ...measured, level: "low" }), false, clock), "Disk low");
+  assert.equal(diskChip(d, false, clock + 30_000), "Disk critical (cached)");
+  assert.equal(diskChip(d, false, clock + 91_000), "Disk critical (stale)");
+  assert.equal(diskChip(d, true, clock), "Disk critical (stale; refresh failed)");
 });
 
 test("legacy, failed probes, malformed and future clocks never acquire a sample from readAt", () => {
@@ -29,6 +33,8 @@ test("legacy, failed probes, malformed and future clocks never acquire a sample 
   ]) {
     assert.deepEqual(diskEvidence(details(disk), false, clock), { state: "unavailable", age: "measurement time/provenance unavailable" });
     assert.doesNotMatch(diskLine(details(disk), false, clock), /2099|0s old/);
+    assert.equal(diskChip(details(disk), false, clock), "Disk unverified");
+    assert.equal(diskChip(details(disk), true, clock), "Disk unverified (refresh failed)");
   }
   assert.match(diskSummary(details({ level: "unknown", message: "No sample" })), /disk: unverified \(measurement evidence unavailable\)$/);
 });

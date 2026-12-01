@@ -726,3 +726,31 @@ test("a decisions record travels only as the person's choice, and must come back
     assert.equal(planned(await setupOnHost(continuing, undefined, run)).plan.decisionsRecord?.source, "inherited");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("setupOnHost passes --display-name, verifies matching CLI JSON, and stays compatible with older CLIs", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "kg-setup-display-")));
+  try {
+    const target = { threadId: "thr_example", environmentId: "env_example", projectId: "proj_example", hostId: "host_example", project: root, provider: "acp-antigravity" };
+    const base = { schemaVersion: 1, outcome: "preview", loop: "example-coordinator", project: root, configPath: join(root, "outside", "looptender.yaml"), stateDir: join(root, "outside", "state"), primary: { agent: { adapter: "bb", bbThread: target.threadId, provider: target.provider } }, fallbacks: [], limits: { wakeEvery: "1h", interval: "5m", stallAfter: "30m", backoff: "10m", maxNudges: 3, maxReprompts: 3, failoverOn: [] } };
+    let seen: string[] = [];
+    let reply: Record<string, unknown> = {};
+    const run: Execute = async (_bin, args) => { seen = args; return { code: 0, data: reply }; };
+    const displayName = "Example · COORDINATOR (Antigravity)";
+
+    // Matching CLI JSON reports displayName.
+    reply = { ...base, displayName };
+    const ok = planned(await setupOnHost({ bin: "looptender", target, name: "example-coordinator", displayName, task: "Fictional task", dryRun: true }, undefined, run));
+    assert.ok(seen.includes("--display-name"));
+    assert.equal(seen[seen.indexOf("--display-name") + 1], displayName);
+    assert.equal(ok.plan.displayName, displayName);
+
+    // Older CLI that omits displayName in JSON is still accepted.
+    reply = { ...base };
+    const older = planned(await setupOnHost({ bin: "looptender", target, name: "example-coordinator", displayName, task: "Fictional task", dryRun: true }, undefined, run));
+    assert.equal(older.plan.displayName, undefined);
+
+    // Mismatched displayName in CLI JSON fails closed.
+    reply = { ...base, displayName: "Wrong Name" };
+    await failsClosed(setupOnHost({ bin: "looptender", target, name: "example-coordinator", displayName, task: "Fictional task", dryRun: true }, undefined, run));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

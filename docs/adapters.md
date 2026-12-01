@@ -77,13 +77,13 @@ To change the matrix, edit the table and run `KEEPGOING_UPDATE_ADAPTERS_DOC=1 go
 
 Separately opt in to current goal/review-bound attestation and completed acknowledged direct-child obligations; never infer whole-objective acceptance from idle or missing workers.
 
-- **BB thread:** yes, evidence fixture. Unreleased command-layer guard only. Fresh bounded structured inventory/interaction checks, owner/target/source revalidation, reviewed historical completed absence and supervised hold-clear refusal. No new schema, automatic completion or installed/live claim. [`TestAssignmentCompletionJourneyAndHistoricalAbsence`](../cmd/looptender/assignment_completion_test.go) [`TestAssignmentCompletionPublicationRevalidation`](../cmd/looptender/assignment_completion_test.go) [assignments.md#whole-objective-completion-review-unreleased](assignments.md#whole-objective-completion-review-unreleased)
+- **BB thread:** yes, evidence fixture. Command-layer guard only (v0.3.0). Fresh bounded structured inventory/interaction checks, owner/target/source revalidation, reviewed historical completed absence and supervised hold-clear refusal. No new schema, automatic completion or installed/live claim. [`TestAssignmentCompletionJourneyAndHistoricalAbsence`](../cmd/looptender/assignment_completion_test.go) [`TestAssignmentCompletionPublicationRevalidation`](../cmd/looptender/assignment_completion_test.go) [assignments.md#whole-objective-completion-review](assignments.md#whole-objective-completion-review)
 - **Claude Code headless:** n/a. Requires a BB primary and explicit assignment lifecycle.
 - **Codex headless:** n/a. Requires a BB primary and explicit assignment lifecycle.
 - **Cursor headless:** n/a. Requires a BB primary and explicit assignment lifecycle.
 - **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** n/a. Requires a BB primary and explicit assignment lifecycle.
-- **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions-in-unreleased](sessionpipe.md#observed-sessions-in-unreleased)
+- **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
 - **Agent defined in configuration:** n/a. Requires a BB primary and explicit assignment lifecycle.
 
 ### Observe state
@@ -135,7 +135,7 @@ Stop honouring a provider's "retrying" notice when nothing fresh stands behind i
 - **Cursor headless:** n/a. A headless turn is one process that is running, finished or gone. The CLI retries inside that process and reports no retry notice that could go stale.
 - **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** n/a. The status contract has no retry notice.
-- **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions-in-unreleased](sessionpipe.md#observed-sessions-in-unreleased)
+- **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
 - **Agent defined in configuration:** n/a. A turn is one process that is running, finished or gone, as for the built-in headless agents.
 
 ### Recover a failed turn: re-prompt
@@ -156,13 +156,13 @@ After an error, send the task prompt again, with backoff, up to errors.max_repro
 Continue the same conversation by its saved identifier, never "the most recent".
 
 - **BB thread:** n/a. The configured thread is the conversation; every message goes to that thread ID.
-- **Claude Code headless:** yes, evidence fixture. --resume with the saved session ID. Unreleased source holds a finished or crashed attempt with no usable identity; explicit session reset permits one fresh attempt and preserves supervision holds. [`TestClaudeTurnLifecycle`](../internal/adapter/runner/runner_test.go) [`TestScenarioHeadlessOutage`](../internal/scenario/headless_outage_test.go)
-- **Codex headless:** yes, evidence fixture. exec resume with the saved thread ID. Unreleased source holds a finished or crashed attempt with no usable identity; explicit session reset permits one fresh attempt and preserves supervision holds. [`TestCodexResumeArgs`](../internal/adapter/runner/runner_test.go) [`TestScenarioHeadlessOutage`](../internal/scenario/headless_outage_test.go)
+- **Claude Code headless:** yes, evidence fixture. --resume with the saved session ID. Holds a finished or crashed attempt with no usable identity (v0.3.0); explicit session reset permits one fresh attempt and preserves supervision holds. [`TestClaudeTurnLifecycle`](../internal/adapter/runner/runner_test.go) [`TestScenarioHeadlessOutage`](../internal/scenario/headless_outage_test.go)
+- **Codex headless:** yes, evidence fixture. exec resume with the saved thread ID. Holds a finished or crashed attempt with no usable identity (v0.3.0); explicit session reset permits one fresh attempt and preserves supervision holds. [`TestCodexResumeArgs`](../internal/adapter/runner/runner_test.go) [`TestScenarioHeadlessOutage`](../internal/scenario/headless_outage_test.go)
 - **Cursor headless:** yes, evidence live. --resume with the saved session ID, live once across three turns; verified end to end across stand-in outages too. A new conversation is refused when the previous turn's identity is unverified, unless that turn exited 1 having written nothing on a CLI version whose start order is verified. [cursor.md](cursor.md) [`TestCursorSessionSafety`](../internal/adapter/runner/cursor_test.go) [`TestCursorFreshStartNeedsExactShapeAndVerifiedVersion`](../internal/adapter/runner/cursor_test.go) [`TestScenarioHeadlessOutage`](../internal/scenario/headless_outage_test.go)
 - **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** n/a. The resume command owns session identity.
-- **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions-in-unreleased](sessionpipe.md#observed-sessions-in-unreleased)
-- **Agent defined in configuration:** partial, evidence fixture. With exact_resume: the resume command with the saved session identifier, read from a declared field or file. An unusable saved identifier, or in unreleased source a finished/crashed attempt with no identifier, holds the loop for a person; no new conversation is started in its place until someone runs looptender session reset. Without exact_resume every turn starts a new session. [`TestDefinedAgentTurnLifecycle`](../internal/adapter/runner/definition_unix_test.go) [`TestDefinedAgentLostSessionHoldsInsteadOfStartingAnother`](../internal/adapter/runner/definition_unix_test.go) [`TestDefinitionSessionFile`](../internal/adapter/runner/definition_test.go)
+- **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
+- **Agent defined in configuration:** partial, evidence fixture. With exact_resume: the resume command with the saved session identifier, read from a declared field or file. An unusable saved identifier, or (since v0.3.0) a finished/crashed attempt with no identifier, holds the loop for a person; no new conversation is started in its place until someone runs looptender session reset. Without exact_resume every turn starts a new session. [`TestDefinedAgentTurnLifecycle`](../internal/adapter/runner/definition_unix_test.go) [`TestDefinedAgentLostSessionHoldsInsteadOfStartingAnother`](../internal/adapter/runner/definition_unix_test.go) [`TestDefinitionSessionFile`](../internal/adapter/runner/definition_test.go)
 
 ### Recover a failed turn: retry the turn
 
@@ -174,7 +174,7 @@ Ask the provider to retry the failed turn itself, instead of sending a new promp
 - **Cursor headless:** missing, evidence none. A re-prompt is always a new turn in the resumed session.
 - **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** missing, evidence none. The contract has a resume command only.
-- **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions-in-unreleased](sessionpipe.md#observed-sessions-in-unreleased)
+- **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
 - **Agent defined in configuration:** missing, evidence none. A re-prompt is always a new turn.
 
 ### Connection loss and the network check
@@ -187,7 +187,7 @@ Tell an outage from a provider failure, wait it out without spending re-prompts 
 - **Cursor headless:** yes, evidence fixture. As for Claude Code and Codex, with connection/reconnecting records and no provider probe: the wake that ran into the outage is spent, nothing else is, and no hold is raised. Run end to end with a stand-in CLI (`agent`). No live outage has been observed. [`TestScenarioHeadlessOutage`](../internal/scenario/headless_outage_test.go) [`TestOutageDoesNotSpendRepromptsOrProbes`](../internal/supervise/network_test.go) [operations.md#network-outages](operations.md#network-outages)
 - **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** yes, evidence fixture. The decision is the same for every adapter and is tested with a fake adapter, not with this one. [`TestOutageDoesNotSpendRepromptsOrProbes`](../internal/supervise/network_test.go) [operations.md#network-outages](operations.md#network-outages)
-- **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions-in-unreleased](sessionpipe.md#observed-sessions-in-unreleased)
+- **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
 - **Agent defined in configuration:** yes, evidence fixture. As for the built-in headless agents. The turn that ran into the outage is spent; nothing else is sent and no hold is raised until the network returns. Run end to end with a stand-in agent. [`TestDefinedAgentOutage`](../internal/scenario/defined_agent_test.go) [operations.md#network-outages](operations.md#network-outages)
 
 ### Child-work awareness
@@ -207,13 +207,13 @@ Normally hold a parent that is not in error while conversations it started are s
 
 Permit one existing coordinator wake alongside healthy busy direct children, only for explicitly declared independent assignments with current typed idle evidence.
 
-- **BB thread:** yes, evidence fixture. Unreleased separate assignment_coordination opt-in. Exact revision-bound readiness, complete current direct-child evidence and one bounded optional revalidation; existing holds, cadence and send allowances retain precedence. Durable pre-delivery attempt consumption prevents automatic replay; no child dispatch, self-resume, authenticated handoff or mandatory turn-end hook. No installed/live acceptance. [`TestAssignmentSchedulingFullJourney`](../cmd/looptender/assignment_scheduling_test.go) [`TestAssignmentObservationTimeCountsTowardGrantAge`](../internal/supervise/assignment_age_test.go) [assignments.md](assignments.md)
+- **BB thread:** yes, evidence fixture. Separate assignment_coordination opt-in. Exact revision-bound readiness, complete current direct-child evidence and one bounded optional revalidation; existing holds, cadence and send allowances retain precedence. Durable pre-delivery attempt consumption prevents automatic replay; no child dispatch, self-resume, authenticated handoff or mandatory turn-end hook. No installed/live acceptance. [`TestAssignmentSchedulingFullJourney`](../cmd/looptender/assignment_scheduling_test.go) [`TestAssignmentObservationTimeCountsTowardGrantAge`](../internal/supervise/assignment_age_test.go) [assignments.md](assignments.md)
 - **Claude Code headless:** n/a. This BB direct-child assignment contract is not supported by this adapter.
 - **Codex headless:** n/a. This BB direct-child assignment contract is not supported by this adapter.
 - **Cursor headless:** n/a. This BB direct-child assignment contract is not supported by this adapter.
 - **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** n/a. This BB direct-child assignment contract is not supported by this adapter.
-- **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions-in-unreleased](sessionpipe.md#observed-sessions-in-unreleased)
+- **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
 - **Agent defined in configuration:** n/a. This BB direct-child assignment contract is not supported by this adapter.
 
 ### Child failure notice and report
@@ -226,20 +226,20 @@ Tell the parent conversation, and optionally the owner, when a child fails.
 - **Cursor headless:** n/a. No child conversations.
 - **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** n/a. No child identities are reported.
-- **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions-in-unreleased](sessionpipe.md#observed-sessions-in-unreleased)
+- **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
 - **Agent defined in configuration:** n/a. No child conversations.
 
 ### Lane recovery: retry a failed child's turn
 
 Ask the provider to retry the failed turn of a lane (a direct child conversation) that was seen working and then failed with a connection, overload or unknown error.
 
-- **BB thread:** yes, evidence fixture. Opt-in with `bb.children.retry_errored`, off by default. Runs `bb thread retry` on the lane, by reference and with no message, at most 5 lanes a check, 3 attempts a lane 10 minutes apart and 20 retries a failure (all configurable). To tell what failed, the typed fields of the lane's event log are read (event type, error category and codes, will-retry flag); message text is never decoded or stored. Lane recovery never messages, stops, creates or moves a lane (only an explicit `stop --lanes` stops one), leaves another loop's lane alone, and one waiting on a person, rate limited or needing a login is left alone. No live lane has been retried by looptender. The only other read of a lane's log is the separate opt-in `bb.children.record_models` (unreleased, fixture-tested): two typed fields of each lane's first turn request, for the count of lanes by model in `status`; it acts on no lane. [`TestInspectLaneEstablishesEachFact`](../internal/adapter/bb/lanes_test.go) [`TestLaneMessageTextIsNeverDecodedOrStored`](../internal/adapter/bb/lanes_test.go) [`TestLaneRetriesAreBoundedPerCheckPerLaneAndReportedOnce`](../internal/supervise/lanes_test.go) [`TestLanesWaitOutAnOutageOfAnyLength`](../internal/supervise/lanes_test.go) [`TestEndToEndFailedLaneIsRetriedByReferenceWhenOptedIn`](../cmd/looptender/lane_recovery_test.go) [`TestScenarioOutage`](../internal/scenario/outage_test.go) [`TestReadLaneModel`](../internal/adapter/bb/lanemodel_test.go) [operations.md#lane-recovery](operations.md#lane-recovery) [operations.md#what-lanes-were-started-with](operations.md#what-lanes-were-started-with)
+- **BB thread:** yes, evidence fixture. Opt-in with `bb.children.retry_errored`, off by default. Runs `bb thread retry` on the lane, by reference and with no message, at most 5 lanes a check, 3 attempts a lane 10 minutes apart and 20 retries a failure (all configurable). To tell what failed, the typed fields of the lane's event log are read (event type, error category and codes, will-retry flag); message text is never decoded or stored. Lane recovery never messages, stops, creates or moves a lane (only an explicit `stop --lanes` stops one), leaves another loop's lane alone, and one waiting on a person, rate limited or needing a login is left alone. No live lane has been retried by looptender. The only other read of a lane's log is the separate opt-in `bb.children.record_models` (v0.4.0, fixture-tested): two typed fields of each lane's first turn request, for the count of lanes by model in `status`; it acts on no lane. [`TestInspectLaneEstablishesEachFact`](../internal/adapter/bb/lanes_test.go) [`TestLaneMessageTextIsNeverDecodedOrStored`](../internal/adapter/bb/lanes_test.go) [`TestLaneRetriesAreBoundedPerCheckPerLaneAndReportedOnce`](../internal/supervise/lanes_test.go) [`TestLanesWaitOutAnOutageOfAnyLength`](../internal/supervise/lanes_test.go) [`TestEndToEndFailedLaneIsRetriedByReferenceWhenOptedIn`](../cmd/looptender/lane_recovery_test.go) [`TestScenarioOutage`](../internal/scenario/outage_test.go) [`TestReadLaneModel`](../internal/adapter/bb/lanemodel_test.go) [operations.md#lane-recovery](operations.md#lane-recovery) [operations.md#what-lanes-were-started-with](operations.md#what-lanes-were-started-with)
 - **Claude Code headless:** missing, evidence none. No child conversations to recover.
 - **Codex headless:** missing, evidence none. No child conversations to recover.
 - **Cursor headless:** missing, evidence none. No child conversations to recover.
 - **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** missing, evidence none. No child identities are reported.
-- **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions-in-unreleased](sessionpipe.md#observed-sessions-in-unreleased)
+- **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
 - **Agent defined in configuration:** missing, evidence none. A defined agent reports no child conversations to recover.
 
 ### Handoff away from it
@@ -300,11 +300,11 @@ Record how much of a usage window is used, from structured fields a probe alread
 
 - **BB thread:** partial, evidence live. Readings come from the candidate's provider probe. BB's own rate-limit events supply reset times only. [fallbacks.md](fallbacks.md) [integrations.md#agent-providers](integrations.md#agent-providers)
 - **Claude Code headless:** yes, evidence live. One real manual probe recorded a reading. [integrations.md#agent-providers](integrations.md#agent-providers) [`TestClaudeProbeJudgesStreamAndPlainOutputAlike`](../internal/probe/probe_test.go)
-- **Codex headless:** partial, evidence live. Structured usage is collected after successful probes and unknown failures, without another model call. Successful-probe collection is unreleased and fixture-tested; the failed-probe limit lookup has live evidence. [`TestCodexProbeRecordsUsageFromSuccessfulAndUnknownProbes`](../internal/probe/probe_test.go)
+- **Codex headless:** partial, evidence live. Structured usage is collected after successful probes and unknown failures, without another model call. Successful-probe collection is fixture-tested; the failed-probe limit lookup has live evidence. [`TestCodexProbeRecordsUsageFromSuccessfulAndUnknownProbes`](../internal/probe/probe_test.go)
 - **Cursor headless:** missing, evidence none. No probe contract.
 - **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** missing, evidence none. A command probe reports health only.
-- **Sessionpipe (observed):** missing, evidence none. sessionpipe reports usage windows only at tier 1, which also carries words and paths, so none are read. [sessionpipe.md#observed-sessions-in-unreleased](sessionpipe.md#observed-sessions-in-unreleased)
+- **Sessionpipe (observed):** missing, evidence none. sessionpipe reports usage windows only at tier 1, which also carries words and paths, so none are read. [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
 - **Agent defined in configuration:** missing, evidence none. No usage reading is taken. A limit lookup, when defined, only says whether an unclassified failure is a usage limit and when it resets. [`TestDefinedAgentLimitLookup`](../internal/adapter/runner/definition_unix_test.go)
 
 ### Context window reading
@@ -330,7 +330,7 @@ With `loop.prompt_context` (off by default), append the loop's supervision conte
 - **Cursor headless:** yes, evidence fixture. Last in the prompt Cursor's runner sends. `session reset` is not available for Cursor and looptender cannot see a new Cursor conversation, so only the events above send it again. The decision is the same for every adapter and is tested with a fake adapter, not with this one. [`TestPromptContextResendRules`](../internal/supervise/promptcontext_test.go) [operations.md#supervision-context-in-sends](operations.md#supervision-context-in-sends)
 - **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** yes, evidence fixture. Last on the resume command's standard input, after the prompt. The status, stop and probe commands never receive it. looptender cannot see which conversation the command reaches, so a new one there does not send it again; a pause and resume does. [`TestPromptContextOnAProcessStandIn`](../internal/supervise/promptcontext_process_unix_test.go) [operations.md#supervision-context-in-sends](operations.md#supervision-context-in-sends)
-- **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions-in-unreleased](sessionpipe.md#observed-sessions-in-unreleased)
+- **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
 - **Agent defined in configuration:** yes, evidence fixture. Last in the prompt, passed as the definition declares, with no wake header. With exact_resume, the turn a `session reset` starts carries it again; without it every turn starts a new session, so every turn carries it. The decision is the same for every adapter and is tested with a fake adapter, not with this one. [`TestPromptContextAfterASessionReset`](../internal/supervise/promptcontext_test.go) [operations.md#supervision-context-in-sends](operations.md#supervision-context-in-sends)
 
 ### Turn usage reading
@@ -339,7 +339,7 @@ Record the token counts the agent reports for each finished turn, for status onl
 
 - **BB thread:** missing, evidence none. Unavailable: the agent reports no per-turn token counts that are read.
 - **Claude Code headless:** missing, evidence none. Not captured: no Claude Code result object with usage fields has been recorded, so none is read. [`TestClaudeReportsNoTurnUsage`](../internal/adapter/runner/turnusage_test.go)
-- **Codex headless:** yes, evidence fixture. The typed usage object of `turn.completed` in `codex exec --json`: input, cached input, cache write input, output and reasoning output tokens. Only plain integers up to ten billion are kept; anything else is absent. Each turn is counted once, by its run record. Unreleased; the parser runs against fixtures only. [`TestCodexTurnUsageReadsOnlyTypedCounts`](../internal/adapter/runner/turnusage_test.go) [`TestTurnUsageChangesNoDecision`](../internal/supervise/turnusage_test.go) [operations.md#turn-usage-reading](operations.md#turn-usage-reading)
+- **Codex headless:** yes, evidence fixture. The typed usage object of `turn.completed` in `codex exec --json`: input, cached input, cache write input, output and reasoning output tokens. Only plain integers up to ten billion are kept; anything else is absent. Each turn is counted once, by its run record. The parser runs against fixtures only. [`TestCodexTurnUsageReadsOnlyTypedCounts`](../internal/adapter/runner/turnusage_test.go) [`TestTurnUsageChangesNoDecision`](../internal/supervise/turnusage_test.go) [operations.md#turn-usage-reading](operations.md#turn-usage-reading)
 - **Cursor headless:** missing, evidence none. Unavailable: the agent reports no per-turn token counts that are read.
 - **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** missing, evidence none. Unavailable: the agent reports no per-turn token counts that are read.
@@ -369,7 +369,7 @@ Record runs, sends and the conversation reference, and show them offline.
 - **Cursor headless:** yes, evidence fixture. The runner's saved resume ID, labelled observed. [`TestHeadlessTargetRecordsItsSavedSession`](../internal/supervise/graph_test.go)
 - **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** partial, evidence fixture. Runs and sends are recorded. No conversation reference exists to record. [`TestHeadlessTargetRecordsNoChildListing`](../internal/supervise/graph_test.go)
-- **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions-in-unreleased](sessionpipe.md#observed-sessions-in-unreleased)
+- **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
 - **Agent defined in configuration:** partial, evidence fixture. Runs and sends are recorded. The session identifier is the agent's own shape and is not shown. [`TestDefinitionBecomesASpecification`](../internal/adapter/runner/definition_test.go)
 
 ### Stop and owned cancellation
@@ -395,7 +395,7 @@ On a person's request (`keepgoing stop --lanes`), stop the conversations the sup
 - **Cursor headless:** n/a. Not applicable: a headless turn has no child conversations outside its own process. The stop goes ahead and its report says lanes do not apply.
 - **Antigravity ACP:** missing, evidence none. Not supported by the primary-only Antigravity ACP adapter. [antigravity.md](antigravity.md)
 - **Generic process:** n/a. Not applicable: no child identities are reported. The stop goes ahead and its report says lanes do not apply.
-- **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions-in-unreleased](sessionpipe.md#observed-sessions-in-unreleased)
+- **Sessionpipe (observed):** n/a. Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only). [sessionpipe.md#observed-sessions](sessionpipe.md#observed-sessions)
 - **Agent defined in configuration:** n/a. Not applicable: a defined agent reports no child conversations. The stop goes ahead and its report says lanes do not apply.
 
 ### Permission prompts
@@ -432,12 +432,12 @@ The four questions:
 
 - **What does the runner record when the CLI exits on a network failure?** The exit code, standard output and standard error of that turn, in the target's private directory. No network state is recorded: an outage is not told apart from any other failure unless the CLI prints a recognised code.
 - **Is the saved session ID reused exactly?** Yes. Every send after the first passed the saved ID (`--resume <id>` for Claude Code, `exec resume … <id>` for Codex, `--resume=<id>` for Cursor), including three weeks later. A failed turn does not change it.
-- **Can a re-prompt duplicate work?** Yes, in two ways. Every re-prompt carries the whole task prompt again, into the same conversation, so the agent is asked to do the task again and it is the agent that must notice what is done. Released behavior also starts a fresh conversation on each re-prompt when the first turn reports no session ID. Unreleased source instead holds when a finished or crashed attempt has no usable identity. `session reset` explicitly permits one fresh attempt; it preserves holds, so a person must also resume. A reset attempt that again reports no identity holds again ([`TestScenarioHeadlessFirstTurnFails`](../internal/scenario/headless_outage_test.go)). Files the earlier turns changed are still on disk either way.
+- **Can a re-prompt duplicate work?** Yes, in two ways. Every re-prompt carries the whole task prompt again, into the same conversation, so the agent is asked to do the task again and it is the agent that must notice what is done. Releases before v0.3.0 also started a fresh conversation on each re-prompt when the first turn reported no session ID. Since v0.3.0, looptender instead holds when a finished or crashed attempt has no usable identity. `session reset` explicitly permits one fresh attempt; it preserves holds, so a person must also resume. A reset attempt that again reports no identity holds again ([`TestScenarioHeadlessFirstTurnFails`](../internal/scenario/headless_outage_test.go)). Files the earlier turns changed are still on disk either way.
 - **What does a weeks-old session do on resume?** looptender always resumes the saved ID and never falls back to a new session. If the provider no longer has that session, the resume fails like any other error, three re-prompts are spent, and the loop holds. Whether the real CLIs keep a session for weeks was not tested.
 
 Not exercised: the host sleeping. A sleeping host suspends the turn's process with everything else, so a check after wake-up sees the turn still running until the CLI exits; this is reasoning from the code, not a test.
 
-A reboot, or anything else that ends the turn's wrapper before it records an exit code, is read as a crashed turn, which a check treats as an unknown error and re-prompts when a saved session is available. In unreleased source, absent identity instead requires an explicit session reset and resume. A turn is "running" only while its wrapper holds the turn lock, which the operating system releases when the wrapper ends. The saved PID is not consulted, so an unrelated process that later gets that PID cannot make a dead turn look alive ([`TestKilledWrapperIsCrashedEvenWhenItsPIDIsReused`](../internal/adapter/runner/liveness_unix_test.go)). The one exception is a turn started by a build from before this change, which holds no lock and is still judged by its PID until it ends, unless the machine has restarted since it began ([upgrading](operations.md#owned-headless-cancellation)).
+A reboot, or anything else that ends the turn's wrapper before it records an exit code, is read as a crashed turn, which a check treats as an unknown error and re-prompts when a saved session is available. Since v0.3.0, absent identity instead requires an explicit session reset and resume. A turn is "running" only while its wrapper holds the turn lock, which the operating system releases when the wrapper ends. The saved PID is not consulted, so an unrelated process that later gets that PID cannot make a dead turn look alive ([`TestKilledWrapperIsCrashedEvenWhenItsPIDIsReused`](../internal/adapter/runner/liveness_unix_test.go)). The one exception is a turn started by a build from before this change, which holds no lock and is still judged by its PID until it ends, unless the machine has restarted since it began ([upgrading](operations.md#owned-headless-cancellation)).
 
 ## Gaps this exposed
 
@@ -447,7 +447,7 @@ Unless a row says otherwise, none of these is fixed. Each needs a decision or is
 | --- | --- | --- |
 | **Closed in v0.2.0: an outage ended in a hold that needed a person.** Re-prompts were spent into a dead network, and nothing acted when it returned. The connectivity check now waits the outage out. What remains: the idle wake that runs into the outage is still sent, and a provider outage with a working network is still re-prompted into. | Every adapter | The scenario above; [network outages](operations.md#network-outages) |
 | **Closed in v0.2.0: `resume` did not recover an error hold on a headless loop.** The spent re-prompts were kept, so the loop held again at once and the way out was `retarget primary`, then `resume`. An explicit `resume` now starts a new error episode. | Headless Claude Code, Codex, Cursor | [`TestResumeStartsANewErrorEpisodeAndRefundsNoLoopWideLimit`](../cmd/looptender/resume_episode_test.go); [what `resume` starts over](operations.md#what-resume-starts-over) |
-| **Guarded in unreleased source: a prior attempt with no usable session identity no longer starts fresh conversations on re-prompt.** Finished/crashed attempts hold; direct sends refuse. Explicit session reset permits one fresh attempt and preserves holds. An abandoned wrapper that provably ran no agent may retry. Unknown/malformed turn records remain unavailable; no identity is inferred from transcript or provider files. Deleted turn history cannot be reconstructed. | Headless Claude Code, Codex and configured agents declaring exact resume | [`TestScenarioHeadlessFirstTurnFails`](../internal/scenario/headless_outage_test.go) |
+| **Guarded since v0.3.0: a prior attempt with no usable session identity no longer starts fresh conversations on re-prompt.** Finished/crashed attempts hold; direct sends refuse. Explicit session reset permits one fresh attempt and preserves holds. An abandoned wrapper that provably ran no agent may retry. Unknown/malformed turn records remain unavailable; no identity is inferred from transcript or provider files. Deleted turn history cannot be reconstructed. | Headless Claude Code, Codex and configured agents declaring exact resume | [`TestScenarioHeadlessFirstTurnFails`](../internal/scenario/headless_outage_test.go) |
 | **An idle headless session is woken at every check**, with the whole task prompt, until it declares completion or a limit stops it. | Headless Claude Code, Codex, Cursor | The scenario above; [operations](operations.md#bounds-on-repeated-work) |
 | **No typed permission state.** A headless turn cannot wait for approval, and a denial is not reported as waiting on a person. | Headless Claude Code, Codex, Cursor | Matrix, permission prompts |
 | **A session the provider no longer has is not recognised.** It fails as `unknown` until the re-prompts are spent. | Headless Claude Code, Codex, Cursor | Reasoning from the code; not tested against a real expired session |
@@ -483,10 +483,10 @@ Current results, with stand-ins only:
 
 | Adapter | Result |
 | --- | --- |
-| Generic process | Passes the staged cases, including `bounded-output` in unreleased source (1 MiB retained stdout limit). `exact-resume` does not apply: the wrapper owns its session. A turn that ends without a result is not staged: the adapter starts no turn. |
-| Headless Claude Code | Passes the staged cases, including `bounded-output` in unreleased source (8 MiB observation limit; private output files are not capped). `waiting-on-person` does not apply: it has no such state. |
+| Generic process | Passes the staged cases, including `bounded-output` (1 MiB retained stdout limit). `exact-resume` does not apply: the wrapper owns its session. A turn that ends without a result is not staged: the adapter starts no turn. |
+| Headless Claude Code | Passes the staged cases, including `bounded-output` (8 MiB observation limit; private output files are not capped). `waiting-on-person` does not apply: it has no such state. |
 | Headless Codex | The same as Claude Code. |
-| Cursor | In unreleased source, passes applicable shared cases through the real factory with a fictional CLI. Declares exact resume and owned stop; waiting and typed errors are unsupported/skipped. Separate prose/stderr checks require unknown classification. No real CLI/account/version is queried. |
+| Cursor | Passes applicable shared cases through the real factory with a fictional CLI (v0.4.0). Declares exact resume and owned stop; waiting and typed errors are unsupported/skipped. Separate prose/stderr checks require unknown classification. No real CLI/account/version is queried. |
 | BB | Not run; its separate adapter fixtures remain the evidence in the matrix. |
 
 `bounded-output` is a known gap, listed above. The suite records it with the words of the failure it expects and fails when the case passes, is skipped, or fails for any other reason, so the record cannot go stale.
@@ -571,13 +571,13 @@ Eight more products were checked from their vendors' documentation, and the gaps
 
 What this means for looptender: the dated review found no documented way to supervise a chat while it remains open in one of these IDEs. The currently supported headless adapters supervise sessions looptender starts through their supported command-line interfaces. For the three vendors whose reviewed pages documented hooks, a user-installed hook reporting turn ends to looptender is a design option, not something implemented or tested. A third option follows from the handover above: for Claude Code, a person could close an extension conversation and hand it to a looptender loop, which resumes sessions by identifier already. Neither v0.2.0 nor this source revision has a command to adopt a session it did not start; `looptender session adopt` is planned for a headless Claude Code loop. Kiro's and Devin Desktop's handovers are documented by those vendors and not supported by looptender.
 
-## Sessionpipe: an observed target and a report format (unreleased)
+## Sessionpipe: an observed target and a report format
 
-`adapter: sessionpipe` is an [observed target](sessionpipe.md#observed-sessions-in-unreleased): the column above. It observes one session from a tier-0 sessionpipe file sink and implements Observe only. Send and Stop return unsupported, and the decision engine never asks for either: every rule that would wake, nudge, re-prompt, stop or move the loop records why it did not, and a gone session holds for a person. No activation, retry, lane, context, usage or remote control capability is exposed, and `adapter check` refuses it because a read saves the reader's position.
+`adapter: sessionpipe` is an [observed target](sessionpipe.md#observed-sessions): the column above. It observes one session from a tier-0 sessionpipe file sink and implements Observe only. Send and Stop return unsupported, and the decision engine never asks for either: every rule that would wake, nudge, re-prompt, stop or move the loop records why it did not, and a gone session holds for a person. No activation, retry, lane, context, usage or remote control capability is exposed, and `adapter check` refuses it because a read saves the reader's position.
 
 [Sessionpipe reporting](sessionpipe.md) is separate: an OUT report format, not an adapter. A persistent POST-401 report pause and explicit `report resume` affect future reports only; they grant no agent or loop resume capability. IN starts with the observed target above; BACK is held by #233.
 
-## BB creation titles (unreleased)
+## BB creation titles
 
 `internal/adapter/bb/titles.go` reads only the explicitly continued thread's
 `id`, `title` and `titleFallback` from `bb thread show --json`. The optional
@@ -585,7 +585,7 @@ What this means for looptender: the dated review found no documented way to supe
 existing blocked-lane creation intent is saved. It does not inspect transcripts
 or affect supervision decisions. Direct `SpawnRequest.Title` values are passed
 unchanged; no `thread update --title` or `regenerate-title` is issued.
-See [successor title semantics and recovery limits](operations.md#bb-successor-thread-titles-unreleased).
+See [successor title semantics and recovery limits](operations.md#bb-successor-thread-titles).
 `TestContinuationTitleMetadata`, `TestContinuationTitleBoundsAndInvalidSource`
 and `TestUsefulContinuationTitleSurvivesUncertainCreation` cover synthetic
 metadata, conservative failures and persisted-title recovery. These are offline

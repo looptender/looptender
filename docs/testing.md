@@ -145,11 +145,11 @@ Apply these checks when changing runners, stop commands, service integrations, i
 
 The runner now exercises owned cancellation with native subprocess fixtures: legacy and mismatched records, changed saved PIDs, stale acknowledgements, old requests after a new turn, wrapper death, descendant cancellation, and accented Latin/CJK paths. The legacy-record regression failed against the old implementation before the fix. macOS/Linux full-suite CI and the dedicated Windows job execute these tests. These checks do not certify live provider cancellation, abrupt-death descendant cleanup, or hostile runtime-file writers.
 
-Whether a headless turn is running is decided by a lock, not a PID. The turn wrapper holds `turn.lock` from its start until it publishes its exit code, and the operating system releases it if the wrapper ends any other way. `Start` returns only once the wrapper holds it, and unreleased source keeps publication and finishing cleanup under that lock; a completed read waits until release. A fresh marker left by a crashed publisher or an older wrapper retains the bounded late-exit wait. So "running" means the lock is held. Fixtures cover a three-week-old record whose PID belongs to a live unrelated process (crashed), a held lock with no usable PID (running), a recorded exit code after lock release (finished; a held lock remains running even with exit present), a real wrapper killed with SIGKILL and its record then pointed at a live PID (crashed, Unix only), and a record from an older build, which is still judged by its PID. Both of `Start`'s waits are tested with a shortened limit: a held lock (refused, nothing changed, no process started) and a wrapper that never takes the lock (abandoned, crashed on every read, the next start runs), the second for the Antigravity runner too, which records the turn as not started. A binary on disk that answers with another wrapper label, and one that does not answer in time, are each refused with their own reason before anything is created, and the answer is kept until the file is replaced or changes. A check whose send is refused this way spends no send and no re-prompt over eight checks, reports once, and is shown by `status` and `doctor` (`TestARefusedStartSpendsNothingAndIsReportedOnce`, `TestStatusAndDoctorSayWhyNoTurnCanBeStarted`). A start that fails after the previous turn was set aside (a missing working directory) puts it back, and one that cannot put a file back says which and leaves the turn failed and incomplete, not finished and empty. A Cursor loop whose first turn was abandoned sends again. Unix-only fixtures cover a previous turn whose files cannot be cleared, both with a read-only directory and with one immovable file after others were already moved (refused, every file as it was, the turn still finished, the agent not run), a wrapper that takes the lock after `Start` gave up (it runs nothing), a wrapper kept alive for three seconds after publishing (the lock is already free), and two `Start` calls at once (the agents never overlap). Each of the first three was checked to fail on every run with its guard removed. Also covered: something unreadable in place of the exit code, a finishing marker a minute old, and an older build's record from before the machine started, with the machine's start injected and read for real once per platform. The Windows job runs the cross-platform cases natively. A real reboot was not run, and neither was an upgrade of a loop that was stuck.
+Whether a headless turn is running is decided by a lock, not a PID. The turn wrapper holds `turn.lock` from its start until it publishes its exit code, and the operating system releases it if the wrapper ends any other way. `Start` returns only once the wrapper holds it, and since v0.4.0 publication and finishing cleanup remain under that lock; a completed read waits until release. A fresh marker left by a crashed publisher or an older wrapper retains the bounded late-exit wait. So "running" means the lock is held. Fixtures cover a three-week-old record whose PID belongs to a live unrelated process (crashed), a held lock with no usable PID (running), a recorded exit code after lock release (finished; a held lock remains running even with exit present), a real wrapper killed with SIGKILL and its record then pointed at a live PID (crashed, Unix only), and a record from an older build, which is still judged by its PID. Both of `Start`'s waits are tested with a shortened limit: a held lock (refused, nothing changed, no process started) and a wrapper that never takes the lock (abandoned, crashed on every read, the next start runs), the second for the Antigravity runner too, which records the turn as not started. A binary on disk that answers with another wrapper label, and one that does not answer in time, are each refused with their own reason before anything is created, and the answer is kept until the file is replaced or changes. A check whose send is refused this way spends no send and no re-prompt over eight checks, reports once, and is shown by `status` and `doctor` (`TestARefusedStartSpendsNothingAndIsReportedOnce`, `TestStatusAndDoctorSayWhyNoTurnCanBeStarted`). A start that fails after the previous turn was set aside (a missing working directory) puts it back, and one that cannot put a file back says which and leaves the turn failed and incomplete, not finished and empty. A Cursor loop whose first turn was abandoned sends again. Unix-only fixtures cover a previous turn whose files cannot be cleared, both with a read-only directory and with one immovable file after others were already moved (refused, every file as it was, the turn still finished, the agent not run), a wrapper that takes the lock after `Start` gave up (it runs nothing), a wrapper kept alive for three seconds after publishing (the lock is already free), and two `Start` calls at once (the agents never overlap). Each of the first three was checked to fail on every run with its guard removed. Also covered: something unreadable in place of the exit code, a finishing marker a minute old, and an older build's record from before the machine started, with the machine's start injected and read for real once per platform. The Windows job runs the cross-platform cases natively. A real reboot was not run, and neither was an upgrade of a loop that was stuck.
 
 ### Daemon stop with an unavailable configuration file
 
-The unreleased stop-only path reuses the existing adapter stop contract; it adds no PID signalling or process discovery. Unix command fixtures use a fictional BB target and stand-in executable, isolated runtime storage, and cancellation of only their own daemon. They exercise a moved or unreadable source, no continue sent, the structured last-read timestamp in state and log, session-claim contention followed by release, a transferred target, readable invalid content, dry runs, a failed stop retried at the control poll, and the ordinary interval after a completed stop. Config tests distinguish unreadable sources from changed and oversized readable files, including a changed primary alongside a missing fallback. A deterministic command fixture restores an unchanged or retargeted source after the preliminary eligibility check and proves the check under the tick lock refuses the retained configuration. Supervisor tests refuse a last-configuration check unless it is stop-only, before observing or sending. Monitor assertions cover the retry and control-change early-return paths so a pass is completed rather than read as sleep.
+The stop-only path (v0.4.0) reuses the existing adapter stop contract; it adds no PID signalling or process discovery. Unix command fixtures use a fictional BB target and stand-in executable, isolated runtime storage, and cancellation of only their own daemon. They exercise a moved or unreadable source, no continue sent, the structured last-read timestamp in state and log, session-claim contention followed by release, a transferred target, readable invalid content, dry runs, a failed stop retried at the control poll, and the ordinary interval after a completed stop. Config tests distinguish unreadable sources from changed and oversized readable files, including a changed primary alongside a missing fallback. A deterministic command fixture restores an unchanged or retargeted source after the preliminary eligibility check and proves the check under the tick lock refuses the retained configuration. Supervisor tests refuse a last-configuration check unless it is stop-only, before observing or sending. Monitor assertions cover the retry and control-change early-return paths so a pass is completed rather than read as sleep.
 
 `TestLastConfigStopAdmissionRefusalEvents` additionally requires one redacted
 incident record for held/unavailable locks, changed ownership, restored unchanged
@@ -173,7 +173,7 @@ both crash and orderly restart paths to reach their intended checks. CI runs it
 before the existing native recovery smoke; timeline, ownership, allowance,
 notification, privacy and no-provider assertions remain unchanged.
 
-Combined unreleased goal-completion and incident schema changes use adoption
+Combined v0.4.0 goal-completion and incident schema changes use adoption
 format 8. Format 7 and its goal-only fingerprint remain immutable. The combined
 fingerprint covers both roots; adoption refuses both goal-only and earlier
 incident-only format-7 candidates before validation/exec. Successful and invalid
@@ -183,7 +183,7 @@ platform compilation, not installed build adoption or live-provider acceptance.
 
 ### Configuration-unavailable reports and diagnostics
 
-Unreleased source records one attempted error report before delivery. Fixtures cover repeated passes with no in-memory timestamp (restart replay), a simulated crash between persistence and delivery, a failed state save that sends nothing, dry runs, a verified reload followed by a new outage, and a changed readable source that must not clear the episode. A delayed local HTTP receiver checks the persisted flag before accepting a request and verifies the two-second bound. Transport tests distinguish the one-attempt configuration cause from ordinary error retries. A saved-stop fixture verifies the stop reaches the stand-in before error delivery; pause fixtures show no ordinary provider access.
+v0.4.0 records one attempted error report before delivery. Fixtures cover repeated passes with no in-memory timestamp (restart replay), a simulated crash between persistence and delivery, a failed state save that sends nothing, dry runs, a verified reload followed by a new outage, and a changed readable source that must not clear the episode. A delayed local HTTP receiver checks the persisted flag before accepting a request and verifies the two-second bound. Transport tests distinguish the one-attempt configuration cause from ordinary error retries. A saved-stop fixture verifies the stop reaches the stand-in before error delivery; pause fixtures show no ordinary provider access.
 
 A live local daemon fixture verifies status and doctor wording, the panel need with its first timestamp even when its registered configuration path is gone, and a missing-path restart that fails without another report. Cross-platform daemoninfo fixtures round-trip and clear the optional timestamp over its authenticated loopback channel. These are local fixture checks, not an installed-service restart, reboot, real notification receipt, or live provider acceptance. No new process-control mechanism is added. Incident/timeline and notification-history formats are unchanged; optional private state and live-diagnostic fields carry the new evidence. Record exact head, platform, checks and unrun native acceptance in the review handoff.
 
@@ -496,7 +496,7 @@ Not exercised: a service-managed daemon restart, a host reboot, power loss (the 
 
 `go test ./internal/adapter/conformance` runs the [adapter contract](adapters.md#the-adapter-contract) against the process, Claude Code, Codex and Cursor adapters. The test binary is its own stand-in agent: it is started again as the status command, the wrapper, the CLI or the Codex app-server, and a file in a temporary directory tells it which situation to act out. No provider is contacted. The home and temporary directories are pointed at watched directories for the run.
 
-Unreleased Cursor coverage builds its separate factory runner, with explicit exact-resume/owned-stop declarations rather than `SpecFor`. The fictional CLI returns `--version` before any generation/turn receipt, parses `--resume=ID`, and emits init/result lifecycle records. Shared cases cover missing terminal, malformed/oversized output, success-looking output with nonzero exit, exact saved-session reuse after reconstruction, owned stop/foreign-process safety, active-send refusal and prompt privacy. Waiting and typed errors are unsupported and skipped; separate stdout-prose/stderr failure fixtures require class `unknown`. The existing generation/quit acknowledgement and physical-exit cleanup are unchanged. Native macOS race fixture evidence is separate from Linux/Windows execution and real Cursor/account/provider/version acceptance; no live probe is made.
+v0.4.0 Cursor coverage builds its separate factory runner, with explicit exact-resume/owned-stop declarations rather than `SpecFor`. The fictional CLI returns `--version` before any generation/turn receipt, parses `--resume=ID`, and emits init/result lifecycle records. Shared cases cover missing terminal, malformed/oversized output, success-looking output with nonzero exit, exact saved-session reuse after reconstruction, owned stop/foreign-process safety, active-send refusal and prompt privacy. Waiting and typed errors are unsupported and skipped; separate stdout-prose/stderr failure fixtures require class `unknown`. The existing generation/quit acknowledgement and physical-exit cleanup are unchanged. Native macOS race fixture evidence is separate from Linux/Windows execution and real Cursor/account/provider/version acceptance; no live probe is made.
 
 A case an adapter is known not to meet is listed in `known` in `builtin_test.go` with the words its failure must contain, and printed as `KNOWN GAP`. The test fails with `FIXED KNOWN GAP` when the case stops failing, and with a plain failure when it fails for another reason, until the entry is deleted or corrected in the same change. An adapter added to the factory needs a stand-in and an entry in that test; a check added to the kit needs a fault in `faults_test.go` that only it catches.
 
@@ -592,7 +592,7 @@ Linux service-to-daemon binding uses pure tables and fake-manager queries to cov
 
 Child-input precedence is tested through the real fake-CLI adapter and supervisor poll with a three-second test deadline, separately from command-level control-cycle timing. It no longer assumes that notification scanning plus parent/child subprocess inspection always fits a 500 ms poll under race/build load. Existing daemon fixtures still verify early timer advancement, bounded slow commands, holds, tick-lock contention, and saved-cursor deduplication. A deterministic supervisor fixture cancels during observation after consuming a one-shot signal: no early check, replay, prompt, or hold mutation occurs, and the next ordinary tick still records the child's awaiting-user hold without sending or probing. Production polling limits and at-most-once notification semantics are unchanged.
 
-`go test ./internal/prompt -run 'ChooseGoalForm|ComposeWakeOnChange|ConversationHash'` holds the table test of the rule that sends a goal in full or as one line under `loop.prompt_goal_on_change`, and shows that with the setting unset the message is byte-identical. `go test ./internal/supervise -run GoalOnChange` drives a fake adapter across ticks through each trigger (revision, a session reset that leaves no saved session, another conversation, a failed full send, the short-send limit) and checks the recorded size and form, and that neither goal text nor conversation identity reaches `state.json` or `runs.jsonl`. `go test ./internal/supervise -run 'GoalAndContextPartsKeepTheirOrder|HandoffBriefCarriesTheFullGoalBeforeTheContext'` runs every combination of `prompt_goal`, `prompt_goal_on_change` and `prompt_context` and checks, by their fixed tag lines, that the wake header, the prompt, the goal (full or short) and the supervision context block come in that order, that a handoff brief keeps the full goal before the context, and that the recorded size is the whole message. Unreleased; fixtures only, no live provider, and tokens are not measured.
+`go test ./internal/prompt -run 'ChooseGoalForm|ComposeWakeOnChange|ConversationHash'` holds the table test of the rule that sends a goal in full or as one line under `loop.prompt_goal_on_change`, and shows that with the setting unset the message is byte-identical. `go test ./internal/supervise -run GoalOnChange` drives a fake adapter across ticks through each trigger (revision, a session reset that leaves no saved session, another conversation, a failed full send, the short-send limit) and checks the recorded size and form, and that neither goal text nor conversation identity reaches `state.json` or `runs.jsonl`. `go test ./internal/supervise -run 'GoalAndContextPartsKeepTheirOrder|HandoffBriefCarriesTheFullGoalBeforeTheContext'` runs every combination of `prompt_goal`, `prompt_goal_on_change` and `prompt_context` and checks, by their fixed tag lines, that the wake header, the prompt, the goal (full or short) and the supervision context block come in that order, that a handoff brief keeps the full goal before the context, and that the recorded size is the whole message. In v0.4.0; fixtures only, no live provider, and tokens are not measured.
 
 ## BB setup plugin
 
@@ -608,9 +608,9 @@ Control-snapshot fixtures deliberately hold the production reader open across `c
 
 ### Cursor CLI source adapter
 
-Agents defined in configuration are tested with stand-ins only. `internal/config/custom_test.go` loads a definition and checks every refusal (a command line instead of argv, the prompt as an argument, comparing text, a class outside the allowlist, a capability with no rule and a rule with no capability). `internal/adapter/runner/definition_test.go` writes out the command lines and reads fixed outputs, including prose placed in every field prose could be. `definition_unix_test.go` runs the definition through the journeys the built-in runners' fixtures run, each test naming the fixture it follows, and adds the waiting hold, the prompt file, the output bound and that the environment cannot take a turn's prompt away. `internal/probe/custom_test.go` runs the probe and limit lookup, `internal/adapter/capability` checks the matrix column against what a full and a bare definition's runner set, and `internal/scenario/defined_agent_test.go` supervises a defined agent through the built binary. The unreleased adapter conformance suite (roadmap T1) does not run definitions yet, so none of this ran through it.
+Agents defined in configuration are tested with stand-ins only. `internal/config/custom_test.go` loads a definition and checks every refusal (a command line instead of argv, the prompt as an argument, comparing text, a class outside the allowlist, a capability with no rule and a rule with no capability). `internal/adapter/runner/definition_test.go` writes out the command lines and reads fixed outputs, including prose placed in every field prose could be. `definition_unix_test.go` runs the definition through the journeys the built-in runners' fixtures run, each test naming the fixture it follows, and adds the waiting hold, the prompt file, the output bound and that the environment cannot take a turn's prompt away. `internal/probe/custom_test.go` runs the probe and limit lookup, `internal/adapter/capability` checks the matrix column against what a full and a bare definition's runner set, and `internal/scenario/defined_agent_test.go` supervises a defined agent through the built binary. The adapter conformance suite (roadmap T1, partial in v0.4.0) does not run definitions yet, so none of this ran through it.
 
-The runner contract (`internal/adapter/runner/spec_test.go`) checks that each registered specification is complete and declares only capabilities with evidence, writes out every turn and probe command line in full, reads fixed outputs into readings, and drives the shared runner with a stand-in specification for the parts neither ported agent uses (waiting on a person, a limit lookup asked only for an unclassified failure). The Claude Code and Codex fixtures that existed before the port run unmodified. The unreleased adapter conformance suite (roadmap T1) also runs the Claude Code and Codex adapters against stand-ins; it does not yet cover every adapter.
+The runner contract (`internal/adapter/runner/spec_test.go`) checks that each registered specification is complete and declares only capabilities with evidence, writes out every turn and probe command line in full, reads fixed outputs into readings, and drives the shared runner with a stand-in specification for the parts neither ported agent uses (waiting on a person, a limit lookup asked only for an unclassified failure). The Claude Code and Codex fixtures that existed before the port run unmodified. The adapter conformance suite (roadmap T1, partial in v0.4.0) also runs the Claude Code and Codex adapters against stand-ins; it does not yet cover every adapter.
 
 The primary-only Cursor runner (v0.2.0) has native subprocess fixtures for stdin-only Unicode task transport, model/workdir/environment forwarding, active-send rejection, exact session reuse after adapter reconstruction, target separation and owned cancellation. Parser fixtures reject duplicate keys, conflicting or missing identities, result-before-init, missing/null booleans, truncated/malformed output, nonzero exits and output beyond the 8 MiB turn / 2 MiB event bounds. Missing identity refuses a fresh retry; common holds exercise the real factory without provider work. Schema/config tests refuse Cursor fallback paths. Doctor/status tests keep login and saved-session liveness explicitly unverified. Setup fixtures cover `agent` discovery rather than the desktop launcher, preserved existing default selection, private stdin/JSON preview and disabled task/goal creation, model persistence, unsupported account/fallback rejection without writes and a native executable trap proving setup never invokes Cursor.
 
@@ -701,7 +701,7 @@ Local validation on macOS 26.4 arm64, based on main `c8e5de3336f000d2d86c8512e5f
 Independent code/fixture review of `33e2fdb` found no blocking code issue and independently passed the confirmation-ownership, broad-hold and resume-ownership fixtures. Its documentation finding was that README and the v0.2.0 Stop description did not distinguish the retained-caller source changes from released panel behavior. Those descriptions now explicitly mark exact startup caller retention, resume restrictions and caller-last ordering as unreleased source and retain the released v0.2.0 no-caller distinction. This correction changes documentation only; prior validation remains attributed to the implementation above. Independent review is not live acceptance.
 
 
-### Usage-aware timing step integration (U5, unreleased)
+### Usage-aware timing step integration (U5, v0.4.0)
 
 The BB-only step implementation is integrated with the U4 control/observation gates and standard-route compatibility. Readable primary-only/no-step configurations still support collection and preview without a primary model change. Multiple steps require an explicit primary BB model to restore, same-thread steps on the primary allowance, and the loop's own fallbacks file. Explicit loop capability errors remain fatal before external route resolution; unavailable followed references withhold timing action and preview. No resolver, threshold, window or refusal policy is broadened.
 
@@ -718,7 +718,7 @@ U5 review correction: repair requires no awaiting child input, no unverified chi
 
 ### Windows turn-record publication
 
-Unreleased `run.json` snapshot publication has native ARM64 fixture evidence in Windows 11: a reader held across save retains the old record while a new read sees the replacement; a legacy reader that blocks deletion refuses publication without changing the prior record or leaving staging; a published-but-unavailable name stays unavailable, never `NeverRun`. The held-reader regression failed before the change at `os.Rename` with access denied. Bounded isolated execution also reproduced the original concurrent observe/send publication failure before the change. The separate finishing/rollover correctness fix below addresses post-unlock activity without migrating more markers. These fixtures do not certify hosted x64 race execution, live providers, reboot or installed-service behavior. No other turn markers are migrated.
+In v0.4.0, `run.json` snapshot publication has native ARM64 fixture evidence in Windows 11: a reader held across save retains the old record while a new read sees the replacement; a legacy reader that blocks deletion refuses publication without changing the prior record or leaving staging; a published-but-unavailable name stays unavailable, never `NeverRun`. The held-reader regression failed before the change at `os.Rename` with access denied. Bounded isolated execution also reproduced the original concurrent observe/send publication failure before the change. The separate finishing/rollover correctness fix below addresses post-unlock activity without migrating more markers. These fixtures do not certify hosted x64 race execution, live providers, reboot or installed-service behavior. No other turn markers are migrated.
 
 ### Completion publication and rollover
 
@@ -735,7 +735,7 @@ Crash staging deliberately kills a wrapper before its stand-in exits. The fixtur
 The crash fixture's quit/receipt now bind both the exact staging generation and agent PID. Crash staging waits for consumption before a later Stage may clear/reuse quit, sharing its existing 20-second agent-begin deadline rather than adding another timeout; Settle and the separate 30-second cleanup join are unchanged. A receipt proves consumption only, never OS exit. Delayed-consumption/stale-receipt regression fails on the prior fixture (Stage returns before consumption), then passes with immediate subsequent staging; an expired or mismatched pending receipt cannot clear the signal or buy a new deadline. The prior agent-capture head retained one failure in five native aggregate iterations: an owned Codex crash agent remained unsignalled through cleanup. That exact evidence is preserved independently of later validation.
 
 
-### Visual panel landing view (V6, unreleased)
+### Visual panel landing view (V6, v0.4.0)
 
 The overview uses the existing schema-1 projection only: recorded direct lane groups beneath independently listed registered loops, the existing needs-you queue and a newest-eight sample of the five retained events supplied per loop. It changes neither the reader/API nor the immutable panel startup caller/class, controls, supervisor or provider reads. README, panel guide, roadmap and changelog describe source availability and the remaining hierarchy/child-answer limits; released version notes and the shared answer-control design remain unchanged.
 
@@ -743,7 +743,7 @@ Local macOS fixture verification: `go test ./cmd/looptender -run '^(TestDock|Tes
 
 ## Session reset lifecycle
 
-Unreleased session reset has deterministic per-target guard fixtures for first-start and completed generations, generation rollover before Observe sampling and stale Send samples, reset before session commit and between session-derived argv and setup, and unavailable fences. Generation fixtures write synthetic turn records under the real turn lock; separate Unix fixtures execute a real detached wrapper and a fictional command-line agent and inspect its argv. They do not call a provider. Short-write, write/close/rename failure, session-removal failure, companion rollback and incomplete rollback tests verify explicit partial failure without restoring a deliberately forgotten conversation. Command fixtures retain all holds and report event/incident-history failures after reset.
+In v0.4.0, session reset has deterministic per-target guard fixtures for first-start and completed generations, generation rollover before Observe sampling and stale Send samples, reset before session commit and between session-derived argv and setup, and unavailable fences. Generation fixtures write synthetic turn records under the real turn lock; separate Unix fixtures execute a real detached wrapper and a fictional command-line agent and inspect its argv. They do not call a provider. Short-write, write/close/rename failure, session-removal failure, companion rollback and incomplete rollback tests verify explicit partial failure without restoring a deliberately forgotten conversation. Command fixtures retain all holds and report event/incident-history failures after reset.
 
 `go test -race ./internal/adapter/runner -run '^(TestSessionReset|TestCompletedRestore)'` includes portable guard/fence/rollback fixtures and Unix stand-in sends where supported. The existing Windows processes CI job runs the complete runner package, including Windows-only delete-sharing publication/removal, legacy-handle refusal and companion rollback tests. Cross-compilation is not execution of those Windows cases. The complete runner/lock/conformance race suite also checks protocol 3 completion and concurrent observation during send. No new lock name, wrapper protocol or persisted schema version is introduced. Same-loop CLI operations still use the tick lock; this evidence is not cross-loop authorization, live provider cancellation, installation or power-loss acceptance.
 
@@ -778,11 +778,11 @@ Local validation: the full cmd/looptender and internal/userdir suites passed; fo
 Accounts correction review: the catalog reader now uses snapshot LstatRecord/OpenRecord rather than the generic route reader, validates private regular metadata on the opened handle and bounds content reads. Native Windows fixtures cover a retained publication marker with no primary (read/view/update refuse), genuine never-created absence and replacement with a held shared reader. The windows-acl job runs the whole accounts package with race detection plus account command fixtures; native execution is pending CI, distinct from local Windows test cross-compilation. Effective environment fixtures cover Unix lowercase proxies, Unix case sensitivity, duplicate last-wins behavior, Windows case folding and explicit-directory execution/fingerprint consistency. No credential files or live providers are read.
 
 
-### Migration review checklist fixtures (unreleased)
+### Migration review checklist fixtures (v0.4.0)
 
 `TestTransferReconcile` uses fictional BB metadata and disposable Git worktrees to exercise read-only mapping and private publication. The initial regression failed on base because the command did not exist. Cases cover unchanged controls/holds and Git metadata, declaration/activity separation, retained absent dormant work, missing unfinished rows, stale digest/revision, ownership, duplicate/partial listings, parent mismatch, changed snapshots, interrupted reads, corrupt goal evidence and symlink/nonregular inputs/records. `TestMigrationReview` covers interrupted publication checks, identity/ownership and history/file bounds. Status reads are diagnostic only and disclose no assignment text or paths. The transfer-prefix command cases are selected by the existing native Windows transfer/recovery job; selection is not a claim that a pending head has executed there. No live BB migration, worker reassignment, task/goal/hold changes, installed runtime upgrade, rendered UI, or platform service acceptance follows from these fixtures. Record exact-head execution evidence separately in the PR.
 
-## Sessionpipe reporting integration (unreleased)
+## Sessionpipe reporting integration
 
 `internal/report/sessionpipe_test.go` uses fictional loopback receivers shaped from the published v1 discovery/event/acknowledgement examples. It checks private payload allowlists, identity and sequences across fresh reporter instances, concurrent reservation exclusion, corrupt state, uncertain acknowledgements and transport refusal. Configuration fixtures require explicit bearer auth. Missing/null required-state-field regressions first reproduced sequence reuse and a POST on the initial implementation; strict loading now leaves the corrupt bytes unchanged and attempts no POST. A full Tick fixture reproduces repeated uncertain claim-episode delivery before the caller fix, then verifies one attempt with unsent/retry-stopped persistence across fresh reporters, receiver recovery and a distinct new episode. Independent per-check error reports remain new events. A real ordinary webhook 503 fixture retains its existing within-call and across-check retries; an accepted Sessionpipe POST with failed history publication also forbids retry. Existing decision tests retain their semantics. Cross-compilation is separate from native execution; no live receiver, GUI/phone, provider, account, installation, power-loss or upstream conformance acceptance is claimed.
 
@@ -826,7 +826,7 @@ Capability/documentation review covers README, configuration, adapter reference,
 
 **Not verified.** A wake actually delivered to a session: the lab's isolation kept sessionpipe's service from the real login. Also not verified: a `busy` refusal, a real receiver or the board, a phone, Linux, Windows, and an interactive session. The two throwaway transcripts Claude Code wrote are under `projects/` in BB's login directory.
 
-## Explicit assignment lifecycle fixtures (unreleased)
+## Explicit assignment lifecycle fixtures (v0.4.0)
 
 Provider-free command fixtures exercise an initial idle-child inventory, missing handoffs,
 validated lane draft production, coordinator import and exact-revision acknowledgement,
@@ -855,7 +855,7 @@ tables retain controls, cadence, window, network, retry and limit precedence. Ma
 history is refused without repairing bytes. Source fixtures are not installed/live acceptance,
 mandatory host handoff compliance or automatic child-dispatch evidence.
 
-### Explicit completion safeguard (unreleased source)
+### Explicit completion safeguard (v0.4.0)
 
 `TestAssignmentCompletionJourneyAndHistoricalAbsence` exercises initial review,
 complete handoff, acknowledgement, changed child set, explicit historical-absence
@@ -875,7 +875,7 @@ version-2 history refuse without rewriting bytes. Completed restarts make no
 ordinary provider queries or sends and preserve the grant/history. Pause and stop
 survive successful completion. These fixtures do not establish live acceptance.
 
-## Telegram remote channel (unreleased)
+## Telegram remote channel (v0.4.0)
 
 `internal/telegram/*_test.go`, `internal/report/telegram_test.go`, `internal/config/config_test.go` and `cmd/looptender/telegram_test.go` exercise the `TG1`–`TG2` foundation against fictional loopback HTTP stand-ins. Coverage includes HTTPS/loopback URL validation, redirect refusal (`http.ErrUseLastResponse`), 1 MiB response caps, token-free error redaction, one-time `?start=pair_<nonce>` pairing locked to `allowed_user_id` and `allowed_chat_id`, rejection of bot senders and non-private chats, atomic `0600` `pairing.json` and `token.env` storage, redacted plain-text alert formatting, explicit `--accept-non-e2e` gating for `--mode chat`, outbound `loop.report.format: telegram` (`scheme: telegram-bot`) single-attempt delivery with `deliveries.json` recording, and `looptender telegram setup|status|test|disconnect`.
 
@@ -886,7 +886,7 @@ survive successful completion. These fixtures do not establish live acceptance.
 
 The [2026-11-21 local walkthrough](antigravity.md#manual-recovery-of-permission-held-local-tests) verified two real permission holds with no repeated send, followed by person-driven continuation of the exact saved sessions and report completion. It used macOS and agy 1.5.13. Direct saved-control read-back confirmed completion and awaiting-user clearance. The tasks only read project documentation and wrote reports; listed project test commands were not executed. Original permission details were discarded, so this is not unattended approval/replay evidence. Owned stop was not exercised in this walkthrough, and remote-project attachment and installed Linux/Windows acceptance remain open.
 
-### Owned supervisor shutdown (unreleased source)
+### Owned supervisor shutdown (v0.4.0)
 
 `TestShutdownInvocationAndLegacy`, `TestShutdownOldInvocationCannotCancelReplacement`,
 `TestShutdownUnsignedRequestNeverReachesValidator` and
@@ -910,10 +910,10 @@ Unix-only. Native Windows/Linux execution, installed upgrade, service-manager
 restart, reboot, legacy bootstrap and live-provider acceptance remain unverified.
 The command refuses a busy check instead of cancelling provider work in flight.
 No process-level force-exit or arbitrary PID signal is provided. Read the
-[shutdown and legacy bootstrap limits](operations.md#shut-down-only-the-supervisor-unreleased-source)
+[shutdown and legacy bootstrap limits](operations.md#shut-down-only-the-supervisor)
 before planning rollout; a new binary cannot change an old running process.
 
-## Damaged-control freeze fixtures (unreleased)
+## Damaged-control freeze fixtures (v0.4.0)
 
 The original empty/truncated/garbage `TestFaultDamagedRecord/control.json` journey
 now requires CLI Pause success and exact embedded evidence on macOS/Linux;
@@ -993,7 +993,7 @@ This is a fixture synchronization correction, with no provider or runner behavio
 change. Native fixture execution and platform compilation are separate evidence;
 neither establishes installed or live-provider acceptance.
 
-## Explicit coordinator compaction helper (unreleased source)
+## Explicit coordinator compaction helper (v0.4.0)
 
 `python3 -B -m unittest discover -s tools/context-compaction -v` exercises the
 source-only agent-operated helper, not a tick/daemon policy. Fictional journeys
@@ -1027,7 +1027,7 @@ context policy, provider freshness/trigger discovery, quota savings and successo
 creation remain separate open acceptance. See the
 [contract and limits](design/context-efficiency.md).
 
-### Usage measurement export slice (unreleased)
+### Usage measurement export slice (v0.4.0)
 
 The [measurement contract](design/usage-measurement.md) is a diagnostic-only local
 export boundary; it does not collect BB/runner usage or instrument action suppression.
@@ -1056,7 +1056,7 @@ no-follow/nonblocking open plus descriptor validation; other platforms return
 unavailable until a native reader is implemented. Linux/amd64 and Windows/amd64 test binaries cross-compiled after the fixes.
 Cross-compilation is not native fixture execution or live acceptance.
 
-### Automatic usage collection (unreleased)
+### Automatic usage collection (v0.4.0)
 
 The collector fixtures exercise durable restart/cursor replay, failed writes before
 query, failed sources, source changes, cooldown, retention gaps, counter resets,
@@ -1075,7 +1075,7 @@ captures are separate from Linux/Windows cross-compilation. Native Linux, instal
 BB bridge integration, wider provider attribution and actual subscription savings
 remain unverified. No roadmap acceptance is closed by these fixtures.
 
-## BB successor title fixtures (unreleased)
+## BB successor title fixtures (v0.4.0)
 
 `TestContinuationTitleMetadata` and `TestContinuationTitleBoundsAndInvalidSource`
 exercise only fictional structured `thread show` metadata: explicit and fallback
@@ -1101,7 +1101,7 @@ macOS offline fixtures are separate from live BB creation, installed acceptance
 and Linux/Windows execution, which remain unverified. Existing-thread continuation
 and manual retarget do not rename threads; no broad repair sweep is provided.
 
-## Automatic BB display-name refresh (unreleased)
+## Automatic BB display-name refresh (v0.4.0)
 
 The shared naming contract follows the latest saved title only for the current
 BB target and known automatic provenance, preserving title suffixes such as
@@ -1151,7 +1151,7 @@ coverage of detached startup. This changes fixture ownership only, not panel
 shutdown or lock semantics. Native fixture evidence, CI and installed acceptance
 remain separate; no installed panel or provider was controlled for this repair.
 
-## Native loop activity ordering (unreleased)
+## Native loop activity ordering (v0.4.0)
 
 `TestLoopActivityUsesSavedWorkNotPolling` covers actual sends, handoffs, explicit
 moves and repository changes, excludes baseline/check/held-nudge/adjusted clocks,
@@ -1184,7 +1184,7 @@ macOS compilation/model execution, hosted platform tests and installed/live
 acceptance must be reported separately; no Linux/Windows native acceptance is
 claimed by the local fixture run.
 
-## Cooperative daemon acquisition diagnostics (unreleased)
+## Cooperative daemon acquisition diagnostics (v0.4.0)
 
 `TestDiagnostic*`, `TestEvidenceReplacementAndShape`, `TestLease*` and
 `TestRunsCooperative*` use fictional files, owned processes and loopback endpoints.
@@ -1223,7 +1223,7 @@ workflow selection does not establish a successful native run. No live loop,
 provider, service, installation or universal filesystem deadline is certified.
 
 
-## Memory setup inventory adapter (unreleased)
+## Memory setup inventory adapter (v0.4.0)
 
 `TestMemoryInventorySetup*` in `memory_setup_inventory_test.go` exercises the v2
 command boundary with per-call captures and fictional ordinary files. Exact public
@@ -1275,7 +1275,7 @@ establishes installed adoption, hostile-file-system safety, all-loop upgrade or
 recurring housekeeping deployment.
 
 
-## Direct-only existing-memory upgrade fixtures (unreleased)
+## Direct-only existing-memory upgrade fixtures (v0.4.0)
 
 `TestCapturedConfigEdit*` checks immutable same-acquisition primary/dependency
 buffers, detached results, original-spelling replay, option/error/bound refusal
@@ -1297,7 +1297,7 @@ assertion-control results, remaining native platform gaps and live acceptance
 separately; no mock establishes installed-reader compatibility or all-loop setup.
 
 
-## Setup reference command wiring fixtures (unreleased)
+## Setup reference command wiring fixtures (v0.4.0)
 
 `TestMemoryInventorySetupReferences*` in `memory_setup_references_test.go` checks
 one pinned home/composite call, exact current/legacy role-to-ref identities,

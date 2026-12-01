@@ -1,4 +1,4 @@
-# Coordinator-owned new-child workflow (unreleased)
+# Coordinator-owned new-child workflow (plugin v0.5.0)
 
 This is an agent-operated path for an **existing owner instruction authorizing
 bounded delegation**. It is not a supervisor scheduler. The packaged keepgoing

@@ -29,7 +29,7 @@ Execution status is not an assignment outcome. Reconcile existing **direct** chi
 | Superseded handoff, archived or disappeared child | Retain remaining work and its declared next owner/successor. Archive/disappearance does not finish it; supersession does not grant authority over a successor. |
 | Pending person gate | Keep that action held. Continue independent authorized work only if existing runtime controls permit it; never answer a pending interaction or use general resume to bypass a hold. Only the [guarded withdrawal of its own obsolete question](#approval-dependent-work) is available to the owner thread. |
 
-An earlier coordinator instruction to park a lane is not permanent when the owner explicitly directs that work forward later. Record the newer direction and reconcile the affected assignment, preserving unrelated holds. With the unreleased [assignment lifecycle](assignments.md), run `assignment inventory`, review all observed children with explicit scope/authorization references, and import/acknowledge current handoffs. A changed authorization reference advances the assignment revision and invalidates its prior handoff/acknowledgement; it does not clear controls. References are opaque: editing the contents behind an unchanged reference does not automatically update the assignment. Never infer a new owner instruction from transcript text at runtime.
+An earlier coordinator instruction to park a lane is not permanent when the owner explicitly directs that work forward later. Record the newer direction and reconcile the affected assignment, preserving unrelated holds. With the [assignment lifecycle](assignments.md), run `assignment inventory`, review all observed children with explicit scope/authorization references, and import/acknowledge current handoffs. A changed authorization reference advances the assignment revision and invalidates its prior handoff/acknowledgement; it does not clear controls. References are opaque: editing the contents behind an unchanged reference does not automatically update the assignment. Never infer a new owner instruction from transcript text at runtime.
 
 For a fictional example, an idle docs lane was parked for merge approval. The owner subsequently authorizes its independent documentation fix. Review that newer authorization explicitly, retire the old person-wait declaration, obtain a current unfinished handoff and acknowledge it. The coordinator then performs or delegates the authorized fix under its existing authority. If the loop is paused, stopped or held by a person, that restriction remains. An owner-set awaiting-user may be withdrawn only through the guarded command below; an assignment review or newer instruction never releases controls itself. A metadata review alone neither dispatches the fix nor verifies progress.
 
@@ -102,7 +102,7 @@ A wake is not a decision, and neither is the task text it carries. An approval o
 
 ## Choose each lane's model and effort when starting it
 
-Decide the model and the effort level as part of creating the lane, from the work in its handoff file, and record the choice in the ledger row. A lane does not inherit a sensible choice by default, and looptender does not route lanes: its [routes](glossary.md) apply to the loop's own conversation only. Unreleased: for a BB loop that opts in with `bb.children.record_models`, `status` counts the direct lanes by the provider, model and effort each was [started with](operations.md#what-lanes-were-started-with), so a person can see whether this convention is being followed; nothing acts on it.
+Decide the model and the effort level as part of creating the lane, from the work in its handoff file, and record the choice in the ledger row. A lane does not inherit a sensible choice by default, and looptender does not route lanes: its [routes](glossary.md) apply to the loop's own conversation only. Since v0.4.0: for a BB loop that opts in with `bb.children.record_models`, `status` counts the direct lanes by the provider, model and effort each was [started with](operations.md#what-lanes-were-started-with), so a person can see whether this convention is being followed; nothing acts on it.
 
 How to choose, also a convention that looptender does not enforce:
 
@@ -152,12 +152,12 @@ Point the coordinator at this page, or a copy of it, from its handoff file rathe
 
 looptender supervises the loop's own conversation. For a BB loop it also knows the loop's direct lanes by count and state, and acts on them in two cases only. The rules are in [architecture](architecture.md#rules-that-do-not-bend) and the [glossary](glossary.md); in short:
 
-- **Does:** count lanes and their states; let a working lane keep the loop from looking idle, and allow an ordinary parent wake when no child is active, without inferring completion; escalate a lane's pending question to a person; report lanes in error; retry a failed lane's turn when the loop opts in with `bb.children.retry_errored` ([lane recovery](operations.md#lane-recovery)); stop lanes when a person asks with `stop --lanes`; say in a handoff brief how many lanes were working; and, unreleased and only with `bb.children.record_models`, count the direct lanes in `status` by the provider, model and effort each was started with. See [BB child awareness](operations.md#bb-child-awareness).
+- **Does:** count lanes and their states; let a working lane keep the loop from looking idle, and allow an ordinary parent wake when no child is active, without inferring completion; escalate a lane's pending question to a person; report lanes in error; retry a failed lane's turn when the loop opts in with `bb.children.retry_errored` ([lane recovery](operations.md#lane-recovery)); stop lanes when a person asks with `stop --lanes`; say in a handoff brief how many lanes were working; and, since v0.4.0 with `bb.children.record_models`, count the direct lanes in `status` by the provider, model and effort each was started with. See [BB child awareness](operations.md#bb-child-awareness).
 - **Does not:** create, message or move a lane; read a lane's message text; maintain an automatic assignment ledger or know about lanes not yet created; record or check approvals; choose a lane's model or effort; limit nesting or report size.
 
-The unreleased opt-in record below adds explicit assignment evidence and an explicit awaiting-user precondition; it does not add automatic scheduling or approval authority. Remaining planned coordinator support is listed in the [roadmap](roadmap.md#coordinating-lanes-planned).
+The opt-in record below adds explicit assignment evidence and an explicit awaiting-user precondition; it does not add automatic scheduling or approval authority. Remaining planned coordinator support is listed in the [roadmap](roadmap.md#coordinating-lanes-planned).
 
-## Explicit assignment lifecycle (unreleased)
+## Explicit assignment lifecycle
 
 For an opted-in BB coordinator, use the [assignment lifecycle commands](assignments.md)
 for an initial direct-child review and subsequent lane handoff imports and acknowledgements.
@@ -169,7 +169,7 @@ unverified host/runtime acceptance; the explicit awaiting-user guard does not su
 
 ## Finish work before expanding the backlog
 
-The unreleased opt-in [PR backlog safeguard](pr-backlog.md) consults structured GitHub evidence during an ordinary wake. Configure an explicit repository and WIP threshold; counts include held work and drafts. At the threshold, finish authorized reviews, fixes and integration before opening more branches. If more work is necessary, record the explicit reason and the authority already granted. A threshold notice is not permission to merge, combine PRs, dismiss reviews or change a hold. Unknown evidence is not an empty backlog. This feature supplies evidence and a fixed reminder; these coordination decisions remain the coordinator's.
+The opt-in [PR backlog safeguard](pr-backlog.md) consults structured GitHub evidence during an ordinary wake. Configure an explicit repository and WIP threshold; counts include held work and drafts. At the threshold, finish authorized reviews, fixes and integration before opening more branches. If more work is necessary, record the explicit reason and the authority already granted. A threshold notice is not permission to merge, combine PRs, dismiss reviews or change a hold. Unknown evidence is not an empty backlog. This feature supplies evidence and a fixed reminder; these coordination decisions remain the coordinator's.
 
 ## Approval-dependent work
 
@@ -191,7 +191,7 @@ looptender await-user --withdraw -c /private/example-loop/looptender.yaml --note
 
 The [withdrawal guard](operations.md#withdrawing-the-sessions-own-question) requires the same owner/generation, exact unchanged control record, matching last control-history evidence and an unarchived loop. The command restores the record from before that question, including any underlying person, pause, stop, disabled or completion restriction and retained history. Withdrawal is not approval of the original action or a general resume. If it refuses, or restores another hold, leave that restriction intact and report the precise remaining person-owned action. Do not unset caller identity or edit runtime records. Chat replies, deployment receipts and new instructions never automatically answer a pending interaction or release a hold.
 
-A completed lane, an idle coordinator and a completed supervision loop are different states. App relaunch, a bounded child result or roadmap continuation does not withdraw completion. Unreleased Darwin/Linux source provides [completion-only renewal](operations.md#completion-only-renewal), an external person-operated command that preserves historical evidence and refuses conflicting holds. An installed v0.3.0 binary does not provide it. Ordinary resume, including native Dock/menu Resume, has broader effects: it clears multiple holds and retained question/note state. Unreleased [completion-only delegation](operations.md#completion-only-delegation-unreleased) requires a genuine external person to issue a bounded grant to a named non-target BB caller. Existing valid BB owners distinct from the target can still use direct renewal; only the named nonowner exception requires a grant. Retained chat approval never creates that record, and the supervised target cannot issue or use it. Current installed support and any real recovery remain separate; existing generic ownership and self-resume guards are unchanged. This guidance never restores history by editing runtime files.
+A completed lane, an idle coordinator and a completed supervision loop are different states. App relaunch, a bounded child result or roadmap continuation does not withdraw completion. Since v0.4.0, Darwin/Linux binaries provide [completion-only renewal](operations.md#completion-only-renewal), an external person-operated command that preserves historical evidence and refuses conflicting holds. An installed v0.3.0 binary does not provide it. Ordinary resume, including native Dock/menu Resume, has broader effects: it clears multiple holds and retained question/note state. [Completion-only delegation](operations.md#completion-only-delegation) requires a genuine external person to issue a bounded grant to a named non-target BB caller. Existing valid BB owners distinct from the target can still use direct renewal; only the named nonowner exception requires a grant. Retained chat approval never creates that record, and the supervised target cannot issue or use it. Current installed support and any real recovery remain separate; existing generic ownership and self-resume guards are unchanged. This guidance never restores history by editing runtime files.
 
 This is a separate coordination acceptance case. Observed coordinator stalling is not proof of a looptender runtime defect. The backlog safeguard does not inspect assignments or approval text, decide which work is independent, set awaiting-user based on this scenario, infer permission from transcripts, or bypass self-resume restrictions. Automatic child dispatch/approval and host handoff compliance remain open. The separate [explicit independent-work coordinator wake](assignments.md#opt-in-coordinator-wake-for-independent-work) uses typed readiness, existing gates and durable attempt consumption; the assignment record alone does not supply those capabilities.
 
@@ -214,14 +214,14 @@ behavior verifies continuation, duplicate-receipt handling and preserved holds.
 Establish the goal's objective/acceptance/scope references before assigning lanes;
 record each lane's explicit scope and reconcile its handoff. A finished milestone,
 an idle roster or a worker disappearing is not a declaration that the whole
-objective is done. Use the separate opt-in [completion review](assignments.md#whole-objective-completion-review-unreleased)
+objective is done. Use the separate opt-in [completion review](assignments.md#whole-objective-completion-review)
 to require complete acknowledged obligations, fresh direct-child coverage and an
 explicit whole-objective attestation bound to the current goal/review. For a
 zero-child objective the attestation remains required; child inventory cannot
 verify acceptance. This safeguard does not schedule independent work, manufacture
 approval, enforce host turn-end handoffs or resume a held coordinator.
 
-## Bounded coordinator-owned dispatch (unreleased)
+## Bounded coordinator-owned dispatch
 
 For an existing owner instruction authorizing new visible child lanes, the
 packaged keepgoing skill supplies a
@@ -289,7 +289,7 @@ same thread:
 `Continue from @thread:` reference is prompt text that looptender never reads;
 the declaration is what lets the BB plugin offer **Continue <loop> here** on
 the new thread. It moves, resumes and archives nothing
-([details](operations.md#declaring-where-the-work-went-unreleased)).
+([details](operations.md#declaring-where-the-work-went)).
 
 Hold your own loop with `await-user` from your own thread when you hand off,
 not with `pause`, before or after the new loop is set up: that await-user is
@@ -302,7 +302,7 @@ a new loop: `init --succeeds` and the plugin's Continue forms refuse it, and so 
 fresh `init` on a thread the held loop declared as its successor.
 Only a person may override: `--accept-predecessor-hold` is accepted only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker, and every BB thread is refused. A coordinator or a lane never passes it. Await-user with the reason
 and let a person resolve it on the existing loop
-([details](operations.md#a-held-predecessor-that-needs-a-person-first-unreleased)).
+([details](operations.md#a-held-predecessor-that-needs-a-person-first)).
 
 To reach another project's coordinator, resolve the current one first:
 `looptender registry current --project <project dir>` (or `--loop <name>`,
@@ -312,7 +312,7 @@ chain and names the current loop and its thread. When the outcome is not
 does not guess; ask the person. Do not reuse a thread id from an old log. A
 retired coordinator's thread may still accept a message without acting on it,
 and looptender never replies or forwards from it
-([details](operations.md#which-loop-carries-the-work-now-unreleased)).
+([details](operations.md#which-loop-carries-the-work-now)).
 
 **Retired coordinators and the Looptender section.** After a handoff, the
 retired coordinator's BB thread is archived, by a person or by the incoming

@@ -30,6 +30,8 @@ test("exactly one held loop declaring this thread its successor is offered; zero
   const forked = candidate({ configPath: "/private/example/forked.yaml", loop: "forked-loop", threadId: "thr_old" });
   assert.equal(pickPredecessor("thr_new", ["thr_old"], [declaring, forked])?.loop, "example-coordinator", "a declaration decides before the fork chain");
   assert.equal(pickPredecessor("thr_new", ["thr_old"], [declaring, candidate({ configPath: "/private/example/second.yaml", loop: "second", successorThread: "thr_new" }), forked]), undefined, "ambiguous declarations do not fall back to the fork");
+  const astral = "🚀".repeat(70);
+  assert.equal(pickPredecessor("thr_new", [], [candidate({ threadId: "thr_old", successorThread: "thr_new", displayName: astral })])?.displayName, astral);
 });
 
 test("on a fork, one continuable loop on the nearest supervised source is the predecessor; two, archived or superseded ones are not", () => {
