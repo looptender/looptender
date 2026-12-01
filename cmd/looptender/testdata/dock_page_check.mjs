@@ -1208,7 +1208,8 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   if (!w.document.querySelector('[data-focus="map-acct-acct:unbound"]')) errs.push("the unbound node is gone though two routes have no saved account");
   w.document.querySelector('[data-focus="map-route-rdense0"]')?.click(); await settle();
   if (!w.document.body.textContent.includes("Observed: running on the directory of Fixture")) errs.push("the observation's words are not shown for the selected route");
-  w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape" })); await settle();
+  // Back to the shared account, which the checks below expect to be selected.
+  w.document.querySelector(`[data-focus="map-acct-acct:${sharedCardId}"]`)?.click(); await settle();
 
   // Exhaust bounded search with 16 loops x 6 routes -> 0 overlaps + accessible fallback notice & List view switch
   makeDenseGraph(16, 6);
