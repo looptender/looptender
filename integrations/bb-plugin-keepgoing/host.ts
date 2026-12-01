@@ -3,7 +3,7 @@ import { makeContinuityRequest, makeContinuityReceipt, parseContinuityRequest, t
 import { inspectContinuityHost } from "./continuity-host-inspector.ts";
 import { experimental_defineHostEntry } from "@get-bb/plugin-sdk/host";
 import { hostContract } from "./host-contract.ts";
-import { setupOnHost, commandOnHost, startServiceOnHost, standardRoutesOnHost, continuationCandidatesOnHost } from "./setup-host.ts";
+import { setupOnHost, commandOnHost, startServiceOnHost, standardRoutesOnHost, continuationCandidatesOnHost, handoffRequestOnHost } from "./setup-host.ts";
 import { transferOnHost } from "./transfer-host.ts";
 import { attachmentOnHost } from "./attach-host.ts";
 export default experimental_defineHostEntry({
@@ -33,6 +33,7 @@ export default experimental_defineHostEntry({
     attachment: (input, context) => attachmentOnHost(input, context.signal),
     transfer: (input, context) => transferOnHost(input, context.signal),
     init: (input, context) => setupOnHost(input, context.signal),
+    handoffRequest: (input, context) => handoffRequestOnHost(input, context.signal),
     continuationCandidates: (input, context) => continuationCandidatesOnHost(input, context.signal),
     command: (input, context) =>
       input.operation === "start"

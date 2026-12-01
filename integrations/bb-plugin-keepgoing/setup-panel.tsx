@@ -8,7 +8,7 @@ import { SetupStyles } from "./setup-style.tsx";
 import { lostMessage } from "./setup-lost.ts";
 
 type Call = (input: z.infer<typeof setupInput>) => Promise<SetupResult>;
-type Action = "preview" | "create" | "inspect" | "start";
+type Action = "preview" | "create" | "inspect" | "start" | "requestApproval" | "approvalStatus";
 const NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 function formatThreadSetup(meta: ThreadSetupMeta | undefined): string | undefined {
@@ -214,8 +214,8 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
     (next === "new" ? newTabRef : continueTabRef).current?.focus();
   }
 
-  async function act(action: Action, takeoverOverride?: "on" | "off") {
-    if ((action === "preview" || action === "create") && taskProblem) return;
+  async function act(action: Action, takeoverOverride?: "on" | "off", requestId?: string) {
+    if ((action === "preview" || action === "create" || action === "requestApproval") && taskProblem) return;
     setBusy(true); setPending(action);
     const began = Date.now();
     const effectiveTakeover = takeoverOverride ?? takeover;
@@ -230,7 +230,8 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
       const r = await call({
         action,
         threadId,
-        ...(action === "preview" || action === "create"
+        ...(action === "approvalStatus" && requestId ? { requestId } : {}),
+        ...(action === "preview" || action === "create" || action === "requestApproval"
           ? {
               name: slug,
               ...(displayNameToSend ? { displayName: displayNameToSend } : {}),
@@ -241,7 +242,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
               ...(succeeds ? { succeeds } : {}),
               ...(repositories ? { repositories } : {}),
               ...(decisionsChoice !== undefined && (decisionsChoice !== "decline" || succeeds) ? { decisionsRecord: decisionsChoice } : {}),
-              ...(result?.ticket ? { ticket: result.ticket } : {}),
+              ...(action !== "requestApproval" && result?.ticket ? { ticket: result.ticket } : {}),
               // The app form's cooperative marker (app-form.ts): not proof of a person.
               ...(succeeds ? { appForm: { form: "continue", ...(action === "create" && result?.ticket ? { ticket: result.ticket } : {}) } } : {}),
               ...(follow ? { followStandard: true } : { takeover: effectiveTakeover }),
@@ -273,10 +274,11 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
         ...(!r.record && (action === "inspect" || action === "start") ? { record: result?.record } : {}),
         ...(keepStarted ? { started: true } : {}),
       });
-      if (r.record) { setTask(""); setNote(""); onChanged(); if (action === "create") setCreated(true); }
+      if (r.record || r.approvalRequest?.status === "approved") { setTask(""); setNote(""); onChanged(); if (action === "create") setCreated(true); }
     } catch (e) {
       if (action !== "inspect" || !result?.started) setStartMode(null);
-      setResult({ ok: false, record: result?.record, plan: result?.plan, ...(action === "inspect" && result?.started ? { started: true } : {}), message: lostMessage(action, e, Math.round((Date.now() - began) / 1000), slug || name) });
+      const lostAction = action === "requestApproval" || action === "approvalStatus" ? "preview" : action;
+      setResult({ ok: false, record: result?.record, plan: result?.plan, approvalRequest: result?.approvalRequest, ...(action === "inspect" && result?.started ? { started: true } : {}), message: lostMessage(lostAction, e, Math.round((Date.now() - began) / 1000), slug || name) });
     }
     finally { setBusy(false); }
   }
@@ -372,7 +374,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
       {busy && <p role="status" className="help">Checking…</p>}
     </section>;
   }
-  const busyText = pending === "preview" ? "Previewing (creates nothing)…" : pending === "create" ? "Creating setup…" : "Checking setup…";
+  const busyText = pending === "preview" ? "Previewing (creates nothing)…" : pending === "create" ? "Creating setup…" : pending === "requestApproval" ? "Filing panel approval request…" : pending === "approvalStatus" ? "Checking approval status…" : "Checking setup…";
   const optionSummary = [withGoal ? "goal on" : "goal off", decisionsOn ? "decisions record" : continuing && !carryOver ? "no decisions record" : null, following ? "standard routes" : takeover === "on" && offer ? `takeover: ${offer.provider}` : null].filter(Boolean).join(" · ");
   const previewSetupLabel = formatThreadSetup(result?.threadMeta ?? threadMeta) ?? result?.plan?.provider;
   const handoffSummary = result?.plan?.routes
@@ -536,6 +538,25 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
     </div>}
     {busy && <p role="status" className="help">{busyText}</p>}
     {message}
+    {result?.refused?.code === "predecessor_held" && result.canRequestPanelApproval && !!succeedsPath && !result.approvalRequest && <div className="card" role="region" aria-label="Panel handoff approval">
+      <p className="help">You can request approval in Looptender&apos;s panel (started outside BB) instead of running a terminal command. Filing a request changes nothing until you review and approve it there.</p>
+      <div className="actions"><div className="row">
+        <button type="button" className="btn primary" disabled={busy || !!taskProblem || !nameOk || !decisionsOk} onClick={() => void act("requestApproval")}>Request approval in Looptender panel</button>
+      </div></div>
+    </div>}
+    {result?.approvalRequest && <div className="card" role="region" aria-label="Handoff approval status">
+      <h4>{result.approvalRequest.status === "pending" ? "Waiting for your approval in Looptender's panel" : result.approvalRequest.status === "approved" ? "Approved in Looptender's panel" : "Handoff approval closed"}</h4>
+      <dl>
+        {result.approvalRequest.predecessorLoop && <><dt>Earlier loop</dt><dd>{result.approvalRequest.predecessorLoop}</dd></>}
+        {(result.approvalRequest.createdLoop || result.approvalRequest.targetLoop) && <><dt>New loop</dt><dd>{result.approvalRequest.createdLoop ?? result.approvalRequest.targetLoop}</dd></>}
+        <dt>Status</dt><dd>{result.approvalRequest.status}</dd>
+      </dl>
+      {result.approvalRequest.status === "pending" && <p className="help">Run <code>looptender panel</code> from an ordinary terminal outside BB, then review and approve or reject this handoff in Decisions &amp; bounds.</p>}
+      <div className="actions"><div className="row">
+        {result.approvalRequest.status === "pending" && <button type="button" className="btn primary" disabled={busy} onClick={() => void act("approvalStatus", undefined, result.approvalRequest!.id)}>Check approval status</button>}
+        <button type="button" className="btn" disabled={busy} onClick={edit}>Back to setup</button>
+      </div></div>
+    </div>}
     </div>
   </section>;
 }

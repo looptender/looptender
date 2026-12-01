@@ -8,7 +8,7 @@ import { z } from "zod";
 import { refusesFlag, withClientFlag } from "./client-flag.ts";
 import { execProgram } from "./executable.ts";
 import { goalSummarySchema } from "./status-details.ts";
-import { cleanDisplayName, planSchema, refusedReportSchema, continuationCandidateSchema, type ContinuationCandidate, type Refusal, type SetupFailure, type SetupTarget, type SetupRecord, type DecisionsChoice } from "./setup-contract.ts";
+import { cleanDisplayName, planSchema, refusedReportSchema, continuationCandidateSchema, handoffRequestSummarySchema, type ContinuationCandidate, type HandoffRequestSummary, type Refusal, type SetupFailure, type SetupTarget, type SetupRecord, type DecisionsChoice } from "./setup-contract.ts";
 import { durationMs, type Bounds } from "./new-thread-contract.ts";
 
 // code is the real exit code (1 when there is none); emptyStdout and
@@ -401,4 +401,84 @@ export async function startServiceOnHost(
   }
   const registration = await publishReference(bin, record.configPath, record.threadId, record.provider, signal, run);
   return { code: 0, data: { schemaVersion: 1, outcome: "started" }, registration, method: "service" };
+}
+
+const handoffRequestCreateReport = z.object({
+  schemaVersion: z.literal(1),
+  request: handoffRequestSummarySchema,
+});
+const handoffRequestStatusReport = z.object({
+  schemaVersion: z.literal(1),
+  id: z.string().regex(/^hreq_[0-9a-f]{32}$/),
+  status: z.enum(["pending", "approved", "rejected", "expired", "not_found"]),
+  request: handoffRequestSummarySchema.optional(),
+});
+
+/**
+ * File or check a pending handoff approval request for Looptender's panel.
+ * Filing mutates zero loop controls or state and never passes
+ * `--accept-predecessor-hold`; approval happens only in Looptender's panel
+ * started outside BB.
+ */
+export async function handoffRequestOnHost(
+  input:
+    | {
+        operation: "create";
+        bin: string;
+        target: SetupTarget;
+        name: string;
+        displayName?: string;
+        task: string;
+        succeeds: string;
+        withGoal?: boolean;
+        followStandard?: true;
+        noIdleSpacing?: true;
+        decisionsRecord?: DecisionsChoice;
+        repositories?: string[];
+        takeover?: { provider: string; model: string };
+      }
+    | { operation: "status"; bin: string; target: SetupTarget; requestId: string },
+  signal?: AbortSignal,
+  run: Execute = execute,
+): Promise<{ request: HandoffRequestSummary } | { failed: SetupFailure }> {
+  if (input.operation === "status") {
+    const res = await run(input.bin, ["handoff-request", "status", "--id", input.requestId, "--json"], "", input.target.threadId, signal);
+    const parsed = res.code === 0 ? handoffRequestStatusReport.safeParse(res.data) : undefined;
+    if (!parsed?.success) return { failed: failureOf(res, false) };
+    const req: HandoffRequestSummary = parsed.data.request ?? { id: parsed.data.id, status: parsed.data.status };
+    return { request: { ...req, status: parsed.data.status } };
+  }
+  const problem = taskTextProblem(input.task);
+  if (problem) throw new Error(problem);
+  const project = await realpath(input.target.project);
+  const args = [
+    "handoff-request", "create",
+    "--kind", "continue",
+    "--succeeds", input.succeeds,
+    "--name", input.name,
+    "--project", project,
+    "--thread", input.target.threadId,
+    "--provider", input.target.provider,
+    "--task-file", "-",
+    "--json",
+  ];
+  const displayName = input.displayName !== undefined ? cleanDisplayName(input.displayName) : undefined;
+  if (input.displayName !== undefined && !displayName) throw new Error("Enter a readable loop name with printable characters.");
+  if (displayName) args.push("--display-name", displayName);
+  if (input.withGoal) args.push("--with-goal");
+  if (input.followStandard) args.push("--routes", "standard");
+  if (input.noIdleSpacing) args.push("--no-idle-spacing");
+  if (input.decisionsRecord === "decline") args.push("--no-decisions-record");
+  else if (typeof input.decisionsRecord === "object") {
+    args.push("--decisions-record", input.decisionsRecord.path);
+    if (input.decisionsRecord.create) args.push("--create-decisions-record");
+  }
+  for (const repo of input.repositories ?? []) args.push("--repository", repo);
+  if (input.takeover) {
+    args.push("--new-thread-provider", input.takeover.provider, "--new-thread-model", input.takeover.model);
+  }
+  const res = await run(input.bin, args, input.task, input.target.threadId, signal);
+  const parsed = res.code === 0 ? handoffRequestCreateReport.safeParse(res.data) : undefined;
+  if (!parsed?.success) return { failed: failureOf(res, false) };
+  return { request: parsed.data.request };
 }
