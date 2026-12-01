@@ -1,4 +1,4 @@
-# PR backlog safeguard (unreleased)
+# PR backlog safeguard
 
 A coordinator can keep starting branches while reviews, fixes and integration wait. An optional WIP policy puts structured GitHub evidence into an ordinary wake, so the coordinator does not have to remember to ask for it. It does not enforce branch creation: looptender has no branch-creation hook, never edits or merges repositories and grants no permission.
 
@@ -54,4 +54,4 @@ GitHub's structured fields and merge-state meanings are documented in the [Graph
 
 Fictional tests cover bounded acquisition, zero versus unavailable/capped inventories, count/page changes, required fields, private projection, policy binding, freshness/failure retention, threshold boundaries, fork dependency exclusion, command exits, send suppression and failed-send caps. Supervisor fixtures cover ordinary-wake attachment, cached/failure/repair transitions, optional budget and controls saved during the read. These tests use injected structured reads and stand-in subprocesses, not live GitHub, BB or provider calls.
 
-This is source-only and unreleased until distributed. It does not activate existing loops or update installed binaries. Native platform execution, live GitHub credentials/rate limiting, a deployed coordinator following the notice and actual branch-creation prevention are separate acceptance; compilation or documentation does not establish them. Pending approval must also leave independent authorized work moving; see the separate [coordination acceptance scenario](coordinating-lanes.md#approval-dependent-work).
+This shipped in v0.4.0; upgrading does not activate existing loops or automatically replace already-running binaries. Native platform execution, live GitHub credentials/rate limiting, a deployed coordinator following the notice and actual branch-creation prevention are separate acceptance; compilation or documentation does not establish them. Pending approval must also leave independent authorized work moving; see the separate [coordination acceptance scenario](coordinating-lanes.md#approval-dependent-work).

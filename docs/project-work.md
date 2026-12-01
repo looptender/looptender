@@ -1,4 +1,4 @@
-# Project work continuity (unreleased)
+# Project work continuity
 
 An external coordinator can keep unfinished project work in a private `WORK.md`
 and run a local reconciliation command after a handoff, before waiting, or after
@@ -30,8 +30,8 @@ command below. This manual command prints that same report and uses the same
 exit codes; it has no write subcommands. BB installation, identity, database,
 SDK and CLI are unnecessary. The entire `tools/continuity` directory can be
 copied separately from the plugin. Windows is unsupported because the readers
-require Unix no-follow opens and file ownership checks. This is an unreleased
-Python source tool, not a command in a released Go executable or an installer.
+require Unix no-follow opens and file ownership checks. This is a source-only
+Python tool, not a command in a released Go executable or an installer.
 
 The inputs are supplied declarations and captures, not authenticated live
 observations. The inspector neither acquires captures nor refreshes timestamps.
@@ -63,7 +63,7 @@ earlier on Python's search path cannot select that directory's dependencies.
 
 ## Continuity observation foundation
 
-Unreleased BB plugin source explicitly enrolls an existing private register for
+The BB plugin explicitly enrolls an existing private register for
 one exact thread/project/environment/host tuple. Enrollment is opt-in; installing
 the plugin discovers no registers. The observer remains advisory and the explicit
 workflow below remains necessary.
@@ -118,7 +118,7 @@ remain usable. It sets no loop hold and does not mean a person must act before
 work continues. Database failure refuses dispatch; host identity reads never
 hold a database transaction open.
 
-#### Prospective lost-reply reconciliation (unreleased)
+#### Prospective lost-reply reconciliation (plugin v0.5.0)
 
 Rebuild both plugin entries together. New checks reserve an exact attempt in the
 host's private plugin data directory before spawning the fixed read-only helper.
@@ -669,13 +669,13 @@ forgotten prose tasks, or prevent two unrelated coordinators claiming shared wor
 
 ## Native memory preview, inspection and brief (source-only)
 
-Unreleased source adds three manual commands. They use the standalone canonical
+v0.4.0 adds three manual commands. They use the standalone canonical
 WORK/checkpoint/coverage modules and the existing offline projection. BB is
 optional. These commands are a dependency toward housekeeping for **every
 configured loop**, including existing loops through normal setup/upgrade; they
 do not provide that deployment, enroll loops, or own periodic checks.
 
-An unreleased built executable embeds the canonical Python helpers and a bound
+The built v0.4.0 executable embeds the canonical Python helpers and a bound
 resource manifest. `inspect` and `brief` need **Python 3.9+ on macOS/Linux**,
 but no source checkout or BB installation. Setup performs config capture without
 invoking Python; interpreter availability is reported separately. Python is
@@ -692,11 +692,11 @@ looptender memory inspect --work /private/example/WORK.md
 looptender memory brief --work /private/example/WORK.md --previous /private/example/HANDOFF.md --private
 ```
 
-### Selected-config memory reader (unreleased)
+### Selected-config memory reader
 
 `memory inspect -c /private/example/loop.yaml` and
 `memory brief -c /private/example/loop.yaml --private` use the optional
-[`loop.memory` resource binding](configuration.md#memory-resources-unreleased).
+[`loop.memory` resource binding](configuration.md#memory-resources).
 With neither `-c` nor `--work`, they use the existing current/legacy default
 config selection once. Two different default files remain ambiguous. A same-file
 alias uses the existing preferred regular spelling; an explicitly selected final
@@ -881,7 +881,7 @@ rejecting a newer config schema is not a safe rollback path. These source-only
 commands leave those obligations open.
 
 
-### New-loop memory bindings (unreleased)
+### New-loop memory bindings
 
 Normal `looptender init` accepts `--memory-work /absolute/WORK.md` and
 `--memory-work-id ExampleWork` together, with optional
@@ -935,7 +935,7 @@ setup/upgrade remains unmet; supported upgrade, installed readers, complete
 inventory and recurring verification are separate acceptance requirements.
 
 
-### Direct-only existing-config memory upgrade (unreleased)
+### Direct-only existing-config memory upgrade
 
 One manual `memory setup` operation now supports dry-run and guarded replacement
 of an existing private config on macOS/Linux. It adds an absent/null `loop.memory`

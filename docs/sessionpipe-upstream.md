@@ -7,7 +7,7 @@ implementation and evidence before requesting permission to submit it.
 ## Proposed entry: looptender tier-0 loop reports
 
 looptender supervises coding-agent loops using structured signals and bounded
-controls. Its unreleased source can report loop attention and end facts directly
+controls. Since v0.3.0, looptender can report loop attention and end facts directly
 to a Sessionpipe v1 receiver that the person configures. It identifies itself as
 `looptender`, uses opaque per-loop report-stream IDs and monotonic sequences,
 and sends only tier 0. This integration needs no new harness hook, account,

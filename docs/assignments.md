@@ -1,4 +1,4 @@
-# Explicit assignment handoffs (unreleased)
+# Explicit assignment handoffs
 
 For a BB coordinator, `loop.assignment_lifecycle: true` enables a private assignment review and a precondition on the explicit `await-user` command. It does not schedule lanes. Existing loops retain their behavior until a person opts in. Record a goal first and establish the loop's existing BB ownership; the review binds the goal revision, configuration/runtime, coordinator and owner generation.
 
@@ -145,7 +145,7 @@ This implements explicit initial reconciliation, handoff import/acknowledgement,
 
 Fixture evidence is separate from deployed acceptance. After reviewed artifacts and exact-head checks, the authorized rollout must inventory all BB-associated instances (including newly discovered associated apps), preserve identity/controls/accounting, satisfy ordinary owner-terminal execution constraints, and verify installed behavior. No source test proves that upgrade or live coordinator scheduling happened.
 
-## Whole-objective completion review (unreleased)
+## Whole-objective completion review
 
 A milestone is not the whole objective. Before delegating, the coordinator records
 an explicit goal with objective, acceptance and scope references, then accounts
@@ -158,7 +158,7 @@ Separately opt in with `loop.assignment_completion: true`, requiring
 `assignment_lifecycle` and a BB primary. Default is false; existing loops keep
 their completion behavior and make no additional queries. Old strict readers
 reject this new key. Verify all associated readers before enabling it; it adds
-no permission or automatic completion. Unreleased completion metadata now retains
+no permission or automatic completion. Since v0.4.0, completion metadata retains
 the successful review’s exact goal and assignment IDs/revisions in `control.json`.
 
 For opted-in loops, bare `complete` refuses. Inspect the current private goal and

@@ -1,16 +1,16 @@
 # Sessionpipe integration
 
-The IN, OUT and opt-in idle-wake slices described here are included in the v0.3.0 source tag.
+The IN, OUT and opt-in idle-wake slices described here are included in v0.3.0.
 Release availability does not certify installed artifacts, receiver/GUI/phone
-acceptance or live wakes. The stricter newly read sequence validation below is
-unreleased source. See the dated [upstream review](#current-upstream-review-2026-11-27).
+acceptance or live wakes. The stricter newly read sequence validation below was
+added in v0.4.0. See the dated [upstream review](#current-upstream-review-2026-11-27).
 
-Source has two separate sessionpipe integrations:
+The release has two separate sessionpipe integrations:
 
-- **IN, [observed sessions](#observed-sessions-in-unreleased):** `adapter: sessionpipe`
+- **IN, [observed sessions](#observed-sessions):** `adapter: sessionpipe`
   observes one agent session that sessionpipe reports, from a tier-0 file sink
   the person adds. By default the session is observed, never woken.
-  [Explicit `wake_only`](#waking-an-observed-session-opt-in-unreleased) is separate;
+  [Explicit `wake_only`](#waking-an-observed-session-opt-in) is separate;
   observation alone never sends, re-prompts or stops it.
 - **OUT, reporting:** opt-in reports to a receiver the person runs, described
   from [Setup](#setup) on. The report format is not a supervision adapter. It
@@ -20,7 +20,7 @@ Source has two separate sessionpipe integrations:
 provider error or decide failover. Unknown, refused and restricted provider
 results retain their existing handling.
 
-<a id="observed-sessions-in-unreleased"></a>
+<a id="observed-sessions"></a>
 
 ## Observed sessions (IN)
 
@@ -133,14 +133,14 @@ lines of the one configured session and, of those, only these:
   The session's title (by default the first prompt, cut short), folder,
   repository, branch, model, account and every other key are never decoded,
   stored, logged or shown. Unknown and extension event types are ignored.
-- **Sequence validity (unreleased).** A newly read event must have a session
+- **Sequence validity (v0.4.0).** A newly read event must have a session
   sequence that is a nonnegative JSON integer no larger than `2^53 - 1`.
   Missing/null, negative, fractional, string and out-of-range sequences are
   skipped as malformed: they establish no state and do not refresh an older
   observation. Zero, sequence gaps and the maximum safe integer remain valid;
   repeated/lower sequences are ignored. This validates new input, not an
   audit or repair of reader state saved by an older binary.
-- **Bounded attention and continuity (unreleased).** The reader retains at most
+- **Bounded attention and continuity (v0.4.0).** The reader retains at most
   16 attention ID digests. Evicting an unresolved ID, replacing/truncating a file
   after observed history, or migrating an older cursor sets a persisted uncertainty
   latch. Observation then remains **Unknown**, including after heartbeat, all
@@ -200,7 +200,7 @@ lines of the one configured session and, of those, only these:
 
 ### Observed, never woken
 
-This is the default; a loop can opt in to [idle wakes](#waking-an-observed-session-opt-in-unreleased).
+This is the default; a loop can opt in to [idle wakes](#waking-an-observed-session-opt-in).
 Every rule that would wake, nudge, re-prompt, stop, hand off or switch the loop
 records why it did not, and the reason ends "observed only: looptender never
 sends to, wakes or stops this session". A gone session holds for a person, as
@@ -221,7 +221,7 @@ idle", omit Stop, and label pause/resume actions as checking controls.
 `looptender stop` is still accepted: it ends the checks and leaves the session
 alone.
 
-<a id="waking-an-observed-session-opt-in-unreleased"></a>
+<a id="waking-an-observed-session-opt-in"></a>
 
 ### Waking an observed session (opt-in)
 
@@ -251,7 +251,7 @@ loop:
   starting the ask command. This counts the final text, including any added goal
   or context text, rather than just the original task or prompt file. For UTF-8
   text, a character may occupy several bytes. Accepted stdin is passed whole;
-  this check does not shorten it. Unreleased refusal wording names this local
+  this check does not shorten it. Refusal wording (v0.4.0) names this local
   byte limit explicitly.
   - With `loop.prompt_goal`, the goal text counts toward this limit;
     `prompt_goal_on_change` sends the full goal only when it may be new.
@@ -543,7 +543,7 @@ GUI `c7a813d`; the current protocol was rechecked before implementation.
 
 Regression fixtures cover privacy, restart identity/sequence, reservation
 contention/concurrency, corrupted state, acknowledgement mismatch and bounded
-transport. See [testing](testing.md#sessionpipe-reporting-integration-unreleased).
+transport. See [testing](testing.md#sessionpipe-reporting-integration).
 Installed/live receiver and GUI, physical phone, installed artifacts and upstream
 conformance remain unverified. Bounded fictional GUI evidence is recorded below.
 Local native fixtures ran on macOS; record exact-head hosted native
@@ -648,7 +648,7 @@ BACK remains held, and this fictional evidence does not complete Sessionpipe acc
 | Acknowledgements | Only 202; accepted+duplicates exactly two, zero rejected, valid tier; duplicate acknowledgement accepted | Invalid/oversized/missing/rejected/mismatched responses remain unverified; no automatic resend or cursor advance. |
 | Restart / concurrency | Fresh CLI processes retain identity and sequences; private two-sequence reservation under nonwaiting delivery lock; separate nonwaiting report gate serializes sends/resume; rejected/corrupt state refuses send | Contention can lose a best-effort report. No replay/outbox/indefinite retry, crash-before-POST recovery or power-loss guarantee. |
 | Evidence | Native macOS fictional Go receivers, race tests, optional built-core schema/data/privacy demo; [source-built GUI 0.8.12 fictional receiver/UI fixtures](#fictional-gui-receiverui-evidence-2026-11-27) with private inspected screenshots | Completion/stop declarations remain filtered from the board despite accepted receipts and direct-page visibility. No installed/live receiver, physical-phone/native-app/WebKit, notification repetition or full upstream conformance certification. |
-| IN | [Observed sessions](#observed-sessions-in-unreleased): one session from a person-added tier-0 file sink, allowlisted types and words; [opt-in idle wakes](#waking-an-observed-session-opt-in-unreleased) through `sessionpipe ask` | No error classes or usage (tier 1 only); no stop, nudge, re-prompt or takeover; observing checked live once, no wake delivered live yet. |
+| IN | [Observed sessions](#observed-sessions): one session from a person-added tier-0 file sink, allowlisted types and words; [opt-in idle wakes](#waking-an-observed-session-opt-in) through `sessionpipe ask` | No error classes or usage (tier 1 only); no stop, nudge, re-prompt or takeover; observing checked live once, no wake delivered live yet. |
 | BACK | None exposed; #233 remains held | Explicit authorization is still held. Current signed harness controls and GUI plugins do not grant looptender hold authority; recheck upstream before any future proposal. |
 
 ## Repeatable local demo and upstream documentation preparation

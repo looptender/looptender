@@ -179,7 +179,7 @@ A refusal or a restriction is not a limit and starts none of these steps.
 
 The switch is only as useful as it is easy to give it a second subscription. Today that takes a person knowing which variable to set for which tool. This part reads no token and does not depend on the router; it is useful by itself for the manual switch.
 
-**What exists and is built on:** the accounts catalog (`looptender accounts add|list|check|usage`), and the panel's unreleased **Connect another Claude account** and **Connect another Codex account**, which already make a private directory and run the provider's own sign-in in it.
+**What exists and is built on:** the accounts catalog (`looptender accounts add|list|check|usage`), and the panel's **Connect another Claude account** and **Connect another Codex account**, which make a private directory and run the provider's own sign-in in it.
 
 **One command**, and later one button:
 

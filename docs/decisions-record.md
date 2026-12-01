@@ -1,4 +1,4 @@
-# Decisions record (unreleased)
+# Decisions record
 
 A person's standing decisions for a line of work (a scope, a priority, a boundary, an answer to a design question) need a place that outlives the conversation that heard them:
 
@@ -31,7 +31,7 @@ looptender decisions clear -c /private/example/release-prep/looptender.yaml     
 
 Every one of these checks runs again each time `status` observes the record. A record that a loop registered later now surrounds shows as `unsupported` with the reason, and is not followed.
 
-Who may name or clear the record is judged under the control lock, as for the [successor thread](operations.md#declaring-where-the-work-went-unreleased):
+Who may name or clear the record is judged under the control lock, as for the [successor thread](operations.md#declaring-where-the-work-went):
 
 - the loop's owner thread;
 - the loop's own thread, when the loop has no recorded owner;

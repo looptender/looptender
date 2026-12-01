@@ -42,25 +42,25 @@ loop:
 | --- | --- | --- |
 | `name` | yes | Lowercase letters, digits, and hyphens. It appears in every event and report. |
 | `state_dir` | yes | Where control, state, health, log, lock, and turn files live. Keep it outside any repository. |
-| `adapter` | yes | `bb`, `process`, `claude`, `codex`, or (v0.2.0) `cursor` or `custom` ([an agent defined in configuration](#an-agent-defined-in-configuration)), with the matching block below. Unreleased: `sessionpipe`, an [observed target](#sessionpipe-observed-unreleased) that is never woken. |
+| `adapter` | yes | `bb`, `process`, `claude`, `codex`, or (v0.2.0) `cursor` or `custom` ([an agent defined in configuration](#an-agent-defined-in-configuration)), with the matching block below. Since v0.3.0: `sessionpipe`, an [observed target](#sessionpipe-observed) that is never woken, and `antigravity`. |
 | `provider`, `group` | no | `group` defaults to `provider`, then to `primary`. Set `group` so a limit on this account skips fallbacks that share it. |
 | `account` | no | The [accounts catalog](accounts.md#say-which-account-a-route-uses) ID of the account you state this route uses. Your statement only: never set or derived by looptender, and it changes nothing about how the loop runs. `validate` and `doctor` compare it with the catalog. A fallback in `fallbacks.yaml` and a route in the standard list take the same field. |
 | `prompt_goal` | `false` | Explicitly append the latest private goal specification and revision to automatic messages, including handoffs. A valid goal for this loop is required before sending. See [current goal context](goals.md#current-goal-context-in-wake-messages). |
-| `memory` | absent | Unreleased optional resource mapping for manual selected-config inspection. No runtime prompt, hold, timer or enrollment effect. See [memory resources](#memory-resources-unreleased). |
-| `pr_backlog` | off | Unreleased. Explicit repository/WIP policy consulted only for an already-selected ordinary wake, using bounded cached GitHub reads. No extra wakes or branch-creation enforcement. See [PR backlog](pr-backlog.md). |
-| `prompt_context` | `false` | Append the loop's supervision context, as `context -c` prints it, at the end of wakes, nudges, re-prompts and handoff briefs: with every brief, and otherwise only on the first send after it is turned on, after a control save (enable, resume, a change of owner), when the context changes, or into a new headless conversation. Never to the notice-only lane-error wake. Unreleased. See [supervision context in sends](operations.md#supervision-context-in-sends). |
-| `prompt_goal_on_change` | `false` | Unreleased. With `prompt_goal`, send the goal in full only on the first send to a conversation, after a goal revision, a target change, a new conversation (such as after `session reset`), a failed full send, 12 short sends or 4 hours; otherwise send one fixed line naming the goal ID and revision as unchanged. Requires `prompt_goal: true`. Handoff and switch-back briefs always carry the goal in full. See [sending an unchanged goal once](goals.md#sending-an-unchanged-goal-once). |
+| `memory` | absent | Optional resource mapping (v0.4.0) for manual selected-config inspection. No runtime prompt, hold, timer or enrollment effect. See [memory resources](#memory-resources). |
+| `pr_backlog` | off | v0.3.0. Explicit repository/WIP policy consulted only for an already-selected ordinary wake, using bounded cached GitHub reads. No extra wakes or branch-creation enforcement. See [PR backlog](pr-backlog.md). |
+| `prompt_context` | `false` | Append the loop's supervision context, as `context -c` prints it, at the end of wakes, nudges, re-prompts and handoff briefs: with every brief, and otherwise only on the first send after it is turned on, after a control save (enable, resume, a change of owner), when the context changes, or into a new headless conversation. Never to the notice-only lane-error wake. Since v0.3.0. See [supervision context in sends](operations.md#supervision-context-in-sends). |
+| `prompt_goal_on_change` | `false` | With `prompt_goal`, send the goal in full only on the first send to a conversation, after a goal revision, a target change, a new conversation (such as after `session reset`), a failed full send, 12 short sends or 4 hours; otherwise send one fixed line naming the goal ID and revision as unchanged. Requires `prompt_goal: true`. Handoff and switch-back briefs always carry the goal in full. See [sending an unchanged goal once](goals.md#sending-an-unchanged-goal-once). |
 | `prompt` or `prompt_file` | one of them | The text sent on wake, nudge, and re-prompt. Stored files use the [4 MiB UTF-8 admission contract](setup.md#prompt-file-limits-and-recovery), independently of final-message/provider limits. The file is read on every send, so you can edit it while the loop runs. A `sessionpipe` target is sent nothing and must have neither. |
 | `handoff_file` | no | Sent to a fallback when it takes over. When the file is missing, a brief is generated. |
 | `switch_back` | no | Returns the loop to the primary once its limit resets and an exact probe passes. Off by default. See [fallbacks.md](fallbacks.md#switching-back). |
-| `switch_at` | no | Optional fraction in `(0, 1]` of any reported quota window at or above which the loop switches to a confirmed fallback at turn end (unreleased; `0` disables it). |
+| `switch_at` | no | Optional fraction in `(0, 1]` of any reported quota window at or above which the loop switches to a confirmed fallback at turn end (since v0.3.0; `0` disables it). |
 | `routes` | no | `standard`: follow the person's [standard route list](routes.md) instead of a `fallbacks` file. v0.2.0. Excludes `fallbacks`; for `bb`, `claude` and `codex` loops. |
 | `routes_allow` | no | With `routes: standard`: `[new_conversation]` lets a standard route that starts a new conversation apply to this loop. Off by default. |
 | `probe` | for switch-back and timing | How to probe the primary, with the same fields as a candidate's `probe`. The kind defaults from `provider`. |
 | `timing` | no | Usage-aware timing. Off by default. It probes the first route on a schedule to collect usage readings of its allowance and, with `steps`, moves a BB loop between routes on its own thread at turn boundaries. See [timing](#timing). |
-| `refusal` | no | Unreleased. `ask_after`: how many refused turns in a row ask a person (default 10, `0` never). See [refusal](#refusal). |
+| `refusal` | no | `ask_after`: how many refused turns in a row ask a person (default 10, `0` never). See [refusal](#refusal). |
 
-## Memory resources (unreleased)
+## Memory resources
 
 A supplied `loop.memory` mapping lets the manual memory reader find an existing
 coordinator-owned WORK register. It does not open the resource during ordinary
@@ -101,7 +101,7 @@ looptender memory brief -c /private/example/loop.yaml --private
 These commands require strict private config acquisition and check the expected
 register ID within the canonical WORK acquisition. A loop following standard
 routes also needs an explicit `--standard-routes /private/example/routes.yaml`;
-no ambient list is selected. See the [memory command contract](project-work.md#selected-config-memory-reader-unreleased)
+no ambient list is selected. See the [memory command contract](project-work.md#selected-config-memory-reader)
 for unavailable reasons, recapture and direct-WORK compatibility.
 
 Old configs without this field remain compatible. A config containing `memory`
@@ -127,7 +127,7 @@ and recurring all-loop consumption remain separate acceptance work.
 | `children.retry_errored` | `false` | v0.2.0. Opt in to [lane recovery](operations.md#lane-recovery): ask BB to retry the failed turn of a lane that was seen working and then failed with a connection, overload or unknown error. Nothing else is ever done to a lane. Per lane it uses `errors.max_reprompts` attempts spaced by `errors.backoff`. |
 | `children.max_per_check` | `5` | With `retry_errored`: lanes worked on in one check. `1` to `20`; `0` means the default. |
 | `children.max_per_episode` | `20` | With `retry_errored`: retries for one failure across all lanes. `1` to `100`; `0` means the default. |
-| `children.record_models` | `false` | Unreleased. Opt in to recording which provider, model and effort level each direct lane was started with, counted by `status`: [what lanes were started with](operations.md#what-lanes-were-started-with). It reads two typed fields of each lane's first turn request, at most 4 lanes a check; without it no lane's log is read. It acts on no lane and feeds no decision. A build from before this key refuses a configuration that sets it. |
+| `children.record_models` | `false` | v0.4.0. Opt in to recording which provider, model and effort level each direct lane was started with, counted by `status`: [what lanes were started with](operations.md#what-lanes-were-started-with). It reads two typed fields of each lane's first turn request, at most 4 lanes a check; without it no lane's log is read. It acts on no lane and feeds no decision. A build from before this key refuses a configuration that sets it. |
 | `cli` | `bb` | Path to the bb executable. |
 | `model`, `reasoning` | none | Applied with `bb thread update` before the first message after a handoff to this agent. |
 | `retry_signal_ttl` | `15m` | How long a provider `willRetry` notice keeps suppressing recovery without newer evidence: the newest notice on an errored thread, the newest provider or system log event on an active one, or a rate-limit notice's structured reset. Minimum `1m`. See [stale retry notices](operations.md#stale-retry-notices). |
@@ -182,7 +182,7 @@ Environment overrides inherit the rest of the supervisor's environment. They do 
 
 A running headless turn cannot be steered or queued into. A nudge to a stalled headless turn is recorded as a warning instead. The attempt still counts toward `max_nudges` and `min_wake_interval`, so a headless turn that stays stalled reaches the awaiting-user hold after `max_nudges` warnings.
 
-<a id="cursor-unreleased"></a>
+<a id="cursor"></a>
 
 ## cursor
 
@@ -190,11 +190,11 @@ The Cursor CLI adapter is in v0.2.0, not v0.1.5. It accepts `cli` (default `agen
 
 Only standalone primary loops are accepted: no `fallbacks`, enabled `switch_back`, or Cursor fallback candidates. Failures remain unknown because the reviewed print schema lacks structured error classes/reset times. See [Cursor supervision](cursor.md) for stdin transport, exact identity, output bounds, permission behavior and unverified live acceptance.
 
-<a id="sessionpipe-observed-unreleased"></a>
+<a id="sessionpipe-observed"></a>
 
-## sessionpipe (observed, unreleased)
+## sessionpipe (observed, v0.3.0)
 
-An observed target: one agent session that [sessionpipe](sessionpipe.md#observed-sessions-in-unreleased) reports, read from a tier-0 file sink. looptender never sends to, wakes, re-prompts or stops it.
+An observed target: one agent session that [sessionpipe](sessionpipe.md#observed-sessions) reports, read from a tier-0 file sink. looptender never sends to, wakes, re-prompts or stops it.
 
 | Field | Required | Meaning |
 | --- | --- | --- |
@@ -202,7 +202,7 @@ An observed target: one agent session that [sessionpipe](sessionpipe.md#observed
 | `events_file` | yes | The file given to `sessionpipe sink add file:PATH --tier 0`. A relative path resolves against the configuration file; give sessionpipe the same absolute path. |
 | `stale_after` | no | How long the session may say nothing before its state reads unknown (default `10m`, between `2m` and `168h`). Silence is never idle. |
 | `cli` | no | The `sessionpipe` command, default `sessionpipe`. `doctor` runs it (`--version`, `status --json`, and with `send` also `ask status`), and a wake runs `ask`. Observing never does. |
-| `send` | no | `wake_only` opts in to [waking the session when it is idle](sessionpipe.md#waking-an-observed-session-opt-in-unreleased), through `sessionpipe ask`, with the loop's prompt. Absent, the default, never sends. |
+| `send` | no | `wake_only` opts in to [waking the session when it is idle](sessionpipe.md#waking-an-observed-session-opt-in), through `sessionpipe ask`, with the loop's prompt. Absent, the default, never sends. |
 
 Without `send`, the loop must have no `prompt` or `prompt_file`; with `send: wake_only` it needs one. Either way it may have no `fallbacks` or `routes`, no `switch_back` and no `timing`, and a sessionpipe target cannot be a fallback candidate.
 
@@ -307,8 +307,8 @@ A saved session identity is checked again each time it is read. A value that is 
 | `min_wake_interval` | `60m` | Minimum gap between a nudge and anything sent before it: a wake, nudge, re-prompt, or handoff. |
 | `flag_after_sends` | `6` | Messages sent with no recorded change to the repositories that raise the [no-progress flag](dock.md#the-no-progress-flag): wakes, nudges, re-prompts, notices about failed lanes, and briefs sent on a move to another route or back, each by the send's own result, and turn retries the provider accepted. `0` turns this fact off. A whole number from 0 to 1000. The flag only informs: it never holds, pauses, moves or stops anything. A binary from before this key refuses a configuration that sets it. |
 | `flag_after_errors` | `4` | Checks that found an error or retried the turn, with no recorded change to the repositories, that raise the same flag; `0` turns this fact off. A whole number from 0 to 1000. A binary from before this key refuses a configuration that sets it. |
-| `idle_spacing` | off | Off when absent. Spaces idle wakes after which nothing changed that looptender can see: `{first: 10m, max: 2h}`, with `idle_spacing: {}` taking those defaults. Unreleased: [a new setup writes it](setup.md#scripted-setup) as `{first: 10m, max: 50m}` unless declined; existing configurations are not changed. Its own opt-in `hold_after: N` (off by default, unreleased) holds for a person in place of the wake that would follow N unchanged ones. See [spacing idle wakes that changed nothing](#spacing-idle-wakes-that-changed-nothing). In v0.3.0 (`first` and `max`); a build from before v0.3.0 refuses a configuration that sets it. |
-| `prompt_cache_lifetime` | `1h` | Unreleased. How long the provider is taken to keep the conversation's prompt cache after a turn, `1m` to `24h`. It is used only to label idle wakes warm or cold in `status`; it changes no wake. The default is an assumption, not a provider guarantee: see [idle wakes and the prompt cache](#idle-wakes-and-the-prompt-cache). A build from before this key refuses a configuration that sets it. |
+| `idle_spacing` | off | Off when absent. Spaces idle wakes after which nothing changed that looptender can see: `{first: 10m, max: 2h}`, with `idle_spacing: {}` taking those defaults. Since v0.4.0: [a new setup writes it](setup.md#scripted-setup) as `{first: 10m, max: 50m}` unless declined; existing configurations are not changed. Its own opt-in `hold_after: N` (off by default, v0.4.0) holds for a person in place of the wake that would follow N unchanged ones. See [spacing idle wakes that changed nothing](#spacing-idle-wakes-that-changed-nothing). In v0.3.0 (`first` and `max`); a build from before v0.3.0 refuses a configuration that sets it. |
+| `prompt_cache_lifetime` | `1h` | v0.4.0. How long the provider is taken to keep the conversation's prompt cache after a turn, `1m` to `24h`. It is used only to label idle wakes warm or cold in `status`; it changes no wake. The default is an assumption, not a provider guarantee: see [idle wakes and the prompt cache](#idle-wakes-and-the-prompt-cache). A build from before this key refuses a configuration that sets it. |
 
 The fingerprint covers every worktree of each repository. It includes `HEAD`, `git status --porcelain` for tracked files, and the size and modification time of tracked files that differ from `HEAD`. Untracked files, file contents, and transcripts are never read.
 
@@ -318,7 +318,7 @@ Idle wakes follow the supervisor's check cadence, subject to other gates. `min_w
 
 ### Spacing idle wakes that changed nothing
 
-**Where the key comes from.** A configuration without `idle_spacing` is not spaced, and no command adds the key to an existing configuration. Unreleased: `init`, and so the BB plugin's setup, writes `idle_spacing: {first: 10m, max: 50m}` into a new loop's configuration unless the person declines it (`--no-idle-spacing`, or the option in the plugin's form), and leaves it out for a session it only observes. The 50-minute cap is what setup writes, kept under an assumed one-hour prompt-cache lifetime; it is not the key's default, which stays `max: 2h`, and the saving is unmeasured. Details in [setup](setup.md#scripted-setup).
+**Where the key comes from.** A configuration without `idle_spacing` is not spaced, and no command adds the key to an existing configuration. Since v0.4.0, `init`, and so the BB plugin's setup, writes `idle_spacing: {first: 10m, max: 50m}` into a new loop's configuration unless the person declines it (`--no-idle-spacing`, or the option in the plugin's form), and leaves it out for a session it only observes. The 50-minute cap is what setup writes, kept under an assumed one-hour prompt-cache lifetime; it is not the key's default, which stays `max: 2h`, and the saving is unmeasured. Details in [setup](setup.md#scripted-setup).
 
 In v0.3.0, fixture-tested only. With `progress.idle_spacing` set, an idle session whose previous idle wake changed nothing looptender can see is not woken at every check. After one such wake the next waits `first` (default `10m`, at least `1m`) from it; each further one in a row doubles the wait, up to `max` (default `2h`, at least `first`, at most `24h`). At the defaults: 10m, 20m, 40m, 80m, then 2h.
 
@@ -347,7 +347,7 @@ It only spaces. Unless `hold_after` is set (below), it adds no hold; it never sh
 
 `status` prints an `idle spacing:` line with the next idle wake's due time and the fixed reason code `idle_unchanged`; `status --json` has `idleSpacing` with `nextIdleWakeAt`, `wait`, `unchanged`, `spacedTotal` and `days`, the count of spaced wakes per UTC day and reason code, kept for 31 days. That history is diagnostic only and never a decision input. The record lives in `state.json` and survives a restart.
 
-**Before turning it on.** Unreleased, fixture-tested only. A loop that does not set the key is woken exactly as before, and each check that sends an ordinary idle wake also records, in `idle-repeat.json` in the state directory, whether that wake followed an idle wake after which none of the facts above changed, and whether the rule at its defaults (`first: 10m`, `max: 2h`) would have made it wait. `status` then says, for example:
+**Before turning it on.** v0.4.0, fixture-tested only. A loop that does not set the key is woken exactly as before, and each check that sends an ordinary idle wake also records, in `idle-repeat.json` in the state directory, whether that wake followed an idle wake after which none of the facts above changed, and whether the rule at its defaults (`first: 10m`, `max: 2h`) would have made it wait. `status` then says, for example:
 
 ```text
 idle spacing: off; of 40 idle wake(s) counted while idle spacing was off, on UTC days since 2026-11-16, 14 followed one that changed nothing looptender watches; progress.idle_spacing at its defaults (first 10m0s, max 2h0m0s) would have made 9 of them wait (an estimate; none was withheld)
@@ -359,7 +359,7 @@ What the counts cover: only idle wakes sent by a build that keeps the record, wh
 
 The record is its own file with a `version` (1), so the state format does not change and an earlier build neither reads nor rewrites it. A record that cannot be read, is larger than 16 KiB, has another version, or holds counts or days that could not have been counted (more than 31 days, days out of order or not dates, `wouldWait` above `unchanged` or `unchanged` above `wakes`) is left exactly as it is, and no check adds to it. `status` then says so instead of showing figures: `idle spacing: off; the record of idle wakes (idle-repeat.json) cannot be read or is not this build's; nothing is counted until it is removed`, and `whileOff` is `{"availability": "unavailable", "reason": "record_unreadable"}`. Removing the file starts the count again. With idle wakes spaced on record from an earlier time with the key on, that history follows on the same line.
 
-**Holding after repeated unchanged wakes.** Unreleased, fixture-tested only, and off unless set. Spacing alone still wakes an idle session every `max` for as long as the loop is enabled. With `hold_after: N` (a whole number from 1 to 1000; `0` or absent never holds), the idle wake that would follow N idle wakes in a row which changed nothing is not sent: the loop is held for a person instead.
+**Holding after repeated unchanged wakes.** v0.4.0, fixture-tested only, and off unless set. Spacing alone still wakes an idle session every `max` for as long as the loop is enabled. With `hold_after: N` (a whole number from 1 to 1000; `0` or absent never holds), the idle wake that would follow N idle wakes in a row which changed nothing is not sent: the loop is held for a person instead.
 
 ```yaml
 loop:
@@ -387,7 +387,7 @@ The cap is not derived from any provider's prompt-cache lifetime, which this pro
 
 ### Idle wakes and the prompt cache
 
-Unreleased, fixture-tested only. A provider that caches the conversation's prompt makes a turn that starts while the cache is alive read its history cheaply, and a turn that starts after it has expired pay for the whole history again. Whether an idle wake came inside or past that lifetime is therefore the difference between a cheap wake and an expensive one. looptender now counts it, for every loop and with nothing to turn on:
+v0.4.0, fixture-tested only. A provider that caches the conversation's prompt makes a turn that starts while the cache is alive read its history cheaply, and a turn that starts after it has expired pay for the whole history again. Whether an idle wake came inside or past that lifetime is therefore the difference between a cheap wake and an expensive one. looptender counts it, for every loop and with nothing to turn on:
 
 ```text
 idle wakes and the prompt cache: of 20 idle wake(s) counted on UTC days since 2026-11-16, 12 warm, 5 cold; warm and cold labelled from turn times against a lifetime of 1h0m0s, an estimate that leans warm near the lifetime; 3 unknown (nothing on record to label them from); lifetime 1h0m0s (default; an assumption, not a provider guarantee); none was withheld or moved
@@ -422,7 +422,7 @@ These three optional fields are the only loop-wide bounds on repeated automatic 
 | `max_sends` | none (`0` disables) | This many automatic send attempts have been reserved in the state directory. |
 | `no_progress_timeout` | none (`0` disables) | The Git fingerprint of `progress.repositories` has not changed for this long. |
 
-`loop.limits.max_child_successors` (default `10`; `0` means the default; at most `50`) caps the successor threads a loop creates over its life to replace child lanes blocked on another provider, at most 5 per handoff or command; see [replace blocked child lanes](transfer.md#replace-blocked-child-lanes-unreleased). It is not a bound on repeated work and is separate from `max_sends`.
+`loop.limits.max_child_successors` (default `10`; `0` means the default; at most `50`) caps the successor threads a loop creates over its life to replace child lanes blocked on another provider, at most 5 per handoff or command; see [replace blocked child lanes](transfer.md#replace-blocked-child-lanes). It is not a bound on repeated work and is separate from `max_sends`.
 
 `loop.limits.max_new_threads` (default `3`; `0` means the default; at most `10`) is separate: it caps the BB thread creations a loop attempts for handoffs to candidates with `bb.new_thread`, and is not a bound on repeated work. Every attempt not proven refused counts, and two are never made less than one hour apart (fixed). See [hand off to a new conversation](fallbacks.md#hand-off-to-a-new-conversation).
 
@@ -453,7 +453,7 @@ Released in v0.2.0; before, a span's times on a day the clock changed were count
 
 ## timing
 
-Collection was released in v0.2.0 (U3); step decisions and applying BB steps are unreleased source (U4/U5), part of the planned [usage-aware timing](roadmap.md#usage-aware-timing-planned). Off by default. Turned on, it probes the loop's first route on a schedule, including while the loop runs on it, so that its allowance has usage readings to [project](fallbacks.md#reading-history-and-projection). With `steps` configured, it moves the loop between them at turn boundaries: up to the ceiling near a reset that would otherwise leave much of the allowance unused, down a step when the readings project it running out before its reset, and back to `primary` when that reason passes. Without steps it only collects readings and changes no route; `validate`, `status` and `doctor` say which: `timing: collecting usage readings for the first route (…) and moving between its steps (…) up to … at turn boundaries`.
+Collection was released in v0.2.0 (U3); step decisions and applying BB steps (U4/U5) are fixture-tested in v0.4.0, part of the planned [usage-aware timing](roadmap.md#usage-aware-timing-planned). Off by default. Turned on, it probes the loop's first route on a schedule, including while the loop runs on it, so that its allowance has usage readings to [project](fallbacks.md#reading-history-and-projection). With `steps` configured, it moves the loop between them at turn boundaries: up to the ceiling near a reset that would otherwise leave much of the allowance unused, down a step when the readings project it running out before its reset, and back to `primary` when that reason passes. Without steps it only collects readings and changes no route; `validate`, `status` and `doctor` say which: `timing: collecting usage readings for the first route (…) and moving between its steps (…) up to … at turn boundaries`.
 
 The preview is withheld when `control.json` or `state.json` cannot be read, or the followed standard route list cannot supply the configured steps. The existing unreadable-record evidence and route-list warnings remain; an absent preview means no conclusion, not a stay decision or healthy route. Restoring valid records and routes restores the preview on the next status read. Invalid explicit timing fields still fail validation.
 
@@ -537,7 +537,7 @@ Rules 3 to 5 wait `min_on_step` after the last timing move (`too_soon`). A missi
 
 ## context_window
 
-Unreleased source, previewed only. The [context-threshold reset](roadmap.md) is not built: this build never resets, compacts, sends or asks for a checkpoint because of this key. `status` shows what it would do at the next turn boundary; see [context window reset preview](operations.md#context-window-reset-preview).
+Previewed only. The [context-threshold reset](roadmap.md) is not built: this build never resets, compacts, sends or asks for a checkpoint because of this key. `status` shows what it would do at the next turn boundary; see [context window reset preview](operations.md#context-window-reset-preview).
 
 ```yaml
 loop:
@@ -558,15 +558,15 @@ It has no default: without `reset_at` the feature is off, and a `context_window`
 | --- | --- | --- |
 | `max_reprompts` | `3` | Re-prompt attempts, delivered or not, allowed while the session stays in error, before the loop waits for a person. In v0.2.0 it is also the cap on [rejected takeover briefs](operations.md#rejected-takeover-briefs) per fallback, and on rejected switch-back briefs. |
 | `backoff` | `10m` | Minimum gap between re-prompt attempts, and between handoff briefs to a fallback that rejected one. |
-| `failover_on` | `[rate_limit]` | Error classes that may trigger a handoff: `rate_limit`, `auth`, `overloaded`, or `network`. `unknown` is not allowed. `restricted` and `refused` are rejected (unreleased source): a provider restriction or a refusal is not a limit. |
+| `failover_on` | `[rate_limit]` | Error classes that may trigger a handoff: `rate_limit`, `auth`, `overloaded`, or `network`. `unknown` is not allowed. `restricted` and `refused` are rejected: a provider restriction or a refusal is not a limit. |
 | `wait_if_reset_within` | `30m` | When the provider reports a limit reset this soon, wait instead of handing off. |
 | `report_wait_after` | `6h` | v0.2.0. When a limit is being waited out with no handoff possible and its reported reset is further away than this, send one `limit_wait` report for that wait. The loop is not held and no decision changes. There is no off value: leaving it out or setting `0` uses the default. To receive nothing, give `report.events` an explicit list without `limit_wait`. See [a long limit wait](operations.md#a-long-limit-wait-with-no-way-out). |
 
-The re-prompt budget resets when the session is seen idle, or when it is active and the Git fingerprint changes; seeing it active is not enough, because a re-prompt itself makes it active. An `auth` error goes to awaiting user unless a handoff happens, because retrying cannot fix it. In unreleased source a `restricted` error (the provider denied permission: HTTP 403 or a permission code) or a `refused` error (the model or provider declined the turn: a refusal or a policy block reported in a structured field) is never handed off, whatever `failover_on` lists. A restricted turn goes to awaiting user at once, and a `resume` asks for exactly one more try. A refused turn is continued in the same session with a plain continue, spaced 1, 2 and 5 minutes and then every 10, outside `max_reprompts` and within the loop-wide limits, until [`refusal.ask_after`](#refusal) refusals in a row ask a person. Earlier versions classed HTTP 403 and permission codes as `auth`, so a loop with `auth` in `failover_on` could move to another account on them; it no longer does. See [a refused or restricted turn](operations.md#a-refused-or-restricted-turn). For a class listed in `failover_on`, a reported reset time is honored: the loop waits for the reset instead of spending re-prompts when no fallback is available. For other classes the reset time is ignored. `failover_on: []` turns handoff off.
+The re-prompt budget resets when the session is seen idle, or when it is active and the Git fingerprint changes; seeing it active is not enough, because a re-prompt itself makes it active. An `auth` error goes to awaiting user unless a handoff happens, because retrying cannot fix it. A `restricted` error (the provider denied permission: HTTP 403 or a permission code) or a `refused` error (the model or provider declined the turn: a refusal or a policy block reported in a structured field) is never handed off, whatever `failover_on` lists. A restricted turn goes to awaiting user at once, and a `resume` asks for exactly one more try. A refused turn is continued in the same session with a plain continue, spaced 1, 2 and 5 minutes and then every 10, outside `max_reprompts` and within the loop-wide limits, until [`refusal.ask_after`](#refusal) refusals in a row ask a person. Earlier versions classed HTTP 403 and permission codes as `auth`, so a loop with `auth` in `failover_on` could move to another account on them; it no longer does. See [a refused or restricted turn](operations.md#a-refused-or-restricted-turn). For a class listed in `failover_on`, a reported reset time is honored: the loop waits for the reset instead of spending re-prompts when no fallback is available. For other classes the reset time is ignored. `failover_on: []` turns handoff off.
 
 ## refusal
 
-Unreleased source. How a loop handles a run of [refused turns](operations.md#a-refused-turn-is-continued). A refused turn is always continued in the same session with spacing that grows to 10 minutes; these settings only decide when a person is asked.
+How a loop handles a run of [refused turns](operations.md#a-refused-turn-is-continued). A refused turn is always continued in the same session with spacing that grows to 10 minutes; these settings only decide when a person is asked.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -608,8 +608,8 @@ See [operations.md](operations.md).
 | `report.secret_file` | none |
 | `report.source` | the loop name |
 | `report.scheme` | `standard-webhooks` (or `bearer`, required/default for `ntfy`; `telegram-bot` when `format: telegram`) |
-| `report.format` | `standard` (or `text`; unreleased `pushover` uses the [phone notification preset](#pushover-notification-preset); unreleased `discord` uses the [incoming webhook preset](#discord-notification-preset); unreleased `slack` uses the [incoming webhook preset](#slack-notification-preset); unreleased `ntfy` uses the [bounded phone notification preset](#ntfy-notification-preset); unreleased `sessionpipe` requires `scheme: bearer`, see [Sessionpipe setup and report-only authentication resume](sessionpipe.md); unreleased `telegram` defaults to `scheme: telegram-bot`, see [Telegram remote channel](telegram.md)) |
-| `report.events` | `handoff, switch_back, timing, degraded, recovered, await_user, limit_wait, network_wait, child_error, child_recovery, refusal_streak, complete, stop, error` (the `complete` event requires v0.1.3 or newer; `limit_wait`, `network_wait`, `child_error` and `child_recovery` are v0.2.0; `child_recovery` is sent only by a loop with `bb.children.retry_errored`; `timing`, unreleased, reports applied steps and failures; `refusal_streak`, unreleased, is sent when a streak of refused turns reaches 3, 10 and every 10 after; `check_gap`, also v0.2.0, is not a default and must be named) |
+| `report.format` | `standard` (or `text`; since v0.3.0 `pushover` uses the [phone notification preset](#pushover-notification-preset), `discord` uses the [incoming webhook preset](#discord-notification-preset), `slack` uses the [incoming webhook preset](#slack-notification-preset), `ntfy` uses the [bounded phone notification preset](#ntfy-notification-preset), `sessionpipe` requires `scheme: bearer` — see [Sessionpipe setup and report-only authentication resume](sessionpipe.md), and `telegram` defaults to `scheme: telegram-bot` — see [Telegram remote channel](telegram.md)) |
+| `report.events` | `handoff, switch_back, timing, degraded, recovered, await_user, limit_wait, network_wait, child_error, child_recovery, refusal_streak, complete, stop, error` (the `complete` event requires v0.1.3 or newer; `limit_wait`, `network_wait`, `child_error` and `child_recovery` are v0.2.0; `child_recovery` is sent only by a loop with `bb.children.retry_errored`; `timing` reports applied steps and failures; `refusal_streak` is sent when a streak of refused turns reaches 3, 10 and every 10 after; `check_gap`, also v0.2.0, is not a default and must be named) |
 | `report.timeout` | `20s` |
 | `yield.busy_command`, `yield.timeout` | required, `10s` |
 | `daemon.interval`, `daemon.control_poll` | `5m`, `2s` |
@@ -748,7 +748,7 @@ Each tick prints one JSON line:
 
 `action` is one of `none`, `wake`, `nudge`, `reprompt`, `await_user`, `stop`, `handoff`, or `switch_back`. Optional fields include `resetsAt`, `redundancy`, `probes`, `yielded`, `dryRun`, `warnings`, `outcome` (`succeeded`, `failed` or `dry_run`; absent when the check could not be recorded) and `missingWorktrees`. A probe entry with `skipped` produced no result. With `--dry-run`, the tick decides and records but sends nothing and runs no probes.
 
-### Assignment lifecycle (unreleased)
+### Assignment lifecycle
 
 `loop.assignment_lifecycle: true` opts a BB coordinator into explicit assignment reviews,
 handoff imports/acknowledgements and an explicit `await-user` contradiction check. Default
@@ -757,7 +757,7 @@ Older strict readers reject this key, so verify associated instances before acti
 No new ordinary queries, automatic lane actions or hold clearing occur. See the full
 [initial review and handoff workflow](assignments.md), limits and remaining acceptance.
 
-### Independent assignment coordination (unreleased)
+### Independent assignment coordination
 
 `loop.assignment_coordination: {enabled: true, max_evidence_age: 30m}` requires
 `assignment_lifecycle: true` and a BB primary. Default absent/disabled preserves existing
@@ -768,7 +768,7 @@ See the [complete workflow and failure limits](assignments.md#opt-in-coordinator
 One optional pre-send structured child scan is bounded to 20s within existing reserves;
 no additional wake cadence, automatic dispatch or new route is enabled.
 
-### Whole-objective completion review (unreleased)
+### Whole-objective completion review
 
 `loop.assignment_completion: true` separately opts a BB loop with
 `assignment_lifecycle: true` into the explicit `complete --review-file` safeguard.
@@ -776,12 +776,12 @@ Default false preserves prior completion/query behavior. Strict older readers
 refuse the new key; no existing record is migrated. The typed declaration binds
 the current goal and assignment revisions and explicitly attests whole-objective
 completion, including zero-child objectives. It is not inferred authorization or
-proof of acceptance. See [completion review](assignments.md#whole-objective-completion-review-unreleased)
+proof of acceptance. See [completion review](assignments.md#whole-objective-completion-review)
 for query bounds, historical completed-lane absence and hold/source checks.
 
 ## ntfy notification preset
 
-Unreleased `format: ntfy` uses ntfy's [plain-text publishing API](https://docs.ntfy.sh/publish/). Choose your own topic and credential; looptender does not create an account or configure topic access.
+`format: ntfy` (v0.3.0) uses ntfy's [plain-text publishing API](https://docs.ntfy.sh/publish/). Choose your own topic and credential; looptender does not create an account or configure topic access.
 
 ```yaml
   report:
@@ -799,7 +799,7 @@ Every selected event makes one attempt, without redirects or automatic retry aft
 
 ## Slack notification preset
 
-Unreleased `format: slack` uses an existing [Slack incoming webhook](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/). The person creates and authorizes the webhook separately; looptender never creates an app or chooses a channel.
+`format: slack` (v0.3.0) uses an existing [Slack incoming webhook](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/). The person creates and authorizes the webhook separately; looptender never creates an app or chooses a channel.
 
 ```yaml
   report:
@@ -817,7 +817,7 @@ Every selected event makes one POST without redirects. An attempted send that fa
 
 ## Discord notification preset
 
-Unreleased `format: discord` sends to an existing ordinary-channel [incoming webhook](https://docs.discord.com/developers/resources/webhook#execute-webhook). Create and authorize it separately; looptender does not create webhooks, channels or accounts.
+`format: discord` (v0.3.0) sends to an existing ordinary-channel [incoming webhook](https://docs.discord.com/developers/resources/webhook#execute-webhook). Create and authorize it separately; looptender does not create webhooks, channels or accounts.
 
 ```yaml
   report:
@@ -837,7 +837,7 @@ Every selected event makes one POST without redirects. Attempted failures, inclu
 
 ## Pushover notification preset
 
-Unreleased `format: pushover` uses an existing application token and one user/group key. Obtain and authorize these separately; looptender does not register applications or accounts. The format-bound scheme is `pushover`.
+`format: pushover` (v0.3.0) uses an existing application token and one user/group key. Obtain and authorize these separately; looptender does not register applications or accounts. The format-bound scheme is `pushover`.
 
 ```yaml
   report:
@@ -854,10 +854,10 @@ Only cleaned loop/device labels and an allowlisted event are sent. Free-form eve
 
 Every selected event makes one POST without redirects. Attempted failures and accepted POSTs whose history cannot be saved retain no-retry evidence across subsequent checks; setup failures retain their existing semantics. A crash before episode-state publication remains outside the durable guarantee. Unlike the API's optional retry advice for temporary errors, this preset does not automatically repeat uncertain sends. Acknowledgement requires HTTP200 and a bounded complete JSON object with one exact non-null numeric `status: 1`; unknown fields are not retained. API acknowledgement means queued, not phone or human receipt. No live delivery is verified. See the [official Pushover API contract](https://pushover.net/api).
 
-## Usage collection (unreleased)
+## Usage collection (v0.4.0)
 
 `loop.usage_collection: true` opts existing primary BB checks into bounded Codex
 token metadata collection. Default: false. Requires the matching BB plugin's
 `usage-events` bridge; an older/missing plugin records unavailable, with no log
-fallback. See [scope, limits and freshness](design/usage-measurement.md#automatic-collection-unreleased-opt-in).
-It does not change routes, models, controls, Accounts polling or subscription quota. Saved account quota has its own, separate default after v0.4.0 ([usage kept current by default](accounts.md#usage-kept-current-by-default-unreleased)); it is a device setting, not a key of this file.
+fallback. See [scope, limits and freshness](design/usage-measurement.md#automatic-collection-opt-in).
+It does not change routes, models, controls, Accounts polling or subscription quota. Saved account quota has its own, separate default in v0.4.0 ([usage kept current by default](accounts.md#usage-kept-current-by-default)); it is a device setting, not a key of this file.

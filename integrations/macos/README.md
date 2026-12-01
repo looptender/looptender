@@ -1,8 +1,8 @@
 # looptender menu preview
 
-Unreleased source displays **looptender Menu** and **Open looptender Panel**. The app is `LooptenderMenu.app`, with its existing bundle identifier and CLI contract; rebuilding source does not replace a running menu.
+Menu app 0.2.0 (source in v0.4.0) displays **looptender Menu** and **Open looptender Panel**. The app is `LooptenderMenu.app`, with its existing bundle identifier and CLI contract; rebuilding source does not replace a running menu.
 
-An optional native macOS menu-bar item that opens the [looptender panel](../../docs/dock.md) and lists explicitly registered local loops. It can pause, stop and resume a loop, each only after a native confirmation that shows the panel's own review. This is a v0.2.0 **development preview**, built separately from the Go executable. It uses AppKit's native status item and menus. It is not installed by Homebrew or `keepgoing init`.
+An optional native macOS menu-bar item that opens the [looptender panel](../../docs/dock.md) and lists explicitly registered local loops. It can pause, stop and resume a loop, each only after a native confirmation that shows the panel's own review. This is a **development preview**, built separately from the Go executable. It uses AppKit's native status item and menus. It is not installed by Homebrew or `looptender init`.
 
 ## Build and open explicitly
 
@@ -47,14 +47,14 @@ Read 2 min ago
 - **Open looptender Panel** runs `keepgoing panel`, which starts the panel's background process when none is running and opens the page in your browser. It is always there and always tries, whatever the menu could read.
 - **N loops need you** appears only when a loop is held for a person, its checks have stopped, or it can't be read ("1 loop needs you, 2 can't be read"). It opens the panel, whose first view is what needs you. The same count sits beside the icon in the menu bar. The icon is plain only when a complete read found that nothing needs a person. It shows `?` when looptender could not be read, when the list of loops could not be read, or when not every loop was read, so none of those is ever taken for "nothing needs you".
 - **Build freshness.** When the CLI sends `buildFreshness` in `panel list --json`, a status line above the loops says `Build X installed <when> · N supervisors on it · M not on it`, and a loop whose supervisor is not simply on the installed build says so after its state, in the CLI's words (`Updated 2 h ago`, `Update pending · switches at next check`, `Not switching to the installed build`, `Different build from the installed one`, `Older build · restart the supervisor to update`). Its submenu shows the detail and, the words and, where one is true for that supervisor, the command a person would run, as text. Nothing in the menu restarts, resumes or re-enables a supervisor.
-- **One row per registered loop**: its name and its state in the panel's own words, grouped as **Needs you**, **Working** and collapsed **Other loops**. Unreleased source sorts newest saved meaningful activity first within each group, with unknown activity last and exact loop-key ties. A row opens the loop's choices, below, whose first is its page (`keepgoing panel --loop`). At most 25 are listed; when there are more, **All N Loops in the Panel** opens the rest. A name longer than 32 characters is shortened at the end; the full name is in the row's tooltip and its accessibility label. A loop the panel flags for [no progress](../../docs/dock.md#the-no-progress-flag) adds "· no progress" to its row, as the panel's picker does, and the flag's sentence to its accessibility label; the flag never counts as needing a person.
+- **One row per registered loop**: its name and its state in the panel's own words, grouped as **Needs you**, **Working** and collapsed **Other loops**. Menu app 0.2.0 sorts newest saved meaningful activity first within each group, with unknown activity last and exact loop-key ties. A row opens the loop's choices, below, whose first is its page (`keepgoing panel --loop`). At most 25 are listed; when there are more, **All N Loops in the Panel** opens the rest. A name longer than 32 characters is shortened at the end; the full name is in the row's tooltip and its accessibility label. A loop the panel flags for [no progress](../../docs/dock.md#the-no-progress-flag) adds "· no progress" to its row, as the panel's picker does, and the flag's sentence to its accessibility label; the flag never counts as needing a person.
 - **A loop's choices.** When looptender says which changes fit a loop's control flags (`can` in `panel list --json`, as the page offers them), its row opens a submenu: **Open in Panel**, then **Pause…** when it is not paused, **Resume…** when any hold is set, and **Stop…** when no stop is requested, Stop last. A looptender without `can` gives the row of before, which opens the loop's page.
 - **Pause All Loops…** appears while looptender says pause can be made to every loop at once (`canAll` in `panel list --json`). It reads one review of every loop (`client review pause --all`) and shows it in a native confirmation: a line per loop, up to eight, then "And N more.", as one block, then the total ("Pauses 3 of 4 loops; 1 is already paused.") and what pausing does. Cancel is the default. Confirming runs `client apply pause --all` once, which pauses each loop on its own and only if its record is the one reviewed. The result is always shown, with each loop's outcome, and a partial result never reads as success: "Paused 2 of 3; 1 needs a new review."
 - **Stop All Loops…** works the same way for a stop, while looptender says any loop can be stopped. Its buttons are looptender's options for the whole, in its words: stop the conversations, or, when any loop has lanes, stop them and their lanes (`--lanes`). Each is styled as destructive, and Cancel is the default. Each loop is stopped as its own review offered it: at once only where it can be, its lanes only if it has them. Deleting queued messages is never offered for every loop. The result says which loops were stopped now and which wait for their next check.
 - **Pause…, Resume… and Stop…** each read the review with `keepgoing client review ACTION --loop KEY --json`, which changes nothing, and show it in a native confirmation: the review's title, then each of its sentences. The sentences come from the code that builds the page's review, so the menu and the page say the same. **Cancel is the default** (Return and Escape choose it), and a stop's button is styled as destructive. Confirming runs `keepgoing client apply ACTION --loop KEY --expect VALUE --json` once. The value is one review for one action on one loop: looptender refuses it for any other loop or change, after the review expires (2 minutes, 5 for a resume; the menu does not run it then either), and when the loop's control record has changed since it was reviewed. Then nothing is changed and you are asked to review again. Times in a review are this computer's, with their offset (`06:45 +07`). The result is said in the page's words: a done change on the menu's last line, anything else in an alert. A lost or unreadable reply is "could not confirm", and nothing is sent again by itself. A looptender that could not be started, or that refused the arguments (a different version), is said as nothing having run.
 - **Stop.** When looptender lists stop options (`client review stop`, for a loop whose agent has lanes), the confirmation offers one button for each, in looptender's words: stop the conversation; stop it and its lanes; and, only when messages are queued in lanes that have not started, stop it, its lanes and those queued messages, which deletes them and their text (`--drop-queued`, passed for that button alone). Each is carried out at once when looptender says it can be. The menu writes none of those words itself. It offers only the options it fully understands and still shows the review when one is new to it, so a later addition to the options cannot break Stop ([the shape and the rule](../../docs/local-clients.md#reviewed-pause-stop-and-resume-client-review-client-apply)). Without options, a stop stops the conversation only, at the loop's next check, and the review says so.
 - **Open looptender Panel** opens the ordinary loop-controls panel with `keepgoing panel`: pause, stop and resume remain separately reviewed. It does not request full account/route management.
-- **Open Management Panel…** (unreleased source) appears when the CLI supplies its valid authority disclosure. It opens `keepgoing panel --allow-changes` through the existing native confirmation. A running panel is reused without an upgrade only when `panel status --json` explicitly reports `mode: "all"`. `changesAllowed: true` also describes a controls-only panel, so it is insufficient. Controls-only, read-only and missing/unknown legacy modes require confirmation before the current panel is stopped and reopened; open pages disconnect. Cancel remains the default. Missing/invalid status or disclosure starts nothing.
+- **Open Management Panel…** appears when the CLI supplies its valid authority disclosure. It opens `keepgoing panel --allow-changes` through the existing native confirmation. A running panel is reused without an upgrade only when `panel status --json` explicitly reports `mode: "all"`. `changesAllowed: true` also describes a controls-only panel, so it is insufficient. Controls-only, read-only and missing/unknown legacy modes require confirmation before the current panel is stopped and reopened; open pages disconnect. Cancel remains the default. Missing/invalid status or disclosure starts nothing.
 - **Manage Account in Panel…** appears beside view-only **Open Account in Panel…** for an account with a validated catalog ID. It uses that same confirmed launcher and scopes the page with `--account ID`; it does not start sign-in or run a model probe. Existing opted-in usage updating stays independent. Sign-in, usage retrieval and configuration changes still need their own panel actions and existing reviews. Native quota evidence carries no login/context state, so unavailable quota is never labeled as a disconnected account. An older CLI without account IDs retains ordinary panel navigation.
 - **Stop the Panel Page** is there only while the panel's background process is running, and says when it would stop by itself. Choosing it runs `keepgoing panel stop`. It stops the page, never a loop.
 - The last line is the only one that cannot be chosen. It says when the list was read, and anything a person should know about that read: no loops registered, not every loop was read, the list could not be read, looptender can't be reached, or the menu and looptender are different versions.
@@ -68,7 +68,7 @@ The state words are not written in this app. They come from `keepgoing panel lis
 **When it reads.** When the app is started, each time the menu is opened, and once a minute while the app runs. The once-a-minute read **replaces the earlier rule that this preview had no timer**: without it, the count beside the icon could only change when the menu was opened, which is the moment a person no longer needs it. Each read is one `keepgoing panel list --json` and one `keepgoing panel status --json`: local files only by default, and the panel is not started. The running menu can own an explicitly authorized background child;
 panel/dock processes participate in the same scheduler election; list collection never waits for it. After three failed reads in a row it slows to one every five minutes until a read succeeds. It does not read on the timer while the Mac is asleep (it reads once on wake) or in Low Power Mode, where it reads only when the menu is opened. One read runs at a time, and the status line says when the last one finished. Quitting the menu leaves supervision and the panel alone.
 
-**Activity ordering (unreleased source).** The CLI supplies optional `activityAt`
+**Activity ordering (menu app 0.2.0 / CLI v0.4.0).** The CLI supplies optional `activityAt`
 from saved loop evidence: the latest actual send timestamp (`lastSentAt`),
 handoff, explicit target move, or changed repository fingerprint. The initial
 repository baseline is excluded. Check/read times, held-back nudges and
@@ -191,9 +191,9 @@ Native build and the real-CLI fixture smoke pass locally. Automated evidence doe
 
 This preview is part of looptender and is source-available under the [Sustainable Use License 1.0](../../LICENSE); see the [licensing guide](../../LICENSING.md).
 
-## Saved account quota (unreleased)
+## Saved account quota
 
-With a matching source CLI, the menu also shows selected Claude/Codex account
+With a matching CLI (v0.3.0 or v0.4.0), the menu also shows selected Claude/Codex account
 rows with saved quota detail in submenus. The same minimized summary powers
 Accounts in the web panel: named windows, used/remaining values, independent
 reset times, source/read time, stale/ended/partial and failed-refresh evidence.
@@ -207,7 +207,7 @@ fresh or zero. Route readings stay separate.
 
 Codex's historical `observedAt` and `fresh`/`stale` wire fields remain compatible:
 they describe local retrieval completion and its age, not provider measurement
-time or provider freshness. Unreleased provenance-aware native source accepts
+time or provider freshness. Provenance-aware native source (v0.4.0) accepts
 older producers without `summary.provenance`, interpreting their retained times
 as local retrieval times with provider time unknown. When provenance is present,
 v1 requires exactly `version:1`, a valid `retrievedAt` equal to the historical
@@ -228,7 +228,7 @@ passes it back to `panel --account` unchanged, and its shape is the one the
 menu already validates (32 lowercase hex). New data is validated before rendering (16 projected
 accounts, 41 rows per account, bounded inert text/percent/date/state values);
 menus show six accounts and eight quota entries each with explicit counts for more.
-In unreleased source, each account first offers **Open Account in Panel…**;
+In menu app 0.2.0, each account first offers **Open Account in Panel…**;
 remaining quota and the reset countdown of its most-used active window appear
 beside its name. Accounts with active window readings precede historical-only and unavailable
 accounts; active quota entries precede passed windows. Each entry opens
@@ -253,7 +253,7 @@ Long menu text is shortened visibly, with complete accessible labels/tooltips.
 The existing 180-character generic and 1024-byte authority bounds are unchanged.
 Saved quota does not alter loop badges or grant controls. By default list reads
 run no provider query; a menu-owned child or non-offline panel/dock worker may service explicitly authorized
-[automatic usage](../../docs/accounts.md#automatic-selected-context-usage-unreleased)
+[automatic usage](../../docs/accounts.md#automatic-selected-context-usage)
 for unchanged selections, using the shared cache. The menu owns one bounded foreground CLI child for explicitly opted-in
 selections, including while closed and with the panel process stopped; list/render
 paths never wait for provider IO. Quota details show
@@ -264,7 +264,7 @@ Choose **Open Account in Panel…** for full details, reviewed manual retrieval 
 polling remains saved-evidence only without those explicit grants; rebuilding does not replace or restart a
 running menu. See [quota capability limits](../../docs/accounts.md#read-selected-context-subscription-quota).
 
-### Menu-owned automatic usage (unreleased)
+### Menu-owned automatic usage
 
 The updated CLI adds optional `accountQuotas.workerEligible` to a saved list.
 After a successful eligible read, the already-running menu may launch one fixed
@@ -291,7 +291,7 @@ The contract smoke runs these alongside native decoding and real CLI fixtures.
 Physical sleep/reboot, installed-app update and real provider acceptance remain
 unrun; local XCTest availability is reported separately.
 
-### Running menu identity and collection detail (unreleased)
+### Running menu identity and collection detail
 
 The menu keeps its running version/source build near the top, separate from a
 transient action receipt. Packaging embeds `LooptenderSourceRevision` (full Git
@@ -320,7 +320,7 @@ cover advancing quota/collection clocks and ordering with fictional evidence.
 Swift compilation, standalone fixture execution, hosted XCTest and physical
 menu acceptance are separate checks; a rendered fixture is not live acceptance.
 
-### Compact Resume review (unreleased)
+### Compact Resume review
 
 Resume keeps its confirmation because it clears the recorded holds and may let
 later checks send work. The native review names the loop with the menu's same-key

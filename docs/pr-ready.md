@@ -1,4 +1,4 @@
-# PR readiness helper (unreleased)
+# PR readiness helper
 
 `looptender pr-ready` is a read-only, single-inspection helper beside `ci-wait`. It has no loop configuration or runtime state, makes no model calls, and never merges, queues, marks ready, rebases or edits a PR. It uses an already authenticated `gh` on github.com; it never handles credentials itself.
 
