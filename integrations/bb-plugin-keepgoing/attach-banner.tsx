@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { z } from "zod";
 import { attachInput, type AttachResult, type AttachableLoop } from "./attach-contract.ts";
 import { SetupStyles } from "./setup-style.tsx";
@@ -39,27 +39,35 @@ export function AttachBanner({ threadId, loop, call, onAttached }: {
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
   const title = loop.displayName ?? loop.loop;
   async function attachNow() {
     setBusy(true);
     setError(undefined);
     try {
       const preview = await call({ action: "preview", threadId, registryId: loop.registryId });
+      if (!mountedRef.current) return;
       if (!preview.ok || !preview.ticket) {
         setError(preview.message || "Could not verify the registered loop. Nothing was changed.");
         return;
       }
       const attached = await call({ action: "attach", threadId, registryId: loop.registryId, ticket: preview.ticket });
+      if (!mountedRef.current) return;
       if (attached.ok && attached.attached) {
         onAttached();
         return;
       }
       setError(attached.message || "Could not attach the registered loop. Check attachment status before trying again; no automatic retry was performed.");
     } catch (e) {
+      if (!mountedRef.current) return;
       const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
       setError(`Attaching did not finish: ${timedOut ? "the request timed out" : "the request to the plugin failed"}. Check attachment status before trying again; the reference may have been saved. No automatic retry or start was requested.`);
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   }
   return (

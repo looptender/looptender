@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFakePluginHost, makeHostResponse, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
@@ -101,18 +101,22 @@ test("stale missing Loop configs path emits a non-blocking warning instead of po
       }));
       assert.equal(preview.ok, true, preview.message);
 
-      // CLI status succeeds with healthy loop on stdout and stale path remediation on stderr.
+      // CLI status succeeds with healthy loop on stdout and stale path count remediation on stderr (never leaking paths).
       const cliStatus = await harness.behavior.runCli(["status"]);
       assert.equal(cliStatus.exitCode, 0, JSON.stringify(cliStatus));
       assert.match(String(cliStatus.stdout), /healthy-loop/);
       assert.match(String(cliStatus.stderr), /skipping 1 missing Loop configs path/);
       assert.match(String(cliStatus.stderr), /bb plugin config keepgoing get configs/);
+      assert.ok(!JSON.stringify(cliStatus).includes(missingPath), "CLI status must never expose private missing paths");
+      assert.ok(!String(cliStatus.stderr).includes("deleted-thread"), "CLI status stderr must never expose private path segments");
 
-      // CLI pause succeeds for the uniquely matched healthy loop while surfacing the stale warning.
+      // CLI pause succeeds for the uniquely matched healthy loop while surfacing the stale warning (without leaking paths).
       const cliPause = await harness.behavior.runCli(["pause", "healthy-loop"]);
       assert.equal(cliPause.exitCode, 0, JSON.stringify(cliPause));
       assert.match(String(cliPause.stdout), /pause done/);
       assert.match(String(cliPause.stderr), /skipping 1 missing Loop configs path/);
+      assert.ok(!JSON.stringify(cliPause).includes(missingPath), "CLI pause must never expose private missing paths");
+      assert.ok(!String(cliPause.stderr).includes("deleted-thread"), "CLI pause stderr must never expose private path segments");
     } finally {
       await harness.lifecycle.dispose();
     }
@@ -152,29 +156,51 @@ test("existing unreadable Loop configs file stays unavailable and keeps CLI paus
   }
 });
 
-test("forThread discovers an attachable CLI-registered loop when no plugin loop matches and skips discovery when one already exists", async () => {
+test("discoverAttachable runs via non-blocking RPC without delaying forThread, respects host/stale exclusions, and skips child lanes and pending moves", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "looptender-discover-")));
   try {
     const bin = await makeFakeLooptender(root);
     const knownPath = join(root, "other-loop.yaml");
+    const stalePath = join(root, "gone", "stale-loop.yaml");
+    const sameHostSavedPath = join(root, "same-host-saved.yaml");
+    const otherHostSavedPath = join(root, "other-host-saved.yaml");
     await writeFile(knownPath, statusJson("other-loop", "thr_other"), "utf8");
 
-    const thread = makeThreadResponse({ id: "thr_cli_loop", environmentId: "env_example", projectId: "proj_example", providerId: "codex" });
+    const baseThread = makeThreadResponse({ id: "thr_cli_loop", environmentId: "env_example", projectId: "proj_example", providerId: "codex" });
     const host = makeHostResponse({ id: "host_example", status: "connected" });
     const environment = { id: "env_example", projectId: "proj_example", hostId: host.id, path: "/projects/example", isGitRepo: true, status: "ready", hostLifecycle: "active", lifecycle: { phase: "active" } };
     const seenAttachInputs: unknown[] = [];
 
     const { bb, harness } = createFakePluginHost({
       pluginId: "keepgoing",
-      settings: { looptenderPath: bin, configs: knownPath },
+      settings: { looptenderPath: bin, configs: `${knownPath}\n${stalePath}` },
       sdk: {
-        threads: { get: async ({ threadId }: { threadId: string }) => ({ ...thread, id: threadId }) },
+        threads: {
+          get: async ({ threadId }: { threadId: string }) => ({
+            ...baseThread,
+            id: threadId,
+            parentThreadId: threadId === "thr_child_lane" ? "thr_parent" : null,
+          }),
+        },
         environments: { get: async () => environment },
         hosts: { get: async () => host },
       },
       experimental_callHostRpc: async ({ method, input }) => {
+        if (method === "command") {
+          return { code: 0, data: JSON.parse(statusJson("saved-loop", "thr_saved_other")) };
+        }
         assert.equal(method, "attachment");
         const parsed = hostContract.attachment.input.parse(input);
+        if (parsed.registryId) {
+          return {
+            snapshot: {
+              entry: { id: parsed.registryId, loop: "saved-loop", configPath: sameHostSavedPath, stateDir: join(root, "saved-state") },
+              digest: "0".repeat(64),
+              generation: 1,
+              state: { controlState: "enabled", daemonState: "responsive", failedChecks: 0, lastCheck: null },
+            },
+          };
+        }
         seenAttachInputs.push(parsed);
         return {
           matched: {
@@ -188,11 +214,28 @@ test("forThread discovers an attachable CLI-registered loop when no plugin loop 
     });
     try {
       await plugin(bb);
+      const targetFields = { environmentId: "env_example", projectId: "proj_example", hostId: host.id, project: "/projects/example", provider: "codex" };
+      await bb.storage.kv.set("setups.v1", [
+        { ...targetFields, id: "rec_same", threadId: "thr_saved_same", configPath: sameHostSavedPath, loop: "saved-same" },
+        { ...targetFields, hostId: "host_other", id: "rec_other", threadId: "thr_saved_other", configPath: otherHostSavedPath, loop: "saved-other" },
+      ]);
+      await bb.storage.kv.set("moves.v1", [
+        {
+          id: "move_1", bin, createdAt: "2030-01-01T00:00:00Z",
+          record: { ...targetFields, id: "rec_moving", threadId: "thr_moving_src", configPath: join(root, "moving.yaml"), loop: "moving-loop" },
+          destination: { ...targetFields, threadId: "thr_moving_dst" },
+        },
+      ]);
 
-      // Thread with no plugin loop discovers the CLI-registered loop bound to it.
-      const discovered = rpcContract.forThread.output.parse(await harness.behavior.callRpc("forThread", { threadId: "thr_cli_loop" }));
-      assert.equal(discovered.loops.length, 0);
-      assert.equal(discovered.errors.length, 0);
+      // forThread never calls attachment discovery and remains fast regardless of registry scan cost.
+      const forThreadRes = rpcContract.forThread.output.parse(await harness.behavior.callRpc("forThread", { threadId: "thr_cli_loop" }));
+      assert.equal(forThreadRes.loops.length, 0);
+      assert.equal(forThreadRes.errors.length, 0);
+      assert.equal(forThreadRes.attachable, undefined);
+      assert.equal(seenAttachInputs.length, 0);
+
+      // discoverAttachable discovers the loop, preserves stale configured paths and same-host saved paths, excludes other-host saved paths.
+      const discovered = rpcContract.discoverAttachable.output.parse(await harness.behavior.callRpc("discoverAttachable", { threadId: "thr_cli_loop" }));
       assert.deepEqual(discovered.attachable, {
         registryId: "loop_0123456789abcdef0123456789abcdef",
         loop: "cli-registered-loop",
@@ -202,15 +245,88 @@ test("forThread discovers an attachable CLI-registered loop when no plugin loop 
       assert.equal(seenAttachInputs.length, 1);
       const firstCall = seenAttachInputs[0] as { matchThread?: boolean; excludeConfigPaths?: string[] };
       assert.equal(firstCall.matchThread, true);
-      assert.deepEqual(firstCall.excludeConfigPaths, [knownPath]);
+      assert.deepEqual(firstCall.excludeConfigPaths, [knownPath, stalePath, sameHostSavedPath]);
 
-      // Thread that already has a plugin loop skips attachable discovery.
-      const existing = rpcContract.forThread.output.parse(await harness.behavior.callRpc("forThread", { threadId: "thr_other" }));
-      assert.equal(existing.loops.length, 1);
-      assert.equal(existing.attachable, undefined);
+      // Cached short-TTL call reuses result without spawning another host scan.
+      const cached = rpcContract.discoverAttachable.output.parse(await harness.behavior.callRpc("discoverAttachable", { threadId: "thr_cli_loop" }));
+      assert.deepEqual(cached, discovered);
+      assert.equal(seenAttachInputs.length, 1);
+
+      // Child lanes and threads with pending move intents skip discovery completely.
+      const child = rpcContract.discoverAttachable.output.parse(await harness.behavior.callRpc("discoverAttachable", { threadId: "thr_child_lane" }));
+      assert.equal(child.attachable, undefined);
+      const movingDst = rpcContract.discoverAttachable.output.parse(await harness.behavior.callRpc("discoverAttachable", { threadId: "thr_moving_dst" }));
+      assert.equal(movingDst.attachable, undefined);
       assert.equal(seenAttachInputs.length, 1);
     } finally {
       await harness.lifecycle.dispose();
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("broken symlink, EACCES parent dir, and missing binary + missing config all stay strictly fail-closed", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "looptender-failclosed-")));
+  try {
+    const bin = await makeFakeLooptender(root);
+    const healthyPath = join(root, "healthy-loop.yaml");
+    await writeFile(healthyPath, statusJson("healthy-loop", "thr_healthy"), "utf8");
+
+    // (a) Broken symlink in Loop configs -> lstat succeeds on symlink -> fail closed.
+    const brokenLink = join(root, "broken-link.yaml");
+    await symlink(join(root, "does-not-exist.yaml"), brokenLink);
+    {
+      const { bb, harness } = createFakePluginHost({ pluginId: "keepgoing", settings: { looptenderPath: bin, configs: `${brokenLink}\n${healthyPath}` } });
+      try {
+        await plugin(bb);
+        const res = rpcContract.forThread.output.parse(await harness.behavior.callRpc("forThread", { threadId: "thr_healthy" }));
+        assert.equal(res.errors.length, 1);
+        assert.equal(res.warnings, undefined);
+        const cliPause = await harness.behavior.runCli(["pause", "healthy-loop"]);
+        assert.equal(cliPause.exitCode, 1);
+      } finally {
+        await harness.lifecycle.dispose();
+      }
+    }
+
+    // (b) EACCES unreadable parent directory -> lstat fails with EACCES -> fail closed.
+    if (process.getuid?.() !== 0) {
+      const restrictedDir = join(root, "no-access");
+      const hiddenPath = join(restrictedDir, "looptender.yaml");
+      await mkdir(restrictedDir, { mode: 0o700 });
+      await writeFile(hiddenPath, statusJson("hidden", "thr_hidden"), "utf8");
+      await chmod(restrictedDir, 0o000);
+      try {
+        const { bb, harness } = createFakePluginHost({ pluginId: "keepgoing", settings: { looptenderPath: bin, configs: `${hiddenPath}\n${healthyPath}` } });
+        try {
+          await plugin(bb);
+          const res = rpcContract.forThread.output.parse(await harness.behavior.callRpc("forThread", { threadId: "thr_healthy" }));
+          assert.equal(res.errors.length, 1);
+          assert.equal(res.warnings, undefined);
+          const cliPause = await harness.behavior.runCli(["pause", "healthy-loop"]);
+          assert.equal(cliPause.exitCode, 1);
+        } finally {
+          await harness.lifecycle.dispose();
+        }
+      } finally {
+        await chmod(restrictedDir, 0o700);
+      }
+    }
+
+    // (c) Missing binary + missing config path -> spawnFailed -> fail closed.
+    {
+      const missingBin = join(root, "no-such-looptender");
+      const missingCfg = join(root, "missing-dir", "looptender.yaml");
+      const { bb, harness } = createFakePluginHost({ pluginId: "keepgoing", settings: { looptenderPath: missingBin, configs: missingCfg } });
+      try {
+        await plugin(bb);
+        const res = rpcContract.forThread.output.parse(await harness.behavior.callRpc("forThread", { threadId: "thr_healthy" }));
+        assert.equal(res.errors.length, 1);
+        assert.equal(res.warnings, undefined);
+      } finally {
+        await harness.lifecycle.dispose();
+      }
     }
   } finally {
     await rm(root, { recursive: true, force: true });

@@ -24,6 +24,7 @@ import { SetupPanel } from "./setup-panel";
 import { SetupStyles } from "./setup-style";
 import { AttachPanel } from "./attach-panel";
 import { AttachBanner, StaleConfigNotice } from "./attach-banner";
+import type { AttachableLoop } from "./attach-contract";
 import { TransferPanel } from "./transfer-panel";
 import { KeepGoingBanner, KeepGoingSwitch, turnOn } from "./new-thread-control";
 import { NewThreadOutcome, outcomeLabel, useOutcome } from "./new-thread-outcome";
@@ -203,6 +204,32 @@ function usePredecessor(threadId: string, enabled: boolean): { predecessor?: Pre
   const e = predecessorCache.get(threadId);
   if (e?.value) return { predecessor: e.value, pending: false };
   return { pending: !e || e.value === undefined };
+}
+
+type AttachableEntry = { value?: AttachableLoop | null; at: number; failures: number; inflight: boolean };
+const attachableCache = new Map<string, AttachableEntry>();
+function useAttachable(threadId: string, enabled: boolean, loopsKey = ""): AttachableLoop | undefined {
+  const rpc = useRpc<typeof rpcContract>();
+  const [, bump] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    const check = (force: boolean) => {
+      const entry = attachableCache.get(threadId);
+      const now = Date.now();
+      const due = force || lineageDue(entry, now) || (!!entry?.value && now - entry.at >= OFFER_TTL_MS);
+      if (entry?.inflight || !due) return;
+      attachableCache.set(threadId, { ...(entry ?? { at: 0, failures: 0 }), inflight: true });
+      rpc.call("discoverAttachable", { threadId })
+        .then(r => attachableCache.set(threadId, { value: r.attachable ?? null, at: Date.now(), failures: 0, inflight: false }))
+        .catch(() => attachableCache.set(threadId, { value: null, at: Date.now(), failures: (entry?.failures ?? 0) + 1, inflight: false }))
+        .finally(() => bump(n => n + 1));
+    };
+    check(!attachableCache.get(threadId));
+    const timer = setInterval(() => check(false), 5_000);
+    return () => clearInterval(timer);
+  }, [rpc, threadId, enabled, loopsKey]);
+  if (!enabled) return undefined;
+  return attachableCache.get(threadId)?.value ?? undefined;
 }
 
 // A form a person opened with "Continue <loop> here", per thread: it stays
@@ -660,6 +687,8 @@ function CardRow({ threadId }: { threadId: string }) {
   const quiet = loaded && !failed && !loops.length && lineage.child;
   const waitingOnLineage = loaded && !failed && !loops.length && lineage.pending;
   const takeOver = usePredecessor(threadId, loaded && !failed && !loops.length && !lineage.pending && !lineage.child);
+  const discoveredAttachable = useAttachable(threadId, loaded && !failed && !loops.length && !lineage.pending && !lineage.child, `${loops.length}`);
+  const attachableLoop = attachable ?? discoveredAttachable;
   const openContinue = useContinuing(threadId);
   useEndContinuing(threadId, loaded && loops.length > 0);
   if (quiet) return <div>
@@ -688,7 +717,7 @@ function CardRow({ threadId }: { threadId: string }) {
     {failed && <StatusWarning refresh={refresh} />}
     {warnings.length > 0 && <StaleConfigNotice warnings={warnings} />}
     {loaded && !failed && <NewThreadOutcome threadId={threadId} outcome={outcome} controlState={loop?.controlState} supervising={loop?.supervising} start={start} control={control} onChanged={refresh} showLabel={false} />}
-    {loaded && !failed && !loops.length && attachable && <AttachBanner threadId={threadId} loop={attachable} call={callAttach} onAttached={refresh} />}
+    {loaded && !failed && !loops.length && attachableLoop && <AttachBanner threadId={threadId} loop={attachableLoop} call={callAttach} onAttached={() => { attachableCache.delete(threadId); refresh(); }} />}
     {!loaded ? <ContextRow icon="Repeat" label="looptender: checking status" /> : !loops.length ? <ContextRow icon="Repeat" label="looptender" action={!failed && <button type="button" className="kgs-chip" {...kg} style={buttonStyle} onClick={() => setOpen(!open)} aria-expanded={open}>Add to Looptender</button>} /> : loops.map(l => <CardLoop key={loopKey(l)} loop={l} name={referenceName(l, loops, references)} threadId={threadId} starting={!!starting?.has(loopKey(l))} refresh={refresh} failed={failed} created={l === loop ? created : null} showName={loops.length > 1} />)}
     {!failed && loops.some(l => l.managedId) && <button type="button" className="kgs-chip" {...kg} style={buttonStyle} onClick={() => setOpen(!open)} aria-expanded={open}>{loops.length > 1 ? "Thread setup" : "Setup"}</button>}
     {open && <div hidden={failed}><ThreadSetup key={threadId} threadId={threadId} onChanged={refresh} onClose={() => setOpen(false)} hideStart={created === READY_NOT_STARTED} /></div>}
@@ -797,6 +826,8 @@ function BannerDetails({ threadId, isExpanded, onToggle }: { threadId: string; i
   const lineage = useLineage(threadId, loops.map(l => `${loopKey(l)}:${l.controlState}`).join(","));
   const nav = useBbNavigate();
   const takeOver = usePredecessor(threadId, loaded && !failed && !loops.length && !lineage.pending && !lineage.child);
+  const discoveredAttachable = useAttachable(threadId, loaded && !failed && !loops.length && !lineage.pending && !lineage.child, `${loops.length}`);
+  const attachableLoop = attachable ?? discoveredAttachable;
   const openContinue = useContinuing(threadId);
   useEndContinuing(threadId, loaded && loops.length > 0);
   if (!isExpanded) return null;
@@ -821,7 +852,7 @@ function BannerDetails({ threadId, isExpanded, onToggle }: { threadId: string; i
     {failed && <StatusWarning refresh={refresh} />}
     {warnings.length > 0 && <StaleConfigNotice warnings={warnings} />}
     {loaded && !failed && <NewThreadOutcome threadId={threadId} outcome={outcome} controlState={loop?.controlState} supervising={loop?.supervising} start={start} control={control} onChanged={refresh} showLabel={false} />}
-    {loaded && !failed && !loops.length && attachable && <AttachBanner threadId={threadId} loop={attachable} call={callAttach} onAttached={refresh} />}
+    {loaded && !failed && !loops.length && attachableLoop && <AttachBanner threadId={threadId} loop={attachableLoop} call={callAttach} onAttached={() => { attachableCache.delete(threadId); refresh(); }} />}
     {loops.map(l => {
       const name = referenceName(l, loops, references);
       const isStarting = !!starting?.has(loopKey(l));

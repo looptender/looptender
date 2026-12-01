@@ -94,3 +94,37 @@ test("StaleConfigNotice renders nothing when there are no warnings", () => {
     cleanup();
   }
 });
+
+test("BannerDetails renders AttachBanner via non-blocking discoverAttachable RPC when expanded", async () => {
+  const details = app.threadContextSegments[0]!.details!;
+  const ui = renderSlot(
+    { component: details },
+    { threadId: "thr_attach_banner_details", projectId: "proj_example", environment: null, segments: [], isExpanded: true, onToggle() {} },
+    {
+      rpc: {
+        forThread: () => ({ loops: [], errors: [] }),
+        discoverAttachable: () => ({ attachable: sampleLoop }),
+        lineage: () => ({ child: false }),
+        predecessor: () => ({}),
+      },
+    },
+  );
+  try {
+    await ui.findByRole("button", { name: "Attach existing loop" });
+    assert.ok(ui.getByText(/Example CLI loop/));
+  } finally {
+    ui.lifecycle.unmount();
+    cleanup();
+  }
+});
+
+test("AttachBanner guards state updates if unmounted while attach is in flight", async () => {
+  let resolvePreview!: (value: AttachResult) => void;
+  const call = () => new Promise<AttachResult>(r => { resolvePreview = r; });
+  const ui = render(<AttachBanner threadId="thr_attach_unmount" loop={sampleLoop} call={call} onAttached={() => { throw new Error("must not fire after unmount"); }} />);
+  fireEvent.click(ui.getByRole("button", { name: "Attach existing loop" }));
+  ui.unmount();
+  resolvePreview({ ok: true, ticket: "t1", message: "ok" });
+  await new Promise(r => setTimeout(r, 10));
+  cleanup();
+});

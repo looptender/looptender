@@ -69,14 +69,13 @@ export async function attachmentOnHost(raw: z.infer<typeof attachHostInput>, sig
   if (matchThread && !registryId) {
     try {
       const entries = await list();
+      if (!entries.length || signal?.aborted) return {};
       const excluded = new Set(excludeConfigPaths ?? []);
-      const remaining = entries.filter(e => !excluded.has(e.configPath));
-      if (!remaining.length || signal?.aborted) return {};
       const matchedEntries: z.infer<typeof registryEntry>[] = [];
       let cursor = 0;
       const worker = async () => {
         while (!signal?.aborted) {
-          const entry = remaining[cursor++];
+          const entry = entries[cursor++];
           if (!entry) return;
           try {
             const client = await run(bin, ["client", "status", "--id", entry.id, "--offline", "--json"], "", target.threadId, signal);
@@ -90,9 +89,10 @@ export async function attachmentOnHost(raw: z.infer<typeof attachHostInput>, sig
           } catch { /* unreadable registration is skipped during discovery */ }
         }
       };
-      await Promise.all(Array.from({ length: Math.min(4, remaining.length) }, worker));
+      await Promise.all(Array.from({ length: Math.min(4, entries.length) }, worker));
       if (signal?.aborted || matchedEntries.length !== 1) return {};
       const entry = matchedEntries[0]!;
+      if (excluded.has(entry.configPath)) return {};
       const project = await realpath(target.project);
       await privatePath(entry.configPath, project, true);
       const stateDir = await privatePath(entry.stateDir, project, false);
@@ -101,7 +101,7 @@ export async function attachmentOnHost(raw: z.infer<typeof attachHostInput>, sig
       const parsed = status.safeParse(result.data);
       if (!parsed.success) return {};
       const s = parsed.data;
-      if (s.loop !== entry.loop || await realpath(s.stateDir) !== stateDir || !matches(s.primaryAgent) || !matches(s.targetAgent) || s.targetConfigured === false || s.redundancy !== undefined || s.routes !== undefined || s.control.pendingTransfer !== undefined || (s.control.bbTarget !== undefined && s.control.bbTarget !== target.threadId) || s.control.ownership.threadId !== target.threadId || s.archived !== undefined || s.control.supersededBy !== undefined) return {};
+      if (s.loop !== entry.loop || await realpath(s.stateDir) !== stateDir || !matches(s.primaryAgent) || !matches(s.targetAgent) || s.targetConfigured === false || s.redundancy !== undefined || s.routes !== undefined || s.control.pendingTransfer !== undefined || (s.control.bbTarget !== undefined && s.control.bbTarget !== target.threadId) || s.control.ownership.threadId !== target.threadId || s.archived !== undefined || s.controlState === "superseded" || s.control.supersededBy !== undefined) return {};
       const dn = displayNameOf(s.naming, entry.loop);
       return {
         matched: {

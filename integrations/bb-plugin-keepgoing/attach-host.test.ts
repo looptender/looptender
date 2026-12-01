@@ -91,6 +91,11 @@ test("host matchThread discovers a single eligible registered loop for the exact
     assert.equal(superseded.matched, undefined);
     delete f.status.control.supersededBy;
 
+    f.status.controlState = "superseded";
+    const supersededState = await attachmentOnHost({ bin: "keepgoing", target: f.target, matchThread: true }, undefined, f.run);
+    assert.equal(supersededState.matched, undefined);
+    f.status.controlState = "enabled";
+
     // Ambiguous (two registered loops bound to the same thread) returns no one-click match.
     const secondConfig = join(f.root, "private", "loop-two.yaml");
     const secondState = join(f.root, "private", "state-two");
@@ -109,6 +114,8 @@ test("host matchThread discovers a single eligible registered loop for the exact
     };
     const ambiguous = await attachmentOnHost({ bin: "keepgoing", target: f.target, matchThread: true }, undefined, runTwo);
     assert.equal(ambiguous.matched, undefined);
+    const ambiguousWithExclusion = await attachmentOnHost({ bin: "keepgoing", target: f.target, matchThread: true, excludeConfigPaths: [secondEntry.configPath] }, undefined, runTwo);
+    assert.equal(ambiguousWithExclusion.matched, undefined);
   } finally {
     await rm(f.root, { recursive: true, force: true });
   }
