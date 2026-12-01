@@ -159,8 +159,11 @@ warning.
 
 Only Claude Code and Codex have status checks in this slice. Cursor, BB and
 other providers may be selected as externally_managed entries, without CLI,
-account-directory or working-directory flags. Their cards say external or
-unsupported; use their own controls. This is not generic API authentication.
+account-directory or working-directory flags. `externally_managed` is the only
+selection they accept, and `add` chooses it when `--selection` is left out;
+any other selection is refused with a message naming the flag. Their cards say
+external or unsupported; use their own controls. This is not generic API
+authentication.
 
     looptender accounts add --label "Example external" --provider bb \
       --selection externally_managed --json

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix: `looptender accounts add --provider cursor` (and `bb` or `other`) no longer fails with only "catalog or selected operation unavailable". These providers can only be stored as `externally_managed`, which `add` and `update` now choose when `--selection` is not given. A wrong selection, a missing or unusable label or provider, and a full catalog are each refused with a message that names what to change, before anything is written.
+
 ## 0.4.0 (2026-11-30)
 
 - Fix: the BB plugin no longer lets any caller of its RPC continue an earlier loop or move a loop to another thread as though a person had asked. BB gives a plugin's RPC handler no way to tell a click in its app from an agent's call, and the plugin had run these with an identity that was not the caller's: a succession was recorded as a person's, and a move asserted the destination's consent. Both now take the cooperative marker the app's own forms send, which is not a security boundary, and refuse a call without it, saying where a person does it. looptender records them as asked through the BB plugin (`init --succeeds-via`, `transfer apply|recover --via`; `status` and `timeline` say so), never as a person's. A plugin-made succession without the marker archives nothing. looptender's succession guard decides whether a held earlier loop may be continued, and the plugin never passes the person's override; looptender refuses it with `--succeeds-via`, and refuses `--succeeds-via` and `--via` from a BB thread other than the plugin's own call. An older looptender that does not know these arguments is refused with a clear message, never asked again without them.
