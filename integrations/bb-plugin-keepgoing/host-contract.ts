@@ -6,6 +6,7 @@ import { z } from "zod";
 import { targetSchema, recordSchema, planSchema, refusalSchema, failureSchema, continuationCandidateSchema, decisionsChoiceSchema, handoffRequestSummarySchema } from "./setup-contract.ts";
 import { transferHostInput } from "./transfer-contract.ts";
 import { attachHostInput, attachHostResult } from "./attach-contract.ts";
+import { worktreeHostInput, worktreeHostResult } from "./handoff-workflow-contract.ts";
 import { boundsSchema } from "./new-thread-contract.ts";
 const text = z.string().min(1).max(4096);
 // Only the server calls the host entry. Browser input never selects a binary,
@@ -73,6 +74,8 @@ export const hostContract = defineRpcContract({
     input: z.object({ bin: text, target: targetSchema }),
     output: z.object({ available: z.boolean() }),
   },
+  // Bounded server-verified dirty-worktree check before archiving a predecessor thread.
+  checkWorktrees: { input: worktreeHostInput, output: worktreeHostResult },
   command: {
     // `json` is honoured for start only, and only set when the CLI advertised it.
     input: z.object({ bin: text, record: recordSchema, operation: z.enum(["status", "doctor", "start", "startChecks", "pause", "resume", "stop"]), json: z.literal(true).optional() }),

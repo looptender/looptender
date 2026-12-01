@@ -22,6 +22,8 @@ import { createNewThreadController } from "./new-thread-controller.ts";
 import { newThreadInput, newThreadResult, startModeSchema, type Bounds } from "./new-thread-contract.ts";
 import { attachInput, attachResult, attachableLoopSchema } from "./attach-contract.ts";
 import { createAttachController } from "./attach-controller.ts";
+import { handoffWorkflowInput, handoffWorkflowResult } from "./handoff-workflow-contract.ts";
+import { CHILD_LIST_LIMIT, createHandoffWorkflowController } from "./handoff-workflow-controller.ts";
 import { randomUUID } from "node:crypto";
 import { lstat } from "node:fs/promises";
 import { withClientFlag } from "./client-flag.ts";
@@ -196,6 +198,7 @@ export const rpcContract = defineRpcContract({
   attachment: { input: attachInput, output: attachResult },
   transfer: { input: transferInput, output: transferResult },
   setup: { input: setupInput, output: setupResult },
+  handoffWorkflow: { input: handoffWorkflowInput, output: handoffWorkflowResult },
   newThread: { input: newThreadInput, output: newThreadResult },
   forThread: {
     input: z.object({ threadId: z.string().min(1).max(200) }),
@@ -867,10 +870,77 @@ export default async function plugin(bb: BbPluginApi) {
   bb.events.on("thread.archived", ({ thread }) => { newThread.forget(thread.id); });
   bb.events.on("thread.deleted", ({ thread }) => { newThread.forget(thread.id); });
   bb.onDispose(() => { attachScans.clear(); setup.dispose(); transfer.dispose(); attachment.dispose(); newThread.dispose(); });
+  const handoffWorkflow = createHandoffWorkflowController({
+    isLatched: async threadId => {
+      if ((await records()).some(r => r.threadId === threadId)) return true;
+      const found = await allLoops(threadId);
+      if (found.loops.length > 0) return true;
+      attachScans.clear();
+      return Boolean(await discoverAttachable(threadId));
+    },
+    verifyPredecessor: async (threadId, predecessorThreadId, predecessorConfigPath) => {
+      try {
+        const cur = await bb.sdk.threads.get({ threadId, signal: AbortSignal.timeout(10_000) });
+        if (cur.sourceThreadId === predecessorThreadId) return true;
+      } catch { /* fall through to loop binding check */ }
+      if (!predecessorConfigPath) return false;
+      try {
+        const target = await resolveTarget(threadId);
+        const { bin, paths } = await configured();
+        const sameHostRecs = (await records()).filter(r => r.hostId === target.hostId);
+        const extraPaths = continuationPaths(sameHostRecs, paths);
+        const res = await host.call("continuationCandidates", { bin, target, extraPaths, configPath: predecessorConfigPath }, { hostId: target.hostId, signal: AbortSignal.timeout(15_000) });
+        if (res.candidates.some(c => c.configPath === predecessorConfigPath && c.threadId === predecessorThreadId)) return true;
+        if ((res.movedThreads ?? []).includes(predecessorThreadId)) return true;
+      } catch { /* fail closed */ }
+      return false;
+    },
+    threadInfo: async threadId => {
+      const t = await bb.sdk.threads.get({ threadId, signal: AbortSignal.timeout(10_000) });
+      return {
+        id: t.id,
+        title: t.title,
+        titleFallback: t.titleFallback,
+        parentThreadId: t.parentThreadId,
+        environmentId: t.environmentId,
+        archivedAt: t.archivedAt,
+        deletedAt: t.deletedAt,
+      };
+    },
+    renameThread: async (threadId, title) => {
+      await bb.sdk.threads.update({ threadId, title });
+    },
+    archiveThread: async threadId => {
+      await bb.sdk.threads.archive({ threadId });
+    },
+    directChildren: async parentThreadId => {
+      const list = await bb.sdk.threads.list({ parentThreadId, includeHidden: true, limit: CHILD_LIST_LIMIT, signal: AbortSignal.timeout(15_000) });
+      const threads = Array.isArray(list) ? list : (list as { threads?: unknown[] }).threads ?? [];
+      const mapped = (threads as Array<Record<string, unknown>>).map(t => ({
+        id: String(t.id ?? ""),
+        title: typeof t.title === "string" ? t.title : null,
+        titleFallback: typeof t.titleFallback === "string" ? t.titleFallback : null,
+        parentThreadId: typeof t.parentThreadId === "string" ? t.parentThreadId : null,
+        environmentId: typeof t.environmentId === "string" ? t.environmentId : null,
+        archivedAt: typeof t.archivedAt === "string" || typeof t.archivedAt === "number" ? t.archivedAt : null,
+        deletedAt: typeof t.deletedAt === "string" || typeof t.deletedAt === "number" ? t.deletedAt : null,
+      })).filter(t => t.id !== "");
+      return { children: mapped, truncated: mapped.length >= CHILD_LIST_LIMIT };
+    },
+    environment: async environmentId => {
+      const e = await bb.sdk.environments.get({ environmentId, signal: AbortSignal.timeout(10_000) });
+      return { id: e.id, hostId: e.hostId, status: e.status, isGitRepo: e.isGitRepo, path: e.path };
+    },
+    checkWorktrees: async (hostId, paths) => {
+      const res = await host.call("checkWorktrees", { paths }, { hostId, signal: AbortSignal.timeout(20_000) });
+      return res.results;
+    },
+  });
   bb.rpc.register(rpcContract, {
     attachment: input => serialize(() => attachment.call(input)),
     transfer: input => serialize(() => transfer.call(input)),
     setup: input => setupCall(input),
+    handoffWorkflow: input => serialize(() => handoffWorkflow.call(input)),
     newThread: input => newThread.call(input),
     forThread: ({ threadId }) => forThreadLoops(threadId),
     discoverAttachable: async ({ threadId }) => {

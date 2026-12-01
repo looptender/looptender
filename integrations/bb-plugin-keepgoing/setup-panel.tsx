@@ -6,10 +6,20 @@ import type { z } from "zod";
 import type { setupInput } from "./setup-contract.ts";
 import { SetupStyles } from "./setup-style.tsx";
 import { lostMessage } from "./setup-lost.ts";
+import {
+  continuityPointersSummary,
+  shouldDefaultRenameNew,
+  type HandoffWorkflowInput,
+  type HandoffWorkflowResult,
+  type WorktreeCheckResult,
+} from "./handoff-workflow-contract.ts";
+import { HandoffWorkflowChecklist, type HandoffStepsMap, type HandoffStepState } from "./handoff-workflow.tsx";
 
 type Call = (input: z.infer<typeof setupInput>) => Promise<SetupResult>;
+type HandoffCall = (input: HandoffWorkflowInput) => Promise<HandoffWorkflowResult>;
 type Action = "preview" | "create" | "inspect" | "start" | "requestApproval" | "approvalStatus";
 const NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const APPROVAL_POLL_MS = 5_000;
 
 function formatThreadSetup(meta: ThreadSetupMeta | undefined): string | undefined {
   if (!meta) return undefined;
@@ -47,12 +57,24 @@ export function idleSpacingReview(s: SetupPlan["idleSpacing"]): string {
   return "Not written.";
 }
 
-export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = false, continueFrom }: { threadId: string; call: Call; onChanged(): void; onClose?(): void; hideStart?: boolean; continueFrom?: string }) {
+export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, onHandoffActiveChange, hideStart = false, continueFrom }: { threadId: string; call: Call; handoffCall?: HandoffCall; onChanged(): void; onClose?(): void; onHandoffActiveChange?(active: boolean): void; hideStart?: boolean; continueFrom?: string }) {
   const [intent, setIntent] = useState<"new" | "continue">("new");
   const [threadTitle, setThreadTitle] = useState<string | undefined>();
   const [threadMeta, setThreadMeta] = useState<ThreadSetupMeta | undefined>();
   const [candidates, setCandidates] = useState<ContinuationCandidate[]>([]);
   const [succeedsPath, setSucceedsPath] = useState("");
+  // End-to-End Looptender Handoff Workflow state (used when intent === "continue").
+  const [renameNewChecked, setRenameNewChecked] = useState(false);
+  const [renameNewTouched, setRenameNewTouched] = useState(false);
+  const [renameOldChecked, setRenameOldChecked] = useState(true);
+  const [archiveOldChecked, setArchiveOldChecked] = useState(false);
+  const [renameNewState, setRenameNewState] = useState<HandoffStepState>({ status: "pending" });
+  const [renameOldState, setRenameOldState] = useState<HandoffStepState>({ status: "pending" });
+  const [archiveOldState, setArchiveOldState] = useState<HandoffStepState>({ status: "pending" });
+  const [worktreeCheck, setWorktreeCheck] = useState<WorktreeCheckResult | undefined>();
+  const [workflowBusy, setWorkflowBusy] = useState(false);
+  const [latchedPredecessor, setLatchedPredecessor] = useState<{ threadId?: string; configPath: string; label: string } | undefined>();
+  const [latchedPlan, setLatchedPlan] = useState<SetupPlan | undefined>();
   // Set when the form was opened to continue a loop that a fresh check no longer names.
   // Continue existing: the repositories the new loop will track. The plan
   // reports them (from the earlier loop by default); the person may edit the
@@ -111,6 +133,11 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
   const newTabId = `kgs-tab-new-${uid}`;
   const continueTabId = `kgs-tab-continue-${uid}`;
   const panelId = `kgs-tabpanel-${uid}`;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
   useEffect(() => {
     let mounted = true;
     call({ action: "inspect", threadId, ...(continueFrom ? { predecessor: true as const } : {}) }).then(r => {
@@ -139,6 +166,9 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
             ? { value: suggested.value, fromPredecessor: !suggested.fromTitle }
             : prev
         ));
+        setRenameNewChecked(shouldDefaultRenameNew(r.threadTitle, suggested.value));
+      } else {
+        setRenameNewChecked(shouldDefaultRenameNew(r.threadTitle, freshSuggested));
       }
     })
       .catch(e => { if (mounted) setResult({ ok: false, message: lostMessage("inspect", e, 0, fallbackSlug(threadId)) }); })
@@ -180,29 +210,46 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
   const taskByteCount = taskBytes(task);
   const continueMissing = intent === "continue" && !succeedsPath;
 
+  function resetHandoffSteps() {
+    setRenameNewState({ status: "pending" });
+    setRenameOldState({ status: "pending" });
+    setArchiveOldState({ status: "pending" });
+    setWorktreeCheck(undefined);
+    setLatchedPredecessor(undefined);
+    setLatchedPlan(undefined);
+  }
+
   function selectIntent(next: "new" | "continue") {
     if (next === intent) return;
     setIntent(next);
     setRepoText(undefined); setSentRepos(undefined);
+    resetHandoffSteps();
     edit();
     if (!nameEdited) {
       if (next === "continue" && selectedCandidate) {
         const suggested = displayNameFromPredecessor(selectedCandidate, threadTitle);
         setNameState({ value: suggested.value, fromPredecessor: !suggested.fromTitle });
+        if (!renameNewTouched) setRenameNewChecked(shouldDefaultRenameNew(threadTitle, suggested.value));
       } else if (next === "new") {
         setNameState({ value: displayNameFromTitle(threadTitle) ?? slugFromTitle(threadTitle, threadId, existingLoops, threadMeta), fromPredecessor: false });
       }
+    } else if (next === "continue" && !renameNewTouched) {
+      setRenameNewChecked(shouldDefaultRenameNew(threadTitle, cleanedName));
     }
   }
 
   function selectPredecessor(configPath: string) {
     setSucceedsPath(configPath);
     setRepoText(undefined); setSentRepos(undefined);
+    resetHandoffSteps();
     edit();
     const match = candidates.find(c => c.configPath === configPath);
     if (match && !nameEdited) {
       const suggested = displayNameFromPredecessor(match, threadTitle);
       setNameState({ value: suggested.value, fromPredecessor: !suggested.fromTitle });
+      if (!renameNewTouched) setRenameNewChecked(shouldDefaultRenameNew(threadTitle, suggested.value));
+    } else if (!renameNewTouched) {
+      setRenameNewChecked(shouldDefaultRenameNew(threadTitle, cleanedName));
     }
   }
 
@@ -212,6 +259,109 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
     const next = intent === "new" ? "continue" : "new";
     selectIntent(next);
     (next === "new" ? newTabRef : continueTabRef).current?.focus();
+  }
+
+  async function runRenameNewStep(titleToUse: string) {
+    if (!handoffCall) return;
+    if (!renameNewChecked) {
+      if (mountedRef.current) setRenameNewState({ status: "skipped", detail: "Skipped (unchecked)." });
+      return;
+    }
+    if (!titleToUse) {
+      if (mountedRef.current) setRenameNewState({ status: "skipped", detail: "No thread title provided." });
+      return;
+    }
+    if (mountedRef.current) setRenameNewState({ status: "running", detail: `Renaming this thread to "${titleToUse}"…` });
+    try {
+      const res = await handoffCall({ action: "renameNew", threadId, title: titleToUse });
+      if (!mountedRef.current) return;
+      setRenameNewState({ status: res.ok ? "done" : "blocked", detail: res.message });
+    } catch {
+      if (!mountedRef.current) return;
+      setRenameNewState({ status: "blocked", detail: "Could not rename this thread; continuing handoff." });
+    }
+  }
+
+  async function runRetireStep(pred: { threadId?: string; configPath?: string; label: string }) {
+    if (!handoffCall) return;
+    if (!pred.threadId) {
+      if (mountedRef.current) setRenameOldState({ status: "skipped", detail: "Earlier thread ID is unavailable." });
+      return;
+    }
+    if (mountedRef.current) {
+      setWorkflowBusy(true);
+      setRenameOldState({ status: "running", detail: "Appending (retired) to the earlier thread…" });
+    }
+    try {
+      const res = await handoffCall({
+        action: "renameOldRetired",
+        threadId,
+        predecessorThreadId: pred.threadId,
+        ...(pred.configPath ? { predecessorConfigPath: pred.configPath } : {}),
+        fallbackTitle: pred.label,
+      });
+      if (!mountedRef.current) return;
+      setRenameOldState({ status: res.ok ? "done" : "blocked", detail: res.message });
+    } catch {
+      if (!mountedRef.current) return;
+      setRenameOldState({ status: "blocked", detail: "Could not reach BB to rename the earlier thread." });
+    } finally {
+      if (mountedRef.current) setWorkflowBusy(false);
+    }
+  }
+
+  async function runArchiveStep(pred: { threadId?: string; configPath?: string; label: string }) {
+    if (!handoffCall) return;
+    if (!pred.threadId) {
+      if (mountedRef.current) setArchiveOldState({ status: "skipped", detail: "Earlier thread ID is unavailable." });
+      return;
+    }
+    if (mountedRef.current) {
+      setWorkflowBusy(true);
+      setArchiveOldState({ status: "running", detail: "Checking predecessor's child worktrees before archiving…" });
+    }
+    try {
+      const res = await handoffCall({
+        action: "archiveOld",
+        threadId,
+        predecessorThreadId: pred.threadId,
+        ...(pred.configPath ? { predecessorConfigPath: pred.configPath } : {}),
+      });
+      if (!mountedRef.current) return;
+      if (res.worktreeCheck) setWorktreeCheck(res.worktreeCheck);
+      setArchiveOldState({ status: res.ok && res.archived ? "done" : "blocked", detail: res.message });
+    } catch {
+      if (!mountedRef.current) return;
+      const failClosed: WorktreeCheckResult = {
+        verdict: "unverified",
+        checkedWorktrees: 0,
+        dirtyChildren: [],
+        reason: "Could not verify child worktrees; archival blocked to protect uncommitted work.",
+      };
+      setWorktreeCheck(failClosed);
+      setArchiveOldState({ status: "blocked", detail: failClosed.reason });
+    } finally {
+      if (mountedRef.current) setWorkflowBusy(false);
+    }
+  }
+
+  async function runPostLatchSteps(pred: { threadId?: string; configPath?: string; label: string }) {
+    if (!handoffCall) return;
+    if (!pred.threadId) {
+      if (mountedRef.current) {
+        setRenameOldState({ status: "skipped", detail: "Earlier thread ID is unavailable." });
+        setArchiveOldState({ status: "skipped", detail: "Earlier thread ID is unavailable." });
+      }
+      return;
+    }
+    if (renameOldChecked) {
+      await runRetireStep(pred);
+    } else if (mountedRef.current) {
+      setRenameOldState({ status: "skipped", detail: "Skipped (unchecked). You can still retire it below." });
+    }
+    if (archiveOldChecked) {
+      await runArchiveStep(pred);
+    }
   }
 
   async function act(action: Action, takeoverOverride?: "on" | "off", requestId?: string) {
@@ -224,6 +374,9 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
       const succeeds = intent === "continue" && succeedsPath ? succeedsPath : undefined;
       const typedRepos = (repoText ?? "").split("\n").map(l => l.trim()).filter(Boolean);
       const repositories = !succeeds ? undefined : action === "create" ? sentRepos : repoText !== undefined && typedRepos.length ? typedRepos : undefined;
+      if (action === "create" && intent === "continue" && handoffCall) {
+        await runRenameNewStep(cleanedName);
+      }
       // BB's RPC layer refuses an input with an undefined value anywhere in it
       // ("is not a JSON value"), before the request leaves the browser; so a
       // key with nothing to say is left out, never set to undefined.
@@ -249,6 +402,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
             }
           : {}),
       });
+      if (!mountedRef.current) return;
       if (r.plan?.takeoverOffer) {
         setOffer(r.plan.takeoverOffer);
         setTakeoverNone(false);
@@ -268,32 +422,158 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
       } else if (!keepStarted) {
         setStartMode(null);
       }
+      const latchedNow = Boolean(r.record || r.approvalRequest?.status === "approved");
+      const predInfo = intent === "continue" ? {
+        threadId: selectedCandidate?.threadId,
+        configPath: succeedsPath,
+        label: selectedCandidate?.displayName ?? selectedCandidate?.loop ?? result?.plan?.succeeds?.displayName ?? result?.plan?.succeeds?.loop ?? r.approvalRequest?.predecessorLoop ?? "earlier loop",
+      } : undefined;
+      if (latchedNow && intent === "continue" && predInfo) {
+        setLatchedPredecessor(predInfo);
+        if (result?.plan) setLatchedPlan(result.plan);
+        onHandoffActiveChange?.(true);
+      }
       setResult({
         ...r,
         ...(!r.ok && action === "create" && !r.record ? { plan: result?.plan } : {}),
         ...(!r.record && (action === "inspect" || action === "start") ? { record: result?.record } : {}),
         ...(keepStarted ? { started: true } : {}),
       });
-      if (r.record || r.approvalRequest?.status === "approved") { setTask(""); setNote(""); onChanged(); if (action === "create") setCreated(true); }
+      if (latchedNow) {
+        setTask(""); setNote("");
+        if (action === "create") setCreated(true);
+        onChanged();
+        if (intent === "continue" && predInfo && handoffCall) {
+          if (r.approvalRequest?.status === "approved" && renameNewState.status === "pending") {
+            await runRenameNewStep(cleanedName);
+          }
+          await runPostLatchSteps(predInfo);
+        }
+      }
     } catch (e) {
+      if (!mountedRef.current) return;
       if (action !== "inspect" || !result?.started) setStartMode(null);
       const lostAction = action === "requestApproval" || action === "approvalStatus" ? "preview" : action;
       setResult({ ok: false, record: result?.record, plan: result?.plan, approvalRequest: result?.approvalRequest, ...(action === "inspect" && result?.started ? { started: true } : {}), message: lostMessage(lostAction, e, Math.round((Date.now() - began) / 1000), slug || name) });
     }
-    finally { setBusy(false); }
+    finally { if (mountedRef.current) setBusy(false); }
   }
+  const pendingApprovalId = result?.approvalRequest?.status === "pending" ? result.approvalRequest.id : undefined;
+  useEffect(() => {
+    if (!pendingApprovalId || busy) return;
+    const timer = setTimeout(() => {
+      void act("approvalStatus", undefined, pendingApprovalId);
+    }, APPROVAL_POLL_MS);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingApprovalId, busy]);
   // Moving the preview or the finished card into view for a keyboard or
   // screen-reader user: focus follows the step that just appeared.
   useEffect(() => { if (result?.ticket && !busy) previewRef.current?.focus(); }, [result?.ticket, busy]);
   useEffect(() => { if (created && result?.record) doneRef.current?.focus(); }, [created, result?.record]);
   const edit = () => { setResult(undefined); setStartMode(null); };
+  const handleClose = () => { onHandoffActiveChange?.(false); onClose?.(); };
+  const anyBusy = busy || workflowBusy;
+  const latched = Boolean(result?.record || result?.approvalRequest?.status === "approved");
+  const effectivePredecessor = latchedPredecessor ?? (selectedCandidate ? {
+    threadId: selectedCandidate.threadId,
+    configPath: selectedCandidate.configPath,
+    label: selectedCandidate.displayName ?? selectedCandidate.loop,
+  } : undefined);
+  const continuityItems = continuityPointersSummary(result?.plan ?? latchedPlan, selectedCandidate, { decisionsOn, carryOver });
+  const latchStepState: HandoffStepState = busy && (pending === "create" || pending === "start" || pending === "requestApproval" || pending === "approvalStatus")
+    ? {
+        status: "running",
+        detail: pending === "requestApproval"
+          ? "Filing panel handoff approval request…"
+          : pending === "approvalStatus"
+            ? "Checking Dock/Panel approval status…"
+            : "Latching Looptender on this thread…",
+      }
+    : result?.record
+      ? {
+          status: "done",
+          detail: result.started
+            ? `Looptender latched and supervising (${result.record.loop}).`
+            : `Successor loop ${result.record.loop} created on this thread.`,
+        }
+      : result?.approvalRequest?.status === "approved"
+        ? {
+            status: "done",
+            detail: `Approved in Looptender's panel (${result.approvalRequest.createdLoop ?? result.approvalRequest.targetLoop ?? slug}).`,
+          }
+        : result?.approvalRequest?.status === "pending"
+          ? {
+              status: "awaiting_approval",
+              detail: "Waiting for your approval in Looptender's panel (outside BB). Steps 4 and 5 stay held until approved.",
+            }
+          : result?.approvalRequest && (result.approvalRequest.status === "rejected" || result.approvalRequest.status === "expired")
+            ? {
+                status: "blocked",
+                detail: `Panel approval request ${result.approvalRequest.status}. Earlier thread was not changed.`,
+              }
+            : result?.refused?.code === "predecessor_held"
+              ? {
+                  status: "blocked",
+                  detail: "Earlier loop is held. Request approval in Looptender's panel below to continue; earlier thread will not be changed until approved.",
+                }
+              : result && !result.ok
+                ? { status: "blocked", detail: result.message }
+                : result?.plan
+                  ? { status: "pending", detail: "Preview ready. Click Create setup to latch Looptender." }
+                  : { status: "pending" };
+  const handoffSteps: HandoffStepsMap = {
+    rename_new: renameNewState.status !== "pending"
+      ? renameNewState
+      : latched && !renameNewChecked
+        ? { status: "skipped", detail: "Skipped (unchecked)." }
+        : { status: "pending" },
+    latch_looptender: latchStepState,
+    continuity_summary: { status: latched || result?.plan ? "done" : "pending" },
+    rename_old: renameOldState.status !== "pending"
+      ? renameOldState
+      : !latched
+        ? { status: "pending", detail: "Held until Step 2 latches Looptender." }
+        : !effectivePredecessor?.threadId
+          ? { status: "skipped", detail: "Earlier thread ID is unavailable." }
+          : { status: "pending", detail: "Ready to append (retired) to the earlier thread." },
+    archive_old: archiveOldState.status !== "pending"
+      ? archiveOldState
+      : !latched
+        ? { status: "pending", detail: "Held until Step 2 latches Looptender." }
+        : !effectivePredecessor?.threadId
+          ? { status: "skipped", detail: "Earlier thread ID is unavailable." }
+          : { status: "pending", detail: "Explicit step: verify child worktrees are clean before archiving the earlier thread." },
+  };
+  const handoffChecklist = continuing ? (
+    <HandoffWorkflowChecklist
+      threadId={threadId}
+      targetTitle={cleanedName || slug}
+      predecessorLabel={effectivePredecessor?.label}
+      predecessorThreadId={effectivePredecessor?.threadId}
+      continuityItems={continuityItems}
+      steps={handoffSteps}
+      renameNew={renameNewChecked}
+      onToggleRenameNew={checked => { setRenameNewChecked(checked); setRenameNewTouched(true); }}
+      renameOld={renameOldChecked}
+      onToggleRenameOld={setRenameOldChecked}
+      archiveOld={archiveOldChecked}
+      onToggleArchiveOld={setArchiveOldChecked}
+      worktreeCheck={worktreeCheck}
+      latched={latched}
+      busy={anyBusy}
+      canRunWorkflowRpc={Boolean(handoffCall)}
+      onRunRetire={effectivePredecessor?.threadId ? () => { void runRetireStep(effectivePredecessor); } : undefined}
+      onRunArchive={effectivePredecessor?.threadId ? () => { void runArchiveStep(effectivePredecessor); } : undefined}
+    />
+  ) : null;
   const previewedRepoText = result?.plan?.succeeds && result.plan.repositories ? result.plan.repositories.map(x => x.path).join("\n") : undefined;
   const reposChanged = previewedRepoText !== undefined && repoText !== undefined && (repoText ?? "").split("\n").map(l => l.trim()).filter(Boolean).join("\n") !== previewedRepoText;
   const following = followStandard && standardRoutes;
   const threadSummary = formatThreadSetup(result?.threadMeta ?? threadMeta);
   const message = result && <p className="msg" role={result.ok ? "status" : "alert"}>{result.message}</p>;
   const minimizeButton = onClose ? (
-    <button type="button" className="kgs-min" aria-label="Minimize Add to Looptender" title="Minimize Add to Looptender" onClick={onClose}>
+    <button type="button" className="kgs-min" aria-label="Minimize Add to Looptender" title="Minimize Add to Looptender" onClick={handleClose}>
       Minimize
     </button>
   ) : null;
@@ -319,7 +599,8 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
           {result.warnings && result.warnings.length > 0 && <div className="warn" role="status">
             {result.warnings.map((w, i) => <p key={i}>{w}</p>)}
           </div>}
-          <div className="actions"><div className="row"><button type="button" className="btn primary" onClick={() => onClose?.()}>Done</button></div></div>
+          {handoffChecklist}
+          <div className="actions"><div className="row"><button type="button" className="btn primary" disabled={workflowBusy} onClick={handleClose}>Done</button></div></div>
           <details><summary>Details &amp; diagnostics{result.checks ? ` (${result.checks.length})` : ""}</summary>
             <dl>
               <dt>Goal</dt><dd>{goalLabel(result.goal, result.goalState)}</dd>
@@ -328,11 +609,11 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
             </dl>
             <p className="help">Next: nothing to do. looptender now checks on its own; use Pause or Stop in the looptender controls on this thread to hold it.</p>
             {message}
-            <div className="actions"><div className="row"><button type="button" className="btn" disabled={busy} onClick={() => void act("inspect")}>Refresh diagnostics</button></div></div>
+            <div className="actions"><div className="row"><button type="button" className="btn" disabled={anyBusy} onClick={() => void act("inspect")}>Refresh diagnostics</button></div></div>
             {result.checks && <ul>{result.checks.map((c, i) => <li key={`${c.id}-${i}`}>{c.status}: {c.message}{c.fix && ` ${c.fix}`}</li>)}</ul>}
           </details>
         </div>
-        {busy && <p role="status" className="help">Checking…</p>}
+        {anyBusy && <p role="status" className="help">Checking…</p>}
       </section>;
     }
     return <section className="kgs" aria-label="Set up thread supervision">
@@ -351,15 +632,20 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
         {result.warnings && result.warnings.length > 0 && <div className="warn" role="status">
           {result.warnings.map((w, i) => <p key={i}>{w}</p>)}
         </div>}
+        {handoffChecklist}
         {result.canStart && !hideStart && <div className="actions">
           <p className="help">Enables the loop and starts a background supervisor on this host.</p>
           <div className="row">
-            <button type="button" className="btn primary" disabled={busy} onClick={() => void act("start")}>Start background supervision</button>
-            <button type="button" className="btn" disabled={busy} onClick={() => void act("inspect")}>Refresh diagnostics</button>
+            <button type="button" className="btn primary" disabled={anyBusy} onClick={() => void act("start")}>Start background supervision</button>
+            <button type="button" className="btn" disabled={anyBusy} onClick={() => void act("inspect")}>Refresh diagnostics</button>
+            {continuing && onClose && <button type="button" className="btn" disabled={workflowBusy} onClick={handleClose}>Done</button>}
           </div>
         </div>}
         {result.canStart && hideStart && <p className="help">Next: start it with the looptender control at the top of this thread.</p>}
-        {!(result.canStart && !hideStart) && <div className="actions"><div className="row"><button type="button" className="btn" disabled={busy} onClick={() => void act("inspect")}>Refresh diagnostics</button></div></div>}
+        {!(result.canStart && !hideStart) && <div className="actions"><div className="row">
+          <button type="button" className="btn" disabled={anyBusy} onClick={() => void act("inspect")}>Refresh diagnostics</button>
+          {continuing && onClose && <button type="button" className="btn primary" disabled={workflowBusy} onClick={handleClose}>Done</button>}
+        </div></div>}
         <details><summary>Configuration &amp; paths</summary>
           <dl>
             <dt>Configuration</dt><dd>{result.record.configPath}</dd>
@@ -371,7 +657,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
       {result.checks && <details><summary>Diagnostics ({result.checks.length})</summary>
         <ul>{result.checks.map((c, i) => <li key={`${c.id}-${i}`}>{c.status}: {c.message}{c.fix && ` ${c.fix}`}</li>)}</ul>
       </details>}
-      {busy && <p role="status" className="help">Checking…</p>}
+      {anyBusy && <p role="status" className="help">Checking…</p>}
     </section>;
   }
   const busyText = pending === "preview" ? "Previewing (creates nothing)…" : pending === "create" ? "Creating setup…" : pending === "requestApproval" ? "Filing panel approval request…" : pending === "approvalStatus" ? "Checking approval status…" : "Checking setup…";
@@ -382,12 +668,14 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
     : result?.plan?.takeover
       ? `Takeover on ${result.plan.takeover.provider} (${result.plan.takeover.model}) on usage limit.`
       : "No fallbacks; automatic handoff is off.";
-  return <section className="kgs" aria-label="Set up thread supervision" aria-busy={busy}>
+  return <section className="kgs" aria-label="Set up thread supervision" aria-busy={anyBusy}>
     <SetupStyles />
     <div className="kgs-head">
       <div>
-        <h3>Add to Looptender</h3>
-        <p className="lead">{threadSummary ? `Running on ${threadSummary}. Starts switched off.` : "Preview first; new loops start switched off."}</p>
+        <h3>{continuing ? "End-to-End Looptender Handoff" : "Add to Looptender"}</h3>
+        <p className="lead">{continuing
+          ? "Handles thread rename, Looptender latch, continuity pointers, old-thread retirement, and safe archival."
+          : threadSummary ? `Running on ${threadSummary}. Starts switched off.` : "Preview first; new loops start switched off."}</p>
       </div>
       {minimizeButton}
     </div>
@@ -402,7 +690,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
     {continueGone && <p className="help" role="status">{continueGone === "gone" ? "That loop no longer continues here, so none is chosen." : "Could not confirm that loop still continues here, so none is chosen."} Choose a loop to continue, or set up a new one.</p>}
     <div className="kgs-intent-help">
       <p className="help"><strong>New loop:</strong> For a brand-new goal on this thread. (If you&apos;re continuing an existing supervised BB thread directly, it&apos;s already covered.)</p>
-      <p className="help"><strong>Continue existing:</strong> You opened a new BB thread to take over an older loop&apos;s goal (e.g. after a model/context switch) — inherits its name and archives the old loop after the first check.</p>
+      <p className="help"><strong>Continue existing:</strong> You opened a new BB thread to take over an older loop&apos;s goal — runs the End-to-End Looptender Handoff Workflow (rename new thread, latch Looptender, continuity pointers, retire &amp; safely archive old thread).</p>
     </div>
     <div id={panelId} role="tabpanel" aria-labelledby={intent === "new" ? newTabId : continueTabId}>
     {intent === "continue" && <div className="field">
@@ -419,6 +707,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
         <span className="help">The old loop will be archived automatically once this new loop completes its first check; nothing is deleted.</span>
       </> : <p className="help">No existing loops found on this host.</p>}
     </div>}
+    {handoffChecklist}
     <div className="field">
       <label htmlFor={`kgs-name-${threadId}`}>Loop name</label>
       <input id={`kgs-name-${threadId}`} type="text" aria-label="Loop name" aria-invalid={!!nameProblem} aria-describedby={`kgs-name-help-${threadId}`} value={name} disabled={busy} maxLength={240} onChange={e => { setNameState({ value: e.target.value.replace(/[\r\n]/g, " "), fromPredecessor: false }); setNameEdited(true); edit(); }} />
@@ -553,8 +842,9 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
       </dl>
       {result.approvalRequest.status === "pending" && <p className="help">Run <code>looptender panel</code> from an ordinary terminal outside BB, then review and approve or reject this handoff in Decisions &amp; bounds.</p>}
       <div className="actions"><div className="row">
-        {result.approvalRequest.status === "pending" && <button type="button" className="btn primary" disabled={busy} onClick={() => void act("approvalStatus", undefined, result.approvalRequest!.id)}>Check approval status</button>}
-        <button type="button" className="btn" disabled={busy} onClick={edit}>Back to setup</button>
+        {result.approvalRequest.status === "pending" && <button type="button" className="btn primary" disabled={anyBusy} onClick={() => void act("approvalStatus", undefined, result.approvalRequest!.id)}>Check approval status</button>}
+        {result.approvalRequest.status === "approved" && onClose && <button type="button" className="btn primary" disabled={workflowBusy} onClick={handleClose}>Done</button>}
+        <button type="button" className="btn" disabled={anyBusy} onClick={edit}>Back to setup</button>
       </div></div>
     </div>}
     </div>
