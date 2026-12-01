@@ -1414,6 +1414,19 @@
             rRec.bindingNote = ca.check.replace(/_/g, " ");
           }
         }
+        // A BB route that states no account: what was observed, never a claim.
+        var oa = entryItem.observedAccount;
+        if (rRec.bindingKind === "none" && oa) {
+          var oaSeen = oa.seen ? " (" + oa.seen + ")" : "";
+          if (oa.state === "directory_of" && oa.card) {
+            rRec.accountId = "acct:" + oa.card;
+            rRec.bindingKind = "observed";
+            rRec.bindingNote = "Observed: " + oa.text + oaSeen;
+          } else if (oa.state === "no_entry") {
+            rRec.observedNoEntry = true;
+            rRec.bindingNote = "Observed: " + oa.text + oaSeen + (oa.command ? " To save it, in a BB thread: " + oa.command : "");
+          }
+        }
         var departedLimit = list(loopObj.away && loopObj.away.departures).some(function (dep) {
           return dep.route === rKey && dep.how === "usage_limit" && !dep.resetPassed;
         });
@@ -1602,7 +1615,7 @@
           leftTxt.appendChild(el("strong", null, "#" + ed.pos + " "));
           leftTxt.appendChild(document.createTextNode(ed.title + " (" + (ed.inUse ? "in use" : ed.departedLimit ? "hit limit" : ed.current ? "current \u00B7 held" : (ed.handoffAuto ? "standby \u00B7 auto" : "standby \u00B7 manual")) + ")"));
           rowLi.appendChild(leftTxt);
-          if (acTarget) rowLi.appendChild(uiBadge(acTarget.unbound ? "plain" : (rRec.bindingKind === "mismatch" ? "attn" : "good"), acTarget.label + (rRec.bindingKind === "not_verified" ? " (BB unverified)" : rRec.bindingKind === "none" ? " (unknown)" : "")));
+          if (acTarget) rowLi.appendChild(uiBadge(acTarget.unbound ? "plain" : (rRec.bindingKind === "mismatch" ? "attn" : "good"), acTarget.label + (rRec.bindingKind === "not_verified" ? " (BB unverified)" : rRec.bindingKind === "observed" ? " (observed)" : rRec.bindingKind === "none" ? (rRec.observedNoEntry ? " (no saved account names it)" : " (unknown)") : "")));
           ol.appendChild(rowLi);
         });
         cardDiv.appendChild(ol);
@@ -1958,7 +1971,8 @@
       cTit.appendChild(document.createTextNode(rRec.title));
       cTop.appendChild(cTit);
       if (rRec.bindingKind === "not_verified") cTop.appendChild(uiBadge("plain", "BB unverified"));
-      else if (rRec.bindingKind === "none") cTop.appendChild(uiBadge("plain", "Unassigned"));
+      else if (rRec.bindingKind === "observed") cTop.appendChild(uiBadge("plain", "Observed"));
+      else if (rRec.bindingKind === "none") cTop.appendChild(uiBadge("plain", rRec.observedNoEntry ? "No saved account" : "Unassigned"));
       else if (rRec.bindingKind === "mismatch") cTop.appendChild(uiBadge("attn", "Check mismatch"));
       cardBtn.appendChild(cTop);
 
