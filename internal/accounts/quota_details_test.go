@@ -115,3 +115,29 @@ func TestQuotaCacheRejectsNoncanonicalFieldsWithoutPublication(t *testing.T) {
 		})
 	}
 }
+
+// 100 minus 95.4 is 4.599999999999994 in binary floating point; the menu and
+// `accounts usage` printed it whole. The summary keeps the real value and
+// says it with at most one decimal.
+func TestQuotaRemainingHasNoFloatingPointTail(t *testing.T) {
+	now := time.Date(2030, 3, 4, 12, 0, 0, 0, time.UTC)
+	at := now.Add(-time.Minute)
+	reset := now.Add(48 * time.Hour)
+	s := SummarizeQuota(QuotaView{State: "reported", ObservedAt: &at, Source: QuotaSource, Freshness: "fresh",
+		Details: &QuotaDetails{Buckets: []QuotaBucket{{Key: "codex", Windows: []QuotaMeter{{Name: "secondary", UsedPercent: 95.4, ResetsAt: &reset}}}}}}, now)
+	if len(s.Rows) == 0 {
+		t.Fatal(s)
+	}
+	r := s.Rows[0]
+	if r.RemainingPercent == nil || *r.RemainingPercent != 4.6 || r.Text != "95.4% used · 4.6% remaining" {
+		t.Fatalf("row = %q, remaining %v", r.Text, r.RemainingPercent)
+	}
+	if got := QuotaRemaining(95.43); got != 4.57 {
+		t.Fatalf("QuotaRemaining(95.43) = %v, real digits must stay", got)
+	}
+	for in, want := range map[float64]string{0: "0%", 0.04: "<0.1%", 0.05: "0.1%", 4.599999999999994: "4.6%", 7.5: "7.5%", 63: "63%", 95.4: "95.4%", 99.94: "99.9%", 99.96: "99.9%", 100: "100%"} {
+		if got := QuotaPercentText(in); got != want {
+			t.Errorf("QuotaPercentText(%v) = %q, want %q", in, got, want)
+		}
+	}
+}
