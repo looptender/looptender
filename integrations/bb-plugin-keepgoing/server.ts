@@ -612,6 +612,29 @@ export default async function plugin(bb: BbPluginApi) {
       const res = await host.call("continuationCandidates", { bin, target, extraPaths }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) });
       return { candidates: res.candidates, movedThreads: res.movedThreads ?? [] };
     },
+    handoffRequestCreate: (bin, target, name, task, succeeds, o = {}) => host.call(
+      "handoffRequest",
+      {
+        operation: "create",
+        bin,
+        target,
+        name,
+        task,
+        succeeds,
+        ...(o.withGoal ? { withGoal: true } : {}),
+        ...(o.followStandard ? { followStandard: true as const } : {}),
+        ...(o.noIdleSpacing ? { noIdleSpacing: true as const } : {}),
+        ...(o.decisionsRecord ? { decisionsRecord: o.decisionsRecord } : {}),
+        ...(o.repositories?.length ? { repositories: o.repositories } : {}),
+        ...(o.takeover ? { takeover: o.takeover } : {}),
+      },
+      { hostId: target.hostId, signal: AbortSignal.timeout(30_000) },
+    ),
+    handoffRequestStatus: (bin, target, requestId) => host.call(
+      "handoffRequest",
+      { operation: "status", bin, target, requestId },
+      { hostId: target.hostId, signal: AbortSignal.timeout(15_000) },
+    ),
     continuationCandidates: async (bin, target, configPath) => {
       const recs = await records();
       const sameHostRecs = recs.filter(r => r.hostId === target.hostId);

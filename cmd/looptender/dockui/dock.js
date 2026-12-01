@@ -32,7 +32,7 @@
   // What looptender did: worded by the same read as API, served on its own
   // for its size, and read only for the Usage page and a loop's page.
   var USAGE = "api/v1/usage";
-  var state = { data: null, identifiers: false, paused: false, timer: 0, busy: false, again: false, missed: false, lastOk: null, failed: false, failedSince: 0, failedLong: false, notice: "", pending: false, said: "", server: null, treeOpen: Object.create(null), accountOpen: Object.create(null), accountDetailsOpen: Object.create(null), ruleOpen: Object.create(null), advRoutesOpen: Object.create(null), usage: null, usageText: "", usageFailed: false, usageBusy: false, accountRemove: null, acctMgmt: null, acctHelpOpen: false, acctCliHelpOpen: false, mapMode: "map", mapQuery: "", mapFilter: "all", mapShowRetired: false, mapSelected: null, activeDrawer: null, issueStaleNotice: "", changeSerial: 0, supersededChangeResult: null, retainedNeeds: [], retainedLoops: Object.create(null), acctFilter: "all", acctDensity: "compact" };
+  var state = { data: null, identifiers: false, paused: false, timer: 0, busy: false, again: false, missed: false, lastOk: null, failed: false, failedSince: 0, failedLong: false, notice: "", pending: false, said: "", server: null, treeOpen: Object.create(null), accountOpen: Object.create(null), accountDetailsOpen: Object.create(null), ruleOpen: Object.create(null), advRoutesOpen: Object.create(null), usage: null, usageText: "", usageFailed: false, usageBusy: false, accountRemove: null, acctMgmt: null, acctHelpOpen: false, acctCliHelpOpen: false, mapMode: "map", mapQuery: "", mapFilter: "all", mapShowRetired: false, mapSelected: null, activeDrawer: null, issueStaleNotice: "", changeSerial: 0, supersededChangeResult: null, retainedNeeds: [], retainedLoops: Object.create(null), acctFilter: "all", acctDensity: "compact", handoffChange: null, handoffChangeSerial: 0 };
 
   var TONES = {
     supervising: "good", waiting_for_you: "attn", waiting_on_limit: "limit", waiting_on_network: "limit", checks_failing: "warn",
@@ -936,8 +936,9 @@
     var fixed = el("div", "pick-fixed");
     var cats = categorizeNeeds(d);
     var decCount = cats.decisions.length, chkCount = cats.checks.length, unrCount = cats.unreadable.length;
-    var urgentNeeds = decCount + unrCount;
-    var totalNeeds = list(d.needsYou).length;
+    var handoffCount = list(d.handoffRequests).length;
+    var urgentNeeds = decCount + unrCount + handoffCount;
+    var totalNeeds = list(d.needsYou).length + handoffCount;
     var top = el("a", "pick pick-needs" + (urgentNeeds ? "" : " is-clear"));
     top.href = "#/";
     if (r.view === "home") top.setAttribute("aria-current", "page");
@@ -947,6 +948,7 @@
     var line = d.needsLine || "Overview status unknown";
     var topTitle = urgentNeeds ? "Decisions & bounds" : chkCount ? "Checks stopped" : (line || "Overview");
     var subParts = [];
+    if (handoffCount) subParts.push(handoffCount + (handoffCount === 1 ? " handoff approval" : " handoff approvals"));
     if (decCount) subParts.push(decCount + (decCount === 1 ? " decision" : " decisions"));
     if (chkCount) subParts.push(chkCount + " checks stopped");
     if (cats.atLimit.length) subParts.push(cats.atLimit.length + " at limit");
@@ -1220,7 +1222,7 @@
   }
 
   function updateTitle() {
-    var needs = state.data ? list(state.data.needsYou).length : 0, unread = state.notices.unread;
+    var needs = state.data ? list(state.data.needsYou).length + list(state.data.handoffRequests).length : 0, unread = state.notices.unread;
     document.title = (needs ? "(" + needs + ") " : "") + "looptender" + (unread ? " · " + unread + " new" : "");
   }
 
@@ -2084,6 +2086,124 @@
     return sec;
   }
 
+  function handoffApprovalsOn() {
+    return !!(changesOn() && state.server && state.server.handoffApprovals);
+  }
+  function prepareHandoffRequest(reqId, action) {
+    if (!handoffApprovalsOn()) return;
+    var seq = state.handoffChangeSerial = (state.handoffChangeSerial || 0) + 1;
+    state.handoffChange = { id: reqId, action: action, busy: true };
+    render(false, true);
+    post("api/v1/handoff-requests/" + encodeURIComponent(reqId) + "/prepare", state.server.form, { action: action })
+      .then(function (reply) {
+        if (seq !== state.handoffChangeSerial) return;
+        state.handoffChange = reply.preview
+          ? { id: reqId, action: action, preview: reply.preview }
+          : { id: reqId, action: action, result: reply.result };
+      })
+      .catch(function () {
+        if (seq !== state.handoffChangeSerial) return;
+        state.handoffChange = { id: reqId, action: action, result: { outcome: "refused", retry: true, text: "The review could not be prepared: the panel did not answer. Nothing was changed." } };
+      })
+      .then(function () {
+        if (seq !== state.handoffChangeSerial) return;
+        render(false, true);
+        if (state.handoffChange && state.handoffChange.preview) focusOn("handoff-cancel-" + reqId);
+        else if (state.handoffChange && state.handoffChange.result) { focusOn("handoff-result-" + reqId); announce(state.handoffChange.result.text); }
+      });
+  }
+  function confirmHandoffRequest() {
+    var hc = state.handoffChange, hp = hc && hc.preview;
+    if (!hp || hc.busy) return;
+    var seq = state.handoffChangeSerial = (state.handoffChangeSerial || 0) + 1;
+    state.handoffChange = { id: hc.id, action: hc.action, preview: hp, busy: true };
+    render(false, true);
+    post("api/v1/handoff-requests/" + encodeURIComponent(hc.id) + "/confirm", hp.form, { action: hp.action })
+      .then(function (reply) {
+        if (seq !== state.handoffChangeSerial) return;
+        state.handoffChange = { id: hc.id, action: hc.action, result: reply.result };
+      })
+      .catch(function (err) {
+        if (seq !== state.handoffChangeSerial) return;
+        var refused = err && err.status >= 400 && err.status < 500;
+        state.handoffChange = {
+          id: hc.id,
+          action: hc.action,
+          result: refused ? { outcome: "refused", retry: true, text: hp.refused } : { outcome: "uncertain", text: hp.lost }
+        };
+      })
+      .then(function () {
+        if (seq !== state.handoffChangeSerial) return;
+        render(false, true);
+        if (state.handoffChange && state.handoffChange.result) {
+          focusOn("handoff-result-" + hc.id);
+          announce(state.handoffChange.result.text);
+        }
+        clearTimeout(state.timer);
+        load(true);
+      });
+  }
+  function cancelHandoffRequest(reqId) {
+    state.handoffChangeSerial = (state.handoffChangeSerial || 0) + 1;
+    state.handoffChange = null;
+    render(false, true);
+    if (reqId) focusOn("handoff-approve-" + reqId);
+  }
+  function handoffRequestCard(hItem) {
+    var li = el("li", "need task-card is-person");
+    var topRow = el("div", "task-top");
+    var heading = hItem.kind === "archive"
+      ? "Archive " + hItem.predecessor
+      : "Continue " + hItem.predecessor + (hItem.targetLoop ? " \u2192 " + hItem.targetLoop : "");
+    if (hItem.predecessorKey) {
+      topRow.appendChild(link("#/loop/" + hItem.predecessorKey, heading, "task-name"));
+    } else {
+      topRow.appendChild(el("span", "task-name", heading));
+    }
+    topRow.appendChild(uiBadge("attn", hItem.kind === "archive" ? "Archive approval" : "Predecessor held"));
+    li.appendChild(topRow);
+    if (hItem.summary) li.appendChild(el("p", "reason", hItem.summary));
+    var meta = [];
+    if (hItem.holdReason) meta.push("Hold: " + hItem.holdReason);
+    if (hItem.targetProvider) meta.push("Provider: " + hItem.targetProvider);
+    if (hItem.targetThread) meta.push("Target thread: " + hItem.targetThread);
+    if (hItem.archiveNote) meta.push("Note: " + hItem.archiveNote);
+    if (hItem.expiresAt) meta.push("Expires " + when({ at: hItem.expiresAt }));
+    if (meta.length) li.appendChild(el("p", "sub", meta.join(" \u00B7 ")));
+    if (hItem.actionNote) li.appendChild(el("p", "sub", hItem.actionNote));
+
+    var hc = state.handoffChange && state.handoffChange.id === hItem.id ? state.handoffChange : null;
+    if (hc && hc.preview) {
+      var rev = el("div", "change is-review");
+      rev.setAttribute("role", "region");
+      rev.setAttribute("aria-label", hc.preview.title);
+      rev.appendChild(el("h4", null, hc.preview.title));
+      list(hc.preview.lines).forEach(function (line) { rev.appendChild(el("p", "change-line", say(line))); });
+      var btns = el("div", "change-buttons");
+      btns.appendChild(button("Cancel", "handoff-cancel-" + hItem.id, "", function () { cancelHandoffRequest(hItem.id); }, hc.busy));
+      btns.appendChild(button(hc.busy ? "Applying\u2026" : hc.preview.confirm, "handoff-confirm-" + hItem.id, "is-primary", confirmHandoffRequest, hc.busy));
+      rev.appendChild(btns);
+      li.appendChild(rev);
+    } else {
+      var acts = el("div", "task-actions");
+      if (handoffApprovalsOn()) {
+        acts.appendChild(button("Review & approve\u2026", "handoff-approve-" + hItem.id, "is-primary", function () { prepareHandoffRequest(hItem.id, "approve"); }, !!(hc && hc.busy)));
+        acts.appendChild(button("Reject\u2026", "handoff-reject-" + hItem.id, "", function () { prepareHandoffRequest(hItem.id, "reject"); }, !!(hc && hc.busy)));
+      } else {
+        acts.appendChild(el("span", "sub", "Open looptender panel from a terminal outside BB to approve or reject this request."));
+      }
+      if (hItem.predecessorKey) acts.appendChild(link("#/loop/" + hItem.predecessorKey, "Open loop \u2192", "overview-jump"));
+      li.appendChild(acts);
+    }
+    if (hc && hc.result) {
+      var resP = el("p", "change-result is-" + hc.result.outcome, hc.result.text);
+      resP.setAttribute("data-focus", "handoff-result-" + hItem.id);
+      resP.tabIndex = -1;
+      li.appendChild(resP);
+    }
+    return li;
+  }
+
   function attentionPanel(d, cats) {
     var sec = el("section", "panel attn-section");
     sec.id = "attention-section";
@@ -2106,7 +2226,15 @@
     var loopLookup = Object.create(null);
     if (state.retainedLoops) Object.keys(state.retainedLoops).forEach(function (k) { loopLookup[k] = state.retainedLoops[k]; });
     list(d.loops).forEach(function (loopObj) { loopLookup[loopObj.key] = loopObj; });
-    var hasAny = cats.decisions.length || cats.checks.length || cats.unreadable.length || cats.driftCards.length;
+    var handoffItems = list(d.handoffRequests);
+    var resolvedHandoff = state.handoffChange && state.handoffChange.result && !handoffItems.some(function (h) { return h.id === state.handoffChange.id; }) ? state.handoffChange : null;
+    if (resolvedHandoff) {
+      var doneP = el("p", "change-result is-" + resolvedHandoff.result.outcome, resolvedHandoff.result.text);
+      doneP.setAttribute("data-focus", "handoff-result-" + resolvedHandoff.id);
+      doneP.tabIndex = -1;
+      sec.appendChild(doneP);
+    }
+    var hasAny = handoffItems.length || cats.decisions.length || cats.checks.length || cats.unreadable.length || cats.driftCards.length;
     if (!hasAny) {
       if (!d.allClear) {
         sec.appendChild(emptyBox("Not every loop was read.", "So this cannot confirm every loop is clear. It reads again shortly."));
@@ -2117,6 +2245,15 @@
         sec.appendChild(clearP);
       }
       return sec;
+    }
+
+    if (handoffItems.length) {
+      var hBox = el("div");
+      hBox.appendChild(el("h3", "attn-group-title", "Handoff approvals waiting for you (" + handoffItems.length + ")"));
+      var hList = el("ul", "attn-grid need-list");
+      handoffItems.forEach(function (hItem) { hList.appendChild(handoffRequestCard(hItem)); });
+      hBox.appendChild(hList);
+      sec.appendChild(hBox);
     }
 
     function addGroup(titleStr, items, clsOverride) {
@@ -2178,7 +2315,7 @@
     }
     if (d.lede) pane.appendChild(el("p", "lede", d.lede));
     var cats = categorizeNeeds(d);
-    if (!list(d.loops).length && !cats.all.length) {
+    if (!list(d.loops).length && !cats.all.length && !list(d.handoffRequests).length) {
       var gEmpty = groupBox(d);
       if (gEmpty) pane.appendChild(gEmpty);
       var rEmpty = routerBox(d.router);

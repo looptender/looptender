@@ -58,6 +58,7 @@ type panelChanges struct {
 	registry     string          // the --directory value, as given
 	routeCatalog string          // optional catalog directory for isolated fixtures
 	caller       string          // immutable startup BB caller; never supplied by the page or a later opening
+	supervised   bool            // immutable startup LOOPTENDER_SUPERVISED_LOOP marker
 	// controlsOnly: the default panel, started without --allow-changes, so
 	// pause, stop and resume only: no build replacement, route or
 	// send-allowance edits, account selection review, sign-in or quota reads.
@@ -66,6 +67,7 @@ type panelChanges struct {
 	since        time.Time
 	now          func() time.Time
 	secret       []byte // keys the per-session prepare value; never leaves the process
+	lookPath     func(string) (string, error)
 
 	mu              sync.Mutex
 	forms           map[string]panelForm
@@ -97,6 +99,7 @@ type panelForm struct {
 	selection *panelAccountSelectionReview
 	remove    *panelAccountRemoveReview
 	allowance *panelSendAllowanceReview
+	handoff   *panelHandoffReview
 }
 
 func newPanelChanges(ctx context.Context, registryDir string, reader *dockReader, since time.Time, now func() time.Time) (*panelChanges, error) {
@@ -104,7 +107,7 @@ func newPanelChanges(ctx context.Context, registryDir string, reader *dockReader
 	if err != nil {
 		return nil, err
 	}
-	return &panelChanges{ctx: ctx, registry: registryDir, caller: os.Getenv("BB_THREAD_ID"), reader: reader, since: since, now: now, secret: []byte(secret), forms: map[string]panelForm{}, quotaEnv: os.Environ()}, nil
+	return &panelChanges{ctx: ctx, registry: registryDir, caller: os.Getenv("BB_THREAD_ID"), supervised: os.Getenv(control.SupervisedLoopVar) != "", reader: reader, since: since, now: now, secret: []byte(secret), forms: map[string]panelForm{}, quotaEnv: os.Environ()}, nil
 }
 
 // prepareValue is the anti-forgery value a session sends with a prepare
@@ -262,6 +265,10 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 				return
 			}
 		}
+	}
+	if strings.HasPrefix(rest, panelHandoffRequestPrefix) {
+		c.serveHandoffRequests(w, r, rest, session)
+		return
 	}
 	if strings.HasPrefix(rest, panelSendAllowancePrefix) {
 		c.serveSendAllowance(w, r, rest, session)
