@@ -63,6 +63,20 @@ type Snapshot struct {
 	// off, or unavailable followed by ": " and why. Empty from a daemon
 	// built before it could switch.
 	Adoption string `json:"adoption,omitempty"`
+	// Owner is the ownership claim the daemon is bound to, so a command that
+	// changes ownership can say whether the daemon follows or stops. Nil from
+	// an older daemon.
+	Owner *Owner `json:"owner,omitempty"`
+}
+
+// Owner is the claim a daemon is bound to. It carries no thread ID: Bound
+// says whether the claim names a thread, and Identity is a short hash of the
+// BB_THREAD_ID the daemon runs with (empty when it has none), which a caller
+// compares with the hash of its own.
+type Owner struct {
+	Bound      bool   `json:"bound"`
+	Generation uint64 `json:"generation"`
+	Identity   string `json:"identity,omitempty"`
 }
 
 type response struct {
@@ -401,6 +415,16 @@ func (s *Server) SetConfigUnavailable(since *time.Time) {
 }
 
 // SetAdoption publishes whether the daemon will follow new installs.
+// SetOwner records the ownership claim the daemon is bound to.
+func (s *Server) SetOwner(o Owner) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.snapshot.Owner = &o
+}
+
 func (s *Server) SetAdoption(mode string) {
 	if s == nil {
 		return
