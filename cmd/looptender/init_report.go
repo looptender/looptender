@@ -103,6 +103,8 @@ type initReport struct {
 	NewThreadOffer *newThreadOffer `json:"newThreadOffer,omitempty"`
 	// DecisionsRecord is the decisions record setup names (init_decisions.go).
 	DecisionsRecord *initDecisionsReport `json:"decisionsRecord,omitempty"`
+	// MemoryDir is the project memory directory setup names (init_memory_dir.go).
+	MemoryDir *initMemoryDirReport `json:"memoryDir,omitempty"`
 }
 
 type initTarget struct {
@@ -230,6 +232,9 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 	}
 	if d := o.decisions; d != nil {
 		r.DecisionsRecord = &initDecisionsReport{Path: d.Path, Source: d.Source, From: d.From}
+	}
+	if m := o.memoryDir; m != nil {
+		r.MemoryDir = &initMemoryDirReport{Path: m.Path, Source: m.Source, From: m.From}
 	}
 	r.NewThreadOffer = o.offer
 	r.Routes = "none"

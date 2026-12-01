@@ -39,11 +39,17 @@ func decisionsRecordFiles() []decisionsSource {
 	cmd := filepath.Join("..", "..", "cmd", "looptender")
 	return []decisionsSource{
 		{path: "decisions_record.go"},
+		{path: "memory_dir.go"},
 		{path: filepath.Join(cmd, "decisions_record.go")},
 		{path: filepath.Join(cmd, "init_decisions.go")},
 		{path: filepath.Join(cmd, "init_decisions_create_unix.go")},
 		{path: filepath.Join(cmd, "init_decisions_create_windows.go")},
+		{path: filepath.Join(cmd, "memory_dir.go")},
+		{path: filepath.Join(cmd, "init_memory_dir.go")},
 		{path: filepath.Join("..", "prompt", "prompt.go"), only: "ComposeGoal"},
+		{path: filepath.Join("..", "prompt", "prompt.go"), only: "ObserveSharedPointers"},
+		{path: filepath.Join("..", "prompt", "prompt.go"), only: "PointerLines"},
+		{path: filepath.Join("..", "handoff", "handoff.go"), only: "ComposeBrief"},
 	}
 }
 
@@ -61,7 +67,7 @@ func init() {
 		"time.Time", "time.Now", "unicode.IsGraphic", "unicode/utf8.ValidString",
 		"github.com/looptender/looptender/internal/config.Config", "github.com/looptender/looptender/internal/config.Load", "github.com/looptender/looptender/internal/config.Loop", "github.com/looptender/looptender/internal/config.DefaultPath", "github.com/looptender/looptender/internal/config.FileName",
 		"github.com/looptender/looptender/internal/lock.AcquireNamed", "github.com/looptender/looptender/internal/lock.Control", "github.com/looptender/looptender/internal/lock.ErrHeld",
-		"github.com/looptender/looptender/internal/registry.Load", "github.com/looptender/looptender/internal/prompt.DecisionsRecordObserver",
+		"github.com/looptender/looptender/internal/registry.Load", "github.com/looptender/looptender/internal/prompt.DecisionsRecordObserver", "github.com/looptender/looptender/internal/prompt.MemoryDirObserver",
 		"github.com/looptender/looptender/internal/userdir.Config", "github.com/looptender/looptender/internal/userdir.State",
 	} {
 		decisionsAllowedRefs[r] = true
@@ -69,11 +75,20 @@ func init() {
 }
 
 // decisionsScopedRefs are allowed only in one function: reading the
-// reference decisions-record.json (never the record), and the one place
-// filepath.EvalSymlinks is named, the package-level decisionsResolve.
+// reference decisions-record.json / memory-dir.json (never the record or
+// memory files), the one place filepath.EvalSymlinks is named (package-level),
+// ComposeBrief's text composition, and createDecisionsRecordEmpty.
 var decisionsScopedRefs = map[string]map[string]bool{
 	"LoadDecisionsRecord": {"github.com/looptender/looptender/internal/snapshot.OpenRecord": true, "io.ReadAll": true, "io.LimitReader": true},
+	"LoadMemoryDir":       {"github.com/looptender/looptender/internal/snapshot.OpenRecord": true, "io.ReadAll": true, "io.LimitReader": true},
 	"":                    {"path/filepath.EvalSymlinks": true},
+	"ComposeBrief": {
+		"bytes.Buffer": true, "strings.TrimRight": true, "strings.TrimSpace": true, "strings.Join": true,
+		"github.com/looptender/looptender/internal/prompt.Message":      true,
+		"github.com/looptender/looptender/internal/prompt.PointerLines": true,
+		"github.com/looptender/looptender/internal/prompt.ComposeGoal":  true,
+		"github.com/looptender/looptender/internal/prompt.ComposeWake":  true,
+	},
 	// Setup creates the record empty: write-only, exclusive, closed at once.
 	"createDecisionsRecordEmpty": {
 		"os.OpenFile": true, "os.SameFile": true, "os.O_WRONLY": true, "os.O_CREATE": true, "os.O_EXCL": true,
@@ -86,41 +101,46 @@ var decisionsScopedRefs = map[string]map[string]bool{
 // decisionsSamePackage are the same-package functions each file may call.
 var decisionsSamePackage = map[string][]string{
 	"decisions_record.go": {"writeAtomic", "decisionsLstat", "decisionsResolve"},
-	"cmd":                 {"bbThreadOf", "configDefault", "configFlagHelp", "registryDirectory", "supervisedBy", "when", "checkDecisionsRecordPath", "decisionsForbiddenRoots", "createDecisionsRecordEmpty"},
-	"prompt.go":           {"ComposeGoal", "DecisionsRecordObserver", "decisionsRecordUnusable"},
+	"memory_dir.go":       {"writeAtomic", "memoryDirLstat", "memoryDirResolve", "validDecisionsRecordPath", "DecisionsRecordPathText", "DecisionsRecordUnder"},
+	"cmd": {
+		"bbThreadOf", "configDefault", "configFlagHelp", "registryDirectory", "supervisedBy", "when",
+		"checkDecisionsRecordPath", "decisionsForbiddenRoots", "decisionsForbiddenRootsFor", "createDecisionsRecordEmpty", "decideDecisionsCaller",
+		"projectMemoryBaseDir", "underProjectMemory", "pathInForbiddenRoots", "checkMemoryDirPath", "memoryDirForbiddenRoots", "memoryDirForbiddenRootsFor", "observeMemoryDir",
+	},
+	"prompt.go":  {"ComposeGoal", "ObserveSharedPointers", "PointerLines", "DecisionsRecordObserver", "MemoryDirObserver", "decisionsRecordUnusable", "memoryDirUnusable", "memoryWorkUnusable"},
+	"handoff.go": {},
 }
 
-// decisionsControlOthers are the members of package control, defined
-// outside decisions_record.go, that the checked files may use. Members
-// defined in decisions_record.go are checked there and allowed by name from
-// its own declarations; any other control function must be listed here on
-// purpose.
+// decisionsControlOthers are the members of package control, defined outside
+// decisions_record.go and memory_dir.go, that the checked files may use.
 var decisionsControlOthers = map[string]bool{
 	"CheckOwner": true, "Load": true, "LoadGoal": true, "GoalSpec": true, "SupervisedLoopVar": true,
 }
 
-// decisionsControlOwn are the top-level names decisions_record.go declares.
+// decisionsControlOwn are the top-level names decisions_record.go and memory_dir.go declare.
 func decisionsControlOwn(t *testing.T) map[string]bool {
 	t.Helper()
-	f, err := parser.ParseFile(token.NewFileSet(), "decisions_record.go", nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
 	own := map[string]bool{}
-	for _, d := range f.Decls {
-		switch x := d.(type) {
-		case *ast.FuncDecl:
-			if x.Recv == nil {
-				own[x.Name.Name] = true
-			}
-		case *ast.GenDecl:
-			for _, sp := range x.Specs {
-				switch v := sp.(type) {
-				case *ast.TypeSpec:
-					own[v.Name.Name] = true
-				case *ast.ValueSpec:
-					for _, n := range v.Names {
-						own[n.Name] = true
+	for _, name := range []string{"decisions_record.go", "memory_dir.go"} {
+		f, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range f.Decls {
+			switch x := d.(type) {
+			case *ast.FuncDecl:
+				if x.Recv == nil {
+					own[x.Name.Name] = true
+				}
+			case *ast.GenDecl:
+				for _, sp := range x.Specs {
+					switch v := sp.(type) {
+					case *ast.TypeSpec:
+						own[v.Name.Name] = true
+					case *ast.ValueSpec:
+						for _, n := range v.Names {
+							own[n.Name] = true
+						}
 					}
 				}
 			}
@@ -223,7 +243,8 @@ func scopeName(s string) string {
 // isLocalType is a conversion to a type declared in these files.
 func isLocalType(name string) bool {
 	switch name {
-	case "DecisionsRecord", "DecisionsRecordStamp", "DecisionsRecordObservation":
+	case "DecisionsRecord", "DecisionsRecordStamp", "DecisionsRecordObservation",
+		"MemoryDir", "MemoryDirStamp", "MemoryDirObservation":
 		return true
 	}
 	return false
@@ -232,6 +253,17 @@ func isLocalType(name string) bool {
 // LoadDecisionsRecord, which yields the path, is called only from the files
 // the static check covers.
 func TestDecisionsRecordLoadedOnlyInCheckedFiles(t *testing.T) {
+	assertLoaderOnlyInCheckedFiles(t, "LoadDecisionsRecord(")
+}
+
+// LoadMemoryDir, which yields the path, is called only from the files
+// the static check covers.
+func TestMemoryDirLoadedOnlyInCheckedFiles(t *testing.T) {
+	assertLoaderOnlyInCheckedFiles(t, "LoadMemoryDir(")
+}
+
+func assertLoaderOnlyInCheckedFiles(t *testing.T, needle string) {
+	t.Helper()
 	root := filepath.Join("..", "..")
 	allowed := map[string]bool{}
 	for _, src := range decisionsRecordFiles() {
@@ -250,7 +282,7 @@ func TestDecisionsRecordLoadedOnlyInCheckedFiles(t *testing.T) {
 			return nil
 		}
 		b, err := os.ReadFile(path)
-		if err != nil || !strings.Contains(string(b), "LoadDecisionsRecord(") {
+		if err != nil || !strings.Contains(string(b), needle) {
 			return nil
 		}
 		if abs, _ := filepath.Abs(path); !allowed[abs] {
@@ -260,6 +292,6 @@ func TestDecisionsRecordLoadedOnlyInCheckedFiles(t *testing.T) {
 	})
 	sort.Strings(found)
 	if len(found) != 0 {
-		t.Fatalf("LoadDecisionsRecord called outside the checked files: %v", found)
+		t.Fatalf("%s called outside the checked files: %v", needle, found)
 	}
 }

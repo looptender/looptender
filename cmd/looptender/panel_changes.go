@@ -46,9 +46,9 @@ const (
 	panelPrepareContext = "keepgoing-panel-prepare\x00"
 	// panelControlsExposure is said wherever the default panel's pause,
 	// stop and resume are on.
-	panelControlsExposure = "Anyone using this window can pause, stop or resume loops, as the conversation or person that started this panel could from a terminal; a resume is refused for a loop its own conversation, or anything its supervisor started, asks to clear. Replacing a loop's build, editing routes and account sign-in need looptender panel --allow-changes."
+	panelControlsExposure = "Anyone using this window can pause, stop or resume loops, as the conversation or person that started this panel could from a terminal; a resume is refused for a loop its own conversation, or anything its supervisor started, asks to clear. When opened outside BB, it can also approve or reject pending handoff requests. Replacing a loop's build, editing routes and account sign-in need looptender panel --allow-changes."
 	// panelExposure is said wherever changes are turned on.
-	panelExposure = "While changes are allowed, anyone using this window can pause, stop or resume loops, replace their check builds with this panel's build, edit routes within the startup caller's authority, review send allowances when opened outside a supervised thread, review unchanged account selections in this panel's environment, start isolated provider sign-in for selected account rows, and read selected Codex subscription quota or retrieve supported Claude usage (provider freshness unknown)."
+	panelExposure = "While changes are allowed, anyone using this window can pause, stop or resume loops, replace their check builds with this panel's build, edit routes within the startup caller's authority, review send allowances when opened outside a supervised thread, review unchanged account selections in this panel's environment, start isolated provider sign-in for selected account rows, read selected Codex subscription quota or retrieve supported Claude usage (provider freshness unknown), and when opened outside BB approve or reject pending handoff requests."
 )
 
 // panelChanges is the change half of a panel server started with changes
@@ -58,14 +58,17 @@ type panelChanges struct {
 	registry     string          // the --directory value, as given
 	routeCatalog string          // optional catalog directory for isolated fixtures
 	caller       string          // immutable startup BB caller; never supplied by the page or a later opening
+	supervised   bool            // immutable startup LOOPTENDER_SUPERVISED_LOOP marker
 	// controlsOnly: the default panel, started without --allow-changes, so
-	// pause, stop and resume only: no build replacement, route or
-	// send-allowance edits, account selection review, sign-in or quota reads.
+	// pause, stop, resume and (when opened outside BB) handoff approvals only:
+	// no build replacement, route or send-allowance edits, account selection
+	// review, sign-in or quota reads.
 	controlsOnly bool
 	reader       *dockReader
 	since        time.Time
 	now          func() time.Time
 	secret       []byte // keys the per-session prepare value; never leaves the process
+	lookPath     func(string) (string, error)
 
 	mu              sync.Mutex
 	forms           map[string]panelForm
@@ -97,6 +100,7 @@ type panelForm struct {
 	selection *panelAccountSelectionReview
 	remove    *panelAccountRemoveReview
 	allowance *panelSendAllowanceReview
+	handoff   *panelHandoffReview
 }
 
 func newPanelChanges(ctx context.Context, registryDir string, reader *dockReader, since time.Time, now func() time.Time) (*panelChanges, error) {
@@ -104,7 +108,7 @@ func newPanelChanges(ctx context.Context, registryDir string, reader *dockReader
 	if err != nil {
 		return nil, err
 	}
-	return &panelChanges{ctx: ctx, registry: registryDir, caller: os.Getenv("BB_THREAD_ID"), reader: reader, since: since, now: now, secret: []byte(secret), forms: map[string]panelForm{}, quotaEnv: os.Environ()}, nil
+	return &panelChanges{ctx: ctx, registry: registryDir, caller: os.Getenv("BB_THREAD_ID"), supervised: os.Getenv(control.SupervisedLoopVar) != "", reader: reader, since: since, now: now, secret: []byte(secret), forms: map[string]panelForm{}, quotaEnv: os.Environ()}, nil
 }
 
 // prepareValue is the anti-forgery value a session sends with a prepare
@@ -262,6 +266,10 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 				return
 			}
 		}
+	}
+	if strings.HasPrefix(rest, panelHandoffRequestPrefix) {
+		c.serveHandoffRequests(w, r, rest, session)
+		return
 	}
 	if strings.HasPrefix(rest, panelSendAllowancePrefix) {
 		c.serveSendAllowance(w, r, rest, session)

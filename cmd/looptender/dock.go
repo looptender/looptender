@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
+	"github.com/looptender/looptender/internal/accountuse"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/health"
 	"github.com/looptender/looptender/internal/incident"
@@ -226,6 +227,9 @@ type dockServed struct {
 	AccountSelectionReview  bool     `json:"accountSelectionReview,omitempty"`
 	// AccountOrder: the Accounts page may save its display order (--allow-changes).
 	AccountOrder bool `json:"accountOrder,omitempty"`
+	// HandoffApprovals: the panel was started by a person outside BB and can
+	// approve or reject pending handoff requests after review.
+	HandoffApprovals bool `json:"handoffApprovals,omitempty"`
 }
 
 func newDockServer(port int, auth dockAuth, reader *dockReader) *dockServer {
@@ -479,17 +483,24 @@ func (d *dockReader) bodies(identifiers bool) (dockCached, error) {
 // read uses saved account evidence and the same loop-inspection paths as
 // registry/client status. It never starts or waits for provider acquisition.
 func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockReport) {
+	var usageHistory map[string][]accountuse.WindowSample
 	defer func() {
 		view := accounts.View{State: "unavailable", Complete: false, Cards: []accounts.Card{}}
 		var catalog *accounts.File
+		var qViews map[string]accounts.QuotaView
+		var logins map[string]accounts.LoginEntry
+		var pollingGranted map[string]bool
 		if dir, err := accountsDirectory(d.accountsDir); err == nil && ctx.Err() == nil {
 			if f, err := accounts.Load(dir); err == nil {
 				view, catalog = accounts.Project(f, d.clock()), &f
-				accounts.AttachQuota(&view, accounts.QuotaViews(dir, f, os.Environ(), d.clock()))
+				qViews = accounts.QuotaViews(dir, f, os.Environ(), d.clock())
+				accounts.AttachQuota(&view, qViews)
 				attachAccountUsageUpdating(&view, dir, os.Environ(), d.clock())
-				if logins, err := accounts.LoadLogins(dir); err == nil {
+				if loadedLogins, err := accounts.LoadLogins(dir); err == nil {
+					logins = loadedLogins
 					accounts.AttachLogins(&view, logins)
 				}
+				pollingGranted = loadPollingGrantedMap(dir)
 				attachLocalAccountStatus(&view, f, os.Environ(), d.clock())
 				// Before the display sort: cards are still in catalog order.
 				for i, e := range f.Entries {
@@ -506,6 +517,7 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 		dockLinkAccountRoutes(&view, result)
 		result.Accounts = &view
 		result.AccountUses, result.AccountUsesOmitted = dockAccountUses(result, view, catalog, identifiers, d.clock())
+		result.AccountUseSummary = buildDockAccountUse(result, catalog, qViews, logins, pollingGranted, usageHistory, d.clock())
 	}()
 
 	now := d.clock()
@@ -564,7 +576,26 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 			}
 		}
 	})
+	if catalog != nil {
+		usageHistory = map[string][]accountuse.WindowSample{}
+		for i := range entries {
+			if cfg := validated[entries[i].ID]; cfg != nil && inputs[i].Chain != nil && inputs[i].Chain.Health != nil {
+				extractAccountUsageHistory(cfg, *catalog, inputs[i].Chain.Health, usageHistory)
+			}
+		}
+	}
 	r := buildDockReport(inputs, now, d.refresh, d.staleAfter, identifiers, true, omitted, ctx.Err() == nil)
+	if hreqs := projectDockHandoffRequests(panelClientsDir(d.panelDir), f.Entries, identifiers, now); len(hreqs) > 0 {
+		r.HandoffRequests = hreqs
+		r.AllClear = false
+		if len(r.NeedsYou) == 0 {
+			if len(hreqs) == 1 {
+				r.NeedsLine = "1 handoff approval waiting"
+			} else {
+				r.NeedsLine = fmt.Sprintf("%d handoff approvals waiting", len(hreqs))
+			}
+		}
+	}
 	r.Notify = readNotifyState(panelClientsDir(d.panelDir), now)
 	h := readHost(ctx)
 	r.Host = &h
@@ -629,6 +660,7 @@ func (d *dockReader) readLoop(ctx context.Context, dir string, entry registry.En
 			}
 			// The same read as fallbacks list.
 			if reg, err := health.Load(cfg.Loop.StateDir); err == nil {
+				in.Chain.Health = reg
 				out := summarize(cfg, reg, now)
 				in.Chain.Summary = &out
 				in.Chain.Due = map[string]string{}

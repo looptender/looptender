@@ -4,7 +4,7 @@ import { publicationMessage, type Publication } from "./registry-contract.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { goalDetails } from "./status-details.ts";
-import { cleanDisplayName, conversationTask, checkSchema, failureMessage, refusalMessage, refusedReportSchema, setupInput, targetOf, statusFollowsStandard, type ContinuationCandidate, type Refusal, type SetupFailure, type SetupTarget, type SetupPlan, type SetupRecord, type SetupResult, type ThreadSetupMeta, type DecisionsChoice } from "./setup-contract.ts";
+import { cleanDisplayName, conversationTask, checkSchema, failureMessage, refusalMessage, refusedReportSchema, setupInput, targetOf, statusFollowsStandard, type ContinuationCandidate, type HandoffRequestSummary, type Refusal, type SetupFailure, type SetupTarget, type SetupPlan, type SetupRecord, type SetupResult, type ThreadSetupMeta, type DecisionsChoice } from "./setup-contract.ts";
 import { planBounds, sameBounds, type Bounds } from "./new-thread-contract.ts";
 import type { TakeoverChoice } from "./setup-host.ts";
 import { lineageOf, pickPredecessor, type Predecessor, type ThreadLinks } from "./predecessor.ts";
@@ -68,6 +68,10 @@ export interface SetupDependencies {
   // Every loop's bound thread for a predecessor search: the continuable
   // candidates, and the threads whose loop was continued elsewhere.
   predecessorScan?(bin: string, target: SetupTarget): Promise<{ candidates: ContinuationCandidate[]; movedThreads: string[] }>;
+  // File or check a pending handoff approval request for Looptender's panel
+  // (never overrides a predecessor hold here; mutates zero loop controls).
+  handoffRequestCreate?(bin: string, target: SetupTarget, name: string, task: string, succeeds: string, options?: { displayName?: string; withGoal?: boolean; followStandard?: boolean; noIdleSpacing?: boolean; decisionsRecord?: DecisionsChoice; repositories?: string[]; takeover?: { provider: string; model: string } }): Promise<{ request: HandoffRequestSummary } | { failed: SetupFailure }>;
+  handoffRequestStatus?(bin: string, target: SetupTarget, requestId: string): Promise<{ request: HandoffRequestSummary } | { failed: SetupFailure }>;
   changed(): void;
 }
 const agent = z.object({ adapter: z.literal("bb"), bbThread: z.string(), provider: z.string() });
@@ -201,6 +205,33 @@ export function createSetupController(d: SetupDependencies) {
         : "Background supervision started. Existing timers were not changed.";
       return { ...result, canStart: false, ok: confirmed, started: confirmed, message: confirmed ? startedText + publicationMessage(start.registration) + (publicationSaved ? "" : " The plugin could not record this publication result; inspect references separately before retrying anything.") : "Start could not be confirmed. Check loop status before retrying; no holds were cleared." };
     }
+    if (input.action === "approvalStatus") {
+      if (!input.requestId) throw new SetupPolicyError("A handoff request ID is required to check approval status.");
+      if (!d.handoffRequestStatus) throw new SetupPolicyError("Handoff approval status checks are unavailable on this host.");
+      const target = await d.target(input.threadId);
+      const res = await d.handoffRequestStatus(bin, target, input.requestId);
+      if ("failed" in res) return { ok: false, message: failureMessage(res.failed, false) };
+      const req = res.request;
+      if (req.status === "approved") {
+        d.changed();
+        return {
+          ok: true,
+          approvalRequest: req,
+          message: `Approved in Looptender's panel: loop ${req.createdLoop ?? req.targetLoop ?? "successor"} was created switched off. Attach or inspect it on this thread to start checks.`,
+        };
+      }
+      if (req.status === "pending") {
+        return {
+          ok: true,
+          approvalRequest: req,
+          message: "Waiting for your approval in Looptender's panel. Open looptender panel from a terminal outside BB to review and approve or reject this handoff; nothing was created yet.",
+        };
+      }
+      if (req.status === "rejected") {
+        return { ok: false, approvalRequest: req, message: "This handoff request was rejected in Looptender's panel. Nothing was created." };
+      }
+      return { ok: false, approvalRequest: req, message: "This handoff request expired or is no longer pending. Nothing was created." };
+    }
     if (existing) throw new SetupPolicyError("This thread already has a saved setup. Use its diagnostics and controls.");
     // Continuing an earlier loop is a person's action; the plugin cannot tell
     // who called it, so it takes the app form's cooperative marker, bound to
@@ -221,12 +252,36 @@ export function createSetupController(d: SetupDependencies) {
     const repositories = input.succeeds ? input.repositories : undefined;
     // Continuing is never offered on a child lane: it is covered through its
     // parent's loop.
-    if (input.succeeds && (input.action === "preview" || input.action === "create") && d.threadLinks && (await d.threadLinks(input.threadId)).parentThreadId) throw new SetupPolicyError("This thread is a child lane, covered through its parent thread's loop. Continue the loop on the parent thread instead.");
+    if (input.succeeds && (input.action === "preview" || input.action === "create" || input.action === "requestApproval") && d.threadLinks && (await d.threadLinks(input.threadId)).parentThreadId) throw new SetupPolicyError("This thread is a child lane, covered through its parent thread's loop. Continue the loop on the parent thread instead.");
     const taskProblem = taskTextProblem(task);
     if (taskProblem) throw new SetupPolicyError(taskProblem);
     const displayName = input.displayName !== undefined ? cleanDisplayName(input.displayName) : undefined;
     if (input.displayName !== undefined && !displayName) throw new SetupPolicyError("Enter a readable loop name with printable characters.");
     const displayOpt = displayName ? { displayName } : {};
+    if (input.action === "requestApproval") {
+      if (!input.succeeds) throw new SetupPolicyError("Choose a loop to continue before requesting panel approval.");
+      if (!input.name) throw new SetupPolicyError("Enter a loop name using lowercase letters, digits, and hyphens.");
+      if (!d.handoffRequestCreate) throw new SetupPolicyError("Filing panel handoff approval requests is unavailable on this host.");
+      const candidates = await d.continuationCandidates?.(bin, target, input.succeeds) ?? [];
+      if (!candidates.some(c => c.configPath === input.succeeds)) throw new SetupPolicyError("The selected loop to continue is not registered or configured on this host.");
+      const offerKey = `${bin}\0${target.threadId}\0${target.provider}`;
+      const cachedOffer = takeover === "on" && !followStandard ? offers.get(offerKey) : undefined;
+      const filed = await d.handoffRequestCreate(bin, target, input.name, task, input.succeeds, {
+        ...displayOpt,
+        withGoal,
+        followStandard,
+        noIdleSpacing,
+        decisionsRecord: input.decisionsRecord,
+        repositories,
+        ...(cachedOffer ? { takeover: cachedOffer } : {}),
+      });
+      if ("failed" in filed) return { ok: false, message: failureMessage(filed.failed, false, input.name) };
+      return {
+        ok: true,
+        approvalRequest: filed.request,
+        message: "Waiting for your approval in Looptender's panel. Open looptender panel from a terminal outside BB to review and approve or reject this handoff; nothing was created yet.",
+      };
+    }
     if (input.action === "preview") {
       const continuation = continuationOf(input.succeeds, repositories);
       if (!input.name) throw new SetupPolicyError("Enter a loop name using lowercase letters, digits, and hyphens.");
@@ -280,7 +335,14 @@ export function createSetupController(d: SetupDependencies) {
       if ("noRoutes" in previewed) return { ok: false, message: "None of your standard route list's routes applies to this thread, so this setup cannot follow it. Clear the choice to set it up without other routes." };
       // The succession guard's structured refusal, from init's own dry run,
       // in its own words: why, and the step that makes continuing possible.
-      if ("refused" in previewed) return { ok: false, refused: previewed.refused, message: refusalMessage(previewed.refused, "init") };
+      if ("refused" in previewed) {
+        return {
+          ok: false,
+          refused: previewed.refused,
+          ...(previewed.refused.code === "predecessor_held" && input.succeeds && d.handoffRequestCreate ? { canRequestPanelApproval: true } : {}),
+          message: refusalMessage(previewed.refused, "init"),
+        };
+      }
       offer ??= previewed.plan.takeoverOffer;
       const plan: SetupPlan = { ...previewed.plan, ...(offer ? { takeoverOffer: offer } : {}), ...(succeedsMeta ? { succeeds: succeedsMeta } : {}) };
       if (typeof choice === "object" && (plan.takeover?.provider !== choice.provider || plan.takeover?.model !== choice.model)) throw new SetupPolicyError("Setup did not report the takeover that was asked for. Nothing was created.");

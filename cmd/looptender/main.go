@@ -54,6 +54,7 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
   memory setup|inspect|brief  Manual memory setup preview, inspection and brief
                            Optional --source-root selects a trusted development override
                            Explicit setup --apply upgrades one private config; direct-only scope
+  memory migrate           Explicit migration consolidates legacy folders into one private project memory directory
   doctor                   Diagnose setup and recent checks without model calls
   runs                     Show recorded runs, sends and chat/session references offline; follow one with --id (text or --json)
   adapter check            Check one process status observation; no resume/stop or loop-state writes by this command
@@ -76,7 +77,7 @@ Local client discovery:
   client pause|stop        Save a restrictive hold for a registered loop
   client prepare-resume    Prepare a short-lived snapshot/ticket for review
   client resume            Clear holds using an unchanged prepared ticket
-  accounts list|add|update|remove|check|usage|order  Select private account contexts; explicit status only, no model calls
+  accounts list|add|update|remove|check|usage|use|order  Select private account contexts; explicit status or read-only cross-loop account use, no model calls
   accounts connect|disconnect  Connect a subscription: a new private directory, the provider's own sign-in, a label; or take one out of the list
   registry add|list|remove|reconcile  Register private loop references; never start supervision
   registry current         Which registered loop and thread carry a project's or a loop's work now
@@ -109,6 +110,8 @@ Control:
                            a declaration only: it moves, resumes, archives and creates nothing
   decisions set --path FILE Name the loop's decisions record, a private file outside any repository
                            (show [--private], clear); looptender only stats it, never opens it
+  memory-dir set --path DIR Name the loop's project memory directory, a private folder outside any repository
+                           (show [--private], clear); looptender only stats it, never opens files inside it
   display-name [NAME]      Show, or set, the one name every list shows for this line of work
                            (one line up to 80 characters; the slug and the BB thread keep theirs)
   session reset            Forget a headless target's saved session, so its next turn starts
@@ -248,8 +251,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return routesCommand(e, rest)
 	case "successor":
 		return successorCommand(e, rest)
+	case "handoff-request":
+		return handoffRequestCommand(e, rest)
 	case "decisions":
 		return decisionsCommand(e, rest)
+	case "memory-dir":
+		return memoryDirCommand(e, rest)
 	case "transfer":
 		if len(rest) > 0 && rest[0] == "reconcile" {
 			return transferReconcileCommand(e, rest, doctorExec, doctorExecLimit(inventoryListLimit))

@@ -12,7 +12,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/looptender/looptender/internal/accounts"
+	"github.com/looptender/looptender/internal/accountuse"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/health"
 	"github.com/looptender/looptender/internal/incident"
 	"github.com/looptender/looptender/internal/probe"
 	"github.com/looptender/looptender/internal/registry"
@@ -46,9 +48,10 @@ type dockReport struct {
 	// AccountUses is each account card, then each account context routes
 	// use with no catalog entry, with the routes and loops that use it
 	// (dock_account_routes.go). It is filled with Accounts.
-	AccountUses        []dockAccountUse `json:"accountUses,omitempty"`
-	AccountUsesOmitted int              `json:"accountUsesOmitted,omitempty"`
-	SchemaVersion      int              `json:"schemaVersion"`
+	AccountUses        []dockAccountUse        `json:"accountUses,omitempty"`
+	AccountUsesOmitted int                     `json:"accountUsesOmitted,omitempty"`
+	AccountUseSummary  []accountuse.AccountUse `json:"-"`
+	SchemaVersion      int                     `json:"schemaVersion"`
 	// ReadOnly is true for every response of this schema: the page offers no
 	// control and there is no write endpoint.
 	ReadOnly          bool         `json:"readOnly"`
@@ -64,10 +67,11 @@ type dockReport struct {
 	// AllClear is true only when the registry was read, every loop in it was
 	// read, and none needs a person: a page may say "nothing needs you" only
 	// then. Unread counts loops that could not be read.
-	Complete bool       `json:"complete"`
-	AllClear bool       `json:"allClear"`
-	Unread   int        `json:"unread"`
-	NeedsYou []dockNeed `json:"needsYou"`
+	Complete        bool                 `json:"complete"`
+	AllClear        bool                 `json:"allClear"`
+	Unread          int                  `json:"unread"`
+	NeedsYou        []dockNeed           `json:"needsYou"`
+	HandoffRequests []dockHandoffRequest `json:"handoffRequests,omitempty"`
 	// NeedsLine is the picker's first line: what needs you, or that nothing
 	// does, or that this cannot be said.
 	NeedsLine string `json:"needsLine"`
@@ -1108,6 +1112,7 @@ type dockChainInput struct {
 	Logins          map[string]accounts.LoginEntry
 	RouteAccount    *state.RouteAccount
 	RouteAccountErr error
+	Health          *health.Registry
 }
 
 // dockInput is everything one loop's view is built from.

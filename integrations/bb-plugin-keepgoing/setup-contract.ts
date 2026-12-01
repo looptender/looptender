@@ -121,7 +121,8 @@ export const setupInput = z.object({
   // "conversation" sends the built-in task above; "own" (the default, and
   // what every earlier client sends) sends `task` as typed.
   mode: z.enum(["conversation", "own"]).optional(), note: noteSchema.optional(),
-  action: z.enum(["preview", "create", "inspect", "start"]), threadId: text,
+  action: z.enum(["preview", "create", "inspect", "start", "requestApproval", "approvalStatus"]), threadId: text,
+  requestId: z.string().regex(/^hreq_[0-9a-f]{32}$/).optional(),
   withGoal: z.boolean().optional(),
   name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/).optional(),
   displayName: z.string().min(1).max(240).optional(),
@@ -167,6 +168,16 @@ export const successionHolds = ["unavailable", "restricted", "refused", "refusal
   "pending_transfer", "stopped", "paused", "completed", "waiting", "awaiting_person", "hold_origin_unknown"] as const;
 type SuccessionHoldCode = (typeof successionHolds)[number];
 const isKnownHold = (code: string): code is SuccessionHoldCode => (successionHolds as readonly string[]).includes(code);
+export const handoffRequestSummarySchema = z.object({
+  id: z.string().regex(/^hreq_[0-9a-f]{32}$/),
+  status: z.enum(["pending", "approved", "rejected", "expired", "not_found"]),
+  predecessorLoop: loopName.optional(),
+  targetLoop: loopName.optional(),
+  expiresAt: z.string().max(64).optional(),
+  createdLoop: loopName.optional(),
+  createdRegistryId: z.string().regex(/^loop_[0-9a-f]{32}$/).optional(),
+});
+export type HandoffRequestSummary = z.infer<typeof handoffRequestSummarySchema>;
 export const refusalSchema = z.discriminatedUnion("code", [
   z.object({
     code: z.literal("second_loop_on_session"),
@@ -307,6 +318,11 @@ export const setupResult = z.object({
   // Any non-fatal warnings printed by `init` (for example if --succeeds
   // could not be recorded on the predecessor).
   warnings: z.array(z.string().max(400)).max(16).optional(),
+  // True when preview hit predecessor_held and the host can file a pending
+  // approval request for Looptender's panel (outside BB).
+  canRequestPanelApproval: z.boolean().optional(),
+  // Status of a filed panel handoff approval request.
+  approvalRequest: handoffRequestSummarySchema.optional(),
 });
 export type SetupResult = z.infer<typeof setupResult>;
 
