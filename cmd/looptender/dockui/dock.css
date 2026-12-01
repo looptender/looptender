@@ -166,8 +166,8 @@ details.work-older[open] > .work-older-summary::before { transform: rotate(45deg
 .bar-in { max-width: 88rem; margin: 0 auto; padding: 0.55rem 1.25rem; display: flex; align-items: center; gap: 0.5rem 1rem; }
 .brand-wrap { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; flex: 0 1 auto; min-width: 0; max-width: 100%; }
 .brand { margin: 0; flex: none; display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 600; letter-spacing: -0.03em; color: inherit; text-decoration: none; border-radius: var(--radius-sm); white-space: nowrap; }
-.build-pill { display: inline-flex; align-items: center; gap: 0.28rem; padding: 0.1rem 0.44rem; border-radius: var(--radius-sm); border: 1px solid var(--line-2); background: var(--sunk); color: var(--ink); font-family: var(--mono); font-size: 0.72rem; font-weight: 600; text-decoration: none; white-space: nowrap; max-width: 100%; }
-.build-pill:hover { border-color: var(--ink-2); background: var(--surface); }
+.build-pill { display: inline-flex; align-items: center; gap: 0.28rem; padding: 0.1rem 0.44rem; border-radius: var(--radius-sm); border: 1px solid var(--good-line); background: var(--good-soft); color: var(--good); font-family: var(--mono); font-size: 0.72rem; font-weight: 600; text-decoration: none; white-space: nowrap; max-width: 100%; }
+.build-pill:hover { border-color: var(--good); background: var(--good-soft); }
 .build-pill[hidden] { display: none; }
 .brand .mark { width: 1.15rem; height: 1.15rem; stroke: currentColor; stroke-width: 2.4; stroke-linecap: square; stroke-linejoin: miter; }
 .brand .mark path:nth-of-type(2) { stroke-width: 2.2; }
@@ -232,8 +232,7 @@ body.has-banner { padding-bottom: 8rem; }
 .pick-empty { padding: 0.4rem 0.6rem; font-size: 0.875rem; }
 .pick { display: grid; grid-template-columns: 0.6rem minmax(0, 1fr) auto; gap: 0.1rem 0.6rem; align-items: center; padding: 0.55rem 0.6rem; border-radius: var(--radius); color: var(--ink); text-decoration: none; border: 1px solid transparent; transition: background-color 140ms ease-out, border-color 140ms ease-out; }
 .pick:hover { background: var(--sunk); }
-/* The selected sidebar item is brand blue; amber is only a count of what
-   waits for the person. */
+/* The selected sidebar item and its needs-count badge are brand blue. */
 .pick[aria-current="page"] { background: var(--good-soft); border-color: var(--good); box-shadow: var(--shadow); }
 .pick .dot { grid-row: 1 / 3; }
 .pick-name { font-weight: 600; font-size: 0.925rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -267,7 +266,7 @@ body.has-banner { padding-bottom: 8rem; }
 .pick-needs.is-clear { background: var(--good-soft); border-color: var(--good-line); font-weight: 550; color: var(--ink); }
 .pick-needs.is-clear:hover, .pick-needs.is-clear[aria-current="page"] { border-color: var(--good); }
 .pick-needs.is-clear svg:first-child { color: var(--good); }
-.pick-needs .count { display: inline-grid; place-items: center; min-width: 1.4rem; height: 1.4rem; padding: 0 0.4rem; border-radius: 50%; background: var(--attn); color: var(--surface); font-family: var(--mono); font-size: 0.74rem; font-weight: 700; }
+.pick-needs .count { display: inline-grid; place-items: center; min-width: 1.4rem; height: 1.4rem; padding: 0 0.4rem; border-radius: 50%; background: var(--good); color: var(--surface); font-family: var(--mono); font-size: 0.74rem; font-weight: 700; }
 .pick-foot { flex: none; margin-top: 0.75rem; padding-top: 0.6rem; border-top: 1px solid var(--line); display: grid; gap: 0.15rem; }
 .pick-foot .pick { padding: 0.4rem 0.6rem; }
 .pick-foot .pick-name { font-size: 0.85rem; font-weight: 520; color: var(--ink-2); }
@@ -565,6 +564,7 @@ html:not(.has-script) .needs-script { visibility: hidden; }
   .route.is-active .pos { background: Highlight; color: HighlightText; border-color: Highlight; }
   .chip-btn[aria-pressed="true"], .view-switch button[aria-pressed="true"], .cat-pill[aria-pressed="true"] { background: Highlight; color: HighlightText; border-color: Highlight; forced-color-adjust: none; }
   .build-pill, .cat-pill, .map-card, .task-card, .task-drawer, .acct-stat, .unconfirmed-badge, .gap-note, .path-inspector, .map-badge-fallback, .list-loop-card, .list-route-row, .loop-route-bar, .loop-route-mgmt, .loop-route-panel, .loop-route-review, .loop-route-result, .loop-route-row, .loop-route-details, .how-advanced { border: 1px solid CanvasText; }
+  .pick-needs .count { background: Highlight; color: HighlightText; forced-color-adjust: none; border: 1px solid CanvasText; }
   .loop-route-field select { appearance: menulist; -webkit-appearance: menulist; background-image: none; padding-right: 0.65rem; }
   .map-card.is-selected { outline: 2.5px solid Highlight; outline-offset: -2px; border-color: Highlight; }
   .map-card.is-related { border: 2px solid Highlight; }
