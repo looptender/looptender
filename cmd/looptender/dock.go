@@ -551,11 +551,16 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 	inputs := make([]dockInput, len(entries))
 	// The catalog is read once, for the account each route names.
 	catalog := routeAccountCatalog(d.accountsDir)
+	var logins map[string]accounts.LoginEntry
+	if adir, err := accountsDirectory(d.accountsDir); err == nil && catalog != nil {
+		logins, _ = accounts.LoadLogins(adir)
+	}
 	each(func(i int) {
 		if i < len(entries) {
 			inputs[i] = d.readLoop(ctx, dir, entries[i], f.Entries, validated, now)
 			if inputs[i].Chain != nil {
-				inputs[i].Chain.Catalog = catalog
+				inputs[i].Chain.Catalog, inputs[i].Chain.Logins = catalog, logins
+				inputs[i].Chain.RouteAccount, inputs[i].Chain.RouteAccountErr = state.LoadRouteAccount(entries[i].StateDir)
 			}
 		}
 	})
