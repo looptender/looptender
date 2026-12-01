@@ -1804,6 +1804,12 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 			}
 		case l.LastCheck.FailedInRow > 0:
 			l.State, l.Phrase, l.Detail = "checks_failing", "Checks are failing", "Checks are running but could not observe or act."
+			if st != nil && st.GitProgress != nil {
+				// Why, when it is Git progress that could not be verified: the
+				// reason and its fix, in fixed words with no path.
+				u := st.GitProgress
+				l.Detail = "Checks cannot verify Git progress, so they do no automatic work: " + u.Text + ". " + u.Fix + "."
+			}
 		case in.Daemon.State == "unavailable" && l.LastCheck.At != nil:
 			// A daemon is recorded for the loop and did not answer: a recent
 			// check is not a live supervisor, so it is not shown as one.
@@ -3012,7 +3018,7 @@ func dockLoopPriority(l dockLoop) int {
 
 // dockCheckedBy is how a loop is checked, in the page's words.
 type dockCheckedBy struct {
-	Kind string `json:"kind"` // daemon, service, ticks, none or unknown
+	Kind string `json:"kind"` // daemon, service, ticks, stopped, none or unknown
 	Text string `json:"text"`
 }
 
@@ -3038,6 +3044,11 @@ func dockCheckedByOf(snap *clientSnapshot, st *statusOut, serviceFile string) do
 		return dockCheckedBy{"daemon", "Checked by its daemon."}
 	case d.State != "not_recorded":
 		return dockCheckedBy{"unknown", "Its scheduler did not answer."}
+	}
+	if st != nil && st.SupervisorStartRefused.ownershipStop() {
+		// A daemon was supervising it and stopped: said as a stop, not as
+		// "nothing on record", and the notices raise it.
+		return dockCheckedBy{"stopped", "Its daemon stopped when the loop's owner changed. Start one from the owning thread."}
 	}
 	if st != nil && st.Schedule.CheckedBy == "ticks" {
 		return dockCheckedBy{"ticks", "Checked by ticks from a scheduler not on record."}

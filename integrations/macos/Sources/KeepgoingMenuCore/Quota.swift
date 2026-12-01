@@ -174,7 +174,7 @@ extension MenuBuilder {
         }
         guard list.state == "available" else { return [quotaStatus("Account quota evidence unavailable.")] }
         if list.accounts.isEmpty { return [quotaStatus("No selected Claude, Codex or Antigravity accounts.")] }
-        var result = [quotaStatus("Account quota · saved selections, not live thread identity")]
+        var result = [quotaStatus("Accounts")]
         func rank(_ account: AccountQuota) -> Int {
             if account.summary.state != "reported" { return 2 }
             return account.summary.rows.contains { quotaWindow($0) && !quotaEnded($0, now: now) } ? 0 : 1
@@ -273,6 +273,7 @@ extension MenuBuilder {
         if let source = q.source { children.append(quotaStatus("Source: \(source)")) }
         if q.state == "reported" { children.append(quotaStatus(q.text)) }
         children.append(quotaStatus("Refresh usage: open this account in Accounts to review retrieval or Keep usage updated settings."))
+        children.append(quotaStatus(quotaAccountNote))
         let windows = q.rows.filter { quotaWindow($0) }
         let active = windows.filter { !quotaEnded($0, now: now) }
         // Compare only the supplied percentages. Complementing used here is
@@ -295,8 +296,10 @@ extension MenuBuilder {
             else if state == "backoff" { detail += " · fetch failed" }
             else if state == "unavailable" { detail += " · update settings unavailable" }
         }
-        return MenuRow(kind: .action, title: shortened(a.label, to: maxName), detail: detail, symbol: "gauge.with.dots.needle.33percent", accessibilityLabel: "\(a.label), \(a.provider), \(detail). Selected account identity not verified.", accessibilityHelp: "Opens saved quota details; reads no provider.", toolTip: a.label, command: nil, submenu: children, semanticID: "quota-account:\(a.provider):\(a.id ?? a.label)")
+        return MenuRow(kind: .action, title: shortened(a.label, to: maxName), detail: detail, symbol: "gauge.with.dots.needle.33percent", accessibilityLabel: "\(a.label), \(a.provider), \(detail). Selected account identity not verified.", accessibilityHelp: "Opens saved quota details; reads no provider. " + quotaAccountNote, toolTip: "\(a.label): \(quotaAccountNote)", command: nil, submenu: children, semanticID: "quota-account:\(a.provider):\(a.id ?? a.label)")
     }
+    /// What an account row is, said where it is read rather than above every row.
+    static let quotaAccountNote = "This account is saved in looptender. It does not show which account a thread is running on."
     private static func quotaStatus(_ full: String) -> MenuRow {
         MenuRow(kind: .status, title: shortened(full, to: 110), detail: "", symbol: "", accessibilityLabel: full, accessibilityHelp: "", toolTip: full, command: nil)
     }
