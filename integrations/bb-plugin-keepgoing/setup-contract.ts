@@ -41,6 +41,10 @@ export const continuationCandidateSchema = z.object({
   // The BB thread the loop's owner or a person declared its work was handed
   // to (`looptender successor`, `status --json` successorThread).
   successorThread: z.string().max(200).optional(),
+  // Read-only stat-only continuity presence indicators (never paths or prose).
+  hasDecisionsRecord: z.boolean().optional(),
+  hasMemoryBinding: z.boolean().optional(),
+  hasMemoryDir: z.boolean().optional(),
 });
 export type ContinuationCandidate = z.infer<typeof continuationCandidateSchema>;
 
@@ -96,6 +100,9 @@ export const planSchema = z.object({
   // The loop's decisions record, as init reports it: created empty when the
   // person asked, or carried over from the loop this one continues.
   decisionsRecord: z.object({ path: text, source: z.enum(["created", "named", "inherited"]), from: z.string().max(200).optional() }).optional(),
+  // Read-only continuity pointer summaries from init --json (never file prose).
+  memoryBinding: z.enum(["missing", "declared"]).optional(),
+  hasMemoryDir: z.boolean().optional(),
 });
 export type SetupPlan = z.infer<typeof planSchema>;
 /**
@@ -323,6 +330,9 @@ export const setupResult = z.object({
   canRequestPanelApproval: z.boolean().optional(),
   // Status of a filed panel handoff approval request.
   approvalRequest: handoffRequestSummarySchema.optional(),
+  // Server-issued session ticket bound to (threadId, predecessorConfigPath, predecessorThreadId)
+  // when a continuation handoff latches via create or approved Dock/Panel request.
+  handoffTicket: z.string().min(1).max(200).optional(),
 });
 export type SetupResult = z.infer<typeof setupResult>;
 

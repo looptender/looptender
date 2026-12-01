@@ -6,6 +6,7 @@ import { hostContract } from "./host-contract.ts";
 import { setupOnHost, commandOnHost, startServiceOnHost, standardRoutesOnHost, continuationCandidatesOnHost, handoffRequestOnHost } from "./setup-host.ts";
 import { transferOnHost } from "./transfer-host.ts";
 import { attachmentOnHost } from "./attach-host.ts";
+import { checkWorktreesOnHost } from "./handoff-worktree-host.ts";
 export default experimental_defineHostEntry({
   contract: hostContract,
   handlers: {
@@ -42,5 +43,6 @@ export default experimental_defineHostEntry({
           ? startServiceOnHost({ bin: input.bin, record: input.record, enable: false }, context.signal)
           : commandOnHost({ ...input, operation: input.operation }, context.signal),
     standardRoutes: (input, context) => standardRoutesOnHost(input, context.signal),
+    checkWorktrees: (input, context) => checkWorktreesOnHost(input, context.signal),
   },
 });

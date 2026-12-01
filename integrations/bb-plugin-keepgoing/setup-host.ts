@@ -96,6 +96,8 @@ const cliPlan = z.object({
   idleSpacing: planSchema.shape.idleSpacing,
   decisionsRecord: planSchema.shape.decisionsRecord,
   repositories: planSchema.shape.repositories,
+  memory: z.object({ binding: z.enum(["missing", "declared"]).optional() }).passthrough().optional(),
+  memoryDir: z.object({ source: z.string().optional() }).passthrough().optional(),
 });
 // A setup with a takeover: one new-thread fallback, handoff on a rate limit.
 const takeoverPlan = cliPlan.extend({
@@ -241,13 +243,17 @@ export async function setupOnHost(input: { bin: string; target: SetupTarget; nam
   const dr = p.decisionsRecord;
   const asked = typeof decisionsRecord === "object" ? decisionsRecord : undefined;
   if (asked ? dr?.source !== (asked.create ? "created" : "named") || dr.path !== asked.path : dr !== undefined && (decisionsRecord === "decline" || !(succeeds && dr.source === "inherited"))) throw new Error("Setup did not report the decisions record that was asked for. Nothing was started.");
-  const { startJson, fallbacks, routes: _routes, newThreadOffer, ...plan } = p as typeof p & { routes?: string; newThreadOffer?: { provider: string; model: string } };
+  const { startJson, fallbacks, routes: _routes, newThreadOffer, memory, memoryDir, ...plan } = p as typeof p & { routes?: string; newThreadOffer?: { provider: string; model: string } };
   const nt = taking?.success ? taking.data.fallbacks[0].newThread : undefined;
   const takeoverFields = { ...(nt ? { takeover: { provider: nt.provider, model: nt.model, permission: nt.permission, text: nt.text } } : {}), ...(newThreadOffer ? { takeoverOffer: newThreadOffer } : {}) };
   const routes = following?.success ? { list: "standard" as const, handoffOn: "rate_limit" as const, apply: following.data.fallbacks.map(f => ({ id: f.id, model: f.target.agent.model ?? "", group: f.target.agent.group ?? "" })) } : undefined;
+  const memoryFields = {
+    ...(memory?.binding ? { memoryBinding: memory.binding } : {}),
+    ...(memoryDir ? { hasMemoryDir: true } : {}),
+  };
   void fallbacks;
   const warnings = dryRun ? [] : warningLines(result.stderr);
-  return { ...(dryRun ? {} : { registration: await publishReference(bin, p.configPath, target.threadId, target.provider, signal, run) }), ...(warnings.length ? { warnings } : {}), plan: planSchema.parse({ ...plan, ...(startJson === true ? { startJson: true } : {}), ...(withGoal ? { withGoal: true } : {}), ...(routes ? { routes } : {}), ...takeoverFields, threadId: target.threadId, provider: target.provider }) };
+  return { ...(dryRun ? {} : { registration: await publishReference(bin, p.configPath, target.threadId, target.provider, signal, run) }), ...(warnings.length ? { warnings } : {}), plan: planSchema.parse({ ...plan, ...(startJson === true ? { startJson: true } : {}), ...(withGoal ? { withGoal: true } : {}), ...(routes ? { routes } : {}), ...takeoverFields, ...memoryFields, threadId: target.threadId, provider: target.provider }) };
 }
 
 const registryListShape = z.object({
@@ -263,6 +269,9 @@ const candidateStatusShape = z.object({
   // A declaration by the loop's owner or a person (`looptender successor`);
   // absent from builds without it.
   successorThread: z.object({ thread: z.string().optional(), superseded: z.string().optional(), unavailable: z.string().optional() }).passthrough().optional(),
+  decisionsRecord: z.object({ state: z.string().optional() }).passthrough().optional(),
+  memoryDir: z.object({ state: z.string().optional() }).passthrough().optional(),
+  memory: z.object({ binding: z.string().optional() }).passthrough().optional(),
 });
 
 /**
@@ -323,6 +332,9 @@ export async function continuationCandidatesOnHost(
           archived,
           ...(bound ? { threadId: bound } : {}),
           ...(declared ? { successorThread: declared } : {}),
+          ...(s.decisionsRecord?.state === "present" ? { hasDecisionsRecord: true } : {}),
+          ...(s.memory?.binding === "declared" ? { hasMemoryBinding: true } : {}),
+          ...(s.memoryDir?.state === "present" ? { hasMemoryDir: true } : {}),
         }));
       } catch { /* skip unreadable loop */ }
     }
