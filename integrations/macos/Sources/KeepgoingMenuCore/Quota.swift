@@ -193,7 +193,12 @@ extension MenuBuilder {
     }
     /// A saved percentage as read: whole numbers without a decimal, anything
     /// else with one, so "90% left" and "7.5% left" line up in tabular digits.
+    /// Rounding never reaches an end it is not at: a non-zero amount below
+    /// 0.05% is "<0.1%", never "0%", and anything short of 100 is at most
+    /// "99.9%", never "100%".
     static func quotaPercent(_ value: Double) -> String {
+        if value > 0 && value < 0.05 { return "<0.1%" }
+        if value < 100 && value >= 99.95 { return "99.9%" }
         let tenths = (value * 10).rounded() / 10
         return tenths == tenths.rounded() ? "\(Int(tenths))%" : String(format: "%.1f%%", tenths)
     }

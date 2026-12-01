@@ -35,7 +35,7 @@ import Foundation
         precondition(MenuBuilder.quotaAge(agy.summary, now: later).contains("provider freshness unknown"))
         let unavailable = MenuBuilder.quotaAccountRow(account([], state: "unavailable"), now: now)
         precondition(unavailable.detail == "Quota unavailable" && unavailable.command == nil)
-        precondition(unavailable.submenu.compactMap(\.command) == [.openAccount(id: a.id!)])
+        precondition(unavailable.submenu.compactMap(\.command) == [.openAccount(id: a.id!), .connectAccount(id: a.id!)])
         precondition(!unavailable.detail.contains("Connect") && !unavailable.detail.contains("0%"))
         let quotas = AccountQuotaList(state: "available", complete: true, accounts: [account([live])], omitted: 0)
         precondition(MenuBuilder.accountsThatMatter(quotas, now: now).count == 1)
