@@ -10,7 +10,7 @@ experience targets native macOS; Windows/Linux desktop equivalents are deferred.
 | Capability | Source status | Remaining boundary |
 | --- | --- | --- |
 | Selected Accounts catalog and route/account references | Implemented | A label or explicit assignment does not verify the login used by a turn. |
-| Automatic selected-context usage (#572) | Implemented, unreleased; explicit per-selection grant, shared caches, bounded cadence/backoff and menu/panel worker ownership | Matching installed client/CLI, opt-ins, live provider and lifecycle acceptance are separate. No automatic grant on update. |
+| Automatic selected-context usage (#572) | Implemented (v0.4.0); explicit per-selection grant, shared caches, bounded cadence/backoff and menu/panel worker ownership | Matching installed client/CLI, opt-ins, live provider and lifecycle acceptance are separate. No automatic grant on update. |
 | Ordered routes, fallback probes and opt-in return | Implemented within their documented adapter bounds | Not a balanced account pool or general lane allocator. |
 | Loop/run references, direct-lane observations and partial usage diagnostics | Implemented in their documented scopes | Not complete descendant coverage, a task planner or proof of useful delivery. |
 | Native macOS client | Menu-bar accessory with native menu actions and panel opener | No Dock settings or native HOME window. Native HOME/Accounts/settings are planned. |
@@ -93,8 +93,8 @@ read-only inventory or today's direct-child assignment coverage.
 
 ### First coverage slice: read-only bound inventory
 
-The related unreleased draft [#586](https://github.com/looptender/looptender/pull/586),
-inspected at `1814a5190a3bc2414cc691e498cacf18a61647a3`, supplies a usable read-only
+The related [coverage script (#586)](https://github.com/looptender/looptender/pull/586),
+inspected at `1814a5190a3bc2414cc691e498cacf18a61647a3` (shipped in v0.4.0), supplies a usable read-only
 Python command, `scripts/coordinator_coverage.py`, around a bounded projection.
 It accepts caller-supplied structured work inventory, dated context/control and
 assignment captures, with explicit source/item revisions, dependencies and
@@ -430,8 +430,8 @@ Required design invariants and focused fictional acceptance:
   Repository edits/reviews/merges remain external agent work under repository
   rules; the supervisor never edits, merges or installs fixes.
 
-Unreleased source includes an internal pure [`jobplan.Preview`](../../internal/jobplan/preview.go)
-for one explicitly selected BB-script-like observation. It compares caller-supplied
+[`jobplan.Preview`](../../internal/jobplan/preview.go) in v0.4.0 source
+handles one explicitly selected BB-script-like observation. It compares caller-supplied
 identity/revision tuples, reports missing/contradictory evidence and independent
 restrictions, and labels all ownership, capability and relative-retrieval-recency
 claims unverified. Effects are always unavailable, even with complete claims.
@@ -751,7 +751,7 @@ separate record of released, installed, native and live evidence.
 Dependencies include [preferred routes and lanes](../roadmap.md#preferred-routes-planned),
 [bounds and portable goals](../roadmap.md#8-bounded-work-and-portable-goals),
 [run discovery](../run-discovery.md), [configured stages](../roadmap.md#9-independent-review-and-configured-stages-planned)
-and [account polling](../accounts.md#automatic-selected-context-usage-unreleased).
+and [account polling](../accounts.md#automatic-selected-context-usage).
 This documentation/coverage work adds no runtime planner, review runner, approval
 oracle, automatic archive policy, provider request or job scheduler. General
 automation scheduling remains the separate planned design track above.

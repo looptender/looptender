@@ -1,6 +1,6 @@
 # Guided setup
 
-Commands below use `looptender`. A v0.2.0 release archive provides the executable under its earlier name, and a v0.2.0 CLI names its files that way too; see [installing looptender](install.md). The file and directory names below describe **unreleased source**. Keep using the path your installed build prints; existing loops are not migrated.
+Commands below use `looptender`. A v0.2.0 release archive provides the executable under its earlier name, and a v0.2.0 CLI names its files that way too; see [installing looptender](install.md). Since v0.3.0, the CLI, configuration (`looptender.yaml`), and directories use the `looptender` names below (keeping compatibility with existing `keepgoing` setups). Keep using the path your installed build prints; existing loops are not migrated.
 
 `looptender init` builds a disabled loop without editing YAML or installing a loop skill. This command requires v0.1.2 or newer; the v0.1.1 release does not include it. Follow the [installation instructions](../README.md#install), then check `looptender version` before using this guide. If using a separate development binary, substitute its absolute path for `looptender`.
 
@@ -28,7 +28,7 @@ Runtime state will live in that directory's `state` subdirectory. `--directory` 
 
 **Task files are imported once.** Setup copies the entered task, stdin, or `--task-file` contents into the generated `prompt.md`. Later edits to the original task file do not update that snapshot. Supervision rereads the saved `loop.prompt_file` (generated as `prompt.md`) when preparing task prompts; edit that saved file to revise future prompts while preserving its control instructions. Already-sent messages are unchanged. looptender does not follow referenced documents or detect whether the task wording has become stale.
 
-**Task-file admission (unreleased).** Both task-only and `--with-goal` imports
+**Task-file admission (v0.4.0).** Both task-only and `--with-goal` imports
 accept at most 1,048,576 raw bytes of valid UTF-8, matching the stdin import
 limit. Blank-only input is refused. Leading/trailing whitespace, newlines and
 indentation count toward the limit and are preserved: goal `task.md` is exact;
@@ -74,7 +74,7 @@ The generated prompt tells the agent to honor newer user instructions, finish an
 
 After a phase or lane finishes, new prompts ask the coordinator to verify the result and take a concrete independent authorized next step when one is available. Duplicate receipts and idle lanes are not completion or permission evidence. This is guidance for newly generated prompts, not automatic scheduling or a change to existing saved prompts; runtime holds still win.
 
-<a id="optional-goal-during-setup-unreleased"></a>
+<a id="optional-goal-during-setup"></a>
 
 ## Optional goal during setup
 
@@ -108,7 +108,7 @@ Add `--dry-run` to preview without writing files. `looptender init --help` lists
 
 In v0.1.3 or newer, optional `--no-progress-timeout 2h` holds after two hours without verified Git metadata changes. The baseline survives turns, restart and resume. Downtime counts through v0.1.5; v0.2.0 does not count time in which no check ran or the network was down. Choose it only when Git activity is a suitable progress signal. See [no-progress timeout](operations.md#no-progress-timeout).
 
-**Idle spacing in a new setup (unreleased).** `init` writes `progress.idle_spacing: {first: 10m, max: 50m}` into the configuration of a new loop, for every target it wakes: an idle session whose last wake changed nothing looptender can see is then woken after 10, 20 and 40 minutes and every 50 minutes after that, instead of at every check. See [spacing idle wakes that changed nothing](configuration.md#spacing-idle-wakes-that-changed-nothing). The plan says so before anything is written, in `--dry-run` too, and the written file carries a comment beside it. Three things to know:
+**Idle spacing in a new setup (v0.4.0).** `init` writes `progress.idle_spacing: {first: 10m, max: 50m}` into the configuration of a new loop, for every target it wakes: an idle session whose last wake changed nothing looptender can see is then woken after 10, 20 and 40 minutes and every 50 minutes after that, instead of at every check. See [spacing idle wakes that changed nothing](configuration.md#spacing-idle-wakes-that-changed-nothing). The plan says so before anything is written, in `--dry-run` too, and the written file carries a comment beside it. Three things to know:
 
 - The 50-minute cap is setup's choice, not the key's default: `idle_spacing: {}` still means `first: 10m`, `max: 2h`. The cap is kept under an assumed one-hour prompt-cache lifetime, so a spaced wake starts its turn while the provider probably still holds the conversation's cache. That lifetime is an assumption and the saving is unmeasured.
 - `--no-idle-spacing` leaves the key out; the loop is then woken at every eligible check, as every loop was before. Removing the key from the file later does the same. `hold_after` is never written by setup.
@@ -131,9 +131,9 @@ looptender init --non-interactive \
   --project /projects/example-app --task-file /private/example-task.md
 ```
 
-This records the supplied target; it does not verify the thread's identity, switch its model/login, or transfer another supervisor. Use [doctor](diagnostics.md) for target diagnostics. Existing loops can use the separate [BB transfer commands](transfer.md), released in v0.1.4 with fixture tests; live transfer verification remains open. Unreleased source also supports an [explicit provider change](transfer.md#explicit-provider-change-unreleased-source) to an existing BB destination, preserving goal/history and budgets while adding awaiting-user. This CLI repair does not attach a manually created loop to the plugin, start supervision, migrate lanes or detect a handoff automatically. Review the destination labels/account settings before a person explicitly resumes and starts checks.
+This records the supplied target; it does not verify the thread's identity, switch its model/login, or transfer another supervisor. Use [doctor](diagnostics.md) for target diagnostics. Existing loops can use the separate [BB transfer commands](transfer.md), released in v0.1.4 with fixture tests; live transfer verification remains open. v0.3.0+ also supports an [explicit provider change](transfer.md#explicit-provider-change) to an existing BB destination, preserving goal/history and budgets while adding awaiting-user. This CLI repair does not attach a manually created loop to the plugin, start supervision, migrate lanes or detect a handoff automatically. Review the destination labels/account settings before a person explicitly resumes and starts checks.
 
-<a id="cursor-setup-unreleased-source"></a>
+<a id="cursor-setup"></a>
 
 ## Cursor setup
 
@@ -175,7 +175,7 @@ Schema version 1 has these fields:
 | `taskPath`, `goal` | Additive fields in v0.1.5, present only with `--with-goal`. `taskPath` identifies the private snapshot; `goal` describes `promptContext: true`, `titleSource: "loop_name"`, `specificationSource: "task_snapshot"`, and, after creation only, `record` with generated ID/revision/state. Preview has no saved record. Private task text and goal references are omitted. |
 | `taskBinding` | `snapshot`: task input is imported once into `promptPath` (or `taskPath` for goal setup in v0.1.5); the original input is not tracked. Added in v0.1.4; absent in older results means this metadata is unavailable. |
 | `taskSource` | `inline`, `file`, or `stdin`; never the task text or source filename. |
-| `idleSpacing` | Unreleased. What setup did about `progress.idle_spacing`: `written` (`true` with `first` and `max`, the waits written, for example `10m0s` and `50m0s`), or `false` with `reason`, `declined` (`--no-idle-spacing`) or `observed_session`. `text` is the sentence the terminal prints. Absent from a build that predates it, which writes no idle spacing. Also in the sessionpipe setup result. |
+| `idleSpacing` | v0.4.0. What setup did about `progress.idle_spacing`: `written` (`true` with `first` and `max`, the waits written, for example `10m0s` and `50m0s`), or `false` with `reason`, `declined` (`--no-idle-spacing`) or `observed_session`. `text` is the sentence the terminal prints. Absent from a build that predates it, which writes no idle spacing. Also in the sessionpipe setup result. |
 | `primary` | An `agent` reference (adapter, provider, group, and applicable thread/workdir/model fields) and `account` selection (`inherited` or `explicit_directory`). BB inherits the existing thread's login/model. |
 | `fallbacks` | Ordered array of `{id, target}`, each target with the same shape as `primary`; empty array for a single agent. |
 | `limits` | `wakeEvery`, `stallAfter`, `interval`, `backoff` as Go duration strings; `maxNudges`, `maxReprompts`, and `failoverOn` (empty or rate-limit-only); optional `deadline`, `maxSends` and `noProgressTimeout` (v0.1.3+). |
@@ -189,9 +189,9 @@ The result omits task/prompt text, raw YAML, environment maps, and account-direc
 
 Validation, input, and setup-write failures exit nonzero with stderr diagnostics and no success JSON. A stdout failure may occur after successful file creation and may leave partial JSON: require both exit 0 and a complete supported result, inspect the destination before retrying, and never overwrite it automatically. Help retains the normal CLI help behavior.
 
-Offline fixtures cover preview/create consistency, BB identity fields, ordered account selections, omitted private input, bounded/cancelled stdin, failed writes, and unchanged existing setups. The separately distributed [BB setup UI](../integrations/bb-plugin-keepgoing/README.md#supervise-this-thread) uses this shared CLI contract and is fixture-tested; live deployment and install-to-completion verification remain open. CLI setup alone does not install the plugin or attach/transfer a thread. Unreleased plugin source adds an [explicit registry attachment flow](../integrations/bb-plugin-keepgoing/README.md#attach-an-existing-loop-unreleased-source) for an already-owned existing BB target; this imports only the plugin reference. It does not start/resume a loop or repair startup permissions. Inspect first-check evidence separately from daemon responsiveness.
+Offline fixtures cover preview/create consistency, BB identity fields, ordered account selections, omitted private input, bounded/cancelled stdin, failed writes, and unchanged existing setups. The separately distributed [BB setup UI](../integrations/bb-plugin-keepgoing/README.md#supervise-this-thread) uses this shared CLI contract and is fixture-tested; live deployment and install-to-completion verification remain open. CLI setup alone does not install the plugin or attach/transfer a thread. Plugin v0.4.0+ adds an [explicit registry attachment flow](../integrations/bb-plugin-keepgoing/README.md#attach-an-existing-loop-plugin-v040) for an already-owned existing BB target; this imports only the plugin reference. It does not start/resume a loop or repair startup permissions. Inspect first-check evidence separately from daemon responsiveness.
 
-## A takeover for a BB loop (unreleased)
+## A takeover for a BB loop
 
 **Offline fixtures and stand-in scenarios only; nothing created live.** A BB loop with a single route waits out any usage limit, which can be days. `init` can instead set up a takeover: one [new-thread fallback](fallbacks.md#hand-off-to-a-new-conversation) on another provider, with handoff on for rate limits. At a usage limit on the loop's provider, a new conversation on the other provider is started with a handoff brief and owns the loop from then on; this conversation's child lanes move to it; lanes blocked by the limit get successor threads on the new provider (at most 5 per handoff). The existing caps apply: at most 3 new conversations over the loop's life (`loop.limits.max_new_threads`), never two within an hour, and the permission mode is `accept-edits` unless you give another. Each new conversation and each successor is a paid turn and a send against `loop.limits.max_sends`. With `accept-edits`, an unattended new conversation or successor asks before anything but file edits, so it may stop at a permission question and wait for a person.
 
@@ -211,7 +211,7 @@ Any failure or other answer means no provider is known, and setup is as before: 
 
 `--account-dir` selects an existing headless account configuration directory using `CODEX_HOME` or `CLAUDE_CONFIG_DIR`. Omitting it inherits the launching environment and the provider's normal login. `--model` chooses a primary headless model; fallback models inherit their respective CLI configurations. Advanced model/probe settings remain available in [configuration](configuration.md) and [fallbacks](fallbacks.md).
 
-**Named accounts** (unreleased). `--account ID` names an [accounts catalog](accounts.md#say-which-account-a-route-uses) entry for the first route: a Claude Code or Codex entry's directory is used when `--account-dir` is not given, the entry's name becomes the default `--group`, and `account: ID` is written to `loop.account`. An unknown ID, an unreadable catalog, an entry for another provider, an entry whose directory differs from `--account-dir`, and an entry on the normal login for a route given its own `--account-dir` are refused, naming the entries that fit, and nothing is written. For a BB thread the entry must be for BB or for the thread's provider; beyond that the statement is taken as given, since BB chooses the account per project. The wizard lists the catalog's entries for the agent by name (for a BB thread, those for its provider and for BB) and takes a number, a directory or a blank answer; it does the same for each fallback it asks about. A typed directory states no account. The JSON result carries the ID as `primary.catalogAccount`. The catalog is only read. A build from before the `account` field refuses a configuration that has it: see [Upgrade first](accounts.md#say-which-account-a-route-uses) before naming an account.
+**Named accounts** (v0.3.0). `--account ID` names an [accounts catalog](accounts.md#say-which-account-a-route-uses) entry for the first route: a Claude Code or Codex entry's directory is used when `--account-dir` is not given, the entry's name becomes the default `--group`, and `account: ID` is written to `loop.account`. An unknown ID, an unreadable catalog, an entry for another provider, an entry whose directory differs from `--account-dir`, and an entry on the normal login for a route given its own `--account-dir` are refused, naming the entries that fit, and nothing is written. For a BB thread the entry must be for BB or for the thread's provider; beyond that the statement is taken as given, since BB chooses the account per project. The wizard lists the catalog's entries for the agent by name (for a BB thread, those for its provider and for BB) and takes a number, a directory or a blank answer; it does the same for each fallback it asks about. A typed directory states no account. The JSON result carries the ID as `primary.catalogAccount`. The catalog is only read. A build from before the `account` field refuses a configuration that has it: see [Upgrade first](accounts.md#say-which-account-a-route-uses) before naming an account.
 
 Give each independent quota pool a label using letters, digits, hyphens, underscores, or dots. Accounts sharing limits must share a label: changing a label or using a different directory does not create independent quota. Setup cannot verify which subscription a directory authenticates. It refuses fallback labels already used by an earlier target, since those targets cannot provide independent recovery.
 
@@ -235,9 +235,9 @@ Generated fallbacks use redundancy `min_healthy: 1`, `span: group`. After you en
 
 The generated setup and account routing are covered by tests with fake provider discovery and temporary Git repositories. Real login verification, paid multi-account handoff, and a fresh install-to-completion walkthrough remain separate acceptance checks; setup success does not claim those passed.
 
-## Telegram remote alerts (unreleased)
+## Telegram remote alerts (v0.3.0)
 
-Unreleased source adds zero-infrastructure local pairing for a personal `@BotFather` bot over outbound HTTPS:
+v0.3.0 adds zero-infrastructure local pairing for a personal `@BotFather` bot over outbound HTTPS:
 
 ```sh
 looptender telegram setup --token-stdin
@@ -249,21 +249,21 @@ looptender telegram disconnect
 Pairing writes the bot token to a private `0600` `token.env` file and locks `pairing.json` strictly to the paired `allowed_user_id` and `allowed_chat_id` via a one-time `?start=pair_<nonce>` deep link. Default `alerts` mode sends redacted event summaries only (`loop.report.format: telegram`); `--mode chat` requires explicit `--accept-non-e2e` because Telegram Bot API traffic is not end-to-end encrypted. Current coverage uses offline HTTP stand-ins and terminal QR decoding only; phone scanning, delivery/poller diagnostics, background service wiring, `TG5` and live Telegram verification remain open. Add `--qr` to setup for a local terminal QR of the same link; the plain link is always printed. QR needs ANSI black/white colors and Unicode half-block characters without wrapping. Encoding failure or an unsuitable terminal leaves the text link as the fallback. `doctor --telegram --offline` supplies local pairing/token-file-presence diagnostics only. See [Telegram remote channel](telegram.md).
 
 
-### Continuing an existing loop (unreleased)
+### Continuing an existing loop (v0.4.0)
 
-`init --succeeds OLD_CONFIG` sets up a new loop that continues OLD, after OLD's coordinator declared the new thread as its successor and held OLD with `await-user` from its own thread (not `pause`, which is refused), and the BB plugin's **Continue existing** and **Continue <loop> here** run it. The new loop starts with its own limits and counters, and OLD's holds are not carried; the preview says so. When OLD is held for a refused, restricted or policy-blocked turn, or has reached its deadline, send limit or no-progress timeout, init refuses and writes nothing, naming the reason: resolve it on OLD instead. It decides and records under OLD's locks. The same holds for an unexplained error, an unknown outcome, any hold OLD's own thread could not clear (anything but an await-user that thread set itself), and a fresh `init` on a thread a held loop declared as its successor. Only a person may override: `--accept-predecessor-hold` is accepted only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker, and every BB thread is refused. The override is recorded; see [a held predecessor](operations.md#a-held-predecessor-that-needs-a-person-first-unreleased).
+`init --succeeds OLD_CONFIG` sets up a new loop that continues OLD, after OLD's coordinator declared the new thread as its successor and held OLD with `await-user` from its own thread (not `pause`, which is refused), and the BB plugin's **Continue existing** and **Continue <loop> here** run it. The new loop starts with its own limits and counters, and OLD's holds are not carried; the preview says so. When OLD is held for a refused, restricted or policy-blocked turn, or has reached its deadline, send limit or no-progress timeout, init refuses and writes nothing, naming the reason: resolve it on OLD instead. It decides and records under OLD's locks. The same holds for an unexplained error, an unknown outcome, any hold OLD's own thread could not clear (anything but an await-user that thread set itself), and a fresh `init` on a thread a held loop declared as its successor. Only a person may override: `--accept-predecessor-hold` is accepted only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker, and every BB thread is refused. The override is recorded; see [a held predecessor](operations.md#a-held-predecessor-that-needs-a-person-first).
 
-### Successor naming in unreleased source
+### Successor naming (v0.4.0)
 
 No naming option or BB cloud title service is needed. An existing opt-in
 new-thread handoff carries the continued coordinator's useful structured title
 into the new thread, retaining the loop name and recovery token. Existing
 blocked-lane replacement also carries its source lane's task name. Missing title
 metadata keeps the loop-based name. See [scope, custom names and failure
-behavior](operations.md#bb-successor-thread-titles-unreleased). Setup creates
+behavior](operations.md#bb-successor-thread-titles). Setup creates
 nothing for naming, and existing-thread routes retain their custom names.
 
-### Automatic BB display names (unreleased)
+### Automatic BB display names (v0.4.0)
 
 Without `--display-name`, the panel, menu and status views use the latest saved
 BB title for the loop's current target, including model suffixes someone put in
@@ -275,7 +275,7 @@ BB. See [naming provenance and freshness](operations.md#one-name-per-line-of-wor
 
 ## Prompt-file limits and recovery
 
-Unreleased prompt-file reads accept at most **4,194,304 raw bytes**, valid UTF-8
+Prompt-file reads (v0.4.0) accept at most **4,194,304 raw bytes**, valid UTF-8
 and nonblank text. The inclusive limit counts surrounding whitespace. Accepted
 files retain their raw bytes and full-file policy digest; composition keeps its
 existing whitespace normalization. Ordinary reads follow symlinks to regular

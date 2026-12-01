@@ -109,7 +109,7 @@ characters: start with a letter/digit, followed only by letters/digits, spaces,
 periods, underscores or hyphens. Path separators, colons and URL forms are refused;
 exporters must supply safe aliases for private source references.
 
-## Automatic collection (unreleased, opt-in)
+## Automatic collection (opt-in)
 
 Set `loop.usage_collection: true` only after installing matching reviewed CLI and
 BB plugin builds. No installation is performed by this feature. The existing check
@@ -167,7 +167,7 @@ tick lock. No verified subscription savings or automatic optimization policy is
 claimed. Native Linux, installed BB integration and wider attribution remain open.
 
 
-## Read-only consumer ranking (unreleased)
+## Read-only consumer ranking
 
 `looptender usage-rank --evidence export.json --collection-dir example-state`
 prints JSON from at most eight explicitly supplied sources. Repeat either option;

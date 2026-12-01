@@ -1,4 +1,4 @@
-# Manual legacy supervisor retirement (unreleased)
+# Manual legacy supervisor retirement (v0.4.0)
 
 `legacy-retire` is a separate Darwin migration command for one explicitly
 selected manual daemon that predates the owned shutdown endpoint. A new binary
