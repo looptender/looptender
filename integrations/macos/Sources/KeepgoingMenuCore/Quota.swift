@@ -174,7 +174,8 @@ extension MenuBuilder {
         }
         guard list.state == "available" else { return [quotaStatus("Account quota evidence unavailable.")] }
         if list.accounts.isEmpty { return [quotaStatus("No selected Claude, Codex or Antigravity accounts.")] }
-        var result = [quotaStatus("Accounts")]
+        // No header: the submenu's parent item is already "Accounts".
+        var result: [MenuRow] = []
         func rank(_ account: AccountQuota) -> Int {
             if account.summary.state != "reported" { return 2 }
             return account.summary.rows.contains { quotaWindow($0) && !quotaEnded($0, now: now) } ? 0 : 1

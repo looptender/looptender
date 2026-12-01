@@ -52,7 +52,7 @@ final class QuotaTests: XCTestCase {
         XCTAssertEqual(windows(mixed)[0].title, "Individual limit")
         let list = AccountQuotaList(state: "available", complete: true, accounts: [account([past], label: "Example history"), account([active], label: "Example active")], omitted: 0)
         XCTAssertTrue(Contract.validQuotas(list))
-        XCTAssertEqual(MenuBuilder.quotaRows(list, now: quotaNow)[1].title, "Example active")
+        XCTAssertEqual(MenuBuilder.quotaRows(list, now: quotaNow)[0].title, "Example active")
         XCTAssertNil(active.usedPercent)
     }
 

@@ -42,16 +42,16 @@ import Foundation
         precondition(MenuBuilder.accountsThatMatter(quotas, now: later).isEmpty)
         let empty = account([], state: "unavailable")
         let menu = MenuBuilder.quotaRows(AccountQuotaList(state: "available", complete: true, accounts: [empty, account([live]), account([missing])], omitted: 0), now: later)
-        precondition(menu[1].detail.contains("90% left"))
-        precondition(menu[2].detail.contains("Reading out of date"))
-        precondition(menu[3].detail == "Quota unavailable")
+        precondition(menu[0].detail.contains("90% left"))
+        precondition(menu[1].detail.contains("Reading out of date"))
+        precondition(menu[2].detail == "Quota unavailable")
         // Supported individual limits can report remaining without usedPercent.
         let remainingOnly = AccountQuotaRow(name: "Individual limit", text: "87.5% remaining · provider units", usedPercent: nil, remainingPercent: 87.5, resetsAt: "2030-03-04T14:00:00Z", ended: nil)
         let mixedRemaining = MenuBuilder.quotaAccountRow(account([live, remainingOnly]), now: later)
         precondition(mixedRemaining.detail.contains("87.5% left") && !mixedRemaining.detail.contains("reset passed"))
         precondition(windows(mixedRemaining)[0].title == "Individual limit")
         let remainingOrder = MenuBuilder.quotaRows(AccountQuotaList(state: "available", complete: true, accounts: [account([live]), account([remainingOnly])], omitted: 0), now: later)
-        precondition(remainingOrder[1].detail.contains("87.5% left") && remainingOrder[2].detail.contains("Reading out of date"))
+        precondition(remainingOrder[0].detail.contains("87.5% left") && remainingOrder[1].detail.contains("Reading out of date"))
         precondition(remainingOnly.usedPercent == nil)
         // Equal-shaped windows swap as the first reset passes. A tracked menu
         // must defer that structural change, while ordinary countdowns update.

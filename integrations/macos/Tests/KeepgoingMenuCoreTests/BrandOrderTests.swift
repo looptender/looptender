@@ -16,6 +16,20 @@ final class BrandOrderTests: XCTestCase {
         XCTAssertEqual(MenuBuilder.quotaPercent(100), "100%")
     }
 
+    func testTheAccountsSubmenuHasNoHeaderAndEachAccountSaysWhatItIs() throws {
+        let account = #"{"label":"Example Codex","provider":"codex","summary":{"state":"reported","text":"Saved selected context; identity not verified.","source":"codex account/rateLimits/read","observedAt":"2030-03-04T12:00:00Z","freshness":"fresh","rows":[{"name":"5-hour","text":"10% used · 90% remaining","usedPercent":10,"remainingPercent":90,"resetsAt":"2030-03-04T14:00:00Z"}]}}"#
+        let list = try Contract.panelList(Data((#"{"schemaVersion":1,"registry":"available","complete":true,"allClear":true,"needsYou":0,"unread":0,"omitted":0,"loops":[],"accountQuotas":{"state":"available","complete":true,"omitted":0,"accounts":["# + account + "]}}").utf8), exit: 0)
+        let rows = MenuBuilder.quotaRows(list.accountQuotas, now: now)
+        XCTAssertEqual(rows.first?.title, "Example Codex", "the parent item says Accounts; no header row repeats it")
+        XCTAssertFalse(rows.contains { $0.title == "Accounts" || $0.title.contains("not live thread identity") })
+        let row = try XCTUnwrap(rows.first)
+        let note = MenuBuilder.quotaAccountNote
+        XCTAssertEqual(note, "This account is saved in looptender. It does not show which account a thread is running on.")
+        XCTAssertTrue(row.toolTip.contains(note), "the caveat is the row's tooltip")
+        XCTAssertTrue(row.accessibilityHelp.contains(note), "and its accessibility help")
+        XCTAssertEqual(row.submenu.last?.title, note, "and the last line of its submenu")
+    }
+
     func testAccountsAndTheBuildLineComeBeforeTheLoopList() throws {
         let account = #"{"label":"Example Codex","provider":"codex","summary":{"state":"reported","text":"Saved selected context; identity not verified.","source":"codex account/rateLimits/read","observedAt":"2030-03-04T12:00:00Z","freshness":"fresh","rows":[{"name":"5-hour","text":"92% used · 8% remaining","usedPercent":92,"remainingPercent":8,"resetsAt":"2030-03-04T14:00:00Z"}]}}"#
         let json = #"{"schemaVersion":1,"registry":"available","complete":true,"allClear":true,"needsYou":0,"unread":0,"omitted":0,"installedBuild":"v0.4.0","loops":[{"key":"l000000000001","name":"example-api","state":"supervising","phrase":"Supervising","needsYou":false,"buildFreshness":{"state":"different","text":"v0.3.0"}}],"accountQuotas":{"state":"available","complete":true,"omitted":0,"accounts":["# + account + #"]}}"#
