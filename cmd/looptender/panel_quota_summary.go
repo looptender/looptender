@@ -20,6 +20,34 @@ type panelQuotaAccount struct {
 	Summary  accounts.QuotaSummary `json:"summary"`
 }
 
+// menuUsageStates are the usage-updating states the macOS menu accepts in a
+// panel list reply. A menu that meets any other state rejects the whole
+// reply, loops included, and released menus cannot learn a new one. So this
+// list only ever changes together with a menu that has shipped; the test
+// beside it reads the menu's own source.
+var menuUsageStates = []string{"off", "unavailable", "paused", "waiting", "enabled", "backoff"}
+
+// menuUsageUpdating is u as panel list sends it. The dock's default_pending
+// (eligible by default, no grant yet) goes out as waiting, the nearest state
+// a menu knows, with its own text unchanged. A state that is not on the list
+// is left out rather than sent: the menu then shows no update line for that
+// account, and everything else in the reply.
+func menuUsageUpdating(u *accounts.UsageUpdating) *accounts.UsageUpdating {
+	if u == nil {
+		return nil
+	}
+	out := *u
+	if out.State == "default_pending" {
+		out.State = "waiting"
+	}
+	for _, s := range menuUsageStates {
+		if out.State == s {
+			return &out
+		}
+	}
+	return nil
+}
+
 func panelQuotaSummary(r dockReport) *panelQuotaList {
 	out := &panelQuotaList{State: "unavailable", Accounts: []panelQuotaAccount{}}
 	if r.Accounts == nil {
@@ -45,7 +73,7 @@ func panelQuotaSummary(r dockReport) *panelQuotaList {
 		if q == nil {
 			q = &accounts.QuotaView{State: "unavailable", Reason: "unsupported_provider", Freshness: "unavailable"}
 		}
-		out.Accounts = append(out.Accounts, panelQuotaAccount{UsageUpdating: c.UsageUpdating, ID: c.Handle, Label: clip(c.Label, 120), Provider: c.Provider, Summary: accounts.SummarizeQuota(*q, r.ReadAt)})
+		out.Accounts = append(out.Accounts, panelQuotaAccount{UsageUpdating: menuUsageUpdating(c.UsageUpdating), ID: c.Handle, Label: clip(c.Label, 120), Provider: c.Provider, Summary: accounts.SummarizeQuota(*q, r.ReadAt)})
 	}
 	return out
 }

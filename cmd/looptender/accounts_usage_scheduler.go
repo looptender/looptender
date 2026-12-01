@@ -152,6 +152,12 @@ func attachAccountUsageUpdating(view *accounts.View, dir string, env []string, a
 				continue
 			}
 			granted = true
+			if refresh.AccountOff(p.ID) {
+				// A grant left behind a pause (its removal has not happened
+				// yet) is never read, so the card says off, not enabled.
+				status.Text = usageDefaultIdleText[usageDefaultAccountOff]
+				break
+			}
 			byDefault := refresh.DefaultGrant(p.ID, p.Grant)
 			status.State = "paused"
 			status.Text = "Usage updates paused: selection changed; review and enable again"

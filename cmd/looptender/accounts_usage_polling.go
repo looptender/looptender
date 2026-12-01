@@ -333,8 +333,11 @@ func setAccountUsagePolling(dir, id string, enable bool, expected *accountQuotaS
 	// the entry still there skips it. Turned on, only the mark is cleared
 	// first, so that the grant about to be made is not skipped as "off"; the
 	// default note and any stop go after the grant is written, so a refused
-	// grant leaves a default grant a default one, and a default grant a
-	// worker issued in between becomes the person's own.
+	// grant leaves a default grant a default one. The grant written is always
+	// the person's own, with a token of its own even when a default grant
+	// already matched, so nothing depends on the tidying after it: if that
+	// fails the grant is still theirs, and the stale note names a token no
+	// entry has.
 	// A refused grant puts the mark back: nothing changed.
 	var err error
 	wasOff := false
@@ -346,19 +349,30 @@ func setAccountUsagePolling(dir, id string, enable bool, expected *accountQuotaS
 	if err != nil {
 		return err
 	}
-	if err := usageSettingsRetry(func() error { return setAccountUsagePollingGrant(dir, id, enable, expected, env, now) }); err != nil {
+	refresh, err := accounts.LoadUsageRefresh(dir)
+	if err == nil {
+		err = usageSettingsRetry(func() error {
+			return setAccountUsagePollingGrant(dir, id, enable, expected, env, now, refresh.DefaultGrant)
+		})
+	}
+	if err != nil {
 		if wasOff {
 			_ = setAccountUsageOff(dir, id, true)
 		}
 		return err
 	}
 	if enable {
-		return setAccountUsageOff(dir, id, false)
+		// Tidying only; the change is made and is reported as made.
+		_ = setAccountUsageOff(dir, id, false)
 	}
 	return nil
 }
 
-func setAccountUsagePollingGrant(dir, id string, enable bool, expected *accountQuotaSelection, env []string, now func() time.Time) error {
+// setAccountUsagePollingGrant writes or removes a person's grant for id. An
+// entry that already matches the selection is kept as it is, unless
+// isDefault says it is a default grant: that one is replaced, so the grant
+// is the person's by its own token.
+func setAccountUsagePollingGrant(dir, id string, enable bool, expected *accountQuotaSelection, env []string, now func() time.Time, isDefault func(id, grant string) bool) error {
 	var s accountQuotaSelection
 	var err error
 	if enable {
@@ -377,7 +391,7 @@ func setAccountUsagePollingGrant(dir, id string, enable bool, expected *accountQ
 	return accounts.UpdateUsagePolling(dir, func(f *accounts.UsagePolling) error {
 		if enable {
 			for _, p := range f.Entries {
-				if accountUsageMatches(p, s) {
+				if accountUsageMatches(p, s) && !isDefault(p.ID, p.Grant) {
 					return nil
 				}
 			}

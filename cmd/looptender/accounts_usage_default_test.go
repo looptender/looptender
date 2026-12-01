@@ -825,7 +825,7 @@ func TestUsageDefaultGrantAndOffSwitchInterleaved(t *testing.T) {
 				t.Fatal(err)
 			}
 			if c.name == "account" { // the second half of a person's pause
-				if err := setAccountUsagePollingGrant(dir, e.ID, false, nil, os.Environ(), func() time.Time { return at }); err != nil {
+				if err := setAccountUsagePollingGrant(dir, e.ID, false, nil, os.Environ(), func() time.Time { return at }, func(string, string) bool { return false }); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -975,5 +975,172 @@ func TestUsageDefaultOffSavedThoughAGrantCouldNotBeRemoved(t *testing.T) {
 	accountUsageDefaultReviewGrants(dir, os.Environ(), func() time.Time { return at })
 	if p, r := usageRecords(t, dir); len(p.Entries) != 0 || len(r.Granted) != 0 {
 		t.Fatalf("after the review: %+v %+v", p.Entries, r)
+	}
+}
+
+// The macOS menu rejects a whole panel list reply that carries a
+// usage-updating state it does not know, so panel list sends only the states
+// in the menu's own source, whatever states the dock has. An account that is
+// eligible by default with no grant yet goes out as waiting, and still
+// counts as work for the menu's worker.
+func TestPanelListSendsOnlyUsageStatesTheMenuAccepts(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "integrations", "macos", "Sources", "KeepgoingMenuCore", "Quota.swift"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	quoted := make([]string, len(menuUsageStates))
+	for i, s := range menuUsageStates {
+		quoted[i] = `"` + s + `"`
+	}
+	if want := "guard [" + strings.Join(quoted, ", ") + "].contains(u.state)"; !strings.Contains(string(src), want) {
+		t.Fatalf("the menu's accepted states are no longer %s; menuUsageStates must stay what released menus accept", want)
+	}
+	accepted := map[string]bool{}
+	for _, s := range menuUsageStates {
+		accepted[s] = true
+	}
+	// Every state the cards can carry, and one no build knows.
+	for _, state := range []string{"off", "unavailable", "paused", "waiting", "enabled", "backoff", "default_pending", "example_future_state"} {
+		view := accounts.View{State: "available", Cards: []accounts.Card{{Provider: "codex", Label: "Example", UsageUpdating: &accounts.UsageUpdating{State: state, Text: "Fixture " + state}}}}
+		raw, err := json.Marshal(panelQuotaSummary(dockReport{Accounts: &view}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			WorkerEligible bool `json:"workerEligible"`
+			Accounts       []struct {
+				UsageUpdating *struct{ State, Text string } `json:"usageUpdating"`
+			} `json:"accounts"`
+		}
+		if err := json.Unmarshal(raw, &got); err != nil || len(got.Accounts) != 1 {
+			t.Fatalf("%s: %v %s", state, err, raw)
+		}
+		u := got.Accounts[0].UsageUpdating
+		switch {
+		case u != nil && !accepted[u.State]:
+			t.Fatalf("%s sent to the menu as %q: %s", state, u.State, raw)
+		case state == "default_pending" && (u == nil || u.State != "waiting" || u.Text != "Fixture default_pending" || !got.WorkerEligible):
+			t.Fatalf("default_pending: %s", raw)
+		case state == "example_future_state" && u != nil:
+			t.Fatalf("an unknown state was sent: %s", raw)
+		case accepted[state] && (u == nil || u.State != state):
+			t.Fatalf("%s changed on the way: %s", state, raw)
+		}
+		if view.Cards[0].UsageUpdating.State != state {
+			t.Fatalf("the dock's own card was changed to %q", view.Cards[0].UsageUpdating.State)
+		}
+	}
+	// End to end: a signed-in account with nothing granted is default_pending
+	// on the dock's card and waiting in what panel list sends.
+	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
+	dir, _ := signedInFixture(t, "codex")
+	f, err := accounts.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := accounts.Project(f, at)
+	attachAccountUsageUpdating(&view, dir, os.Environ(), at)
+	summary := panelQuotaSummary(dockReport{Accounts: &view, ReadAt: at})
+	if card, sent := view.Cards[0].UsageUpdating, summary.Accounts[0].UsageUpdating; card.State != "default_pending" || sent.State != "waiting" || sent.Text != card.Text || !summary.WorkerEligible {
+		t.Fatalf("card %+v, sent %+v", card, sent)
+	}
+}
+
+// A pause records "off" before it removes the grant. With the removal
+// impossible (the polling settings are held throughout), the pause fails,
+// but the account is already marked off: its grant is not read, its card
+// says off and not enabled, and it keeps no worker running.
+func TestUsagePauseRecordsOffBeforeRemovingTheGrant(t *testing.T) {
+	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
+	dir, e := signedInFixture(t, "codex")
+	enableUsageFixture(t, dir, e, at.Add(-time.Hour))
+	if err := accounts.UpdateUsagePolling(dir, func(p *accounts.UsagePolling) error { p.SchedulerAt = &at; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	held, err := lock.AcquireNamed(dir, "usage-polling")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = setAccountUsagePolling(dir, e.ID, false, nil, os.Environ(), func() time.Time { return at })
+	held.Release()
+	if err == nil {
+		t.Fatal("the grant was removed under a held lock")
+	}
+	p, r := usageRecords(t, dir)
+	if len(p.Entries) != 1 || !r.AccountOff(e.ID) {
+		t.Fatalf("off was not recorded before the removal was tried: %+v %+v", p.Entries, r)
+	}
+	calls := 0
+	accountUsagePollDue(context.Background(), dir, os.Environ(), func() time.Time { return at },
+		func(context.Context, string, string, []string, string) ([]byte, error) {
+			calls++
+			return []byte(quotaResponse), nil
+		})
+	f, err := accounts.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := accounts.Project(f, at)
+	attachAccountUsageUpdating(&view, dir, os.Environ(), at)
+	u := view.Cards[0].UsageUpdating
+	if calls != 0 || u.State != "off" || u.Text != "Keep usage updated: off for this account" || panelQuotaSummary(dockReport{Accounts: &view, ReadAt: at}).WorkerEligible {
+		t.Fatalf("calls %d, card %+v", calls, u)
+	}
+}
+
+// Turning updates on makes the grant the person's own by its token, so the
+// change is real, and reported as made, even if the tidying of the default
+// note after it never happens: a default grant that had stopped is replaced,
+// is no longer a default one, and is read.
+func TestUsageEnableOverADefaultGrantIsThePersonsWithoutTheTidying(t *testing.T) {
+	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
+	dir, e := signedInFixture(t, "codex")
+	s, err := accountQuotaCapture(dir, e.ID, os.Environ())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := grantAccountUsageDefault(dir, s, at.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := usageRecords(t, dir)
+	old := before.Entries[0].Grant
+	if err := accounts.UpdateUsageRefresh(dir, func(f *accounts.UsageRefresh) error {
+		f.Stopped = append(f.Stopped, accounts.UsageStopped{ID: e.ID, Grant: old, Reason: "schema_unavailable", At: at.Add(-time.Minute)})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// The grant step alone, as if the tidying after it failed.
+	refresh, err := accounts.LoadUsageRefresh(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := setAccountUsagePollingGrant(dir, e.ID, true, nil, os.Environ(), func() time.Time { return at }, refresh.DefaultGrant); err != nil {
+		t.Fatal(err)
+	}
+	p, r := usageRecords(t, dir)
+	if len(p.Entries) != 1 || p.Entries[0].Grant == old || r.DefaultGrant(e.ID, p.Entries[0].Grant) {
+		t.Fatalf("the grant is not the person's own: %+v %+v", p.Entries, r)
+	}
+	if _, stopped := r.StoppedFor(e.ID, p.Entries[0].Grant); stopped {
+		t.Fatal("the person's grant inherited the stop")
+	}
+	calls := 0
+	accountUsageDefaultReviewGrants(dir, os.Environ(), func() time.Time { return at })
+	accountUsagePollDue(context.Background(), dir, os.Environ(), func() time.Time { return at },
+		func(context.Context, string, string, []string, string) ([]byte, error) {
+			calls++
+			return []byte(quotaResponse), nil
+		})
+	p, r = usageRecords(t, dir)
+	if calls != 1 || len(p.Entries) != 1 || p.Entries[0].Grant == old || len(r.Reads) != 1 || r.Reads[0].Default {
+		t.Fatalf("calls %d, %+v %+v", calls, p.Entries, r)
+	}
+	// The whole switch, tidying included, leaves no default note or stop.
+	if err := setAccountUsagePolling(dir, e.ID, true, nil, os.Environ(), func() time.Time { return at }); err != nil {
+		t.Fatal(err)
+	}
+	if _, r := usageRecords(t, dir); len(r.Granted) != 0 || len(r.Stopped) != 0 {
+		t.Fatalf("%+v", r)
 	}
 }

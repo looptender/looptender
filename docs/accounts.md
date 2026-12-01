@@ -1310,7 +1310,10 @@ read automatically, for any account, and `--default on` and the per-account swit
 refuse. `--default off` still works: it replaces the file with a new one that says off
 for the device. Which grants were default ones is then unknown, so every automatic grant
 is removed with it, including any you made yourself; turn those on again with
-`--id ACCOUNT_ID --enable`, and `--default on` when you want the default back.
+`--id ACCOUNT_ID --enable`, and `--default on` when you want the default back. The new
+file also no longer knows which accounts you had paused: after `--default on` an
+eligible account you paused before is read again, so pause it again first
+(`--id ACCOUNT_ID --disable` works while the device setting is off).
 
 **Upgrading, updating and downgrading.**
 
