@@ -79,7 +79,7 @@ printf '%s\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":100}}}}'
 		t.Fatalf("text exit %d: %s", code, stderr.String())
 	}
 	text := out.String()
-	if !strings.Contains(text, "Last successful fetch ") || !strings.Contains(text, "(local retrieval time); provider observation time and freshness unknown") || strings.Contains(text, "(fresh)") || !strings.Contains(text, "100% used") {
+	if !strings.Contains(text, "Last successful fetch ") || !strings.Contains(text, "(local retrieval time); provider observation time and freshness unknown") || strings.Contains(text, "(fresh)") || !strings.Contains(text, "100% used") || !strings.Contains(text, "; reset not reported") {
 		t.Fatal(text)
 	}
 	out.Reset()

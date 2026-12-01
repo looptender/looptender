@@ -314,6 +314,8 @@ func accountsUsage(e env, dir, id string, asJSON bool) int {
 			fmt.Fprintf(e.stdout, "%s: %s", row.Name, row.Text)
 			if row.ResetsAt != nil {
 				fmt.Fprintf(e.stdout, "; reset %s", row.ResetsAt.Format(time.RFC3339))
+			} else if row.UsedPercent != nil {
+				fmt.Fprint(e.stdout, "; reset not reported")
 			}
 			fmt.Fprintln(e.stdout)
 		}
