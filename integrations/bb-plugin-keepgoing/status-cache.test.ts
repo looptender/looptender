@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createStatusCache, statusAge, watchStatusReturn } from "./status-cache.ts";
+import { createStatusCache, statusAge, compactStatusFreshness, watchStatusReturn } from "./status-cache.ts";
 import { JSDOM } from "jsdom";
 const flush = async () => { for (let i=0;i<12;i++) await Promise.resolve(); };
 function deferred<T>() { let resolve!: (v:T)=>void, reject!: (e:Error)=>void; const promise = new Promise<T>((r,j)=>{resolve=r;reject=j;});return {promise,resolve,reject}; }
@@ -48,4 +48,18 @@ test('last unmount before queued microtask skips orphan loader and settles clean
  const off4=c.attach('t',async()=>{remountCalls++;return result('active');});
  c.refresh('t');await flush();
  assert.equal(calls,0);assert.equal(remountCalls,1);assert.deepEqual(c.snapshot('t')!.loops,result('active').loops);off4();
+});
+
+test('compactStatusFreshness omits inline text when fresh and surfaces concise status when stale, refreshing, unread or failed', () => {
+ const at = 1_000_000;
+ assert.equal(compactStatusFreshness(at, false, false, at + 4_000), "");
+ assert.equal(compactStatusFreshness(at, false, false, at + 25_000), "");
+ assert.equal(compactStatusFreshness(at, false, true, at + 4_000), "Refreshing");
+ assert.equal(compactStatusFreshness(at, false, false, at + 30_000), "Stale (30s)");
+ assert.equal(compactStatusFreshness(at, false, true, at + 30_000), "Stale (30s) · refreshing");
+ assert.equal(compactStatusFreshness(0, false, false, at), "Not yet read");
+ assert.equal(compactStatusFreshness(0, false, true, at), "Refreshing");
+ assert.equal(compactStatusFreshness(at, true, false, at + 40_000), "Refresh failed (40s old)");
+ assert.equal(compactStatusFreshness(at, true, true, at + 40_000), "Refresh failed (40s old) · refreshing");
+ assert.equal(compactStatusFreshness(0, true, false, at), "Refresh failed");
 });

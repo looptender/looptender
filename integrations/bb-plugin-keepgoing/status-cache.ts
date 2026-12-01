@@ -92,3 +92,14 @@ export function statusAge(at: number, failed: boolean, inflight: boolean, now = 
   const age = at > 0 && now >= at ? `${Math.floor((now - at) / 1000)}s ago` : "unavailable";
   return `Status: ${failed ? "refresh failed or incomplete" : at && now - at > 25_000 ? "stale snapshot" : at ? "cached snapshot" : "not yet read"}${inflight ? "; refreshing" : ""} · last complete read ${age}`;
 }
+
+/** Concise inline freshness label for the composer bar; empty when the snapshot is fresh (<=25s) and settled. */
+export function compactStatusFreshness(at: number, failed: boolean, inflight: boolean, now = Date.now()): string {
+  const age = at > 0 && now >= at ? `${Math.floor((now - at) / 1000)}s` : "";
+  if (failed) {
+    return [age ? `Refresh failed (${age} old)` : "Refresh failed", inflight ? "refreshing" : ""].filter(Boolean).join(" · ");
+  }
+  if (!at) return inflight ? "Refreshing" : "Not yet read";
+  if (now - at > 25_000) return inflight ? `Stale (${age}) · refreshing` : `Stale (${age})`;
+  return inflight ? "Refreshing" : "";
+}

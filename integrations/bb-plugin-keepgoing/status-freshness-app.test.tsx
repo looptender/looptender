@@ -1,4 +1,4 @@
-import {test} from 'node:test';
+import {test, mock} from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 const dom=new JSDOM('<html><body></body></html>',{url:'https://example.com',pretendToBeVisual:true});
@@ -33,4 +33,36 @@ test('actual focus return requests status again without waiting for polling',asy
 test('actual card unmount before queued read cannot begin RPC',async()=>{
  let calls=0;const ui=renderSlot(app.threadContextCardRows[0]!,{threadId:'thr_unmount_before_read',projectId:'proj_example',environment:null},{rpc:{forThread:()=>{calls++;return {loops:[],errors:[]};}}});
  ui.lifecycle.unmount();cleanup();await act(async()=>{for(let n=0;n<40;n++)await Promise.resolve();});assert.equal(calls,0);
+});
+
+test('composer bar hides inline freshness when fresh, separates disk chip cleanly, and preserves full tooltips and stale/failed indicators', async () => {
+ let now = Date.parse('2026-01-02T00:00:00Z');
+ const clock = mock.method(Date, 'now', () => now);
+ let fail = false;
+ const measured = { ...row(), details: { ...row().details, disk: { level: 'low', message: 'Volume filling', source: 'filesystem', measuredAt: '2026-01-01T23:59:55Z' } } };
+ const props = { threadId: 'thr_composer_streamline', projectId: 'proj_example', environment: null, segments: [], isExpanded: false, onToggle() {} };
+ const rpc = { forThread: () => { if (fail) throw new Error('offline'); return { loops: [measured], errors: [] }; } };
+ const summary = renderSlot({ component: app.threadContextSegments[0]!.summary }, props, { rpc });
+ const details = renderSlot({ component: app.threadContextSegments[0]!.details! }, { ...props, isExpanded: true }, { rpc });
+ try {
+  const chip = await summary.findByRole('button', { name: 'looptender: enabled' });
+  const disk = summary.getByRole('status', { name: 'State-volume disk: low (recent)' });
+  assert.equal(disk.textContent, 'Disk low');
+  assert.equal((disk as HTMLElement).style.marginLeft, '8px');
+  assert.equal(summary.container.textContent?.includes('Status: cached snapshot'), false, 'fresh snapshot hides inline freshness text');
+  assert.match(chip.getAttribute('title') ?? '', /Status: cached snapshot · last complete read/);
+  assert.match(disk.getAttribute('title') ?? '', /Volume filling/);
+  assert.match(details.getByRole('status', { name: 'Status freshness' }).textContent ?? '', /Status: cached snapshot · last complete read/);
+
+  now += 30_000;
+  await act(async () => { await new Promise(r => setTimeout(r, 1_100)); });
+  const staleFreshness = summary.getByRole('status', { name: /^Status freshness: Status: stale snapshot/ });
+  assert.match(staleFreshness.textContent ?? '', /^Stale \(\d+s\)$/);
+
+  fail = true;
+  await summary.behavior.emitRealtime('changed', {});
+  await summary.findByRole('button', { name: 'looptender: status unavailable' });
+  const failedFreshness = summary.getByRole('status', { name: /^Status freshness: Status: refresh failed or incomplete/ });
+  assert.match(failedFreshness.textContent ?? '', /^Refresh failed/);
+ } finally { summary.lifecycle.unmount(); details.lifecycle.unmount(); cleanup(); clock.mock.restore(); }
 });
