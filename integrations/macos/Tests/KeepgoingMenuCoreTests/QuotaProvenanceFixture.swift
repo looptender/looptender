@@ -138,8 +138,8 @@ enum QuotaProvenanceFixture {
         let account = try Contract.panelList(exhausted, exit: 0).accountQuotas!.accounts[0]
         let before = MenuBuilder.quotaAccountRow(account, now: now)
         let after = MenuBuilder.quotaAccountRow(account, now: now.addingTimeInterval(3600))
-        try require(before.detail.contains("0.0% left"), "Exhaustion lost")
-        try require(after.detail == "Reading out of date" && !after.detail.contains("100.0% left"), "Reset restored capacity")
+        try require(before.detail.contains("0% left"), "Exhaustion lost")
+        try require(after.detail == "Reading out of date" && !after.detail.contains("100% left"), "Reset restored capacity")
         try require(after.submenu.contains { $0.accessibilityLabel.contains("Refresh failed 2030-03-04T12:05:00Z") }, "Failed attempt lost")
         try require(account.summary.localRetrievedAt == "2030-03-04T12:00:00Z", "Failure rewrote success")
         try require(before.submenu.compactMap(\.command) == after.submenu.compactMap(\.command), "Reset changed targets")

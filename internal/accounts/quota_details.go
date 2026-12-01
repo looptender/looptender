@@ -7,6 +7,7 @@ import (
 	"math"
 	"reflect"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -216,8 +217,8 @@ func SummarizeQuota(v QuotaView, now time.Time) QuotaSummary {
 					name = fmt.Sprintf("%d-minute", *w.DurationMinutes)
 				}
 			}
-			used, remaining := w.UsedPercent, 100-w.UsedPercent
-			row := QuotaSummaryRow{Name: label + " · " + name, Text: fmt.Sprintf("%g%% used · %g%% remaining", used, remaining), UsedPercent: &used, RemainingPercent: &remaining, ResetsAt: w.ResetsAt}
+			used, remaining := w.UsedPercent, QuotaRemaining(w.UsedPercent)
+			row := QuotaSummaryRow{Name: label + " · " + name, Text: QuotaPercentText(used) + " used · " + QuotaPercentText(remaining) + " remaining", UsedPercent: &used, RemainingPercent: &remaining, ResetsAt: w.ResetsAt}
 			if claude {
 				row.Name = map[string]string{"five_hour": "5-hour", "seven_day": "7-day", "seven_day_oauth_apps": "7-day OAuth apps", "seven_day_opus": "7-day Opus", "seven_day_sonnet": "7-day Sonnet"}[b.Key]
 				if row.Name == "" {
@@ -245,7 +246,7 @@ func SummarizeQuota(v QuotaView, now time.Time) QuotaSummary {
 		}
 		if i := b.Individual; i != nil {
 			remaining := i.RemainingPercent
-			s.Rows = append(s.Rows, QuotaSummaryRow{Name: label + " · Individual limit", Text: fmt.Sprintf("%s used of %s · %g%% remaining · provider units", i.Used, i.Limit, remaining), RemainingPercent: &remaining, ResetsAt: &i.ResetsAt, Ended: !i.ResetsAt.After(now)})
+			s.Rows = append(s.Rows, QuotaSummaryRow{Name: label + " · Individual limit", Text: fmt.Sprintf("%s used of %s · %s remaining · provider units", i.Used, i.Limit, QuotaPercentText(remaining)), RemainingPercent: &remaining, ResetsAt: &i.ResetsAt, Ended: !i.ResetsAt.After(now)})
 		}
 		if c := b.Credits; c != nil {
 			text := "Credit availability: not available"
@@ -363,4 +364,29 @@ func quotaCanonicalFields(raw []byte, typ reflect.Type) bool {
 		}
 	}
 	return true
+}
+
+// QuotaRemaining is 100 minus used, without the binary floating-point error
+// the subtraction leaves (100 - 95.4 is 4.599999999999994): rounded at the
+// ninth decimal, which keeps every digit a provider reports.
+func QuotaRemaining(used float64) float64 {
+	return math.Round((100-used)*1e9) / 1e9
+}
+
+// QuotaPercentText is a saved percentage for display: at most one decimal,
+// none when it is whole ("90%", "4.6%"). Rounding never reaches an end the
+// reading is not at: a non-zero amount under 0.05 is "<0.1%" and anything
+// short of 100 is at most "99.9%". The same rule as the menu's.
+func QuotaPercentText(v float64) string {
+	switch {
+	case v > 0 && v < 0.05:
+		return "<0.1%"
+	case v < 100 && v >= 99.95:
+		return "99.9%"
+	}
+	tenths := math.Round(v*10) / 10
+	if tenths == math.Trunc(tenths) {
+		return strconv.FormatFloat(tenths, 'f', 0, 64) + "%"
+	}
+	return strconv.FormatFloat(tenths, 'f', 1, 64) + "%"
 }
