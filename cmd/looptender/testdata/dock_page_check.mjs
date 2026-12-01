@@ -698,6 +698,7 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   let cardsNow = [mk("b0000000000000000000000000000001", "Fictional First"), mk("b0000000000000000000000000000002", "Fictional Second"), mk("b0000000000000000000000000000003", "Fictional Third"), mk("b0000000000000000000000000000004", "Fictional Fourth", "claude-code")];
   let ref = 1;
   const srvCfg = { ...clone(fixture.server), servedBy: "panel", changes: "on", form: "a".repeat(64), accountOrder: true };
+  let holdOrder = null;
   const reply = (body) => ({ ok: true, status: 200, json: async () => clone(body), text: async () => JSON.stringify(body) });
   w.fetch = async (url, opts) => {
     const path = String(url).split("?")[0].replace(/^.*\/s\/[^/]+\//, "");
@@ -706,6 +707,7 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
       posts.push([path, body]);
       const byId = Object.fromEntries(cardsNow.map((c) => [c.id, c]));
       cardsNow = body.ids.map((id) => byId[id]); ref++;
+      if (holdOrder) return new Promise((resolve) => { holdOrder.release = () => resolve(reply({ schemaVersion: 1, result: { outcome: "done", text: "Order saved." } })); });
       return reply({ schemaVersion: 1, result: { outcome: "done", text: "Order saved." } });
     }
     const r = "e" + String(ref).padStart(31, "0");
@@ -739,6 +741,17 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   // Up to the first place disables that button: focus moves to the card's Move down.
   await press("acct-move-up-b0000000000000000000000000000003");
   if (labels()[0] !== "Fictional Third" || focused() !== "acct-move-down-b0000000000000000000000000000003") errs.push("moving to the first place lost keyboard focus: " + focused());
+  // While a save is out the pressed button keeps focus, says it is
+  // unavailable, and a second press posts nothing.
+  holdOrder = {};
+  const before = posts.length;
+  await press("acct-move-down-b0000000000000000000000000000003");
+  const busyBtn = w.document.querySelector('[data-focus="acct-move-down-b0000000000000000000000000000003"]');
+  if (focused() !== "acct-move-down-b0000000000000000000000000000003" || busyBtn?.disabled || busyBtn?.getAttribute("aria-disabled") !== "true") errs.push("during a save the move button lost focus or was not marked unavailable: " + focused());
+  busyBtn?.click(); await settle();
+  if (posts.length !== before + 1) errs.push("a press during a save posted again: " + (posts.length - before));
+  holdOrder.release(); holdOrder = null; await settle();
+  if (w.document.querySelector('[data-focus="acct-move-down-b0000000000000000000000000000003"]')?.getAttribute("aria-disabled")) errs.push("move button stayed unavailable after the save");
   // A provider filter shows a non-empty part of the list: no moves.
   w.document.querySelector('[data-focus="acct-filter-prov:codex"]')?.click(); await settle();
   const shown = w.document.querySelectorAll("#pane .account-card").length;
