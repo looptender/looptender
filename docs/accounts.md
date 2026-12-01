@@ -890,7 +890,12 @@ is rejected because no separate-account directory variable has been verified for
 `command.name: "usage"`, explicit `remaining_fraction` values in `[0, 1]` and
 RFC3339 reset timestamps. Recognized buckets (`gemini-weekly`, `gemini-5h`,
 `3p-weekly`, `3p-5h`) keep their own percentages and reset times; unknown extra
-buckets mark the reading partial with an omitted count. Because the reply may be
+buckets mark the reading partial with an omitted count. A bucket that was never
+used (`remaining_fraction: 1`) may carry the reset time `1970-01-01T00:00:00Z`
+(seen with `agy 1.5.20`): no window has started, so it is kept with no reset
+time, shown as not reported, never as a date in 1970. Any other reset before
+2000, or that epoch on a bucket with use, refuses the reading as
+`schema_unavailable`. Because the reply may be
 cached and carries no provider observation timestamp, successful output has
 source `agy:/usage`, `retrievedAt` and freshness `provider_unknown`, **never
 `observedAt` or fresh**. Antigravity evidence is stored separately in private

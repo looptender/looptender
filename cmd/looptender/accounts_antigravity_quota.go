@@ -125,13 +125,22 @@ func accountAntigravityQuotaParse(raw []byte, err error) (*accounts.QuotaDetails
 			if math.IsNaN(frac) || math.IsInf(frac, 0) || frac < 0 || frac > 1 {
 				return nil, "schema_unavailable"
 			}
-			reset, err := time.Parse(time.RFC3339, b.ResetTime)
+			t, err := time.Parse(time.RFC3339, b.ResetTime)
 			if err != nil {
 				return nil, "schema_unavailable"
 			}
-			reset = reset.UTC()
-			if reset.Year() < 2000 || reset.Year() > 9999 {
-				return nil, "schema_unavailable"
+			// agy reports a bucket that was never used, so has no window
+			// running, with the Unix epoch as its reset time. That means no
+			// reset time, not a reset in 1970. Only an untouched bucket
+			// (remaining exactly 1) may carry it; any other time before 2000,
+			// or the epoch on a bucket with use, is still refused.
+			var reset *time.Time
+			if !(t.Equal(time.Unix(0, 0)) && frac == 1) {
+				u := t.UTC()
+				if u.Year() < 2000 || u.Year() > 9999 {
+					return nil, "schema_unavailable"
+				}
+				reset = &u
 			}
 			used := math.Round((1-frac)*1000) / 10 // one decimal; clamp below
 			if used < 0 {
@@ -147,7 +156,7 @@ func accountAntigravityQuotaParse(raw []byte, err error) (*accounts.QuotaDetails
 					Name:            "primary",
 					UsedPercent:     used,
 					DurationMinutes: &minutes,
-					ResetsAt:        &reset,
+					ResetsAt:        reset,
 				}},
 			})
 		}
