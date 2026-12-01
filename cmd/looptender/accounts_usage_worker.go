@@ -44,7 +44,7 @@ func accountUsageHasGrant(dir string, env []string) bool {
 }
 func runAccountUsageOwnedWorker(ctx context.Context, dir string, env []string, input io.ReadCloser, now func() time.Time, run accountQuotaRun, ticks <-chan time.Time) int {
 	defer input.Close()
-	if !accountUsageHasGrant(dir, env) {
+	if !accountUsageHasGrant(dir, env) && !accountUsageDefaultWork(dir, env, now()) {
 		return exitOK
 	}
 	owned, cancel := context.WithTimeout(ctx, 24*time.Hour)

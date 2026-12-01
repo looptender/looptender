@@ -55,6 +55,7 @@ func accountsCommand(e env, args []string, run accountRun) int {
 	asJSON := fs.Bool("json", false, "print minimized structured result")
 	enablePolling := fs.Bool("enable", false, "usage-polling: authorize bounded automatic model-free usage reads")
 	disablePolling := fs.Bool("disable", false, "usage-polling: revoke automatic usage reads")
+	defaultPolling := fs.String("default", "", "usage-polling: on or off, usage updates by default for this device's connected accounts")
 	like := fs.String("like", "", "connect: take the executable and working directory from this entry")
 	force := fs.Bool("force", false, "disconnect: even when a loop names the account")
 	orderSet := fs.String("set", "", "order: catalog IDs or handles, comma-separated, in the order to show them")
@@ -72,7 +73,7 @@ func accountsCommand(e env, args []string, run accountRun) int {
 		allowed := k == "directory" || k == "json" || ((op == "check" || op == "update" || op == "usage" || op == "usage-polling" || op == "remove") && k == "id") ||
 			((op == "add" || op == "update") && (k == "label" || k == "provider" || k == "selection" || k == "cli" || k == "account-dir" || k == "workdir" || (op == "update" && k == "expect"))) ||
 			(op == "remove" && k == "revision") ||
-			(op == "usage-polling" && (k == "enable" || k == "disable")) ||
+			(op == "usage-polling" && (k == "enable" || k == "disable" || k == "default")) ||
 			(op == "connect" && (k == "label" || k == "provider" || k == "cli" || k == "workdir" || k == "like")) ||
 			(op == "disconnect" && (k == "label" || k == "id" || k == "force")) ||
 			(op == "order" && (k == "id" || k == "set" || k == "move" || k == "reset"))
@@ -93,6 +94,13 @@ func accountsCommand(e env, args []string, run accountRun) int {
 		return accountsOrder(e, path, *orderSet, *id, *orderMove, *orderReset, *asJSON)
 	}
 	if op == "usage-polling" {
+		if *id == "" {
+			return accountUsageDeviceCommand(e, path, *defaultPolling, *enablePolling || *disablePolling, *asJSON)
+		}
+		if *defaultPolling != "" {
+			e.errf("accounts usage-polling: --default is the device's setting and takes no --id")
+			return exitUsage
+		}
 		return accountUsagePollingCommand(e, path, *id, *enablePolling, *disablePolling, *asJSON)
 	}
 	if op == "usage" {

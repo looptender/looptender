@@ -860,4 +860,4 @@ Every selected event makes one POST without redirects. Attempted failures and ac
 token metadata collection. Default: false. Requires the matching BB plugin's
 `usage-events` bridge; an older/missing plugin records unavailable, with no log
 fallback. See [scope, limits and freshness](design/usage-measurement.md#automatic-collection-unreleased-opt-in).
-It does not change routes, models, controls, Accounts polling or subscription quota.
+It does not change routes, models, controls, Accounts polling or subscription quota. Saved account quota has its own, separate default after v0.4.0 ([usage kept current by default](accounts.md#usage-kept-current-by-default-unreleased)); it is a device setting, not a key of this file.
