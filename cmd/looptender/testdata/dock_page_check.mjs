@@ -1208,7 +1208,7 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   // "No saved account" with the command when none does.
   makeDenseGraph(1, 3);
   currentDock.loops[0].chain.entries[0].catalogAccount = { assigned: "none", context: "c0" };
-  currentDock.loops[0].chain.entries[0].observedAccount = { state: "directory_of", provider: "codex", card: sharedCardId, label: "Fixture", text: "running on the directory of Fixture \u00B7 login last checked 2030-01-01" };
+  currentDock.loops[0].chain.entries[0].observedAccount = { state: "directory_of", provider: "codex", card: sharedCardId, label: "Fixture", text: "running on the directory of Fixture \u00B7 login last checked 2030-01-01", seen: "seen 3 h ago, in the environment a supervisor was started with" };
   currentDock.loops[0].chain.entries[1].catalogAccount = { assigned: "none", context: "c1" };
   currentDock.loops[0].chain.entries[1].observedAccount = { state: "no_entry", provider: "codex", text: "running on a directory no saved account names.", command: "looptender accounts add --label NAME" };
   currentDock.loops[0].chain.entries[2].catalogAccount = { assigned: "none", context: "c2" };
@@ -1220,7 +1220,7 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   if (!obsCard(2).includes("Unassigned")) errs.push("a route with no observation lost Unassigned: " + obsCard(2));
   if (!w.document.querySelector('[data-focus="map-acct-acct:unbound"]')) errs.push("the unbound node is gone though two routes have no saved account");
   w.document.querySelector('[data-focus="map-route-rdense0"]')?.click(); await settle();
-  if (!w.document.body.textContent.includes("Observed: running on the directory of Fixture")) errs.push("the observation's words are not shown for the selected route");
+  if (!w.document.body.textContent.includes("Observed: running on the directory of Fixture \u00B7 login last checked 2030-01-01 (seen 3 h ago, in the environment a supervisor was started with)")) errs.push("the observation's words and age are not shown for the selected route");
   // Back to the shared account, which the checks below expect to be selected.
   w.document.querySelector(`[data-focus="map-acct-acct:${sharedCardId}"]`)?.click(); await settle();
 

@@ -30,9 +30,8 @@ const observedMaxAge = 24 * time.Hour
 
 // States of an observed account.
 const (
-	observedDirectoryOf = "directory_of"    // one catalog entry names the observed directory
-	observedInherited   = "inherited_login" // the provider's default login, and one entry is saved for it
-	observedNoEntry     = "no_entry"        // observed, and no catalog entry names it
+	observedDirectoryOf = "directory_of" // one catalog entry names the observed directory
+	observedNoEntry     = "no_entry"     // observed, and no catalog entry names it
 	observedUnknown     = "unknown"
 )
 
@@ -50,7 +49,11 @@ type observedAccount struct {
 	Handle string `json:"handle,omitempty"`
 	Label  string `json:"label,omitempty"`
 	// Text is the whole sentence. Command, for no_entry, adds an entry.
+	// Seen says how old the observation is and where it is from: "seen 3 h
+	// ago, in the environment a supervisor was started with". Every surface
+	// that shows Text shows Seen with it.
 	Text    string `json:"text"`
+	Seen    string `json:"seen,omitempty"`
 	Command string `json:"command,omitempty"`
 	// ObservedAt and Source are the observation's; LoginCheckedAt is when
 	// the entry's login was last checked, absent when it never was.
@@ -61,24 +64,29 @@ type observedAccount struct {
 
 // known says the observation names a saved account's directory or login.
 func (o *observedAccount) known() bool {
-	return o != nil && (o.State == observedDirectoryOf || o.State == observedInherited)
+	return o != nil && o.State == observedDirectoryOf
 }
 
 var observedUnknownText = map[string]string{
-	"not_observed":        "unknown: nothing has been observed yet. A supervisor started from a BB thread records it at its next check; `looptender route-account note -c CONFIG`, run in a BB thread, records it now.",
-	"stale":               "unknown: the last observation is more than a day old, and BB may have been given another directory since.",
+	"not_observed":        "unknown: nothing has been observed. `looptender route-account note -c CONFIG`, run in a BB Claude thread, records what that thread runs with now.",
+	"stale":               "unknown: the last observation is more than a day old, and BB may have been given another directory since. `looptender route-account note -c CONFIG`, run in a BB Claude thread, records it again.",
 	"record_unreadable":   "unknown: the saved observation could not be read.",
 	"catalog_unavailable": "unknown: the accounts catalog could not be read.",
 	"ambiguous":           "unknown: more than one saved account names what was observed.",
 }
 
 var observedSourceText = map[string]string{
-	state.RouteAccountFromSupervisor: "the environment of a supervisor started from a BB thread",
-	state.RouteAccountFromThread:     "a command run in a BB thread",
-	state.RouteAccountFromPlugin:     "the BB plugin",
+	state.RouteAccountFromSupervisor: "in the environment a supervisor was started with",
+	state.RouteAccountFromThread:     "in a BB thread's turn",
 }
 
-var observedVariable = map[string]string{"claude-code": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
+// observedVariable is the directory variable of each provider whose BB
+// threads can be observed, and observedMarker the variable that provider's
+// own sessions carry. Only Claude Code is here: its marker was verified on a
+// BB thread. Codex is left out until its marker is, so a Codex route is not
+// observed at all, and nothing is inferred for it from a Claude thread.
+var observedVariable = map[string]string{"claude-code": "CLAUDE_CONFIG_DIR"}
+var observedMarker = map[string]string{"claude-code": "CLAUDECODE"}
 
 // observedProvider says whether an agent is a BB route of a provider whose
 // account directory can be observed.
@@ -104,6 +112,7 @@ func observeRouteAccount(provider string, rec *state.RouteAccount, recErr error,
 	}
 	at := obs.ObservedAt
 	out.ObservedAt, out.Source = &at, obs.Source
+	out.Seen = "seen " + dockAgo(now, at) + ", " + observedSourceText[obs.Source]
 	if now.Sub(at) > observedMaxAge || at.Sub(now) > time.Minute {
 		return unknown("stale")
 	}
@@ -115,18 +124,13 @@ func observeRouteAccount(provider string, rec *state.RouteAccount, recErr error,
 		if e.Provider != provider || e.Mode != obs.Selection {
 			continue
 		}
-		if obs.Selection == "inherited" || (e.Directory != "" && state.RouteDirectoryDigest(rec.Key, provider, e.Directory) == obs.DirectoryDigest) {
+		if e.Directory != "" && state.RouteDirectoryDigest(rec.Key, provider, e.Directory) == obs.DirectoryDigest {
 			found = append(found, e)
 		}
 	}
 	switch {
 	case len(found) > 1:
 		return unknown("ambiguous")
-	case len(found) == 0 && obs.Selection == "inherited":
-		out.State = observedNoEntry
-		out.Text = "running on the " + provider + " default login, which no saved account names."
-		out.Command = "looptender accounts add --label NAME --provider " + provider + " --selection inherited"
-		return out
 	case len(found) == 0:
 		out.State = observedNoEntry
 		out.Text = "running on a directory no saved account names."
@@ -151,10 +155,6 @@ func observeRouteAccount(provider string, rec *state.RouteAccount, recErr error,
 	}
 	out.State = observedDirectoryOf
 	out.Text = "running on the directory of " + out.Label + " · " + checked
-	if obs.Selection == "inherited" {
-		out.State = observedInherited
-		out.Text = "running on the " + provider + " default login, saved as " + out.Label + " · " + checked
-	}
 	return out
 }
 
@@ -197,14 +197,18 @@ func printRouteAccount(w io.Writer, o *observedAccount, now time.Time) {
 		return
 	}
 	fmt.Fprintf(w, "account (BB's %s threads): %s", observedProviderName(o.Provider), o.Text)
-	if o.ObservedAt != nil && o.State != observedUnknown {
-		fmt.Fprintf(w, " (observed %s, from %s)", dockAgo(now, *o.ObservedAt), observedSourceText[o.Source])
+	if o.Seen != "" && o.State != observedUnknown {
+		fmt.Fprintf(w, " (%s)", o.Seen)
 	}
 	fmt.Fprintln(w)
 	if o.Command != "" {
 		fmt.Fprintf(w, "  to save it as an account, in a BB thread: %s\n", o.Command)
 	}
 }
+
+// observedLineLabel is how much of a label the menu's line keeps, so that
+// the whole line fits the 180 characters the menu shows.
+const observedLineLabel = 16
 
 // observedLimitReason is the menu's line for a loop waiting on a usage
 // limit whose account directory was observed: which saved account's
@@ -223,11 +227,13 @@ func observedLimitReason(o *observedAccount, u *usageLimitStatus, cards []accoun
 	if u.ResetPassed {
 		when = "its reset has passed"
 	}
-	on := "the directory of " + o.Label
-	if o.State == observedInherited {
-		on = "the default login, saved as " + o.Label
+	// Labels are cut short here: the menu cuts the row at 180 characters,
+	// and the other account's quota is the half a person acts on.
+	text := "BB's " + observedProviderName(o.Provider) + " threads were on the directory of " + clip(o.Label, observedLineLabel)
+	if o.ObservedAt != nil {
+		text += " " + dockAgo(now, *o.ObservedAt)
 	}
-	text := "BB's " + observedProviderName(o.Provider) + " threads are on " + on + " (" + limit + ", " + when + ")"
+	text += " (" + clip(limit, 26) + ", " + when + ")"
 	type other struct {
 		label string
 		left  float64
@@ -250,36 +256,33 @@ func observedLimitReason(o *observedAccount, u *usageLimitStatus, cards []accoun
 			}
 		}
 		if s.State == "reported" && have && at != nil {
-			others = append(others, other{clip(c.Label, 120), left, *at})
+			others = append(others, other{clip(c.Label, observedLineLabel), left, *at})
 		}
 	}
 	if len(others) == 0 {
-		return text + "; no other saved " + observedProviderName(o.Provider) + " account has a quota reading."
+		return text + "; no other saved " + observedProviderName(o.Provider) + " account has a reading."
 	}
 	sort.SliceStable(others, func(i, j int) bool { return others[i].left > others[j].left })
 	return fmt.Sprintf("%s; %s has %.0f%% left, read %s.", text, others[0].label, others[0].left, dockAgo(now, others[0].at))
 }
 
-// routeAccountCommand is "route-account note": it records, for a loop, the
-// account directory this command's own environment names for a provider.
-// It is meant to be run in a BB thread, whose environment is the one BB
-// gives its agents; with --source plugin the BB plugin passes the directory
-// it runs with instead. It writes the loop's observation record and nothing
-// else: no route, account, control or login is changed, and no provider is
-// contacted.
+// routeAccountCommand is "route-account note": it records, for a loop,
+// the account directory this command's own environment names. It records
+// only what the calling BB thread's own environment shows, and only for the
+// provider that thread is a session of: there is no way to pass a directory
+// in. It writes the loop's observation record and nothing else: no route,
+// account, control or login is changed, and no provider is contacted.
 func routeAccountCommand(e env, args []string) int {
+	const usage = "usage: route-account note -c CONFIG"
 	if len(args) == 0 || args[0] != "note" {
-		e.errf("usage: route-account note -c CONFIG [--provider claude-code|codex] [--source plugin --account-dir DIR]")
+		e.errf(usage)
 		return exitUsage
 	}
 	fs := flag.NewFlagSet("route-account note", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	cfgPath := fs.String("c", "", "the loop's configuration")
-	provider := fs.String("provider", "", "claude-code or codex (default: the first route's)")
-	source := fs.String("source", "", "plugin, when the BB plugin passes the directory")
-	dir := fs.String("account-dir", "", "with --source plugin: the directory BB runs the provider with; empty for its default login")
-	if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || *cfgPath == "" || (*source != "" && *source != "plugin") || (*source == "" && *dir != "") {
-		e.errf("usage: route-account note -c CONFIG [--provider claude-code|codex] [--source plugin --account-dir DIR]")
+	if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || *cfgPath == "" {
+		e.errf(usage)
 		return exitUsage
 	}
 	cfg, err := config.Load(*cfgPath)
@@ -288,32 +291,28 @@ func routeAccountCommand(e env, args []string) int {
 		return exitFailed
 	}
 	a := cfg.Loop.Agent
-	if *provider == "" {
-		*provider = a.Provider
-	}
-	if a.BB == nil || observedVariable[*provider] == "" {
-		e.errf("route-account note: only a BB loop's claude-code or codex routes have an account directory to observe")
-		return exitUsage
-	}
-	from, seen := state.RouteAccountFromThread, os.Getenv(observedVariable[*provider])
-	switch {
-	case *source == "plugin":
-		from, seen = state.RouteAccountFromPlugin, *dir
-	case os.Getenv("BB_THREAD_ID") == "":
-		e.errf("route-account note: this is not a BB thread, so its environment says nothing about BB's threads; nothing recorded")
+	if !observedProvider(a) {
+		e.errf("route-account note: only a BB loop on Claude Code has an account directory looptender can observe; nothing recorded")
 		return exitFailed
 	}
-	if seen != "" && (!filepath.IsAbs(seen) || len(seen) > 4096) {
+	if os.Getenv("BB_THREAD_ID") == "" || os.Getenv(observedMarker[a.Provider]) != "1" {
+		e.errf("route-account note: this is not a BB thread running Claude Code, so its environment says nothing about BB's Claude threads; nothing recorded")
+		return exitFailed
+	}
+	seen := os.Getenv(observedVariable[a.Provider])
+	if seen == "" {
+		e.errf("route-account note: this thread's environment names no Claude directory, which does not show which login BB uses; nothing recorded")
+		return exitFailed
+	}
+	if !filepath.IsAbs(seen) || len(seen) > 4096 {
 		e.errf("route-account note: the directory is not an absolute path; nothing recorded")
 		return exitFailed
 	}
 	now := time.Now()
-	if _, err := state.NoteRouteAccount(cfg.Loop.StateDir, *provider, seen, from, now); err != nil {
+	if _, err := state.NoteRouteAccount(cfg.Loop.StateDir, a.Provider, seen, state.RouteAccountFromThread, now); err != nil {
 		e.errf("route-account note: not recorded: %v", err)
 		return exitFailed
 	}
-	agent := a
-	agent.Provider = *provider
-	printRouteAccount(e.stdout, describeRouteAccount(cfg.Loop.StateDir, agent, now), now)
+	printRouteAccount(e.stdout, describeRouteAccount(cfg.Loop.StateDir, a, now), now)
 	return exitOK
 }

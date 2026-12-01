@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/looptender/looptender/internal/snapshot"
@@ -30,26 +31,30 @@ const routeAccountDefinition = "looptender route account directory v1"
 
 // Sources of an observation.
 const (
-	// RouteAccountFromSupervisor: the environment of a supervisor that was
-	// started from a BB thread, which BB gave the thread's own agent.
+	// RouteAccountFromSupervisor: the environment a supervisor was started
+	// with, from a BB thread of the provider. A process's environment is
+	// fixed when it starts, so this is as old as the supervisor: weak.
 	RouteAccountFromSupervisor = "supervisor_environment"
-	// RouteAccountFromThread: a command a person or agent ran in a BB thread.
+	// RouteAccountFromThread: a command run in a BB thread of the provider,
+	// at one of its turns.
 	RouteAccountFromThread = "thread_command"
-	// RouteAccountFromPlugin: the BB plugin passed the directory it runs with.
-	RouteAccountFromPlugin = "plugin"
 )
 
-// RouteAccountObservation is what was seen for one provider.
+// RouteAccountObservation is what was seen for one provider, in a thread of
+// that provider.
 type RouteAccountObservation struct {
 	Provider string `json:"provider"`
-	// Selection is explicit_directory (the provider's directory variable was
-	// set) or inherited (it was not: the provider's default login).
+	// Selection is explicit_directory: the provider's directory variable
+	// was set. An unset variable is not recorded: it does not show which
+	// login BB uses.
 	Selection string `json:"selection"`
-	// DirectoryDigest is RouteDirectoryDigest of the directory; empty for
-	// inherited.
-	DirectoryDigest string    `json:"directoryDigest,omitempty"`
-	ObservedAt      time.Time `json:"observedAt"`
-	Source          string    `json:"source"`
+	// DirectoryDigest is RouteDirectoryDigest of the directory.
+	DirectoryDigest string `json:"directoryDigest"`
+	// ObservedAt is when the environment was captured: the start of the
+	// supervisor, or the moment of the command. It is never moved forward
+	// by a later check of the same process.
+	ObservedAt time.Time `json:"observedAt"`
+	Source     string    `json:"source"`
 }
 
 // RouteAccount is the record: at most one observation per provider.
@@ -105,13 +110,9 @@ func validRouteAccount(r *RouteAccount) bool {
 		switch {
 		case o.Provider == "" || len(o.Provider) > 64 || seen[o.Provider] || o.ObservedAt.IsZero():
 			return false
-		case o.Source != RouteAccountFromSupervisor && o.Source != RouteAccountFromThread && o.Source != RouteAccountFromPlugin:
+		case o.Source != RouteAccountFromSupervisor && o.Source != RouteAccountFromThread:
 			return false
-		case o.Selection == "inherited" && o.DirectoryDigest != "":
-			return false
-		case o.Selection == "explicit_directory" && (err != nil || len(digest) != 16):
-			return false
-		case o.Selection != "inherited" && o.Selection != "explicit_directory":
+		case o.Selection != "explicit_directory" || err != nil || len(digest) != 16:
 			return false
 		}
 		seen[o.Provider] = true
@@ -120,9 +121,18 @@ func validRouteAccount(r *RouteAccount) bool {
 }
 
 // LoadRouteAccount reads the record; nil, nil when there is none. A record
-// that is not understood is an error, never a guess.
+// that is not understood, is not a regular file, or that others may read
+// is an error, never a guess.
 func LoadRouteAccount(stateDir string) (*RouteAccount, error) {
-	r, err := snapshot.OpenRecord(filepath.Join(stateDir, RouteAccountFileName))
+	path := filepath.Join(stateDir, RouteAccountFileName)
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil || !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0) {
+		return nil, fmt.Errorf("%s: not a private regular file", RouteAccountFileName)
+	}
+	r, err := snapshot.OpenRecord(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -141,17 +151,18 @@ func LoadRouteAccount(stateDir string) (*RouteAccount, error) {
 	return &out, nil
 }
 
-// routeAccountRefresh is how long an unchanged observation stands before it
-// is written again with a new time: a check every few minutes does not
-// rewrite the file each time.
-const routeAccountRefresh = 10 * time.Minute
-
-// NoteRouteAccount records that provider's directory was observed at now:
-// dir is the provider's directory variable as seen, "" when it was unset
-// (the inherited login). It reports whether the file was written. An
-// unchanged observation newer than ten minutes is left as it is. A record
-// that cannot be read is replaced.
-func NoteRouteAccount(stateDir, provider, dir, source string, now time.Time) (bool, error) {
+// NoteRouteAccount records that provider's directory variable named dir in
+// an environment captured at capturedAt. It reports whether the file was
+// written. The newest capture wins: an observation is never replaced by one
+// captured earlier or at the same time, so a long-running supervisor, whose
+// environment is as old as its start, writes once and never makes its
+// observation look newer, and never overwrites one taken in a thread since.
+// An unset variable (dir "") is refused: nothing is recorded for it. A
+// record that cannot be read is replaced.
+func NoteRouteAccount(stateDir, provider, dir, source string, capturedAt time.Time) (bool, error) {
+	if dir == "" {
+		return false, fmt.Errorf("%s: no directory was named", RouteAccountFileName)
+	}
 	rec, err := LoadRouteAccount(stateDir)
 	if err != nil || rec == nil {
 		key := make([]byte, 32)
@@ -160,12 +171,9 @@ func NoteRouteAccount(stateDir, provider, dir, source string, now time.Time) (bo
 		}
 		rec = &RouteAccount{SchemaVersion: 1, Key: hex.EncodeToString(key)}
 	}
-	o := RouteAccountObservation{Provider: provider, Selection: "inherited", ObservedAt: now.UTC(), Source: source}
-	if dir != "" {
-		o.Selection, o.DirectoryDigest = "explicit_directory", RouteDirectoryDigest(rec.Key, provider, dir)
-		if o.DirectoryDigest == "" {
-			return false, fmt.Errorf("%s: the directory is not an absolute path", RouteAccountFileName)
-		}
+	o := RouteAccountObservation{Provider: provider, Selection: "explicit_directory", DirectoryDigest: RouteDirectoryDigest(rec.Key, provider, dir), ObservedAt: capturedAt.UTC(), Source: source}
+	if o.DirectoryDigest == "" {
+		return false, fmt.Errorf("%s: the directory is not an absolute path", RouteAccountFileName)
 	}
 	kept := []RouteAccountObservation{}
 	for _, have := range rec.Observations {
@@ -173,8 +181,7 @@ func NoteRouteAccount(stateDir, provider, dir, source string, now time.Time) (bo
 			kept = append(kept, have)
 			continue
 		}
-		if have.Selection == o.Selection && have.DirectoryDigest == o.DirectoryDigest && have.Source == o.Source &&
-			!now.Before(have.ObservedAt) && now.Sub(have.ObservedAt) < routeAccountRefresh {
+		if !o.ObservedAt.After(have.ObservedAt) {
 			return false, nil
 		}
 	}

@@ -3,6 +3,7 @@ package supervise
 import (
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
@@ -48,27 +49,32 @@ func (t *tick) noteLaneLimit(f decide.LaneFacts) {
 	}
 }
 
-// routeAccountVariable is the variable that selects each provider's account
-// directory.
-var routeAccountVariable = map[string]string{"claude-code": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
+// processStart is when this process, and so its environment, began.
+var processStart = time.Now()
 
-// noteRouteAccount records which account directory this supervisor's own
-// environment names for the provider of a BB route, when the supervisor was
-// started from a BB thread: BB gives a thread's agent that environment, so
-// it is what BB's threads of that provider run under. A supervisor started
-// any other way (a service, a terminal) has an environment that says
-// nothing about BB, and records nothing. Nothing is decided from the record:
+// routeAccountCapturedAt is when the supervisor's environment was captured:
+// its own start. Only tests replace it.
+var routeAccountCapturedAt = func() time.Time { return processStart }
+
+// noteRouteAccount records which Claude directory this supervisor's own
+// environment names, for a BB route on Claude Code, when the supervisor was
+// started from a BB thread that is itself a Claude Code session (CLAUDECODE
+// is set by Claude Code for its children, and BB_THREAD_ID by BB). Only
+// then does the environment say anything about how BB runs Claude threads.
+// Nothing is inferred for another provider from it, and an unset variable
+// records nothing. The observation's time is the supervisor's start, never
+// the check: a process's environment does not change after it starts, so
+// checking again observes nothing new. Nothing is decided from the record:
 // it is what status, the panel and the menu say.
 func (t *tick) noteRouteAccount(agent config.Agent) {
-	name := routeAccountVariable[agent.Provider]
-	if t.opts.DryRun || agent.BB == nil || name == "" || os.Getenv("BB_THREAD_ID") == "" {
+	if t.opts.DryRun || agent.BB == nil || agent.Provider != "claude-code" || os.Getenv("BB_THREAD_ID") == "" || os.Getenv("CLAUDECODE") != "1" {
 		return
 	}
-	dir := os.Getenv(name)
-	if dir != "" && (!filepath.IsAbs(dir) || len(dir) > 4096) {
+	dir := os.Getenv("CLAUDE_CONFIG_DIR")
+	if dir == "" || !filepath.IsAbs(dir) || len(dir) > 4096 {
 		return
 	}
-	if _, err := state.NoteRouteAccount(t.loop.StateDir, agent.Provider, dir, state.RouteAccountFromSupervisor, t.now); err != nil {
+	if _, err := state.NoteRouteAccount(t.loop.StateDir, agent.Provider, dir, state.RouteAccountFromSupervisor, routeAccountCapturedAt()); err != nil {
 		t.warn("the route account observation could not be recorded: %v", err)
 	}
 }

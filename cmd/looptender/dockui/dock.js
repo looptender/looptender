@@ -1417,13 +1417,14 @@
         // A BB route that states no account: what was observed, never a claim.
         var oa = entryItem.observedAccount;
         if (rRec.bindingKind === "none" && oa) {
-          if ((oa.state === "directory_of" || oa.state === "inherited_login") && oa.card) {
+          var oaSeen = oa.seen ? " (" + oa.seen + ")" : "";
+          if (oa.state === "directory_of" && oa.card) {
             rRec.accountId = "acct:" + oa.card;
             rRec.bindingKind = "observed";
-            rRec.bindingNote = "Observed: " + oa.text;
+            rRec.bindingNote = "Observed: " + oa.text + oaSeen;
           } else if (oa.state === "no_entry") {
             rRec.observedNoEntry = true;
-            rRec.bindingNote = "Observed: " + oa.text + (oa.command ? " To save it, in a BB thread: " + oa.command : "");
+            rRec.bindingNote = "Observed: " + oa.text + oaSeen + (oa.command ? " To save it, in a BB thread: " + oa.command : "");
           }
         }
         var departedLimit = list(loopObj.away && loopObj.away.departures).some(function (dep) {
