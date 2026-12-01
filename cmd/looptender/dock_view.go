@@ -3035,7 +3035,7 @@ func dockLoopPriority(l dockLoop) int {
 
 // dockCheckedBy is how a loop is checked, in the page's words.
 type dockCheckedBy struct {
-	Kind string `json:"kind"` // daemon, service, ticks, none or unknown
+	Kind string `json:"kind"` // daemon, service, ticks, stopped, none or unknown
 	Text string `json:"text"`
 }
 
@@ -3061,6 +3061,11 @@ func dockCheckedByOf(snap *clientSnapshot, st *statusOut, serviceFile string) do
 		return dockCheckedBy{"daemon", "Checked by its daemon."}
 	case d.State != "not_recorded":
 		return dockCheckedBy{"unknown", "Its scheduler did not answer."}
+	}
+	if st != nil && st.SupervisorStartRefused.ownershipStop() {
+		// A daemon was supervising it and stopped: said as a stop, not as
+		// "nothing on record", and the notices raise it.
+		return dockCheckedBy{"stopped", "Its daemon stopped when the loop's owner changed. Start one from the owning thread."}
 	}
 	if st != nil && st.Schedule.CheckedBy == "ticks" {
 		return dockCheckedBy{"ticks", "Checked by ticks from a scheduler not on record."}

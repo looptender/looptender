@@ -334,6 +334,7 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 	defer cancel()
 	defer recordLaunchJob(cfg.Loop.StateDir)() // removed after the stopped record below
 	defer enableDaemonShutdown(monitor, cfg, cfgPath, lease, cancel)()
+	ownerMoved := false // the daemon ends because the loop's owner changed
 	recordRuntimeEvent(e, cfg.Loop.StateDir, "daemon_start", "started", "", dryRun, "succeeded")
 	started := state.Event{Loop: cfg.Loop.Name, Event: "daemon", Reason: "started"}
 	if j := readLaunchJobRecord(cfg.Loop.StateDir); j != nil {
@@ -344,6 +345,9 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 		state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "daemon", Reason: "host_readings_fixed", Error: hostcheck.FixedMessage})
 	}
 	clearStartRefused(cfg.Loop.StateDir) // a supervisor is running now
+	// Published before the first pass as well, so a command that changes
+	// ownership right after the daemon starts can say what it will do.
+	publishLease(monitor, lease)
 	monitor.SetAdoption(adopter.followMode(cfg))
 	adopter.watch(monitor)
 	defer func() {
@@ -352,6 +356,12 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 		stopped := state.Event{Loop: cfg.Loop.Name, Event: "daemon", Reason: "stopped"}
 		if s := stopSignal(); s != "" {
 			stopped.Extra = map[string]any{"signal": s}
+		}
+		if ownerMoved {
+			// Said where a person looks, until a supervisor starts again:
+			// stopping supervision is never silent.
+			stopped.Extra = map[string]any{"cause": "ownership_changed"}
+			noteOwnershipStop(cfg.Loop.StateDir, time.Now())
 		}
 		reason, outcome := "clean_exit", "succeeded"
 		if exitCode != exitOK {
@@ -395,8 +405,10 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 			return exitOK
 		}
 		if err := checkOwnership(cfg.Loop.StateDir, lease); err != nil {
+			ownerMoved = errors.Is(err, errOwnershipMoved)
 			return ownershipError(e, err)
 		}
+		publishLease(monitor, lease)
 		// Take the control signature before the pass, so a stop or pause
 		// written while the pass runs starts the next pass immediately.
 		sig := controlSignature(cfg.Loop.StateDir)
@@ -414,6 +426,7 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 			code = tickOnce(pass, cfg, time.Time{}, dryRun, false, lease)
 		}
 		if err := checkOwnership(cfg.Loop.StateDir, lease); err != nil {
+			ownerMoved = errors.Is(err, errOwnershipMoved)
 			return ownershipError(e, err)
 		}
 		if stop && code == exitOK {
@@ -1390,7 +1403,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if d := out.DiskSpace; d.Level == "low" || d.Level == "critical" {
 		fmt.Fprintf(w, "disk:      %s\n", d.Message)
 	}
-	if r := out.SupervisorStartRefused; r != nil {
+	if r := out.SupervisorStartRefused; r.ownershipStop() {
+		fmt.Fprintf(w, "supervisor: %s\n", r.sentence())
+	} else if r != nil {
 		fmt.Fprintf(w, "supervisor start: %s\n", r.sentence())
 	}
 	fmt.Fprintf(w, "next check: %s\n", out.Runtime.NextCheck)
@@ -2152,6 +2167,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 	}
 	if cmd == "enable" && f.Ownership != nil {
 		fmt.Fprintf(e.stdout, "owner: %s (generation %d)\n", f.Ownership.ThreadID, f.Ownership.Generation)
+		reportRunningDaemon(e, cfg.Loop.StateDir, cfg.Loop.Name, before.Ownership, f)
 	}
 	if historyFailed {
 		return exitFailed
