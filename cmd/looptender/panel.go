@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/looptender/looptender/internal/accountuse"
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
@@ -1055,7 +1056,8 @@ func panelStopAt(e env, dir string) (bool, error) {
 // the page's own words, from the same code that builds the page. It carries
 // no registration ID, thread ID, path or note.
 type panelList struct {
-	AccountQuotas *panelQuotaList `json:"accountQuotas,omitempty"`
+	AccountQuotas *panelQuotaList         `json:"accountQuotas,omitempty"`
+	AccountUse    []accountuse.AccountUse `json:"accountUse,omitempty"`
 	// UsageLimitWords are the words behind the loops' usageLimit codes, once
 	// per list; absent when no loop has a limit.
 	UsageLimitWords *usageLimitWords `json:"usageLimitWords,omitempty"`
@@ -1192,6 +1194,7 @@ func buildPanelList(r dockReport) panelList {
 	out := panelList{SchemaVersion: 1, ReadAt: r.ReadAt, Registry: r.Registry.Availability, Complete: r.Complete, AllClear: r.AllClear,
 		NeedsYou: len(r.NeedsYou), Unread: r.Unread, Omitted: r.Registry.Omitted, Loops: []panelListLoop{}}
 	out.AccountQuotas = panelQuotaSummary(r)
+	out.AccountUse = r.AccountUseSummary
 	out.Volumes = r.Volumes
 	out.Notices = r.Notices
 	out.Notify = r.Notify

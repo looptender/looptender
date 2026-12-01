@@ -58,6 +58,7 @@ internal/adapter/conformance  the adapter contract as cases that run against any
 internal/probe              one tiny real request to confirm a candidate works
 internal/health             probe evidence and the redundancy rule
 internal/allowance          usage reading history per window instance and the projection at reset; pure
+internal/accountuse         cross-loop account-use summary: login-fingerprint grouping, stated/observed/unknown loop attribution, 5-hour and weekly projections, and shared-account warnings; pure and read-only
 internal/timing             usage-aware timing: the step decision (pure) and its input from state and health records
 internal/contextwindow      context-threshold reset: the decision (pure), previewed by status only; nothing acts on it
 internal/handoff            the brief a fallback receives

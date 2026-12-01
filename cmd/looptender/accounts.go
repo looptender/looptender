@@ -33,7 +33,7 @@ func accountsDirectory(path string) (string, error) {
 }
 func accountsCommand(e env, args []string, run accountRun) int {
 	if len(args) == 0 {
-		e.errf("usage: accounts list|add|update|remove|check|usage|usage-polling|connect|disconnect|order [flags]")
+		e.errf("usage: accounts list|add|update|remove|check|usage|use|usage-polling|connect|disconnect|order [flags]")
 		return exitUsage
 	}
 	op := args[0]
@@ -43,6 +43,7 @@ func accountsCommand(e env, args []string, run accountRun) int {
 	fs := flag.NewFlagSet("accounts "+op, flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
 	dir := fs.String("directory", "", "private catalog directory")
+	regDir := fs.String("registry", "", "use: private registry directory")
 	id := fs.String("id", "", "selected connection ID")
 	label := fs.String("label", "", "owner-selected account label")
 	provider := fs.String("provider", "", "claude-code, codex, antigravity, cursor, bb or other")
@@ -71,6 +72,7 @@ func accountsCommand(e env, args []string, run accountRun) int {
 	fs.Visit(func(f *flag.Flag) { supplied[f.Name] = true })
 	for k := range supplied {
 		allowed := k == "directory" || k == "json" || ((op == "check" || op == "update" || op == "usage" || op == "usage-polling" || op == "remove") && k == "id") ||
+			(op == "use" && k == "registry") ||
 			((op == "add" || op == "update") && (k == "label" || k == "provider" || k == "selection" || k == "cli" || k == "account-dir" || k == "workdir" || (op == "update" && k == "expect"))) ||
 			(op == "remove" && k == "revision") ||
 			(op == "usage-polling" && (k == "enable" || k == "disable" || k == "default")) ||
@@ -82,13 +84,16 @@ func accountsCommand(e env, args []string, run accountRun) int {
 			return exitUsage
 		}
 	}
-	if op != "list" && op != "add" && op != "update" && op != "remove" && op != "check" && op != "usage" && op != "usage-polling" && op != "connect" && op != "disconnect" && op != "order" {
+	if op != "list" && op != "add" && op != "update" && op != "remove" && op != "check" && op != "usage" && op != "use" && op != "usage-polling" && op != "connect" && op != "disconnect" && op != "order" {
 		return exitUsage
 	}
 	path, err := accountsDirectory(*dir)
 	if err != nil {
 		e.errf("accounts: private catalog directory unavailable")
 		return exitFailed
+	}
+	if op == "use" {
+		return accountsUseCommand(e, path, *regDir, *asJSON, time.Now().UTC())
 	}
 	if op == "order" {
 		return accountsOrder(e, path, *orderSet, *id, *orderMove, *orderReset, *asJSON)
