@@ -50,6 +50,7 @@ const statusSchema = z.object({
     .object({
       lastCheck: checkSchema.optional(),
       failedChecks: z.number().int().nonnegative().optional(),
+      failedSince: z.string().optional(),
       lastState: z.string().optional(),
       lastWakeAt: z.string().optional(),
       checkedAt: z.string().optional(),
@@ -68,7 +69,7 @@ const statusSchema = z.object({
   // Fields status adds later. Each is checked on its own in `lenient`: one that is
   // malformed is named in details.unparsed, never taken for "nothing to say".
   wait: z.unknown().optional(), archived: z.unknown().optional(), archiveLapsed: z.unknown().optional(), naming: z.unknown().optional(), buildFreshness: z.unknown().optional(), noProgress: z.unknown().optional(),
-  deadline: z.unknown().optional(), deadlineReached: z.unknown().optional(), sendAllowance: z.unknown().optional(), sendRecord: z.unknown().optional(), diskSpace: z.unknown().optional(), unreadable: z.unknown().optional(), sessionpipeWake: z.unknown().optional(),
+  deadline: z.unknown().optional(), deadlineReached: z.unknown().optional(), sendAllowance: z.unknown().optional(), sendRecord: z.unknown().optional(), diskSpace: z.unknown().optional(), unreadable: z.unknown().optional(), sessionpipeWake: z.unknown().optional(), gitProgress: z.unknown().optional(),
 });
 
 const loopSchema = z.object({
@@ -114,13 +115,18 @@ const sessionpipeWakeShape = z.object({
   code: z.string().max(32).optional(),
   until: z.string().optional(),
 });
+const gitProgressShape = z.object({
+  code: z.string().trim().min(1).max(64),
+  text: z.string().trim().min(1).max(400),
+  fix: z.string().max(600).optional(),
+});
 
 /**
  * The fields status adds later, read one by one. A malformed one is left out
  * and named in `unparsed`, so the card says it could not be read; it is never
  * dropped as though there were nothing to say, and never costs the loop.
  */
-function lenient(s: { wait?: unknown; archived?: unknown; archiveLapsed?: unknown; buildFreshness?: unknown; noProgress?: unknown; control?: { supersededBy?: unknown }; deadline?: unknown; deadlineReached?: unknown; sendAllowance?: unknown; sendRecord?: unknown; diskSpace?: unknown; unreadable?: unknown; sessionpipeWake?: unknown }) {
+function lenient(s: { wait?: unknown; archived?: unknown; archiveLapsed?: unknown; buildFreshness?: unknown; noProgress?: unknown; control?: { supersededBy?: unknown }; deadline?: unknown; deadlineReached?: unknown; sendAllowance?: unknown; sendRecord?: unknown; diskSpace?: unknown; unreadable?: unknown; sessionpipeWake?: unknown; gitProgress?: unknown }) {
   const unparsed: string[] = [];
   const pick = <T>(name: string, schema: z.ZodType<T>, raw: unknown): T | undefined => {
     if (raw === undefined) return undefined;
@@ -153,6 +159,8 @@ function lenient(s: { wait?: unknown; archived?: unknown; archiveLapsed?: unknow
   const disk = pick("diskSpace", diskShape, s.diskSpace);
   if (disk && (disk.level === "low" || disk.level === "critical") && !disk.message) unparsed.push("diskSpace");
   const sessionpipeWake = pick("sessionpipeWake", sessionpipeWakeShape, s.sessionpipeWake);
+  const gp = pick("gitProgress", gitProgressShape, s.gitProgress);
+  const gitProgress = gp ? { code: gp.code, text: gp.text, ...(gp.fix ? { fix: gp.fix } : {}) } : undefined;
   // Entries are kept one by one: the well-formed ones are shown, and a bad one is named.
   let unreadable: z.infer<typeof unreadableShape>[] = [];
   if (s.unreadable !== undefined) {
@@ -162,7 +170,7 @@ function lenient(s: { wait?: unknown; archived?: unknown; archiveLapsed?: unknow
       if (unreadable.length !== s.unreadable.length) unparsed.push("unreadable");
     }
   }
-  return { wait, archived, archiveLapsed, freshness, noProgress, supersededBy, deadline, deadlineReached, sends, sendRecord, disk, sessionpipeWake, unreadable, unparsed };
+  return { wait, archived, archiveLapsed, freshness, noProgress, supersededBy, deadline, deadlineReached, sends, sendRecord, disk, sessionpipeWake, gitProgress, unreadable, unparsed };
 }
 
 /** The loop's display name from status --json naming.displayName, when it is a readable name that differs from the slug. */
@@ -398,6 +406,8 @@ export default async function plugin(bb: BbPluginApi) {
       targetThread: target.bbThread ?? null, targetAdapter: target.adapter,
       targetConfigured: s.targetConfigured ?? null, runtime: s.runtime ?? null,
       failedChecks: state.failedChecks ?? 0,
+      ...(typeof state.failedSince === "string" && state.failedSince.length <= 40 && !state.failedSince.startsWith("0001-") && Number.isFinite(Date.parse(state.failedSince)) ? { failedSince: state.failedSince } : {}),
+      ...(f.gitProgress ? { gitProgress: f.gitProgress } : {}),
       daemon: s.daemon ?? null, lastCheck: state.lastCheck ?? null,
       schedule: s.schedule ?? null,
       ...(target.provider ? { targetProvider: target.provider.slice(0, 128) } : {}),
