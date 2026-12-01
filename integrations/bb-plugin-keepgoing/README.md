@@ -12,10 +12,10 @@ Unreleased source offers explicit `continuity attach/status/check/detach` CLI en
 
 ## Install
 
-Use **CLI v0.4.0 + plugin v0.5.0** (matching `looptender`). Verify that the [v0.4.0 tag and release](https://github.com/looptender/looptender/releases/tag/v0.4.0) are available before using this pinned installation command:
+Use **CLI v0.3.0 + plugin v0.4.0** (matching `looptender`), the latest release. Plugin v0.5.0 with CLI v0.4.0 is in preparation and not yet released; this source is at v0.5.0, so a pinned install from the [v0.3.0 tag](https://github.com/looptender/looptender/releases/tag/v0.3.0) gives the released plugin:
 
 ```sh
-bb plugin install git:https://github.com/looptender/looptender.git@v0.4.0 --plugin keepgoing
+bb plugin install git:https://github.com/looptender/looptender.git@v0.3.0 --plugin keepgoing
 bb plugin config keepgoing set looptenderPath /absolute/path/to/looptender
 ```
 
