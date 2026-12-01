@@ -179,7 +179,7 @@ const expectations = [
      { hash: "#/", fn: (w) => (w.document.querySelector("#picker .dot-attn") ? null : "the picker row is not the attention dot") }]],
   ["an older daemon's loop shows the state, the detail and the command as text, with no button", (d) => { d.buildFreshness = { text: "Build v0.2.0 installed 3 h ago \u00B7 1 supervisor on it \u00B7 1 older", onIt: 1, notOnIt: 1 }; return target(d, (l) => { l.buildFreshness = { state: "older", text: "Older build \u00B7 restart the supervisor to update", detail: "Runs v0.1.0.", action: "Run this, then start supervision again the way it was started.", command: "looptender daemon-shutdown -c CONFIG" }; }); },
     [{ hash: "loop", fn: (w, h) => h.endsWith(fixture.dock.loops[0].key) ? (/Older build \u00B7 restart the supervisor to update/.test(text(w, "#pane .fresh-line")) && /looptender daemon-shutdown -c CONFIG/.test(text(w, "#pane .fresh-command code")) && /start supervision again/.test(text(w, "#pane .fresh-action")) && !/Restart|Resume|Update now/i.test(text(w, "#pane button")) ? null : "the older build is not worded, or a button offers a restart: " + text(w, "#pane")) : null },
-     { hash: "#/", fn: (w) => (/Build v0.2.0 installed 3 h ago/.test(text(w, "#pane .fresh-summary")) && /Older build/.test(text(w, "#pane .work-tree .fresh")) ? null : "the Overview lacks the summary line or the loop's chip") }]],
+     { hash: "#/", fn: (w) => (/Build v0.2.0 installed 3 h ago/.test(w.document.getElementById("build-pill")?.title || "") && /Older build/.test(text(w, "#pane .work-tree .fresh")) ? null : "the version badge's tooltip lacks the build line, or the loop lacks its chip") }]],
   ["an up-to-date loop's chip is just the version, and a loop with no state shows no chip", (d) => target(d, (l) => { l.buildFreshness = { state: "current", text: "v0.2.0" }; }),
     [{ hash: "#/", fn: (w) => (text(w, "#pane .work-tree .fresh") === "v0.2.0" ? null : "the chip is not just the version: " + text(w, "#pane .work-tree .fresh")) }]],
   ["no freshness, no chip and no summary", (d) => target(d, (l) => { delete l.buildFreshness; }),
@@ -793,7 +793,17 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   const settle = async () => { for (let i = 0; i < 8; i++) await tick(); };
   await settle();
   if (/Not live: each loop/.test(w.document.querySelector("#pane").textContent)) errs.push("the overview still shows the long count sentence");
-  if (!w.document.querySelector("#pane .overview-asof")?.textContent.includes("As of each loop's last check")) errs.push("the as-of line is missing");
+  // The caveat is the tiles' tooltip, not a line of copy.
+  if (!(w.document.querySelector("#pane .overview-tiles")?.title || "").includes("As of each loop's last check") || w.document.querySelector("#pane .overview-asof")) errs.push("the as-of caveat is not the tiles' tooltip");
+  // Each map loop card says where the loop runs and when it was checked;
+  // which computer and the check's sentence are the tooltip.
+  dock.loops[0].currentRoute = { availability: "known", role: "main", tool: "BB thread", provider: "claude-code", model: "example-model" };
+  dock.loops[0].lastCheck = { text: "Checked; sent nothing \u00B7 3 min ago" };
+  dock.loops[0].device = { name: "This computer", role: "The loop's last check ran here, 3 min ago", text: "This computer \u00B7 The loop's last check ran here, 3 min ago" };
+  w.document.getElementById("refresh").click(); await settle();
+  const card0 = w.document.querySelector('#pane [data-focus="map-loop-lt0000000000"]');
+  const card0Text = card0?.textContent || "";
+  if (!card0Text.includes("BB thread") || !card0Text.includes("Checked 3 min ago") || card0Text.includes("This computer") || !(card0.querySelector(".map-card-meta[title*='This computer']"))) errs.push("map loop card does not say where it runs and when it was checked: " + card0Text);
   const tileNum = (k) => Number(w.document.querySelector(`[data-focus="tile-${k}"] .stat-num`)?.textContent);
   const mapLoops = () => w.document.querySelectorAll('#pane [data-focus^="map-loop-"]').length;
   w.document.querySelector('[data-focus="tile-supervising"]').click(); await settle();

@@ -232,7 +232,9 @@ body.has-banner { padding-bottom: 8rem; }
 .pick-empty { padding: 0.4rem 0.6rem; font-size: 0.875rem; }
 .pick { display: grid; grid-template-columns: 0.6rem minmax(0, 1fr) auto; gap: 0.1rem 0.6rem; align-items: center; padding: 0.55rem 0.6rem; border-radius: var(--radius); color: var(--ink); text-decoration: none; border: 1px solid transparent; transition: background-color 140ms ease-out, border-color 140ms ease-out; }
 .pick:hover { background: var(--sunk); }
-.pick[aria-current="page"] { background: var(--surface); border-color: var(--border-ui); box-shadow: var(--shadow); }
+/* The selected sidebar item is brand blue; amber is only a count of what
+   waits for the person. */
+.pick[aria-current="page"] { background: var(--good-soft); border-color: var(--good); box-shadow: var(--shadow); }
 .pick .dot { grid-row: 1 / 3; }
 .pick-name { font-weight: 600; font-size: 0.925rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pick-state { grid-column: 2; font-size: 0.8125rem; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -259,8 +261,9 @@ body.has-banner { padding-bottom: 8rem; }
 .pick svg.go { grid-row: 1 / 3; grid-column: 3; color: var(--ink-3); }
 .pick.is-quiet { opacity: 0.72; }
 .pick.is-quiet:hover, .pick.is-quiet[aria-current="page"] { opacity: 1; }
-.pick-needs { grid-template-columns: auto minmax(0, 1fr) auto; min-height: 2.6rem; background: var(--surface); border-color: var(--attn-line); font-weight: 600; }
-.pick-needs:hover, .pick-needs[aria-current="page"]:not(.is-clear) { background: var(--attn-soft); border-color: var(--attn); }
+.pick-needs { grid-template-columns: auto minmax(0, 1fr) auto; min-height: 2.6rem; background: var(--surface); border-color: var(--line); font-weight: 600; }
+.pick-needs:hover { border-color: var(--good-line); }
+.pick-needs[aria-current="page"] { background: var(--good-soft); border-color: var(--good); }
 .pick-needs.is-clear { background: var(--good-soft); border-color: var(--good-line); font-weight: 550; color: var(--ink); }
 .pick-needs.is-clear:hover, .pick-needs.is-clear[aria-current="page"] { border-color: var(--good); }
 .pick-needs.is-clear svg:first-child { color: var(--good); }

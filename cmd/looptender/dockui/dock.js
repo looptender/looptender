@@ -528,7 +528,11 @@
     // Versions, with the step that brings each up to date.
     pillEl.hidden = false;
     pillEl.textContent = shownVer;
-    pillEl.title = "This panel: " + shownVer + " (" + buildRevisionNote(verStr) + "). Versions lists every build in use.";
+    // The installed build and how many supervisors run it are the tooltip;
+    // the badge opens Versions, which says it in full.
+    var installedTxt = d && d.buildFreshness && d.buildFreshness.text && list(d.loops).length ? d.buildFreshness.text : (d && d.versions && d.versions.summary) || "";
+    pillEl.title = "This panel: " + shownVer + (installedTxt ? " \u00B7 " + installedTxt : "") + ". Open Versions.";
+    pillEl.setAttribute("aria-label", "Version " + shownVer + ", open Versions");
   }
 
   function isLoopSuperseded(loopObj) {
@@ -1397,16 +1401,6 @@
     p.title = "Each loop is shown as its last check recorded it; its row says how long ago that was.";
     return p;
   }
-  // The build in one line: what is installed, since when, and how many
-  // supervisors run it. The revision note stays in Versions.
-  function overviewBuildLine(d) {
-    var line = el("p", "sub overview-build fresh-summary");
-    if (d.buildFreshness && d.buildFreshness.text && list(d.loops).length) line.appendChild(document.createTextNode(d.buildFreshness.text + " "));
-    else if (d.versions && d.versions.summary) line.appendChild(document.createTextNode(d.versions.summary + " "));
-    else return null;
-    line.appendChild(link("#/versions", "Versions \u2192", "overview-jump"));
-    return line;
-  }
 
   function buildSetupTopology(d, cats) {
     var needByKey = Object.create(null);
@@ -1922,6 +1916,22 @@
     if (full && full !== short) div.title = full;
     return div;
   }
+  // Where a loop runs: its current route's tool ("BB thread", "Codex CLI"),
+  // with the BB thread's short id when identifiers are shown. The panel has
+  // no address for a thread, so this is a label, not a link.
+  function loopWhere(l) {
+    var cr = l && l.currentRoute, tool = cr && cr.availability === "known" ? (cr.tool || cr.provider || "") : "";
+    var thr = state.identifiers && l.identifiers && l.identifiers.thread ? String(l.identifiers.thread) : "";
+    if (!tool) return thr ? "BB thread \u00B7 " + thr.slice(0, 14) : "";
+    return thr && /BB thread/.test(tool) ? tool + " \u00B7 " + thr.slice(0, 14) : tool;
+  }
+  // "Checked 3 min ago": the age from the last check's line.
+  function loopCheckedShort(l) {
+    var t = l && l.lastCheck && l.lastCheck.text;
+    if (!t) return "";
+    var age = /(\d[^\u00B7]*\bago|just now)\s*$/.exec(t);
+    return age ? "Checked " + age[1].trim() : t;
+  }
   // Which computer, without restating the check age the next part gives.
   function deviceShort(dev) {
     if (!dev) return "";
@@ -2059,11 +2069,13 @@
       cTop.appendChild(uiBadge(lTone === "unknown" ? "plain" : lTone, loopObj.phrase));
       cardBtn.appendChild(cTop);
 
-      var m1 = [], m1Full = [];
-      if (loopObj.device && loopObj.device.text) { m1.push(deviceShort(loopObj.device)); m1Full.push(loopObj.device.hostText || loopObj.device.text); }
-      var m1Tail = vItem.need && vItem.need.waited ? vItem.need.waited : loopObj.lastCheck && loopObj.lastCheck.text ? loopObj.lastCheck.text : "";
-      if (m1Tail) { m1.push(m1Tail); m1Full.push(m1Tail); }
-      if (m1.length) cardBtn.appendChild(metaLine(m1.join(" \u00B7 "), m1Full.join(" \u00B7 ")));
+      // Where it runs, then how long ago it was checked; which computer and
+      // the check's own sentence are the tooltip.
+      var whereTxt = loopWhere(loopObj);
+      if (whereTxt) cardBtn.appendChild(metaLine(whereTxt, whereTxt + (loopObj.currentRoute && loopObj.currentRoute.model ? " \u00B7 " + loopObj.currentRoute.model : "")));
+      var m1Tail = vItem.need && vItem.need.waited ? vItem.need.waited : loopCheckedShort(loopObj);
+      var m1Full = [loopObj.device && (loopObj.device.hostText || loopObj.device.text), loopObj.lastCheck && loopObj.lastCheck.text].filter(Boolean).join(" \u00B7 ");
+      if (m1Tail) cardBtn.appendChild(metaLine(m1Tail, m1Full));
       if (loopObj.lanes && loopObj.lanes.summary) cardBtn.appendChild(el("div", "map-card-meta", "Lanes: " + loopObj.lanes.summary));
       if (isLoopSuperseded(loopObj)) cardBtn.appendChild(el("div", "map-card-meta", "Superseded \u2014 do not resume"));
       else if (loopObj.lineage && loopObj.lineage.from) cardBtn.appendChild(el("div", "map-card-meta", "Continues earlier loop (" + loopObj.lineage.count + " prior)"));
@@ -2311,10 +2323,10 @@
     }
     var head = el("section", "overview-head");
     head.setAttribute("aria-label", "Loop counts and build");
-    head.appendChild(overviewTiles(d, cats));
-    head.appendChild(overviewAsOf(d));
-    var buildLine = overviewBuildLine(d);
-    if (buildLine) head.appendChild(buildLine);
+    var tiles = overviewTiles(d, cats);
+    // "As of each loop's last check" is the tiles' tooltip, not a line.
+    tiles.title = overviewAsOf(d).textContent;
+    head.appendChild(tiles);
     pane.appendChild(head);
     pane.appendChild(setupMapPanel(d, cats));
     pane.appendChild(attentionPanel(d, cats));
@@ -6361,6 +6373,7 @@
       return;
     }
     if (v.summary) pane.appendChild(el("p", "route-summary", v.summary));
+    if (d.buildFreshness && d.buildFreshness.text && list(d.loops).length) pane.appendChild(el("p", "sub overview-build fresh-summary", d.buildFreshness.text));
     var other = countVersionDiffs(d);
     if (other) pane.appendChild(el("p", "sub versions-steps", (other === 1 ? "1 place runs" : other + " places run") + " another build. Each row below says how to bring it up to date; looptender never restarts a supervisor for you."));
     var wrap = panel("Where each build runs", v.clients === "unavailable" ? [el("span", "sub", "the clients' reports could not be read")] : []);
