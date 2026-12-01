@@ -945,6 +945,24 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
 .acct-cards[data-density="compact"] { gap: 0.65rem; }
 .acct-cards[data-density="compact"] .account-summary { padding: 0.72rem 0.9rem 0.72rem 2.3rem; gap: 0.6rem; }
 .acct-cards[data-density="compact"] .account-summary::before { top: 0.75rem; left: 0.8rem; }
+/* Compact (the default): label, provider and plan, the sign-in line, the quota
+   windows and the one action; the rest is in the card body. */
+.acct-cards[data-density="compact"] { gap: 0.5rem; margin: 0.75rem 0; }
+.acct-cards[data-density="compact"] .account-name { font-size: 1rem; }
+.acct-cards[data-density="compact"] .acct-badge-row { margin-top: 0.1rem; }
+@media (min-width: 761px) {
+ .acct-cards[data-density="compact"] .account-summary { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.6fr); }
+}
+@media (max-width: 760px) {
+ .acct-cards[data-density="compact"] .account-summary { gap: 0.5rem; }
+ .acct-cards[data-density="compact"] .quota-compact { padding-top: 0.5rem; }
+}
+.account-more { display: grid; gap: 0.35rem; padding-top: 0.8rem; min-width: 0; overflow-wrap: anywhere; }
+.account-more p, .account-more .account-plan { margin: 0; }
+.account-fix-note { margin-top: 0.8rem; }
+.acct-fix-action { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; min-width: 0; }
+/* Reserved whether or not checks run, so the cards below never move. */
+.account-check-status { min-height: 1.4em; margin: 0.4rem 0 0; }
 .acct-badge-row { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.2rem; }
 .acct-prev { margin-top: 0.5rem; font-size: 0.81rem; }
 .acct-prev summary { cursor: pointer; font-weight: 560; }

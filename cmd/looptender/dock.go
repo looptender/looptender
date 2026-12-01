@@ -489,6 +489,11 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 					accounts.AttachLogins(&view, logins)
 				}
 				attachLocalAccountStatus(&view, f, os.Environ(), d.clock())
+				for i, e := range f.Entries {
+					if i < len(view.Cards) && view.Cards[i].ID == e.ID && !accountContextExists(e) {
+						view.Cards[i].ContextMissing = true
+					}
+				}
 			}
 		}
 		dockLinkAccountRoutes(&view, result)

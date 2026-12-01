@@ -963,8 +963,12 @@ grants are serviced by a separate worker owned by a running menu/panel/dock proc
 
 A new main report invalidates delayed replies for earlier references; changing
 the identifier view also prevents applying a reply for the previous view.
-Loading, missing and failed companion reads stay explicit and do not block
-the overview or imply zero quota. Reports without a reference retain the prior
+Missing and failed companion reads stay explicit and do not block the
+overview or imply zero quota. A first read, or the first read after a person's
+change (a quota read, a selection review, a removal) or after changing the
+identifier view, says it is reading; a periodic read keeps the previous cards of
+the same identifier view in place until its own snapshot arrives, so the page
+does not empty and lose its scroll position on every read. Reports without a reference retain the prior
 inline Accounts rendering. Native continues to project directly from the same
 Go evidence, with no dependency on this browser endpoint and unchanged old-CLI
 fallback.
@@ -1111,8 +1115,12 @@ What it does, in order:
   by the printed guidance. A login check establishes only the structured login
   evidence it reports. Usage can remain unavailable or old, and automatic usage
   updates require their separate opt-in. No routes or holds are changed.
-  If `selection_review_required` or `context_changed` appears, review the
-  selection for the intended execution environment first. Reconnecting is not
+  If the card's status is `needs_review`, review the selection for the
+  intended execution environment first. With the binding holding, a check
+  recorded elsewhere (`attention` `context_changed`) clears with `accounts
+  check`, and quota saved before the latest revision (quota reason
+  `context_changed`) clears with `accounts usage`; reviewing again would only
+  make another revision. Reconnecting is not
   a substitute for reviewing context drift, and sparse saved data does not prove
   expired credentials. In the panel, use the connected account's usage action;
   the successful connection itself does not fetch quota.

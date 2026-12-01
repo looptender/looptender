@@ -62,7 +62,7 @@ await p.$eval('body',async()=>{
  };
 });
 await p.click('#refresh');await p.waitForFunction(()=>!!window.quotaFixture.held);
-check('new reference hides previous selected quota during loading',await p.$eval('#pane',e=>e.textContent.includes('Reading saved accounts')&&!e.querySelector('.account-card')));
+check('new reference keeps the previous cards in place while loading',await p.$eval('#pane',e=>!e.textContent.includes('Reading saved accounts')&&!!e.querySelector('.account-card')&&!e.textContent.includes('Delayed older selection')));
 await p.click('#refresh');await p.waitForFunction(()=>document.querySelector('#pane').textContent.includes('Current selection'));
 await p.$eval('body',()=>window.quotaFixture.held());
 await p.waitForFunction(()=>document.querySelector('#pane').textContent.includes('Current selection'));

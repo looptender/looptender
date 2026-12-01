@@ -727,6 +727,11 @@ type Card struct {
 	// "file_expired", "file_missing") attached without executing CLIs or
 	// accessing OS keychains; empty when unchecked or unsupported.
 	LocalAuth string `json:"localAuth,omitempty"`
+	// ContextMissing is true when the selection's executable, working
+	// directory or account directory no longer exists as recorded (after a
+	// CLI upgrade, say). A check or a review is then refused; only
+	// accounts update fixes it. Set by the reader, never stored.
+	ContextMissing bool `json:"contextMissing,omitempty"`
 	// NeedsPerson is true only when the card shows something a person must
 	// act on, named by Attention: no_login (the selected CLI reports no
 	// login), check_failed (the latest check did not establish a result) or

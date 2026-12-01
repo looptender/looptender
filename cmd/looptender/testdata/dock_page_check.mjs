@@ -564,6 +564,127 @@ async function notifyScenario(label, setup) {
 
 if (unlisted.size) failures.push(`the variants set loop fields that dock_page_variant_keys.json does not list (add them, and they will be checked against dockLoop's JSON tags): ${[...unlisted].join(", ")}`);
 
+// Accounts: each context mismatch offers the step that clears it. Only an
+// unbound selection (status needs_review) offers Review selection; a check
+// recorded elsewhere offers Check again (also for Antigravity), and quota
+// saved before the latest revision offers Refresh quota. A periodic read with
+// a new snapshot reference keeps the cards in place while it loads.
+{
+  const errs = [];
+  const vc = new VirtualConsole(); vc.on("jsdomError", (e) => errs.push(String(e.message || e)));
+  const dom = new JSDOM(html, { runScripts: "outside-only", pretendToBeVisual: true, url: "http://127.0.0.1:1/s/token/#/accounts", virtualConsole: vc });
+  const w = dom.window;
+  const posts = [];
+  const nowIso = new Date(Date.now() - 60000).toISOString().replace(/\.\d+Z$/, "Z");
+  const resetIso = new Date(Date.now() + 3600000).toISOString().replace(/\.\d+Z$/, "Z");
+  const base = (id, label, provider) => ({
+    id, label, provider, selection: "explicit_directory",
+    auth: { text: "Selected CLI reports login", state: "reported_present", freshness: "fresh", observedAt: nowIso, source: provider + " status" },
+    plan: { text: "Pro", state: "reported", value: "pro", freshness: "fresh", observedAt: nowIso, source: provider + " status" },
+    configuredModel: { missing: "not_recorded" }, observedModel: { missing: "not_recorded" },
+    uses: "unavailable", identity: "selected_context_only", routes: "none",
+    status: { state: "signed_in", text: "Signed in · Pro plan." },
+    usageUpdating: { state: "off" },
+    quota: { state: "unavailable", reason: "not_checked" }
+  });
+  const reported = { state: "reported", source: "codex account/rateLimits/read", observedAt: nowIso, freshness: "fresh", rows: [{ name: "5-hour", text: "37.5% used", usedPercent: 37.5, remainingPercent: 62.5, resetsAt: resetIso }] };
+  const checkCard = Object.assign(base("a0000000000000000000000000000001", "Fictional Check Codex", "codex"), {
+    attention: "context_changed", reason: "context_changed", needsPerson: true,
+    // Over a day old: opening Accounts must still not check it by itself.
+    auth: { text: "Unavailable", state: "unavailable", freshness: "unavailable", checkAgain: true },
+    usageUpdating: { state: "backoff" },
+    status: { state: "not_checked", text: "The last check ran in a different environment.", action: "check", actionText: "Check again." },
+    quota: { state: "reported", reason: "", summary: reported }
+  });
+  const quotaCard = Object.assign(base("a0000000000000000000000000000002", "Fictional Revised Codex", "codex"), {
+    usageUpdating: { state: "default_pending" },
+    quota: { state: "unavailable", reason: "context_changed" }
+  });
+  const reviewCard = Object.assign(base("a0000000000000000000000000000003", "Fictional Unbound Claude", "claude-code"), {
+    attention: "context_changed", reason: "context_changed", needsPerson: true,
+    status: { state: "needs_review", text: "Needs review: its selection was recorded in a different environment.", action: "review_selection", actionText: "Review the selection once." },
+    quota: { state: "unavailable", reason: "selection_review_required" }
+  });
+  const agyCard = Object.assign(base("a0000000000000000000000000000004", "Fictional Check Antigravity", "antigravity"), {
+    attention: "context_changed", reason: "context_changed", needsPerson: true,
+    auth: { text: "Externally managed or unsupported", state: "unavailable", freshness: "unavailable" },
+    plan: { text: "Unavailable", state: "unavailable", freshness: "unavailable" },
+    status: { state: "not_checked", text: "The last check ran in a different environment.", action: "check", actionText: "Check again." }
+  });
+  // The check ran here, but the selected executable is gone (a CLI
+  // upgrade): a check and a review are refused, only accounts update works.
+  const goneCard = Object.assign(base("a0000000000000000000000000000005", "Fictional Upgraded Codex", "codex"), {
+    attention: "context_changed", reason: "context_changed", needsPerson: true, contextMissing: true,
+    auth: { text: "Unavailable", state: "unavailable", freshness: "unavailable", checkAgain: true },
+    status: { state: "not_checked", text: "The last check ran in a different environment.", action: "check", actionText: "Check again." }
+  });
+  const cardsNow = [checkCard, quotaCard, reviewCard, agyCard, goneCard];
+  let ref = "d0000000000000000000000000000001", hold = null;
+  const makeDock = () => { const d = clone(fixture.dock); d.accountsReference = ref; d.selectedAccounts = cardsNow.length; d.accounts = { state: "available", complete: true, cards: [] }; return d; };
+  const srvCfg = { ...clone(fixture.server), servedBy: "panel", changes: "on", form: "a".repeat(64), accountCheck: true, accountSelectionReview: true, accountQuota: true, accountQuotaProviders: ["codex", "claude-code", "antigravity"] };
+  const reply = (body) => ({ ok: true, status: 200, json: async () => clone(body), text: async () => JSON.stringify(body) });
+  w.fetch = async (url, opts) => {
+    const path = String(url).split("?")[0].replace(/^.*\/s\/[^/]+\//, "");
+    if (opts && opts.method === "POST") {
+      posts.push(path);
+      if (path.startsWith("api/v1/account-checks/")) return reply({ schemaVersion: 1, result: { outcome: "done", text: "Account login check completed." } });
+      if (path.startsWith("api/v1/accounts/")) return reply({ schemaVersion: 1, preview: { action: "subscription_quota", key: path.split("/")[3], title: "Read subscription quota?", confirm: "Read subscription quota", form: "b".repeat(64), expiresAt: "2035-01-01T00:00:00Z", lines: [[{ t: "Fictional preview." }]], lost: "Lost", refused: "Refused" } });
+      return { ok: false, status: 404, json: async () => ({}), text: async () => "" };
+    }
+    if (path === "api/v1/saved-accounts") {
+      const body = { schemaVersion: 1, reference: String(url).includes(ref) ? ref : "stale", readAt: fixture.dock.readAt, accounts: { state: "available", complete: true, cards: clone(cardsNow) } };
+      if (hold) return new Promise((resolve) => { hold.release = () => resolve(reply(body)); });
+      return reply(body);
+    }
+    const found = { "api/v1/dock": makeDock(), "api/v1/server": srvCfg, "api/v1/usage": fixture.usage }[path];
+    return { ok: found !== undefined, status: found !== undefined ? 200 : 404, json: async () => clone(found), text: async () => JSON.stringify(found) };
+  };
+  w.TextEncoder = TextEncoder; w.scrollTo = () => {}; w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} }); w.Element.prototype.scrollIntoView = () => {};
+  w.addEventListener("error", (e) => errs.push(String(e.message || e)));
+  w.addEventListener("unhandledrejection", (e) => errs.push(String(e.reason || e)));
+  w.eval(js);
+  const tick = () => new Promise((r) => setTimeout(r, 25));
+  const settle = async () => { for (let i = 0; i < 8; i++) await tick(); };
+  await settle();
+  const card = (id) => w.document.querySelector(`[data-focus="account-${id}"]`)?.closest(".account-card");
+  const c1 = card(checkCard.id), c2 = card(quotaCard.id), c3 = card(reviewCard.id), c4 = card(agyCard.id), c5 = card(goneCard.id);
+  if (posts.length) errs.push("opening Accounts ran a check by itself: " + JSON.stringify(posts));
+  if (!c1 || !c2 || !c3 || !c4 || !c5) errs.push("fix cards did not render");
+  else {
+    if (!c5.textContent.includes("Update needed") || !c5.textContent.includes("looptender accounts update") || c5.querySelector('[data-focus^="account-fix-check"]') || c5.querySelector('[data-focus^="selection-review"]')) errs.push("card with missing paths did not offer accounts update alone");
+    if (!c1.querySelector(".account-summary")?.textContent.includes("Fetch failed · retrying")) errs.push("compact card hid a usage-update failure");
+    if (c2.querySelector(".account-summary")?.textContent.includes("not started yet") || !c2.textContent.includes("Updates on by default · not started yet")) errs.push("default_pending was not in the compact card's body");
+    if (c1.querySelector('[data-focus^="selection-review"]') || !c1.querySelector(`[data-focus="account-fix-check-summary-${checkCard.id}"]`)) errs.push("check-elsewhere card did not offer Check again instead of Review selection");
+    if (!c1.textContent.includes("Check again — not a quota limit") || !c1.querySelector(".quota-compact")?.textContent.includes("62.5% remaining")) errs.push("check-elsewhere card lost its badge or its valid quota");
+    if (c2.querySelector('[data-focus^="selection-review"]') || !c2.querySelector(`[data-focus="account-fix-quota-summary-${quotaCard.id}"]`)) errs.push("revised-quota card did not offer Refresh quota instead of Review selection");
+    if (!c2.textContent.includes("Quota refresh needed — not a quota limit")) errs.push("revised-quota card badge missing");
+    if (!c3.querySelector(`[data-focus="selection-review-summary-${reviewCard.id}"]`)) errs.push("unbound card lost Review selection");
+    if (c4.querySelector('[data-focus^="selection-review"]') || !c4.querySelector(`[data-focus="account-fix-check-summary-${agyCard.id}"]`)) errs.push("Antigravity check-elsewhere card did not offer Check again");
+    if (w.document.querySelector(".acct-summary-strip")) errs.push("compact default showed the summary strip");
+    if (w.document.querySelector(".account-summary .account-plan")) errs.push("compact summary kept the plan column");
+    c4.querySelector(`[data-focus="account-fix-check-summary-${agyCard.id}"]`).click(); await settle();
+    if (!posts.includes(`api/v1/account-checks/${agyCard.id}/run`)) errs.push("Check again did not post a check for the Antigravity card: " + JSON.stringify(posts));
+    card(quotaCard.id).querySelector(`[data-focus="account-fix-quota-summary-${quotaCard.id}"]`).click(); await settle();
+    if (!posts.includes(`api/v1/accounts/${quotaCard.id}/prepare`)) errs.push("Refresh quota did not prepare a quota read: " + JSON.stringify(posts));
+    if (!card(quotaCard.id)?.querySelector(".account-quota-review")?.textContent.includes("Read subscription quota?")) errs.push("quota review did not open in the card");
+    w.document.querySelector(`[data-focus="quota-cancel-${quotaCard.id}"]`)?.click(); await settle();
+  }
+  // A periodic read with a new reference keeps the cards while it loads.
+  const before = w.document.querySelectorAll("#pane .account-card").length;
+  hold = {}; ref = "d0000000000000000000000000000002";
+  w.document.getElementById("refresh").click(); await settle();
+  // A render while the read is out: the cards must come from the kept snapshot.
+  w.document.querySelector('[data-focus="acct-density-compact"]')?.click(); await settle();
+  const during = w.document.querySelectorAll("#pane .account-card").length;
+  if (during !== before || w.document.querySelector("#pane").textContent.includes("Reading saved accounts")) errs.push(`a periodic read emptied the Accounts page while loading (${before} cards before, ${during} during)`);
+  if (!w.document.querySelector("#pane .account-check-status")) errs.push("check status line is not reserved");
+  if (hold.release) hold.release();
+  hold = null; await settle();
+  if (w.document.querySelectorAll("#pane .account-card").length !== before) errs.push("cards did not come back after the read");
+  if (errs.length) failures.push("accounts fix actions: " + errs.join("; "));
+  w.close();
+}
+
 // Accounts page UX: eliminate duplicate "Not checked", surface local login file
 // hints, expose direct Review selection on context_changed, and run one bounded
 // auto-check pass on #/accounts open when accountCheck is enabled.
@@ -1257,6 +1378,9 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
 
   // Transition 5: Accounts view 5-category strip, context_changed vs 100% vs ended windows folded into Previous readings
   w.location.hash = "#/accounts"; w.dispatchEvent(new w.Event("hashchange")); await settle();
+  // Compact cards are the default and carry no summary strip; Detailed has it.
+  if (w.document.querySelector(".acct-summary-strip")) errs.push("compact Accounts (the default) still showed the summary strip");
+  w.document.querySelector('[data-focus="acct-density-detailed"]')?.click(); await settle();
   const stripTxt = w.document.querySelector(".acct-summary-strip")?.textContent || "";
   if (!stripTxt.includes("Recent local read · provider time unknown") || !stripTxt.includes("Context review needed") || stripTxt.includes("Fresh measured quota")) errs.push("Accounts summary strip missing expected provenance-aware buckets: " + stripTxt);
   const endedFold = w.document.querySelectorAll(".acct-prev");
@@ -1365,6 +1489,7 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
 
   // Navigate to #/accounts and inspect summary strip + expanded v1/legacy/malformed cards.
   w.location.hash = "#/accounts"; w.dispatchEvent(new w.Event("hashchange")); await settle();
+  w.document.querySelector('[data-focus="acct-density-detailed"]')?.click(); await settle();
   const stripText = w.document.querySelector(".acct-summary-strip")?.textContent || "";
   if (!stripText.includes("Recent local read · provider time unknown") || !stripText.includes("Older local read · provider time unknown") || !stripText.includes("Window ended, unavailable, or rejected") || stripText.includes("Fresh measured quota")) {
     errs.push("Accounts summary strip wrong provenance buckets: " + stripText);
