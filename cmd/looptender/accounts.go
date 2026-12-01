@@ -127,7 +127,7 @@ func accountsCommand(e env, args []string, run accountRun) int {
 		e.errf("accounts: caller identity unavailable")
 		return exitFailed
 	}
-	var resultID, revision string
+	var resultID, revision, checkedWith string
 	switch op {
 	case "list":
 	case "add", "update":
@@ -222,7 +222,7 @@ func accountsCommand(e env, args []string, run accountRun) int {
 			e.errf("warning: %s. %s", accountDefaultDirWarning, accountDefaultDirFix)
 		}
 	case "check":
-		err = accountCheck(e.ctx, path, *id, caller, run, now)
+		checkedWith, err = accountCheckRun(e.ctx, path, *id, caller, run, os.Environ, now)
 	}
 	if err != nil {
 		if errors.Is(err, lock.ErrHeld) {
@@ -260,8 +260,9 @@ func accountsCommand(e env, args []string, run accountRun) int {
 			SchemaVersion int               `json:"schemaVersion"`
 			ID            string            `json:"id,omitempty"`
 			Revision      string            `json:"revision,omitempty"`
+			Executable    string            `json:"executable,omitempty"`
 			Accounts      accounts.View     `json:"accounts"`
-		}{revisions, 1, resultID, revision, view}
+		}{revisions, 1, resultID, revision, checkedWith, view}
 		if json.NewEncoder(e.stdout).Encode(out) != nil {
 			return exitFailed
 		}
@@ -275,6 +276,9 @@ func accountsCommand(e env, args []string, run accountRun) int {
 				fmt.Fprintf(e.stdout, "    %s\n", line)
 			}
 		}
+		if checkedWith != "" {
+			fmt.Fprintf(e.stdout, "Checked with %s, found on PATH.\n", checkedWith)
+		}
 		fmt.Fprintln(e.stdout, "Selection and login reports do not verify identity, quota or model access. No route or loop was changed.")
 	}
 	return exitOK
@@ -284,31 +288,44 @@ func accountCheck(ctx context.Context, dir, id, caller string, run accountRun, n
 }
 
 func accountCheckWithEnv(ctx context.Context, dir, id, caller string, run accountRun, getEnv func() []string, now time.Time) error {
+	_, err := accountCheckRun(ctx, dir, id, caller, run, getEnv, now)
+	return err
+}
+
+// accountCheckRun is accountCheckWithEnv that also returns the executable it
+// ran when that was found at check time rather than selected (Cursor), so the
+// command can say which one it was. The path is printed, never stored.
+func accountCheckRun(ctx context.Context, dir, id, caller string, run accountRun, getEnv func() []string, now time.Time) (executable string, err error) {
+	defer func() {
+		if err != nil {
+			executable = ""
+		}
+	}()
 	if getEnv == nil {
 		getEnv = os.Environ
 	}
 	f, err := accounts.Load(dir)
 	if err != nil {
-		return err
+		return "", err
 	}
 	found := accounts.Find(&f, id)
 	if found == nil {
-		return accounts.ErrInvalid
+		return "", accounts.ErrInvalid
 	}
 	selected := *found
 	guard, err := accounts.CheckGuard(dir, id)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer guard.Release()
 	// Re-read after acquiring the selection check guard.
 	f, err = accounts.Load(dir)
 	if err != nil {
-		return err
+		return "", err
 	}
 	current := accounts.Find(&f, id)
 	if current == nil || current.Revision != selected.Revision {
-		return accounts.ErrChanged
+		return "", accounts.ErrChanged
 	}
 	effective := getEnv()
 	fingerprint := ""
@@ -316,6 +333,11 @@ func accountCheckWithEnv(ctx context.Context, dir, id, caller string, run accoun
 	bound, accepted := accounts.Bound(f, selected, effective)
 	if !accountContextExists(selected) || !accepted {
 		o.Reason = "context_changed"
+	} else if selected.Provider == "cursor" {
+		// Externally managed: nothing was selected, so the agent command is
+		// found on PATH now and named in the command's output.
+		o.Context = bound
+		o, executable = accountCursorCheck(ctx, o, run, accounts.ExecutionEnvironment(selected, effective))
 	} else if selected.Provider != "claude-code" && selected.Provider != "codex" {
 		// No CLI is asked, but the accepted binding is still recorded in
 		// place of an earlier definition's (accounts.Bound).
@@ -400,7 +422,7 @@ func accountCheckWithEnv(ctx context.Context, dir, id, caller string, run accoun
 		// Best effort: the check itself is recorded either way.
 		_ = accounts.RecordLogin(dir, id, fingerprint, now)
 	}
-	return err
+	return executable, err
 }
 
 // claudeLoginIdentity is the account identity in claude auth status

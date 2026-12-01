@@ -32,7 +32,7 @@
   // What looptender did: worded by the same read as API, served on its own
   // for its size, and read only for the Usage page and a loop's page.
   var USAGE = "api/v1/usage";
-  var state = { data: null, identifiers: false, paused: false, timer: 0, busy: false, again: false, missed: false, lastOk: null, failed: false, failedSince: 0, failedLong: false, notice: "", pending: false, said: "", server: null, treeOpen: Object.create(null), accountOpen: Object.create(null), accountDetailsOpen: Object.create(null), ruleOpen: Object.create(null), advRoutesOpen: Object.create(null), usage: null, usageText: "", usageFailed: false, usageBusy: false, accountRemove: null, acctMgmt: null, acctHelpOpen: false, acctCliHelpOpen: false, mapMode: "map", mapQuery: "", mapFilter: "all", mapShowRetired: false, mapSelected: null, activeDrawer: null, issueStaleNotice: "", changeSerial: 0, supersededChangeResult: null, retainedNeeds: [], retainedLoops: Object.create(null), acctFilter: "all", acctDensity: "compact" };
+  var state = { data: null, identifiers: false, paused: false, timer: 0, busy: false, again: false, missed: false, lastOk: null, failed: false, failedSince: 0, failedLong: false, notice: "", pending: false, said: "", server: null, treeOpen: Object.create(null), accountOpen: Object.create(null), accountDetailsOpen: Object.create(null), ruleOpen: Object.create(null), advRoutesOpen: Object.create(null), usage: null, usageText: "", usageFailed: false, usageBusy: false, accountRemove: null, acctMgmt: null, acctHelpOpen: false, acctCliHelpOpen: false, mapMode: "map", mapQuery: "", mapFilter: "all", mapShowRetired: false, mapSelected: null, activeDrawer: null, issueStaleNotice: "", changeSerial: 0, supersededChangeResult: null, retainedNeeds: [], retainedLoops: Object.create(null), acctFilter: "all", acctDensity: "compact", handoffChange: null, handoffChangeSerial: 0 };
 
   var TONES = {
     supervising: "good", waiting_for_you: "attn", waiting_on_limit: "limit", waiting_on_network: "limit", checks_failing: "warn",
@@ -978,8 +978,9 @@
     var fixed = el("div", "pick-fixed");
     var cats = categorizeNeeds(d);
     var decCount = cats.decisions.length, chkCount = cats.checks.length, unrCount = cats.unreadable.length;
-    var urgentNeeds = decCount + unrCount;
-    var totalNeeds = list(d.needsYou).length;
+    var handoffCount = list(d.handoffRequests).length;
+    var urgentNeeds = decCount + unrCount + handoffCount;
+    var totalNeeds = list(d.needsYou).length + handoffCount;
     var top = el("a", "pick pick-needs" + (urgentNeeds ? "" : " is-clear"));
     top.href = "#/";
     if (r.view === "home") top.setAttribute("aria-current", "page");
@@ -989,6 +990,7 @@
     var line = d.needsLine || "Overview status unknown";
     var topTitle = urgentNeeds ? "Decisions & bounds" : chkCount ? "Checks stopped" : (line || "Overview");
     var subParts = [];
+    if (handoffCount) subParts.push(handoffCount + (handoffCount === 1 ? " handoff approval" : " handoff approvals"));
     if (decCount) subParts.push(decCount + (decCount === 1 ? " decision" : " decisions"));
     if (chkCount) subParts.push(chkCount + " checks stopped");
     if (cats.atLimit.length) subParts.push(cats.atLimit.length + " at limit");
@@ -1283,7 +1285,7 @@
   }
 
   function updateTitle() {
-    var needs = state.data ? list(state.data.needsYou).length : 0, unread = state.notices.unread;
+    var needs = state.data ? list(state.data.needsYou).length + list(state.data.handoffRequests).length : 0, unread = state.notices.unread;
     document.title = (needs ? "(" + needs + ") " : "") + "looptender" + (unread ? " · " + unread + " new" : "");
   }
 
@@ -2217,6 +2219,124 @@
     return sec;
   }
 
+  function handoffApprovalsOn() {
+    return !!(changesOn() && state.server && state.server.handoffApprovals);
+  }
+  function prepareHandoffRequest(reqId, action) {
+    if (!handoffApprovalsOn()) return;
+    var seq = state.handoffChangeSerial = (state.handoffChangeSerial || 0) + 1;
+    state.handoffChange = { id: reqId, action: action, busy: true };
+    render(false, true);
+    post("api/v1/handoff-requests/" + encodeURIComponent(reqId) + "/prepare", state.server.form, { action: action })
+      .then(function (reply) {
+        if (seq !== state.handoffChangeSerial) return;
+        state.handoffChange = reply.preview
+          ? { id: reqId, action: action, preview: reply.preview }
+          : { id: reqId, action: action, result: reply.result };
+      })
+      .catch(function () {
+        if (seq !== state.handoffChangeSerial) return;
+        state.handoffChange = { id: reqId, action: action, result: { outcome: "refused", retry: true, text: "The review could not be prepared: the panel did not answer. Nothing was changed." } };
+      })
+      .then(function () {
+        if (seq !== state.handoffChangeSerial) return;
+        render(false, true);
+        if (state.handoffChange && state.handoffChange.preview) focusOn("handoff-cancel-" + reqId);
+        else if (state.handoffChange && state.handoffChange.result) { focusOn("handoff-result-" + reqId); announce(state.handoffChange.result.text); }
+      });
+  }
+  function confirmHandoffRequest() {
+    var hc = state.handoffChange, hp = hc && hc.preview;
+    if (!hp || hc.busy) return;
+    var seq = state.handoffChangeSerial = (state.handoffChangeSerial || 0) + 1;
+    state.handoffChange = { id: hc.id, action: hc.action, preview: hp, busy: true };
+    render(false, true);
+    post("api/v1/handoff-requests/" + encodeURIComponent(hc.id) + "/confirm", hp.form, { action: hp.action })
+      .then(function (reply) {
+        if (seq !== state.handoffChangeSerial) return;
+        state.handoffChange = { id: hc.id, action: hc.action, result: reply.result };
+      })
+      .catch(function (err) {
+        if (seq !== state.handoffChangeSerial) return;
+        var refused = err && err.status >= 400 && err.status < 500;
+        state.handoffChange = {
+          id: hc.id,
+          action: hc.action,
+          result: refused ? { outcome: "refused", retry: true, text: hp.refused } : { outcome: "uncertain", text: hp.lost }
+        };
+      })
+      .then(function () {
+        if (seq !== state.handoffChangeSerial) return;
+        render(false, true);
+        if (state.handoffChange && state.handoffChange.result) {
+          focusOn("handoff-result-" + hc.id);
+          announce(state.handoffChange.result.text);
+        }
+        clearTimeout(state.timer);
+        load(true);
+      });
+  }
+  function cancelHandoffRequest(reqId) {
+    state.handoffChangeSerial = (state.handoffChangeSerial || 0) + 1;
+    state.handoffChange = null;
+    render(false, true);
+    if (reqId) focusOn("handoff-approve-" + reqId);
+  }
+  function handoffRequestCard(hItem) {
+    var li = el("li", "need task-card is-person");
+    var topRow = el("div", "task-top");
+    var heading = hItem.kind === "archive"
+      ? "Archive " + hItem.predecessor
+      : "Continue " + hItem.predecessor + (hItem.targetLoop ? " \u2192 " + hItem.targetLoop : "");
+    if (hItem.predecessorKey) {
+      topRow.appendChild(link("#/loop/" + hItem.predecessorKey, heading, "task-name"));
+    } else {
+      topRow.appendChild(el("span", "task-name", heading));
+    }
+    topRow.appendChild(uiBadge("attn", hItem.kind === "archive" ? "Archive approval" : "Predecessor held"));
+    li.appendChild(topRow);
+    if (hItem.summary) li.appendChild(el("p", "reason", hItem.summary));
+    var meta = [];
+    if (!hItem.summary && hItem.holdReason) meta.push("Hold: " + hItem.holdReason);
+    if (hItem.targetProvider) meta.push("Provider: " + hItem.targetProvider);
+    if (hItem.targetThread) meta.push("Target thread: " + hItem.targetThread);
+    if (hItem.archiveNote) meta.push("Note: " + hItem.archiveNote);
+    if (hItem.expiresAt) meta.push("Expires " + when({ at: hItem.expiresAt }));
+    if (meta.length) li.appendChild(el("p", "sub", meta.join(" \u00B7 ")));
+    if (hItem.actionNote) li.appendChild(el("p", "sub", hItem.actionNote));
+
+    var hc = state.handoffChange && state.handoffChange.id === hItem.id ? state.handoffChange : null;
+    if (hc && hc.preview) {
+      var rev = el("div", "change is-review");
+      rev.setAttribute("role", "region");
+      rev.setAttribute("aria-label", hc.preview.title);
+      rev.appendChild(el("h4", null, hc.preview.title));
+      list(hc.preview.lines).forEach(function (line) { rev.appendChild(el("p", "change-line", say(line))); });
+      var btns = el("div", "change-buttons");
+      btns.appendChild(button("Cancel", "handoff-cancel-" + hItem.id, "", function () { cancelHandoffRequest(hItem.id); }, hc.busy));
+      btns.appendChild(button(hc.busy ? "Applying\u2026" : hc.preview.confirm, "handoff-confirm-" + hItem.id, "is-primary", confirmHandoffRequest, hc.busy));
+      rev.appendChild(btns);
+      li.appendChild(rev);
+    } else {
+      var acts = el("div", "task-actions");
+      if (handoffApprovalsOn()) {
+        acts.appendChild(button("Review & approve\u2026", "handoff-approve-" + hItem.id, "is-primary", function () { prepareHandoffRequest(hItem.id, "approve"); }, !!(hc && hc.busy)));
+        acts.appendChild(button("Reject\u2026", "handoff-reject-" + hItem.id, "", function () { prepareHandoffRequest(hItem.id, "reject"); }, !!(hc && hc.busy)));
+      } else {
+        acts.appendChild(el("span", "sub", "Open looptender panel from a terminal outside BB to approve or reject this request."));
+      }
+      if (hItem.predecessorKey) acts.appendChild(link("#/loop/" + hItem.predecessorKey, "Open loop \u2192", "overview-jump"));
+      li.appendChild(acts);
+    }
+    if (hc && hc.result) {
+      var resP = el("p", "change-result is-" + hc.result.outcome, hc.result.text);
+      resP.setAttribute("data-focus", "handoff-result-" + hItem.id);
+      resP.tabIndex = -1;
+      li.appendChild(resP);
+    }
+    return li;
+  }
+
   function attentionPanel(d, cats) {
     var sec = el("section", "panel attn-section");
     sec.id = "attention-section";
@@ -2239,7 +2359,15 @@
     var loopLookup = Object.create(null);
     if (state.retainedLoops) Object.keys(state.retainedLoops).forEach(function (k) { loopLookup[k] = state.retainedLoops[k]; });
     list(d.loops).forEach(function (loopObj) { loopLookup[loopObj.key] = loopObj; });
-    var hasAny = cats.decisions.length || cats.checks.length || cats.unreadable.length || cats.driftCards.length;
+    var handoffItems = list(d.handoffRequests);
+    var resolvedHandoff = state.handoffChange && state.handoffChange.result && !handoffItems.some(function (h) { return h.id === state.handoffChange.id; }) ? state.handoffChange : null;
+    if (resolvedHandoff) {
+      var doneP = el("p", "change-result is-" + resolvedHandoff.result.outcome, resolvedHandoff.result.text);
+      doneP.setAttribute("data-focus", "handoff-result-" + resolvedHandoff.id);
+      doneP.tabIndex = -1;
+      sec.appendChild(doneP);
+    }
+    var hasAny = handoffItems.length || cats.decisions.length || cats.checks.length || cats.unreadable.length || cats.driftCards.length;
     if (!hasAny) {
       if (!d.allClear) {
         sec.appendChild(emptyBox("Not every loop was read.", "So this cannot confirm every loop is clear. It reads again shortly."));
@@ -2250,6 +2378,15 @@
         sec.appendChild(clearP);
       }
       return sec;
+    }
+
+    if (handoffItems.length) {
+      var hBox = el("div");
+      hBox.appendChild(el("h3", "attn-group-title", "Handoff approvals waiting for you (" + handoffItems.length + ")"));
+      var hList = el("ul", "attn-grid need-list");
+      handoffItems.forEach(function (hItem) { hList.appendChild(handoffRequestCard(hItem)); });
+      hBox.appendChild(hList);
+      sec.appendChild(hBox);
     }
 
     function addGroup(titleStr, items, clsOverride) {
@@ -2310,7 +2447,7 @@
       return;
     }
     var cats = categorizeNeeds(d);
-    if (!list(d.loops).length && !cats.all.length) {
+    if (!list(d.loops).length && !cats.all.length && !list(d.handoffRequests).length) {
       var gEmpty = groupBox(d);
       if (gEmpty) pane.appendChild(gEmpty);
       var rEmpty = routerBox(d.router);
@@ -3685,22 +3822,26 @@
   }
   var accountChecks = { active: false, done: 0, total: 0, attempted: Object.create(null), notice: "" };
   function accountCheckSupported(c) {
-    return changesOn() && !!(state.server && state.server.accountCheck) && (!c || c.provider === "claude-code" || c.provider === "codex" || (c.provider === "antigravity" && accountFix(c) === "check"));
+    return changesOn() && !!(state.server && state.server.accountCheck) && (!c || c.provider === "claude-code" || c.provider === "codex" || c.provider === "cursor" || (c.provider === "antigravity" && accountFix(c) === "check"));
   }
   function accountCheckEligible(c) {
     // A check recorded in another environment, with the binding holding here,
     // is cleared by a check here, for any provider with a binding: for
     // Antigravity no CLI is asked and only the binding is recorded.
-    if (c && accountFix(c) === "update") return false;
-    if (c && accountFix(c) === "check") return c.provider === "claude-code" || c.provider === "codex" || c.provider === "antigravity";
-    if (!c || (c.provider !== "claude-code" && c.provider !== "codex")) return false;
-    if (c.attention === "context_changed" || c.reason === "context_changed" || c.reason === "unsupported") return false;
+    if (c && (accountFix(c) === "update" || accountFix(c) === "review")) return false;
+    if (c && accountFix(c) === "check") return c.provider === "claude-code" || c.provider === "codex" || c.provider === "antigravity" || c.provider === "cursor";
+    if (!c || (c.provider !== "claude-code" && c.provider !== "codex" && c.provider !== "cursor")) return false;
+    // A Cursor entry checked by an earlier build was recorded as unsupported.
+    if (c.attention === "context_changed" || c.reason === "context_changed" || (c.reason === "unsupported" && c.provider !== "cursor")) return false;
     return true;
   }
   function accountNeedsAutoCheck(c) {
     // A context mismatch is checked only when the person clicks Check again,
     // as before: opening Accounts never runs it.
     if (accountFix(c)) return false;
+    // Cursor's check runs whichever agent is on PATH, with no pinned build,
+    // so it runs only when a person asks.
+    if (c.provider === "cursor") return false;
     if (!accountCheckEligible(c)) return false;
     if (c.auth && c.auth.state === "unchecked") return true;
     return !!((c.auth && c.auth.checkAgain) || (c.plan && c.plan.checkAgain));
@@ -4119,6 +4260,45 @@
     return box;
   }
 
+  function accountSelectionReviewSupported(c) {
+    return !!(c && (c.provider === "codex" || c.provider === "claude-code" || c.provider === "antigravity" || c.provider === "cursor"));
+  }
+  function appendAccountReviewControls(c, box, current, needsSelectionReview) {
+    if (current) {
+      var review = el("div", "account-quota-review");
+      if (current.preview) {
+        review.appendChild(el("h4", null, current.preview.title));
+        list(current.preview.lines).forEach(function (line) { review.appendChild(el("p", null, say(line))); });
+        var controls = el("div", "account-quota-actions");
+        controls.appendChild(button("Cancel", "quota-cancel-" + c.id, "", function () { state.accountQuotaChange = null; render(false, true); focusOn(current.recovery ? "selection-review-" + c.id : "quota-refresh-" + c.id); }, current.busy));
+        controls.appendChild(button(current.busy ? (current.recovery ? "Updating…" : "Reading…") : current.preview.confirm, "quota-confirm-" + c.id, "is-primary", function () { accountQuotaRequest(c, true, current.recovery); }, current.busy));
+        review.appendChild(controls);
+      } else if (current.result) {
+        var result = el("p", null, current.result.text); result.tabIndex = -1; result.setAttribute("data-focus", "quota-result-" + c.id); review.appendChild(result);
+        // A review makes a new revision, so quota saved before it no longer
+        // applies: offer the refresh that replaces it as the next step. It
+        // contacts the provider, so it keeps its own review.
+        if (current.recovery && current.result.outcome === "done" && changesOn() && accountQuotaSupported(c)) {
+          review.appendChild(button("Refresh quota now\u2026", "quota-after-review-" + c.id, "is-primary", function () { accountQuotaRequest(c, false); }));
+        }
+        review.appendChild(button("Close", "quota-close-" + c.id, "", function () { state.accountQuotaChange = null; render(false, true); focusOn("account-" + c.id); }));
+      } else review.appendChild(el("p", "sub", current.recovery ? "Preparing selection review…" : "Preparing quota review…"));
+      box.appendChild(review);
+    }
+    if (needsSelectionReview) {
+      if (changesOn() && state.server && state.server.accountSelectionReview) {
+        if (!current) box.appendChild(button("Review selection for this panel…", "selection-review-" + c.id, "", function () { accountQuotaRequest(c, false, true); }));
+      } else if (panelAccountMode() !== "full") {
+        box.appendChild(el("p", "sub", "Reviewing this selection requires Full mode."));
+        box.appendChild(button("How to review…", "selection-review-help-" + c.id, "", function () { openAccountMgmtPanel(c, "review", "selection-review-help-" + c.id); }));
+      } else {
+        box.appendChild(el("p", "sub", "Selection review is unavailable on this panel build. Run looptender accounts update in a terminal."));
+      }
+      return true;
+    }
+    return false;
+  }
+
   function accountQuotaBox(c) {
     var q = c.quota || {}, box = el("div", "account-quota");
     box.appendChild(el("h3", null, "Account quota"));
@@ -4180,38 +4360,7 @@
     if (!needsSelectionReview && !fixFirst && !rejectedProv && saved.failedRefreshAt) box.appendChild(el("p", "sub", "Refresh failed " + when({ at: saved.failedRefreshAt }) + ". " + saved.failedRefreshText + " Any earlier reading retains its original time."));
     if (c.provider !== "codex" && c.provider !== "claude-code" && c.provider !== "antigravity") return box;
     var change = state.accountQuotaChange, current = change && change.id === c.id ? change : null;
-    if (current) {
-      var review = el("div", "account-quota-review");
-      if (current.preview) {
-        review.appendChild(el("h4", null, current.preview.title));
-        list(current.preview.lines).forEach(function (line) { review.appendChild(el("p", null, say(line))); });
-        var controls = el("div", "account-quota-actions");
-        controls.appendChild(button("Cancel", "quota-cancel-" + c.id, "", function () { state.accountQuotaChange = null; render(false, true); focusOn(current.recovery ? "selection-review-" + c.id : "quota-refresh-" + c.id); }, current.busy));
-        controls.appendChild(button(current.busy ? (current.recovery ? "Updating…" : "Reading…") : current.preview.confirm, "quota-confirm-" + c.id, "is-primary", function () { accountQuotaRequest(c, true, current.recovery); }, current.busy));
-        review.appendChild(controls);
-      } else if (current.result) {
-        var result = el("p", null, current.result.text); result.tabIndex = -1; result.setAttribute("data-focus", "quota-result-" + c.id); review.appendChild(result);
-        // A review makes a new revision, so quota saved before it no longer
-        // applies: offer the refresh that replaces it as the next step. It
-        // contacts the provider, so it keeps its own review.
-        if (current.recovery && current.result.outcome === "done" && changesOn() && accountQuotaSupported(c)) {
-          review.appendChild(button("Refresh quota now\u2026", "quota-after-review-" + c.id, "is-primary", function () { accountQuotaRequest(c, false); }));
-        }
-        review.appendChild(button("Close", "quota-close-" + c.id, "", function () { state.accountQuotaChange = null; render(false, true); focusOn("account-" + c.id); }));
-      } else review.appendChild(el("p", "sub", current.recovery ? "Preparing selection review…" : "Preparing quota review…"));
-      box.appendChild(review);
-    }
-    if (needsSelectionReview) {
-      if (changesOn() && state.server && state.server.accountSelectionReview) {
-        if (!current) box.appendChild(button("Review selection for this panel…", "selection-review-" + c.id, "", function () { accountQuotaRequest(c, false, true); }));
-      } else if (panelAccountMode() !== "full") {
-        box.appendChild(el("p", "sub", "Reviewing this selection requires Full mode."));
-        box.appendChild(button("How to review…", "selection-review-help-" + c.id, "", function () { openAccountMgmtPanel(c, "review", "selection-review-help-" + c.id); }));
-      } else {
-        box.appendChild(el("p", "sub", "Selection review is unavailable on this panel build. Run looptender accounts update in a terminal."));
-      }
-      return box;
-    }
+    if (appendAccountReviewControls(c, box, current, needsSelectionReview)) return box;
     if ((fix === "check" || fix === "update") && fixFirst) {
       // The binding awaits the check that rebinds it, or the paths a check
       // needs are gone; a refresh before that would be refused.
@@ -4738,7 +4887,7 @@
         // before it stays withheld.
         compact.appendChild(el("strong", null, ACCOUNT_FIX[fix].short));
         compact.appendChild(accountFixAction(c, fix, "summary"));
-      } else if (bucketKind === "drift" && changesOn() && state.server && state.server.accountSelectionReview && (c.provider === "codex" || c.provider === "claude-code" || c.provider === "antigravity")) {
+      } else if (bucketKind === "drift" && changesOn() && state.server && state.server.accountSelectionReview && accountSelectionReviewSupported(c)) {
         var reviewBtn = button("Review selection\u2026", "selection-review-summary-" + c.id, "", function (event) {
           event.preventDefault(); event.stopPropagation();
           state.accountOpen[c.id] = true;
@@ -4749,7 +4898,7 @@
       } else if (bucketKind === "drift") {
         compact.appendChild(el("strong", null, "Prior quota withheld"));
         compact.appendChild(el("span", "sub", "Context validation changed; not a quota limit."));
-        if (c.provider === "codex" || c.provider === "claude-code" || c.provider === "antigravity") {
+        if (accountSelectionReviewSupported(c)) {
           if (acctMode !== "full") {
             var reviewHelp = button("How to review\u2026", "account-review-help-" + c.id, "", function (event) {
               event.preventDefault(); event.stopPropagation();
@@ -4872,6 +5021,14 @@
         body.appendChild(el("p", "account-note", accountConnectUnsupportedNote(c)));
       }
       if (c.provider === "codex" || c.provider === "claude-code" || c.provider === "antigravity") body.appendChild(accountQuotaBox(c));
+      else if (c.provider === "cursor") {
+        var cursorChange = state.accountQuotaChange && state.accountQuotaChange.id === c.id ? state.accountQuotaChange : null;
+        if (fix === "review" || cursorChange) {
+          var cursorReviewBox = el("div", "account-selection-review");
+          appendAccountReviewControls(c, cursorReviewBox, cursorChange, fix === "review");
+          body.appendChild(cursorReviewBox);
+        }
+      }
       if (accountCheckSupported(c) && accountCheckEligible(c)) {
         var cardActions = el("div", "account-quota-actions");
         cardActions.appendChild(button(accountChecks.active ? "Checking…" : "Check login now", "account-check-" + c.id, "", function () {

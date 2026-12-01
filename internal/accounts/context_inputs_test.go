@@ -24,10 +24,12 @@ func TestContextInputsByVariableClass(t *testing.T) {
 		"codex inherited":  {Label: "Example eros", Provider: "codex", Mode: "inherited", CLI: "/example/bin/codex", Workdir: "/example/projects"},
 		"codex explicit":   {Label: "Example pallas", Provider: "codex", Mode: "explicit_directory", CLI: "/example/bin/codex", Directory: "/example/codex-pallas", Workdir: "/example/projects"},
 		"antigravity":      {Label: "Example ganymede", Provider: "antigravity", Mode: "inherited", CLI: "/example/bin/agy", Workdir: "/example/projects"},
+		"cursor":           {Label: "Example callisto", Provider: "cursor", Mode: "externally_managed"},
 	}
-	all := []string{"claude inherited", "claude explicit", "codex inherited", "codex explicit", "antigravity"}
+	all := []string{"claude inherited", "claude explicit", "codex inherited", "codex explicit", "antigravity", "cursor"}
 	claude := []string{"claude inherited", "claude explicit"}
 	codex := []string{"codex inherited", "codex explicit"}
+	cursor := []string{"cursor"}
 	none := []string{}
 	for _, tc := range []struct {
 		class, name string
@@ -55,6 +57,9 @@ func TestContextInputsByVariableClass(t *testing.T) {
 		{"credential", "CODEX_API_KEY", codex},
 		{"credential", "GEMINI_API_KEY", []string{"antigravity"}},
 		{"credential", "AGY_EXAMPLE", []string{"antigravity"}},
+		{"credential", "CURSOR_API_KEY", cursor},
+		{"credential", "CURSOR_AUTH_TOKEN", cursor},
+		{"config directory", "CURSOR_CONFIG_DIR", cursor},
 		// Cloud credentials can select a backend for any provider.
 		{"cloud", "AWS_PROFILE", all},
 		{"cloud", "GOOGLE_APPLICATION_CREDENTIALS", all},

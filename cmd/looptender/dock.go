@@ -227,6 +227,9 @@ type dockServed struct {
 	AccountSelectionReview  bool     `json:"accountSelectionReview,omitempty"`
 	// AccountOrder: the Accounts page may save its display order (--allow-changes).
 	AccountOrder bool `json:"accountOrder,omitempty"`
+	// HandoffApprovals: the panel was started by a person outside BB and can
+	// approve or reject pending handoff requests after review.
+	HandoffApprovals bool `json:"handoffApprovals,omitempty"`
 }
 
 func newDockServer(port int, auth dockAuth, reader *dockReader) *dockServer {
@@ -582,6 +585,17 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 		}
 	}
 	r := buildDockReport(inputs, now, d.refresh, d.staleAfter, identifiers, true, omitted, ctx.Err() == nil)
+	if hreqs := projectDockHandoffRequests(panelClientsDir(d.panelDir), f.Entries, identifiers, now); len(hreqs) > 0 {
+		r.HandoffRequests = hreqs
+		r.AllClear = false
+		if len(r.NeedsYou) == 0 {
+			if len(hreqs) == 1 {
+				r.NeedsLine = "1 handoff approval waiting"
+			} else {
+				r.NeedsLine = fmt.Sprintf("%d handoff approvals waiting", len(hreqs))
+			}
+		}
+	}
 	r.Notify = readNotifyState(panelClientsDir(d.panelDir), now)
 	h := readHost(ctx)
 	r.Host = &h

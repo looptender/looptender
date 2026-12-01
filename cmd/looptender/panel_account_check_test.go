@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -284,5 +285,53 @@ func TestPanelAccountCheckNamesUpdateWhenPathsAreGone(t *testing.T) {
 	rep := reader.read(context.Background(), false)
 	if rep.Accounts == nil || len(rep.Accounts.Cards) != 1 || !rep.Accounts.Cards[0].ContextMissing || rep.Accounts.Cards[0].Attention != "context_changed" {
 		t.Fatalf("card = %+v", rep.Accounts)
+	}
+}
+
+func TestPanelAccountCheckCursor(t *testing.T) {
+	saved := accountCursorLookPath
+	t.Cleanup(func() { accountCursorLookPath = saved })
+	const exe = "/example/bin/agent"
+	accountCursorLookPath = func([]string) (string, error) { return exe, nil }
+	t.Setenv("BB_THREAD_ID", "thr_example_owner")
+	t.Setenv("CURSOR_API_KEY", "")
+	t.Setenv("CURSOR_AUTH_TOKEN", "")
+	t.Setenv("CURSOR_CONFIG_DIR", "")
+
+	dir := filepath.Join(t.TempDir(), "accounts")
+	var out, errs bytes.Buffer
+	if code := accountsCommand(env{ctx: context.Background(), stdout: &out, stderr: &errs}, []string{"add", "--directory", dir, "--provider", "cursor", "--label", "Example Cursor", "--selection", "externally_managed"}, nil); code != exitOK {
+		t.Fatalf("add = %d, %s", code, errs.String())
+	}
+	f, err := accounts.Load(dir)
+	if err != nil || len(f.Entries) != 1 {
+		t.Fatalf("load = %v", err)
+	}
+	e := f.Entries[0]
+
+	reader := &dockReader{accountsDir: dir, directory: t.TempDir(), refresh: 15 * time.Second, now: time.Now}
+	c, err := newPanelChanges(context.Background(), "", reader, time.Now(), time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.quotaEnv = os.Environ()
+	var calls []string
+	c.checkRun = func(_ context.Context, cli string, args, _ []string, _ string) ([]byte, error) {
+		calls = append(calls, cli+" "+strings.Join(args, " "))
+		if args[0] == "--version" {
+			return []byte("2030.01.02-abcdef1\n"), nil
+		}
+		return []byte(cursorSignedIn), nil
+	}
+	reply := c.runAccountCheck(e.ID)
+	if reply.Result == nil || reply.Result.Outcome != "done" || reply.Result.Text != "Account login check completed with "+exe+", found on PATH." {
+		t.Fatalf("reply = %+v", reply.Result)
+	}
+	if len(calls) != 2 || calls[0] != exe+" --version" || calls[1] != exe+" status --format json" {
+		t.Fatalf("calls = %q", calls)
+	}
+	f, _ = accounts.Load(dir)
+	if f.Entries[0].CLI != "" || f.Entries[0].Last == nil || f.Entries[0].Last.Auth != "reported_present" {
+		t.Fatalf("entry = %+v", f.Entries[0])
 	}
 }

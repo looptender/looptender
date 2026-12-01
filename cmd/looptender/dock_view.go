@@ -67,10 +67,11 @@ type dockReport struct {
 	// AllClear is true only when the registry was read, every loop in it was
 	// read, and none needs a person: a page may say "nothing needs you" only
 	// then. Unread counts loops that could not be read.
-	Complete bool       `json:"complete"`
-	AllClear bool       `json:"allClear"`
-	Unread   int        `json:"unread"`
-	NeedsYou []dockNeed `json:"needsYou"`
+	Complete        bool                 `json:"complete"`
+	AllClear        bool                 `json:"allClear"`
+	Unread          int                  `json:"unread"`
+	NeedsYou        []dockNeed           `json:"needsYou"`
+	HandoffRequests []dockHandoffRequest `json:"handoffRequests,omitempty"`
 	// NeedsLine is the picker's first line: what needs you, or that nothing
 	// does, or that this cannot be said.
 	NeedsLine string `json:"needsLine"`

@@ -3,7 +3,7 @@ import { taskTextSchema } from "./task-text.ts";
 import { publicationSchema } from "./registry-contract.ts";
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { targetSchema, recordSchema, planSchema, refusalSchema, failureSchema, continuationCandidateSchema, decisionsChoiceSchema } from "./setup-contract.ts";
+import { targetSchema, recordSchema, planSchema, refusalSchema, failureSchema, continuationCandidateSchema, decisionsChoiceSchema, handoffRequestSummarySchema } from "./setup-contract.ts";
 import { transferHostInput } from "./transfer-contract.ts";
 import { attachHostInput, attachHostResult } from "./attach-contract.ts";
 import { boundsSchema } from "./new-thread-contract.ts";
@@ -31,6 +31,37 @@ export const hostContract = defineRpcContract({
       takeover: z.union([z.literal("none"), z.literal("detect"), z.object({ provider: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/), model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/) })]).optional() }),
     // A plan, or keepgoing's own structured refusal.
     output: z.union([z.object({ plan: planSchema, registration: publicationSchema.optional(), warnings: z.array(z.string()).optional() }), z.object({ refused: refusalSchema }), z.object({ noRoutes: z.literal(true) }), z.object({ failed: failureSchema })]),
+  },
+  // File or check a pending handoff approval request for Looptender's panel.
+  // Never passes --accept-predecessor-hold and mutates zero loop controls.
+  handoffRequest: {
+    input: z.union([
+      z.object({
+        operation: z.literal("create"),
+        bin: text,
+        target: targetSchema,
+        name: text,
+        displayName: z.string().min(1).max(160).optional(),
+        task: taskTextSchema,
+        succeeds: text,
+        withGoal: z.boolean().optional(),
+        followStandard: z.literal(true).optional(),
+        noIdleSpacing: z.literal(true).optional(),
+        decisionsRecord: decisionsChoiceSchema.optional(),
+        repositories: z.array(text).min(1).max(32).optional(),
+        takeover: z.object({ provider: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/), model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/) }).optional(),
+      }),
+      z.object({
+        operation: z.literal("status"),
+        bin: text,
+        target: targetSchema,
+        requestId: z.string().regex(/^hreq_[0-9a-f]{32}$/),
+      }),
+    ]),
+    output: z.union([
+      z.object({ request: handoffRequestSummarySchema }),
+      z.object({ failed: failureSchema }),
+    ]),
   },
   // Existing loops on this host that a new setup can continue (--succeeds).
   continuationCandidates: {

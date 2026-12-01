@@ -248,6 +248,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return routesCommand(e, rest)
 	case "successor":
 		return successorCommand(e, rest)
+	case "handoff-request":
+		return handoffRequestCommand(e, rest)
 	case "decisions":
 		return decisionsCommand(e, rest)
 	case "transfer":

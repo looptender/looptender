@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"os"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
@@ -42,36 +41,14 @@ func doctorCursorEnvCredential(overrides map[string]string) bool {
 // identity itself, the message text and every other field are never reported.
 func doctorCursorLogin(r *doctorReport, id string, raw []byte, cmdErr error) {
 	const fix = "Check authentication with Cursor's own status and login commands; doctor never signs in or out."
-	var result struct {
-		Status          *string `json:"status"`
-		IsAuthenticated *bool   `json:"isAuthenticated"`
-		HasAccessToken  *bool   `json:"hasAccessToken"`
-		HasRefreshToken *bool   `json:"hasRefreshToken"`
-		UserInfo        *struct {
-			Email  json.RawMessage `json:"email"`
-			UserID json.RawMessage `json:"userId"`
-		} `json:"userInfo"`
-	}
-	if json.Unmarshal(raw, &result) != nil || result.Status == nil || result.IsAuthenticated == nil || result.HasAccessToken == nil || result.HasRefreshToken == nil {
-		r.add(id, "unavailable", loginUnverified, fix)
-		return
-	}
-	// An identity is an email that is a non-empty string or a user ID that is
-	// a number. Anything else, such as {} or false, is not one.
-	identity := false
-	if result.UserInfo != nil {
-		var email string
-		var userID json.Number
-		identity = (json.Unmarshal(result.UserInfo.Email, &email) == nil && email != "") ||
-			(len(result.UserInfo.UserID) > 0 && result.UserInfo.UserID[0] != '"' && json.Unmarshal(result.UserInfo.UserID, &userID) == nil && userID.String() != "")
-	}
-	if cmdErr != nil {
+	reply := parseCursorLogin(raw)
+	if !reply.recognizedShape || cmdErr != nil {
 		r.add(id, "unavailable", loginUnverified, fix)
 		return
 	}
 	switch {
-	case *result.Status == "authenticated" && *result.IsAuthenticated && *result.HasAccessToken && *result.HasRefreshToken:
-		if identity {
+	case reply.Status == "authenticated" && reply.Authenticated && reply.AccessToken && reply.RefreshToken:
+		if reply.HasIdentity {
 			r.add(id, "ok", "Cursor reports a signed-in account and returned its identity, which is not displayed. Model access, quota and whether a turn will be accepted were not tested.", "")
 			return
 		}
@@ -79,7 +56,7 @@ func doctorCursorLogin(r *doctorReport, id string, raw []byte, cmdErr error) {
 		// lookup fails, so this is not a confirmed login.
 		r.add(id, "unavailable", "Cursor has stored credentials but did not return an account identity, so the login is not confirmed.", fix)
 		return
-	case (*result.Status == "unauthenticated" || *result.Status == "partially-authenticated") && !*result.IsAuthenticated:
+	case (reply.Status == "unauthenticated" || reply.Status == "partially-authenticated") && !reply.Authenticated:
 		// These replies were read in the CLI's source and never observed, so
 		// they are reported without being treated as a finding.
 		r.add(id, "unavailable", "Cursor's status reply indicates no usable stored login for this environment and working directory. This reply shape has not been observed from a real CLI, so it is not confirmed.", fix)
