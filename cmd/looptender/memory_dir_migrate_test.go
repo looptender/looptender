@@ -187,6 +187,141 @@ func TestInitMemoryDirAndSuccessionCarryForward(t *testing.T) {
 	}
 }
 
+// TestInitCombinesMemoryWorkMemoryDirAndSuccession verifies PR #695 and PR 6
+// together: combining --memory-work/--memory-work-id/--memory-dir/--display-name/
+// --decisions-record/--with-goal and carrying loop.memory, memoryDir, and
+// decisionsRecord forward on --succeeds (or declining via --no-memory / --no-memory-dir).
+func TestInitCombinesMemoryWorkMemoryDirAndSuccession(t *testing.T) {
+	memoryInitNative(t)
+	binDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(binDir, "codex"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("BB_THREAD_ID", "")
+	t.Setenv(control.SupervisedLoopVar, "")
+
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	isolateTestUserDir(t, root)
+	project := filepath.Join(root, "repo")
+	if err := os.MkdirAll(project, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"config", "user.email", "test@example.com"},
+		{"config", "user.name", "Test User"},
+	} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = project
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(project, "README.md"), []byte("example\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"add", "README.md"}, {"commit", "-q", "-m", "init"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = project
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+
+	pmBase, err := projectMemoryBaseDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	memDir := filepath.Join(pmBase, "example-combined")
+	if err := os.MkdirAll(memDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := filepath.EvalSymlinks(memDir); err == nil {
+		memDir = r
+	}
+	workFile := filepath.Join(memDir, "WORK.md")
+	decFile := filepath.Join(memDir, "decisions.md")
+
+	runInit := func(args ...string) (int, string, string) {
+		var out, errBuf bytes.Buffer
+		code := run(context.Background(), append([]string{"init", "--non-interactive"}, args...), &out, &errBuf)
+		return code, out.String(), errBuf.String()
+	}
+
+	predParent := filepath.Join(root, "loops-a")
+	if err := os.MkdirAll(predParent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	predDir := filepath.Join(predParent, "loop-a")
+	code, out, errOut := runInit(
+		"--name", "loop-a", "--display-name", "Example · Combined A",
+		"--agent", "codex", "--project", project, "--directory", predDir,
+		"--task", "Combined initial loop.", "--with-goal",
+		"--memory-dir", memDir,
+		"--decisions-record", decFile, "--create-decisions-record",
+		"--memory-work", workFile, "--memory-work-id", "ExampleWork",
+		"--json",
+	)
+	if code != exitOK {
+		t.Fatalf("init loop-a failed (%d): %s", code, errOut)
+	}
+	repA := decodeInitReport(t, out)
+	if repA.Memory.Binding != "declared" || repA.MemoryDir == nil || repA.MemoryDir.Path != memDir || repA.DecisionsRecord == nil || repA.DecisionsRecord.Path != decFile {
+		t.Fatalf("unexpected repA: %+v", repA)
+	}
+	cfgA, err := config.Load(repA.ConfigPath)
+	if err != nil || cfgA.Loop.Memory == nil || cfgA.Loop.Memory.WorkID != "ExampleWork" {
+		t.Fatalf("cfgA memory = %+v %v", cfgA, err)
+	}
+
+	// Successor B inherits loop.memory, memoryDir, and decisionsRecord via --succeeds.
+	succBParent := filepath.Join(root, "loops-b")
+	if err := os.MkdirAll(succBParent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	succBDir := filepath.Join(succBParent, "loop-b")
+	code, out, errOut = runInit(
+		"--name", "loop-b", "--display-name", "Example · Combined B",
+		"--agent", "codex", "--project", project, "--directory", succBDir,
+		"--task", "Combined successor loop.", "--succeeds", repA.ConfigPath, "--json",
+	)
+	if code != exitOK {
+		t.Fatalf("init loop-b failed (%d): %s", code, errOut)
+	}
+	repB := decodeInitReport(t, out)
+	if repB.Memory.Binding != "declared" || repB.Memory.Source != "inherited" || repB.Memory.From != "loop-a" {
+		t.Fatalf("unexpected repB memory: %+v", repB.Memory)
+	}
+	if repB.MemoryDir == nil || repB.MemoryDir.Path != memDir || repB.MemoryDir.Source != memoryDirInherited || repB.MemoryDir.From != "loop-a" {
+		t.Fatalf("unexpected repB memoryDir: %+v", repB.MemoryDir)
+	}
+	if repB.DecisionsRecord == nil || repB.DecisionsRecord.Path != decFile || repB.DecisionsRecord.Source != decisionsInherited {
+		t.Fatalf("unexpected repB decisionsRecord: %+v", repB.DecisionsRecord)
+	}
+
+	// Successor C declines both inherited loop.memory and memoryDir.
+	succCDir := filepath.Join(root, "loops-c", "loop-c")
+	code, out, errOut = runInit(
+		"--name", "loop-c", "--agent", "codex", "--project", project, "--directory", succCDir,
+		"--task", "Decline inherited memory.", "--succeeds", repB.ConfigPath,
+		"--no-memory", "--no-memory-dir", "--json",
+	)
+	if code != exitOK {
+		t.Fatalf("init loop-c failed (%d): %s", code, errOut)
+	}
+	repC := decodeInitReport(t, out)
+	if repC.Memory.Binding != "missing" || repC.MemoryDir != nil {
+		t.Fatalf("expected declined memory and memoryDir, got mem=%+v memDir=%+v", repC.Memory, repC.MemoryDir)
+	}
+}
+
 func TestMemoryMigrateDryRunApplyConflictsAndManifest(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -465,6 +600,7 @@ func TestMemoryMigrateCaseInsensitiveCollisionDetection(t *testing.T) {
 // chars, defaultProjectMemoryDir resolves multi-level symlinked ancestors, and
 // top-level usage documents memory-dir and memory migrate.
 func TestMemoryDirAndMigrateEdgeCases(t *testing.T) {
+	isolateTestUserDir(t, t.TempDir())
 	// Sessionpipe rejects --memory-dir and --no-memory-dir.
 	for _, flagArgs := range [][]string{
 		{"--memory-dir", filepath.Join(t.TempDir(), "mem")},
@@ -492,7 +628,7 @@ func TestMemoryDirAndMigrateEdgeCases(t *testing.T) {
 	}
 
 	// Top-level help text lists memory-dir and memory migrate.
-	if !strings.Contains(usage, "memory-dir set --path DIR") || !strings.Contains(usage, "memory setup|inspect|brief|migrate") {
+	if !strings.Contains(usage, "memory-dir set --path DIR") || !strings.Contains(usage, "memory migrate") {
 		t.Fatalf("top-level usage missing memory-dir or memory migrate")
 	}
 

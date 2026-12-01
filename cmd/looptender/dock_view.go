@@ -1827,6 +1827,11 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 			// check is not a live supervisor, so it is not shown as one.
 			l.State, l.Phrase = "unknown", "Supervisor did not answer just now"
 			l.Detail = "Its last check ran " + dockAgo(now, *l.LastCheck.At) + ", but the daemon recorded for it did not answer when asked twice just now, so its checks may have stopped."
+		case st.Admission != nil:
+			// Deferring new work for this computer's load: the loop is on and
+			// checking, and says why it sends nothing.
+			l.State, l.Phrase = "supervising", "Deferring new work"
+			l.Detail = capitalize(admissionLine(st.Admission)) + "."
 		default:
 			l.State, l.Phrase, l.Detail = "supervising", "Supervising", "On, with a recent check."
 			if l.Children.Holding {

@@ -81,8 +81,13 @@ type Pruned struct {
 	Routine   TierPruned `json:"routine"`
 }
 
-func (p Pruned) total() uint64 {
+// Total returns the total count of records pruned across all tiers since schema 6.
+func (p Pruned) Total() uint64 {
 	return p.Key.Count + p.Condition.Count + p.Activity.Count + p.Routine.Count
+}
+
+func (p Pruned) total() uint64 {
+	return p.Total()
 }
 
 // TierPruned counts a tier's pruned records and keeps the newest pruned

@@ -569,3 +569,290 @@ func TestSuccessionOfAnOwnAwaitUserThroughThePluginPath(t *testing.T) {
 		t.Fatalf("succession: %+v", s)
 	}
 }
+
+// When a person accepted a predecessor's hold (--accept-predecessor-hold),
+// adding a further restrictive hold (pause or await-user/note) without ever
+// resuming or enabling the predecessor does not cancel archival. Resuming,
+// raising a new unaccepted hold (such as stop or restricted), or losing
+// history still cancels archival.
+func TestAcceptedPredecessorRestrictiveHoldDoesNotCancelArchival(t *testing.T) {
+	t.Run("pause with note on accepted error predecessor still archives", func(t *testing.T) {
+		f, old, oldCfg := guardWorld(t, nil)
+		editState(t, oldCfg.Loop.StateDir, func(s *state.File) { s.LastState = "error" })
+		if code, _, errs := runWith("archive", "-c", old, "--succeeded-by", f.cfg, "--accept-predecessor-hold"); code != exitOK {
+			t.Fatal(errs)
+		}
+		if code, _, errs := f.run("enable", "--allow-second-loop"); code != exitOK {
+			t.Fatal(errs)
+		}
+		// Operator adds a restrictive pause + note while retiring the old loop.
+		if code, _, errs := runWith("pause", "-c", old, "--note", "retiring after handoff"); code != exitOK {
+			t.Fatal(errs)
+		}
+		f.tick()
+		if a, _ := control.LoadArchive(oldCfg.Loop.StateDir); a == nil || a.ContinuedIn == nil {
+			t.Fatalf("expected predecessor archived after restrictive pause, got %+v", a)
+		}
+		newCfg, _ := config.Load(f.cfg)
+		if s := successionOf(t, newCfg); s.CancelledAt != nil || s.ArchivedAt == nil {
+			t.Fatalf("succession: %+v", s)
+		}
+	})
+
+	t.Run("resume then pause on accepted error predecessor cancels archival", func(t *testing.T) {
+		f, old, oldCfg := guardWorld(t, nil)
+		editState(t, oldCfg.Loop.StateDir, func(s *state.File) { s.LastState = "error" })
+		if code, _, errs := runWith("archive", "-c", old, "--succeeded-by", f.cfg, "--accept-predecessor-hold"); code != exitOK {
+			t.Fatal(errs)
+		}
+		if code, _, errs := f.run("enable", "--allow-second-loop"); code != exitOK {
+			t.Fatal(errs)
+		}
+		for _, op := range []string{"resume", "pause"} {
+			if code, _, errs := runWith(op, "-c", old); code != exitOK {
+				t.Fatal(errs)
+			}
+		}
+		f.tick()
+		notArchived(t, oldCfg)
+		newCfg, _ := config.Load(f.cfg)
+		if s := successionOf(t, newCfg); s.CancelledAt == nil || !strings.Contains(s.Cancelled, "control record changed") {
+			t.Fatalf("expected cancellation after resume+pause, got %+v", s)
+		}
+	})
+
+	t.Run("stop on accepted error predecessor cancels archival", func(t *testing.T) {
+		f, old, oldCfg := guardWorld(t, nil)
+		editState(t, oldCfg.Loop.StateDir, func(s *state.File) { s.LastState = "error" })
+		if code, _, errs := runWith("archive", "-c", old, "--succeeded-by", f.cfg, "--accept-predecessor-hold"); code != exitOK {
+			t.Fatal(errs)
+		}
+		if code, _, errs := f.run("enable", "--allow-second-loop"); code != exitOK {
+			t.Fatal(errs)
+		}
+		if code, _, errs := runWith("stop", "-c", old); code != exitOK {
+			t.Fatal(errs)
+		}
+		f.tick()
+		notArchived(t, oldCfg)
+		newCfg, _ := config.Load(f.cfg)
+		if s := successionOf(t, newCfg); s.CancelledAt == nil {
+			t.Fatalf("expected cancellation after stop, got %+v", s)
+		}
+	})
+
+	t.Run("new unaccepted hold (restricted) on accepted error predecessor cancels archival", func(t *testing.T) {
+		f, old, oldCfg := guardWorld(t, nil)
+		editState(t, oldCfg.Loop.StateDir, func(s *state.File) { s.LastState = "error" })
+		if code, _, errs := runWith("archive", "-c", old, "--succeeded-by", f.cfg, "--accept-predecessor-hold"); code != exitOK {
+			t.Fatal(errs)
+		}
+		if code, _, errs := f.run("enable", "--allow-second-loop"); code != exitOK {
+			t.Fatal(errs)
+		}
+		setQuestion(t, oldCfg.Loop.StateDir, control.QuestionRestricted)
+		f.tick()
+		notArchived(t, oldCfg)
+		newCfg, _ := config.Load(f.cfg)
+		if s := successionOf(t, newCfg); s.CancelledAt == nil || !strings.Contains(s.Cancelled, "restricted") {
+			t.Fatalf("expected cancellation for new restricted hold, got %+v", s)
+		}
+	})
+
+	t.Run("unrecorded out-of-band control edit fails closed", func(t *testing.T) {
+		f, old, oldCfg := guardWorld(t, nil)
+		editState(t, oldCfg.Loop.StateDir, func(s *state.File) { s.LastState = "error" })
+		if code, _, errs := runWith("archive", "-c", old, "--succeeded-by", f.cfg, "--accept-predecessor-hold"); code != exitOK {
+			t.Fatal(errs)
+		}
+		if code, _, errs := f.run("enable", "--allow-second-loop"); code != exitOK {
+			t.Fatal(errs)
+		}
+		if _, err := control.Update(oldCfg.Loop.StateDir, func(c *control.File) { c.Paused = true }); err != nil {
+			t.Fatal(err)
+		}
+		f.tick()
+		notArchived(t, oldCfg)
+		newCfg, _ := config.Load(f.cfg)
+		if s := successionOf(t, newCfg); s.CancelledAt == nil || !strings.Contains(s.Cancelled, "control record changed") {
+			t.Fatalf("expected fail-closed cancellation, got %+v", s)
+		}
+	})
+
+	t.Run("recorded pause followed by unrecorded control edit leaving Gate unchanged fails closed", func(t *testing.T) {
+		f, old, oldCfg := guardWorld(t, nil)
+		editState(t, oldCfg.Loop.StateDir, func(s *state.File) { s.LastState = "error" })
+		if code, _, errs := runWith("archive", "-c", old, "--succeeded-by", f.cfg, "--accept-predecessor-hold"); code != exitOK {
+			t.Fatal(errs)
+		}
+		if code, _, errs := f.run("enable", "--allow-second-loop"); code != exitOK {
+			t.Fatal(errs)
+		}
+		if code, _, errs := runWith("pause", "-c", old, "--note", "recorded pause"); code != exitOK {
+			t.Fatal(errs)
+		}
+		// Out-of-band edit changes UpdatedAt/Note while keeping f.Gate() identical.
+		if _, err := control.Update(oldCfg.Loop.StateDir, func(c *control.File) { c.Note = "unrecorded note" }); err != nil {
+			t.Fatal(err)
+		}
+		f.tick()
+		notArchived(t, oldCfg)
+		newCfg, _ := config.Load(f.cfg)
+		if s := successionOf(t, newCfg); s.CancelledAt == nil || !strings.Contains(s.Cancelled, "control record changed") {
+			t.Fatalf("expected fail-closed cancellation after unrecorded edit, got %+v", s)
+		}
+	})
+
+	t.Run("recorded await-user followed by unrecorded resume and tick re-hold fails closed", func(t *testing.T) {
+		f, old, oldCfg := guardWorld(t, nil)
+		editState(t, oldCfg.Loop.StateDir, func(s *state.File) { s.LastState = "error" })
+		if code, _, errs := runWith("archive", "-c", old, "--succeeded-by", f.cfg, "--accept-predecessor-hold"); code != exitOK {
+			t.Fatal(errs)
+		}
+		if code, _, errs := f.run("enable", "--allow-second-loop"); code != exitOK {
+			t.Fatal(errs)
+		}
+		if code, _, errs := runWith("await-user", "-c", old, "--note", "recorded hold"); code != exitOK {
+			t.Fatal(errs)
+		}
+		// Simulate resume whose incident.Append failed, followed by a supervisor tick re-holding.
+		if _, err := control.Update(oldCfg.Loop.StateDir, func(c *control.File) { c.AwaitingUser = false }); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := control.Update(oldCfg.Loop.StateDir, func(c *control.File) { c.AwaitingUser = true }); err != nil {
+			t.Fatal(err)
+		}
+		if err := incident.Append(oldCfg.Loop.StateDir, incident.Record{
+			Kind:           "tick",
+			CheckStartedAt: time.Now().UTC(),
+			Build:          version,
+			Action:         "await_user",
+			Outcome:        "succeeded",
+			ControlBefore:  &incident.Controls{Enabled: true},
+			ControlAfter:   &incident.Controls{Enabled: true, AwaitingUser: true},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		f.tick()
+		notArchived(t, oldCfg)
+		newCfg, _ := config.Load(f.cfg)
+		if s := successionOf(t, newCfg); s.CancelledAt == nil || !strings.Contains(s.Cancelled, "control record changed") {
+			t.Fatalf("expected fail-closed cancellation after unrecorded resume+tick, got %+v", s)
+		}
+	})
+
+	t.Run("pruned old TierRoutine history before declaration still allows restrictive pause", func(t *testing.T) {
+		f, old, oldCfg := guardWorld(t, nil)
+		editState(t, oldCfg.Loop.StateDir, func(s *state.File) { s.LastState = "error" })
+		base := time.Now().UTC().Add(-2 * time.Hour)
+		for i := 0; i < incident.MaxRecords+10; i++ {
+			if err := incident.Append(oldCfg.Loop.StateDir, incident.Record{
+				Kind:           "tick",
+				CheckStartedAt: base.Add(time.Duration(i) * time.Second),
+				Build:          version,
+				Action:         "none",
+				Outcome:        "succeeded",
+				DryRun:         i%2 == 0,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		jBefore, err := incident.Load(oldCfg.Loop.StateDir)
+		if err != nil || jBefore.Pruned.Routine.Count == 0 || jBefore.Dropped != jBefore.Pruned.Routine.Count {
+			t.Fatalf("fixture did not prune routine history: %+v err=%v", jBefore.Pruned, err)
+		}
+		if code, _, errs := runWith("archive", "-c", old, "--succeeded-by", f.cfg, "--accept-predecessor-hold"); code != exitOK {
+			t.Fatal(errs)
+		}
+		if code, _, errs := f.run("enable", "--allow-second-loop"); code != exitOK {
+			t.Fatal(errs)
+		}
+		if code, _, errs := runWith("pause", "-c", old, "--note", "retiring with long routine history"); code != exitOK {
+			t.Fatal(errs)
+		}
+		f.tick()
+		if a, _ := control.LoadArchive(oldCfg.Loop.StateDir); a == nil || a.ContinuedIn == nil {
+			t.Fatalf("expected predecessor archived despite pre-declaration routine pruning, got %+v", a)
+		}
+		newCfg, _ := config.Load(f.cfg)
+		if s := successionOf(t, newCfg); s.CancelledAt != nil || s.ArchivedAt == nil {
+			t.Fatalf("succession: %+v", s)
+		}
+	})
+
+	t.Run("pruned Key or Activity history at or after declaration fails closed", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			kind string
+		}{
+			{name: "TierKey", kind: "control"},
+			{name: "TierActivity", kind: "tick"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				f, old, oldCfg := guardWorld(t, nil)
+				editState(t, oldCfg.Loop.StateDir, func(s *state.File) { s.LastState = "error" })
+				if code, _, errs := runWith("archive", "-c", old, "--succeeded-by", f.cfg, "--accept-predecessor-hold"); code != exitOK {
+					t.Fatal(errs)
+				}
+				if code, _, errs := f.run("enable", "--allow-second-loop"); code != exitOK {
+					t.Fatal(errs)
+				}
+				if code, _, errs := runWith("pause", "-c", old, "--note", "held"); code != exitOK {
+					t.Fatal(errs)
+				}
+				ctlAfter, err := control.Load(oldCfg.Loop.StateDir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				gate := incident.Gate(ctlAfter.Gate())
+				now := time.Now().UTC()
+				if now.Before(ctlAfter.UpdatedAt) {
+					now = ctlAfter.UpdatedAt
+				}
+				for i := 0; i < incident.MaxRecords+10; i++ {
+					var rec incident.Record
+					if tc.kind == "control" {
+						before := &incident.Controls{Enabled: true, Paused: i%2 == 0, AwaitingUser: i%2 != 0}
+						after := &incident.Controls{Enabled: true, Paused: i%2 != 0, AwaitingUser: i%2 == 0}
+						if i == incident.MaxRecords+9 {
+							after = gate
+						}
+						rec = incident.Record{
+							Kind:           "control",
+							CheckStartedAt: now,
+							Build:          version,
+							ControlBefore:  before,
+							ControlAfter:   after,
+							ControlChange:  &incident.ControlChange{Operation: "pause", SaveObservedAt: now},
+						}
+					} else {
+						rec = incident.Record{
+							Kind:           "control",
+							CheckStartedAt: now,
+							Build:          version,
+							ControlBefore:  gate,
+							ControlAfter:   gate,
+							ControlChange:  &incident.ControlChange{Operation: "pause", SaveObservedAt: now},
+						}
+					}
+					if err := incident.Append(oldCfg.Loop.StateDir, rec); err != nil {
+						t.Fatal(err)
+					}
+				}
+				jAfter, err := incident.Load(oldCfg.Loop.StateDir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if (tc.name == "TierKey" && jAfter.Pruned.Key.Count == 0) || (tc.name == "TierActivity" && jAfter.Pruned.Activity.Count == 0) {
+					t.Fatalf("%s: fixture did not prune expected tier: %+v", tc.name, jAfter.Pruned)
+				}
+				f.tick()
+				notArchived(t, oldCfg)
+				newCfg, _ := config.Load(f.cfg)
+				if s := successionOf(t, newCfg); s.CancelledAt == nil || !strings.Contains(s.Cancelled, "control record changed") {
+					t.Fatalf("%s: expected fail-closed cancellation after pruning, got %+v", tc.name, s)
+				}
+			})
+		}
+	})
+}

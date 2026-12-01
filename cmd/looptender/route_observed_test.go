@@ -52,9 +52,9 @@ func TestObserveRouteAccountTable(t *testing.T) {
 		card     string
 		text     string
 	}{
-		{"no record", "claude-code", nil, nil, catalog, logins, "unknown", "not_observed", "", "unknown: nothing has been observed."},
+		{"no record", "claude-code", nil, nil, catalog, logins, "unknown", "not_observed", "", "unknown: nothing has been observed. If BB gives its Claude threads a directory"},
 		{"a record that cannot be read", "claude-code", nil, errors.New("x"), catalog, logins, "unknown", "record_unreadable", "", "unknown: the saved observation could not be read."},
-		{"observed for another provider only: nothing is inferred", "codex", record("claude-code", dirA, time.Minute), nil, catalog, logins, "unknown", "not_observed", "", "unknown: nothing has been observed."},
+		{"observed for another provider only: nothing is inferred", "codex", record("claude-code", dirA, time.Minute), nil, catalog, logins, "unknown", "not_observed", "", "unknown: nothing has been observed. If BB gives its Claude threads a directory"},
 		{"an entry on the default login is never the match for a directory", "codex", record("codex", dirA, time.Minute), nil, catalog, logins, "no_entry", "", "", "running on a directory no saved account names."},
 		{"one entry names the directory", "claude-code", record("claude-code", dirA, time.Minute), nil, catalog, logins, "directory_of", "", idA, "running on the directory of Example A · login last checked 2030-01-01"},
 		{"its login was different at the check before", "claude-code", record("claude-code", dirA, time.Minute), nil, catalog, changed, "directory_of", "", idA, "running on the directory of Example A · login last checked 2030-01-01, when it was a different login than on 2029-12-30"},
@@ -129,11 +129,11 @@ func TestObservedLimitReason(t *testing.T) {
 	u := &usageLimitStatus{Words: "weekly limit (all models)", ResetsAt: time.Date(2030, 1, 5, 4, 0, 0, 0, time.UTC)}
 	seen := now.Add(-3 * time.Hour)
 	on := &observedAccount{State: observedDirectoryOf, Provider: "claude-code", Card: idA, Label: "Example A", ObservedAt: &seen}
-	want := "BB's Claude threads were on the directory of Example A 3 h ago (weekly limit (all models), resets 5 Jan 04:00 UTC); Example C has 62% left, read 20 min ago."
+	want := "A BB Claude thread was on the directory of Example A 3 h ago (weekly limit (all models), resets 5 Jan 04:00 UTC); Example C has 62% left, read 20 min ago."
 	if got := observedLimitReason(on, u, cards, now); got != want {
 		t.Fatalf("\n got %q\nwant %q", got, want)
 	}
-	if got := observedLimitReason(on, u, cards[:1], now); got != "BB's Claude threads were on the directory of Example A 3 h ago (weekly limit (all models), resets 5 Jan 04:00 UTC); no other saved Claude account has a reading." {
+	if got := observedLimitReason(on, u, cards[:1], now); got != "A BB Claude thread was on the directory of Example A 3 h ago (weekly limit (all models), resets 5 Jan 04:00 UTC); no other saved Claude account has a reading." {
 		t.Fatalf("%q", got)
 	}
 	passed := *u
@@ -195,7 +195,7 @@ func TestRouteAccountStatusDockAndNoteCommand(t *testing.T) {
 	if got := describeRouteAccount(stateDir, config.Agent{Adapter: "claude", Provider: "claude-code"}, now); got != nil {
 		t.Fatalf("a headless route was observed: %+v", got)
 	}
-	if _, err := state.NoteRouteAccount(stateDir, "claude-code", claudeDir, state.RouteAccountFromSupervisor, now.Add(-5*time.Minute)); err != nil {
+	if _, err := state.NoteRouteAccount(stateDir, "claude-code", claudeDir, state.RouteAccountFromSupervisor, now.Add(-5*time.Minute), now.Add(-5*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	got := describeRouteAccount(stateDir, agent, now)
@@ -204,7 +204,7 @@ func TestRouteAccountStatusDockAndNoteCommand(t *testing.T) {
 	}
 	var b strings.Builder
 	printRouteAccount(&b, got, now)
-	if b.String() != "account (BB's Claude threads): running on the directory of Example Claude A · login never checked (seen 5 min ago, in the environment a supervisor was started with)\n" {
+	if b.String() != "account (a BB Claude thread): running on the directory of Example Claude A · login never checked (seen 5 min ago, in the environment a supervisor was started with)\n" {
 		t.Fatalf("%q", b.String())
 	}
 	raw, _ := json.Marshal(statusOut{RouteAccount: got})
@@ -230,7 +230,7 @@ func TestRouteAccountStatusDockAndNoteCommand(t *testing.T) {
 	}
 	// A directory no entry names: status says so and names the command.
 	other := filepath.Join(filepath.Dir(claudeDir), "claude-example-z")
-	if _, err := state.NoteRouteAccount(stateDir, "claude-code", other, state.RouteAccountFromThread, now); err != nil {
+	if _, err := state.NoteRouteAccount(stateDir, "claude-code", other, state.RouteAccountFromThread, now, now); err != nil {
 		t.Fatal(err)
 	}
 	b.Reset()
@@ -278,7 +278,7 @@ func TestRouteAccountNoteCommand(t *testing.T) {
 	for _, c := range []struct{ name, thread, marker, dir, want string }{
 		{"not a BB thread", "", "1", claudeDir, "not a BB thread running Claude Code"},
 		{"a BB thread of another provider", "thr_example0002", "", claudeDir, "not a BB thread running Claude Code"},
-		{"no directory named", "thr_example0002", "1", "", "names no Claude directory"},
+		{"no directory named", "thr_example0002", "1", "", "there is nothing to observe"},
 		{"not a path", "thr_example0002", "1", "relative", "not an absolute path"},
 	} {
 		t.Setenv("BB_THREAD_ID", c.thread)

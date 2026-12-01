@@ -228,7 +228,7 @@ After lanes are first-class members of a loop (roadmap P6), a lane could be offe
 Two limits on these claims should be read with the table.
 
 - **looptender's protections are cooperative on one machine.** An agent, or anyone, who can edit looptender's files or run its commands as the person has the person's authority on that device; [transfer](transfer.md) says the same about today's ownership. The checks that matter against a compromised device are therefore the ones made on the *other* devices.
-- **Rule 8 depends on adapter coverage.** Merged, unreleased P8 support detects structured refusals and restrictions in BB, Claude Code and Codex; see the [capability matrix](adapters.md#refusals-continue-restrictions-hold). A restriction holds for a person, and a refusal stays in the same session with bounded, spaced continuations. Text-only refusals and adapters without a structured signal remain gaps; no real refusal or restriction has been captured. Hops are still design only, so enforcement when offering a loop remains unimplemented.
+- **Rule 8 depends on adapter coverage.** Since v0.4.0, P8 support detects structured refusals and restrictions in BB, Claude Code and Codex; see the [capability matrix](adapters.md#refusals-continue-restrictions-hold). A restriction holds for a person, and a refusal stays in the same session with bounded, spaced continuations. Text-only refusals and adapters without a structured signal remain gaps; no real refusal or restriction has been captured. Hops are still design only, so enforcement when offering a loop remains unimplemented.
 
 ## How existing systems solve the same problems
 

@@ -51,10 +51,10 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
                            Opt-in timing preview only, not acted on; multi-step previews need
                            the loop's own fallbacks file (standard routes exclude its allowance)
   validate                 Check the configuration file and its fallbacks file
-  memory setup|inspect|brief|migrate  Manual memory setup preview, inspection, brief, and explicit migration
+  memory setup|inspect|brief  Manual memory setup preview, inspection and brief
                            Optional --source-root selects a trusted development override
                            Explicit setup --apply upgrades one private config; direct-only scope
-                           Explicit migrate consolidates legacy folders into one private project memory directory
+  memory migrate           Explicit migration consolidates legacy folders into one private project memory directory
   doctor                   Diagnose setup and recent checks without model calls
   runs                     Show recorded runs, sends and chat/session references offline; follow one with --id (text or --json)
   adapter check            Check one process status observation; no resume/stop or loop-state writes by this command
@@ -113,7 +113,7 @@ Control:
   memory-dir set --path DIR Name the loop's project memory directory, a private folder outside any repository
                            (show [--private], clear); looptender only stats it, never opens files inside it
   display-name [NAME]      Show, or set, the one name every list shows for this line of work
-                           (never a provider or model; the slug and the BB thread keep theirs)
+                           (one line up to 80 characters; the slug and the BB thread keep theirs)
   session reset            Forget a headless target's saved session, so its next turn starts
                            a new conversation on purpose (--target NAME; default the active one)
   session clear-unconfirmed
@@ -150,10 +150,11 @@ Tools (no config needed):
   pr-backlog               Check configured GitHub PR WIP policy (read-only)
   pr-ready                 Check exact head/base readiness (read-only)
   ci-wait                  Wait for every CI workflow on a PR head or exact commit
+  admission check          Whether this computer's load admits new work (exit 75: wait)
   net-retry -- cmd...      Rerun a network command only while the network is down
   version                  Print the version
 
-Exit codes: 0 ok, 1 failed, 2 usage or config error, 75 skipped (lock held or yielded).
+Exit codes: 0 ok, 1 failed, 2 usage or config error, 75 skipped (lock held, yielded, or new work deferred).
 `
 
 func main() {
@@ -331,6 +332,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return prReady(e, rest, nil)
 	case "ci-wait":
 		return ciWait(e, rest)
+	case "admission":
+		return admissionCommand(e, rest)
 	case "net-retry":
 		return netRetry(e, rest)
 	case "fallbacks", "report", "session":

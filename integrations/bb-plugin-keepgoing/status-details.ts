@@ -299,6 +299,17 @@ export function diskSummary(d: StatusDetails | undefined, refreshFailed = false,
   }
   return `State-volume disk: ${d?.disk?.level} (${refreshFailed ? "stale; refresh failed" : evidence.state})`;
 }
+/** Concise inline disk chip for the composer bar; full measurement evidence stays in diskSummary/diskLine. */
+export function diskChip(d: StatusDetails | undefined, refreshFailed = false, now = Date.now()): string {
+  const evidence = diskEvidence(d, refreshFailed, now);
+  if (evidence.state === "unavailable") {
+    return refreshFailed ? "Disk unverified (refresh failed)" : "Disk unverified";
+  }
+  const level = d?.disk?.level ?? "low";
+  if (evidence.state === "recent") return `Disk ${level}`;
+  if (evidence.state === "cached") return `Disk ${level} (cached)`;
+  return refreshFailed ? `Disk ${level} (stale; refresh failed)` : `Disk ${level} (stale)`;
+}
 export function diskLine(d: StatusDetails, refreshFailed = false, now = Date.now()): string {
   const evidence = diskEvidence(d, refreshFailed, now);
   return `${diskSummary(d, refreshFailed, now)} · ${evidence.age} · ${d.disk?.source === "filesystem" ? "filesystem reading for the device volume holding loop state" : "source unavailable"}. ${d.disk?.message ?? ""}`;

@@ -29,5 +29,22 @@ export const attachSnapshot = z.object({
   generation: z.number().int().positive().safe(), state: attachmentState,
 });
 export type AttachSnapshot = z.infer<typeof attachSnapshot>;
-export const attachHostInput = z.object({ bin: z.string().min(1).max(4096), target: targetSchema, registryId: registryId.optional() }).strict();
-export const attachHostResult = z.object({ candidates: attachResult.shape.candidates, snapshot: attachSnapshot.optional() });
+export const attachableLoopSchema = z.object({
+  registryId,
+  loop: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
+  displayName: z.string().max(120).optional(),
+  controlState: z.string().max(64).optional(),
+});
+export type AttachableLoop = z.infer<typeof attachableLoopSchema>;
+export const attachHostInput = z.object({
+  bin: z.string().min(1).max(4096),
+  target: targetSchema,
+  registryId: registryId.optional(),
+  matchThread: z.literal(true).optional(),
+  excludeConfigPaths: z.array(z.string().min(1).max(4096)).max(128).optional(),
+}).strict();
+export const attachHostResult = z.object({
+  candidates: attachResult.shape.candidates,
+  snapshot: attachSnapshot.optional(),
+  matched: attachableLoopSchema.optional(),
+});

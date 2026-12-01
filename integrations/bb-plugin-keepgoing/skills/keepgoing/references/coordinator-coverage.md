@@ -1,4 +1,4 @@
-# Read-only coordinator coverage (unreleased)
+# Read-only coordinator coverage (plugin v0.5.0)
 
 Use this agent-operated command after a phase/handoff review and before declaring
 that waiting is justified. It detects **declared** independent work left behind
@@ -48,7 +48,7 @@ place of a waiting finding. `objectiveComplete` is always false.
 
 ## Markdown input bridge
 
-Unreleased source also supplies `scripts/project_work.py` beside this command.
+Plugin v0.5.0 also supplies `scripts/project_work.py` beside this command.
 Its coordinator-owned `WORK.md` register supports explicit `init`, `read`, `check`
 and `checkpoint` operations. `check` strips only documented presentation fields
 and invokes this same projection when bindings/captures are available; otherwise

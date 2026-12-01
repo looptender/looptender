@@ -108,7 +108,7 @@ func TestDecisionsRecordTravelsThroughSuccessionWithNotices(t *testing.T) {
 	os.Mkdir(records, 0o700)
 	path := filepath.Join(records, "decisions.md")
 	os.WriteFile(path, nil, 0o600)
-	if code, out, errOut := f.run(t, append(f.args(), "--decisions-record", path), ""); code != exitOK || !strings.Contains(out, "This loop names its decisions record.") {
+	if code, out, errOut := f.run(t, append(f.args(), "--decisions-record", path), ""); code != exitOK || !strings.Contains(out, "This loop names its decisions record.") || !strings.Contains(out, filepath.Join(f.destination, "state", control.DecisionsRecordFileName)) {
 		t.Fatalf("name: %d %s %s", code, out, errOut)
 	}
 	a := filepath.Join(f.destination, config.FileName)

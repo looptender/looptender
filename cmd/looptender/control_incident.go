@@ -84,8 +84,14 @@ func updateControlFromAnnotated(dir, operation, origin string, fn func(*control.
 	}
 	recordRunBoundary(dir, operation, routine...)
 	// This bounds observation of the successful save, not its exact timestamp.
-	// The control lock is released before acquiring the diagnostic lock.
-	r.ControlChange.SaveObservedAt = time.Now().UTC()
+	// The control lock is released before acquiring the diagnostic lock. Clamp
+	// against f.UpdatedAt so a monotonic +1ns bump on a coarse clock never
+	// leaves SaveObservedAt earlier than the saved control's UpdatedAt.
+	obs := time.Now().UTC()
+	if obs.Before(f.UpdatedAt) {
+		obs = f.UpdatedAt
+	}
+	r.ControlChange.SaveObservedAt = obs
 	if err := incident.Append(dir, r); err != nil {
 		return f, errControlHistory
 	}

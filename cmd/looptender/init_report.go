@@ -67,9 +67,10 @@ type initReport struct {
 	Outcome       string           `json:"outcome"` // preview or created
 	// StartJSON says this build's start accepts --background --json, which
 	// reports a refusal as a code and the other loop's name.
-	StartJSON bool   `json:"startJson"`
-	Loop      string `json:"loop"`
-	Project   string `json:"project"`
+	StartJSON   bool   `json:"startJson"`
+	Loop        string `json:"loop"`
+	DisplayName string `json:"displayName,omitempty"`
+	Project     string `json:"project"`
 	// Repositories are the Git repositories the loop tracks for progress,
 	// each with whether it lies inside Project (init_repositories.go).
 	Repositories []initRepository `json:"repositories"`
@@ -175,7 +176,7 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 	cfgPath := filepath.Join(o.directory, config.FileName)
 	r := initReport{
 		Memory:        memoryInitReport(o, runtime.GOOS),
-		SchemaVersion: 1, Version: version, Outcome: "created", StartJSON: true, Loop: o.name,
+		SchemaVersion: 1, Version: version, Outcome: "created", StartJSON: true, Loop: o.name, DisplayName: o.displayName,
 		Project: o.project, Repositories: o.repositories, RepositoriesNotCarried: o.repositoriesNotCarried, ConfigPath: cfgPath, StateDir: cfg.Loop.StateDir,
 		PromptPath: filepath.Join(o.directory, "prompt.md"), TaskSource: "inline", TaskBinding: "snapshot",
 		Primary: initTargetOf(cfg.Loop.Agent), Fallbacks: []initFallbackRef{},

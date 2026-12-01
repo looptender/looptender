@@ -1,0 +1,1 @@
+- The panel's account cards and compact quota windows say percentages with at most one decimal, never rounding a non-zero amount to 0% or anything short of full to 100% ("<0.1%", "99.9%"), the same rule as the quota summary text and the menu.

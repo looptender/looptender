@@ -1,6 +1,6 @@
 # Accounts in the panel
 
-**Unreleased source.** The persistent Accounts view lists contexts explicitly
+**Released in v0.3.0; expanded in v0.4.0.** The persistent Accounts view lists contexts explicitly
 selected in a private device-local catalog. It shows the owner-chosen name,
 provider, selection mode and retained status evidence. It does not discover
 every account on the computer or turn route group names into verified accounts.
@@ -30,8 +30,8 @@ offer an explicit guidance panel naming macOS menu entry (**Open Management
 Panel…** or **Manage Account in Panel…**) and terminal restart commands rather
 than dead-end action buttons. Sign-in actions and non-full guidance also render
 independently alongside any retained active, ended, or rejected historical quota
-without discarding cached readings or provenance. Unreleased source can service explicitly enabled
-[automatic usage](#automatic-selected-context-usage-unreleased) through the running updated menu or a non-offline panel/dock process, including a read-only panel; the prior per-selection authorization permits
+without discarding cached readings or provenance. In v0.4.0, the panel and menu can service explicitly enabled
+[automatic usage](#automatic-selected-context-usage) through the running updated menu or a non-offline panel/dock process, including a read-only panel; the prior per-selection authorization permits
 only these model-free reads and does not enable any account or loop controls. In a panel started with `--allow-changes` (`Full mode`), supported sign-in offers **Connect…** / **Reconnect…** (showing **Sign-in waiting…** without re-starting while active), unavailable platform sign-in states device support limits directly, and an explicit reviewed
 **Refresh subscription quota** action contacts the selected Codex CLI without a
 model request. Supported Darwin arm64 panels also offer **Retrieve usage** for the inspected native Claude image, with provider freshness always unknown. Same-selection recovery for either provider is a separate local revision review, never a provider read. The read-only and controls panels offer no such provider action. The `accounts` commands below do not start
@@ -42,7 +42,7 @@ the official provider tool first. (Installed binaries, native menu builds, and l
 
 The selected-context catalog, configured routes and verified provider account identity are different facts. An owner-chosen name or `account` assignment is descriptive; several entries can name the same effective context or share an allowance. BB chooses its account context per project and offers no per-thread account selection. A catalog entry cannot make a BB thread run on a different account.
 
-[Automatic selected-context usage](#automatic-selected-context-usage-unreleased) is already implemented in unreleased source (#572), with explicit grants and bounded model-free reads. It does not route work, pool allowances or distribute lanes. Updating source does not update an installed menu/CLI, enable existing entries, or certify live polling; rollout, opt-in and installed/provider acceptance remain separate.
+[Automatic selected-context usage](#automatic-selected-context-usage) is implemented in v0.4.0 (#572), with explicit grants and bounded model-free reads. It does not route work, pool allowances or distribute lanes. Updating source does not update an installed menu/CLI, enable existing entries, or certify live polling; rollout, opt-in and installed/provider acceptance remain separate.
 
 **Planned:** retain a useful configurable Accounts list (sorting, filtering, grouping and selection details) alongside a native macOS HOME graph of loops, lanes, accounts and configured fallback relations. The current native app is a menu-bar accessory; no Dock settings or HOME window is implemented. Windows/Linux desktop equivalents are deferred; portable CLI and panel behavior remain in scope.
 
@@ -159,8 +159,11 @@ warning.
 
 Only Claude Code and Codex have status checks in this slice. Cursor, BB and
 other providers may be selected as externally_managed entries, without CLI,
-account-directory or working-directory flags. Their cards say external or
-unsupported; use their own controls. This is not generic API authentication.
+account-directory or working-directory flags. `externally_managed` is the only
+selection they accept, and `add` chooses it when `--selection` is left out;
+any other selection is refused with a message naming the flag. Their cards say
+external or unsupported; use their own controls. This is not generic API
+authentication.
 
     looptender accounts add --label "Example external" --provider bb \
       --selection externally_managed --json
@@ -181,7 +184,7 @@ them or check with `looptender doctor`. When the panel is started with
 `--allow-changes`, each account card on the Accounts page also offers a reviewed
 **Remove from catalog** action with the same guarantees.
 
-## Choose the order Accounts shows (unreleased)
+## Choose the order Accounts shows
 
     looptender accounts order [--json]
     looptender accounts order --set ID_OR_HANDLE,ID_OR_HANDLE,... [--json]
@@ -285,7 +288,7 @@ Being out is information, not a warning.
 
 ### Which login: a fingerprint, never the identity
 
-Unreleased.
+Released in v0.4.0.
 - **What is kept.** For a Claude entry, `accounts check` also keeps a fingerprint of the login that `claude auth status --json` reports: the account's email address and organisation, keyed with the catalog's own salt (HMAC-SHA256, 128 bits). The identity is never stored, printed or sent. The fingerprint means nothing outside this catalog. It is kept in `account-logins.json` beside the catalog, a record older builds never read, with the check that saw it and the different fingerprint before it, if the login changed.
 - **What it says.** Each account card (`accounts list --json`, the panel's Accounts) gains `login`:
   - `same_as`: "Same login as <other label>." when another entry of that provider has the same fingerprint, so two entries are one subscription;
@@ -424,7 +427,7 @@ thread to an account. A local probe for a BB route reads the CLI on this
 computer, which is BB's login only when they share it
 ([fallbacks](fallbacks.md)).
 
-## Which account a BB route is observed on (unreleased)
+## Which account a BB route is observed on
 
 BB runs its agents itself and reports no account for a thread, so a BB route that
 states no account used to read "Unassigned · Account unknown" everywhere. One thing can
@@ -432,7 +435,7 @@ be observed without reading any credential: the Claude directory (`CLAUDE_CONFIG
 in the environment BB gives a Claude Code thread. Looptender records that per loop and
 says what it shows, with how old it is:
 
-    account (BB's Claude threads): running on the directory of Example studio · login last checked 2030-01-01 (seen 5 min ago, in a BB thread's turn)
+    account (a BB Claude thread): running on the directory of Example studio · login last checked 2030-01-01 (seen 5 min ago, in a BB thread's turn)
 
 - **It is a directory, never the account.** A directory can be logged in to another
   account at any time, and BB can be given another directory at any time. The words are
@@ -456,6 +459,15 @@ says what it shows, with how old it is:
   supervisor run as a service records nothing either.
 - **A directory cannot be passed in.** The command takes no directory and no provider:
   it records only what the calling thread's own environment shows.
+- **It is only what a local process reported.** Looptender cannot check that the process
+  really was a BB thread: anything running as you can set those variables, or write the
+  file. So the line is a dated, sourced report, shown for a person to read; nothing
+  decides on it. It is also one thread's report, or one supervisor's start, not a
+  statement about every thread BB runs: a session that began before BB was given another
+  directory still reports the old one.
+- **On Claude's default login there is nothing to observe.** When BB gives its Claude
+  threads no directory, the command records nothing and says so, and the loop keeps
+  reading "unknown".
 - **What is kept.** `route-account.json` in the loop's state directory: the provider, a
   digest of the directory under a random key kept in the same file, the time and the
   source. The path is not stored in plain text, and none appears in status, the panel or
@@ -465,6 +477,8 @@ says what it shows, with how old it is:
   older build ignores it.
 - **When it says unknown.** Nothing observed; the observation is more than a day old;
   the record or the catalog cannot be read; or more than one entry names the directory.
+  A stored observation dated in the future (a clock that jumped) reads "unknown" and is
+  replaced by the next capture.
   Each says which, and how to observe again.
 - **A directory no saved account names.** Status and the map say so and give the command
   that saves it, to run in a BB thread:
@@ -472,8 +486,8 @@ says what it shows, with how old it is:
 - **Where it shows.** `status` (text and `routeAccount` in JSON); the panel's map, where
   such a route hangs off that account with an **Observed** badge instead of
   **Unassigned** (or **No saved account**), with the age in its description; and the
-  line of a loop waiting on a usage limit in `panel list` and the menu: "BB's Claude
-  threads were on the directory of Example studio 3 h ago (weekly limit (all models),
+  line of a loop waiting on a usage limit in `panel list` and the menu: "A BB Claude
+  thread was on the directory of Example studio 3 h ago (weekly limit (all models),
   resets 5 Jan 04:00 UTC); Example workshop has 62% left, read 20 min ago." Labels are
   cut to 16 characters on that line so the whole of it fits the menu's row.
 - **What it does not do.** Nothing decides on it, nothing is switched, and no provider is
@@ -488,7 +502,7 @@ prints). It goes on a loop's first route (`loop.account`), on a fallback in
 `fallbacks.yaml`, or on a route in the [standard list](routes.md). Commands
 write it for you: `routes add --account ID` for the standard list, and
 `init --account ID` and `fallbacks add --account ID` for a loop's first route
-and its fallbacks (unreleased). The guided `init` and `fallbacks add` list the
+and its fallbacks (v0.4.0). The guided `init` and `fallbacks add` list the
 catalog's entries for the route's provider by name, and picking one by number
 uses its directory, suggests a group made from its name, and states it. A
 directory typed instead states nothing. Setup refuses an entry that `validate`
@@ -847,7 +861,7 @@ selection. Inherited contexts must still match the retained environment
 fingerprint. A panel started with `--allow-changes` offers the same read after
 an inline review and confirmation on that Accounts card. Ordinary page refresh,
 `accounts list` and route observations never trigger it. A read-only panel
-starts no manual retrieval; in unreleased source it may service separately
+starts no manual retrieval; in v0.4.0 it may service separately
 authorized automatic usage reads as described below.
 
 The [official Codex app-server protocol](https://learn.chatgpt.com/docs/app-server)
@@ -962,7 +976,7 @@ by the offline fixture evidence.
 
 The Accounts page shows compact named windows before expansion. Expanded rows
 show used and remaining values, independent reset timestamps, source, read age,
-partial evidence and failed refreshes. In unreleased source, compact rows also
+partial evidence and failed refreshes. In v0.4.0, compact rows also
 show remaining percentages, reset countdowns and reading age. While Accounts is
 visible, labels update every 15 seconds and on returning to the tab, including
 when saved-page reads are paused or fail. Reset timestamps use local time; hover
@@ -977,8 +991,8 @@ needed. **Read now** reads saved evidence, **Check login now** checks login/plan
 and the separate reviewed quota action retrieves usage. The native menu shows the same saved
 summary in account submenus, capped at six accounts/eight details per submenu
 with explicit omitted counts; the panel lists the remaining details. Neither
-page polling nor native menu polling contacts providers by default. Unreleased
-source can service separately authorized [automatic usage](#automatic-selected-context-usage-unreleased)
+page polling nor native menu polling contacts providers by default. In v0.4.0,
+Accounts can service separately authorized [automatic usage](#automatic-selected-context-usage)
 in an independent running menu-owned child or panel/dock worker. Native output
 (`panel list --json`, key `accountQuotas`) carries, per account, an `id` that
 is the account's handle and not its catalog ID: a keyed digest of the ID under
@@ -1126,7 +1140,7 @@ time); provider observation time and freshness unknown**. The source native
 menu distinguishes local successful-fetch time from unavailable provider
 observation time; the source web consumer uses **Retrieved** (or legacy
 **Local read**) with **Provider freshness unknown**. JSON retains the historical
-fields. See the [native saved-quota contract](../integrations/macos/README.md#saved-account-quota-unreleased)
+fields. See the [native saved-quota contract](../integrations/macos/README.md#saved-account-quota)
 for the separately versioned companion behavior.
 
 Neither recent retrieval nor provenance v1 proves provider freshness, refill,
@@ -1135,7 +1149,7 @@ to pool work. Automatic acquisition opt-ins and holds remain independent.
 No runtime assembler, reservation, account switching or operational pooling is
 established by these producer/consumer changes or this documentation.
 
-## Connect a subscription from a terminal (unreleased)
+## Connect a subscription from a terminal
 
 One command connects another subscription of a provider you already use:
 
@@ -1258,7 +1272,7 @@ usage` reads a subscription's usage windows.
 
 Tested with stand-ins only. No real sign-in was run for this change.
 
-## Connect an account in the panel (unreleased)
+## Connect an account in the panel
 
 The Accounts row offers **Connect Claude** or **Connect Codex** when quota is unavailable. This is an action, not a diagnosis: a missing quota reading can also mean an unsupported source or a failed request. A structured missing-login observation is shown separately as **Sign-in required**.
 
@@ -1270,7 +1284,7 @@ If the reply is lost, **Check connection** checks the already reviewed attempt. 
 
 Codex connection requires a supported standalone native CLI on macOS or Linux. Claude connection is limited to the inspected macOS arm64 native Claude Code artifact and Claude subscription login; Console authentication is excluded. Unsupported binaries, wrappers, platform admission and conflicting authentication overrides refuse before sign-in. The provider may require a person to finish authentication; terminal-only fallback is not silently automated. Windows connection is not enabled. The native Connect row opens the selected account through the existing panel-controls confirmation. Source and fictional tests do not establish live provider acceptance.
 
-## Explicit provider sign-in (unreleased source)
+## Explicit provider sign-in
 
 A changes-enabled panel can review **Connect Claude** or **Connect Codex** for
 an existing catalog selection. The person completes the provider's own browser
@@ -1323,9 +1337,9 @@ panel/CLI capability requiring a coordinated build upgrade, not a background
 supervisor login or an account identity assertion.
 
 
-## Usage kept current by default (unreleased)
+## Usage kept current by default
 
-Not in v0.4.0. In the build after it, a connected account's saved usage and quota
+In v0.4.0, a connected account's saved usage and quota
 refresh on their own: the Accounts cards, the menu-bar item and `status` show a recent
 reading without a click or a per-account opt-in. It is the worker described in the next
 section, granted by default instead of one account at a time.
@@ -1456,7 +1470,7 @@ newer reader. A person who paused an account before this build is not remembered
 pause removed the grant and left no record, so the default applies until they pause it
 again. Fixture-tested only: no live provider read was made for this change.
 
-## Automatic selected-context usage (unreleased)
+## Automatic selected-context usage
 
 On Accounts in a panel started with `--allow-changes`, choose **Keep usage
 updated…**, review the exact selection and confirm once. Subsequent polls need
@@ -1470,7 +1484,7 @@ looptender accounts usage-polling --id ACCOUNT_ID --json
 looptender accounts usage-polling --id ACCOUNT_ID --disable
 ```
 
-In v0.4.0 existing selections stay off until enabled; from the build after it an eligible account is [granted by default](#usage-kept-current-by-default-unreleased), and this section describes a grant a person makes themselves. Enabling itself contacts no provider.
+Since v0.4.0, an eligible Codex or Claude Code account is [granted by default](#usage-kept-current-by-default), and this section describes a grant a person makes themselves (for example for Antigravity, or when `--default off` is set). Enabling itself contacts no provider.
 A private grant binds the current revision, effective authentication context,
 executable metadata/file identity and selected directory identities. Changed
 selections/environments, replaced directories and updated/replaced executables
@@ -1558,7 +1572,7 @@ selection/file replacement and strict storage. Live enabling/provider acceptance
 sleep/reboot and native Windows execution remain separate unrun acceptance.
 
 
-## Offline quota-ingestion bridge (unreleased source)
+## Offline quota-ingestion bridge
 
 The internal ingestion facade and command-local association are unconsumed source
 foundations, exercised only with fictional initialized storage and stand-in Codex

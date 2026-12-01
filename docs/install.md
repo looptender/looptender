@@ -23,7 +23,7 @@ go install github.com/looptender/looptender/cmd/looptender@v0.4.0
 
 The Go command above installs the released v0.4.0 source as `looptender`; `@main` installs the current source the same way, and `@latest` selects the newest tagged release. v0.3.0 and later declare the module path `github.com/looptender/looptender`; v0.2.0 and earlier declared `github.com/connorburgess/keepgoing-agents`, which this command does not install.
 
-The documentation's examples use `looptender`, which Homebrew and a source install provide. A release archive, including v0.4.0's, provides only `keepgoing`: use that name in the examples, or link `looptender` to it. A `go install` provides only `looptender`. Existing schedulers need the executable named by their saved command, and a source install creates no `keepgoing` alias. Pages that still mark a feature **unreleased** are being reconciled; at the v0.4.0 tag that wording means the feature is in v0.4.0 unless the page says it is planned.
+The documentation's examples use `looptender`, which Homebrew and a source install provide. A release archive, including v0.4.0's, provides only `keepgoing`: use that name in the examples, or link `looptender` to it. A `go install` provides only `looptender`. Existing schedulers need the executable named by their saved command, and a source install creates no `keepgoing` alias.
 
 `go install` with `@latest` selects a tagged release, not `main`. These builds report `dev` because they lack the release build label; inspect `go version -m /path/to/looptender` for the module version. Prebuilt archives carry an embedded version label.
 
@@ -45,14 +45,14 @@ go build -trimpath -ldflags "-X main.version=dev-$revision" \
 
 Substitute that absolute binary path for `looptender` in the examples. Record its revision when testing; building does not replace an existing loop's executable or timer. See [binary smoke checks](release-verification.md#check-an-actual-binary-without-provider-calls).
 
-## Manual memory resources (unreleased)
+## Manual memory resources
 
-Unreleased source builds embed the exact canonical memory helpers and their
+v0.4.0 and source builds embed the exact canonical memory helpers and their
 manifest in the executable, including ordinary `go install` builds. Copying the
 binary or invoking its Homebrew-style alias preserves its resource identity;
 there is no adjacent helper directory to install. Release generation checks bind
-the payload to its authored source. This is not a claim that a published release
-or currently installed Homebrew package contains the feature.
+the payload to its authored source. This is not a claim that an earlier installed
+Homebrew package contains the feature before upgrading to v0.4.0.
 
 `memory inspect` and `memory brief` still require an existing trusted Python 3.9+
 `python3` on PATH on macOS/Linux. They never download or install it. The inspected

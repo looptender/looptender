@@ -74,7 +74,7 @@ func (t *tick) noteRouteAccount(agent config.Agent) {
 	if dir == "" || !filepath.IsAbs(dir) || len(dir) > 4096 {
 		return
 	}
-	if _, err := state.NoteRouteAccount(t.loop.StateDir, agent.Provider, dir, state.RouteAccountFromSupervisor, routeAccountCapturedAt()); err != nil {
+	if _, err := state.NoteRouteAccount(t.loop.StateDir, agent.Provider, dir, state.RouteAccountFromSupervisor, routeAccountCapturedAt(), t.now); err != nil {
 		t.warn("the route account observation could not be recorded: %v", err)
 	}
 }

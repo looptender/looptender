@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/snapshot"
@@ -129,7 +130,7 @@ type DisplayName struct {
 func CleanDisplayName(s string) string {
 	s = CleanLaneTitle(s)
 	if r := []rune(s); len(r) > MaxDisplayName {
-		s = string(r[:MaxDisplayName])
+		s = strings.TrimSpace(string(r[:MaxDisplayName]))
 	}
 	return s
 }

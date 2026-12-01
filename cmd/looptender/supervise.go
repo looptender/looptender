@@ -817,6 +817,10 @@ type statusOut struct {
 	DiskSpace diskSpaceStatus `json:"diskSpace"`
 	// Host is the computer's login session and load, read now.
 	Host *hostStatus `json:"host,omitempty"`
+	// Admission is the deferral of new provider work by this computer's
+	// load, as the loop's last check recorded it, while it lasts and the
+	// loop is not held otherwise.
+	Admission *state.Deferral `json:"admission,omitempty"`
 	// Builds names the build of the last check, this command's and the
 	// daemon's, from what is recorded; FollowsInstalls is yes, no, unknown,
 	// or ticks (checked by ticks, no daemon): whether the daemon will move to
@@ -1406,6 +1410,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		fmt.Fprintf(w, "daemon build change: %s\n", b.Message)
 	}
 	printHost(w, out.Host)
+	if line := admissionLine(out.Admission); line != "" {
+		fmt.Fprintf(w, "admission: %s\n", line)
+	}
 	if d := out.DiskSpace; d.Level == "low" || d.Level == "critical" {
 		fmt.Fprintf(w, "disk:      %s\n", d.Message)
 	}
@@ -1745,6 +1752,7 @@ func readStatus(ctx context.Context, cfg *config.Config, now time.Time, staleAft
 	out.DiskSpace = describeDiskSpace(l.StateDir)
 	h := readHost(context.Background())
 	out.Host = &h
+	out.Admission = loopDeferral(l.StateDir, ctl)
 	out.Builds = buildNames(st, out.Daemon)
 	out.FollowsInstalls, out.followsText = followsInstalls(out.Daemon, out.Schedule)
 	if out.Daemon.State == "responsive" {

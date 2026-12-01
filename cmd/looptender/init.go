@@ -30,6 +30,8 @@ import (
 type initOptions struct {
 	configureCreation                                    func(*initCreation) // per-call test seam; normal init supplies nil
 	memoryWork, memoryID, memoryPrevious, memoryOriginal string
+	noMemory                                             bool
+	memoryInheritedFrom                                  string
 	memory                                               *config.Memory
 	creation                                             *initCreation
 	noProgressTimeout                                    time.Duration
@@ -104,11 +106,12 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.StringVar(&o.memoryDirPath, "memory-dir", "", "the loop's private project memory directory outside any repository; looptender only stats it, never opens files inside it")
 	fs.BoolVar(&o.noMemoryDir, "no-memory-dir", false, "with --succeeds, do not carry over the earlier loop's project memory directory")
 	fs.BoolVar(&o.acceptPredecessorHold, "accept-predecessor-hold", false, "with --succeeds: a person continues a held loop despite its succession hold, after reading why; only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker")
-	fs.StringVar(&o.displayName, "display-name", "", "the name every list shows for this line of work (default: the BB thread's title at the first check, else --name); never a provider or model")
+	fs.StringVar(&o.displayName, "display-name", "", "the readable name every list shows for this line of work (default: the BB thread's title at the first check, else --name); one line up to 80 characters")
 	fs.StringVar(&o.directory, "directory", "", "new private setup directory outside any checkout")
 	fs.StringVar(&o.memoryWork, "memory-work", "", "absolute WORK resource reference; setup does not read or create it")
 	fs.StringVar(&o.memoryID, "memory-work-id", "", "declared WORK identity for later manual inspection")
 	fs.StringVar(&o.memoryPrevious, "memory-previous", "", "optional absolute checkpoint reference")
+	fs.BoolVar(&o.noMemory, "no-memory", false, "with --succeeds, do not carry over the earlier loop's memory binding")
 	fs.StringVar(&o.task, "task", "", "task text (use --task-file to keep it out of shell history)")
 	fs.BoolVar(&o.withGoal, "with-goal", false, "record a goal referencing the private task snapshot and share its current revision in future prompts")
 	fs.StringVar(&o.taskFile, "task-file", "", "import task text once; - reads up to 1 MiB from stdin with --non-interactive")
@@ -211,6 +214,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		}
 		o.task = task
 	}
+	inheritInitMemory(e, &o, runtime.GOOS)
 	files, cfg, err := planInit(e.ctx, &o, lookPath)
 	if err != nil {
 		e.errf("init: %v", err)
@@ -265,15 +269,16 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 				return exitFailed
 			}
 			// stdout carries the one JSON object.
-			if o.memory == nil {
-				initRecordNames(e, o, filepath.Join(o.directory, config.FileName), e.stderr)
-				initRecordDecisions(e, o, cfg.Loop.StateDir, e.stderr)
-			}
+			initRecordNames(e, o, filepath.Join(o.directory, config.FileName), e.stderr)
+			initRecordDecisions(e, o, cfg.Loop.StateDir, e.stderr)
 			initRecordMemoryDir(e, o, cfg.Loop.StateDir, e.stderr)
 		}
 		return printInitJSON(e, o, cfg, goal)
 	}
 	fmt.Fprintf(e.stdout, "Loop: %s\nTarget: %s\nProvider: %s; quota group: %s\nProject: %s\nConfiguration: %s\nState: %s\n", o.name, cfg.Loop.Agent.Describe(), cfg.Loop.Provider, cfg.Loop.Group, o.project, filepath.Join(o.directory, config.FileName), cfg.Loop.StateDir)
+	if o.displayName != "" {
+		fmt.Fprintf(e.stdout, "Display name: %s\n", o.displayName)
+	}
 	for _, r := range o.repositories {
 		where := "inside the project"
 		if !r.InProject {
@@ -350,10 +355,8 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		return exitFailed
 	}
 	cfgPath := filepath.Join(o.directory, config.FileName)
-	if o.memory == nil {
-		initRecordNames(e, o, cfgPath, e.stdout)
-		initRecordDecisions(e, o, cfg.Loop.StateDir, e.stdout)
-	}
+	initRecordNames(e, o, cfgPath, e.stdout)
+	initRecordDecisions(e, o, cfg.Loop.StateDir, e.stdout)
 	initRecordMemoryDir(e, o, cfg.Loop.StateDir, e.stdout)
 	if goal != nil {
 		printGoal(e, goal.Summary(), false)
@@ -684,6 +687,12 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	// Validate names before using them as path components.
 	if o.name == "" || len(o.name) > 64 || strings.Trim(o.name, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" || o.name[0] == '-' {
 		return fail(errors.New("name must be 1-64 lowercase letters, digits, or hyphens, starting with a letter or digit"))
+	}
+	if o.displayName != "" {
+		o.displayName = state.CleanDisplayName(o.displayName)
+		if o.displayName == "" {
+			return fail(errors.New("display-name must contain printable characters"))
+		}
 	}
 	if o.directory == "" {
 		o.directory, err = userdir.Config("loops", o.name)

@@ -14,7 +14,7 @@ bb looptender resume <loop>    # refused: a person resumes from the looptender p
 bb looptender stop <loop>      # stop the running turn, then send nothing more
 ```
 
-Loops listed in the plugin's "Loop configs" setting and UI-created setups and explicitly imported registry references are shown or controlled (registry attachment is unreleased source). UI-created setups retain their host identity; existing configured paths remain server-local.
+Loops listed in the plugin's "Loop configs" setting and UI-created setups and explicitly imported registry references (plugin v0.4.0+) are shown or controlled. UI-created setups retain their host identity; existing configured paths remain server-local.
 
 The context banner/card offers "Add to Looptender": enter a task, preview the resolved target/limits, create a disabled private setup, review doctor diagnostics, then explicitly start background supervision. This uses shared keepgoing commands on the thread's recorded host; it never creates or transfers a thread. It requires a keepgoing build with structured init and stdin task support. No separate loop skill is required. The explicit **Record a goal for this task** choice requires a post-v0.1.4 CLI with `init --with-goal`; task-only setup remains available by deselecting it. Previews bind this choice and never silently omit a requested goal. Goal setup saves one private snapshot, records a goal using the loop name as its initial title, and shares current goal references in later prompts. The agent must have permission to read the snapshot; setup does not grant access.
 
@@ -32,18 +32,18 @@ When you start a continuation thread via `"Continue from @thread:<id>"` (or a ma
 
 When you hand a supervised loop's work to a new thread, run `looptender successor -c <config> --thread <new thread id>` from the loop's own thread before you hold it. That declaration, not the `Continue from @thread:` text, is what lets the new thread's banner offer **Continue <loop> here**. It moves, resumes and archives nothing.
 
-On BB's New thread screen (unreleased, not live-verified) the composer has an **Add to Looptender** switch. With it on, the banner's send button (**Send and create setup** or **Send and start supervising**, by setting) sends the first message as the task and, once the thread exists, creates a setup for that thread with a loop-wide limit (40 automatic messages or 24 hours without a Git change unless changed under Details) and starts supervision once. If the start is uncertain the setup stays switched off and the thread shows the reason and a **Start keeping this going** button; the plugin never retries a start. The loop is named after the project with a random suffix, never after the message. A plain Enter sends without supervision and turns the switch off. A send BB rejects never leads to supervision. The plugin holds at most 32 setups and cannot remove one yet. The plugin setting "Add to Looptender from the New thread screen" can be set to review first, which always leaves the start to that button. The plugin never creates or messages a thread, and attaches supervision only to the thread BB reports for that exact send.
+On BB's New thread screen (plugin v0.4.0+, not live-verified) the composer has an **Add to Looptender** switch. With it on, the banner's send button (**Send and create setup** or **Send and start supervising**, by setting) sends the first message as the task and, once the thread exists, creates a setup for that thread with a loop-wide limit (40 automatic messages or 24 hours without a Git change unless changed under Details) and starts supervision once. If the start is uncertain the setup stays switched off and the thread shows the reason and a **Start keeping this going** button; the plugin never retries a start. The loop is named after the project with a random suffix, never after the message. A plain Enter sends without supervision and turns the switch off. A send BB rejects never leads to supervision. The plugin holds at most 32 setups and cannot remove one yet. The plugin setting "Add to Looptender from the New thread screen" can be set to review first, which always leaves the start to that button. The plugin never creates or messages a thread, and attaches supervision only to the thread BB reports for that exact send.
 
-The context panel also offers **Move supervision here** for plugin-created loops in the same BB environment/provider. Select a loop, preview both targets/holds/owner, then explicitly choose **Move and keep held**. This authorizes ownership transfer through the host CLI; it never resumes automatically or changes a timer. It requires a post-v0.1.3 transfer build and updated plugin bundles. Manually configured loops use the CLI transfer commands; unreleased source adds a separate explicit registry attachment flow.
+The context panel also offers **Move supervision here** for plugin-created loops in the same BB environment/provider. Select a loop, preview both targets/holds/owner, then explicitly choose **Move and keep held**. This authorizes ownership transfer through the host CLI; it never resumes automatically or changes a timer. It requires a post-v0.1.3 transfer build and updated plugin bundles. Manually configured loops use the CLI transfer commands; plugin v0.4.0+ adds a separate explicit registry attachment flow.
 
 A saved move request blocks start/resume until reconciled. After a lost reply or reload, choose **Check move status** from the destination: a verified held destination repairs only the plugin reference. **Recover move** explicitly continues a pending CLI ID, or revalidates/retries the saved request if no CLI move began. Pause/stop remain independent. Unknown or changed host/config metadata requires private CLI inspection; never delete recovery records or repeat apply blindly. Only fixture verification is claimed.
 
 The banner/card diagnostics show recorded goal ID/revision (not private title/references), declared completion, current target thread, timestamped daemon/check evidence and the last recorded action/outcome. Treat these as snapshots, not proof of current agent health or future execution. External schedulers are not inspected; older builds may omit diagnostic fields. Failed refreshes show a warning and hide UI actions until status is refreshed, retaining a prior snapshot only as historical evidence. Use CLI pause/stop for recovery when UI status is unavailable. These diagnostics require rebuilt plugin bundles and are fixture-tested, not live deployment verification.
 
 
-Unreleased source: **Find registered loops → Preview attachment → Attach existing loop** imports an existing single-primary BB loop from the current target host's CLI registry. It verifies the exact current target/provider and ownership and BB host/project/environment/path, and changes only the plugin reference. It can reconcile a stale plugin reference after an external provider transfer to an already-owned successor, without a transfer command or a new loop. Fallback/standard-route loops, pending transfers and unverifiable/conflicting identities are refused. A server-local configured path must first be removed from that list before import; attachment never edits settings. After an uncertain response use **Check attachment status**; this is read-only and resolves the existing identity without replaying a save. Imported setup offers no Start or plugin Move action; use the host CLI, then reconcile its reference explicitly. Holds, services and budgets remain unchanged. An enabled imported loop with failed checks remains labelled **checks failing** despite a responsive daemon; no check recorded means operational supervision is unverified. Startup acknowledgement and first-check success are separate evidence. This is fixture-tested source only; no live installation/transfer/startup acceptance is claimed.
+Plugin v0.4.0+: **Find registered loops → Preview attachment → Attach existing loop** imports an existing single-primary BB loop from the current target host's CLI registry. It verifies the exact current target/provider and ownership and BB host/project/environment/path, and changes only the plugin reference. It can reconcile a stale plugin reference after an external provider transfer to an already-owned successor, without a transfer command or a new loop. Fallback/standard-route loops, pending transfers and unverifiable/conflicting identities are refused. A server-local configured path must first be removed from that list before import; attachment never edits settings. After an uncertain response use **Check attachment status**; this is read-only and resolves the existing identity without replaying a save. Imported setup offers no Start or plugin Move action; use the host CLI, then reconcile its reference explicitly. Holds, services and budgets remain unchanged. An enabled imported loop with failed checks remains labelled **checks failing** despite a responsive daemon; no check recorded means operational supervision is unverified. Startup acknowledgement and first-check success are separate evidence. This is fixture-tested only; no live installation/transfer/startup acceptance is claimed.
 
-## Coordinator delegation under existing owner authorization (unreleased)
+## Coordinator delegation under existing owner authorization
 
 When the owner has already authorized independent deliverables through visible
 BB child lanes, reconcile their obligations at each phase or child completion
@@ -68,7 +68,7 @@ creation is supplied. A submitted host request can race a later hold; final rere
 is not atomic fencing. Offline dispatcher tests are not actual agent continuation
 or installed automatic-delegation acceptance, which remains incomplete.
 
-## Explicit coordinator compact workflow (unreleased source)
+## Explicit coordinator compact workflow (plugin v0.5.0)
 
 For an existing person instruction authorizing exact-target compaction, read
 [the compact workflow](references/compaction-workflow.md) before invoking
@@ -82,12 +82,12 @@ private journal outside the checkout/runtime and do not install or schedule the
 helper. Automatic lifecycle and successor creation remain separate contract work.
 
 
-The unreleased `bb looptender usage-events <thread> <latest|after-seq>` bridge is
+The `bb looptender usage-events <thread> <latest|after-seq>` bridge (plugin v0.5.0) is
 for configured opt-in usage collectors. It reads one bounded, filtered Codex
 metadata page, not transcripts. It does not measure subscription savings. Ordinary
 status reads never invoke it; see the repository usage measurement contract.
 
-## Explicit project continuity enrollment (unreleased source)
+## Explicit project continuity enrollment (plugin v0.5.0)
 
 Only when authorized, use `bb looptender continuity status`, then
 `continuity attach <epoch> <binding-id> <revision> <thread> <project> <environment> <host> <absolute-WORK-path>`

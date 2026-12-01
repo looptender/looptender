@@ -118,7 +118,7 @@ func TestDockOverviewGlossaryAndBoundaryInvariants(t *testing.T) {
 		"function renderHome(d, pane) {",
 		"function setupMapPanel(d, cats) {",
 		"function attentionPanel(d, cats) {",
-		"function overviewHealthBar(d, cats) {",
+		"function overviewTiles(d, cats) {",
 	} {
 		body := jsFunction(t, js, fnHead)
 		for _, banned := range []string{"maybeAutoCheckAccounts(", "accountCheckPost(", "runAccountChecks("} {
@@ -146,7 +146,7 @@ func TestDockOverviewGlossaryAndBoundaryInvariants(t *testing.T) {
 		}
 	}
 	drawBody := jsFunction(t, js, "function drawSetupEdges(topo, canvasEl, svgEl) {")
-	for _, want := range []string{`"edge-arrow"`, `badgeCollides(`, `useStartBadges`, `if (placed)`, `suppressedBadges`, `"data-suppressed-badges"`, `outSeq`, `maxBadgeW`, `#map-badge-fallback`} {
+	for _, want := range []string{`"edge-arrow"`, `badgeCollides(`, `if (placed)`, `suppressedBadges`, `"data-suppressed-badges"`, `inSeq`, `outCountByRoute`, `maxBadgeW`, `#map-badge-fallback`} {
 		if !strings.Contains(drawBody, want) {
 			t.Errorf("drawSetupEdges lacks %q", want)
 		}

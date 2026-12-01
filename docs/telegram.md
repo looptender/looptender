@@ -2,7 +2,7 @@
 
 Design specification and delivery plan, 2026-11-20. This document specifies how a person reaches a device's loops through a personal Telegram bot—starting with redacted alerts and safe remote controls, and optionally extending to threaded chat steering as a lightweight mobile interface.
 
-**Current status:** **TG1** (`internal/telegram` plus `loop.report.format: telegram` in `internal/report`, `internal/config`, and `schema/looptender.schema.json`), **TG2** (`looptender telegram setup|status|test|disconnect`), **TG3** (`looptender telegram poll` outbound `getUpdates` long polling for `/status`, `Pause`, and `Stop` with persisted offsets, staleness cutoffs, and `telegram_pause`/`telegram_stop` incident attribution), and **TG4** (two-step ticketed `Prepare resume` / `Confirm resume` bound to `client prepare-resume` / `client resume` single-use tickets with `telegram_resume` attribution, plus `looptender telegram topics` and automatic per-loop private-chat topic creation with single-DM fallback) are implemented on unreleased source and verified with offline HTTP stand-ins and unit tests. Opt-in `doctor --telegram` checks saved pairing validity and token-file presence locally without reading token contents or making network requests; delivery and polling health remain unverified. Opt-in terminal QR rendering (`telegram setup --qr`) is verified with an independent offline decoder. `looptender telegram service install|status|uninstall` keeps the poller running as a service, and `doctor` says whether a poller runs for a loop that reports to Telegram. Delivery diagnostics, **TG5** (opt-in `chat` steering and unified `onboard`), and live Telegram Bot API verification remain **planned, not built**.
+**Current status:** **TG1** (`internal/telegram` plus `loop.report.format: telegram` in `internal/report`, `internal/config`, and `schema/looptender.schema.json`), **TG2** (`looptender telegram setup|status|test|disconnect`), **TG3** (`looptender telegram poll` outbound `getUpdates` long polling for `/status`, `Pause`, and `Stop` with persisted offsets, staleness cutoffs, and `telegram_pause`/`telegram_stop` incident attribution), and **TG4** (two-step ticketed `Prepare resume` / `Confirm resume` bound to `client prepare-resume` / `client resume` single-use tickets with `telegram_resume` attribution, plus `looptender telegram topics` and automatic per-loop private-chat topic creation with single-DM fallback) are implemented in v0.4.0 and verified with offline HTTP stand-ins and unit tests. Opt-in `doctor --telegram` checks saved pairing validity and token-file presence locally without reading token contents or making network requests; delivery and polling health remain unverified. Opt-in terminal QR rendering (`telegram setup --qr`) is verified with an independent offline decoder. `looptender telegram service install|status|uninstall` keeps the poller running as a service, and `doctor` says whether a poller runs for a loop that reports to Telegram. Delivery diagnostics, **TG5** (opt-in `chat` steering and unified `onboard`), and live Telegram Bot API verification remain **planned, not built**.
 
 ## Where the architectural line sits
 
@@ -64,7 +64,7 @@ poller. With the poller off, outgoing alerts can still arrive, but `/status`,
 these commands when polling runs; changing to `chat` does not solve missing
 replies, and free-form chat steering is not implemented.
 
-After pairing, run `looptender telegram status` locally. In unreleased source,
+After pairing, run `looptender telegram status` locally. Since v0.4.0,
 its human-readable output distinguishes an absent poller, an unreadable poll
 lock (unknown), and a held lock. A held lock is local activity evidence only:
 it does not verify Telegram connectivity, successful replies or service-manager
@@ -96,7 +96,7 @@ Ongoing alerts also require the loop's `loop.report.format: telegram`
 configuration; pairing alone does not change any loop. The standalone
 looptender CLI owns this channel; BB is not required to use it.
 
-### Refresh an existing status card (unreleased)
+### Refresh an existing status card
 
 Send `/status` once, then tap **Refresh** on its reply to update that same
 message. Repeating `/status` still creates another card. Alerts remain separate
