@@ -192,3 +192,40 @@ test("SetupPanel offers Request approval in Looptender panel on predecessor_held
     cleanup();
   }
 });
+
+test("setup controller refuses requestApproval on a child lane without calling handoffRequestCreate", async () => {
+  const target = { threadId: "thr_lane", provider: "codex", projectId: "proj_example", environmentId: "env_example", hostId: "host_example", project: "/projects/example" };
+  let createCalls = 0;
+  const ctrl = createSetupController({
+    target: async () => target,
+    binary: async () => "looptender",
+    records: async () => [],
+    save: async () => {},
+    guard: async () => {},
+    init: async () => ({ refused: { code: "predecessor_held", otherLoop: "example-prev", successionHold: "paused" } }),
+    standardRoutes: async () => false,
+    command: async () => ({ code: 0, data: null }),
+    threadLinks: async () => ({ parentThreadId: "thr_parent", sourceThreadId: null }),
+    continuationCandidates: async () => [
+      { configPath: "/private/example-prev/looptender.yaml", loop: "example-prev", controlState: "paused", archived: false, sameProject: true },
+    ],
+    handoffRequestCreate: async () => {
+      createCalls++;
+      throw new Error("should not be called for child lane");
+    },
+    handoffRequestStatus: async () => ({ request: { id: sampleReqId, status: "pending", predecessorLoop: "example-prev" } }),
+    changed: () => {},
+  });
+
+  const res = await ctrl.call({
+    action: "requestApproval",
+    threadId: target.threadId,
+    name: "example-lane-next",
+    task: "Continue task",
+    succeeds: "/private/example-prev/looptender.yaml",
+    appForm: { form: "continue" },
+  });
+  assert.equal(res.ok, false);
+  assert.match(res.message, /child lane/i);
+  assert.equal(createCalls, 0);
+});

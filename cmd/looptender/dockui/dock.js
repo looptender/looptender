@@ -2164,7 +2164,7 @@
     li.appendChild(topRow);
     if (hItem.summary) li.appendChild(el("p", "reason", hItem.summary));
     var meta = [];
-    if (hItem.holdReason) meta.push("Hold: " + hItem.holdReason);
+    if (!hItem.summary && hItem.holdReason) meta.push("Hold: " + hItem.holdReason);
     if (hItem.targetProvider) meta.push("Provider: " + hItem.targetProvider);
     if (hItem.targetThread) meta.push("Target thread: " + hItem.targetThread);
     if (hItem.archiveNote) meta.push("Note: " + hItem.archiveNote);

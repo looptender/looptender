@@ -8,17 +8,18 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/userdir"
 )
 
 // Person-authenticated approval and rejection of pending handoff requests in
@@ -74,36 +75,47 @@ type panelHandoffReview struct {
 	SuccessionHold string
 }
 
+func findRegisteredHandoffEntry(entries []registry.Entry, pred handoffPredecessor) (registry.Entry, bool) {
+	for _, e := range entries {
+		if e.Loop == pred.Loop && samePath(e.ConfigPath, pred.ConfigPath) && samePath(e.StateDir, pred.StateDir) {
+			return e, true
+		}
+	}
+	return registry.Entry{}, false
+}
+
+func livePredecessorLabel(entry registry.Entry) string {
+	if cfg, err := config.Load(entry.ConfigPath); err == nil && cfg.Loop.Name == entry.Loop && samePath(cfg.Loop.StateDir, entry.StateDir) {
+		if label, _ := inheritedName(cfg); label != "" {
+			return label
+		}
+	}
+	if dn, err := state.LoadDisplayName(entry.StateDir); err == nil && dn != nil && dn.Name != "" {
+		return dn.Name
+	}
+	return entry.Loop
+}
+
 func projectDockHandoffRequests(dir string, entries []registry.Entry, identifiers bool, now time.Time) []dockHandoffRequest {
 	reqs := loadPendingHandoffRequests(dir, now)
 	if len(reqs) == 0 {
 		return nil
 	}
-	keyByState := make(map[string]string, len(entries))
-	for _, e := range entries {
-		keyByState[e.StateDir] = dockKey(e.ID)
-	}
 	out := make([]dockHandoffRequest, 0, len(reqs))
 	for _, r := range reqs {
-		predLabel := r.Predecessor.DisplayName
-		if predLabel == "" {
-			predLabel = r.Predecessor.Loop
-		}
+		predLabel := "Unregistered loop"
+		predSlug := "unregistered"
 		predKey := ""
-		if r.Predecessor.RegistryID != "" {
-			predKey = dockKey(r.Predecessor.RegistryID)
-		}
-		for sd, k := range keyByState {
-			if samePath(sd, r.Predecessor.StateDir) {
-				predKey = k
-				break
-			}
+		if entry, ok := findRegisteredHandoffEntry(entries, r.Predecessor); ok {
+			predLabel = livePredecessorLabel(entry)
+			predSlug = entry.Loop
+			predKey = dockKey(entry.ID)
 		}
 		item := dockHandoffRequest{
 			ID:              r.ID,
 			Kind:            r.Kind,
 			Predecessor:     predLabel,
-			PredecessorSlug: r.Predecessor.Loop,
+			PredecessorSlug: predSlug,
 			PredecessorKey:  predKey,
 			HoldCode:        r.Predecessor.SuccessionHold,
 			HoldReason:      r.Predecessor.HoldReason,
@@ -219,6 +231,37 @@ func (c *panelChanges) serveHandoffRequests(w http.ResponseWriter, r *http.Reque
 	_ = json.NewEncoder(w).Encode(reply)
 }
 
+func sanitizeHandoffPreviewText(raw string, maxRunes int) string {
+	s := strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || r == '\\' || r == '/' {
+			return ' '
+		}
+		return r
+	}, raw)
+	s = strings.Join(strings.Fields(s), " ")
+	if maxRunes > 0 && utf8.RuneCountInString(s) > maxRunes {
+		runes := []rune(s)
+		return string(runes[:maxRunes]) + "…"
+	}
+	return s
+}
+
+func summarizeHandoffTask(raw string) (string, int) {
+	s := strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, raw)
+	s = strings.Join(strings.Fields(s), " ")
+	const maxRunes = 160
+	if utf8.RuneCountInString(s) > maxRunes {
+		runes := []rune(s)
+		s = string(runes[:maxRunes]) + "…"
+	}
+	return s, len(raw)
+}
+
 func (c *panelChanges) prepareHandoffRequest(session, id, action string) panelChangeReply {
 	if !c.isPersonCaller() || overrideByPerson() != nil {
 		return panelChangeReply{Result: &panelResult{
@@ -242,14 +285,26 @@ func (c *panelChanges) prepareHandoffRequest(session, id, action string) panelCh
 		}}
 	}
 
-	predLabel := req.Predecessor.DisplayName
-	if predLabel == "" {
-		predLabel = req.Predecessor.Loop
-	}
-
+	var predCfg *config.Config
+	predLabel := "unregistered loop"
+	predSlug := "unregistered"
 	if action == panelHandoffApprove {
-		if refused := verifyHandoffPredecessor(req, now); refused != nil {
+		var entry registry.Entry
+		var refused *panelResult
+		predCfg, entry, refused = c.verifyHandoffPredecessor(req, now)
+		if refused != nil {
 			return panelChangeReply{Result: refused}
+		}
+		predLabel = livePredecessorLabel(entry)
+		predSlug = entry.Loop
+	} else {
+		if regDir, rerr := registryDirectory(c.registry); rerr == nil {
+			if regFile, rerr := registry.Load(regDir); rerr == nil {
+				if entry, ok := findRegisteredHandoffEntry(regFile.Entries, req.Predecessor); ok {
+					predLabel = livePredecessorLabel(entry)
+					predSlug = entry.Loop
+				}
+			}
 		}
 	}
 
@@ -274,14 +329,72 @@ func (c *panelChanges) prepareHandoffRequest(session, id, action string) panelCh
 		if holdText == "" {
 			holdText = control.SuccessionHoldText(req.Predecessor.SuccessionHold)
 		}
-		add("Earlier loop: " + predLabel + " (" + req.Predecessor.Loop + ") — hold: " + holdText + ".")
+		add("Earlier loop: " + predLabel + " (" + predSlug + ") — hold: " + holdText + ".")
 		add("New loop: " + req.Continue.Name + " on provider " + req.Continue.Provider + " (starts switched off; nothing starts or resumes automatically).")
+		add("Target BB thread: " + req.Continue.ThreadID + ".")
+		if req.Continue.DisplayName != "" {
+			add("Display name: " + req.Continue.DisplayName + ".")
+		}
+		if req.Continue.FollowStandard {
+			add("Routes: follows the standard route list.")
+		} else {
+			add("Routes: own route configuration (not following standard routes).")
+		}
+		if req.Continue.TakeoverProvider != "" && req.Continue.TakeoverProvider != "none" {
+			modelSuffix := ""
+			if req.Continue.TakeoverModel != "" {
+				modelSuffix = ", model " + req.Continue.TakeoverModel
+			}
+			add("Conversation takeover (bb.new_thread opt-in): provider " + req.Continue.TakeoverProvider + modelSuffix + ". Opts in to creating a new BB conversation on handoff (capped per loop, spaced at least one hour apart).")
+		} else {
+			add("Conversation takeover (bb.new_thread): off (no automatic new BB conversations).")
+		}
+		if req.Continue.NoIdleSpacing {
+			add("Idle wake spacing: off (checks do not back off after unchanged idle wakes).")
+		} else {
+			add("Idle wake spacing: enabled (default).")
+		}
+		if req.Continue.WithGoal {
+			add("Goal recording: enabled.")
+		} else {
+			add("Goal recording: none.")
+		}
+		switch {
+		case req.Continue.NoDecisionsRecord:
+			add("Decisions record: none (declined; earlier loop's record is not carried over).")
+		case req.Continue.DecisionsRecord != "" && req.Continue.CreateDecisionsRecord:
+			add("Decisions record: creates a new empty private file (" + sanitizeHandoffPreviewText(filepath.Base(req.Continue.DecisionsRecord), 64) + ", mode 0600).")
+		case req.Continue.DecisionsRecord != "":
+			add("Decisions record: uses named file (" + sanitizeHandoffPreviewText(filepath.Base(req.Continue.DecisionsRecord), 64) + ").")
+		default:
+			if predCfg != nil {
+				if rec, rerr := control.LoadDecisionsRecord(predCfg.Loop.StateDir); rerr == nil && rec != nil {
+					add("Decisions record: carries over the earlier loop's named record (" + sanitizeHandoffPreviewText(filepath.Base(rec.Path), 64) + ").")
+				} else {
+					add("Decisions record: none.")
+				}
+			} else {
+				add("Decisions record: carries over the earlier loop's named record if present.")
+			}
+		}
+		if len(req.Continue.Repositories) > 0 {
+			add(fmt.Sprintf("Repositories: primary project plus %d extra repository path(s).", len(req.Continue.Repositories)))
+		} else {
+			add("Repositories: primary project only (or eligible inherited repositories).")
+		}
+		if defDir, derr := userdir.Config("loops", req.Continue.Name); req.Continue.Directory != "" && (derr != nil || !samePath(req.Continue.Directory, defDir)) {
+			add("Setup directory: non-default custom directory outside standard per-user loops location.")
+		} else {
+			add("Setup directory: default per-user loops location.")
+		}
+		taskPreview, taskBytes := summarizeHandoffTask(req.Continue.Task)
+		add(fmt.Sprintf("Task (%d bytes): %s", taskBytes, taskPreview))
 		add("Approving re-verifies the request digest and the earlier loop's controls under lock, then creates the switched-off successor setup with your person authority.")
 		add(successionFreshText)
 	} else {
 		p.Title = "Approve archiving " + predLabel + "?"
 		p.Confirm = "Approve and archive " + predLabel
-		add("Loop: " + predLabel + " (" + req.Predecessor.Loop + ").")
+		add("Loop: " + predLabel + " (" + predSlug + ").")
 		if req.Archive != nil && req.Archive.Note != "" {
 			add("Archive note: " + req.Archive.Note)
 		}
@@ -309,54 +422,74 @@ func (c *panelChanges) prepareHandoffRequest(session, id, action string) panelCh
 	return panelChangeReply{Preview: &p}
 }
 
-func verifyHandoffPredecessor(req handoffRequest, now time.Time) *panelResult {
-	predCfg, err := config.Load(req.Predecessor.ConfigPath)
-	if err != nil || !samePath(predCfg.Loop.StateDir, req.Predecessor.StateDir) {
-		return &panelResult{Outcome: "refused", Text: "The earlier loop's configuration or state directory could not be verified. Nothing was changed."}
+func (c *panelChanges) loadVerifiedHandoffPredecessor(req handoffRequest) (*config.Config, registry.Entry, *panelResult) {
+	regDir, rerr := registryDirectory(c.registry)
+	if rerr != nil {
+		return nil, registry.Entry{}, &panelResult{Outcome: "refused", Text: "Could not access the loop registry to verify the earlier loop. Nothing was changed."}
+	}
+	regFile, rerr := registry.Load(regDir)
+	if rerr != nil {
+		return nil, registry.Entry{}, &panelResult{Outcome: "refused", Text: "Could not read the loop registry to verify the earlier loop. Nothing was changed."}
+	}
+	entry, ok := findRegisteredHandoffEntry(regFile.Entries, req.Predecessor)
+	if !ok {
+		return nil, registry.Entry{}, &panelResult{Outcome: "refused", Text: "The earlier loop is not registered with matching configuration and state directory. Nothing was changed."}
+	}
+	predCfg, err := config.Load(entry.ConfigPath)
+	if err != nil || predCfg.Loop.Name != entry.Loop || !samePath(predCfg.Loop.StateDir, entry.StateDir) {
+		return nil, registry.Entry{}, &panelResult{Outcome: "refused", Text: "The earlier loop's configuration or state directory could not be verified. Nothing was changed."}
+	}
+	return predCfg, entry, nil
+}
+
+func (c *panelChanges) verifyHandoffPredecessor(req handoffRequest, now time.Time) (*config.Config, registry.Entry, *panelResult) {
+	predCfg, entry, refused := c.loadVerifiedHandoffPredecessor(req)
+	if refused != nil {
+		return nil, registry.Entry{}, refused
 	}
 	if req.Kind == handoffKindContinue {
 		release, lerr := lockPredecessor(predCfg, false)
 		if lerr != nil {
 			if errors.Is(lerr, lock.ErrHeld) {
-				return &panelResult{Outcome: "refused", Text: "The earlier loop is busy right now. Nothing was changed. Try again.", Retry: true}
+				return nil, registry.Entry{}, &panelResult{Outcome: "refused", Text: "The earlier loop is busy right now. Nothing was changed. Try again.", Retry: true}
 			}
-			return &panelResult{Outcome: "refused", Text: "Could not lock the earlier loop to verify its controls. Nothing was changed."}
+			return nil, registry.Entry{}, &panelResult{Outcome: "refused", Text: "Could not lock the earlier loop to verify its controls. Nothing was changed."}
 		}
 		defer release()
 		ctl, cerr := control.Load(predCfg.Loop.StateDir)
 		if cerr != nil {
-			return &panelResult{Outcome: "refused", Text: "The earlier loop's control record could not be read. Nothing was changed."}
+			return nil, registry.Entry{}, &panelResult{Outcome: "refused", Text: "The earlier loop's control record could not be read. Nothing was changed."}
 		}
 		if controlDigest(ctl) != req.Predecessor.ControlDigest {
-			return &panelResult{Outcome: "refused", Text: "The earlier loop's controls changed after this request was filed. File a new request or review the loop first. Nothing was changed."}
+			return nil, registry.Entry{}, &panelResult{Outcome: "refused", Text: "The earlier loop's controls changed after this request was filed. File a new request or review the loop first. Nothing was changed."}
 		}
 		holdCode := control.SuccessionHold(successionGuardInput(predCfg, now))
 		if holdCode != req.Predecessor.SuccessionHold {
-			return &panelResult{Outcome: "refused", Text: "The earlier loop's hold state changed after this request was filed. Nothing was changed."}
+			return nil, registry.Entry{}, &panelResult{Outcome: "refused", Text: "The earlier loop's hold state changed after this request was filed. Nothing was changed."}
 		}
-		return nil
+		return predCfg, entry, nil
 	}
 	lk, lerr := lock.AcquireNamed(predCfg.Loop.StateDir, lock.Control)
 	if lerr != nil {
 		if errors.Is(lerr, lock.ErrHeld) {
-			return &panelResult{Outcome: "refused", Text: "The loop's control record is busy right now. Nothing was changed. Try again.", Retry: true}
+			return nil, registry.Entry{}, &panelResult{Outcome: "refused", Text: "The loop's control record is busy right now. Nothing was changed. Try again.", Retry: true}
 		}
-		return &panelResult{Outcome: "refused", Text: "Could not lock the loop's control record. Nothing was changed."}
+		return nil, registry.Entry{}, &panelResult{Outcome: "refused", Text: "Could not lock the loop's control record. Nothing was changed."}
 	}
 	defer lk.Release()
 	ctl, cerr := control.Load(predCfg.Loop.StateDir)
 	if cerr != nil {
-		return &panelResult{Outcome: "refused", Text: "The loop's control record could not be read. Nothing was changed."}
+		return nil, registry.Entry{}, &panelResult{Outcome: "refused", Text: "The loop's control record could not be read. Nothing was changed."}
 	}
 	if controlDigest(ctl) != req.Predecessor.ControlDigest {
-		return &panelResult{Outcome: "refused", Text: "The loop's controls changed after this request was filed. Nothing was changed."}
+		return nil, registry.Entry{}, &panelResult{Outcome: "refused", Text: "The loop's controls changed after this request was filed. Nothing was changed."}
 	}
 	if arch, aerr := control.LoadArchive(predCfg.Loop.StateDir); aerr != nil {
-		return &panelResult{Outcome: "refused", Text: "The loop's archive record could not be read. Nothing was changed."}
+		return nil, registry.Entry{}, &panelResult{Outcome: "refused", Text: "The loop's archive record could not be read. Nothing was changed."}
 	} else if arch != nil {
-		return &panelResult{Outcome: "refused", Text: "This loop is already archived. Nothing was changed."}
+		return nil, registry.Entry{}, &panelResult{Outcome: "refused", Text: "This loop is already archived. Nothing was changed."}
 	}
-	return nil
+	return predCfg, entry, nil
 }
 
 func (c *panelChanges) confirmHandoffRequest(session, id, action, value string) panelChangeReply {
@@ -374,8 +507,11 @@ func (c *panelChanges) confirmHandoffRequest(session, id, action, value string) 
 
 	dir := c.handoffRequestsDir()
 	if action == panelHandoffReject {
-		if err := resolveHandoffRequest(dir, id, f.handoff.RequestDigest, handoffStatusRejected, "", "", "", now); err != nil {
-			return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "This request could not be rejected: " + err.Error() + ". Nothing was changed."}}
+		if err := resolveHandoffRequestWithRetry(dir, id, f.handoff.RequestDigest, handoffStatusRejected, "", "", "", now); err != nil {
+			if errors.Is(err, lock.ErrHeld) {
+				return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "The handoff request queue is busy right now. Nothing was changed. Try again.", Retry: true}}
+			}
+			return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "This request could not be rejected (it may have changed, expired, or the queue is unreadable). Nothing was changed."}}
 		}
 		c.reader.forget()
 		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Handoff request rejected. Nothing was created or changed on the loop."}}
@@ -399,22 +535,47 @@ func (c *panelChanges) confirmHandoffRequest(session, id, action, value string) 
 	return panelChangeReply{Result: &res}
 }
 
+func panelHandoffPlanInitRefusal(err error) string {
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "setup directory must be new"):
+		return "Could not prepare the successor setup: the target setup directory already exists. Nothing was created."
+	case strings.Contains(msg, "setup directory must be outside"):
+		return "Could not prepare the successor setup: the target setup directory must be outside every project and Git checkout. Nothing was created."
+	case strings.Contains(msg, "--routes standard"):
+		return "Could not prepare the successor setup: the standard route list is missing or unusable. Nothing was created."
+	case strings.Contains(msg, "--new-thread-provider"):
+		return "Could not prepare the successor setup: the takeover provider settings are invalid. Nothing was created."
+	case strings.Contains(msg, "readable Git worktree"):
+		return "Could not prepare the successor setup: a selected repository lacks readable Git worktree metadata or an initial commit. Nothing was created."
+	default:
+		return "Could not prepare the successor setup (check that the project, repositories, setup directory, and target configuration are valid). Nothing was created."
+	}
+}
+
+func panelHandoffDecisionsRefusal(err error) string {
+	if strings.Contains(err.Error(), "something is already there") {
+		return "Could not prepare the decisions record: a file already exists at the target path requested with --create-decisions-record. Nothing was created."
+	}
+	return "Could not prepare the decisions record (check that the chosen record setting is valid and permitted). Nothing was created."
+}
+
 func (c *panelChanges) executeHandoffContinue(ctx context.Context, dir string, req handoffRequest, review *panelHandoffReview, now time.Time) panelResult {
-	predCfg, err := config.Load(req.Predecessor.ConfigPath)
-	if err != nil || !samePath(predCfg.Loop.StateDir, req.Predecessor.StateDir) {
-		return panelResult{Outcome: "refused", Text: "The earlier loop's configuration or state directory could not be verified. Nothing was created."}
+	predCfg, _, refused := c.loadVerifiedHandoffPredecessor(req)
+	if refused != nil {
+		return *refused
 	}
 	o := initOptionsFromHandoffContinue(req)
 	silent := env{ctx: ctx, stdout: io.Discard, stderr: io.Discard}
 	files, cfg, err := planInit(ctx, &o, c.handoffLookPath())
 	if err != nil {
-		return panelResult{Outcome: "refused", Text: "Could not prepare the successor setup: " + err.Error() + ". Nothing was created."}
+		return panelResult{Outcome: "refused", Text: panelHandoffPlanInitRefusal(err)}
 	}
 	if err := planInitDecisions(silent, &o, cfg); err != nil {
-		return panelResult{Outcome: "refused", Text: "Could not prepare the decisions record: " + err.Error() + ". Nothing was created."}
+		return panelResult{Outcome: "refused", Text: panelHandoffDecisionsRefusal(err)}
 	}
-	if msg := refuseSecondLoop(cfg, findOtherLoops(cfg), "init"); msg != "" {
-		return panelResult{Outcome: "refused", Text: msg + " Nothing was created."}
+	if conflict := secondLoopConflict(cfg, findOtherLoops(cfg)); conflict != nil {
+		return panelResult{Outcome: "refused", Text: fmt.Sprintf("Loop %s is already registered for this session. Inspect or disable it before continuing. Nothing was created.", conflict.Loop)}
 	}
 
 	release, lerr := lockPredecessor(predCfg, false)
@@ -436,25 +597,55 @@ func (c *panelChanges) executeHandoffContinue(ctx context.Context, dir string, r
 	if holdCode := control.SuccessionHold(successionGuardInput(predCfg, now)); holdCode != review.SuccessionHold {
 		return panelResult{Outcome: "refused", Text: "The earlier loop's hold changed after you reviewed this request. Nothing was created."}
 	}
+	if arch, aerr := control.LoadArchive(predCfg.Loop.StateDir); aerr != nil {
+		return panelResult{Outcome: "refused", Text: "The earlier loop's archive record could not be read. Nothing was created."}
+	} else if arch != nil && arch.ContinuedIn != nil && !samePath(arch.ContinuedIn.StateDir, cfg.Loop.StateDir) {
+		return panelResult{Outcome: "refused", Text: "The earlier loop is already continued in another loop. Nothing was created."}
+	}
+	for _, dir := range lineageDirs(predCfg.Loop.StateDir) {
+		if samePath(dir, cfg.Loop.StateDir) {
+			return panelResult{Outcome: "refused", Text: "The successor setup would form a cycle in the earlier loop's line of work. Nothing was created."}
+		}
+	}
 	if overrideByPerson() != nil {
 		return panelResult{Outcome: "refused", Text: "Handoff approvals require a panel started by a person outside BB. Nothing was created."}
 	}
 
 	o.predecessorLocked = true
 	if _, err := writeSelectedInit(o, files, setupGoalSpec(o)); err != nil {
-		return panelResult{Outcome: "refused", Text: "Could not write the successor setup: " + err.Error()}
+		return panelResult{Outcome: "refused", Text: "Could not write the successor setup files (the setup directory may already exist or not be writable). Nothing was created."}
 	}
 	cfgPath := filepath.Join(o.directory, config.FileName)
-	initRecordNames(silent, o, cfgPath, io.Discard)
-	initRecordDecisions(silent, o, cfg.Loop.StateDir, io.Discard)
-
-	createdRegID := ""
-	if regDir, rerr := registryDirectory(c.registry); rerr == nil {
-		if entry, aerr := registry.Add(regDir, o.name, cfgPath, cfg.Loop.StateDir); aerr == nil {
-			createdRegID = entry.ID
+	var warnings []string
+	if o.displayName != "" {
+		if derr := state.SaveDisplayName(cfg.Loop.StateDir, o.displayName, state.DisplayNameSet, now); derr != nil {
+			warnings = append(warnings, "display name was not saved")
 		}
 	}
-	_ = resolveHandoffRequest(dir, req.ID, review.RequestDigest, handoffStatusApproved, o.name, cfgPath, createdRegID, now)
+	if _, serr := declareSuccession(predCfg, cfg, "declared", now, successionOpts{accept: true, locked: true}); serr != nil {
+		warnings = append(warnings, "succession could not be recorded")
+	}
+	if derr := recordInitDecisions(o, cfg.Loop.StateDir); derr != nil {
+		warnings = append(warnings, "decisions record could not be created or named")
+	}
+
+	createdRegID := ""
+	if regDir, rerr := registryDirectory(c.registry); rerr != nil {
+		warnings = append(warnings, "loop registry unavailable")
+	} else if entry, aerr := registry.Add(regDir, o.name, cfgPath, cfg.Loop.StateDir); aerr != nil {
+		warnings = append(warnings, "new loop could not be registered")
+	} else {
+		createdRegID = entry.ID
+	}
+	if rerr := resolveHandoffRequestWithRetry(dir, req.ID, review.RequestDigest, handoffStatusApproved, o.name, cfgPath, createdRegID, now); rerr != nil {
+		warnings = append(warnings, "approval request record could not be updated")
+	}
+	if len(warnings) > 0 {
+		return panelResult{
+			Outcome: "uncertain",
+			Text:    fmt.Sprintf("Created switched-off successor loop %s, with warnings: %s. Inspect the loop before starting.", o.name, strings.Join(warnings, "; ")),
+		}
+	}
 	return panelResult{
 		Outcome: "done",
 		Text:    fmt.Sprintf("Approved: created switched-off successor loop %s continuing %s. Nothing was started or resumed.", o.name, req.Predecessor.Loop),
@@ -462,9 +653,9 @@ func (c *panelChanges) executeHandoffContinue(ctx context.Context, dir string, r
 }
 
 func (c *panelChanges) executeHandoffArchive(ctx context.Context, dir string, req handoffRequest, review *panelHandoffReview, now time.Time) panelResult {
-	predCfg, err := config.Load(req.Predecessor.ConfigPath)
-	if err != nil || !samePath(predCfg.Loop.StateDir, req.Predecessor.StateDir) {
-		return panelResult{Outcome: "refused", Text: "The loop's configuration or state directory could not be verified. Nothing was changed."}
+	predCfg, _, refused := c.loadVerifiedHandoffPredecessor(req)
+	if refused != nil {
+		return *refused
 	}
 	if overrideByPerson() != nil {
 		return panelResult{Outcome: "refused", Text: "Handoff approvals require a panel started by a person outside BB. Nothing was changed."}
@@ -499,20 +690,28 @@ func (c *panelChanges) executeHandoffArchive(ctx context.Context, dir string, re
 	} else if arch != nil {
 		return panelResult{Outcome: "refused", Text: "This loop is already archived. Nothing was changed."}
 	}
+	didPauseWrite := false
 	if initial.Supervising() {
 		f, uerr := updateControlFrom(predCfg.Loop.StateDir, "pause", panelChangeOrigin, func(f *control.File) error {
 			if err := checkLocked(*f); err != nil {
 				return err
 			}
 			f.Paused = true
+			didPauseWrite = true
 			return nil
 		})
+		if uerr != nil && (errors.Is(uerr, reject) || errors.Is(uerr, lock.ErrHeld)) {
+			didPauseWrite = false
+		}
 		if uerr != nil && !errors.Is(uerr, errControlHistory) {
 			if errors.Is(uerr, reject) {
 				return panelResult{Outcome: "refused", Text: rejectReason}
 			}
 			if errors.Is(uerr, lock.ErrHeld) {
 				return panelResult{Outcome: "refused", Text: "The loop's control record is busy right now. Try again.", Retry: true}
+			}
+			if didPauseWrite {
+				return panelResult{Outcome: "uncertain", Text: "The loop was paused, but updating history failed before archiving. Check its state."}
 			}
 			return panelResult{Outcome: "refused", Text: "Could not pause the loop before archiving. Check its state."}
 		}
@@ -524,6 +723,13 @@ func (c *panelChanges) executeHandoffArchive(ctx context.Context, dir string, re
 	}
 	_, f, aerr := control.ArchiveLoop(predCfg.Loop.StateDir, note, now, checkLocked)
 	if aerr != nil {
+		if didPauseWrite {
+			return panelResult{
+				Outcome: "uncertain",
+				Text:    "The loop was paused, but archiving could not complete after controls or lock state changed. Check its state before retrying.",
+				Retry:   errors.Is(aerr, lock.ErrHeld),
+			}
+		}
 		if errors.Is(aerr, reject) {
 			return panelResult{Outcome: "refused", Text: rejectReason}
 		}
@@ -535,13 +741,21 @@ func (c *panelChanges) executeHandoffArchive(ctx context.Context, dir string, re
 		}
 		return panelResult{Outcome: "refused", Text: "Could not archive the loop. Check its state before retrying."}
 	}
-	_ = state.Append(predCfg.Loop.StateDir, state.Event{Loop: predCfg.Loop.Name, Event: "control", Action: "archive", Reason: f.Summary()})
-	_ = resolveHandoffRequest(dir, req.ID, review.RequestDigest, handoffStatusApproved, "", "", "", now)
+	var warnings []string
+	if state.Append(predCfg.Loop.StateDir, state.Event{Loop: predCfg.Loop.Name, Event: "control", Action: "archive", Reason: f.Summary()}) != nil {
+		warnings = append(warnings, "run history event could not be recorded")
+	}
+	if rerr := resolveHandoffRequestWithRetry(dir, req.ID, review.RequestDigest, handoffStatusApproved, "", "", "", now); rerr != nil {
+		warnings = append(warnings, "approval request record could not be updated")
+	}
+	if len(warnings) > 0 {
+		return panelResult{
+			Outcome: "uncertain",
+			Text:    fmt.Sprintf("Archived loop %s, with warnings: %s. No files were deleted.", req.Predecessor.Loop, strings.Join(warnings, "; ")),
+		}
+	}
 	return panelResult{
 		Outcome: "done",
 		Text:    fmt.Sprintf("Approved: archived loop %s. No files were deleted.", req.Predecessor.Loop),
 	}
 }
-
-// Keep os import cleanly referenced for future/env helpers.
-var _ = os.Getenv

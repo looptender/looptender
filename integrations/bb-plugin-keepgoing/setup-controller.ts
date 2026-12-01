@@ -251,7 +251,7 @@ export function createSetupController(d: SetupDependencies) {
     const repositories = input.succeeds ? input.repositories : undefined;
     // Continuing is never offered on a child lane: it is covered through its
     // parent's loop.
-    if (input.succeeds && (input.action === "preview" || input.action === "create") && d.threadLinks && (await d.threadLinks(input.threadId)).parentThreadId) throw new SetupPolicyError("This thread is a child lane, covered through its parent thread's loop. Continue the loop on the parent thread instead.");
+    if (input.succeeds && (input.action === "preview" || input.action === "create" || input.action === "requestApproval") && d.threadLinks && (await d.threadLinks(input.threadId)).parentThreadId) throw new SetupPolicyError("This thread is a child lane, covered through its parent thread's loop. Continue the loop on the parent thread instead.");
     const taskProblem = taskTextProblem(task);
     if (taskProblem) throw new SetupPolicyError(taskProblem);
     if (input.action === "requestApproval") {

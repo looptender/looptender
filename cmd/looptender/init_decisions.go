@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -137,6 +138,28 @@ func printInitDecisions(w io.Writer, o initOptions) {
 	}
 }
 
+// recordInitDecisions creates the record when asked, then names it for the
+// new loop, returning any error instead of only logging warnings.
+func recordInitDecisions(o initOptions, stateDir string) error {
+	d := o.decisions
+	if d == nil {
+		return nil
+	}
+	if d.Source == decisionsCreated {
+		if err := checkDecisionsRecordCreate(d.Path, d.roots); err != nil {
+			return fmt.Errorf("create check: %w", err)
+		}
+		if err := createDecisionsRecordEmpty(d.Path); err != nil {
+			return errors.New("could not create the decisions record without following a link")
+		}
+	}
+	o2, err := checkDecisionsRecordPath(d.Path, d.roots)
+	if err == nil {
+		err = control.SaveDecisionsRecord(stateDir, control.DecisionsRecord{Path: d.Path, By: "setup", NamedAt: time.Now().UTC(), Baseline: o2.Stamp})
+	}
+	return err
+}
+
 // initRecordDecisions creates the record when asked, then names it for the
 // new loop. Failures are warnings: the setup stands, and the record can be
 // named later with looptender decisions set.
@@ -145,21 +168,17 @@ func initRecordDecisions(e env, o initOptions, stateDir string, tell io.Writer) 
 	if d == nil {
 		return
 	}
-	if d.Source == decisionsCreated {
-		if err := checkDecisionsRecordCreate(d.Path, d.roots); err != nil {
-			e.errf("init: warning: the decisions record was not created: %v; nothing was written there", err)
-			return
+	if err := recordInitDecisions(o, stateDir); err != nil {
+		if d.Source == decisionsCreated {
+			if strings.HasPrefix(err.Error(), "create check: ") {
+				e.errf("init: warning: the decisions record was not created: %s; nothing was written there", strings.TrimPrefix(err.Error(), "create check: "))
+				return
+			}
+			if _, serr := os.Lstat(d.Path); errors.Is(serr, fs.ErrNotExist) {
+				e.errf("init: warning: the decisions record could not be created without following a link; create it yourself and run looptender decisions set")
+				return
+			}
 		}
-		if err := createDecisionsRecordEmpty(d.Path); err != nil {
-			e.errf("init: warning: the decisions record could not be created without following a link; create it yourself and run looptender decisions set")
-			return
-		}
-	}
-	o2, err := checkDecisionsRecordPath(d.Path, d.roots)
-	if err == nil {
-		err = control.SaveDecisionsRecord(stateDir, control.DecisionsRecord{Path: d.Path, By: "setup", NamedAt: time.Now().UTC(), Baseline: o2.Stamp})
-	}
-	if err != nil {
 		e.errf("init: warning: the decisions record was not named: %v; name it with looptender decisions set", err)
 		return
 	}

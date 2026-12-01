@@ -1,7 +1,7 @@
 package main
 
 import (
-	"context"
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -22,7 +22,9 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/snapshot"
+	"github.com/looptender/looptender/internal/state"
 )
 
 // Pending handoff requests: a bounded, digest-bound queue in the user's private
@@ -129,17 +131,40 @@ type handoffRequest struct {
 }
 
 // handoffDigestPayload holds every immutable field bound into a request's
-// SHA-256 digest. Any edit to the target, predecessor binding, hold code, task,
-// or archive note invalidates the digest and causes the panel to refuse it.
+// SHA-256 digest. Any edit to the identity, lifetime, requester, target,
+// predecessor binding, hold code, task, or archive note invalidates the digest
+// and causes the panel to refuse it.
 type handoffDigestPayload struct {
 	SchemaVersion int                  `json:"schemaVersion"`
+	ID            string               `json:"id"`
 	Kind          string               `json:"kind"`
+	CreatedAt     time.Time            `json:"createdAt"`
+	ExpiresAt     time.Time            `json:"expiresAt"`
+	RequestedBy   string               `json:"requestedBy,omitempty"`
 	Predecessor   handoffPredecessor   `json:"predecessor"`
 	Continue      *handoffContinueSpec `json:"continue,omitempty"`
 	Archive       *handoffArchiveSpec  `json:"archive,omitempty"`
 }
 
 func (r handoffRequest) ComputeDigest() string {
+	b, _ := json.Marshal(handoffDigestPayload{
+		SchemaVersion: handoffRequestSchema,
+		ID:            r.ID,
+		Kind:          r.Kind,
+		CreatedAt:     r.CreatedAt.UTC(),
+		ExpiresAt:     r.ExpiresAt.UTC(),
+		RequestedBy:   r.RequestedBy,
+		Predecessor:   r.Predecessor,
+		Continue:      r.Continue,
+		Archive:       r.Archive,
+	})
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// contentDigest hashes the operation-level request parameters so identical
+// repeated requests with distinct IDs/timestamps are deduplicated cleanly.
+func (r handoffRequest) contentDigest() string {
 	b, _ := json.Marshal(handoffDigestPayload{
 		SchemaVersion: handoffRequestSchema,
 		Kind:          r.Kind,
@@ -151,7 +176,7 @@ func (r handoffRequest) ComputeDigest() string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (r handoffRequest) Valid(now time.Time) bool {
+func (r handoffRequest) validShape() bool {
 	if !handoffRequestIDPattern.MatchString(r.ID) {
 		return false
 	}
@@ -173,13 +198,40 @@ func (r handoffRequest) Valid(now time.Time) bool {
 	if r.CreatedAt.IsZero() || r.ExpiresAt.IsZero() || !r.ExpiresAt.After(r.CreatedAt) || r.ExpiresAt.Sub(r.CreatedAt) > handoffRequestTTL+time.Minute {
 		return false
 	}
-	if r.Digest == "" || r.Digest != r.ComputeDigest() {
+	return true
+}
+
+func (r handoffRequest) validDigest() bool {
+	if r.Status == handoffStatusPending {
+		return r.Digest != "" && r.Digest == r.ComputeDigest()
+	}
+	// Resolved continue receipts strip Continue.Task so resolving never fails on
+	// the store byte bound; preserve and verify hex digest length there, and still
+	// verify the full digest whenever Task was not stripped (or for archives).
+	if len(r.Digest) != 64 {
 		return false
 	}
-	if r.Status == handoffStatusPending && !now.Before(r.ExpiresAt) {
+	if _, err := hex.DecodeString(r.Digest); err != nil {
 		return false
+	}
+	if r.Kind == handoffKindArchive || (r.Continue != nil && r.Continue.Task != "") {
+		return r.Digest == r.ComputeDigest()
 	}
 	return true
+}
+
+func (r handoffRequest) Valid(now time.Time) bool {
+	if !r.validShape() || !r.validDigest() {
+		return false
+	}
+	switch r.Status {
+	case handoffStatusPending:
+		return r.ResolvedAt == nil && now.Before(r.ExpiresAt)
+	case handoffStatusApproved, handoffStatusRejected:
+		return r.ResolvedAt != nil && now.Sub(*r.ResolvedAt) < handoffRequestResolvedTTL
+	default:
+		return false
+	}
 }
 
 func newHandoffRequestID() (string, error) {
@@ -208,18 +260,14 @@ func sanitizeHandoffNote(raw string) string {
 func pruneHandoffRequests(reqs []handoffRequest, now time.Time) []handoffRequest {
 	var pending, resolved []handoffRequest
 	for _, r := range reqs {
-		if r.Digest == "" || r.Digest != r.ComputeDigest() {
+		if !r.Valid(now) {
 			continue
 		}
 		switch r.Status {
 		case handoffStatusPending:
-			if now.Before(r.ExpiresAt) {
-				pending = append(pending, r)
-			}
+			pending = append(pending, r)
 		case handoffStatusApproved, handoffStatusRejected:
-			if r.ResolvedAt != nil && now.Sub(*r.ResolvedAt) < handoffRequestResolvedTTL {
-				resolved = append(resolved, r)
-			}
+			resolved = append(resolved, r)
 		}
 	}
 	if len(resolved) > handoffRequestMaxResolved {
@@ -236,8 +284,11 @@ func readHandoffRequestFile(dir string) (handoffRequestStore, error) {
 	if dir == "" {
 		return store, nil
 	}
+	if err := registry.CheckDirectory(dir); err != nil {
+		return store, errors.New("panel state directory permissions or type are invalid")
+	}
 	path := filepath.Join(dir, handoffRequestFile)
-	info, err := snapshot.Lstat(path)
+	info, err := snapshot.LstatRecord(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return store, nil
@@ -250,15 +301,35 @@ func readHandoffRequestFile(dir string) (handoffRequestStore, error) {
 	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
 		return store, errors.New("handoff request store permissions are not private")
 	}
-	b, err := snapshot.ReadFile(path)
+	f, err := snapshot.OpenRecord(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return store, nil
+		}
+		return store, err
+	}
+	defer f.Close()
+	finfo, err := f.Stat()
+	if err != nil || !os.SameFile(info, finfo) || !finfo.Mode().IsRegular() || finfo.Size() > handoffRequestMaxFileBytes {
+		return store, errors.New("handoff request store changed or is not a bounded regular file")
+	}
+	if runtime.GOOS != "windows" && finfo.Mode().Perm()&0o077 != 0 {
+		return store, errors.New("handoff request store permissions are not private")
+	}
+	b, err := io.ReadAll(io.LimitReader(f, handoffRequestMaxFileBytes+1))
 	if err != nil {
 		return store, err
 	}
 	if len(b) > handoffRequestMaxFileBytes {
 		return store, errors.New("handoff request store exceeds size bound")
 	}
-	if err := json.Unmarshal(b, &store); err != nil {
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&store); err != nil {
 		return handoffRequestStore{}, err
+	}
+	if err := d.Decode(new(any)); !errors.Is(err, io.EOF) {
+		return handoffRequestStore{}, errors.New("unexpected trailing data in handoff request store")
 	}
 	if store.SchemaVersion != handoffRequestSchema {
 		return handoffRequestStore{}, errors.New("unsupported handoff request store schema version")
@@ -294,15 +365,43 @@ func findHandoffRequest(dir, id string, now time.Time) (handoffRequest, string, 
 		if r.ID != id {
 			continue
 		}
-		if r.Digest == "" || r.Digest != r.ComputeDigest() {
+		if !r.validShape() || !r.validDigest() {
 			return handoffRequest{}, "", errors.New("handoff request digest mismatch")
 		}
 		if r.Status == handoffStatusPending && !now.Before(r.ExpiresAt) {
 			return r, "expired", nil
 		}
+		if !r.Valid(now) {
+			return handoffRequest{}, "", errors.New("handoff request failed validation")
+		}
 		return r, r.Status, nil
 	}
 	return handoffRequest{}, "not_found", nil
+}
+
+func marshalBoundedHandoffStore(reqs []handoffRequest) ([]byte, error) {
+	trimmed := append([]handoffRequest(nil), reqs...)
+	for {
+		store := handoffRequestStore{SchemaVersion: handoffRequestSchema, Requests: trimmed}
+		b, err := json.MarshalIndent(store, "", "  ")
+		if err != nil {
+			return nil, err
+		}
+		if len(b) <= handoffRequestMaxFileBytes {
+			return b, nil
+		}
+		dropped := false
+		for i, r := range trimmed {
+			if r.Status == handoffStatusApproved || r.Status == handoffStatusRejected {
+				trimmed = append(trimmed[:i], trimmed[i+1:]...)
+				dropped = true
+				break
+			}
+		}
+		if !dropped {
+			return nil, errors.New("handoff request store exceeds size bound")
+		}
+	}
 }
 
 func mutateHandoffRequests(dir string, now time.Time, fn func(reqs []handoffRequest) ([]handoffRequest, error)) error {
@@ -311,6 +410,9 @@ func mutateHandoffRequests(dir string, now time.Time, fn func(reqs []handoffRequ
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
+	}
+	if err := registry.CheckDirectory(dir); err != nil {
+		return errors.New("panel state directory permissions or type are invalid")
 	}
 	lk, err := lock.AcquireNamed(dir, handoffRequestLock)
 	if err != nil {
@@ -327,24 +429,24 @@ func mutateHandoffRequests(dir string, now time.Time, fn func(reqs []handoffRequ
 		return err
 	}
 	next = pruneHandoffRequests(next, now)
-	store = handoffRequestStore{SchemaVersion: handoffRequestSchema, Requests: next}
-	b, err := json.MarshalIndent(store, "", "  ")
+	b, err := marshalBoundedHandoffStore(next)
 	if err != nil {
 		return err
-	}
-	if len(b) > handoffRequestMaxFileBytes {
-		return errors.New("handoff request store exceeds size bound")
 	}
 	return snapshot.WriteFileAtomic(filepath.Join(dir, handoffRequestFile), b, 0o600, true)
 }
 
 func addPendingHandoffRequest(dir string, req handoffRequest, now time.Time) error {
+	if req.Status != handoffStatusPending || !req.Valid(now) {
+		return errors.New("invalid pending handoff request")
+	}
 	return mutateHandoffRequests(dir, now, func(reqs []handoffRequest) ([]handoffRequest, error) {
 		pending := 0
+		wantContent := req.contentDigest()
 		for _, r := range reqs {
 			if r.Status == handoffStatusPending {
 				pending++
-				if r.Digest == req.Digest {
+				if r.Digest == req.Digest || r.contentDigest() == wantContent {
 					return nil, errors.New("an identical handoff approval request is already pending in Looptender's panel")
 				}
 			}
@@ -375,6 +477,13 @@ func resolveHandoffRequest(dir, id, expectedDigest, status string, createdLoop, 
 			reqs[i].CreatedLoop = createdLoop
 			reqs[i].CreatedConfigPath = createdConfig
 			reqs[i].CreatedRegistryID = createdRegID
+			// Strip the bulky task body on resolution so resolving never deadlocks
+			// on the 512 KiB store bound.
+			if reqs[i].Continue != nil {
+				specCopy := *reqs[i].Continue
+				specCopy.Task = ""
+				reqs[i].Continue = &specCopy
+			}
 			found = true
 			break
 		}
@@ -383,6 +492,35 @@ func resolveHandoffRequest(dir, id, expectedDigest, status string, createdLoop, 
 		}
 		return reqs, nil
 	})
+}
+
+func resolveHandoffRequestWithRetry(dir, id, expectedDigest, status string, createdLoop, createdConfig, createdRegID string, now time.Time) error {
+	var err error
+	for _, wait := range []time.Duration{25 * time.Millisecond, 50 * time.Millisecond, 100 * time.Millisecond, 0} {
+		err = resolveHandoffRequest(dir, id, expectedDigest, status, createdLoop, createdConfig, createdRegID, now)
+		if !errors.Is(err, lock.ErrHeld) || wait == 0 {
+			return err
+		}
+		time.Sleep(wait)
+	}
+	return err
+}
+
+func lookupRegisteredPredecessor(regOverride string, predCfg *config.Config, predPath string) (registry.Entry, error) {
+	regDir, err := registryDirectory(regOverride)
+	if err != nil {
+		return registry.Entry{}, err
+	}
+	regFile, err := registry.Load(regDir)
+	if err != nil {
+		return registry.Entry{}, err
+	}
+	for _, e := range regFile.Entries {
+		if e.Loop == predCfg.Loop.Name && samePath(e.ConfigPath, predPath) && samePath(e.StateDir, predCfg.Loop.StateDir) {
+			return e, nil
+		}
+	}
+	return registry.Entry{}, errors.New("predecessor loop is not registered with matching configuration and state directory")
 }
 
 // handoffRequestView is the redacted JSON view printed by `looptender
@@ -534,6 +672,14 @@ func handoffRequestCreateCommand(e env, args []string, input io.Reader, lookPath
 			e.errf("handoff-request create: task exceeds %d bytes for a panel approval request", handoffRequestMaxTaskBytes)
 			return exitUsage
 		}
+		cleanDisplay := ""
+		if *displayName != "" {
+			cleanDisplay = state.CleanDisplayName(*displayName)
+			if cleanDisplay == "" {
+				e.errf("handoff-request create: --display-name must contain visible text")
+				return exitUsage
+			}
+		}
 		predPath, err := filepath.Abs(*succeeds)
 		if err != nil {
 			e.errf("handoff-request create: %v", err)
@@ -547,12 +693,17 @@ func handoffRequestCreateCommand(e env, args []string, input io.Reader, lookPath
 			e.errf("handoff-request create: predecessor config: %v", err)
 			return exitUsage
 		}
+		predEntry, regErr := lookupRegisteredPredecessor("", predCfg, predPath)
+		if regErr != nil {
+			e.errf("handoff-request create: %v", regErr)
+			return exitFailed
+		}
 		// Validate target init options with planInit without writing anything.
 		o := initOptions{
 			nonInteractive:  true,
 			dryRun:          true,
 			name:            *name,
-			displayName:     *displayName,
+			displayName:     cleanDisplay,
 			project:         *project,
 			directory:       *directory,
 			agent:           "bb",
@@ -615,7 +766,7 @@ func handoffRequestCreateCommand(e env, args []string, input io.Reader, lookPath
 		}
 		spec := &handoffContinueSpec{
 			Name:                  o.name,
-			DisplayName:           strings.TrimSpace(*displayName),
+			DisplayName:           cleanDisplay,
 			Project:               o.project,
 			Directory:             o.directory,
 			ThreadID:              o.thread,
@@ -639,11 +790,11 @@ func handoffRequestCreateCommand(e env, args []string, input io.Reader, lookPath
 			ExpiresAt:   now.Add(handoffRequestTTL),
 			RequestedBy: requestedBy,
 			Predecessor: handoffPredecessor{
-				Loop:           predCfg.Loop.Name,
+				Loop:           predEntry.Loop,
 				DisplayName:    predName,
 				ConfigPath:     predPath,
 				StateDir:       predCfg.Loop.StateDir,
-				RegistryID:     registryIDOf(predCfg.Loop.StateDir),
+				RegistryID:     predEntry.ID,
 				ControlDigest:  controlDigest(ctl),
 				SuccessionHold: holdCode,
 				HoldReason:     control.SuccessionHoldText(holdCode),
@@ -673,6 +824,11 @@ func handoffRequestCreateCommand(e env, args []string, input io.Reader, lookPath
 		if err != nil {
 			e.errf("handoff-request create: %v", err)
 			return exitUsage
+		}
+		predEntry, regErr := lookupRegisteredPredecessor("", predCfg, predPath)
+		if regErr != nil {
+			e.errf("handoff-request create: %v", regErr)
+			return exitFailed
 		}
 		lk, lerr := lock.AcquireNamed(predCfg.Loop.StateDir, lock.Control)
 		if lerr != nil {
@@ -705,11 +861,11 @@ func handoffRequestCreateCommand(e env, args []string, input io.Reader, lookPath
 			ExpiresAt:   now.Add(handoffRequestTTL),
 			RequestedBy: requestedBy,
 			Predecessor: handoffPredecessor{
-				Loop:          predCfg.Loop.Name,
+				Loop:          predEntry.Loop,
 				DisplayName:   predName,
 				ConfigPath:    predPath,
 				StateDir:      predCfg.Loop.StateDir,
-				RegistryID:    registryIDOf(predCfg.Loop.StateDir),
+				RegistryID:    predEntry.ID,
 				ControlDigest: controlDigest(ctl),
 			},
 			Archive: &handoffArchiveSpec{Note: sanitizeHandoffNote(*note)},
@@ -850,6 +1006,3 @@ func initOptionsFromHandoffContinue(r handoffRequest) initOptions {
 	}
 	return o
 }
-
-// Ensure context import is used cleanly if needed.
-var _ context.Context

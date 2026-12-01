@@ -46,9 +46,9 @@ const (
 	panelPrepareContext = "keepgoing-panel-prepare\x00"
 	// panelControlsExposure is said wherever the default panel's pause,
 	// stop and resume are on.
-	panelControlsExposure = "Anyone using this window can pause, stop or resume loops, as the conversation or person that started this panel could from a terminal; a resume is refused for a loop its own conversation, or anything its supervisor started, asks to clear. Replacing a loop's build, editing routes and account sign-in need looptender panel --allow-changes."
+	panelControlsExposure = "Anyone using this window can pause, stop or resume loops, as the conversation or person that started this panel could from a terminal; a resume is refused for a loop its own conversation, or anything its supervisor started, asks to clear. When opened outside BB, it can also approve or reject pending handoff requests. Replacing a loop's build, editing routes and account sign-in need looptender panel --allow-changes."
 	// panelExposure is said wherever changes are turned on.
-	panelExposure = "While changes are allowed, anyone using this window can pause, stop or resume loops, replace their check builds with this panel's build, edit routes within the startup caller's authority, review send allowances when opened outside a supervised thread, review unchanged account selections in this panel's environment, start isolated provider sign-in for selected account rows, and read selected Codex subscription quota or retrieve supported Claude usage (provider freshness unknown)."
+	panelExposure = "While changes are allowed, anyone using this window can pause, stop or resume loops, replace their check builds with this panel's build, edit routes within the startup caller's authority, review send allowances when opened outside a supervised thread, review unchanged account selections in this panel's environment, start isolated provider sign-in for selected account rows, read selected Codex subscription quota or retrieve supported Claude usage (provider freshness unknown), and when opened outside BB approve or reject pending handoff requests."
 )
 
 // panelChanges is the change half of a panel server started with changes
@@ -60,8 +60,9 @@ type panelChanges struct {
 	caller       string          // immutable startup BB caller; never supplied by the page or a later opening
 	supervised   bool            // immutable startup LOOPTENDER_SUPERVISED_LOOP marker
 	// controlsOnly: the default panel, started without --allow-changes, so
-	// pause, stop and resume only: no build replacement, route or
-	// send-allowance edits, account selection review, sign-in or quota reads.
+	// pause, stop, resume and (when opened outside BB) handoff approvals only:
+	// no build replacement, route or send-allowance edits, account selection
+	// review, sign-in or quota reads.
 	controlsOnly bool
 	reader       *dockReader
 	since        time.Time

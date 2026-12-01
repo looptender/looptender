@@ -511,6 +511,21 @@ Superseded and archived are not reasons by themselves: they are declarations by 
 
 `status --json` carries `continuedFrom` (`loop`, `thread`, `key`, `source`, `declaredAt`, `archivedAt` or `waiting`) and `lineage`, the whole chain of earlier loops, oldest first; `status` prints `continues:` and, on the earlier loop, `continued in:`. `client status`, `panel list` and the dock report carry only `lineage: {count, from}`, the number of earlier loops and the key of the one it continues, and an archived loop's `continuedIn` there is its successor's key alone: a list nests archived earlier loops under the row they continue in, and the loop's own status has the chain. A handoff within a loop (a takeover by a new thread, `transfer apply`) keeps its loop and is not a succession. looptender archives only its own loops, never a BB thread.
 
+#### Pending handoff requests approved in the panel (unreleased)
+
+When the BB plugin or an agent in BB cannot pass `--accept-predecessor-hold` or archive a predecessor loop whose owning thread is gone, it can queue a request for a person instead of asking them to run a terminal command:
+
+```sh
+looptender handoff-request create --kind continue --succeeds OLD_CONFIG ...
+looptender handoff-request create --kind archive -c OLD_CONFIG [--note ...]
+looptender handoff-request list [--json]
+looptender handoff-request status --id REQUEST_ID [--json]
+```
+
+- **Read-only queue.** `create` checks that the predecessor matches a registered loop's configuration, state directory, and loop name, records the request's SHA-256 digest and the predecessor's live control digest in private mode `0600` `handoff-requests.json` (bounded to `512 KiB`, at most 16 pending entries, 24-hour TTL), and mutates no loop controls, state, or registry entries. `--kind continue` validates all target `init` options beforehand and caps `--task` at `32 KiB`.
+- **Approved or rejected in the panel outside BB.** Any panel started outside BB without `--read-only` (both default controls mode and `--allow-changes`) surfaces pending requests in **Needs you** and lets a person inspect the full review — target thread, route mode, `bb.new_thread` conversation-creation opt-in, decisions record action, non-default directory, and task summary — via two-step prepare and confirm forms.
+- **Re-verified under lock.** Approval re-verifies the request digest, the predecessor's registration, and its live control digest and hold under predecessor locks before creating a switched-off successor setup with person authority (`--accept-predecessor-hold`) or archiving the predecessor (pausing first if supervising, deleting no files). Any drift or BB/supervised panel caller refuses cleanly without partial silent success. Like other ownership guards, this is cooperative at the local OS user boundary.
+
 ### Declaring where the work went (unreleased)
 
 When the conversation that owns a loop moves its work to another BB thread (with BB's **Hand off to new thread**, or `bb thread spawn` with a `Continue from @thread:` prompt), nothing structured links the two threads. The reference is prompt text, and looptender never reads it. The owner, or a person, records the link explicitly:
