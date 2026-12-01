@@ -59,8 +59,6 @@ func planInitDecisions(e env, o *initOptions, cfg *config.Config) error {
 		return errors.New("--no-decisions-record cannot be combined with --decisions-record")
 	case o.noDecisions && o.succeeds == "":
 		return errors.New("--no-decisions-record applies only with --succeeds")
-	case o.memory != nil && (o.decisionsPath != "" || o.noDecisions):
-		return errors.New("the decisions record flags do not apply to a memory setup; name it later with looptender decisions set")
 	}
 	if o.decisionsPath != "" {
 		if o.createDecisions {
@@ -76,7 +74,7 @@ func planInitDecisions(e env, o *initOptions, cfg *config.Config) error {
 		o.decisions = &initDecisionsPlan{Path: o.decisionsPath, Source: decisionsNamed, roots: roots}
 		return nil
 	}
-	if o.succeeds == "" || o.noDecisions || o.memory != nil {
+	if o.succeeds == "" || o.noDecisions {
 		return nil
 	}
 	pred, err := config.Load(o.succeeds)
@@ -129,11 +127,11 @@ func printInitDecisions(w io.Writer, o initOptions) {
 	case d == nil:
 		return
 	case d.Source == decisionsCreated:
-		fmt.Fprintf(w, "Decisions record: %s, to be created empty (mode 0600) because --create-decisions-record was given; looptender never writes it again and never opens it.\n", d.Path)
+		fmt.Fprintf(w, "Decisions record: %s, to be created empty (mode 0600) because --create-decisions-record was given; the reference is stored in state/%s (not %s), and looptender never writes it again and never opens it.\n", d.Path, control.DecisionsRecordFileName, config.FileName)
 	case d.Source == decisionsInherited:
-		fmt.Fprintf(w, "Decisions record: %s, carried over from loop %s. Replace it with --decisions-record FILE, or decline it with --no-decisions-record.\n", d.Path, d.From)
+		fmt.Fprintf(w, "Decisions record: %s, carried over from loop %s. Reference stored in state/%s (not %s). Replace it with --decisions-record FILE, or decline it with --no-decisions-record.\n", d.Path, d.From, control.DecisionsRecordFileName, config.FileName)
 	default:
-		fmt.Fprintf(w, "Decisions record: %s; looptender only checks that it is there and when it changed, and never opens it.\n", d.Path)
+		fmt.Fprintf(w, "Decisions record: %s (reference stored in state/%s, not %s); looptender only checks that it is there and when it changed, and never opens it.\n", d.Path, control.DecisionsRecordFileName, config.FileName)
 	}
 }
 
@@ -163,12 +161,13 @@ func initRecordDecisions(e env, o initOptions, stateDir string, tell io.Writer) 
 		e.errf("init: warning: the decisions record was not named: %v; name it with looptender decisions set", err)
 		return
 	}
+	refPath := filepath.Join(stateDir, control.DecisionsRecordFileName)
 	switch d.Source {
 	case decisionsCreated:
-		fmt.Fprintln(tell, "Created an empty decisions record and named it for this loop.")
+		fmt.Fprintf(tell, "Created an empty decisions record and named it for this loop. Reference saved in %s.\n", refPath)
 	case decisionsInherited:
-		fmt.Fprintf(tell, "This loop names loop %s's decisions record.\n", d.From)
+		fmt.Fprintf(tell, "This loop names loop %s's decisions record. Reference saved in %s.\n", d.From, refPath)
 	default:
-		fmt.Fprintln(tell, "This loop names its decisions record.")
+		fmt.Fprintf(tell, "This loop names its decisions record. Reference saved in %s.\n", refPath)
 	}
 }

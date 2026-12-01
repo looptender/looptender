@@ -183,27 +183,26 @@ func TestInitMemoryCreateWithGoalAndFallback(t *testing.T) {
 	}
 }
 func TestInitMemoryCreateAdmission(t *testing.T) {
-	for _, adapter := range []string{"codex", "sessionpipe"} {
-		for _, option := range []string{"--display-name", "--succeeds"} {
-			for _, value := range []string{"", "fictional-private-value"} {
-				for _, preview := range []bool{false, true} {
-					f := newMemorySetupFixture(t)
-					args := append(f.args(), "--agent", adapter, option, value, "--memory-work", "")
-					if preview {
-						args = append(args, "--dry-run")
-					}
-					code, _, stderr := f.run(t, args, "")
-					if code == 0 || !strings.Contains(stderr, "cannot yet be combined") || strings.Contains(stderr, "fictional-private-value") {
-						t.Fatal("presence admission", code, stderr)
-					}
-					if _, e := os.Stat(filepath.Dir(f.destination)); !os.IsNotExist(e) {
-						t.Fatal("refusal wrote")
-					}
+	// sessionpipe never accepts --display-name, --succeeds, or decisions flags with memory.
+	for _, option := range []string{"--display-name", "--succeeds", "--decisions-record"} {
+		for _, value := range []string{"", "fictional-private-value"} {
+			for _, preview := range []bool{false, true} {
+				f := newMemorySetupFixture(t)
+				args := []string{"--non-interactive", "--name", "example-loop", "--agent", "sessionpipe", "--directory", f.destination, "--session", "codex:example-session", option, value, "--memory-work", ""}
+				if preview {
+					args = append(args, "--dry-run")
+				}
+				code, _, stderr := f.run(t, args, "")
+				if code == 0 || !strings.Contains(stderr, "sessionpipe") || strings.Contains(stderr, "fictional-private-value") {
+					t.Fatal("sessionpipe presence admission", code, stderr)
+				}
+				if _, e := os.Stat(filepath.Dir(f.destination)); !os.IsNotExist(e) {
+					t.Fatal("refusal wrote")
 				}
 			}
 		}
 	}
-	for _, flags := range [][]string{{"--memory-work", ""}, {"--memory-work-id", "Example"}, {"--memory-previous", ""}, {"--memory-work", "relative", "--memory-work-id", "Example"}, {"--memory-work", "/example/work", "--memory-work-id", "bad id"}, {"--memory-work", "/example/work", "--memory-work-id", "Example", "--memory-previous", ""}} {
+	for _, flags := range [][]string{{"--memory-work", ""}, {"--memory-work-id", "Example"}, {"--memory-previous", ""}, {"--memory-work", "relative", "--memory-work-id", "Example"}, {"--memory-work", "/example/work", "--memory-work-id", "bad id"}, {"--memory-work", "/example/work", "--memory-work-id", "Example", "--memory-previous", ""}, {"--no-memory"}, {"--no-memory", "--succeeds", "/example/old.yaml", "--memory-work", "/example/work", "--memory-work-id", "Example"}} {
 		f := newMemorySetupFixture(t)
 		code, _, _ := f.run(t, append(f.args(), flags...), "")
 		if code == 0 {
@@ -524,29 +523,132 @@ func TestInitMemoryCreatePlatformRefusal(t *testing.T) {
 
 func TestInitMemoryCreateCombinationBeforeEffects(t *testing.T) {
 	memoryInitNative(t)
-	for _, adapter := range []string{"codex", "sessionpipe"} {
-		for _, option := range []string{"--display-name", "--succeeds"} {
-			for _, value := range []string{"", "Example name"} {
-				for _, preview := range []bool{false, true} {
-					f := newMemorySetupFixture(t)
-					args := append(f.args(), "--agent", adapter, option, value)
-					if adapter == "sessionpipe" {
-						args = []string{"--non-interactive", "--agent", "sessionpipe", "--name", "example-loop", "--directory", f.destination, "--session", "codex:example-session", option, value}
-					}
-					args = append(args, memoryInitArgs(f)...)
-					if preview {
-						args = append(args, "--dry-run")
-					}
-					code, _, stderr := f.run(t, args, "")
-					if code == 0 || !strings.Contains(stderr, "cannot yet be combined") {
-						t.Fatal("combination admitted", code, stderr)
-					}
-					if _, e := os.Stat(filepath.Dir(f.destination)); !os.IsNotExist(e) {
-						t.Fatal("predecessor/naming path reachable")
-					}
+	// sessionpipe still refuses display-name and succeeds before writing anything.
+	for _, option := range []string{"--display-name", "--succeeds"} {
+		for _, value := range []string{"", "Example name"} {
+			for _, preview := range []bool{false, true} {
+				f := newMemorySetupFixture(t)
+				args := []string{"--non-interactive", "--agent", "sessionpipe", "--name", "example-loop", "--directory", f.destination, "--session", "codex:example-session", option, value}
+				args = append(args, memoryInitArgs(f)...)
+				if preview {
+					args = append(args, "--dry-run")
+				}
+				code, _, stderr := f.run(t, args, "")
+				if code == 0 || !strings.Contains(stderr, "sessionpipe") {
+					t.Fatal("sessionpipe combination admitted", code, stderr)
+				}
+				if _, e := os.Stat(filepath.Dir(f.destination)); !os.IsNotExist(e) {
+					t.Fatal("sessionpipe path reachable")
 				}
 			}
 		}
+	}
+
+	// Normal init combines --memory-work/--memory-work-id/--memory-previous with --display-name,
+	// --decisions-record, --create-decisions-record, and --succeeds, and carries loop.memory forward
+	// on --succeeds unless --no-memory declines it.
+	f := newMemorySetupFixture(t)
+	recordsDir := filepath.Join(f.root, "decisions")
+	if err := os.Mkdir(recordsDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	decFile := filepath.Join(recordsDir, "example-decisions.md")
+	argsA := append(f.args(),
+		"--display-name", "Example · COORDINATOR (Claude)",
+		"--decisions-record", decFile, "--create-decisions-record",
+		"--with-goal", "--json",
+	)
+	argsA = append(argsA, memoryInitArgs(f)...)
+	code, out, stderr := f.run(t, argsA, "")
+	if code != 0 {
+		t.Fatalf("init A failed: %d %s", code, stderr)
+	}
+	rA := decodeInitReport(t, out)
+	if rA.Memory.Binding != "declared" || rA.Memory.Source != "" || rA.Memory.From != "" {
+		t.Fatalf("report A memory = %+v", rA.Memory)
+	}
+	cfgA, err := config.Load(rA.ConfigPath)
+	if err != nil || cfgA.Loop.Memory == nil || cfgA.Loop.Memory.WorkID != "ExampleWork" {
+		t.Fatalf("cfgA memory = %+v %v", cfgA, err)
+	}
+	if n := namingOf(cfgA.Loop, ""); n.DisplayName != "Example · COORDINATOR (Claude)" || n.NameSource != "set" {
+		t.Fatalf("cfgA naming = %+v", n)
+	}
+	if dr, err := control.LoadDecisionsRecord(cfgA.Loop.StateDir); err != nil || dr == nil || dr.Path != decFile {
+		t.Fatalf("cfgA decisions = %+v %v", dr, err)
+	}
+
+	// B succeeds A without passing --memory-work: carries over loop.memory and decisions record.
+	destB := filepath.Join(f.root, "private-b", "example-b")
+	argsB := []string{
+		"--non-interactive", "--name", "example-b", "--display-name", "Example · COORDINATOR (Antigravity)",
+		"--agent", "codex", "--project", f.project, "--directory", destB,
+		"--task", "Continue the fictional example task.", "--succeeds", rA.ConfigPath, "--json",
+	}
+	code, out, stderr = f.run(t, argsB, "")
+	if code != 0 {
+		t.Fatalf("init B failed: %d %s", code, stderr)
+	}
+	if strings.Contains(out, filepath.Join(f.root, "unread-work.md")) || strings.Contains(out, "ExampleWork") {
+		t.Fatalf("inherited memory leaked private details: %s", out)
+	}
+	rB := decodeInitReport(t, out)
+	if rB.Memory.Binding != "declared" || rB.Memory.Source != "inherited" || rB.Memory.From != "example-loop" {
+		t.Fatalf("report B memory = %+v", rB.Memory)
+	}
+	cfgB, err := config.Load(rB.ConfigPath)
+	if err != nil || cfgB.Loop.Memory == nil || cfgB.Loop.Memory.WorkID != "ExampleWork" || cfgB.Loop.Memory.WorkFile != cfgA.Loop.Memory.WorkFile || cfgB.Loop.Memory.PreviousFile == nil || *cfgB.Loop.Memory.PreviousFile != *cfgA.Loop.Memory.PreviousFile {
+		t.Fatalf("cfgB inherited memory = %+v %v", cfgB.Loop.Memory, err)
+	}
+	if n := namingOf(cfgB.Loop, ""); n.DisplayName != "Example · COORDINATOR (Antigravity)" || n.NameSource != "set" {
+		t.Fatalf("cfgB naming = %+v", n)
+	}
+	if s, err := control.LoadSuccession(cfgB.Loop.StateDir); err != nil || s == nil || s.From.Loop != "example-loop" {
+		t.Fatalf("cfgB succession = %+v %v", s, err)
+	}
+	if dr, err := control.LoadDecisionsRecord(cfgB.Loop.StateDir); err != nil || dr == nil || dr.Path != decFile {
+		t.Fatalf("cfgB inherited decisions = %+v %v", dr, err)
+	}
+
+	// C succeeds B with --no-memory: declines inherited loop.memory.
+	destC := filepath.Join(f.root, "private-c", "example-c")
+	argsC := []string{
+		"--non-interactive", "--name", "example-c", "--agent", "codex", "--project", f.project, "--directory", destC,
+		"--task", "Continue without memory.", "--succeeds", rB.ConfigPath, "--no-memory", "--json",
+	}
+	code, out, stderr = f.run(t, argsC, "")
+	if code != 0 {
+		t.Fatalf("init C failed: %d %s", code, stderr)
+	}
+	rC := decodeInitReport(t, out)
+	if rC.Memory.Binding != "missing" || rC.Memory.Commands != nil {
+		t.Fatalf("report C memory = %+v", rC.Memory)
+	}
+	cfgC, err := config.Load(rC.ConfigPath)
+	if err != nil || cfgC.Loop.Memory != nil {
+		t.Fatalf("cfgC memory should be nil: %+v %v", cfgC.Loop.Memory, err)
+	}
+
+	// D succeeds C while explicitly combining --succeeds + --memory-work + --display-name + --decisions-record.
+	destD := filepath.Join(f.root, "private-d", "example-d")
+	otherWork := filepath.Join(f.root, "other-work.md")
+	argsD := []string{
+		"--non-interactive", "--name", "example-d", "--display-name", "Example · Replaced",
+		"--agent", "codex", "--project", f.project, "--directory", destD,
+		"--task", "Continue with new memory.", "--succeeds", rC.ConfigPath,
+		"--decisions-record", decFile,
+		"--memory-work", otherWork, "--memory-work-id", "ReplacedWork",
+	}
+	code, out, stderr = f.run(t, argsD, "")
+	if code != 0 {
+		t.Fatalf("init D failed: %d %s", code, stderr)
+	}
+	cfgD, err := config.Load(filepath.Join(destD, config.FileName))
+	if err != nil || cfgD.Loop.Memory == nil || cfgD.Loop.Memory.WorkID != "ReplacedWork" || cfgD.Loop.Memory.WorkFile != otherWork {
+		t.Fatalf("cfgD memory = %+v %v", cfgD.Loop.Memory, err)
+	}
+	if !strings.Contains(out, "state/"+control.DecisionsRecordFileName) {
+		t.Fatalf("init D output missing decisions-record reference location: %s", out)
 	}
 }
 func TestInitMemoryCreatePlanMutationRefusesBeforeReserve(t *testing.T) {

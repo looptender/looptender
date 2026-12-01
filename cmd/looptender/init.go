@@ -30,6 +30,8 @@ import (
 type initOptions struct {
 	configureCreation                                    func(*initCreation) // per-call test seam; normal init supplies nil
 	memoryWork, memoryID, memoryPrevious, memoryOriginal string
+	noMemory                                             bool
+	memoryInheritedFrom                                  string
 	memory                                               *config.Memory
 	creation                                             *initCreation
 	noProgressTimeout                                    time.Duration
@@ -104,6 +106,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.StringVar(&o.memoryWork, "memory-work", "", "absolute WORK resource reference; setup does not read or create it")
 	fs.StringVar(&o.memoryID, "memory-work-id", "", "declared WORK identity for later manual inspection")
 	fs.StringVar(&o.memoryPrevious, "memory-previous", "", "optional absolute checkpoint reference")
+	fs.BoolVar(&o.noMemory, "no-memory", false, "with --succeeds, do not carry over the earlier loop's memory binding")
 	fs.StringVar(&o.task, "task", "", "task text (use --task-file to keep it out of shell history)")
 	fs.BoolVar(&o.withGoal, "with-goal", false, "record a goal referencing the private task snapshot and share its current revision in future prompts")
 	fs.StringVar(&o.taskFile, "task-file", "", "import task text once; - reads up to 1 MiB from stdin with --non-interactive")
@@ -206,6 +209,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		}
 		o.task = task
 	}
+	inheritInitMemory(e, &o, runtime.GOOS)
 	files, cfg, err := planInit(e.ctx, &o, lookPath)
 	if err != nil {
 		e.errf("init: %v", err)
@@ -256,10 +260,8 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 				return exitFailed
 			}
 			// stdout carries the one JSON object.
-			if o.memory == nil {
-				initRecordNames(e, o, filepath.Join(o.directory, config.FileName), e.stderr)
-				initRecordDecisions(e, o, cfg.Loop.StateDir, e.stderr)
-			}
+			initRecordNames(e, o, filepath.Join(o.directory, config.FileName), e.stderr)
+			initRecordDecisions(e, o, cfg.Loop.StateDir, e.stderr)
 		}
 		return printInitJSON(e, o, cfg, goal)
 	}
@@ -339,10 +341,8 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		return exitFailed
 	}
 	cfgPath := filepath.Join(o.directory, config.FileName)
-	if o.memory == nil {
-		initRecordNames(e, o, cfgPath, e.stdout)
-		initRecordDecisions(e, o, cfg.Loop.StateDir, e.stdout)
-	}
+	initRecordNames(e, o, cfgPath, e.stdout)
+	initRecordDecisions(e, o, cfg.Loop.StateDir, e.stdout)
 	if goal != nil {
 		printGoal(e, goal.Summary(), false)
 	}

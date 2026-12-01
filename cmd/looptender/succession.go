@@ -9,6 +9,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/incident"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
@@ -480,8 +481,61 @@ func successionAuthority(cfg *config.Config, s *control.Succession, f control.Fi
 		// plugin's form is a person's; it is cooperative, and status says
 		// so. Without the marker it is no authority.
 		return errSuccessionAuthority
-	case s.FromHeld && !f.UpdatedAt.Equal(s.FromControlAt):
+	case s.FromHeld && !f.UpdatedAt.Equal(s.FromControlAt) && !predecessorRestrictiveHoldOnly(s, f):
 		return errSuccessionChanged
 	}
 	return nil
+}
+
+func controlsSupervising(c *incident.Controls) bool {
+	return c != nil && c.Enabled && !c.Paused && !c.Stop && !c.AwaitingUser && !c.Completed
+}
+
+func isRestrictiveHoldOp(op string) bool {
+	switch op {
+	case "pause", "panel_pause", "telegram_pause", "await-user", "panel_await-user", "telegram_await-user":
+		return true
+	}
+	return false
+}
+
+// predecessorRestrictiveHoldOnly reports whether every control change on an
+// already-held, person-accepted predecessor since the succession was declared
+// was purely an additional restrictive hold (pause or await-user/note) that
+// kept the predecessor continuously non-supervising with unchanged ownership.
+// Unreadable or pruned key history, an unrecorded control edit, or any
+// resume/enable/stop/complete/ownership change fails closed.
+func predecessorRestrictiveHoldOnly(s *control.Succession, f control.File) bool {
+	if s.Override == nil || !s.FromHeld || s.FromControlAt.IsZero() || f.Supervising() {
+		return false
+	}
+	j, err := incident.Load(s.From.StateDir)
+	if err != nil || j.Pruned.Key.Count > 0 || j.Dropped > 0 {
+		return false
+	}
+	found := false
+	for _, r := range j.Records {
+		if r.Kind != "control" || r.ControlChange == nil {
+			continue
+		}
+		if !r.CheckStartedAt.After(s.FromControlAt) {
+			continue
+		}
+		if r.ControlChange.OwnershipChanged || !isRestrictiveHoldOp(r.ControlChange.Operation) {
+			return false
+		}
+		if r.ControlBefore == nil || r.ControlAfter == nil || controlsSupervising(r.ControlBefore) || controlsSupervising(r.ControlAfter) {
+			return false
+		}
+		found = true
+	}
+	if !found {
+		return false
+	}
+	last := lastControlChange(s.From.StateDir)
+	if last == nil || last.ControlAfter == nil {
+		return false
+	}
+	cur := incident.Gate(f.Gate())
+	return *last.ControlAfter == *cur
 }
