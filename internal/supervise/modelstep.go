@@ -36,6 +36,9 @@ func (t *tick) modelStep(a adapter.Adapter, target string, obs decide.Observatio
 	if c := t.ctl; !c.Enabled || c.SupersededBy != "" || c.Paused || c.Stop || c.AwaitingUser || c.Completed {
 		return false, nil
 	}
+	if t.admission.Defer {
+		return false, nil // a step and its re-prompt wait for admission
+	}
 	dir := t.loop.StateDir
 	setting, err := state.LoadModelStepSetting(dir)
 	if err != nil {

@@ -146,10 +146,11 @@ Tools (no config needed):
   pr-backlog               Check configured GitHub PR WIP policy (read-only)
   pr-ready                 Check exact head/base readiness (read-only)
   ci-wait                  Wait for every CI workflow on a PR head or exact commit
+  admission check          Whether this computer's load admits new work (exit 75: wait)
   net-retry -- cmd...      Rerun a network command only while the network is down
   version                  Print the version
 
-Exit codes: 0 ok, 1 failed, 2 usage or config error, 75 skipped (lock held or yielded).
+Exit codes: 0 ok, 1 failed, 2 usage or config error, 75 skipped (lock held, yielded, or new work deferred).
 `
 
 func main() {
@@ -323,6 +324,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return prReady(e, rest, nil)
 	case "ci-wait":
 		return ciWait(e, rest)
+	case "admission":
+		return admissionCommand(e, rest)
 	case "net-retry":
 		return netRetry(e, rest)
 	case "fallbacks", "report", "session":

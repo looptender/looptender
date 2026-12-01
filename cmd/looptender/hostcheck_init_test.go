@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 
+	"github.com/looptender/looptender/internal/admission"
 	"github.com/looptender/looptender/internal/hostcheck"
 )
 
@@ -13,4 +14,6 @@ import (
 func init() {
 	hostcheck.PinForTests(hostcheck.Fixed())
 	os.Setenv(hostcheck.FixedEnv, "1")
+	// No test reads this computer's admission settings.
+	admission.PinForTests(admission.Default())
 }

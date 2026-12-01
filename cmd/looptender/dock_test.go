@@ -356,6 +356,11 @@ func TestDockPhrasesFollowEvidence(t *testing.T) {
 			"supervising", "Supervising", "On, with a recent check.", "", "In use now"},
 		{"on, failed checks in a row", dockEvidence{controls: on, status: func(s *statusOut) { s.State.FailedChecks = 2 }},
 			"checks_failing", "Checks are failing", "Checks are running but could not observe or act.", "", "In use now"},
+		{"on, deferring new work for this computer's load", dockEvidence{controls: on, status: func(s *statusOut) {
+			s.Admission = &state.Deferral{Since: dockNow.Add(-20 * time.Minute), CheckedAt: dockNow, Level: "overloaded", DeferAt: "high",
+				Reason: "deferred: this computer is overloaded (load 150.0 on 18 cores, 8.3 per core); new work waits until the load is below high"}
+		}},
+			"supervising", "Deferring new work", "Deferring new work since " + dockNow.Add(-20*time.Minute).Local().Format("15:04") + " (last check " + dockNow.Local().Format("15:04") + "): this computer is overloaded (load 150.0 on 18 cores, 8.3 per core); new work waits until the load is below high; nothing sent, running work, stops and holds untouched.", "", "In use now"},
 		{"on, recent check", dockEvidence{controls: on},
 			"supervising", "Supervising", "On, with a recent check.", "", "In use now"},
 		{"on, recent check that recorded lane work as its reason", dockEvidence{controls: on, blocker: blockerBlocked},

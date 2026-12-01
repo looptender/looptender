@@ -25,6 +25,7 @@ import (
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/handoff"
 	"github.com/looptender/looptender/internal/health"
+	"github.com/looptender/looptender/internal/hostcheck"
 	"github.com/looptender/looptender/internal/incident"
 	"github.com/looptender/looptender/internal/netretry"
 	"github.com/looptender/looptender/internal/prbacklog"
@@ -95,6 +96,9 @@ type Options struct {
 	// HostLoad reads this computer's load level (hostcheck levels). Nil
 	// reads it (hostcheck.System).
 	HostLoad func() string
+	// LoadReading reads this computer's load for admission. Nil reads it
+	// (hostcheck.System).
+	LoadReading func() hostcheck.Load
 	// HostSession reports whether this computer's login session is available
 	// to background processes. Nil reads it (hostcheck.System).
 	HostSession func(ctx context.Context) bool
@@ -239,8 +243,11 @@ type Result struct {
 	HostSession string `json:"hostSession,omitempty"`
 	// HostOverloadTold: this check told the session the computer is
 	// overloaded while its children run (once per overload).
-	HostOverloadTold bool   `json:"hostOverloadTold,omitempty"`
-	NetworkDownFor   string `json:"networkDownFor,omitempty"`
+	HostOverloadTold bool `json:"hostOverloadTold,omitempty"`
+	// Admission is this check's admission of new provider work by this
+	// computer's load, when it was read: past the stop and the holds.
+	Admission      *AdmissionNote `json:"admission,omitempty"`
+	NetworkDownFor string         `json:"networkDownFor,omitempty"`
 	// MissingWorktrees counts registered Git worktrees left out of the
 	// progress fingerprint because their directories are gone.
 	MissingWorktrees int `json:"missingWorktrees,omitempty"`
@@ -260,6 +267,12 @@ func (e progressError) Error() string { return e.text }
 func (e progressError) Unwrap() error { return e.cause }
 
 type tick struct {
+	// admission is this check's admission of new provider work, read once
+	// past the holds. The zero value admits.
+	admission decide.Admission
+	// overloadNotice: this check's decision is the one notice that tells an
+	// idle session the computer is overloaded, which admission lets through.
+	overloadNotice bool
 	// progressUnavailable is why Git progress could not be verified, when
 	// that ended this check.
 	progressUnavailable *state.ProgressUnavailable
@@ -887,6 +900,8 @@ func (t *tick) run() error {
 			return t.record(nil)
 		}
 	}
+	// Past the stop and every hold: admission defers only new provider work.
+	t.admit()
 
 	// A thread creation whose outcome was never recorded is settled first: if
 	// the thread exists, the handoff it was created for is completed now.
@@ -1235,6 +1250,8 @@ func (t *tick) run() error {
 	}
 	d = t.gateHostSession(obs, in, d)
 	d = t.gateObservedWake(d, agent)
+	d = decide.GateAdmission(t.admission, d)
+	t.overloadNotice = d.HostOverloadWake
 	if t.st.SkipHandoffOnce && !t.opts.DryRun {
 		t.st.SkipHandoffOnce = false
 		if d.Action == decide.Handoff || d.Action == decide.SwitchBack {
@@ -1591,6 +1608,9 @@ func (t *tick) stop(target string, agent config.Agent, gate decide.Control) erro
 // quota group are skipped: the running session is already the evidence for
 // that pool, and probing it would spend the quota the loop depends on.
 func (t *tick) scheduledProbes(active, activeGroup string) (ran int) {
+	if t.admission.Defer {
+		return 0 // a probe is a request to a provider: it waits for admission
+	}
 	for _, c := range t.fb.Candidates {
 		if c.ID == active || (activeGroup != "" && c.Group == activeGroup) {
 			continue
@@ -2564,6 +2584,9 @@ func (t *tick) record(actErr error) error {
 	if t.res.DryRun {
 		extra["dryRun"] = true
 	}
+	if a := t.res.Admission; a != nil && (a.Deferred || a.Unknown) {
+		extra["admission"] = a
+	}
 	if t.res.Handoff != nil {
 		extra["handoff"] = t.res.Handoff
 	}
@@ -2631,8 +2654,15 @@ func contains(list []string, s string) bool {
 // countUnrecordedSends.
 func (t *tick) reserveSend(action, target string, key ...string) (int64, error) {
 	max := t.loop.Limits.MaxSends
-	if action == "stop" || strings.HasPrefix(action, "stop:") || strings.HasPrefix(action, "report:") {
+	notSend := action == "stop" || strings.HasPrefix(action, "stop:") || strings.HasPrefix(action, "report:")
+	if notSend {
 		max = 0 // recorded, but not a send against the allowance
+	}
+	// A backstop: every path that starts provider work is gated on admission
+	// before it gets here. One that is not is refused before anything is
+	// recorded or sent. The one notice of an overloaded computer goes.
+	if t.admission.Defer && !notSend && !t.overloadNotice {
+		return 0, fmt.Errorf("%w: %s", ErrDeferredByLoad, t.admission.Reason)
 	}
 	intent := state.SendIntent{At: t.now, Action: action, Target: target}
 	if len(key) > 0 {
