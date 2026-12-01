@@ -249,6 +249,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return successorCommand(e, rest)
 	case "decisions":
 		return decisionsCommand(e, rest)
+	case "memory-dir":
+		return memoryDirCommand(e, rest)
 	case "transfer":
 		if len(rest) > 0 && rest[0] == "reconcile" {
 			return transferReconcileCommand(e, rest, doctorExec, doctorExecLimit(inventoryListLimit))

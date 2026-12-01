@@ -301,14 +301,21 @@ func decisionsForbiddenRoots(cfg *config.Config, extra ...string) []string {
 }
 
 // decisionsForbiddenRootsFor is decisionsForbiddenRoots from a state
-// directory and a configuration folder ("" when not known).
+// directory and a configuration folder ("" when not known). Files placed in a
+// project-specific subfolder under userdir.Config("project-memory", <slug>)
+// are allowed (outside loop state/config dirs and Git worktrees).
 func decisionsForbiddenRootsFor(stateDir, configDir string, extra ...string) []string {
 	roots := append([]string{stateDir, configDir}, extra...)
-	if d, err := userdir.Config(); err == nil {
-		roots = append(roots, d)
+	cfgHome, cfgErr := userdir.Config()
+	if cfgErr == nil {
+		for _, sub := range []string{"loops", "registry", "accounts", "sessions", "panel"} {
+			roots = append(roots, filepath.Join(cfgHome, sub))
+		}
 	}
-	if d, err := userdir.State(); err == nil {
-		roots = append(roots, d)
+	if stHome, err := userdir.State(); err == nil {
+		if cfgErr != nil || filepath.Clean(stHome) != filepath.Clean(cfgHome) {
+			roots = append(roots, stHome)
+		}
 	}
 	if dir, err := registryDirectory(""); err == nil {
 		roots = append(roots, dir)

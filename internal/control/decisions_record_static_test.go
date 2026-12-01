@@ -44,6 +44,8 @@ func decisionsRecordFiles() []decisionsSource {
 		{path: filepath.Join(cmd, "init_decisions_create_unix.go")},
 		{path: filepath.Join(cmd, "init_decisions_create_windows.go")},
 		{path: filepath.Join("..", "prompt", "prompt.go"), only: "ComposeGoal"},
+		{path: filepath.Join("..", "prompt", "prompt.go"), only: "ObserveSharedPointers"},
+		{path: filepath.Join("..", "prompt", "prompt.go"), only: "PointerLines"},
 	}
 }
 
@@ -87,7 +89,7 @@ var decisionsScopedRefs = map[string]map[string]bool{
 var decisionsSamePackage = map[string][]string{
 	"decisions_record.go": {"writeAtomic", "decisionsLstat", "decisionsResolve"},
 	"cmd":                 {"bbThreadOf", "configDefault", "configFlagHelp", "registryDirectory", "supervisedBy", "when", "checkDecisionsRecordPath", "decisionsForbiddenRoots", "createDecisionsRecordEmpty"},
-	"prompt.go":           {"ComposeGoal", "DecisionsRecordObserver", "decisionsRecordUnusable"},
+	"prompt.go":           {"ComposeGoal", "ObserveSharedPointers", "PointerLines", "DecisionsRecordObserver", "MemoryDirObserver", "decisionsRecordUnusable", "memoryDirUnusable", "memoryWorkUnusable"},
 }
 
 // decisionsControlOthers are the members of package control, defined
@@ -97,6 +99,7 @@ var decisionsSamePackage = map[string][]string{
 // purpose.
 var decisionsControlOthers = map[string]bool{
 	"CheckOwner": true, "Load": true, "LoadGoal": true, "GoalSpec": true, "SupervisedLoopVar": true,
+	"LoadMemoryDir": true, "MemoryDirPresent": true, "MemoryDirMissing": true, "MemoryDirUnavailable": true,
 }
 
 // decisionsControlOwn are the top-level names decisions_record.go declares.

@@ -45,10 +45,13 @@ func memoryCommand(e env, args []string) int {
 
 func memoryCommandWithConfig(e env, args []string, deps memoryConfigDeps) int {
 	if len(args) == 0 {
-		e.errf("memory requires setup, inspect or brief")
+		e.errf("memory requires setup, inspect, brief or migrate")
 		return exitUsage
 	}
 	op := args[0]
+	if op == "migrate" {
+		return memoryMigrateCommand(e, args[1:], time.Now)
+	}
 	if op != "setup" && op != "inspect" && op != "brief" {
 		return exitUsage
 	}

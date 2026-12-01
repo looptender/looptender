@@ -14,6 +14,31 @@ snapshot of the full register and findings, not a second editable work store.
 There is no database, daemon, source discovery, transcript reader, automatic
 assignment, dispatch, host compaction or enforced turn-end hook.
 
+## Project-scoped memory directory and migration
+
+Persistent coordinator files (`WORK.md`, decisions/ledger records, and memory
+notes) should live in one private, project-scoped directory outside every Git
+checkout and outside any single per-thread scratch folder, so Antigravity,
+Claude, Codex, and Cursor sessions all find the same state across handoffs.
+
+- **Bind a pointer (`lstat`-only):** pass `--memory-dir DIR` to `looptender init`
+  (carried forward automatically on `init --succeeds` unless `--no-memory-dir` is
+  set) or run `looptender memory-dir set --path DIR | show [--private] | clear`.
+  Looptender records only the pointer in `state/memory-dir.json` and never opens
+  or reads files inside the directory during supervision. Full `prompt_goal`
+  wakes and handoff briefs include the stat-verified `memoryDir`,
+  `decisionsRecord`, and `loop.memory` (`work_file` / `previous_file`) pointers
+  so the receiving agent finds them on turn 1.
+- **Explicit one-time migration (operator-invoked only):** run
+  `looptender memory migrate --from DIR [--from DIR...] [--to DIR] [--dry-run] [--conflict-policy fail|skip] [--json]`
+  to consolidate files from provider-specific login directories or legacy
+  per-thread folders into one private folder (defaulting to
+  `<userConfigDir>/looptender/project-memory/<project-slug>/`). Never invoked by
+  ticks or daemons; never silently overwrites conflicting files; writes a
+  metadata-only `migration-manifest.json` (hashes, sizes, timestamps — no prose)
+  and prints the exact `--memory-dir`, `--decisions-record`, and `--memory-work`
+  flags to bind on the next loop.
+
 ## Standalone filesystem inspection (source only)
 
 Looptender owns the canonical implementation in `tools/continuity/core`, outside

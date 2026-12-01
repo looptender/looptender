@@ -43,6 +43,9 @@ type initOptions struct {
 	decisionsPath                                  string
 	createDecisions, noDecisions                   bool
 	decisions                                      *initDecisionsPlan
+	memoryDirPath                                  string
+	noMemoryDir                                    bool
+	memoryDir                                      *initMemoryDirPlan
 	succeedsVia                                    string // --succeeds-via: the declaration was asked through the BB plugin (via.go)
 	acceptPredecessorHold                          bool   // --accept-predecessor-hold: a person continues it despite a succession hold
 	predecessorLocked                              bool   // the --succeeds loop's tick and control locks are held for the record
@@ -98,6 +101,8 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.StringVar(&o.decisionsPath, "decisions-record", "", "the loop's decisions record: a private file outside any repository where the agent keeps the person's standing decisions; looptender only stats it, never opens it")
 	fs.BoolVar(&o.createDecisions, "create-decisions-record", false, "with --decisions-record, create that file empty (mode 0600); refused if it exists or is inside a Git worktree")
 	fs.BoolVar(&o.noDecisions, "no-decisions-record", false, "with --succeeds, do not carry over the earlier loop's decisions record")
+	fs.StringVar(&o.memoryDirPath, "memory-dir", "", "the loop's private project memory directory outside any repository; looptender only stats it, never opens files inside it")
+	fs.BoolVar(&o.noMemoryDir, "no-memory-dir", false, "with --succeeds, do not carry over the earlier loop's project memory directory")
 	fs.BoolVar(&o.acceptPredecessorHold, "accept-predecessor-hold", false, "with --succeeds: a person continues a held loop despite its succession hold, after reading why; only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker")
 	fs.StringVar(&o.displayName, "display-name", "", "the name every list shows for this line of work (default: the BB thread's title at the first check, else --name); never a provider or model")
 	fs.StringVar(&o.directory, "directory", "", "new private setup directory outside any checkout")
@@ -215,6 +220,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		e.errf("init: %v", err)
 		return exitUsage
 	}
+	if err := planInitMemoryDir(e, &o, cfg); err != nil {
+		e.errf("init: %v", err)
+		return exitUsage
+	}
 	// Setting up a loop on a session another enabled loop supervises is
 	// refused here, in the preview too, rather than at the first start.
 	others := findOtherLoops(cfg)
@@ -260,6 +269,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 				initRecordNames(e, o, filepath.Join(o.directory, config.FileName), e.stderr)
 				initRecordDecisions(e, o, cfg.Loop.StateDir, e.stderr)
 			}
+			initRecordMemoryDir(e, o, cfg.Loop.StateDir, e.stderr)
 		}
 		return printInitJSON(e, o, cfg, goal)
 	}
@@ -326,6 +336,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		fmt.Fprintln(e.stdout, successionFreshText)
 	}
 	printInitDecisions(e.stdout, o)
+	printInitMemoryDir(e.stdout, o)
 	if o.dryRun {
 		fmt.Fprintln(e.stdout, "Dry run: no files written.")
 		return exitOK
@@ -343,6 +354,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		initRecordNames(e, o, cfgPath, e.stdout)
 		initRecordDecisions(e, o, cfg.Loop.StateDir, e.stdout)
 	}
+	initRecordMemoryDir(e, o, cfg.Loop.StateDir, e.stdout)
 	if goal != nil {
 		printGoal(e, goal.Summary(), false)
 	}
