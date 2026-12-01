@@ -60,6 +60,8 @@ export function goalLabel(goal: z.infer<typeof goalSummarySchema> | null | undef
 export const detailsSchema = z.object({
   goal: goalSummarySchema.nullable().optional(), goalState: goalStateSchema.optional(),
   failedChecks: z.number().int().nonnegative().optional(),
+  failedSince: z.string().max(40).optional(),
+  gitProgress: z.object({ code: z.string().trim().min(1).max(64), text: z.string().trim().min(1).max(400), fix: z.string().max(600).optional() }).optional(),
   readAt: z.string(), completed: z.boolean(),
   targetThread: z.string().nullable(), targetAdapter: z.string(), targetConfigured: z.boolean().nullable(),
   runtime: runtimeSchema.nullable(), daemon: daemonSchema.nullable(), lastCheck: checkSchema.nullable(),
@@ -315,12 +317,46 @@ export function diskLine(d: StatusDetails, refreshFailed = false, now = Date.now
   return `${diskSummary(d, refreshFailed, now)} · ${evidence.age} · ${d.disk?.source === "filesystem" ? "filesystem reading for the device volume holding loop state" : "source unavailable"}. ${d.disk?.message ?? ""}`;
 }
 
-export function reasonLines(controlState: string, note: string | null, d: StatusDetails | undefined, refreshFailed = false): string[] {
+/** Whether structured status reports active check failures that prevent observing or acting. */
+export function isCheckFailing(controlState: string, d: StatusDetails | undefined, imported = false): boolean {
+  if (!d || recordsUnreadable(d) || d.archived) return false;
+  if (controlState !== "enabled" || d.completed) return false;
+  if (d.runtime?.state === "check_failed") return true;
+  return (d.failedChecks ?? 0) > 0 || (imported && ["failed", "error"].includes(d.lastCheck?.outcome ?? ""));
+}
+
+/** Concise inline check-failure warning chip for the composer bar; full reason stays in tooltip and expanded details. */
+export function checkFailureChip(controlState: string, d: StatusDetails | undefined, refreshFailed = false, imported = false): string | undefined {
+  if (!isCheckFailing(controlState, d, imported)) return undefined;
+  const count = d?.failedChecks ?? 0;
+  const base = count > 1 ? `Checks failing (${count})` : "Check failed";
+  return refreshFailed ? `${base} (stale; refresh failed)` : base;
+}
+
+export function checkFailureSummary(d: StatusDetails | undefined, refreshFailed = false): string {
+  const count = d?.failedChecks ?? 0;
+  const base = count > 1 ? `Checks failing: ${count} in a row` : "Check failed";
+  return refreshFailed ? `${base} (stale; refresh failed)` : base;
+}
+
+export function checkFailureLine(d: StatusDetails | undefined, refreshFailed = false): string {
+  const count = d?.failedChecks ?? 0;
+  const since = d?.failedSince && dateLabel(d.failedSince) !== "unavailable" ? ` since ${dateLabel(d.failedSince)}` : "";
+  const head = count > 1 ? `Checks failing (${count} in a row${since})` : `Check failed${since}`;
+  const reason = d?.gitProgress?.text
+    ? `could not verify Git progress: ${d.gitProgress.text}${d.gitProgress.fix ? `. ${d.gitProgress.fix}` : ""}`
+    : "checks are running but could not observe or act; run `looptender status` for the last check reason and inspect the run log";
+  const staleNote = refreshFailed ? " (snapshot may be stale; refresh failed)" : "";
+  return `${head}: ${reason}${staleNote}`;
+}
+
+export function reasonLines(controlState: string, note: string | null, d: StatusDetails | undefined, refreshFailed = false, imported = false): string[] {
   const out: string[] = [];
   for (const u of d?.unreadable ?? []) out.push(`${unreadableHead(u)}. ${firstSentence(u.remedy)}`);
   if (d?.unparsed?.includes("unreadable") && !d?.unreadable?.length) out.push("status reported records it could not read, and their details could not be read");
   if (d?.unparsed?.length) out.push(unparsedLine(d.unparsed));
   if (controlState === "enabled" && d?.completed) out.push("Control status is inconsistent: enabled and completion declared.");
+  if (isCheckFailing(controlState, d, imported)) out.push(checkFailureLine(d, refreshFailed));
   if (d?.sendRecord) out.push(`Send record: ${firstSentence(d.sendRecord)}`);
   if (d?.deadline?.reached === true) out.push(`Deadline reached (${dateLabel(d.deadline.at)}); review loop.limits.deadline before resuming`);
   if (d?.sends?.reached) out.push(`Send limit reached: ${sendsText(d.sends)}`);
@@ -401,6 +437,8 @@ export function diagnosticLines(d: StatusDetails | undefined, target: string, su
   if (d.sends) lines.push(`Sends: ${sendsText(d.sends)} (reached: ${d.sends.reached})`);
   if (d.disk) lines.push(`Disk: ${d.disk.message}`);
   if ((d.failedChecks ?? 0) > 0) lines.push(`Checks failing: ${d.failedChecks} failed checks recorded; a responsive daemon does not establish operational supervision`);
+  else if (d.runtime?.state === "check_failed") lines.push("Check failed: latest recorded check failed to observe or act; a responsive daemon does not establish operational supervision");
+  if (d.gitProgress) lines.push(`Git progress: ${d.gitProgress.text}${d.gitProgress.fix ? `. ${d.gitProgress.fix}` : ""}`);
   const check = d.lastCheck;
   lines.push(check
     ? `Last recorded action: ${check.action} · ${check.outcome}${check.dryRun ? " · dry run" : ""} · target ${check.target} · ${dateLabel(check.at)}`
