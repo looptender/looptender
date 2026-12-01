@@ -257,3 +257,32 @@ func TestPanelAccountCheckClearsAntigravityCheckFromElsewhere(t *testing.T) {
 		t.Fatalf("attention after check = %q", v.Cards[0].Attention)
 	}
 }
+
+// A check that ran here but finds the selected executable gone (a CLI
+// upgrade, say) is refused, and its reply and the card both name accounts
+// update: a check or a review cannot clear it.
+func TestPanelAccountCheckNamesUpdateWhenPathsAreGone(t *testing.T) {
+	t.Setenv("BB_THREAD_ID", "thr_example_owner")
+	dir, e := accountFixture(t, "codex")
+	if err := os.Remove(e.CLI); err != nil {
+		t.Fatal(err)
+	}
+	reader := &dockReader{accountsDir: dir, directory: t.TempDir(), refresh: 15 * time.Second, now: time.Now}
+	c, err := newPanelChanges(context.Background(), "", reader, time.Now(), time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.quotaEnv = os.Environ()
+	c.checkRun = func(context.Context, string, []string, []string, string) ([]byte, error) {
+		t.Fatal("a check with a missing executable ran it")
+		return nil, nil
+	}
+	reply := c.runAccountCheck(e.ID)
+	if reply.Result == nil || reply.Result.Outcome != "refused" || !strings.Contains(reply.Result.Text, "looptender accounts update") {
+		t.Fatalf("reply = %+v", reply.Result)
+	}
+	rep := reader.read(context.Background(), false)
+	if rep.Accounts == nil || len(rep.Accounts.Cards) != 1 || !rep.Accounts.Cards[0].ContextMissing || rep.Accounts.Cards[0].Attention != "context_changed" {
+		t.Fatalf("card = %+v", rep.Accounts)
+	}
+}
