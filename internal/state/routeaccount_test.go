@@ -96,6 +96,15 @@ func TestRouteAccountRecord(t *testing.T) {
 	if wrote, err := NoteRouteAccount(dir, "claude-code", account+"-b", RouteAccountFromSupervisor, present.Add(-time.Hour), present.Add(-30*time.Second)); err != nil || wrote {
 		t.Fatalf("a capture half a minute ahead of the clock was treated as future: %v %v", wrote, err)
 	}
+	// A supervisor started while the clock was fast keeps passing its future
+	// start time after the clock is put back; that incoming future capture must
+	// not overwrite the real one.
+	if wrote, err := NoteRouteAccount(dir, "claude-code", account+"-b", RouteAccountFromSupervisor, future, present.Add(5*time.Minute)); err != nil || wrote {
+		t.Fatalf("an incoming future capture replaced a real one: %v %v", wrote, err)
+	}
+	if c, _ := mustLoad(t, dir).For("claude-code"); !c.ObservedAt.Equal(present) || c.DirectoryDigest != RouteDirectoryDigest(rec.Key, "claude-code", account) {
+		t.Fatalf("%+v", c)
+	}
 	// An unset variable, or a relative path, records nothing.
 	for _, bad := range []string{"", "relative"} {
 		if wrote, err := NoteRouteAccount(dir, "claude-code", bad, RouteAccountFromSupervisor, at.Add(3*time.Hour), present); err == nil || wrote {

@@ -424,7 +424,7 @@ thread to an account. A local probe for a BB route reads the CLI on this
 computer, which is BB's login only when they share it
 ([fallbacks](fallbacks.md)).
 
-## Which account a BB route is observed on (unreleased)
+## Which account a BB route is observed on
 
 BB runs its agents itself and reports no account for a thread, so a BB route that
 states no account used to read "Unassigned · Account unknown" everywhere. One thing can

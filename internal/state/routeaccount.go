@@ -164,8 +164,9 @@ const routeAccountClockSlack = time.Minute
 // An unset variable (dir "") is refused: nothing is recorded for it. A
 // record that cannot be read is replaced.
 //
-// now is the present, used only to tell a stored capture dated in the
-// future (more than a minute ahead), which any capture replaces.
+// now is the present, used to tell captures dated in the future (more than
+// a minute ahead): an incoming future-dated capture is ignored, and a stored
+// one is replaced by any valid capture.
 func NoteRouteAccount(stateDir, provider, dir, source string, capturedAt, now time.Time) (bool, error) {
 	if dir == "" {
 		return false, fmt.Errorf("%s: no directory was named", RouteAccountFileName)
@@ -181,6 +182,9 @@ func NoteRouteAccount(stateDir, provider, dir, source string, capturedAt, now ti
 	o := RouteAccountObservation{Provider: provider, Selection: "explicit_directory", DirectoryDigest: RouteDirectoryDigest(rec.Key, provider, dir), ObservedAt: capturedAt.UTC(), Source: source}
 	if o.DirectoryDigest == "" {
 		return false, fmt.Errorf("%s: the directory is not an absolute path", RouteAccountFileName)
+	}
+	if o.ObservedAt.After(now.Add(routeAccountClockSlack)) {
+		return false, nil
 	}
 	kept := []RouteAccountObservation{}
 	for _, have := range rec.Observations {
