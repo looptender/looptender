@@ -244,6 +244,7 @@ Runtime records live in `state_dir`, outside any repository. Managed service def
 | --- | --- | --- |
 | `control.json` | operator, via control commands | enabled, paused, stop, stopLanesAt, awaitingUser, completed, note, ownership, pendingTransfer, bbTarget |
 | `goal.json` | operator, via goal commands | bounded private specification history, stable goal identity and owning loop; independent of controls/completion |
+| `decisions-record.json`, `memory-dir.json` | operator / setup | pointer-only references (`lstat`-only, no symlinks, outside Git checkouts and loop state directories) to a loop's decisions record and project-scoped memory directory; never opened or read by supervision, surfaced by pointer in `prompt_goal` wakes and handoff briefs |
 | `sends.json` | the tool | versioned total reserved send attempts while `max_sends` is enabled; independent of diagnostic state, saved before adapter sends under the tick lock |
 | `progress.json` | the tool | versioned Git source/fingerprint hashes, last verified change and observation time for the optional no-progress timeout; independent of diagnostic/per-turn counters |
 | `check-executable.json` | the check | private path/build and executable identity, separate from status; written only when changed |

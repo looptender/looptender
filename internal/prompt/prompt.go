@@ -220,10 +220,109 @@ var DecisionsRecordObserver = func(loop config.Loop, path string) control.Decisi
 	return control.ObserveDecisionsRecord(path)
 }
 
+// MemoryDirObserver observes a loop's project memory directory for a wake.
+// Stat-only: never opens or lists files inside the directory.
+var MemoryDirObserver = func(loop config.Loop, path string) control.MemoryDirObservation {
+	return control.ObserveMemoryDir(path)
+}
+
 // decisionsRecordUnusable is the fixed text for a record the wake does not
 // point at: that one is configured, and the class of reason, nothing else.
 func decisionsRecordUnusable(state string) string {
 	return "a decisions record is configured but cannot be used (" + state + ")"
+}
+
+func memoryDirUnusable(state string) string {
+	return "a project memory directory is configured but cannot be used (" + state + ")"
+}
+
+func memoryWorkUnusable(state string) string {
+	return "a loop.memory work_file is configured but cannot be used (" + state + ")"
+}
+
+// SharedPointers holds stat-verified private pointers for wakes and handoff
+// briefs. Every field is obtained via lstat-only observation; looptender never
+// opens or reads any referenced file or directory.
+type SharedPointers struct {
+	DecisionsRecord         string `json:"decisionsRecord,omitempty"`
+	DecisionsRecordUnusable string `json:"decisionsRecordUnusable,omitempty"`
+	MemoryDir               string `json:"memoryDir,omitempty"`
+	MemoryDirUnusable       string `json:"memoryDirUnusable,omitempty"`
+	MemoryWork              string `json:"memoryWork,omitempty"`
+	MemoryWorkID            string `json:"memoryWorkId,omitempty"`
+	MemoryPrevious          string `json:"memoryPrevious,omitempty"`
+	MemoryWorkUnusable      string `json:"memoryWorkUnusable,omitempty"`
+}
+
+// ObserveSharedPointers collects stat-verified pointers for loop's decisions
+// record, project memory directory, and loop.memory work/previous files.
+func ObserveSharedPointers(loop config.Loop) SharedPointers {
+	var p SharedPointers
+	switch r, err := control.LoadDecisionsRecord(loop.StateDir); {
+	case err != nil:
+		p.DecisionsRecordUnusable = decisionsRecordUnusable(control.DecisionsRecordUnavailable)
+	case r != nil:
+		switch o := DecisionsRecordObserver(loop, r.Path); o.State {
+		case control.DecisionsRecordPresent, control.DecisionsRecordMissing:
+			p.DecisionsRecord = r.Path
+		default:
+			p.DecisionsRecordUnusable = decisionsRecordUnusable(o.State)
+		}
+	}
+	switch m, err := control.LoadMemoryDir(loop.StateDir); {
+	case err != nil:
+		p.MemoryDirUnusable = memoryDirUnusable(control.MemoryDirUnavailable)
+	case m != nil:
+		switch o := MemoryDirObserver(loop, m.Path); o.State {
+		case control.MemoryDirPresent, control.MemoryDirMissing:
+			p.MemoryDir = m.Path
+		default:
+			p.MemoryDirUnusable = memoryDirUnusable(o.State)
+		}
+	}
+	if loop.Memory != nil && loop.Memory.Validate() == nil {
+		switch o := DecisionsRecordObserver(loop, loop.Memory.WorkFile); o.State {
+		case control.DecisionsRecordPresent, control.DecisionsRecordMissing:
+			p.MemoryWork = loop.Memory.WorkFile
+			p.MemoryWorkID = loop.Memory.WorkID
+		default:
+			p.MemoryWorkUnusable = memoryWorkUnusable(o.State)
+		}
+		if loop.Memory.PreviousFile != nil && *loop.Memory.PreviousFile != "" {
+			switch o := DecisionsRecordObserver(loop, *loop.Memory.PreviousFile); o.State {
+			case control.DecisionsRecordPresent, control.DecisionsRecordMissing:
+				p.MemoryPrevious = *loop.Memory.PreviousFile
+			}
+		}
+	}
+	return p
+}
+
+// PointerLines formats stat-verified pointers for handoff briefs when
+// prompt_goal is not enabled (when prompt_goal is enabled, ComposeGoal already
+// carries them in its structured goal context block).
+func PointerLines(loop config.Loop) []string {
+	p := ObserveSharedPointers(loop)
+	var lines []string
+	if p.MemoryDir != "" {
+		lines = append(lines, "Project memory directory: "+p.MemoryDir)
+	} else if p.MemoryDirUnusable != "" {
+		lines = append(lines, "Project memory directory: "+p.MemoryDirUnusable)
+	}
+	if p.DecisionsRecord != "" {
+		lines = append(lines, "Decisions record: "+p.DecisionsRecord)
+	} else if p.DecisionsRecordUnusable != "" {
+		lines = append(lines, "Decisions record: "+p.DecisionsRecordUnusable)
+	}
+	if p.MemoryWork != "" {
+		lines = append(lines, "Work file ("+p.MemoryWorkID+"): "+p.MemoryWork)
+	} else if p.MemoryWorkUnusable != "" {
+		lines = append(lines, "Work file: "+p.MemoryWorkUnusable)
+	}
+	if p.MemoryPrevious != "" {
+		lines = append(lines, "Previous work/handoff file: "+p.MemoryPrevious)
+	}
+	return lines
 }
 
 // ComposeGoal never reloads the goal after rendering to obtain provenance.
@@ -236,29 +335,33 @@ func ComposeGoal(loop config.Loop, text string) (Message, error) {
 		return Message{}, errors.New("prompt_goal requires a valid current goal for this loop; inspect goal show privately before retrying")
 	}
 	current := g.Revisions[len(g.Revisions)-1]
+	ptrs := ObserveSharedPointers(loop)
 	context := struct {
 		ID       string           `json:"id"`
 		Revision uint64           `json:"revision"`
 		Spec     control.GoalSpec `json:"spec"`
-		// DecisionsRecord is the path of the loop's decisions record, when
-		// it names one that is present or missing: a pointer like the goal's
-		// references, never read. A record that is unsupported or
-		// unavailable is not pointed at; DecisionsRecordUnusable says only
-		// that one is configured and which class of reason stops its use.
-		// Neither ever stops a wake.
+		// Stat-verified pointers (never read by looptender). An unsupported
+		// or unavailable path is never pointed at.
 		DecisionsRecord         string `json:"decisionsRecord,omitempty"`
 		DecisionsRecordUnusable string `json:"decisionsRecordUnusable,omitempty"`
-	}{ID: g.ID, Revision: current.Revision, Spec: current.Spec}
-	switch r, err := control.LoadDecisionsRecord(loop.StateDir); {
-	case err != nil:
-		context.DecisionsRecordUnusable = decisionsRecordUnusable(control.DecisionsRecordUnavailable)
-	case r != nil:
-		switch o := DecisionsRecordObserver(loop, r.Path); o.State {
-		case control.DecisionsRecordPresent, control.DecisionsRecordMissing:
-			context.DecisionsRecord = r.Path
-		default:
-			context.DecisionsRecordUnusable = decisionsRecordUnusable(o.State)
-		}
+		MemoryDir               string `json:"memoryDir,omitempty"`
+		MemoryDirUnusable       string `json:"memoryDirUnusable,omitempty"`
+		MemoryWork              string `json:"memoryWork,omitempty"`
+		MemoryWorkID            string `json:"memoryWorkId,omitempty"`
+		MemoryPrevious          string `json:"memoryPrevious,omitempty"`
+		MemoryWorkUnusable      string `json:"memoryWorkUnusable,omitempty"`
+	}{
+		ID:                      g.ID,
+		Revision:                current.Revision,
+		Spec:                    current.Spec,
+		DecisionsRecord:         ptrs.DecisionsRecord,
+		DecisionsRecordUnusable: ptrs.DecisionsRecordUnusable,
+		MemoryDir:               ptrs.MemoryDir,
+		MemoryDirUnusable:       ptrs.MemoryDirUnusable,
+		MemoryWork:              ptrs.MemoryWork,
+		MemoryWorkID:            ptrs.MemoryWorkID,
+		MemoryPrevious:          ptrs.MemoryPrevious,
+		MemoryWorkUnusable:      ptrs.MemoryWorkUnusable,
 	}
 	b, err := json.MarshalIndent(context, "", "  ")
 	if err != nil {

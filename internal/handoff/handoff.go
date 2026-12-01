@@ -23,6 +23,10 @@ type Facts struct {
 	SwitchBack   bool // returning to the primary rather than failing over
 	Goal         string
 	Repositories []string
+	// Pointers lists stat-verified private memory/decisions/WORK pointers
+	// (never opened by looptender) so any provider taking over finds them on
+	// turn 1 even when prompt_goal is off.
+	Pointers []string
 	// Children says what the last check saw of the child conversations the
 	// previous conversation had started. Set only when the loop is moving to
 	// a different conversation.
@@ -74,6 +78,9 @@ var tmpl = template.Must(template.New("brief").Parse(`You are taking over the "{
 {{end}}{{if .Repositories}}
 Repositories:
 {{range .Repositories}}- {{.}}
+{{end}}{{end}}{{if .Pointers}}
+Shared memory & record pointers (looptender has not opened or read these):
+{{range .Pointers}}- {{.}}
 {{end}}{{end}}
 Before anything else:
 1. Honor any newer stop or pause request.
@@ -102,6 +109,11 @@ func ComposeBrief(loop config.Loop, f Facts) (prompt.Message, error) {
 		if line := f.Children.Line(); line != "" {
 			text = strings.TrimRight(text, "\n") + "\n\n" + line
 		}
+		if !loop.PromptGoal {
+			if ptrs := prompt.PointerLines(loop); len(ptrs) > 0 {
+				text = strings.TrimRight(text, "\n") + "\n\nShared memory & record pointers (looptender has not opened or read these):\n- " + strings.Join(ptrs, "\n- ")
+			}
+		}
 		return prompt.ComposeGoal(loop, text)
 	}
 	message, err := prompt.ComposeWake(loop)
@@ -111,6 +123,9 @@ func ComposeBrief(loop config.Loop, f Facts) (prompt.Message, error) {
 	f.Goal = strings.TrimSpace(message.Text)
 	if f.Repositories == nil {
 		f.Repositories = loop.Progress.Repositories
+	}
+	if !loop.PromptGoal && len(f.Pointers) == 0 {
+		f.Pointers = prompt.PointerLines(loop)
 	}
 	var b bytes.Buffer
 	if err := tmpl.Execute(&b, f); err != nil {

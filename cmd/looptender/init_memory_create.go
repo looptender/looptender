@@ -634,8 +634,8 @@ func initMemoryAdmission(o *initOptions, visited map[string]bool, platform strin
 	if !present {
 		return nil
 	}
-	if o.agent == config.SessionpipeAdapter && (visited["display-name"] || visited["succeeds"] || visited["decisions-record"] || visited["create-decisions-record"] || visited["no-decisions-record"]) {
-		return errors.New("memory flags cannot be combined with --display-name, --succeeds, or decisions flags on sessionpipe")
+	if o.agent == config.SessionpipeAdapter && (visited["display-name"] || visited["succeeds"] || visited["decisions-record"] || visited["create-decisions-record"] || visited["no-decisions-record"] || visited["memory-dir"] || visited["no-memory-dir"]) {
+		return errors.New("memory flags cannot be combined with --display-name, --succeeds, --memory-dir, --no-memory-dir, or decisions flags on sessionpipe")
 	}
 	if !memoryPlatformSupported(platform) {
 		return errors.New("memory setup is unsupported on this platform")
