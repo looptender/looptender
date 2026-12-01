@@ -11,6 +11,7 @@ func TestCardStatusSaysOneStateAndOneAction(t *testing.T) {
 	// The cache could not be read, but the binding still does not hold.
 	unreadable := &QuotaView{Reason: "cache_unavailable", unbound: true}
 	matches := &QuotaView{Reason: "not_checked"}
+	unboundTrue, unboundFalse := true, false
 	for _, tc := range []struct {
 		name   string
 		card   Card
@@ -33,6 +34,11 @@ func TestCardStatusSaysOneStateAndOneAction(t *testing.T) {
 		{"recorded drift, no quota yet", Card{Provider: "codex", Selection: "inherited", Attention: "context_changed"}, StatusNeedsReview, "review_selection"},
 		// Another environment's check recorded drift; this reader matches.
 		{"recorded drift, matches here", Card{Provider: "codex", Attention: "context_changed", Reason: "context_changed", Quota: matches}, StatusNotChecked, "check"},
+		// Cursor sign-in is checked externally without quota; unbound triggers review, matching check offers check.
+		{"cursor unbound before check", Card{Provider: "cursor", Selection: "externally_managed", unbound: &unboundTrue}, StatusNeedsReview, "review_selection"},
+		{"cursor recorded drift, unbound here", Card{Provider: "cursor", Selection: "externally_managed", Attention: "context_changed", Reason: "context_changed", unbound: &unboundTrue}, StatusNeedsReview, "review_selection"},
+		{"cursor recorded drift, matches here", Card{Provider: "cursor", Selection: "externally_managed", Attention: "context_changed", Reason: "context_changed", unbound: &unboundFalse}, StatusNotChecked, "check"},
+		{"cursor legacy unsupported, matches here", Card{Provider: "cursor", Selection: "externally_managed", Reason: "unsupported", unbound: &unboundFalse}, StatusNotChecked, "check"},
 	} {
 		s := cardStatus(tc.card)
 		if s.State != tc.state || s.Action != tc.action || s.Text == "" || (s.Action != "") != (s.ActionText != "") {

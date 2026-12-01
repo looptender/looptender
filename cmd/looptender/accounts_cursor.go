@@ -69,38 +69,75 @@ func (r cursorLoginReply) signedOut() bool {
 // credential. The status command describes the stored login, not that
 // credential, so it is not asked. Only presence is examined.
 func cursorCredentialVariable(env []string) bool {
+	return cursorCredentialVariableForOS(env, runtime.GOOS == "windows")
+}
+
+func cursorCredentialVariableForOS(env []string, windows bool) bool {
+	// Last-wins per variable, matching os/exec dedupEnvCase (case-insensitive on Windows).
+	var apiKey, authToken string
 	for _, pair := range env {
-		name, value, _ := strings.Cut(pair, "=")
-		if (name == "CURSOR_API_KEY" || name == "CURSOR_AUTH_TOKEN") && value != "" {
-			return true
+		name, value, ok := strings.Cut(pair, "=")
+		if !ok {
+			continue
+		}
+		same := func(target string) bool {
+			if windows {
+				return strings.EqualFold(name, target)
+			}
+			return name == target
+		}
+		switch {
+		case same("CURSOR_API_KEY"):
+			apiKey = value
+		case same("CURSOR_AUTH_TOKEN"):
+			authToken = value
 		}
 	}
-	return false
+	return apiKey != "" || authToken != ""
 }
+
+// accountCursorEvalSymlinks resolves symlinks on a candidate executable; tests
+// replace it to exercise continuation past an unreadable or broken entry.
+var accountCursorEvalSymlinks = filepath.EvalSymlinks
 
 // accountCursorLookPath finds Cursor's agent command on the PATH of the
 // environment the check runs in, which for the panel or menu app may differ
 // from this process's. Tests replace it.
 var accountCursorLookPath = func(env []string) (string, error) {
+	return accountCursorLookPathForOS(env, runtime.GOOS == "windows")
+}
+
+func accountCursorLookPathForOS(env []string, windows bool) (string, error) {
 	path := ""
 	for _, pair := range env {
-		if name, value, _ := strings.Cut(pair, "="); name == "PATH" {
+		name, value, ok := strings.Cut(pair, "=")
+		if !ok {
+			continue
+		}
+		if name == "PATH" || (windows && strings.EqualFold(name, "PATH")) {
 			path = value
 		}
+	}
+	names := []string{"agent"}
+	if windows {
+		names = []string{"agent.exe", "agent.cmd"}
 	}
 	for _, dir := range filepath.SplitList(path) {
 		if dir == "" || !filepath.IsAbs(dir) {
 			continue
 		}
-		candidate := filepath.Join(dir, "agent")
-		if runtime.GOOS == "windows" {
-			candidate += ".exe"
+		for _, n := range names {
+			candidate := filepath.Join(dir, n)
+			st, err := os.Stat(candidate)
+			if err != nil || !st.Mode().IsRegular() || (!windows && st.Mode().Perm()&0o111 == 0) {
+				continue
+			}
+			resolved, err := accountCursorEvalSymlinks(candidate)
+			if err != nil {
+				continue
+			}
+			return resolved, nil
 		}
-		st, err := os.Stat(candidate)
-		if err != nil || !st.Mode().IsRegular() || (runtime.GOOS != "windows" && st.Mode().Perm()&0o111 == 0) {
-			continue
-		}
-		return filepath.EvalSymlinks(candidate)
 	}
 	return "", exec.ErrNotFound
 }
@@ -123,7 +160,7 @@ func accountCursorCheck(ctx context.Context, o accounts.Observation, run account
 		workdir = os.TempDir()
 	}
 	call := func(args ...string) ([]byte, error) {
-		c, cancel := context.WithTimeout(ctx, 10*time.Second)
+		c, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		return run(c, cli, args, env, workdir)
 	}

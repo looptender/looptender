@@ -52,9 +52,11 @@ func cardStatus(c Card) Status {
 	review := c.Attention == "context_changed"
 	if c.Quota != nil {
 		review = c.Quota.unbound
+	} else if c.unbound != nil {
+		review = *c.unbound
 	}
 	switch {
-	case review && supported(c.Provider):
+	case review && (supported(c.Provider) || SignInCheckedExternally(c.Provider)):
 		s := Status{State: StatusNeedsReview, Text: "Needs review: its selection was recorded in a different environment.", Action: "review_selection",
 			ActionText: "Review the selection once; it then holds from any environment with the same login settings."}
 		if c.Selection == "inherited" && explicitDirectorySupported(c.Provider) {

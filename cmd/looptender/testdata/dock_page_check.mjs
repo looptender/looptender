@@ -685,6 +685,81 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   w.close();
 }
 
+// Cursor accounts: offer Check without auto-checking on #/accounts open, clear
+// legacy unsupported wording, and offer Review selection (without Check) when
+// status is needs_review.
+{
+  const errs = [];
+  const vc = new VirtualConsole(); vc.on("jsdomError", (e) => errs.push(String(e.message || e)));
+  const dom = new JSDOM(html, { runScripts: "outside-only", pretendToBeVisual: true, url: "http://127.0.0.1:1/s/token/#/accounts", virtualConsole: vc });
+  const w = dom.window;
+  const posts = [];
+  const cursorCheck = {
+    id: "c0000000000000000000000000000001", label: "Fictional Cursor", provider: "cursor", selection: "externally_managed",
+    auth: { text: "Not checked", state: "unchecked", freshness: "unavailable" },
+    plan: { text: "Unavailable", state: "unavailable", freshness: "unavailable" },
+    configuredModel: { missing: "not_recorded" }, observedModel: { missing: "not_recorded" },
+    uses: "unavailable", identity: "unavailable", routes: "none", reason: "unsupported",
+    status: { state: "not_checked", text: "Not checked yet.", action: "check", actionText: "Check this account." }
+  };
+  const cursorReview = {
+    id: "c0000000000000000000000000000002", label: "Fictional Unbound Cursor", provider: "cursor", selection: "externally_managed",
+    auth: { text: "Not checked", state: "unchecked", freshness: "unavailable" },
+    plan: { text: "Unavailable", state: "unavailable", freshness: "unavailable" },
+    configuredModel: { missing: "not_recorded" }, observedModel: { missing: "not_recorded" },
+    uses: "unavailable", identity: "selected_context_only", routes: "none",
+    attention: "context_changed", reason: "context_changed", needsPerson: true,
+    status: { state: "needs_review", text: "Needs review: its selection was recorded in a different environment.", action: "review_selection", actionText: "Review the selection once." }
+  };
+  const cardsNow = [cursorCheck, cursorReview];
+  const srvCfg = { ...clone(fixture.server), servedBy: "panel", changes: "on", form: "a".repeat(64), accountCheck: true, accountSelectionReview: true };
+  const reply = (body) => ({ ok: true, status: 200, json: async () => clone(body), text: async () => JSON.stringify(body) });
+  w.fetch = async (url, opts) => {
+    const path = String(url).split("?")[0].replace(/^.*\/s\/[^/]+\//, "");
+    if (opts && opts.method === "POST") {
+      posts.push(path);
+      if (path.startsWith("api/v1/account-checks/")) return reply({ schemaVersion: 1, result: { outcome: "done", text: "Account login check completed with /example/bin/agent, found on PATH." } });
+      if (path.startsWith("api/v1/account-selections/")) return reply({ schemaVersion: 1, preview: { action: "review_selection", key: cursorReview.id, title: "Review Fictional Unbound Cursor for this panel?", confirm: "Use this unchanged selection", form: "b".repeat(64), expiresAt: "2035-01-01T00:00:00Z", lines: [[{ t: "Fictional preview." }]], lost: "Lost", refused: "Refused" } });
+      return { ok: false, status: 404, json: async () => ({}), text: async () => "" };
+    }
+    if (path === "api/v1/saved-accounts") return reply({ schemaVersion: 1, reference: "d0000000000000000000000000000003", readAt: fixture.dock.readAt, accounts: { state: "available", complete: true, cards: clone(cardsNow) } });
+    const d = clone(fixture.dock); d.accountsReference = "d0000000000000000000000000000003"; d.selectedAccounts = cardsNow.length; d.accounts = { state: "available", complete: true, cards: [] };
+    const found = { "api/v1/dock": d, "api/v1/server": srvCfg, "api/v1/usage": fixture.usage }[path];
+    return { ok: found !== undefined, status: found !== undefined ? 200 : 404, json: async () => clone(found), text: async () => JSON.stringify(found) };
+  };
+  w.TextEncoder = TextEncoder; w.scrollTo = () => {}; w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} }); w.Element.prototype.scrollIntoView = () => {};
+  w.addEventListener("error", (e) => errs.push(String(e.message || e)));
+  w.addEventListener("unhandledrejection", (e) => errs.push(String(e.reason || e)));
+  w.eval(js);
+  const tick = () => new Promise((r) => setTimeout(r, 25));
+  const settle = async () => { for (let i = 0; i < 8; i++) await tick(); };
+  await settle();
+  const card = (id) => w.document.querySelector(`[data-focus="account-${id}"]`)?.closest(".account-card");
+  const cCheck = card(cursorCheck.id), cReview = card(cursorReview.id);
+  if (posts.length) errs.push("opening Accounts auto-checked Cursor: " + JSON.stringify(posts));
+  if (!cCheck || !cReview) errs.push("Cursor cards did not render");
+  else {
+    if (cCheck.textContent.includes("Sign-in is not checked for this provider")) errs.push("Cursor card kept legacy unsupported status text");
+    const checkBtn = cCheck.querySelector(`[data-focus="account-check-${cursorCheck.id}"]`);
+    if (!checkBtn) errs.push("Cursor card did not offer Check login now");
+    else {
+      checkBtn.click(); await settle();
+      if (!posts.includes(`api/v1/account-checks/${cursorCheck.id}/run`)) errs.push("Check login now did not post Cursor check");
+    }
+    if (cReview.querySelector(`[data-focus="account-check-${cursorReview.id}"]`) || cReview.querySelector(`[data-focus="account-fix-check-summary-${cursorReview.id}"]`)) {
+      errs.push("unbound Cursor card offered Check instead of Review selection");
+    }
+    const reviewBtn = cReview.querySelector(`[data-focus="selection-review-summary-${cursorReview.id}"]`);
+    if (!reviewBtn) errs.push("unbound Cursor card did not offer Review selection");
+    else {
+      reviewBtn.click(); await settle();
+      if (!posts.includes(`api/v1/account-selections/${cursorReview.id}/prepare`)) errs.push("Review selection did not prepare Cursor selection review");
+    }
+  }
+  if (errs.length) failures.push("cursor accounts: " + errs.join("; "));
+  w.close();
+}
+
 // Accounts display order: Move up/down and the arrow keys on the handle post
 // the whole order once, the cards move at once, and a filtered list offers no
 // move. Without accountOrder the controls are absent.

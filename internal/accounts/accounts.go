@@ -302,6 +302,8 @@ func contextFamilies(provider string) (credential, tool []string) {
 		return append([]string{"OPENAI_"}, cloud...), []string{"CODEX_"}
 	case "antigravity":
 		return append([]string{"GEMINI_"}, cloud...), []string{"AGY_", "ANTIGRAVITY_"}
+	case "cursor":
+		return cloud, []string{"CURSOR_"}
 	}
 	return append([]string{"ANTHROPIC_", "OPENAI_", "GEMINI_"}, cloud...), []string{"CLAUDE_", "CODEX_", "AGY_", "ANTIGRAVITY_"}
 }
@@ -749,7 +751,8 @@ type Card struct {
 	// card with the routes (LinkRoutes); empty when it did not.
 	Routes string `json:"routes,omitempty"`
 	// Status is the card's one plain line (status.go).
-	Status Status `json:"status"`
+	Status  Status `json:"status"`
+	unbound *bool
 }
 type View struct {
 	State    string `json:"state"`
