@@ -4163,6 +4163,7 @@
   function accountOrderControls(cards, c, at, li) {
     var wrap = el("div", "acct-order");
     function moveCard(to, word) {
+      if (accountOrder.busy) return;
       var ids = accountOrderMove(cards, c.id, to);
       if (ids) accountOrderSave(ids, accountOrderFocusKey(c.id, to, cards.length, word), c.label + " moved " + word + ", to place " + (to + 1) + " of " + cards.length + ".");
     }
@@ -4177,10 +4178,13 @@
     handle.title = "Drag to reorder";
     handle.draggable = !accountOrder.busy;
     wrap.appendChild(handle);
-    var up = button("\u2191", "acct-move-up-" + c.id, "acct-move", function () { moveCard(at - 1, "up"); }, accountOrder.busy || at === 0);
+    var up = button("\u2191", "acct-move-up-" + c.id, "acct-move", function () { moveCard(at - 1, "up"); }, at === 0);
     up.setAttribute("aria-label", "Move " + c.label + " up"); up.title = "Move up";
-    var down = button("\u2193", "acct-move-down-" + c.id, "acct-move", function () { moveCard(at + 1, "down"); }, accountOrder.busy || at === cards.length - 1);
+    var down = button("\u2193", "acct-move-down-" + c.id, "acct-move", function () { moveCard(at + 1, "down"); }, at === cards.length - 1);
     down.setAttribute("aria-label", "Move " + c.label + " down"); down.title = "Move down";
+    // While an order is saved the buttons stay focusable, so focus does not
+    // fall to the page; they say they are unavailable and do nothing.
+    if (accountOrder.busy) [up, down].forEach(function (b) { if (!b.disabled) b.setAttribute("aria-disabled", "true"); });
     wrap.appendChild(up); wrap.appendChild(down);
     handle.addEventListener("dragstart", function (event) {
       if (accountOrder.busy) { event.preventDefault(); return; }
