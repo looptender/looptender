@@ -62,7 +62,7 @@ func TestCheckRecordsTheObservedAccountDirectory(t *testing.T) {
 	// A thread's own note, taken later, is kept: the supervisor's older
 	// environment does not overwrite it.
 	other := t.TempDir()
-	if _, err := state.NoteRouteAccount(w.dir, "claude-code", other, state.RouteAccountFromThread, t0.Add(50*time.Hour)); err != nil {
+	if _, err := state.NoteRouteAccount(w.dir, "claude-code", other, state.RouteAccountFromThread, t0.Add(50*time.Hour), t0.Add(50*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	runTick(t, w, t0.Add(51*time.Hour))
