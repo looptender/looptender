@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/lock"
 )
 
@@ -921,7 +922,7 @@ func TestUsageDefaultOffReplacesAnUnreadableRecord(t *testing.T) {
 	if !r.Off || len(r.Granted) != 0 || len(r.AccountsOff) != 0 || len(p.Entries) != 0 {
 		t.Fatalf("%+v %+v", p.Entries, r)
 	}
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+	if info, err := os.Stat(path); err != nil || !config.PrivateFile(info) {
 		t.Fatalf("%v %v", info, err)
 	}
 	// Off holds: a worker grants and reads nothing.

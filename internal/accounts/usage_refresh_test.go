@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/lock"
 )
 
@@ -53,7 +54,7 @@ func TestUsageRefreshRecord(t *testing.T) {
 	// Private, and it holds no path, label or provider text.
 	raw, err := os.ReadFile(filepath.Join(dir, UsageRefreshName))
 	st, _ := os.Stat(filepath.Join(dir, UsageRefreshName))
-	if err != nil || st.Mode().Perm()&0o077 != 0 || strings.Contains(string(raw), "/") {
+	if err != nil || !config.PrivateFile(st) || strings.Contains(string(raw), "/") {
 		t.Fatalf("file %v %s", st.Mode(), raw)
 	}
 	// The polling record is not touched by any of this.
@@ -155,7 +156,7 @@ func TestReplaceUsageRefreshOff(t *testing.T) {
 	if err != nil || !f.Off || len(f.AccountsOff)+len(f.Granted)+len(f.Stopped)+len(f.Reads) != 0 {
 		t.Fatalf("%+v %v", f, err)
 	}
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+	if info, err := os.Stat(path); err != nil || !config.PrivateFile(info) {
 		t.Fatalf("%v %v", info, err)
 	}
 }
