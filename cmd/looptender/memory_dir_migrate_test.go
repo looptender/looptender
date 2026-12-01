@@ -20,6 +20,49 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 )
 
+// isolateTestUserDir redirects all userdir config, state, and registry env vars
+// (macOS HOME, Linux XDG_*, Windows APPDATA/LOCALAPPDATA/USERPROFILE) into root
+// and asserts that userdir.Config() and userdir.State() resolve strictly inside
+// root so tests never touch the live user's configuration or state directories.
+func isolateTestUserDir(t *testing.T, root string) string {
+	t.Helper()
+	home := filepath.Join(root, "home")
+	xdgCfg := filepath.Join(root, "xdg-cfg")
+	xdgState := filepath.Join(root, "xdg-state")
+	appData := filepath.Join(root, "appdata")
+	localAppData := filepath.Join(root, "localappdata")
+	regDir := filepath.Join(root, "registry")
+	for _, d := range []string{home, xdgCfg, xdgState, appData, localAppData, regDir} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", xdgCfg)
+	t.Setenv("XDG_STATE_HOME", xdgState)
+	t.Setenv("APPDATA", appData)
+	t.Setenv("LOCALAPPDATA", localAppData)
+	t.Setenv("LOOPTENDER_REGISTRY_DIR", regDir)
+	t.Setenv("KEEPGOING_REGISTRY_DIR", "")
+
+	cfgHome, err := userdir.Config()
+	if err != nil {
+		t.Fatalf("userdir.Config: %v", err)
+	}
+	if !pathWithin(root, cfgHome) {
+		t.Fatalf("userdir.Config() %q escaped test root %q", cfgHome, root)
+	}
+	stHome, err := userdir.State()
+	if err != nil {
+		t.Fatalf("userdir.State: %v", err)
+	}
+	if !pathWithin(root, stHome) {
+		t.Fatalf("userdir.State() %q escaped test root %q", stHome, root)
+	}
+	return cfgHome
+}
+
 func TestInitMemoryDirAndSuccessionCarryForward(t *testing.T) {
 	binDir := t.TempDir()
 	if runtime.GOOS == "windows" {
@@ -39,8 +82,7 @@ func TestInitMemoryDirAndSuccessionCarryForward(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "xdg-config"))
-	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "xdg-state"))
+	isolateTestUserDir(t, root)
 	project := filepath.Join(root, "repo")
 	_ = os.MkdirAll(project, 0o755)
 	for _, args := range [][]string{
@@ -150,6 +192,7 @@ func TestMemoryMigrateDryRunApplyConflictsAndManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	isolateTestUserDir(t, root)
 	src1 := filepath.Join(root, "legacy-claude")
 	src2 := filepath.Join(root, "legacy-thread")
 	dest := filepath.Join(root, "project-memory", "example-proj")
@@ -272,6 +315,7 @@ func TestMemoryMigrateRefusesDestinationSymlinkSubdir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	isolateTestUserDir(t, root)
 	src := filepath.Join(root, "src")
 	dest := filepath.Join(root, "dest")
 	outside := filepath.Join(root, "outside")
@@ -329,6 +373,9 @@ func TestMemoryMigrateRefusesDestinationSymlinkSubdir(t *testing.T) {
 	if got, _ := os.ReadFile(outsideManifest); string(got) != "KEEP\n" {
 		t.Fatalf("symlinked manifest target was overwritten: %q", string(got))
 	}
+	if _, err := os.Stat(filepath.Join(dest2, "note.md")); !os.IsNotExist(err) {
+		t.Fatal("symlinked manifest refusal unexpectedly copied source files first")
+	}
 }
 
 // F2 portable regression: verify pathInForbiddenRoots refuses routes.yaml,
@@ -339,12 +386,7 @@ func TestPathInForbiddenRootsPortable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "xdg-cfg"))
-	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "xdg-state"))
-	cfgHome, err := userdir.Config()
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfgHome := isolateTestUserDir(t, root)
 	_ = os.MkdirAll(filepath.Join(cfgHome, "project-memory", "example-proj"), 0o700)
 	if r, err := filepath.EvalSymlinks(cfgHome); err == nil {
 		cfgHome = r
@@ -373,6 +415,7 @@ func TestMemoryMigrateCaseInsensitiveCollisionDetection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	isolateTestUserDir(t, root)
 	src1 := filepath.Join(root, "src1")
 	src2 := filepath.Join(root, "src2")
 	dest := filepath.Join(root, "dest")
@@ -458,14 +501,23 @@ func TestMemoryDirAndMigrateEdgeCases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	isolateTestUserDir(t, root)
 	realCfgBase := filepath.Join(root, "real-xdg")
 	_ = os.MkdirAll(realCfgBase, 0o700)
 	linkCfgBase := filepath.Join(root, "link-xdg")
 	if err := os.Symlink(realCfgBase, linkCfgBase); err == nil {
+		t.Setenv("HOME", linkCfgBase)
+		t.Setenv("USERPROFILE", linkCfgBase)
 		t.Setenv("XDG_CONFIG_HOME", linkCfgBase)
+		t.Setenv("XDG_STATE_HOME", linkCfgBase)
+		t.Setenv("APPDATA", linkCfgBase)
+		t.Setenv("LOCALAPPDATA", linkCfgBase)
 		dest, _, derr := defaultProjectMemoryDir(filepath.Join(root, "my-project"))
 		if derr != nil {
 			t.Fatalf("defaultProjectMemoryDir failed: %v", derr)
+		}
+		if !pathWithin(realCfgBase, dest) {
+			t.Fatalf("defaultProjectMemoryDir %q did not resolve inside %q", dest, realCfgBase)
 		}
 		if _, verr := validateMigrateDestination(dest, nil); verr != nil {
 			t.Fatalf("defaultProjectMemoryDir %q failed validation: %v", dest, verr)

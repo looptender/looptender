@@ -802,6 +802,16 @@ func memoryMigrateCommand(e env, args []string, nowFn func() time.Time) int {
 		e.errf("memory migrate: open destination: %v", derr)
 		return exitFailed
 	}
+	manifestPath := filepath.Join(dest, memoryMigrateManifestFile)
+	if info, lerr := os.Lstat(manifestPath); lerr == nil {
+		if info.Mode()&fs.ModeSymlink != 0 || !info.Mode().IsRegular() {
+			e.errf("memory migrate: refusing non-regular or symbolic-link manifest at %s", manifestPath)
+			return exitFailed
+		}
+	} else if !errors.Is(lerr, fs.ErrNotExist) {
+		e.errf("memory migrate: cannot examine manifest path: %v", lerr)
+		return exitFailed
+	}
 	for _, item := range toWrite {
 		if err := ensureNoSymlinkParentDir(dest, item.rel); err != nil {
 			e.errf("memory migrate: %v", err)
@@ -843,7 +853,6 @@ func memoryMigrateCommand(e env, args []string, nowFn func() time.Time) int {
 		e.errf("memory migrate: %v", err)
 		return exitFailed
 	}
-	manifestPath := filepath.Join(dest, memoryMigrateManifestFile)
 	if info, lerr := os.Lstat(manifestPath); lerr == nil {
 		if info.Mode()&fs.ModeSymlink != 0 || !info.Mode().IsRegular() {
 			e.errf("memory migrate: refusing non-regular or symbolic-link manifest at %s", manifestPath)

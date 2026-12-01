@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/control"
-	"github.com/looptender/looptender/internal/userdir"
 )
 
 func TestMemoryDirCommandSetShowClearAndStatus(t *testing.T) {
@@ -22,6 +21,7 @@ func TestMemoryDirCommandSetShowClearAndStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	isolateTestUserDir(t, private)
 	memDir := filepath.Join(private, "example-project-memory")
 	if err := os.MkdirAll(memDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -78,14 +78,8 @@ func TestForbiddenUserdirRefusesRoutesAdmissionAndSiblings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "xdg-cfg"))
-	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "xdg-state"))
+	cfgHome := isolateTestUserDir(t, root)
 	t.Setenv("BB_THREAD_ID", "")
-
-	cfgHome, err := userdir.Config()
-	if err != nil {
-		t.Fatal(err)
-	}
 	_ = os.MkdirAll(cfgHome, 0o700)
 	if r, err := filepath.EvalSymlinks(cfgHome); err == nil {
 		cfgHome = r
