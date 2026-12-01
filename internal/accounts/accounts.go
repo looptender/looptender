@@ -113,8 +113,14 @@ func supported(p string) bool {
 	return p == "claude-code" || p == "codex" || p == "antigravity"
 }
 func explicitDirectorySupported(p string) bool { return p == "claude-code" || p == "codex" }
-func validToken(s string) bool                 { b, e := hex.DecodeString(s); return e == nil && len(b) == 16 }
-func validDigest(s string) bool                { b, e := hex.DecodeString(s); return e == nil && len(b) == 32 }
+
+// SignInCheckedExternally says whether an externally managed provider still
+// has a model-free sign-in check: looptender runs the provider's own status
+// command, found on PATH, without selecting or binding its executable.
+// Cursor is the one such provider.
+func SignInCheckedExternally(p string) bool { return p == "cursor" }
+func validToken(s string) bool              { b, e := hex.DecodeString(s); return e == nil && len(b) == 16 }
+func validDigest(s string) bool             { b, e := hex.DecodeString(s); return e == nil && len(b) == 32 }
 func validEntry(e Entry) bool {
 	if !validToken(e.ID) || !validToken(e.Revision) || !validDigest(e.Context) || !Text(e.Label, 120) || e.UpdatedAt.IsZero() || len(e.UpdatedBy) > 160 {
 		return false
@@ -296,6 +302,8 @@ func contextFamilies(provider string) (credential, tool []string) {
 		return append([]string{"OPENAI_"}, cloud...), []string{"CODEX_"}
 	case "antigravity":
 		return append([]string{"GEMINI_"}, cloud...), []string{"AGY_", "ANTIGRAVITY_"}
+	case "cursor":
+		return cloud, []string{"CURSOR_"}
 	}
 	return append([]string{"ANTHROPIC_", "OPENAI_", "GEMINI_"}, cloud...), []string{"CLAUDE_", "CODEX_", "AGY_", "ANTIGRAVITY_"}
 }
@@ -743,7 +751,8 @@ type Card struct {
 	// card with the routes (LinkRoutes); empty when it did not.
 	Routes string `json:"routes,omitempty"`
 	// Status is the card's one plain line (status.go).
-	Status Status `json:"status"`
+	Status  Status `json:"status"`
+	unbound *bool
 }
 type View struct {
 	State    string `json:"state"`
@@ -789,7 +798,7 @@ func Project(f File, now time.Time) View {
 	notRecorded := Evidence{Text: "Not recorded", State: "unavailable", Freshness: "unavailable", Missing: MissingNotRecorded}
 	for _, e := range f.Entries {
 		c := Card{ID: e.ID, Handle: f.Handle(e.ID), Label: e.Label, Provider: e.Provider, Selection: e.Mode, Auth: Evidence{Text: "Not checked", State: "unchecked", Freshness: "unavailable"}, Plan: unavailable, ConfiguredModel: notRecorded, ObservedModel: notRecorded, Uses: "unavailable", Identity: "selected_context_only"}
-		if !supported(e.Provider) {
+		if !supported(e.Provider) && !SignInCheckedExternally(e.Provider) {
 			c.Auth.State = "unavailable"
 			c.Auth.Text = "Externally managed or unsupported"
 			c.Reason = "unsupported"

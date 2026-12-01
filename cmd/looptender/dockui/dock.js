@@ -3685,22 +3685,26 @@
   }
   var accountChecks = { active: false, done: 0, total: 0, attempted: Object.create(null), notice: "" };
   function accountCheckSupported(c) {
-    return changesOn() && !!(state.server && state.server.accountCheck) && (!c || c.provider === "claude-code" || c.provider === "codex" || (c.provider === "antigravity" && accountFix(c) === "check"));
+    return changesOn() && !!(state.server && state.server.accountCheck) && (!c || c.provider === "claude-code" || c.provider === "codex" || c.provider === "cursor" || (c.provider === "antigravity" && accountFix(c) === "check"));
   }
   function accountCheckEligible(c) {
     // A check recorded in another environment, with the binding holding here,
     // is cleared by a check here, for any provider with a binding: for
     // Antigravity no CLI is asked and only the binding is recorded.
-    if (c && accountFix(c) === "update") return false;
-    if (c && accountFix(c) === "check") return c.provider === "claude-code" || c.provider === "codex" || c.provider === "antigravity";
-    if (!c || (c.provider !== "claude-code" && c.provider !== "codex")) return false;
-    if (c.attention === "context_changed" || c.reason === "context_changed" || c.reason === "unsupported") return false;
+    if (c && (accountFix(c) === "update" || accountFix(c) === "review")) return false;
+    if (c && accountFix(c) === "check") return c.provider === "claude-code" || c.provider === "codex" || c.provider === "antigravity" || c.provider === "cursor";
+    if (!c || (c.provider !== "claude-code" && c.provider !== "codex" && c.provider !== "cursor")) return false;
+    // A Cursor entry checked by an earlier build was recorded as unsupported.
+    if (c.attention === "context_changed" || c.reason === "context_changed" || (c.reason === "unsupported" && c.provider !== "cursor")) return false;
     return true;
   }
   function accountNeedsAutoCheck(c) {
     // A context mismatch is checked only when the person clicks Check again,
     // as before: opening Accounts never runs it.
     if (accountFix(c)) return false;
+    // Cursor's check runs whichever agent is on PATH, with no pinned build,
+    // so it runs only when a person asks.
+    if (c.provider === "cursor") return false;
     if (!accountCheckEligible(c)) return false;
     if (c.auth && c.auth.state === "unchecked") return true;
     return !!((c.auth && c.auth.checkAgain) || (c.plan && c.plan.checkAgain));
@@ -4119,6 +4123,45 @@
     return box;
   }
 
+  function accountSelectionReviewSupported(c) {
+    return !!(c && (c.provider === "codex" || c.provider === "claude-code" || c.provider === "antigravity" || c.provider === "cursor"));
+  }
+  function appendAccountReviewControls(c, box, current, needsSelectionReview) {
+    if (current) {
+      var review = el("div", "account-quota-review");
+      if (current.preview) {
+        review.appendChild(el("h4", null, current.preview.title));
+        list(current.preview.lines).forEach(function (line) { review.appendChild(el("p", null, say(line))); });
+        var controls = el("div", "account-quota-actions");
+        controls.appendChild(button("Cancel", "quota-cancel-" + c.id, "", function () { state.accountQuotaChange = null; render(false, true); focusOn(current.recovery ? "selection-review-" + c.id : "quota-refresh-" + c.id); }, current.busy));
+        controls.appendChild(button(current.busy ? (current.recovery ? "Updating…" : "Reading…") : current.preview.confirm, "quota-confirm-" + c.id, "is-primary", function () { accountQuotaRequest(c, true, current.recovery); }, current.busy));
+        review.appendChild(controls);
+      } else if (current.result) {
+        var result = el("p", null, current.result.text); result.tabIndex = -1; result.setAttribute("data-focus", "quota-result-" + c.id); review.appendChild(result);
+        // A review makes a new revision, so quota saved before it no longer
+        // applies: offer the refresh that replaces it as the next step. It
+        // contacts the provider, so it keeps its own review.
+        if (current.recovery && current.result.outcome === "done" && changesOn() && accountQuotaSupported(c)) {
+          review.appendChild(button("Refresh quota now\u2026", "quota-after-review-" + c.id, "is-primary", function () { accountQuotaRequest(c, false); }));
+        }
+        review.appendChild(button("Close", "quota-close-" + c.id, "", function () { state.accountQuotaChange = null; render(false, true); focusOn("account-" + c.id); }));
+      } else review.appendChild(el("p", "sub", current.recovery ? "Preparing selection review…" : "Preparing quota review…"));
+      box.appendChild(review);
+    }
+    if (needsSelectionReview) {
+      if (changesOn() && state.server && state.server.accountSelectionReview) {
+        if (!current) box.appendChild(button("Review selection for this panel…", "selection-review-" + c.id, "", function () { accountQuotaRequest(c, false, true); }));
+      } else if (panelAccountMode() !== "full") {
+        box.appendChild(el("p", "sub", "Reviewing this selection requires Full mode."));
+        box.appendChild(button("How to review…", "selection-review-help-" + c.id, "", function () { openAccountMgmtPanel(c, "review", "selection-review-help-" + c.id); }));
+      } else {
+        box.appendChild(el("p", "sub", "Selection review is unavailable on this panel build. Run looptender accounts update in a terminal."));
+      }
+      return true;
+    }
+    return false;
+  }
+
   function accountQuotaBox(c) {
     var q = c.quota || {}, box = el("div", "account-quota");
     box.appendChild(el("h3", null, "Account quota"));
@@ -4180,38 +4223,7 @@
     if (!needsSelectionReview && !fixFirst && !rejectedProv && saved.failedRefreshAt) box.appendChild(el("p", "sub", "Refresh failed " + when({ at: saved.failedRefreshAt }) + ". " + saved.failedRefreshText + " Any earlier reading retains its original time."));
     if (c.provider !== "codex" && c.provider !== "claude-code" && c.provider !== "antigravity") return box;
     var change = state.accountQuotaChange, current = change && change.id === c.id ? change : null;
-    if (current) {
-      var review = el("div", "account-quota-review");
-      if (current.preview) {
-        review.appendChild(el("h4", null, current.preview.title));
-        list(current.preview.lines).forEach(function (line) { review.appendChild(el("p", null, say(line))); });
-        var controls = el("div", "account-quota-actions");
-        controls.appendChild(button("Cancel", "quota-cancel-" + c.id, "", function () { state.accountQuotaChange = null; render(false, true); focusOn(current.recovery ? "selection-review-" + c.id : "quota-refresh-" + c.id); }, current.busy));
-        controls.appendChild(button(current.busy ? (current.recovery ? "Updating…" : "Reading…") : current.preview.confirm, "quota-confirm-" + c.id, "is-primary", function () { accountQuotaRequest(c, true, current.recovery); }, current.busy));
-        review.appendChild(controls);
-      } else if (current.result) {
-        var result = el("p", null, current.result.text); result.tabIndex = -1; result.setAttribute("data-focus", "quota-result-" + c.id); review.appendChild(result);
-        // A review makes a new revision, so quota saved before it no longer
-        // applies: offer the refresh that replaces it as the next step. It
-        // contacts the provider, so it keeps its own review.
-        if (current.recovery && current.result.outcome === "done" && changesOn() && accountQuotaSupported(c)) {
-          review.appendChild(button("Refresh quota now\u2026", "quota-after-review-" + c.id, "is-primary", function () { accountQuotaRequest(c, false); }));
-        }
-        review.appendChild(button("Close", "quota-close-" + c.id, "", function () { state.accountQuotaChange = null; render(false, true); focusOn("account-" + c.id); }));
-      } else review.appendChild(el("p", "sub", current.recovery ? "Preparing selection review…" : "Preparing quota review…"));
-      box.appendChild(review);
-    }
-    if (needsSelectionReview) {
-      if (changesOn() && state.server && state.server.accountSelectionReview) {
-        if (!current) box.appendChild(button("Review selection for this panel…", "selection-review-" + c.id, "", function () { accountQuotaRequest(c, false, true); }));
-      } else if (panelAccountMode() !== "full") {
-        box.appendChild(el("p", "sub", "Reviewing this selection requires Full mode."));
-        box.appendChild(button("How to review…", "selection-review-help-" + c.id, "", function () { openAccountMgmtPanel(c, "review", "selection-review-help-" + c.id); }));
-      } else {
-        box.appendChild(el("p", "sub", "Selection review is unavailable on this panel build. Run looptender accounts update in a terminal."));
-      }
-      return box;
-    }
+    if (appendAccountReviewControls(c, box, current, needsSelectionReview)) return box;
     if ((fix === "check" || fix === "update") && fixFirst) {
       // The binding awaits the check that rebinds it, or the paths a check
       // needs are gone; a refresh before that would be refused.
@@ -4738,7 +4750,7 @@
         // before it stays withheld.
         compact.appendChild(el("strong", null, ACCOUNT_FIX[fix].short));
         compact.appendChild(accountFixAction(c, fix, "summary"));
-      } else if (bucketKind === "drift" && changesOn() && state.server && state.server.accountSelectionReview && (c.provider === "codex" || c.provider === "claude-code" || c.provider === "antigravity")) {
+      } else if (bucketKind === "drift" && changesOn() && state.server && state.server.accountSelectionReview && accountSelectionReviewSupported(c)) {
         var reviewBtn = button("Review selection\u2026", "selection-review-summary-" + c.id, "", function (event) {
           event.preventDefault(); event.stopPropagation();
           state.accountOpen[c.id] = true;
@@ -4749,7 +4761,7 @@
       } else if (bucketKind === "drift") {
         compact.appendChild(el("strong", null, "Prior quota withheld"));
         compact.appendChild(el("span", "sub", "Context validation changed; not a quota limit."));
-        if (c.provider === "codex" || c.provider === "claude-code" || c.provider === "antigravity") {
+        if (accountSelectionReviewSupported(c)) {
           if (acctMode !== "full") {
             var reviewHelp = button("How to review\u2026", "account-review-help-" + c.id, "", function (event) {
               event.preventDefault(); event.stopPropagation();
@@ -4872,6 +4884,14 @@
         body.appendChild(el("p", "account-note", accountConnectUnsupportedNote(c)));
       }
       if (c.provider === "codex" || c.provider === "claude-code" || c.provider === "antigravity") body.appendChild(accountQuotaBox(c));
+      else if (c.provider === "cursor") {
+        var cursorChange = state.accountQuotaChange && state.accountQuotaChange.id === c.id ? state.accountQuotaChange : null;
+        if (fix === "review" || cursorChange) {
+          var cursorReviewBox = el("div", "account-selection-review");
+          appendAccountReviewControls(c, cursorReviewBox, cursorChange, fix === "review");
+          body.appendChild(cursorReviewBox);
+        }
+      }
       if (accountCheckSupported(c) && accountCheckEligible(c)) {
         var cardActions = el("div", "account-quota-actions");
         cardActions.appendChild(button(accountChecks.active ? "Checking…" : "Check login now", "account-check-" + c.id, "", function () {

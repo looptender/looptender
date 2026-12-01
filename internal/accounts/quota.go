@@ -341,7 +341,11 @@ func QuotaViews(dir string, catalog File, env []string, now time.Time) map[strin
 		case "antigravity":
 			q, err = antigravity, antigravityErr
 		}
-		if e.Provider != "codex" && e.Provider != "claude-code" && e.Provider != "antigravity" {
+		if SignInCheckedExternally(e.Provider) {
+			_, ok := Bound(catalog, e, env)
+			v.Reason = "unsupported_provider"
+			v.unbound = !ok
+		} else if e.Provider != "codex" && e.Provider != "claude-code" && e.Provider != "antigravity" {
 			v.Reason = "unsupported_provider"
 		} else if bound, ok := Bound(catalog, e, env); err != nil {
 			v.Reason = "cache_unavailable"
@@ -411,13 +415,18 @@ func QuotaViews(dir string, catalog File, env []string, now time.Time) map[strin
 
 func AttachQuota(v *View, readings map[string]QuotaView) {
 	for i := range v.Cards {
-		switch v.Cards[i].Provider {
-		case "codex", "claude-code", "antigravity":
-			q, ok := readings[v.Cards[i].ID]
-			if ok {
-				v.Cards[i].Quota = &q
-				v.Cards[i].Status = cardStatus(v.Cards[i])
-			}
+		q, ok := readings[v.Cards[i].ID]
+		if !ok {
+			continue
+		}
+		switch {
+		case v.Cards[i].Provider == "codex" || v.Cards[i].Provider == "claude-code" || v.Cards[i].Provider == "antigravity":
+			v.Cards[i].Quota = &q
+			v.Cards[i].Status = cardStatus(v.Cards[i])
+		case SignInCheckedExternally(v.Cards[i].Provider):
+			unbound := q.unbound
+			v.Cards[i].unbound = &unbound
+			v.Cards[i].Status = cardStatus(v.Cards[i])
 		}
 	}
 }

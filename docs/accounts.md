@@ -157,13 +157,30 @@ warning for such an entry (they still save it), and
 Code; it is not claimed for Codex, so a CODEX_HOME at `~/.codex` gets no
 warning.
 
-Only Claude Code and Codex have status checks in this slice. Cursor, BB and
-other providers may be selected as externally_managed entries, without CLI,
-account-directory or working-directory flags. `externally_managed` is the only
-selection they accept, and `add` chooses it when `--selection` is left out;
-any other selection is refused with a message naming the flag. Their cards say
-external or unsupported; use their own controls. This is not generic API
-authentication.
+Claude Code and Codex have status checks for their selected executable.
+Cursor, BB and other providers may be selected as externally_managed entries,
+without CLI, account-directory or working-directory flags. `externally_managed`
+is the only selection they accept, and `add` and `update` choose it when
+`--selection` is left out; any other selection is refused with a message naming
+the flag. BB and other cards say external or unsupported; use their own
+controls. This is not generic API authentication.
+
+**Cursor (unreleased).** `accounts check` on a Cursor entry finds `agent` on
+the PATH of the environment the check runs in, runs `agent --version` and
+`agent status --format json`, and names the executable it ran in its output
+(`executable` in `--json`; the panel's result line), never in the catalog.
+Neither command sends a prompt or uses allowance. The entry reads signed in
+only when Cursor reports `authenticated`, an access and a refresh token, and
+an account identity; the identity is never stored or shown. Stored
+credentials without an identity (the CLI answers that way offline), a
+partial login, a failed or unrecognised status reply all record a failed
+check, never "not signed in"; Cursor's own `unauthenticated` reply records
+not signed in. When `CURSOR_API_KEY` or `CURSOR_AUTH_TOKEN` is set the status
+command is not run, because it describes the stored login, not that
+credential. The recorded version is the date part of Cursor's version
+(`2026.09.18`), so earlier looptender builds still read the catalog. The
+panel offers Check for a Cursor account but never runs it on its own: no
+Cursor build is pinned, so the check runs whatever `agent` is on PATH.
 
     looptender accounts add --label "Example external" --provider bb \
       --selection externally_managed --json

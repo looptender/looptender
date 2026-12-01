@@ -30,10 +30,13 @@ func accountSelectionForReview(dir, id string, env []string) (accountQuotaSelect
 		return accountQuotaSelection{}, err
 	}
 	e := accounts.Find(&f, id)
-	if e == nil || (e.Provider != "codex" && e.Provider != "claude-code" && e.Provider != "antigravity") {
+	if e == nil || (e.Provider != "codex" && e.Provider != "claude-code" && e.Provider != "antigravity" && !accounts.SignInCheckedExternally(e.Provider)) {
 		return accountQuotaSelection{}, accounts.ErrChanged
 	}
 	s := accountQuotaSelection{Entry: *e, Bound: accounts.Context(f, *e, env)}
+	if e.Mode == "externally_managed" {
+		return s, nil
+	}
 	capture := func(path string, wantDir bool) (os.FileInfo, error) {
 		real, err := filepath.EvalSymlinks(path)
 		if err != nil || real != path {
@@ -110,15 +113,23 @@ func (c *panelChanges) prepareAccountSelection(session, id string) panelChangeRe
 		provider = "Claude Code"
 	case "antigravity":
 		provider = "Antigravity"
+	case "cursor":
+		provider = "Cursor"
 	}
 	lines := []dockText{txt("Rebinds this unchanged selection to this panel's startup environment. That environment may authenticate differently from another terminal; account identity is not verified."),
-		txt("Provider and label stay: " + provider + " · " + s.Entry.Label), txt("Executable stays: " + s.Entry.CLI), txt("Working directory stays: " + s.Entry.Workdir)}
-	if s.Entry.Mode == "explicit_directory" {
-		lines = append(lines, txt("Explicit "+provider+" directory stays: "+s.Entry.Directory))
+		txt("Provider and label stay: " + provider + " · " + s.Entry.Label)}
+	if s.Entry.Mode == "externally_managed" {
+		lines = append(lines, txt("Selection remains externally managed; agent is found on PATH in this panel's environment. No login or credential is changed."),
+			txt("Creates a new selection revision and clears previous login observations. No provider is queried during this review."))
 	} else {
-		lines = append(lines, txt("Authentication remains inherited in this panel's environment. No login or default is changed."))
+		lines = append(lines, txt("Executable stays: "+s.Entry.CLI), txt("Working directory stays: "+s.Entry.Workdir))
+		if s.Entry.Mode == "explicit_directory" {
+			lines = append(lines, txt("Explicit "+provider+" directory stays: "+s.Entry.Directory))
+		} else {
+			lines = append(lines, txt("Authentication remains inherited in this panel's environment. No login or default is changed."))
+		}
+		lines = append(lines, txt("Creates a new selection revision and clears previous login/plan observations. Earlier quota no longer applies. No provider is queried and quota is not refreshed; review that read separately afterward."))
 	}
-	lines = append(lines, txt("Creates a new selection revision and clears previous login/plan observations. Earlier quota no longer applies. No provider is queried and quota is not refreshed; review that read separately afterward."))
 	return panelChangeReply{Preview: &panelPreview{Action: panelAccountSelectionAction, Key: id, Title: "Review " + s.Entry.Label + " for this panel?", Confirm: "Use this unchanged selection", Form: value, ExpiresAt: expires, Lines: lines,
 		Lost: "The selection update reply was lost. Read the saved state before another review; nothing is retried automatically.", Refused: "The selection update was refused before publication. Nothing was updated."}}
 }
@@ -159,7 +170,11 @@ func (c *panelChanges) confirmAccountSelection(session, id, value string) panelC
 	})
 	if err == nil {
 		c.reader.forget()
-		result = panelResult{Outcome: "done", Text: "This unchanged selection is now bound to this panel's environment. Earlier quota no longer applies. Review a quota refresh separately."}
+		doneText := "This unchanged selection is now bound to this panel's environment. Earlier quota no longer applies. Review a quota refresh separately."
+		if reviewed.Entry.Mode == "externally_managed" {
+			doneText = "This unchanged selection is now bound to this panel's environment."
+		}
+		result = panelResult{Outcome: "done", Text: doneText}
 	}
 	return panelChangeReply{Result: &result}
 }
