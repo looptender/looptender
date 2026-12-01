@@ -140,10 +140,23 @@ func TestDockOverviewGlossaryAndBoundaryInvariants(t *testing.T) {
 		`.edge-arrow { stroke: none; stroke-width: 0; }`,
 		`.edge-badge-text { fill: var(--ink); stroke: none; stroke-width: 0;`,
 		`.map-badge-fallback`,
+		`.pick-needs .count { background: Highlight; color: HighlightText; forced-color-adjust: none; border: 1px solid CanvasText; }`,
 	} {
 		if !strings.Contains(css, want) {
 			t.Errorf("dock.css lacks badge/forced-colors rule %q", want)
 		}
+	}
+	for _, selector := range []string{".build-pill", ".build-pill:hover", ".pick-needs", ".pick-needs .count"} {
+		rule := cssRule(t, css, selector)
+		if strings.Contains(rule, "--attn") {
+			t.Errorf("%s must use brand blue rather than amber (--attn): %s", selector, rule)
+		}
+	}
+	if r := cssRule(t, css, ".build-pill"); !strings.Contains(r, "var(--good-line)") || !strings.Contains(r, "var(--good-soft)") || !strings.Contains(r, "var(--good)") {
+		t.Errorf(".build-pill must use brand-blue tokens: %s", r)
+	}
+	if r := cssRule(t, css, ".pick-needs .count"); !strings.Contains(r, "var(--good)") || !strings.Contains(r, "var(--surface)") {
+		t.Errorf(".pick-needs .count must use brand-blue background and surface foreground: %s", r)
 	}
 	drawBody := jsFunction(t, js, "function drawSetupEdges(topo, canvasEl, svgEl) {")
 	for _, want := range []string{`"edge-arrow"`, `badgeCollides(`, `if (placed)`, `suppressedBadges`, `"data-suppressed-badges"`, `inSeq`, `outCountByRoute`, `maxBadgeW`, `#map-badge-fallback`} {

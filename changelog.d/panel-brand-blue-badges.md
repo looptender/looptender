@@ -1,0 +1,1 @@
+- Panel header version badge (`.build-pill`) and sidebar needs count badge (`.pick-needs .count`): style both in calm brand blue across light, dark, and `forced-colors` modes instead of neutral/amber.
