@@ -12,11 +12,11 @@ import {
   useRealtime,
   useRpc,
 } from "@get-bb/plugin-sdk/app";
-import { createStatusCache, watchStatusReturn, statusAge } from "./status-cache";
+import { createStatusCache, watchStatusReturn, statusAge, compactStatusFreshness } from "./status-cache";
 import { freshnessCommandGuidance } from "./freshness-command";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { LoopView, rpcContract } from "./server";
-import { diagnosticLines, diskLine, diskSummary, dateLabel, buildSummary, reasonLines, boundedTitle, recordsUnreadable, freshnessToShow, lastLabel, archivedLine, listingState, firstSentenceOf, observedRoleLabel } from "./status-details";
+import { diagnosticLines, diskChip, diskLine, diskSummary, dateLabel, buildSummary, reasonLines, boundedTitle, recordsUnreadable, freshnessToShow, lastLabel, archivedLine, listingState, firstSentenceOf, observedRoleLabel } from "./status-details";
 import { lineageDue, type LineageEntry } from "./lineage";
 import type { Predecessor } from "./predecessor";
 import { heldSentence, isWait, isObserved, waitFor, resumeCommand, PhoneResumeLink } from "./held-card";
@@ -291,7 +291,7 @@ function useLoops(threadId: string) {
     return () => clearInterval(timer);
   }, [rpc, threadId, hasStarting]);
   useRealtime("changed", changed);
-  return { loops: entry?.loops ?? [], references: entry?.references ?? new Map<string, number>(), warnings: entry?.warnings ?? [], attachable: entry?.attachable, starting, refresh, failed: entry?.failed ?? false, loaded: entry?.attempted ?? false, freshness: statusAge(entry?.at ?? 0, entry?.failed ?? false, entry?.inflight ?? false) };
+  return { loops: entry?.loops ?? [], references: entry?.references ?? new Map<string, number>(), warnings: entry?.warnings ?? [], attachable: entry?.attachable, starting, refresh, failed: entry?.failed ?? false, loaded: entry?.attempted ?? false, freshness: statusAge(entry?.at ?? 0, entry?.failed ?? false, entry?.inflight ?? false), compactFreshness: compactStatusFreshness(entry?.at ?? 0, entry?.failed ?? false, entry?.inflight ?? false) };
 }
 
 // The running build after the state word, so a narrow card never cuts the
@@ -794,7 +794,7 @@ const chipTextStyle = {
 } as const;
 
 function BannerSummary({ threadId, isExpanded, onToggle }: { threadId: string; isExpanded: boolean; onToggle(): void }) {
-  const { loops, starting, failed, loaded, freshness } = useLoops(threadId);
+  const { loops, starting, failed, loaded, freshness, compactFreshness } = useLoops(threadId);
   const { outcome, loop } = useThreadOutcome(threadId, loops);
   const created = outcomeLabel(outcome, loop?.controlState, loop?.supervising);
   const only = loops.length === 1 ? loops[0] : undefined;
@@ -806,13 +806,20 @@ function BannerSummary({ threadId, isExpanded, onToggle }: { threadId: string; i
   const childText = noLoop && lineage.child ? (lineage.coveredBy ? `Covered by ${lineage.coveredBy.loop}` : "looptender") : undefined;
   const continueText = noLoop && takeOver.predecessor ? `looptender: continue ${predecessorName(takeOver.predecessor)} here` : undefined;
   const text = failed ? "looptender: status unavailable" : !loaded ? "looptender: checking status" : loops.length > 1 ? `looptender: ${loops.length} matching loops` : created ?? (only ? chipLabel(only, !!starting?.has(loopKey(only))) : childText ?? continueText ?? "Add to Looptender");
+  const baseTitle = failed ? "Status could not be refreshed. Open details to retry." : loops.length ? summaryTitle(loops, starting) : childText ? "This thread is a child; setup is in the details" : takeOver.predecessor ? (takeOver.predecessor.via === "declared" ? `Loop ${predecessorName(takeOver.predecessor)} (${takeOver.predecessor.controlState}) declares this thread as the one its work was handed to. Open to continue it here.` : `Loop ${predecessorName(takeOver.predecessor)} supervises the thread this one was forked from (${takeOver.predecessor.controlState}). Open to continue it here.`) : "Set up a loop for this thread";
+  const chipTitle = `${boundedTitle(baseTitle, 480)}\n\n${freshness}`;
   return <><FocusStyle />
-    <span role="status" aria-live="off" aria-label="Status freshness" style={{ fontSize: 12 }}>{freshness}</span>
-    <button type="button" data-kg="chip" onClick={onToggle} aria-expanded={isExpanded} title={failed ? "Status could not be refreshed. Open details to retry." : loops.length ? summaryTitle(loops, starting) : childText ? "This thread is a child; setup is in the details" : takeOver.predecessor ? (takeOver.predecessor.via === "declared" ? `Loop ${predecessorName(takeOver.predecessor)} (${takeOver.predecessor.controlState}) declares this thread as the one its work was handed to. Open to continue it here.` : `Loop ${predecessorName(takeOver.predecessor)} supervises the thread this one was forked from (${takeOver.predecessor.controlState}). Open to continue it here.`) : "Set up a loop for this thread"}
+    <button type="button" data-kg="chip" onClick={onToggle} aria-expanded={isExpanded} title={chipTitle}
       style={chipButtonStyle}>
       <span style={chipTextStyle}>{text}</span>
     </button>
-    {loops.filter(l => l.details?.disk).map(l => <span key={loopKey(l)} role="status" aria-label="State-volume disk" className="kg-t" style={{ fontSize: 12, overflowWrap: "anywhere" }}>{loops.length > 1 ? `${nameOf(l)} · ` : ""}{diskSummary(l.details, failed)}</span>)}
+    {compactFreshness && <span role="status" aria-live="off" aria-label={`Status freshness: ${freshness}`} title={freshness} className="kg-t" style={{ fontSize: 12, marginLeft: 8, opacity: 0.78, overflowWrap: "anywhere" }}>{compactFreshness}</span>}
+    {loops.filter(l => l.details?.disk).map(l => {
+      const prefix = loops.length > 1 ? `${nameOf(l)} · ` : "";
+      const fullSummary = `${prefix}${diskSummary(l.details, failed)}`;
+      const fullLine = `${prefix}${diskLine(l.details!, failed)}`;
+      return <span key={loopKey(l)} role="status" aria-label={fullSummary} title={boundedTitle(fullLine, 400)} className="kg-t" style={{ display: "inline-flex", alignItems: "center", fontSize: 12, marginLeft: 8, padding: "1px 7px", borderRadius: 999, border: "1px solid rgba(128, 128, 128, 0.35)", overflowWrap: "anywhere" }}>{prefix}{diskChip(l.details, failed)}</span>;
+    })}
     </>;
 }
 

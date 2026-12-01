@@ -22,9 +22,11 @@ test("collapsed banner separates loop completion from critical disk; failed refr
   const details = renderSlot({ component: seg.details! }, props, { rpc });
   try {
     const button = await summary.findByRole("button", { name: "looptender: loop completion declared" });
-    const disk = summary.getByRole("status", { name: "State-volume disk" });
-    assert.match(disk.textContent ?? "", /disk: critical \(recent\)/);
+    const disk = summary.getByRole("status", { name: /^State-volume disk: critical \(recent\)/ });
+    assert.equal(disk.textContent, "Disk critical");
+    assert.match(disk.getAttribute("title") ?? "", /measured 2026-01-02T03:04:05Z.*filesystem reading/);
     assert.equal(button.contains(disk), false, "disk is independent of the completion state");
+    assert.equal((disk as HTMLElement).style.marginLeft, "8px");
     assert.equal((disk as HTMLElement).style.overflowWrap, "anywhere");
     assert.ok(await details.findByText(/^Completion declared for this loop\. Project and current thread work are not verified/));
     assert.ok(details.getByText(/measured 2026-01-02T03:04:05Z.*filesystem reading/));
@@ -32,7 +34,8 @@ test("collapsed banner separates loop completion from critical disk; failed refr
     if (process.env.DIAGNOSTICS_RENDER_PATH) await writeFile(process.env.DIAGNOSTICS_RENDER_PATH, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fictional loop diagnostics</title><style>body{font:16px system-ui;margin:20px;max-width:600px;color:#222}button{font:inherit}summary{cursor:pointer}[role=status]{display:block;margin:8px 0}*{box-sizing:border-box}</style><body><main aria-label="Fictional diagnostics fixture">${summary.container.innerHTML}${details.container.innerHTML}</main></body></html>`);
     fail = true; await summary.behavior.emitRealtime("changed", {});
     await summary.findByRole("button", { name: "looptender: status unavailable" });
-    assert.match(summary.getByRole("status", { name: "State-volume disk" }).textContent ?? "", /critical \(stale; refresh failed\)/);
+    const failedDisk = summary.getByRole("status", { name: /^State-volume disk: critical \(stale; refresh failed\)/ });
+    assert.equal(failedDisk.textContent, "Disk critical (stale; refresh failed)");
     await details.findByRole("alert");
     assert.ok(details.getByText(/stale; refresh failed.*measured 2026-01-02T03:04:05Z/));
     assert.equal(details.queryByRole("button", { name: /resume|disable|archive/i }), null);
@@ -78,21 +81,21 @@ test("settled disk displays cross age thresholds during one pending refresh with
   const details = renderSlot({ component: seg.details! }, props, { rpc });
   const card = renderSlot(app.threadContextCardRows[0]!, props, { rpc });
   const detailView = within(details.container), cardView = within(card.container);
-  const state = () => summary.getByRole("status", { name: "State-volume disk" }).textContent ?? "";
+  const state = () => summary.getByRole("status", { name: /^State-volume disk:/ }).textContent ?? "";
   try {
     await summary.findByRole("button", { name: "looptender: loop completion declared" });
     await detailView.findByText(/State-volume disk: critical/);
     await cardView.findByText(/State-volume disk: critical/);
     // Settle lineage/effects: otherwise an unrelated initial repaint can hide the bug.
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 25)); });
-    assert.equal(calls, 1); assert.match(state(), /recent/);
+    assert.equal(calls, 1); assert.equal(state(), "Disk critical");
     const metadataReads = lineageCalls;
     now += 20_000; // 30-second-old sample; start the second read and leave it pending.
     await summary.behavior.emitRealtime("changed", {});
-    await waitFor(() => assert.equal(calls, 2)); assert.match(state(), /cached/);
+    await waitFor(() => assert.equal(calls, 2)); assert.equal(state(), "Disk critical (cached)");
     now += 100_000; // No new read or external-store notification at this boundary.
     await act(async () => { for (const callback of intervals.values()) callback(); });
-    assert.match(state(), /stale/);
+    assert.equal(state(), "Disk critical (stale)");
     assert.ok(intervals.size > 0, "mounted disk displays have a bounded display clock");
     for (const ui of [detailView, cardView]) assert.ok(ui.getByText(/critical \(stale\).*2m old; measured 2026-01-02T03:04:05Z.*filesystem reading/));
     now += 120_000; // Timers can be throttled while hidden or asleep.
@@ -103,7 +106,7 @@ test("settled disk displays cross age thresholds during one pending refresh with
     assert.ok(cardView.getByText(/6m old; measured 2026-01-02T03:04:05Z/));
     assert.equal(calls, 2, "display aging never reads providers or retries the pending request");
     assert.equal(lineageCalls, metadataReads, "display aging adds no BB metadata reads");
-    assert.match(state(), /critical \(stale\)/);
+    assert.equal(state(), "Disk critical (stale)");
     assert.doesNotMatch(state(), /refresh failed/, "pending is not a failed refresh");
     assert.equal(detailView.queryByRole("alert"), null);
     assert.equal(detailView.queryByRole("button", { name: /resume|disable|archive/i }), null);
