@@ -17,6 +17,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/hostcheck"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/userdir"
 )
 
 func TestDoctorAndNoticesSayTheSessionIsGoneNotSignedOut(t *testing.T) {
@@ -102,9 +103,24 @@ func isolateHostTestEnv(t *testing.T) {
 	} {
 		t.Setenv(key, filepath.Join(base, strings.ToLower(key)))
 	}
-	reg := filepath.Join(base, "registry")
-	t.Setenv("LOOPTENDER_REGISTRY_DIR", reg)
-	t.Setenv("KEEPGOING_REGISTRY_DIR", reg)
+	t.Setenv("LOOPTENDER_REGISTRY_DIR", filepath.Join(base, "registry"))
+	t.Setenv("KEEPGOING_REGISTRY_DIR", "")
+	for _, check := range []struct {
+		name string
+		fn   func(...string) (string, error)
+	}{
+		{"config", userdir.Config},
+		{"state", userdir.State},
+	} {
+		p, err := check.fn()
+		if err != nil {
+			t.Fatalf("userdir %s: %v", check.name, err)
+		}
+		rel, rerr := filepath.Rel(base, p)
+		if rerr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			t.Fatalf("userdir %s (%q) escaped isolated base %q", check.name, p, base)
+		}
+	}
 }
 
 func TestPrintHostBBConcurrencyFormatting(t *testing.T) {
@@ -140,6 +156,22 @@ func TestPrintHostBBConcurrencyFormatting(t *testing.T) {
 	printHost(&out, &h)
 	if !strings.Contains(out.String(), "load:      unavailable; BB host concurrency limit 6") {
 		t.Fatalf("unexpected unknown-load output: %q", out.String())
+	}
+
+	for _, bad := range []string{"host_a; rm -rf ~", "$(whoami)", "host space", "host\nline", "\x1b[31mred", "-dash"} {
+		badLimit := &bb.ConcurrencyLimit{HostID: bad, HostStatus: bad, EffectiveLimit: 8}
+		if hint := bbConcurrencyHint(badLimit); hint != "bb concurrency-limit host <id> <n>" {
+			t.Fatalf("bbConcurrencyHint(%q) = %q, want safe fallback", bad, hint)
+		}
+		out.Reset()
+		printHost(&out, &hostStatus{
+			Session:       hostcheck.Session{Available: true},
+			Load:          hostcheck.Load{Level: hostcheck.LoadOK, Load1: 1, Cores: 8, PerCore: 0.1},
+			BBConcurrency: badLimit,
+		})
+		if strings.Contains(out.String(), bad) || !strings.Contains(out.String(), "bb concurrency-limit host <id> <n>") {
+			t.Fatalf("printHost leaked unsafe HostID %q in %q", bad, out.String())
+		}
 	}
 }
 

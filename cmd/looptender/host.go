@@ -147,7 +147,7 @@ func bbConcurrencySummary(c *bb.ConcurrencyLimit) string {
 	if c.GlobalLimit != nil {
 		s += fmt.Sprintf(", global limit %d", *c.GlobalLimit)
 	}
-	if c.HostID != "" {
+	if bb.IsSafeHostToken(c.HostID) {
 		s += ", host " + c.HostID
 	}
 	return s
@@ -155,7 +155,7 @@ func bbConcurrencySummary(c *bb.ConcurrencyLimit) string {
 
 func bbConcurrencyHint(c *bb.ConcurrencyLimit) string {
 	hostRef := "<id>"
-	if c != nil && c.HostID != "" {
+	if c != nil && bb.IsSafeHostToken(c.HostID) {
 		hostRef = c.HostID
 	}
 	return "bb concurrency-limit host " + hostRef + " <n>"

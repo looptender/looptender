@@ -4,14 +4,22 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 )
 
 const (
 	concurrencyLimitMaxOutput = 64 << 10
 	concurrencyLimitMaxValue  = 100_000
-	concurrencyLimitMaxStatus = 64
 )
+
+var safeHostToken = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+// IsSafeHostToken reports whether s is a safe, bounded host identifier or
+// status token suitable for display and command hints.
+func IsSafeHostToken(s string) bool {
+	return safeHostToken.MatchString(s)
+}
 
 // errConcurrencyLimitUnavailable carries no command output so raw BB stdout
 // never reaches logs, state records, or user-facing reports.
@@ -75,11 +83,10 @@ func ParseThreadHostID(out []byte) string {
 	if json.Unmarshal(out, &resp) != nil || resp.Environment == nil {
 		return ""
 	}
-	id := strings.TrimSpace(resp.Environment.HostID)
-	if len(id) > concurrencyLimitMaxStatus {
+	if !IsSafeHostToken(resp.Environment.HostID) {
 		return ""
 	}
-	return id
+	return resp.Environment.HostID
 }
 
 // ParseConcurrencyLimit decodes stdout from `bb concurrency-limit status --json`
@@ -160,13 +167,13 @@ func ParseConcurrencyLimit(out []byte, hostID string) (ConcurrencyLimit, error) 
 	if !ok {
 		return ConcurrencyLimit{}, errConcurrencyLimitUnavailable
 	}
-	outID := strings.TrimSpace(h.ID)
-	if len(outID) > concurrencyLimitMaxStatus {
-		outID = ""
+	outID := ""
+	if IsSafeHostToken(h.ID) {
+		outID = h.ID
 	}
-	outStatus := strings.TrimSpace(h.Status)
-	if len(outStatus) > concurrencyLimitMaxStatus {
-		outStatus = ""
+	outStatus := ""
+	if IsSafeHostToken(h.Status) {
+		outStatus = h.Status
 	}
 	res := ConcurrencyLimit{
 		HostID:         outID,

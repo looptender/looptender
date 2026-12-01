@@ -774,9 +774,6 @@ func decideActive(in Input) Decision {
 		if in.NetworkDown {
 			return none(NetworkDownReason)
 		}
-		if hostOverloadWake(in) && !(o.ActiveChildren == 0 && idleHold(in)) {
-			return Decision{Action: Wake, Reason: HostOverloadWakeReason, HostOverloadWake: true}
-		}
 		return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: "provider retry went silent on an active session for " + in.RetrySilentFor.Truncate(time.Minute).String() + "; no Git progress tracking to nudge by"}
 	}
 	if in.UnchangedFor >= in.StallAfter && in.SinceWake >= in.MinWakeInterval {

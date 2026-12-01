@@ -106,3 +106,42 @@ func TestReadThreadHostID(t *testing.T) {
 		t.Fatalf("got id=%q err=%v", id, err)
 	}
 }
+
+func TestSafeHostTokenAllowlistClearsUnsafeIDAndStatus(t *testing.T) {
+	unsafeTokens := []string{
+		"host_a; rm -rf ~",
+		"$(whoami)",
+		"host with spaces",
+		"host\nnewline",
+		"\x1b[31mred",
+		"-leading-dash",
+		" host_leading_space",
+		strings.Repeat("a", 65),
+	}
+	for _, bad := range unsafeTokens {
+		showRaw, _ := json.Marshal(map[string]any{
+			"thread":      map[string]any{"id": "thr_example123"},
+			"environment": map[string]any{"id": "env_example", "hostId": bad},
+		})
+		if got := ParseThreadHostID(showRaw); got != "" {
+			t.Fatalf("ParseThreadHostID(%q) = %q, want empty", bad, got)
+		}
+
+		statusRaw, _ := json.Marshal(map[string]any{
+			"globalLimit": nil,
+			"hosts": []map[string]any{{
+				"id":             bad,
+				"status":         bad,
+				"effectiveLimit": 8,
+				"automaticLimit": 8,
+			}},
+		})
+		lim, err := ParseConcurrencyLimit(statusRaw, "")
+		if err != nil {
+			t.Fatalf("ParseConcurrencyLimit(%q): unexpected error: %v", bad, err)
+		}
+		if lim.HostID != "" || lim.HostStatus != "" || lim.EffectiveLimit != 8 {
+			t.Fatalf("ParseConcurrencyLimit(%q) leaked unsafe token: %+v", bad, lim)
+		}
+	}
+}
