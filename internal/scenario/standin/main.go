@@ -227,6 +227,9 @@ func run(world string, args []string) int {
 			return 0
 		}
 	}
+	if len(args) == 3 && args[0] == "concurrency-limit" && args[1] == "status" && args[2] == "--json" {
+		return emit(world, "concurrency-limit", `{"globalLimit":null,"hosts":[{"id":"host_example","status":"connected","availableParallelism":8,"automaticLimit":8,"effectiveLimit":8,"override":null}]}`)
+	}
 	// BB's provider metadata, as init and fallbacks arm read it: an empty
 	// list unless the scenario wrote providers.list or models.<provider>.
 	if len(args) >= 2 && args[0] == "provider" {
