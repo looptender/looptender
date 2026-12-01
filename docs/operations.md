@@ -1170,6 +1170,25 @@ A supervisor keeps running when the login session it was started from ends: a lo
 
 **Load.** `host.load` compares the one-minute load average with the number of cores: busy (`high`) from 2 per core, or under 10 on the memory reading (on macOS the system's memory pressure level, 100 for none; on Linux the share of memory available); `overloaded` from 4 per core. While a session that is waiting on its children is idle and the computer is overloaded, it is woken once in that overload with a count only: "[keepgoing:host-load lanes=N] looptender notice: the host is overloaded: N lanes running; consider pausing new heavy work". looptender itself never pauses, stops or messages a lane for it. The overload ends when the load falls below that level; the next one is told again.
 
+### Load admission
+
+Unreleased; after v0.4.0. **On by default.** While this computer is busy, every loop on it defers new provider work, and nothing that is already running is touched.
+
+- **The rule.** A check reads the load once, past the stop and every hold. At or above the admission level (`high` by default: 2 per core, or memory pressure), it starts nothing new: no wake, nudge, re-prompt, turn retry, lane retry (`bb.children.retry_errored`), handoff, switch-back, new conversation, replacement lane, model step or scheduled probe. The check still observes, records and reports. The pure rule is `decide.Admit`; `decide.GateAdmission` applies it to the decision. A last guard before any send refuses one that a gate missed, before anything is recorded.
+- **What it never does.** It never pauses, stops, kills or messages running work, a lane or another loop, and never raises a hold. A stop, `stop --lanes`, a hold for a person, a deadline, a send limit and a lane's question are handled as before. The one notice that tells an idle coordinator with lanes running that the computer is overloaded still goes: it is how the coordinator learns to wait.
+- **When it ends.** The first check below the level acts as usual. Nothing is caught up in a burst: a deferred wake is simply the next ordinary wake.
+- **A load that cannot be read** (no load average on this system) admits, and the check says it could not be read.
+- **The level is the computer's, not a loop's.** It is set in `admission.yaml` in looptender's user configuration directory (on macOS `~/Library/Application Support/looptender/admission.yaml`), which only a person edits; no command writes it and no loop configuration key changes it:
+
+  ```yaml
+  load:
+    defer_at: high   # high (default), overloaded (4 per core), or off
+  ```
+
+  A missing file is the default. A file that cannot be read or is not understood is the default too, with a warning in the check's record: admission never stops work because its settings are broken, and never turns itself off.
+- **Where it shows.** The check's reason reads "deferred: this computer is overloaded (load 150.0 on 18 cores, 8.3 per core); new work waits until the load is below high; nothing sent, running work, stops and holds untouched". While it lasts the loop keeps a record, `admission.json`, in its state directory (its own file; no state-format change, and an older build ignores it). `status` prints an `admission:` line with when the deferral began; `status --json` carries `admission`; the panel and the menu show the loop as **Deferring new work** with the same words; the panel's notices have one line for the computer, "New work is deferred on this computer". The check's run record carries `admission`.
+- **For work looptender does not start.** A coordinator's own lanes, a test suite or a scheduled job can ask first: `looptender admission check` applies the same rule and prints one line. It exits 0 when work is admitted and 75 when it should wait, and `--json` gives the reading. It reads nothing else and changes nothing. BB's own per-computer thread limit (`bb concurrency-limit`) holds new BB turns in line; looptender does not change it.
+
 ## Network outages
 
 Released in v0.2.0; **fixture-tested only**. A re-prompt, a handoff brief or a fallback probe sent while the network is down fails and still spends its allowance. In one observed outage two of three allowed re-prompts went into a dead network; a third failure would have ended in a hold with the network back minutes later. looptender now checks connectivity first.

@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 
@@ -42,6 +43,13 @@ def main():
         # configuration directory, and must not be left in the caller's.
         home = root / "home"
         home.mkdir()
+        # Pin load admission off in the scratch config dir so a busy CI runner
+        # never defers fixture ticks (os.UserConfigDir ignores XDG_CONFIG_HOME on macOS).
+        config_home = (home / "Library" / "Application Support"
+                       if sys.platform == "darwin" else home / ".config")
+        admission_path = config_home / "looptender" / "admission.yaml"
+        admission_path.parent.mkdir(parents=True, exist_ok=True)
+        admission_path.write_text("load:\n  defer_at: off\n")
         environment.update({
             "HOME": str(home),
             "XDG_CONFIG_HOME": str(home / ".config"),

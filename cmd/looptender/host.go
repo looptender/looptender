@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/looptender/looptender/internal/admission"
+	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/hostcheck"
 )
 
@@ -119,6 +122,15 @@ func hostNotices(h *hostStatus, now time.Time) []panelNotice {
 		out = append(out, panelNotice{ID: noticeID(noticeHost, "computer", time.Time{}, "session"), Kind: noticeHost, Severity: sevHigh, Since: now,
 			Text: "This computer's login session or network is unavailable to background processes; looptender signed nothing out, and checks wait for it.", Group: noticeHost + ".session",
 			GroupText: "This computer's login session or network is unavailable to background processes."})
+	}
+	if h.Fixed == "" {
+		set, _ := admission.Load()
+		l := h.Load
+		if a := decide.Admit(set.DeferAt, decide.LoadReading{Level: l.Level, Load1: l.Load1, Cores: l.Cores, PerCore: l.PerCore, MemoryFreePercent: l.MemoryFreePercent}); a.Defer {
+			out = append(out, panelNotice{ID: noticeID(noticeHost, "computer", time.Time{}, "admission"), Kind: noticeHost, Severity: sevNormal, Since: now,
+				Text: "New work is deferred on this computer: " + strings.TrimPrefix(a.Reason, "deferred: ") + ". Running work is not touched.", Group: noticeHost + ".admission",
+				GroupText: "New work is deferred on this computer."})
+		}
 	}
 	if h.Load.Level == hostcheck.LoadOverloaded {
 		out = append(out, panelNotice{ID: noticeID(noticeHost, "computer", time.Time{}, "load"), Kind: noticeHost, Severity: sevNormal, Since: now,

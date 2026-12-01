@@ -110,6 +110,9 @@ func (t *tick) recoverLanes(a adapter.Adapter, agent config.Agent, obs decide.Ob
 	if !canRecover || obs.Gone {
 		return
 	}
+	if t.admission.Defer {
+		return // a retry starts a lane's turn: it waits for admission
+	}
 	key, err := state.LaneKey(t.loop.StateDir)
 	if err != nil {
 		t.warn("lane recovery: the lane key cannot be read or made (%v); no lane was looked at", err)

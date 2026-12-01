@@ -405,8 +405,8 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 // once that handoff's child move is done. held reports that a creation could
 // not be settled and the loop was held for a person.
 func (t *tick) replaceBlockedChildren() (held bool) {
-	if t.fb == nil {
-		return false
+	if t.fb == nil || t.admission.Defer {
+		return false // creating a conversation waits for admission
 	}
 	c, ok := t.fb.Find(t.st.Target())
 	if !ok || c.Disabled || !isNewThread(c) || !c.BB.ReplacesChildren() {

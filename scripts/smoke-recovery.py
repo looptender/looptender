@@ -187,8 +187,16 @@ class Loop:
             # A home of its own: session claims live under the user's state
             # directory, and a check without one acts on nothing.
             "HOME": str(root / "home"),
+            "XDG_CONFIG_HOME": str(root / "home" / ".config"),
             "XDG_STATE_HOME": str(root / "home" / "state"),
         }
+        # Pin load admission off in the scratch config dir so a busy CI runner
+        # never defers fixture ticks (os.UserConfigDir ignores XDG_CONFIG_HOME on macOS).
+        config_home = (root / "home" / "Library" / "Application Support"
+                       if sys.platform == "darwin" else root / "home" / ".config")
+        admission_path = config_home / "looptender" / "admission.yaml"
+        admission_path.parent.mkdir(parents=True, exist_ok=True)
+        admission_path.write_text("load:\n  defer_at: off\n")
         for name, adapter in (("bb", "bb"), ("claude", "claude"), ("codex", "codex"), ("agent", "cursor")):
             stub = self.commands / name
             stub.write_text("#!/bin/sh\nexec " + shlex.join([sys.executable, str(SCRIPT), "--fixture", adapter]) + ' "$@"\n')
