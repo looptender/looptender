@@ -132,7 +132,13 @@
     var row = el("div", "fact");
     row.appendChild(el("dt", null, label));
     var dd = el("dd");
-    if (typeof value === "string") dd.textContent = value; else dd.appendChild(value);
+    if (typeof value === "string") {
+      // Label and value: a trailing "(as of …)" note is kept, short, as
+      // "· not current" when it says so, with the whole text as the tooltip.
+      var m = /^(.+?) \((as of [^)]*)\)$/.exec(value);
+      if (m) { dd.textContent = m[1] + (/not current/.test(m[2]) ? " \u00B7 not current" : ""); dd.title = value; }
+      else dd.textContent = value;
+    } else dd.appendChild(value);
     row.appendChild(dd);
     return row;
   }
@@ -269,10 +275,19 @@
     if (c.failed) f.appendChild(el("div", "sub", c.failed));
     return f;
   }
+  // How a loop is checked, as a label: the server's sentence is the tooltip.
+  // A daemon that stopped keeps its whole sentence: it says what to do.
+  function checkedByShort(cb) {
+    return ({ service: "Checked by its daemon (service)", daemon: "Checked by its daemon", ticks: "Checked by ticks", unknown: "Scheduler did not answer" })[cb.kind] || cb.text;
+  }
   function nextCheck(n) {
     if (n.availability === "known") return document.createTextNode(say(n.text));
     if (n.availability === "in_progress") return document.createTextNode(n.phrase);
-    return joinParts([unknown("Unknown"), n.detail ? el("span", "sub", n.detail) : null]);
+    // The reason, cut to its first clause ("the last check ran 3 min ago");
+    // the rest (cadence, which scheduler) is the tooltip.
+    var why = n.detail ? el("span", "sub", String(n.detail).split(/[,.;]/)[0]) : null;
+    if (why) why.title = n.detail;
+    return joinParts([unknown("Unknown"), why]);
   }
   function limits(items, wait) {
     var f = frag();
@@ -309,7 +324,15 @@
       row.appendChild(m);
       row.appendChild(el("span", "pct", w.stale ? "—" : w.usedPercent + "%"));
       if (list(w.reset).length) row.appendChild(el("span", "meter-reset", say(w.reset)));
-      if (list(w.projection).length) row.appendChild(el("span", "meter-projection", say(w.projection)));
+      // A projection is shown when there is one; "can't project" is the row's tooltip.
+      var proj = list(w.projection).length ? say(w.projection) : "";
+      if (proj && !/^can.t project/i.test(proj)) {
+        // What it projects; how many readings it rests on is the tooltip.
+        var projEl = el("span", "meter-projection", proj.replace(/ \([^)]*readings?[^)]*\)$/, ""));
+        projEl.title = proj;
+        row.appendChild(projEl);
+      }
+      else if (proj) row.title = proj;
       f.appendChild(row);
     });
     if (t.omitted) f.appendChild(el("p", "more", t.omitted + (t.omitted === 1 ? " more window is" : " more windows are") + " not shown."));
@@ -330,7 +353,7 @@
     box.appendChild(uh);
     if (u.needsPerson && u.ageNote) box.appendChild(el("p", "route-note is-attn usage-age", u.ageNote));
     box.appendChild(meters(u));
-    if (u.readingsNote) box.appendChild(el("p", "sub usage-note", u.readingsNote));
+    if (u.readingsNote) box.title = u.readingsNote;
     return box;
   }
   function notesOf(notes) { return list(notes).map(function (n) { return { tone: n.tone, text: say(n.text) }; }); }
@@ -419,7 +442,7 @@
     limit: { check: "Waiting on a limit" },
     checks: { check: "Its checks have stopped" },
     unreadable: { unknown: "Its records cannot be read" },
-    unknown: { unknown: "What it waits for is not recorded" }
+    unknown: { unknown: "Reason not recorded" }
   };
   // Own keys only: a kind or by that is the name of something every object has
   // ("constructor", "toString", "__proto__") must not find it.
@@ -2343,7 +2366,7 @@
     var facts = el("dl", "work-facts");
     facts.appendChild(fact("Last decision", l.decision ? say(l.decision.phrase) : "Unknown"));
     facts.appendChild(fact("Next check", nextCheck(l.nextCheck || { availability: "unknown" })));
-    if (l.checkedBy && l.checkedBy.text) facts.appendChild(fact("Checked", l.checkedBy.text));
+    if (l.checkedBy && l.checkedBy.text) { var cbFact = fact("Checked", checkedByShort(l.checkedBy)); cbFact.title = l.checkedBy.text; facts.appendChild(cbFact); }
     body.appendChild(facts);
     body.appendChild(laneBox(l, true));
     var more = body.querySelector("details.lane-more"), moreKey = l.key + "/lanes";
@@ -2419,7 +2442,7 @@
   // sample, not a complete chronology or a persisted "while away" cursor.
   function recentAcrossLoops(d) {
     var p = panel("Recent activity");
-    var intro = el("p", "sub", "The newest few events from each loop.");
+    var intro = el("p", "sub", "");
     p.appendChild(intro);
     var rows = [], missing = false, pruned = false;
     list(d.loops).forEach(function (l) {
@@ -2449,7 +2472,7 @@
     if (rows.length) p.appendChild(ol);
     else p.appendChild(el("p", "sub", missing ? "Recent activity is unavailable for one or more loops." : "No recent activity is recorded in this read."));
     if (rows.length > 8) p.appendChild(el("p", "more", "Showing the newest 8 of " + rows.length + ". Open a loop for more."));
-    if (pruned) intro.textContent = "The newest few events from each loop; older ones are no longer kept.";
+    if (pruned) intro.textContent = "Older events are not kept.";
     if ((rows.length && missing) || !d.complete || d.registry.omitted) p.appendChild(el("p", "more", "Some loops or their history could not be read, so this list is missing events."));
     return p;
   }
@@ -2484,7 +2507,12 @@
   function laneBox(l, overview) {
     var c = l.children, lanes = l.lanes, rows = list(lanes && lanes.lanes);
     var b = el("div", "lanes is-wide");
-    b.appendChild(el("span", "lanes-label", (lanes && lanes.heading) || "This loop's lanes"));
+    // "… · as of the check that held it, 2 h ago" is the tooltip; the
+    // label keeps "not current" when the listing is not.
+    var lanesHead = (lanes && lanes.heading) || "This loop's lanes";
+    var lanesLabel = el("span", "lanes-label", lanesHead.replace(/ \u00B7 as of [^\u00B7]*$/, /not current/.test(lanesHead) ? " \u00B7 not current" : ""));
+    if (lanesLabel.textContent !== lanesHead) lanesLabel.title = lanesHead;
+    b.appendChild(lanesLabel);
     if (!rows.length) {
       // An unknown answer carries its reason in the phrase: "Unknown: …".
       b.appendChild(!c || !c.phrase ? unknown() : c.availability === "unknown" ? unknown(c.phrase) : el("span", "sub", c.phrase));
@@ -2532,7 +2560,11 @@
     if (overview) {
       if (lanes.omitted) b.appendChild(el("p", "more", lanes.omitted + " more lanes are not listed."));
       b.appendChild(el("p", "more", "Lane titles appear only with identifiers. Routes for individual lanes are not recorded."));
-    } else if (lanes && lanes.footer) b.appendChild(el("p", "more", lanes.footer));
+    } else if (lanes && lanes.footer) {
+      var lf = el("p", "more", /shown with identifiers/.test(lanes.footer) && !state.identifiers ? "Lane titles show with identifiers." : "");
+      lf.title = lanes.footer;
+      if (lf.textContent) b.appendChild(lf);
+    }
     return b;
   }
 
@@ -2593,7 +2625,7 @@
     if (l.provider) pane.appendChild(el("p", "sub build-line", "Configured provider: " + l.provider + " \u00B7 " + (l.model ? "model " + l.model : "model not configured")));
     // How the loop is checked (daemon, service, ticks, nothing), whatever its
     // holds; nothing from an older server that sends none.
-    if (l.checkedBy && l.checkedBy.text) pane.appendChild(el("p", "sub build-line checked-by", l.checkedBy.text));
+    if (l.checkedBy && l.checkedBy.text) { var cbLine = el("p", "sub build-line checked-by", checkedByShort(l.checkedBy)); cbLine.title = l.checkedBy.text; pane.appendChild(cbLine); }
     // The build its last check ran; "version unknown" when none is recorded.
     // An older server sends no line, and then nothing is shown.
     if (l.build && l.build.line) pane.appendChild(el("p", "sub build-line", l.build.line));
@@ -2670,7 +2702,10 @@
     var brief = !c.brief ? null : c.availability !== "none_configured" && c.brief.indexOf("unknown") >= 0 ? unknown(c.brief) :
       el("span", c.availability === "none_configured" ? "sub" : "chain-ready" + (c.brief.indexOf(CURRENT_UNAFFECTED) >= 0 ? " is-calm" : c.short ? " is-short" : ""), c.brief);
     var routing = panel("Preferred routes", [brief]);
-    routing.appendChild(el("p", "sub chain-how", c.how || "Unknown."));
+    var howText = c.how || "Unknown.";
+    var how = el("p", "sub chain-how", howText.replace(/^This loop's own list, in order of preference\. /, "In order of preference. ").replace(/^In order of preference\. It moves automatically on (.+), to the first ready route below\.$/, "In order of preference; moves on $1 to the next ready route."));
+    how.title = howText;
+    routing.appendChild(how);
     if (l.observed && l.observedNote) routing.appendChild(el("p", "sub observed-note", l.observedNote));
     var ol = el("ol", "route-list is-ordered");
     entries.forEach(function (e) {
@@ -4377,7 +4412,6 @@
     var acctMode = panelAccountMode();
     pane.appendChild(back());
     pane.appendChild(paneHead("Accounts"));
-    pane.appendChild(el("p", "lede", "Selected accounts on this device, with saved status and quota evidence."));
     var modeBar = el("div", "acct-mode-bar");
     var modeMeta = el("div", "acct-mode-meta");
     var modeBadgeTone = acctMode === "full" ? "good" : "plain";
@@ -4389,8 +4423,12 @@
         : acctMode === "read_only"
           ? "Saved evidence only. Account actions require Full mode."
           : "Saved evidence only. Start a panel in Full mode to manage accounts.";
-    modeMeta.appendChild(uiBadge(modeBadgeTone, modeBadgeText));
-    modeMeta.appendChild(el("span", "sub", modeDescText));
+    // The mode as a badge; what it allows is its tooltip, and a mode that
+    // limits actions keeps one short line saying so.
+    var modeBadge = uiBadge(modeBadgeTone, modeBadgeText);
+    modeBadge.title = modeDescText;
+    modeMeta.appendChild(modeBadge);
+    if (acctMode !== "full") modeMeta.appendChild(el("span", "sub", modeDescText));
     modeBar.appendChild(modeMeta);
     var modeActs = el("div", "acct-mode-actions");
     modeActs.appendChild(link("#/routes", "View recorded usage", "btn"));
@@ -6358,7 +6396,6 @@
   function renderRoutes(d, pane) {
     pane.appendChild(back());
     pane.appendChild(paneHead("Routes"));
-    pane.appendChild(el("p", "lede", "Configured failover routes and which loops are using them."));
     var routes = list(d.routes), rs = d.routesSummary || {};
     var editable = changesOn() && state.server && state.server.routeChanges === "person";
     if (!routes.length) {
@@ -6460,12 +6497,16 @@
     // This is when the panel read its records, not how new they are: the
     // oldest usage reading shown is named when one is past stale-after.
     var old = state.data.oldestUsageAgeSeconds;
-    r.textContent = "Saved records read at " + fmt(secFmt, state.data.readAt) + (state.paused ? " · updates paused" : " · read again every " + (every >= 60 ? span(every) : every + " s")) +
+    // Label and value: when it was read, how often, and an old usage reading
+    // only when there is one; the whole sentence is the tooltip.
+    var full = "Saved records read at " + fmt(secFmt, state.data.readAt) + (state.paused ? " · updates paused" : " · read again every " + (every >= 60 ? span(every) : every + " s")) +
       (old != null ? " · oldest usage reading " + span(old) + " old" : "") +
       (state.failed ? " · the last read failed" : "");
+    r.textContent = "Read " + fmt(secFmt, state.data.readAt) + (state.paused ? " · paused" : " · every " + (every >= 60 ? span(every) : every + " s")) +
+      (old != null ? " · usage " + span(old) + " old" : "") +
+      (state.failed ? " · last read failed" : "");
     r.classList.toggle("is-stale", state.failedLong);
-    // The line keeps a fixed box; when it is cut there, its tooltip has it whole.
-    if (r.scrollHeight > r.clientHeight + 1) r.title = r.textContent; else r.removeAttribute("title");
+    r.title = full;
   }
   // Only what changes for a person is announced: the needs-you line, and a
   // read that failed. The time of each read is not.

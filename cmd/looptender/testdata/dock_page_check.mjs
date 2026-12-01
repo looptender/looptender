@@ -1142,7 +1142,9 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
 
   if (posts.length !== 0) errs.push("Home render fired unexpected POST calls: " + JSON.stringify(posts));
   const readlineText = w.document.getElementById("readline")?.textContent || "";
-  if (!/^Saved records read at /.test(readlineText)) errs.push("readline lacks 'Saved records read at': " + readlineText);
+  // Short on the page; the whole sentence ("Saved records read at …") is its tooltip.
+  const readlineTitle = w.document.getElementById("readline")?.title || "";
+  if (!/^Read \S/.test(readlineText) || !/^Saved records read at /.test(readlineTitle)) errs.push("readline is not short with its sentence as the tooltip: " + readlineText + " | " + readlineTitle);
   if ((w.document.getElementById("build-pill")?.textContent || "").includes("v0.3.0") === false) errs.push("header build-pill missing v0.3.0");
   if (/\bnodes?\b/i.test(w.document.body.textContent || "")) errs.push("rendered panel UI contains banned word node(s)");
 
