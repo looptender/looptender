@@ -2937,8 +2937,9 @@
   // have failed for FAIL_LONG_MS. One failed read is not this.
   function panelGone() { return !!(state.failed && state.data && state.failedKind !== "schema" && (state.failedLong || state.failCount >= 3)); }
   function goneBox() {
+    // No live role of its own: the page has one polite live region, and
+    // render() announces the stop through it once.
     var box = el("section", "panel-gone");
-    box.setAttribute("role", "alert");
     box.appendChild(el("h2", null, served() === "panel" ? "The panel has stopped" : "The page has stopped reading"));
     var p = el("p", null, "Nothing on this page is current: it shows what was read at " + fmt(secFmt, state.data.readAt) + ", and its buttons are off. ");
     box.appendChild(p);
@@ -6485,7 +6486,10 @@
     retainedRouteEditor = null;
     var gone = panelGone();
     $("layout").classList.toggle("is-gone", gone);
-    if (gone) pane.insertBefore(goneBox(), pane.firstChild);
+    if (gone) {
+      pane.insertBefore(goneBox(), pane.firstChild);
+      announce(served() === "panel" ? "The panel has stopped. Run looptender panel to reopen it." : "The page has stopped reading.");
+    }
     // A render that worked ends the failure banner an earlier render left.
     if (state.notice.indexOf("render") === 0) notice("render", "");
     renderReadline();
@@ -6944,7 +6948,8 @@
           state.failedLong ? "Reads have failed since " + secFmt.format(new Date(state.failedSince)) + ", so what you see is out of date. " + cmd + " may have stopped; if so, " + again :
           "The last read failed, so what you see may be out of date. " + cmd + " may have stopped; it tries again shortly.";
         // A stopped panel is said once, by the notice at the top of the page.
-        notice(schema ? "schema" : "failed", panelGone() ? "" : text, schema || state.failedLong);
+        if (panelGone()) text = "";
+        notice(schema ? "schema" : "failed", text, schema || state.failedLong);
         if (!state.data) {
           $("picker").replaceChildren(el("p", "placeholder", "Nothing could be read."));
           $("pane").replaceChildren(paneHead("Could not read"), emptyBox("Nothing could be read from " + cmd + ".", "It may have stopped; " + again));
