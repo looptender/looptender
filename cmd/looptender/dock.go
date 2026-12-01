@@ -491,6 +491,12 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 					accounts.AttachLogins(&view, logins)
 				}
 				attachLocalAccountStatus(&view, f, os.Environ(), d.clock())
+				// Before the display sort: cards are still in catalog order.
+				for i, e := range f.Entries {
+					if i < len(view.Cards) && view.Cards[i].ID == e.ID && !accountContextExists(e) {
+						view.Cards[i].ContextMissing = true
+					}
+				}
 				// Display order only; routes and loops never read it.
 				if order, err := accounts.LoadOrder(dir); err == nil {
 					accounts.SortCards(&view, accounts.Ordered(f, order))

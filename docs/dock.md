@@ -636,7 +636,14 @@ context does not match says which step clears it, as a badge in words: an
 unbound selection (status `needs_review`) offers **Review selection…**; a check
 recorded in another environment, with the binding holding here, offers **Check
 again** (also for Antigravity, where it asks no CLI and records the binding);
-quota saved before the selection's latest revision offers **Refresh quota…**.
+quota saved before the selection's latest revision offers **Refresh quota…**;
+a selection whose executable, working directory or account directory no
+longer exists (after a CLI upgrade, say) refuses both a check and a review, so
+its card says **Update needed** and names `looptender accounts update`. A
+context mismatch is checked only when the person clicks **Check again**;
+opening Accounts never checks it by itself, as before. A compact card keeps a
+usage-update state that may need the person (fetch failed, scheduler not
+running, paused after a selection change) on the card itself.
 Without changes allowed, the card names the `looptender accounts check` or
 `looptender accounts usage` command instead. The line that reports check
 progress keeps its place whether or not checks run.

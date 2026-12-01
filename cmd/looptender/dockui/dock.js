@@ -3477,12 +3477,16 @@
     // A check recorded in another environment, with the binding holding here,
     // is cleared by a check here, for any provider with a binding: for
     // Antigravity no CLI is asked and only the binding is recorded.
+    if (c && accountFix(c) === "update") return false;
     if (c && accountFix(c) === "check") return c.provider === "claude-code" || c.provider === "codex" || c.provider === "antigravity";
     if (!c || (c.provider !== "claude-code" && c.provider !== "codex")) return false;
     if (c.attention === "context_changed" || c.reason === "context_changed" || c.reason === "unsupported") return false;
     return true;
   }
   function accountNeedsAutoCheck(c) {
+    // A context mismatch is checked only when the person clicks Check again,
+    // as before: opening Accounts never runs it.
+    if (accountFix(c)) return false;
     if (!accountCheckEligible(c)) return false;
     if (c.auth && c.auth.state === "unchecked") return true;
     return !!((c.auth && c.auth.checkAgain) || (c.plan && c.plan.checkAgain));
@@ -3571,6 +3575,8 @@
   function accountFix(c) {
     if (!c) return "";
     var q = c.quota || {}, s = c.status;
+    // Paths that no longer exist refuse a check and a review alike.
+    if (c.contextMissing && (c.provider === "claude-code" || c.provider === "codex" || c.provider === "antigravity")) return "update";
     if (!s || !s.state) {
       return (c.attention === "context_changed" || c.reason === "context_changed" ||
         q.reason === "selection_review_required" || q.reason === "context_changed") ? "review" : "";
@@ -3581,6 +3587,8 @@
     return "";
   }
   var ACCOUNT_FIX = {
+    update: { badge: "Update needed", short: "Selected paths no longer exist",
+      text: "This selection's executable, working directory or account directory no longer exists as recorded (after a CLI upgrade, say). A check or a review here is refused. Update the selection with looptender accounts update (see Change a selection deliberately in docs/accounts.md), then check again." },
     review: { badge: "Selection review needed", short: "Recorded in a different environment",
       text: "This selection was recorded in a different environment. Review it once for this panel; then refresh quota." },
     check: { badge: "Check again", short: "Last check ran elsewhere",
@@ -3592,7 +3600,8 @@
   // Whether saved quota is withheld until the fix is done: always for a
   // review or a quota refresh; for a check only while the binding awaits it.
   function fixWithholdsQuota(c, fix) {
-    return fix === "review" || fix === "quota" || (fix === "check" && !!c.quota && c.quota.reason === "selection_review_required");
+    var qr = c.quota && c.quota.reason;
+    return fix === "review" || fix === "quota" || ((fix === "check" || fix === "update") && (qr === "selection_review_required" || (fix === "update" && qr === "context_changed")));
   }
   // The one control that clears a "check" or "quota" mismatch, or the
   // command to run when this panel cannot. where names the focus key's place.
@@ -3604,7 +3613,13 @@
       p.appendChild(el("code", "account-command", "looptender accounts " + verb + " --id " + accountId(c)));
       return p;
     }
-    if (fix === "check") {
+    if (fix === "update") {
+      var u = el("span", "sub");
+      u.appendChild(document.createTextNode("Run "));
+      u.appendChild(el("code", "account-command", "looptender accounts update --id " + accountId(c) + " --expect REVISION …"));
+      u.appendChild(document.createTextNode(" with the selection's current paths; accounts list --json gives the revision."));
+      wrap.appendChild(u);
+    } else if (fix === "check") {
       if (accountCheckSupported(c) && accountCheckEligible(c)) {
         var b = button(accountChecks.active ? "Checking\u2026" : "Check again", key, "is-primary", function (event) {
           event.preventDefault(); event.stopPropagation();
@@ -3983,10 +3998,10 @@
       }
       return box;
     }
-    if (fix === "check" && fixFirst) {
-      // The binding awaits the check that rebinds it; a refresh before it
-      // would be refused.
-      if (!current) box.appendChild(accountFixAction(c, "check", "quota"));
+    if ((fix === "check" || fix === "update") && fixFirst) {
+      // The binding awaits the check that rebinds it, or the paths a check
+      // needs are gone; a refresh before that would be refused.
+      if (!current) box.appendChild(accountFixAction(c, fix, "quota"));
       return box;
     }
     if (changesOn() && accountQuotaSupported(c)) {
@@ -4430,7 +4445,8 @@
       identity.appendChild(el("span", "sub", accountProviderLabel(c.provider) + " \u00B7 " + (compactCards && planShort ? planShort + " plan" : ctxLabel)));
       var badgeWrap = el("span", "acct-badge-row"), fix = accountFix(c);
       // Severity is said by a badge in words, never by colour alone.
-      if (fix === "review") badgeWrap.appendChild(uiBadge("attn", "Context review needed \u2014 not a quota limit"));
+      if (fix === "update") badgeWrap.appendChild(uiBadge("attn", "Update needed \u2014 selected paths no longer exist"));
+      else if (fix === "review") badgeWrap.appendChild(uiBadge("attn", "Context review needed \u2014 not a quota limit"));
       else if (fix === "check") badgeWrap.appendChild(uiBadge("attn", "Check again \u2014 not a quota limit"));
       else if (fix === "quota") badgeWrap.appendChild(uiBadge("attn", "Quota refresh needed \u2014 not a quota limit"));
       else if (bucketKind === "rejected") badgeWrap.appendChild(uiBadge("warn", "Quota provenance rejected"));
@@ -4487,7 +4503,7 @@
       var compact = el("span", "quota-compact");
       var needsSignInAction = bucketKind !== "drift" && (c.provider === "codex" || c.provider === "claude-code") && accountSignInNeeded(c);
       var hasQuotaBlock = false;
-      if ((fix === "check" || fix === "quota") && fixWithholdsQuota(c, fix)) {
+      if ((fix === "check" || fix === "quota" || fix === "update") && fixWithholdsQuota(c, fix)) {
         // The binding holds here: the step that clears this is a check or a
         // quota refresh, never another selection review. Saved quota from
         // before it stays withheld.
@@ -4592,10 +4608,12 @@
       }
       // A check recorded elsewhere does not touch saved quota: the quota above
       // stays, with the check that clears the mismatch after it.
-      if (fix === "check" && !fixWithholdsQuota(c, fix)) compact.appendChild(accountFixAction(c, fix, "summary"));
+      if ((fix === "check" || fix === "update") && !fixWithholdsQuota(c, fix)) compact.appendChild(accountFixAction(c, fix, "summary"));
       if (c.usageUpdating) {
         var updatingLabel = ({ enabled: "Updates on", off: "Updates off", backoff: "Fetch failed \u00B7 retrying", waiting: "Updates paused \u00B7 scheduler not running", paused: "Updates paused \u00B7 selection changed", unavailable: "Update settings unavailable" })[c.usageUpdating.state];
-        if (updatingLabel) (compactCards ? more : compact).appendChild(el("span", "sub", updatingLabel));
+        // States a person may act on stay on the compact card itself.
+        var updatingNeedsLook = c.usageUpdating.state === "backoff" || c.usageUpdating.state === "waiting" || c.usageUpdating.state === "paused";
+        if (updatingLabel) (compactCards && !updatingNeedsLook ? more : compact).appendChild(el("span", "sub" + (updatingNeedsLook ? " account-updating-attn" : ""), updatingLabel));
       } else {
         (compactCards ? more : compact).appendChild(el("span", "sub", "Updates not reported by this panel build"));
       }
@@ -4611,7 +4629,7 @@
       if (connection) body.appendChild(connection);
       var reasons = {
         context_changed: fix === "check"
-          ? "The last check ran in a different shell, context, or CLI path; this selection still holds in this panel's environment. Check again here to clear it."
+          ? "The last check ran in a different shell, context, or CLI path; this selection still holds in this panel's environment. Check again here to clear it. If the check is refused because a path no longer exists, run looptender accounts update before checking again."
           : "This selection was saved under a different shell, context, or CLI path (such as Terminal vs an agent session or an updated binary). Review it for this panel or run looptender accounts update before checking again.",
         unsupported: "Authentication is externally managed or unsupported here. Use the provider's own controls.",
         timeout: "The latest status check timed out. It did not establish a current login.",

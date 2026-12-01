@@ -62,6 +62,9 @@ func (c *panelChanges) runAccountCheck(id string) panelChangeReply {
 		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Account check completed."}}
 	}
 	e := accounts.Find(&f, id)
+	if e != nil && e.Attempt != nil && e.Attempt.Reason == "context_changed" && !accountContextExists(*e) {
+		return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "This selection's executable, working directory or account directory no longer exists as recorded. Update the selection with looptender accounts update, then check again."}}
+	}
 	if e != nil && e.Attempt != nil && e.Attempt.Reason == "context_changed" {
 		return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "Selection context differs from this panel. Review the selection before checking again."}}
 	}
