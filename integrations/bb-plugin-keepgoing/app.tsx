@@ -537,11 +537,12 @@ function PredecessorSentence({ predecessor }: { predecessor: Predecessor }) {
 // A thread the work of a held loop was handed to, or forked from its thread:
 // say which loop exists and where, and offer the one action, continuing it
 // here, as the Continue existing review with that loop chosen.
-function ContinueHere({ threadId, surface, predecessor, onChanged, onClose }: { threadId: string; surface: Surface; predecessor?: Predecessor; onChanged(): void; onClose?(): void }) {
+function ContinueHere({ threadId, surface, predecessor, onChanged, onClose, onOtherHandoffActiveChange }: { threadId: string; surface: Surface; predecessor?: Predecessor; onChanged(): void; onClose?(): void; onOtherHandoffActiveChange?(active: boolean): void }) {
   const open = useContinuing(threadId);
   // The other form is mounted only once opened: it inspects and scans loops.
   const [other, setOther] = useState(false);
-  const close = () => { setContinuing(threadId, undefined); onClose?.(); };
+  const close = () => { setContinuing(threadId, undefined); onOtherHandoffActiveChange?.(false); onClose?.(); };
+  const closeOther = () => { setOther(false); onOtherHandoffActiveChange?.(false); onClose?.(); };
   const onHandoffActiveChange = useCallback((active: boolean) => {
     const cur = continuing.get(threadId);
     if (!cur || Boolean(cur.handoffActive) === active) return;
@@ -549,14 +550,16 @@ function ContinueHere({ threadId, surface, predecessor, onChanged, onClose }: { 
   }, [threadId]);
   if (open && open.surface !== surface) return <div className="kg-t" role="status" style={{ padding: "4px 12px 8px", fontSize: 12 }}>{`Continuing ${open.name} in the ${open.surface === "banner" ? "banner above the composer" : "thread's context card"}.`}</div>;
   if (open) return <ThreadSetup key={`continue-${threadId}`} threadId={threadId} onChanged={onChanged} onClose={close} onHandoffActiveChange={onHandoffActiveChange} continueFrom={open.configPath} />;
-  if (!predecessor) return null;
-  const name = predecessorName(predecessor);
+  if (!predecessor && !other) return null;
+  const name = predecessor ? predecessorName(predecessor) : "loop";
   return <section aria-label={`${name} on an earlier thread`} className="kg-t" style={{ display: "grid", gap: 8, padding: "4px 12px 8px", fontSize: 12, overflowWrap: "anywhere", minWidth: 0 }}>
-    <PredecessorSentence predecessor={predecessor} />
-    <div style={{ opacity: 0.85 }}>Continuing it here opens the End-to-End Looptender Handoff Workflow: renames this thread, latches Looptender onto its goal, shows continuity pointers, retires the old thread, and checks child worktrees before archiving. Nothing is created, moved or resumed until you create it.</div>
-    <div className="kg-actions" style={actionsStyle}><button type="button" {...kg} style={buttonStyle} onClick={() => setContinuing(threadId, { configPath: predecessor.configPath, name, surface })}>{`Continue ${name} here`}</button></div>
-    <details className="kgs-more" onToggle={e => setOther(e.currentTarget.open)}><summary>Set up a different loop instead</summary>
-      {other && <ThreadSetup key={`other-${threadId}`} threadId={threadId} onChanged={onChanged} onClose={onClose} />}
+    {predecessor && <>
+      <PredecessorSentence predecessor={predecessor} />
+      <div style={{ opacity: 0.85 }}>Continuing it here opens the End-to-End Looptender Handoff Workflow: renames this thread, latches Looptender onto its goal, shows continuity pointers, retires the old thread, and checks child worktrees before archiving. Nothing is created, moved or resumed until you create it.</div>
+      <div className="kg-actions" style={actionsStyle}><button type="button" {...kg} style={buttonStyle} onClick={() => setContinuing(threadId, { configPath: predecessor.configPath, name, surface })}>{`Continue ${name} here`}</button></div>
+    </>}
+    <details className="kgs-more" open={other} onToggle={e => setOther(e.currentTarget.open)}><summary>Set up a different loop instead</summary>
+      {other && <ThreadSetup key={`other-${threadId}`} threadId={threadId} onChanged={onChanged} onClose={closeOther} onHandoffActiveChange={onOtherHandoffActiveChange} />}
     </details>
   </section>;
 }
@@ -694,6 +697,7 @@ function CardRow({ threadId }: { threadId: string }) {
   const { outcome, start, control, loop } = useThreadOutcome(threadId, loops);
   const created = outcomeLabel(outcome, loop?.controlState, loop?.supervising);
   const [open, setOpen] = useState(false);
+  const [otherHandoffActive, setOtherHandoffActive] = useState(false);
   const lineage = useLineage(threadId, loops.map(l => `${loopKey(l)}:${l.controlState}`).join(","));
   const nav = useBbNavigate();
   const childMoreRef = useRef<HTMLDetailsElement>(null);
@@ -718,12 +722,12 @@ function CardRow({ threadId }: { threadId: string }) {
     <FocusStyle />
     <ContinueHere threadId={threadId} surface="card" onChanged={refresh} />
   </div>;
-  if (waitingOnLineage || takeOver.pending) return <div><SetupStyles /></div>;
-  if (takeOver.predecessor) return <div>
+  if (!otherHandoffActive && (waitingOnLineage || takeOver.pending)) return <div><SetupStyles /></div>;
+  if (takeOver.predecessor || otherHandoffActive) return <div>
     <SetupStyles />
     <FocusStyle />
-    <ContextRow icon="Repeat" label={`looptender: ${predecessorName(takeOver.predecessor)} is on an earlier thread`} title={takeOver.predecessor.via === "declared" ? "A held loop declares this thread as the one its work was handed to" : "This thread was forked from a supervised thread; its loop has not been continued here"} />
-    <ContinueHere threadId={threadId} surface="card" predecessor={takeOver.predecessor} onChanged={refresh} />
+    {takeOver.predecessor && <ContextRow icon="Repeat" label={`looptender: ${predecessorName(takeOver.predecessor)} is on an earlier thread`} title={takeOver.predecessor.via === "declared" ? "A held loop declares this thread as the one its work was handed to" : "This thread was forked from a supervised thread; its loop has not been continued here"} />}
+    <ContinueHere threadId={threadId} surface="card" predecessor={takeOver.predecessor} onChanged={refresh} onClose={() => setOtherHandoffActive(false)} onOtherHandoffActiveChange={setOtherHandoffActive} />
   </div>;
   return <div>
     <SetupStyles />
@@ -859,15 +863,16 @@ function BannerDetails({ threadId, isExpanded, onToggle }: { threadId: string; i
   const discoveredAttachable = useAttachable(threadId, loaded && !failed && !loops.length && !lineage.pending && !lineage.child, `${loops.length}`);
   const attachableLoop = attachable ?? discoveredAttachable;
   const [handoffActive, setHandoffActive] = useState(false);
+  const [otherHandoffActive, setOtherHandoffActive] = useState(false);
   const openContinue = useContinuing(threadId);
   useEndContinuing(threadId, loaded && loops.length > 0 && !openContinue?.handoffActive);
   if (!isExpanded) return null;
   const childNoLoop = loaded && !failed && !loops.length && lineage.child;
-  if (loaded && !failed && !loops.length && !openContinue && (lineage.pending || takeOver.pending)) return null;
-  if (loaded && !failed && ((!loops.length && (takeOver.predecessor || openContinue)) || openContinue?.handoffActive)) return <div className="kg-banner-body">
+  if (loaded && !failed && !loops.length && !openContinue && !otherHandoffActive && (lineage.pending || takeOver.pending)) return null;
+  if (loaded && !failed && ((!loops.length && (takeOver.predecessor || openContinue)) || openContinue?.handoffActive || otherHandoffActive)) return <div className="kg-banner-body">
     <FocusStyle />
     <SetupStyles />
-    <ContinueHere threadId={threadId} surface="banner" predecessor={takeOver.predecessor} onChanged={refresh} onClose={onToggle} />
+    <ContinueHere threadId={threadId} surface="banner" predecessor={takeOver.predecessor} onChanged={refresh} onClose={() => { setOtherHandoffActive(false); onToggle(); }} onOtherHandoffActiveChange={setOtherHandoffActive} />
   </div>;
   if (childNoLoop) return <div className="kg-banner-body">
     <SetupStyles />

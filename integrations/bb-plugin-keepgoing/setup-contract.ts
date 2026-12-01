@@ -330,6 +330,9 @@ export const setupResult = z.object({
   canRequestPanelApproval: z.boolean().optional(),
   // Status of a filed panel handoff approval request.
   approvalRequest: handoffRequestSummarySchema.optional(),
+  // Server-issued session ticket bound to (threadId, predecessorConfigPath, predecessorThreadId)
+  // when a continuation handoff latches via create or approved Dock/Panel request.
+  handoffTicket: z.string().min(1).max(200).optional(),
 });
 export type SetupResult = z.infer<typeof setupResult>;
 

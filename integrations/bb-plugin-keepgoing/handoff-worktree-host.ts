@@ -1,29 +1,56 @@
-import { stat } from "node:fs/promises";
+import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { execProgram } from "./executable.ts";
 import { worktreeHostInput, worktreeHostResult } from "./handoff-workflow-contract.ts";
 import type { z } from "zod";
 
-export type GitStatusRun = (path: string, signal?: AbortSignal) => Promise<{ code: number; stdout: string; timedOut: boolean }>;
+export type GitStatusRun = (
+  path: string,
+  signal?: AbortSignal,
+) => Promise<{ code: number; stdout: string; toplevel?: string; timedOut: boolean }>;
 
 const GIT_STATUS_TIMEOUT_MS = 10_000;
+const GIT_TOPLEVEL_MAX_BUFFER = 64 * 1024;
 const GIT_STATUS_MAX_BUFFER = 256 * 1024;
 
-export const defaultGitStatusRun: GitStatusRun = (path, signal) =>
-  execProgram("git", ["-C", path, "status", "--porcelain"], {
+export const defaultGitStatusRun: GitStatusRun = async (path, signal) => {
+  const top = await execProgram("git", ["-C", path, "rev-parse", "--show-toplevel"], {
+    timeout: GIT_STATUS_TIMEOUT_MS,
+    maxBuffer: GIT_TOPLEVEL_MAX_BUFFER,
+    ...(signal ? { signal } : {}),
+  });
+  if (top.error) {
+    return {
+      code: typeof top.error.code === "number" && top.error.code !== 0 ? top.error.code : 1,
+      stdout: "",
+      timedOut: top.error.killed === true,
+    };
+  }
+  const toplevel = top.stdout.trim();
+  if (!toplevel) {
+    return { code: 1, stdout: "", timedOut: false };
+  }
+  const st = await execProgram("git", ["-C", path, "status", "--porcelain"], {
     timeout: GIT_STATUS_TIMEOUT_MS,
     maxBuffer: GIT_STATUS_MAX_BUFFER,
     ...(signal ? { signal } : {}),
-  }).then(({ error, stdout }) => ({
-    code: error ? (typeof error.code === "number" && error.code !== 0 ? error.code : 1) : 0,
-    stdout,
-    timedOut: !!error && error.killed === true,
-  }));
+  });
+  return {
+    code: st.error ? (typeof st.error.code === "number" && st.error.code !== 0 ? st.error.code : 1) : 0,
+    stdout: st.stdout,
+    toplevel,
+    timedOut: !!st.error && st.error.killed === true,
+  };
+};
 
 /**
- * Inspect each server-verified child worktree path with `git -C <path> status --porcelain`.
+ * Inspect each server-verified descendant worktree root with:
+ *   1. `lstat` (refusing symlinks and non-directories)
+ *   2. `git -C <path> rev-parse --show-toplevel` matching `realpath(path)`
+ *      (refusing subdirectories that would walk up to an unrelated parent `.git`)
+ *   3. `git -C <path> status --porcelain`
  * Strictly bounded, zero shell interpolation, never returns filenames/diffs/stderr,
- * and fails closed ("unverified") on any error, timeout, or non-directory path.
+ * and fails closed ("unverified") on any error, timeout, symlink, or non-root path.
  */
 export async function checkWorktreesOnHost(
   raw: z.infer<typeof worktreeHostInput>,
@@ -42,13 +69,19 @@ export async function checkWorktreesOnHost(
       continue;
     }
     try {
-      const st = await stat(path);
-      if (!st.isDirectory()) {
+      const lst = await lstat(path);
+      if (lst.isSymbolicLink() || !lst.isDirectory()) {
         results.push({ path, status: "unverified", changedFiles: 0 });
         continue;
       }
+      const real = await realpath(path);
       const res = await runGit(path, signal);
-      if (res.timedOut || res.code !== 0) {
+      if (res.timedOut || res.code !== 0 || !res.toplevel || !isAbsolute(res.toplevel)) {
+        results.push({ path, status: "unverified", changedFiles: 0 });
+        continue;
+      }
+      const topReal = await realpath(res.toplevel);
+      if (topReal !== real) {
         results.push({ path, status: "unverified", changedFiles: 0 });
         continue;
       }

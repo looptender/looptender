@@ -72,6 +72,9 @@ export interface SetupDependencies {
   // (never overrides a predecessor hold here; mutates zero loop controls).
   handoffRequestCreate?(bin: string, target: SetupTarget, name: string, task: string, succeeds: string, options?: { displayName?: string; withGoal?: boolean; followStandard?: boolean; noIdleSpacing?: boolean; decisionsRecord?: DecisionsChoice; repositories?: string[]; takeover?: { provider: string; model: string } }): Promise<{ request: HandoffRequestSummary } | { failed: SetupFailure }>;
   handoffRequestStatus?(bin: string, target: SetupTarget, requestId: string): Promise<{ request: HandoffRequestSummary } | { failed: SetupFailure }>;
+  // Register a server-side handoff workflow session bound strictly to the
+  // (threadId, predecessorConfigPath, predecessorThreadId) pair that just latched.
+  onHandoffLatched?(session: { threadId: string; predecessorConfigPath: string; predecessorThreadId?: string }): string | undefined;
   changed(): void;
 }
 const agent = z.object({ adapter: z.literal("bb"), bbThread: z.string(), provider: z.string() });
@@ -94,6 +97,7 @@ export const SCAN_SHARE_MS = 60_000;
 
 export function createSetupController(d: SetupDependencies) {
   const previews = new Map<string, { target: SetupTarget; name: string; displayName?: string; taskHash: string; withGoal: boolean; followStandard: boolean; takeover: "on" | "off"; noIdleSpacing: boolean; choice?: TakeoverChoice; succeeds?: string; succeedsMeta?: { configPath: string; loop: string; displayName?: string; held?: boolean; thread?: string }; repositories?: string[]; decisionsRecord?: DecisionsChoice; bounds?: Bounds; bin: string; plan: SetupPlan; expires: number }>();
+  const pendingApprovals = new Map<string, { threadId: string; predecessorConfigPath: string; predecessorThreadId?: string; expires: number }>();
   const offers = new Map<string, { provider: string; model: string }>();
   let queue: Promise<unknown> = Promise.resolve();
   const serialize = <T>(fn: () => Promise<T>): Promise<T> => {
@@ -214,11 +218,27 @@ export function createSetupController(d: SetupDependencies) {
       const req = res.request;
       if (req.status === "approved") {
         d.changed();
+        const now = Date.now();
+        for (const [k, v] of pendingApprovals) if (v.expires < now) pendingApprovals.delete(k);
+        const pending = pendingApprovals.get(input.requestId);
+        let handoffTicket: string | undefined;
+        if (pending && pending.threadId === input.threadId) {
+          pendingApprovals.delete(input.requestId);
+          handoffTicket = d.onHandoffLatched?.({
+            threadId: input.threadId,
+            predecessorConfigPath: pending.predecessorConfigPath,
+            ...(pending.predecessorThreadId ? { predecessorThreadId: pending.predecessorThreadId } : {}),
+          });
+        }
         return {
           ok: true,
           approvalRequest: req,
+          ...(handoffTicket ? { handoffTicket } : {}),
           message: `Approved in Looptender's panel: loop ${req.createdLoop ?? req.targetLoop ?? "successor"} was created switched off. Attach or inspect it on this thread to start checks.`,
         };
+      }
+      if (req.status === "rejected" || req.status === "expired") {
+        pendingApprovals.delete(input.requestId);
       }
       if (req.status === "pending") {
         return {
@@ -263,7 +283,8 @@ export function createSetupController(d: SetupDependencies) {
       if (!input.name) throw new SetupPolicyError("Enter a loop name using lowercase letters, digits, and hyphens.");
       if (!d.handoffRequestCreate) throw new SetupPolicyError("Filing panel handoff approval requests is unavailable on this host.");
       const candidates = await d.continuationCandidates?.(bin, target, input.succeeds) ?? [];
-      if (!candidates.some(c => c.configPath === input.succeeds)) throw new SetupPolicyError("The selected loop to continue is not registered or configured on this host.");
+      const match = candidates.find(c => c.configPath === input.succeeds);
+      if (!match) throw new SetupPolicyError("The selected loop to continue is not registered or configured on this host.");
       const offerKey = `${bin}\0${target.threadId}\0${target.provider}`;
       const cachedOffer = takeover === "on" && !followStandard ? offers.get(offerKey) : undefined;
       const filed = await d.handoffRequestCreate(bin, target, input.name, task, input.succeeds, {
@@ -276,6 +297,18 @@ export function createSetupController(d: SetupDependencies) {
         ...(cachedOffer ? { takeover: cachedOffer } : {}),
       });
       if ("failed" in filed) return { ok: false, message: failureMessage(filed.failed, false, input.name) };
+      const now = Date.now();
+      for (const [k, v] of pendingApprovals) if (v.expires < now) pendingApprovals.delete(k);
+      if (pendingApprovals.size >= 64) {
+        const oldest = pendingApprovals.keys().next().value;
+        if (oldest) pendingApprovals.delete(oldest);
+      }
+      pendingApprovals.set(filed.request.id, {
+        threadId: input.threadId,
+        predecessorConfigPath: input.succeeds,
+        ...(match.threadId ? { predecessorThreadId: match.threadId } : {}),
+        expires: now + 24 * 60 * 60 * 1000,
+      });
       return {
         ok: true,
         approvalRequest: filed.request,
@@ -393,7 +426,15 @@ export function createSetupController(d: SetupDependencies) {
     try { await d.save([...records, record]); }
     catch { return { ok: false, record, ...(created.warnings?.length ? { warnings: created.warnings } : {}), message: "A disabled setup was created, but the plugin could not save its reference. Keep the displayed config path for recovery; do not recreate or start it automatically." + publicationMessage(created.registration) }; }
     d.changed();
-    if (preview.succeeds && preview.succeedsMeta) return continueAfterCreate(bin, target, record, preview.succeeds, preview.succeedsMeta, created.warnings, created.registration);
+    if (preview.succeeds && preview.succeedsMeta) {
+      const handoffTicket = d.onHandoffLatched?.({
+        threadId: record.threadId,
+        predecessorConfigPath: preview.succeeds,
+        ...(preview.succeedsMeta.thread ? { predecessorThreadId: preview.succeedsMeta.thread } : {}),
+      });
+      const cont = await continueAfterCreate(bin, target, record, preview.succeeds, preview.succeedsMeta, created.warnings, created.registration);
+      return { ...cont, ...(handoffTicket ? { handoffTicket } : {}) };
+    }
     try { const result = await inspect(bin, record); return { ...result, ...(created.warnings?.length ? { warnings: created.warnings } : {}), message: result.message + publicationMessage(created.registration) }; }
     catch { return { ok: true, record, canStart: false, ...(created.warnings?.length ? { warnings: created.warnings } : {}), message: "Setup was saved, but target diagnostics are unavailable. Retry diagnostics before starting." + publicationMessage(created.registration) }; }
   };
@@ -498,7 +539,7 @@ export function createSetupController(d: SetupDependencies) {
       const found = await findPredecessor(threadId, false);
       return found ? { predecessor: found } : {};
     },
-    dispose: () => { previews.clear(); offers.clear(); scans.clear(); },
+    dispose: () => { previews.clear(); pendingApprovals.clear(); offers.clear(); scans.clear(); },
   };
 }
 

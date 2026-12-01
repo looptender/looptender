@@ -75,6 +75,7 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
   const [workflowBusy, setWorkflowBusy] = useState(false);
   const [latchedPredecessor, setLatchedPredecessor] = useState<{ threadId?: string; configPath: string; label: string } | undefined>();
   const [latchedPlan, setLatchedPlan] = useState<SetupPlan | undefined>();
+  const [handoffTicket, setHandoffTicket] = useState<string | undefined>();
   // Set when the form was opened to continue a loop that a fresh check no longer names.
   // Continue existing: the repositories the new loop will track. The plan
   // reports them (from the earlier loop by default); the person may edit the
@@ -217,6 +218,7 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
     setWorktreeCheck(undefined);
     setLatchedPredecessor(undefined);
     setLatchedPlan(undefined);
+    setHandoffTicket(undefined);
   }
 
   function selectIntent(next: "new" | "continue") {
@@ -261,9 +263,29 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
     (next === "new" ? newTabRef : continueTabRef).current?.focus();
   }
 
-  async function runRenameNewStep(titleToUse: string) {
+  const workflowOptsRef = useRef({
+    renameNewChecked,
+    renameOldChecked,
+    archiveOldChecked,
+    cleanedName,
+    handoffTicket,
+  });
+  workflowOptsRef.current = {
+    renameNewChecked,
+    renameOldChecked,
+    archiveOldChecked,
+    cleanedName,
+    handoffTicket,
+  };
+
+  function handoffAppForm(ticketOverride?: string) {
+    const t = ticketOverride ?? workflowOptsRef.current.handoffTicket;
+    return { form: "continue" as const, ...(t ? { ticket: t } : {}) };
+  }
+
+  async function runRenameNewStep(titleToUse: string, ticketOverride?: string) {
     if (!handoffCall) return;
-    if (!renameNewChecked) {
+    if (!workflowOptsRef.current.renameNewChecked) {
       if (mountedRef.current) setRenameNewState({ status: "skipped", detail: "Skipped (unchecked)." });
       return;
     }
@@ -273,7 +295,12 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
     }
     if (mountedRef.current) setRenameNewState({ status: "running", detail: `Renaming this thread to "${titleToUse}"…` });
     try {
-      const res = await handoffCall({ action: "renameNew", threadId, title: titleToUse });
+      const res = await handoffCall({
+        action: "renameNew",
+        threadId,
+        title: titleToUse,
+        appForm: handoffAppForm(ticketOverride),
+      });
       if (!mountedRef.current) return;
       setRenameNewState({ status: res.ok ? "done" : "blocked", detail: res.message });
     } catch {
@@ -282,7 +309,7 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
     }
   }
 
-  async function runRetireStep(pred: { threadId?: string; configPath?: string; label: string }) {
+  async function runRetireStep(pred: { threadId?: string; configPath?: string; label: string }, ticketOverride?: string) {
     if (!handoffCall) return;
     if (!pred.threadId) {
       if (mountedRef.current) setRenameOldState({ status: "skipped", detail: "Earlier thread ID is unavailable." });
@@ -299,6 +326,7 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
         predecessorThreadId: pred.threadId,
         ...(pred.configPath ? { predecessorConfigPath: pred.configPath } : {}),
         fallbackTitle: pred.label,
+        appForm: handoffAppForm(ticketOverride),
       });
       if (!mountedRef.current) return;
       setRenameOldState({ status: res.ok ? "done" : "blocked", detail: res.message });
@@ -310,7 +338,7 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
     }
   }
 
-  async function runArchiveStep(pred: { threadId?: string; configPath?: string; label: string }) {
+  async function runArchiveStep(pred: { threadId?: string; configPath?: string; label: string }, ticketOverride?: string) {
     if (!handoffCall) return;
     if (!pred.threadId) {
       if (mountedRef.current) setArchiveOldState({ status: "skipped", detail: "Earlier thread ID is unavailable." });
@@ -318,7 +346,7 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
     }
     if (mountedRef.current) {
       setWorkflowBusy(true);
-      setArchiveOldState({ status: "running", detail: "Checking predecessor's child worktrees before archiving…" });
+      setArchiveOldState({ status: "running", detail: "Checking predecessor's descendant worktrees before archiving…" });
     }
     try {
       const res = await handoffCall({
@@ -326,6 +354,7 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
         threadId,
         predecessorThreadId: pred.threadId,
         ...(pred.configPath ? { predecessorConfigPath: pred.configPath } : {}),
+        appForm: handoffAppForm(ticketOverride),
       });
       if (!mountedRef.current) return;
       if (res.worktreeCheck) setWorktreeCheck(res.worktreeCheck);
@@ -336,7 +365,7 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
         verdict: "unverified",
         checkedWorktrees: 0,
         dirtyChildren: [],
-        reason: "Could not verify child worktrees; archival blocked to protect uncommitted work.",
+        reason: "Could not verify descendant worktrees; archival blocked to protect uncommitted work.",
       };
       setWorktreeCheck(failClosed);
       setArchiveOldState({ status: "blocked", detail: failClosed.reason });
@@ -345,7 +374,7 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
     }
   }
 
-  async function runPostLatchSteps(pred: { threadId?: string; configPath?: string; label: string }) {
+  async function runPostLatchSteps(pred: { threadId?: string; configPath?: string; label: string }, ticketOverride?: string) {
     if (!handoffCall) return;
     if (!pred.threadId) {
       if (mountedRef.current) {
@@ -354,13 +383,13 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
       }
       return;
     }
-    if (renameOldChecked) {
-      await runRetireStep(pred);
+    if (workflowOptsRef.current.renameOldChecked) {
+      await runRetireStep(pred, ticketOverride);
     } else if (mountedRef.current) {
       setRenameOldState({ status: "skipped", detail: "Skipped (unchecked). You can still retire it below." });
     }
-    if (archiveOldChecked) {
-      await runArchiveStep(pred);
+    if (workflowOptsRef.current.archiveOldChecked) {
+      await runArchiveStep(pred, ticketOverride);
     }
   }
 
@@ -374,9 +403,6 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
       const succeeds = intent === "continue" && succeedsPath ? succeedsPath : undefined;
       const typedRepos = (repoText ?? "").split("\n").map(l => l.trim()).filter(Boolean);
       const repositories = !succeeds ? undefined : action === "create" ? sentRepos : repoText !== undefined && typedRepos.length ? typedRepos : undefined;
-      if (action === "create" && intent === "continue" && handoffCall) {
-        await runRenameNewStep(cleanedName);
-      }
       // BB's RPC layer refuses an input with an undefined value anywhere in it
       // ("is not a JSON value"), before the request leaves the browser; so a
       // key with nothing to say is left out, never set to undefined.
@@ -428,9 +454,11 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
         configPath: succeedsPath,
         label: selectedCandidate?.displayName ?? selectedCandidate?.loop ?? result?.plan?.succeeds?.displayName ?? result?.plan?.succeeds?.loop ?? r.approvalRequest?.predecessorLoop ?? "earlier loop",
       } : undefined;
+      const freshTicket = r.handoffTicket ?? workflowOptsRef.current.handoffTicket;
       if (latchedNow && intent === "continue" && predInfo) {
         setLatchedPredecessor(predInfo);
         if (result?.plan) setLatchedPlan(result.plan);
+        if (r.handoffTicket) setHandoffTicket(r.handoffTicket);
         onHandoffActiveChange?.(true);
       }
       setResult({
@@ -443,11 +471,13 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
         setTask(""); setNote("");
         if (action === "create") setCreated(true);
         onChanged();
+        // Run Step 1 (rename new thread) and Steps 4-5 strictly AFTER Step 2 latches,
+        // so a failed or refused create never mutates the thread title.
         if (intent === "continue" && predInfo && handoffCall) {
-          if (r.approvalRequest?.status === "approved" && renameNewState.status === "pending") {
-            await runRenameNewStep(cleanedName);
+          if (renameNewState.status === "pending") {
+            await runRenameNewStep(workflowOptsRef.current.cleanedName, freshTicket);
           }
-          await runPostLatchSteps(predInfo);
+          await runPostLatchSteps(predInfo, freshTicket);
         }
       }
     } catch (e) {
@@ -458,14 +488,15 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
     }
     finally { if (mountedRef.current) setBusy(false); }
   }
+  const actRef = useRef(act);
+  actRef.current = act;
   const pendingApprovalId = result?.approvalRequest?.status === "pending" ? result.approvalRequest.id : undefined;
   useEffect(() => {
     if (!pendingApprovalId || busy) return;
     const timer = setTimeout(() => {
-      void act("approvalStatus", undefined, pendingApprovalId);
+      void actRef.current("approvalStatus", undefined, pendingApprovalId);
     }, APPROVAL_POLL_MS);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingApprovalId, busy]);
   // Moving the preview or the finished card into view for a keyboard or
   // screen-reader user: focus follows the step that just appeared.

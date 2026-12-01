@@ -83,13 +83,14 @@ test("End-to-End Looptender Handoff Workflow executes all 5 steps in order with 
       return { ok: true, message: "Preview ready", plan: samplePlan, ticket: "ticket-example" };
     }
     if (input.action === "create") {
-      return { ok: true, message: "Supervision started", record: sampleRecord, started: true };
+      return { ok: true, message: "Supervision started", record: sampleRecord, started: true, handoffTicket: "htkt_example_1" };
     }
     return { ok: true, message: "OK" };
   };
 
   const handoffCall = async (input: HandoffWorkflowInput): Promise<HandoffWorkflowResult> => {
     wfCalls.push(input);
+    assert.deepEqual(input.appForm, { form: "continue", ticket: "htkt_example_1" });
     if (input.action === "renameNew") {
       return { ok: true, renamedTitle: input.title, message: `Renamed this thread to "${input.title}".` };
     }
@@ -192,6 +193,7 @@ test("held predecessor routes into Dock approval and holds Steps 4-5 strictly un
       return {
         ok: true,
         approvalRequest: { id: sampleReqId, status: "approved", predecessorLoop: "example-prev", targetLoop: "example-prev-2", createdLoop: "example-prev-2" },
+        handoffTicket: "htkt_dock_approved",
         message: "Approved in Looptender's panel.",
       };
     }
@@ -200,6 +202,7 @@ test("held predecessor routes into Dock approval and holds Steps 4-5 strictly un
 
   const handoffCall = async (input: HandoffWorkflowInput): Promise<HandoffWorkflowResult> => {
     wfCalls.push(input);
+    assert.deepEqual(input.appForm, { form: "continue", ticket: "htkt_dock_approved" });
     if (input.action === "renameNew") return { ok: true, renamedTitle: input.title, message: "Renamed." };
     if (input.action === "renameOldRetired") return { ok: true, alreadyRetired: false, renamedTitle: "Example Coordinator (retired)", message: "Retired." };
     return { ok: true, message: "OK" };
@@ -400,6 +403,123 @@ test("partial opt-out and missing predecessor thread ID skip steps cleanly witho
     assert.equal(wfCalls.length, 0);
   } finally {
     ui.unmount();
+    cleanup();
+  }
+});
+
+test("failed create never calls renameNew before latch, and toggling checkboxes while awaiting Dock approval is respected", async () => {
+  // Part 1: refused create must never mutate the new thread title.
+  const failedWfCalls: HandoffWorkflowInput[] = [];
+  const refused = { code: "predecessor_held" as const, otherLoop: "example-prev", successionHold: "paused" as const };
+  const failCall = async (input: Record<string, unknown>): Promise<SetupResult> => {
+    if (input.action === "inspect") {
+      return {
+        ok: true,
+        message: "No loop yet",
+        threadTitle: "Continue from Example Coordinator",
+        continuationCandidates: [predCandidate],
+        predecessor: {
+          configPath: predCandidate.configPath,
+          loop: predCandidate.loop,
+          displayName: predCandidate.displayName,
+          controlState: predCandidate.controlState,
+          threadId: predCandidate.threadId,
+          via: "fork",
+        },
+        predecessorChecked: true,
+      };
+    }
+    if (input.action === "preview") return { ok: true, message: "Preview ready", plan: samplePlan, ticket: "ticket-example" };
+    if (input.action === "create") return { ok: false, refused, message: refusalMessage(refused, "init") };
+    return { ok: true, message: "OK" };
+  };
+  const ui1 = render(
+    <SetupPanel
+      threadId="thr_example_new"
+      continueFrom={predCandidate.configPath}
+      call={failCall as never}
+      handoffCall={async i => { failedWfCalls.push(i); return { ok: true, message: "OK" }; }}
+      onChanged={() => {}}
+    />,
+  );
+  try {
+    await ui1.findByRole("heading", { name: "End-to-End Looptender Handoff" });
+    fireEvent.click(ui1.getByRole("button", { name: "Preview setup" }));
+    await ui1.findByRole("button", { name: "Create setup" });
+    fireEvent.click(ui1.getByRole("button", { name: "Create setup" }));
+    await ui1.findByRole("alert");
+    assert.equal(failedWfCalls.length, 0, "failed create must not call renameNew or any handoff RPC");
+    assert.equal(stepStatus(ui1.container, "rename_new"), "pending");
+  } finally {
+    ui1.unmount();
+    cleanup();
+  }
+
+  // Part 2: toggling checkboxes while awaiting Dock approval is respected on approval resolution.
+  const sampleReqId = "hreq_fedcba9876543210fedcba9876543210";
+  const pollWfCalls: HandoffWorkflowInput[] = [];
+  const pollCall = async (input: Record<string, unknown>): Promise<SetupResult> => {
+    if (input.action === "inspect") {
+      return {
+        ok: true,
+        message: "No loop yet",
+        threadTitle: "Continue from Example Coordinator",
+        continuationCandidates: [{ ...predCandidate, controlState: "paused" }],
+      };
+    }
+    if (input.action === "preview") return { ok: false, refused, canRequestPanelApproval: true, message: refusalMessage(refused, "init") };
+    if (input.action === "requestApproval") {
+      return {
+        ok: true,
+        approvalRequest: { id: sampleReqId, status: "pending", predecessorLoop: "example-prev", targetLoop: "example-prev-2" },
+        message: "Waiting for your approval in Looptender's panel.",
+      };
+    }
+    if (input.action === "approvalStatus") {
+      return {
+        ok: true,
+        approvalRequest: { id: sampleReqId, status: "approved", predecessorLoop: "example-prev", targetLoop: "example-prev-2", createdLoop: "example-prev-2" },
+        handoffTicket: "htkt_poll_toggle",
+        message: "Approved in Looptender's panel.",
+      };
+    }
+    return { ok: true, message: "OK" };
+  };
+  const ui2 = render(
+    <SetupPanel
+      threadId="thr_example_new"
+      call={pollCall as never}
+      handoffCall={async i => {
+        pollWfCalls.push(i);
+        if (i.action === "archiveOld") {
+          return { ok: true, archived: true, worktreeCheck: { verdict: "clean", checkedWorktrees: 0, dirtyChildren: [] }, message: "Archived." };
+        }
+        return { ok: true, message: "OK" };
+      }}
+      onChanged={() => {}}
+    />,
+  );
+  try {
+    await ui2.findByText("No loop yet");
+    fireEvent.click(ui2.getByRole("tab", { name: /Continue existing/ }));
+    fireEvent.change(ui2.getByLabelText("Loop to continue"), { target: { value: predCandidate.configPath } });
+    fireEvent.click(ui2.getByRole("button", { name: "Preview setup" }));
+    await ui2.findByRole("button", { name: "Request approval in Looptender panel" });
+    fireEvent.click(ui2.getByRole("button", { name: "Request approval in Looptender panel" }));
+    await ui2.findByRole("heading", { name: "Waiting for your approval in Looptender's panel" });
+
+    // While waiting for approval: uncheck Step 1, uncheck Step 4, check Step 5!
+    fireEvent.click(ui2.getByLabelText("Rename new thread"));
+    fireEvent.click(ui2.getByLabelText("Rename old thread to (retired)"));
+    fireEvent.click(ui2.getByLabelText("Archive old thread after clean child worktree check"));
+
+    fireEvent.click(ui2.getByRole("button", { name: "Check approval status" }));
+    await waitFor(() => assert.equal(stepStatus(ui2.container, "archive_old"), "done"));
+    assert.equal(stepStatus(ui2.container, "rename_new"), "skipped");
+    assert.equal(stepStatus(ui2.container, "rename_old"), "skipped");
+    assert.deepEqual(pollWfCalls.map(c => c.action), ["archiveOld"]);
+  } finally {
+    ui2.unmount();
     cleanup();
   }
 });

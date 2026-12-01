@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { appFormSchema } from "./app-form.ts";
 import { cleanDisplayName, type ContinuationCandidate, type SetupPlan } from "./setup-contract.ts";
 
 const threadIdSchema = z.string().regex(/^thr_[A-Za-z0-9_-]{1,128}$/);
@@ -61,12 +62,14 @@ export const handoffWorkflowInput = z.discriminatedUnion("action", [
     action: z.literal("renameNew"),
     threadId: threadIdSchema,
     title: shortText,
+    appForm: appFormSchema.optional(),
   }),
   z.object({
     action: z.literal("checkPredecessorWorktrees"),
     threadId: threadIdSchema,
     predecessorThreadId: threadIdSchema,
     predecessorConfigPath: configPathText.optional(),
+    appForm: appFormSchema.optional(),
   }),
   z.object({
     action: z.literal("renameOldRetired"),
@@ -74,12 +77,14 @@ export const handoffWorkflowInput = z.discriminatedUnion("action", [
     predecessorThreadId: threadIdSchema,
     predecessorConfigPath: configPathText.optional(),
     fallbackTitle: z.string().max(160).optional(),
+    appForm: appFormSchema.optional(),
   }),
   z.object({
     action: z.literal("archiveOld"),
     threadId: threadIdSchema,
     predecessorThreadId: threadIdSchema,
     predecessorConfigPath: configPathText.optional(),
+    appForm: appFormSchema.optional(),
   }),
 ]);
 export type HandoffWorkflowInput = z.infer<typeof handoffWorkflowInput>;
