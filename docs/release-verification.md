@@ -26,7 +26,13 @@ Preparation checks, run on this branch (head at the time of writing: the commit 
 **Placeholders, to be filled in from the maintainer's run and the release run; empty means not done:**
 - Candidate: `<v0.4.0-rc label>` built from `<commit SHA of the preparation merge>` with `scripts/build-release.sh`. Archive checksums and inventory: `<recorded here>`. Executable version output and SHA-256: `<recorded here>`.
 - `scripts/smoke-release.py`, `scripts/smoke-recovery.py --include-cursor` and `scripts/smoke-memory-package.py` against the unpacked macOS arm64 candidate: `<results>`.
-- Live run on the maintainer's machine, as summarised in the [release notes](releases/v0.4.0.md#verified-and-not-verified): candidates 1 to 4 installed and adopted with backups, the Accounts page, VoiceOver on the candidate 2 menu, one rollback rehearsal and three loops supervised across the swaps. Per-candidate commits, dates and checksums: `<to fill in>`; the candidate 4 menu layout: `<to confirm>`.
+- Candidates built locally on the maintainer's Mac (macOS on Apple silicon), with the commit and the SHA-256 of the `looptender` binary:
+  - candidate 1, `4974b9bc`: `4ed2ff5f84526984eb6f9db6e0d91dd848041ff228323eea6b0d32f16a34dac6`
+  - candidate 2, `94482d18`: `99f8a788a31ccaeaba415b58ebb2ee5535723b16cd0490204f90cb7603b4fb6d`
+  - candidate 3, `b410f05f`: `d11b36f583f4f1cb09f50f2f7c5d3b7a9c322149f15f8d6bf10b5877d3c6317b`
+  - candidate 4, `aa662fe1`: `99c2d29646a1768f865bdd3d65e62269f2f8a9652901f86a9182006d724ca74e`
+- What was and was not verified on them is in the [release notes](releases/v0.4.0.md#verified-and-not-verified). Candidates 2 to 4 predate #685 and #690 (candidate 4 has neither), so those two changes were checked by CI and review only.
+- The tagged commit is the merge commit of this preparation. A final candidate is built from that commit before the tag; its checksum cannot be recorded in the commit it is built from, so it is recorded afterwards: `<to fill in>`.
 - PR CI run, jobs and commit: `<link>`. Release run: `<link>`.
 
 **Not run (as of this preparation):**
