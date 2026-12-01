@@ -85,6 +85,16 @@
   // the same wherever it is opened. A time that does not parse is said to be
   // unknown; it never throws. Accounts clocks separately advance below.
   function readTime() { var t = state.data ? Date.parse(state.data.readAt) : NaN; return isNaN(t) ? Date.now() : t; }
+  // A saved quota percentage for display: at most one decimal, none when whole,
+  // and never rounded to an end it is not at ("<0.1%", "99.9%"). The same rule
+  // as the Go summary text and the menu.
+  function pct(v) {
+    if (typeof v !== "number" || !isFinite(v)) return "";
+    if (v > 0 && v < 0.05) return "<0.1%";
+    if (v < 100 && v >= 99.95) return "99.9%";
+    var t = Math.round(v * 10) / 10;
+    return (t === Math.trunc(t) ? String(t) : t.toFixed(1)) + "%";
+  }
   function span(seconds) {
     var s = Math.abs(seconds), m = Math.round(s / 60);
     if (s < 45) return "under a minute";
@@ -2064,7 +2074,7 @@
           // stays unknown, said in the tooltip and on the account's page.
           var readWord = (qs.provenance || qs.retrievedAt) ? "retrieved" : "read";
           var ageWord = isFinite(qsAtMs) && qsAtMs <= nowMs ? readWord + " " + span((nowMs - qsAtMs) / 1000) + " ago" : readWord + ", time unknown";
-          cardBtn.appendChild(metaLine(allEnded ? "Window ended \u00B7 current unknown \u00B7 " + ageWord : (firstW ? firstW.usedPercent + "% used \u00B7 " : "") + ageWord, freshStr + (allEnded ? " \u00B7 Window ended \u00B7 current unknown" : firstW ? " \u00B7 " + firstW.usedPercent + "% used" : "")));
+          cardBtn.appendChild(metaLine(allEnded ? "Window ended \u00B7 current unknown \u00B7 " + ageWord : (firstW ? pct(firstW.usedPercent) + " used \u00B7 " : "") + ageWord, freshStr + (allEnded ? " \u00B7 Window ended \u00B7 current unknown" : firstW ? " \u00B7 " + pct(firstW.usedPercent) + " used" : "")));
           if (!allEnded && firstW) {
             var mDiv = el("div", "map-mini-meter" + (firstW.usedPercent >= 100 ? " is-limit" : ""));
             var mBar = el("i");
@@ -3511,7 +3521,7 @@
     });
   }
   function accountWindowValue(row, w, compact) {
-    var value = compact ? w.usedPercent + "% used" + (typeof w.remainingPercent === "number" ? " · " + w.remainingPercent + "% remaining" : "") : w.text;
+    var value = compact ? pct(w.usedPercent) + " used" + (typeof w.remainingPercent === "number" ? " · " + pct(w.remainingPercent) + " remaining" : "") : w.text;
     row.dataset.accountWindow = "true";
     row.dataset.reset = w.resetsAt || "";
     row.dataset.ended = w.ended ? "true" : "false";
