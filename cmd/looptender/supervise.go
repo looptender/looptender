@@ -760,6 +760,9 @@ type statusOut struct {
 	// DecisionsRecord is what lstat says about the loop's decisions record
 	// (decisions_record.go): never its path or content.
 	DecisionsRecord *decisionsRecordView `json:"decisionsRecord,omitempty"`
+	// MemoryDir is what lstat says about the loop's project memory directory
+	// (memory_dir.go): never its path or content.
+	MemoryDir *memoryDirView `json:"memoryDir,omitempty"`
 	// Unreadable lists the records status could not read. The rest of the
 	// output is what it could; the command still exits 1.
 	Unreadable      []unreadableRecord `json:"unreadable,omitempty"`
@@ -1236,6 +1239,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if d := out.DecisionsRecord; d != nil {
 		fmt.Fprintln(w, decisionsRecordLine(d))
 	}
+	if m := out.MemoryDir; m != nil {
+		fmt.Fprintln(w, memoryDirLine(m))
+	}
 	if c := out.ContinuedFrom; c != nil {
 		line := "continues: loop " + c.Loop
 		if c.Thread != "" {
@@ -1711,6 +1717,7 @@ func readStatus(ctx context.Context, cfg *config.Config, now time.Time, staleAft
 	out.Lineage, out.ContinuedFrom = lineageOf(l.StateDir)
 	out.SuccessorThread = successorThreadOf(l.StateDir, ctl, out.Archived, out.PrimaryAgent.BBThread, out.TargetAgent.BBThread)
 	out.DecisionsRecord = decisionsRecordOf(cfg)
+	out.MemoryDir = memoryDirOf(cfg)
 	out.NewThreads = newThreadStatus{Created: st.NewThreadsCreated, Max: l.Limits.MaxNewThreads, Pending: st.NewThreadIntent != nil}
 	out.SuccessorPlans = successorPlans(cfg)
 	if s := st.ChildSuccessors; s != nil || st.ChildSuccessorsCreated > 0 {

@@ -116,7 +116,7 @@ func checkDecisionsRecordCreate(path string, roots []string) error {
 	if p := control.DecisionsRecordFolderProblem(filepath.Dir(path)); p != "" {
 		return errors.New(p)
 	}
-	if control.DecisionsRecordUnder(path, roots) {
+	if pathInForbiddenRoots(path, roots) {
 		return errors.New("it is inside a loop's state or configuration directory, or looptender's own")
 	}
 	return nil
