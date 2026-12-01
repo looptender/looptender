@@ -626,6 +626,28 @@ not zero selected accounts. These choices change presentation, not route binding
 polling grants or permission to refresh a provider. Home's saved-account read
 also adds no provider refresh; existing authorized collection remains separate.
 
+**Compact cards and the step that clears a card (unreleased).** Compact is now
+the default density: each card shows its label, provider and plan, the sign-in
+line, the saved quota windows (used, remaining, reset) or why quota is unknown
+with its age, and one action. The selection kind, the plan's own evidence, the
+status's explanation, the route reading and the usage-update state are in the
+card's body; the evidence summary is shown in **Detailed**. A card whose
+context does not match says which step clears it, as a badge in words: an
+unbound selection (status `needs_review`) offers **Review selection…**; a check
+recorded in another environment, with the binding holding here, offers **Check
+again** (also for Antigravity, where it asks no CLI and records the binding);
+quota saved before the selection's latest revision offers **Refresh quota…**;
+a selection whose executable, working directory or account directory no
+longer exists (after a CLI upgrade, say) refuses both a check and a review, so
+its card says **Update needed** and names `looptender accounts update`. A
+context mismatch is checked only when the person clicks **Check again**;
+opening Accounts never checks it by itself, as before. A compact card keeps a
+usage-update state that may need the person (fetch failed, scheduler not
+running, paused after a selection change) on the card itself.
+Without changes allowed, the card names the `looptender accounts check` or
+`looptender accounts usage` command instead. The line that reports check
+progress keeps its place whether or not checks run.
+
 Unreleased source adds a persistent Accounts view backed by a private selected-context catalog. Refresh reads retained evidence only. Setup/status are explicit CLI operations; sign-in stays with the official provider tool. Names are owner labels, and login, plan, model and route-use evidence remain distinct. Each card says its source and age once when login and plan come from the same check, and says why a value is missing when nothing is wrong (a plan has not been read, the catalog records no model, no route names the entry yet) in neutral text; "Needs you" stays for no login, a failed check and a changed context. One footnote at the end names the check command, `looptender accounts check --id CONNECTION_ID --json`. Under the count, **Add an account** is a closed disclosure (open when there are no accounts) with three cases, each with its `looptender accounts add` command to copy: another subscription of a provider you use (sign in with the provider's tool in a new folder, then `--selection explicit_directory --account-dir FOLDER`), a provider that manages its own login (Cursor, BB), and an API key, which gets its own entry and is never taken. After the three cases it says once: "This names the account. It does not put it in any loop. To use it, add it to a loop's order." With no accounts the page says, in three sentences, what an account, a route and a loop's order are. The **Routes** view offers the [standard route editor](#configure-routes-in-the-panel), with a concise command-reference link. Each card lists the routes that use it, the loops on each and each route's own reading, with "… allowance was out when read … · resets …" in the summary when any route's reading had a window used up that has not ended (naming the route when there are several), else "Not out when read …". Routes without an explicit catalog binding appear separately under **Routes with unknown accounts**, with each route's own recorded reading. Only registered selections count as selected accounts in the page and sidebar. Configuration contexts, providers, models and groups do not establish distinct subscriptions or match routes to selected accounts; no inferred account match or extra-account naming command is offered for these routes. A loop's page shows a bound route as "on *Label* · assigned by you · identity not verified" and an unbound one as "Not assigned to an account." See [Accounts](accounts.md) for commands, caller/privacy boundaries and unverified live acceptance.
 
 ## Configure routes in the panel
@@ -715,7 +737,8 @@ this panel's startup environment, retains startup caller provenance and clears
 prior login/plan observations. Earlier quota is invalidated. Authentication may
 differ from a terminal; identity is not verified. No provider call, login,
 default change, route or loop-control write is part of this action. Quota read
-remains a separate review afterward. The native menu points to Accounts via
+remains a separate review afterward; the review's result offers **Refresh
+quota now…** as that next step. The native menu points to Accounts via
 its **Open looptender Panel** item; reviewing a selection there needs a panel started with `looptender panel --allow-changes`.
 
 The additive `accountSelectionReview` served capability advertises this action.
@@ -749,8 +772,9 @@ Codex only. Read-only panels and unsupported platforms offer no provider action.
 Saved account cards and quota detail use a bounded companion snapshot in
 unreleased source. The main read carries only account availability/count and a
 snapshot reference; Accounts loads the matching saved cards without a provider
-query or additional polling timer. Loading/failure stays explicit and does not
-block other pages. Earlier-context replies are discarded. The existing main
+query or additional polling timer. A first load and a failure are said
+explicitly and do not block other pages; a periodic read keeps the previous
+cards in place while the next snapshot loads. Earlier-context replies are discarded. The existing main
 8 MiB hard ceiling and 6 MiB maximal-fixture guard are unchanged; the companion
 and native projections each have a 1 MiB cap. See the
 [saved-account read contract](accounts.md#read-selected-context-subscription-quota).
