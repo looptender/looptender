@@ -89,11 +89,19 @@ func loopObservationForConfig(cfg *config.Config, activeTarget string, catalog a
 	}
 }
 
+func cleanResolvedPath(p string) string {
+	cleaned := filepath.Clean(p)
+	if resolved, err := filepath.EvalSymlinks(cleaned); err == nil {
+		return filepath.Clean(resolved)
+	}
+	return cleaned
+}
+
 func sameCleanStateDir(a, b string) bool {
 	if a == "" || b == "" {
 		return false
 	}
-	return filepath.Clean(a) == filepath.Clean(b)
+	return cleanResolvedPath(a) == cleanResolvedPath(b)
 }
 
 func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, current *currentLoopAccountInput, now time.Time) accountUseReport {
@@ -128,10 +136,12 @@ func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, 
 			for _, entry := range reg.Entries {
 				if current != nil && current.Cfg != nil &&
 					(entry.Loop == current.Cfg.Loop.Name || sameCleanStateDir(entry.StateDir, current.Cfg.Loop.StateDir)) {
-					seenCurrent = true
-					loopObs = append(loopObs, loopObservationForConfig(current.Cfg, current.State.ActiveTarget, catalog))
-					if h, herr := health.Load(current.Cfg.Loop.StateDir); herr == nil && h != nil {
-						extractAccountUsageHistory(current.Cfg, catalog, h, history)
+					if !seenCurrent {
+						seenCurrent = true
+						loopObs = append(loopObs, loopObservationForConfig(current.Cfg, current.State.ActiveTarget, catalog))
+						if h, herr := health.Load(current.Cfg.Loop.StateDir); herr == nil && h != nil {
+							extractAccountUsageHistory(current.Cfg, catalog, h, history)
+						}
 					}
 					continue
 				}
@@ -139,10 +149,9 @@ func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, 
 				if !ok {
 					continue
 				}
-				if ctl, cerr := control.Load(entry.StateDir); cerr == nil {
-					if arch, _ := control.LoadArchive(entry.StateDir); control.Archived(arch, ctl) {
-						continue
-					}
+				ctl, cerr := control.Load(entry.StateDir)
+				if arch, aerr := control.LoadArchive(entry.StateDir); aerr != nil || (arch != nil && (cerr != nil || control.Archived(arch, ctl))) {
+					continue
 				}
 				st, _ := state.Load(entry.StateDir)
 				loopObs = append(loopObs, loopObservationForConfig(cfg, st.ActiveTarget, catalog))

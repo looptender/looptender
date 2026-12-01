@@ -577,13 +577,13 @@
     if (!d) return [];
     var seen = Object.create(null), out = [];
     function pushWarning(key, obj) {
-      if (!key || seen[key]) return;
+      if (!key || key === ":" || seen[key]) return;
       seen[key] = true;
       out.push(obj);
     }
     list(d.sharedAccountNeeds).forEach(function (wItem) {
       if (!wItem || wItem.code !== "shared_near_limit") return;
-      var acctKey = wItem.handle || wItem.key || ((wItem.provider || "") + ":" + (wItem.label || ""));
+      var acctKey = wItem.handle || wItem.key || ((wItem.provider || "").trim().toLowerCase() + ":" + (wItem.label || "").trim().toLowerCase());
       var shLoops = list(wItem.loops).filter(Boolean);
       pushWarning(acctKey, {
         key: acctKey,
@@ -602,7 +602,7 @@
     list(d.accountUse).forEach(function (auItem) {
       var wObj = auItem && auItem.warning;
       if (!wObj || wObj.code !== "shared_near_limit") return;
-      var acctKey = auItem.handle || ((auItem.provider || "") + ":" + (auItem.label || ""));
+      var acctKey = auItem.handle || ((auItem.provider || "").trim().toLowerCase() + ":" + (auItem.label || "").trim().toLowerCase());
       var aliases = list(auItem.entries).slice(1).map(function (eItem) { return eItem.label; }).filter(Boolean);
       var loops = list(auItem.loops).map(function (lu) { return lu && lu.loop; }).filter(Boolean);
       var loopCount = typeof wObj.loops === "number" && wObj.loops > 0 ? wObj.loops : (loops.length || 2);

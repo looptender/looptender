@@ -1887,7 +1887,23 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
 // plus concise Setup Map and Accounts view indicators.
 {
   const errs = [];
-  const baseCards = clone(acctCardsFixture);
+  const baseDoc = clone(fixture.dock);
+  const baseCards = [
+    {
+      id: "20000000000000000000000000000001", label: "Shared Claude", provider: "claude-code", selection: "explicit_directory",
+      auth: { text: "Selected CLI reports login", state: "reported_present", freshness: "fresh" },
+      plan: { text: "Max", state: "reported", value: "max", freshness: "fresh" },
+      quota: { state: "reported", summary: { state: "reported", text: "Retrieved", source: "claude:get_usage", retrievedAt: "2030-03-04T12:00:00Z", freshness: "provider_unknown", rows: [{ name: "7-day", text: "90% used · 10% remaining", usedPercent: 90, remainingPercent: 10, resetsAt: "2099-01-02T00:00:00Z" }] } },
+      usageUpdating: { state: "enabled", text: "Keep usage updated: enabled" }
+    },
+    {
+      id: "20000000000000000000000000000002", label: "Reserve Claude", provider: "claude-code", selection: "explicit_directory",
+      auth: { text: "Selected CLI reports login", state: "reported_present", freshness: "fresh" },
+      plan: { text: "Pro", state: "reported", value: "pro", freshness: "fresh" },
+      quota: { state: "reported", summary: { state: "reported", text: "Retrieved", source: "claude:get_usage", retrievedAt: "2030-03-04T12:00:00Z", freshness: "provider_unknown", rows: [{ name: "7-day", text: "20% used · 80% remaining", usedPercent: 20, remainingPercent: 80, resetsAt: "2099-01-02T00:00:00Z" }] } },
+      usageUpdating: { state: "off", text: "Keep usage updated: off" }
+    }
+  ];
   const shDock = {
     schemaVersion: 1,
     readOnly: true,

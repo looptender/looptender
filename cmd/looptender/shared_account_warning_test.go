@@ -159,6 +159,76 @@ func TestStatusSharedAccountWarningAndPrivacy(t *testing.T) {
 	if _, _, err := control.ArchiveLoop(stateArch, "retired", now.Add(-time.Hour), nil); err != nil {
 		t.Fatal(err)
 	}
+	// Corrupt archive.json (with valid control.json) and existing archive.json +
+	// corrupt control.json must BOTH fail closed and be excluded from active sharing.
+	cfgCorruptArch, stateCorruptArch := writeTestLoopConfig(t, filepath.Join(root, "loops", "loop-corrupt-arch"), "loop-corrupt-arch", eA.ID)
+	if _, err := registry.Add(regDir, "loop-corrupt-arch", cfgCorruptArch, stateCorruptArch); err != nil {
+		t.Fatal(err)
+	}
+	if err := control.Save(stateCorruptArch, control.File{Enabled: true, UpdatedAt: now.Add(-time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stateCorruptArch, control.ArchiveFileName), []byte("{corrupt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfgCorruptCtl, stateCorruptCtl := writeTestLoopConfig(t, filepath.Join(root, "loops", "loop-corrupt-ctl"), "loop-corrupt-ctl", eA.ID)
+	if _, err := registry.Add(regDir, "loop-corrupt-ctl", cfgCorruptCtl, stateCorruptCtl); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := control.ArchiveLoop(stateCorruptCtl, "retired", now.Add(-time.Hour), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stateCorruptCtl, control.FileName), []byte("{corrupt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify symlink normalization and duplicate-match prevention against regDir:
+	// passing cfg1 loaded through a symlinked directory must not double-count loop-alpha-1.
+	symlinkRoot := filepath.Join(root, "symlink-loops")
+	if err := os.Symlink(filepath.Join(root, "loops"), symlinkRoot); err != nil {
+		t.Fatal(err)
+	}
+	cfg1Symlink, err := config.Load(filepath.Join(symlinkRoot, "loop-alpha-1", "looptender.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameCleanStateDir(state1, cfg1Symlink.Loop.StateDir) {
+		t.Fatalf("sameCleanStateDir failed to match symlinked path %q and %q", state1, cfg1Symlink.Loop.StateDir)
+	}
+	code, symJSON, errOut := runStatus(cfg1Symlink, true)
+	if code != exitOK {
+		t.Fatalf("symlinked status --json failed (%d): %s", code, errOut)
+	}
+	var stSym statusOut
+	if err := json.Unmarshal([]byte(symJSON), &stSym); err != nil {
+		t.Fatal(err)
+	}
+	if stSym.AccountShare == nil || stSym.AccountShare.SharedWithCount != 2 {
+		t.Fatalf("symlinked status must count same 2 peer loops without duplicating self, got %+v", stSym.AccountShare)
+	}
+
+	// Verify unregistered ad-hoc loop (`looptender status -c ...`) sharing Alpha
+	// sees the 3 registered active loops without erroring.
+	adhocCfgPath, _ := writeTestLoopConfig(t, filepath.Join(root, "adhoc-loop"), "loop-adhoc", eA.ID)
+	adhocCfg, err := config.Load(adhocCfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, adhocJSON, errOut := runStatus(adhocCfg, true)
+	if code != exitOK {
+		t.Fatalf("ad-hoc status --json failed (%d): %s", code, errOut)
+	}
+	var stAdhoc statusOut
+	if err := json.Unmarshal([]byte(adhocJSON), &stAdhoc); err != nil {
+		t.Fatal(err)
+	}
+	wantAdhocOthers := []string{"loop-alpha-1", "loop-alpha-2", "loop-alpha-3"}
+	if stAdhoc.AccountShare == nil || stAdhoc.AccountShare.SharedWithCount != 3 || !reflect.DeepEqual(stAdhoc.AccountShare.OtherLoops, wantAdhocOthers) {
+		t.Fatalf("ad-hoc unregistered loop expected 3 shared peers %v, got %+v", wantAdhocOthers, stAdhoc.AccountShare)
+	}
+	if stAdhoc.AccountShare.Warning == nil || stAdhoc.AccountShare.Warning.Loops != 4 {
+		t.Fatalf("ad-hoc unregistered loop expected warning across 4 loops, got %+v", stAdhoc.AccountShare.Warning)
+	}
 
 	code, jsonOut, errOut = runStatus(cfg1, true)
 	if code != exitOK {
@@ -432,6 +502,18 @@ const cats = sandbox.categorizeNeeds(d);
 if (cats.sharedAccounts.length !== 1) throw new Error("expected 1 deduplicated sharedAccounts item, got " + cats.sharedAccounts.length);
 if (sandbox.accountCardIdForShared(d, cats.sharedAccounts[0]) !== "card_a") throw new Error("accountCardIdForShared failed");
 if (!sandbox.accountUseForCard(d, { label: "Alpha Mirror", provider: "claude-code" })) throw new Error("accountUseForCard alias lookup failed");
+const emptyHandleDedup = sandbox.categorizeNeeds({
+  sharedAccountNeeds: [
+    { provider: " Claude-Code ", label: " Alpha ", code: "shared_near_limit", loops: ["a", "b"], text: "first" },
+    { provider: "", label: "", code: "shared_near_limit", loops: ["a", "b"], text: "empty key ignored" }
+  ],
+  accountUse: [
+    { label: "alpha", provider: "claude-code", loops: [{ loop: "a" }, { loop: "b" }], warning: { code: "shared_near_limit", loops: 2, text: "second" } }
+  ]
+});
+if (emptyHandleDedup.sharedAccounts.length !== 1 || emptyHandleDedup.sharedAccounts[0].text !== "first") {
+  throw new Error("expected case/whitespace-normalized empty-handle deduplication, got " + JSON.stringify(emptyHandleDedup.sharedAccounts));
+}
 const empty = sandbox.categorizeNeeds({});
 if (empty.sharedAccounts.length !== 0) throw new Error("missing accountUse must fail open with 0 items");
 console.log("ok");
