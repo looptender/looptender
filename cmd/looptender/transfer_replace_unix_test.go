@@ -17,6 +17,9 @@ func TestStatusCountsSuccessors(t *testing.T) {
 	path, dir := replaceFixture(t, m)
 	runReplace(t, path, "--model", "example-small-model")
 	cfg := loadFixture(t, path)
+	if cfg.Loop.BB != nil {
+		cfg.Loop.BB.CLI = filepath.Join(t.TempDir(), "absent-bb")
+	}
 	var out bytes.Buffer
 	status(env{context.Background(), &out, &out}, cfg, time.Now(), false, defaultStaleAfter)
 	if !strings.Contains(out.String(), "successor threads: 2 blocked child lane(s) have a successor") || strings.Contains(out.String(), "thr_lane_") {

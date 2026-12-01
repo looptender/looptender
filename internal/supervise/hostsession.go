@@ -121,12 +121,11 @@ func (t *tick) hostSessionAvailable() bool {
 	return s.Available && !(consoleSeen.seen && s.Console == hostcheck.Unavailable)
 }
 
-// hostOverloadObservation: whether to tell the session, once per episode,
-// that this computer is overloaded while its children run. The load is read
-// only while children run; an episode ends when the load is no longer
-// overloaded.
+// hostOverloadObservation: whether to tell an idle session, once per episode,
+// that this computer is overloaded (whether or not its children run). An
+// episode ends when the load is no longer overloaded.
 func (t *tick) hostOverloadObservation(obs decide.Observation) bool {
-	if t.opts.DryRun || obs.ActiveChildren == 0 || obs.State != decide.Idle {
+	if t.opts.DryRun || obs.State != decide.Idle {
 		return false
 	}
 	level := ""

@@ -304,10 +304,18 @@ func UsageWarningOnly(w UsageWarning, running int) Message {
 }
 
 // HostOverloadOnly is the whole message of the one wake an overloaded
-// computer causes while the session's children run: a count, nothing else.
-// It asks for no action on the lanes; looptender takes none.
+// computer causes while the session is idle: a lane count and a wait notice,
+// nothing else. It asks for no action on the lanes; looptender takes none.
 func HostOverloadOnly(running int) Message {
+	if running < 0 {
+		running = 0
+	}
+	lanes := fmt.Sprintf("%d lanes running", running)
+	if running == 1 {
+		lanes = "1 lane running"
+	}
 	return Message{NoticeOnly: true, Text: fmt.Sprintf("[keepgoing:host-load lanes=%d]\n"+
-		"looptender notice: the host is overloaded: %d lanes running; consider pausing new heavy work, such as test suites and browsers, until it recovers. "+
-		"looptender has not paused, stopped or messaged any lane. This is not an instruction to continue the task.\n", running, running)}
+		"looptender notice: the host is overloaded: %s; do not start new lanes or heavy commands until load drops "+
+		"(run `looptender admission check`; exit 75 means wait). "+
+		"looptender has not paused, stopped or messaged any lane. This is not an instruction to continue the task.\n", running, lanes)}
 }

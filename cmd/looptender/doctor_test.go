@@ -89,6 +89,9 @@ func successfulDoctorRun(_ context.Context, _ string, args []string, _ map[strin
 	if reflect.DeepEqual(args, []string{"--version"}) {
 		return []byte("codex-cli 1.2.3\n"), nil
 	}
+	if reflect.DeepEqual(args, []string{"concurrency-limit", "status", "--json"}) {
+		return []byte(`{"globalLimit":null,"hostOverrides":[],"hosts":[{"id":"host_example","name":"Example Host","status":"connected","availableParallelism":16,"automaticLimit":16,"effectiveLimit":16,"override":null}]}`), nil
+	}
 	return []byte(`{"thread":{"id":"thr_example","status":"idle","messages":["` + doctorPrivate + `"]}}`), nil
 }
 func doctorCheckByID(t *testing.T, r doctorReport, id string) doctorCheck {
@@ -118,8 +121,11 @@ func TestDoctorReadOnlyAndStructuredOutput(t *testing.T) {
 	if code != 0 || r.SchemaVersion != 1 || r.ControlState != "disabled" || r.TargetAgent.BBThread != "thr_example" {
 		t.Fatalf("bad report: %d %+v", code, r)
 	}
-	if !reflect.DeepEqual(calls, [][]string{{"--version"}, {"thread", "show", "thr_example", "--json"}}) {
+	if !reflect.DeepEqual(calls, [][]string{{"--version"}, {"thread", "show", "thr_example", "--json"}, {"concurrency-limit", "status", "--json"}}) {
 		t.Fatalf("unexpected commands: %v", calls)
+	}
+	if got := doctorCheckByID(t, r, "host.bb_concurrency_limit"); got.Status != "ok" || !strings.Contains(got.Message, "16") || !strings.Contains(got.Fix, "bb concurrency-limit host host_example <n>") {
+		t.Fatalf("bad host.bb_concurrency_limit check: %+v", got)
 	}
 	for _, id := range []string{"agent.primary.target", "agent.primary.version"} {
 		if doctorCheckByID(t, r, id).Status != "ok" {
@@ -453,6 +459,89 @@ func TestDoctorCursorLoginVersionAndUnavailableCapabilities(t *testing.T) {
 		}, "--offline")
 		if code != 0 || doctorCheckByID(t, r, "agent.primary.login").Status != "unavailable" || doctorCheckByID(t, r, "agent.primary.version").Status != "unavailable" {
 			t.Fatalf("%d %+v", code, r)
+		}
+	})
+}
+
+func TestDoctorBBConcurrencyLimitCases(t *testing.T) {
+	isolateHostTestEnv(t)
+
+	t.Run("non-BB loop omits host.bb_concurrency_limit", func(t *testing.T) {
+		f := cursorDoctorFixture(t, map[string]any{})
+		code, r, raw := f.run(t, nil, "--offline")
+		if code != 0 || r.BBConcurrency != nil || strings.Contains(raw, "host.bb_concurrency_limit") {
+			t.Fatalf("unexpected BB concurrency check on non-BB loop: code=%d %s", code, raw)
+		}
+	})
+
+	t.Run("multi-host resolves via thread show hostId beside host.load", func(t *testing.T) {
+		f := newDoctorFixture(t)
+		code, r, _ := f.run(t, func(_ context.Context, _ string, args []string, _ map[string]string, _ string) ([]byte, error) {
+			if reflect.DeepEqual(args, []string{"--version"}) {
+				return []byte("bb 1.2.3\n"), nil
+			}
+			if reflect.DeepEqual(args, []string{"thread", "show", "thr_example", "--json"}) {
+				return []byte(`{"thread":{"id":"thr_example","status":"idle"},"environment":{"id":"env_example","hostId":"host_example_b"}}`), nil
+			}
+			if reflect.DeepEqual(args, []string{"concurrency-limit", "status", "--json"}) {
+				return []byte(`{"globalLimit":8,"hosts":[{"id":"host_example_a","name":"Private Host A","status":"connected","effectiveLimit":16,"automaticLimit":16},{"id":"host_example_b","name":"Private Host B","status":"connected","effectiveLimit":6,"automaticLimit":12,"override":6}]}`), nil
+			}
+			t.Fatalf("unexpected command: %v", args)
+			return nil, nil
+		})
+		if code != 0 {
+			t.Fatalf("doctor exit=%d", code)
+		}
+		if r.BBConcurrency == nil || r.BBConcurrency.HostID != "host_example_b" || r.BBConcurrency.EffectiveLimit != 6 || r.BBConcurrency.GlobalLimit == nil || *r.BBConcurrency.GlobalLimit != 8 {
+			t.Fatalf("unexpected BBConcurrency: %+v", r.BBConcurrency)
+		}
+		loadIdx, bbIdx := -1, -1
+		for i, c := range r.Checks {
+			if c.ID == "host.load" {
+				loadIdx = i
+			}
+			if c.ID == "host.bb_concurrency_limit" {
+				bbIdx = i
+			}
+		}
+		if loadIdx < 0 || bbIdx != loadIdx+1 {
+			t.Fatalf("expected host.bb_concurrency_limit immediately after host.load, got load=%d bb=%d", loadIdx, bbIdx)
+		}
+		c := r.Checks[bbIdx]
+		if c.Status != "ok" || !strings.Contains(c.Message, "6 (override 6, auto 12), global limit 8, host host_example_b") || !strings.Contains(c.Fix, "bb concurrency-limit host host_example_b <n>") {
+			t.Fatalf("unexpected check: %+v", c)
+		}
+		if strings.Contains(c.Message, "Private Host") {
+			t.Fatalf("human host name leaked: %+v", c)
+		}
+	})
+
+	t.Run("older BB, malformed output, and timeout fail open cleanly", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			out  string
+			err  error
+		}{
+			{"older BB error", "", errors.New("unknown subcommand")},
+			{"malformed json", "{not json", nil},
+			{"timeout", "", context.DeadlineExceeded},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				f := newDoctorFixture(t)
+				code, r, _ := f.run(t, func(_ context.Context, _ string, args []string, _ map[string]string, _ string) ([]byte, error) {
+					if reflect.DeepEqual(args, []string{"concurrency-limit", "status", "--json"}) {
+						return []byte(tc.out), tc.err
+					}
+					return successfulDoctorRun(context.Background(), f.executable, args, nil, "")
+				})
+				if code != 0 || r.BBConcurrency != nil {
+					t.Fatalf("%s: expected fail-open code=0 nil limit, got %d %+v", tc.name, code, r.BBConcurrency)
+				}
+				c := doctorCheckByID(t, r, "host.bb_concurrency_limit")
+				if c.Status != "unavailable" || !strings.Contains(c.Fix, "bb concurrency-limit host <id> <n>") {
+					t.Fatalf("%s: bad check: %+v", tc.name, c)
+				}
+			})
 		}
 	})
 }

@@ -1029,6 +1029,15 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	ctl, st := out.Control, out.State
 	out.SharedWith = sharedLoopWarnings(cfg, findOtherLoops(cfg))
 	out.SessionClaim = sessionClaimText(cfg, now)
+	if out.Host != nil {
+		if cli, thread, ok := loopBBTarget(cfg, st.Target()); ok {
+			if lim, berr := statusBBConcurrency(e.ctx, cli, thread); berr == nil && lim != nil {
+				h := *out.Host
+				h.BBConcurrency = lim
+				out.Host = &h
+			}
+		}
+	}
 	if asJSON {
 		b, _ := json.MarshalIndent(out, "", "  ")
 		fmt.Fprintln(e.stdout, string(b))

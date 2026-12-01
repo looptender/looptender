@@ -39,9 +39,10 @@ The CLI regression covers changed authorization, retained unfinished history, ol
 Before substantial work, identify concrete deliverables and dependencies. When the
 person or project instructions authorize delegation, assign independent work now;
 do not keep all implementation, evidence gathering and review in the coordinator.
-Respect configured concurrency and spending bounds. Prefer reusing a suitable
-lane to creating another, and avoid delegation overhead for a small or sequential
-task.
+Respect configured concurrency and spending bounds. Before starting a new lane or
+a heavy test suite, run `looptender admission check`; exit 75 means wait until
+load drops. Prefer reusing a suitable lane to creating another, and avoid
+delegation overhead for a small or sequential task.
 
 In BB, a request for child lanes means visible child conversations parented to the
 coordinator. Internal subagents and named research topics are not equivalent to

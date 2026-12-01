@@ -299,6 +299,9 @@ func TestTransferPendingStatusHidesDigests(t *testing.T) {
 		t.Fatal("no record")
 	}
 	cfg, _ := config.Load(path)
+	if cfg.Loop.BB != nil {
+		cfg.Loop.BB.CLI = filepath.Join(t.TempDir(), "absent-bb")
+	}
 	var out bytes.Buffer
 	e := env{ctx: context.Background(), stdout: &out, stderr: &out}
 	// Remove unrelated deliberately-invalid ledgers so ordinary status succeeds.

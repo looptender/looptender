@@ -22,14 +22,16 @@ func pinAdmission(t *testing.T, deferAt string) {
 }
 
 // A deferral says why, is recorded while it lasts and ends by itself: the
-// first check below the level wakes as usual and removes the record.
+// A deferral writes its record on load >= high, lets the single per-episode
+// overload notice through on the first overloaded check, holds ordinary wakes
+// on later deferred checks, and removes the record when load drops.
 func TestADeferralIsRecordedAndEndsByItself(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle})
 	setHost(t, true, 150)
 	res := runTick(t, w, t0)
-	if !strings.HasPrefix(res.Reason, "deferred: this computer is overloaded (load 150.0 on 8 cores") || !strings.HasSuffix(res.Reason, decide.AdmissionSuffix) {
-		t.Fatalf("reason: %q", res.Reason)
+	if res.Action != "wake" || !res.HostOverloadTold || len(p.sent) != 1 {
+		t.Fatalf("expected one overload notice on first overloaded check, got %+v (%d sent)", res, len(p.sent))
 	}
 	if a := res.Admission; a == nil || !a.Deferred || a.Level != decide.LoadOverloaded || a.DeferAt != decide.DeferAtHigh || a.Cores != 8 {
 		t.Fatalf("admission: %+v", res.Admission)
@@ -38,13 +40,18 @@ func TestADeferralIsRecordedAndEndsByItself(t *testing.T) {
 	if err != nil || rec == nil || !rec.Since.Equal(t0) {
 		t.Fatalf("record: %+v, %v", rec, err)
 	}
+	// A subsequent check while still overloaded defers with zero sends.
+	res2 := runTick(t, w, t0.Add(2*time.Hour))
+	if res2.Action != "none" || !strings.HasPrefix(res2.Reason, "deferred: this computer is overloaded (load 150.0 on 8 cores") || !strings.HasSuffix(res2.Reason, decide.AdmissionSuffix) || len(p.sent) != 1 {
+		t.Fatalf("second overloaded check: %+v (%d sent)", res2, len(p.sent))
+	}
 	setHost(t, true, 20) // 2.5 per core: still high
-	runTick(t, w, t0.Add(10*time.Minute))
-	if rec, _ := state.LoadDeferral(w.dir); rec == nil || !rec.Since.Equal(t0) || rec.Level != decide.LoadHigh || len(p.sent) != 0 {
+	runTick(t, w, t0.Add(2*time.Hour+10*time.Minute))
+	if rec, _ := state.LoadDeferral(w.dir); rec == nil || !rec.Since.Equal(t0) || rec.Level != decide.LoadHigh || len(p.sent) != 1 {
 		t.Fatalf("still deferred: %+v, %d sent", rec, len(p.sent))
 	}
 	setHost(t, true, 4)
-	if res := runTick(t, w, t0.Add(20*time.Minute)); res.Action != "wake" || len(p.sent) != 1 {
+	if res := runTick(t, w, t0.Add(3*time.Hour)); res.Action != "wake" || len(p.sent) != 2 {
 		t.Fatalf("admitted again: %+v, %d sent", res, len(p.sent))
 	}
 	if rec, err := state.LoadDeferral(w.dir); rec != nil || err != nil {

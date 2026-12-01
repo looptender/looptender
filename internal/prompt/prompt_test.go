@@ -212,3 +212,35 @@ func TestGoalContextCarriesDecisionsRecordPointer(t *testing.T) {
 		t.Fatalf("unreadable reference: %v %s", err, text)
 	}
 }
+
+func TestHostOverloadOnly(t *testing.T) {
+	cases := []struct {
+		running    int
+		wantHeader string
+		wantLanes  string
+	}{
+		{0, "[keepgoing:host-load lanes=0]\n", "0 lanes running"},
+		{1, "[keepgoing:host-load lanes=1]\n", "1 lane running"},
+		{3, "[keepgoing:host-load lanes=3]\n", "3 lanes running"},
+		{-1, "[keepgoing:host-load lanes=0]\n", "0 lanes running"},
+	}
+	for _, tc := range cases {
+		m := HostOverloadOnly(tc.running)
+		if !m.NoticeOnly {
+			t.Fatalf("running=%d: expected NoticeOnly", tc.running)
+		}
+		if !strings.HasPrefix(m.Text, tc.wantHeader) {
+			t.Fatalf("running=%d: missing header %q in %q", tc.running, tc.wantHeader, m.Text)
+		}
+		for _, sub := range []string{tc.wantLanes, "do not start new lanes or heavy commands", "looptender admission check", "75"} {
+			if !strings.Contains(m.Text, sub) {
+				t.Fatalf("running=%d: missing %q in %q", tc.running, sub, m.Text)
+			}
+		}
+		for _, bad := range []string{"keep going", "thr_"} {
+			if strings.Contains(m.Text, bad) {
+				t.Fatalf("running=%d: unexpected %q in %q", tc.running, bad, m.Text)
+			}
+		}
+	}
+}
