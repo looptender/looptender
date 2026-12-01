@@ -6938,7 +6938,8 @@
           !state.data ? "Could not read from " + cmd + ". It may have stopped; " + again :
           state.failedLong ? "Reads have failed since " + secFmt.format(new Date(state.failedSince)) + ", so what you see is out of date. " + cmd + " may have stopped; if so, " + again :
           "The last read failed, so what you see may be out of date. " + cmd + " may have stopped; it tries again shortly.";
-        notice(schema ? "schema" : "failed", text, schema || state.failedLong);
+        // A stopped panel is said once, by the notice at the top of the page.
+        notice(schema ? "schema" : "failed", panelGone() ? "" : text, schema || state.failedLong);
         if (!state.data) {
           $("picker").replaceChildren(el("p", "placeholder", "Nothing could be read."));
           $("pane").replaceChildren(paneHead("Could not read"), emptyBox("Nothing could be read from " + cmd + ".", "It may have stopped; " + again));
