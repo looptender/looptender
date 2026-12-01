@@ -81,6 +81,7 @@ Local client discovery:
   registry add|list|remove|reconcile  Register private loop references; never start supervision
   registry current         Which registered loop and thread carry a project's or a loop's work now
                            (--project DIR | --loop NAME), following succession and successor records
+  inbox [list]             Read deduplicated cross-loop notices (--all includes cleared; --json)
   migrate                  Say what moving the per-user directories from keepgoing/ to looptender/ would do;
                            --apply moves them and leaves a link, --undo --apply moves them back
   dock                     Serve the read-only looptender panel for every registered loop on 127.0.0.1
@@ -240,6 +241,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return memoryCommand(e, rest)
 	case "registry":
 		return registryCommand(e, rest)
+	case "inbox":
+		return inboxCommand(e, rest)
 	case "migrate":
 		return migrateCommand(e, rest)
 	case "accounts":

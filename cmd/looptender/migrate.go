@@ -17,6 +17,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/looptender/looptender/internal/envvar"
+	"github.com/looptender/looptender/internal/inbox"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/report"
@@ -83,7 +84,7 @@ var migrateLockWait = 3 * time.Second
 // looked at nor held while those directories move.
 var migrateLockNames = func() map[string]bool {
 	names := map[string]bool{}
-	for _, n := range []string{lock.Tick, lock.Daemon, lock.Control, lock.Service, lock.Launch, "turn", panelOpenLock, panelServerLock, notifyMenuLock, handoffRequestLock, "routes", registry.LockName, "incident", "delivery", report.SessionpipeLock, "graph", clientsLock, "telegram", telegramPollLock} {
+	for _, n := range []string{lock.Tick, lock.Daemon, lock.Control, lock.Service, lock.Launch, "turn", panelOpenLock, panelServerLock, notifyMenuLock, handoffRequestLock, "routes", registry.LockName, inbox.LockName, "incident", "delivery", report.SessionpipeLock, "graph", clientsLock, "telegram", telegramPollLock} {
 		names[n+".lock"] = true
 	}
 	return names

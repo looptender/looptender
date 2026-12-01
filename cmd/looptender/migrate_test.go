@@ -654,7 +654,7 @@ func TestMigrateSmallCases(t *testing.T) {
 // "._tick.lock" is not a lock, is never opened, and the move goes ahead.
 // Other names that merely end in ".lock" are not opened either.
 func TestMigrateTakesOnlyTheToolsOwnLockFiles(t *testing.T) {
-	for _, name := range []string{"tick.lock", "daemon.lock", "registry.lock", "routes.lock", "panel-server.lock", "panel-open.lock", "menu-notifying.lock", "clients.lock", "0123456789abcdef0123456789abcdef.lock", "0123456789abcdef0123456789abcdef-record.lock"} {
+	for _, name := range []string{"tick.lock", "daemon.lock", "registry.lock", "inbox.lock", "routes.lock", "panel-server.lock", "panel-open.lock", "menu-notifying.lock", "clients.lock", "0123456789abcdef0123456789abcdef.lock", "0123456789abcdef0123456789abcdef-record.lock"} {
 		if !migrateIsLock(name) {
 			t.Errorf("%s is not taken for a lock", name)
 		}
