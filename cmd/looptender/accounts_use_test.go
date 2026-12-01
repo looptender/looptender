@@ -14,6 +14,7 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/accountuse"
 	"github.com/looptender/looptender/internal/allowance"
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/health"
 	"github.com/looptender/looptender/internal/registry"
@@ -317,5 +318,97 @@ func TestAccountsUseCommandAndPanelListIntegration(t *testing.T) {
 	}
 	if len(plist.AccountUse) != 2 || plist.AccountUse[0].Label != "Alpha" || len(plist.AccountUse[0].Loops) != 2 || plist.AccountUse[0].Warning == nil {
 		t.Fatalf("unexpected panel list accountUse: %+v", plist.AccountUse)
+	}
+}
+
+func TestAccountsUseDefaultPollingUnreadableArchiveAndZeroResetHistory(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	accountsDir, regDir := isolateAccountUseTestUserDir(t, root)
+	t.Setenv("BB_THREAD_ID", "")
+
+	fakeCLI := filepath.Join(root, "never-exec-claude")
+	workdir := filepath.Join(root, "workdir")
+	dirA := filepath.Join(root, "claude-unpolled")
+	for _, d := range []string{workdir, dirA} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	envVars := os.Environ()
+	var eA accounts.Entry
+	if err := accounts.Update(accountsDir, func(f *accounts.File) error {
+		eA = accounts.NewEntry(*f, accounts.Entry{
+			Label: "Gamma", Provider: "claude-code", Mode: "explicit_directory",
+			CLI: fakeCLI, Directory: dirA, Workdir: workdir,
+		}, "", now.Add(-time.Hour), envVars)
+		f.Entries = append(f.Entries, eA)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cat, err := accounts.Load(accountsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Register a loop with corrupt archive.json -> must fail closed and be excluded.
+	cfg1, state1 := writeTestLoopConfig(t, filepath.Join(root, "loops", "loop-corrupt-archive"), "loop-corrupt-archive", eA.ID)
+	if _, err := registry.Add(regDir, "loop-corrupt-archive", cfg1, state1); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(state1, control.ArchiveFileName), []byte("{corrupt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Default state: no usage-polling.json (0 grants), no saved quota -> must report PollingGranted=false and text note.
+	var out, errs bytes.Buffer
+	if code := accountsCommand(env{ctx: context.Background(), stdout: &out, stderr: &errs}, []string{"use", "--directory", accountsDir, "--registry", regDir, "--json"}, nil); code != exitOK {
+		t.Fatalf("accounts use --json failed (%d): %s", code, errs.String())
+	}
+	var rep accountUseReport
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Accounts) != 1 || rep.Accounts[0].PollingGranted == nil || *rep.Accounts[0].PollingGranted {
+		t.Fatalf("expected PollingGranted=false with 0 grants, got %+v", rep.Accounts)
+	}
+	if len(rep.Accounts[0].Loops) != 0 {
+		t.Fatalf("unreadable archive.json must fail closed and exclude loop, got %+v", rep.Accounts[0].Loops)
+	}
+
+	out.Reset()
+	errs.Reset()
+	if code := accountsCommand(env{ctx: context.Background(), stdout: &out, stderr: &errs}, []string{"use", "--directory", accountsDir, "--registry", regDir}, nil); code != exitOK {
+		t.Fatalf("accounts use text failed (%d): %s", code, errs.String())
+	}
+	if !strings.Contains(out.String(), "automatic usage reads not granted") {
+		t.Fatalf("expected 'automatic usage reads not granted' in text output:\n%s", out.String())
+	}
+
+	// extractAccountUsageHistory with zero ResetsAt leaves WindowSample.ResetsAt nil.
+	cfg, err := config.Load(cfg1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotHist := map[string][]accountuse.WindowSample{}
+	extractAccountUsageHistory(cfg, cat, &health.Registry{
+		Candidates: map[string]*health.Entry{
+			"primary": {
+				UsageHistory: &allowance.History{
+					Identity: "example-ident",
+					Windows: []allowance.Series{{
+						Key:     "five_hour",
+						Samples: []allowance.Sample{{At: now.Add(-20 * time.Minute), Used: 0.4}},
+					}},
+				},
+			},
+		},
+	}, gotHist)
+	if len(gotHist[eA.ID]) != 1 || gotHist[eA.ID][0].ResetsAt != nil {
+		t.Fatalf("expected nil ResetsAt for zero series.ResetsAt, got %+v", gotHist[eA.ID])
 	}
 }

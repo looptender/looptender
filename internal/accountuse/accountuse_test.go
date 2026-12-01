@@ -422,4 +422,64 @@ func TestWindowProjectionsFiveHourAndWeeklyTable(t *testing.T) {
 			t.Fatalf("expected Epsilon unavailable with pollingGranted=false: %+v", got[2])
 		}
 	})
+
+	t.Run("tiny positive 5h slope does not overflow int64 duration or raise false warning", func(t *testing.T) {
+		c1 := testEntry("tiny-1", "TinySlope", "claude-code", "explicit_directory", "/private/example/tiny-1")
+		cCat := testCatalog(c1)
+		caches := QuotaCache{
+			Views: map[string]accounts.QuotaView{
+				c1.ID: claudeQuotaView(now, 50.0+1e-12, reset5h, 20, reset7dEnough),
+			},
+			History: map[string][]WindowSample{
+				c1.ID: {
+					{Window: "five_hour", DurationMinutes: FiveHourDurationMinutes, UsedPercent: 50.0, At: now.Add(-30 * time.Minute), ResetsAt: &reset5h},
+				},
+			},
+		}
+		loops := []LoopObservation{
+			{Loop: "l1", ActiveProvider: "claude-code", StatedAccountID: c1.ID, StatedRouteValid: true},
+			{Loop: "l2", ActiveProvider: "claude-code", StatedAccountID: c1.ID, StatedRouteValid: true},
+		}
+		got := Summarize(cCat, caches, loops, now)
+		p5 := got[0].Windows[0].Projection
+		if p5.State != ProjectionStable || p5.BeforeReset || p5.TimeToLimitSeconds != nil || p5.ExhaustsAt != nil {
+			t.Fatalf("expected safe stable projection on tiny slope, got %+v", p5)
+		}
+		if got[0].Warning != nil {
+			t.Fatalf("tiny positive slope must not raise false shared_near_limit warning: %+v", got[0].Warning)
+		}
+	})
+
+	t.Run("non-nil empty PollingGranted reports false while nil omits field", func(t *testing.T) {
+		c1 := testEntry("poll-1", "Unpolled", "claude-code", "explicit_directory", "/private/example/poll-1")
+		cCat := testCatalog(c1)
+		gotEmpty := Summarize(cCat, QuotaCache{PollingGranted: map[string]bool{}}, nil, now)
+		if gotEmpty[0].PollingGranted == nil || *gotEmpty[0].PollingGranted {
+			t.Fatalf("expected non-nil PollingGranted=false for empty non-nil map, got %+v", gotEmpty[0].PollingGranted)
+		}
+		gotNil := Summarize(cCat, QuotaCache{PollingGranted: nil}, nil, now)
+		if gotNil[0].PollingGranted != nil {
+			t.Fatalf("expected nil PollingGranted when map is nil, got %+v", *gotNil[0].PollingGranted)
+		}
+	})
+
+	t.Run("explicit non-5h duration sample never matches 5h window even with matching bucket name", func(t *testing.T) {
+		c1 := testEntry("dur-1", "DurCheck", "claude-code", "explicit_directory", "/private/example/dur-1")
+		cCat := testCatalog(c1)
+		caches := QuotaCache{
+			Views: map[string]accounts.QuotaView{
+				c1.ID: claudeQuotaView(now, 80, reset5h, 20, reset7dEnough),
+			},
+			History: map[string][]WindowSample{
+				c1.ID: {
+					// DurationMinutes is weekly (10080), NOT 5h — must be rejected up front even if Window == "five_hour".
+					{Window: "five_hour", DurationMinutes: WeeklyDurationMinutes, UsedPercent: 20, At: now.Add(-30 * time.Minute), ResetsAt: &reset5h},
+				},
+			},
+		}
+		got := Summarize(cCat, caches, nil, now)
+		if got[0].Windows[0].Projection.State != ProjectionNotEnoughReadings {
+			t.Fatalf("non-5h duration sample must be rejected, got %+v", got[0].Windows[0].Projection)
+		}
+	})
 }

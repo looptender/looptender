@@ -74,7 +74,7 @@ func collectAccountUse(accountsDir, regDir string, envVars []string, now time.Ti
 					continue
 				}
 				if ctl, cerr := control.Load(entry.StateDir); cerr == nil {
-					if arch, aerr := control.LoadArchive(entry.StateDir); aerr == nil && control.Archived(arch, ctl) {
+					if arch, _ := control.LoadArchive(entry.StateDir); control.Archived(arch, ctl) {
 						continue
 					}
 				}
@@ -116,11 +116,11 @@ func collectAccountUse(accountsDir, regDir string, envVars []string, now time.Ti
 }
 
 func loadPollingGrantedMap(accountsDir string) map[string]bool {
-	out := map[string]bool{}
 	up, err := accounts.LoadUsagePolling(accountsDir)
 	if err != nil {
-		return out
+		return nil
 	}
+	out := map[string]bool{}
 	for _, p := range up.Entries {
 		out[p.ID] = true
 	}
@@ -161,7 +161,11 @@ func extractAccountUsageHistory(cfg *config.Config, catalog accounts.File, h *he
 			continue
 		}
 		for _, series := range ce.UsageHistory.Windows {
-			reset := series.ResetsAt.UTC()
+			var resetPtr *time.Time
+			if !series.ResetsAt.IsZero() {
+				reset := series.ResetsAt.UTC()
+				resetPtr = &reset
+			}
 			var dur int64
 			switch strings.ToLower(series.Key) {
 			case "five_hour", "5h", "primary":
@@ -175,7 +179,7 @@ func extractAccountUsageHistory(cfg *config.Config, catalog accounts.File, h *he
 					DurationMinutes: dur,
 					UsedPercent:     s.Used * 100.0,
 					At:              s.At.UTC(),
-					ResetsAt:        &reset,
+					ResetsAt:        resetPtr,
 				})
 			}
 		}

@@ -283,7 +283,7 @@ func SummarizeAll(catalog accounts.File, caches QuotaCache, loops []LoopObservat
 		hasBestQV := false
 		var bestReadAt time.Time
 		var pollingAny bool
-		hasPollingInfo := len(caches.PollingGranted) > 0
+		hasPollingInfo := caches.PollingGranted != nil
 
 		for _, e := range g.entries {
 			refs = append(refs, AccountRef{Handle: catalog.Handle(e.ID), Label: e.Label})
@@ -671,7 +671,22 @@ func projectFiveHour(w WindowUse, readAt *time.Time, history []WindowSample, now
 	if remaining < 0 {
 		remaining = 0
 	}
+	// Guard against tiny positive slopes whose remaining/rate overflows int64
+	// time.Duration (max ~2.56e6 hours) and wraps negative.
+	const maxProjectHours = 24.0 * 365.0
 	hoursLeft := remaining / rate
+	if math.IsNaN(hoursLeft) || math.IsInf(hoursLeft, 0) || hoursLeft > maxProjectHours {
+		text := "not increasing"
+		if w.ResetsAt != nil {
+			text = "on pace to stay within 5-hour limit before reset"
+		}
+		return WindowProjection{
+			State:       ProjectionStable,
+			Method:      "five_hour_slope",
+			Text:        text,
+			BeforeReset: false,
+		}
+	}
 	exhaustsAt := last.At.Add(time.Duration(hoursLeft * float64(time.Hour))).UTC().Truncate(time.Minute)
 	leftSec := int64(exhaustsAt.Sub(now) / time.Second)
 	if leftSec < 0 {
@@ -698,10 +713,13 @@ func sampleMatchesFiveHour(s WindowSample, w WindowUse, now time.Time) bool {
 	if s.At.IsZero() || s.At.After(now) || math.IsNaN(s.UsedPercent) || math.IsInf(s.UsedPercent, 0) || s.UsedPercent < 0 || s.UsedPercent > 100 {
 		return false
 	}
+	if s.DurationMinutes != 0 && s.DurationMinutes != FiveHourDurationMinutes {
+		return false
+	}
 	isFiveHour := s.DurationMinutes == FiveHourDurationMinutes ||
 		strings.EqualFold(s.Window, "five_hour") ||
 		(w.Bucket != "" && s.Window == w.Bucket) ||
-		(w.Name != "" && s.Window == w.Name && (s.DurationMinutes == 0 || s.DurationMinutes == FiveHourDurationMinutes))
+		(w.Name != "" && s.Window == w.Name)
 	if !isFiveHour {
 		return false
 	}
