@@ -6,6 +6,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"time"
 )
 
 const (
@@ -33,14 +34,19 @@ var ErrConcurrencyHostAmbiguous = errors.New("bb concurrency limit host ambiguou
 // `bb concurrency-limit status --json`. Human host names are intentionally
 // omitted.
 type ConcurrencyLimit struct {
-	HostID               string `json:"hostId,omitempty"`
-	HostStatus           string `json:"hostStatus,omitempty"`
-	EffectiveLimit       int    `json:"effectiveLimit"`
-	AutomaticLimit       int    `json:"automaticLimit,omitempty"`
-	AvailableParallelism int    `json:"availableParallelism,omitempty"`
-	Override             *int   `json:"override,omitempty"`
-	GlobalLimit          *int   `json:"globalLimit,omitempty"`
+	CheckedAt            *time.Time `json:"checkedAt,omitempty"`
+	HostID               string     `json:"hostId,omitempty"`
+	HostStatus           string     `json:"hostStatus,omitempty"`
+	EffectiveLimit       int        `json:"effectiveLimit"`
+	AutomaticLimit       int        `json:"automaticLimit,omitempty"`
+	AvailableParallelism int        `json:"availableParallelism,omitempty"`
+	Override             *int       `json:"override,omitempty"`
+	GlobalLimit          *int       `json:"globalLimit,omitempty"`
 }
+
+// ObservedHostID returns the environment hostId seen during the adapter's last
+// Observe call when it matches IsSafeHostToken, or "".
+func (a *Adapter) ObservedHostID() string { return a.hostID }
 
 // ReadConcurrencyLimit queries `bb concurrency-limit status --json` (read-only)
 // and resolves the host entry matching hostID (or the unambiguous host when

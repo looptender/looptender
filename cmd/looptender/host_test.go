@@ -175,128 +175,118 @@ func TestPrintHostBBConcurrencyFormatting(t *testing.T) {
 	}
 }
 
-func TestExecBBConcurrencyLimitAndStatusFailOpen(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX shell fixture")
-	}
+func TestStatusReadsCachedBBConcurrencyWithoutSpawningBB(t *testing.T) {
 	isolateHostTestEnv(t)
 
-	writeBB := func(t *testing.T, script string) string {
-		t.Helper()
-		p := filepath.Join(t.TempDir(), "bb")
-		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+	root := t.TempDir()
+	stateDir := filepath.Join(root, "state")
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := control.Save(stateDir, control.File{Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	if err := state.Save(stateDir, state.File{CheckedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	// Configure an invalid/missing BB path (or on Unix, a trap script that fails if invoked)
+	// to prove `status` NEVER spawns BB.
+	trapCLI := filepath.Join(root, "bb-trap")
+	if runtime.GOOS != "windows" {
+		called := filepath.Join(root, "called")
+		if err := os.WriteFile(trapCLI, []byte("#!/bin/sh\necho called > '"+called+"'\nexit 1\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		return p
+		t.Cleanup(func() {
+			if _, err := os.Stat(called); !os.IsNotExist(err) {
+				t.Fatal("status unexpectedly executed BB CLI")
+			}
+		})
+	}
+	cfg := &config.Config{
+		Loop: config.Loop{
+			Name:     "example-bb",
+			StateDir: stateDir,
+			Agent:    config.Agent{Adapter: "bb", Provider: "codex", BB: &config.BB{Thread: "thr_example1", CLI: trapCLI}},
+		},
 	}
 
-	t.Run("single host status text and json", func(t *testing.T) {
-		root := t.TempDir()
-		logFile := filepath.Join(root, "calls.log")
-		bbPath := writeBB(t, `echo "$@" >> "`+logFile+`"
-if [ "$1" = "concurrency-limit" ] && [ "$2" = "status" ] && [ "$3" = "--json" ]; then
-  printf '{"globalLimit":null,"hostOverrides":[],"hosts":[{"id":"host_example123","name":"Example Host","status":"connected","availableParallelism":16,"automaticLimit":16,"effectiveLimit":16,"override":null}]}'
-  exit 0
-fi
-exit 1`)
-		cfgPath := filepath.Join(root, "looptender.yaml")
-		stateDir := filepath.Join(root, "state")
-		cfg := &config.Config{
-			Loop: config.Loop{
-				Name:     "example-bb",
-				StateDir: stateDir,
-				Agent:    config.Agent{Adapter: "bb", Provider: "codex", BB: &config.BB{Thread: "thr_example1", CLI: bbPath}},
-			},
+	t.Run("missing cache omits bbConcurrency without running BB", func(t *testing.T) {
+		var jsOut bytes.Buffer
+		if code := status(env{context.Background(), &jsOut, &jsOut}, cfg, now, true, defaultStaleAfter); code != exitOK {
+			t.Fatalf("status exit=%d out=%s", code, jsOut.String())
 		}
-		_ = cfgPath
-		if err := control.Save(stateDir, control.File{Enabled: true}); err != nil {
-			t.Fatal(err)
+		if strings.Contains(jsOut.String(), `"bbConcurrency"`) {
+			t.Fatalf("absent cache should omit bbConcurrency:\n%s", jsOut.String())
 		}
-		if err := state.Save(stateDir, state.File{CheckedAt: time.Now().UTC()}); err != nil {
-			t.Fatal(err)
-		}
+	})
 
+	t.Run("fresh cache renders text with age and JSON without running BB", func(t *testing.T) {
+		recordedAt := now.Add(-5 * time.Minute)
+		if err := state.SaveBBConcurrency(stateDir, &state.BBConcurrency{
+			CheckedAt:            recordedAt,
+			HostID:               "host_example123",
+			HostStatus:           "connected",
+			EffectiveLimit:       16,
+			AutomaticLimit:       16,
+			AvailableParallelism: 16,
+		}); err != nil {
+			t.Fatal(err)
+		}
 		var txtOut, jsOut bytes.Buffer
-		if code := status(env{context.Background(), &txtOut, &txtOut}, cfg, time.Now(), false, defaultStaleAfter); code != exitOK {
+		if code := status(env{context.Background(), &txtOut, &txtOut}, cfg, now, false, defaultStaleAfter); code != exitOK {
 			t.Fatalf("text status exit=%d out=%s", code, txtOut.String())
 		}
-		if !strings.Contains(txtOut.String(), "BB host concurrency limit 16 (auto 16), host host_example123") || !strings.Contains(txtOut.String(), "bb concurrency-limit host host_example123 <n>") {
-			t.Fatalf("missing BB limit in status text:\n%s", txtOut.String())
+		for _, want := range []string{
+			"BB host concurrency limit 16 (auto 16), host host_example123, recorded 2026-12-01T11:55:00Z",
+			"bb concurrency-limit host host_example123 <n>",
+		} {
+			if !strings.Contains(txtOut.String(), want) {
+				t.Fatalf("missing %q in status text:\n%s", want, txtOut.String())
+			}
 		}
-		if strings.Contains(txtOut.String(), "Example Host") {
-			t.Fatalf("human host name leaked into status text:\n%s", txtOut.String())
-		}
-		if code := status(env{context.Background(), &jsOut, &jsOut}, cfg, time.Now(), true, defaultStaleAfter); code != exitOK {
+		if code := status(env{context.Background(), &jsOut, &jsOut}, cfg, now, true, defaultStaleAfter); code != exitOK {
 			t.Fatalf("json status exit=%d out=%s", code, jsOut.String())
 		}
 		var parsed statusOut
 		if err := json.Unmarshal(jsOut.Bytes(), &parsed); err != nil {
 			t.Fatalf("unmarshal json: %v\n%s", err, jsOut.String())
 		}
-		if parsed.Host == nil || parsed.Host.BBConcurrency == nil || parsed.Host.BBConcurrency.EffectiveLimit != 16 || parsed.Host.BBConcurrency.HostID != "host_example123" {
+		if parsed.Host == nil || parsed.Host.BBConcurrency == nil || parsed.Host.BBConcurrency.EffectiveLimit != 16 || parsed.Host.BBConcurrency.HostID != "host_example123" || parsed.Host.BBConcurrency.CheckedAt == nil {
 			t.Fatalf("bad host.bbConcurrency in json: %+v", parsed.Host)
 		}
-		calls, _ := os.ReadFile(logFile)
-		if strings.Contains(string(calls), "host ") {
-			t.Fatalf("must remain read-only; got calls:\n%s", calls)
-		}
 	})
 
-	t.Run("multi host resolves target hostId from thread show", func(t *testing.T) {
-		bbPath := writeBB(t, `if [ "$1" = "concurrency-limit" ]; then
-  printf '{"globalLimit":null,"hosts":[{"id":"host_example_a","status":"connected","effectiveLimit":12},{"id":"host_example_b","status":"connected","effectiveLimit":4,"override":4}]}'
-  exit 0
-fi
-if [ "$1" = "thread" ] && [ "$2" = "show" ] && [ "$3" = "thr_example2" ]; then
-  printf '{"thread":{"id":"thr_example2"},"environment":{"id":"env_example","hostId":"host_example_b"}}'
-  exit 0
-fi
-exit 1`)
-		lim, err := execBBConcurrencyLimit(context.Background(), bbPath, "thr_example2")
-		if err != nil || lim == nil || lim.HostID != "host_example_b" || lim.EffectiveLimit != 4 {
-			t.Fatalf("got %+v (%v)", lim, err)
+	t.Run("corrupt or stale cache fails open cleanly", func(t *testing.T) {
+		// Stale (>24h old) cache is omitted cleanly.
+		if err := state.SaveBBConcurrency(stateDir, &state.BBConcurrency{
+			CheckedAt:      now.Add(-bbConcurrencyMaxAge - time.Minute),
+			HostID:         "host_example123",
+			EffectiveLimit: 16,
+		}); err != nil {
+			t.Fatal(err)
 		}
-	})
-
-	t.Run("absent, error, malformed, and timeout fail open cleanly", func(t *testing.T) {
-		root := t.TempDir()
-		absentCLI := filepath.Join(root, "no-such-bb")
-		errCLI := writeBB(t, `exit 1`)
-		badJSONCLI := writeBB(t, `printf '{bad json'`)
-		slowCLI := writeBB(t, `sleep 2`)
-
-		if lim, err := execBBConcurrencyLimit(context.Background(), absentCLI, "thr_x"); err == nil || lim != nil {
-			t.Fatalf("absent should return err, got %+v %v", lim, err)
-		}
-		if lim, err := execBBConcurrencyLimit(context.Background(), errCLI, "thr_x"); err == nil || lim != nil {
-			t.Fatalf("error exit should fail open, got %+v %v", lim, err)
-		}
-		if lim, err := execBBConcurrencyLimit(context.Background(), badJSONCLI, "thr_x"); err == nil || lim != nil {
-			t.Fatalf("bad json should fail open, got %+v %v", lim, err)
-		}
-		shortCtx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-		defer cancel()
-		if lim, err := execBBConcurrencyLimit(shortCtx, slowCLI, "thr_x"); !errors.Is(err, context.DeadlineExceeded) || lim != nil {
-			t.Fatalf("timeout should return deadline exceeded, got %+v %v", lim, err)
-		}
-
-		// status still exits OK and omits bbConcurrency when BB errors or is absent.
-		stateDir := filepath.Join(root, "state")
-		cfg := &config.Config{
-			Loop: config.Loop{
-				Name:     "example-bb-failopen",
-				StateDir: stateDir,
-				Agent:    config.Agent{Adapter: "bb", Provider: "codex", BB: &config.BB{Thread: "thr_example1", CLI: errCLI}},
-			},
-		}
-		_ = control.Save(stateDir, control.File{Enabled: true})
-		_ = state.Save(stateDir, state.File{CheckedAt: time.Now().UTC()})
 		var jsOut bytes.Buffer
-		if code := status(env{context.Background(), &jsOut, &jsOut}, cfg, time.Now(), true, defaultStaleAfter); code != exitOK {
-			t.Fatalf("status should succeed on BB concurrency error: exit=%d out=%s", code, jsOut.String())
+		if code := status(env{context.Background(), &jsOut, &jsOut}, cfg, now, true, defaultStaleAfter); code != exitOK {
+			t.Fatalf("stale cache status failed: exit=%d out=%s", code, jsOut.String())
 		}
 		if strings.Contains(jsOut.String(), `"bbConcurrency"`) {
-			t.Fatalf("unavailable bbConcurrency should be omitted in json:\n%s", jsOut.String())
+			t.Fatalf("stale cache should be omitted in json:\n%s", jsOut.String())
+		}
+
+		// Corrupt cache file fails open cleanly.
+		if err := os.WriteFile(filepath.Join(stateDir, state.BBConcurrencyFileName), []byte("{corrupt"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		jsOut.Reset()
+		if code := status(env{context.Background(), &jsOut, &jsOut}, cfg, now, true, defaultStaleAfter); code != exitOK {
+			t.Fatalf("corrupt cache status failed: exit=%d out=%s", code, jsOut.String())
+		}
+		if strings.Contains(jsOut.String(), `"bbConcurrency"`) {
+			t.Fatalf("corrupt cache should be omitted in json:\n%s", jsOut.String())
 		}
 	})
+
+	_ = errors.New
 }

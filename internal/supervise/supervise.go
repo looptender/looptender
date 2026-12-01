@@ -946,6 +946,7 @@ func (t *tick) run() error {
 		return t.record(err)
 	}
 	res.State = string(obs.State)
+	t.refreshBBConcurrency(a)
 	// Past the holds, with the session claimed and observed: a thread that
 	// may not be on the route on record is set to it, between turns only.
 	t.reapplyRoute(target, obs)

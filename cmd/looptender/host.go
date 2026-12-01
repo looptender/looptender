@@ -2,10 +2,7 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +12,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/hostcheck"
+	"github.com/looptender/looptender/internal/state"
 )
 
 // hostStatus is what status, doctor and the panel say about the computer
@@ -150,6 +148,9 @@ func bbConcurrencySummary(c *bb.ConcurrencyLimit) string {
 	if bb.IsSafeHostToken(c.HostID) {
 		s += ", host " + c.HostID
 	}
+	if c.CheckedAt != nil && !c.CheckedAt.IsZero() {
+		s += ", recorded " + when(*c.CheckedAt)
+	}
 	return s
 }
 
@@ -161,63 +162,51 @@ func bbConcurrencyHint(c *bb.ConcurrencyLimit) string {
 	return "bb concurrency-limit host " + hostRef + " <n>"
 }
 
-const bbConcurrencyTimeout = 2 * time.Second
+const bbConcurrencyMaxAge = 24 * time.Hour
 
-var statusBBConcurrency = execBBConcurrencyLimit
-
-func execBBConcurrencyLimit(ctx context.Context, cli, thread string) (*bb.ConcurrencyLimit, error) {
-	if cli == "" {
-		cli = config.DefaultBBCLI
+// cachedBBConcurrency returns the last recorded BB host concurrency limit for
+// a BB-backed loop when present and within bbConcurrencyMaxAge, without
+// executing any subprocess.
+func cachedBBConcurrency(cfg *config.Config, target string, now time.Time) *bb.ConcurrencyLimit {
+	if !loopHasBB(cfg, target) {
+		return nil
 	}
-	resolved, err := exec.LookPath(cli)
-	if err != nil {
-		return nil, err
+	rec, err := state.LoadBBConcurrency(cfg.Loop.StateDir)
+	if err != nil || rec == nil || rec.CheckedAt.IsZero() {
+		return nil
 	}
-	resolved, err = filepath.Abs(resolved)
-	if err != nil {
-		return nil, err
+	if !now.IsZero() && now.Sub(rec.CheckedAt) > bbConcurrencyMaxAge {
+		return nil
 	}
-	cmdCtx, cancel := context.WithTimeout(ctx, bbConcurrencyTimeout)
-	defer cancel()
-	out, err := doctorExecBounded(cmdCtx, resolved, []string{"concurrency-limit", "status", "--json"}, nil, "", 64*1024)
-	if err != nil {
-		return nil, err
+	checkedAt := rec.CheckedAt
+	lim := &bb.ConcurrencyLimit{
+		CheckedAt:            &checkedAt,
+		HostID:               rec.HostID,
+		HostStatus:           rec.HostStatus,
+		EffectiveLimit:       rec.EffectiveLimit,
+		AutomaticLimit:       rec.AutomaticLimit,
+		AvailableParallelism: rec.AvailableParallelism,
+		Override:             rec.Override,
+		GlobalLimit:          rec.GlobalLimit,
 	}
-	lim, perr := bb.ParseConcurrencyLimit(out, "")
-	if perr == nil {
-		return &lim, nil
-	}
-	if errors.Is(perr, bb.ErrConcurrencyHostAmbiguous) && thread != "" {
-		showOut, showErr := doctorExecBounded(cmdCtx, resolved, []string{"thread", "show", thread, "--json"}, nil, "", 64*1024)
-		if showErr == nil {
-			if hostID := bb.ParseThreadHostID(showOut); hostID != "" {
-				if lim2, perr2 := bb.ParseConcurrencyLimit(out, hostID); perr2 == nil {
-					return &lim2, nil
-				}
-			}
-		}
-	}
-	return nil, perr
+	return lim
 }
 
-func loopBBTarget(cfg *config.Config, target string) (cli, thread string, ok bool) {
+func loopHasBB(cfg *config.Config, target string) bool {
 	if cfg == nil {
-		return "", "", false
+		return false
 	}
-	if b := activeBB(cfg, target); b != nil {
-		return b.CLI, b.Thread, true
-	}
-	if cfg.Loop.BB != nil {
-		return cfg.Loop.BB.CLI, cfg.Loop.BB.Thread, true
+	if activeBB(cfg, target) != nil || cfg.Loop.BB != nil {
+		return true
 	}
 	if fb := currentRoutes(cfg); fb != nil {
 		for _, c := range fb.Candidates {
 			if !c.Disabled && c.Agent.BB != nil {
-				return c.Agent.BB.CLI, c.Agent.BB.Thread, true
+				return true
 			}
 		}
 	}
-	return "", "", false
+	return false
 }
 
 // Notice kind for the computer itself.

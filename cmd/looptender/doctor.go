@@ -366,7 +366,7 @@ func doctor(e env, args []string, run doctorRun) int {
 			checkAgent(c.ID, c.Agent)
 		}
 	}
-	doctorBBConcurrencyLimit(e.ctx, &r, hasBB, *offline, *timeout, bbResolvedCLI, bbHostID, run)
+	doctorBBConcurrencyLimit(e.ctx, &r, cfg.Loop.StateDir, hasBB, *offline, *timeout, bbResolvedCLI, bbHostID, run)
 	doctorRouteAccounts(&r, cfg, "")
 	if home, err := os.UserHomeDir(); err == nil {
 		doctorAccountDefaultDirectories(&r, doctorAccountsCatalog, home)
@@ -888,7 +888,7 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 	return workspace, resolvedBBCLI, bbHostID
 }
 
-func doctorBBConcurrencyLimit(ctx context.Context, r *doctorReport, hasBB, offline bool, timeout time.Duration, resolvedCLI, hostID string, run doctorRun) {
+func doctorBBConcurrencyLimit(ctx context.Context, r *doctorReport, stateDir string, hasBB, offline bool, timeout time.Duration, resolvedCLI, hostID string, run doctorRun) {
 	if !hasBB {
 		return
 	}
@@ -914,7 +914,21 @@ func doctorBBConcurrencyLimit(ctx context.Context, r *doctorReport, hasBB, offli
 	out, err := run(cmdCtx, resolvedCLI, []string{"concurrency-limit", "status", "--json"}, nil, "")
 	if err == nil {
 		if lim, perr := bb.ParseConcurrencyLimit(out, hostID); perr == nil {
+			checkedAt := time.Now().UTC()
+			lim.CheckedAt = &checkedAt
 			r.BBConcurrency = &lim
+			if info, serr := os.Stat(stateDir); serr == nil && info.IsDir() {
+				_ = state.SaveBBConcurrency(stateDir, &state.BBConcurrency{
+					CheckedAt:            checkedAt,
+					HostID:               lim.HostID,
+					HostStatus:           lim.HostStatus,
+					EffectiveLimit:       lim.EffectiveLimit,
+					AutomaticLimit:       lim.AutomaticLimit,
+					AvailableParallelism: lim.AvailableParallelism,
+					Override:             lim.Override,
+					GlobalLimit:          lim.GlobalLimit,
+				})
+			}
 			add("ok", "BB effective host concurrency limit is "+bbConcurrencySummary(&lim)+".", "Adjust this host's limit with: "+bbConcurrencyHint(&lim)+".")
 			return
 		}

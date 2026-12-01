@@ -514,6 +514,37 @@ func TestDoctorBBConcurrencyLimitCases(t *testing.T) {
 		if strings.Contains(c.Message, "Private Host") {
 			t.Fatalf("human host name leaked: %+v", c)
 		}
+		if _, err := os.Stat(f.state); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("online doctor created missing state directory for cache")
+		}
+	})
+
+	t.Run("online doctor updates existing state dir cache and offline skips BB", func(t *testing.T) {
+		f := newDoctorFixture(t)
+		if err := os.MkdirAll(f.state, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		// Offline never runs BB or writes bb-concurrency.json.
+		code, r, _ := f.run(t, func(context.Context, string, []string, map[string]string, string) ([]byte, error) {
+			t.Fatal("offline doctor invoked CLI")
+			return nil, nil
+		}, "--offline")
+		if code != 0 || doctorCheckByID(t, r, "host.bb_concurrency_limit").Status != "unavailable" {
+			t.Fatalf("unexpected offline result: code=%d checks=%+v", code, r.Checks)
+		}
+		if _, err := os.Stat(filepath.Join(f.state, state.BBConcurrencyFileName)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("offline doctor created cache file")
+		}
+
+		// Online populates bb-concurrency.json when state_dir exists.
+		code, r, _ = f.run(t, successfulDoctorRun)
+		if code != 0 || r.BBConcurrency == nil || r.BBConcurrency.EffectiveLimit != 16 {
+			t.Fatalf("online doctor failed: code=%d %+v", code, r.BBConcurrency)
+		}
+		cached, err := state.LoadBBConcurrency(f.state)
+		if err != nil || cached == nil || cached.EffectiveLimit != 16 || cached.HostID != "host_example" {
+			t.Fatalf("online doctor did not persist cache: %+v (%v)", cached, err)
+		}
 	})
 
 	t.Run("older BB, malformed output, and timeout fail open cleanly", func(t *testing.T) {
