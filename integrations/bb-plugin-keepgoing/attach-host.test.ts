@@ -63,6 +63,57 @@ test("host refuses mismatched targets/providers/owners/state, pending transfers,
   }
 });
 
+test("host matchThread discovers a single eligible registered loop for the exact thread without leaking private paths", async () => {
+  const f = await fixture();
+  try {
+    f.status.naming = { displayName: "Example coordinator" };
+    const found = await attachmentOnHost({ bin: "keepgoing", target: f.target, matchThread: true }, undefined, f.run);
+    assert.deepEqual(found.matched, {
+      registryId: f.entry.id,
+      loop: f.entry.loop,
+      displayName: "Example coordinator",
+      controlState: "enabled",
+    });
+    assert.equal(JSON.stringify(found).includes(f.root), false);
+
+    // Excluding the already-known config path yields no attachable match.
+    const excluded = await attachmentOnHost({ bin: "keepgoing", target: f.target, matchThread: true, excludeConfigPaths: [f.entry.configPath] }, undefined, f.run);
+    assert.equal(excluded.matched, undefined);
+
+    // Archived or superseded loops are not suggested for one-click attach.
+    f.status.archived = { at: "2030-01-02T00:00:00Z" };
+    const archived = await attachmentOnHost({ bin: "keepgoing", target: f.target, matchThread: true }, undefined, f.run);
+    assert.equal(archived.matched, undefined);
+    delete f.status.archived;
+
+    f.status.control.supersededBy = "other-loop";
+    const superseded = await attachmentOnHost({ bin: "keepgoing", target: f.target, matchThread: true }, undefined, f.run);
+    assert.equal(superseded.matched, undefined);
+    delete f.status.control.supersededBy;
+
+    // Ambiguous (two registered loops bound to the same thread) returns no one-click match.
+    const secondConfig = join(f.root, "private", "loop-two.yaml");
+    const secondState = join(f.root, "private", "state-two");
+    await mkdir(secondState, { recursive: true });
+    await writeFile(secondConfig, "second fictional config");
+    const secondEntry = { id: "loop_fedcba9876543210fedcba9876543210", loop: "second-loop", configPath: secondConfig, stateDir: secondState };
+    f.setRegistry({ schemaVersion: 1, operation: "list", entries: [f.entry, secondEntry] });
+    const runTwo: Execute = async (_bin, args, _input, _thread) => {
+      if (args[0] === "registry") return { code: 0, data: { schemaVersion: 1, operation: "list", entries: [f.entry, secondEntry] } };
+      if (args[0] === "client") {
+        const id = args[3]!;
+        const loopName = id === secondEntry.id ? secondEntry.loop : f.entry.loop;
+        return { code: 0, data: { schemaVersion: 1, registrationId: id, outcome: "available", issues: [], snapshot: { loop: loopName, target: { alias: "primary", adapter: "bb", bbThread: f.target.threadId } } } };
+      }
+      return { code: 0, data: structuredClone(f.status) };
+    };
+    const ambiguous = await attachmentOnHost({ bin: "keepgoing", target: f.target, matchThread: true }, undefined, runTwo);
+    assert.equal(ambiguous.matched, undefined);
+  } finally {
+    await rm(f.root, { recursive: true, force: true });
+  }
+});
+
 test("built CLI attachment reads a registered existing Codex loop without provider calls or changing private loop files", { skip: !process.env.KEEPGOING_TEST_BINARY }, async()=>{
   const {execFile}=await import("node:child_process");const {promisify}=await import("node:util");const {readFile,readdir}=await import("node:fs/promises");
   const exec=promisify(execFile);const root=await mkdtemp(join(tmpdir(),"looptender-attach-cli-"));
