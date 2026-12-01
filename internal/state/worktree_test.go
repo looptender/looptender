@@ -141,9 +141,11 @@ func TestFingerprintSkipsRegisteredWorktreeMissingFromDisk(t *testing.T) {
 	if err := os.RemoveAll(locked); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Fingerprint(repos); err == nil {
+	_, err = Fingerprint(repos)
+	if err == nil {
 		t.Fatal("a locked worktree on a vanished volume was dropped")
 	}
+	assertGitProgressError(t, err, GitWorktreeUnreadable, placeIn(t, repo, locked), locked)
 	run("worktree", "unlock", locked)
 	if f := fp(); MissingWorktrees(f) != 1 {
 		t.Fatal("an unlocked missing worktree is prunable")
@@ -154,12 +156,61 @@ func TestFingerprintSkipsRegisteredWorktreeMissingFromDisk(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(kept, ".git")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Fingerprint(repos); err == nil {
+	_, err = Fingerprint(repos)
+	if err == nil {
 		t.Fatal("an unreadable worktree was treated as absent")
 	}
+	// Git marks it prunable while its directory stays: named, with the fix.
+	assertGitProgressError(t, err, GitWorktreePrunablePresent, placeIn(t, repo, kept), kept)
+	if u := ProgressUnavailableOf(err); u == nil || !strings.Contains(u.Fix, "git worktree prune") {
+		t.Fatalf("fix: %+v", u)
+	}
+	run("worktree", "prune") // the fix it names
+	fp()
 	// A repository that is itself gone is an error, not an empty fingerprint.
-	if _, err := Fingerprint([]string{filepath.Join(t.TempDir(), "absent")}); err == nil {
+	absent := filepath.Join(t.TempDir(), "absent")
+	_, err = Fingerprint([]string{repo, absent})
+	if err == nil {
 		t.Fatal("a missing repository produced a fingerprint")
+	}
+	assertGitProgressError(t, err, GitRepositoryUnreadable, 0, absent)
+	if g := new(GitProgressError); !errors.As(err, &g) || g.Repository != 2 || g.Repositories != 2 || !strings.Contains(g.Sentence(), "repository 2 of 2") {
+		t.Fatalf("repository position: %+v", g)
+	}
+}
+
+// placeIn is tree's 1-based place in `git worktree list` in repo.
+func placeIn(t *testing.T, repo, tree string) int {
+	t.Helper()
+	out, err := exec.Command("git", "-C", repo, "worktree", "list", "--porcelain").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent, _ := filepath.EvalSymlinks(filepath.Dir(tree)) // the tree itself may be gone
+	want := filepath.Join(parent, filepath.Base(tree))
+	for i, entry := range strings.Split(strings.TrimSpace(string(out)), "\n\n") {
+		path := strings.TrimPrefix(strings.SplitN(entry, "\n", 2)[0], "worktree ")
+		if path == tree || path == want {
+			return i + 1
+		}
+	}
+	t.Fatalf("%s is not listed", tree)
+	return 0
+}
+
+// assertGitProgressError checks the code and the worktree's place, and that
+// the words carry no path.
+func assertGitProgressError(t *testing.T, err error, code string, worktree int, path string) {
+	t.Helper()
+	var g *GitProgressError
+	if !errors.As(err, &g) || g.Code != code || g.Worktree != worktree {
+		t.Fatalf("want %s at worktree %d, got %#v (%v)", code, worktree, g, err)
+	}
+	u := ProgressUnavailableOf(err)
+	for _, text := range []string{err.Error(), u.Text, u.Fix} {
+		if strings.Contains(text, path) || strings.Contains(text, filepath.Base(path)) || strings.Contains(text, os.TempDir()) {
+			t.Fatalf("names a path: %q", text)
+		}
 	}
 }
 

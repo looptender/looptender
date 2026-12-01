@@ -54,18 +54,33 @@ func FingerprintContext(ctx context.Context, repositories []string) (string, err
 	defer cancel()
 	missing := 0
 	digests := map[string]string{}
-	for _, repo := range repositories {
-		trees, gone, err := worktrees(ctx, repo)
+	for i, repo := range repositories {
+		// Each failure is a *GitProgressError, which names the repository and
+		// worktree by position only.
+		placed := func(g *GitProgressError) error {
+			g.Repository, g.Repositories = i+1, len(repositories)
+			return g
+		}
+		trees, gone, err := listWorktrees(ctx, repo)
 		if err != nil {
-			return "", fmt.Errorf("%s: %w", repo, err)
+			var g *GitProgressError
+			if errors.As(err, &g) {
+				return "", placed(g)
+			}
+			return "", placed(gitFailure(GitRepositoryUnreadable, 0, err))
 		}
 		missing += gone
 		for _, tree := range trees {
-			digest, err := treeDigest(ctx, tree)
+			digest, err := treeDigest(ctx, tree.path)
 			if err != nil {
-				return "", err
+				var g *GitProgressError
+				if errors.As(err, &g) {
+					g.Worktree = tree.place
+					return "", placed(g)
+				}
+				return "", placed(gitFailure(GitWorktreeCommandFailed, tree.place, err))
 			}
-			key := sha256.Sum256([]byte(tree))
+			key := sha256.Sum256([]byte(tree.path))
 			digests[hex.EncodeToString(key[:8])] = digest
 		}
 	}
@@ -108,7 +123,7 @@ func treeDigest(ctx context.Context, tree string) (string, error) {
 			continue
 		}
 		if err != nil {
-			return "", fmt.Errorf("tracked file metadata unavailable: %w", err)
+			return "", gitFailure(GitFileMetadataUnavailable, 0, fmt.Errorf("tracked file metadata unavailable: %w", err))
 		}
 		fmt.Fprintf(h, "%s:%d:%d\x00", name, info.Size(), info.ModTime().UnixNano())
 	}
@@ -258,16 +273,28 @@ func MissingWorktrees(fingerprint string) int {
 // a worktree Git marks prunable whose directory is gone is left out, and any
 // other unreadable entry is an error. It runs only read-only Git commands.
 func Worktrees(ctx context.Context, repo string) ([]string, error) {
-	trees, _, err := worktrees(ctx, repo)
+	listed, _, err := listWorktrees(ctx, repo)
+	trees := make([]string, 0, len(listed))
+	for _, t := range listed {
+		trees = append(trees, t.path)
+	}
 	return trees, err
 }
 
-// worktrees lists the registered worktrees of repo that can be read and
-// counts those Git marks prunable.
-func worktrees(ctx context.Context, repo string) (trees []string, missing int, err error) {
+// listedTree is a readable worktree and its 1-based place in `git worktree
+// list`.
+type listedTree struct {
+	path  string
+	place int
+}
+
+// listWorktrees lists the registered worktrees of repo that can be read and
+// counts those Git marks prunable. A worktree that stops it is named by its
+// place in the list in a *GitProgressError.
+func listWorktrees(ctx context.Context, repo string) (trees []listedTree, missing int, err error) {
 	out, err := git(ctx, repo, "worktree", "list", "--porcelain")
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, gitFailure(GitRepositoryUnreadable, 0, err)
 	}
 	for i, entry := range strings.Split(out, "\n\n") {
 		tree, prunable := "", false
@@ -290,14 +317,14 @@ func worktrees(ctx context.Context, repo string) (trees []string, missing int, e
 			continue
 		}
 		if prunable {
-			return nil, 0, errors.New("registered worktree is marked prunable but its directory still exists")
+			return nil, 0, gitFailure(GitWorktreePrunablePresent, i+1, errors.New("registered worktree is marked prunable but its directory still exists"))
 		}
 		if err != nil {
 			// Not prunable by Git's account, yet unreadable: a locked worktree
 			// on an absent volume, or a Git too old to say. Fail closed.
-			return nil, 0, fmt.Errorf("registered worktree cannot be inspected and is not marked prunable: %w", err)
+			return nil, 0, gitFailure(GitWorktreeUnreadable, i+1, fmt.Errorf("registered worktree cannot be inspected and is not marked prunable: %w", err))
 		}
-		trees = append(trees, tree)
+		trees = append(trees, listedTree{path: tree, place: i + 1})
 	}
 	return trees, missing, nil
 }

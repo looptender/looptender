@@ -954,6 +954,9 @@ type Check struct {
 	// configuration a daemon read, because a file it was read from could no
 	// longer be read.
 	ConfigUnavailable *ConfigUnavailable `json:"configUnavailable,omitempty"`
+	// ProgressUnavailable is why Git progress could not be verified, when
+	// that stopped the check: fixed words and positions, no path.
+	ProgressUnavailable *ProgressUnavailable `json:"progressUnavailable,omitempty"`
 }
 
 // ConfigUnavailable says a check ran from the last configuration read, at

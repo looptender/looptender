@@ -1401,6 +1401,11 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		if out.Schedule.Overdue {
 			fmt.Fprintf(w, "schedule:  %s\n", out.Schedule.Message)
 		}
+		if c := st.LastCheck; c != nil && c.ProgressUnavailable != nil {
+			// Why the last check could not verify Git progress, and so did no
+			// automatic provider work: fixed words and positions, no path.
+			fmt.Fprintf(w, "git:       could not verify progress at the last check: %s. %s\n", c.ProgressUnavailable.Text, c.ProgressUnavailable.Fix)
+		}
 		fmt.Fprintf(w, "progress:  %s\n", when(st.LastProgressAt))
 		// A held-back nudge moves LastWakeAt without sending anything.
 		lastSent := st.LastSentAt
