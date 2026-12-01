@@ -248,10 +248,24 @@ type Result struct {
 	Recorded bool `json:"-"`
 }
 
+// progressError is a progress failure said in fixed words; its cause (a
+// state.GitProgressError, whose own detail may hold a path) is kept for
+// errors.As only.
+type progressError struct {
+	text  string
+	cause error
+}
+
+func (e progressError) Error() string { return e.text }
+func (e progressError) Unwrap() error { return e.cause }
+
 type tick struct {
-	usageWarn  *usageWarning
-	usageView  *state.UsageWatch
-	assignment *assignmentDelivery
+	// progressUnavailable is why Git progress could not be verified, when
+	// that ended this check.
+	progressUnavailable *state.ProgressUnavailable
+	usageWarn           *usageWarning
+	usageView           *state.UsageWatch
+	assignment          *assignmentDelivery
 	// ctl is the control record as this check loaded it.
 	ctl control.File
 	// contextBytes adds up the supervision context blocks this check's sends
@@ -835,6 +849,10 @@ func (t *tick) run() error {
 		p, err := t.observeProgress()
 		if err != nil {
 			res.State, res.Window, res.Reason = "not observed", "not checked", "progress allowance unavailable; no automatic provider work"
+			if u := state.ProgressUnavailableOf(err); u != nil {
+				t.progressUnavailable = u
+				res.Reason = "could not verify Git progress: " + u.Text + "; no automatic provider work"
+			}
 			return t.record(err)
 		}
 		t.progress = &p
@@ -1011,6 +1029,10 @@ func (t *tick) run() error {
 		}
 		if err != nil {
 			res.Reason = "could not fingerprint repositories; no action taken"
+			if u := state.ProgressUnavailableOf(err); u != nil {
+				t.progressUnavailable = u
+				res.Reason = "could not verify Git progress: " + u.Text + "; no action taken"
+			}
 			return t.record(err)
 		}
 		if n := state.MissingWorktrees(f); n > 0 {
@@ -2489,6 +2511,16 @@ func (t *tick) record(actErr error) error {
 		// send it refused to make is the cause, and the save its symptom.
 		return errors.Join(actErr, err)
 	}
+	if !t.opts.DryRun {
+		// Best effort: why Git progress could not be verified, for status and
+		// the panel; removed by a check that did not fail on it.
+		if u := t.progressUnavailable; u != nil {
+			u.At = t.now
+		}
+		if err := state.SaveProgressUnavailable(t.loop.StateDir, t.progressUnavailable); err != nil {
+			t.warn("why Git progress could not be verified was not recorded: %v", err)
+		}
+	}
 	if t.opts.Executable != "" && !t.opts.DryRun {
 		// Best effort: the record only lets a panel offer a replacement.
 		_ = t.opts.ExecutableImage.Record(t.loop.StateDir, t.opts.Version, t.now)
@@ -3039,6 +3071,11 @@ func (t *tick) observeProgress() (state.Progress, error) {
 	repositories := state.ProgressRepositories(t.loop.Progress.Repositories)
 	fingerprint, err := t.opts.Fingerprint(repositories)
 	if err != nil {
+		// The reason and its fix, in fixed words, when the fingerprint says
+		// why (state.GitProgressError); never a path or Git's own output.
+		if u := state.ProgressUnavailableOf(err); u != nil {
+			return state.Progress{}, progressError{text: "could not verify Git progress: " + u.Text + "; no automatic provider work. " + u.Fix, cause: err}
+		}
 		return state.Progress{}, fmt.Errorf("could not verify Git progress; no automatic provider work")
 	}
 	return state.ObserveProgress(t.loop.StateDir, previous, state.ProgressSources(repositories), fingerprint, t.now, t.opts.DryRun)
