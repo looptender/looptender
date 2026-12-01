@@ -20,9 +20,10 @@ import { predecessorSchema } from "./predecessor.ts";
 import { createSetupController, MAX_SETUPS } from "./setup-controller.ts";
 import { createNewThreadController } from "./new-thread-controller.ts";
 import { newThreadInput, newThreadResult, startModeSchema, type Bounds } from "./new-thread-contract.ts";
-import { attachInput, attachResult } from "./attach-contract.ts";
+import { attachInput, attachResult, attachableLoopSchema } from "./attach-contract.ts";
 import { createAttachController } from "./attach-controller.ts";
 import { randomUUID } from "node:crypto";
+import { lstat } from "node:fs/promises";
 import { withClientFlag } from "./client-flag.ts";
 import { configuredProgram, execProgram } from "./executable.ts";
 
@@ -198,7 +199,17 @@ export const rpcContract = defineRpcContract({
   newThread: { input: newThreadInput, output: newThreadResult },
   forThread: {
     input: z.object({ threadId: z.string().min(1).max(200) }),
-    output: z.object({ loops: z.array(loopSchema), errors: z.array(z.string()) }),
+    output: z.object({
+      loops: z.array(loopSchema),
+      errors: z.array(z.string()),
+      warnings: z.array(z.string()).optional(),
+      attachable: attachableLoopSchema.optional(),
+    }),
+  },
+  // Non-blocking discovery of a unique CLI-registered loop bound to an unsupervised thread.
+  discoverAttachable: {
+    input: z.object({ threadId: z.string().min(1).max(200) }),
+    output: z.object({ attachable: attachableLoopSchema.optional() }),
   },
   // Whether the thread is a child, and the nearest ancestor with a loop this plugin can see.
   lineage: {
@@ -223,11 +234,38 @@ export const rpcContract = defineRpcContract({
 
 const CHANGED = "changed";
 
-function run(bin: string, args: string[], signal?: AbortSignal): Promise<{ code: number; stdout: string; stderr: string; timedOut: boolean }> {
+class StaleConfigError extends Error {
+  readonly configPath: string;
+  constructor(configPath: string) {
+    super("Configured loop file does not exist");
+    this.name = "StaleConfigError";
+    this.configPath = configPath;
+  }
+}
+
+function isMissingPathError(err: unknown): boolean {
+  const code = typeof err === "object" && err !== null ? (err as NodeJS.ErrnoException).code : undefined;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
+function staleConfigsRpcWarning(count: number): string {
+  return count === 1
+    ? "1 path in the Loop configs setting no longer exists on disk and was skipped. Remove stale entries with: bb plugin config keepgoing get configs"
+    : `${count} paths in the Loop configs setting no longer exist on disk and were skipped. Remove stale entries with: bb plugin config keepgoing get configs`;
+}
+
+function staleConfigsCliWarning(count: number): string {
+  return count === 1
+    ? "Warning: skipping 1 missing Loop configs path. Remove stale entries with: bb plugin config keepgoing get configs"
+    : `Warning: skipping ${count} missing Loop configs paths. Remove stale entries with: bb plugin config keepgoing get configs`;
+}
+
+function run(bin: string, args: string[], signal?: AbortSignal): Promise<{ code: number; stdout: string; stderr: string; timedOut: boolean; spawnFailed: boolean }> {
   return execProgram(bin, args, { timeout: 15_000, maxBuffer: 1 << 20, ...(signal ? { signal } : {}) }).then(({ error, stdout, stderr }) => {
     const timedOut = !!error && error.killed === true;
+    const spawnFailed = !!error && typeof error.code !== "number";
     const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
-    return { code, stdout, stderr, timedOut };
+    return { code, stdout, stderr, timedOut, spawnFailed };
   });
 }
 
@@ -317,7 +355,20 @@ export default async function plugin(bb: BbPluginApi) {
     const result = await withClientFlag(bin, (extra) => { signal?.throwIfAborted(); return run(bin, ["status", "--json", ...extra, "-c", configPath], signal); }, (r) => ({ code: r.code, emptyStdout: r.stdout === "", timedOut: r.timedOut }));
     // status exits 1 and still prints what it could read when a record cannot
     // be read; that is shown, not hidden behind an unavailable status.
-    if (result.code !== 0 && !(result.code === 1 && hasUnreadable(result.stdout))) throw new Error(`${configPath}: looptender status exited ${result.code}`);
+    if (result.code !== 0 && !(result.code === 1 && hasUnreadable(result.stdout))) {
+      // Only classify a config path as stale when the binary ran, exited
+      // non-zero with empty stdout, and lstat verifies the file is absent on
+      // disk. Missing binaries, timeouts, status output failures, and
+      // existing-but-unreadable files stay unavailable.
+      if (!result.spawnFailed && !result.timedOut && !signal?.aborted && result.stdout.trim() === "") {
+        try {
+          await lstat(configPath);
+        } catch (err) {
+          if (isMissingPathError(err)) throw new StaleConfigError(configPath);
+        }
+      }
+      throw new Error(`${configPath}: looptender status exited ${result.code}`);
+    }
     let raw: unknown;
     try {
       raw = JSON.parse(result.stdout);
@@ -398,17 +449,28 @@ export default async function plugin(bb: BbPluginApi) {
     if (result.snapshot?.entry.configPath !== record.configPath || result.snapshot?.entry.stateDir !== record.registryStateDir || result.snapshot?.entry.loop !== record.loop) throw new Error("Imported binding changed");
   };
   const allLoops = async (threadId: string | null) => {
+    let configuredPaths: string[] = [];
+    const staleSet = new Set<string>();
     const result = await statusReads.read<LoopView>(async signal => {
       const values = await settings.get(); signal.throwIfAborted();
       if (Buffer.byteLength(values.configs, "utf8") > 65_536) throw new Error("Reference inventory exceeds bound");
       const paths = values.configs.split("\n").map(x => x.trim()).filter(x => x && !x.startsWith("#"));
+      configuredPaths = paths;
       const bin = configuredProgram(values);
       const moving = await intents(); signal.throwIfAborted();
       const saved = await records(); signal.throwIfAborted();
       const tasks: Array<(signal: AbortSignal) => Promise<LoopView | null>> = paths.map(configPath => async signal => {
-        const s = await status(bin, configPath, signal);
-        const matches = threadId === null || s.primaryAgent.bbThread === threadId || s.targetAgent?.bbThread === threadId;
-        return matches ? { ...view(s, configPath, threadId), referenceSource: "plugin_setting" } : null;
+        try {
+          const s = await status(bin, configPath, signal);
+          const matches = threadId === null || s.primaryAgent.bbThread === threadId || s.targetAgent?.bbThread === threadId;
+          return matches ? { ...view(s, configPath, threadId), referenceSource: "plugin_setting" } : null;
+        } catch (err) {
+          if (err instanceof StaleConfigError && !signal.aborted) {
+            staleSet.add(err.configPath);
+            return null;
+          }
+          throw err;
+        }
       });
       for (const record of saved) {
         const move = moving.find(i => i.record.id === record.id);
@@ -425,7 +487,55 @@ export default async function plugin(bb: BbPluginApi) {
       }
       return tasks;
     });
-    return { loops: result.values, errors: result.unavailable ? [`A configured loop reference is unavailable; ${result.unavailable} reference(s) or inventory reads unavailable/incomplete. Omitted references are not known absent. Inspect the private Loop configs setting and registered hosts.`] : [] };
+    const stalePaths = [...new Set(configuredPaths)].filter(p => staleSet.has(p));
+    const errors = result.unavailable ? [`A configured loop reference is unavailable; ${result.unavailable} reference(s) or inventory reads unavailable/incomplete. Omitted references are not known absent. Inspect the private Loop configs setting and registered hosts.`] : [];
+    const warnings = stalePaths.length > 0 ? [staleConfigsRpcWarning(stalePaths.length)] : [];
+    return { loops: result.values, errors, warnings, stalePaths };
+  };
+
+  const ATTACH_SCAN_TTL_MS = 30_000;
+  const attachScans = new Map<string, { at: number; pending: Promise<z.infer<typeof attachableLoopSchema> | undefined> }>();
+  const publishChanged = () => {
+    attachScans.clear();
+    bb.realtime.publish(CHANGED, { at: Date.now() });
+  };
+
+  const discoverAttachable = async (threadId: string) => {
+    try {
+      const signal = AbortSignal.timeout(8_000);
+      const t = await bb.sdk.threads.get({ threadId, signal });
+      if (t.parentThreadId !== null) return undefined;
+      if ((await intents()).some(i => i.record.threadId === threadId || i.destination.threadId === threadId)) return undefined;
+      const target = await resolveTarget(threadId, signal);
+      const { bin, paths: configuredPaths } = await configured();
+      const savedSameHost = (await records()).filter(r => r.hostId === target.hostId).map(r => r.configPath);
+      const excludeConfigPaths = [...new Set([...configuredPaths, ...savedSameHost])].slice(0, 128);
+      const key = JSON.stringify([bin, target.hostId, target.threadId, excludeConfigPaths]);
+      const now = Date.now();
+      let entry = attachScans.get(key);
+      if (!entry || now - entry.at >= ATTACH_SCAN_TTL_MS) {
+        const pending = host.call(
+          "attachment",
+          { bin, target, matchThread: true, ...(excludeConfigPaths.length ? { excludeConfigPaths } : {}) },
+          { hostId: target.hostId, signal },
+        ).then(res => res.matched);
+        entry = { at: now, pending };
+        attachScans.set(key, entry);
+        pending.catch(() => { if (attachScans.get(key) === entry) attachScans.delete(key); });
+      }
+      return await entry.pending;
+    } catch {
+      return undefined;
+    }
+  };
+
+  const forThreadLoops = async (threadId: string) => {
+    const r = await allLoops(threadId);
+    return {
+      loops: r.loops,
+      errors: r.errors,
+      ...(r.warnings.length ? { warnings: r.warnings } : {}),
+    };
   };
 
   // Control only registered loops: the path comes from the browser,
@@ -533,7 +643,7 @@ export default async function plugin(bb: BbPluginApi) {
       if ((await configured()).paths.includes(snapshot.entry.configPath)) return "This configuration is already listed in Loop configs. Remove that manual reference before importing; attachment does not edit settings.";
       if ((await intents()).some(i => i.record.id === record?.id || i.record.configPath === snapshot.entry.configPath || i.destination.threadId === target.threadId || i.record.threadId === target.threadId)) return "A saved move requires recovery before attachment. Inspect the move on its host; nothing was attached.";
     },
-    changed: () => bb.realtime.publish(CHANGED, { at: Date.now() }),
+    changed: publishChanged,
   });
   // The loops this host's setups and the plugin's settings name, beside the registry.
   const continuationPaths = (sameHost: { configPath: string }[], configuredPaths: string[]) => [...new Set([...sameHost.map(r => r.configPath), ...configuredPaths])].slice(0, 128);
@@ -626,7 +736,7 @@ export default async function plugin(bb: BbPluginApi) {
       });
       return enriched;
     },
-    changed: () => bb.realtime.publish(CHANGED, { at: Date.now() }),
+    changed: publishChanged,
   });
   const transfer = createTransferController({
     target: resolveTarget,
@@ -643,7 +753,7 @@ export default async function plugin(bb: BbPluginApi) {
     },
     command: hostCommand,
     transfer: (intent, operation, recoveryId, via) => host.call("transfer", { bin: intent.bin, record: intent.record, destination: intent.destination, operation, ...(recoveryId ? { recoveryId } : {}), ...(via && operation !== "preview" ? { via } : {}) }, { hostId: intent.record.hostId, signal: AbortSignal.timeout(30_000) }),
-    changed: () => bb.realtime.publish(CHANGED, { at: Date.now() }),
+    changed: publishChanged,
   });
   // Browser setup requests never carry loop-wide limits; the New thread flow
   // supplies them from its own closed list.
@@ -702,7 +812,7 @@ export default async function plugin(bb: BbPluginApi) {
       return result.errors.length ? "unverified" : result.loops.length ? "supervised" : "none";
     },
     setup: (input, bounds) => setupCall(input, bounds),
-    changed: () => bb.realtime.publish(CHANGED, { at: Date.now() }),
+    changed: publishChanged,
   });
   // The dispatch hook is how BB reports which thread a marked message
   // created. It never waits for anything and always lets the send proceed.
@@ -732,13 +842,17 @@ export default async function plugin(bb: BbPluginApi) {
   bb.events.on("thread.failed", ({ thread }) => { void newThread.advance(thread.id); });
   bb.events.on("thread.archived", ({ thread }) => { newThread.forget(thread.id); });
   bb.events.on("thread.deleted", ({ thread }) => { newThread.forget(thread.id); });
-  bb.onDispose(() => { setup.dispose(); transfer.dispose(); attachment.dispose(); newThread.dispose(); });
+  bb.onDispose(() => { attachScans.clear(); setup.dispose(); transfer.dispose(); attachment.dispose(); newThread.dispose(); });
   bb.rpc.register(rpcContract, {
     attachment: input => serialize(() => attachment.call(input)),
     transfer: input => serialize(() => transfer.call(input)),
     setup: input => setupCall(input),
     newThread: input => newThread.call(input),
-    forThread: ({ threadId }) => allLoops(threadId),
+    forThread: ({ threadId }) => forThreadLoops(threadId),
+    discoverAttachable: async ({ threadId }) => {
+      const attachable = await discoverAttachable(threadId);
+      return attachable ? { attachable } : {};
+    },
     // Thread metadata only (each thread's parent id), never another thread's content.
     // A failed read throws, so the app retries instead of caching "not a child".
     lineage: ({ threadId }) => walkLineage(
@@ -767,7 +881,7 @@ export default async function plugin(bb: BbPluginApi) {
       if (command === "continuity") return continuity.cli(argv.slice(1));
       if (command === "usage-events") return usageEvents(bb.sdk, argv.slice(1));
       if (command === "status" && name === undefined) {
-        const { loops, errors } = await allLoops(null);
+        const { loops, errors, stalePaths } = await allLoops(null);
         const lines = loops.map((l) => `${l.loop}\t${recordsUnreadable(l.details) ? "records unreadable" : listingState(l.controlState, l.details)}\treference=${l.referenceSource ?? "unavailable"}\ttarget=${l.target}\tlast=${lastLabel(l.lastState, l.details)}${l.details?.schedule?.overdue ? "\tschedule=overdue" : ""}${l.details?.disk ? `\tdisk=${l.details.disk.level}` : ""}${limitWaitListingTag(l.details)}${l.note ? `\t(${shortNote(l.note)})` : ""}`);
         // Registered loops this plugin was not told about: said, with how to add one.
         let notShown = "";
@@ -784,18 +898,20 @@ export default async function plugin(bb: BbPluginApi) {
           if (v.code === 0 && isBuildLabel(v.stdout.trim())) running = v.stdout.trim();
         } catch { /* not read */ }
         const built = pluginBuildLine(BUILD_LABEL, running);
-        return { exitCode: errors.length > 0 ? 1 : 0, stdout: `${lines.join("\n")}\n${notShown ? `${notShown}\n` : ""}${built}\nReferences: explicit plugin settings and saved host references; CLI registry/menu coverage is separate. This is not a complete process inventory.\n`, stderr: errors.join("\n") };
+        const stderrLines = [...errors, ...(stalePaths.length ? [staleConfigsCliWarning(stalePaths.length)] : [])];
+        return { exitCode: errors.length > 0 ? 1 : 0, stdout: `${lines.join("\n")}\n${notShown ? `${notShown}\n` : ""}${built}\nReferences: explicit plugin settings and saved host references; CLI registry/menu coverage is separate. This is not a complete process inventory.\n`, stderr: stderrLines.join("\n") };
       }
       const parsed = actionSchema.safeParse(command);
       if (!parsed.success || !name || rest.length > 0) return { exitCode: 2, stderr: "Usage: bb looptender status | pause <loop> | resume <loop> | stop <loop>" };
-      const { loops, errors } = await allLoops(null);
+      const { loops, errors, stalePaths } = await allLoops(null);
       if (errors.length) return { exitCode: 1, stderr: "Loop references are incomplete; cannot resolve a unique loop name. Use the CLI on its host with an explicit configuration." };
+      const staleWarning = stalePaths.length ? staleConfigsCliWarning(stalePaths.length) : "";
       const matches = loops.filter((l) => l.loop === name);
-      if (matches.length > 1) return { exitCode: 1, stderr: "That loop name is ambiguous across hosts/configs; use the thread's controls or the CLI on its host." };
+      if (matches.length > 1) return { exitCode: 1, stderr: [staleWarning, "That loop name is ambiguous across hosts/configs; use the thread's controls or the CLI on its host."].filter(Boolean).join("\n") };
       const loop = matches[0];
-      if (!loop) return { exitCode: 1, stderr: `No configured loop named ${name}` };
+      if (!loop) return { exitCode: 1, stderr: [staleWarning, `No configured loop named ${name}`].filter(Boolean).join("\n") };
       const result = await (parsed.data === "resume" ? serialize(() => control(loop.configPath, parsed.data, loop.managedId, loop.managedThreadId)) : control(loop.configPath, parsed.data, loop.managedId, loop.managedThreadId));
-      return { exitCode: result.ok ? 0 : 1, stdout: `${result.message}\n` };
+      return { exitCode: result.ok ? 0 : 1, stdout: `${result.message}\n`, ...(staleWarning ? { stderr: `${staleWarning}\n` } : {}) };
     },
   });
 }

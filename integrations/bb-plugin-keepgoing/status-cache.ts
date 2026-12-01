@@ -1,9 +1,13 @@
+import type { AttachableLoop } from "./attach-contract.ts";
+
 /** Retrieval freshness only. No timestamp here represents a disk measurement. */
 export type StatusSnapshot<T> = {
   loops: T[]; at: number; attempted: boolean; inflight: boolean; failed: boolean;
   references: Map<string, number>;
+  warnings: string[];
+  attachable?: AttachableLoop;
 };
-type Result<T> = { loops: T[]; errors: string[] };
+type Result<T> = { loops: T[]; errors: string[]; warnings?: string[]; attachable?: AttachableLoop };
 type Entry<T> = { value: StatusSnapshot<T>; users: number; generation: number; pending: boolean; trailing: boolean; cancelTimeout?: () => void; load?: () => Promise<Result<T>> };
 export function createStatusCache<T>(key: (value: T) => string, changed: (id: string, loops: T[], failed: boolean) => void = () => {}, timeoutMs = 12_000) {
   const entries = new Map<string, Entry<T>>();
@@ -11,7 +15,7 @@ export function createStatusCache<T>(key: (value: T) => string, changed: (id: st
   const notify = () => { for (const listener of listeners) listener(); };
   const get = (id: string) => {
     let e = entries.get(id);
-    if (!e) { e = { value: { loops: [], at: 0, attempted: false, inflight: false, failed: false, references: new Map() }, users: 0, generation: 0, pending: false, trailing: false }; entries.set(id, e); }
+    if (!e) { e = { value: { loops: [], at: 0, attempted: false, inflight: false, failed: false, references: new Map(), warnings: [] }, users: 0, generation: 0, pending: false, trailing: false }; entries.set(id, e); }
     return e;
   };
   function start(id: string, e: Entry<T>, followup: boolean) {
@@ -23,7 +27,7 @@ export function createStatusCache<T>(key: (value: T) => string, changed: (id: st
     const timeout = setTimeout(() => {
       timedOut = true;
       if (!e.users || generation !== e.generation) return;
-      e.value = { ...e.value, attempted: true, failed: true }; changed(id, [], true); notify();
+      e.value = { ...e.value, attempted: true, failed: true, attachable: undefined }; changed(id, [], true); notify();
     }, timeoutMs);
     e.cancelTimeout = () => clearTimeout(timeout);
     const skipped = Symbol();
@@ -43,11 +47,13 @@ export function createStatusCache<T>(key: (value: T) => string, changed: (id: st
       for (const row of admitted) rows.set(key(row), row);
       const references = new Map(e.value.references);
       for (const row of rows.values()) if (!references.has(key(row))) references.set(key(row), references.size + 1);
-      e.value = { ...e.value, loops: [...rows.values()], at: failed ? e.value.at : Date.now(), attempted: true, failed, references };
+      const warnings = result.warnings ?? [];
+      const attachable = !failed && rows.size === 0 ? result.attachable : undefined;
+      e.value = { ...e.value, loops: [...rows.values()], at: failed ? e.value.at : Date.now(), attempted: true, failed, references, warnings, attachable };
       changed(id, admitted, failed);
     }, () => {
       if (!e.users || generation !== e.generation) return;
-      e.value = { ...e.value, attempted: true, failed: true }; changed(id, [], true);
+      e.value = { ...e.value, attempted: true, failed: true, attachable: undefined }; changed(id, [], true);
     }).finally(() => {
       clearTimeout(timeout); e.pending = false;
       e.value = { ...e.value, inflight: false };
