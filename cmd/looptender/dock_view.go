@@ -244,9 +244,12 @@ type dockLoop struct {
 	// client status, in compact form. The page says it in the row's detail
 	// and waiting reason; only panel list carries the record, so the
 	// report's size does not grow per loop at a limit.
-	UsageLimit  *usageLimitStatus `json:"-"`
-	Issues      []string          `json:"issues"`
-	Identifiers *dockIdentifiers  `json:"identifiers,omitempty"`
+	UsageLimit *usageLimitStatus `json:"-"`
+	// RouteAccount is the first route's observed account, for the list's
+	// line at a usage limit.
+	RouteAccount *observedAccount `json:"-"`
+	Issues       []string         `json:"issues"`
+	Identifiers  *dockIdentifiers `json:"identifiers,omitempty"`
 	// NoProgress is the no-progress flag, the same value status shows; nil
 	// when the loop's status could not be read. It is never a need.
 	NoProgress *noProgressView `json:"noProgress,omitempty"`
@@ -542,10 +545,14 @@ type dockChainEntry struct {
 	// CatalogAccount is the accounts-catalog entry the route names, or its
 	// derived account context (route_account.go).
 	CatalogAccount *accounts.RouteAccount `json:"catalogAccount,omitempty"`
-	acct           dockAccountFacts
-	identity       string
-	probeOK        bool
-	probeClass     string
+	// ObservedAccount is which saved account's directory this BB route was
+	// observed to run under (route_observed.go), for a route that states no
+	// account. Display only.
+	ObservedAccount *observedAccount `json:"observedAccount,omitempty"`
+	acct            dockAccountFacts
+	identity        string
+	probeOK         bool
+	probeClass      string
 }
 
 // dockRoute is one route across every loop that names it. keepgoing knows it
@@ -1096,6 +1103,11 @@ type dockChainInput struct {
 	Due map[string]string
 	// Catalog is the accounts catalog, read once per report; nil when unread.
 	Catalog *accounts.File
+	// Logins are the catalog's login fingerprints, read with it. RouteAccount
+	// is the loop's observation record and RouteAccountErr its read error.
+	Logins          map[string]accounts.LoginEntry
+	RouteAccount    *state.RouteAccount
+	RouteAccountErr error
 }
 
 // dockInput is everything one loop's view is built from.
@@ -1898,6 +1910,9 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	use := dockUse(l, st)
 	l.Lanes = dockLaneList(in.Runs, in.RunsKnown, identifiers, use.Target != "", in.LaneTitles, now)
 	l.Chain = dockHandoffChain(in.Chain, use, dockTestingOf(dockNoteState(l), st, in.Chain), l.Fallbacks, now, identifiers)
+	if len(l.Chain.Entries) > 0 {
+		l.RouteAccount = l.Chain.Entries[0].ObservedAccount
+	}
 	l.Away = dockAwayOf(st, in.Chain, l.Chain.Entries, in.Timeline, now)
 	l.CheckedBy = dockCheckedByOf(snap, st, in.ServiceFile)
 	l.Build = dockBuildOf(dockLastBuild(st, in.Timeline), version)
@@ -2754,6 +2769,7 @@ func dockHandoffChain(in *dockChainInput, use dockRouteUse, test dockTesting, f 
 	}
 	main.identity = dockAccountIdentity(in.Primary, main.Usage)
 	main.CatalogAccount, main.acct = dockCatalogAccount(in, in.Primary.Agent), dockAccountFactsOf(in.Primary.Agent)
+	main.ObservedAccount = dockObservedAccount(in, in.Primary.Agent, main.CatalogAccount, now)
 	c.Entries = append(c.Entries, main)
 	if len(in.Candidates) == 0 {
 		c.Availability = "none_configured"
@@ -2853,6 +2869,7 @@ func dockHandoffChain(in *dockChainInput, use dockRouteUse, test dockTesting, f 
 		}
 		e.identity = dockAccountIdentity(cand, e.Usage)
 		e.CatalogAccount, e.acct = dockCatalogAccount(in, cand.Agent), dockAccountFactsOf(cand.Agent)
+		e.ObservedAccount = dockObservedAccount(in, cand.Agent, e.CatalogAccount, now)
 		c.Entries = append(c.Entries, e)
 	}
 	if c.Omitted > 0 {

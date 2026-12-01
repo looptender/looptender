@@ -3,6 +3,7 @@ package supervise
 import (
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
@@ -45,5 +46,35 @@ func (t *tick) noteLaneLimit(f decide.LaneFacts) {
 	t.lanesAtLimit++
 	if f.ResetsAt.After(t.lanesLimitUntil) {
 		t.lanesLimitUntil, t.lanesLimitWindow = f.ResetsAt, f.Window
+	}
+}
+
+// processStart is when this process, and so its environment, began.
+var processStart = time.Now()
+
+// routeAccountCapturedAt is when the supervisor's environment was captured:
+// its own start. Only tests replace it.
+var routeAccountCapturedAt = func() time.Time { return processStart }
+
+// noteRouteAccount records which Claude directory this supervisor's own
+// environment names, for a BB route on Claude Code, when the supervisor was
+// started from a BB thread that is itself a Claude Code session (CLAUDECODE
+// is set by Claude Code for its children, and BB_THREAD_ID by BB). Only
+// then does the environment say anything about how BB runs Claude threads.
+// Nothing is inferred for another provider from it, and an unset variable
+// records nothing. The observation's time is the supervisor's start, never
+// the check: a process's environment does not change after it starts, so
+// checking again observes nothing new. Nothing is decided from the record:
+// it is what status, the panel and the menu say.
+func (t *tick) noteRouteAccount(agent config.Agent) {
+	if t.opts.DryRun || agent.BB == nil || agent.Provider != "claude-code" || os.Getenv("BB_THREAD_ID") == "" || os.Getenv("CLAUDECODE") != "1" {
+		return
+	}
+	dir := os.Getenv("CLAUDE_CONFIG_DIR")
+	if dir == "" || !filepath.IsAbs(dir) || len(dir) > 4096 {
+		return
+	}
+	if _, err := state.NoteRouteAccount(t.loop.StateDir, agent.Provider, dir, state.RouteAccountFromSupervisor, routeAccountCapturedAt()); err != nil {
+		t.warn("the route account observation could not be recorded: %v", err)
 	}
 }

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"time"
+
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
 )
@@ -102,4 +104,13 @@ func dockLinkAccountRoutes(v *accounts.View, r dockReport) {
 		}
 	}
 	accounts.LinkRoutes(v, named, complete)
+}
+
+// dockObservedAccount is the observation for a BB route that states no
+// account; a route that states one keeps the person's statement.
+func dockObservedAccount(in *dockChainInput, a config.Agent, stated *accounts.RouteAccount, now time.Time) *observedAccount {
+	if !observedProvider(a) || (stated != nil && stated.Assigned == "by_you") {
+		return nil
+	}
+	return observeRouteAccount(a.Provider, in.RouteAccount, in.RouteAccountErr, in.Catalog, in.Logins, now)
 }

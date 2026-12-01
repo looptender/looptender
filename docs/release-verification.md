@@ -14,7 +14,7 @@ Every release archive is checked for three things:
 
 **v0.4.0** collects everything merged since v0.3.0 and prepares **BB plugin v0.5.0** and **macOS menu app 0.2.0** (source only) with the same tag. This is the pre-tag record. The tag goes on the merge commit of the preparation pull request, after a candidate built from that commit has been installed and tried on the maintainer's machine. Nothing below is a claim about the published release; published-asset evidence is added after publication, as for v0.3.0.
 
-**Scope.** Branched from `origin/main` at `3e0765fb` (#675, the last change of the release set), with the changelog compile and every hand edit made again from that commit. It compiles `changelog.d/` into [CHANGELOG.md](../CHANGELOG.md), sets the plugin, menu and bundled-component versions, writes [the release notes](releases/v0.4.0.md), and changes only the minimum "unreleased" wording needed for a truthful tag (README, install page, availability version guide, roadmap header and one stale line, plugin README pin). The full "unreleased" sweep, about 600 mentions, is a separate documentation change after publication. No roadmap box is checked.
+**Scope.** First preparation (#676) was branched from `origin/main` at `3e0765fb`. The tag was not pushed, and later fixes were folded in: a second preparation, branched from `origin/main` at `893b5288` (#690, the last change of the release set), adds the later changelog fragments under the same `0.4.0` heading (dated 2026-12-01), the notes for those changes and the upgrade notes for automatic usage reads, and returns the documents that said v0.4.0 was in preparation to reading as released on 1 December 2026. It compiles `changelog.d/` into [CHANGELOG.md](../CHANGELOG.md), sets the plugin, menu and bundled-component versions, writes [the release notes](releases/v0.4.0.md), and changes only the minimum "unreleased" wording needed for a truthful tag (README, install page, availability version guide, roadmap header and one stale line, plugin README pin). The full "unreleased" sweep, about 600 mentions, is a separate documentation change after publication. No roadmap box is checked.
 
 **State format, known before any candidate.** A build from `main` reports build-adoption state format 8 and incident journal schema 15 (v0.3.0: 6 and 14), in source on this commit and in the maintainer's own read-only preflight on 2026-11-30 (`__adopt-build --probe` of a scratch build from the then-tip, #674, before #675; not reproduced here), and no merge on 2026-11-30 changed either value. Loops migrate one way, per loop, on the first write by the new build. The candidate's own probe is a placeholder below.
 
@@ -26,7 +26,13 @@ Preparation checks, run on this branch (head at the time of writing: the commit 
 **Placeholders, to be filled in from the maintainer's run and the release run; empty means not done:**
 - Candidate: `<v0.4.0-rc label>` built from `<commit SHA of the preparation merge>` with `scripts/build-release.sh`. Archive checksums and inventory: `<recorded here>`. Executable version output and SHA-256: `<recorded here>`.
 - `scripts/smoke-release.py`, `scripts/smoke-recovery.py --include-cursor` and `scripts/smoke-memory-package.py` against the unpacked macOS arm64 candidate: `<results>`.
-- Live run on the maintainer's machine: date `<DATE>`; runbook sections covered `<SECTIONS>`; state migration and backup `<result>`; rollback practised on a throwaway loop `<result>`.
+- Candidates built locally on the maintainer's Mac (macOS on Apple silicon), with the commit and the SHA-256 of the `looptender` binary:
+  - candidate 1, `4974b9bc`: `4ed2ff5f84526984eb6f9db6e0d91dd848041ff228323eea6b0d32f16a34dac6`
+  - candidate 2, `94482d18`: `99f8a788a31ccaeaba415b58ebb2ee5535723b16cd0490204f90cb7603b4fb6d`
+  - candidate 3, `b410f05f`: `d11b36f583f4f1cb09f50f2f7c5d3b7a9c322149f15f8d6bf10b5877d3c6317b`
+  - candidate 4, `aa662fe1`: `99c2d29646a1768f865bdd3d65e62269f2f8a9652901f86a9182006d724ca74e`
+- What was and was not verified on them is in the [release notes](releases/v0.4.0.md#verified-and-not-verified). Candidates 2 to 4 predate #685 and #690 (candidate 4 has neither), so those two changes were checked by CI and review only.
+- The tagged commit is the merge commit of this preparation. A final candidate is built from that commit before the tag; its checksum cannot be recorded in the commit it is built from, so it is recorded afterwards: `<to fill in>`.
 - PR CI run, jobs and commit: `<link>`. Release run: `<link>`.
 
 **Not run (as of this preparation):**

@@ -18,7 +18,7 @@ final class QuotaTests: XCTestCase {
         let list = try Contract.panelList(payload(summary), exit: 0)
         let model = MenuBuilder.build(.read(list, at: quotaNow), now: quotaNow)
         let account = try XCTUnwrap(model.accountRow("Example Codex"))
-        XCTAssertTrue(account.detail.contains("63.0% left"))
+        XCTAssertTrue(account.detail.contains("63% left"))
         XCTAssertTrue(account.submenu.contains { $0.accessibilityLabel.contains("currency not reported") })
         XCTAssertTrue(account.submenu.contains { $0.accessibilityLabel.contains("Partial quota evidence") })
         XCTAssertTrue(account.submenu.flatMap(\.submenu).contains { $0.accessibilityLabel.contains("2030-03-04T17:00:00Z") })
@@ -29,8 +29,8 @@ final class QuotaTests: XCTestCase {
         let list = try Contract.panelList(payload(summary), exit: 0)
         let account = try XCTUnwrap(list.accountQuotas?.accounts.first)
         let before = MenuBuilder.quotaAccountRow(account, now: quotaNow)
-        XCTAssertTrue(before.detail.contains("63.0% left"))
-        XCTAssertTrue(before.detail.contains("Resets in 5 h"))
+        XCTAssertTrue(before.detail.contains("63% left"))
+        XCTAssertTrue(before.detail.contains("63% left · resets in 5 h"))
         let after = MenuBuilder.quotaAccountRow(account, now: quotaNow.addingTimeInterval(5 * 3600))
         XCTAssertEqual(after.detail, "Reading out of date")
         XCTAssertTrue(after.submenu.flatMap(\.submenu).contains { $0.accessibilityLabel.contains("Last reading: 37% used") })
@@ -52,7 +52,7 @@ final class QuotaTests: XCTestCase {
         XCTAssertEqual(windows(mixed)[0].title, "Individual limit")
         let list = AccountQuotaList(state: "available", complete: true, accounts: [account([past], label: "Example history"), account([active], label: "Example active")], omitted: 0)
         XCTAssertTrue(Contract.validQuotas(list))
-        XCTAssertEqual(MenuBuilder.quotaRows(list, now: quotaNow)[1].title, "Example active")
+        XCTAssertEqual(MenuBuilder.quotaRows(list, now: quotaNow)[0].title, "Example active")
         XCTAssertNil(active.usedPercent)
     }
 
@@ -107,7 +107,7 @@ final class QuotaTests: XCTestCase {
         }
         let list = try Contract.panelList(claude(q), exit: 0)
         let row = try XCTUnwrap(MenuBuilder.build(.read(list, at: quotaNow), now: quotaNow).accountRow("Example Claude"))
-        XCTAssertTrue(row.detail.contains("100.0% left")) // Explicit zero only.
+        XCTAssertTrue(row.detail.contains("100% left")) // Explicit zero only.
         XCTAssertTrue(row.submenu.contains { $0.accessibilityLabel.contains("Last successful fetch 2030-03-04T12:00:00Z") })
         XCTAssertTrue(row.submenu.contains { $0.accessibilityLabel.contains("provider freshness unknown") })
         XCTAssertTrue(row.submenu.contains { $0.accessibilityLabel.contains("cached or seeded") })
@@ -146,7 +146,7 @@ final class QuotaTests: XCTestCase {
         }
         let list = try Contract.panelList(antigravity(q), exit: 0)
         let row = try XCTUnwrap(MenuBuilder.build(.read(list, at: quotaNow), now: quotaNow).accountRow("Example Antigravity"))
-        XCTAssertTrue(row.detail.contains("100.0% left"))
+        XCTAssertTrue(row.detail.contains("100% left"))
         XCTAssertTrue(row.submenu.contains { $0.accessibilityLabel.contains("Last successful fetch 2030-03-04T12:00:00Z") })
         XCTAssertTrue(row.submenu.contains { $0.accessibilityLabel.contains("provider freshness unknown") })
         XCTAssertTrue(row.submenu.contains { $0.accessibilityLabel.contains("cached or seeded") })
