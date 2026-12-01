@@ -1,11 +1,14 @@
 package accounts
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/lock"
 )
 
 func usageToken(c string) string { return strings.Repeat(c, 32) }
@@ -116,5 +119,43 @@ func TestUsageRefreshRecordValidation(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// ReplaceUsageRefreshOff writes "off" over a record that cannot be read, and
+// over one that can; it waits for nobody and refuses while the record is
+// being written.
+func TestReplaceUsageRefreshOff(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, UsageRefreshName)
+	if err := os.WriteFile(path, []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadUsageRefresh(dir); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("fixture readable: %v", err)
+	}
+	if err := UpdateUsageRefresh(dir, func(f *UsageRefresh) error { f.Off = true; return nil }); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("an update wrote over an unreadable record: %v", err)
+	}
+	held, err := lock.AcquireNamed(dir, "usage-refresh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ReplaceUsageRefreshOff(dir); !errors.Is(err, lock.ErrHeld) {
+		t.Fatalf("replaced under a writer: %v", err)
+	}
+	held.Release()
+	if err := ReplaceUsageRefreshOff(dir); err != nil {
+		t.Fatal(err)
+	}
+	f, err := LoadUsageRefresh(dir)
+	if err != nil || !f.Off || len(f.AccountsOff)+len(f.Granted)+len(f.Stopped)+len(f.Reads) != 0 {
+		t.Fatalf("%+v %v", f, err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("%v %v", info, err)
 	}
 }

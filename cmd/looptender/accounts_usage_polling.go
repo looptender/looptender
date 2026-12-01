@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -46,7 +47,7 @@ func accountUsagePollingCommand(e env, dir, id string, enable, disable, asJSON b
 	}
 	if enable || disable {
 		if err := setAccountUsagePolling(dir, id, enable, nil, os.Environ(), time.Now); err != nil {
-			e.errf("accounts usage-polling: selection or private settings unavailable; nothing enabled")
+			e.errf("accounts usage-polling: selection or private settings unavailable; nothing changed. If the settings cannot be read, --default off replaces them")
 			return exitFailed
 		}
 	}
@@ -102,7 +103,14 @@ func accountUsageDeviceCommand(e env, dir, setting string, perAccount, asJSON bo
 		return exitUsage
 	}
 	if setting != "" {
-		if err := setAccountUsageDeviceOff(dir, setting == "off"); err != nil {
+		switch err := setAccountUsageDeviceOff(dir, setting == "off"); {
+		case errors.Is(err, errUsageRevokeIncomplete):
+			// Off is saved and honoured; only the tidying is late.
+			e.errf("accounts usage-polling: off is saved and nothing is read by default; a default grant could not be removed just now and goes at the next review")
+		case err != nil && setting == "on":
+			e.errf("accounts usage-polling: private settings unavailable; nothing changed. If the settings cannot be read, --default off replaces them")
+			return exitFailed
+		case err != nil:
 			e.errf("accounts usage-polling: private settings unavailable; nothing changed")
 			return exitFailed
 		}
@@ -143,7 +151,7 @@ func accountUsageDeviceCommand(e env, dir, setting string, perAccount, asJSON bo
 	}
 	fmt.Fprintf(e.stdout, "Usage updates by default: %s for this device\n", out.Default)
 	if out.Default == "on" {
-		fmt.Fprintf(e.stdout, "Connected accounts that are signed in, whose selection holds here and whose provider has a model-free usage read are read about every %s while the menu or a non-offline panel/dock is running. No login, probe or model request is started. Turn it off with --default off, or for one account with --id ACCOUNT_ID --disable.\n", accountUsageDefaultCadence)
+		fmt.Fprintf(e.stdout, "Connected Codex and Claude Code accounts that are signed in and whose selection holds here are read about every %s while the menu or a non-offline panel/dock is running. No login, probe or model request is started. Antigravity is read only when you turn it on for an account. Turn it off with --default off, or for one account with --id ACCOUNT_ID --disable.\n", accountUsageDefaultCadence)
 	}
 	fmt.Fprintf(e.stdout, "Accounts turned off: %d; default grants: %d; stopped after failed reads: %d\n", out.AccountsOff, out.DefaultGrants, out.Stopped)
 	if len(out.Reads) == 0 {
@@ -210,8 +218,13 @@ func accountUsagePollDue(ctx context.Context, dir string, env []string, now func
 			continue
 		}
 		byDefault := refresh.DefaultGrant(p.ID, p.Grant)
+		// An account a person turned off is never read, whatever entry is
+		// still there: its removal may not have happened yet.
+		if refresh.AccountOff(p.ID) {
+			continue
+		}
 		if byDefault {
-			if _, stopped := refresh.StoppedFor(p.ID, p.Grant); stopped || refresh.Off || refresh.AccountOff(p.ID) {
+			if _, stopped := refresh.StoppedFor(p.ID, p.Grant); stopped || refresh.Off {
 				continue
 			}
 		}
@@ -314,14 +327,35 @@ func accountUsageReasonSafe(s string) bool {
 }
 
 func setAccountUsagePolling(dir, id string, enable bool, expected *accountQuotaSelection, env []string, now func() time.Time) error {
-	if err := usageSettingsRetry(func() error { return setAccountUsagePollingGrant(dir, id, enable, expected, env, now) }); err != nil {
+	// A person's choice outlives the grant, and it is recorded first: turned
+	// off, the account is marked off before its grant is removed, so a worker
+	// looking in between sees "off" and grants nothing, and one that reads
+	// the entry still there skips it. Turned on, only the mark is cleared
+	// first, so that the grant about to be made is not skipped as "off"; the
+	// default note and any stop go after the grant is written, so a refused
+	// grant leaves a default grant a default one, and a default grant a
+	// worker issued in between becomes the person's own.
+	// A refused grant puts the mark back: nothing changed.
+	var err error
+	wasOff := false
+	if enable {
+		wasOff, err = clearAccountUsageOff(dir, id)
+	} else {
+		err = setAccountUsageOff(dir, id, true)
+	}
+	if err != nil {
 		return err
 	}
-	// A person's choice outlives the grant: turned off, the account gets no
-	// default updates either; turned on, the grant is theirs and any stop
-	// after failures is forgotten. The refresh record is written after the
-	// grant, so a failure here leaves the grant as the person asked.
-	return setAccountUsageOff(dir, id, !enable)
+	if err := usageSettingsRetry(func() error { return setAccountUsagePollingGrant(dir, id, enable, expected, env, now) }); err != nil {
+		if wasOff {
+			_ = setAccountUsageOff(dir, id, true)
+		}
+		return err
+	}
+	if enable {
+		return setAccountUsageOff(dir, id, false)
+	}
+	return nil
 }
 
 func setAccountUsagePollingGrant(dir, id string, enable bool, expected *accountQuotaSelection, env []string, now func() time.Time) error {

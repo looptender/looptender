@@ -33,7 +33,7 @@ func panelQuotaSummary(r dockReport) *panelQuotaList {
 		}
 		if c.UsageUpdating != nil {
 			switch c.UsageUpdating.State {
-			case "enabled", "waiting", "backoff":
+			case "enabled", "waiting", "backoff", "default_pending":
 				out.WorkerEligible = true
 			}
 		}

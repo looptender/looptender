@@ -122,7 +122,8 @@ var usageDefaultIdleText = map[string]string{
 	accounts.StatusNotSignedIn: "Usage updates not running: not signed in",
 	accounts.StatusNotChecked:  "Usage updates not running: check this account once to turn them on",
 	accounts.StatusCheckFailed: "Usage updates not running: the last sign-in check failed",
-	accounts.StatusUnsupported: "Keep usage updated: sign-in is not checked for this provider",
+	usageDefaultOptIn:          "Keep usage updated: off · not on by default for this provider; turn it on here if you want it",
+	accounts.StatusUnsupported: "Keep usage updated: off · sign-in is not checked for this provider, so it is not on by default",
 	usageDefaultStoppedReason:  "Usage updates stopped after failed reads",
 }
 
@@ -130,7 +131,7 @@ var usageDefaultIdleText = map[string]string{
 // not a successful provider timestamp, and is never presented as one.
 //
 // A card with no grant says what the default would do: nothing, with the
-// reason, or that updates start once a worker runs. A default grant is worded
+// reason, or (state default_pending) that updates start once a worker runs. A default grant is worded
 // as on by default with its own cadence; one that stopped after failed reads
 // says so with the fixed reason and how to start it again.
 func attachAccountUsageUpdating(view *accounts.View, dir string, env []string, at time.Time) {
@@ -183,7 +184,9 @@ func attachAccountUsageUpdating(view *accounts.View, dir string, env []string, a
 		}
 		grant, reason := usageDefaultGrant(refresh.Off, cands[c.ID])
 		if grant {
-			status.State = "waiting"
+			// Not "waiting": that state says a grant is paused for want of a
+			// scheduler. This account has no grant yet and nothing is paused.
+			status.State = "default_pending"
 			status.Text = "Keep usage updated: on by default · starts while the menu or a non-offline panel/dock is running"
 			continue
 		}

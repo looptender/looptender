@@ -63,7 +63,7 @@ func (c *panelChanges) prepareAccountUsageUpdates(session, id, action string) pa
 	lines := []dockText{txt("Authorizes ongoing model-free usage reads for this exact selection, at least five minutes apart, with bounded failure backoff. No confirmation is needed for each read. No login or ordinary model turn is started."), txt("Keep the macOS menu running, or a non-offline panel/dock process. The menu owns a bounded child while open or closed; it stops on menu exit, sleep or Low Power Mode. Panel polling continues with a hidden tab until process or idle shutdown. No persistent service is installed."), txt("Provider freshness may remain unknown. Selection, environment, executable or directory changes invalidate this authorization. Pause usage updates to revoke it; an already reserved read may finish.")}
 	if action == panelAccountUsageDisable {
 		title, confirm = "Pause automatic usage updates?", "Pause usage updates"
-		lines = []dockText{txt("Revokes automatic usage reads for this selection. Saved evidence retains its original timestamps. An already reserved read may finish; it cannot restore authorization.")}
+		lines = []dockText{txt("Turns automatic usage updates off for this account, including the updates that are on by default. It stays off when the selection changes and after an update, until you turn it on again here. Saved evidence retains its original timestamps. An already reserved read may finish; it cannot restore authorization.")}
 	}
 	return panelChangeReply{Preview: &panelPreview{Action: action, Key: id, Title: title, Confirm: confirm, Form: value, ExpiresAt: expires, Lines: lines, Lost: "The settings reply was lost. Read the saved state before trying again.", Refused: "Usage update settings were not changed."}}
 }

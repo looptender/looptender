@@ -41,6 +41,7 @@ const (
 	usageDefaultDeviceOff     = "device_off"
 	usageDefaultAccountOff    = "account_off"
 	usageDefaultUnsupported   = "unsupported_provider"
+	usageDefaultOptIn         = "opt_in_provider"
 	usageDefaultNeedsReview   = "needs_review"
 	usageDefaultUnverifiable  = "selection_unverifiable"
 	usageDefaultByPerson      = "granted_by_person"
@@ -56,6 +57,7 @@ type usageDefaultCandidate struct {
 	Status       string // accounts.Status* of the card
 	Bound        bool   // the selection's binding holds in this environment
 	Supported    bool   // a model-free reader exists for the provider on this platform
+	ByDefault    bool   // that reader cannot start a model turn whatever program is selected
 	Stamped      bool   // the executable and directories could be verified
 	AccountOff   bool   // a person turned updates off for this account
 	HasGrant     bool   // usage-polling.json has an entry for the account
@@ -68,11 +70,12 @@ type usageDefaultCandidate struct {
 // the fixed reason when it is not. It is a pure function. A grant is issued
 // only for a signed-in, bound, supported, verifiable account with both
 // switches on, that has no grant of a person's and no matching default
-// grant. A provider whose sign-in looptender has no check for (its card says
-// so) counts as connected when its usage read is supported: there is nothing
-// a person could check first, and a read that finds no login fails and
-// counts toward the stop. A default grant that no longer matches (the executable was updated
-// in place, say) is issued again; one that stopped after failures is not,
+// grant. A provider whose reader is not on the default list (Antigravity)
+// is never granted by default, whatever its card says: see
+// usageDefaultProvider. Nor is one whose sign-in looptender has no check
+// for, since nobody established a login. A person can still turn updates on
+// for such an account themselves. A default grant that no longer matches
+// (the executable was updated in place, say) is issued again; one that stopped after failures is not,
 // until its selection changes or a person turns updates on.
 func usageDefaultGrant(deviceOff bool, c usageDefaultCandidate) (bool, string) {
 	switch {
@@ -82,9 +85,11 @@ func usageDefaultGrant(deviceOff bool, c usageDefaultCandidate) (bool, string) {
 		return false, usageDefaultAccountOff
 	case !c.Supported:
 		return false, usageDefaultUnsupported
+	case !c.ByDefault:
+		return false, usageDefaultOptIn
 	case !c.Bound || c.Status == accounts.StatusNeedsReview:
 		return false, usageDefaultNeedsReview
-	case c.Status != accounts.StatusSignedIn && c.Status != accounts.StatusUnsupported:
+	case c.Status != accounts.StatusSignedIn:
 		if c.Status == "" {
 			return false, accounts.StatusNotChecked
 		}
@@ -99,6 +104,18 @@ func usageDefaultGrant(deviceOff bool, c usageDefaultCandidate) (bool, string) {
 		return false, usageDefaultAlready
 	}
 	return true, ""
+}
+
+// usageDefaultProvider says whether a provider's usage read may be granted by
+// default. It may only when the read cannot become a model request whatever
+// program the selection names: Codex's is a status call to its app server,
+// which takes no prompt, and Claude Code's runs only the one inspected build,
+// identified by digest before it starts. Antigravity's runs the selected
+// program with "--print /usage" and checks nothing first, so a later build
+// could take that as a prompt; it stays a person's choice per account. A new
+// provider is off this list until its reader has such a check.
+func usageDefaultProvider(provider string) bool {
+	return provider == "codex" || provider == "claude-code"
 }
 
 // usageDefaultKeeps says whether an existing default grant stays in place
@@ -181,7 +198,7 @@ func accountUsageDefaultCandidates(dir string, env []string, at time.Time) (ids 
 	accounts.AttachQuota(&view, accounts.QuotaViews(dir, catalog, env, at))
 	cands, selections = map[string]usageDefaultCandidate{}, map[string]accountQuotaSelection{}
 	for _, card := range view.Cards {
-		c := usageDefaultCandidate{Status: card.Status.State, Supported: panelQuotaProviderSupported(card.Provider), AccountOff: refresh.AccountOff(card.ID)}
+		c := usageDefaultCandidate{Status: card.Status.State, Supported: panelQuotaProviderSupported(card.Provider), ByDefault: usageDefaultProvider(card.Provider), AccountOff: refresh.AccountOff(card.ID)}
 		s, err := accountQuotaCapture(dir, card.ID, env)
 		if err == nil {
 			c.Bound = true
@@ -261,10 +278,21 @@ func accountUsageDefaultReviewGrants(dir string, env []string, now func() time.T
 	}
 }
 
+// usageDefaultGrantStep, when set by a test, runs inside
+// grantAccountUsageDefault while the refresh lock is held and before the
+// polling entry is written: the moment a person's switch must not slip into.
+var usageDefaultGrantStep func()
+
 // grantAccountUsageDefault writes a default grant for s: a polling entry
 // bound to the selection as it is now, first due after its jitter, and a
-// note in the refresh record that the grant is a default one. The note is
-// written first, so an interrupted grant is at worst a note with no entry.
+// note in the refresh record that the grant is a default one. Both are
+// written under the refresh lock, which every switch a person has also
+// takes, and the switches are read again inside it. So a device or account
+// switch turned off is either seen here, and nothing is granted, or comes
+// after both writes and finds the grant with its note. An entry that is not
+// the default one on record is a person's and is never replaced. If the note
+// cannot be saved after the entry was written, the entry is taken out again:
+// an entry without its note would read as a person's grant.
 func grantAccountUsageDefault(dir string, s accountQuotaSelection, at time.Time) error {
 	stamp := accountUsageStamp(s)
 	if stamp == "" {
@@ -275,49 +303,67 @@ func grantAccountUsageDefault(dir string, s accountQuotaSelection, at time.Time)
 		return err
 	}
 	id := s.Entry.ID
-	if err := accounts.UpdateUsageRefresh(dir, func(f *accounts.UsageRefresh) error {
+	wrote := false
+	err = accounts.UpdateUsageRefresh(dir, func(f *accounts.UsageRefresh) error {
 		if f.Off || f.AccountOff(id) {
 			return accounts.ErrChanged // turned off since it was looked at
 		}
+		if usageDefaultGrantStep != nil {
+			usageDefaultGrantStep()
+		}
+		if err := accounts.UpdateUsagePolling(dir, func(p *accounts.UsagePolling) error {
+			entries := p.Entries[:0]
+			for _, e := range p.Entries {
+				if e.ID != id {
+					entries = append(entries, e)
+				} else if !f.DefaultGrant(e.ID, e.Grant) {
+					return accounts.ErrChanged // a person's grant appeared: theirs stays
+				}
+			}
+			p.Entries = append(entries, accounts.UsagePoll{ID: id, Revision: s.Entry.Revision, Binding: s.Bound, Executable: stamp, Grant: grant, NextAt: at.Add(usageDefaultJitter(id, at))})
+			return nil
+		}); err != nil {
+			return err
+		}
+		wrote = true
 		f.Granted = append(withoutGrant(f.Granted, id), accounts.UsageDefaultGrant{ID: id, Grant: grant})
 		f.Stopped = withoutStopped(f.Stopped, id)
 		return nil
-	}); err != nil {
-		return err
-	}
-	return accounts.UpdateUsagePolling(dir, func(f *accounts.UsagePolling) error {
-		entries := f.Entries[:0]
-		for _, p := range f.Entries {
-			if p.ID != id {
-				entries = append(entries, p)
-			}
-		}
-		f.Entries = append(entries, accounts.UsagePoll{ID: id, Revision: s.Entry.Revision, Binding: s.Bound, Executable: stamp, Grant: grant, NextAt: at.Add(usageDefaultJitter(id, at))})
-		return nil
 	})
+	if err != nil && wrote {
+		_ = accounts.UpdateUsagePolling(dir, func(p *accounts.UsagePolling) error {
+			entries := p.Entries[:0]
+			for _, e := range p.Entries {
+				if e.ID != id || e.Grant != grant {
+					entries = append(entries, e)
+				}
+			}
+			p.Entries = entries
+			return nil
+		})
+	}
+	return err
 }
 
 // revokeAccountUsageDefault removes the default grant of id, and only a
 // default one: an entry whose grant is not the one on record as default is a
-// person's and is left alone.
+// person's and is left alone. The record is read, the entry removed and the
+// note dropped under the refresh lock, so a person making the grant their
+// own in between is seen.
 func revokeAccountUsageDefault(dir, id string) error {
-	refresh, err := accounts.LoadUsageRefresh(dir)
-	if err != nil {
-		return err
-	}
-	if err := accounts.UpdateUsagePolling(dir, func(f *accounts.UsagePolling) error {
-		entries := f.Entries[:0]
-		for _, p := range f.Entries {
-			if p.ID != id || !refresh.DefaultGrant(p.ID, p.Grant) {
-				entries = append(entries, p)
-			}
-		}
-		f.Entries = entries
-		return nil
-	}); err != nil {
-		return err
-	}
 	return accounts.UpdateUsageRefresh(dir, func(f *accounts.UsageRefresh) error {
+		if err := accounts.UpdateUsagePolling(dir, func(p *accounts.UsagePolling) error {
+			entries := p.Entries[:0]
+			for _, e := range p.Entries {
+				if e.ID != id || !f.DefaultGrant(e.ID, e.Grant) {
+					entries = append(entries, e)
+				}
+			}
+			p.Entries = entries
+			return nil
+		}); err != nil {
+			return err
+		}
 		f.Granted = withoutGrant(f.Granted, id)
 		f.Stopped = withoutStopped(f.Stopped, id)
 		return nil
@@ -351,6 +397,31 @@ func setAccountUsageOff(dir, id string, off bool) error {
 	return usageSettingsRetry(func() error { return setAccountUsageOffOnce(dir, id, off) })
 }
 
+// clearAccountUsageOff takes the account's off mark away and nothing else,
+// and reports whether there was one. It is the first step of a person
+// turning updates on: whatever grant is there keeps its note until the
+// person's own grant has been written, and a refused grant puts the mark
+// back.
+func clearAccountUsageOff(dir, id string) (bool, error) {
+	was := false
+	err := usageSettingsRetry(func() error {
+		return accounts.UpdateUsageRefresh(dir, func(f *accounts.UsageRefresh) error {
+			kept := []string{}
+			was = false
+			for _, x := range f.AccountsOff {
+				if x != id {
+					kept = append(kept, x)
+				} else {
+					was = true
+				}
+			}
+			f.AccountsOff = kept
+			return nil
+		})
+	})
+	return was, err
+}
+
 func setAccountUsageOffOnce(dir, id string, off bool) error {
 	return accounts.UpdateUsageRefresh(dir, func(f *accounts.UsageRefresh) error {
 		kept := []string{}
@@ -370,27 +441,41 @@ func setAccountUsageOffOnce(dir, id string, off bool) error {
 	})
 }
 
+// errUsageRevokeIncomplete says the device switch was saved as off but a
+// default grant could not be removed just now. Nothing is read under it
+// meanwhile: the poller honours the switch, and the next review removes it.
+var errUsageRevokeIncomplete = errors.New("default grants not all removed yet")
+
 // setAccountUsageDeviceOff turns default usage updates off or on for this
 // device. Turning them off revokes every default grant at once; grants a
-// person made are not touched.
+// person made are not touched. When the record cannot be read, off replaces
+// it with a new record that says off, so a person can always get to "off";
+// which grants were default ones is then unknown, so every automatic grant
+// is removed with it, a person's own included, and they turn theirs on again.
+// On never replaces an unreadable record.
 func setAccountUsageDeviceOff(dir string, off bool) error {
 	return usageSettingsRetry(func() error { return setAccountUsageDeviceOffOnce(dir, off) })
 }
 
 func setAccountUsageDeviceOffOnce(dir string, off bool) error {
-	if err := accounts.UpdateUsageRefresh(dir, func(f *accounts.UsageRefresh) error { f.Off = off; return nil }); err != nil {
-		return err
+	err := accounts.UpdateUsageRefresh(dir, func(f *accounts.UsageRefresh) error { f.Off = off; return nil })
+	if errors.Is(err, accounts.ErrInvalid) && off {
+		if err := accounts.ReplaceUsageRefreshOff(dir); err != nil {
+			return err
+		}
+		return accounts.UpdateUsagePolling(dir, func(p *accounts.UsagePolling) error { p.Entries = []accounts.UsagePoll{}; return nil })
 	}
-	if !off {
-		return nil
+	if err != nil || !off {
+		return err
 	}
 	refresh, err := accounts.LoadUsageRefresh(dir)
 	if err != nil {
-		return err
+		return errUsageRevokeIncomplete
 	}
 	for _, g := range refresh.Granted {
-		if err := revokeAccountUsageDefault(dir, g.ID); err != nil {
-			return err
+		id := g.ID
+		if err := usageSettingsRetry(func() error { return revokeAccountUsageDefault(dir, id) }); err != nil {
+			return errUsageRevokeIncomplete
 		}
 	}
 	return nil

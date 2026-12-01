@@ -193,6 +193,29 @@ func UpdateUsageRefresh(dir string, fn func(*UsageRefresh) error) error {
 	return control.WritePrivateFile(filepath.Join(dir, UsageRefreshName), append(raw, '\n'))
 }
 
+// ReplaceUsageRefreshOff replaces the record, whatever it holds and whether
+// or not it can be read, with a new one that says default updates are off
+// for this device and nothing else. It is the way out of a record that
+// cannot be read: the person's intent, off, is kept; everything else the old
+// record said is gone.
+func ReplaceUsageRefreshOff(dir string) error {
+	if checkDir(dir) != nil || checkFile(filepath.Join(dir, "usage-refresh.lock")) != nil {
+		return ErrInvalid
+	}
+	held, err := lock.AcquireNamed(dir, "usage-refresh")
+	if err != nil {
+		return err
+	}
+	defer held.Release()
+	f := emptyUsageRefresh()
+	f.Off = true
+	raw, err := json.Marshal(f)
+	if err != nil {
+		return ErrInvalid
+	}
+	return control.WritePrivateFile(filepath.Join(dir, UsageRefreshName), append(raw, '\n'))
+}
+
 // DefaultGrant reports whether grant is the default grant on record for id.
 func (f UsageRefresh) DefaultGrant(id, grant string) bool {
 	for _, g := range f.Granted {

@@ -741,7 +741,8 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   if(!quotaBox.querySelector(".account-usage-updating").textContent.includes("enabled"))errs.push("clock tick hid enabled status");
   await click("Pause usage updates…");await click("Pause usage updates");await click("Close");
   if(card.usageUpdating.state!=="off"||posts.filter(p=>p.step==="confirm").length!==2)errs.push("revocation missing");
-  for(const state of ["waiting","backoff","paused"]){card.usageUpdating={state,text:"Fixture "+state};ref=(++revision).toString(16).padStart(32,"0");w.document.getElementById("refresh").click();await settle();if(!w.document.querySelector(".account-usage-updating").textContent.includes("Fixture "+state))errs.push(state+" not displayed");}
+  for(const state of ["waiting","backoff","paused","default_pending"]){card.usageUpdating={state,text:"Fixture "+state};ref=(++revision).toString(16).padStart(32,"0");w.document.getElementById("refresh").click();await settle();if(!w.document.querySelector(".account-usage-updating").textContent.includes("Fixture "+state))errs.push(state+" not displayed");
+    if(state==="default_pending"){const page=w.document.body.textContent;if(!page.includes("Updates on by default \u00B7 not started yet")||page.includes("Updates paused \u00B7 scheduler not running"))errs.push("an account not yet granted by default is labelled paused");if(!button("Pause usage updates…"))errs.push("no way to turn a default-pending account off");}}
   server.changes="off";w.document.getElementById("refresh").click();await settle();if(button("Pause usage updates…")||button("Keep usage updated…"))errs.push("read-only setting action offered");
   if(w.__renderError)errs.push(String(w.__renderError));dom.window.close();for(const e of errs)failures.push("usage updates: "+e);
 }
