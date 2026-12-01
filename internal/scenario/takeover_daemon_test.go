@@ -9,11 +9,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/looptender/looptender/internal/daemoninfo"
+	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/testexec"
 )
@@ -220,6 +223,7 @@ type daemonRun struct {
 // launch, from the coordinator's thread, and kills it at the end.
 func startDaemon(t *testing.T, w *World, launch string) *daemonRun {
 	t.Helper()
+	stateDir := w.runtimeDir()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	start := exec.CommandContext(ctx, launch, "start", "--background", "--json", "-c", w.Config)
@@ -227,12 +231,13 @@ func startDaemon(t *testing.T, w *World, launch string) *daemonRun {
 	start.Env = append(append([]string{}, w.env...), "BB_THREAD_ID="+primaryThread)
 	out, err := start.Output()
 	var started struct{ PID int }
-	if err != nil || json.Unmarshal(out, &started) != nil || started.PID <= 0 {
+	if json.Unmarshal(out, &started) == nil && started.PID > 1 {
+		pid := started.PID
+		t.Cleanup(func() { stopBackgroundDaemon(t, pid, stateDir) })
+	}
+	if err != nil || started.PID <= 1 {
 		t.Fatalf("start: %v %s", err, out)
 	}
-	proc, _ := os.FindProcess(started.PID)
-	t.Cleanup(func() { proc.Kill(); proc.Wait() })
-	stateDir := w.runtimeDir()
 	d := &daemonRun{stateDir: stateDir, pid: started.PID}
 	// A background daemon's own output goes to the null device; what it
 	// did is in its records. A failure prints them.
@@ -313,4 +318,134 @@ func adoptFixtureDir(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return abs
+}
+
+// stopBackgroundDaemon stops a detached background daemon (PID and its process
+// group, PGID == pid) and waits until every process in the group exits and
+// the daemon/tick locks are released before t.TempDir() cleanup runs.
+// proc.Wait() alone cannot wait on a process started via `start --background`
+// because the `start` helper exits and the OS reparents the daemon (Wait
+// immediately returns ECHILD).
+func stopBackgroundDaemon(t *testing.T, pid int, stateDir string) {
+	t.Helper()
+	if pid <= 1 || pid == os.Getpid() || pid == syscall.Getpgrp() {
+		return
+	}
+	reapDirect := func() {
+		var ws syscall.WaitStatus
+		for {
+			_, err := syscall.Wait4(pid, &ws, syscall.WNOHANG, nil)
+			if err != syscall.EINTR {
+				break
+			}
+		}
+	}
+	groupAlive := func() bool {
+		// Signal/probe only the detached process group (-pid), never raw pid,
+		// so PID reuse after exit cannot touch an unrelated process; ESRCH and
+		// EPERM both indicate our process group is gone.
+		return syscall.Kill(-pid, 0) == nil
+	}
+	locksHeld := func() bool {
+		if stateDir == "" {
+			return false
+		}
+		for _, name := range []string{lock.Daemon, lock.Tick} {
+			if held, err := lock.Held(stateDir, name); err != nil || held {
+				return true
+			}
+		}
+		return false
+	}
+	done := func() bool {
+		reapDirect()
+		return !groupAlive() && !locksHeld()
+	}
+	for _, step := range []struct {
+		sig  syscall.Signal
+		wait time.Duration
+	}{
+		{syscall.SIGTERM, 2 * time.Second},
+		{syscall.SIGKILL, 10 * time.Second},
+	} {
+		if done() {
+			return
+		}
+		_ = syscall.Kill(-pid, step.sig)
+		for deadline := time.Now().Add(step.wait); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			if done() {
+				return
+			}
+		}
+	}
+	if !done() {
+		t.Errorf("cleanup: background daemon process group %d or locks did not exit before tempdir removal", pid)
+	}
+}
+
+func TestStopBackgroundDaemonReapsGroupBeforeTempDir(t *testing.T) {
+	// Guards against invalid/self/own-pgrp targets must return without signaling.
+	stopBackgroundDaemon(t, 1, "")
+	stopBackgroundDaemon(t, os.Getpid(), "")
+	stopBackgroundDaemon(t, syscall.Getpgrp(), "")
+
+	var leaderPID int
+	t.Run("detached-group", func(t *testing.T) {
+		root := t.TempDir()
+		workDir := filepath.Join(root, "work")
+		if err := os.MkdirAll(workDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		pidFile := filepath.Join(root, "leader.pid")
+		// Detached session leader + child process ignoring SIGTERM while creating
+		// files inside TempDir, mimicking an active daemon pass/child on cleanup.
+		script := filepath.Join(root, "daemon.sh")
+		body := "#!/bin/sh\n" +
+			"trap '' TERM\n" +
+			"(\n" +
+			"  trap '' TERM\n" +
+			"  i=0\n" +
+			"  while :; do\n" +
+			"    echo \"$i\" > \"" + filepath.Join(workDir, "tick.tmp") + "\"\n" +
+			"    i=$((i + 1))\n" +
+			"    sleep 0.05\n" +
+			"  done\n" +
+			") &\n" +
+			"echo $$ > \"" + pidFile + ".tmp\"\n" +
+			"mv \"" + pidFile + ".tmp\" \"" + pidFile + "\"\n" +
+			"wait\n"
+		if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(script)
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			if b, err := os.ReadFile(pidFile); err == nil {
+				if _, serr := os.Stat(filepath.Join(workDir, "tick.tmp")); serr == nil {
+					if n, perr := strconv.Atoi(strings.TrimSpace(string(b))); perr == nil && n > 1 {
+						leaderPID = n
+						break
+					}
+				}
+			}
+			if time.Now().After(deadline) {
+				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+				_ = cmd.Wait()
+				t.Fatal("detached script did not start")
+			}
+		}
+		t.Cleanup(func() {
+			stopBackgroundDaemon(t, leaderPID, "")
+			_ = cmd.Process.Release()
+		})
+	})
+	if leaderPID <= 1 {
+		t.Fatal("missing leader PID")
+	}
+	if err := syscall.Kill(-leaderPID, 0); err != syscall.ESRCH {
+		t.Fatalf("process group -%d still alive after TempDir cleanup: %v", leaderPID, err)
+	}
 }
