@@ -620,11 +620,22 @@ func writeInitWithCreation(dir string, files map[string][]byte, spec *control.Go
 
 func initMemoryAdmission(o *initOptions, visited map[string]bool, platform string) error {
 	present := visited["memory-work"] || visited["memory-work-id"] || visited["memory-previous"]
+	if o.noMemory {
+		if o.agent == config.SessionpipeAdapter {
+			return errors.New("memory flags cannot be combined with --succeeds or --no-memory on sessionpipe")
+		}
+		if o.succeeds == "" {
+			return errors.New("--no-memory applies only with --succeeds")
+		}
+		if present {
+			return errors.New("--no-memory cannot be combined with --memory-work, --memory-work-id, or --memory-previous")
+		}
+	}
 	if !present {
 		return nil
 	}
-	if visited["display-name"] || visited["succeeds"] {
-		return errors.New("memory flags cannot yet be combined with --display-name or --succeeds")
+	if o.agent == config.SessionpipeAdapter && (visited["display-name"] || visited["succeeds"] || visited["decisions-record"] || visited["create-decisions-record"] || visited["no-decisions-record"]) {
+		return errors.New("memory flags cannot be combined with --display-name, --succeeds, or decisions flags on sessionpipe")
 	}
 	if !memoryPlatformSupported(platform) {
 		return errors.New("memory setup is unsupported on this platform")
@@ -643,6 +654,38 @@ func initMemoryAdmission(o *initOptions, visited map[string]bool, platform strin
 	// No resource read, home/shell expansion or WORK creation.
 	o.memory = m
 	return nil
+}
+
+// inheritInitMemory carries over the predecessor loop's loop.memory binding
+// on init --succeeds unless explicit memory flags were given or --no-memory
+// declined it. Paths and WORK IDs are never printed in diagnostics.
+func inheritInitMemory(e env, o *initOptions, platform string) {
+	if o.memory != nil || o.succeeds == "" || o.noMemory {
+		return
+	}
+	pred, err := config.Load(o.succeeds)
+	if err != nil || pred.Loop.Memory == nil {
+		return
+	}
+	if !memoryPlatformSupported(platform) {
+		e.errf("init: warning: loop %s's memory binding is not carried over on this platform", pred.Loop.Name)
+		return
+	}
+	m := &config.Memory{
+		Version:  pred.Loop.Memory.Version,
+		WorkFile: pred.Loop.Memory.WorkFile,
+		WorkID:   pred.Loop.Memory.WorkID,
+	}
+	if pred.Loop.Memory.PreviousFile != nil {
+		p := *pred.Loop.Memory.PreviousFile
+		m.PreviousFile = &p
+	}
+	if m.Validate() != nil || !filepath.IsAbs(m.WorkFile) || (m.PreviousFile != nil && !filepath.IsAbs(*m.PreviousFile)) {
+		e.errf("init: warning: loop %s's memory binding is invalid and was not carried over", pred.Loop.Name)
+		return
+	}
+	o.memory = m
+	o.memoryInheritedFrom = pred.Loop.Name
 }
 func initMemoryPlan(o *initOptions, files map[string][]byte) error {
 	if o.memory == nil {
@@ -674,6 +717,8 @@ type initMemoryCommands struct {
 }
 type initMemoryReport struct {
 	Binding   string              `json:"binding"`
+	Source    string              `json:"source,omitempty"`
+	From      string              `json:"from,omitempty"`
 	Coverage  string              `json:"coverage"`
 	Execution string              `json:"execution"`
 	Commands  *initMemoryCommands `json:"commands,omitempty"`
@@ -686,6 +731,10 @@ func memoryInitReport(o initOptions, platform string) initMemoryReport {
 	}
 	if o.memory != nil {
 		r.Binding = "declared"
+		if o.memoryInheritedFrom != "" {
+			r.Source = "inherited"
+			r.From = o.memoryInheritedFrom
+		}
 		cfg := filepath.Join(o.directory, config.FileName)
 		r.Commands = &initMemoryCommands{Inspect: []string{keepgoingExecutable(), "memory", "inspect", "-c", cfg}, Brief: []string{keepgoingExecutable(), "memory", "brief", "-c", cfg, "--private"}}
 	}
@@ -697,6 +746,9 @@ const initMemoryPeriodicNotice = "Periodic memory checks are not installed or ow
 func printInitMemory(w io.Writer, o initOptions) {
 	r := memoryInitReport(o, runtime.GOOS)
 	fmt.Fprintf(w, "Memory: binding %s; coverage %s; execution %s.\n", r.Binding, r.Coverage, r.Execution)
+	if o.memoryInheritedFrom != "" {
+		fmt.Fprintf(w, "Memory binding carried over from loop %s (replace with --memory-work and --memory-work-id, or decline with --no-memory).\n", o.memoryInheritedFrom)
+	}
 	if r.Commands != nil {
 		for _, argv := range [][]string{r.Commands.Inspect, r.Commands.Brief} {
 			parts := make([]string, len(argv))

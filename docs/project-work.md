@@ -893,13 +893,14 @@ resource creation, copying or semantic WORK write occurs. References may be
 unavailable; later manual inspection reports that state.
 
 The same flags work with BB, Claude, Codex, Cursor, Antigravity and observed
-Sessionpipe init. Ordinary task/task-file, `--with-goal`, prompt policy receipts
-and configured fallbacks retain their existing semantics. Sessionpipe still
-rejects task/goal/route options. Any supplied memory flag combined with supplied
-`--display-name` or `--succeeds` refuses before creation, even when the incompatible
-value is empty, in preview and actual setup. This is a remaining combination
-limitation, not full setup compatibility; no predecessor state is written.
-No-memory creation keeps its previous behavior.
+Sessionpipe init. Ordinary task/task-file, `--with-goal`, prompt policy receipts,
+`--display-name`, `--succeeds`, `--decisions-record` (and `--create-decisions-record` /
+`--no-decisions-record`) and configured fallbacks retain their existing semantics on
+non-Sessionpipe loops. With `--succeeds`, an existing predecessor `loop.memory` binding
+is carried over automatically unless explicit memory flags replace it or `--no-memory`
+declines it (the destination parent still requires a private 0700 directory). Sessionpipe
+still rejects task, goal, route, display-name, succession, decisions-record and `--no-memory`
+options. No-memory creation keeps its previous behavior.
 
 On macOS/Linux, the writer reserves only a new destination outside checkouts,
 under an existing owned private (0700) directory. Missing parents are created

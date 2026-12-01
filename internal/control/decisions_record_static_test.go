@@ -59,7 +59,7 @@ func init() {
 		"path/filepath.Join", "path/filepath.Dir", "path/filepath.Base", "path/filepath.Clean", "path/filepath.IsAbs", "path/filepath.Rel", "path/filepath.Separator",
 		"strconv.QuoteToGraphic", "strings.HasPrefix", "strings.TrimPrefix", "io.Writer",
 		"time.Time", "time.Now", "unicode.IsGraphic", "unicode/utf8.ValidString",
-		"github.com/looptender/looptender/internal/config.Config", "github.com/looptender/looptender/internal/config.Load", "github.com/looptender/looptender/internal/config.Loop", "github.com/looptender/looptender/internal/config.DefaultPath",
+		"github.com/looptender/looptender/internal/config.Config", "github.com/looptender/looptender/internal/config.Load", "github.com/looptender/looptender/internal/config.Loop", "github.com/looptender/looptender/internal/config.DefaultPath", "github.com/looptender/looptender/internal/config.FileName",
 		"github.com/looptender/looptender/internal/lock.AcquireNamed", "github.com/looptender/looptender/internal/lock.Control", "github.com/looptender/looptender/internal/lock.ErrHeld",
 		"github.com/looptender/looptender/internal/registry.Load", "github.com/looptender/looptender/internal/prompt.DecisionsRecordObserver",
 		"github.com/looptender/looptender/internal/userdir.Config", "github.com/looptender/looptender/internal/userdir.State",

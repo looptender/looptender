@@ -9,6 +9,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/incident"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
@@ -228,9 +229,13 @@ func declareSuccession(pred, succ *config.Config, source string, now time.Time, 
 	case viaBBPlugin:
 		by = successionByBBPlugin
 	}
+	var fromSeq uint64
+	if j, jErr := incident.Load(pred.Loop.StateDir); jErr == nil {
+		fromSeq = j.NextSequence
+	}
 	s := control.Succession{Override: override, From: control.LoopRef{Loop: pred.Loop.Name, Config: pred.Path(), StateDir: pred.Loop.StateDir, Thread: bbThreadOf(pred),
 		RegistryID: registryIDOf(pred.Loop.StateDir), At: now.UTC()}, Source: source, By: by, DeclaredAt: now.UTC(),
-		FromHeld: !ctl.Supervising(), FromControlAt: ctl.UpdatedAt}
+		FromHeld: !ctl.Supervising(), FromControlAt: ctl.UpdatedAt, FromIncidentSeq: fromSeq}
 	if o := ctl.Ownership; o != nil {
 		s.FromOwner, s.FromGeneration = o.ThreadID, o.Generation
 	}
@@ -463,7 +468,17 @@ func successionVia(by string) string {
 // holds, on the predecessor's control record f as it is now: its mark names
 // this successor and declaration, its owner is unchanged, the declarer was
 // its owner or a person, and a predecessor held at the declaration has not
-// changed since.
+// changed since — except that a person-accepted held predecessor
+// (s.Override != nil) may receive further recorded restrictive holds
+// (pause / await-user) as long as ownership stayed unchanged, the journal
+// remained continuous and unpruned for key/activity/condition records since
+// declaration, no intervening acting/control-changing tick, retarget, or
+// route_change ran, and no unrecorded control edit occurred. Note that
+// completeSuccession still runs pendingSuccessionHold before this check,
+// using control.SuccessionHold's fixed precedence: e.g. error+pause or
+// paused+await-user preserves the accepted hold and archives, whereas
+// awaiting_person+pause changes SuccessionHold to paused and cancels
+// archival fail-closed.
 func successionAuthority(cfg *config.Config, s *control.Succession, f control.File) error {
 	owner, generation := "", uint64(0)
 	if o := f.Ownership; o != nil {
@@ -480,8 +495,82 @@ func successionAuthority(cfg *config.Config, s *control.Succession, f control.Fi
 		// plugin's form is a person's; it is cooperative, and status says
 		// so. Without the marker it is no authority.
 		return errSuccessionAuthority
-	case s.FromHeld && !f.UpdatedAt.Equal(s.FromControlAt):
+	case s.FromHeld && !f.UpdatedAt.Equal(s.FromControlAt) && !predecessorRestrictiveHoldOnly(s, f):
 		return errSuccessionChanged
 	}
 	return nil
+}
+
+func controlsSupervising(c *incident.Controls) bool {
+	return c != nil && c.Enabled && !c.Paused && !c.Stop && !c.AwaitingUser && !c.Completed
+}
+
+func isRestrictiveHoldOp(op string) bool {
+	switch op {
+	case "pause", "panel_pause", "telegram_pause", "await-user", "panel_await-user", "telegram_await-user":
+		return true
+	}
+	return false
+}
+
+func sameControls(a, b *incident.Controls) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+// predecessorRestrictiveHoldOnly reports whether every control change on an
+// already-held, person-accepted predecessor since the succession was declared
+// was purely an additional restrictive hold (pause or await-user/note) that
+// kept the predecessor continuously non-supervising with unchanged ownership.
+// Unreadable or unattributed/post-declaration-pruned history, a missing
+// sequence anchor, an unrecorded control edit, an intervening non-dry-run
+// acting or control-changing tick/retarget/route_change, or any
+// resume/enable/stop/complete/ownership change fails closed.
+func predecessorRestrictiveHoldOnly(s *control.Succession, f control.File) bool {
+	if s.Override == nil || !s.FromHeld || s.FromControlAt.IsZero() || s.FromIncidentSeq == 0 || f.Supervising() {
+		return false
+	}
+	j, err := incident.Load(s.From.StateDir)
+	if err != nil || j.Dropped > j.Pruned.Total() {
+		return false
+	}
+	for _, pruned := range []incident.TierPruned{j.Pruned.Key, j.Pruned.Activity, j.Pruned.Condition} {
+		if pruned.Count > 0 && (pruned.NewestAt == nil || !pruned.NewestAt.Before(s.FromControlAt)) {
+			return false
+		}
+	}
+	var last *incident.Record
+	for i := range j.Records {
+		r := &j.Records[i]
+		if r.Sequence < s.FromIncidentSeq {
+			continue
+		}
+		switch r.Kind {
+		case "control":
+			if r.ControlChange == nil || r.ControlChange.OwnershipChanged || !isRestrictiveHoldOp(r.ControlChange.Operation) {
+				return false
+			}
+			if r.ControlBefore == nil || r.ControlAfter == nil || controlsSupervising(r.ControlBefore) || controlsSupervising(r.ControlAfter) {
+				return false
+			}
+			last = r
+		case "tick":
+			dry := r.DryRun || r.Outcome == "dry_run"
+			if !dry && (controlsSupervising(r.ControlBefore) || controlsSupervising(r.ControlAfter) || !sameControls(r.ControlBefore, r.ControlAfter) || r.Action != "none") {
+				return false
+			}
+		case "retarget", "route_change":
+			return false
+		}
+	}
+	if last == nil || last.ControlChange == nil || last.ControlAfter == nil || last.ControlChange.SaveObservedAt.IsZero() {
+		return false
+	}
+	if f.UpdatedAt.After(last.ControlChange.SaveObservedAt) {
+		return false
+	}
+	cur := incident.Gate(f.Gate())
+	return *last.ControlAfter == *cur
 }
