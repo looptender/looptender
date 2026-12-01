@@ -1822,16 +1822,16 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 				u := st.GitProgress
 				l.Detail = "Checks cannot verify Git progress, so they do no automatic work: " + u.Text + ". " + u.Fix + "."
 			}
-		case st.Admission != nil:
-			// Deferring new work for this computer's load: the loop is on and
-			// checking, and says why it sends nothing.
-			l.State, l.Phrase = "supervising", "Deferring new work"
-			l.Detail = capitalize(admissionLine(st.Admission)) + "."
 		case in.Daemon.State == "unavailable" && l.LastCheck.At != nil:
 			// A daemon is recorded for the loop and did not answer: a recent
 			// check is not a live supervisor, so it is not shown as one.
 			l.State, l.Phrase = "unknown", "Supervisor did not answer just now"
 			l.Detail = "Its last check ran " + dockAgo(now, *l.LastCheck.At) + ", but the daemon recorded for it did not answer when asked twice just now, so its checks may have stopped."
+		case st.Admission != nil:
+			// Deferring new work for this computer's load: the loop is on and
+			// checking, and says why it sends nothing.
+			l.State, l.Phrase = "supervising", "Deferring new work"
+			l.Detail = capitalize(admissionLine(st.Admission)) + "."
 		default:
 			l.State, l.Phrase, l.Detail = "supervising", "Supervising", "On, with a recent check."
 			if l.Children.Holding {

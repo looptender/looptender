@@ -47,6 +47,7 @@ internal/prompt             opt-in current-goal context for wake and handoff mes
 internal/decide             the pure decision engine
 internal/wakecache          pure labels for an idle wake against the prompt cache (evidence, no decision)
 internal/loopcontext        the supervision context a session may read: built purely from configuration, control and state
+internal/admission          per-computer load admission settings (admission.yaml): loading, validation and default level
 internal/supervise          one tick: observe, probe, decide, act, record
 internal/adapter            the Adapter interface and the code-to-class mapping
 internal/adapter/bb         BB threads over the bb CLI's JSON
@@ -247,6 +248,7 @@ Runtime records live in `state_dir`, outside any repository. Managed service def
 | `progress.json` | the tool | versioned Git source/fingerprint hashes, last verified change and observation time for the optional no-progress timeout; independent of diagnostic/per-turn counters |
 | `check-executable.json` | the check | private path/build and executable identity, separate from status; written only when changed |
 | `state.json` | the tool | fingerprint, last progress, last send, re-prompt budget, active target, retry/recovery stall grace, last check decision/outcome and build label; latest returned automatic prompt provenance |
+| `admission.json` | the tool | active per-computer load deferral record (since, last check, level, threshold, reason); removed when load admits again |
 | `health.json` | the tool | probe evidence, the latest usage reading and its history per candidate |
 | `route-current.yaml` | the tool | for a loop that follows the [standard route list](routes.md): the template of the route it is on (never the loop's environment), so it can stay there if the list changes or cannot be read |
 | `probe-failures/<id>/` | the tool | raw output of the last few failed probes, for mapping new error shapes; never read for decisions |

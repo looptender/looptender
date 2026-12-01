@@ -11,6 +11,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/hostcheck"
+	"github.com/looptender/looptender/internal/probe"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -142,5 +143,22 @@ func TestReserveSendRefusesWhileDeferred(t *testing.T) {
 		if _, err := tk.reserveSend(a, "primary"); err != nil {
 			t.Errorf("%s: %v", a, err)
 		}
+	}
+}
+
+// A connectivity-outage verification probe waits while admission defers new
+// provider work, and runs on the first admitted check once load falls.
+func TestAdmissionDefersOutageVerificationProbe(t *testing.T) {
+	w, _, check := probeWorld(t, func() probe.Result { return probe.Result{OK: true} })
+	if r, _ := check(0, false); r.Network != "down" || len(w.probes) != 0 {
+		t.Fatalf("initial outage: %+v probes=%v", r, w.probes)
+	}
+	setHost(t, true, 150)
+	if r, st := check(60, false); len(w.probes) != 0 || st.NetworkDistrusted {
+		t.Fatalf("deferred check ran verification probe: %+v probes=%v distrusted=%v", r, w.probes, st.NetworkDistrusted)
+	}
+	setHost(t, true, 4)
+	if r, st := check(70, false); len(w.probes) != 1 || !st.NetworkDistrusted || r.Network != "down_untrusted" {
+		t.Fatalf("admitted check did not verify outage: %+v probes=%v distrusted=%v", r, w.probes, st.NetworkDistrusted)
 	}
 }

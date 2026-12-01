@@ -3374,6 +3374,9 @@ func (t *tick) verifyOutage() {
 	}
 	tested := false
 	if c.Probe.Kind != "" {
+		if t.admission.Defer {
+			return
+		}
 		timeout, ok := t.probeBudget(configured)
 		if !ok {
 			return // no time in this check; the next one tries

@@ -2168,6 +2168,16 @@ func TestDockSupervisingNeedsASupervisor(t *testing.T) {
 			t.Errorf("%s: row %+v", state, row)
 		}
 	}
+	// An unavailable daemon also takes precedence over an admission deferral
+	// record left from its last check.
+	unavailAdm := dockEvidence{controls: on, status: func(s *statusOut) {
+		s.Admission = &state.Deferral{Since: dockNow.Add(-20 * time.Minute), CheckedAt: dockNow, Level: "overloaded", DeferAt: "high",
+			Reason: "deferred: this computer is overloaded (load 150.0 on 18 cores, 8.3 per core); new work waits until the load is below high"}
+	}}.input()
+	unavailAdm.Daemon = daemonStatus{State: "unavailable"}
+	if l, _ := projectDockLoop(unavailAdm, dockNow, defaultStaleAfter, false); l.State != "unknown" || l.Phrase != "Supervisor did not answer just now" || l.Supervisor != "not_answering" {
+		t.Errorf("unavailable with admission: state=%q phrase=%q supervisor=%q", l.State, l.Phrase, l.Supervisor)
+	}
 	r := buildDockReport([]dockInput{func() dockInput {
 		in := dockEvidence{controls: on}.input()
 		in.Daemon = daemonStatus{State: "responsive"}
