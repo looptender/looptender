@@ -618,7 +618,7 @@ func handoffRequestCreateCommand(e env, args []string, input io.Reader, lookPath
 	decisionsRecord := fs.String("decisions-record", "", "decisions record path")
 	createDecisions := fs.Bool("create-decisions-record", false, "create decisions record file if absent")
 	noDecisions := fs.Bool("no-decisions-record", false, "do not carry over decisions record")
-	var repos stringListFlag
+	var repos repositoryFlags
 	fs.Var(&repos, "repository", "additional repository to track (repeatable)")
 	takeoverProvider := fs.String("new-thread-provider", "", "optional takeover provider")
 	takeoverModel := fs.String("new-thread-model", "", "optional takeover model")
@@ -720,7 +720,7 @@ func handoffRequestCreateCommand(e env, args []string, input io.Reader, lookPath
 			createDecisions: *createDecisions,
 			noDecisions:     *noDecisions,
 			succeeds:        predPath,
-			repositoryFlags: []string(repos),
+			repositoryFlags: repos,
 			interval:        5 * time.Minute,
 			wake:            time.Hour,
 			stall:           30 * time.Minute,
