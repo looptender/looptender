@@ -65,25 +65,25 @@ func TestInboxCommandListAndJSONIsolated(t *testing.T) {
 	}
 
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	if _, won, err := inbox.Claim(stHome, inbox.ClaimRequest{
+	if res, err := inbox.Claim(stHome, inbox.ClaimRequest{
 		Kind:        inbox.KindPeerOverdue,
 		Key:         "loop_0123456789abcdef0123456789abcdef",
 		SourceLoop:  "observer-a",
 		SubjectLoop: "peer-one",
 		Summary:     "peer loop peer-one overdue: no check for 30m (usual 5m)",
 		Severity:    inbox.SeverityWarning,
-	}, inbox.ClaimOptions{Now: now}); err != nil || !won {
-		t.Fatalf("seed inbox open: won=%v err=%v", won, err)
+	}, inbox.ClaimOptions{Now: now, WantNotify: true}); err != nil || !res.Recorded {
+		t.Fatalf("seed inbox open: res=%+v err=%v", res, err)
 	}
-	if _, won, err := inbox.Claim(stHome, inbox.ClaimRequest{
+	if res, err := inbox.Claim(stHome, inbox.ClaimRequest{
 		Kind:        inbox.KindPeerOverdue,
 		Key:         "loop_fedcba9876543210fedcba9876543210",
 		SourceLoop:  "observer-a",
 		SubjectLoop: "peer-two",
 		Summary:     "peer loop peer-two overdue: no check for 20m (usual 5m)",
 		Severity:    inbox.SeverityWarning,
-	}, inbox.ClaimOptions{Now: now}); err != nil || !won {
-		t.Fatalf("seed inbox two: won=%v err=%v", won, err)
+	}, inbox.ClaimOptions{Now: now, WantNotify: true}); err != nil || !res.Recorded {
+		t.Fatalf("seed inbox two: res=%+v err=%v", res, err)
 	}
 	if _, err := inbox.Clear(stHome, inbox.KindPeerOverdue, "loop_fedcba9876543210fedcba9876543210", now.Add(time.Minute), "observer-a", "peer-two", now.Add(2*time.Minute)); err != nil {
 		t.Fatal(err)

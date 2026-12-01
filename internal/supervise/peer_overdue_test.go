@@ -344,6 +344,137 @@ func TestPeerOverdueFailsOpenOnBrokenRegistryOrInbox(t *testing.T) {
 	}
 }
 
+func TestPeerOverdueNonReportingObserverDoesNotSwallowNotification(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	regDir, inboxDir := isolateSuperviseUserDir(t, root)
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+
+	makeRegisteredPeer(t, root, regDir, "peer-quiet", 5*time.Minute, func(f *control.File) {
+		f.Enabled = true
+		f.UpdatedAt = now.Add(-2 * time.Hour)
+	}, state.File{
+		CheckedAt:    now.Add(-45 * time.Minute),
+		ScheduleGaps: []time.Duration{5 * time.Minute, 5 * time.Minute, 5 * time.Minute},
+	})
+
+	obsNoCfg := newObserverWorld(t, root, regDir, inboxDir, "observer-no-cfg")
+	obsNoCfg.cfg.Loop.Report = nil
+	optsNoCfg := obsNoCfg.optsWithUserDirs(now, regDir, inboxDir)
+	optsNoCfg.Reporter = report.Nop{}
+
+	obsUnsub := newObserverWorld(t, root, regDir, inboxDir, "observer-unsub")
+	obsUnsub.cfg.Loop.Report = &config.Report{Events: []string{"error"}}
+
+	obsNop := newObserverWorld(t, root, regDir, inboxDir, "observer-nop")
+	optsNop := obsNop.optsWithUserDirs(now.Add(30*time.Second), regDir, inboxDir)
+	optsNop.Reporter = report.Nop{}
+
+	obsSub1 := newObserverWorld(t, root, regDir, inboxDir, "observer-sub-1")
+	obsSub2 := newObserverWorld(t, root, regDir, inboxDir, "observer-sub-2")
+
+	// Non-reporting / unsubscribed observers tick first: episode is recorded
+	// with Notified=false, leaving the single report claim unclaimed.
+	if res, err := Tick(context.Background(), obsNoCfg.cfg, optsNoCfg); err != nil || len(res.PeerOverdue) != 0 {
+		t.Fatalf("obsNoCfg: res=%+v err=%v", res, err)
+	}
+	if res, err := Tick(context.Background(), obsUnsub.cfg, obsUnsub.optsWithUserDirs(now.Add(15*time.Second), regDir, inboxDir)); err != nil || len(res.PeerOverdue) != 0 || countEvent(obsUnsub.reports, peerOverdueEvent) != 0 {
+		t.Fatalf("obsUnsub: res=%+v reports=%+v err=%v", res, obsUnsub.reports, err)
+	}
+	if res, err := Tick(context.Background(), obsNop.cfg, optsNop); err != nil || len(res.PeerOverdue) != 0 {
+		t.Fatalf("obsNop: res=%+v err=%v", res, err)
+	}
+	active, err := inbox.List(inboxDir, false)
+	if err != nil || len(active) != 1 || active[0].Notified {
+		t.Fatalf("expected 1 unnotified open item, got %+v err=%v", active, err)
+	}
+
+	// Subscribed observer claims and sends the single report, then second subscribed deduplicates.
+	res1, err := Tick(context.Background(), obsSub1.cfg, obsSub1.optsWithUserDirs(now.Add(time.Minute), regDir, inboxDir))
+	if err != nil || len(res1.PeerOverdue) != 1 || countEvent(obsSub1.reports, peerOverdueEvent) != 1 {
+		t.Fatalf("obsSub1 should win notification: res=%+v reports=%+v err=%v", res1, obsSub1.reports, err)
+	}
+	res2, err := Tick(context.Background(), obsSub2.cfg, obsSub2.optsWithUserDirs(now.Add(2*time.Minute), regDir, inboxDir))
+	if err != nil || len(res2.PeerOverdue) != 0 || countEvent(obsSub2.reports, peerOverdueEvent) != 0 {
+		t.Fatalf("obsSub2 should deduplicate after obsSub1 notified: res=%+v reports=%+v err=%v", res2, obsSub2.reports, err)
+	}
+}
+
+func TestPeerOverdueRecoveryWithCheckFinishedAtTickLockAndInactivePeers(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	regDir, inboxDir := isolateSuperviseUserDir(t, root)
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	gaps := []time.Duration{5 * time.Minute, 5 * time.Minute, 5 * time.Minute}
+	stale := now.Add(-2 * time.Hour)
+
+	peerNames := []string{"recover-finished-at", "paused", "disabled", "awaiting-user", "completed", "stop-sent", "archived"}
+	dirs := make(map[string]string, len(peerNames))
+	for _, name := range peerNames {
+		_, _, dir := makeRegisteredPeer(t, root, regDir, name, 5*time.Minute, func(f *control.File) {
+			f.Enabled = true
+			f.UpdatedAt = stale
+		}, state.File{CheckedAt: stale, ScheduleGaps: gaps})
+		dirs[name] = dir
+	}
+
+	obs := newObserverWorld(t, root, regDir, inboxDir, "observer")
+	res1, err := Tick(context.Background(), obs.cfg, obs.optsWithUserDirs(now, regDir, inboxDir))
+	if err != nil || len(res1.PeerOverdue) != len(peerNames) {
+		t.Fatalf("expected all %d overdue peers claimed, got %+v err=%v", len(peerNames), res1.PeerOverdue, err)
+	}
+	if active, err := inbox.List(inboxDir, false); err != nil || len(active) != len(peerNames) {
+		t.Fatalf("expected %d active items, got %d err=%v", len(peerNames), len(active), err)
+	}
+
+	// Recover "recover-finished-at" with a recent CheckedAt + CheckFinishedAt strictly
+	// after open.At while holding tick.lock (preliminary ScheduleOf skips lock checks
+	// and clears using max(CheckedAt, CheckFinishedAt)).
+	if err := state.Save(dirs["recover-finished-at"], state.File{
+		CheckedAt:       now.Add(-2 * time.Minute),
+		CheckFinishedAt: now.Add(2 * time.Minute),
+		ScheduleGaps:    gaps,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tickLock, err := lock.Acquire(dirs["recover-finished-at"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tickLock.Release()
+
+	// Move each remaining peer into a non-judgeable state without advancing its CheckedAt.
+	for name, mutate := range map[string]func(*control.File){
+		"paused":        func(f *control.File) { f.Paused = true },
+		"disabled":      func(f *control.File) { f.Enabled = false },
+		"awaiting-user": func(f *control.File) { f.AwaitingUser = true },
+		"completed":     func(f *control.File) { f.Completed = true },
+		"stop-sent":     func(f *control.File) { f.Stop = true },
+		"archived":      func(f *control.File) { f.Enabled = false },
+	} {
+		if _, err := control.Update(dirs[name], mutate); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := state.Save(dirs["stop-sent"], state.File{CheckedAt: stale, StopRequestedSent: true, ScheduleGaps: gaps}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dirs["archived"], control.ArchiveFileName), []byte(`{"version":1,"at":"2026-12-01T12:03:00Z","hold":"paused"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := Tick(context.Background(), obs.cfg, obs.optsWithUserDirs(now.Add(5*time.Minute), regDir, inboxDir)); err != nil {
+		t.Fatalf("observer cleanup tick: %v", err)
+	}
+	if active, err := inbox.List(inboxDir, false); err != nil || len(active) != 0 {
+		t.Fatalf("expected all %d open items cleared after recovery/hold/archive, got %+v err=%v", len(peerNames), active, err)
+	}
+}
+
 func (w *world) optsWithUserDirs(now time.Time, regDir, inboxDir string) Options {
 	o := w.opts(now)
 	o.RegistryDir = regDir

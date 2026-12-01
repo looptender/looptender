@@ -80,6 +80,7 @@ type Item struct {
 	SubjectLoop string     `json:"subjectLoop"`
 	Summary     string     `json:"summary,omitempty"`
 	Severity    string     `json:"severity,omitempty"`
+	Notified    bool       `json:"notified,omitempty"`
 	Cleared     bool       `json:"cleared,omitempty"`
 	ClearedAt   *time.Time `json:"clearedAt,omitempty"`
 }
@@ -96,10 +97,20 @@ type ClaimRequest struct {
 	Severity    string
 }
 
-// ClaimOptions controls time and deduplication cooldown for Claim.
+// ClaimOptions controls time, deduplication cooldown, and whether the caller
+// intends to emit a notification report for the claimed episode.
 type ClaimOptions struct {
-	Now      time.Time
-	Cooldown time.Duration
+	Now        time.Time
+	Cooldown   time.Duration
+	WantNotify bool
+}
+
+// ClaimOutcome reports the resulting episode item and whether this caller
+// recorded a new episode and/or won the single notification-report claim.
+type ClaimOutcome struct {
+	Item     Item
+	Recorded bool
+	Notify   bool
 }
 
 // Dir returns the default user-level state directory containing inbox.jsonl.
@@ -150,7 +161,7 @@ func validRecord(it Item) bool {
 		if !idPattern.MatchString(it.ID) || !validSummary(it.Summary) || !validSeverity(it.Severity) {
 			return false
 		}
-	case "clear":
+	case "clear", "notify":
 	default:
 		return false
 	}
@@ -188,6 +199,10 @@ func acquireLock(dir string) (*lock.Lock, error) {
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, ErrInvalid
+	}
+	// Re-verify after MkdirAll so pre-existing symlinks or bad permissions refuse.
+	if err := checkDir(dir); err != nil {
+		return nil, err
 	}
 	if _, _, err := checkPrivateFile(filepath.Join(dir, LockName+".lock")); err != nil {
 		return nil, err
@@ -233,6 +248,12 @@ func loadRaw(dir string) ([]Item, int64, error) {
 	}
 	defer f.Close()
 
+	// Re-verify the opened file descriptor matches our Lstat check (closes TOCTOU swap).
+	finfo, serr := f.Stat()
+	if serr != nil || !os.SameFile(info, finfo) || !finfo.Mode().IsRegular() || (runtime.GOOS != "windows" && finfo.Mode().Perm()&0o077 != 0) || finfo.Size() > maxReadBytes {
+		return nil, 0, ErrInvalid
+	}
+
 	data, err := io.ReadAll(io.LimitReader(f, maxReadBytes+1))
 	if err != nil || len(data) > maxReadBytes {
 		return nil, 0, ErrInvalid
@@ -260,21 +281,27 @@ func loadRaw(dir string) ([]Item, int64, error) {
 	if sc.Err() != nil {
 		return nil, 0, ErrInvalid
 	}
-	return records, info.Size(), nil
+	return records, finfo.Size(), nil
 }
 
-// project folds raw item and clear records into current items (oldest first).
+// project folds raw item, notify, and clear records into current items (oldest first).
 func project(records []Item) []Item {
 	var items []Item
 	openIdx := map[episodeKey]int{}
 	for _, r := range records {
 		ek := episodeKey{kind: r.Kind, key: r.Key}
-		if r.Op == "clear" {
+		switch r.Op {
+		case "clear":
 			if idx, ok := openIdx[ek]; ok {
 				at := r.At.UTC()
 				items[idx].Cleared = true
 				items[idx].ClearedAt = &at
 				delete(openIdx, ek)
+			}
+			continue
+		case "notify":
+			if idx, ok := openIdx[ek]; ok {
+				items[idx].Notified = true
 			}
 			continue
 		}
@@ -283,10 +310,13 @@ func project(records []Item) []Item {
 			items[idx].Cleared = true
 			at := r.At.UTC()
 			items[idx].ClearedAt = &at
+			delete(openIdx, ek)
 		}
 		item := r
 		item.Op = "item"
-		openIdx[ek] = len(items)
+		if !item.Cleared {
+			openIdx[ek] = len(items)
+		}
 		items = append(items, item)
 	}
 	return items
@@ -363,27 +393,23 @@ func compactAndSave(dir string, items []Item) error {
 	return snapshot.WriteFileAtomic(filepath.Join(dir, FileName), data, 0o600, true)
 }
 
-func appendOrCompact(dir string, records []Item, fileSize int64, next Item) error {
-	line, err := json.Marshal(next)
-	if err != nil {
+func appendOrCompact(dir string, records []Item, next Item) error {
+	if err := checkDir(dir); err != nil {
 		return err
 	}
-	line = append(line, '\n')
 	path := filepath.Join(dir, FileName)
 	if _, _, err := checkPrivateFile(path); err != nil {
 		return err
 	}
-	if len(records)+1 > MaxItems || fileSize+int64(len(line)) > MaxBytes {
-		projected := project(append(records, next))
-		return compactAndSave(dir, projected)
-	}
-	return snapshot.AppendLineSync(path, line, 0o600)
+	projected := project(append(records, next))
+	return compactAndSave(dir, projected)
 }
 
 // Claim atomically records a new inbox item under lock unless an active
 // un-superseded episode for (req.Kind, req.Key) already exists within opts.Cooldown.
-// It returns (item, true, nil) only for the caller that claimed the episode.
-func Claim(dir string, req ClaimRequest, opts ClaimOptions) (Item, bool, error) {
+// If opts.WantNotify is true and an active episode was recorded without notification
+// (Notified == false), Claim atomically claims notification for that episode.
+func Claim(dir string, req ClaimRequest, opts ClaimOptions) (ClaimOutcome, error) {
 	now := opts.Now
 	if now.IsZero() {
 		now = time.Now().UTC()
@@ -395,7 +421,7 @@ func Claim(dir string, req ClaimRequest, opts ClaimOptions) (Item, bool, error) 
 		cooldown = DefaultCooldown
 	}
 	if !validSummary(req.Summary) {
-		return Item{}, false, fmt.Errorf("%w: invalid item summary", ErrInvalid)
+		return ClaimOutcome{}, fmt.Errorf("%w: invalid item summary", ErrInvalid)
 	}
 	summary := strings.Join(strings.Fields(req.Summary), " ")
 	candidate := Item{
@@ -409,24 +435,25 @@ func Claim(dir string, req ClaimRequest, opts ClaimOptions) (Item, bool, error) 
 		SubjectLoop: req.SubjectLoop,
 		Summary:     summary,
 		Severity:    req.Severity,
+		Notified:    opts.WantNotify,
 	}
 	if !req.EpisodeFrom.IsZero() {
 		ef := req.EpisodeFrom.UTC()
 		candidate.EpisodeFrom = &ef
 	}
 	if !validRecord(candidate) {
-		return Item{}, false, fmt.Errorf("%w: invalid item fields", ErrInvalid)
+		return ClaimOutcome{}, fmt.Errorf("%w: invalid item fields", ErrInvalid)
 	}
 
 	held, err := acquireLock(dir)
 	if err != nil {
-		return Item{}, false, err
+		return ClaimOutcome{}, err
 	}
 	defer held.Release()
 
-	records, size, err := loadRaw(dir)
+	records, _, err := loadRaw(dir)
 	if err != nil {
-		return Item{}, false, err
+		return ClaimOutcome{}, err
 	}
 	projected := project(records)
 	for i := len(projected) - 1; i >= 0; i-- {
@@ -444,20 +471,36 @@ func Claim(dir string, req ClaimRequest, opts ClaimOptions) (Item, bool, error) 
 		}
 		// Active overdue episode: deduplicate within cooldown (or indefinitely when cooldown < 0).
 		if cooldown < 0 || now.Before(prev.At) || now.Sub(prev.At) < cooldown {
-			return prev, false, nil
+			if opts.WantNotify && !prev.Notified {
+				notify := Item{
+					Version:     SchemaVersion,
+					Op:          "notify",
+					Kind:        req.Kind,
+					Key:         req.Key,
+					At:          now,
+					SourceLoop:  req.SourceLoop,
+					SubjectLoop: req.SubjectLoop,
+				}
+				if err := appendOrCompact(dir, records, notify); err != nil {
+					return ClaimOutcome{}, err
+				}
+				prev.Notified = true
+				return ClaimOutcome{Item: prev, Recorded: false, Notify: true}, nil
+			}
+			return ClaimOutcome{Item: prev, Recorded: false, Notify: false}, nil
 		}
 		break
 	}
 
 	var rawID [16]byte
 	if _, err := rand.Read(rawID[:]); err != nil {
-		return Item{}, false, fmt.Errorf("%w: could not generate id", ErrInvalid)
+		return ClaimOutcome{}, fmt.Errorf("%w: could not generate id", ErrInvalid)
 	}
 	candidate.ID = "inbox_" + hex.EncodeToString(rawID[:])
-	if err := appendOrCompact(dir, records, size, candidate); err != nil {
-		return Item{}, false, err
+	if err := appendOrCompact(dir, records, candidate); err != nil {
+		return ClaimOutcome{}, err
 	}
-	return candidate, true, nil
+	return ClaimOutcome{Item: candidate, Recorded: true, Notify: opts.WantNotify}, nil
 }
 
 // Clear appends a clear marker for an open (kind, key) item when resumedAt is
@@ -487,7 +530,7 @@ func Clear(dir, kind, key string, resumedAt time.Time, sourceLoop, subjectLoop s
 	}
 	defer held.Release()
 
-	records, size, err := loadRaw(dir)
+	records, _, err := loadRaw(dir)
 	if err != nil {
 		return false, err
 	}
@@ -517,7 +560,7 @@ func Clear(dir, kind, key string, resumedAt time.Time, sourceLoop, subjectLoop s
 		SourceLoop:  sourceLoop,
 		SubjectLoop: subjectLoop,
 	}
-	if err := appendOrCompact(dir, records, size, clr); err != nil {
+	if err := appendOrCompact(dir, records, clr); err != nil {
 		return false, err
 	}
 	return true, nil

@@ -14,6 +14,7 @@ import (
 	"github.com/looptender/looptender/internal/inbox"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/userdir"
@@ -142,6 +143,32 @@ func (t *tick) scanPeers() {
 	}
 }
 
+func (t *tick) clearPeerOverdue(inboxDir string, entry registry.Entry, resumedAt time.Time) {
+	if _, err := inbox.Clear(inboxDir, inbox.KindPeerOverdue, entry.ID, resumedAt, t.loop.Name, entry.Loop, t.now); err != nil {
+		t.warn("peer overdue inbox clear (%s): %v", entry.Loop, err)
+	}
+}
+
+func (t *tick) canNotifyPeerOverdue() bool {
+	if t.loop.Report == nil || !t.loop.Report.ReportsEvent(peerOverdueEvent) {
+		return false
+	}
+	if _, isNop := t.opts.Reporter.(report.Nop); t.opts.Reporter == nil || isNop {
+		return false
+	}
+	return true
+}
+
+func peerResumedAt(st state.File, ctl control.File, now time.Time) time.Time {
+	var best time.Time
+	for _, cand := range []time.Time{st.CheckedAt, st.CheckFinishedAt, ctl.UpdatedAt} {
+		if !cand.IsZero() && !cand.After(now) && cand.After(best) {
+			best = cand
+		}
+	}
+	return best
+}
+
 func (t *tick) inspectPeer(entry registry.Entry, inboxDir string) {
 	if samePeerPath(entry.StateDir, t.loop.StateDir) {
 		return
@@ -162,10 +189,12 @@ func (t *tick) inspectPeer(entry registry.Entry, inboxDir string) {
 		return
 	}
 	if control.Archived(arch, ctl) {
+		t.clearPeerOverdue(inboxDir, entry, time.Time{})
 		return
 	}
 	gate := ctl.Gate()
 	if !gate.Enabled || gate.Paused || gate.AwaitingUser || gate.Completed {
+		t.clearPeerOverdue(inboxDir, entry, time.Time{})
 		return
 	}
 	st, stErr := state.Load(entry.StateDir)
@@ -177,6 +206,15 @@ func (t *tick) inspectPeer(entry registry.Entry, inboxDir string) {
 		}
 	}
 	if gate.Stop && st.StopRequestedSent {
+		t.clearPeerOverdue(inboxDir, entry, time.Time{})
+		return
+	}
+	resumedAt := peerResumedAt(st, ctl, t.now)
+	prelim := state.ScheduleOf(st, ScheduleInput(&cfg.Loop, ctl, DaemonInfo{}), t.now)
+	if !prelim.Overdue {
+		if !resumedAt.IsZero() {
+			t.clearPeerOverdue(inboxDir, entry, resumedAt)
+		}
 		return
 	}
 	tickBusy, tickErr := lock.Held(entry.StateDir, lock.Tick)
@@ -189,33 +227,35 @@ func (t *tick) inspectPeer(entry registry.Entry, inboxDir string) {
 	}
 	sch := state.ScheduleOf(st, ScheduleInput(&cfg.Loop, ctl, dinfo), t.now)
 	if !sch.Overdue {
-		if !st.CheckedAt.IsZero() {
-			if _, err := inbox.Clear(inboxDir, inbox.KindPeerOverdue, entry.ID, st.CheckedAt, t.loop.Name, entry.Loop, t.now); err != nil {
-				t.warn("peer overdue inbox clear (%s): %v", entry.Loop, err)
-			}
+		if !resumedAt.IsZero() {
+			t.clearPeerOverdue(inboxDir, entry, resumedAt)
 		}
 		return
 	}
-	item, won, err := inbox.Claim(inboxDir, inbox.ClaimRequest{
+	episodeFrom := sch.From
+	if resumedAt.After(episodeFrom) {
+		episodeFrom = resumedAt
+	}
+	outcome, err := inbox.Claim(inboxDir, inbox.ClaimRequest{
 		Kind:        inbox.KindPeerOverdue,
 		Key:         entry.ID,
-		EpisodeFrom: sch.From,
+		EpisodeFrom: episodeFrom,
 		SourceLoop:  t.loop.Name,
 		SubjectLoop: entry.Loop,
 		Summary:     peerOverdueSummary(entry.Loop, sch),
 		Severity:    inbox.SeverityWarning,
-	}, inbox.ClaimOptions{Now: t.now})
+	}, inbox.ClaimOptions{Now: t.now, WantNotify: t.canNotifyPeerOverdue()})
 	if err != nil {
 		t.warn("peer overdue inbox (%s): %v", entry.Loop, err)
 		return
 	}
-	if !won {
+	if !outcome.Notify {
 		return
 	}
 	data := map[string]any{
-		"inboxId":     item.ID,
-		"kind":        item.Kind,
-		"subjectLoop": item.SubjectLoop,
+		"inboxId":     outcome.Item.ID,
+		"kind":        outcome.Item.Kind,
+		"subjectLoop": outcome.Item.SubjectLoop,
 		"overdueFor":  state.ShortDuration(sch.For),
 		"threshold":   state.ShortDuration(sch.Threshold),
 		"basis":       sch.Basis,
@@ -223,6 +263,6 @@ func (t *tick) inspectPeer(entry registry.Entry, inboxDir string) {
 	if !sch.LastCheckAt.IsZero() {
 		data["lastCheckAt"] = sch.LastCheckAt
 	}
-	t.report(peerOverdueEvent, fmt.Sprintf("%s: %s", t.loop.Name, item.Summary), data)
+	t.report(peerOverdueEvent, fmt.Sprintf("%s: %s", t.loop.Name, outcome.Item.Summary), data)
 	t.res.PeerOverdue = append(t.res.PeerOverdue, entry.Loop)
 }
