@@ -33,6 +33,15 @@ var checkFailedText = map[string]string{
 	"schema_unavailable":  "the status output was not recognized",
 }
 
+// cursorCheckFailedText replaces checkFailedText where Cursor's check means
+// something narrower. The reasons are the catalog's existing ones, so a build
+// that predates the Cursor check still reads the record.
+var cursorCheckFailedText = map[string]string{
+	"command_unavailable": "the agent command was not found on PATH",
+	"status_unavailable":  "Cursor did not confirm an account (stored credentials without an account, or the status command failed)",
+	"not_checked":         "CURSOR_API_KEY or CURSOR_AUTH_TOKEN is set, so the stored login was not checked",
+}
+
 // cardStatus says what a person needs to know about c. A binding that does
 // not hold in this reader's environment needs review, whatever an earlier
 // check from elsewhere recorded; it is said before "unsupported", since a
@@ -52,13 +61,16 @@ func cardStatus(c Card) Status {
 			s.ActionText = "Review the selection, or select its account directory explicitly: inherited sign-in follows whichever environment starts looptender."
 		}
 		return s
-	case c.Reason == "unsupported" || !supported(c.Provider):
+	case !SignInCheckedExternally(c.Provider) && (c.Reason == "unsupported" || !supported(c.Provider)):
 		return Status{State: StatusUnsupported, Text: "Sign-in is not checked for this provider."}
 	case c.Attention == "context_changed":
 		// Recorded by a check from another environment; this one matches.
 		return Status{State: StatusNotChecked, Text: "The last check ran in a different environment.", Action: "check", ActionText: "Check again."}
 	case c.Attention == "check_failed":
 		why := checkFailedText[c.Reason]
+		if c.Provider == "cursor" && cursorCheckFailedText[c.Reason] != "" {
+			why = cursorCheckFailedText[c.Reason]
+		}
 		if why == "" {
 			why = "it did not establish a result"
 		}

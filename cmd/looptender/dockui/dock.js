@@ -3472,22 +3472,26 @@
   }
   var accountChecks = { active: false, done: 0, total: 0, attempted: Object.create(null), notice: "" };
   function accountCheckSupported(c) {
-    return changesOn() && !!(state.server && state.server.accountCheck) && (!c || c.provider === "claude-code" || c.provider === "codex" || (c.provider === "antigravity" && accountFix(c) === "check"));
+    return changesOn() && !!(state.server && state.server.accountCheck) && (!c || c.provider === "claude-code" || c.provider === "codex" || c.provider === "cursor" || (c.provider === "antigravity" && accountFix(c) === "check"));
   }
   function accountCheckEligible(c) {
     // A check recorded in another environment, with the binding holding here,
     // is cleared by a check here, for any provider with a binding: for
     // Antigravity no CLI is asked and only the binding is recorded.
     if (c && accountFix(c) === "update") return false;
-    if (c && accountFix(c) === "check") return c.provider === "claude-code" || c.provider === "codex" || c.provider === "antigravity";
-    if (!c || (c.provider !== "claude-code" && c.provider !== "codex")) return false;
-    if (c.attention === "context_changed" || c.reason === "context_changed" || c.reason === "unsupported") return false;
+    if (c && accountFix(c) === "check") return c.provider === "claude-code" || c.provider === "codex" || c.provider === "antigravity" || c.provider === "cursor";
+    if (!c || (c.provider !== "claude-code" && c.provider !== "codex" && c.provider !== "cursor")) return false;
+    // A Cursor entry checked by an earlier build was recorded as unsupported.
+    if (c.attention === "context_changed" || c.reason === "context_changed" || (c.reason === "unsupported" && c.provider !== "cursor")) return false;
     return true;
   }
   function accountNeedsAutoCheck(c) {
     // A context mismatch is checked only when the person clicks Check again,
     // as before: opening Accounts never runs it.
     if (accountFix(c)) return false;
+    // Cursor's check runs whichever agent is on PATH, with no pinned build,
+    // so it runs only when a person asks.
+    if (c.provider === "cursor") return false;
     if (!accountCheckEligible(c)) return false;
     if (c.auth && c.auth.state === "unchecked") return true;
     return !!((c.auth && c.auth.checkAgain) || (c.plan && c.plan.checkAgain));

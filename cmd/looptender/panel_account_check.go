@@ -45,7 +45,7 @@ func (c *panelChanges) runAccountCheck(id string) panelChangeReply {
 	if runner == nil {
 		runner = accountExec
 	}
-	err = accountCheckWithEnv(c.ctx, dir, id, c.caller, runner, func() []string { return c.quotaEnv }, c.now().UTC())
+	checkedWith, err := accountCheckRun(c.ctx, dir, id, c.caller, runner, func() []string { return c.quotaEnv }, c.now().UTC())
 	if err != nil {
 		switch {
 		case errors.Is(err, lock.ErrHeld):
@@ -68,7 +68,10 @@ func (c *panelChanges) runAccountCheck(id string) panelChangeReply {
 	if e != nil && e.Attempt != nil && e.Attempt.Reason == "context_changed" {
 		return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "Selection context differs from this panel. Review the selection before checking again."}}
 	}
-	if e != nil && e.Provider != "claude-code" && e.Provider != "codex" {
+	if checkedWith != "" {
+		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Account login check completed with " + checkedWith + ", found on PATH."}}
+	}
+	if e != nil && e.Provider != "claude-code" && e.Provider != "codex" && e.Provider != "cursor" {
 		// No CLI is asked for these; the check records that the selection
 		// holds in this environment (accountCheckWithEnv).
 		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Selection checked in this environment. Sign-in is not checked for this provider."}}
