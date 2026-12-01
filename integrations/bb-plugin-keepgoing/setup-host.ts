@@ -8,7 +8,7 @@ import { z } from "zod";
 import { refusesFlag, withClientFlag } from "./client-flag.ts";
 import { execProgram } from "./executable.ts";
 import { goalSummarySchema } from "./status-details.ts";
-import { planSchema, refusedReportSchema, continuationCandidateSchema, type ContinuationCandidate, type Refusal, type SetupFailure, type SetupTarget, type SetupRecord, type DecisionsChoice } from "./setup-contract.ts";
+import { cleanDisplayName, planSchema, refusedReportSchema, continuationCandidateSchema, type ContinuationCandidate, type Refusal, type SetupFailure, type SetupTarget, type SetupRecord, type DecisionsChoice } from "./setup-contract.ts";
 import { durationMs, type Bounds } from "./new-thread-contract.ts";
 
 // code is the real exit code (1 when there is none); emptyStdout and
@@ -86,7 +86,7 @@ const cliPlan = z.object({
   goal: z.unknown().optional(), taskPath: z.string().optional(),
   // Only the literal true is believed; anything else means today's start.
   startJson: z.unknown().optional(),
-  loop: z.string(), displayName: z.string().max(120).optional(), project: z.string(), configPath: z.string(), stateDir: z.string(),
+  loop: z.string(), displayName: z.string().max(160).optional(), project: z.string(), configPath: z.string(), stateDir: z.string(),
   primary: z.object({ agent: z.object({ adapter: z.literal("bb"), bbThread: z.string(), provider: z.string() }) }),
   fallbacks: z.array(z.unknown()).length(0),
   limits: planSchema.shape.limits.extend({ failoverOn: z.array(z.unknown()).length(0) }),
@@ -305,7 +305,7 @@ export async function continuationCandidatesOnHost(
         const s = parsed.data;
         const bound = s.primaryAgent?.adapter === "bb" && s.primaryAgent.bbThread && s.primaryAgent.bbThread.length <= 200 ? s.primaryAgent.bbThread : undefined;
         if (s.controlState === "superseded" || s.archived?.continuedIn !== undefined || s.control?.supersededBy !== undefined) { if (bound) moved.add(bound); continue; }
-        const rawDisplay = s.naming?.displayName?.replace(/\s+/g, " ").trim().slice(0, 120);
+        const rawDisplay = cleanDisplayName(s.naming?.displayName);
         const displayName = rawDisplay && rawDisplay !== s.loop ? rawDisplay : undefined;
         const project = s.naming?.project?.replace(/\s+/g, " ").trim().slice(0, 120);
         const sameProject = !!projectBase && project === projectBase;

@@ -708,12 +708,21 @@ test("displayName is cleaned, bound to the preview ticket, and forwarded to init
   assert.equal(stale.ok, false);
   assert.equal(f.records().length, 0);
 
+  // Changing slug name after preview invalidates the ticket.
+  const pSlug = await f.controller.call({ ...request, action: "preview" });
+  assert.equal(pSlug.ok, true);
+  const staleName = await f.controller.call({ ...request, name: "other-loop", action: "create", ticket: pSlug.ticket });
+  assert.equal(staleName.ok, false);
+  assert.match(staleName.message, /\bname\b/);
+  assert.equal(f.records().length, 0);
+
   // Matching displayName succeeds across re-check and create.
   const p2 = await f.controller.call({ ...request, action: "preview" });
   assert.equal(p2.ok, true);
   const c = await f.controller.call({ ...request, action: "create", ticket: p2.ticket });
   assert.equal(c.ok, true, c.message);
   assert.deepEqual(seen, [
+    "Example · COORDINATOR (Antigravity)",
     "Example · COORDINATOR (Antigravity)",
     "Example · COORDINATOR (Antigravity)",
     "Example · COORDINATOR (Antigravity)",

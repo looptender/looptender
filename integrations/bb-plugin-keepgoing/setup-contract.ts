@@ -30,7 +30,7 @@ export function statusFollowsStandard(status: unknown): boolean {
 export const continuationCandidateSchema = z.object({
   configPath: text,
   loop: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
-  displayName: z.string().max(120).optional(),
+  displayName: z.string().max(160).optional(),
   project: z.string().max(120).optional(),
   sameProject: z.boolean(),
   controlState: z.string().max(64),
@@ -60,13 +60,13 @@ export const decisionsChoiceSchema = z.union([z.literal("decline"), z.object({ p
 export type DecisionsChoice = z.infer<typeof decisionsChoiceSchema>;
 export const planSchema = z.object({
   withGoal: z.literal(true).optional(),
-  loop: text, displayName: z.string().max(120).optional(), project: text, configPath: text, stateDir: text,
+  loop: text, displayName: z.string().max(160).optional(), project: text, configPath: text, stateDir: text,
   threadId: text, provider: text,
   // Set when this setup continues an existing loop (--succeeds). `thread` is
   // the BB thread the earlier loop is bound to; `held` is whether it is not
   // supervising now: Create is offered only then. Create never pauses or
   // otherwise changes the earlier loop.
-  succeeds: z.object({ configPath: text, loop: text, displayName: z.string().max(120).optional(), held: z.boolean().optional(), thread: z.string().max(200).optional() }).optional(),
+  succeeds: z.object({ configPath: text, loop: text, displayName: z.string().max(160).optional(), held: z.boolean().optional(), thread: z.string().max(200).optional() }).optional(),
   // The Git repositories the loop will track (init --json repositories):
   // inProject says whether each lies inside the thread's checkout; from is
   // flag, predecessor or project. Absent from a looptender without it.
@@ -124,7 +124,7 @@ export const setupInput = z.object({
   action: z.enum(["preview", "create", "inspect", "start"]), threadId: text,
   withGoal: z.boolean().optional(),
   name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/).optional(),
-  displayName: z.string().min(1).max(120).optional(),
+  displayName: z.string().min(1).max(240).optional(),
   task: taskTextSchema.optional(), ticket: text.optional(),
   // Configuration path of an existing loop this setup continues (--succeeds).
   succeeds: text.optional(),
@@ -313,7 +313,9 @@ export type SetupResult = z.infer<typeof setupResult>;
 const LOOP_SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const MAX_SLUG_LEN = 64;
 export const DISPLAY_NAME_MAX_CHARS = 80;
-const DISPLAY_NAME_CONTROL = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]+/g;
+// Non-space control and bidi-control characters are deleted (matching Go's
+// internal/state/lanetitles.go), while whitespace collapses to a single space.
+const DISPLAY_NAME_CONTROL = /[\u0000-\u0008\u000e-\u001f\u007f-\u0084\u0086-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g;
 const QUALIFIER_WORD = /\b(claude|codex|gpt|gemini|opus|sonnet|haiku|cursor|antigravity|openai|anthropic|grok|llama|deepseek|qwen|mistral|o1|o3|o4|medium|low|high|max|fast|mini|pro|flash|lite|hydrogen|neon)\b/i;
 const KNOWN_PROVIDER_TOKENS: Record<string, string> = {
   "acp-antigravity": "antigravity",
@@ -328,12 +330,20 @@ export function fallbackSlug(threadId: string): string {
 }
 
 /**
+ * Strip non-space control/bidi characters and collapse whitespace to one line
+ * before length checking, matching Go's `state.CleanLaneTitle` pre-slice stage.
+ */
+export function normalizeDisplayName(raw: string | null | undefined): string {
+  if (!raw) return "";
+  return raw.replace(DISPLAY_NAME_CONTROL, "").replace(/\s+/g, " ").trim();
+}
+
+/**
  * Clean a human-readable loop display name to one printable line, matching
  * Go's `state.CleanDisplayName` (up to 80 Unicode code points).
  */
 export function cleanDisplayName(raw: string | null | undefined): string {
-  if (!raw) return "";
-  const singleLine = raw.replace(DISPLAY_NAME_CONTROL, " ").replace(/\s+/g, " ").trim();
+  const singleLine = normalizeDisplayName(raw);
   return [...singleLine].slice(0, DISPLAY_NAME_MAX_CHARS).join("").trim();
 }
 

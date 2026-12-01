@@ -1,7 +1,7 @@
 import { TASK_MAX_BYTES, taskBytes, taskTextProblem } from "./task-text.ts";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { goalLabel } from "./status-details.ts";
-import { cleanDisplayName, decisionsRecordPathSchema, DISPLAY_NAME_MAX_CHARS, displayNameFromPredecessor, displayNameFromTitle, type DecisionsChoice, fallbackSlug, slugFromDisplayName, slugFromPredecessor, slugFromTitle, successionFreshLine, type ContinuationCandidate, type SetupPlan, type SetupResult, type ThreadSetupMeta } from "./setup-contract.ts";
+import { cleanDisplayName, decisionsRecordPathSchema, DISPLAY_NAME_MAX_CHARS, displayNameFromPredecessor, displayNameFromTitle, type DecisionsChoice, fallbackSlug, normalizeDisplayName, slugFromDisplayName, slugFromPredecessor, slugFromTitle, successionFreshLine, type ContinuationCandidate, type SetupPlan, type SetupResult, type ThreadSetupMeta } from "./setup-contract.ts";
 import type { z } from "zod";
 import type { setupInput } from "./setup-contract.ts";
 import { SetupStyles } from "./setup-style.tsx";
@@ -61,9 +61,13 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
   const [repoText, setRepoText] = useState<string | undefined>();
   const [sentRepos, setSentRepos] = useState<string[] | undefined>();
   const [continueGone, setContinueGone] = useState<"gone" | "unconfirmed" | undefined>();
-  const [name, setName] = useState(() => fallbackSlug(threadId));
+  const [nameState, setNameState] = useState<{ value: string; fromPredecessor: boolean }>(() => ({
+    value: fallbackSlug(threadId),
+    fromPredecessor: false,
+  }));
+  const name = nameState.value;
+  const nameFromPredecessor = nameState.fromPredecessor;
   const [nameEdited, setNameEdited] = useState(false);
-  const [nameFromPredecessor, setNameFromPredecessor] = useState(false);
   const [customSlug, setCustomSlug] = useState("");
   const [withGoal, setWithGoal] = useState(true);
   // Idle spacing is written into a new setup unless the person clears this.
@@ -120,7 +124,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
       const existingLoops = (r.continuationCandidates ?? []).map(c => c.loop);
       const freshSuggested = displayNameFromTitle(r.threadTitle) ?? slugFromTitle(r.threadTitle, threadId, existingLoops, r.threadMeta);
       if (r.threadTitle || existingLoops.length > 0) {
-        setName(prev => prev === fallbackSlug(threadId) ? freshSuggested : prev);
+        setNameState(prev => prev.value === fallbackSlug(threadId) ? { value: freshSuggested, fromPredecessor: false } : prev);
       }
       // The caller's choice may be stale: preselect only what this fresh
       // inspect still names as the loop this thread takes over.
@@ -130,13 +134,11 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
         setIntent("continue");
         setSucceedsPath(preselected.configPath);
         const suggested = displayNameFromPredecessor(preselected, r.threadTitle);
-        setName(prev => {
-          if (prev === fallbackSlug(threadId) || prev === freshSuggested) {
-            setNameFromPredecessor(!suggested.fromTitle);
-            return suggested.value;
-          }
-          return prev;
-        });
+        setNameState(prev => (
+          (prev.value === fallbackSlug(threadId) || prev.value === freshSuggested)
+            ? { value: suggested.value, fromPredecessor: !suggested.fromTitle }
+            : prev
+        ));
       }
     })
       .catch(e => { if (mounted) setResult({ ok: false, message: lostMessage("inspect", e, 0, fallbackSlug(threadId)) }); })
@@ -148,7 +150,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
   const mode = chosen ?? (empty ? "own" : "conversation");
   const selectedCandidate = candidates.find(c => c.configPath === succeedsPath);
   const existingLoops = candidates.map(c => c.loop);
-  const singleLineName = name.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]+/g, " ").replace(/\s+/g, " ").trim();
+  const singleLineName = normalizeDisplayName(name);
   const nameTooLong = [...singleLineName].length > DISPLAY_NAME_MAX_CHARS;
   const cleanedName = cleanDisplayName(name);
   const autoSlug = intent === "continue" && selectedCandidate && !nameEdited
@@ -186,11 +188,9 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
     if (!nameEdited) {
       if (next === "continue" && selectedCandidate) {
         const suggested = displayNameFromPredecessor(selectedCandidate, threadTitle);
-        setName(suggested.value);
-        setNameFromPredecessor(!suggested.fromTitle);
+        setNameState({ value: suggested.value, fromPredecessor: !suggested.fromTitle });
       } else if (next === "new") {
-        setName(displayNameFromTitle(threadTitle) ?? slugFromTitle(threadTitle, threadId, existingLoops, threadMeta));
-        setNameFromPredecessor(false);
+        setNameState({ value: displayNameFromTitle(threadTitle) ?? slugFromTitle(threadTitle, threadId, existingLoops, threadMeta), fromPredecessor: false });
       }
     }
   }
@@ -202,8 +202,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
     const match = candidates.find(c => c.configPath === configPath);
     if (match && !nameEdited) {
       const suggested = displayNameFromPredecessor(match, threadTitle);
-      setName(suggested.value);
-      setNameFromPredecessor(!suggested.fromTitle);
+      setNameState({ value: suggested.value, fromPredecessor: !suggested.fromTitle });
     }
   }
 
@@ -420,7 +419,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
     </div>}
     <div className="field">
       <label htmlFor={`kgs-name-${threadId}`}>Loop name</label>
-      <input id={`kgs-name-${threadId}`} type="text" aria-label="Loop name" aria-invalid={!!nameProblem} aria-describedby={`kgs-name-help-${threadId}`} value={name} disabled={busy} maxLength={120} onChange={e => { setName(e.target.value.replace(/[\r\n]/g, " ")); setNameEdited(true); setNameFromPredecessor(false); edit(); }} />
+      <input id={`kgs-name-${threadId}`} type="text" aria-label="Loop name" aria-invalid={!!nameProblem} aria-describedby={`kgs-name-help-${threadId}`} value={name} disabled={busy} maxLength={240} onChange={e => { setNameState({ value: e.target.value.replace(/[\r\n]/g, " "), fromPredecessor: false }); setNameEdited(true); edit(); }} />
       {nameProblem
         ? <span id={`kgs-name-help-${threadId}`} className="err">{nameProblem}</span>
         : customSlugInvalid

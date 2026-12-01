@@ -525,8 +525,15 @@ test("slugFromTitle, providerSlugToken, and slugFromPredecessor derive clean pro
   assert.match(longFresh, /^[a-z0-9][a-z0-9-]{0,63}$/);
   assert.ok(longFresh.endsWith("-very-long-provid"));
 
-  const { cleanDisplayName, displayNameFromTitle, displayNameFromPredecessor, slugFromDisplayName } = await import("./setup-contract.ts");
+  const { cleanDisplayName, displayNameFromTitle, displayNameFromPredecessor, planSchema, setupInput, slugFromDisplayName } = await import("./setup-contract.ts");
   assert.equal(cleanDisplayName("  Example · COORDINATOR\n(Antigravity)  "), "Example · COORDINATOR (Antigravity)");
+  // Non-space control/bidi chars are deleted, matching Go's CleanLaneTitle/CleanDisplayName.
+  assert.equal(cleanDisplayName("Foo\x07\u200eBar\tBaz\u2028Qux"), "FooBar Baz Qux");
+  // 70 astral-plane code points = 140 UTF-16 code units, within 80 code points and Zod max lengths.
+  const astral = "🚀".repeat(70);
+  assert.equal(cleanDisplayName(astral), astral);
+  assert.equal(setupInput.safeParse({ action: "preview", threadId: "thr_example", displayName: astral }).success, true);
+  assert.equal(planSchema.safeParse({ ...plan, displayName: astral }).success, true);
   assert.equal(displayNameFromTitle("New thread"), undefined);
   assert.equal(displayNameFromTitle("Example · COORDINATOR (Antigravity)"), "Example · COORDINATOR (Antigravity)");
   assert.deepEqual(
