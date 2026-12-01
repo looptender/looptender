@@ -291,3 +291,34 @@ test("disk low/critical without usable measurement provenance is explicitly unve
   }
   assert.match(diskSummary({disk:{level:'low',message:'Measured',source:'filesystem',measuredAt:'2025-12-31T23:59:50Z'}} as Parameters<typeof diskSummary>[0],false,now),/^State-volume disk: low \(recent\)/);
 });
+
+test("status RPC forwards structured gitProgress and failedSince while withholding private failure reasons", async () => {
+  const { checkFailureChip, checkFailureLine, reasonLines } = await import("./status-details.ts");
+  const record = { id: "example", loop: "example", threadId: "thr_gp", environmentId: "env_example", projectId: "proj_example", hostId: "host_example", project: "/projects/example", provider: "codex", configPath: "/private/example/keepgoing.yaml" };
+  const agent = { adapter: "bb", bbThread: "thr_gp", provider: "codex" };
+  let data: object = {
+    loop: "example", target: "primary", controlState: "enabled", control: { completed: false }, window: "open", primaryAgent: agent,
+    runtime: { state: "check_failed", source: "last_check", freshness: "recent", reason: "PRIVATE RUNTIME REASON" },
+    state: {
+      failedChecks: 22, failedSince: "2026-01-01T00:04:00Z",
+      lastCheck: { at: "2026-01-01T01:00:00Z", target: "primary", action: "none", outcome: "failed", reason: "PRIVATE CHECK REASON" },
+    },
+    gitProgress: { code: "worktree_prunable_but_present", text: "worktree 2 of `git worktree list` in the repository is marked prunable by Git but its directory still exists", fix: "If that worktree is no longer used, run `git worktree prune` in the repository." },
+  };
+  const { bb, harness } = createFakePluginHost({ pluginId: "keepgoing", settings: { configs: "", keepgoingPath: "fictional-unused-program" }, experimental_callHostRpc: async () => ({ code: 0, data }) });
+  try {
+    await plugin(bb); await bb.storage.kv.set("setups.v1", [record]);
+    const read = async () => rpcContract.forThread.output.parse(await harness.behavior.callRpc("forThread", { threadId: record.threadId }));
+    const view = (await read()).loops[0]!;
+    assert.ok(!JSON.stringify(view).includes("PRIVATE"));
+    assert.equal(checkFailureChip(view.controlState, view.details), "Checks failing (22)");
+    assert.match(checkFailureLine(view.details), /Checks failing \(22 in a row since .*worktree 2 of `git worktree list`.*git worktree prune/);
+    assert.ok(reasonLines(view.controlState, view.note, view.details).some(l => l.includes("worktree 2 of `git worktree list`")));
+
+    data = { ...data, gitProgress: { code: 42 } };
+    const malformed = (await read()).loops[0]!;
+    assert.equal(malformed.details?.gitProgress, undefined);
+    assert.ok(malformed.details?.unparsed?.includes("gitProgress"));
+    assert.equal(checkFailureChip(malformed.controlState, malformed.details), "Checks failing (22)");
+  } finally { await harness.lifecycle.dispose(); }
+});
