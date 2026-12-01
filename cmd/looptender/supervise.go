@@ -675,6 +675,10 @@ type statusOut struct {
 	// SharedWith lists, in words, other enabled loops that share this loop's
 	// session, a fallback's session, its working directory or a repository.
 	SharedWith []string `json:"sharedWith,omitempty"`
+	// AccountShare summarizes other non-archived loops drawing on the same
+	// catalog account (or login-fingerprint group) as the loop's active route,
+	// and any active shared_near_limit warning for that account.
+	AccountShare *accountShareStatus `json:"accountShare,omitempty"`
 	// SessionClaim describes a check of another loop acting on this loop's
 	// primary session right now, or one that is stuck holding it.
 	SessionClaim string           `json:"sessionClaim,omitempty"`
@@ -1032,6 +1036,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	ctl, st := out.Control, out.State
 	out.SharedWith = sharedLoopWarnings(cfg, findOtherLoops(cfg))
 	out.SessionClaim = sessionClaimText(cfg, now)
+	if !out.stateUnreadable && !out.controlUnreadable && out.Archived == nil && out.TargetConfigured {
+		out.AccountShare = statusAccountShare(cfg, st, now)
+	}
 	if asJSON {
 		b, _ := json.MarshalIndent(out, "", "  ")
 		fmt.Fprintln(e.stdout, string(b))
@@ -1175,7 +1182,21 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if out.stateUnreadable {
 		fmt.Fprintln(w, "state:     unavailable; state.json could not be read, so the active target, the last check and send, the counts and the network it records are not shown")
 	} else if out.TargetConfigured {
-		fmt.Fprintf(w, "account:   quota group %s (identity not verified)\n", out.TargetAgent.Group)
+		fmt.Fprintf(w, "account:   quota group %s (identity not verified)", out.TargetAgent.Group)
+		if s := out.AccountShare; s != nil && s.SharedWithCount > 0 {
+			noun := "loop"
+			if s.SharedWithCount != 1 {
+				noun = "loops"
+			}
+			fmt.Fprintf(w, "; shared with %d other %s on %s (%s)", s.SharedWithCount, noun, s.Label, strings.Join(s.OtherLoops, ", "))
+		}
+		fmt.Fprintln(w)
+		if s := out.AccountShare; s != nil && s.Warning != nil {
+			fmt.Fprintf(w, "account warning: %s\n", s.Warning.Text)
+			if s.Warning.Note != "" {
+				fmt.Fprintf(w, "  note: %s\n", s.Warning.Note)
+			}
+		}
 		if out.TargetAgent.BBThread != "" {
 			fmt.Fprintf(w, "thread:    %s\n", out.TargetAgent.BBThread)
 		}
