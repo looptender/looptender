@@ -49,6 +49,8 @@ test('composer bar hides inline freshness when fresh, separates disk chip cleanl
   const disk = summary.getByRole('status', { name: 'State-volume disk: low (recent)' });
   assert.equal(disk.textContent, 'Disk low');
   assert.equal((disk as HTMLElement).style.marginLeft, '8px');
+  assert.equal((disk as HTMLElement).style.display, 'inline-flex');
+  assert.equal((disk as HTMLElement).style.alignItems, 'center');
   assert.equal(summary.container.textContent?.includes('Status: cached snapshot'), false, 'fresh snapshot hides inline freshness text');
   assert.match(chip.getAttribute('title') ?? '', /Status: cached snapshot · last complete read/);
   assert.match(disk.getAttribute('title') ?? '', /Volume filling/);
@@ -65,4 +67,23 @@ test('composer bar hides inline freshness when fresh, separates disk chip cleanl
   const failedFreshness = summary.getByRole('status', { name: /^Status freshness: Status: refresh failed or incomplete/ });
   assert.match(failedFreshness.textContent ?? '', /^Refresh failed/);
  } finally { summary.lifecycle.unmount(); details.lifecycle.unmount(); cleanup(); clock.mock.restore(); }
+});
+
+test('composer bar retains full freshness in chip title even when multi-reason summaryTitle exceeds 500 chars', async () => {
+ const base = row();
+ const longReasons = {
+  ...base,
+  details: {
+   ...base.details,
+   deadline: { at: '2026-01-01T00:00:00Z', reached: true },
+   sends: { max: 40, used: 40, remaining: 0, reached: true },
+   noProgress: { text: 'No Git progress across the last three checks '.repeat(6) },
+   disk: { level: 'low', message: 'Volume filling rapidly across state storage '.repeat(8), source: 'filesystem', measuredAt: '2026-01-01T23:59:55Z' },
+  },
+ };
+ const ui = renderSlot({ component: app.threadContextSegments[0]!.summary }, { threadId: 'thr_long_title', projectId: 'proj_example', environment: null, segments: [], isExpanded: false, onToggle() {} }, { rpc: { forThread: () => ({ loops: [longReasons], errors: [] }) } });
+ try {
+  const chip = await ui.findByRole('button', { name: 'looptender: enabled · send limit reached' });
+  assert.match(chip.getAttribute('title') ?? '', /Status: cached snapshot · last complete read/);
+ } finally { ui.lifecycle.unmount(); cleanup(); }
 });

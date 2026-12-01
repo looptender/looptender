@@ -59,6 +59,8 @@ test('compactStatusFreshness omits inline text when fresh and surfaces concise s
  assert.equal(compactStatusFreshness(at, false, true, at + 30_000), "Stale (30s) · refreshing");
  assert.equal(compactStatusFreshness(0, false, false, at), "Not yet read");
  assert.equal(compactStatusFreshness(0, false, true, at), "Refreshing");
+ assert.equal(compactStatusFreshness(at, false, false, at - 5_000), "Freshness unavailable");
+ assert.equal(compactStatusFreshness(at, false, true, at - 5_000), "Freshness unavailable · refreshing");
  assert.equal(compactStatusFreshness(at, true, false, at + 40_000), "Refresh failed (40s old)");
  assert.equal(compactStatusFreshness(at, true, true, at + 40_000), "Refresh failed (40s old) · refreshing");
  assert.equal(compactStatusFreshness(0, true, false, at), "Refresh failed");

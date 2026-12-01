@@ -100,6 +100,7 @@ export function compactStatusFreshness(at: number, failed: boolean, inflight: bo
     return [age ? `Refresh failed (${age} old)` : "Refresh failed", inflight ? "refreshing" : ""].filter(Boolean).join(" · ");
   }
   if (!at) return inflight ? "Refreshing" : "Not yet read";
+  if (now < at) return inflight ? "Freshness unavailable · refreshing" : "Freshness unavailable";
   if (now - at > 25_000) return inflight ? `Stale (${age}) · refreshing` : `Stale (${age})`;
   return inflight ? "Refreshing" : "";
 }

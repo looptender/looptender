@@ -773,7 +773,7 @@ function BannerSummary({ threadId, isExpanded, onToggle }: { threadId: string; i
   const continueText = noLoop && takeOver.predecessor ? `looptender: continue ${predecessorName(takeOver.predecessor)} here` : undefined;
   const text = failed ? "looptender: status unavailable" : !loaded ? "looptender: checking status" : loops.length > 1 ? `looptender: ${loops.length} matching loops` : created ?? (only ? chipLabel(only, !!starting?.has(loopKey(only))) : childText ?? continueText ?? "Add to Looptender");
   const baseTitle = failed ? "Status could not be refreshed. Open details to retry." : loops.length ? summaryTitle(loops, starting) : childText ? "This thread is a child; setup is in the details" : takeOver.predecessor ? (takeOver.predecessor.via === "declared" ? `Loop ${predecessorName(takeOver.predecessor)} (${takeOver.predecessor.controlState}) declares this thread as the one its work was handed to. Open to continue it here.` : `Loop ${predecessorName(takeOver.predecessor)} supervises the thread this one was forked from (${takeOver.predecessor.controlState}). Open to continue it here.`) : "Set up a loop for this thread";
-  const chipTitle = boundedTitle(`${baseTitle}\n\n${freshness}`, 600);
+  const chipTitle = `${boundedTitle(baseTitle, 480)}\n\n${freshness}`;
   return <><FocusStyle />
     <button type="button" data-kg="chip" onClick={onToggle} aria-expanded={isExpanded} title={chipTitle}
       style={chipButtonStyle}>
@@ -784,7 +784,7 @@ function BannerSummary({ threadId, isExpanded, onToggle }: { threadId: string; i
       const prefix = loops.length > 1 ? `${nameOf(l)} · ` : "";
       const fullSummary = `${prefix}${diskSummary(l.details, failed)}`;
       const fullLine = `${prefix}${diskLine(l.details!, failed)}`;
-      return <span key={loopKey(l)} role="status" aria-label={fullSummary} title={boundedTitle(fullLine, 400)} className="kg-t" style={{ fontSize: 12, marginLeft: 8, padding: "1px 7px", borderRadius: 999, border: "1px solid rgba(128, 128, 128, 0.35)", overflowWrap: "anywhere" }}>{prefix}{diskChip(l.details, failed)}</span>;
+      return <span key={loopKey(l)} role="status" aria-label={fullSummary} title={boundedTitle(fullLine, 400)} className="kg-t" style={{ display: "inline-flex", alignItems: "center", fontSize: 12, marginLeft: 8, padding: "1px 7px", borderRadius: 999, border: "1px solid rgba(128, 128, 128, 0.35)", overflowWrap: "anywhere" }}>{prefix}{diskChip(l.details, failed)}</span>;
     })}
     </>;
 }
