@@ -293,7 +293,7 @@ test("disk low/critical without usable measurement provenance is explicitly unve
 });
 
 test("status RPC forwards structured gitProgress and failedSince while withholding private failure reasons", async () => {
-  const { checkFailureChip, checkFailureLine, reasonLines } = await import("./status-details.ts");
+  const { checkFailureChip, checkFailureLine, detailsSchema, isCheckFailing, reasonLines } = await import("./status-details.ts");
   const record = { id: "example", loop: "example", threadId: "thr_gp", environmentId: "env_example", projectId: "proj_example", hostId: "host_example", project: "/projects/example", provider: "codex", configPath: "/private/example/keepgoing.yaml" };
   const agent = { adapter: "bb", bbThread: "thr_gp", provider: "codex" };
   let data: object = {
@@ -315,10 +315,32 @@ test("status RPC forwards structured gitProgress and failedSince while withholdi
     assert.match(checkFailureLine(view.details), /Checks failing \(22 in a row since .*worktree 2 of `git worktree list`.*git worktree prune/);
     assert.ok(reasonLines(view.controlState, view.note, view.details).some(l => l.includes("worktree 2 of `git worktree list`")));
 
-    data = { ...data, gitProgress: { code: 42 } };
-    const malformed = (await read()).loops[0]!;
-    assert.equal(malformed.details?.gitProgress, undefined);
-    assert.ok(malformed.details?.unparsed?.includes("gitProgress"));
-    assert.equal(checkFailureChip(malformed.controlState, malformed.details), "Checks failing (22)");
+    // controlState !== "enabled" or completed overrides runtime.state === "check_failed".
+    const det = view.details!;
+    assert.equal(isCheckFailing("paused", { ...det, runtime: { state: "check_failed", source: "last_check", freshness: "recent" } }), false);
+    assert.equal(isCheckFailing("completed", { ...det, completed: true, runtime: { state: "check_failed", source: "last_check", freshness: "recent" } }), false);
+    assert.equal(isCheckFailing("enabled", { ...det, completed: true, runtime: { state: "check_failed", source: "last_check", freshness: "recent" } }), false);
+
+    // Whitespace-only gitProgress is rejected by both server lenient() and detailsSchema.
+    assert.equal(detailsSchema.safeParse({ ...det, gitProgress: { code: "   ", text: "   " } }).success, false);
+    for (const badGP of [{ code: 42 }, { code: "   ", text: "valid text" }, { code: "worktree_unreadable", text: "\t \n" }]) {
+      data = { ...data, gitProgress: badGP };
+      const malformed = (await read()).loops[0]!;
+      assert.equal(malformed.details?.gitProgress, undefined);
+      assert.ok(malformed.details?.unparsed?.includes("gitProgress"));
+      assert.equal(checkFailureChip(malformed.controlState, malformed.details), "Checks failing (22)");
+    }
+
+    // Zero-year and invalid failedSince values are filtered out.
+    const { gitProgress: _gp, ...baseData } = data as Record<string, unknown>;
+    void _gp;
+    for (const badSince of ["0001-01-01T00:00:00Z", "not-a-date", "2026-01-01T00:00:00Z".padEnd(50, "0")]) {
+      data = {
+        ...baseData,
+        state: { failedChecks: 3, failedSince: badSince, lastCheck: { at: "2026-01-01T01:00:00Z", target: "primary", action: "none", outcome: "failed" } },
+      };
+      const filtered = (await read()).loops[0]!;
+      assert.equal(filtered.details?.failedSince, undefined, `failedSince=${badSince}`);
+    }
   } finally { await harness.lifecycle.dispose(); }
 });

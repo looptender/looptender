@@ -61,7 +61,7 @@ export const detailsSchema = z.object({
   goal: goalSummarySchema.nullable().optional(), goalState: goalStateSchema.optional(),
   failedChecks: z.number().int().nonnegative().optional(),
   failedSince: z.string().max(40).optional(),
-  gitProgress: z.object({ code: z.string().max(64), text: z.string().max(400), fix: z.string().max(600).optional() }).optional(),
+  gitProgress: z.object({ code: z.string().trim().min(1).max(64), text: z.string().trim().min(1).max(400), fix: z.string().max(600).optional() }).optional(),
   readAt: z.string(), completed: z.boolean(),
   targetThread: z.string().nullable(), targetAdapter: z.string(), targetConfigured: z.boolean().nullable(),
   runtime: runtimeSchema.nullable(), daemon: daemonSchema.nullable(), lastCheck: checkSchema.nullable(),
@@ -320,9 +320,8 @@ export function diskLine(d: StatusDetails, refreshFailed = false, now = Date.now
 /** Whether structured status reports active check failures that prevent observing or acting. */
 export function isCheckFailing(controlState: string, d: StatusDetails | undefined, imported = false): boolean {
   if (!d || recordsUnreadable(d) || d.archived) return false;
-  if (controlState === "enabled" && d.completed) return false;
+  if (controlState !== "enabled" || d.completed) return false;
   if (d.runtime?.state === "check_failed") return true;
-  if (controlState !== "enabled") return false;
   return (d.failedChecks ?? 0) > 0 || (imported && ["failed", "error"].includes(d.lastCheck?.outcome ?? ""));
 }
 

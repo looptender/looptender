@@ -631,7 +631,12 @@ function BuildFreshness({ loop }: { loop: LoopView }) {
 const plainList = { margin: 0, padding: 0, listStyle: "none" } as const;
 
 function Reasons({ loop, failed = false }: { loop: LoopView; failed?: boolean }) {
-  const lines = failed ? (loop.details?.disk ? [diskLine(loop.details, true)] : []) : reasonLines(loop.controlState, loop.note, loop.details, false, loop.imported);
+  const lines = failed
+    ? [
+        ...(isCheckFailing(loop.controlState, loop.details, loop.imported) ? [checkFailureLine(loop.details, true)] : []),
+        ...(loop.details?.disk ? [diskLine(loop.details, true)] : []),
+      ]
+    : reasonLines(loop.controlState, loop.note, loop.details, false, loop.imported);
   return lines.length ? <ul aria-label="Why" className="kg-t" style={{ margin: 0, padding: "0 12px 4px 28px", fontSize: 12, opacity: 0.85, overflowWrap: "anywhere" }}>{lines.map((l, i) => <li key={i}>{l}</li>)}</ul> : null;
 }
 

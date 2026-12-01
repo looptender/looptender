@@ -116,8 +116,8 @@ const sessionpipeWakeShape = z.object({
   until: z.string().optional(),
 });
 const gitProgressShape = z.object({
-  code: z.string().min(1).max(64),
-  text: z.string().min(1).max(400),
+  code: z.string().trim().min(1).max(64),
+  text: z.string().trim().min(1).max(400),
   fix: z.string().max(600).optional(),
 });
 
