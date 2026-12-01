@@ -363,14 +363,46 @@ test("a lost request says which step, how long, and that a preview created nothi
   } finally { cleanup(); }
 });
 
-test("an invalid loop name is said next to the field and cannot be previewed", async () => {
-  const ui = render(<SetupPanel threadId="thr_example" call={async () => ({ ok: true, message: "Nothing set up yet" })} onChanged={() => {}} />);
+test("human-readable loop names derive valid slugs automatically, and invalid names or custom slugs cannot be previewed", async () => {
+  const seen: Array<Record<string, unknown>> = [];
+  const call = async (input: Record<string, unknown>): Promise<SetupResult> => {
+    seen.push(input);
+    if (input.action === "preview") return { ok: true, message: "Preview only", plan: { ...plan, loop: String(input.name ?? plan.loop), ...(input.displayName ? { displayName: String(input.displayName) } : {}) }, ticket: "t1" };
+    return { ok: true, message: "Nothing set up yet" };
+  };
+  const ui = render(<SetupPanel threadId="thr_example" call={call as never} onChanged={() => {}} />);
   try {
     await ui.findByText("Nothing set up yet");
-    fireEvent.change(ui.getByLabelText("Loop name"), { target: { value: "Bad Name" } });
-    assert.ok(ui.getByText(/Use lowercase letters, digits and hyphens, starting with a letter or digit/));
+    const nameInput = ui.getByLabelText("Loop name") as HTMLInputElement;
+    const slugInput = ui.getByLabelText("Loop ID (slug)") as HTMLInputElement;
+    // Readable human title with spaces, middle dot, parentheses, and uppercase works cleanly.
+    fireEvent.change(nameInput, { target: { value: "Example · COORDINATOR (Antigravity)" } });
+    assert.equal(nameInput.getAttribute("aria-invalid"), "false");
+    assert.ok(ui.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Loop ID (slug): example-coordinator"));
+    assert.equal((ui.getByRole("button", { name: "Preview setup" }) as HTMLButtonElement).disabled, false);
+    fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
+    await ui.findByText("Example · COORDINATOR (Antigravity) (example-coordinator)");
+    const preview = seen.find(i => i.action === "preview")!;
+    assert.equal(preview.name, "example-coordinator");
+    assert.equal(preview.displayName, "Example · COORDINATOR (Antigravity)");
+
+    // Empty or punctuation-only name is rejected inline and disables preview.
+    fireEvent.change(nameInput, { target: { value: "···" } });
+    assert.ok(ui.getByText(/Include at least one ASCII letter or digit/));
     assert.equal((ui.getByRole("button", { name: "Preview setup" }) as HTMLButtonElement).disabled, true);
-    assert.equal(ui.getByLabelText("Loop name").getAttribute("aria-invalid"), "true");
+    assert.equal(nameInput.getAttribute("aria-invalid"), "true");
+
+    // Non-ASCII display name works when a valid custom Loop ID (slug) is supplied in Options.
+    fireEvent.change(nameInput, { target: { value: "日本語ループ" } });
+    assert.equal((ui.getByRole("button", { name: "Preview setup" }) as HTMLButtonElement).disabled, true);
+    fireEvent.change(slugInput, { target: { value: "jp-loop" } });
+    assert.equal((ui.getByRole("button", { name: "Preview setup" }) as HTMLButtonElement).disabled, false);
+
+    // Invalid custom Loop ID (slug) is rejected inline and disables preview.
+    fireEvent.change(slugInput, { target: { value: "Bad Slug" } });
+    assert.ok(ui.getByText(/Use lowercase letters, digits and hyphens, starting with a letter or digit/));
+    assert.equal(slugInput.getAttribute("aria-invalid"), "true");
+    assert.equal((ui.getByRole("button", { name: "Preview setup" }) as HTMLButtonElement).disabled, true);
   } finally { cleanup(); }
 });
 
@@ -492,9 +524,26 @@ test("slugFromTitle, providerSlugToken, and slugFromPredecessor derive clean pro
   assert.ok(longFresh.length <= 64, `expected <= 64 chars, got ${longFresh.length}`);
   assert.match(longFresh, /^[a-z0-9][a-z0-9-]{0,63}$/);
   assert.ok(longFresh.endsWith("-very-long-provid"));
+
+  const { cleanDisplayName, displayNameFromTitle, displayNameFromPredecessor, slugFromDisplayName } = await import("./setup-contract.ts");
+  assert.equal(cleanDisplayName("  Example · COORDINATOR\n(Antigravity)  "), "Example · COORDINATOR (Antigravity)");
+  assert.equal(displayNameFromTitle("New thread"), undefined);
+  assert.equal(displayNameFromTitle("Example · COORDINATOR (Antigravity)"), "Example · COORDINATOR (Antigravity)");
+  assert.deepEqual(
+    displayNameFromPredecessor({ loop: "example-coord-claude", displayName: "Example · COORDINATOR (Claude)" }, "Continue from @thread:thr_old"),
+    { value: "Example · COORDINATOR (Claude)", fromTitle: false },
+  );
+  assert.deepEqual(
+    displayNameFromPredecessor({ loop: "example-coord-claude", displayName: "Example · COORDINATOR (Claude)" }, "Example · COORDINATOR (Antigravity)"),
+    { value: "Example · COORDINATOR (Antigravity)", fromTitle: true },
+  );
+  assert.equal(slugFromDisplayName("Example · COORDINATOR (Antigravity)", "thr_example", [], agMeta), "example-coordinator");
+  assert.equal(slugFromDisplayName("Example · COORDINATOR (Antigravity)", "thr_example", ["example-coordinator"], agMeta), "example-coordinator-antigravity");
+  assert.equal(slugFromDisplayName("custom-loop-slug", "thr_example", ["custom-loop-slug"], agMeta), "custom-loop-slug");
+  assert.equal(slugFromDisplayName("···", "thr_example"), "");
 });
 
-test("Continue a loop mode selects a predecessor, derives slug, explains auto-archive, and sends succeeds", async () => {
+test("Continue a loop mode selects a predecessor, shows readable name, derives slug, explains auto-archive, and sends succeeds", async () => {
   const seen: Array<Record<string, unknown>> = [];
   const candidates = [
     { configPath: "/private/auth-work/looptender.yaml", loop: "auth-work", displayName: "Auth Work", project: "example", sameProject: true, controlState: "paused", archived: false },
@@ -502,7 +551,7 @@ test("Continue a loop mode selects a predecessor, derives slug, explains auto-ar
   const call = async (input: Record<string, unknown>): Promise<SetupResult> => {
     seen.push(input);
     if (input.action === "inspect") return { ok: true, message: "No loop yet", threadTitle: "Continue auth work (Codex)", continuationCandidates: candidates };
-    if (input.action === "preview") return { ok: true, message: "Preview only", ticket: "t1", plan: { ...plan, loop: "auth-work-2", succeeds: { configPath: candidates[0]!.configPath, loop: "auth-work", displayName: "Auth Work" } } };
+    if (input.action === "preview") return { ok: true, message: "Preview only", ticket: "t1", plan: { ...plan, loop: "auth-work-2", displayName: "Continue auth work (Codex)", succeeds: { configPath: candidates[0]!.configPath, loop: "auth-work", displayName: "Auth Work" } } };
     if (input.action === "create") return { ok: true, message: "Saved disabled", record: { ...record, loop: "auth-work-2" }, canStart: true, checks: [], warnings: ["init: warning: fictional notice"] };
     return { ok: true, message: "No loop yet" };
   };
@@ -510,11 +559,13 @@ test("Continue a loop mode selects a predecessor, derives slug, explains auto-ar
   try {
     await ui.findByText("No loop yet");
     const nameInput = ui.getByLabelText("Loop name") as HTMLInputElement;
-    assert.equal(nameInput.value, "continue-auth-work");
+    assert.equal(nameInput.value, "Continue auth work (Codex)");
+    assert.ok(ui.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Loop ID (slug): continue-auth-work"));
     fireEvent.click(ui.getByRole("tab", { name: /Continue existing/ }));
     assert.ok(ui.getByText(/archived automatically once this new loop completes its first check; nothing is deleted/));
     fireEvent.change(ui.getByLabelText("Loop to continue"), { target: { value: candidates[0]!.configPath } });
-    assert.equal(nameInput.value, "auth-work-2");
+    assert.equal(nameInput.value, "Continue auth work (Codex)");
+    assert.ok(ui.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Loop ID (slug): auth-work-2"));
     fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
     await ui.findByText(/Auth Work \(auth-work\) — archived automatically after first completed check/);
     assert.ok(ui.getByText(/a deadline or send limit reached there is not inherited/));
@@ -523,13 +574,15 @@ test("Continue a loop mode selects a predecessor, derives slug, explains auto-ar
     const createCall = seen.find(c => c.action === "create")!;
     assert.equal(createCall.succeeds, candidates[0]!.configPath);
     assert.equal(createCall.name, "auth-work-2");
+    assert.equal(createCall.displayName, "Continue auth work (Codex)");
     // The app form's cooperative marker: on the preview, and bound to the ticket on create.
     assert.deepEqual(seen.find(c => c.action === "preview")!.appForm, { form: "continue" });
     assert.deepEqual(createCall.appForm, { form: "continue", ticket: "t1" });
   } finally { cleanup(); }
 });
 
-test("SetupPanel prefills provider-aware continuation and collided fresh-setup slugs while keeping Loop name editable", async () => {
+test("SetupPanel prefills readable display names and derives provider-aware continuation and collided fresh-setup slugs while keeping Loop name editable", async () => {
+  const seen: Array<Record<string, unknown>> = [];
   const meta = { provider: "acp-antigravity", providerLabel: "Antigravity", model: "gemini-4-neon", modelLabel: "Gemini 4 Neon", reasoningLevel: "high" };
   const candidates = [
     { configPath: "/private/looptender-coordinator-codex/looptender.yaml", loop: "looptender-coordinator-codex", displayName: "looptender · COORDINATOR (Codex)", project: "example", sameProject: true, controlState: "paused", archived: false },
@@ -537,32 +590,42 @@ test("SetupPanel prefills provider-aware continuation and collided fresh-setup s
     { configPath: "/private/coordinator-work/looptender.yaml", loop: "coordinator-work", displayName: "Coordinator Work", project: "example", sameProject: true, controlState: "running", archived: false },
   ];
   const call = async (input: Record<string, unknown>): Promise<SetupResult> => {
+    seen.push(input);
     if (input.action === "inspect") {
       return { ok: true, message: "No loop yet", threadTitle: "Coordinator Work · Gemini 4 Neon (High)", threadMeta: meta, continuationCandidates: candidates };
     }
-    return { ok: true, message: "Preview only", ticket: "t1", plan: { ...plan, loop: String(input.name ?? plan.loop), provider: meta.provider } };
+    return { ok: true, message: "Preview only", ticket: "t1", plan: { ...plan, loop: String(input.name ?? plan.loop), ...(input.displayName ? { displayName: String(input.displayName) } : {}), provider: meta.provider } };
   };
   const ui = render(<SetupPanel threadId="thr_example" call={call as never} onChanged={() => {}} />);
   try {
     await ui.findByText("No loop yet");
     const nameInput = ui.getByLabelText("Loop name") as HTMLInputElement;
-    // Collided fresh setup appends provider token.
-    assert.equal(nameInput.value, "coordinator-work-antigravity");
+    // Prefills the readable thread title while deriving the collided provider-aware slug.
+    assert.equal(nameInput.value, "Coordinator Work · Gemini 4 Neon (High)");
+    assert.ok(ui.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Loop ID (slug): coordinator-work-antigravity"));
 
-    // Switching to Continue existing and selecting predecessors uses threadMeta.
+    // Switching to Continue existing and selecting predecessors derives provider-aware continuation slug.
     fireEvent.click(ui.getByRole("tab", { name: /Continue existing/ }));
     fireEvent.change(ui.getByLabelText("Loop to continue"), { target: { value: candidates[0]!.configPath } });
-    assert.equal(nameInput.value, "looptender-coordinator-antigravity");
+    assert.ok(ui.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Loop ID (slug): looptender-coordinator-antigravity"));
     fireEvent.change(ui.getByLabelText("Loop to continue"), { target: { value: candidates[1]!.configPath } });
-    assert.equal(nameInput.value, "looptender-coordinator-antigravity");
+    assert.ok(ui.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Loop ID (slug): looptender-coordinator-antigravity"));
 
-    // Switching back to New loop restores fresh slug; manual edit is preserved across switches.
+    // Switching back to New loop restores fresh title & slug; manual edit (human name or raw slug) is preserved across switches.
     fireEvent.click(ui.getByRole("tab", { name: "New loop" }));
-    assert.equal(nameInput.value, "coordinator-work-antigravity");
+    assert.equal(nameInput.value, "Coordinator Work · Gemini 4 Neon (High)");
+    assert.ok(ui.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Loop ID (slug): coordinator-work-antigravity"));
     fireEvent.change(nameInput, { target: { value: "custom-loop-slug" } });
     assert.equal(nameInput.value, "custom-loop-slug");
     fireEvent.click(ui.getByRole("tab", { name: /Continue existing/ }));
     assert.equal(nameInput.value, "custom-loop-slug");
+    // Raw slug typed directly sends name without redundant displayName.
+    fireEvent.click(ui.getByRole("tab", { name: "New loop" }));
+    fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
+    await ui.findByRole("button", { name: "Create setup" });
+    const preview = seen.filter(i => i.action === "preview").at(-1)!;
+    assert.equal(preview.name, "custom-loop-slug");
+    assert.equal(preview.displayName, undefined);
   } finally { cleanup(); }
 });
 

@@ -512,3 +512,75 @@ func TestInitSucceedsTakesThePredecessorsLocksBeforeWriting(t *testing.T) {
 		}
 	}
 }
+
+func TestInitDisplayNameValidationPreviewAndSave(t *testing.T) {
+	f := newSetupFixture(t)
+	// Control/whitespace-only display name refuses in preview before writing anything.
+	code, _, errOut := f.run(t, append(f.args(), "--display-name", "  \t\n\x07  ", "--dry-run"), "")
+	if code != exitUsage || !strings.Contains(errOut, "display-name must contain printable characters") {
+		t.Fatalf("expected refusal for blank display name, got %d %s", code, errOut)
+	}
+	if _, err := os.Stat(f.destination); !os.IsNotExist(err) {
+		t.Fatalf("refused init wrote destination: %v", err)
+	}
+
+	want := "Example · COORDINATOR (Antigravity)"
+	// Preview JSON reports the cleaned display name without writing files.
+	code, out, errOut := f.run(t, append(f.args(), "--display-name", "  "+want+"  ", "--dry-run", "--json"), "")
+	if code != 0 {
+		t.Fatalf("preview failed: %d %s", code, errOut)
+	}
+	var preview struct {
+		Outcome     string `json:"outcome"`
+		Loop        string `json:"loop"`
+		DisplayName string `json:"displayName"`
+	}
+	if err := json.Unmarshal([]byte(out), &preview); err != nil {
+		t.Fatalf("decode preview: %v %s", err, out)
+	}
+	if preview.Outcome != "preview" || preview.Loop != "example-loop" || preview.DisplayName != want {
+		t.Fatalf("preview = %+v, want displayName %q", preview, want)
+	}
+
+	// Text preview includes Display name line.
+	code, out, errOut = f.run(t, append(f.args(), "--display-name", want, "--dry-run"), "")
+	if code != 0 || !strings.Contains(out, "Display name: "+want) {
+		t.Fatalf("text preview: %d %s %s", code, out, errOut)
+	}
+
+	// Create records DisplayNameSet verbatim and reports it in JSON.
+	code, out, errOut = f.run(t, append(f.args(), "--display-name", want, "--json"), "")
+	if code != 0 {
+		t.Fatalf("create failed: %d %s", code, errOut)
+	}
+	var created struct {
+		Outcome     string `json:"outcome"`
+		DisplayName string `json:"displayName"`
+	}
+	if err := json.Unmarshal([]byte(out), &created); err != nil || created.Outcome != "created" || created.DisplayName != want {
+		t.Fatalf("created = %+v (%v) %s", created, err, out)
+	}
+	cfg, err := config.Load(filepath.Join(f.destination, config.FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := namingOf(cfg.Loop, ""); n.DisplayName != want || n.NameSource != "set" {
+		t.Fatalf("saved naming = %+v, want %q (set)", n, want)
+	}
+
+	// Explicit --display-name with --succeeds pins the chosen name instead of inheriting.
+	dest := filepath.Join(f.root, "private", "example-next")
+	nextWant := "Example · COORDINATOR (Codex)"
+	args := []string{"--non-interactive", "--name", "example-next", "--display-name", nextWant, "--agent", "codex", "--project", f.project, "--directory", dest, "--task", "Continue the fictional example task.", "--succeeds", filepath.Join(f.destination, config.FileName), "--json"}
+	code, out, errOut = f.run(t, args, "")
+	if code != 0 {
+		t.Fatalf("succeeds create failed: %d %s", code, errOut)
+	}
+	nextCfg, err := config.Load(filepath.Join(dest, config.FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := namingOf(nextCfg.Loop, ""); n.DisplayName != nextWant || n.NameSource != "set" {
+		t.Fatalf("succeeds naming = %+v, want %q (set)", n, nextWant)
+	}
+}

@@ -86,7 +86,7 @@ const cliPlan = z.object({
   goal: z.unknown().optional(), taskPath: z.string().optional(),
   // Only the literal true is believed; anything else means today's start.
   startJson: z.unknown().optional(),
-  loop: z.string(), project: z.string(), configPath: z.string(), stateDir: z.string(),
+  loop: z.string(), displayName: z.string().max(120).optional(), project: z.string(), configPath: z.string(), stateDir: z.string(),
   primary: z.object({ agent: z.object({ adapter: z.literal("bb"), bbThread: z.string(), provider: z.string() }) }),
   fallbacks: z.array(z.unknown()).length(0),
   limits: planSchema.shape.limits.extend({ failoverOn: z.array(z.unknown()).length(0) }),
@@ -151,12 +151,13 @@ export async function standardRoutesOnHost(input: { bin: string; target: SetupTa
     return { available: false };
   }
 }
-export async function setupOnHost(input: { bin: string; target: SetupTarget; name: string; task: string; dryRun: boolean; withGoal?: boolean; bounds?: Bounds; followStandard?: true; takeover?: TakeoverChoice; succeeds?: string; noIdleSpacing?: true; decisionsRecord?: DecisionsChoice; succeedsVia?: "bb-plugin-form"; repositories?: string[] }, signal?: AbortSignal, run: Execute = execute): Promise<{ plan: z.infer<typeof planSchema>; registration?: Publication; warnings?: string[] } | { refused: Refusal } | { noRoutes: true } | { failed: SetupFailure }> {
-  const { bin, target, name, task, dryRun, withGoal = false, bounds, followStandard, takeover, succeeds, noIdleSpacing, decisionsRecord, succeedsVia, repositories } = input;
+export async function setupOnHost(input: { bin: string; target: SetupTarget; name: string; displayName?: string; task: string; dryRun: boolean; withGoal?: boolean; bounds?: Bounds; followStandard?: true; takeover?: TakeoverChoice; succeeds?: string; noIdleSpacing?: true; decisionsRecord?: DecisionsChoice; succeedsVia?: "bb-plugin-form"; repositories?: string[] }, signal?: AbortSignal, run: Execute = execute): Promise<{ plan: z.infer<typeof planSchema>; registration?: Publication; warnings?: string[] } | { refused: Refusal } | { noRoutes: true } | { failed: SetupFailure }> {
+  const { bin, target, name, displayName, task, dryRun, withGoal = false, bounds, followStandard, takeover, succeeds, noIdleSpacing, decisionsRecord, succeedsVia, repositories } = input;
   const taskProblem = taskTextProblem(task);
   if (taskProblem) throw new Error(taskProblem);
   const project = await realpath(target.project);
   const args = ["init", "--non-interactive", "--json", "--name", name, "--agent", "bb", "--thread", target.threadId, "--provider", target.provider, "--project", project, "--task-file", "-"];
+  if (displayName) args.push("--display-name", displayName);
   if (withGoal) args.push("--with-goal");
   // A succession declared here is recorded as asked through the BB plugin,
   // never as a person's: the plugin cannot tell who called it (app-form.ts).
@@ -223,6 +224,7 @@ export async function setupOnHost(input: { bin: string; target: SetupTarget; nam
   const p = parsed.data;
   if (!isAbsolute(p.configPath) || !["looptender.yaml", "keepgoing.yaml"].includes(basename(p.configPath)) || p.stateDir !== join(dirname(p.configPath), "state")) throw new Error("Setup paths could not be verified.");
   if (p.outcome !== (dryRun ? "preview" : "created") || p.loop !== name || p.project !== project || p.primary.agent.bbThread !== target.threadId || p.primary.agent.provider !== target.provider) throw new Error("Setup returned a different target. No supervisor was started.");
+  if (displayName && p.displayName !== undefined && p.displayName !== displayName) throw new Error("Setup did not report the display name that was asked for. Nothing was created.");
   // Chosen repositories must come back exactly as asked; an older looptender
   // that does not report them cannot have honoured the choice.
   if (repositories?.length && (!p.repositories || p.repositories.map(r => r.path).join("\0") !== repositories.join("\0"))) throw new Error("Setup did not report the repositories that were asked for. Nothing was created.");

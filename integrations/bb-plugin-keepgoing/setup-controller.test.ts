@@ -683,3 +683,40 @@ test("each succession hold code, and an unknown future one, comes back from the 
     }
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("displayName is cleaned, bound to the preview ticket, and forwarded to init on preview and create", async () => {
+  const f = fixture();
+  const seen: Array<string | undefined> = [];
+  f.d.init = async (_bin, _target, _name, _task, dry, _withGoal, options) => {
+    seen.push(options?.displayName);
+    f.calls.push(dry ? "preview" : "create");
+    return { plan: { ...f.plan, ...(options?.displayName ? { displayName: options.displayName } : {}) } };
+  };
+  const request = { threadId: f.target.threadId, name: "example-loop", displayName: "Example · COORDINATOR (Antigravity)", task: "Fictional private task" };
+  // Whitespace/control-only displayName is refused before calling init.
+  const bad = await f.controller.call({ ...request, displayName: "  \t  ", action: "preview" });
+  assert.equal(bad.ok, false);
+  assert.match(bad.message, /readable loop name/);
+  assert.equal(seen.length, 0);
+
+  const p = await f.controller.call({ ...request, action: "preview" });
+  assert.equal(p.ok, true, p.message);
+  assert.equal(p.plan?.displayName, "Example · COORDINATOR (Antigravity)");
+
+  // Changing displayName after preview invalidates the ticket.
+  const stale = await f.controller.call({ ...request, displayName: "Other Name", action: "create", ticket: p.ticket });
+  assert.equal(stale.ok, false);
+  assert.equal(f.records().length, 0);
+
+  // Matching displayName succeeds across re-check and create.
+  const p2 = await f.controller.call({ ...request, action: "preview" });
+  assert.equal(p2.ok, true);
+  const c = await f.controller.call({ ...request, action: "create", ticket: p2.ticket });
+  assert.equal(c.ok, true, c.message);
+  assert.deepEqual(seen, [
+    "Example · COORDINATOR (Antigravity)",
+    "Example · COORDINATOR (Antigravity)",
+    "Example · COORDINATOR (Antigravity)",
+    "Example · COORDINATOR (Antigravity)",
+  ]);
+});
