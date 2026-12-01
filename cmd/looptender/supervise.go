@@ -675,7 +675,10 @@ type statusOut struct {
 	// window, until when, which account, what else is configured, and what
 	// a person can do (usage_limit_status.go).
 	UsageLimit *usageLimitStatus `json:"usageLimit,omitempty"`
-	TurnRetry  turnRetryStatus   `json:"turnRetry"`
+	// RouteAccount is which saved account's directory the first route, a BB
+	// thread, was observed to run under (route_observed.go). Display only.
+	RouteAccount *observedAccount `json:"routeAccount,omitempty"`
+	TurnRetry    turnRetryStatus  `json:"turnRetry"`
 	// ContextWindow is the active target's latest context window reading.
 	ContextWindow contextStatus `json:"contextWindow"`
 	// ContextWindowReset previews the context-threshold reset.
@@ -1086,6 +1089,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if !out.stateUnreadable {
 		printLimitWait(w, out.LimitWait)
 		printUsageLimit(w, out.UsageLimit, now)
+		printRouteAccount(w, out.RouteAccount, now)
 		printIdleSpacing(w, out.IdleSpacing, now)
 		printWakeCache(w, out.WakeCache)
 	}
@@ -1564,6 +1568,7 @@ func readStatus(ctx context.Context, cfg *config.Config, now time.Time, staleAft
 	if u, err := state.LoadUsageLimit(l.StateDir); err == nil {
 		out.UsageLimit = describeUsageLimit(u, cfg, loopHeld(ctl, out.controlUnreadable), now)
 	}
+	out.RouteAccount = describeRouteAccount(l.StateDir, cfg.Loop.Agent, now)
 	out.IdleSpacing = describeIdleSpacing(st, l.Progress, loadIdleRepeatRead(l.StateDir))
 	wakeCache, wakeCacheErr := state.LoadWakeCache(l.StateDir)
 	out.WakeCache = describeWakeCache(wakeCache, wakeCacheErr, l.Progress)

@@ -1190,6 +1190,26 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
     errs.push("account-16x2-multidigit: expected fallback notice hidden when all badges fit");
   }
 
+  // A BB route that states no account shows what was observed, never "Unassigned":
+  // on the saved account's node when an entry names the directory, and as
+  // "No saved account" with the command when none does.
+  makeDenseGraph(1, 3);
+  currentDock.loops[0].chain.entries[0].catalogAccount = { assigned: "none", context: "c0" };
+  currentDock.loops[0].chain.entries[0].observedAccount = { state: "directory_of", provider: "codex", card: sharedCardId, label: "Fixture", text: "running on the directory of Fixture \u00B7 login last checked 2030-01-01" };
+  currentDock.loops[0].chain.entries[1].catalogAccount = { assigned: "none", context: "c1" };
+  currentDock.loops[0].chain.entries[1].observedAccount = { state: "no_entry", provider: "codex", text: "running on a directory no saved account names.", command: "looptender accounts add --label NAME" };
+  currentDock.loops[0].chain.entries[2].catalogAccount = { assigned: "none", context: "c2" };
+  currentDock.loops[0].chain.entries[2].observedAccount = { state: "unknown", reason: "not_observed", provider: "codex", text: "unknown: nothing has been observed yet." };
+  w.document.getElementById("refresh").click(); await settle();
+  const obsCard = (j) => w.document.querySelector('[data-focus="map-route-rdense' + j + '"]')?.textContent || "";
+  if (!obsCard(0).includes("Observed") || obsCard(0).includes("Unassigned")) errs.push("observed route still reads Unassigned: " + obsCard(0));
+  if (!obsCard(1).includes("No saved account") || obsCard(1).includes("Unassigned")) errs.push("a directory no account names is not said: " + obsCard(1));
+  if (!obsCard(2).includes("Unassigned")) errs.push("a route with no observation lost Unassigned: " + obsCard(2));
+  if (!w.document.querySelector('[data-focus="map-acct-acct:unbound"]')) errs.push("the unbound node is gone though two routes have no saved account");
+  w.document.querySelector('[data-focus="map-route-rdense0"]')?.click(); await settle();
+  if (!w.document.body.textContent.includes("Observed: running on the directory of Fixture")) errs.push("the observation's words are not shown for the selected route");
+  w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape" })); await settle();
+
   // Exhaust bounded search with 16 loops x 6 routes -> 0 overlaps + accessible fallback notice & List view switch
   makeDenseGraph(16, 6);
   w.document.getElementById("refresh").click(); await settle();

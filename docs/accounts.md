@@ -424,6 +424,47 @@ thread to an account. A local probe for a BB route reads the CLI on this
 computer, which is BB's login only when they share it
 ([fallbacks](fallbacks.md)).
 
+## Which account a BB route is observed on (unreleased)
+
+BB runs its agents itself and reports no account for a thread, so a BB route that
+states no account used to read "Unassigned · Account unknown" everywhere. One thing can
+be observed without reading any credential: the account directory BB's environment names
+for a provider (`CLAUDE_CONFIG_DIR` for Claude Code, `CODEX_HOME` for Codex; unset means
+the provider's default login). Looptender records that per loop and says what it shows:
+
+    account (BB's Claude threads): running on the directory of Example studio · login last checked 2030-01-01 (observed 5 min ago, from the environment of a supervisor started from a BB thread)
+
+- **It is a directory, never the account.** A directory can be logged in to another
+  account at any time, and BB can be given another directory. The words are always "the
+  directory of <label>", with the date that entry's login was last checked
+  (`accounts check`), and whether that check found a different login than the one before.
+- **Where it comes from.** A supervisor started from a BB thread records it at each
+  check. A supervisor started any other way (a service, a terminal) has an environment
+  that says nothing about BB and records nothing; for such a loop run
+  `looptender route-account note -c CONFIG` in a BB thread. The BB plugin may pass the
+  directory it runs with (`--source plugin --account-dir DIR`); the plugin does not call
+  it yet.
+- **What is kept.** `route-account.json` in the loop's state directory: the provider,
+  whether a directory was named, a digest of the directory under a random key of the
+  record's own, the time and the source. No path is stored, and none appears in status,
+  the panel or the menu. It is not part of the state format; an older build ignores it.
+- **When it says unknown.** Nothing observed yet; the observation is more than a day old
+  (BB does not say when it changes directory, so an observation is only as good as it is
+  recent); the record or the catalog cannot be read; or more than one entry names what
+  was observed. Each says which.
+- **A directory no saved account names.** Status and the map say so and give the command
+  that saves it, to run in a BB thread:
+  `looptender accounts add --label NAME --provider claude-code --selection explicit_directory --account-dir "$CLAUDE_CONFIG_DIR"`.
+- **Where it shows.** `status` (text and `routeAccount` in JSON); the panel's map, where
+  such a route hangs off that account with an **Observed** badge instead of
+  **Unassigned** (or **No saved account**); and the line of a loop waiting on a usage
+  limit in `panel list` and the menu: "BB's Claude threads are on the directory of
+  Example studio (weekly limit (all models), resets 5 Jan 04:00 UTC); Example workshop
+  has 62% left, read 20 min ago."
+- **What it does not do.** Nothing decides on it, nothing is switched, and no provider is
+  contacted. A route that states an account keeps the person's statement and shows no
+  observation. Looptender has no control over which directory BB uses.
+
 ## Say which account a route uses
 
 A route can state which catalog entry it uses, with an optional `account`

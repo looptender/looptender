@@ -47,3 +47,28 @@ func (t *tick) noteLaneLimit(f decide.LaneFacts) {
 		t.lanesLimitUntil, t.lanesLimitWindow = f.ResetsAt, f.Window
 	}
 }
+
+// routeAccountVariable is the variable that selects each provider's account
+// directory.
+var routeAccountVariable = map[string]string{"claude-code": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
+
+// noteRouteAccount records which account directory this supervisor's own
+// environment names for the provider of a BB route, when the supervisor was
+// started from a BB thread: BB gives a thread's agent that environment, so
+// it is what BB's threads of that provider run under. A supervisor started
+// any other way (a service, a terminal) has an environment that says
+// nothing about BB, and records nothing. Nothing is decided from the record:
+// it is what status, the panel and the menu say.
+func (t *tick) noteRouteAccount(agent config.Agent) {
+	name := routeAccountVariable[agent.Provider]
+	if t.opts.DryRun || agent.BB == nil || name == "" || os.Getenv("BB_THREAD_ID") == "" {
+		return
+	}
+	dir := os.Getenv(name)
+	if dir != "" && (!filepath.IsAbs(dir) || len(dir) > 4096) {
+		return
+	}
+	if _, err := state.NoteRouteAccount(t.loop.StateDir, agent.Provider, dir, state.RouteAccountFromSupervisor, t.now); err != nil {
+		t.warn("the route account observation could not be recorded: %v", err)
+	}
+}
