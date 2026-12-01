@@ -790,6 +790,9 @@ type statusOut struct {
 	// SupervisorStartRefused is the last supervisor start refused for
 	// ownership or a pending transfer, until a supervisor starts.
 	SupervisorStartRefused *startRefusal `json:"supervisorStartRefused,omitempty"`
+	// GitProgress is why the last check could not verify Git progress, and
+	// what to do, when that stopped it: fixed words and positions, no path.
+	GitProgress *state.ProgressUnavailable `json:"gitProgress,omitempty"`
 	// DiskSpace is the room left on the volume that holds the state
 	// directory.
 	DiskSpace diskSpaceStatus `json:"diskSpace"`
@@ -1401,10 +1404,10 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		if out.Schedule.Overdue {
 			fmt.Fprintf(w, "schedule:  %s\n", out.Schedule.Message)
 		}
-		if c := st.LastCheck; c != nil && c.ProgressUnavailable != nil {
+		if g := out.GitProgress; g != nil {
 			// Why the last check could not verify Git progress, and so did no
 			// automatic provider work: fixed words and positions, no path.
-			fmt.Fprintf(w, "git:       could not verify progress at the last check: %s. %s\n", c.ProgressUnavailable.Text, c.ProgressUnavailable.Fix)
+			fmt.Fprintf(w, "git:       could not verify progress at the last check: %s. %s\n", g.Text, g.Fix)
 		}
 		fmt.Fprintf(w, "progress:  %s\n", when(st.LastProgressAt))
 		// A held-back nudge moves LastWakeAt without sending anything.
@@ -1711,6 +1714,7 @@ func readStatus(ctx context.Context, cfg *config.Config, now time.Time, staleAft
 			freshContextOf(ctl.Enabled, ctl.Paused, ctl.Stop, ctl.AwaitingUser, ctl.Completed, ctl.SupersededBy != "", freshServiceOf(l.StateDir)))
 	}
 	out.SupervisorStartRefused = currentStartRefusal(l.StateDir, st.CheckedAt, out.Daemon)
+	out.GitProgress = state.LoadProgressUnavailable(l.StateDir, st.CheckedAt)
 	out.DiskSpace = describeDiskSpace(l.StateDir)
 	h := readHost(context.Background())
 	out.Host = &h

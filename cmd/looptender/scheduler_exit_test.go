@@ -254,7 +254,13 @@ func TestCheckSaysWhichWorktreeStopsGitProgress(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(string(saved), `"code":"worktree_prunable_but_present"`) || !strings.Contains(string(saved), "git worktree prune") || !strings.Contains(string(runs), want) {
+			record, err := os.ReadFile(filepath.Join(dir, "git-progress.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, statusJSON, _ := f.run("status", "--json")
+			if !strings.Contains(string(saved), want) || !strings.Contains(string(record), `"code":"worktree_prunable_but_present"`) || !strings.Contains(string(record), "git worktree prune") ||
+				!strings.Contains(statusJSON, `"gitProgress"`) || !strings.Contains(string(runs), want) {
 				t.Fatalf("check record or runs.jsonl lacks the reason:\n%s\n%s", saved, runs)
 			}
 			if limits != "" && !strings.Contains(string(runs), "git worktree prune") {
@@ -270,7 +276,7 @@ func TestCheckSaysWhichWorktreeStopsGitProgress(t *testing.T) {
 				!strings.Contains(pout.String(), "Checks cannot verify Git progress") || !strings.Contains(pout.String(), "git worktree prune") {
 				t.Fatalf("panel: %d %s %s", code, pout.String(), perr.String())
 			}
-			for name, b := range map[string]string{"tick": out, "state.json": string(saved), "runs.jsonl": string(runs), "status": status, "panel": pout.String()} {
+			for name, b := range map[string]string{"tick": out, "state.json": string(saved), "git-progress.json": string(record), "runs.jsonl": string(runs), "status": status, "status --json": statusJSON, "panel": pout.String()} {
 				if strings.Contains(b, stale) || strings.Contains(b, "stale-worktree") {
 					t.Fatalf("%s names the worktree path", name)
 				}
@@ -279,6 +285,9 @@ func TestCheckSaysWhichWorktreeStopsGitProgress(t *testing.T) {
 			git("worktree", "prune")
 			if _, out, _ := f.run("tick"); tickResult(t, out)["outcome"] != "succeeded" {
 				t.Fatalf("after prune: %s", out)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "git-progress.json")); !os.IsNotExist(err) {
+				t.Fatalf("the record was not removed by a passing check: %v", err)
 			}
 			if _, status, _ := f.run("status"); strings.Contains(status, "git:       ") {
 				t.Fatalf("status still shows the reason after prune:\n%s", status)

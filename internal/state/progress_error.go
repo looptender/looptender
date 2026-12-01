@@ -2,8 +2,14 @@ package state
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 // Why Git progress could not be verified. A check that cannot verify
@@ -97,14 +103,15 @@ func (e *GitProgressError) Fix() string {
 }
 
 // ProgressUnavailable is the stored form of a GitProgressError: everything
-// in it is fixed words or numbers.
+// in it is fixed words or numbers. At is the check that found it.
 type ProgressUnavailable struct {
-	Code         string `json:"code"`
-	Repository   int    `json:"repository,omitempty"`
-	Repositories int    `json:"repositories,omitempty"`
-	Worktree     int    `json:"worktree,omitempty"`
-	Text         string `json:"text"`
-	Fix          string `json:"fix"`
+	At           time.Time `json:"at"`
+	Code         string    `json:"code"`
+	Repository   int       `json:"repository,omitempty"`
+	Repositories int       `json:"repositories,omitempty"`
+	Worktree     int       `json:"worktree,omitempty"`
+	Text         string    `json:"text"`
+	Fix          string    `json:"fix"`
 }
 
 // ProgressUnavailableOf is the stored reason for err, or nil when err is not
@@ -123,4 +130,50 @@ func gitFailure(code string, worktree int, err error) *GitProgressError {
 		code = GitTimedOut
 	}
 	return &GitProgressError{Code: code, Worktree: worktree, err: err}
+}
+
+// gitProgressName is the record of why the last check could not verify Git
+// progress. It is a file of its own, not a field of state.json, so builds
+// that do not know it neither drop nor rewrite it; it is shown only while
+// its time is the last check's.
+const gitProgressName = "git-progress.json"
+
+// SaveProgressUnavailable records u for the check at u.At, or removes the
+// record when u is nil (the check verified Git, or did not need to).
+func SaveProgressUnavailable(dir string, u *ProgressUnavailable) error {
+	path := filepath.Join(dir, gitProgressName)
+	if u == nil {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	b, err := json.Marshal(u)
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".git-progress-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, werr := f.Write(b)
+	if cerr := f.Close(); werr != nil || cerr != nil {
+		return errors.Join(werr, cerr)
+	}
+	return snapshot.Replace(f.Name(), path)
+}
+
+// LoadProgressUnavailable is the record for the check at checkedAt, or nil
+// when there is none, it is for another check, or it cannot be read.
+func LoadProgressUnavailable(dir string, checkedAt time.Time) *ProgressUnavailable {
+	b, err := os.ReadFile(filepath.Join(dir, gitProgressName))
+	if err != nil || len(b) > 4096 {
+		return nil
+	}
+	var u ProgressUnavailable
+	if json.Unmarshal(b, &u) != nil || u.Code == "" || u.Text == "" || checkedAt.IsZero() || !u.At.Equal(checkedAt) {
+		return nil
+	}
+	return &u
 }

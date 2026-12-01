@@ -2488,7 +2488,7 @@ func (t *tick) record(actErr error) error {
 	}
 	t.st.LastCheck = &state.Check{At: t.now, Version: t.opts.Version,
 		Target: t.res.Target, ObservedTarget: t.observedTarget, ObservedState: t.res.State, AwaitingInput: t.awaitingInput, RetrySignal: t.res.RetrySignal, ErroredChildren: t.res.ErroredChildren, ErroredChildrenPartial: t.res.ErroredChildrenPartial, ChildErrorNoticeStopped: t.res.ChildErrorNoticeStopped,
-		Action: t.res.Action, Reason: t.res.Reason, Outcome: outcome, DryRun: t.opts.DryRun, ProgressUnavailable: t.progressUnavailable}
+		Action: t.res.Action, Reason: t.res.Reason, Outcome: outcome, DryRun: t.opts.DryRun}
 	if at := t.opts.LastConfigReadAt; !at.IsZero() {
 		// The configuration could not be read; this stop came from the last
 		// one the daemon read.
@@ -2510,6 +2510,16 @@ func (t *tick) record(actErr error) error {
 		// Say what the check did as well as why it could not be saved: a
 		// send it refused to make is the cause, and the save its symptom.
 		return errors.Join(actErr, err)
+	}
+	if !t.opts.DryRun {
+		// Best effort: why Git progress could not be verified, for status and
+		// the panel; removed by a check that did not fail on it.
+		if u := t.progressUnavailable; u != nil {
+			u.At = t.now
+		}
+		if err := state.SaveProgressUnavailable(t.loop.StateDir, t.progressUnavailable); err != nil {
+			t.warn("why Git progress could not be verified was not recorded: %v", err)
+		}
 	}
 	if t.opts.Executable != "" && !t.opts.DryRun {
 		// Best effort: the record only lets a panel offer a replacement.

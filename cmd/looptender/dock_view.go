@@ -1804,10 +1804,10 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 			}
 		case l.LastCheck.FailedInRow > 0:
 			l.State, l.Phrase, l.Detail = "checks_failing", "Checks are failing", "Checks are running but could not observe or act."
-			if st != nil && st.State.LastCheck != nil && st.State.LastCheck.ProgressUnavailable != nil {
+			if st != nil && st.GitProgress != nil {
 				// Why, when it is Git progress that could not be verified: the
 				// reason and its fix, in fixed words with no path.
-				u := st.State.LastCheck.ProgressUnavailable
+				u := st.GitProgress
 				l.Detail = "Checks cannot verify Git progress, so they do no automatic work: " + u.Text + ". " + u.Fix + "."
 			}
 		case in.Daemon.State == "unavailable" && l.LastCheck.At != nil:
