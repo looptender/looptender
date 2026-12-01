@@ -368,8 +368,8 @@ func (c *panelChanges) prepareHandoffRequest(session, id, action string) panelCh
 			add("Decisions record: uses named file (" + sanitizeHandoffPreviewText(filepath.Base(req.Continue.DecisionsRecord), 64) + ").")
 		default:
 			if predCfg != nil {
-				if rec, rerr := control.LoadDecisionsRecord(predCfg.Loop.StateDir); rerr == nil && rec != nil {
-					add("Decisions record: carries over the earlier loop's named record (" + sanitizeHandoffPreviewText(filepath.Base(rec.Path), 64) + ").")
+				if base, ok := inheritedDecisionsRecordBase(predCfg.Loop.StateDir); ok {
+					add("Decisions record: carries over the earlier loop's named record (" + sanitizeHandoffPreviewText(base, 64) + ").")
 				} else {
 					add("Decisions record: none.")
 				}

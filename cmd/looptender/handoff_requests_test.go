@@ -243,6 +243,9 @@ func TestHandoffRequestStoreBoundsDigestAndTTL(t *testing.T) {
 	if err != nil || statusStr != handoffStatusRejected || stResolved.Continue.Task != "" {
 		t.Fatalf("expected stripped resolved receipt, got status=%q err=%v taskLen=%d", statusStr, err, len(stResolved.Continue.Task))
 	}
+	if _, agedStr, agedErr := findHandoffRequest(largeDir, bigIDs[0], now.Add(time.Minute+handoffRequestResolvedTTL)); agedErr != nil || agedStr != "not_found" {
+		t.Fatalf("expected aged-out resolved receipt to report not_found, got %q (%v)", agedStr, agedErr)
+	}
 }
 
 func TestPanelHandoffApprovalContinueFlow(t *testing.T) {
@@ -843,10 +846,6 @@ func TestPanelHandoffArchivePauseThenFailDoesNotClaimNoChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := registry.Add(regDir, "example-live", cfgPath, stateDir); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("LOOPTENDER_REGISTRY_DIR", regDir)
 	if _, err := registry.Add(regDir, "example-live", cfgPath, stateDir); err != nil {
 		t.Fatal(err)
 	}

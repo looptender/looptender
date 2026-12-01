@@ -138,6 +138,16 @@ func printInitDecisions(w io.Writer, o initOptions) {
 	}
 }
 
+// inheritedDecisionsRecordBase returns the basename of a loop's saved
+// decisions record reference without exposing full paths to the panel.
+func inheritedDecisionsRecordBase(stateDir string) (string, bool) {
+	rec, err := control.LoadDecisionsRecord(stateDir)
+	if err != nil || rec == nil || rec.Path == "" {
+		return "", false
+	}
+	return filepath.Base(rec.Path), true
+}
+
 // recordInitDecisions creates the record when asked, then names it for the
 // new loop, returning any error instead of only logging warnings.
 func recordInitDecisions(o initOptions, stateDir string) error {

@@ -371,6 +371,9 @@ func findHandoffRequest(dir, id string, now time.Time) (handoffRequest, string, 
 		if r.Status == handoffStatusPending && !now.Before(r.ExpiresAt) {
 			return r, "expired", nil
 		}
+		if (r.Status == handoffStatusApproved || r.Status == handoffStatusRejected) && r.ResolvedAt != nil && now.Sub(*r.ResolvedAt) >= handoffRequestResolvedTTL {
+			return handoffRequest{}, "not_found", nil
+		}
 		if !r.Valid(now) {
 			return handoffRequest{}, "", errors.New("handoff request failed validation")
 		}
