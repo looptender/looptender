@@ -432,7 +432,7 @@ be observed without reading any credential: the Claude directory (`CLAUDE_CONFIG
 in the environment BB gives a Claude Code thread. Looptender records that per loop and
 says what it shows, with how old it is:
 
-    account (BB's Claude threads): running on the directory of Example studio · login last checked 2030-01-01 (seen 5 min ago, in a BB thread's turn)
+    account (a BB Claude thread): running on the directory of Example studio · login last checked 2030-01-01 (seen 5 min ago, in a BB thread's turn)
 
 - **It is a directory, never the account.** A directory can be logged in to another
   account at any time, and BB can be given another directory at any time. The words are
@@ -456,6 +456,15 @@ says what it shows, with how old it is:
   supervisor run as a service records nothing either.
 - **A directory cannot be passed in.** The command takes no directory and no provider:
   it records only what the calling thread's own environment shows.
+- **It is only what a local process reported.** Looptender cannot check that the process
+  really was a BB thread: anything running as you can set those variables, or write the
+  file. So the line is a dated, sourced report, shown for a person to read; nothing
+  decides on it. It is also one thread's report, or one supervisor's start, not a
+  statement about every thread BB runs: a session that began before BB was given another
+  directory still reports the old one.
+- **On Claude's default login there is nothing to observe.** When BB gives its Claude
+  threads no directory, the command records nothing and says so, and the loop keeps
+  reading "unknown".
 - **What is kept.** `route-account.json` in the loop's state directory: the provider, a
   digest of the directory under a random key kept in the same file, the time and the
   source. The path is not stored in plain text, and none appears in status, the panel or
@@ -465,6 +474,8 @@ says what it shows, with how old it is:
   older build ignores it.
 - **When it says unknown.** Nothing observed; the observation is more than a day old;
   the record or the catalog cannot be read; or more than one entry names the directory.
+  A stored observation dated in the future (a clock that jumped) reads "unknown" and is
+  replaced by the next capture.
   Each says which, and how to observe again.
 - **A directory no saved account names.** Status and the map say so and give the command
   that saves it, to run in a BB thread:
@@ -472,8 +483,8 @@ says what it shows, with how old it is:
 - **Where it shows.** `status` (text and `routeAccount` in JSON); the panel's map, where
   such a route hangs off that account with an **Observed** badge instead of
   **Unassigned** (or **No saved account**), with the age in its description; and the
-  line of a loop waiting on a usage limit in `panel list` and the menu: "BB's Claude
-  threads were on the directory of Example studio 3 h ago (weekly limit (all models),
+  line of a loop waiting on a usage limit in `panel list` and the menu: "A BB Claude
+  thread was on the directory of Example studio 3 h ago (weekly limit (all models),
   resets 5 Jan 04:00 UTC); Example workshop has 62% left, read 20 min ago." Labels are
   cut to 16 characters on that line so the whole of it fits the menu's row.
 - **What it does not do.** Nothing decides on it, nothing is switched, and no provider is

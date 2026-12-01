@@ -151,6 +151,10 @@ func LoadRouteAccount(stateDir string) (*RouteAccount, error) {
 	return &out, nil
 }
 
+// routeAccountClockSlack is how far ahead of now a stored capture may be
+// dated and still count as taken: the same minute a reader allows.
+const routeAccountClockSlack = time.Minute
+
 // NoteRouteAccount records that provider's directory variable named dir in
 // an environment captured at capturedAt. It reports whether the file was
 // written. The newest capture wins: an observation is never replaced by one
@@ -159,7 +163,10 @@ func LoadRouteAccount(stateDir string) (*RouteAccount, error) {
 // observation look newer, and never overwrites one taken in a thread since.
 // An unset variable (dir "") is refused: nothing is recorded for it. A
 // record that cannot be read is replaced.
-func NoteRouteAccount(stateDir, provider, dir, source string, capturedAt time.Time) (bool, error) {
+//
+// now is the present, used only to tell a stored capture dated in the
+// future (more than a minute ahead), which any capture replaces.
+func NoteRouteAccount(stateDir, provider, dir, source string, capturedAt, now time.Time) (bool, error) {
 	if dir == "" {
 		return false, fmt.Errorf("%s: no directory was named", RouteAccountFileName)
 	}
@@ -181,7 +188,10 @@ func NoteRouteAccount(stateDir, provider, dir, source string, capturedAt time.Ti
 			kept = append(kept, have)
 			continue
 		}
-		if !o.ObservedAt.After(have.ObservedAt) {
+		// A stored capture dated after this one stands, unless it is dated
+		// in the future of now: a clock that jumped forward and was put back
+		// must not block every later capture until real time passes it.
+		if !o.ObservedAt.After(have.ObservedAt) && !have.ObservedAt.After(now.Add(routeAccountClockSlack)) {
 			return false, nil
 		}
 	}
