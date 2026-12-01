@@ -183,29 +183,34 @@ func TestStatusSharedAccountWarningAndPrivacy(t *testing.T) {
 	}
 
 	// Verify symlink normalization and duplicate-match prevention against regDir:
-	// passing cfg1 loaded through a symlinked directory must not double-count loop-alpha-1.
-	symlinkRoot := filepath.Join(root, "symlink-loops")
-	if err := os.Symlink(filepath.Join(root, "loops"), symlinkRoot); err != nil {
-		t.Fatal(err)
-	}
-	cfg1Symlink, err := config.Load(filepath.Join(symlinkRoot, "loop-alpha-1", "looptender.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !sameCleanStateDir(state1, cfg1Symlink.Loop.StateDir) {
-		t.Fatalf("sameCleanStateDir failed to match symlinked path %q and %q", state1, cfg1Symlink.Loop.StateDir)
-	}
-	code, symJSON, errOut := runStatus(cfg1Symlink, true)
-	if code != exitOK {
-		t.Fatalf("symlinked status --json failed (%d): %s", code, errOut)
-	}
-	var stSym statusOut
-	if err := json.Unmarshal([]byte(symJSON), &stSym); err != nil {
-		t.Fatal(err)
-	}
-	if stSym.AccountShare == nil || stSym.AccountShare.SharedWithCount != 2 {
-		t.Fatalf("symlinked status must count same 2 peer loops without duplicating self, got %+v", stSym.AccountShare)
-	}
+	// passing cfg1 with a symlinked state_dir must resolve to the same loop and
+	// never double-count loop-alpha-1.
+	t.Run("symlink_normalization", func(t *testing.T) {
+		symlinkRoot := filepath.Join(root, "symlink-loops")
+		if err := os.Symlink(filepath.Join(root, "loops"), symlinkRoot); err != nil {
+			t.Skip("symlinks unavailable:", err)
+		}
+		symlinkState := filepath.Join(symlinkRoot, "loop-alpha-1", "state")
+		cfg1Symlink, err := config.Load(filepath.Join(symlinkRoot, "loop-alpha-1", "looptender.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg1Symlink.Loop.StateDir = symlinkState
+		if !sameCleanStateDir(state1, cfg1Symlink.Loop.StateDir) {
+			t.Fatalf("sameCleanStateDir failed to match symlinked path %q and %q", state1, cfg1Symlink.Loop.StateDir)
+		}
+		code, symJSON, errOut := runStatus(cfg1Symlink, true)
+		if code != exitOK {
+			t.Fatalf("symlinked status --json failed (%d): %s", code, errOut)
+		}
+		var stSym statusOut
+		if err := json.Unmarshal([]byte(symJSON), &stSym); err != nil {
+			t.Fatal(err)
+		}
+		if stSym.AccountShare == nil || stSym.AccountShare.SharedWithCount != 2 {
+			t.Fatalf("symlinked status must count same 2 peer loops without duplicating self, got %+v", stSym.AccountShare)
+		}
+	})
 
 	// Verify unregistered ad-hoc loop (`looptender status -c ...`) sharing Alpha
 	// sees the 3 registered active loops without erroring.
