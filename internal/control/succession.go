@@ -45,14 +45,18 @@ type Succession struct {
 	// FromOwner and FromGeneration are the predecessor's owner when the
 	// succession was declared (empty for a loop with none). The predecessor
 	// is archived only while they are unchanged. FromHeld says it was held
-	// then, and FromControlAt is its control record's updatedAt: a held
-	// predecessor whose control record changed since (it was resumed, or
-	// held again) is not archived, and the succession is cancelled.
-	FromOwner      string     `json:"fromOwner,omitempty"`
-	FromGeneration uint64     `json:"fromGeneration,omitempty"`
-	FromHeld       bool       `json:"fromHeld,omitempty"`
-	FromControlAt  time.Time  `json:"fromControlAt"`
-	ArchivedAt     *time.Time `json:"archivedAt,omitempty"`
+	// then, FromControlAt is its control record's updatedAt, and
+	// FromIncidentSeq is the predecessor incident journal's nextSequence at
+	// declaration: a held predecessor whose control record changed since (it
+	// was resumed, or held again) is not archived, unless a person-accepted
+	// predecessor only received recorded restrictive holds from
+	// FromIncidentSeq onward.
+	FromOwner       string     `json:"fromOwner,omitempty"`
+	FromGeneration  uint64     `json:"fromGeneration,omitempty"`
+	FromHeld        bool       `json:"fromHeld,omitempty"`
+	FromControlAt   time.Time  `json:"fromControlAt"`
+	FromIncidentSeq uint64     `json:"fromIncidentSeq,omitempty"`
+	ArchivedAt      *time.Time `json:"archivedAt,omitempty"`
 	// CancelledAt and Cancelled: the succession ended without archiving,
 	// and why. A new declaration is needed to archive the predecessor.
 	CancelledAt *time.Time `json:"cancelledAt,omitempty"`
