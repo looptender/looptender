@@ -88,6 +88,25 @@ const css = `
 .kgs-more>summary{padding:6px 0}
 .kgs-more>summary:focus-visible{outline:2px solid #1a73e8;outline-offset:2px}
 .kgs-more .kgs{padding:10px 0 4px;border-top:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:0;max-height:none;overflow-y:visible}
+.kgs .kgs-wf{gap:10px;border-color:color-mix(in srgb,AccentColor 42%,currentColor 26%);background:color-mix(in srgb,currentColor 3%,transparent)}
+.kgs .kgs-wf-head{display:grid;gap:2px}
+.kgs .kgs-steps{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.kgs .kgs-step{display:grid;gap:4px;padding:7px 9px;border-radius:6px;border:1px solid color-mix(in srgb,currentColor 16%,transparent);background:color-mix(in srgb,currentColor 2%,transparent)}
+.kgs .kgs-step[data-status=done]{border-color:color-mix(in srgb,#2e9d5b 55%,transparent)}
+.kgs .kgs-step[data-status=blocked]{border-color:color-mix(in srgb,#d2402b 60%,transparent)}
+.kgs .kgs-step[data-status=awaiting_approval]{border-color:color-mix(in srgb,#b45309 60%,transparent)}
+.kgs .kgs-step-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.kgs .kgs-step-title{font-weight:600;font-size:12.5px}
+.kgs .kgs-badge{font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;border:1px solid color-mix(in srgb,currentColor 28%,transparent);white-space:nowrap}
+.kgs .kgs-badge-done{border-color:color-mix(in srgb,#2e9d5b 70%,currentColor);color:color-mix(in srgb,#2e9d5b 75%,currentColor)}
+.kgs .kgs-badge-blocked{border-color:#d2402b;color:color-mix(in srgb,#d2402b 75%,currentColor)}
+.kgs .kgs-badge-awaiting_approval{border-color:color-mix(in srgb,#b45309 70%,currentColor);color:color-mix(in srgb,#b45309 80%,currentColor)}
+.kgs .kgs-badge-running{border-color:AccentColor}
+.kgs .kgs-badge-skipped{opacity:.65}
+.kgs .kgs-step-opt{display:flex;align-items:flex-start;gap:7px;font-size:12px;cursor:pointer}
+.kgs .kgs-step-opt>input{margin-top:1px}
+.kgs .kgs-continuity-list,.kgs .kgs-dirty-list{margin:2px 0 0;padding-left:16px;font-size:12px;display:grid;gap:2px}
+.kgs .kgs-step-act{padding-top:2px}
 `;
 export function SetupStyles() {
   return <style>{css}</style>;

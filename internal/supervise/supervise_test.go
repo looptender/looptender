@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -118,9 +119,10 @@ func (w *world) Report(_ context.Context, e report.Event) error {
 func (w *world) opts(now time.Time) Options {
 	return Options{
 		Now: now,
-		// Each world has its own claims: worlds run in parallel and share
-		// fictional thread IDs.
-		SessionDir: w.sessions,
+		// Each world has its own claims, registry and inbox: worlds run in parallel.
+		SessionDir:  w.sessions,
+		RegistryDir: filepath.Join(w.sessions, "registry"),
+		InboxDir:    filepath.Join(w.sessions, "inbox"),
 		// Never the real bb: a world with no child lanes to replace.
 		Successors: func(string, string) ChildSuccessorMaker { return noSuccessors{} },
 		NewAdapter: func(a config.Agent, stateDir, target string) (adapter.Adapter, error) {

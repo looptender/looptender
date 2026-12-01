@@ -126,6 +126,10 @@ type Options struct {
 	// for the session commands the supervision context lists
 	// (loop.prompt_context). Empty uses DefaultCommandPrefix.
 	CommandPrefix string
+	// RegistryDir and InboxDir override the user-level discovery/inbox
+	// directories for peer-overdue checks (used by tests; empty uses defaults).
+	RegistryDir string
+	InboxDir    string
 }
 
 // ProbeNote summarises a probe that ran during the tick.
@@ -228,6 +232,8 @@ type Result struct {
 	Warnings   []string        `json:"warnings,omitempty"`
 	// UsageWarned: this check sent the usage watch's warning.
 	UsageWarned bool `json:"usageWarned,omitempty"`
+	// PeerOverdue lists peer loops claimed and reported as overdue during this check.
+	PeerOverdue []string `json:"peerOverdue,omitempty"`
 	// Outcome is the recorded result of the check: succeeded, failed or
 	// dry_run. It is empty when the check could not be recorded at all.
 	Outcome string `json:"outcome,omitempty"`
@@ -1416,6 +1422,7 @@ func (t *tick) run() error {
 	}
 	t.reportLongLimitWait(target, obs)
 	t.reportChildErrors(target, obs)
+	t.scanPeers()
 	t.st.LastState = string(obs.State)
 	res.Reprompts = t.st.Reprompts
 	return t.record(actErr)
@@ -2597,6 +2604,9 @@ func (t *tick) record(actErr error) error {
 	}
 	if len(t.res.Probes) > 0 {
 		extra["probes"] = t.res.Probes
+	}
+	if len(t.res.PeerOverdue) > 0 {
+		extra["peerOverdue"] = t.res.PeerOverdue
 	}
 	if len(t.res.Warnings) > 0 {
 		extra["warnings"] = t.res.Warnings

@@ -50,7 +50,8 @@ type dockReport struct {
 	// (dock_account_routes.go). It is filled with Accounts.
 	AccountUses        []dockAccountUse        `json:"accountUses,omitempty"`
 	AccountUsesOmitted int                     `json:"accountUsesOmitted,omitempty"`
-	AccountUseSummary  []accountuse.AccountUse `json:"-"`
+	AccountUse         []accountuse.AccountUse `json:"accountUse,omitempty"`
+	SharedAccountNeeds []dockSharedAccountNeed `json:"sharedAccountNeeds,omitempty"`
 	SchemaVersion      int                     `json:"schemaVersion"`
 	// ReadOnly is true for every response of this schema: the page offers no
 	// control and there is no write endpoint.
@@ -3126,6 +3127,77 @@ func dockNoteState(l dockLoop) string {
 		return "paused_and_waiting"
 	}
 	return l.State
+}
+
+// dockSharedAccountNeed is one deduplicated shared-account near-limit warning
+// in the panel's needs view: strictly one entry per shared account group,
+// never one per loop.
+type dockSharedAccountNeed struct {
+	Key          string                          `json:"key"`
+	Handle       string                          `json:"handle"`
+	Label        string                          `json:"label"`
+	Provider     string                          `json:"provider"`
+	Code         string                          `json:"code"`
+	Trigger      string                          `json:"trigger"`
+	Window       string                          `json:"window"`
+	Loops        []string                        `json:"loops"`
+	Aliases      []string                        `json:"aliases,omitempty"`
+	Text         string                          `json:"text"`
+	Note         string                          `json:"note,omitempty"`
+	Alternatives []accountuse.AlternativeAccount `json:"alternatives,omitempty"`
+}
+
+// dockSharedAccountWarnings projects at most one deduplicated shared_near_limit
+// item per shared account group from uses. It never emits per-loop duplicates.
+func dockSharedAccountWarnings(uses []accountuse.AccountUse) []dockSharedAccountNeed {
+	if len(uses) == 0 {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []dockSharedAccountNeed
+	for _, u := range uses {
+		w := u.Warning
+		if w == nil || w.Code != "shared_near_limit" {
+			continue
+		}
+		key := u.Handle
+		if key == "" {
+			key = strings.ToLower(strings.TrimSpace(u.Provider)) + ":" + strings.ToLower(strings.TrimSpace(u.Label))
+		}
+		if key == ":" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		loops := make([]string, 0, len(u.Loops))
+		for _, lu := range u.Loops {
+			if lu.Loop != "" {
+				loops = append(loops, lu.Loop)
+			}
+		}
+		var aliases []string
+		if len(u.Entries) > 1 {
+			for _, e := range u.Entries[1:] {
+				if e.Label != "" {
+					aliases = append(aliases, e.Label)
+				}
+			}
+		}
+		out = append(out, dockSharedAccountNeed{
+			Key:          key,
+			Handle:       u.Handle,
+			Label:        u.Label,
+			Provider:     u.Provider,
+			Code:         w.Code,
+			Trigger:      w.Trigger,
+			Window:       w.Window,
+			Loops:        loops,
+			Aliases:      aliases,
+			Text:         w.Text,
+			Note:         w.Note,
+			Alternatives: w.Alternatives,
+		})
+	}
+	return out
 }
 
 // waitPhrase is a wait's condition in a few fixed words.

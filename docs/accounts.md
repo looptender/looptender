@@ -1645,4 +1645,19 @@ format or loop controls.
   never suggests an unperformable switch (for BB Claude threads, it explicitly
   notes that BB starts Claude threads in one `CLAUDE_CONFIG_DIR` and looptender
   cannot move a BB thread to another account).
+- **`looptender status` and `status --json`:** when the loop's active route draws
+  on a saved account (or shared login group) alongside other non-archived loops,
+  `looptender status` annotates the `account:` line with
+  `shared with N other loop(s)` and prints any active `account warning:` lines;
+  `status --json` adds `accountShare` (`handle`, `label`, `provider`, `basis`,
+  `sharedWithCount`, `otherLoops`, optional `warning`) without raw catalog IDs,
+  emails, or filesystem paths. Read-only, zero provider calls, and fails open
+  (`accountShare` omitted, exit status preserved) if the catalog or registry is
+  unreadable.
+- **Panel (`looptender panel` / dock):** deduplicates `shared_near_limit`
+  warnings strictly per shared account group (`sharedAccountNeeds`, at most one
+  item per shared account, never one per loop) in Needs attention (`Needs you`),
+  and adds concise active-loop and `Shared near limit` indicators (with saved
+  evidence caveats in tooltips) on Accounts cards and Setup Map account cards.
+  Like `accounts use`, unreadable catalogs or registries fail open cleanly.
 

@@ -1194,7 +1194,7 @@ func buildPanelList(r dockReport) panelList {
 	out := panelList{SchemaVersion: 1, ReadAt: r.ReadAt, Registry: r.Registry.Availability, Complete: r.Complete, AllClear: r.AllClear,
 		NeedsYou: len(r.NeedsYou), Unread: r.Unread, Omitted: r.Registry.Omitted, Loops: []panelListLoop{}}
 	out.AccountQuotas = panelQuotaSummary(r)
-	out.AccountUse = r.AccountUseSummary
+	out.AccountUse = r.AccountUse
 	out.Volumes = r.Volumes
 	out.Notices = r.Notices
 	out.Notify = r.Notify
