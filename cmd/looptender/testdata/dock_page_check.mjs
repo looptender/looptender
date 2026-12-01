@@ -230,12 +230,14 @@ const expectations = [
     return d;
   },
     [{ hash: "#/", fn: (w) => {
-      const older = w.document.querySelector("#pane .work-older");
-      if (!older) return "folded older/archived group missing";
-      const sum = text(w, "#pane .work-older-summary");
-      const btns = [...older.querySelectorAll(".work-quick-actions button")].map((b) => b.textContent);
-      return /Inactive 3d\+ \(1\)/.test(sum) && /archived \(1\)/.test(sum) && btns.includes("Archive\u2026") && btns.includes("Unarchive\u2026")
-        ? null : "older group missing expected summary or buttons: " + sum + " " + JSON.stringify(btns);
+      // Inactive and Archived are separate collapsed sections, in that order.
+      const secs = [...w.document.querySelectorAll("#pane .work-older")];
+      const inactive = secs.find((x) => x.dataset.section === "inactive-folded"), archived = secs.find((x) => x.dataset.section === "archived-folded");
+      if (!inactive || !archived || secs.indexOf(inactive) > secs.indexOf(archived)) return "inactive and archived are not separate sections in order";
+      const sums = secs.map((x) => x.querySelector(".work-older-summary").textContent);
+      const btns = (x) => [...x.querySelectorAll(".work-quick-actions button")].map((b) => b.textContent);
+      return sums.includes("Inactive (1)") && sums.includes("Archived (1)") && btns(inactive).includes("Archive\u2026") && btns(archived).includes("Unarchive\u2026")
+        ? null : "sections missing expected summary or buttons: " + JSON.stringify(sums) + " " + JSON.stringify(btns(inactive)) + JSON.stringify(btns(archived));
     } },
      { hash: "loop", fn: (w, h) => {
        if (h.endsWith(fixture.dock.loops[0].key)) {
@@ -794,10 +796,16 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   if (!w.document.querySelector("#pane .overview-asof")?.textContent.includes("As of each loop's last check")) errs.push("the as-of line is missing");
   const tileNum = (k) => Number(w.document.querySelector(`[data-focus="tile-${k}"] .stat-num`)?.textContent);
   const mapLoops = () => w.document.querySelectorAll('#pane [data-focus^="map-loop-"]').length;
-  for (const k of ["supervising", "archived"]) {
-    w.document.querySelector(`[data-focus="tile-${k}"]`).click(); await settle();
-    if (tileNum(k) !== mapLoops() || !(tileNum(k) > 0)) errs.push(`tile ${k} says ${tileNum(k)} but its list shows ${mapLoops()}`);
-  }
+  w.document.querySelector('[data-focus="tile-supervising"]').click(); await settle();
+  if (tileNum("supervising") !== mapLoops() || !(tileNum("supervising") > 0)) errs.push(`tile supervising says ${tileNum("supervising")} but its list shows ${mapLoops()}`);
+  // Archived loops are never on the map: the tile opens their own section.
+  w.document.querySelector('[data-focus="tile-archived"]').click(); await settle();
+  const archSec = w.document.querySelector('#pane .work-older[data-section="archived-folded"]');
+  if (!archSec?.open || archSec.querySelectorAll(".work-branch").length !== tileNum("archived")) errs.push("the archived tile did not open its section with as many loops as it counts");
+  w.document.querySelector('[data-focus="filter-retired"]')?.click(); await settle();
+  if (w.document.querySelector('#pane [data-focus="map-loop-lt0000000009"]')) errs.push("an archived loop is on the map");
+  if (!w.document.querySelector('#picker .pick-fold[data-section="archived"]')?.textContent.includes("tile-archived")) errs.push("the sidebar does not fold the archived loop under Archived");
+  if ([...w.document.querySelectorAll("#picker .pick-scroll > .pick-list a")].some((a) => a.textContent.includes("tile-archived"))) errs.push("the archived loop is in the sidebar's live list");
   const wantSup = dock.loops.filter((l) => l.state === "supervising" && !l.inactive).length;
   if (tileNum("supervising") !== wantSup || tileNum("archived") !== 1) errs.push(`tile counts wrong: supervising ${tileNum("supervising")} (want ${wantSup}), archived ${tileNum("archived")}`);
   const changeButtons = () => w.document.querySelectorAll('#pane [data-focus^="act-"]:not([disabled])').length;

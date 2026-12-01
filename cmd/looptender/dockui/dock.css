@@ -168,7 +168,6 @@ details.work-older[open] > .work-older-summary::before { transform: rotate(45deg
 .brand { margin: 0; flex: none; display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 600; letter-spacing: -0.03em; color: inherit; text-decoration: none; border-radius: var(--radius-sm); white-space: nowrap; }
 .build-pill { display: inline-flex; align-items: center; gap: 0.28rem; padding: 0.1rem 0.44rem; border-radius: var(--radius-sm); border: 1px solid var(--line-2); background: var(--sunk); color: var(--ink); font-family: var(--mono); font-size: 0.72rem; font-weight: 600; text-decoration: none; white-space: nowrap; max-width: 100%; }
 .build-pill:hover { border-color: var(--ink-2); background: var(--surface); }
-.build-pill.is-diff { border-color: var(--attn-line); background: var(--attn-soft); }
 .build-pill[hidden] { display: none; }
 .brand .mark { width: 1.15rem; height: 1.15rem; stroke: currentColor; stroke-width: 2.4; stroke-linecap: square; stroke-linejoin: miter; }
 .brand .mark path:nth-of-type(2) { stroke-width: 2.2; }
@@ -290,7 +289,9 @@ html:not(.has-script) .needs-script { visibility: hidden; }
 /* Needs you: an even 1px amber-tinted border and a quiet tint around white cards,
    with a small dot before the wait, on the Overview and on a loop's own page. No edge is heavier than
    another; the words carry the meaning and the colour only supports them. */
-.panel.is-need { background: var(--attn-soft); border-color: var(--attn-line); padding: 0.85rem; }
+/* Calm by default: a hold is said by its amber state pill, not by tinting the
+   whole box around it. */
+.panel.is-need { padding: 0.85rem; }
 .panel-fold { padding: 0; border-color: var(--border-ui); }
 .panel-fold-summary { cursor: pointer; display: flex; align-items: center; gap: 0.55rem; padding: 0.85rem 1.2rem; font-weight: 600; font-size: 0.9375rem; color: var(--ink-2); border-radius: var(--radius); list-style: none; }
 .panel-fold-summary::-webkit-details-marker { display: none; }
@@ -326,7 +327,8 @@ html:not(.has-script) .needs-script { visibility: hidden; }
 .need-name { font-size: 1rem; font-weight: 650; overflow-wrap: anywhere; min-width: 0; }
 .need-name a { color: inherit; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 0.2em; }
 .need-name a:hover { text-decoration-color: currentColor; }
-.waited { color: var(--attn); font-weight: 600; font-size: 0.875rem; }
+/* How long something has waited is a fact: brand blue, not an alarm. */
+.waited { color: var(--good); font-weight: 600; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 .need p { margin: 0; }
 .need .reason { font-weight: 500; }
 .note { margin: 0; padding: 0.5rem 0.75rem; background: var(--sunk); border: 1px solid var(--line-2); border-radius: var(--radius); color: var(--ink); overflow-wrap: anywhere; }
@@ -359,6 +361,8 @@ html:not(.has-script) .needs-script { visibility: hidden; }
 .tag-stale { color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn); }
 .tag-calm { color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line); }
 .tag-needs { color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn); }
+/* A hold for the person: amber, not the error red. */
+.tag-hold { color: var(--attn); box-shadow: inset 0 0 0 1px var(--attn-line); }
 .tag-reached { color: var(--limit); box-shadow: inset 0 0 0 1px var(--limit); }
 .issues { margin: 0.85rem 0 0; padding: 0.6rem 0.75rem; list-style: none; border-radius: var(--radius); background: var(--sunk); font-size: 0.8125rem; color: var(--ink-2); display: grid; gap: 0.2rem; }
 .ids { margin: 0.85rem 0 0; padding-top: 0.7rem; border-top: 1px dashed var(--line-2); font-size: 0.8125rem; display: grid; gap: 0.2rem; }
@@ -613,7 +617,6 @@ html:not(.has-script) .needs-script { visibility: hidden; }
 .account-body .work-facts { margin-top: 1rem; }
 .account-evidence .tag { align-self: flex-start; }
 .account-note { margin: 0; padding: .5rem .75rem; background: var(--sunk); border: 1px solid var(--line-2); border-radius: var(--radius); }
-.account-card.is-attention { border-color: var(--warn); }
 .account-state { display: flex; flex-direction: column; gap: .2rem; color: var(--ink); font-size: .875rem; }
 .account-state-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem; }
 .account-state-line .tag { margin-left: 0; }
@@ -851,7 +854,6 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
 .map-card.is-selected { border-color: var(--good); background: var(--good-soft); box-shadow: inset 0 0 0 1px var(--good); }
 .map-card.is-related { border-color: var(--good-line); }
 .map-card.is-dimmed { opacity: 0.55; }
-.map-card.is-attn { border-color: var(--attn-line); }
 .map-card.is-unbound { border-style: dashed; border-color: var(--border-ui); background: var(--sunk); }
 .map-card.is-retired { opacity: 0.76; }
 .map-card-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.25rem 0.4rem; min-width: 0; }
@@ -915,7 +917,6 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
   align-content: start; min-width: 0; overflow-wrap: anywhere;
 }
 .task-card > *, .task-drawer > * { min-width: 0; max-width: 100%; }
-.task-card.is-person { border-color: var(--attn-line); }
 .task-card.is-stale { border-color: var(--line-2); background: var(--sunk); }
 .task-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 0.6rem; min-width: 0; }
 .task-name { font-weight: 670; font-size: 0.95rem; color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 0.2em; overflow-wrap: anywhere; }
@@ -1181,3 +1182,14 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
 .stat-tile.is-warn .stat-num, .stat-tile.is-warn .stat-label { color: var(--warn); }
 .overview-asof, .overview-build { margin: 0; font-size: 0.8125rem; }
 .overview-build { font-variant-numeric: tabular-nums; }
+
+/* This page runs an older build: one plain line with the fix. */
+.page-older { margin: 0 0 0.9rem; padding: 0.5rem 0.75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); font-size: 0.875rem; }
+.page-older code { font-family: var(--mono); font-size: 0.8125rem; }
+
+/* Sidebar: Inactive and Archived loops fold below the live ones. */
+.pick-fold { margin-top: 0.35rem; }
+.pick-fold-summary { cursor: pointer; list-style: none; }
+.pick-fold-summary::-webkit-details-marker { display: none; }
+.pick-fold-summary::before { content: "+"; margin-right: 0.4rem; }
+.pick-fold[open] > .pick-fold-summary::before { content: "\2212"; }

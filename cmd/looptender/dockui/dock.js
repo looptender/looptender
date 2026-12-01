@@ -501,11 +501,11 @@
     var verStr = state.server && typeof state.server.version === "string" ? state.server.version : "";
     if (!verStr && !d) { pillEl.hidden = true; return; }
     var shownVer = (!verStr || verStr === "dev") ? "Build unknown (dev)" : verStr;
-    var diffs = countVersionDiffs(d);
+    // The panel's own version only, calm: what runs elsewhere is said in
+    // Versions, with the step that brings each up to date.
     pillEl.hidden = false;
-    pillEl.classList.toggle("is-diff", diffs > 0);
-    pillEl.textContent = diffs > 0 ? shownVer + " \u00B7 " + diffs + " differ" : shownVer;
-    pillEl.title = shownVer + " (" + buildRevisionNote(verStr) + "). Inspect Versions.";
+    pillEl.textContent = shownVer;
+    pillEl.title = "This panel: " + shownVer + " (" + buildRevisionNote(verStr) + "). Versions lists every build in use.";
   }
 
   function isLoopSuperseded(loopObj) {
@@ -520,7 +520,10 @@
     return src.filter(function (cItem) { return !!accountFix(cItem); });
   }
   function categorizeNeeds(d) {
-    var items = effectiveNeeds(d), dec = [], chk = [], unr = [];
+    // An archived loop never counts as needing the person.
+    var archivedKeys = Object.create(null);
+    list(d && d.loops).forEach(function (l) { if (l.state === "archived") archivedKeys[l.key] = true; });
+    var items = effectiveNeeds(d).filter(function (n) { return !archivedKeys[n.key]; }), dec = [], chk = [], unr = [];
     items.forEach(function (nItem) {
       var kindStr = nItem.waiting || "";
       if (kindStr === "checks" || (!kindStr && (nItem.kind === "overdue" || nItem.kind === "build_replaced"))) chk.push(nItem);
@@ -530,6 +533,8 @@
     var loopsArr = list(d && d.loops);
     var activeLoops = [], retiredLoops = [], atLimitLoops = [];
     loopsArr.forEach(function (loopObj) {
+      // Archived loops are listed only in their own section, never on the map.
+      if (loopObj.state === "archived") return;
       if (isLoopRetired(loopObj)) retiredLoops.push(loopObj);
       else activeLoops.push(loopObj);
       if (!isLoopRetired(loopObj) && loopObj.state === "waiting_on_limit") atLimitLoops.push(loopObj);
@@ -708,7 +713,7 @@
     var idsMode = !!(state.data && state.data.identifiers);
     if (dr.mode === "question") {
       head.appendChild(el("span", null, "Question details"));
-      head.appendChild(uiBadge("attn", "Wait: resolves externally when answered"));
+      head.appendChild(uiBadge("plain", "Wait: resolves externally when answered"));
       boxEl.appendChild(head);
       if (uncText) boxEl.appendChild(el("span", "unconfirmed-badge", uncText));
       var kv = el("dl", "drawer-kv");
@@ -980,16 +985,37 @@
     var scroll = el("div", "pick-scroll");
     var ul = el("ul", "pick-list");
     ul.setAttribute("aria-labelledby", "pick-loops");
-    list(d.loops).forEach(function (l) {
+    function loopItem(l) {
       var li = el("li");
       var dotTone = (l.alsoWaiting && !l.inactive) ? "attn" : l.inactive ? "calm" : TONES[l.state] || "unknown";
       var row = pickRow("#/loop/" + l.key, "dot-" + dotTone, l.name, l.pickerState, r.view === "loop" && r.key === l.key);
       if (l.inactive || l.state === "archived" || (l.state === "paused" && !l.alsoWaiting) || l.state === "stopped" || l.state === "finished" || l.state === "off") row.classList.add("is-quiet");
       li.appendChild(row);
-      ul.appendChild(li);
+      return li;
+    }
+    // Live loops in the list; Inactive and Archived each fold below it, open
+    // when the loop shown is in them.
+    var pickInactive = [], pickArchived = [];
+    list(d.loops).forEach(function (l) {
+      if (l.state === "archived") pickArchived.push(l);
+      else if (l.inactive) pickInactive.push(l);
+      else ul.appendChild(loopItem(l));
     });
     if (!list(d.loops).length) ul.appendChild(el("li", "sub pick-empty", d.registry.availability === "available" ? "No loops registered yet" : "Unknown"));
     scroll.appendChild(ul);
+    state.pickOpen = state.pickOpen || Object.create(null);
+    [["inactive", "Inactive", pickInactive], ["archived", "Archived", pickArchived]].forEach(function (g) {
+      if (!g[2].length) return;
+      var fold = el("details", "pick-fold");
+      fold.dataset.section = g[0];
+      fold.open = !!state.pickOpen[g[0]] || (r.view === "loop" && g[2].some(function (l) { return l.key === r.key; }));
+      fold.appendChild(el("summary", "pick-label pick-fold-summary", g[1] + " (" + g[2].length + ")"));
+      var gl = el("ul", "pick-list");
+      g[2].forEach(function (l) { gl.appendChild(loopItem(l)); });
+      fold.appendChild(gl);
+      fold.addEventListener("toggle", function () { if (fold.isConnected) state.pickOpen[g[0]] = fold.open; });
+      scroll.appendChild(fold);
+    });
     if (d.registry.omitted) scroll.appendChild(el("p", "sub pick-label", d.registry.omitted + " more not shown"));
     nav.appendChild(scroll);
     scroll.scrollTop = scrollTop;
@@ -1308,8 +1334,17 @@
       b.appendChild(el("span", "stat-num", String(t[1])));
       b.appendChild(el("span", "stat-label", t[2]));
       b.addEventListener("click", function () {
+        if (t[0] === "archived") {
+          // Archived loops are not on the map: open their own section.
+          state.treeOpen["archived-folded"] = true;
+          render(false, true);
+          var sec = document.querySelector('#pane .work-older[data-section="archived-folded"]');
+          if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: "start" });
+          focusOn("tile-" + t[0]);
+          return;
+        }
         state.mapFilter = t[0];
-        if (t[0] === "inactive" || t[0] === "archived") state.mapShowRetired = true;
+        if (t[0] === "inactive") state.mapShowRetired = true;
         render(false, true);
         var map = $("setup-map");
         if (map && map.scrollIntoView) map.scrollIntoView({ block: "start" });
@@ -1411,13 +1446,12 @@
     });
 
     var q = state.mapQuery.trim().toLowerCase();
-    var retiredFilter = state.mapFilter === "inactive" || state.mapFilter === "archived";
-    var baseLoops = state.mapShowRetired || retiredFilter ? list(d.loops) : cats.activeLoops;
+    var retiredFilter = state.mapFilter === "inactive";
+    var baseLoops = state.mapShowRetired || retiredFilter ? cats.activeLoops.concat(cats.retiredLoops) : cats.activeLoops;
     var visibleLoops = [];
     baseLoops.forEach(function (loopObj) {
       if (state.mapFilter === "supervising" && loopObj.state !== "supervising") return;
       if (state.mapFilter === "inactive" && !(loopObj.inactive && loopObj.state !== "archived")) return;
-      if (state.mapFilter === "archived" && loopObj.state !== "archived") return;
       if (state.mapFilter === "decisions" && !decKeys[loopObj.key]) return;
       if (state.mapFilter === "at_limit" && loopObj.state !== "waiting_on_limit") return;
       if (state.mapFilter === "checks" && !chkKeys[loopObj.key]) return;
@@ -1914,7 +1948,7 @@
       ["decisions", "Decisions & bounds (" + cats.decisions.length + ")"],
       ["at_limit", "At limit (" + cats.atLimit.length + ")"],
       ["checks", "Checks stopped (" + cats.checks.length + ")"]
-    ].concat(["supervising", "inactive", "archived"].indexOf(state.mapFilter) >= 0 ? [[state.mapFilter, ({ supervising: "Supervising", inactive: "Inactive 3d+", archived: "Archived" })[state.mapFilter]]] : []).forEach(function (pair) {
+    ].concat(["supervising", "inactive"].indexOf(state.mapFilter) >= 0 ? [[state.mapFilter, ({ supervising: "Supervising", inactive: "Inactive 3d+" })[state.mapFilter]]] : []).forEach(function (pair) {
       var chip = el("button", "chip-btn", pair[1]);
       chip.type = "button"; chip.dataset.focus = "filter-" + pair[0];
       chip.setAttribute("aria-pressed", String(state.mapFilter === pair[0]));
@@ -2348,33 +2382,34 @@
     var p = panel("Loops");
     var ul = el("ul", "work-tree");
     var retainedOpen = Object.create(null);
-    var active = [], folded = [], inactiveCount = 0, archivedCount = 0;
+    // Live loops first; then Inactive (no check for 3 days or more) and
+    // Archived, each its own collapsed section with its count.
+    var active = [], inactive = [], archived = [];
     list(d.loops).forEach(function (l) {
-      if (l.state === "archived") { archivedCount++; folded.push(l); }
-      else if (l.inactive) { inactiveCount++; folded.push(l); }
-      else { active.push(l); }
+      if (l.state === "archived") archived.push(l);
+      else if (l.inactive) inactive.push(l);
+      else active.push(l);
     });
     active.forEach(function (l) { ul.appendChild(workBranch(l, d, retainedOpen, false)); });
-    if (folded.length) {
+    p.appendChild(ul);
+    if (!active.length && (inactive.length || archived.length)) p.appendChild(el("p", "sub work-older-empty", "No live loops right now."));
+    function section(key, title, hint, loops) {
+      if (!loops.length) return;
       var fold = el("details", "work-older");
-      fold.open = !!state.treeOpen["older-folded"] || folded.some(function (x) { return state.change && state.change.key === x.key; });
-      retainedOpen["older-folded"] = fold.open;
-      var parts = [];
-      if (inactiveCount) parts.push("Inactive 3d+ (" + inactiveCount + ")");
-      if (archivedCount) parts.push((inactiveCount ? "archived" : "Archived") + " (" + archivedCount + ")");
-      fold.appendChild(el("summary", "work-older-summary", parts.join(" and ")));
-      var olderList = el("ul", "work-tree work-tree-older");
-      folded.forEach(function (l) { olderList.appendChild(workBranch(l, d, retainedOpen, true)); });
-      fold.appendChild(olderList);
-      fold.addEventListener("toggle", function () {
-        if (fold.isConnected) state.treeOpen["older-folded"] = fold.open;
-      });
-      p.appendChild(ul);
-      if (!active.length) p.appendChild(el("p", "sub work-older-empty", "No active loops right now. Expand older or archived loops below if needed."));
+      fold.dataset.section = key;
+      fold.open = !!state.treeOpen[key] || loops.some(function (x) { return state.change && state.change.key === x.key; });
+      retainedOpen[key] = fold.open;
+      var sum = el("summary", "work-older-summary", title + " (" + loops.length + ")");
+      if (hint) sum.title = hint;
+      fold.appendChild(sum);
+      var lst = el("ul", "work-tree work-tree-older");
+      loops.forEach(function (l) { lst.appendChild(workBranch(l, d, retainedOpen, true)); });
+      fold.appendChild(lst);
+      fold.addEventListener("toggle", function () { if (fold.isConnected) state.treeOpen[key] = fold.open; });
       p.appendChild(fold);
-    } else {
-      p.appendChild(ul);
     }
+    section("inactive-folded", "Inactive", "Not checked for 3 days or more.", inactive);
+    section("archived-folded", "Archived", "", archived);
     state.treeOpen = retainedOpen;
     if (!d.complete || d.registry.omitted) p.appendChild(el("p", "more", "This read does not include every registered loop. Missing loops are not assumed stopped or clear."));
     return p;
@@ -2680,7 +2715,7 @@
     dl.appendChild(fact("Next check", nextCheck(l.nextCheck)));
     dl.appendChild(fact("Limits", limits(l.limits, l.limitWait)));
     if (l.build && l.build.text) dl.appendChild(fact("Build", l.build.availability === "unknown" || l.build.availability === "not_recorded" ? unknown(l.build.text) : el("span", null, l.build.text)));
-    if (l.buildChange && l.buildChange.text) dl.appendChild(fact("Its file", el("span", l.buildChange.pending ? "c-warn" : null, l.buildChange.text)));
+    if (l.buildChange && l.buildChange.text) dl.appendChild(fact("Its file", el("span", null, l.buildChange.text)));
     if (l.noProgress) {
       var np = l.noProgress, pf = frag();
       pf.appendChild(np.availability === "not_available" ? unknown(np.text) : el("span", null, np.text));
@@ -2946,6 +2981,23 @@
   // The panel has stopped answering: three reads failed in a row, or reads
   // have failed for FAIL_LONG_MS. One failed read is not this.
   function panelGone() { return !!(state.failed && state.data && state.failedKind !== "schema" && (state.failedLong || state.failCount >= 3)); }
+  // One line when this page itself runs an older build than the newest in
+  // use (the Versions comparison says so): the fix is to reopen the panel.
+  function pageOlderLine(d) {
+    var v = d && d.versions, rows = list(v && v.rows);
+    var me = rows.filter(function (x) { return x.kind === "panel"; })[0];
+    if (!me || me.availability !== "older") return null;
+    var installed = "";
+    list(d.loops).forEach(function (l) { if (!installed && l.buildFreshness && l.buildFreshness.installed) installed = l.buildFreshness.installed; });
+    var than = installed && installed === v.newest ? "the installed one (" + installed + ")" : "the newest in use" + (v.newest ? " (" + v.newest + ")" : "");
+    var p = el("p", "page-older");
+    p.appendChild(document.createTextNode("This page is an older build than " + than + ": reopen the panel with "));
+    p.appendChild(el("code", null, "looptender panel stop"));
+    p.appendChild(document.createTextNode(", then "));
+    p.appendChild(el("code", null, "looptender panel"));
+    p.appendChild(document.createTextNode("."));
+    return p;
+  }
   function goneBox() {
     // No live role of its own: the page has one polite live region, and
     // render() announces the stop through it once.
@@ -3264,7 +3316,7 @@
     var s = c.status, wrap = el("div", "account-state"), extra = more || wrap;
     wrap.dataset.state = s.state;
     var line = el("span", "account-state-line");
-    if (ACCOUNT_STATE_NEEDS[s.state]) line.appendChild(tag("needs", "Needs you"));
+    if (ACCOUNT_STATE_NEEDS[s.state]) line.appendChild(tag("hold", "Needs you"));
     line.appendChild(el("strong", null, s.text));
     wrap.appendChild(line);
     if (s.actionText) extra.appendChild(el(more ? "p" : "span", "sub account-state-action", s.actionText));
@@ -4589,7 +4641,7 @@
         // Said once by the state line.
       } else if (c.needsPerson) {
         var need = el("span", "account-attention");
-        need.appendChild(tag("needs", "Needs you"));
+        need.appendChild(tag("hold", "Needs you"));
         need.appendChild(el("span", null, failed ? failedCheckLine(c) : ACCOUNT_ATTENTION[c.attention] || "Something on this account needs a look."));
         status.appendChild(need);
       } else if (failed) status.appendChild(el("span", "sub", failedCheckLine(c)));
@@ -6257,6 +6309,8 @@
       return;
     }
     if (v.summary) pane.appendChild(el("p", "route-summary", v.summary));
+    var other = countVersionDiffs(d);
+    if (other) pane.appendChild(el("p", "sub versions-steps", (other === 1 ? "1 place runs" : other + " places run") + " another build. Each row below says how to bring it up to date; looptender never restarts a supervisor for you."));
     var wrap = panel("Where each build runs", v.clients === "unavailable" ? [el("span", "sub", "the clients' reports could not be read")] : []);
     var ul = el("ul", "allow-list");
     rows.forEach(function (x) {
@@ -6496,6 +6550,8 @@
     retainedRouteEditor = null;
     var gone = panelGone();
     $("layout").classList.toggle("is-gone", gone);
+    var older = gone ? null : pageOlderLine(d);
+    if (older) pane.insertBefore(older, pane.firstChild);
     if (gone) {
       pane.insertBefore(goneBox(), pane.firstChild);
       announce(served() === "panel" ? "The panel has stopped. Run looptender panel to reopen it." : "The page has stopped reading.");
