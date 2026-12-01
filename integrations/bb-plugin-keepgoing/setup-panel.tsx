@@ -1,7 +1,7 @@
 import { TASK_MAX_BYTES, taskBytes, taskTextProblem } from "./task-text.ts";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { goalLabel } from "./status-details.ts";
-import { decisionsRecordPathSchema, type DecisionsChoice, fallbackSlug, slugFromPredecessor, slugFromTitle, successionFreshLine, type ContinuationCandidate, type SetupPlan, type SetupResult, type ThreadSetupMeta } from "./setup-contract.ts";
+import { cleanDisplayName, decisionsRecordPathSchema, DISPLAY_NAME_MAX_CHARS, displayNameFromPredecessor, displayNameFromTitle, type DecisionsChoice, fallbackSlug, normalizeDisplayName, slugFromDisplayName, slugFromPredecessor, slugFromTitle, successionFreshLine, type ContinuationCandidate, type SetupPlan, type SetupResult, type ThreadSetupMeta } from "./setup-contract.ts";
 import type { z } from "zod";
 import type { setupInput } from "./setup-contract.ts";
 import { SetupStyles } from "./setup-style.tsx";
@@ -61,8 +61,14 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
   const [repoText, setRepoText] = useState<string | undefined>();
   const [sentRepos, setSentRepos] = useState<string[] | undefined>();
   const [continueGone, setContinueGone] = useState<"gone" | "unconfirmed" | undefined>();
-  const [name, setName] = useState(() => fallbackSlug(threadId));
+  const [nameState, setNameState] = useState<{ value: string; fromPredecessor: boolean }>(() => ({
+    value: fallbackSlug(threadId),
+    fromPredecessor: false,
+  }));
+  const name = nameState.value;
+  const nameFromPredecessor = nameState.fromPredecessor;
   const [nameEdited, setNameEdited] = useState(false);
+  const [customSlug, setCustomSlug] = useState("");
   const [withGoal, setWithGoal] = useState(true);
   // Idle spacing is written into a new setup unless the person clears this.
   const [spaceIdle, setSpaceIdle] = useState(true);
@@ -116,8 +122,9 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
       if (r.threadMeta) setThreadMeta(r.threadMeta);
       if (r.continuationCandidates) setCandidates(r.continuationCandidates);
       const existingLoops = (r.continuationCandidates ?? []).map(c => c.loop);
+      const freshSuggested = displayNameFromTitle(r.threadTitle) ?? slugFromTitle(r.threadTitle, threadId, existingLoops, r.threadMeta);
       if (r.threadTitle || existingLoops.length > 0) {
-        setName(prev => prev === fallbackSlug(threadId) ? slugFromTitle(r.threadTitle, threadId, existingLoops, r.threadMeta) : prev);
+        setNameState(prev => prev.value === fallbackSlug(threadId) ? { value: freshSuggested, fromPredecessor: false } : prev);
       }
       // The caller's choice may be stale: preselect only what this fresh
       // inspect still names as the loop this thread takes over.
@@ -126,17 +133,43 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
       if (preselected) {
         setIntent("continue");
         setSucceedsPath(preselected.configPath);
-        setName(prev => prev === fallbackSlug(threadId) || prev === slugFromTitle(r.threadTitle, threadId, existingLoops, r.threadMeta) ? slugFromPredecessor(preselected, existingLoops, r.threadMeta) : prev);
+        const suggested = displayNameFromPredecessor(preselected, r.threadTitle);
+        setNameState(prev => (
+          (prev.value === fallbackSlug(threadId) || prev.value === freshSuggested)
+            ? { value: suggested.value, fromPredecessor: !suggested.fromTitle }
+            : prev
+        ));
       }
     })
-      .catch(e => { if (mounted) setResult({ ok: false, message: lostMessage("inspect", e, 0, name) }); })
+      .catch(e => { if (mounted) setResult({ ok: false, message: lostMessage("inspect", e, 0, fallbackSlug(threadId)) }); })
       .finally(() => { if (mounted) setBusy(false); });
     return () => { mounted = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [threadId, call]);
   const empty = conversation === "none";
   const mode = chosen ?? (empty ? "own" : "conversation");
-  const nameOk = NAME.test(name);
+  const selectedCandidate = candidates.find(c => c.configPath === succeedsPath);
+  const existingLoops = candidates.map(c => c.loop);
+  const singleLineName = normalizeDisplayName(name);
+  const nameTooLong = [...singleLineName].length > DISPLAY_NAME_MAX_CHARS;
+  const cleanedName = cleanDisplayName(name);
+  const autoSlug = intent === "continue" && selectedCandidate && !nameEdited
+    ? slugFromPredecessor(selectedCandidate, existingLoops, threadMeta)
+    : slugFromDisplayName(name, threadId, existingLoops, threadMeta);
+  const slug = customSlug !== "" ? customSlug : autoSlug;
+  const slugOk = NAME.test(slug);
+  const customSlugInvalid = customSlug !== "" && !NAME.test(customSlug);
+  const nameProblem = !cleanedName
+    ? "Enter a loop name with at least one letter or digit."
+    : nameTooLong
+      ? `Loop names can be at most ${DISPLAY_NAME_MAX_CHARS} characters.`
+      : !slugOk && !customSlugInvalid
+        ? "Include at least one ASCII letter or digit, or set a custom Loop ID (slug) in Options."
+        : null;
+  const nameOk = !nameProblem && slugOk;
+  const displayNameToSend = cleanedName && cleanedName !== slug && !(intent === "continue" && nameFromPredecessor && !nameEdited)
+    ? cleanedName
+    : undefined;
   const decisionsOk = !decisionsOn || decisionsRecordPathSchema.safeParse(decisionsPath).success;
   const continuing = intent === "continue";
   const decisionsChoice: DecisionsChoice | undefined = decisionsOn && decisionsOk && decisionsPath
@@ -146,7 +179,6 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
   const taskProblem = mode === "own" ? taskTextProblem(task) : null;
   const taskByteCount = taskBytes(task);
   const continueMissing = intent === "continue" && !succeedsPath;
-  const selectedCandidate = candidates.find(c => c.configPath === succeedsPath);
 
   function selectIntent(next: "new" | "continue") {
     if (next === intent) return;
@@ -154,11 +186,11 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
     setRepoText(undefined); setSentRepos(undefined);
     edit();
     if (!nameEdited) {
-      const existingLoops = candidates.map(c => c.loop);
       if (next === "continue" && selectedCandidate) {
-        setName(slugFromPredecessor(selectedCandidate, existingLoops, threadMeta));
+        const suggested = displayNameFromPredecessor(selectedCandidate, threadTitle);
+        setNameState({ value: suggested.value, fromPredecessor: !suggested.fromTitle });
       } else if (next === "new") {
-        setName(slugFromTitle(threadTitle, threadId, existingLoops, threadMeta));
+        setNameState({ value: displayNameFromTitle(threadTitle) ?? slugFromTitle(threadTitle, threadId, existingLoops, threadMeta), fromPredecessor: false });
       }
     }
   }
@@ -169,7 +201,8 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
     edit();
     const match = candidates.find(c => c.configPath === configPath);
     if (match && !nameEdited) {
-      setName(slugFromPredecessor(match, candidates.map(c => c.loop), threadMeta));
+      const suggested = displayNameFromPredecessor(match, threadTitle);
+      setNameState({ value: suggested.value, fromPredecessor: !suggested.fromTitle });
     }
   }
 
@@ -199,7 +232,8 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
         threadId,
         ...(action === "preview" || action === "create"
           ? {
-              name,
+              name: slug,
+              ...(displayNameToSend ? { displayName: displayNameToSend } : {}),
               mode,
               ...(mode === "conversation" ? { note } : { task }),
               withGoal,
@@ -242,7 +276,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
       if (r.record) { setTask(""); setNote(""); onChanged(); if (action === "create") setCreated(true); }
     } catch (e) {
       if (action !== "inspect" || !result?.started) setStartMode(null);
-      setResult({ ok: false, record: result?.record, plan: result?.plan, ...(action === "inspect" && result?.started ? { started: true } : {}), message: lostMessage(action, e, Math.round((Date.now() - began) / 1000), name) });
+      setResult({ ok: false, record: result?.record, plan: result?.plan, ...(action === "inspect" && result?.started ? { started: true } : {}), message: lostMessage(action, e, Math.round((Date.now() - began) / 1000), slug || name) });
     }
     finally { setBusy(false); }
   }
@@ -385,8 +419,14 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
     </div>}
     <div className="field">
       <label htmlFor={`kgs-name-${threadId}`}>Loop name</label>
-      <input id={`kgs-name-${threadId}`} type="text" aria-label="Loop name" aria-invalid={!nameOk} aria-describedby={`kgs-name-help-${threadId}`} value={name} disabled={busy} onChange={e => { setName(e.target.value); setNameEdited(true); edit(); }} />
-      {!nameOk && <span id={`kgs-name-help-${threadId}`} className="err">Use lowercase letters, digits and hyphens, starting with a letter or digit, up to 64 characters.</span>}
+      <input id={`kgs-name-${threadId}`} type="text" aria-label="Loop name" aria-invalid={!!nameProblem} aria-describedby={`kgs-name-help-${threadId}`} value={name} disabled={busy} maxLength={240} onChange={e => { setNameState({ value: e.target.value.replace(/[\r\n]/g, " "), fromPredecessor: false }); setNameEdited(true); edit(); }} />
+      {nameProblem
+        ? <span id={`kgs-name-help-${threadId}`} className="err">{nameProblem}</span>
+        : customSlugInvalid
+          ? <span id={`kgs-name-help-${threadId}`} className="err">The custom Loop ID (slug) in Options must use lowercase letters, digits and hyphens, starting with a letter or digit, up to 64 characters.</span>
+          : cleanedName && cleanedName !== slug && slugOk
+            ? <span id={`kgs-name-help-${threadId}`} className="help">Loop ID (slug): <code>{slug}</code></span>
+            : null}
     </div>
     <fieldset>
       <legend>What should the loop keep going?</legend>
@@ -409,6 +449,13 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
       <summary>Options ({optionSummary})</summary>
       <fieldset>
         <legend>Options</legend>
+        <div className="field">
+          <label htmlFor={`kgs-slug-${threadId}`}>Loop ID (slug) <span className="help">(optional; derived automatically from Loop name)</span></label>
+          <input id={`kgs-slug-${threadId}`} type="text" aria-label="Loop ID (slug)" aria-invalid={customSlugInvalid} aria-describedby={`kgs-slug-help-${threadId}`} placeholder={autoSlug || fallbackSlug(threadId)} value={customSlug} disabled={busy} maxLength={64} onChange={e => { setCustomSlug(e.target.value); edit(); }} />
+          {customSlugInvalid
+            ? <span id={`kgs-slug-help-${threadId}`} className="err">Use lowercase letters, digits and hyphens, starting with a letter or digit, up to 64 characters.</span>
+            : <span id={`kgs-slug-help-${threadId}`} className="help">Leave blank to use <code>{autoSlug || fallbackSlug(threadId)}</code>.</span>}
+        </div>
         <label className="choice" data-checked={withGoal} data-disabled={busy}><input type="checkbox" aria-label="Record a goal for this task" aria-describedby={`kgs-h-goal-${threadId}`} checked={withGoal} disabled={busy} onChange={e => { setWithGoal(e.target.checked); edit(); }} />
           <span className="t">Record a goal for this task</span>
           <span className="help" id={`kgs-h-goal-${threadId}`}>{withGoal ? "Saves task privately and shares goal revisions." : "Copies task into wake instructions without a goal."}</span></label>
@@ -448,7 +495,7 @@ export function SetupPanel({ threadId, call, onChanged, onClose, hideStart = fal
       <dl>
         {result.plan.succeeds && <><dt>Continues</dt><dd>{result.plan.succeeds.displayName ? `${result.plan.succeeds.displayName} (${result.plan.succeeds.loop})` : result.plan.succeeds.loop} — archived automatically after first completed check</dd><dt>Not carried over</dt><dd>{successionFreshLine}</dd></>}
         <dt>Setup</dt><dd>{previewSetupLabel}</dd>
-        <dt>Loop</dt><dd>{result.plan.loop}</dd>
+        <dt>Loop</dt><dd>{result.plan.displayName && result.plan.displayName !== result.plan.loop ? `${result.plan.displayName} (${result.plan.loop})` : result.plan.loop}</dd>
         <dt>Handoff</dt><dd>{handoffSummary}</dd>
       </dl>
       {result.plan.succeeds && result.plan.repositories && <div className="field" aria-label="Repositories to track">

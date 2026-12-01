@@ -17,7 +17,7 @@ export const hostContract = defineRpcContract({
   attachment: { input: attachHostInput, output: attachHostResult },
   transfer: { input: transferHostInput, output: z.object({ code: z.number().int(), data: z.unknown(), registration: publicationSchema.optional(), tooOld: z.literal(true).optional() }) },
   init: {
-    input: z.object({ bin: text, target: targetSchema, name: text, task: taskTextSchema, dryRun: z.boolean(), withGoal: z.boolean().optional(), bounds: boundsSchema.optional(), followStandard: z.literal(true).optional(),
+    input: z.object({ bin: text, target: targetSchema, name: text, displayName: z.string().min(1).max(160).optional(), task: taskTextSchema, dryRun: z.boolean(), withGoal: z.boolean().optional(), bounds: boundsSchema.optional(), followStandard: z.literal(true).optional(),
       succeeds: text.optional(),
       // How a succession was asked for, recorded by looptender
       // (init --succeeds-via): never as a person's. Absent means without

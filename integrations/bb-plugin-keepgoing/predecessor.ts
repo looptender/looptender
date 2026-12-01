@@ -15,7 +15,7 @@ import type { ContinuationCandidate } from "./setup-contract.ts";
 export const predecessorSchema = z.object({
   configPath: z.string().min(1).max(1000),
   loop: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
-  displayName: z.string().max(120).optional(),
+  displayName: z.string().max(160).optional(),
   controlState: z.string().max(64),
   // How the link is known: the loop's own declaration, or a BB fork.
   via: z.enum(["declared", "fork"]),
