@@ -2,11 +2,15 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"time"
 
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/daemoninfo"
 	"github.com/looptender/looptender/internal/lock"
 )
 
@@ -15,15 +19,41 @@ import (
 type ownerLease struct {
 	thread     string
 	generation uint64
+	// identity is the BB_THREAD_ID the daemon bound with ("" for none). It
+	// is not part of the claim and never changes.
+	identity string
 }
 
+// leaseOf is the claim in f, bound by the process's own BB thread identity.
 func leaseOf(f control.File) *ownerLease {
-	l := &ownerLease{}
+	l := &ownerLease{identity: os.Getenv("BB_THREAD_ID")}
 	if f.Ownership != nil {
 		l.thread = f.Ownership.ThreadID
 		l.generation = f.Ownership.Generation
 	}
 	return l
+}
+
+// errOwnershipMoved ends a daemon whose loop is now owned by a thread it does
+// not belong to. The daemon records why it stopped (noteOwnershipStop).
+var errOwnershipMoved = errors.New("loop ownership changed; this daemon has handed off and must exit")
+
+// leaseFollows reports whether a daemon bound to lease, running with the BB
+// thread identity identity ("" when a person or a scheduler started it),
+// keeps supervising under owner instead of exiting. It does when every move
+// since it bound was made by the supervisor itself, and when owner is the
+// loop's first claim (the daemon bound to an unowned loop) and the daemon
+// was started from no BB thread or from the claiming one. A daemon started
+// without a thread identity may start on an owned loop, so it is not a
+// competing owner of the claim made after it started either. An explicit
+// claim that replaces an owner (enable --take-over, a transfer) still ends
+// every daemon bound to the earlier owner.
+func leaseFollows(lease ownerLease, identity string, owner *control.Ownership) bool {
+	if owner.Follows(lease.thread, lease.generation) {
+		return true
+	}
+	return lease.thread == "" && lease.generation == 0 && owner != nil && owner.Generation == 1 && owner.Previous == nil &&
+		owner.Followed == nil && (identity == "" || identity == owner.ThreadID)
 }
 
 func checkOwnership(stateDir string, lease *ownerLease) error {
@@ -39,13 +69,14 @@ func checkOwnership(stateDir string, lease *ownerLease) error {
 			return err
 		}
 		current := leaseOf(f)
-		if *current != *lease {
-			if !f.Ownership.Follows(lease.thread, lease.generation) {
-				return errors.New("loop ownership changed; this daemon has handed off and must exit")
+		if current.thread != lease.thread || current.generation != lease.generation {
+			if !leaseFollows(*lease, lease.identity, f.Ownership) {
+				return errOwnershipMoved
 			}
 			// Every move since this daemon bound was made by the supervisor
-			// itself: it follows the new owner instead of exiting.
-			*lease = *current
+			// itself, or was the loop's first claim and this daemon is no
+			// other thread's: it follows the new owner instead of exiting.
+			lease.thread, lease.generation = current.thread, current.generation
 		}
 		return nil
 	}
@@ -167,4 +198,59 @@ func acquireWithin(ctx context.Context, stateDir string, wait time.Duration) (*l
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
+}
+
+// identityHash is the short hash a daemon publishes of the BB_THREAD_ID it
+// runs with, so a command can compare it with its own without either thread
+// ID leaving the process; "" for none.
+func identityHash(thread string) string {
+	if thread == "" {
+		return ""
+	}
+	h := sha256.Sum256([]byte("looptender-daemon-identity\x00" + thread))
+	return hex.EncodeToString(h[:8])
+}
+
+// publishLease tells the daemon's diagnostics which claim it is bound to.
+func publishLease(monitor *daemoninfo.Server, lease *ownerLease) {
+	if lease == nil {
+		return
+	}
+	monitor.SetOwner(daemoninfo.Owner{Bound: lease.thread != "", Generation: lease.generation, Identity: identityHash(lease.identity)})
+}
+
+// reportRunningDaemon says, after a command changed the loop's ownership,
+// what happens to the daemon running for the loop: it keeps supervising, or
+// it stops at its next control poll and nothing supervises the loop until
+// one is started. A loop never goes from supervised to unsupervised without
+// the command that caused it saying so.
+func reportRunningDaemon(e env, stateDir, loop string, before, after *control.Ownership) {
+	if after == nil || (before != nil && before.ThreadID == after.ThreadID && before.Generation == after.Generation) {
+		return // ownership did not move: a running daemon is unaffected
+	}
+	snap, err := daemoninfo.Query(e.ctx, stateDir)
+	if err != nil {
+		return // no daemon answers: none is stopped by this
+	}
+	fix := fmt.Sprintf("Nothing supervises %s until one starts: run looptender start --background from this BB thread (or from a terminal with no BB_THREAD_ID).", loop)
+	if snap.Owner == nil {
+		e.errf("warning: a supervisor is running for %s and its build does not say which owner it belongs to; if it was not started for this BB thread it will stop at its next control poll, and status will say so. %s", loop, fix)
+		return
+	}
+	lease := ownerLease{generation: snap.Owner.Generation}
+	if snap.Owner.Bound {
+		lease.thread = "bound"
+	}
+	identity := ""
+	if snap.Owner.Identity != "" {
+		identity = "other"
+		if snap.Owner.Identity == identityHash(after.ThreadID) {
+			identity = after.ThreadID
+		}
+	}
+	if leaseFollows(lease, identity, after) {
+		fmt.Fprintf(e.stdout, "the running supervisor keeps supervising %s for this owner\n", loop)
+		return
+	}
+	e.errf("warning: the running supervisor for %s is bound to the loop's earlier owner and will stop at its next control poll. %s", loop, fix)
 }

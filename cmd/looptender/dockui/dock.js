@@ -641,6 +641,7 @@
     if (loopObj && loopObj.supervisor === "not_answering") return { label: "Supervisor did not answer", detail: "A recorded daemon did not answer status checks just now." };
     if (/cannot load the configuration file/i.test(reasonStr) || issuesArr.some(function (x) { return /config/i.test(x); })) return { label: "Configuration unreadable", detail: "The daemon could not load the loop's configuration file." };
     if (nItem && (nItem.kind === "build_replaced" || /replaced from this panel/i.test(reasonStr))) return { label: "Check file replaced before checks stopped", detail: "A panel build update changed the check file before checks stopped." };
+    if (loopObj && loopObj.checkedBy && loopObj.checkedBy.kind === "stopped") return { label: "Daemon stopped when the owner changed", detail: loopObj.checkedBy.text };
     if (/Nothing is supervising/i.test(reasonStr) || (loopObj && loopObj.checkedBy && loopObj.checkedBy.kind === "none")) return { label: "No scheduler on record", detail: "Nothing has checked this loop since it was enabled, resumed, or moved." };
     if (issuesArr.length) return { label: issuesArr[0], detail: "Reported issue in loop records." };
     return { label: "Cause unknown from saved records", detail: "Saved records show overdue checks without an identified scheduler failure cause." };

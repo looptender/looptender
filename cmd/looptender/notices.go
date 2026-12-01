@@ -232,6 +232,11 @@ func noticesOf(l dockLoop, needs bool, now time.Time) []panelNotice {
 	if l.Supervisor == "not_answering" && l.State != "stopped" && l.State != "finished" && l.State != "off" && l.State != "paused" {
 		add(panelNotice{Kind: noticeSupervisor, Severity: sevHigh, Since: checked, ID: noticeID(noticeSupervisor, l.Key, time.Time{}, ""),
 			Text: "Nothing is supervising " + mid + ".", Group: noticeSupervisor, GroupText: "{n} loops have no supervisor."})
+	} else if l.CheckedBy.Kind == "stopped" && l.State != "stopped" && l.State != "off" {
+		// Raised even for a paused or finished loop: its daemon stopped, so
+		// nothing will carry out a resume or a stop until one is started.
+		add(panelNotice{Kind: noticeSupervisor, Severity: sevHigh, Since: checked, ID: noticeID(noticeSupervisor, l.Key, time.Time{}, "owner"),
+			Text: "Nothing is supervising " + mid + ": its daemon stopped when the loop's owner changed.", Group: noticeSupervisor, GroupText: "{n} loops have no supervisor."})
 	}
 	if l.LanesFailed != "" {
 		// Not keyed on the check that found it: that moves at every check.
