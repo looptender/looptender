@@ -85,6 +85,16 @@
   // the same wherever it is opened. A time that does not parse is said to be
   // unknown; it never throws. Accounts clocks separately advance below.
   function readTime() { var t = state.data ? Date.parse(state.data.readAt) : NaN; return isNaN(t) ? Date.now() : t; }
+  // A saved quota percentage for display: at most one decimal, none when whole,
+  // and never rounded to an end it is not at ("<0.1%", "99.9%"). The same rule
+  // as the Go summary text and the menu.
+  function pct(v) {
+    if (typeof v !== "number" || !isFinite(v)) return "";
+    if (v > 0 && v < 0.05) return "<0.1%";
+    if (v < 100 && v >= 99.95) return "99.9%";
+    var t = Math.round(v * 10) / 10;
+    return (t === Math.trunc(t) ? String(t) : t.toFixed(1)) + "%";
+  }
   function span(seconds) {
     var s = Math.abs(seconds), m = Math.round(s / 60);
     if (s < 45) return "under a minute";
@@ -122,7 +132,13 @@
     var row = el("div", "fact");
     row.appendChild(el("dt", null, label));
     var dd = el("dd");
-    if (typeof value === "string") dd.textContent = value; else dd.appendChild(value);
+    if (typeof value === "string") {
+      // Label and value: a trailing "(as of …)" note is kept, short, as
+      // "· not current" when it says so, with the whole text as the tooltip.
+      var m = /^(.+?) \((as of [^)]*)\)$/.exec(value);
+      if (m) { dd.textContent = m[1] + (/not current/.test(m[2]) ? " \u00B7 not current" : ""); dd.title = value; }
+      else dd.textContent = value;
+    } else dd.appendChild(value);
     row.appendChild(dd);
     return row;
   }
@@ -259,10 +275,19 @@
     if (c.failed) f.appendChild(el("div", "sub", c.failed));
     return f;
   }
+  // How a loop is checked, as a label: the server's sentence is the tooltip.
+  // A daemon that stopped keeps its whole sentence: it says what to do.
+  function checkedByShort(cb) {
+    return ({ service: "Checked by its daemon (service)", daemon: "Checked by its daemon", ticks: "Checked by ticks", unknown: "Scheduler did not answer" })[cb.kind] || cb.text;
+  }
   function nextCheck(n) {
     if (n.availability === "known") return document.createTextNode(say(n.text));
     if (n.availability === "in_progress") return document.createTextNode(n.phrase);
-    return joinParts([unknown("Unknown"), n.detail ? el("span", "sub", n.detail) : null]);
+    // The reason, cut to its first clause ("the last check ran 3 min ago");
+    // the rest (cadence, which scheduler) is the tooltip.
+    var why = n.detail ? el("span", "sub", String(n.detail).split(/[,.;]/)[0]) : null;
+    if (why) why.title = n.detail;
+    return joinParts([unknown("Unknown"), why]);
   }
   function limits(items, wait) {
     var f = frag();
@@ -299,7 +324,15 @@
       row.appendChild(m);
       row.appendChild(el("span", "pct", w.stale ? "—" : w.usedPercent + "%"));
       if (list(w.reset).length) row.appendChild(el("span", "meter-reset", say(w.reset)));
-      if (list(w.projection).length) row.appendChild(el("span", "meter-projection", say(w.projection)));
+      // A projection is shown when there is one; "can't project" is the row's tooltip.
+      var proj = list(w.projection).length ? say(w.projection) : "";
+      if (proj && !/^can.t project/i.test(proj)) {
+        // What it projects; how many readings it rests on is the tooltip.
+        var projEl = el("span", "meter-projection", proj.replace(/ \([^)]*readings?[^)]*\)$/, ""));
+        projEl.title = proj;
+        row.appendChild(projEl);
+      }
+      else if (proj) row.title = proj;
       f.appendChild(row);
     });
     if (t.omitted) f.appendChild(el("p", "more", t.omitted + (t.omitted === 1 ? " more window is" : " more windows are") + " not shown."));
@@ -320,7 +353,7 @@
     box.appendChild(uh);
     if (u.needsPerson && u.ageNote) box.appendChild(el("p", "route-note is-attn usage-age", u.ageNote));
     box.appendChild(meters(u));
-    if (u.readingsNote) box.appendChild(el("p", "sub usage-note", u.readingsNote));
+    if (u.readingsNote) box.title = u.readingsNote;
     return box;
   }
   function notesOf(notes) { return list(notes).map(function (n) { return { tone: n.tone, text: say(n.text) }; }); }
@@ -409,7 +442,7 @@
     limit: { check: "Waiting on a limit" },
     checks: { check: "Its checks have stopped" },
     unreadable: { unknown: "Its records cannot be read" },
-    unknown: { unknown: "What it waits for is not recorded" }
+    unknown: { unknown: "Reason not recorded" }
   };
   // Own keys only: a kind or by that is the name of something every object has
   // ("constructor", "toString", "__proto__") must not find it.
@@ -491,11 +524,15 @@
     var verStr = state.server && typeof state.server.version === "string" ? state.server.version : "";
     if (!verStr && !d) { pillEl.hidden = true; return; }
     var shownVer = (!verStr || verStr === "dev") ? "Build unknown (dev)" : verStr;
-    var diffs = countVersionDiffs(d);
+    // The panel's own version only, calm: what runs elsewhere is said in
+    // Versions, with the step that brings each up to date.
     pillEl.hidden = false;
-    pillEl.classList.toggle("is-diff", diffs > 0);
-    pillEl.textContent = diffs > 0 ? shownVer + " \u00B7 " + diffs + " differ" : shownVer;
-    pillEl.title = shownVer + " (" + buildRevisionNote(verStr) + "). Inspect Versions.";
+    pillEl.textContent = shownVer;
+    // The installed build and how many supervisors run it are the tooltip;
+    // the badge opens Versions, which says it in full.
+    var installedTxt = d && d.buildFreshness && d.buildFreshness.text && list(d.loops).length ? d.buildFreshness.text : (d && d.versions && d.versions.summary) || "";
+    pillEl.title = "This panel: " + shownVer + (installedTxt ? " \u00B7 " + installedTxt : "") + ". Open Versions.";
+    pillEl.setAttribute("aria-label", "Version " + shownVer + ", open Versions");
   }
 
   function isLoopSuperseded(loopObj) {
@@ -510,7 +547,10 @@
     return src.filter(function (cItem) { return !!accountFix(cItem); });
   }
   function categorizeNeeds(d) {
-    var items = effectiveNeeds(d), dec = [], chk = [], unr = [];
+    // An archived loop never counts as needing the person.
+    var archivedKeys = Object.create(null);
+    list(d && d.loops).forEach(function (l) { if (l.state === "archived") archivedKeys[l.key] = true; });
+    var items = effectiveNeeds(d).filter(function (n) { return !archivedKeys[n.key]; }), dec = [], chk = [], unr = [];
     items.forEach(function (nItem) {
       var kindStr = nItem.waiting || "";
       if (kindStr === "checks" || (!kindStr && (nItem.kind === "overdue" || nItem.kind === "build_replaced"))) chk.push(nItem);
@@ -520,6 +560,8 @@
     var loopsArr = list(d && d.loops);
     var activeLoops = [], retiredLoops = [], atLimitLoops = [];
     loopsArr.forEach(function (loopObj) {
+      // Archived loops are listed only in their own section, never on the map.
+      if (loopObj.state === "archived") return;
       if (isLoopRetired(loopObj)) retiredLoops.push(loopObj);
       else activeLoops.push(loopObj);
       if (!isLoopRetired(loopObj) && loopObj.state === "waiting_on_limit") atLimitLoops.push(loopObj);
@@ -698,7 +740,7 @@
     var idsMode = !!(state.data && state.data.identifiers);
     if (dr.mode === "question") {
       head.appendChild(el("span", null, "Question details"));
-      head.appendChild(uiBadge("attn", "Wait: resolves externally when answered"));
+      head.appendChild(uiBadge("plain", "Wait: resolves externally when answered"));
       boxEl.appendChild(head);
       if (uncText) boxEl.appendChild(el("span", "unconfirmed-badge", uncText));
       var kv = el("dl", "drawer-kv");
@@ -970,16 +1012,37 @@
     var scroll = el("div", "pick-scroll");
     var ul = el("ul", "pick-list");
     ul.setAttribute("aria-labelledby", "pick-loops");
-    list(d.loops).forEach(function (l) {
+    function loopItem(l) {
       var li = el("li");
       var dotTone = (l.alsoWaiting && !l.inactive) ? "attn" : l.inactive ? "calm" : TONES[l.state] || "unknown";
       var row = pickRow("#/loop/" + l.key, "dot-" + dotTone, l.name, l.pickerState, r.view === "loop" && r.key === l.key);
       if (l.inactive || l.state === "archived" || (l.state === "paused" && !l.alsoWaiting) || l.state === "stopped" || l.state === "finished" || l.state === "off") row.classList.add("is-quiet");
       li.appendChild(row);
-      ul.appendChild(li);
+      return li;
+    }
+    // Live loops in the list; Inactive and Archived each fold below it, open
+    // when the loop shown is in them.
+    var pickInactive = [], pickArchived = [];
+    list(d.loops).forEach(function (l) {
+      if (l.state === "archived") pickArchived.push(l);
+      else if (l.inactive) pickInactive.push(l);
+      else ul.appendChild(loopItem(l));
     });
     if (!list(d.loops).length) ul.appendChild(el("li", "sub pick-empty", d.registry.availability === "available" ? "No loops registered yet" : "Unknown"));
     scroll.appendChild(ul);
+    state.pickOpen = state.pickOpen || Object.create(null);
+    [["inactive", "Inactive", pickInactive], ["archived", "Archived", pickArchived]].forEach(function (g) {
+      if (!g[2].length) return;
+      var fold = el("details", "pick-fold");
+      fold.dataset.section = g[0];
+      fold.open = !!state.pickOpen[g[0]] || (r.view === "loop" && g[2].some(function (l) { return l.key === r.key; }));
+      fold.appendChild(el("summary", "pick-label pick-fold-summary", g[1] + " (" + g[2].length + ")"));
+      var gl = el("ul", "pick-list");
+      g[2].forEach(function (l) { gl.appendChild(loopItem(l)); });
+      fold.appendChild(gl);
+      fold.addEventListener("toggle", function () { if (fold.isConnected) state.pickOpen[g[0]] = fold.open; });
+      scroll.appendChild(fold);
+    });
     if (d.registry.omitted) scroll.appendChild(el("p", "sub pick-label", d.registry.omitted + " more not shown"));
     nav.appendChild(scroll);
     scroll.scrollTop = scrollTop;
@@ -1265,68 +1328,76 @@
     return wrap;
   }
 
-  function overviewHealthBar(d, cats) {
-    var wrap = el("section", "overview-health");
-    wrap.setAttribute("aria-label", "Build status and categorized summary");
-    var left = el("div", "overview-build-meta");
-    var verStr = state.server && typeof state.server.version === "string" ? state.server.version : "";
-    var verShown = (!verStr || verStr === "dev") ? "Build unknown (dev)" : verStr;
-    var panelLbl = el("span", null);
-    panelLbl.appendChild(el("span", "sub", "Panel running: "));
-    panelLbl.appendChild(el("code", null, verShown));
-    left.appendChild(panelLbl);
-    if (verStr || (state.server && state.server.servedBy)) left.appendChild(el("span", "build-rev-note", buildRevisionNote(verStr)));
-    if (d.buildFreshness && d.buildFreshness.text && list(d.loops).length) {
-      var freshSpan = el("span", "sub fresh-summary", d.buildFreshness.text);
-      left.appendChild(freshSpan);
-    } else if (d.versions && d.versions.summary) {
-      left.appendChild(el("span", "sub", d.versions.summary));
-    }
-    left.appendChild(link("#/versions", "Versions \u2192", "overview-jump"));
-    wrap.appendChild(left);
-
-    var countsDiv = el("div", "cat-counts");
-    function addCatPill(filterId, clsName, numVal, labelStr) {
-      var btnEl = el("button", "cat-pill " + clsName);
-      btnEl.type = "button";
-      btnEl.setAttribute("aria-pressed", String(state.mapFilter === filterId));
-      btnEl.dataset.focus = "health-" + filterId;
-      btnEl.appendChild(el("span", "count-num", String(numVal)));
-      btnEl.appendChild(el("span", null, labelStr));
-      btnEl.addEventListener("click", function () {
-        if (state.mapFilter === filterId) {
-          var targetSec = $("attention-section");
-          if (targetSec && targetSec.scrollIntoView) targetSec.scrollIntoView({ block: "start" });
+  // The overview's numbers as tiles: each is a count and a short label, and
+  // choosing one shows the setup map filtered to the loops it counts, so a
+  // tile's number is always the length of the list it opens.
+  function overviewTiles(d, cats) {
+    var loops = list(d.loops);
+    var counts = {
+      all: cats.activeLoops.length,
+      supervising: cats.activeLoops.filter(function (l) { return l.state === "supervising"; }).length,
+      decisions: cats.decisions.length,
+      at_limit: cats.atLimit.length,
+      checks: cats.checks.length,
+      inactive: loops.filter(function (l) { return l.inactive && l.state !== "archived"; }).length,
+      archived: loops.filter(function (l) { return l.state === "archived"; }).length
+    };
+    var tiles = [
+      ["all", counts.all, counts.all === 1 ? "active loop" : "active loops", ""],
+      ["supervising", counts.supervising, "supervising", "is-good"],
+      ["decisions", counts.decisions, counts.decisions === 1 ? "needs you" : "need you", counts.decisions ? "is-attn" : ""],
+      ["at_limit", counts.at_limit, "at a limit", counts.at_limit ? "is-limit" : ""]
+    ];
+    if (counts.checks) tiles.push(["checks", counts.checks, "checks stopped", "is-warn"]);
+    tiles.push(["inactive", counts.inactive, "inactive 3d+", ""]);
+    tiles.push(["archived", counts.archived, "archived", ""]);
+    var row = el("nav", "overview-tiles");
+    row.setAttribute("aria-label", "Loop counts; each shows its loops on the setup map");
+    tiles.forEach(function (t) {
+      var b = el("button", "stat-tile" + (t[3] ? " " + t[3] : ""));
+      b.type = "button";
+      b.dataset.focus = "tile-" + t[0];
+      if (t[0] !== "archived") b.setAttribute("aria-pressed", String(state.mapFilter === t[0]));
+      b.appendChild(el("span", "stat-num", String(t[1])));
+      b.appendChild(el("span", "stat-label", t[2]));
+      b.addEventListener("click", function () {
+        if (t[0] === "archived") {
+          // Archived loops are not on the map: open their own section.
+          state.treeOpen["archived-folded"] = true;
+          render(false, true);
+          var sec = document.querySelector('#pane .work-older[data-section="archived-folded"]');
+          if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: "start" });
+          focusOn("tile-" + t[0]);
           return;
         }
-        state.mapFilter = filterId;
+        state.mapFilter = t[0];
+        state.mapShowRetired = (t[0] === "inactive");
         render(false, true);
+        var map = $("setup-map");
+        if (map && map.scrollIntoView) map.scrollIntoView({ block: "start" });
+        focusOn("tile-" + t[0]);
       });
-      countsDiv.appendChild(btnEl);
+      row.appendChild(b);
+    });
+    if (cats.unreadable.length) {
+      var u = el("span", "stat-tile is-warn is-static");
+      u.appendChild(el("span", "stat-num", String(cats.unreadable.length)));
+      u.appendChild(el("span", "stat-label", "unreadable"));
+      row.appendChild(u);
     }
-    if (cats.decisions.length) addCatPill("decisions", "is-attn", cats.decisions.length, cats.decisions.length === 1 ? "Decision or bound" : "Decisions & bounds");
-    if (cats.atLimit.length) addCatPill("at_limit", "is-limit", cats.atLimit.length, "At limit");
-    if (cats.checks.length) addCatPill("checks", "", cats.checks.length, "Checks stopped");
-    if (cats.unreadable.length) addCatPill("all", "is-warn", cats.unreadable.length, "Unreadable");
     if (cats.driftCards.length) {
-      var driftLink = link("#/accounts", "", "cat-pill is-attn");
-      driftLink.appendChild(el("span", "count-num", String(cats.driftCards.length)));
-      driftLink.appendChild(el("span", null, "Account review"));
-      countsDiv.appendChild(driftLink);
+      var acct = link("#/accounts", "", "stat-tile is-attn");
+      acct.appendChild(el("span", "stat-num", String(cats.driftCards.length)));
+      acct.appendChild(el("span", "stat-label", cats.driftCards.length === 1 ? "account needs a step" : "accounts need a step"));
+      row.appendChild(acct);
     }
-    if (!cats.all.length && !cats.atLimit.length && !cats.driftCards.length && d.allClear) {
-      countsDiv.appendChild(uiBadge("good", "All active loops clear"));
-    } else if (cats.all.length || cats.driftCards.length) {
-      var jump = link("#/", "Jump to actions \u2193", "overview-jump");
-      jump.addEventListener("click", function (ev) {
-        ev.preventDefault();
-        var targetSec = $("attention-section");
-        if (targetSec && targetSec.scrollIntoView) targetSec.scrollIntoView({ block: "start" });
-      });
-      countsDiv.appendChild(jump);
-    }
-    wrap.appendChild(countsDiv);
-    return wrap;
+    return row;
+  }
+  // The caveat for the tiles' tooltip: the page shows each loop as its last
+  // check recorded it; supervisors that answered this read are named.
+  function overviewAsOfText(d) {
+    var answering = list(d.loops).filter(function (l) { return l.supervisor === "answering"; }).length;
+    return "As of each loop's last check, not live" + (answering ? " \u00B7 " + answering + (answering === 1 ? " supervisor answered just now" : " supervisors answered just now") : "");
   }
 
   function buildSetupTopology(d, cats) {
@@ -1390,9 +1461,12 @@
     });
 
     var q = state.mapQuery.trim().toLowerCase();
-    var baseLoops = state.mapShowRetired ? list(d.loops) : cats.activeLoops;
+    var retiredFilter = state.mapFilter === "inactive";
+    var baseLoops = state.mapShowRetired || retiredFilter ? cats.activeLoops.concat(cats.retiredLoops) : cats.activeLoops;
     var visibleLoops = [];
     baseLoops.forEach(function (loopObj) {
+      if (state.mapFilter === "supervising" && loopObj.state !== "supervising") return;
+      if (state.mapFilter === "inactive" && !(loopObj.inactive && loopObj.state !== "archived")) return;
       if (state.mapFilter === "decisions" && !decKeys[loopObj.key]) return;
       if (state.mapFilter === "at_limit" && loopObj.state !== "waiting_on_limit") return;
       if (state.mapFilter === "checks" && !chkKeys[loopObj.key]) return;
@@ -1541,7 +1615,9 @@
     var desc = el("div");
     var linksDiv = el("div", "path-inspector-links");
     if (!topo.sel) {
-      desc.appendChild(el("span", "sub", "Minimal view active: showing active current routes only. Select any loop, configured route, or account card to trace full #1 \u2192 #2 fallback chains."));
+      var minimal = el("span", "sub", "Current routes only \u00B7 select a card to trace its full chain.");
+      minimal.title = "Showing active current routes only. Select any loop, configured route, or account card to trace full #1 \u2192 #2 fallback chains.";
+      desc.appendChild(minimal);
       insp.appendChild(desc);
       return insp;
     }
@@ -1601,9 +1677,10 @@
       topRow.appendChild(uiBadge(lTone === "unknown" ? "plain" : lTone, lObj.phrase));
       cardDiv.appendChild(topRow);
       var metaParts = [];
-      if (lObj.device && lObj.device.text) metaParts.push(lObj.device.text);
-      if (lObj.lastCheck && lObj.lastCheck.text) metaParts.push(lObj.lastCheck.text);
-      if (metaParts.length) cardDiv.appendChild(el("div", "map-card-meta", metaParts.join(" \u00B7 ")));
+      var metaFull = [];
+      if (lObj.device && lObj.device.text) { metaParts.push(deviceShort(lObj.device)); metaFull.push(lObj.device.hostText || lObj.device.text); }
+      if (lObj.lastCheck && lObj.lastCheck.text) { metaParts.push(lObj.lastCheck.text); metaFull.push(lObj.lastCheck.text); }
+      if (metaParts.length) cardDiv.appendChild(metaLine(metaParts.join(" \u00B7 "), metaFull.join(" \u00B7 ")));
       if (lObj.lanes && lObj.lanes.summary) cardDiv.appendChild(el("div", "map-card-meta", "Lanes: " + lObj.lanes.summary));
       if (vItem.edges.length) {
         var ol = el("ol", "list-route-chain");
@@ -1734,12 +1811,15 @@
       }
     }
 
-    var col1 = canvasEl.querySelector("#col-loops"), col2 = canvasEl.querySelector("#col-routes"), col3 = canvasEl.querySelector("#col-accounts");
+    // Left to right, as the work flows: account → route → loop. A route shared
+    // by many loops leaves from one port and splits, so each arrowhead lands
+    // on its own loop card instead of piling onto the route.
+    var col1 = canvasEl.querySelector("#col-accounts"), col2 = canvasEl.querySelector("#col-routes"), col3 = canvasEl.querySelector("#col-loops");
     if (!col1 || !col2 || !col3) return;
     var c1R = col1.getBoundingClientRect().right - cBox.left, c2L = col2.getBoundingClientRect().left - cBox.left;
     var c2R = col2.getBoundingClientRect().right - cBox.left, c3L = col3.getBoundingClientRect().left - cBox.left;
 
-    var lrList = [], inCountByRoute = Object.create(null), outCountByLoop = Object.create(null);
+    var lrList = [], outCountByRoute = Object.create(null), inCountByLoop = Object.create(null);
     topo.loops.forEach(function (vItem) {
       var lKey = vItem.loop.key;
       vItem.edges.forEach(function (ed, idx) {
@@ -1748,54 +1828,56 @@
         } else {
           if (!ed.current && !(idx === 0 && !vItem.edges.some(function (e2) { return e2.current; }))) return;
         }
-        inCountByRoute[ed.routeKey] = (inCountByRoute[ed.routeKey] || 0) + 1;
-        outCountByLoop[lKey] = (outCountByLoop[lKey] || 0) + 1;
-        lrList.push({ loopKey: lKey, edge: ed, seq: inCountByRoute[ed.routeKey], outSeq: outCountByLoop[lKey] });
+        outCountByRoute[ed.routeKey] = (outCountByRoute[ed.routeKey] || 0) + 1;
+        inCountByLoop[lKey] = (inCountByLoop[lKey] || 0) + 1;
+        lrList.push({ loopKey: lKey, edge: ed, inSeq: inCountByLoop[lKey] });
       });
     });
-    var maxInPerRoute = 0, maxOutPerLoop = 0, maxBadgeW = 22;
-    Object.keys(inCountByRoute).forEach(function (k) { if (inCountByRoute[k] > maxInPerRoute) maxInPerRoute = inCountByRoute[k]; });
-    Object.keys(outCountByLoop).forEach(function (k) { if (outCountByLoop[k] > maxOutPerLoop) maxOutPerLoop = outCountByLoop[k]; });
+
+    // Accounts to routes: one arrow into each route; an account with several
+    // routes fans out from evenly spaced ports.
+    var raList = [], outCountByAcct = Object.create(null);
+    topo.routes.forEach(function (rRec) {
+      if (topo.sel && (!topo.selRoutes[rRec.key] || !topo.selAccts[rRec.accountId])) return;
+      if (!topo.sel && !lrList.some(function (it) { return it.edge.routeKey === rRec.key; })) return;
+      outCountByAcct[rRec.accountId] = (outCountByAcct[rRec.accountId] || 0) + 1;
+      raList.push({ route: rRec, seq: outCountByAcct[rRec.accountId] });
+    });
+    raList.forEach(function (item, i) {
+      var rRec = item.route, totalOut = outCountByAcct[rRec.accountId] || 1;
+      var srcDy = totalOut > 1 ? (item.seq - (totalOut + 1) / 2) * Math.min(8, 44 / Math.max(1, totalOut - 1)) : 0;
+      var p1 = anchorPt("acct-" + rRec.accountId, "right", srcDy), p2 = anchorPt("route-" + rRec.key, "left", 0);
+      var chLeft = c1R + 12, chRight = Math.max(chLeft + 4, c2L - 18);
+      var spanW = Math.max(4, chRight - chLeft);
+      var chX = chLeft + (raList.length <= 1 ? spanW / 2 : (i / (raList.length - 1)) * spanW);
+      var eCls = rRec.bindingKind === "none" ? "edge-unbound" : rRec.bindingKind === "mismatch" ? "edge-mismatch" : "edge-bound";
+      var mkId = rRec.bindingKind === "none" ? "arr-neutral" : rRec.bindingKind === "mismatch" ? "arr-attn" : "arr-bound";
+      ortho(p1, p2, chX, eCls, mkId, "", rRec.bindingKind === "mismatch" ? "is-attn" : "is-neutral", false);
+    });
+
+    // Routes to loops: from the route's one port to each loop. A loop with
+    // several routes (a traced chain) takes them at spaced points, each with
+    // its #position badge beside the loop.
+    var maxBadgeW = 22;
     if (topo.sel) {
       lrList.forEach(function (it) {
         var lblW = Math.max(22, Math.ceil(("#" + it.edge.pos).length * 6.5 + 8));
         if (lblW > maxBadgeW) maxBadgeW = lblW;
       });
     }
-    var useStartBadges = Boolean(topo.sel && topo.sel.kind !== "loop" && maxInPerRoute > 1 && maxOutPerLoop < maxInPerRoute);
     lrList.forEach(function (item, i) {
-      var ed = item.edge, totalIn = inCountByRoute[ed.routeKey] || 1, totalOut = outCountByLoop[item.loopKey] || 1;
-      var tgtDy = totalIn > 1 ? (item.seq - (totalIn + 1) / 2) * 8 : 0;
-      var srcStep = useStartBadges ? Math.min(19, 54 / Math.max(1, totalOut - 1)) : Math.min(8, 44 / Math.max(1, totalOut - 1));
-      var srcDy = totalOut > 1 ? (item.outSeq - (totalOut + 1) / 2) * srcStep : 0;
-      var p1 = anchorPt("loop-" + item.loopKey, "right", srcDy), p2 = anchorPt("route-" + ed.routeKey, "left", tgtDy);
-      var chLeft = useStartBadges ? Math.min(c1R + maxBadgeW + 16, c2L - 20) : (c1R + 12);
-      var chRight = Math.max(chLeft + 4, useStartBadges ? (c2L - 16) : (c2L - (maxBadgeW + 24)));
+      var ed = item.edge, totalIn = inCountByLoop[item.loopKey] || 1;
+      var tgtStep = topo.sel ? Math.min(19, 54 / Math.max(1, totalIn - 1)) : Math.min(8, 44 / Math.max(1, totalIn - 1));
+      var tgtDy = totalIn > 1 ? (item.inSeq - (totalIn + 1) / 2) * tgtStep : 0;
+      var p1 = anchorPt("route-" + ed.routeKey, "right", 0), p2 = anchorPt("loop-" + item.loopKey, "left", tgtDy);
+      var chLeft = c2R + 12;
+      var chRight = Math.max(chLeft + 4, c3L - (maxBadgeW + 24));
       var spanW = Math.max(4, chRight - chLeft);
       var chX = chLeft + (lrList.length <= 1 ? spanW / 2 : (i / (lrList.length - 1)) * spanW);
       var eCls = ed.departedLimit ? "edge-limit" : ed.inUse ? "edge-inuse" : ed.current ? "edge-current" : "edge-fallback";
       var mkId = ed.departedLimit ? "arr-limit" : (ed.inUse || !ed.current) ? "arr-good" : "arr-neutral";
       var pCls = ed.departedLimit ? "is-limit" : ed.current && !ed.inUse ? "is-neutral" : "";
-      ortho(p1, p2, chX, eCls, mkId, topo.sel ? "#" + ed.pos : "", pCls, ed.departedLimit, useStartBadges ? "start" : "end");
-    });
-
-    var raList = [], inCountByAcct = Object.create(null);
-    topo.routes.forEach(function (rRec) {
-      if (topo.sel && (!topo.selRoutes[rRec.key] || !topo.selAccts[rRec.accountId])) return;
-      if (!topo.sel && !lrList.some(function (it) { return it.edge.routeKey === rRec.key; })) return;
-      inCountByAcct[rRec.accountId] = (inCountByAcct[rRec.accountId] || 0) + 1;
-      raList.push({ route: rRec, seq: inCountByAcct[rRec.accountId] });
-    });
-    raList.forEach(function (item, i) {
-      var rRec = item.route, totalIn = inCountByAcct[rRec.accountId] || 1;
-      var tgtDy = totalIn > 1 ? (item.seq - (totalIn + 1) / 2) * 8 : 0;
-      var p1 = anchorPt("route-" + rRec.key, "right", 0), p2 = anchorPt("acct-" + rRec.accountId, "left", tgtDy);
-      var chLeft = c2R + 12, chRight = Math.max(chLeft + 4, c3L - 18);
-      var spanW = Math.max(4, chRight - chLeft);
-      var chX = chLeft + (raList.length <= 1 ? spanW / 2 : (i / (raList.length - 1)) * spanW);
-      var eCls = rRec.bindingKind === "none" ? "edge-unbound" : rRec.bindingKind === "mismatch" ? "edge-mismatch" : "edge-bound";
-      var mkId = rRec.bindingKind === "none" ? "arr-neutral" : rRec.bindingKind === "mismatch" ? "arr-attn" : "arr-bound";
-      ortho(p1, p2, chX, eCls, mkId, "", rRec.bindingKind === "mismatch" ? "is-attn" : "is-neutral", false);
+      ortho(p1, p2, chX, eCls, mkId, topo.sel ? "#" + ed.pos : "", pCls, ed.departedLimit, "end");
     });
     badgeNodes.forEach(function (badgeNode) { svgEl.appendChild(badgeNode); });
 
@@ -1824,6 +1906,49 @@
     return hit ? hit.edges.length : 0;
   }
 
+  // Short card lines: a label and a value, with the full sentence kept as the
+  // tooltip (and, for loops and routes, in their own pages). The long forms
+  // repeated on every card said the same thing each time.
+  function metaLine(short, full) {
+    var div = el("div", "map-card-meta", short);
+    if (full && full !== short) div.title = full;
+    return div;
+  }
+  // Where a loop runs: its current route's tool ("BB thread", "Codex CLI"),
+  // with the BB thread's short id when identifiers are shown. The panel has
+  // no address for a thread, so this is a label, not a link.
+  function loopWhere(l) {
+    var cr = l && l.currentRoute, tool = cr && cr.availability === "known" ? (cr.tool || cr.provider || "") : "";
+    var thr = state.identifiers && l.identifiers && l.identifiers.thread ? String(l.identifiers.thread) : "";
+    if (!tool) return thr ? "BB thread \u00B7 " + thr.slice(0, 14) : "";
+    return thr && /BB thread/.test(tool) ? tool + " \u00B7 " + thr.slice(0, 14) : tool;
+  }
+  // "Checked 3 min ago": the age from the last check's line.
+  function loopCheckedShort(l) {
+    var t = l && l.lastCheck && l.lastCheck.text;
+    if (!t) return "";
+    var age = /(\d[^\u00B7]*\bago|just now)\s*$/.exec(t);
+    return age ? "Checked " + age[1].trim() : t;
+  }
+  // Which computer, without restating the check age the next part gives.
+  function deviceShort(dev) {
+    if (!dev) return "";
+    return dev.hostname || dev.name || dev.text || "";
+  }
+  // "account group codex · provider x · effort medium" → "codex · x · medium
+  // effort"; an unset effort is left to the tooltip.
+  function routeMetaShort(meta) {
+    return list(meta).map(function (m) {
+      if (typeof m !== "string") return "";
+      if (m.indexOf("account group ") === 0) return m.slice(14);
+      if (m.indexOf("provider ") === 0) return m.slice(9);
+      if (m === "effort not configured") return "";
+      if (m.indexOf("effort ") === 0) return m.slice(7) + " effort";
+      return m;
+    }).filter(Boolean).slice(0, 3).join(" \u00B7 ");
+  }
+  var USAGE_UPDATE_SHORT = { enabled: "Updates on", off: "Updates off", backoff: "Fetch failed \u00B7 retrying", waiting: "Updates paused \u00B7 scheduler not running",
+    default_pending: "Updates on by default \u00B7 not started yet", paused: "Updates paused \u00B7 selection changed", unavailable: "Update settings unavailable" };
   function setupMapPanel(d, cats) {
     var topo = buildSetupTopology(d, cats);
     var sec = el("section", "panel setup-map-panel");
@@ -1836,7 +1961,7 @@
     var h2El = el("h2", null, "Setup map");
     h2El.id = "setup-map-title";
     headLeft.appendChild(h2El);
-    headLeft.appendChild(el("p", "sub setup-map-sub", topo.sel ? "Tracing full configured chain and account bindings for the selected item. Press Esc to clear." : "Loops, direct lanes, configured routes, and selected accounts. Only current routes are connected until you select an item."));
+    headLeft.appendChild(el("p", "sub setup-map-sub", topo.sel ? "Tracing the selected item's full chain \u00B7 Esc clears." : "Accounts \u2192 routes \u2192 loops. Select a card to trace its chain."));
     head.appendChild(headLeft);
 
     var modeSwitch = el("div", "view-switch");
@@ -1867,7 +1992,7 @@
       ["decisions", "Decisions & bounds (" + cats.decisions.length + ")"],
       ["at_limit", "At limit (" + cats.atLimit.length + ")"],
       ["checks", "Checks stopped (" + cats.checks.length + ")"]
-    ].forEach(function (pair) {
+    ].concat(["supervising", "inactive"].indexOf(state.mapFilter) >= 0 ? [[state.mapFilter, ({ supervising: "Supervising", inactive: "Inactive 3d+" })[state.mapFilter]]] : []).forEach(function (pair) {
       var chip = el("button", "chip-btn", pair[1]);
       chip.type = "button"; chip.dataset.focus = "filter-" + pair[0];
       chip.setAttribute("aria-pressed", String(state.mapFilter === pair[0]));
@@ -1942,11 +2067,13 @@
       cTop.appendChild(uiBadge(lTone === "unknown" ? "plain" : lTone, loopObj.phrase));
       cardBtn.appendChild(cTop);
 
-      var m1 = [];
-      if (loopObj.device && loopObj.device.text) m1.push(loopObj.device.text);
-      if (vItem.need && vItem.need.waited) m1.push(vItem.need.waited);
-      else if (loopObj.lastCheck && loopObj.lastCheck.text) m1.push(loopObj.lastCheck.text);
-      if (m1.length) cardBtn.appendChild(el("div", "map-card-meta", m1.join(" \u00B7 ")));
+      // Where it runs, then how long ago it was checked; which computer and
+      // the check's own sentence are the tooltip.
+      var whereTxt = loopWhere(loopObj);
+      if (whereTxt) cardBtn.appendChild(metaLine(whereTxt, whereTxt + (loopObj.currentRoute && loopObj.currentRoute.model ? " \u00B7 " + loopObj.currentRoute.model : "")));
+      var m1Tail = vItem.need && vItem.need.waited ? vItem.need.waited : loopCheckedShort(loopObj);
+      var m1Full = [loopObj.device && (loopObj.device.hostText || loopObj.device.text), loopObj.lastCheck && loopObj.lastCheck.text].filter(Boolean).join(" \u00B7 ");
+      if (m1Tail) cardBtn.appendChild(metaLine(m1Tail, m1Full));
       if (loopObj.lanes && loopObj.lanes.summary) cardBtn.appendChild(el("div", "map-card-meta", "Lanes: " + loopObj.lanes.summary));
       if (isLoopSuperseded(loopObj)) cardBtn.appendChild(el("div", "map-card-meta", "Superseded \u2014 do not resume"));
       else if (loopObj.lineage && loopObj.lineage.from) cardBtn.appendChild(el("div", "map-card-meta", "Continues earlier loop (" + loopObj.lineage.count + " prior)"));
@@ -1976,7 +2103,7 @@
       else if (rRec.bindingKind === "mismatch") cTop.appendChild(uiBadge("attn", "Check mismatch"));
       cardBtn.appendChild(cTop);
 
-      if (rRec.meta.length) cardBtn.appendChild(el("div", "map-card-meta", rRec.meta.slice(0, 3).join(" \u00B7 ")));
+      if (rRec.meta.length) cardBtn.appendChild(metaLine(routeMetaShort(rRec.meta) || rRec.meta.slice(0, 3).join(" \u00B7 "), rRec.meta.join(" \u00B7 ")));
       var rStatusTxt = (rRec.inUseCount ? rRec.inUseCount + " active" : "0 active") + (rRec.standbyCount ? " \u00B7 " + rRec.standbyCount + " standby" : "");
       if (rRec.phrase) rStatusTxt += " \u00B7 " + rRec.phrase;
       cardBtn.appendChild(el("div", "map-card-meta", rStatusTxt));
@@ -2005,7 +2132,8 @@
       cardBtn.appendChild(cTop);
 
       if (ac.unbound) {
-        cardBtn.appendChild(el("div", "map-card-meta", "No account assigned \u2014 separate routes do not prove separate subscriptions."));
+        // The caveat stops a wrong conclusion, so it stays on the card, short.
+        cardBtn.appendChild(metaLine("No account assigned \u00B7 may share a subscription", "No account assigned \u2014 separate routes do not prove separate subscriptions."));
       } else if (cardData) {
         var qs = accountQuotaSummary(cardData);
         var uUpd = cardData.usageUpdating;
@@ -2023,7 +2151,11 @@
           var freshStr = (qs.provenance || qs.retrievedAt)
             ? (isOlder ? "Retrieved (older \u00B7 provider freshness unknown)" : "Retrieved (provider freshness unknown)")
             : (isOlder ? "Older local read (provider freshness unknown)" : "Local read (provider freshness unknown)");
-          cardBtn.appendChild(el("div", "map-card-meta", allEnded ? freshStr + " \u00B7 Window ended \u00B7 current unknown" : freshStr + (firstW ? " \u00B7 " + firstW.usedPercent + "% used" : "")));
+          // The reading and its age; how fresh the provider's own figure is
+          // stays unknown, said in the tooltip and on the account's page.
+          var readWord = (qs.provenance || qs.retrievedAt) ? "retrieved" : "read";
+          var ageWord = isFinite(qsAtMs) && qsAtMs <= nowMs ? readWord + " " + span((nowMs - qsAtMs) / 1000) + " ago" : readWord + ", time unknown";
+          cardBtn.appendChild(metaLine(allEnded ? "Window ended \u00B7 current unknown \u00B7 " + ageWord : (firstW ? pct(firstW.usedPercent) + " used \u00B7 " : "") + ageWord, freshStr + (allEnded ? " \u00B7 Window ended \u00B7 current unknown" : firstW ? " \u00B7 " + pct(firstW.usedPercent) + " used" : "")));
           if (!allEnded && firstW) {
             var mDiv = el("div", "map-mini-meter" + (firstW.usedPercent >= 100 ? " is-limit" : ""));
             var mBar = el("i");
@@ -2036,7 +2168,7 @@
         } else {
           cardBtn.appendChild(el("div", "map-card-meta", "No saved quota reading"));
         }
-        cardBtn.appendChild(el("div", "map-card-meta", (uUpd && uUpd.text) || "Automatic updates: not reported"));
+        cardBtn.appendChild(uUpd ? metaLine(USAGE_UPDATE_SHORT[uUpd.state] || uUpd.text || "Updates: unknown", uUpd.text) : metaLine("Updates: not reported", "Automatic updates are not reported by this panel build."));
       } else {
         var useSub = ac.uses && list(ac.uses.reading).length ? say(ac.uses.reading) : "Selected account (snapshot loading or read-only summary)";
         cardBtn.appendChild(el("div", "map-card-meta", useSub));
@@ -2044,7 +2176,8 @@
       colAccts.appendChild(cardBtn);
     });
 
-    cols.appendChild(colLoops); cols.appendChild(colRoutes); cols.appendChild(colAccts);
+    // Accounts on the left: work flows account → route → loop.
+    cols.appendChild(colAccts); cols.appendChild(colRoutes); cols.appendChild(colLoops);
     canvas.appendChild(cols);
     sec.appendChild(canvas);
     sec.appendChild(setupListFallback(topo));
@@ -2176,7 +2309,6 @@
       pane.appendChild(emptyBox("The registry could not be read.", "Nothing is shown rather than guessing. Check it with looptender registry list."));
       return;
     }
-    if (d.lede) pane.appendChild(el("p", "lede", d.lede));
     var cats = categorizeNeeds(d);
     if (!list(d.loops).length && !cats.all.length) {
       var gEmpty = groupBox(d);
@@ -2187,7 +2319,13 @@
       pane.appendChild(emptyBox("No loops are registered yet.", "Register one with looptender registry add -c path/to/looptender.yaml (or keepgoing.yaml), and it appears here on the next read."));
       return;
     }
-    pane.appendChild(overviewHealthBar(d, cats));
+    var head = el("section", "overview-head");
+    head.setAttribute("aria-label", "Loop counts and build");
+    var tiles = overviewTiles(d, cats);
+    // "As of each loop's last check" is the tiles' tooltip, not a line.
+    tiles.title = overviewAsOfText(d);
+    head.appendChild(tiles);
+    pane.appendChild(head);
     pane.appendChild(setupMapPanel(d, cats));
     pane.appendChild(attentionPanel(d, cats));
     var group = groupBox(d);
@@ -2252,7 +2390,7 @@
     var facts = el("dl", "work-facts");
     facts.appendChild(fact("Last decision", l.decision ? say(l.decision.phrase) : "Unknown"));
     facts.appendChild(fact("Next check", nextCheck(l.nextCheck || { availability: "unknown" })));
-    if (l.checkedBy && l.checkedBy.text) facts.appendChild(fact("Checked", l.checkedBy.text));
+    if (l.checkedBy && l.checkedBy.text) { var cbFact = fact("Checked", checkedByShort(l.checkedBy)); cbFact.title = l.checkedBy.text; facts.appendChild(cbFact); }
     body.appendChild(facts);
     body.appendChild(laneBox(l, true));
     var more = body.querySelector("details.lane-more"), moreKey = l.key + "/lanes";
@@ -2291,33 +2429,34 @@
     var p = panel("Loops");
     var ul = el("ul", "work-tree");
     var retainedOpen = Object.create(null);
-    var active = [], folded = [], inactiveCount = 0, archivedCount = 0;
+    // Live loops first; then Inactive (no check for 3 days or more) and
+    // Archived, each its own collapsed section with its count.
+    var active = [], inactive = [], archived = [];
     list(d.loops).forEach(function (l) {
-      if (l.state === "archived") { archivedCount++; folded.push(l); }
-      else if (l.inactive) { inactiveCount++; folded.push(l); }
-      else { active.push(l); }
+      if (l.state === "archived") archived.push(l);
+      else if (l.inactive) inactive.push(l);
+      else active.push(l);
     });
     active.forEach(function (l) { ul.appendChild(workBranch(l, d, retainedOpen, false)); });
-    if (folded.length) {
+    p.appendChild(ul);
+    if (!active.length && (inactive.length || archived.length)) p.appendChild(el("p", "sub work-older-empty", "No live loops right now."));
+    function section(key, title, hint, loops) {
+      if (!loops.length) return;
       var fold = el("details", "work-older");
-      fold.open = !!state.treeOpen["older-folded"] || folded.some(function (x) { return state.change && state.change.key === x.key; });
-      retainedOpen["older-folded"] = fold.open;
-      var parts = [];
-      if (inactiveCount) parts.push("Inactive 3d+ (" + inactiveCount + ")");
-      if (archivedCount) parts.push((inactiveCount ? "archived" : "Archived") + " (" + archivedCount + ")");
-      fold.appendChild(el("summary", "work-older-summary", parts.join(" and ")));
-      var olderList = el("ul", "work-tree work-tree-older");
-      folded.forEach(function (l) { olderList.appendChild(workBranch(l, d, retainedOpen, true)); });
-      fold.appendChild(olderList);
-      fold.addEventListener("toggle", function () {
-        if (fold.isConnected) state.treeOpen["older-folded"] = fold.open;
-      });
-      p.appendChild(ul);
-      if (!active.length) p.appendChild(el("p", "sub work-older-empty", "No active loops right now. Expand older or archived loops below if needed."));
+      fold.dataset.section = key;
+      fold.open = !!state.treeOpen[key] || loops.some(function (x) { return state.change && state.change.key === x.key; });
+      retainedOpen[key] = fold.open;
+      var sum = el("summary", "work-older-summary", title + " (" + loops.length + ")");
+      if (hint) sum.title = hint;
+      fold.appendChild(sum);
+      var lst = el("ul", "work-tree work-tree-older");
+      loops.forEach(function (l) { lst.appendChild(workBranch(l, d, retainedOpen, true)); });
+      fold.appendChild(lst);
+      fold.addEventListener("toggle", function () { if (fold.isConnected) state.treeOpen[key] = fold.open; });
       p.appendChild(fold);
-    } else {
-      p.appendChild(ul);
     }
+    section("inactive-folded", "Inactive", "Not checked for 3 days or more.", inactive);
+    section("archived-folded", "Archived", "", archived);
     state.treeOpen = retainedOpen;
     if (!d.complete || d.registry.omitted) p.appendChild(el("p", "more", "This read does not include every registered loop. Missing loops are not assumed stopped or clear."));
     return p;
@@ -2327,7 +2466,7 @@
   // sample, not a complete chronology or a persisted "while away" cursor.
   function recentAcrossLoops(d) {
     var p = panel("Recent activity");
-    var intro = el("p", "sub", "The newest few events from each loop.");
+    var intro = el("p", "sub", "");
     p.appendChild(intro);
     var rows = [], missing = false, pruned = false;
     list(d.loops).forEach(function (l) {
@@ -2357,7 +2496,7 @@
     if (rows.length) p.appendChild(ol);
     else p.appendChild(el("p", "sub", missing ? "Recent activity is unavailable for one or more loops." : "No recent activity is recorded in this read."));
     if (rows.length > 8) p.appendChild(el("p", "more", "Showing the newest 8 of " + rows.length + ". Open a loop for more."));
-    if (pruned) intro.textContent = "The newest few events from each loop; older ones are no longer kept.";
+    if (pruned) intro.textContent = "Older events are not kept.";
     if ((rows.length && missing) || !d.complete || d.registry.omitted) p.appendChild(el("p", "more", "Some loops or their history could not be read, so this list is missing events."));
     return p;
   }
@@ -2392,7 +2531,12 @@
   function laneBox(l, overview) {
     var c = l.children, lanes = l.lanes, rows = list(lanes && lanes.lanes);
     var b = el("div", "lanes is-wide");
-    b.appendChild(el("span", "lanes-label", (lanes && lanes.heading) || "This loop's lanes"));
+    // "… · as of the check that held it, 2 h ago" is the tooltip; the
+    // label keeps "not current" when the listing is not.
+    var lanesHead = (lanes && lanes.heading) || "This loop's lanes";
+    var lanesLabel = el("span", "lanes-label", lanesHead.replace(/ \u00B7 as of [^\u00B7]*$/, /not current/.test(lanesHead) ? " \u00B7 not current" : ""));
+    if (lanesLabel.textContent !== lanesHead) lanesLabel.title = lanesHead;
+    b.appendChild(lanesLabel);
     if (!rows.length) {
       // An unknown answer carries its reason in the phrase: "Unknown: …".
       b.appendChild(!c || !c.phrase ? unknown() : c.availability === "unknown" ? unknown(c.phrase) : el("span", "sub", c.phrase));
@@ -2440,7 +2584,11 @@
     if (overview) {
       if (lanes.omitted) b.appendChild(el("p", "more", lanes.omitted + " more lanes are not listed."));
       b.appendChild(el("p", "more", "Lane titles appear only with identifiers. Routes for individual lanes are not recorded."));
-    } else if (lanes && lanes.footer) b.appendChild(el("p", "more", lanes.footer));
+    } else if (lanes && lanes.footer) {
+      var lf = el("p", "more", /shown with identifiers/.test(lanes.footer) && !state.identifiers ? "Lane titles show with identifiers." : "");
+      lf.title = lanes.footer;
+      if (lf.textContent) b.appendChild(lf);
+    }
     return b;
   }
 
@@ -2501,7 +2649,7 @@
     if (l.provider) pane.appendChild(el("p", "sub build-line", "Configured provider: " + l.provider + " \u00B7 " + (l.model ? "model " + l.model : "model not configured")));
     // How the loop is checked (daemon, service, ticks, nothing), whatever its
     // holds; nothing from an older server that sends none.
-    if (l.checkedBy && l.checkedBy.text) pane.appendChild(el("p", "sub build-line checked-by", l.checkedBy.text));
+    if (l.checkedBy && l.checkedBy.text) { var cbLine = el("p", "sub build-line checked-by", checkedByShort(l.checkedBy)); cbLine.title = l.checkedBy.text; pane.appendChild(cbLine); }
     // The build its last check ran; "version unknown" when none is recorded.
     // An older server sends no line, and then nothing is shown.
     if (l.build && l.build.line) pane.appendChild(el("p", "sub build-line", l.build.line));
@@ -2578,7 +2726,10 @@
     var brief = !c.brief ? null : c.availability !== "none_configured" && c.brief.indexOf("unknown") >= 0 ? unknown(c.brief) :
       el("span", c.availability === "none_configured" ? "sub" : "chain-ready" + (c.brief.indexOf(CURRENT_UNAFFECTED) >= 0 ? " is-calm" : c.short ? " is-short" : ""), c.brief);
     var routing = panel("Preferred routes", [brief]);
-    routing.appendChild(el("p", "sub chain-how", c.how || "Unknown."));
+    var howText = c.how || "Unknown.";
+    var how = el("p", "sub chain-how", howText.replace(/^This loop's own list, in order of preference\. /, "In order of preference. ").replace(/^In order of preference\. It moves automatically on (.+), to the first ready route below\.$/, "In order of preference; moves on $1 to the next ready route."));
+    how.title = howText;
+    routing.appendChild(how);
     if (l.observed && l.observedNote) routing.appendChild(el("p", "sub observed-note", l.observedNote));
     var ol = el("ol", "route-list is-ordered");
     entries.forEach(function (e) {
@@ -2623,7 +2774,7 @@
     dl.appendChild(fact("Next check", nextCheck(l.nextCheck)));
     dl.appendChild(fact("Limits", limits(l.limits, l.limitWait)));
     if (l.build && l.build.text) dl.appendChild(fact("Build", l.build.availability === "unknown" || l.build.availability === "not_recorded" ? unknown(l.build.text) : el("span", null, l.build.text)));
-    if (l.buildChange && l.buildChange.text) dl.appendChild(fact("Its file", el("span", l.buildChange.pending ? "c-warn" : null, l.buildChange.text)));
+    if (l.buildChange && l.buildChange.text) dl.appendChild(fact("Its file", el("span", null, l.buildChange.text)));
     if (l.noProgress) {
       var np = l.noProgress, pf = frag();
       pf.appendChild(np.availability === "not_available" ? unknown(np.text) : el("span", null, np.text));
@@ -2883,7 +3034,55 @@
   // and only then confirmed; nothing is retried by itself.
   var ACTION_LABEL = { pause: "Pause", stop: "Stop", resume: "Resume", archive: "Archive", unarchive: "Unarchive" };
   var OBSERVED_ACTION_LABEL = { pause: "Pause checking", resume: "Resume checking" };
-  function changesOn() { return !!(state.server && state.server.changes === "on" && state.server.form); }
+  // A page whose panel stopped answering offers nothing that would send a
+  // change: every change control renders as unavailable until a read works.
+  function changesOn() { return !panelGone() && !!(state.server && state.server.changes === "on" && state.server.form); }
+  // The panel has stopped answering: three reads failed in a row, or reads
+  // have failed for FAIL_LONG_MS. One failed read is not this.
+  function panelGone() { return !!(state.failed && state.data && state.failedKind !== "schema" && (state.failedLong || state.failCount >= 3)); }
+  // One line when this page itself runs an older build than the newest in
+  // use (the Versions comparison says so): the fix is to reopen the panel.
+  function pageOlderLine(d) {
+    var v = d && d.versions, rows = list(v && v.rows);
+    var me = rows.filter(function (x) { return x.kind === "panel"; })[0];
+    if (!me || me.availability !== "older") return null;
+    var installed = "";
+    list(d.loops).forEach(function (l) { if (!installed && l.buildFreshness && l.buildFreshness.installed) installed = l.buildFreshness.installed; });
+    var than = installed && installed === v.newest ? "the installed one (" + installed + ")" : "the newest in use" + (v.newest ? " (" + v.newest + ")" : "");
+    var p = el("p", "page-older");
+    if (served() === "panel") {
+      p.appendChild(document.createTextNode("This page is an older build than " + than + ": reopen the panel with "));
+      p.appendChild(el("code", null, "looptender panel stop"));
+      p.appendChild(document.createTextNode(", then "));
+      p.appendChild(el("code", null, "looptender panel"));
+      p.appendChild(document.createTextNode("."));
+    } else {
+      p.appendChild(document.createTextNode("This page is an older build than " + than + ": start "));
+      p.appendChild(el("code", null, "looptender dock"));
+      p.appendChild(document.createTextNode(" again and open the new address it prints."));
+    }
+    return p;
+  }
+  function goneBox() {
+    // No live role of its own: the page has one polite live region, and
+    // render() announces the stop through it once.
+    var box = el("section", "panel-gone");
+    box.appendChild(el("h2", null, served() === "panel" ? "The panel has stopped" : "The page has stopped reading"));
+    var p = el("p", null, "Nothing on this page is current: it shows what was read at " + fmt(secFmt, state.data.readAt) + ", and its buttons are off. ");
+    box.appendChild(p);
+    var again = el("p", null);
+    if (served() === "panel") {
+      again.appendChild(document.createTextNode("To reopen it, run "));
+      again.appendChild(el("code", null, "looptender panel"));
+      again.appendChild(document.createTextNode(" in a terminal. It opens a new page; this one stays stopped."));
+    } else {
+      again.appendChild(document.createTextNode("Start "));
+      again.appendChild(el("code", null, "looptender dock"));
+      again.appendChild(document.createTextNode(" again and open the new address it prints."));
+    }
+    box.appendChild(again);
+    return box;
+  }
   function post(path, form, body) {
     return fetch(path, {
       method: "POST", cache: "no-store", credentials: "same-origin",
@@ -3182,7 +3381,7 @@
     var s = c.status, wrap = el("div", "account-state"), extra = more || wrap;
     wrap.dataset.state = s.state;
     var line = el("span", "account-state-line");
-    if (ACCOUNT_STATE_NEEDS[s.state]) line.appendChild(tag("needs", "Needs you"));
+    if (ACCOUNT_STATE_NEEDS[s.state]) line.appendChild(tag("hold", "Needs you"));
     line.appendChild(el("strong", null, s.text));
     wrap.appendChild(line);
     if (s.actionText) extra.appendChild(el(more ? "p" : "span", "sub account-state-action", s.actionText));
@@ -3439,7 +3638,7 @@
     });
   }
   function accountWindowValue(row, w, compact) {
-    var value = compact ? w.usedPercent + "% used" + (typeof w.remainingPercent === "number" ? " · " + w.remainingPercent + "% remaining" : "") : w.text;
+    var value = compact ? pct(w.usedPercent) + " used" + (typeof w.remainingPercent === "number" ? " · " + pct(w.remainingPercent) + " remaining" : "") : w.text;
     row.dataset.accountWindow = "true";
     row.dataset.reset = w.resetsAt || "";
     row.dataset.ended = w.ended ? "true" : "false";
@@ -4255,7 +4454,6 @@
     var acctMode = panelAccountMode();
     pane.appendChild(back());
     pane.appendChild(paneHead("Accounts"));
-    pane.appendChild(el("p", "lede", "Selected accounts on this device, with saved status and quota evidence."));
     var modeBar = el("div", "acct-mode-bar");
     var modeMeta = el("div", "acct-mode-meta");
     var modeBadgeTone = acctMode === "full" ? "good" : "plain";
@@ -4267,8 +4465,12 @@
         : acctMode === "read_only"
           ? "Saved evidence only. Account actions require Full mode."
           : "Saved evidence only. Start a panel in Full mode to manage accounts.";
-    modeMeta.appendChild(uiBadge(modeBadgeTone, modeBadgeText));
-    modeMeta.appendChild(el("span", "sub", modeDescText));
+    // The mode as a badge; what it allows is its tooltip, and a mode that
+    // limits actions keeps one short line saying so.
+    var modeBadge = uiBadge(modeBadgeTone, modeBadgeText);
+    modeBadge.title = modeDescText;
+    modeMeta.appendChild(modeBadge);
+    if (acctMode !== "full") modeMeta.appendChild(el("span", "sub", modeDescText));
     modeBar.appendChild(modeMeta);
     var modeActs = el("div", "acct-mode-actions");
     modeActs.appendChild(link("#/routes", "View recorded usage", "btn"));
@@ -4519,7 +4721,7 @@
         // Said once by the state line.
       } else if (c.needsPerson) {
         var need = el("span", "account-attention");
-        need.appendChild(tag("needs", "Needs you"));
+        need.appendChild(tag("hold", "Needs you"));
         need.appendChild(el("span", null, failed ? failedCheckLine(c) : ACCOUNT_ATTENTION[c.attention] || "Something on this account needs a look."));
         status.appendChild(need);
       } else if (failed) status.appendChild(el("span", "sub", failedCheckLine(c)));
@@ -6195,6 +6397,9 @@
       return;
     }
     if (v.summary) pane.appendChild(el("p", "route-summary", v.summary));
+    if (d.buildFreshness && d.buildFreshness.text && list(d.loops).length) pane.appendChild(el("p", "sub overview-build fresh-summary", d.buildFreshness.text));
+    var other = countVersionDiffs(d);
+    if (other) pane.appendChild(el("p", "sub versions-steps", (other === 1 ? "1 place runs" : other + " places run") + " another build. Each row below says how to bring it up to date; looptender never restarts a supervisor for you."));
     var wrap = panel("Where each build runs", v.clients === "unavailable" ? [el("span", "sub", "the clients' reports could not be read")] : []);
     var ul = el("ul", "allow-list");
     rows.forEach(function (x) {
@@ -6242,7 +6447,6 @@
   function renderRoutes(d, pane) {
     pane.appendChild(back());
     pane.appendChild(paneHead("Routes"));
-    pane.appendChild(el("p", "lede", "Configured failover routes and which loops are using them."));
     var routes = list(d.routes), rs = d.routesSummary || {};
     var editable = changesOn() && state.server && state.server.routeChanges === "person";
     if (!routes.length) {
@@ -6344,12 +6548,16 @@
     // This is when the panel read its records, not how new they are: the
     // oldest usage reading shown is named when one is past stale-after.
     var old = state.data.oldestUsageAgeSeconds;
-    r.textContent = "Saved records read at " + fmt(secFmt, state.data.readAt) + (state.paused ? " · updates paused" : " · read again every " + (every >= 60 ? span(every) : every + " s")) +
+    // Label and value: when it was read, how often, and an old usage reading
+    // only when there is one; the whole sentence is the tooltip.
+    var full = "Saved records read at " + fmt(secFmt, state.data.readAt) + (state.paused ? " · updates paused" : " · read again every " + (every >= 60 ? span(every) : every + " s")) +
       (old != null ? " · oldest usage reading " + span(old) + " old" : "") +
       (state.failed ? " · the last read failed" : "");
+    r.textContent = "Read " + fmt(secFmt, state.data.readAt) + (state.paused ? " · paused" : " · every " + (every >= 60 ? span(every) : every + " s")) +
+      (old != null ? " · usage " + span(old) + " old" : "") +
+      (state.failed ? " · last read failed" : "");
     r.classList.toggle("is-stale", state.failedLong);
-    // The line keeps a fixed box; when it is cut there, its tooltip has it whole.
-    if (r.scrollHeight > r.clientHeight + 1) r.title = r.textContent; else r.removeAttribute("title");
+    r.title = full;
   }
   // Only what changes for a person is announced: the needs-you line, and a
   // read that failed. The time of each read is not.
@@ -6432,6 +6640,14 @@
       return false;
     }
     retainedRouteEditor = null;
+    var gone = panelGone();
+    $("layout").classList.toggle("is-gone", gone);
+    var older = gone ? null : pageOlderLine(d);
+    if (older) pane.insertBefore(older, pane.firstChild);
+    if (gone) {
+      pane.insertBefore(goneBox(), pane.firstChild);
+      announce(served() === "panel" ? "The panel has stopped. Run looptender panel to reopen it." : "The page has stopped reading.");
+    }
     // A render that worked ends the failure banner an earlier render left.
     if (state.notice.indexOf("render") === 0) notice("render", "");
     renderReadline();
@@ -6869,13 +7085,15 @@
           state.retainedNeeds = [];
           state.retainedLoops = Object.create(null);
         }
-        state.data = d; state.lastOk = Date.now(); state.failed = false; state.failedSince = 0; state.failedLong = false;
+        state.data = d; state.lastOk = Date.now(); state.failed = false; state.failedSince = 0; state.failedLong = false; state.failCount = 0; state.failedKind = "";
         if (wantsUsage(route())) loadUsage();
         if (render(false) !== false) notice("cut", d.complete === false ? "This read was cut off before every loop was read. Loops that were not read are listed as could not be read; it reads again shortly." : "");
         loadSavedAccounts(true);
       })
       .catch(function (err) {
         state.failed = true;
+        state.failCount = (state.failCount || 0) + 1;
+        state.failedKind = err && err.message === "schema" ? "schema" : "read";
         if (!state.failedSince) state.failedSince = Date.now();
         // A read can fail for a moment and recover by itself; only reads
         // failing for FAIL_LONG_MS need a person.
@@ -6887,12 +7105,15 @@
           !state.data ? "Could not read from " + cmd + ". It may have stopped; " + again :
           state.failedLong ? "Reads have failed since " + secFmt.format(new Date(state.failedSince)) + ", so what you see is out of date. " + cmd + " may have stopped; if so, " + again :
           "The last read failed, so what you see may be out of date. " + cmd + " may have stopped; it tries again shortly.";
+        // A stopped panel is said once, by the notice at the top of the page.
+        if (panelGone()) text = "";
         notice(schema ? "schema" : "failed", text, schema || state.failedLong);
         if (!state.data) {
           $("picker").replaceChildren(el("p", "placeholder", "Nothing could be read."));
           $("pane").replaceChildren(paneHead("Could not read"), emptyBox("Nothing could be read from " + cmd + ".", "It may have stopped; " + again));
         } else {
-          render(false);
+          // Once the panel is gone the page says so at once, even mid-selection.
+          render(false, panelGone());
           syncTaskUnconfirmedDOM();
         }
         renderReadline();

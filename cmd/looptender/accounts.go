@@ -126,6 +126,10 @@ func accountsCommand(e env, args []string, run accountRun) int {
 	switch op {
 	case "list":
 	case "add", "update":
+		if msg := accountSelectionProblem(*provider, *label, mode, supplied["selection"]); msg != "" {
+			e.errf("accounts: %s", msg)
+			return exitUsage
+		}
 		selected := accounts.Entry{Label: *label, Provider: *provider, Mode: *mode}
 		if *provider == "claude-code" || *provider == "codex" || *provider == "antigravity" {
 			if *provider == "antigravity" && *mode == "explicit_directory" {
@@ -177,8 +181,19 @@ func accountsCommand(e env, args []string, run accountRun) int {
 			if *mode != "explicit_directory" && *accountDir != "" {
 				return exitUsage
 			}
-		} else if *cli != "" || *workdir != "" || *accountDir != "" {
-			return exitUsage
+		} else {
+			for _, f := range []struct {
+				name, value string
+			}{
+				{"--cli", *cli},
+				{"--workdir", *workdir},
+				{"--account-dir", *accountDir},
+			} {
+				if f.value != "" {
+					e.errf("accounts: %s cannot be used with %s: externally_managed entries take no executable or directory", f.name, *provider)
+					return exitUsage
+				}
+			}
 		}
 		err = accounts.Update(path, func(f *accounts.File) error {
 			if op == "update" {
@@ -190,7 +205,7 @@ func accountsCommand(e env, args []string, run accountRun) int {
 				*old = selected
 			} else {
 				if len(f.Entries) >= accounts.MaxEntries {
-					return accounts.ErrInvalid
+					return errAccountCatalogFull
 				}
 				selected = accounts.NewEntry(*f, selected, caller, now, effective)
 				f.Entries = append(f.Entries, selected)
@@ -211,6 +226,10 @@ func accountsCommand(e env, args []string, run accountRun) int {
 		}
 		if errors.Is(err, accounts.ErrChanged) {
 			e.errf("accounts: selection or context changed; review again")
+		} else if errors.Is(err, errAccountCatalogFull) {
+			e.errf("accounts: the catalog already holds %d accounts; remove one first", accounts.MaxEntries)
+		} else if op == "add" || op == "update" {
+			e.errf("accounts: the private catalog could not be read or would not accept this entry; nothing changed. Check that the catalog directory is private to you and run looptender accounts list")
 		} else {
 			e.errf("accounts: catalog or selected operation unavailable")
 		}
@@ -630,4 +649,44 @@ func accountsRemove(e env, dir, id, expectedRevision string, asJSON bool, uses f
 		fmt.Fprintln(e.stdout, "Warning: could not inspect every registered loop for remaining route references; run `looptender doctor`.")
 	}
 	return exitOK
+}
+
+// errAccountCatalogFull is returned when an add would pass accounts.MaxEntries.
+var errAccountCatalogFull = errors.New("accounts: catalog full")
+
+// accountSelectionProblem checks an add or update against the catalog's rules
+// before anything is written, so a refusal names the flag to change. For a
+// provider whose executable looptender does not run (cursor, bb, other) the
+// only valid selection is externally_managed; it is chosen when --selection
+// was not given. mode is updated in place.
+func accountSelectionProblem(provider, label string, mode *string, selectionGiven bool) string {
+	switch provider {
+	case "claude-code", "codex", "antigravity", "cursor", "bb", "other":
+	case "":
+		return "--provider is required: claude-code, codex, antigravity, cursor, bb or other"
+	default:
+		return "--provider must be claude-code, codex, antigravity, cursor, bb or other"
+	}
+	if !accounts.Text(label, 120) {
+		return "--label is required: at most 120 characters, with no control characters"
+	}
+	switch *mode {
+	case "inherited", "explicit_directory", "externally_managed":
+	default:
+		return "--selection must be inherited, explicit_directory or externally_managed"
+	}
+	switch provider {
+	case "cursor", "bb", "other":
+		if !selectionGiven {
+			*mode = "externally_managed"
+		}
+		if *mode != "externally_managed" {
+			return "--selection must be externally_managed for " + provider + ": its sign-in is managed outside looptender"
+		}
+	default:
+		if *mode == "externally_managed" {
+			return "--selection externally_managed is only for cursor, bb and other; use inherited or explicit_directory for " + provider
+		}
+	}
+	return ""
 }
