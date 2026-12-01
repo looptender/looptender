@@ -1240,6 +1240,14 @@ func buildPanelList(r dockReport) panelList {
 			row.Reason = w.Reason
 			row.Waiting = &panelWaiting{Kind: w.Kind, By: w.By, Since: w.Since, AtLeast: w.SinceEvidence == "control_changed"}
 		}
+		// Waiting on a provider usage limit: say which saved account's
+		// directory BB's threads were observed on and which other has quota
+		// left, when that is known; otherwise the row keeps its own words.
+		if l.State == "waiting_on_limit" && r.Accounts != nil {
+			if text := observedLimitReason(l.RouteAccount, l.UsageLimit, r.Accounts.Cards, r.ReadAt); text != "" {
+				row.Reason = text
+			}
+		}
 		// The list carries no note (it never has): when, and the hold.
 		row.Archived, row.ArchiveLapsed, row.Inactive = withoutNote(l.Archived), withoutNote(l.ArchiveLapsed), l.Inactive
 		row.Naming, row.Lineage = l.Naming, l.Lineage // already as lists carry them

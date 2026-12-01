@@ -1,0 +1,1 @@
+- Saved quota no longer shows floating-point tails: remaining is 100 minus used without the binary rounding error (95.4% used is 4.6% remaining, not 4.599999999999994%), and the quota row text that `accounts usage`, the panel and the menu read says percentages with at most one decimal, never rounding a non-zero amount to 0% or anything short of full to 100% ("<0.1%", "99.9%").

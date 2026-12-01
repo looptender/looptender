@@ -55,7 +55,7 @@ enum ManagementModeFixture {
             let menu = MenuBuilder.build(.read(list, at: now), now: now, panel: missing)
             try require(!menu.rows.contains { $0.command == .openPanelWithChanges }, "Missing disclosure must not offer management upgrade")
         }
-        let account = MenuBuilder.quotaRows(list.accountQuotas, now: now)[1]
+        let account = MenuBuilder.quotaRows(list.accountQuotas, now: now)[0]
         try require(account.submenu.compactMap(\.command) == [.openAccount(id: id), .connectAccount(id: id)], "Keep view navigation separate from confirmed account management")
         let manage = account.submenu.first { $0.command == .connectAccount(id: id) }
         try require(manage?.title == "Manage Account in Panel…" && manage?.accessibilityLabel == "Manage account Example Codex in panel" && manage?.accessibilityHelp.contains("confirmed management launcher") == true, "Account management name/help must be clear without inferring disconnected auth")

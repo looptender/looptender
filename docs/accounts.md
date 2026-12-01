@@ -424,6 +424,62 @@ thread to an account. A local probe for a BB route reads the CLI on this
 computer, which is BB's login only when they share it
 ([fallbacks](fallbacks.md)).
 
+## Which account a BB route is observed on (unreleased)
+
+BB runs its agents itself and reports no account for a thread, so a BB route that
+states no account used to read "Unassigned · Account unknown" everywhere. One thing can
+be observed without reading any credential: the Claude directory (`CLAUDE_CONFIG_DIR`)
+in the environment BB gives a Claude Code thread. Looptender records that per loop and
+says what it shows, with how old it is:
+
+    account (BB's Claude threads): running on the directory of Example studio · login last checked 2030-01-01 (seen 5 min ago, in a BB thread's turn)
+
+- **It is a directory, never the account.** A directory can be logged in to another
+  account at any time, and BB can be given another directory at any time. The words are
+  always "the directory of <label>", with the date that entry's login was last checked
+  (`accounts check`), and whether that check found a different login than the one before.
+- **It is as old as it says.** BB applies the directory to each agent process when it
+  starts, so what one process saw says nothing about a later one. Two sources, and both
+  carry their age on every surface:
+  - `looptender route-account note -c CONFIG`, run in a BB Claude thread, records what
+    that thread runs with at that turn. This is the better source.
+  - A supervisor started from a BB Claude thread records the directory it was started
+    with, **dated at the supervisor's start**. A process's environment does not change
+    after it starts, so later checks do not make it newer: "seen 9 h ago, in the
+    environment a supervisor was started with" means exactly that. It never replaces a
+    newer observation.
+- **Only from that provider's own thread.** An observation is recorded only where the
+  environment is a BB thread (`BB_THREAD_ID`) running Claude Code (`CLAUDECODE`).
+  Nothing is inferred for another provider from it, and an unset variable is not read as
+  "the default login": it records nothing. **Codex routes are not observed yet** (no
+  marker has been verified on a Codex thread) and keep reading "Unassigned". A
+  supervisor run as a service records nothing either.
+- **A directory cannot be passed in.** The command takes no directory and no provider:
+  it records only what the calling thread's own environment shows.
+- **What is kept.** `route-account.json` in the loop's state directory: the provider, a
+  digest of the directory under a random key kept in the same file, the time and the
+  source. The path is not stored in plain text, and none appears in status, the panel or
+  the menu. That is not the same as unrecoverable: anyone who can read the file can
+  test a guessed directory against the digest. The file is private (mode 0600; a record
+  others may read, or a link, is not trusted). It is not part of the state format; an
+  older build ignores it.
+- **When it says unknown.** Nothing observed; the observation is more than a day old;
+  the record or the catalog cannot be read; or more than one entry names the directory.
+  Each says which, and how to observe again.
+- **A directory no saved account names.** Status and the map say so and give the command
+  that saves it, to run in a BB thread:
+  `looptender accounts add --label NAME --provider claude-code --selection explicit_directory --account-dir "$CLAUDE_CONFIG_DIR"`.
+- **Where it shows.** `status` (text and `routeAccount` in JSON); the panel's map, where
+  such a route hangs off that account with an **Observed** badge instead of
+  **Unassigned** (or **No saved account**), with the age in its description; and the
+  line of a loop waiting on a usage limit in `panel list` and the menu: "BB's Claude
+  threads were on the directory of Example studio 3 h ago (weekly limit (all models),
+  resets 5 Jan 04:00 UTC); Example workshop has 62% left, read 20 min ago." Labels are
+  cut to 16 characters on that line so the whole of it fits the menu's row.
+- **What it does not do.** Nothing decides on it, nothing is switched, and no provider is
+  contacted. A route that states an account keeps the person's statement and shows no
+  observation. Looptender has no control over which directory BB uses.
+
 ## Say which account a route uses
 
 A route can state which catalog entry it uses, with an optional `account`

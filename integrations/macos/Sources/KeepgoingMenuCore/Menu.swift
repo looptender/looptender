@@ -525,16 +525,8 @@ public enum MenuBuilder {
             let others = ordered.filter { group($0) == .other }
             let listedLoops = groups.flatMap { $0.1.prefix(maxLoops) } + others.prefix(maxLoops * 2)
             let names = disambiguatedTitles(listedLoops)
-            if !list.loops.isEmpty { rows.append(separator) }
-            for (title, loops) in groups where !loops.isEmpty {
-                rows.append(status(title))
-                for loop in loops.prefix(maxLoops) { rows.append(loopRow(loop, title: names[loop.key], installed: installed, now: now)) }
-            }
-            if !others.isEmpty {
-                rows.append(MenuRow(kind: .action, title: "Other loops (\(others.count))", detail: "", symbol: "tray.full", accessibilityLabel: "Other loops, \(others.count)",
-                                    accessibilityHelp: "Shows paused, off, stopped, finished and archived loops.", toolTip: "", command: nil,
-                                    submenu: others.prefix(maxLoops * 2).map { loopRow($0, title: names[$0.key], installed: installed, now: now) }))
-            }
+            // The brand guide's order: saved account quotas and the build
+            // summary come before the loop list.
             // Accounts: only those at or near a limit on top; the rest in one submenu.
             if let quota = list.accountQuotas {
                 let all = quotaRows(quota, now: now)
@@ -549,6 +541,16 @@ public enum MenuBuilder {
             // The build, only when something is not on the installed one.
             let behind = notOnInstalledCount(list.loops)
             if behind > 0 { rows.append(status(behind == 1 ? "1 supervisor not on the installed build" : "\(behind) supervisors not on the installed build")) }
+            if !list.loops.isEmpty { rows.append(separator) }
+            for (title, loops) in groups where !loops.isEmpty {
+                rows.append(status(title))
+                for loop in loops.prefix(maxLoops) { rows.append(loopRow(loop, title: names[loop.key], installed: installed, now: now)) }
+            }
+            if !others.isEmpty {
+                rows.append(MenuRow(kind: .action, title: "Other loops (\(others.count))", detail: "", symbol: "tray.full", accessibilityLabel: "Other loops, \(others.count)",
+                                    accessibilityHelp: "Shows paused, off, stopped, finished and archived loops.", toolTip: "", command: nil,
+                                    submenu: others.prefix(maxLoops * 2).map { loopRow($0, title: names[$0.key], installed: installed, now: now) }))
+            }
             if list.canAll?.contains("pause") == true {
                 rows.append(separator)
                 rows.append(action("Pause All Loops…", .reviewAll(.pause), symbol: "pause.circle",
