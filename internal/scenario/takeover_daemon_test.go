@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -230,11 +231,11 @@ func startDaemon(t *testing.T, w *World, launch string) *daemonRun {
 	start.Env = append(append([]string{}, w.env...), "BB_THREAD_ID="+primaryThread)
 	out, err := start.Output()
 	var started struct{ PID int }
-	if json.Unmarshal(out, &started) == nil && started.PID > 0 {
+	if json.Unmarshal(out, &started) == nil && started.PID > 1 {
 		pid := started.PID
 		t.Cleanup(func() { stopBackgroundDaemon(t, pid, stateDir) })
 	}
-	if err != nil || started.PID <= 0 {
+	if err != nil || started.PID <= 1 {
 		t.Fatalf("start: %v %s", err, out)
 	}
 	d := &daemonRun{stateDir: stateDir, pid: started.PID}
@@ -327,7 +328,7 @@ func adoptFixtureDir(t *testing.T) string {
 // immediately returns ECHILD).
 func stopBackgroundDaemon(t *testing.T, pid int, stateDir string) {
 	t.Helper()
-	if pid <= 0 {
+	if pid <= 1 || pid == os.Getpid() || pid == syscall.Getpgrp() {
 		return
 	}
 	reapDirect := func() {
@@ -339,9 +340,11 @@ func stopBackgroundDaemon(t *testing.T, pid int, stateDir string) {
 			}
 		}
 	}
-	alive := func(target int) bool {
-		err := syscall.Kill(target, 0)
-		return err == nil || err == syscall.EPERM
+	groupAlive := func() bool {
+		// Signal/probe only the detached process group (-pid), never raw pid,
+		// so PID reuse after exit cannot touch an unrelated process; ESRCH and
+		// EPERM both indicate our process group is gone.
+		return syscall.Kill(-pid, 0) == nil
 	}
 	locksHeld := func() bool {
 		if stateDir == "" {
@@ -356,7 +359,7 @@ func stopBackgroundDaemon(t *testing.T, pid int, stateDir string) {
 	}
 	done := func() bool {
 		reapDirect()
-		return !alive(-pid) && !alive(pid) && !locksHeld()
+		return !groupAlive() && !locksHeld()
 	}
 	for _, step := range []struct {
 		sig  syscall.Signal
@@ -369,7 +372,6 @@ func stopBackgroundDaemon(t *testing.T, pid int, stateDir string) {
 			return
 		}
 		_ = syscall.Kill(-pid, step.sig)
-		_ = syscall.Kill(pid, step.sig)
 		for deadline := time.Now().Add(step.wait); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 			if done() {
 				return
@@ -382,6 +384,11 @@ func stopBackgroundDaemon(t *testing.T, pid int, stateDir string) {
 }
 
 func TestStopBackgroundDaemonReapsGroupBeforeTempDir(t *testing.T) {
+	// Guards against invalid/self/own-pgrp targets must return without signaling.
+	stopBackgroundDaemon(t, 1, "")
+	stopBackgroundDaemon(t, os.Getpid(), "")
+	stopBackgroundDaemon(t, syscall.Getpgrp(), "")
+
 	var leaderPID int
 	t.Run("detached-group", func(t *testing.T) {
 		root := t.TempDir()
@@ -418,13 +425,7 @@ func TestStopBackgroundDaemonReapsGroupBeforeTempDir(t *testing.T) {
 		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 			if b, err := os.ReadFile(pidFile); err == nil {
 				if _, serr := os.Stat(filepath.Join(workDir, "tick.tmp")); serr == nil {
-					n := 0
-					for _, ch := range strings.TrimSpace(string(b)) {
-						if ch >= '0' && ch <= '9' {
-							n = n*10 + int(ch-'0')
-						}
-					}
-					if n > 0 {
+					if n, perr := strconv.Atoi(strings.TrimSpace(string(b))); perr == nil && n > 1 {
 						leaderPID = n
 						break
 					}
@@ -432,7 +433,6 @@ func TestStopBackgroundDaemonReapsGroupBeforeTempDir(t *testing.T) {
 			}
 			if time.Now().After(deadline) {
 				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-				_ = syscall.Kill(cmd.Process.Pid, syscall.SIGKILL)
 				_ = cmd.Wait()
 				t.Fatal("detached script did not start")
 			}
@@ -442,12 +442,10 @@ func TestStopBackgroundDaemonReapsGroupBeforeTempDir(t *testing.T) {
 			_ = cmd.Process.Release()
 		})
 	})
-	if leaderPID <= 0 {
+	if leaderPID <= 1 {
 		t.Fatal("missing leader PID")
 	}
-	for _, target := range []int{-leaderPID, leaderPID} {
-		if err := syscall.Kill(target, 0); err != syscall.ESRCH {
-			t.Fatalf("process target %d still alive after TempDir cleanup: %v", target, err)
-		}
+	if err := syscall.Kill(-leaderPID, 0); err != syscall.ESRCH {
+		t.Fatalf("process group -%d still alive after TempDir cleanup: %v", leaderPID, err)
 	}
 }
