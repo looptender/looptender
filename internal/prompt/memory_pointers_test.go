@@ -1,5 +1,3 @@
-//go:build unix
-
 package prompt
 
 import (
@@ -8,6 +6,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +73,9 @@ func TestComposeGoalCarriesMemoryDirAndLoopMemoryPointers(t *testing.T) {
 	// Unsupported memoryDir (symlink) is withheld and flagged as unusable.
 	symDir := filepath.Join(root, "sym-memory")
 	if err := os.Symlink(memDir, symDir); err != nil {
+		if runtime.GOOS == "windows" {
+			return
+		}
 		t.Fatal(err)
 	}
 	if err := control.SaveMemoryDir(stateDir, control.MemoryDir{Path: symDir, By: "person", NamedAt: now, Baseline: control.MemoryDirStamp{ModTime: now}}); err != nil {

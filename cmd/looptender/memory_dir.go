@@ -8,14 +8,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/prompt"
-	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/userdir"
 )
 
@@ -37,17 +35,49 @@ func projectMemoryBaseDir() (string, error) {
 }
 
 // underProjectMemory reports whether path is a subfolder or file strictly
-// inside the user's canonical project-memory directory (not the root itself).
+// inside the user's canonical non-symlink project-memory directory (never the
+// project-memory root itself).
 func underProjectMemory(path string) bool {
 	base, err := projectMemoryBaseDir()
 	if err != nil {
 		return false
 	}
-	if r, err := filepath.EvalSymlinks(base); err == nil {
-		base = r
+	return control.MemoryDirStrictUnder(path, base)
+}
+
+// pathInForbiddenRoots reports whether path lies inside a forbidden root.
+// ALL of userdir.Config() and userdir.State() remain forbidden by default
+// (protecting routes.yaml, admission.yaml, loops/, registry/, and any other
+// internal config/state files), with one narrow allowlist exception for paths
+// strictly inside userdir.Config("project-memory") that do not also fall inside
+// any loop stateDir, configDir, extra forbidden root, or registry directory.
+func pathInForbiddenRoots(path string, roots []string) bool {
+	if !control.DecisionsRecordUnder(path, roots) {
+		return false
 	}
-	rel, err := filepath.Rel(filepath.Clean(base), path)
-	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+	if !underProjectMemory(path) {
+		return true
+	}
+	cfgHome, cfgErr := userdir.Config()
+	stHome, stErr := userdir.State()
+	cfgClean := filepath.Clean(cfgHome)
+	stClean := filepath.Clean(stHome)
+	sameHome := cfgErr == nil && stErr == nil && cfgClean == stClean
+	filtered := make([]string, 0, len(roots))
+	for _, r := range roots {
+		if r == "" {
+			continue
+		}
+		rc := filepath.Clean(r)
+		if cfgErr == nil && rc == cfgClean {
+			continue
+		}
+		if sameHome && rc == stClean {
+			continue
+		}
+		filtered = append(filtered, r)
+	}
+	return control.DecisionsRecordUnder(path, filtered)
 }
 
 func memoryDirForbiddenRoots(cfg *config.Config, extra ...string) []string {
@@ -55,55 +85,13 @@ func memoryDirForbiddenRoots(cfg *config.Config, extra ...string) []string {
 }
 
 func memoryDirForbiddenRootsFor(stateDir, configDir string, extra ...string) []string {
-	roots := append([]string{stateDir, configDir}, extra...)
-	cfgHome, cfgErr := userdir.Config()
-	if cfgErr == nil {
-		// Forbid looptender's managed subdirectories (loops, registry, accounts,
-		// sessions, panel) while allowing userdir.Config("project-memory", <slug>).
-		for _, sub := range []string{"loops", "registry", "accounts", "sessions", "panel"} {
-			roots = append(roots, filepath.Join(cfgHome, sub))
-		}
-	}
-	if stHome, err := userdir.State(); err == nil {
-		// On macOS, State() and Config() are the same directory; avoid forbidding
-		// project-memory/<slug> under that shared directory.
-		if cfgErr != nil || filepath.Clean(stHome) != filepath.Clean(cfgHome) {
-			roots = append(roots, stHome)
-		}
-	}
-	if dir, err := registryDirectory(""); err == nil {
-		roots = append(roots, dir)
-		if f, err := registry.Load(dir); err == nil {
-			for _, entry := range f.Entries {
-				roots = append(roots, entry.StateDir, filepath.Dir(entry.ConfigPath))
-			}
-		}
-	}
-	return roots
+	return decisionsForbiddenRootsFor(stateDir, configDir, extra...)
 }
 
 func observeMemoryDir(path string, roots []string) control.MemoryDirObservation {
 	o := control.ObserveMemoryDir(path)
-	if o.State == control.MemoryDirPresent {
-		if d, err := userdir.Config(); err == nil {
-			if r, err := filepath.EvalSymlinks(d); err == nil {
-				d = r
-			}
-			if filepath.Clean(path) == filepath.Clean(d) {
-				return control.MemoryDirObservation{State: control.MemoryDirUnsupported, Reason: memoryDirLocation}
-			}
-		}
-		if base, err := projectMemoryBaseDir(); err == nil {
-			if r, err := filepath.EvalSymlinks(base); err == nil {
-				base = r
-			}
-			if filepath.Clean(path) == filepath.Clean(base) {
-				return control.MemoryDirObservation{State: control.MemoryDirUnsupported, Reason: "name a project-specific subfolder under project-memory, not the shared root"}
-			}
-		}
-		if control.MemoryDirUnder(path, roots) {
-			return control.MemoryDirObservation{State: control.MemoryDirUnsupported, Reason: memoryDirLocation}
-		}
+	if o.State == control.MemoryDirPresent && pathInForbiddenRoots(path, roots) {
+		return control.MemoryDirObservation{State: control.MemoryDirUnsupported, Reason: memoryDirLocation}
 	}
 	return o
 }

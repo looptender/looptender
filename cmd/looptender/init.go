@@ -1054,16 +1054,24 @@ func existingDirectory(p string) (string, error) {
 
 // Resolve existing ancestors, so a symlink cannot hide a checkout destination.
 func canonicalFuturePath(p string) (string, error) {
+	return canonicalFuturePathWith(p, os.Lstat, filepath.EvalSymlinks)
+}
+
+func canonicalFuturePathWith(p string, lstat func(string) (os.FileInfo, error), eval func(string) (string, error)) (string, error) {
 	p, err := filepath.Abs(p)
 	if err != nil {
 		return "", err
 	}
-	if _, err := os.Lstat(p); err == nil {
-		return filepath.EvalSymlinks(p)
+	if _, err := lstat(p); err == nil {
+		return eval(p)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
-	parent, err := canonicalFuturePath(filepath.Dir(p))
+	parentDir := filepath.Dir(p)
+	if parentDir == p {
+		return "", fmt.Errorf("root path does not exist: %s", p)
+	}
+	parent, err := canonicalFuturePathWith(parentDir, lstat, eval)
 	if err != nil {
 		return "", err
 	}

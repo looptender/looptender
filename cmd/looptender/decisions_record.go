@@ -227,7 +227,7 @@ const decisionsRecordLocation = "it is inside a loop's state or configuration di
 // the record was named is noticed and the record is not followed.
 func observeDecisionsRecord(path string, roots []string) control.DecisionsRecordObservation {
 	o := control.ObserveDecisionsRecord(path)
-	if o.State == control.DecisionsRecordPresent && control.DecisionsRecordUnder(path, roots) {
+	if o.State == control.DecisionsRecordPresent && pathInForbiddenRoots(path, roots) {
 		return control.DecisionsRecordObservation{State: control.DecisionsRecordUnsupported, Reason: decisionsRecordLocation}
 	}
 	return o
@@ -306,16 +306,11 @@ func decisionsForbiddenRoots(cfg *config.Config, extra ...string) []string {
 // are allowed (outside loop state/config dirs and Git worktrees).
 func decisionsForbiddenRootsFor(stateDir, configDir string, extra ...string) []string {
 	roots := append([]string{stateDir, configDir}, extra...)
-	cfgHome, cfgErr := userdir.Config()
-	if cfgErr == nil {
-		for _, sub := range []string{"loops", "registry", "accounts", "sessions", "panel"} {
-			roots = append(roots, filepath.Join(cfgHome, sub))
-		}
+	if dir, err := userdir.Config(); err == nil {
+		roots = append(roots, dir)
 	}
-	if stHome, err := userdir.State(); err == nil {
-		if cfgErr != nil || filepath.Clean(stHome) != filepath.Clean(cfgHome) {
-			roots = append(roots, stHome)
-		}
+	if dir, err := userdir.State(); err == nil {
+		roots = append(roots, dir)
 	}
 	if dir, err := registryDirectory(""); err == nil {
 		roots = append(roots, dir)

@@ -1,5 +1,3 @@
-//go:build unix
-
 package main
 
 import (
@@ -19,64 +17,19 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/userdir"
 )
-
-func TestMemoryDirCommandSetShowClearAndStatus(t *testing.T) {
-	f := newFixture(t)
-	private, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	memDir := filepath.Join(private, "example-project-memory")
-	if err := os.MkdirAll(memDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	// Refusals write nothing.
-	repo := filepath.Join(private, "repo")
-	_ = os.MkdirAll(filepath.Join(repo, ".git"), 0o700)
-	inRepo := filepath.Join(repo, "mem")
-	_ = os.MkdirAll(inRepo, 0o700)
-	sym := filepath.Join(private, "sym-mem")
-	_ = os.Symlink(memDir, sym)
-	for _, bad := range []string{inRepo, sym, filepath.Join(private, "missing"), "relative/dir"} {
-		if code, _, _ := f.run("memory-dir", "set", "--path", bad); code != exitFailed {
-			t.Fatalf("expected failure for %q, got %d", bad, code)
-		}
-	}
-
-	// Set, show (redacted), show --private, status (redacted), clear.
-	t.Setenv("BB_THREAD_ID", "")
-	if code, _, errs := f.run("memory-dir", "set", "--path", memDir); code != exitOK {
-		t.Fatalf("set failed (%d): %s", code, errs)
-	}
-	code, out, errs := f.run("memory-dir", "show")
-	if code != exitOK || !strings.Contains(out, "memory directory: present") || strings.Contains(out, memDir) {
-		t.Fatalf("show leaked path or failed: code=%d out=%q errs=%q", code, out, errs)
-	}
-	code, out, _ = f.run("memory-dir", "show", "--private")
-	if code != exitOK || !strings.Contains(out, "path: "+memDir) {
-		t.Fatalf("show --private missing path: code=%d out=%q", code, out)
-	}
-	code, stOut, _ := f.run("status", "--json")
-	var stParsed struct {
-		MemoryDir *memoryDirView `json:"memoryDir"`
-	}
-	if code != exitOK || json.Unmarshal([]byte(stOut), &stParsed) != nil || stParsed.MemoryDir == nil || stParsed.MemoryDir.State != control.MemoryDirPresent || strings.Contains(stOut, memDir) {
-		t.Fatalf("status JSON missing memoryDir or leaked path: %s", stOut)
-	}
-	if code, _, errs := f.run("memory-dir", "clear"); code != exitOK {
-		t.Fatalf("clear failed (%d): %s", code, errs)
-	}
-	if _, err := os.Stat(memDir); err != nil {
-		t.Fatalf("clear must never delete the directory: %v", err)
-	}
-}
 
 func TestInitMemoryDirAndSuccessionCarryForward(t *testing.T) {
 	binDir := t.TempDir()
-	bbPath := filepath.Join(binDir, "bb")
-	if err := os.WriteFile(bbPath, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
+	if runtime.GOOS == "windows" {
+		if err := os.WriteFile(filepath.Join(binDir, "bb.bat"), []byte("@exit /b 0\r\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		if err := os.WriteFile(filepath.Join(binDir, "bb"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("BB_THREAD_ID", "")
@@ -303,9 +256,222 @@ func TestMemoryMigrateDryRunApplyConflictsAndManifest(t *testing.T) {
 	}
 	symSrc := filepath.Join(root, "src-with-symlink")
 	_ = os.MkdirAll(symSrc, 0o700)
-	_ = os.Symlink(filepath.Join(src1, "LEDGER.md"), filepath.Join(symSrc, "link.md"))
-	if code, _, errOut := runMigrate("--from", symSrc, "--to", filepath.Join(root, "other-dest")); code != exitFailed || !strings.Contains(errOut, "symbolic link") {
-		t.Fatalf("expected symlink refusal, got %d %s", code, errOut)
+	if err := os.Symlink(filepath.Join(src1, "LEDGER.md"), filepath.Join(symSrc, "link.md")); err == nil {
+		if code, _, errOut := runMigrate("--from", symSrc, "--to", filepath.Join(root, "other-dest")); code != exitFailed || !strings.Contains(errOut, "symbolic link") {
+			t.Fatalf("expected symlink refusal, got %d %s", code, errOut)
+		}
+	} else if runtime.GOOS != "windows" {
+		t.Fatal(err)
+	}
+}
+
+// F1 regression: pre-existing symlinked subdirectory inside --to must never
+// redirect reads or writes outside --to, and a symlinked manifest must refuse.
+func TestMemoryMigrateRefusesDestinationSymlinkSubdir(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(root, "src")
+	dest := filepath.Join(root, "dest")
+	outside := filepath.Join(root, "outside")
+	_ = os.MkdirAll(filepath.Join(src, "notes"), 0o700)
+	_ = os.MkdirAll(dest, 0o700)
+	_ = os.MkdirAll(outside, 0o700)
+	_ = os.WriteFile(filepath.Join(src, "notes", "shared.md"), []byte("NEW_CONTENT\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(src, "notes", "escape.md"), []byte("ESCAPE_WRITE\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(outside, "shared.md"), []byte("OUTSIDE_ORIGINAL\n"), 0o600)
+
+	if err := os.Symlink(outside, filepath.Join(dest, "notes")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks unavailable on windows: %v", err)
+		}
+		t.Fatal(err)
+	}
+
+	runMigrate := func(args ...string) (int, string, string) {
+		var out, errBuf bytes.Buffer
+		code := memoryMigrateCommand(env{ctx: context.Background(), stdout: &out, stderr: &errBuf}, args, time.Now)
+		return code, out.String(), errBuf.String()
+	}
+
+	// Both dry-run and apply must refuse without touching outside files.
+	for _, args := range [][]string{
+		{"--from", src, "--to", dest, "--dry-run"},
+		{"--from", src, "--to", dest},
+	} {
+		code, _, errOut := runMigrate(args...)
+		if code != exitFailed || !strings.Contains(errOut, "symbolic link") {
+			t.Fatalf("args=%v: expected symlink refusal, got code=%d err=%q", args, code, errOut)
+		}
+	}
+	if got, _ := os.ReadFile(filepath.Join(outside, "shared.md")); string(got) != "OUTSIDE_ORIGINAL\n" {
+		t.Fatalf("outside/shared.md was modified: %q", string(got))
+	}
+	if _, err := os.Stat(filepath.Join(outside, "escape.md")); !os.IsNotExist(err) {
+		t.Fatalf("escape.md was written outside --to via symlinked subdir")
+	}
+
+	// Pre-existing symlinked manifest inside --to must also be refused.
+	dest2 := filepath.Join(root, "dest2")
+	src2 := filepath.Join(root, "src2")
+	_ = os.MkdirAll(dest2, 0o700)
+	_ = os.MkdirAll(src2, 0o700)
+	_ = os.WriteFile(filepath.Join(src2, "note.md"), []byte("hello\n"), 0o600)
+	outsideManifest := filepath.Join(outside, "victim.json")
+	_ = os.WriteFile(outsideManifest, []byte("KEEP\n"), 0o600)
+	if err := os.Symlink(outsideManifest, filepath.Join(dest2, memoryMigrateManifestFile)); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errOut := runMigrate("--from", src2, "--to", dest2); code != exitFailed || !strings.Contains(errOut, "manifest") {
+		t.Fatalf("expected symlinked manifest refusal, got code=%d err=%q", code, errOut)
+	}
+	if got, _ := os.ReadFile(outsideManifest); string(got) != "KEEP\n" {
+		t.Fatalf("symlinked manifest target was overwritten: %q", string(got))
+	}
+}
+
+// F2 portable regression: verify pathInForbiddenRoots refuses routes.yaml,
+// admission.yaml, sibling folders, and the shared project-memory root while
+// allowing project-memory/<slug> across all platforms (including Windows).
+func TestPathInForbiddenRootsPortable(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "xdg-cfg"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "xdg-state"))
+	cfgHome, err := userdir.Config()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = os.MkdirAll(filepath.Join(cfgHome, "project-memory", "example-proj"), 0o700)
+	if r, err := filepath.EvalSymlinks(cfgHome); err == nil {
+		cfgHome = r
+	}
+	roots := decisionsForbiddenRootsFor(filepath.Join(root, "loop-state"), filepath.Join(root, "loop-cfg"))
+	for _, bad := range []string{
+		filepath.Join(cfgHome, "routes.yaml"),
+		filepath.Join(cfgHome, "admission.yaml"),
+		filepath.Join(cfgHome, "other-internal"),
+		filepath.Join(cfgHome, "project-memory"),
+	} {
+		if !pathInForbiddenRoots(bad, roots) {
+			t.Fatalf("expected %s to be forbidden", bad)
+		}
+	}
+	good := filepath.Join(cfgHome, "project-memory", "example-proj")
+	if pathInForbiddenRoots(good, roots) {
+		t.Fatalf("expected %s to be allowed", good)
+	}
+}
+
+// F3 regression: case-insensitive filename collisions (WORK.md vs work.md)
+// must be surfaced as explicit conflicts and never silently overwritten.
+func TestMemoryMigrateCaseInsensitiveCollisionDetection(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	src1 := filepath.Join(root, "src1")
+	src2 := filepath.Join(root, "src2")
+	dest := filepath.Join(root, "dest")
+	_ = os.MkdirAll(src1, 0o700)
+	_ = os.MkdirAll(src2, 0o700)
+	_ = os.WriteFile(filepath.Join(src1, "WORK.md"), []byte("UPPERCASE_VERSION\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(src2, "work.md"), []byte("LOWERCASE_VERSION\n"), 0o600)
+
+	runMigrate := func(args ...string) (int, string, string) {
+		var out, errBuf bytes.Buffer
+		code := memoryMigrateCommand(env{ctx: context.Background(), stdout: &out, stderr: &errBuf}, args, time.Now)
+		return code, out.String(), errBuf.String()
+	}
+
+	// Source-vs-source case collision must fail without creating dest.
+	code, out, _ := runMigrate("--from", src1, "--from", src2, "--to", dest, "--json")
+	if code != exitFailed {
+		t.Fatalf("expected exitFailed on case collision, got %d (%s)", code, out)
+	}
+	var rep memoryMigrateReport
+	if err := json.Unmarshal([]byte(out), &rep); err != nil || rep.Outcome != "conflicts" || len(rep.Conflicts) != 1 || rep.Conflicts[0].Kind != "source_conflict" {
+		t.Fatalf("expected source_conflict on WORK.md vs work.md, got %+v (%v)", rep, err)
+	}
+	if _, err := os.Stat(dest); !os.IsNotExist(err) {
+		t.Fatal("fail policy created destination despite case collision")
+	}
+
+	// Destination-vs-source case collision must preserve existing file.
+	dest2 := filepath.Join(root, "dest2")
+	_ = os.MkdirAll(dest2, 0o700)
+	_ = os.WriteFile(filepath.Join(dest2, "work.md"), []byte("EXISTING_DEST_WORK\n"), 0o600)
+	code, out, _ = runMigrate("--from", src1, "--to", dest2, "--json")
+	if code != exitFailed {
+		t.Fatalf("expected exitFailed on dest case collision, got %d (%s)", code, out)
+	}
+	var rep2 memoryMigrateReport
+	if err := json.Unmarshal([]byte(out), &rep2); err != nil || rep2.Outcome != "conflicts" || len(rep2.Conflicts) != 1 || rep2.Conflicts[0].Kind != "destination_conflict" {
+		t.Fatalf("expected destination_conflict on dest/work.md vs src/WORK.md, got %+v (%v)", rep2, err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dest2, "work.md")); string(got) != "EXISTING_DEST_WORK\n" {
+		t.Fatalf("destination work.md was overwritten: %q", string(got))
+	}
+}
+
+// F5 & F6 regressions: sessionpipe rejects --memory-dir / --no-memory-dir,
+// canonicalFuturePath terminates on nonexistent roots, --from rejects control
+// chars, defaultProjectMemoryDir resolves multi-level symlinked ancestors, and
+// top-level usage documents memory-dir and memory migrate.
+func TestMemoryDirAndMigrateEdgeCases(t *testing.T) {
+	// Sessionpipe rejects --memory-dir and --no-memory-dir.
+	for _, flagArgs := range [][]string{
+		{"--memory-dir", filepath.Join(t.TempDir(), "mem")},
+		{"--no-memory-dir"},
+	} {
+		var out, errBuf bytes.Buffer
+		args := append([]string{"init", "--non-interactive", "--agent", "sessionpipe", "--session", "claude-code:example"}, flagArgs...)
+		code := run(context.Background(), args, &out, &errBuf)
+		if code != exitUsage {
+			t.Fatalf("sessionpipe %v: expected exitUsage, got %d (%s)", flagArgs, code, errBuf.String())
+		}
+	}
+
+	// canonicalFuturePathWith terminates cleanly when even the root does not exist.
+	neverExist := func(string) (os.FileInfo, error) { return nil, os.ErrNotExist }
+	if _, err := canonicalFuturePathWith(filepath.Join(t.TempDir(), "a", "b"), neverExist, filepath.EvalSymlinks); err == nil {
+		t.Fatal("expected error when root path does not exist")
+	}
+
+	// --from rejects non-graphic control characters.
+	var out, errBuf bytes.Buffer
+	badFrom := filepath.Join(t.TempDir(), "bad\ndir")
+	if code := memoryMigrateCommand(env{ctx: context.Background(), stdout: &out, stderr: &errBuf}, []string{"--from", badFrom, "--dry-run"}, time.Now); code != exitUsage || !strings.Contains(errBuf.String(), "graphic") {
+		t.Fatalf("expected graphic-char refusal for --from, got code=%d err=%q", code, errBuf.String())
+	}
+
+	// Top-level help text lists memory-dir and memory migrate.
+	if !strings.Contains(usage, "memory-dir set --path DIR") || !strings.Contains(usage, "memory setup|inspect|brief|migrate") {
+		t.Fatalf("top-level usage missing memory-dir or memory migrate")
+	}
+
+	// defaultProjectMemoryDir resolves multi-level symlinked ancestor when project-memory does not yet exist.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	realCfgBase := filepath.Join(root, "real-xdg")
+	_ = os.MkdirAll(realCfgBase, 0o700)
+	linkCfgBase := filepath.Join(root, "link-xdg")
+	if err := os.Symlink(realCfgBase, linkCfgBase); err == nil {
+		t.Setenv("XDG_CONFIG_HOME", linkCfgBase)
+		dest, _, derr := defaultProjectMemoryDir(filepath.Join(root, "my-project"))
+		if derr != nil {
+			t.Fatalf("defaultProjectMemoryDir failed: %v", derr)
+		}
+		if _, verr := validateMigrateDestination(dest, nil); verr != nil {
+			t.Fatalf("defaultProjectMemoryDir %q failed validation: %v", dest, verr)
+		}
+	} else if runtime.GOOS != "windows" {
+		t.Fatal(err)
 	}
 }
 

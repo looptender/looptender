@@ -77,7 +77,7 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 		e.errf("init: "+format, args...)
 		return exitUsage
 	}
-	for _, f := range []string{"task", "task-file", "with-goal", "thread", "provider", "account-dir", "account", "group", "model", "routes", "fallback", "new-thread-provider", "project"} {
+	for _, f := range []string{"task", "task-file", "with-goal", "thread", "provider", "account-dir", "account", "group", "model", "routes", "fallback", "new-thread-provider", "project", "memory-dir", "no-memory-dir"} {
 		if visited[f] {
 			return fail("--%s does not apply to --agent sessionpipe: an observed session is sent nothing and has no routes", f)
 		}
