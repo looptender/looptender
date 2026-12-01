@@ -1598,3 +1598,34 @@ verified filesystem crash durability. Declared account/allowance mappings are no
 provider identity proof. Existing usage refresh, polling permissions, holds, routing
 and public quota/provenance schemas are unchanged; source updates do not adopt this
 bridge in an installed application or make pooling operational.
+
+## Cross-loop account use summary (unreleased)
+
+`looptender accounts use [--json]` and the `accountUse` field of
+`looptender panel list --json` summarize which registered loops draw on each
+saved account, its retained quota windows, projected time to limit, and any
+shared-account warning. Both are strictly read-only: they read the existing
+accounts catalog, saved quota caches, login fingerprints, and registered loop
+state, make zero provider calls, add no background poller, and change no state
+format or loop controls.
+
+- **Login-fingerprint grouping:** catalog entries of the same provider that
+  share a recorded login fingerprint (`account-logins.json`) are grouped into
+  one shared quota so loops on either entry count together.
+- **No guessing:** a loop is placed on an account only when its active route
+  states a valid `account:` binding (`stated`) or has a valid `route-account.json`
+  observation no older than 24 hours (`observed`). Loops without either stay
+  `unknown` (`unknownLoops` in `accounts use --json`). Archived loops are not
+  counted as drawing on an account.
+- **Projections:** weekly all-models windows reuse `internal/usageburn` rules
+  (at least 12 hours elapsed); 5-hour windows use the slope over the trailing
+  readings (covering at least 30 minutes when available, requiring at least two
+  readings 10 minutes apart, otherwise reporting `"not enough readings"`).
+- **Shared-account warning:** raised when at least two loops draw on one account
+  and either any active window has under 15% remaining or a window is projected
+  to run out before reset within 2 hours. When another saved account of the same
+  provider has recorded headroom, it is named with its reading age; looptender
+  never suggests an unperformable switch (for BB Claude threads, it explicitly
+  notes that BB starts Claude threads in one `CLAUDE_CONFIG_DIR` and looptender
+  cannot move a BB thread to another account).
+
