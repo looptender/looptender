@@ -651,6 +651,7 @@
     if (loopObj && loopObj.supervisor === "not_answering") return { label: "Supervisor did not answer", detail: "A recorded daemon did not answer status checks just now." };
     if (/cannot load the configuration file/i.test(reasonStr) || issuesArr.some(function (x) { return /config/i.test(x); })) return { label: "Configuration unreadable", detail: "The daemon could not load the loop's configuration file." };
     if (nItem && (nItem.kind === "build_replaced" || /replaced from this panel/i.test(reasonStr))) return { label: "Check file replaced before checks stopped", detail: "A panel build update changed the check file before checks stopped." };
+    if (loopObj && loopObj.checkedBy && loopObj.checkedBy.kind === "stopped") return { label: "Daemon stopped when the owner changed", detail: loopObj.checkedBy.text };
     if (/Nothing is supervising/i.test(reasonStr) || (loopObj && loopObj.checkedBy && loopObj.checkedBy.kind === "none")) return { label: "No scheduler on record", detail: "Nothing has checked this loop since it was enabled, resumed, or moved." };
     if (issuesArr.length) return { label: issuesArr[0], detail: "Reported issue in loop records." };
     return { label: "Cause unknown from saved records", detail: "Saved records show overdue checks without an identified scheduler failure cause." };
@@ -4248,6 +4249,7 @@
   function accountOrderControls(cards, c, at, li) {
     var wrap = el("div", "acct-order");
     function moveCard(to, word) {
+      if (accountOrder.busy) return;
       var ids = accountOrderMove(cards, c.id, to);
       if (ids) accountOrderSave(ids, accountOrderFocusKey(c.id, to, cards.length, word), c.label + " moved " + word + ", to place " + (to + 1) + " of " + cards.length + ".");
     }
@@ -4262,10 +4264,13 @@
     handle.title = "Drag to reorder";
     handle.draggable = !accountOrder.busy;
     wrap.appendChild(handle);
-    var up = button("\u2191", "acct-move-up-" + c.id, "acct-move", function () { moveCard(at - 1, "up"); }, accountOrder.busy || at === 0);
+    var up = button("\u2191", "acct-move-up-" + c.id, "acct-move", function () { moveCard(at - 1, "up"); }, at === 0);
     up.setAttribute("aria-label", "Move " + c.label + " up"); up.title = "Move up";
-    var down = button("\u2193", "acct-move-down-" + c.id, "acct-move", function () { moveCard(at + 1, "down"); }, accountOrder.busy || at === cards.length - 1);
+    var down = button("\u2193", "acct-move-down-" + c.id, "acct-move", function () { moveCard(at + 1, "down"); }, at === cards.length - 1);
     down.setAttribute("aria-label", "Move " + c.label + " down"); down.title = "Move down";
+    // While an order is saved the buttons stay focusable, so focus does not
+    // fall to the page; they say they are unavailable and do nothing.
+    if (accountOrder.busy) [up, down].forEach(function (b) { if (!b.disabled) b.setAttribute("aria-disabled", "true"); });
     wrap.appendChild(up); wrap.appendChild(down);
     handle.addEventListener("dragstart", function (event) {
       if (accountOrder.busy) { event.preventDefault(); return; }

@@ -1145,6 +1145,7 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
 .acct-cards.is-orderable > .account-card { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; }
 .acct-order { display: flex; flex-direction: column; align-items: center; gap: 0.2rem; padding: 0.45rem 0 0.45rem 0.35rem; }
 .acct-order .btn, .acct-drag { min-width: 2.25rem; min-height: 2.25rem; padding: 0.2rem 0.4rem; line-height: 1; }
+.acct-order .btn[aria-disabled="true"] { cursor: progress; color: var(--ink-2); }
 .acct-drag { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; user-select: none; -webkit-user-select: none; font: inherit; color: var(--ink-2); background: transparent; border: 1px solid var(--line); border-radius: var(--radius-sm); cursor: grab; }
 
 .account-card.is-dragging { opacity: 0.5; }

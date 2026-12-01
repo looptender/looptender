@@ -37,13 +37,22 @@ const (
 	refusedTransfer   = "transfer_pending"
 	refusedSuperseded = "superseded"
 	refusedOther      = "not_permitted"
+	// stoppedOwnerMoved is not a refused start: a running daemon stopped
+	// because the loop's ownership moved to a BB thread it does not belong
+	// to. It is kept in the same record, so it is shown, and cleared, the
+	// same way: until a supervisor starts or a check is recorded.
+	stoppedOwnerMoved = "ownership_moved"
 )
+
+// modeStopped is startRefusal.Mode for a running daemon that stopped.
+const modeStopped = "running"
 
 var refusalText = map[string]string{
 	refusedOwner:      "another BB thread owns the loop",
 	refusedTransfer:   "a BB transfer of the loop is pending",
 	refusedSuperseded: "the loop is superseded by another",
 	refusedOther:      "the loop's ownership or transfer record did not permit it",
+	stoppedOwnerMoved: "the loop's ownership moved to a BB thread this supervisor was not started for",
 }
 
 type startRefusal struct {
@@ -90,19 +99,41 @@ func noteStartRefused(stateDir, loop, mode string, cause error, now time.Time) {
 	if info, err := os.Stat(stateDir); err != nil || !info.IsDir() {
 		return // never create a loop's state directory for a refusal
 	}
-	caller := "unset"
-	if os.Getenv("BB_THREAD_ID") != "" {
-		caller = "set"
-	}
 	now = now.UTC()
-	r := startRefusal{Version: 1, At: now, Last: now, Count: 1, Mode: mode, Reason: refusalReason(cause), CallerThread: caller}
-	if old := loadStartRefusal(stateDir); old != nil && old.Reason == r.Reason {
+	r := startRefusal{Version: 1, At: now, Last: now, Count: 1, Mode: mode, Reason: refusalReason(cause), CallerThread: callerThreadSet()}
+	if old := loadStartRefusal(stateDir); old != nil && old.Reason == r.Reason && old.Mode != modeStopped {
 		r.At, r.Count, r.Logged = old.At, old.Count+1, old.Logged
 	}
 	log := r.Logged.IsZero() || now.Sub(r.Logged) >= startRefusalLogEvery
 	if log {
 		r.Logged = now
 	}
+	saveStartRefusal(stateDir, r)
+	if log {
+		_ = state.Append(stateDir, state.Event{At: now, Loop: loop, Event: "daemon", Reason: "start_refused", Error: r.Reason, Extra: map[string]any{"mode": mode, "callerThread": r.CallerThread, "count": r.Count}})
+	}
+}
+
+// noteOwnershipStop records that a running daemon stopped because the
+// loop's ownership moved away from it. The daemon's own "stopped" event in
+// runs.jsonl carries the cause; this record is what status and the panel
+// show until a supervisor starts again.
+func noteOwnershipStop(stateDir string, now time.Time) {
+	if info, err := os.Stat(stateDir); err != nil || !info.IsDir() {
+		return
+	}
+	now = now.UTC()
+	saveStartRefusal(stateDir, startRefusal{Version: 1, At: now, Last: now, Count: 1, Logged: now, Mode: modeStopped, Reason: stoppedOwnerMoved, CallerThread: callerThreadSet()})
+}
+
+func callerThreadSet() string {
+	if os.Getenv("BB_THREAD_ID") != "" {
+		return "set"
+	}
+	return "unset"
+}
+
+func saveStartRefusal(stateDir string, r startRefusal) {
 	if b, err := json.Marshal(r); err == nil {
 		if f, err := os.CreateTemp(stateDir, ".start-refused-*"); err == nil {
 			_, werr := f.Write(b)
@@ -111,9 +142,6 @@ func noteStartRefused(stateDir, loop, mode string, cause error, now time.Time) {
 			}
 			os.Remove(f.Name())
 		}
-	}
-	if log {
-		_ = state.Append(stateDir, state.Event{At: now, Loop: loop, Event: "daemon", Reason: "start_refused", Error: r.Reason, Extra: map[string]any{"mode": mode, "callerThread": caller, "count": r.Count}})
 	}
 }
 
@@ -154,7 +182,19 @@ func currentStartRefusal(stateDir string, checkedAt time.Time, d daemonStatus) *
 	return r
 }
 
+// ownershipStop reports whether the record is a running daemon that stopped
+// because the loop's owner changed, not a refused start.
+func (r *startRefusal) ownershipStop() bool {
+	return r != nil && r.Mode == modeStopped && r.Reason == stoppedOwnerMoved
+}
+
+// ownershipStopFix is what a person does about it, in fixed words.
+const ownershipStopFix = "No supervisor has started since. Start one from the owning BB thread: looptender start --background"
+
 func (r *startRefusal) sentence() string {
+	if r.ownershipStop() {
+		return fmt.Sprintf("the supervisor stopped at %s: %s. %s", r.Last.Format(time.RFC3339), refusalText[r.Reason], ownershipStopFix)
+	}
 	times := ""
 	if r.Count > 1 {
 		times = fmt.Sprintf(" (%d times since %s)", r.Count, r.At.Format(time.RFC3339))

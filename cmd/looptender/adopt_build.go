@@ -739,9 +739,12 @@ func (p adoptPayload) run(e env) int {
 	if processExecutableImage == nil || processExecutableImage.Digest() != p.ExpectSHA {
 		return p.back(e, "the installed build changed during the switch")
 	}
-	lease := &ownerLease{thread: p.OwnerThread, generation: p.OwnerGeneration}
+	lease := &ownerLease{thread: p.OwnerThread, generation: p.OwnerGeneration, identity: os.Getenv("BB_THREAD_ID")}
 	if err := checkOwnership(p.StateDir, lease); err != nil {
 		// As at any check: the daemon has handed off and exits.
+		if errors.Is(err, errOwnershipMoved) {
+			noteOwnershipStop(p.StateDir, time.Now())
+		}
 		noteAdoption(p.StateDir, p.Loop, adoptRecord{Outcome: adoptHandedOff, Mode: p.Mode, From: p.fromID(), To: p.toID(), Reason: "the loop's owner changed during the switch; the daemon exited as it does at any check"})
 		return ownershipError(e, err)
 	}
