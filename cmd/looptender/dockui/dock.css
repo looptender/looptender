@@ -563,7 +563,7 @@ html:not(.has-script) .needs-script { visibility: hidden; }
   /* The route in use keeps its filled position badge. */
   .route.is-active .pos { background: Highlight; color: HighlightText; border-color: Highlight; }
   .chip-btn[aria-pressed="true"], .view-switch button[aria-pressed="true"], .cat-pill[aria-pressed="true"] { background: Highlight; color: HighlightText; border-color: Highlight; forced-color-adjust: none; }
-  .build-pill, .cat-pill, .map-card, .task-card, .task-drawer, .acct-stat, .unconfirmed-badge, .gap-note, .path-inspector, .map-badge-fallback, .list-loop-card, .list-route-row, .loop-route-bar, .loop-route-mgmt, .loop-route-panel, .loop-route-review, .loop-route-result, .loop-route-row, .loop-route-details, .how-advanced { border: 1px solid CanvasText; }
+  .build-pill, .cat-pill, .map-card, .task-card, .task-drawer, .acct-stat, .unconfirmed-badge, .gap-note, .path-inspector, .map-badge-fallback, .list-loop-card, .list-route-row, .loop-route-bar, .loop-route-mgmt, .loop-route-panel, .loop-route-review, .loop-route-result, .loop-route-row, .loop-route-details, .how-advanced, .account-shared-warning { border: 1px solid CanvasText; }
   .pick-needs .count { background: Highlight; color: HighlightText; forced-color-adjust: none; border: 1px solid CanvasText; }
   .loop-route-field select { appearance: menulist; -webkit-appearance: menulist; background-image: none; padding-right: 0.65rem; }
   .map-card.is-selected { outline: 2.5px solid Highlight; outline-offset: -2px; border-color: Highlight; }
@@ -620,6 +620,9 @@ html:not(.has-script) .needs-script { visibility: hidden; }
 .account-body .work-facts { margin-top: 1rem; }
 .account-evidence .tag { align-self: flex-start; }
 .account-note { margin: 0; padding: .5rem .75rem; background: var(--sunk); border: 1px solid var(--line-2); border-radius: var(--radius); }
+.account-shared-warning { margin-top: .5rem; background: var(--limit-soft); border-color: var(--limit-line); color: var(--ink); }
+.account-shared-card { border-color: var(--limit-line); }
+.map-card.is-shared-limit { border-color: var(--limit-line); }
 .account-state { display: flex; flex-direction: column; gap: .2rem; color: var(--ink); font-size: .875rem; }
 .account-state-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem; }
 .account-state-line .tag { margin-left: 0; }
