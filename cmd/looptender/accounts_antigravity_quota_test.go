@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/accounts"
 )
 
 const antigravityUsageFixture = `{
@@ -115,6 +117,110 @@ func TestAccountAntigravityQuotaParseResetTimezone(t *testing.T) {
 	want := time.Date(2026, 11, 19, 21, 56, 55, 0, time.UTC)
 	if !d.Buckets[0].Windows[0].ResetsAt.Equal(want) {
 		t.Fatalf("reset %s want %s", d.Buckets[0].Windows[0].ResetsAt, want)
+	}
+}
+
+// The shape agy 1.5.20 returns when the partner-model buckets were never
+// used: remaining 1 with the Unix epoch as the reset time. Values are fictional.
+const antigravityUnusedBucketsFixture = `{
+  "conversation_id": "",
+  "status": "SUCCESS",
+  "response": "unused prose",
+  "duration_seconds": 0,
+  "num_turns": 0,
+  "command": {
+    "name": "usage",
+    "data": {
+      "groups": [
+        {"name": "Gemini Models", "buckets": [
+          {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.62, "reset_time": "2031-04-09T10:15:00Z"},
+          {"id": "gemini-5h", "window": "5h", "remaining_fraction": 0.4, "reset_time": "2031-04-05T14:15:00Z"}
+        ]},
+        {"name": "Claude and GPT models", "buckets": [
+          {"id": "3p-weekly", "window": "weekly", "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"},
+          {"id": "3p-5h", "window": "5h", "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"}
+        ]}
+      ]
+    }
+  }
+}`
+
+func TestAccountAntigravityQuotaParseUnusedBucketsHaveNoReset(t *testing.T) {
+	d, reason := accountAntigravityQuotaParse([]byte(antigravityUnusedBucketsFixture), nil)
+	if reason != "" || d == nil || len(d.Buckets) != 4 || d.Partial || d.Omitted != 0 {
+		t.Fatalf("parse: reason=%q details=%+v", reason, d)
+	}
+	for _, b := range d.Buckets {
+		w := b.Windows[0]
+		switch b.Key {
+		case "3p-weekly", "3p-5h":
+			if w.ResetsAt != nil || w.UsedPercent != 0 {
+				t.Fatalf("%s: reset=%v used=%v, want no reset and 0%% used", b.Key, w.ResetsAt, w.UsedPercent)
+			}
+		default:
+			if w.ResetsAt == nil || w.ResetsAt.Year() != 2031 {
+				t.Fatalf("%s: reset=%v", b.Key, w.ResetsAt)
+			}
+		}
+	}
+
+	// The saved record still validates, and the summary shows no date and
+	// no ended window for the unused buckets.
+	if !accounts.ValidQuotaDetails(d) {
+		t.Fatal("details do not validate")
+	}
+	at := time.Date(2031, 4, 5, 12, 0, 0, 0, time.UTC)
+	v := accounts.QuotaView{Details: d, State: "reported", Source: accounts.AntigravityQuotaSource, Freshness: "provider_unknown", RetrievedAt: &at}
+	s := accounts.SummarizeQuota(v, at)
+	rows := map[string]accounts.QuotaSummaryRow{}
+	for _, r := range s.Rows {
+		rows[r.Name] = r
+	}
+	for _, name := range []string{"Claude/GPT · 7-day", "Claude/GPT · 5-hour"} {
+		r, ok := rows[name]
+		if !ok || r.ResetsAt != nil || r.Ended || r.UsedPercent == nil || *r.UsedPercent != 0 {
+			t.Fatalf("%s: %+v (rows %+v)", name, r, s.Rows)
+		}
+	}
+	if r := rows["Gemini · 5-hour"]; r.ResetsAt == nil || r.Ended {
+		t.Fatalf("Gemini · 5-hour: %+v", r)
+	}
+}
+
+func TestAccountAntigravityQuotaParseEpochOnlyForUnusedBucket(t *testing.T) {
+	bucket := func(frac, reset string) []byte {
+		return []byte(`{"status":"SUCCESS","num_turns":0,"command":{"name":"usage","data":{"groups":[{"buckets":[{"id":"3p-5h","window":"5h","remaining_fraction":` + frac + `,"reset_time":"` + reset + `"}]}]}}}`)
+	}
+	cases := []struct {
+		name, frac, reset string
+		ok                bool
+	}{
+		{"epoch unused", "1", "1970-01-01T00:00:00Z", true},
+		{"epoch unused with offset", "1", "1970-01-01T02:00:00+02:00", true},
+		// A bucket with use has a window running, so the epoch cannot mean
+		// "not started"; the reply is contradictory and is refused.
+		{"epoch with use", "0.9", "1970-01-01T00:00:00Z", false},
+		{"epoch used up", "0", "1970-01-01T00:00:00Z", false},
+		{"one second after epoch", "1", "1970-01-01T00:00:01Z", false},
+		{"before 2000", "1", "1999-12-31T23:59:59Z", false},
+		{"before epoch", "1", "1969-12-31T23:59:59Z", false},
+		{"empty", "1", "", false},
+		{"not RFC 3339", "1", "1970-01-01 00:00:00", false},
+		{"date only", "1", "2031-04-05", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d, reason := accountAntigravityQuotaParse(bucket(tc.frac, tc.reset), nil)
+			if tc.ok {
+				if reason != "" || d == nil || len(d.Buckets) != 1 || d.Buckets[0].Windows[0].ResetsAt != nil {
+					t.Fatalf("got details=%+v reason=%q, want one bucket with no reset", d, reason)
+				}
+				return
+			}
+			if d != nil || reason != "schema_unavailable" {
+				t.Fatalf("got details=%+v reason=%q, want schema_unavailable", d, reason)
+			}
+		})
 	}
 }
 
