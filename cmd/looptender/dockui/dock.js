@@ -3791,7 +3791,7 @@
         box.appendChild(button("Close", "usage-update-close-" + c.id, "", function () { accountUsageChange = null; render(false, true); }));
       } else box.appendChild(el("p", "sub", "Preparing usage update review…"));
     } else if (changesOn() && state.server.accountUsageUpdating) {
-      var authorized = u && ["enabled", "waiting", "backoff", "paused"].indexOf(u.state) >= 0;
+      var authorized = u && ["enabled", "waiting", "backoff", "paused", "default_pending"].indexOf(u.state) >= 0;
       box.appendChild(button(authorized ? "Pause usage updates…" : "Keep usage updated…", "usage-update-" + c.id, "", function () { accountUsageRequest(c, !authorized, false); }));
       if (u && u.state === "paused") box.appendChild(button("Review and enable again…", "usage-update-review-" + c.id, "", function () { accountUsageRequest(c, true, false); }));
     }
@@ -4348,7 +4348,7 @@
         compact.appendChild(signInWrap);
       }
       if (c.usageUpdating) {
-        var updatingLabel = ({ enabled: "Updates on", off: "Updates off", backoff: "Fetch failed \u00B7 retrying", waiting: "Updates paused \u00B7 scheduler not running", paused: "Updates paused \u00B7 selection changed", unavailable: "Update settings unavailable" })[c.usageUpdating.state];
+        var updatingLabel = ({ enabled: "Updates on", off: "Updates off", backoff: "Fetch failed \u00B7 retrying", waiting: "Updates paused \u00B7 scheduler not running", default_pending: "Updates on by default \u00B7 not started yet", paused: "Updates paused \u00B7 selection changed", unavailable: "Update settings unavailable" })[c.usageUpdating.state];
         if (updatingLabel) compact.appendChild(el("span", "sub", updatingLabel));
       } else {
         compact.appendChild(el("span", "sub", "Updates not reported by this panel build"));
