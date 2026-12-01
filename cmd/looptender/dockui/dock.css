@@ -1183,8 +1183,7 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
 .stat-tile.is-limit .stat-num, .stat-tile.is-limit .stat-label { color: var(--limit); }
 .stat-tile.is-warn { background: var(--warn-soft); border-color: var(--warn-line); }
 .stat-tile.is-warn .stat-num, .stat-tile.is-warn .stat-label { color: var(--warn); }
-.overview-asof, .overview-build { margin: 0; font-size: 0.8125rem; }
-.overview-build { font-variant-numeric: tabular-nums; }
+.overview-build { margin: 0; font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
 
 /* This page runs an older build: one plain line with the fix. */
 .page-older { margin: 0 0 0.9rem; padding: 0.5rem 0.75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); font-size: 0.875rem; }

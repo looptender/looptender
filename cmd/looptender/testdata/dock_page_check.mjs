@@ -778,6 +778,7 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   let down = false;
   const dock = clone(fixture.dock);
   dock.loops = dock.loops.slice(0, 4).map((l, i) => ({ ...l, key: "lt000000000" + i, name: "tile-loop-" + i, state: i < 2 ? "supervising" : l.state, phrase: i < 2 ? "Supervising" : l.phrase }));
+  dock.loops.push({ ...clone(dock.loops[0]), key: "lt0000000008", name: "tile-inactive", state: "stopped", phrase: "Stopped", inactive: true });
   dock.loops.push({ ...clone(dock.loops[0]), key: "lt0000000009", name: "tile-archived", state: "archived", phrase: "Archived" });
   const srvCfg = { ...clone(fixture.server), servedBy: "panel", changes: "on", form: "a".repeat(64) };
   w.fetch = async (url) => {
@@ -806,6 +807,11 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   if (!card0Text.includes("BB thread") || !card0Text.includes("Checked 3 min ago") || card0Text.includes("This computer") || !(card0.querySelector(".map-card-meta[title*='This computer']"))) errs.push("map loop card does not say where it runs and when it was checked: " + card0Text);
   const tileNum = (k) => Number(w.document.querySelector(`[data-focus="tile-${k}"] .stat-num`)?.textContent);
   const mapLoops = () => w.document.querySelectorAll('#pane [data-focus^="map-loop-"]').length;
+  if (w.document.querySelector('[data-focus="tile-archived"]')?.hasAttribute("aria-pressed")) errs.push("archived tile must not set aria-pressed");
+  w.document.querySelector('[data-focus="tile-inactive"]').click(); await settle();
+  if (tileNum("inactive") !== mapLoops() || !(tileNum("inactive") > 0)) errs.push(`tile inactive says ${tileNum("inactive")} but its list shows ${mapLoops()}`);
+  w.document.querySelector('[data-focus="tile-all"]').click(); await settle();
+  if (tileNum("all") !== mapLoops() || !(tileNum("all") > 0)) errs.push(`tile all after inactive says ${tileNum("all")} but its list shows ${mapLoops()}`);
   w.document.querySelector('[data-focus="tile-supervising"]').click(); await settle();
   if (tileNum("supervising") !== mapLoops() || !(tileNum("supervising") > 0)) errs.push(`tile supervising says ${tileNum("supervising")} but its list shows ${mapLoops()}`);
   // Archived loops are never on the map: the tile opens their own section.
@@ -831,6 +837,23 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   down = false;
   w.document.getElementById("refresh").click(); await settle();
   if (w.document.querySelector(".panel-gone") || w.document.getElementById("layout").classList.contains("is-gone")) errs.push("the stopped notice stayed after a read worked");
+  dock.versions = {
+    newest: "v0.4.0", behind: 1, summary: "1 place runs another build",
+    rows: [
+      { kind: "panel", title: "This panel", availability: "older", text: "v0.3.0" },
+      { kind: "loop", key: "lt0000000000", title: "tile-loop-0", availability: "different", text: "v0.4.0", update: "looptender daemon-shutdown -c CONFIG" }
+    ]
+  };
+  w.document.getElementById("refresh").click(); await settle();
+  const olderPanel = w.document.querySelector("#pane .page-older");
+  if (!olderPanel || !olderPanel.textContent.includes("looptender panel stop")) errs.push("pageOlderLine for panel missing panel stop command");
+  srvCfg.servedBy = "dock";
+  w.document.getElementById("refresh").click(); await settle();
+  const olderDock = w.document.querySelector("#pane .page-older");
+  if (!olderDock || !olderDock.textContent.includes("looptender dock") || olderDock.textContent.includes("looptender panel stop")) errs.push("pageOlderLine for dock did not switch to looptender dock");
+  w.location.hash = "#/versions"; w.dispatchEvent(new w.Event("hashchange")); await settle();
+  const vSteps = w.document.querySelector("#pane .versions-steps");
+  if (!vSteps || !vSteps.textContent.includes("looptender never restarts a supervisor for you")) errs.push("Versions missing .versions-steps note");
   if (errs.length) failures.push("overview tiles and stopped panel: " + errs.join("; "));
   w.close();
 }

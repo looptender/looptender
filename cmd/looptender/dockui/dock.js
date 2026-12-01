@@ -1357,7 +1357,7 @@
       var b = el("button", "stat-tile" + (t[3] ? " " + t[3] : ""));
       b.type = "button";
       b.dataset.focus = "tile-" + t[0];
-      b.setAttribute("aria-pressed", String(state.mapFilter === t[0]));
+      if (t[0] !== "archived") b.setAttribute("aria-pressed", String(state.mapFilter === t[0]));
       b.appendChild(el("span", "stat-num", String(t[1])));
       b.appendChild(el("span", "stat-label", t[2]));
       b.addEventListener("click", function () {
@@ -1371,7 +1371,7 @@
           return;
         }
         state.mapFilter = t[0];
-        if (t[0] === "inactive") state.mapShowRetired = true;
+        state.mapShowRetired = (t[0] === "inactive");
         render(false, true);
         var map = $("setup-map");
         if (map && map.scrollIntoView) map.scrollIntoView({ block: "start" });
@@ -1393,13 +1393,11 @@
     }
     return row;
   }
-  // One muted line, said once: the page shows each loop as its last check
-  // recorded it; supervisors that answered this read are named.
-  function overviewAsOf(d) {
+  // The caveat for the tiles' tooltip: the page shows each loop as its last
+  // check recorded it; supervisors that answered this read are named.
+  function overviewAsOfText(d) {
     var answering = list(d.loops).filter(function (l) { return l.supervisor === "answering"; }).length;
-    var p = el("p", "sub overview-asof", "As of each loop's last check, not live" + (answering ? " \u00B7 " + answering + (answering === 1 ? " supervisor answered just now" : " supervisors answered just now") : ""));
-    p.title = "Each loop is shown as its last check recorded it; its row says how long ago that was.";
-    return p;
+    return "As of each loop's last check, not live" + (answering ? " \u00B7 " + answering + (answering === 1 ? " supervisor answered just now" : " supervisors answered just now") : "");
   }
 
   function buildSetupTopology(d, cats) {
@@ -2325,7 +2323,7 @@
     head.setAttribute("aria-label", "Loop counts and build");
     var tiles = overviewTiles(d, cats);
     // "As of each loop's last check" is the tiles' tooltip, not a line.
-    tiles.title = overviewAsOf(d).textContent;
+    tiles.title = overviewAsOfText(d);
     head.appendChild(tiles);
     pane.appendChild(head);
     pane.appendChild(setupMapPanel(d, cats));
@@ -3052,11 +3050,17 @@
     list(d.loops).forEach(function (l) { if (!installed && l.buildFreshness && l.buildFreshness.installed) installed = l.buildFreshness.installed; });
     var than = installed && installed === v.newest ? "the installed one (" + installed + ")" : "the newest in use" + (v.newest ? " (" + v.newest + ")" : "");
     var p = el("p", "page-older");
-    p.appendChild(document.createTextNode("This page is an older build than " + than + ": reopen the panel with "));
-    p.appendChild(el("code", null, "looptender panel stop"));
-    p.appendChild(document.createTextNode(", then "));
-    p.appendChild(el("code", null, "looptender panel"));
-    p.appendChild(document.createTextNode("."));
+    if (served() === "panel") {
+      p.appendChild(document.createTextNode("This page is an older build than " + than + ": reopen the panel with "));
+      p.appendChild(el("code", null, "looptender panel stop"));
+      p.appendChild(document.createTextNode(", then "));
+      p.appendChild(el("code", null, "looptender panel"));
+      p.appendChild(document.createTextNode("."));
+    } else {
+      p.appendChild(document.createTextNode("This page is an older build than " + than + ": start "));
+      p.appendChild(el("code", null, "looptender dock"));
+      p.appendChild(document.createTextNode(" again and open the new address it prints."));
+    }
     return p;
   }
   function goneBox() {
