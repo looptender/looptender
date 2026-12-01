@@ -16,7 +16,7 @@ import { createStatusCache, watchStatusReturn, statusAge, compactStatusFreshness
 import { freshnessCommandGuidance } from "./freshness-command";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { LoopView, rpcContract } from "./server";
-import { diagnosticLines, diskChip, diskLine, diskSummary, dateLabel, buildSummary, reasonLines, boundedTitle, recordsUnreadable, freshnessToShow, lastLabel, archivedLine, listingState, firstSentenceOf, observedRoleLabel } from "./status-details";
+import { diagnosticLines, diskChip, diskLine, diskSummary, checkFailureChip, checkFailureLine, checkFailureSummary, isCheckFailing, dateLabel, buildSummary, reasonLines, boundedTitle, recordsUnreadable, freshnessToShow, lastLabel, archivedLine, listingState, firstSentenceOf, observedRoleLabel } from "./status-details";
 import { lineageDue, type LineageEntry } from "./lineage";
 import type { Predecessor } from "./predecessor";
 import { heldSentence, isWait, isObserved, waitFor, resumeCommand, PhoneResumeLink } from "./held-card";
@@ -614,7 +614,7 @@ function ReferenceDetails({ loop, name }: { loop: LoopView; name: string }) {
 // What the reasons already say is not said again in the details.
 function detailLines(l: LoopView, reasons: string[]): string[] {
   const said = (prefix: string, reason: string) => reasons.some(r => r.startsWith(reason)) && prefix;
-  const dropped = ["Note: ", "Needs you: ", "Disk: ", "Send record: ", "Unreadable record: ", said("Deadline: ", "Deadline reached"), said("Sends: ", "Send limit reached")];
+  const dropped = ["Note: ", "Needs you: ", "Disk: ", "Send record: ", "Unreadable record: ", said("Git progress: ", "Checks failing"), said("Git progress: ", "Check failed"), said("Deadline: ", "Deadline reached"), said("Sends: ", "Send limit reached")];
   return describe(l).slice(1).filter(line => !dropped.some(prefix => prefix && line.startsWith(prefix)));
 }
 
@@ -641,7 +641,12 @@ function BuildFreshness({ loop }: { loop: LoopView }) {
 const plainList = { margin: 0, padding: 0, listStyle: "none" } as const;
 
 function Reasons({ loop, failed = false }: { loop: LoopView; failed?: boolean }) {
-  const lines = failed ? (loop.details?.disk ? [diskLine(loop.details, true)] : []) : reasonLines(loop.controlState, loop.note, loop.details);
+  const lines = failed
+    ? [
+        ...(isCheckFailing(loop.controlState, loop.details, loop.imported) ? [checkFailureLine(loop.details, true)] : []),
+        ...(loop.details?.disk ? [diskLine(loop.details, true)] : []),
+      ]
+    : reasonLines(loop.controlState, loop.note, loop.details, false, loop.imported);
   return lines.length ? <ul aria-label="Why" className="kg-t" style={{ margin: 0, padding: "0 12px 4px 28px", fontSize: 12, opacity: 0.85, overflowWrap: "anywhere" }}>{lines.map((l, i) => <li key={i}>{l}</li>)}</ul> : null;
 }
 
@@ -678,7 +683,7 @@ function CardLoop({ loop, name, threadId, starting, refresh, failed, created, sh
     <div style={{ fontSize: 12 }}>{observationAge(loop)}</div>
     <Reasons loop={loop} failed={failed} />
     {/* Everything the tooltip holds, in the card itself: reachable by keyboard and touch. */}
-    <LoopDetails {...splitDetails(loop, reasonLines(loop.controlState, loop.note, loop.details, failed))} />
+    <LoopDetails {...splitDetails(loop, reasonLines(loop.controlState, loop.note, loop.details, failed, loop.imported))} />
   </section>;
 }
 
@@ -739,7 +744,7 @@ function CardRow({ threadId }: { threadId: string }) {
 // nothing is reachable only by hover.
 function summaryTitle(loops: LoopView[], starting?: Map<string, StartingEntry>): string {
   // Never the raw note: it is an agent's free text. The expanded details carry it.
-  return boundedTitle(loops.map(l => [label(l, !!starting?.has(loopKey(l))), ...reasonLines(l.controlState, null, l.details)].join("\n")).join("\n\n"), 600);
+  return boundedTitle(loops.map(l => [label(l, !!starting?.has(loopKey(l))), ...reasonLines(l.controlState, null, l.details, false, l.imported)].join("\n")).join("\n\n"), 600);
 }
 
 // Build differences belong on the collapsed chip only when the loop is in an
@@ -824,11 +829,19 @@ function BannerSummary({ threadId, isExpanded, onToggle }: { threadId: string; i
       <span style={chipTextStyle}>{text}</span>
     </button>
     {compactFreshness && <span role="status" aria-live="off" aria-label={`Status freshness: ${freshness}`} title={freshness} className="kg-t" style={{ fontSize: 12, marginLeft: 8, opacity: 0.78, overflowWrap: "anywhere" }}>{compactFreshness}</span>}
+    {loops.filter(l => isCheckFailing(l.controlState, l.details, l.imported)).map(l => {
+      const prefix = loops.length > 1 ? `${nameOf(l)} · ` : "";
+      const chip = checkFailureChip(l.controlState, l.details, failed, l.imported);
+      if (!chip) return null;
+      const fullSummary = `${prefix}${checkFailureSummary(l.details, failed)}`;
+      const fullLine = `${prefix}${checkFailureLine(l.details, failed)}`;
+      return <span key={`fail-${loopKey(l)}`} role="status" aria-label={fullSummary} title={boundedTitle(fullLine, 400)} className="kg-t" style={{ display: "inline-flex", alignItems: "center", fontSize: 12, marginLeft: 8, padding: "1px 7px", borderRadius: 999, border: "1px solid rgba(180, 83, 9, 0.55)", overflowWrap: "anywhere" }}>{prefix}{chip}</span>;
+    })}
     {loops.filter(l => l.details?.disk).map(l => {
       const prefix = loops.length > 1 ? `${nameOf(l)} · ` : "";
       const fullSummary = `${prefix}${diskSummary(l.details, failed)}`;
       const fullLine = `${prefix}${diskLine(l.details!, failed)}`;
-      return <span key={loopKey(l)} role="status" aria-label={fullSummary} title={boundedTitle(fullLine, 400)} className="kg-t" style={{ display: "inline-flex", alignItems: "center", fontSize: 12, marginLeft: 8, padding: "1px 7px", borderRadius: 999, border: "1px solid rgba(128, 128, 128, 0.35)", overflowWrap: "anywhere" }}>{prefix}{diskChip(l.details, failed)}</span>;
+      return <span key={`disk-${loopKey(l)}`} role="status" aria-label={fullSummary} title={boundedTitle(fullLine, 400)} className="kg-t" style={{ display: "inline-flex", alignItems: "center", fontSize: 12, marginLeft: 8, padding: "1px 7px", borderRadius: 999, border: "1px solid rgba(128, 128, 128, 0.35)", overflowWrap: "anywhere" }}>{prefix}{diskChip(l.details, failed)}</span>;
     })}
     </>;
 }
@@ -874,7 +887,7 @@ function BannerDetails({ threadId, isExpanded, onToggle }: { threadId: string; i
     {loops.map(l => {
       const name = referenceName(l, loops, references);
       const isStarting = !!starting?.has(loopKey(l));
-      const reasons = reasonLines(l.controlState, l.note, l.details, failed);
+      const reasons = reasonLines(l.controlState, l.note, l.details, failed, l.imported);
       const split = splitDetails(l, reasons);
       return <section key={loopKey(l)} aria-label={`Loop ${name}`} style={{ display: "grid", gap: 8, padding: "4px 12px 8px", fontSize: 12, overflowWrap: "anywhere", minWidth: 0 }}>
         <div className="kg-t" style={{ minWidth: 0, opacity: 0.9 }}>
