@@ -335,7 +335,7 @@ export function fallbackSlug(threadId: string): string {
  */
 export function normalizeDisplayName(raw: string | null | undefined): string {
   if (!raw) return "";
-  return raw.replace(DISPLAY_NAME_CONTROL, "").replace(/\s+/g, " ").trim();
+  return raw.replace(DISPLAY_NAME_CONTROL, "").replace(/[\s\u0085]+/g, " ").trim();
 }
 
 /**
