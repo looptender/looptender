@@ -34,6 +34,10 @@ import (
 // plugin does with no decision recorded and nothing pending.
 const fakeBB = `#!/bin/sh
 d="$FAKE_BB"; t="$3"
+if [ "$1" = "concurrency-limit" ] && [ "$2" = "status" ]; then
+  if [ -f "$d/concurrency-limit" ]; then cat "$d/concurrency-limit"; else echo '{"globalLimit":null,"hostOverrides":[],"hosts":[]}'; fi
+  exit 0
+fi
 echo "$*" >> "$d/calls"
 case "$1 $2" in
 "thread show") if [ -f "$d/$t.show" ]; then cat "$d/$t.show"; else echo '{"thread":{"status":"idle"}}'; fi ;;

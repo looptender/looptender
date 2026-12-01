@@ -70,6 +70,8 @@ def fixture(kind, args):
             # A bb without the command: the context reading is unavailable.
             print("unknown command: thread context", file=sys.stderr)
             return 1
+        elif command == ["concurrency-limit", "status"]:
+            value = {"globalLimit": None, "hosts": [{"id": "host_example", "status": "connected", "availableParallelism": 8, "automaticLimit": 8, "effectiveLimit": 8, "override": None}]}
         elif command == ["thread", "tell"]:
             require(sys.stdin.read() == PRIVATE, "Unexpected fixture task.")
             value = {"ok": True}

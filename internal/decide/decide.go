@@ -174,9 +174,10 @@ type Input struct {
 	// far). It rides on an ordinary wake, or wakes an idle session that
 	// waits on its children once.
 	UsageWarning bool
-	// HostOverload: this computer is overloaded while the loop's children
-	// run, and the session has not been told in this episode. It wakes an
-	// idle session that waits on its children once, with a count only.
+	// HostOverload: this computer is overloaded and the idle session has
+	// not been told in this episode. It wakes an idle session once per
+	// overload episode with a count and wait notice only, whether or not
+	// children are running.
 	HostOverload bool
 	// ObservedOnly: the target is observed, never woken (a sessionpipe
 	// target). No rule may send to it, re-prompt it, stop it or move it; the
@@ -705,6 +706,9 @@ func decideRules(in Input) Decision {
 		if in.NetworkDown {
 			return none(NetworkDownReason)
 		}
+		if hostOverloadWake(in) && !(o.ActiveChildren == 0 && idleHold(in)) {
+			return Decision{Action: Wake, Reason: HostOverloadWakeReason, HostOverloadWake: true}
+		}
 		// Only between turns: never pull the loop from a fallback mid-turn.
 		if in.SwitchBackReady && o.ActiveChildren == 0 {
 			return Decision{Action: SwitchBack, Reason: "primary's limit has reset"}
@@ -1077,8 +1081,8 @@ func usageWarningWake(in Input) bool {
 }
 
 // HostOverloadWakeReason is the reason of the one wake an overloaded
-// computer causes while children run.
-const HostOverloadWakeReason = "host overloaded while children run"
+// computer causes while the session is idle.
+const HostOverloadWakeReason = "host overloaded"
 
 // hostOverloadWake: the same conditions as the child-error wake's, for an
 // overload the session has not been told about.
@@ -1087,6 +1091,7 @@ func hostOverloadWake(in Input) bool {
 	return in.HostOverload &&
 		o.State == Idle && in.InWindow && !o.ChildrenUnverified &&
 		!o.RetryUnverified && !o.Retrying && o.Queued == 0 && o.Background == 0 &&
+		!in.NetworkDown &&
 		in.SinceWake >= in.MinWakeInterval
 }
 

@@ -49,6 +49,8 @@ type Adapter struct {
 	// cliPath is the absolute path of the bb executable this adapter last
 	// started: where the system found the configured command.
 	cliPath string
+	// hostID is the thread environment's hostId captured by Observe, when safe.
+	hostID string
 	// signalExits counts Unix signal exits outside adapter timeout/cancellation.
 	signalExits int
 }
@@ -103,6 +105,9 @@ type showResponse struct {
 		ArchivedAt     any    `json:"archivedAt"`
 		DeletedAt      any    `json:"deletedAt"`
 	} `json:"thread"`
+	Environment *struct {
+		HostID string `json:"hostId"`
+	} `json:"environment"`
 }
 
 // Observe reads `bb thread show --json`, then the newest log events for
@@ -122,6 +127,9 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 	var resp showResponse
 	if err := json.Unmarshal(out, &resp); err != nil || resp.Thread == nil {
 		return unknown, errors.New("bb thread show: unexpected JSON")
+	}
+	if resp.Environment != nil && IsSafeHostToken(resp.Environment.HostID) {
+		a.hostID = resp.Environment.HostID
 	}
 	t := resp.Thread
 	obs := decide.Observation{

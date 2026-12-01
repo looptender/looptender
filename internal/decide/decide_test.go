@@ -167,3 +167,63 @@ func TestRateLimitWaitWithoutFailover(t *testing.T) {
 		})
 	}
 }
+
+func TestHostOverloadWake(t *testing.T) {
+	m := time.Minute
+	deferred := Admission{Defer: true, DeferAt: DeferAtHigh, Reason: "deferred: this computer is overloaded"}
+	cases := []struct {
+		name         string
+		mut          func(*Input)
+		want         Action
+		wantOverload bool
+	}{
+		{"zero children wakes once", func(*Input) {}, Wake, true},
+		{"active children wakes once", func(i *Input) { i.Obs.ActiveChildren = 3 }, Wake, true},
+		{"beats switch-back so notice goes out", func(i *Input) { i.SwitchBackReady = true }, Wake, true},
+		{"beats idle spacing cooldown", func(i *Input) {
+			i.IdleSpacing = IdleSpacing{First: time.Hour, Max: 4 * time.Hour, Unchanged: 1, SinceIdleWake: 5 * m, Verified: true}
+		}, Wake, true},
+		{"idle hold still wins", func(i *Input) {
+			i.IdleSpacing = IdleSpacing{First: m, Max: time.Hour, HoldAfter: 3, Unchanged: 3, SinceIdleWake: 10 * time.Hour, Verified: true}
+		}, AwaitUser, false},
+		{"stop wins", func(i *Input) { i.Control.Stop = true; i.Obs.State = Active }, Stop, false},
+		{"paused suppresses notice", func(i *Input) { i.Control.Paused = true }, None, false},
+		{"awaiting user suppresses notice", func(i *Input) { i.Control.AwaitingUser = true }, None, false},
+		{"completed suppresses notice", func(i *Input) { i.Control.Completed = true }, None, false},
+		{"deadline bound wins", func(i *Input) { i.DeadlineReached = true }, AwaitUser, false},
+		{"send limit bound wins", func(i *Input) { i.SendLimitReached = true }, AwaitUser, false},
+		{"no progress bound wins", func(i *Input) { i.NoProgressReached = true }, AwaitUser, false},
+		{"observed target never woken", func(i *Input) { i.ObservedOnly = true }, None, false},
+		{"pending interaction holds notice", func(i *Input) { i.Obs.AwaitingInput = true }, None, false},
+		{"outside window holds notice", func(i *Input) { i.InWindow = false }, None, false},
+		{"queued messages hold notice", func(i *Input) { i.Obs.Queued = 1 }, None, false},
+		{"background work holds notice", func(i *Input) { i.Obs.Background = 1 }, None, false},
+		{"network down holds notice with no children", func(i *Input) { i.NetworkDown = true }, None, false},
+		{"network down holds notice with active children", func(i *Input) { i.Obs.ActiveChildren = 2; i.NetworkDown = true }, None, false},
+		{"min wake interval holds notice (active children)", func(i *Input) { i.Obs.ActiveChildren = 2; i.SinceWake = 10 * m }, None, false},
+		{"min wake interval holds notice (zero children)", func(i *Input) { i.SinceWake = 10 * m }, Wake, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := base()
+			in.HostOverload = true
+			tc.mut(&in)
+			got := Decide(in)
+			if got.Action != tc.want || got.HostOverloadWake != tc.wantOverload {
+				t.Fatalf("Decide: got %+v, want action=%s overload=%t", got, tc.want, tc.wantOverload)
+			}
+			gated := GateAdmission(deferred, got)
+			if tc.wantOverload && (!gated.HostOverloadWake || gated.Action != Wake) {
+				t.Fatalf("GateAdmission dropped overload notice: %+v", gated)
+			}
+		})
+	}
+	t.Run("after notice sent in episode, subsequent idle wake is deferred", func(t *testing.T) {
+		in := base()
+		in.HostOverload = false
+		got := GateAdmission(deferred, Decide(in))
+		if got.Action != None || !strings.HasPrefix(got.Reason, "deferred: ") {
+			t.Fatalf("expected deferred none, got %+v", got)
+		}
+	})
+}

@@ -1036,6 +1036,13 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	ctl, st := out.Control, out.State
 	out.SharedWith = sharedLoopWarnings(cfg, findOtherLoops(cfg))
 	out.SessionClaim = sessionClaimText(cfg, now)
+	if out.Host != nil {
+		if lim := cachedBBConcurrency(cfg, st.Target(), now); lim != nil {
+			h := *out.Host
+			h.BBConcurrency = lim
+			out.Host = &h
+		}
+	}
 	if !out.stateUnreadable && !out.controlUnreadable && out.Archived == nil && out.TargetConfigured {
 		out.AccountShare = statusAccountShare(cfg, st, now)
 	}

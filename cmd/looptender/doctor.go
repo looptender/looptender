@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
+	"github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
@@ -61,11 +62,24 @@ type doctorReport struct {
 	Sessions      map[string]*sessionStatus `json:"sessions,omitempty"`
 	Daemon        *daemonStatus             `json:"daemon,omitempty"`
 	BBAutomation  *bbAutomationStatus       `json:"bbAutomation,omitempty"`
+	BBConcurrency *bb.ConcurrencyLimit      `json:"bbConcurrency,omitempty"`
 	Router        *routerSummary            `json:"router,omitempty"`
 }
 
 func (r *doctorReport) add(id, status, message, fix string) {
 	r.Checks = append(r.Checks, doctorCheck{id, status, message, fix})
+}
+
+func (r *doctorReport) insertAfter(afterID string, c doctorCheck) {
+	for i, existing := range r.Checks {
+		if existing.ID == afterID {
+			r.Checks = append(r.Checks, doctorCheck{})
+			copy(r.Checks[i+2:], r.Checks[i+1:])
+			r.Checks[i+1] = c
+			return
+		}
+	}
+	r.Checks = append(r.Checks, c)
 }
 
 type doctorRun func(context.Context, string, []string, map[string]string, string) ([]byte, error)
@@ -287,6 +301,8 @@ func doctor(e env, args []string, run doctorRun) int {
 			r.add("target.current_thread", "warning", "The configured primary is a different BB conversation from this caller.", "Review the configured thread ID; this command does not transfer supervision.")
 		}
 	}
+	var hasBB bool
+	var bbResolvedCLI, bbHostID string
 	checkAgent := func(id string, a config.Agent) {
 		if s := savedSession(cfg.Loop.StateDir, id, a.Adapter); s != nil {
 			if r.Sessions == nil {
@@ -301,7 +317,17 @@ func doctor(e env, args []string, run doctorRun) int {
 			}
 			r.add("agent."+id+".session", status, s.Message, "")
 		}
-		workspace := doctorAgent(e.ctx, &r, id, a, *offline, *timeout, run)
+		workspace, resolvedBB, hostID := doctorAgentWithBB(e.ctx, &r, id, a, *offline, *timeout, run)
+		if a.BB != nil {
+			hasBB = true
+			prefer := r.Target == id || (r.Target == "" && id == state.Primary)
+			if resolvedBB != "" && (bbResolvedCLI == "" || prefer) {
+				bbResolvedCLI = resolvedBB
+			}
+			if hostID != "" && (bbHostID == "" || prefer) {
+				bbHostID = hostID
+			}
+		}
 		if id == state.Primary && a.WakesObserved() {
 			doctorSessionpipeWake(&r, "agent."+id+".wake", cfg.Loop.StateDir, *a.Sessionpipe, time.Now(), cfg.Loop.Progress.MinWakeInterval.Duration)
 		}
@@ -340,6 +366,7 @@ func doctor(e env, args []string, run doctorRun) int {
 			checkAgent(c.ID, c.Agent)
 		}
 	}
+	doctorBBConcurrencyLimit(e.ctx, &r, cfg.Loop.StateDir, hasBB, *offline, *timeout, bbResolvedCLI, bbHostID, run)
 	doctorRouteAccounts(&r, cfg, "")
 	if home, err := os.UserHomeDir(); err == nil {
 		doctorAccountDefaultDirectories(&r, doctorAccountsCatalog, home)
@@ -683,6 +710,11 @@ func doctorFileMetadata(r *doctorReport, id, path string, directory bool, info o
 // thread when its identity was verified, and "" otherwise. The path is for
 // the workspace comparison only and is never printed.
 func doctorAgent(ctx context.Context, r *doctorReport, id string, a config.Agent, offline bool, timeout time.Duration, run doctorRun) (workspace string) {
+	ws, _, _ := doctorAgentWithBB(ctx, r, id, a, offline, timeout, run)
+	return ws
+}
+
+func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config.Agent, offline bool, timeout time.Duration, run doctorRun) (workspace, resolvedBBCLI, bbHostID string) {
 	prefix := "agent." + id
 	var cli, accountKey, workdir string
 	var extraArgs []string
@@ -825,6 +857,7 @@ func doctorAgent(ctx context.Context, r *doctorReport, id string, a config.Agent
 		r.add(prefix+".version", "unavailable", "CLI returned an unrecognized version format; raw output is withheld.", "Check the installed CLI version manually.")
 	}
 	if a.BB != nil {
+		resolvedBBCLI = resolved
 		r.add(prefix+".login", "unavailable", "BB-managed provider authentication is not queried by doctor.", "Verify the selected account through BB's provider controls.")
 		if a.BB.NewThread && a.BB.Thread == "" {
 			// Nothing exists to inspect, and doctor never creates a thread.
@@ -832,6 +865,9 @@ func doctorAgent(ctx context.Context, r *doctorReport, id string, a config.Agent
 		} else {
 			out, err := call("thread", "show", a.BB.Thread, "--json")
 			workspace = doctorBB(r, prefix+".target", a.BB.Thread, out, err)
+			if err == nil {
+				bbHostID = bb.ParseThreadHostID(out)
+			}
 		}
 	} else if len(extraArgs) > 0 {
 		r.add(prefix+".login", "unavailable", "Login status skipped because extra_args may change the turn's authentication configuration.", "Verify the effective account with the provider's controls; doctor does not replay arbitrary turn arguments.")
@@ -849,7 +885,55 @@ func doctorAgent(ctx context.Context, r *doctorReport, id string, a config.Agent
 		_, err := call("login", "status")
 		doctorCodexLogin(r, prefix+".login", err)
 	}
-	return workspace
+	return workspace, resolvedBBCLI, bbHostID
+}
+
+func doctorBBConcurrencyLimit(ctx context.Context, r *doctorReport, stateDir string, hasBB, offline bool, timeout time.Duration, resolvedCLI, hostID string, run doctorRun) {
+	if !hasBB {
+		return
+	}
+	hint := bbConcurrencyHint(&bb.ConcurrencyLimit{HostID: hostID})
+	add := func(status, msg, fix string) {
+		r.insertAfter("host.load", doctorCheck{
+			ID:      "host.bb_concurrency_limit",
+			Status:  status,
+			Message: msg,
+			Fix:     fix,
+		})
+	}
+	if offline {
+		add("unavailable", "BB host concurrency limit query skipped in offline mode.", "Check live status with `bb concurrency-limit status --json`; adjust with `"+hint+"`.")
+		return
+	}
+	if resolvedCLI == "" {
+		add("unavailable", "BB host concurrency limit could not be queried because the BB CLI executable could not be resolved.", "Fix the configured BB CLI path; inspect with `bb concurrency-limit status --json` and adjust with `"+hint+"`.")
+		return
+	}
+	cmdCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	out, err := run(cmdCtx, resolvedCLI, []string{"concurrency-limit", "status", "--json"}, nil, "")
+	if err == nil {
+		if lim, perr := bb.ParseConcurrencyLimit(out, hostID); perr == nil {
+			checkedAt := time.Now().UTC()
+			lim.CheckedAt = &checkedAt
+			r.BBConcurrency = &lim
+			if info, serr := os.Stat(stateDir); serr == nil && info.IsDir() {
+				_ = state.SaveBBConcurrency(stateDir, &state.BBConcurrency{
+					CheckedAt:            checkedAt,
+					HostID:               lim.HostID,
+					HostStatus:           lim.HostStatus,
+					EffectiveLimit:       lim.EffectiveLimit,
+					AutomaticLimit:       lim.AutomaticLimit,
+					AvailableParallelism: lim.AvailableParallelism,
+					Override:             lim.Override,
+					GlobalLimit:          lim.GlobalLimit,
+				})
+			}
+			add("ok", "BB effective host concurrency limit is "+bbConcurrencySummary(&lim)+".", "Adjust this host's limit with: "+bbConcurrencyHint(&lim)+".")
+			return
+		}
+	}
+	add("unavailable", "BB host concurrency limit could not be read from the configured BB CLI (older BB without the command, error, malformed output, or timeout); host checks still stand.", "Check `bb concurrency-limit status --json`; adjust with `"+hint+"`.")
 }
 
 // Only a narrow version token is ever returned, never arbitrary CLI stdout.

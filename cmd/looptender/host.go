@@ -7,9 +7,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/admission"
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/hostcheck"
+	"github.com/looptender/looptender/internal/state"
 )
 
 // hostStatus is what status, doctor and the panel say about the computer
@@ -17,6 +20,9 @@ import (
 type hostStatus struct {
 	Session hostcheck.Session `json:"session"`
 	Load    hostcheck.Load    `json:"load"`
+	// BBConcurrency is BB's effective host concurrency limit for BB-backed
+	// loops when readable; nil for non-BB loops or when unavailable.
+	BBConcurrency *bb.ConcurrencyLimit `json:"bbConcurrency,omitempty"`
 	// Fixed: the readings are fixed by the test-only environment variable,
 	// so they say nothing about this computer.
 	Fixed string `json:"fixed,omitempty"`
@@ -103,9 +109,104 @@ func printHost(w interface{ Write([]byte) (int, error) }, h *hostStatus) {
 	if !h.Session.Available {
 		fmt.Fprintf(w, "host:      %s; wakes and handoffs are held until it is back\n", hostcheck.Message)
 	}
-	if h.Load.Level == hostcheck.LoadHigh || h.Load.Level == hostcheck.LoadOverloaded {
-		fmt.Fprintf(w, "load:      %s: %s\n", h.Load.Level, hostLoadSentence(h.Load))
+	bbSuffix := ""
+	if h.BBConcurrency != nil {
+		bbSuffix = "; BB host concurrency limit " + bbConcurrencySummary(h.BBConcurrency) + "; adjust with: " + bbConcurrencyHint(h.BBConcurrency)
 	}
+	switch h.Load.Level {
+	case hostcheck.LoadHigh, hostcheck.LoadOverloaded:
+		fmt.Fprintf(w, "load:      %s: %s%s\n", h.Load.Level, hostLoadSentence(h.Load), bbSuffix)
+	case hostcheck.LoadOK:
+		if bbSuffix != "" {
+			fmt.Fprintf(w, "load:      %s: %s%s\n", h.Load.Level, hostLoadSentence(h.Load), bbSuffix)
+		}
+	default:
+		if bbSuffix != "" {
+			fmt.Fprintf(w, "load:      unavailable%s\n", bbSuffix)
+		}
+	}
+}
+
+func bbConcurrencySummary(c *bb.ConcurrencyLimit) string {
+	if c == nil {
+		return ""
+	}
+	var detail []string
+	if c.Override != nil {
+		detail = append(detail, fmt.Sprintf("override %d", *c.Override))
+	}
+	if c.AutomaticLimit > 0 {
+		detail = append(detail, fmt.Sprintf("auto %d", c.AutomaticLimit))
+	}
+	s := fmt.Sprintf("%d", c.EffectiveLimit)
+	if len(detail) > 0 {
+		s += " (" + strings.Join(detail, ", ") + ")"
+	}
+	if c.GlobalLimit != nil {
+		s += fmt.Sprintf(", global limit %d", *c.GlobalLimit)
+	}
+	if bb.IsSafeHostToken(c.HostID) {
+		s += ", host " + c.HostID
+	}
+	if c.CheckedAt != nil && !c.CheckedAt.IsZero() {
+		s += ", recorded " + when(*c.CheckedAt)
+	}
+	return s
+}
+
+func bbConcurrencyHint(c *bb.ConcurrencyLimit) string {
+	hostRef := "<id>"
+	if c != nil && bb.IsSafeHostToken(c.HostID) {
+		hostRef = c.HostID
+	}
+	return "bb concurrency-limit host " + hostRef + " <n>"
+}
+
+const bbConcurrencyMaxAge = 24 * time.Hour
+
+// cachedBBConcurrency returns the last recorded BB host concurrency limit for
+// a BB-backed loop when present and within bbConcurrencyMaxAge, without
+// executing any subprocess.
+func cachedBBConcurrency(cfg *config.Config, target string, now time.Time) *bb.ConcurrencyLimit {
+	if !loopHasBB(cfg, target) {
+		return nil
+	}
+	rec, err := state.LoadBBConcurrency(cfg.Loop.StateDir)
+	if err != nil || rec == nil || rec.CheckedAt.IsZero() {
+		return nil
+	}
+	if !now.IsZero() && now.Sub(rec.CheckedAt) > bbConcurrencyMaxAge {
+		return nil
+	}
+	checkedAt := rec.CheckedAt
+	lim := &bb.ConcurrencyLimit{
+		CheckedAt:            &checkedAt,
+		HostID:               rec.HostID,
+		HostStatus:           rec.HostStatus,
+		EffectiveLimit:       rec.EffectiveLimit,
+		AutomaticLimit:       rec.AutomaticLimit,
+		AvailableParallelism: rec.AvailableParallelism,
+		Override:             rec.Override,
+		GlobalLimit:          rec.GlobalLimit,
+	}
+	return lim
+}
+
+func loopHasBB(cfg *config.Config, target string) bool {
+	if cfg == nil {
+		return false
+	}
+	if activeBB(cfg, target) != nil || cfg.Loop.BB != nil {
+		return true
+	}
+	if fb := currentRoutes(cfg); fb != nil {
+		for _, c := range fb.Candidates {
+			if !c.Disabled && c.Agent.BB != nil {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Notice kind for the computer itself.

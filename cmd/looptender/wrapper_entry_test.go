@@ -23,6 +23,9 @@ func TestMain(m *testing.M) {
 	contextHereAgentHelper()
 	cursorJourneyHelper()
 	initCursorInvocationTrap()
+	if len(os.Args) > 1 && (os.Args[1] == "thread" || os.Args[1] == "concurrency-limit") {
+		os.Exit(1)
+	}
 	// Loaded configurations check connectivity before an error re-prompt or
 	// a probe. Tests must not depend on the real network: this stand-in
 	// reports it up unless a test replaces it.

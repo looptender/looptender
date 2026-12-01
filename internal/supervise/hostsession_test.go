@@ -192,3 +192,36 @@ func TestAnOverloadWakeCarriesNoOtherNotice(t *testing.T) {
 		t.Fatal("the line was kept after it was sent")
 	}
 }
+
+// An idle coordinator with zero lanes running also receives the one
+// per-episode overload notice while load admission records its deferral and
+// blocks subsequent ordinary wakes until the load drops.
+func TestAnIdleSessionWithZeroLanesIsToldOncePerOverload(t *testing.T) {
+	w := newWorld(t, true, false)
+	p := w.primary(decide.Observation{State: decide.Idle})
+	setHost(t, true, 150)
+	res := runTick(t, w, t0)
+	if res.Action != "wake" || res.Reason != decide.HostOverloadWakeReason || !res.HostOverloadTold || len(p.sent) != 1 {
+		t.Fatalf("first overloaded check: %+v, %d sent", res, len(p.sent))
+	}
+	if res.Admission == nil || !res.Admission.Deferred {
+		t.Fatalf("expected admission deferral alongside notice, got %+v", res.Admission)
+	}
+	msg := p.sent[0]
+	for _, want := range []string{"[keepgoing:host-load lanes=0]\n", "0 lanes running", "looptender admission check", "75"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("missing %q in %q", want, msg)
+		}
+	}
+	if res := runTick(t, w, t0.Add(2*time.Hour)); res.Action != "none" || !strings.HasPrefix(res.Reason, "deferred: ") || len(p.sent) != 1 {
+		t.Fatalf("second overloaded check should defer with no send: %+v, %d sent", res, len(p.sent))
+	}
+	setHost(t, true, 4)
+	if res := runTick(t, w, t0.Add(3*time.Hour)); res.Action != "wake" || res.HostOverloadTold || len(p.sent) != 2 {
+		t.Fatalf("recovered check should wake normally: %+v, %d sent", res, len(p.sent))
+	}
+	setHost(t, true, 150)
+	if res := runTick(t, w, t0.Add(5*time.Hour)); res.Action != "wake" || !res.HostOverloadTold || len(p.sent) != 3 {
+		t.Fatalf("second episode should notify once again: %+v, %d sent", res, len(p.sent))
+	}
+}
