@@ -546,6 +546,82 @@
     var src = (state.data && state.data.accounts && list(state.data.accounts.cards).length && list(state.data.accounts.cards)) || (shown && list(shown.cards)) || [];
     return src.filter(function (cItem) { return !!accountFix(cItem); });
   }
+  function accountUseForCard(d, cardObj) {
+    if (!d || !cardObj) return null;
+    var uses = list(d.accountUse), lbl = cardObj.label || "", prv = cardObj.provider || "";
+    if (!lbl) return null;
+    for (var i = 0; i < uses.length; i++) {
+      var auItem = uses[i];
+      if (prv && auItem.provider && auItem.provider !== prv) continue;
+      if (auItem.label === lbl) return auItem;
+      var entries = list(auItem.entries);
+      for (var j = 0; j < entries.length; j++) {
+        if (entries[j] && entries[j].label === lbl) return auItem;
+      }
+    }
+    return null;
+  }
+  function accountCardIdForShared(d, shItem) {
+    var shown = savedAccountsShown();
+    var cards = (d && d.accounts && list(d.accounts.cards).length && list(d.accounts.cards)) || (shown && list(shown.cards)) || [];
+    for (var i = 0; i < cards.length; i++) {
+      var cObj = cards[i];
+      if (shItem.provider && cObj.provider && shItem.provider !== cObj.provider) continue;
+      if (cObj.label === shItem.label) return cObj.id;
+    }
+    return "";
+  }
+  // Deduplicates shared_near_limit warnings strictly per shared account group
+  // (at most one item per shared account, never one per loop).
+  function sharedAccountWarnings(d) {
+    if (!d) return [];
+    var seen = Object.create(null), out = [];
+    function pushWarning(key, obj) {
+      if (!key || seen[key]) return;
+      seen[key] = true;
+      out.push(obj);
+    }
+    list(d.sharedAccountNeeds).forEach(function (wItem) {
+      if (!wItem || wItem.code !== "shared_near_limit") return;
+      var acctKey = wItem.handle || wItem.key || ((wItem.provider || "") + ":" + (wItem.label || ""));
+      var shLoops = list(wItem.loops).filter(Boolean);
+      pushWarning(acctKey, {
+        key: acctKey,
+        handle: wItem.handle || "",
+        label: wItem.label || "",
+        provider: wItem.provider || "",
+        window: wItem.window || "",
+        loops: shLoops,
+        loopCount: shLoops.length || 2,
+        aliases: list(wItem.aliases),
+        text: wItem.text || "",
+        note: wItem.note || "",
+        alternatives: list(wItem.alternatives)
+      });
+    });
+    list(d.accountUse).forEach(function (auItem) {
+      var wObj = auItem && auItem.warning;
+      if (!wObj || wObj.code !== "shared_near_limit") return;
+      var acctKey = auItem.handle || ((auItem.provider || "") + ":" + (auItem.label || ""));
+      var aliases = list(auItem.entries).slice(1).map(function (eItem) { return eItem.label; }).filter(Boolean);
+      var loops = list(auItem.loops).map(function (lu) { return lu && lu.loop; }).filter(Boolean);
+      var loopCount = typeof wObj.loops === "number" && wObj.loops > 0 ? wObj.loops : (loops.length || 2);
+      pushWarning(acctKey, {
+        key: acctKey,
+        handle: auItem.handle || "",
+        label: auItem.label || "",
+        provider: auItem.provider || "",
+        window: wObj.window || "",
+        loops: loops,
+        loopCount: loopCount,
+        aliases: aliases,
+        text: wObj.text || "",
+        note: wObj.note || "",
+        alternatives: list(wObj.alternatives)
+      });
+    });
+    return out;
+  }
   function categorizeNeeds(d) {
     // An archived loop never counts as needing the person.
     var archivedKeys = Object.create(null);
@@ -574,7 +650,8 @@
       activeLoops: activeLoops,
       retiredLoops: retiredLoops,
       atLimit: atLimitLoops,
-      driftCards: countAccountDrift()
+      driftCards: countAccountDrift(),
+      sharedAccounts: sharedAccountWarnings(d)
     };
   }
   function waitingLanesOf(loopObj) {
@@ -994,6 +1071,7 @@
     if (decCount) subParts.push(decCount + (decCount === 1 ? " decision" : " decisions"));
     if (chkCount) subParts.push(chkCount + " checks stopped");
     if (cats.atLimit.length) subParts.push(cats.atLimit.length + " at limit");
+    if (cats.sharedAccounts.length) subParts.push(cats.sharedAccounts.length + " shared near limit");
     if (unrCount) subParts.push(unrCount + " unreadable");
     top.appendChild(el("span", "pick-name", topTitle));
     top.appendChild(el("span", "pick-state", subParts.length ? subParts.join(" \u00B7 ") : (d.allClear ? "All clear" : line)));
@@ -1003,9 +1081,9 @@
     var rs = d.routesSummary || {};
     fixed.appendChild(pickRow("#/routes", rs.trouble ? "dot-limit" : "dot-calm", "Routes", rs.picker || "", r.view === "routes"));
     var ac = d.accounts || {};
-    var driftLen = cats.driftCards.length;
-    var acctSub = ac.complete ? ((d.accountsReference ? d.selectedAccounts || 0 : list(ac.cards).length) + " selected" + (driftLen ? " \u00B7 " + driftLen + (driftLen === 1 ? " needs a step" : " need a step") : "")) : "Unavailable";
-    fixed.appendChild(pickRow("#/accounts", driftLen ? "dot-attn" : "dot-calm", "Accounts", acctSub, r.view === "accounts"));
+    var driftLen = cats.driftCards.length, sharedLen = cats.sharedAccounts.length;
+    var acctSub = ac.complete ? ((d.accountsReference ? d.selectedAccounts || 0 : list(ac.cards).length) + " selected" + (driftLen ? " \u00B7 " + driftLen + (driftLen === 1 ? " needs a step" : " need a step") : "") + (sharedLen ? " \u00B7 " + sharedLen + " near limit" : "")) : "Unavailable";
+    fixed.appendChild(pickRow("#/accounts", driftLen ? "dot-attn" : sharedLen ? "dot-limit" : "dot-calm", "Accounts", acctSub, r.view === "accounts"));
     nav.appendChild(fixed);
 
     var label = el("p", "pick-label", "Loops");
@@ -1392,6 +1470,13 @@
       acct.appendChild(el("span", "stat-num", String(cats.driftCards.length)));
       acct.appendChild(el("span", "stat-label", cats.driftCards.length === 1 ? "account needs a step" : "accounts need a step"));
       row.appendChild(acct);
+    }
+    if (cats.sharedAccounts.length) {
+      var sharedTile = link("#/accounts", "", "stat-tile is-limit");
+      sharedTile.title = "Shared accounts near limit across 2 or more active loops (saved quota reading; provider freshness unknown).";
+      sharedTile.appendChild(el("span", "stat-num", String(cats.sharedAccounts.length)));
+      sharedTile.appendChild(el("span", "stat-label", "shared near limit"));
+      row.appendChild(sharedTile);
     }
     return row;
   }
@@ -2117,8 +2202,10 @@
       var isRel = !!topo.selAccts[ac.id];
       var cardData = ac.card;
       var isDrift = !!(cardData && accountFix(cardData));
-      var acTone = ac.unbound ? "calm" : isDrift ? "attn" : "good";
-      var cardBtn = el("button", "map-card" + (ac.unbound ? " is-unbound" : "") + (isSel ? " is-selected" : topo.sel ? (isRel ? " is-related" : " is-dimmed") : "") + (isDrift ? " is-attn" : ""));
+      var acUse = !ac.unbound ? accountUseForCard(d, { label: ac.label, provider: ac.provider }) : null;
+      var acWarn = acUse && acUse.warning && acUse.warning.code === "shared_near_limit" ? acUse.warning : null;
+      var acTone = ac.unbound ? "calm" : isDrift ? "attn" : acWarn ? "limit" : "good";
+      var cardBtn = el("button", "map-card" + (ac.unbound ? " is-unbound" : "") + (isSel ? " is-selected" : topo.sel ? (isRel ? " is-related" : " is-dimmed") : "") + (isDrift ? " is-attn" : acWarn ? " is-shared-limit" : ""));
       cardBtn.type = "button";
       cardBtn.dataset.cardId = "acct-" + ac.id;
       cardBtn.dataset.focus = "map-acct-" + ac.id;
@@ -2130,8 +2217,15 @@
       cTit.appendChild(el("span", "dot dot-" + acTone));
       cTit.appendChild(document.createTextNode(ac.label));
       cTop.appendChild(cTit);
-      cTop.appendChild(uiBadge(ac.unbound ? "plain" : isDrift ? "attn" : "good", ac.provider || "Account"));
+      cTop.appendChild(uiBadge(ac.unbound ? "plain" : isDrift ? "attn" : acWarn ? "limit" : "good", ac.provider || "Account"));
       cardBtn.appendChild(cTop);
+
+      if (acUse && list(acUse.loops).length > 1) {
+        var loopNames = list(acUse.loops).map(function (lu) { return lu.loop + " (" + lu.basis + ")"; });
+        var shareLabel = acUse.loops.length + " loops sharing" + (acWarn ? " \u00B7 near limit" : "");
+        var shareTip = "Active loops: " + loopNames.join(", ") + "." + (acWarn && acWarn.text ? " " + acWarn.text : "") + " Caveat: archived loops excluded; unknown loops are not guessed.";
+        cardBtn.appendChild(metaLine(shareLabel, shareTip));
+      }
 
       if (ac.unbound) {
         // The caveat stops a wrong conclusion, so it stays on the card, short.
@@ -2367,7 +2461,7 @@
       doneP.tabIndex = -1;
       sec.appendChild(doneP);
     }
-    var hasAny = handoffItems.length || cats.decisions.length || cats.checks.length || cats.unreadable.length || cats.driftCards.length;
+    var hasAny = handoffItems.length || cats.decisions.length || cats.checks.length || cats.unreadable.length || cats.driftCards.length || cats.sharedAccounts.length;
     if (!hasAny) {
       if (!d.allClear) {
         sec.appendChild(emptyBox("Not every loop was read.", "So this cannot confirm every loop is clear. It reads again shortly."));
@@ -2431,6 +2525,37 @@
       });
       drDiv.appendChild(drList);
       sec.appendChild(drDiv);
+    }
+    if (cats.sharedAccounts.length) {
+      var shDiv = el("div");
+      shDiv.appendChild(el("h3", "attn-group-title", "Shared accounts near limit (" + cats.sharedAccounts.length + ", not a loop hold)"));
+      var shList = el("ul", "attn-grid");
+      cats.sharedAccounts.forEach(function (shItem) {
+        var shCardId = accountCardIdForShared(d, shItem);
+        var shHref = shCardId ? "#/accounts/" + shCardId : "#/accounts";
+        var shLi = el("li", "need task-card account-shared-card");
+        shLi.dataset.sharedAccount = shItem.key;
+        var shTop = el("div", "task-top");
+        shTop.appendChild(link(shHref, shItem.label, "task-name"));
+        var shBadgeTxt = (shItem.loopCount || shItem.loops.length || 2) + " loops" + (shItem.window ? " \u00B7 " + shItem.window : "");
+        var shBadge = uiBadge("limit", shBadgeTxt);
+        shBadge.title = "As of saved quota reading; provider freshness unknown. Active loops: " + (shItem.loops.length ? shItem.loops.join(", ") : "multiple") + ".";
+        shTop.appendChild(shBadge);
+        shLi.appendChild(shTop);
+        if (list(shItem.aliases).length) {
+          var aliasSub = el("p", "sub", "Shared login with " + shItem.aliases.join(", "));
+          aliasSub.title = "Matched by saved account login fingerprint (account-logins.json).";
+          shLi.appendChild(aliasSub);
+        }
+        shLi.appendChild(el("p", "reason", shItem.text));
+        if (shItem.note) shLi.appendChild(el("p", "sub", shItem.note));
+        var shActs = el("div", "task-actions");
+        shActs.appendChild(link(shHref, "Open account \u2192", "overview-jump"));
+        shLi.appendChild(shActs);
+        shList.appendChild(shLi);
+      });
+      shDiv.appendChild(shList);
+      sec.appendChild(shDiv);
     }
     return sec;
   }
@@ -4822,6 +4947,7 @@
       var planShort = c.plan && c.plan.value && c.plan.text ? c.plan.text : "";
       identity.appendChild(el("span", "sub", accountProviderLabel(c.provider) + " \u00B7 " + (compactCards && planShort ? planShort + " plan" : ctxLabel)));
       var badgeWrap = el("span", "acct-badge-row"), fix = accountFix(c);
+      var acctUse = accountUseForCard(d, c);
       // Severity is said by a badge in words, never by colour alone.
       if (fix === "update") badgeWrap.appendChild(uiBadge("attn", "Update needed \u2014 selected paths no longer exist"));
       else if (fix === "review") badgeWrap.appendChild(uiBadge("attn", "Context review needed \u2014 not a quota limit"));
@@ -4833,6 +4959,18 @@
         if (!compactCards) badgeWrap.appendChild(uiBadge("plain", "Provider freshness unknown"));
       } else if (!compactCards && (bucketKind === "recentLocal" || bucketKind === "olderLocal")) {
         badgeWrap.appendChild(uiBadge("plain", "Provider freshness unknown"));
+      }
+      if (acctUse && list(acctUse.loops).length) {
+        var acctLoopsBadge = uiBadge("good", acctUse.loops.length + (acctUse.loops.length === 1 ? " loop" : " loops"));
+        var loopSummaryList = list(acctUse.loops).map(function (lu) { return lu.loop + " (" + lu.basis + ")"; });
+        var aliasNames = list(acctUse.entries).slice(1).map(function (eItem) { return eItem.label; }).filter(Boolean);
+        acctLoopsBadge.title = "Active loops: " + loopSummaryList.join(", ") + "." + (aliasNames.length ? " Same login as " + aliasNames.join(", ") + "." : "") + " Archived loops excluded; unplaced loops are not guessed.";
+        badgeWrap.appendChild(acctLoopsBadge);
+      }
+      if (acctUse && acctUse.warning && acctUse.warning.code === "shared_near_limit") {
+        var acctShareBadge = uiBadge("limit", "Shared near limit");
+        acctShareBadge.title = acctUse.warning.text + (acctUse.warning.note ? " " + acctUse.warning.note : "") + " Based on saved quota reading; provider freshness unknown.";
+        badgeWrap.appendChild(acctShareBadge);
       }
       if (badgeWrap.childNodes.length) identity.appendChild(badgeWrap);
       summary.appendChild(identity);
@@ -5004,6 +5142,11 @@
         body.appendChild(more);
       }
       if (fix) body.appendChild(el("p", "account-note account-fix-note", ACCOUNT_FIX[fix].text));
+      if (acctUse && acctUse.warning && acctUse.warning.code === "shared_near_limit") {
+        var sharedBox = el("p", "account-note account-shared-warning", acctUse.warning.text + (acctUse.warning.note ? " " + acctUse.warning.note : ""));
+        sharedBox.title = "As of saved quota reading; provider freshness unknown.";
+        body.appendChild(sharedBox);
+      }
       var connection = accountConnectBox(c);
       if (connection) body.appendChild(connection);
       var reasons = {

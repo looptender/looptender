@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -45,6 +46,57 @@ func accountsUseCommand(e env, accountsDir, regDir string, asJSON bool, now time
 // login fingerprints, polling grants, and registered loops strictly read-only.
 // It makes zero provider calls and zero writes.
 func collectAccountUse(accountsDir, regDir string, envVars []string, now time.Time) accountUseReport {
+	return collectAccountUseWithCurrent(accountsDir, regDir, envVars, nil, now)
+}
+
+type currentLoopAccountInput struct {
+	Cfg   *config.Config
+	State state.File
+}
+
+// accountShareStatus is status's read-only view of other active loops drawing
+// on the same catalog account (or login-fingerprint group) as the inspected loop.
+// It carries only opaque catalog handles and owner-chosen labels, never raw
+// catalog IDs, filesystem paths, or credentials.
+type accountShareStatus struct {
+	Handle          string                    `json:"handle"`
+	Label           string                    `json:"label"`
+	Provider        string                    `json:"provider"`
+	Basis           string                    `json:"basis"`
+	SharedWithCount int                       `json:"sharedWithCount"`
+	OtherLoops      []string                  `json:"otherLoops,omitempty"`
+	Warning         *accountuse.SharedWarning `json:"warning,omitempty"`
+}
+
+func loopObservationForConfig(cfg *config.Config, activeTarget string, catalog accounts.File) accountuse.LoopObservation {
+	active := activeAgentForLoop(cfg, activeTarget)
+	ra := accounts.CheckRoute(&catalog, active)
+	statedID := ""
+	statedValid := false
+	if ra.Assigned == "by_you" && ra.Account != "" {
+		statedID = ra.Account
+		statedValid = ra.Check == accounts.RouteConsistent || ra.Check == accounts.RouteNotVerified
+	}
+	rec, recErr := state.LoadRouteAccount(cfg.Loop.StateDir)
+	return accountuse.LoopObservation{
+		Loop:             cfg.Loop.Name,
+		ActiveProvider:   active.Provider,
+		ActiveIsBB:       active.BB != nil,
+		StatedAccountID:  statedID,
+		StatedRouteValid: statedValid,
+		Observed:         rec,
+		ObservedErr:      recErr,
+	}
+}
+
+func sameCleanStateDir(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
+}
+
+func collectAccountUseWithCurrent(accountsDir, regDir string, envVars []string, current *currentLoopAccountInput, now time.Time) accountUseReport {
 	now = now.UTC()
 	rep := accountUseReport{
 		SchemaVersion: 1,
@@ -53,22 +105,36 @@ func collectAccountUse(accountsDir, regDir string, envVars []string, now time.Ti
 		Registry:      "unavailable",
 		Accounts:      []accountuse.AccountUse{},
 	}
-	catalog, err := accounts.Load(accountsDir)
+	resolvedAccounts, aerr := accountsDirectory(accountsDir)
+	if aerr != nil {
+		return rep
+	}
+	catalog, err := accounts.Load(resolvedAccounts)
 	if err != nil {
 		return rep
 	}
 	rep.Catalog = "available"
 
-	quotaViews := accounts.QuotaViews(accountsDir, catalog, envVars, now)
-	logins, _ := accounts.LoadLogins(accountsDir)
-	pollingGranted := loadPollingGrantedMap(accountsDir)
+	quotaViews := accounts.QuotaViews(resolvedAccounts, catalog, envVars, now)
+	logins, _ := accounts.LoadLogins(resolvedAccounts)
+	pollingGranted := loadPollingGrantedMap(resolvedAccounts)
 	history := map[string][]accountuse.WindowSample{}
 
 	var loopObs []accountuse.LoopObservation
+	seenCurrent := false
 	if resolvedReg, rerr := registryDirectory(regDir); rerr == nil {
 		if reg, lerr := registry.Load(resolvedReg); lerr == nil {
 			rep.Registry = "available"
 			for _, entry := range reg.Entries {
+				if current != nil && current.Cfg != nil &&
+					(entry.Loop == current.Cfg.Loop.Name || sameCleanStateDir(entry.StateDir, current.Cfg.Loop.StateDir)) {
+					seenCurrent = true
+					loopObs = append(loopObs, loopObservationForConfig(current.Cfg, current.State.ActiveTarget, catalog))
+					if h, herr := health.Load(current.Cfg.Loop.StateDir); herr == nil && h != nil {
+						extractAccountUsageHistory(current.Cfg, catalog, h, history)
+					}
+					continue
+				}
 				cfg, ok := clientConfig(entry)
 				if !ok {
 					continue
@@ -79,28 +145,17 @@ func collectAccountUse(accountsDir, regDir string, envVars []string, now time.Ti
 					}
 				}
 				st, _ := state.Load(entry.StateDir)
-				active := activeAgentForLoop(cfg, st.ActiveTarget)
-				ra := accounts.CheckRoute(&catalog, active)
-				statedID := ""
-				statedValid := false
-				if ra.Assigned == "by_you" && ra.Account != "" {
-					statedID = ra.Account
-					statedValid = ra.Check == accounts.RouteConsistent || ra.Check == accounts.RouteNotVerified
-				}
-				rec, recErr := state.LoadRouteAccount(entry.StateDir)
-				loopObs = append(loopObs, accountuse.LoopObservation{
-					Loop:             cfg.Loop.Name,
-					ActiveProvider:   active.Provider,
-					ActiveIsBB:       active.BB != nil,
-					StatedAccountID:  statedID,
-					StatedRouteValid: statedValid,
-					Observed:         rec,
-					ObservedErr:      recErr,
-				})
+				loopObs = append(loopObs, loopObservationForConfig(cfg, st.ActiveTarget, catalog))
 				if h, herr := health.Load(entry.StateDir); herr == nil && h != nil {
 					extractAccountUsageHistory(cfg, catalog, h, history)
 				}
 			}
+		}
+	}
+	if current != nil && current.Cfg != nil && !seenCurrent {
+		loopObs = append(loopObs, loopObservationForConfig(current.Cfg, current.State.ActiveTarget, catalog))
+		if h, herr := health.Load(current.Cfg.Loop.StateDir); herr == nil && h != nil {
+			extractAccountUsageHistory(current.Cfg, catalog, h, history)
 		}
 	}
 
@@ -113,6 +168,48 @@ func collectAccountUse(accountsDir, regDir string, envVars []string, now time.Ti
 	rep.Accounts = sum.Accounts
 	rep.UnknownLoops = sum.UnknownLoops
 	return rep
+}
+
+// statusAccountShare summarizes account sharing for status using the read-only
+// accountuse aggregation. It makes zero provider calls and fails open (nil) if
+// the catalog or registry cannot be read or the loop's account is unknown.
+func statusAccountShare(cfg *config.Config, st state.File, now time.Time) *accountShareStatus {
+	return statusAccountShareFrom(cfg, st, "", "", os.Environ(), now)
+}
+
+func statusAccountShareFrom(cfg *config.Config, st state.File, accountsDir, regDir string, envVars []string, now time.Time) *accountShareStatus {
+	if cfg == nil || cfg.Loop.Name == "" {
+		return nil
+	}
+	rep := collectAccountUseWithCurrent(accountsDir, regDir, envVars, &currentLoopAccountInput{Cfg: cfg, State: st}, now)
+	if rep.Catalog != "available" || rep.Registry != "available" {
+		return nil
+	}
+	for _, acct := range rep.Accounts {
+		var self *accountuse.LoopUse
+		others := make([]string, 0, len(acct.Loops))
+		for i := range acct.Loops {
+			lu := &acct.Loops[i]
+			if lu.Loop == cfg.Loop.Name {
+				self = lu
+				continue
+			}
+			others = append(others, lu.Loop)
+		}
+		if self == nil {
+			continue
+		}
+		return &accountShareStatus{
+			Handle:          acct.Handle,
+			Label:           acct.Label,
+			Provider:        acct.Provider,
+			Basis:           self.Basis,
+			SharedWithCount: len(others),
+			OtherLoops:      others,
+			Warning:         acct.Warning,
+		}
+	}
+	return nil
 }
 
 func loadPollingGrantedMap(accountsDir string) map[string]bool {

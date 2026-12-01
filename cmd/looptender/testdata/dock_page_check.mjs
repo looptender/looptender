@@ -1883,6 +1883,113 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   for (const e of errs) failures.push("raw-http-provenance: " + e);
 }
 
+// Shared-account warning deduplication (1 item per shared account, never 1 per loop)
+// plus concise Setup Map and Accounts view indicators.
+{
+  const errs = [];
+  const baseCards = clone(acctCardsFixture);
+  const shDock = {
+    schemaVersion: 1,
+    readOnly: true,
+    readAt: "2030-03-04T12:00:00Z",
+    refreshSeconds: 15,
+    staleAfterSeconds: 1800,
+    identifiers: false,
+    complete: true,
+    allClear: true,
+    unread: 0,
+    needsLine: "Nothing needs you",
+    lede: "3 loops, 3 supervising.",
+    registry: { availability: "available", count: 3, omitted: 0 },
+    needsYou: [],
+    worth: [],
+    notices: [],
+    routesSummary: { count: 1, inUse: 3, trouble: 0, picker: "1 route", total: "1 route", inUseText: "3 running now", problem: "none" },
+    routes: [{ key: "rsh1", provider: "claude-code", model: "claude-sonnet-4-6", title: "claude-sonnet-4-6", meta: ["BB thread"], readiness: "ready", phrase: "Ready", usage: { availability: "unavailable", readLine: "No reading" }, runningNow: [], recordedFor: [], standby: [], unknown: [], leftBy: [] }],
+    accounts: { state: "available", complete: true, cards: baseCards },
+    accountUses: [
+      { card: baseCards[0].id, routes: [{ route: "rsh1", title: "claude-sonnet-4-6", bbThread: true, loops: ["sh1", "sh2", "sh3"] }] }
+    ],
+    accountUse: [
+      {
+        handle: "acct_1",
+        label: baseCards[0].label,
+        provider: baseCards[0].provider,
+        entries: [{ handle: "acct_1", label: baseCards[0].label }],
+        loops: [
+          { loop: "fictional-alpha", basis: "stated", provider: baseCards[0].provider },
+          { loop: "fictional-beta", basis: "stated", provider: baseCards[0].provider },
+          { loop: "fictional-gamma", basis: "observed", provider: baseCards[0].provider, bbThread: true }
+        ],
+        quotaState: "reported",
+        windows: [{ name: "7-day", kind: "weekly", usedPercent: 90, remainingPercent: 10, projection: { state: "projected", text: "at this rate used up in ~1h", beforeReset: true, timeToLimitSeconds: 3600 } }],
+        warning: {
+          code: "shared_near_limit",
+          loops: 3,
+          trigger: "both",
+          window: "7-day",
+          text: `${baseCards[0].label}: 3 loops on it, 7-day 90% used, at this rate used up in ~1h; ${baseCards[1].label} has 80% left, read 5m ago.`,
+          note: "BB starts all Claude threads in one CLAUDE_CONFIG_DIR; looptender cannot move a BB thread to another account.",
+          alternatives: [{ handle: "acct_2", label: baseCards[1].label, remainingPercent: 80, freshness: "fresh" }]
+        }
+      }
+    ],
+    sharedAccountNeeds: [
+      {
+        key: "acct_1",
+        handle: "acct_1",
+        label: baseCards[0].label,
+        provider: baseCards[0].provider,
+        code: "shared_near_limit",
+        trigger: "both",
+        window: "7-day",
+        loops: ["fictional-alpha", "fictional-beta", "fictional-gamma"],
+        text: `${baseCards[0].label}: 3 loops on it, 7-day 90% used, at this rate used up in ~1h; ${baseCards[1].label} has 80% left, read 5m ago.`,
+        note: "BB starts all Claude threads in one CLAUDE_CONFIG_DIR; looptender cannot move a BB thread to another account."
+      }
+    ],
+    loops: [
+      { ...clone(baseDoc.loops[0]), key: "sh1", name: "fictional-alpha", state: "supervising", phrase: "Supervising", can: ["pause"], chain: { availability: "known", entries: [{ position: 0, route: "rsh1", title: "claude-sonnet-4-6", current: true, inUse: true, readiness: "current", meta: ["BB thread"], catalogAccount: { assigned: "by_you", card: baseCards[0].id, label: baseCards[0].label, check: "consistent" } }] } },
+      { ...clone(baseDoc.loops[0]), key: "sh2", name: "fictional-beta", state: "supervising", phrase: "Supervising", can: ["pause"], chain: { availability: "known", entries: [{ position: 0, route: "rsh1", title: "claude-sonnet-4-6", current: true, inUse: true, readiness: "current", meta: ["BB thread"], catalogAccount: { assigned: "by_you", card: baseCards[0].id, label: baseCards[0].label, check: "consistent" } }] } },
+      { ...clone(baseDoc.loops[0]), key: "sh3", name: "fictional-gamma", state: "supervising", phrase: "Supervising", can: ["pause"], chain: { availability: "known", entries: [{ position: 0, route: "rsh1", title: "claude-sonnet-4-6", current: true, inUse: true, readiness: "current", meta: ["BB thread"], catalogAccount: { assigned: "by_you", card: baseCards[0].id, label: baseCards[0].label, check: "consistent" } }] } }
+    ]
+  };
+  const vc = new VirtualConsole();
+  vc.on("jsdomError", (e) => errs.push(String(e.message || e)));
+  const dom = new JSDOM(html, { runScripts: "outside-only", pretendToBeVisual: true, url: "http://127.0.0.1/s/test/#/home", virtualConsole: vc });
+  const w = dom.window;
+  w.fetch = async (url) => {
+    const path = String(url).split("?")[0].replace(/^.*\/s\/[^/]+\//, "");
+    const p = path === "api/v1/dock" ? clone(shDock) : path === "api/v1/server" ? { ...clone(fixture.server), servedBy: "panel", version: "v0.4.0", changes: "off" } : path === "api/v1/usage" ? clone(fixture.usage) : {};
+    return { ok: true, status: 200, json: async () => p, text: async () => JSON.stringify(p) };
+  };
+  w.TextEncoder = TextEncoder;
+  w.Date = class extends Date { constructor(...a) { super(...(a.length ? a : ["2030-03-04T12:00:00Z"])); } static now() { return Date.parse("2030-03-04T12:00:00Z"); } };
+  w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.eval(js);
+  await new Promise((r) => setTimeout(r, 80));
+
+  const sharedCards = w.document.querySelectorAll("#attention-section .account-shared-card");
+  if (sharedCards.length !== 1) errs.push(`expected exactly 1 deduplicated shared-account card in Needs attention, got ${sharedCards.length}`);
+  if (!(w.document.getElementById("setup-map")?.textContent || "").includes("3 loops sharing · near limit")) {
+    errs.push("Setup Map account card missing shared near limit indicator");
+  }
+  w.location.hash = "#/accounts";
+  w.dispatchEvent(new w.HashChangeEvent("hashchange"));
+  await new Promise((r) => setTimeout(r, 40));
+  const acText = w.document.getElementById("pane")?.textContent || "";
+  if (!acText.includes("3 loops") || !acText.includes("Shared near limit")) {
+    errs.push("Accounts view missing loop-count or Shared near limit indicator");
+  }
+  if (!w.document.querySelector(".account-shared-warning")) {
+    errs.push("Accounts view missing .account-shared-warning detail box");
+  }
+  if (w.__renderError) errs.push(String(w.__renderError));
+  dom.window.close();
+  for (const e of errs) failures.push("shared-account-warning: " + e);
+}
+
 if (failures.length) {
   console.error(`dock.js failed while rendering ${failures.length} time(s):`);
   for (const f of failures.slice(0, 30)) console.error("  " + f);
