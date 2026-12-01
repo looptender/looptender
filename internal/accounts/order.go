@@ -151,12 +151,17 @@ func ResetOrder(dir string) error {
 	if checkDir(dir) != nil {
 		return ErrInvalid
 	}
+	if checkFile(filepath.Join(dir, "display-order.lock")) != nil {
+		return ErrInvalid
+	}
 	held, err := lock.AcquireNamed(dir, "display-order")
 	if err != nil {
 		return err
 	}
 	defer held.Release()
-	if err := os.Remove(filepath.Join(dir, OrderFileName)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	// snapshot.Remove also removes the record marker WritePrivateFile leaves
+	// on Windows; with it left behind, LoadOrder reads the order as unreadable.
+	if err := snapshot.Remove(filepath.Join(dir, OrderFileName)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return ErrInvalid
 	}
 	return nil

@@ -692,8 +692,8 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   const dom = new JSDOM(html, { runScripts: "outside-only", pretendToBeVisual: true, url: "http://127.0.0.1:1/s/token/#/accounts", virtualConsole: vc });
   const w = dom.window;
   const posts = [];
-  const mk = (id, label) => ({ id, label, provider: "codex", selection: "inherited", auth: { text: "Not checked", state: "unchecked", freshness: "unavailable" }, plan: { text: "Not checked", state: "unavailable", freshness: "unavailable", missing: "not_checked" }, configuredModel: { missing: "not_recorded" }, observedModel: { missing: "not_recorded" }, uses: "unavailable", identity: "selected_context_only", status: { state: "not_checked", text: "Not checked yet." }, quota: { state: "unavailable", reason: "not_checked" } });
-  let cardsNow = [mk("b0000000000000000000000000000001", "Fictional First"), mk("b0000000000000000000000000000002", "Fictional Second"), mk("b0000000000000000000000000000003", "Fictional Third")];
+  const mk = (id, label, provider = "codex") => ({ id, label, provider, selection: "inherited", auth: { text: "Not checked", state: "unchecked", freshness: "unavailable" }, plan: { text: "Not checked", state: "unavailable", freshness: "unavailable", missing: "not_checked" }, configuredModel: { missing: "not_recorded" }, observedModel: { missing: "not_recorded" }, uses: "unavailable", identity: "selected_context_only", status: { state: "not_checked", text: "Not checked yet." }, quota: { state: "unavailable", reason: "not_checked" } });
+  let cardsNow = [mk("b0000000000000000000000000000001", "Fictional First"), mk("b0000000000000000000000000000002", "Fictional Second"), mk("b0000000000000000000000000000003", "Fictional Third"), mk("b0000000000000000000000000000004", "Fictional Fourth", "claude-code")];
   let ref = 1;
   const srvCfg = { ...clone(fixture.server), servedBy: "panel", changes: "on", form: "a".repeat(64), accountOrder: true };
   const reply = (body) => ({ ok: true, status: 200, json: async () => clone(body), text: async () => JSON.stringify(body) });
@@ -723,15 +723,20 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   if (!w.document.querySelector('[data-focus="acct-move-up-b0000000000000000000000000000001"]')?.disabled) errs.push("first card's Move up is not disabled");
   w.document.querySelector('[data-focus="acct-move-down-b0000000000000000000000000000001"]').click();
   await settle();
-  if (posts.length !== 1 || posts[0][0] !== "api/v1/account-order" || posts[0][1].action !== "account_order" || posts[0][1].ids.join() !== "b0000000000000000000000000000002,b0000000000000000000000000000001,b0000000000000000000000000000003") errs.push("Move down posted " + JSON.stringify(posts));
-  if (labels().join() !== "Fictional Second,Fictional First,Fictional Third") errs.push("cards after Move down: " + labels().join());
+  if (posts.length !== 1 || posts[0][0] !== "api/v1/account-order" || posts[0][1].action !== "account_order" || posts[0][1].ids.join() !== "b0000000000000000000000000000002,b0000000000000000000000000000001,b0000000000000000000000000000003,b0000000000000000000000000000004") errs.push("Move down posted " + JSON.stringify(posts));
+  if (labels().join() !== "Fictional Second,Fictional First,Fictional Third,Fictional Fourth") errs.push("cards after Move down: " + labels().join());
   const handle = w.document.querySelector('[data-focus="acct-drag-b0000000000000000000000000000003"]');
   handle.dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
   await settle();
-  if (labels().join() !== "Fictional Second,Fictional Third,Fictional First") errs.push("cards after ArrowUp on the handle: " + labels().join());
+  if (labels().join() !== "Fictional Second,Fictional Third,Fictional First,Fictional Fourth") errs.push("cards after ArrowUp on the handle: " + labels().join());
   if (w.document.activeElement?.dataset?.focus !== "acct-drag-b0000000000000000000000000000003") errs.push("focus did not stay on the moved card's handle");
+  // Up to the first place disables that button: focus moves to the handle.
+  w.document.querySelector('[data-focus="acct-move-up-b0000000000000000000000000000003"]').click(); await settle();
+  if (labels()[0] !== "Fictional Third" || w.document.activeElement?.dataset?.focus !== "acct-drag-b0000000000000000000000000000003") errs.push("moving to the first place lost keyboard focus: " + (w.document.activeElement?.dataset?.focus || w.document.activeElement?.tagName));
+  // A provider filter shows a non-empty part of the list: no moves.
   w.document.querySelector('[data-focus="acct-filter-prov:codex"]')?.click(); await settle();
-  w.document.querySelector('[data-focus="acct-filter-drift"]')?.click(); await settle();
+  const shown = w.document.querySelectorAll("#pane .account-card").length;
+  if (shown !== 3) errs.push("provider filter showed " + shown + " cards, expected 3");
   if (w.document.querySelector("#pane .acct-order")) errs.push("a filtered list offered moves");
   w.document.querySelector('[data-focus="acct-filter-all"]')?.click(); await settle();
   srvCfg.accountOrder = false;

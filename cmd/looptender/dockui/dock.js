@@ -4138,8 +4138,7 @@
       .then(function () {
         accountOrder.busy = false;
         // The next snapshot carries the saved order; until it arrives the
-        // pending one keeps the cards where the person put them.
-        savedAccounts.previous = null;
+        // pending order and the kept cards hold the page where it is.
         clearTimeout(state.timer); load(true);
         render(false, true);
         if (focusKey) focusOn(focusKey);
@@ -4156,36 +4155,47 @@
   // arrow keys, and Move up / Move down buttons for keyboard and touch.
   function accountOrderControls(cards, c, at, li) {
     var wrap = el("div", "acct-order");
+    var handleKey = "acct-drag-" + c.id;
     function moveCard(to, key, word) {
       var ids = accountOrderMove(cards, c.id, to);
+      // A button that the move disables (up at the top, down at the bottom)
+      // cannot keep focus: the card's handle keeps it instead.
+      if (ids && ((to === 0 && key.indexOf("acct-move-up-") === 0) || (to === cards.length - 1 && key.indexOf("acct-move-down-") === 0))) key = handleKey;
       if (ids) accountOrderSave(ids, key, c.label + " moved " + word + ", to place " + (to + 1) + " of " + cards.length + ".");
     }
-    var handle = el("button", "acct-drag", "\u2195");
-    handle.type = "button";
-    handle.dataset.focus = "acct-drag-" + c.id;
+    // The handle itself is the drag source: a span, since some browsers start
+    // no drag from a button, and the card stays undraggable, so text in it
+    // stays selectable and a press without a drag changes nothing.
+    var handle = el("span", "acct-drag", "\u2195");
+    handle.setAttribute("role", "button");
+    handle.tabIndex = 0;
+    handle.dataset.focus = handleKey;
     handle.setAttribute("aria-label", "Reorder " + c.label + ": drag, or use the up and down arrow keys");
     handle.title = "Drag to reorder";
+    handle.draggable = !accountOrder.busy;
+    if (accountOrder.busy) handle.setAttribute("aria-disabled", "true");
     handle.addEventListener("keydown", function (event) {
-      if (event.key === "ArrowUp") { event.preventDefault(); moveCard(at - 1, "acct-drag-" + c.id, "up"); }
-      else if (event.key === "ArrowDown") { event.preventDefault(); moveCard(at + 1, "acct-drag-" + c.id, "down"); }
+      if (event.key === "ArrowUp") { event.preventDefault(); moveCard(at - 1, handleKey, "up"); }
+      else if (event.key === "ArrowDown") { event.preventDefault(); moveCard(at + 1, handleKey, "down"); }
     });
-    // Only the handle starts a drag, so text in the card stays selectable.
-    handle.addEventListener("pointerdown", function () { li.draggable = true; });
-    handle.disabled = accountOrder.busy;
     wrap.appendChild(handle);
     var up = button("\u2191", "acct-move-up-" + c.id, "acct-move", function () { moveCard(at - 1, "acct-move-up-" + c.id, "up"); }, accountOrder.busy || at === 0);
     up.setAttribute("aria-label", "Move " + c.label + " up"); up.title = "Move up";
     var down = button("\u2193", "acct-move-down-" + c.id, "acct-move", function () { moveCard(at + 1, "acct-move-down-" + c.id, "down"); }, accountOrder.busy || at === cards.length - 1);
     down.setAttribute("aria-label", "Move " + c.label + " down"); down.title = "Move down";
     wrap.appendChild(up); wrap.appendChild(down);
-    li.addEventListener("dragstart", function (event) {
+    handle.addEventListener("dragstart", function (event) {
+      if (accountOrder.busy) { event.preventDefault(); return; }
       accountOrder.dragging = c.id;
       li.classList.add("is-dragging");
-      if (event.dataTransfer) { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", c.label); }
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", c.label);
+        if (event.dataTransfer.setDragImage) event.dataTransfer.setDragImage(li, 16, 16);
+      }
     });
-    li.addEventListener("dragend", function () {
+    handle.addEventListener("dragend", function () {
       accountOrder.dragging = "";
-      li.draggable = false;
       li.classList.remove("is-dragging");
       document.querySelectorAll(".account-card.is-drop-before, .account-card.is-drop-after").forEach(function (n) { n.classList.remove("is-drop-before", "is-drop-after"); });
     });
