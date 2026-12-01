@@ -1264,68 +1264,79 @@
     return wrap;
   }
 
-  function overviewHealthBar(d, cats) {
-    var wrap = el("section", "overview-health");
-    wrap.setAttribute("aria-label", "Build status and categorized summary");
-    var left = el("div", "overview-build-meta");
-    var verStr = state.server && typeof state.server.version === "string" ? state.server.version : "";
-    var verShown = (!verStr || verStr === "dev") ? "Build unknown (dev)" : verStr;
-    var panelLbl = el("span", null);
-    panelLbl.appendChild(el("span", "sub", "Panel running: "));
-    panelLbl.appendChild(el("code", null, verShown));
-    left.appendChild(panelLbl);
-    if (verStr || (state.server && state.server.servedBy)) left.appendChild(el("span", "build-rev-note", buildRevisionNote(verStr)));
-    if (d.buildFreshness && d.buildFreshness.text && list(d.loops).length) {
-      var freshSpan = el("span", "sub fresh-summary", d.buildFreshness.text);
-      left.appendChild(freshSpan);
-    } else if (d.versions && d.versions.summary) {
-      left.appendChild(el("span", "sub", d.versions.summary));
-    }
-    left.appendChild(link("#/versions", "Versions \u2192", "overview-jump"));
-    wrap.appendChild(left);
-
-    var countsDiv = el("div", "cat-counts");
-    function addCatPill(filterId, clsName, numVal, labelStr) {
-      var btnEl = el("button", "cat-pill " + clsName);
-      btnEl.type = "button";
-      btnEl.setAttribute("aria-pressed", String(state.mapFilter === filterId));
-      btnEl.dataset.focus = "health-" + filterId;
-      btnEl.appendChild(el("span", "count-num", String(numVal)));
-      btnEl.appendChild(el("span", null, labelStr));
-      btnEl.addEventListener("click", function () {
-        if (state.mapFilter === filterId) {
-          var targetSec = $("attention-section");
-          if (targetSec && targetSec.scrollIntoView) targetSec.scrollIntoView({ block: "start" });
-          return;
-        }
-        state.mapFilter = filterId;
+  // The overview's numbers as tiles: each is a count and a short label, and
+  // choosing one shows the setup map filtered to the loops it counts, so a
+  // tile's number is always the length of the list it opens.
+  function overviewTiles(d, cats) {
+    var loops = list(d.loops);
+    var counts = {
+      all: cats.activeLoops.length,
+      supervising: cats.activeLoops.filter(function (l) { return l.state === "supervising"; }).length,
+      decisions: cats.decisions.length,
+      at_limit: cats.atLimit.length,
+      checks: cats.checks.length,
+      inactive: loops.filter(function (l) { return l.inactive && l.state !== "archived"; }).length,
+      archived: loops.filter(function (l) { return l.state === "archived"; }).length
+    };
+    var tiles = [
+      ["all", counts.all, counts.all === 1 ? "active loop" : "active loops", ""],
+      ["supervising", counts.supervising, "supervising", "is-good"],
+      ["decisions", counts.decisions, counts.decisions === 1 ? "needs you" : "need you", counts.decisions ? "is-attn" : ""],
+      ["at_limit", counts.at_limit, "at a limit", counts.at_limit ? "is-limit" : ""]
+    ];
+    if (counts.checks) tiles.push(["checks", counts.checks, "checks stopped", "is-warn"]);
+    tiles.push(["inactive", counts.inactive, "inactive 3d+", ""]);
+    tiles.push(["archived", counts.archived, "archived", ""]);
+    var row = el("nav", "overview-tiles");
+    row.setAttribute("aria-label", "Loop counts; each shows its loops on the setup map");
+    tiles.forEach(function (t) {
+      var b = el("button", "stat-tile" + (t[3] ? " " + t[3] : ""));
+      b.type = "button";
+      b.dataset.focus = "tile-" + t[0];
+      b.setAttribute("aria-pressed", String(state.mapFilter === t[0]));
+      b.appendChild(el("span", "stat-num", String(t[1])));
+      b.appendChild(el("span", "stat-label", t[2]));
+      b.addEventListener("click", function () {
+        state.mapFilter = t[0];
+        if (t[0] === "inactive" || t[0] === "archived") state.mapShowRetired = true;
         render(false, true);
+        var map = $("setup-map");
+        if (map && map.scrollIntoView) map.scrollIntoView({ block: "start" });
+        focusOn("tile-" + t[0]);
       });
-      countsDiv.appendChild(btnEl);
+      row.appendChild(b);
+    });
+    if (cats.unreadable.length) {
+      var u = el("span", "stat-tile is-warn is-static");
+      u.appendChild(el("span", "stat-num", String(cats.unreadable.length)));
+      u.appendChild(el("span", "stat-label", "unreadable"));
+      row.appendChild(u);
     }
-    if (cats.decisions.length) addCatPill("decisions", "is-attn", cats.decisions.length, cats.decisions.length === 1 ? "Decision or bound" : "Decisions & bounds");
-    if (cats.atLimit.length) addCatPill("at_limit", "is-limit", cats.atLimit.length, "At limit");
-    if (cats.checks.length) addCatPill("checks", "", cats.checks.length, "Checks stopped");
-    if (cats.unreadable.length) addCatPill("all", "is-warn", cats.unreadable.length, "Unreadable");
     if (cats.driftCards.length) {
-      var driftLink = link("#/accounts", "", "cat-pill is-attn");
-      driftLink.appendChild(el("span", "count-num", String(cats.driftCards.length)));
-      driftLink.appendChild(el("span", null, "Account review"));
-      countsDiv.appendChild(driftLink);
+      var acct = link("#/accounts", "", "stat-tile is-attn");
+      acct.appendChild(el("span", "stat-num", String(cats.driftCards.length)));
+      acct.appendChild(el("span", "stat-label", cats.driftCards.length === 1 ? "account needs a step" : "accounts need a step"));
+      row.appendChild(acct);
     }
-    if (!cats.all.length && !cats.atLimit.length && !cats.driftCards.length && d.allClear) {
-      countsDiv.appendChild(uiBadge("good", "All active loops clear"));
-    } else if (cats.all.length || cats.driftCards.length) {
-      var jump = link("#/", "Jump to actions \u2193", "overview-jump");
-      jump.addEventListener("click", function (ev) {
-        ev.preventDefault();
-        var targetSec = $("attention-section");
-        if (targetSec && targetSec.scrollIntoView) targetSec.scrollIntoView({ block: "start" });
-      });
-      countsDiv.appendChild(jump);
-    }
-    wrap.appendChild(countsDiv);
-    return wrap;
+    return row;
+  }
+  // One muted line, said once: the page shows each loop as its last check
+  // recorded it; supervisors that answered this read are named.
+  function overviewAsOf(d) {
+    var answering = list(d.loops).filter(function (l) { return l.supervisor === "answering"; }).length;
+    var p = el("p", "sub overview-asof", "As of each loop's last check, not live" + (answering ? " \u00B7 " + answering + (answering === 1 ? " supervisor answered just now" : " supervisors answered just now") : ""));
+    p.title = "Each loop is shown as its last check recorded it; its row says how long ago that was.";
+    return p;
+  }
+  // The build in one line: what is installed, since when, and how many
+  // supervisors run it. The revision note stays in Versions.
+  function overviewBuildLine(d) {
+    var line = el("p", "sub overview-build fresh-summary");
+    if (d.buildFreshness && d.buildFreshness.text && list(d.loops).length) line.appendChild(document.createTextNode(d.buildFreshness.text + " "));
+    else if (d.versions && d.versions.summary) line.appendChild(document.createTextNode(d.versions.summary + " "));
+    else return null;
+    line.appendChild(link("#/versions", "Versions \u2192", "overview-jump"));
+    return line;
   }
 
   function buildSetupTopology(d, cats) {
@@ -1389,9 +1400,13 @@
     });
 
     var q = state.mapQuery.trim().toLowerCase();
-    var baseLoops = state.mapShowRetired ? list(d.loops) : cats.activeLoops;
+    var retiredFilter = state.mapFilter === "inactive" || state.mapFilter === "archived";
+    var baseLoops = state.mapShowRetired || retiredFilter ? list(d.loops) : cats.activeLoops;
     var visibleLoops = [];
     baseLoops.forEach(function (loopObj) {
+      if (state.mapFilter === "supervising" && loopObj.state !== "supervising") return;
+      if (state.mapFilter === "inactive" && !(loopObj.inactive && loopObj.state !== "archived")) return;
+      if (state.mapFilter === "archived" && loopObj.state !== "archived") return;
       if (state.mapFilter === "decisions" && !decKeys[loopObj.key]) return;
       if (state.mapFilter === "at_limit" && loopObj.state !== "waiting_on_limit") return;
       if (state.mapFilter === "checks" && !chkKeys[loopObj.key]) return;
@@ -1527,7 +1542,9 @@
     var desc = el("div");
     var linksDiv = el("div", "path-inspector-links");
     if (!topo.sel) {
-      desc.appendChild(el("span", "sub", "Minimal view active: showing active current routes only. Select any loop, configured route, or account card to trace full #1 \u2192 #2 fallback chains."));
+      var minimal = el("span", "sub", "Current routes only \u00B7 select a card to trace its full chain.");
+      minimal.title = "Showing active current routes only. Select any loop, configured route, or account card to trace full #1 \u2192 #2 fallback chains.";
+      desc.appendChild(minimal);
       insp.appendChild(desc);
       return insp;
     }
@@ -1587,9 +1604,10 @@
       topRow.appendChild(uiBadge(lTone === "unknown" ? "plain" : lTone, lObj.phrase));
       cardDiv.appendChild(topRow);
       var metaParts = [];
-      if (lObj.device && lObj.device.text) metaParts.push(lObj.device.text);
-      if (lObj.lastCheck && lObj.lastCheck.text) metaParts.push(lObj.lastCheck.text);
-      if (metaParts.length) cardDiv.appendChild(el("div", "map-card-meta", metaParts.join(" \u00B7 ")));
+      var metaFull = [];
+      if (lObj.device && lObj.device.text) { metaParts.push(deviceShort(lObj.device)); metaFull.push(lObj.device.hostText || lObj.device.text); }
+      if (lObj.lastCheck && lObj.lastCheck.text) { metaParts.push(lObj.lastCheck.text); metaFull.push(lObj.lastCheck.text); }
+      if (metaParts.length) cardDiv.appendChild(metaLine(metaParts.join(" \u00B7 "), metaFull.join(" \u00B7 ")));
       if (lObj.lanes && lObj.lanes.summary) cardDiv.appendChild(el("div", "map-card-meta", "Lanes: " + lObj.lanes.summary));
       if (vItem.edges.length) {
         var ol = el("ol", "list-route-chain");
@@ -1720,12 +1738,15 @@
       }
     }
 
-    var col1 = canvasEl.querySelector("#col-loops"), col2 = canvasEl.querySelector("#col-routes"), col3 = canvasEl.querySelector("#col-accounts");
+    // Left to right, as the work flows: account → route → loop. A route shared
+    // by many loops leaves from one port and splits, so each arrowhead lands
+    // on its own loop card instead of piling onto the route.
+    var col1 = canvasEl.querySelector("#col-accounts"), col2 = canvasEl.querySelector("#col-routes"), col3 = canvasEl.querySelector("#col-loops");
     if (!col1 || !col2 || !col3) return;
     var c1R = col1.getBoundingClientRect().right - cBox.left, c2L = col2.getBoundingClientRect().left - cBox.left;
     var c2R = col2.getBoundingClientRect().right - cBox.left, c3L = col3.getBoundingClientRect().left - cBox.left;
 
-    var lrList = [], inCountByRoute = Object.create(null), outCountByLoop = Object.create(null);
+    var lrList = [], outCountByRoute = Object.create(null), inCountByLoop = Object.create(null);
     topo.loops.forEach(function (vItem) {
       var lKey = vItem.loop.key;
       vItem.edges.forEach(function (ed, idx) {
@@ -1734,54 +1755,56 @@
         } else {
           if (!ed.current && !(idx === 0 && !vItem.edges.some(function (e2) { return e2.current; }))) return;
         }
-        inCountByRoute[ed.routeKey] = (inCountByRoute[ed.routeKey] || 0) + 1;
-        outCountByLoop[lKey] = (outCountByLoop[lKey] || 0) + 1;
-        lrList.push({ loopKey: lKey, edge: ed, seq: inCountByRoute[ed.routeKey], outSeq: outCountByLoop[lKey] });
+        outCountByRoute[ed.routeKey] = (outCountByRoute[ed.routeKey] || 0) + 1;
+        inCountByLoop[lKey] = (inCountByLoop[lKey] || 0) + 1;
+        lrList.push({ loopKey: lKey, edge: ed, inSeq: inCountByLoop[lKey] });
       });
     });
-    var maxInPerRoute = 0, maxOutPerLoop = 0, maxBadgeW = 22;
-    Object.keys(inCountByRoute).forEach(function (k) { if (inCountByRoute[k] > maxInPerRoute) maxInPerRoute = inCountByRoute[k]; });
-    Object.keys(outCountByLoop).forEach(function (k) { if (outCountByLoop[k] > maxOutPerLoop) maxOutPerLoop = outCountByLoop[k]; });
+
+    // Accounts to routes: one arrow into each route; an account with several
+    // routes fans out from evenly spaced ports.
+    var raList = [], outCountByAcct = Object.create(null);
+    topo.routes.forEach(function (rRec) {
+      if (topo.sel && (!topo.selRoutes[rRec.key] || !topo.selAccts[rRec.accountId])) return;
+      if (!topo.sel && !lrList.some(function (it) { return it.edge.routeKey === rRec.key; })) return;
+      outCountByAcct[rRec.accountId] = (outCountByAcct[rRec.accountId] || 0) + 1;
+      raList.push({ route: rRec, seq: outCountByAcct[rRec.accountId] });
+    });
+    raList.forEach(function (item, i) {
+      var rRec = item.route, totalOut = outCountByAcct[rRec.accountId] || 1;
+      var srcDy = totalOut > 1 ? (item.seq - (totalOut + 1) / 2) * Math.min(8, 44 / Math.max(1, totalOut - 1)) : 0;
+      var p1 = anchorPt("acct-" + rRec.accountId, "right", srcDy), p2 = anchorPt("route-" + rRec.key, "left", 0);
+      var chLeft = c1R + 12, chRight = Math.max(chLeft + 4, c2L - 18);
+      var spanW = Math.max(4, chRight - chLeft);
+      var chX = chLeft + (raList.length <= 1 ? spanW / 2 : (i / (raList.length - 1)) * spanW);
+      var eCls = rRec.bindingKind === "none" ? "edge-unbound" : rRec.bindingKind === "mismatch" ? "edge-mismatch" : "edge-bound";
+      var mkId = rRec.bindingKind === "none" ? "arr-neutral" : rRec.bindingKind === "mismatch" ? "arr-attn" : "arr-bound";
+      ortho(p1, p2, chX, eCls, mkId, "", rRec.bindingKind === "mismatch" ? "is-attn" : "is-neutral", false);
+    });
+
+    // Routes to loops: from the route's one port to each loop. A loop with
+    // several routes (a traced chain) takes them at spaced points, each with
+    // its #position badge beside the loop.
+    var maxBadgeW = 22;
     if (topo.sel) {
       lrList.forEach(function (it) {
         var lblW = Math.max(22, Math.ceil(("#" + it.edge.pos).length * 6.5 + 8));
         if (lblW > maxBadgeW) maxBadgeW = lblW;
       });
     }
-    var useStartBadges = Boolean(topo.sel && topo.sel.kind !== "loop" && maxInPerRoute > 1 && maxOutPerLoop < maxInPerRoute);
     lrList.forEach(function (item, i) {
-      var ed = item.edge, totalIn = inCountByRoute[ed.routeKey] || 1, totalOut = outCountByLoop[item.loopKey] || 1;
-      var tgtDy = totalIn > 1 ? (item.seq - (totalIn + 1) / 2) * 8 : 0;
-      var srcStep = useStartBadges ? Math.min(19, 54 / Math.max(1, totalOut - 1)) : Math.min(8, 44 / Math.max(1, totalOut - 1));
-      var srcDy = totalOut > 1 ? (item.outSeq - (totalOut + 1) / 2) * srcStep : 0;
-      var p1 = anchorPt("loop-" + item.loopKey, "right", srcDy), p2 = anchorPt("route-" + ed.routeKey, "left", tgtDy);
-      var chLeft = useStartBadges ? Math.min(c1R + maxBadgeW + 16, c2L - 20) : (c1R + 12);
-      var chRight = Math.max(chLeft + 4, useStartBadges ? (c2L - 16) : (c2L - (maxBadgeW + 24)));
+      var ed = item.edge, totalIn = inCountByLoop[item.loopKey] || 1;
+      var tgtStep = topo.sel ? Math.min(19, 54 / Math.max(1, totalIn - 1)) : Math.min(8, 44 / Math.max(1, totalIn - 1));
+      var tgtDy = totalIn > 1 ? (item.inSeq - (totalIn + 1) / 2) * tgtStep : 0;
+      var p1 = anchorPt("route-" + ed.routeKey, "right", 0), p2 = anchorPt("loop-" + item.loopKey, "left", tgtDy);
+      var chLeft = c2R + 12;
+      var chRight = Math.max(chLeft + 4, c3L - (maxBadgeW + 24));
       var spanW = Math.max(4, chRight - chLeft);
       var chX = chLeft + (lrList.length <= 1 ? spanW / 2 : (i / (lrList.length - 1)) * spanW);
       var eCls = ed.departedLimit ? "edge-limit" : ed.inUse ? "edge-inuse" : ed.current ? "edge-current" : "edge-fallback";
       var mkId = ed.departedLimit ? "arr-limit" : (ed.inUse || !ed.current) ? "arr-good" : "arr-neutral";
       var pCls = ed.departedLimit ? "is-limit" : ed.current && !ed.inUse ? "is-neutral" : "";
-      ortho(p1, p2, chX, eCls, mkId, topo.sel ? "#" + ed.pos : "", pCls, ed.departedLimit, useStartBadges ? "start" : "end");
-    });
-
-    var raList = [], inCountByAcct = Object.create(null);
-    topo.routes.forEach(function (rRec) {
-      if (topo.sel && (!topo.selRoutes[rRec.key] || !topo.selAccts[rRec.accountId])) return;
-      if (!topo.sel && !lrList.some(function (it) { return it.edge.routeKey === rRec.key; })) return;
-      inCountByAcct[rRec.accountId] = (inCountByAcct[rRec.accountId] || 0) + 1;
-      raList.push({ route: rRec, seq: inCountByAcct[rRec.accountId] });
-    });
-    raList.forEach(function (item, i) {
-      var rRec = item.route, totalIn = inCountByAcct[rRec.accountId] || 1;
-      var tgtDy = totalIn > 1 ? (item.seq - (totalIn + 1) / 2) * 8 : 0;
-      var p1 = anchorPt("route-" + rRec.key, "right", 0), p2 = anchorPt("acct-" + rRec.accountId, "left", tgtDy);
-      var chLeft = c2R + 12, chRight = Math.max(chLeft + 4, c3L - 18);
-      var spanW = Math.max(4, chRight - chLeft);
-      var chX = chLeft + (raList.length <= 1 ? spanW / 2 : (i / (raList.length - 1)) * spanW);
-      var eCls = rRec.bindingKind === "none" ? "edge-unbound" : rRec.bindingKind === "mismatch" ? "edge-mismatch" : "edge-bound";
-      var mkId = rRec.bindingKind === "none" ? "arr-neutral" : rRec.bindingKind === "mismatch" ? "arr-attn" : "arr-bound";
-      ortho(p1, p2, chX, eCls, mkId, "", rRec.bindingKind === "mismatch" ? "is-attn" : "is-neutral", false);
+      ortho(p1, p2, chX, eCls, mkId, topo.sel ? "#" + ed.pos : "", pCls, ed.departedLimit, "end");
     });
     badgeNodes.forEach(function (badgeNode) { svgEl.appendChild(badgeNode); });
 
@@ -1810,6 +1833,33 @@
     return hit ? hit.edges.length : 0;
   }
 
+  // Short card lines: a label and a value, with the full sentence kept as the
+  // tooltip (and, for loops and routes, in their own pages). The long forms
+  // repeated on every card said the same thing each time.
+  function metaLine(short, full) {
+    var div = el("div", "map-card-meta", short);
+    if (full && full !== short) div.title = full;
+    return div;
+  }
+  // Which computer, without restating the check age the next part gives.
+  function deviceShort(dev) {
+    if (!dev) return "";
+    return dev.hostname || dev.name || dev.text || "";
+  }
+  // "account group codex · provider x · effort medium" → "codex · x · medium
+  // effort"; an unset effort is left to the tooltip.
+  function routeMetaShort(meta) {
+    return list(meta).map(function (m) {
+      if (typeof m !== "string") return "";
+      if (m.indexOf("account group ") === 0) return m.slice(14);
+      if (m.indexOf("provider ") === 0) return m.slice(9);
+      if (m === "effort not configured") return "";
+      if (m.indexOf("effort ") === 0) return m.slice(7) + " effort";
+      return m;
+    }).filter(Boolean).slice(0, 3).join(" \u00B7 ");
+  }
+  var USAGE_UPDATE_SHORT = { enabled: "Updates on", off: "Updates off", backoff: "Fetch failed \u00B7 retrying", waiting: "Updates paused \u00B7 scheduler not running",
+    default_pending: "Updates on by default \u00B7 not started yet", paused: "Updates paused \u00B7 selection changed", unavailable: "Update settings unavailable" };
   function setupMapPanel(d, cats) {
     var topo = buildSetupTopology(d, cats);
     var sec = el("section", "panel setup-map-panel");
@@ -1822,7 +1872,7 @@
     var h2El = el("h2", null, "Setup map");
     h2El.id = "setup-map-title";
     headLeft.appendChild(h2El);
-    headLeft.appendChild(el("p", "sub setup-map-sub", topo.sel ? "Tracing full configured chain and account bindings for the selected item. Press Esc to clear." : "Loops, direct lanes, configured routes, and selected accounts. Only current routes are connected until you select an item."));
+    headLeft.appendChild(el("p", "sub setup-map-sub", topo.sel ? "Tracing the selected item's full chain \u00B7 Esc clears." : "Accounts \u2192 routes \u2192 loops. Select a card to trace its chain."));
     head.appendChild(headLeft);
 
     var modeSwitch = el("div", "view-switch");
@@ -1853,7 +1903,7 @@
       ["decisions", "Decisions & bounds (" + cats.decisions.length + ")"],
       ["at_limit", "At limit (" + cats.atLimit.length + ")"],
       ["checks", "Checks stopped (" + cats.checks.length + ")"]
-    ].forEach(function (pair) {
+    ].concat(["supervising", "inactive", "archived"].indexOf(state.mapFilter) >= 0 ? [[state.mapFilter, ({ supervising: "Supervising", inactive: "Inactive 3d+", archived: "Archived" })[state.mapFilter]]] : []).forEach(function (pair) {
       var chip = el("button", "chip-btn", pair[1]);
       chip.type = "button"; chip.dataset.focus = "filter-" + pair[0];
       chip.setAttribute("aria-pressed", String(state.mapFilter === pair[0]));
@@ -1928,11 +1978,11 @@
       cTop.appendChild(uiBadge(lTone === "unknown" ? "plain" : lTone, loopObj.phrase));
       cardBtn.appendChild(cTop);
 
-      var m1 = [];
-      if (loopObj.device && loopObj.device.text) m1.push(loopObj.device.text);
-      if (vItem.need && vItem.need.waited) m1.push(vItem.need.waited);
-      else if (loopObj.lastCheck && loopObj.lastCheck.text) m1.push(loopObj.lastCheck.text);
-      if (m1.length) cardBtn.appendChild(el("div", "map-card-meta", m1.join(" \u00B7 ")));
+      var m1 = [], m1Full = [];
+      if (loopObj.device && loopObj.device.text) { m1.push(deviceShort(loopObj.device)); m1Full.push(loopObj.device.hostText || loopObj.device.text); }
+      var m1Tail = vItem.need && vItem.need.waited ? vItem.need.waited : loopObj.lastCheck && loopObj.lastCheck.text ? loopObj.lastCheck.text : "";
+      if (m1Tail) { m1.push(m1Tail); m1Full.push(m1Tail); }
+      if (m1.length) cardBtn.appendChild(metaLine(m1.join(" \u00B7 "), m1Full.join(" \u00B7 ")));
       if (loopObj.lanes && loopObj.lanes.summary) cardBtn.appendChild(el("div", "map-card-meta", "Lanes: " + loopObj.lanes.summary));
       if (isLoopSuperseded(loopObj)) cardBtn.appendChild(el("div", "map-card-meta", "Superseded \u2014 do not resume"));
       else if (loopObj.lineage && loopObj.lineage.from) cardBtn.appendChild(el("div", "map-card-meta", "Continues earlier loop (" + loopObj.lineage.count + " prior)"));
@@ -1961,7 +2011,7 @@
       else if (rRec.bindingKind === "mismatch") cTop.appendChild(uiBadge("attn", "Check mismatch"));
       cardBtn.appendChild(cTop);
 
-      if (rRec.meta.length) cardBtn.appendChild(el("div", "map-card-meta", rRec.meta.slice(0, 3).join(" \u00B7 ")));
+      if (rRec.meta.length) cardBtn.appendChild(metaLine(routeMetaShort(rRec.meta) || rRec.meta.slice(0, 3).join(" \u00B7 "), rRec.meta.join(" \u00B7 ")));
       var rStatusTxt = (rRec.inUseCount ? rRec.inUseCount + " active" : "0 active") + (rRec.standbyCount ? " \u00B7 " + rRec.standbyCount + " standby" : "");
       if (rRec.phrase) rStatusTxt += " \u00B7 " + rRec.phrase;
       cardBtn.appendChild(el("div", "map-card-meta", rStatusTxt));
@@ -1990,7 +2040,8 @@
       cardBtn.appendChild(cTop);
 
       if (ac.unbound) {
-        cardBtn.appendChild(el("div", "map-card-meta", "No account assigned \u2014 separate routes do not prove separate subscriptions."));
+        // The caveat stops a wrong conclusion, so it stays on the card, short.
+        cardBtn.appendChild(metaLine("No account assigned \u00B7 may share a subscription", "No account assigned \u2014 separate routes do not prove separate subscriptions."));
       } else if (cardData) {
         var qs = accountQuotaSummary(cardData);
         var uUpd = cardData.usageUpdating;
@@ -2008,7 +2059,11 @@
           var freshStr = (qs.provenance || qs.retrievedAt)
             ? (isOlder ? "Retrieved (older \u00B7 provider freshness unknown)" : "Retrieved (provider freshness unknown)")
             : (isOlder ? "Older local read (provider freshness unknown)" : "Local read (provider freshness unknown)");
-          cardBtn.appendChild(el("div", "map-card-meta", allEnded ? freshStr + " \u00B7 Window ended \u00B7 current unknown" : freshStr + (firstW ? " \u00B7 " + firstW.usedPercent + "% used" : "")));
+          // The reading and its age; how fresh the provider's own figure is
+          // stays unknown, said in the tooltip and on the account's page.
+          var readWord = (qs.provenance || qs.retrievedAt) ? "retrieved" : "read";
+          var ageWord = isFinite(qsAtMs) && qsAtMs <= nowMs ? readWord + " " + span((nowMs - qsAtMs) / 1000) + " ago" : readWord + ", time unknown";
+          cardBtn.appendChild(metaLine(allEnded ? "Window ended \u00B7 current unknown \u00B7 " + ageWord : (firstW ? firstW.usedPercent + "% used \u00B7 " : "") + ageWord, freshStr + (allEnded ? " \u00B7 Window ended \u00B7 current unknown" : firstW ? " \u00B7 " + firstW.usedPercent + "% used" : "")));
           if (!allEnded && firstW) {
             var mDiv = el("div", "map-mini-meter" + (firstW.usedPercent >= 100 ? " is-limit" : ""));
             var mBar = el("i");
@@ -2021,7 +2076,7 @@
         } else {
           cardBtn.appendChild(el("div", "map-card-meta", "No saved quota reading"));
         }
-        cardBtn.appendChild(el("div", "map-card-meta", (uUpd && uUpd.text) || "Automatic updates: not reported"));
+        cardBtn.appendChild(uUpd ? metaLine(USAGE_UPDATE_SHORT[uUpd.state] || uUpd.text || "Updates: unknown", uUpd.text) : metaLine("Updates: not reported", "Automatic updates are not reported by this panel build."));
       } else {
         var useSub = ac.uses && list(ac.uses.reading).length ? say(ac.uses.reading) : "Selected account (snapshot loading or read-only summary)";
         cardBtn.appendChild(el("div", "map-card-meta", useSub));
@@ -2029,7 +2084,8 @@
       colAccts.appendChild(cardBtn);
     });
 
-    cols.appendChild(colLoops); cols.appendChild(colRoutes); cols.appendChild(colAccts);
+    // Accounts on the left: work flows account → route → loop.
+    cols.appendChild(colAccts); cols.appendChild(colRoutes); cols.appendChild(colLoops);
     canvas.appendChild(cols);
     sec.appendChild(canvas);
     sec.appendChild(setupListFallback(topo));
@@ -2161,7 +2217,6 @@
       pane.appendChild(emptyBox("The registry could not be read.", "Nothing is shown rather than guessing. Check it with looptender registry list."));
       return;
     }
-    if (d.lede) pane.appendChild(el("p", "lede", d.lede));
     var cats = categorizeNeeds(d);
     if (!list(d.loops).length && !cats.all.length) {
       var gEmpty = groupBox(d);
@@ -2172,7 +2227,13 @@
       pane.appendChild(emptyBox("No loops are registered yet.", "Register one with looptender registry add -c path/to/looptender.yaml (or keepgoing.yaml), and it appears here on the next read."));
       return;
     }
-    pane.appendChild(overviewHealthBar(d, cats));
+    var head = el("section", "overview-head");
+    head.setAttribute("aria-label", "Loop counts and build");
+    head.appendChild(overviewTiles(d, cats));
+    head.appendChild(overviewAsOf(d));
+    var buildLine = overviewBuildLine(d);
+    if (buildLine) head.appendChild(buildLine);
+    pane.appendChild(head);
     pane.appendChild(setupMapPanel(d, cats));
     pane.appendChild(attentionPanel(d, cats));
     var group = groupBox(d);
@@ -2868,7 +2929,31 @@
   // and only then confirmed; nothing is retried by itself.
   var ACTION_LABEL = { pause: "Pause", stop: "Stop", resume: "Resume", archive: "Archive", unarchive: "Unarchive" };
   var OBSERVED_ACTION_LABEL = { pause: "Pause checking", resume: "Resume checking" };
-  function changesOn() { return !!(state.server && state.server.changes === "on" && state.server.form); }
+  // A page whose panel stopped answering offers nothing that would send a
+  // change: every change control renders as unavailable until a read works.
+  function changesOn() { return !panelGone() && !!(state.server && state.server.changes === "on" && state.server.form); }
+  // The panel has stopped answering: three reads failed in a row, or reads
+  // have failed for FAIL_LONG_MS. One failed read is not this.
+  function panelGone() { return !!(state.failed && state.data && state.failedKind !== "schema" && (state.failedLong || state.failCount >= 3)); }
+  function goneBox() {
+    var box = el("section", "panel-gone");
+    box.setAttribute("role", "alert");
+    box.appendChild(el("h2", null, served() === "panel" ? "The panel has stopped" : "The page has stopped reading"));
+    var p = el("p", null, "Nothing on this page is current: it shows what was read at " + fmt(secFmt, state.data.readAt) + ", and its buttons are off. ");
+    box.appendChild(p);
+    var again = el("p", null);
+    if (served() === "panel") {
+      again.appendChild(document.createTextNode("To reopen it, run "));
+      again.appendChild(el("code", null, "looptender panel"));
+      again.appendChild(document.createTextNode(" in a terminal. It opens a new page; this one stays stopped."));
+    } else {
+      again.appendChild(document.createTextNode("Start "));
+      again.appendChild(el("code", null, "looptender dock"));
+      again.appendChild(document.createTextNode(" again and open the new address it prints."));
+    }
+    box.appendChild(again);
+    return box;
+  }
   function post(path, form, body) {
     return fetch(path, {
       method: "POST", cache: "no-store", credentials: "same-origin",
@@ -6393,6 +6478,9 @@
       return false;
     }
     retainedRouteEditor = null;
+    var gone = panelGone();
+    $("layout").classList.toggle("is-gone", gone);
+    if (gone) pane.insertBefore(goneBox(), pane.firstChild);
     // A render that worked ends the failure banner an earlier render left.
     if (state.notice.indexOf("render") === 0) notice("render", "");
     renderReadline();
@@ -6830,13 +6918,15 @@
           state.retainedNeeds = [];
           state.retainedLoops = Object.create(null);
         }
-        state.data = d; state.lastOk = Date.now(); state.failed = false; state.failedSince = 0; state.failedLong = false;
+        state.data = d; state.lastOk = Date.now(); state.failed = false; state.failedSince = 0; state.failedLong = false; state.failCount = 0; state.failedKind = "";
         if (wantsUsage(route())) loadUsage();
         if (render(false) !== false) notice("cut", d.complete === false ? "This read was cut off before every loop was read. Loops that were not read are listed as could not be read; it reads again shortly." : "");
         loadSavedAccounts(true);
       })
       .catch(function (err) {
         state.failed = true;
+        state.failCount = (state.failCount || 0) + 1;
+        state.failedKind = err && err.message === "schema" ? "schema" : "read";
         if (!state.failedSince) state.failedSince = Date.now();
         // A read can fail for a moment and recover by itself; only reads
         // failing for FAIL_LONG_MS need a person.
@@ -6853,7 +6943,8 @@
           $("picker").replaceChildren(el("p", "placeholder", "Nothing could be read."));
           $("pane").replaceChildren(paneHead("Could not read"), emptyBox("Nothing could be read from " + cmd + ".", "It may have stopped; " + again));
         } else {
-          render(false);
+          // Once the panel is gone the page says so at once, even mid-selection.
+          render(false, panelGone());
           syncTaskUnconfirmedDOM();
         }
         renderReadline();

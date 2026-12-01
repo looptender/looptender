@@ -127,7 +127,10 @@ h2 { margin: 0; font-size: 1.05rem; letter-spacing: -0.005em; font-weight: 650; 
 .work-name { font-weight: 650; overflow-wrap: break-word; min-width: 0; }
 .work-name::before { content: ""; display: inline-block; margin-inline-end: 0.6rem; vertical-align: 0.05em; width: 0.45rem; height: 0.45rem; border-inline-end: 1.5px solid currentColor; border-block-end: 1.5px solid currentColor; transform: rotate(-45deg); }
 details[open] > .work-summary .work-name::before { transform: rotate(45deg); }
-.work-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem; }
+/* The status sits at the top of its grid cell and its wrapped lines do not
+   stretch to the row's height: a stretched line put the state's shape below
+   and to the left of its word when the row was taller than the status. */
+.work-status { display: flex; flex-wrap: wrap; align-items: baseline; align-content: flex-start; align-self: start; gap: 0.5rem; }
 .work-status .dot { align-self: center; }
 .work-observation { padding-inline-start: 1.05rem; }
 .work-age, .work-observation, .work-status { font-size: 0.8125rem; overflow-wrap: anywhere; }
@@ -831,7 +834,7 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
 
 .graph-canvas { position: relative; min-width: 0; }
 .graph-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; overflow: visible; stroke: none; stroke-width: 0; }
-.graph-cols { position: relative; z-index: 2; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.05fr) minmax(0, 1.1fr); gap: 5.6rem; align-items: start; }
+.graph-cols { position: relative; z-index: 2; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.05fr) minmax(0, 1.15fr); gap: 5.6rem; align-items: start; }
 .graph-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.48rem; min-width: 0; }
 .col-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.4rem; padding-bottom: 0.22rem; border-bottom: 1px solid var(--line); min-width: 0; }
 .col-head h3 { margin: 0; font-family: var(--mono); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-2); }
@@ -1024,6 +1027,9 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
   .acct-mode-actions { width: 100%; }
 }
 @media (forced-colors: active) {
+  .panel-gone { border: 2px solid CanvasText; }
+  .stat-tile { border: 1px solid CanvasText; }
+  .stat-tile[aria-pressed="true"] { border: 2px solid Highlight; }
   .account-card.is-drop-before, .account-card.is-drop-after { outline: 2px solid Highlight; }
   .acct-mode-bar, .acct-mgmt-panel, .acct-mgmt-path, .acct-help-fold, .acct-details, .acct-stat, .account-connect {
     border: 1px solid CanvasText;
@@ -1145,3 +1151,32 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
 .account-card.is-drop-before { box-shadow: 0 -3px 0 0 var(--focus); }
 .account-card.is-drop-after { box-shadow: 0 3px 0 0 var(--focus); }
 .acct-order-note { margin: 0.4rem 0 0; }
+
+/* The panel stopped answering: one plain notice at the top of the page; the
+   rest stays readable but dimmed, and its change controls are off. */
+.panel-gone { margin: 0 0 1rem; padding: 0.9rem 1rem; border: 1px solid var(--warn-line); background: var(--warn-soft); border-radius: var(--radius); }
+.panel-gone h2 { margin: 0 0 0.35rem; font-size: 1.05rem; color: var(--warn); }
+.panel-gone p { margin: 0.25rem 0; max-width: 70ch; }
+.layout.is-gone #pane > :not(.panel-gone), .layout.is-gone #picker { opacity: 0.55; }
+
+/* Overview counts as tiles: a number and a short label, each opening its
+   loops on the setup map. Flat, 1px uniform borders; a state is said by its
+   word and a tinted fill, never by a coloured side border. */
+.overview-head { margin: 0.25rem 0 1rem; display: grid; gap: 0.45rem; }
+.overview-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr)); gap: 0.5rem; }
+.stat-tile { display: grid; gap: 0.1rem; align-content: start; text-align: start; padding: 0.55rem 0.75rem; min-width: 0; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; text-decoration: none; }
+.stat-tile:hover { border-color: var(--ink-2); }
+.stat-tile:focus-visible { outline: 2.5px solid var(--focus); outline-offset: 2px; }
+.stat-tile[aria-pressed="true"] { border-color: var(--focus); }
+.stat-tile.is-static { cursor: default; }
+.stat-num { font-family: var(--mono); font-size: 1.35rem; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.stat-label { font-size: 0.8125rem; color: var(--ink-2); overflow-wrap: anywhere; }
+.stat-tile.is-good .stat-num { color: var(--good); }
+.stat-tile.is-attn { background: var(--attn-soft); border-color: var(--attn-line); }
+.stat-tile.is-attn .stat-num, .stat-tile.is-attn .stat-label { color: var(--attn); }
+.stat-tile.is-limit { background: var(--limit-soft); border-color: var(--limit-line); }
+.stat-tile.is-limit .stat-num, .stat-tile.is-limit .stat-label { color: var(--limit); }
+.stat-tile.is-warn { background: var(--warn-soft); border-color: var(--warn-line); }
+.stat-tile.is-warn .stat-num, .stat-tile.is-warn .stat-label { color: var(--warn); }
+.overview-asof, .overview-build { margin: 0; font-size: 0.8125rem; }
+.overview-build { font-variant-numeric: tabular-nums; }

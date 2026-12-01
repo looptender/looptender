@@ -752,6 +752,58 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   w.close();
 }
 
+// Overview: count tiles open the setup map filtered to what they count, and a
+// panel that stops answering is said at the top of the page with its change
+// controls off, until a read works again.
+{
+  const errs = [];
+  const vc = new VirtualConsole(); vc.on("jsdomError", (e) => errs.push(String(e.message || e)));
+  const dom = new JSDOM(html, { runScripts: "outside-only", pretendToBeVisual: true, url: "http://127.0.0.1:1/s/token/#/", virtualConsole: vc });
+  const w = dom.window;
+  let down = false;
+  const dock = clone(fixture.dock);
+  dock.loops = dock.loops.slice(0, 4).map((l, i) => ({ ...l, key: "lt000000000" + i, name: "tile-loop-" + i, state: i < 2 ? "supervising" : l.state, phrase: i < 2 ? "Supervising" : l.phrase }));
+  dock.loops.push({ ...clone(dock.loops[0]), key: "lt0000000009", name: "tile-archived", state: "archived", phrase: "Archived" });
+  const srvCfg = { ...clone(fixture.server), servedBy: "panel", changes: "on", form: "a".repeat(64) };
+  w.fetch = async (url) => {
+    const path = String(url).split("?")[0].replace(/^.*\/s\/[^/]+\//, "");
+    if (down) throw new TypeError("Failed to fetch");
+    const found = { "api/v1/dock": dock, "api/v1/server": srvCfg, "api/v1/usage": fixture.usage }[path];
+    return { ok: found !== undefined, status: found !== undefined ? 200 : 404, json: async () => clone(found), text: async () => JSON.stringify(found) };
+  };
+  w.TextEncoder = TextEncoder; w.scrollTo = () => {}; w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} }); w.Element.prototype.scrollIntoView = () => {};
+  w.addEventListener("error", (e) => errs.push(String(e.message || e)));
+  w.eval(js);
+  const tick = () => new Promise((r) => setTimeout(r, 25));
+  const settle = async () => { for (let i = 0; i < 8; i++) await tick(); };
+  await settle();
+  if (/Not live: each loop/.test(w.document.querySelector("#pane").textContent)) errs.push("the overview still shows the long count sentence");
+  if (!w.document.querySelector("#pane .overview-asof")?.textContent.includes("As of each loop's last check")) errs.push("the as-of line is missing");
+  const tileNum = (k) => Number(w.document.querySelector(`[data-focus="tile-${k}"] .stat-num`)?.textContent);
+  const mapLoops = () => w.document.querySelectorAll('#pane [data-focus^="map-loop-"]').length;
+  for (const k of ["supervising", "archived"]) {
+    w.document.querySelector(`[data-focus="tile-${k}"]`).click(); await settle();
+    if (tileNum(k) !== mapLoops() || !(tileNum(k) > 0)) errs.push(`tile ${k} says ${tileNum(k)} but its list shows ${mapLoops()}`);
+  }
+  const wantSup = dock.loops.filter((l) => l.state === "supervising" && !l.inactive).length;
+  if (tileNum("supervising") !== wantSup || tileNum("archived") !== 1) errs.push(`tile counts wrong: supervising ${tileNum("supervising")} (want ${wantSup}), archived ${tileNum("archived")}`);
+  const changeButtons = () => w.document.querySelectorAll('#pane [data-focus^="act-"]:not([disabled])').length;
+  // One failed read is not a stopped panel; three are.
+  down = true;
+  w.document.getElementById("refresh").click(); await settle();
+  if (w.document.querySelector(".panel-gone")) errs.push("one failed read already said the panel stopped");
+  w.document.getElementById("refresh").click(); await settle();
+  w.document.getElementById("refresh").click(); await settle();
+  const gone = w.document.querySelector("#pane .panel-gone");
+  if (!gone || !gone.textContent.includes("looptender panel") || !w.document.getElementById("layout").classList.contains("is-gone")) errs.push("a stopped panel is not said at the top of the page with how to reopen it");
+  if (changeButtons()) errs.push("a stopped panel still offers " + changeButtons() + " change buttons");
+  down = false;
+  w.document.getElementById("refresh").click(); await settle();
+  if (w.document.querySelector(".panel-gone") || w.document.getElementById("layout").classList.contains("is-gone")) errs.push("the stopped notice stayed after a read worked");
+  if (errs.length) failures.push("overview tiles and stopped panel: " + errs.join("; "));
+  w.close();
+}
+
 // Accounts page UX: eliminate duplicate "Not checked", surface local login file
 // hints, expose direct Review selection on context_changed, and run one bounded
 // auto-check pass on #/accounts open when accountCheck is enabled.
@@ -1096,14 +1148,15 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
       const nCards = Math.max(this.querySelectorAll("#col-loops .map-card").length, this.querySelectorAll("#col-routes .map-card").length);
       return mkRect(0, 0, 1040, Math.max(800, nCards * 96 + 120));
     }
-    if (this.id === "col-loops") return mkRect(0, 0, 300, 700);
+    // Accounts on the left, then routes, then loops: the map's flow.
+    if (this.id === "col-accounts") return mkRect(0, 0, 285, 700);
     if (this.id === "col-routes") return mkRect(390, 0, 275, 700);
-    if (this.id === "col-accounts") return mkRect(755, 0, 285, 700);
+    if (this.id === "col-loops") return mkRect(740, 0, 300, 700);
     if (this.classList?.contains("map-card")) {
       const col = this.closest("#col-loops, #col-routes, #col-accounts");
       const idx = col ? [...col.querySelectorAll(".map-card")].indexOf(this) : 0;
-      const x = col?.id === "col-routes" ? 390 : col?.id === "col-accounts" ? 755 : 0;
-      const wPx = col?.id === "col-routes" ? 275 : col?.id === "col-accounts" ? 285 : 300;
+      const x = col?.id === "col-routes" ? 390 : col?.id === "col-loops" ? 740 : 0;
+      const wPx = col?.id === "col-routes" ? 275 : col?.id === "col-loops" ? 300 : 285;
       const pitch = tightRouteCards && col?.id === "col-routes" ? 10 : 96;
       const hPx = tightRouteCards && col?.id === "col-routes" ? 10 : 76;
       return mkRect(x, 40 + idx * pitch, wPx, hPx);
@@ -1147,6 +1200,14 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   // Select shared route in Setup Map -> converging multi-loop badges stay non-overlapping
   w.document.querySelector('[data-focus="map-route-' + r1 + '"]').click(); await settle();
   checkGraphBadges("shared-route-selected");
+  // Arrows run left to right, account → route → loop: every arrowhead's tip is
+  // on the left edge of a route (x 390) or a loop (x 740), and a route shared
+  // by several loops takes one arrowhead, from its account, never a pile.
+  const tips = [...w.document.querySelectorAll("#graph-svg polygon.edge-arrow")].map((poly) => poly.getAttribute("points").split(" ")[1].split(",").map(Number));
+  if (!tips.length || tips.some(([x]) => Math.abs(x - 389) > 2 && Math.abs(x - 739) > 2)) errs.push("map arrows do not all point right, into routes and loops: " + JSON.stringify(tips));
+  const routeTipYs = tips.filter(([x]) => Math.abs(x - 389) <= 2).map(([, y]) => Math.round(y));
+  if (new Set(routeTipYs).size !== routeTipYs.length) errs.push("a route card took more than one arrowhead: " + JSON.stringify(routeTipYs));
+  if (!tips.some(([x]) => Math.abs(x - 739) <= 2)) errs.push("no arrow reached a loop card");
   w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape" })); await settle();
 
   // Select shared account with 16 loops x 2 multi-digit routes (#10/#11) -> 0 overlaps, 32 badges
@@ -1551,7 +1612,11 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   // Check Home Setup Map cards do not claim Measured and reject malformed provenance.
   const colAcctsText = w.document.getElementById("col-accounts")?.textContent || "";
   if (colAcctsText.includes("Measured") || colAcctsText.includes("Older snapshot")) errs.push("Home map showed legacy Measured/Older snapshot claim: " + colAcctsText);
-  if (!colAcctsText.includes("Retrieved (provider freshness unknown)") || !colAcctsText.includes("Local read (provider freshness unknown)")) errs.push("Home map missing explicit provider-freshness-unknown labels");
+  // The card says the reading and its age; that the provider's own freshness
+  // is unknown is kept on the card as its tooltip.
+  const colAcctsTitles = [...(w.document.getElementById("col-accounts")?.querySelectorAll(".map-card-meta[title]") || [])].map((n) => n.title).join(" | ");
+  if (!colAcctsTitles.includes("Retrieved (provider freshness unknown)") || !colAcctsTitles.includes("Local read (provider freshness unknown)")) errs.push("Home map lost the provider-freshness-unknown caveat: " + colAcctsTitles);
+  if (!/retrieved \S/.test(colAcctsText) || !/\bread \S/.test(colAcctsText)) errs.push("Home map account cards lack the reading's age: " + colAcctsText);
   if (!colAcctsText.includes("Quota rejected · invalid provenance metadata") || colAcctsText.includes("77%")) errs.push("Home map failed to reject malformed provenance card cleanly");
 
   // Navigate to #/accounts and inspect summary strip + expanded v1/legacy/malformed cards.
