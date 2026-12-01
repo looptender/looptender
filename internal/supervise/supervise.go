@@ -1002,6 +1002,7 @@ func (t *tick) run() error {
 		res.ResetsAt = &r
 	}
 	t.noteUsageLimit(target, agent, obs)
+	t.noteRouteAccount(agent)
 	t.limitAccountCheck(agent, obs)
 	inWindow, why, err := window.Inside(loop.Window, t.now)
 	if err != nil {

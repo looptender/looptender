@@ -174,7 +174,8 @@ extension MenuBuilder {
         }
         guard list.state == "available" else { return [quotaStatus("Account quota evidence unavailable.")] }
         if list.accounts.isEmpty { return [quotaStatus("No selected Claude, Codex or Antigravity accounts.")] }
-        var result = [quotaStatus("Accounts")]
+        // No header: the submenu's parent item is already "Accounts".
+        var result: [MenuRow] = []
         func rank(_ account: AccountQuota) -> Int {
             if account.summary.state != "reported" { return 2 }
             return account.summary.rows.contains { quotaWindow($0) && !quotaEnded($0, now: now) } ? 0 : 1
@@ -190,6 +191,17 @@ extension MenuBuilder {
         if more > 0 { result.append(quotaStatus("\(more) more selected accounts in the panel.")) }
         if !list.complete { result.append(quotaStatus("Account selection evidence is incomplete.")) }
         return result
+    }
+    /// A saved percentage as read: whole numbers without a decimal, anything
+    /// else with one, so "90% left" and "7.5% left" line up in tabular digits.
+    /// Rounding never reaches an end it is not at: a non-zero amount below
+    /// 0.05% is "<0.1%", never "0%", and anything short of 100 is at most
+    /// "99.9%", never "100%".
+    static func quotaPercent(_ value: Double) -> String {
+        if value > 0 && value < 0.05 { return "<0.1%" }
+        if value < 100 && value >= 99.95 { return "99.9%" }
+        let tenths = (value * 10).rounded() / 10
+        return tenths == tenths.rounded() ? "\(Int(tenths))%" : String(format: "%.1f%%", tenths)
     }
     static func quotaWindow(_ row: AccountQuotaRow) -> Bool {
         row.usedPercent != nil || row.remainingPercent != nil || row.resetsAt != nil
@@ -254,7 +266,7 @@ extension MenuBuilder {
                 details.append(quotaStatus("Reset: \(local) (local time) · \(reset)"))
             }
             if r.usedPercent == 100 { details.append(quotaStatus("Exhausted in the saved reading; new evidence is needed.")) }
-            children.append(MenuRow(kind: .action, title: shortened(r.name, to: 40), detail: ended ? "Reset passed · last reading" : r.remainingPercent.map { "\($0)% left" } ?? shortened(r.text, to: 45), symbol: "", accessibilityLabel: label + (hasWindow ? ". " + quotaReset(r, now: now) : ""), accessibilityHelp: "Shows the saved reading and reset detail; never assumes replenishment.", toolTip: label, command: nil, submenu: details, semanticID: "quota-window:\(item.offset):\(r.name)"))
+            children.append(MenuRow(kind: .action, title: shortened(r.name, to: 40), detail: ended ? "Reset passed · last reading" : r.remainingPercent.map { "\(quotaPercent($0)) left" } ?? shortened(r.text, to: 45), symbol: "", accessibilityLabel: label + (hasWindow ? ". " + quotaReset(r, now: now) : ""), accessibilityHelp: "Shows the saved reading and reset detail; never assumes replenishment.", toolTip: label, command: nil, submenu: details, semanticID: "quota-window:\(item.offset):\(r.name)"))
         }
         if q.rows.count > 8 { children.append(quotaStatus("\(q.rows.count - 8) more quota details in the panel.")) }
         if q.partial == true || (q.omitted ?? 0) > 0 { children.append(quotaStatus("Partial quota evidence; missing values are not zero.")) }
@@ -274,8 +286,10 @@ extension MenuBuilder {
         var detail: String
         if q.state != "reported" { detail = "Quota unavailable" }
         else if let limiting {
-            let value = limiting.remainingPercent.map { "\($0)% left" } ?? limiting.usedPercent.map { "\($0)% used" } ?? "Quota details recorded"
-            detail = value + " · " + quotaReset(limiting, now: now)
+            // Left · resets · state, in that order, in plain words.
+            let value = limiting.remainingPercent.map { "\(quotaPercent($0)) left" } ?? limiting.usedPercent.map { "\(quotaPercent($0)) used" } ?? "Quota details recorded"
+            let reset = quotaReset(limiting, now: now)
+            detail = value + " · " + reset.prefix(1).lowercased() + reset.dropFirst()
         } else { detail = windows.isEmpty ? (q.partial == true ? "Partial quota evidence" : "Quota details recorded") : "Reading out of date" }
         if let state = a.usageUpdating?.state {
             if state == "off" { detail += " · updates off" }

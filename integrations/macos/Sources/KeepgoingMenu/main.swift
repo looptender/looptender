@@ -46,8 +46,12 @@ func rowText(_ row: MenuRow, column: CGFloat?, drawn: Bool) -> NSAttributedStrin
     if drawn { title[.foregroundColor] = NSColor.labelColor }
     let text = NSMutableAttributedString(string: "\u{2068}" + row.title + "\u{2069}", attributes: title)
     if !row.detail.isEmpty {
+        // Metadata a size below the name, with tabular digits so counts,
+        // percentages and countdowns line up (brand guide, Direction B: 13 pt
+        // names, 12 pt tabular metadata). System font, as the menu draws its
+        // own marks and arrows in it.
         text.append(NSAttributedString(string: (column == nil ? "   " : "\t") + row.detail,
-                                       attributes: [.font: NSFont.menuFont(ofSize: 0), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style]))
+                                       attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.menuFont(ofSize: 0).pointSize - 1, weight: .regular), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style]))
     }
     return text
 }

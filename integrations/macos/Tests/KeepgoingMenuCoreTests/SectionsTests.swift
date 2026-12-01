@@ -159,7 +159,7 @@ final class SectionsTests: XCTestCase {
         let ranked = quotaBuild(try Contract.panelList(doc([ended, quota("Low", 85), tieA, weekly]), exit: 0))
         let rankedTop = ranked.rows.filter { $0.symbol == "gauge.with.dots.needle.33percent" }
         XCTAssertEqual(rankedTop.map(\.title), ["Tie A", "Weekly High"], "ties keep list order; ended windows are ignored")
-        XCTAssertTrue(rankedTop[1].detail.contains("5.0% left"))
+        XCTAssertTrue(rankedTop[1].detail.contains("5% left"))
         // With none near a limit, nothing but the one item.
         let calm = quotaBuild(try Contract.panelList(doc([quota("Quiet One", 10), quota("Quiet Two", 30), quota("Half", 79)]), exit: 0))
         XCTAssertEqual(calm.rows.filter { $0.symbol == "gauge.with.dots.needle.33percent" }.count, 0)
