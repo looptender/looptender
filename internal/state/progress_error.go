@@ -87,7 +87,11 @@ func (e *GitProgressError) Sentence() string {
 func (e *GitProgressError) Fix() string {
 	switch e.Code {
 	case GitWorktreePrunablePresent:
-		return "If that worktree is no longer used, run `git worktree prune` in the repository; if it is still used, run `git worktree repair` in its directory"
+		// Not `git worktree repair` inside the worktree: its .git file is what
+		// is missing, so Git does not find a repository there. Run from the
+		// repository with the worktree's path, repair recreates that file and
+		// still reports the broken one and exits 1.
+		return "If that worktree is no longer used, run `git worktree prune` in the repository; if it is still used, run `git worktree repair <the worktree's path>` in the repository (it reports the broken .git file and exits 1 while it recreates it), then check `git worktree list`"
 	case GitWorktreeUnreadable:
 		return "Make its directory readable (mount its volume); if it is gone for good, run `git worktree unlock` on it and then `git worktree prune` in the repository"
 	case GitRepositoryUnreadable:
@@ -166,14 +170,24 @@ func SaveProgressUnavailable(dir string, u *ProgressUnavailable) error {
 
 // LoadProgressUnavailable is the record for the check at checkedAt, or nil
 // when there is none, it is for another check, or it cannot be read.
+// The text and the fix are rebuilt from the code and the positions, never
+// taken from the file, and an unknown code or a position out of range is
+// refused, so a damaged or edited record cannot put words of its own into
+// status or the panel.
 func LoadProgressUnavailable(dir string, checkedAt time.Time) *ProgressUnavailable {
-	b, err := os.ReadFile(filepath.Join(dir, gitProgressName))
+	b, err := snapshot.ReadRecord(filepath.Join(dir, gitProgressName))
 	if err != nil || len(b) > 4096 {
 		return nil
 	}
 	var u ProgressUnavailable
-	if json.Unmarshal(b, &u) != nil || u.Code == "" || u.Text == "" || checkedAt.IsZero() || !u.At.Equal(checkedAt) {
+	if json.Unmarshal(b, &u) != nil || checkedAt.IsZero() || !u.At.Equal(checkedAt) || !knownGitProgressCode[u.Code] ||
+		u.Repositories < 0 || u.Repository < 0 || u.Repository > u.Repositories || u.Worktree < 0 || u.Worktree > 1<<20 {
 		return nil
 	}
+	g := &GitProgressError{Code: u.Code, Repository: u.Repository, Repositories: u.Repositories, Worktree: u.Worktree}
+	u.Text, u.Fix = g.Sentence(), g.Fix()
 	return &u
 }
+
+var knownGitProgressCode = map[string]bool{GitWorktreePrunablePresent: true, GitWorktreeUnreadable: true, GitRepositoryUnreadable: true,
+	GitWorktreeCommandFailed: true, GitFileMetadataUnavailable: true, GitTimedOut: true}

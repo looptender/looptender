@@ -281,16 +281,30 @@ func TestCheckSaysWhichWorktreeStopsGitProgress(t *testing.T) {
 					t.Fatalf("%s names the worktree path", name)
 				}
 			}
-			// The fix clears it at the next check.
-			git("worktree", "prune")
+			// The fix clears it at the next check: prune when the worktree is no
+			// longer used, or repair with its path from the repository when it
+			// is (repair reports the broken .git file and exits 1 while it
+			// recreates it).
+			if limits == "" {
+				git("worktree", "prune")
+			} else {
+				cmd := exec.Command("git", "worktree", "repair", stale)
+				cmd.Dir = repo
+				if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), ".git file broken") {
+					t.Fatalf("repair: %v %s", err, out)
+				}
+				if _, err := os.Stat(filepath.Join(stale, ".git")); err != nil {
+					t.Fatalf("repair did not recreate the .git file: %v", err)
+				}
+			}
 			if _, out, _ := f.run("tick"); tickResult(t, out)["outcome"] != "succeeded" {
-				t.Fatalf("after prune: %s", out)
+				t.Fatalf("after the fix: %s", out)
 			}
 			if _, err := os.Stat(filepath.Join(dir, "git-progress.json")); !os.IsNotExist(err) {
 				t.Fatalf("the record was not removed by a passing check: %v", err)
 			}
 			if _, status, _ := f.run("status"); strings.Contains(status, "git:       ") {
-				t.Fatalf("status still shows the reason after prune:\n%s", status)
+				t.Fatalf("status still shows the reason after the fix:\n%s", status)
 			}
 		})
 	}

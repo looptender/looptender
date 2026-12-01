@@ -1407,7 +1407,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		if g := out.GitProgress; g != nil {
 			// Why the last check could not verify Git progress, and so did no
 			// automatic provider work: fixed words and positions, no path.
-			fmt.Fprintf(w, "git:       could not verify progress at the last check: %s. %s\n", g.Text, g.Fix)
+			fmt.Fprintf(w, "git:       could not verify progress at the last check: %s. %s.\n", g.Text, g.Fix)
 		}
 		fmt.Fprintf(w, "progress:  %s\n", when(st.LastProgressAt))
 		// A held-back nudge moves LastWakeAt without sending anything.
