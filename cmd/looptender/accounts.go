@@ -181,8 +181,19 @@ func accountsCommand(e env, args []string, run accountRun) int {
 			if *mode != "explicit_directory" && *accountDir != "" {
 				return exitUsage
 			}
-		} else if *cli != "" || *workdir != "" || *accountDir != "" {
-			return exitUsage
+		} else {
+			for _, f := range []struct {
+				name, value string
+			}{
+				{"--cli", *cli},
+				{"--workdir", *workdir},
+				{"--account-dir", *accountDir},
+			} {
+				if f.value != "" {
+					e.errf("accounts: %s cannot be used with %s: externally_managed entries take no executable or directory", f.name, *provider)
+					return exitUsage
+				}
+			}
 		}
 		err = accounts.Update(path, func(f *accounts.File) error {
 			if op == "update" {
