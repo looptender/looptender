@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"math"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -251,6 +253,133 @@ func (f *yamlListFile) setDisabled(at int, off bool) ([]string, bool) {
 	head := append([]string{}, lines[:last+1]...)
 	terminateLines(head, f.eol)
 	return append(append(head, add), lines[last+1:]...), true
+}
+
+// setSwitchAt updates, adds, or removes only the switch_at field on entry at.
+// Values 0 and 1 remove switch_at (limit-only); values in (0, 1) write the
+// threshold. Returns false with no change when the entry cannot be edited line
+// by line.
+func (f *yamlListFile) setSwitchAt(at int, val float64) ([]string, bool) {
+	if math.IsNaN(val) || math.IsInf(val, 0) || val < 0 || val > 1 {
+		return nil, false
+	}
+	if val == 1 {
+		val = 0
+	}
+	item := f.items[at]
+	if item.Kind != yaml.MappingNode {
+		return nil, false
+	}
+	lines := append([]string{}, f.lines...)
+	sp := f.spans[at]
+	want := ""
+	if val > 0 {
+		want = strconv.FormatFloat(val, 'f', -1, 64)
+	}
+	for i := 0; i+1 < len(item.Content); i += 2 {
+		k, v := item.Content[i], item.Content[i+1]
+		if k.Value != "switch_at" {
+			continue
+		}
+		if v.Kind != yaml.ScalarNode || v.Style != 0 || v.Line < 1 {
+			return nil, false
+		}
+		if val > 0 {
+			l := v.Line - 1
+			col := v.Column - 1
+			if l >= len(lines) || col < 0 || col+len(v.Value) > len(lines[l]) || lines[l][col:col+len(v.Value)] != v.Value {
+				return nil, false
+			}
+			lines[l] = lines[l][:col] + want + lines[l][col+len(v.Value):]
+			return lines, true
+		}
+		// val == 0: remove existing switch_at key/value.
+		if k.Line != v.Line || k.Line < 1 || k.Column < 1 {
+			return nil, false
+		}
+		l := k.Line - 1
+		if l >= len(lines) {
+			return nil, false
+		}
+		if item.Style&yaml.FlowStyle != 0 {
+			if sp.end-sp.start-sp.comments != 1 || l != sp.start+sp.comments {
+				return nil, false
+			}
+			line := lines[l]
+			kStart := k.Column - 1
+			vStart := v.Column - 1
+			vEnd := vStart + len(v.Value)
+			if kStart < 0 || vStart < kStart+len("switch_at") || vEnd > len(line) || line[kStart:kStart+len("switch_at")] != "switch_at" || line[vStart:vEnd] != v.Value {
+				return nil, false
+			}
+			remStart, remEnd := kStart, vEnd
+			j := vEnd
+			for j < len(line) && (line[j] == ' ' || line[j] == '\t') {
+				j++
+			}
+			if j < len(line) && line[j] == ',' {
+				j++
+				for j < len(line) && (line[j] == ' ' || line[j] == '\t') {
+					j++
+				}
+				remEnd = j
+			} else {
+				p := kStart - 1
+				for p >= 0 && (line[p] == ' ' || line[p] == '\t') {
+					p--
+				}
+				if p >= 0 && line[p] == ',' {
+					remStart = p
+				}
+			}
+			lines[l] = line[:remStart] + line[remEnd:]
+			return lines, true
+		}
+		// Block style: refuse to delete a line that also carries the sequence dash.
+		prefix := lines[l][:k.Column-1]
+		if strings.Trim(prefix, " ") != "" {
+			return nil, false
+		}
+		lines = append(lines[:l], lines[l+1:]...)
+		return lines, true
+	}
+	if val == 0 {
+		return lines, true // no switch_at setting: already cleared
+	}
+	if item.Style&yaml.FlowStyle != 0 {
+		if sp.end-sp.start-sp.comments != 1 {
+			return nil, false
+		}
+		l := sp.start + sp.comments
+		line := lines[l]
+		open := item.Column - 1
+		if item.Line-1 != l || open < 0 || open >= len(line) || line[open] != '{' {
+			return nil, false
+		}
+		close := flowClose(line, open)
+		if close < 0 {
+			return nil, false
+		}
+		sep := ", "
+		if strings.TrimSpace(line[open+1:close]) == "" {
+			sep = ""
+		}
+		lines[l] = line[:close] + sep + "switch_at: " + want + line[close:]
+		return lines, true
+	}
+	// Block style: insert "switch_at: <val>" below the first scalar field at that key's indentation.
+	for i := 0; i+1 < len(item.Content); i += 2 {
+		ki, vi := item.Content[i], item.Content[i+1]
+		last := vi.Line - 1
+		if vi.Kind != yaml.ScalarNode || last < 0 || last >= len(lines) || ki.Column < 1 {
+			continue
+		}
+		add := strings.Repeat(" ", ki.Column-1) + "switch_at: " + want + f.eol
+		head := append([]string{}, lines[:last+1]...)
+		terminateLines(head, f.eol)
+		return append(append(head, add), lines[last+1:]...), true
+	}
+	return nil, false
 }
 
 // flowClose is the index of the bracket that closes the flow collection

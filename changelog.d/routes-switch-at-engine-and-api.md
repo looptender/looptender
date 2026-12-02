@@ -1,0 +1,1 @@
+- Bridged fresh saved read-only account quota readings into `switch_at` turn-end evaluation without spawning provider CLIs during ticks, exposed per-rung `switchAt` and live `usedPercent` plus `draft.switchAt` preview simulation on `/api/routes/plan`, and added atomic per-rung `switchAt` updates to `panel_routes` `op: "ladder"` batch edits for standard and custom loop lists.

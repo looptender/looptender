@@ -115,7 +115,7 @@ func newRoutePlanTestFixture(t *testing.T) *routePlanTestFixture {
 			Directory: acct1Dir,
 			CLI:       fixtureCLI,
 			Workdir:   root,
-		}, "", now, nil)
+		}, "", now, os.Environ())
 		f.Entries = append(f.Entries, e1)
 		e2 := accounts.NewEntry(*f, accounts.Entry{
 			Label:     "Codex Plus",
@@ -124,7 +124,7 @@ func newRoutePlanTestFixture(t *testing.T) *routePlanTestFixture {
 			Directory: acct2Dir,
 			CLI:       fixtureCLI,
 			Workdir:   root,
-		}, "", now, nil)
+		}, "", now, os.Environ())
 		f.Entries = append(f.Entries, e2)
 		acct1, acct2 = e1, e2
 		return nil
@@ -620,5 +620,171 @@ func TestDockRoutePlanFailClosedArchiveAndProbeFreshness(t *testing.T) {
 	}
 	if planCorrupt.Ladder[0].Probe.Status != routeplan.ProbeNone {
 		t.Fatalf("corrupt archive.json loop must not supply probes, got %+v", planCorrupt.Ladder[0].Probe)
+	}
+}
+
+func TestDockRoutePlanSwitchAtAndAccountQuota(t *testing.T) {
+	fx := newRoutePlanTestFixture(t)
+
+	// Re-write standard routes.yaml with switch_at on claude-opus (0.85) and codex-high (0.90).
+	routesYAML := `version: 1
+routes:
+  - id: claude-opus
+    provider: claude-code
+    model: claude-opus-4
+    effort: high
+    group: claude-personal
+    account: ` + fx.acct1.ID + `
+    enter: same_conversation
+    switch_at: 0.85
+  - id: codex-high
+    provider: codex
+    model: gpt-5.4
+    effort: high
+    group: codex-plus
+    account: ` + fx.acct2.ID + `
+    enter: new_conversation
+    switch_at: 0.90
+  - id: claude-headless
+    provider: claude-code
+    model: claude-sonnet-4
+    group: claude-backup
+    enter: headless
+    account_dir: ` + fx.acct1Dir + `
+`
+	if err := os.WriteFile(fx.routesFile, []byte(routesYAML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Publish fresh Claude quota (88% used) for acct1 and fresh Codex quota (42% used) for acct2.
+	f, err := accounts.Load(fx.accountsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := os.Environ()
+	bound1, ok := accounts.Bound(f, fx.acct1, env)
+	if !ok {
+		t.Fatal("expected acct1 bound")
+	}
+	bound2, ok := accounts.Bound(f, fx.acct2, env)
+	if !ok {
+		t.Fatal("expected acct2 bound")
+	}
+	futureReset := fx.now.Add(2 * time.Hour)
+	dur300 := int64(300)
+	if err := accounts.PublishClaudeQuota(fx.accountsDir, fx.acct1, bound1, accounts.QuotaAttempt{
+		At: fx.now.Add(-5 * time.Minute),
+		Details: &accounts.QuotaDetails{
+			Buckets: []accounts.QuotaBucket{
+				{Key: "five_hour", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 88, DurationMinutes: &dur300, ResetsAt: &futureReset}}},
+			},
+		},
+	}, env, func() error { return nil }); err != nil {
+		t.Fatalf("PublishClaudeQuota: %v", err)
+	}
+	if err := accounts.PublishQuota(fx.accountsDir, fx.acct2, bound2, accounts.QuotaAttempt{
+		At: fx.now.Add(-5 * time.Minute),
+		Windows: []accounts.QuotaWindow{
+			{Name: "primary", UsedPercent: 42, DurationMinutes: &dur300, ResetsAt: &futureReset},
+		},
+	}, env, func() error { return nil }); err != nil {
+		t.Fatalf("PublishQuota: %v", err)
+	}
+
+	// 1. GET /api/routes/plan exposes switchAt and live usedPercent from saved caches.
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9090/"+fx.token+"/api/routes/plan?scope=standard&limited=1", nil)
+	req.Host = "127.0.0.1:9090"
+	rec := httptest.NewRecorder()
+	fx.server.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/routes/plan status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var plan routeplan.PlanResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &plan); err != nil {
+		t.Fatalf("unmarshal plan: %v", err)
+	}
+	if plan.Ladder[0].SwitchAt != 0.85 || plan.Ladder[0].UsedPercent == nil || *plan.Ladder[0].UsedPercent != 88 {
+		t.Fatalf("unexpected r1 switchAt/usedPercent: %+v", plan.Ladder[0])
+	}
+	if plan.Ladder[1].SwitchAt != 0.90 || plan.Ladder[1].UsedPercent == nil || *plan.Ladder[1].UsedPercent != 42 {
+		t.Fatalf("unexpected r2 switchAt/usedPercent: %+v", plan.Ladder[1])
+	}
+	if plan.Ladder[2].SwitchAt != 0 || plan.Ladder[2].UsedPercent != nil {
+		t.Fatalf("unexpected r3 switchAt/usedPercent: %+v", plan.Ladder[2])
+	}
+	if plan.Simulation == nil || plan.Simulation.WinnerID != "codex-high" || !strings.Contains(plan.Simulation.Verdict, "88% usage (switch_at 85%)") {
+		t.Fatalf("unexpected threshold simulation: %+v", plan.Simulation)
+	}
+
+	// 2. POST /api/routes/plan with draft.switchAt previews lowering codex-high threshold below its 42% live usage.
+	post := func(body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9090/"+fx.token+"/api/routes/plan", strings.NewReader(body))
+		r.Host = "127.0.0.1:9090"
+		r.Header.Set("Origin", "http://127.0.0.1:9090")
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		r.Header.Set("Sec-Fetch-Dest", "empty")
+		r.Header.Set("Sec-Fetch-Mode", "cors")
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		fx.server.ServeHTTP(w, r)
+		return w
+	}
+	wDraft := post(`{"scope":"standard","limited":[1],"draft":{"switchAt":{"codex-high":0.40}}}`)
+	if wDraft.Code != http.StatusOK {
+		t.Fatalf("POST draft.switchAt status = %d body=%s", wDraft.Code, wDraft.Body.String())
+	}
+	var draftPlan routeplan.PlanResult
+	if err := json.Unmarshal(wDraft.Body.Bytes(), &draftPlan); err != nil {
+		t.Fatal(err)
+	}
+	if draftPlan.Ladder[1].SwitchAt != 0.40 {
+		t.Fatalf("expected draft switchAt 0.40 on codex-high, got %+v", draftPlan.Ladder[1])
+	}
+	if draftPlan.Simulation == nil || draftPlan.Simulation.WinnerID != "claude-headless" {
+		t.Fatalf("expected codex-high skipped at 42%% >= 40%% switch_at and claude-headless to win, got %+v", draftPlan.Simulation)
+	}
+
+	// Reject malformed draft.switchAt payloads (out-of-range, unknown ID, duplicate keys).
+	for _, bad := range []string{
+		`{"scope":"standard","draft":{"switchAt":{"claude-opus":-0.1}}}`,
+		`{"scope":"standard","draft":{"switchAt":{"claude-opus":1.1}}}`,
+		`{"scope":"standard","draft":{"switchAt":{"unknown-id":0.8}}}`,
+		`{"scope":"standard","draft":{"switchAt":{"claude-opus":0.8,"claude-opus":0.9}}}`,
+	} {
+		if w := post(bad); w.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for %s, got %d", bad, w.Code)
+		}
+	}
+
+	// 3. tickAccountQuota reads the saved local caches read-only without spawning CLIs,
+	//    and fails closed when readings become stale.
+	oldDir, oldNow := usageWatchAccountsDir, accountQuotaNow
+	usageWatchAccountsDir = fx.accountsDir
+	accountQuotaNow = func() time.Time { return fx.now }
+	t.Cleanup(func() {
+		usageWatchAccountsDir = oldDir
+		accountQuotaNow = oldNow
+	})
+
+	u1, ok1 := tickAccountQuota(fx.acct1.ID)
+	if !ok1 || u1.Source != probe.UsageSourceClaude || len(u1.Windows) != 1 || u1.Windows[0].Used != 0.88 {
+		t.Fatalf("tickAccountQuota(claude) = (%+v, %v)", u1, ok1)
+	}
+	u2, ok2 := tickAccountQuota(fx.acct2.ID)
+	if !ok2 || u2.Source != probe.UsageSourceCodex || len(u2.Windows) != 1 || u2.Windows[0].Used != 0.42 {
+		t.Fatalf("tickAccountQuota(codex) = (%+v, %v)", u2, ok2)
+	}
+	if _, okBad := tickAccountQuota("not-a-valid-id"); okBad {
+		t.Fatal("expected invalid account ID to fail closed")
+	}
+	// Advance past Codex 30m freshness -> Codex reading becomes stale and fails closed.
+	accountQuotaNow = func() time.Time { return fx.now.Add(40 * time.Minute) }
+	if _, okStale := tickAccountQuota(fx.acct2.ID); okStale {
+		t.Fatal("expected stale Codex quota reading (>30m) to fail closed")
+	}
+	// Advance past window reset -> both Claude and Codex windows ended -> fail closed.
+	accountQuotaNow = func() time.Time { return fx.now.Add(3 * time.Hour) }
+	if _, okEnded := tickAccountQuota(fx.acct1.ID); okEnded {
+		t.Fatal("expected ended Claude window to fail closed")
 	}
 }
