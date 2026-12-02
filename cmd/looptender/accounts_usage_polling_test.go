@@ -324,7 +324,7 @@ func TestAutomaticUsageProviderFreshnessAndBatchBudget(t *testing.T) {
 					t.Fatal("wrong execution selection")
 				}
 				deadline, ok := ctx.Deadline()
-				if !ok || time.Until(deadline) > 12*time.Second {
+				if !ok || time.Until(deadline) > 35*time.Second {
 					t.Fatal("unbounded provider/batch budget")
 				}
 				switch provider {

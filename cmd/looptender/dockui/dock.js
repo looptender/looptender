@@ -5496,6 +5496,13 @@
     var b = el("button", "btn", text); b.type = "button"; b.dataset.focus = id; b.disabled = routeEdit.busy;
     b.addEventListener("click", run); return b;
   }
+  function resolveRouteFocus(targetFocus) {
+    if (targetFocus && document.querySelector('[data-focus="' + targetFocus + '"]')) return targetFocus;
+    if (targetFocus === "route-field-model" && document.querySelector('[data-focus="route-field-account"]')) return "route-field-account";
+    if (document.querySelector('[data-focus="route-feedback"]')) return "route-feedback";
+    if (document.querySelector('[data-focus="route-edit-refresh"]')) return "route-edit-refresh";
+    return "route-feedback";
+  }
   function routeRequest(step, input, form, afterFocus) {
     routeEdit.busy = true; routeEdit.message = ""; render(false, true);
     return post("api/v1/routes/" + step, form || state.server.form, input)
@@ -5507,11 +5514,12 @@
         routeEdit.message = step === "confirm" ? "The save result is unknown. Read the current list before preparing another change; this save will not be retried." : "The panel did not answer. Nothing was saved. Try reading the editor again.";
         routeEdit.reply = null;
       }).then(function () {
-        routeEdit.busy = false; render(false, true); focusOn(afterFocus || "route-feedback");
+        routeEdit.busy = false; render(false, true); focusOn(afterFocus ? resolveRouteFocus(afterFocus) : "route-feedback");
         announce(routeEdit.message || (routeEdit.reply && routeEdit.reply.text) || "Route editor loaded.");
       });
   }
   function openStandardAddRouteFlow(acctId) {
+    if (routeEdit.busy) return;
     routeEdit.reply = null;
     routeEdit.message = "";
     if (acctId) {
@@ -5527,7 +5535,7 @@
     state.routesAdvOpen = true;
     var nextFocus = acctId ? "route-field-model" : "route-field-account";
     if (!routeEdit.data) routeRequest("read", { op: "read" }, null, nextFocus);
-    else { render(false, true); focusOn(nextFocus); }
+    else { render(false, true); focusOn(resolveRouteFocus(nextFocus)); }
   }
   function routeField(form, name, label, options, required) {
     var wrap = el("div", "route-field"), id = "route-field-" + name, control;
@@ -8300,9 +8308,13 @@
     if (!rungsArr.length && !isEditing) {
       if (opts.scope === "standard") {
         var stdEditable = changesOn() && !!state.server && state.server.routeChanges === "person";
+        var savedAcctView = savedAccountsShown();
+        var acctCards = (savedAcctView && list(savedAcctView.cards).length)
+          ? list(savedAcctView.cards)
+          : list(opts.docket && opts.docket.accounts && opts.docket.accounts.cards);
         var quickAccounts = routeEdit.data && list(routeEdit.data.accounts).length
           ? list(routeEdit.data.accounts)
-          : list(opts.docket && opts.docket.accounts && opts.docket.accounts.cards).filter(function (acct) {
+          : acctCards.filter(function (acct) {
               return acct && acct.id && (acct.provider === "codex" || acct.provider === "claude-code");
             });
         var emptyDesc = stdEditable
@@ -8316,12 +8328,14 @@
           var addFirstBtn = el("button", "btn is-primary", "+ Add first route");
           addFirstBtn.type = "button";
           addFirstBtn.dataset.focus = "ladder-empty-add-route";
+          addFirstBtn.disabled = routeEdit.busy;
           addFirstBtn.addEventListener("click", function () { openStandardAddRouteFlow(""); });
           actionsRow.appendChild(addFirstBtn);
           quickAccounts.forEach(function (quickAcct) {
             var qBtn = el("button", "btn", "Start with " + (quickAcct.label || quickAcct.id));
             qBtn.type = "button";
             qBtn.dataset.focus = "ladder-start-account-" + quickAcct.id;
+            qBtn.disabled = routeEdit.busy;
             qBtn.setAttribute("aria-label", "Start with " + (quickAcct.label || quickAcct.id) + " (" + routeProvider(quickAcct.provider) + ")");
             qBtn.addEventListener("click", function () { openStandardAddRouteFlow(quickAcct.id); });
             actionsRow.appendChild(qBtn);
@@ -9271,12 +9285,21 @@
       .finally(function () { clearTimeout(timer); });
   }
 
-  // A bounded companion to the current main read on Accounts and Home. No
+  function wantsSavedAccounts(d, rObj) {
+    if (!d || !d.accountsReference) return false;
+    if (rObj.view === "accounts" || rObj.view === "home") return true;
+    if (rObj.view === "routes") {
+      return d.routeLadder ? !list(d.routeLadder.ladder).length : !list(d.routes).length;
+    }
+    return false;
+  }
+
+  // A bounded companion to the current main read on Accounts, Home, and empty Routes. No
   // independent timer or provider refresh. A new snapshot or privacy view
   // invalidates both successful and delayed replies from the previous read.
   function loadSavedAccounts(retry) {
     var d = state.data;
-    if (!d || !d.accountsReference || (route().view !== "accounts" && route().view !== "home")) return;
+    if (!wantsSavedAccounts(d, route())) return;
     var ref = d.accountsReference, asked = state.identifiers;
     if (savedAccounts.reference === ref && savedAccounts.status === "ready") { d.accounts = savedAccounts.data; return; }
     if (savedAccounts.reference === ref && (savedAccounts.status === "loading" || (!retry && savedAccounts.status === "failed"))) return;
@@ -9300,7 +9323,7 @@
         clearTimeout(timer);
         if (!current()) return;
         savedAccounts.abort = null;
-        if (route().view === "accounts" || route().view === "home") render(false, true);
+        if (wantsSavedAccounts(state.data, route())) render(false, true);
       });
   }
 

@@ -1580,7 +1580,7 @@ turn, route probe, direct OAuth token extraction or supervision authority.
 Automatic attempts are at least five minutes apart, persisted across processes.
 Failures back off through 10, 20, 40 and at most 60 minutes; success restores five
 minutes. Each worker batch services at most two oldest-due selections within
-12 seconds; larger catalogs/slow providers can update later. A reservation is
+35 seconds; larger catalogs/slow providers can update later. A reservation is
 written before external work so a crash cannot immediately replay an attempt.
 Re-enabling an unchanged selection preserves cadence and backoff. Corrupt storage
 or unknown identity refuses acquisition without provider fallback.

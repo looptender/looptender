@@ -2787,6 +2787,9 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
 // Empty Standard routes quick-start builder checks (#/routes with zero routes).
 for (const tc of [
   { name: "editable-with-accounts", changes: "on", routeChanges: "person", withAccounts: true },
+  { name: "editable-accounts-reference", changes: "on", routeChanges: "person", withAccounts: true, useRef: true },
+  { name: "editable-unreadable-focus-fallback", changes: "on", routeChanges: "person", withAccounts: true, useRef: true, unreadable: true },
+  { name: "editable-read-failure-focus-fallback", changes: "on", routeChanges: "person", withAccounts: true, useRef: true, failRead: true },
   { name: "editable-no-accounts", changes: "on", routeChanges: "person", withAccounts: false },
   { name: "readonly", changes: "off", routeChanges: "person", withAccounts: true },
   { name: "bb-caller", changes: "on", routeChanges: "bb_caller", withAccounts: true },
@@ -2808,19 +2811,40 @@ for (const tc of [
     { id: "acct_2", label: "Example Backup", provider: "claude-code", selection: "inherited" },
     { id: "acct_3", label: "Example Antigravity", provider: "antigravity", selection: "inherited" }
   ] : [];
-  doc.accounts = { state: "available", complete: true, cards };
+  const refToken = "ref-empty-routes-1";
+  if (tc.useRef) {
+    doc.accountsReference = refToken;
+    doc.selectedAccounts = cards.length;
+    doc.accounts = { state: "available", complete: true, cards: [] };
+  } else {
+    delete doc.accountsReference;
+    doc.accounts = { state: "available", complete: true, cards };
+  }
   const routeAccts = cards.filter((c) => c.provider === "codex" || c.provider === "claude-code")
     .map((c) => ({ id: c.id, label: c.label, provider: c.provider, selection: c.selection }));
+  let readCalls = 0;
+  let releaseRead = null;
   w.fetch = async (url, opts) => {
     const path = String(url).split("?")[0];
+    if (path === "api/v1/saved-accounts") {
+      const savedPayload = { schemaVersion: 1, reference: refToken, accounts: { state: "available", complete: true, cards } };
+      return { ok: true, status: 200, text: async () => JSON.stringify(savedPayload), json: async () => savedPayload };
+    }
     if (path === "api/v1/routes/read") {
+      readCalls++;
+      if (tc.failRead) {
+        return { ok: false, status: 500, json: async () => ({ error: "boom" }) };
+      }
+      if (tc.name === "editable-accounts-reference" && !releaseRead) {
+        await new Promise((resolve) => { releaseRead = resolve; });
+      }
       return {
         ok: true, status: 200,
         json: async () => ({
           schemaVersion: 1,
           editor: {
             accountLabels: Object.fromEntries(routeAccts.map((a) => [a.id, a.label])),
-            standard: { state: "available", can: ["add"], routes: [] },
+            standard: tc.unreadable ? { state: "unreadable", can: [], routes: [] } : { state: "available", can: ["add"], routes: [] },
             accounts: routeAccts,
             loops: []
           }
@@ -2835,7 +2859,7 @@ for (const tc of [
   w.TextEncoder = TextEncoder; w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
   w.scrollTo = () => {}; w.scrollBy = () => {}; w.Element.prototype.scrollIntoView = () => {};
   w.eval(js);
-  await new Promise((r) => setTimeout(r, 60));
+  await new Promise((r) => setTimeout(r, 70));
 
   const paneEl = w.document.getElementById("pane");
   const addBtn = paneEl.querySelector('[data-focus="ladder-empty-add-route"]');
@@ -2844,20 +2868,42 @@ for (const tc of [
   const pickAgy = paneEl.querySelector('[data-focus="ladder-start-account-acct_3"]');
   const openAccts = [...paneEl.querySelectorAll('.empty a')].find((a) => a.textContent === "Open Accounts");
 
-  if (tc.name === "editable-with-accounts") {
+  if (tc.name === "editable-with-accounts" || tc.name === "editable-accounts-reference") {
     if (!addBtn || addBtn.textContent !== "+ Add first route") errs.push("missing + Add first route primary CTA");
     if (pick1?.textContent !== "Start with Example Primary" || pick2?.textContent !== "Start with Example Backup") {
       errs.push("missing quick-pick account buttons");
     }
     if (pickAgy) errs.push("unsupported antigravity account leaked into standard route quick-picks");
     pick2?.click();
-    await new Promise((r) => setTimeout(r, 60));
+    if (tc.name === "editable-accounts-reference") {
+      await new Promise((r) => setTimeout(r, 10));
+      const busyAdd = paneEl.querySelector('[data-focus="ladder-empty-add-route"]');
+      const busyPick = paneEl.querySelector('[data-focus="ladder-start-account-acct_1"]');
+      if (!busyAdd?.disabled || !busyPick?.disabled) errs.push("quick-start buttons were not disabled while routes/read was busy");
+      busyPick?.click();
+      busyAdd?.click();
+      if (readCalls !== 1) errs.push(`double-click fired ${readCalls} routes/read requests, want 1`);
+      if (releaseRead) releaseRead();
+    }
+    await new Promise((r) => setTimeout(r, 70));
     const sel = paneEl.querySelector("#route-field-account");
     if (!paneEl.querySelector(".ladder-advanced")?.open || !sel || sel.value !== "acct_2") {
       errs.push(`quick-pick click did not open add-route form pre-selecting acct_2 (value=${sel?.value})`);
     }
     if (w.document.activeElement?.id !== "route-field-model") {
       errs.push("quick-pick click did not advance focus to model input");
+    }
+  } else if (tc.name === "editable-unreadable-focus-fallback") {
+    pick2?.click();
+    await new Promise((r) => setTimeout(r, 70));
+    if (w.document.activeElement?.dataset?.focus !== "route-edit-refresh") {
+      errs.push(`unreadable standard state did not fall back focus to route-edit-refresh (got ${w.document.activeElement?.dataset?.focus || w.document.activeElement?.id})`);
+    }
+  } else if (tc.name === "editable-read-failure-focus-fallback") {
+    pick2?.click();
+    await new Promise((r) => setTimeout(r, 70));
+    if (w.document.activeElement?.dataset?.focus !== "route-feedback") {
+      errs.push(`failed routes/read did not fall back focus to route-feedback (got ${w.document.activeElement?.dataset?.focus || w.document.activeElement?.id})`);
     }
   } else if (tc.name === "editable-no-accounts") {
     if (!addBtn || !openAccts || pick1) errs.push("editable empty state without accounts mismatch");
