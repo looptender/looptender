@@ -7787,9 +7787,9 @@
       .then(function (r) { if (!r.ok) throw new Error("status " + r.status); return r.text(); })
       .then(function (rawBody) { return parseDockQuotaJSON(rawBody); })
       .finally(function () {
-        clearTimeout(timer);
         if (extCtl && extCtl.signal && onExtAbort) extCtl.signal.removeEventListener("abort", onExtAbort);
-      });
+      })
+      .finally(function () { clearTimeout(timer); });
   }
 
   // A bounded companion to the current main read on Accounts and Home. No
