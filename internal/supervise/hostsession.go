@@ -122,8 +122,9 @@ func (t *tick) hostSessionAvailable() bool {
 }
 
 // hostOverloadObservation: whether to tell an idle session, once per episode,
-// that this computer is overloaded (whether or not its children run). An
-// episode ends when the load is no longer overloaded.
+// that this computer is overloaded (whether or not its children run). Disabled
+// when host-load admission is explicitly off (defer_at: off). An episode ends
+// when the load is no longer overloaded.
 func (t *tick) hostOverloadObservation(obs decide.Observation) bool {
 	if t.opts.DryRun || obs.State != decide.Idle {
 		return false
@@ -139,6 +140,9 @@ func (t *tick) hostOverloadObservation(obs decide.Observation) bool {
 			t.hostEp().OverloadToldAt = time.Time{}
 			t.saveHostEpisode()
 		}
+		return false
+	}
+	if t.admission.DeferAt == decide.DeferAtOff {
 		return false
 	}
 	return t.hostEp().OverloadToldAt.IsZero()
