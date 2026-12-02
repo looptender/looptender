@@ -55,6 +55,7 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
                            Optional --source-root selects a trusted development override
                            Explicit setup --apply upgrades one private config; direct-only scope
   memory migrate           Explicit migration consolidates legacy folders into one private project memory directory
+  cortex init|status|link|unlink  Manage canonical project memory and opt-in Claude Code directory links (operator-only)
   doctor                   Diagnose setup and recent checks without model calls
   runs                     Show recorded runs, sends and chat/session references offline; follow one with --id (text or --json)
   adapter check            Check one process status observation; no resume/stop or loop-state writes by this command
@@ -242,6 +243,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return clientCommand(e, rest)
 	case "memory":
 		return memoryCommand(e, rest)
+	case "cortex":
+		return cortexCommand(e, rest)
 	case "registry":
 		return registryCommand(e, rest)
 	case "inbox":

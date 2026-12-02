@@ -28,29 +28,42 @@ import (
 
 const memoryDirLocation = "it is inside a loop's state or configuration directory, or looptender's own internal directories"
 
-// projectMemoryBaseDir returns the canonical per-user root for migrated
+// projectMemoryBaseDir returns the legacy per-user root for migrated
 // project-scoped memory directories: <userConfigDir>/<looptender|keepgoing>/project-memory.
 func projectMemoryBaseDir() (string, error) {
 	return userdir.Config("project-memory")
 }
 
-// underProjectMemory reports whether path is a subfolder or file strictly
-// inside the user's canonical non-symlink project-memory directory (never the
-// project-memory root itself).
+// cortexProjectsBaseDir returns the canonical per-user root for Cortex
+// projects: <userConfigDir>/<looptender|keepgoing>/projects.
+func cortexProjectsBaseDir() (string, error) {
+	return userdir.Config("projects")
+}
+
+// underProjectMemory reports whether path is either:
+//   - a subfolder or file strictly inside <userConfigDir>/<looptender|keepgoing>/project-memory/, or
+//   - <userConfigDir>/<looptender|keepgoing>/projects/<slug>/memory (or a path strictly inside it).
+//
+// It never allowlists project-memory/, projects/, projects/registry.json, or
+// projects/<slug> outside memory/.
 func underProjectMemory(path string) bool {
-	base, err := projectMemoryBaseDir()
-	if err != nil {
-		return false
+	if base, err := projectMemoryBaseDir(); err == nil && control.MemoryDirStrictUnder(path, base) {
+		return true
 	}
-	return control.MemoryDirStrictUnder(path, base)
+	if base, err := cortexProjectsBaseDir(); err == nil && control.MemoryDirUnderCortexMemory(path, base) {
+		return true
+	}
+	return false
 }
 
 // pathInForbiddenRoots reports whether path lies inside a forbidden root.
 // ALL of userdir.Config() and userdir.State() remain forbidden by default
-// (protecting routes.yaml, admission.yaml, loops/, registry/, and any other
-// internal config/state files), with one narrow allowlist exception for paths
-// strictly inside userdir.Config("project-memory") that do not also fall inside
-// any loop stateDir, configDir, extra forbidden root, or registry directory.
+// (protecting routes.yaml, admission.yaml, accounts/, loops/, registry/,
+// projects/registry.json, and any other internal config/state files), with
+// narrow allowlist exceptions for paths strictly inside
+// userdir.Config("project-memory") or userdir.Config("projects", <slug>, "memory")
+// that do not also fall inside any loop stateDir, configDir, extra forbidden
+// root, or registry directory.
 func pathInForbiddenRoots(path string, roots []string) bool {
 	if !control.DecisionsRecordUnder(path, roots) {
 		return false
@@ -292,4 +305,82 @@ func memoryDirShow(e env, cfg *config.Config, private, asJSON bool) int {
 		fmt.Fprintf(e.stdout, "path: %s\n", control.MemoryDirPathText(v.Path))
 	}
 	return exitOK
+}
+
+// inspectLoopMemoryDirBinding reports a loop's memory-dir.json binding state
+// relative to canonicalDir without opening or reading files inside the memory
+// directory: "bound", "bound_other", "unbound", or "unavailable".
+func inspectLoopMemoryDirBinding(stateDir, canonicalDir string) string {
+	r, err := control.LoadMemoryDir(stateDir)
+	if err != nil {
+		return "unavailable"
+	}
+	if r == nil {
+		return "unbound"
+	}
+	if filepath.Clean(r.Path) == filepath.Clean(canonicalDir) {
+		return "bound"
+	}
+	return "bound_other"
+}
+
+// bindLoopMemoryDirToCortex binds an unbound loop's memory-dir.json to
+// canonicalDir using the same control lock, caller check, path validation, and
+// control.SaveMemoryDir path as `memory-dir set`. It never clobbers a loop
+// bound to another directory.
+func bindLoopMemoryDirToCortex(cfg *config.Config, canonicalDir string) (string, error) {
+	dir := cfg.Loop.StateDir
+	held, err := lock.AcquireNamed(dir, lock.Control)
+	if err != nil {
+		if errors.Is(err, lock.ErrHeld) {
+			return "locked", errors.New("the loop's control record is being changed; try again")
+		}
+		return "failed", errors.New("the control lock could not be taken")
+	}
+	defer held.Release()
+	ctl, err := control.Load(dir)
+	if err != nil {
+		return "failed", errors.New("the control record could not be read")
+	}
+	c := decisionsCaller{
+		Caller:     os.Getenv("BB_THREAD_ID"),
+		OwnerErr:   control.CheckOwner(ctl, os.Getenv("BB_THREAD_ID"), false),
+		LoopThread: bbThreadOf(cfg),
+	}
+	if c.Caller == "" && os.Getenv(control.SupervisedLoopVar) != "" {
+		c.Supervised = "other"
+		if supervisedBy(dir) {
+			c.Supervised = "this"
+		}
+	}
+	if ctl.Ownership != nil {
+		c.Owner = ctl.Ownership.ThreadID
+	}
+	if err := decideDecisionsCaller(c); err != nil {
+		return "refused", err
+	}
+	current, loadErr := control.LoadMemoryDir(dir)
+	if loadErr != nil {
+		return "unavailable", loadErr
+	}
+	if current != nil {
+		if filepath.Clean(current.Path) == filepath.Clean(canonicalDir) {
+			return "already_bound", nil
+		}
+		return "bound_other", nil
+	}
+	o, err := checkMemoryDirPath(canonicalDir, memoryDirForbiddenRoots(cfg))
+	if err != nil {
+		return "failed", err
+	}
+	m := control.MemoryDir{
+		Path:     canonicalDir,
+		By:       c.by(),
+		NamedAt:  time.Now().UTC(),
+		Baseline: o.Stamp,
+	}
+	if err := control.SaveMemoryDir(dir, m); err != nil {
+		return "failed", err
+	}
+	return "bound", nil
 }
