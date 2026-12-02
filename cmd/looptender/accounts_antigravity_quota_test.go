@@ -243,6 +243,70 @@ func TestAccountAntigravityQuotaReadBoundsOutput(t *testing.T) {
 	}
 }
 
+func TestAccountAntigravityQuotaReadPreflight(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell fixture")
+	}
+	for _, versionOut := range []string{"1.5.21", "agy 1.5.21", "v1.5.21"} {
+		t.Run("accepts_"+versionOut, func(t *testing.T) {
+			dir := t.TempDir()
+			logPath := filepath.Join(dir, "invocations.log")
+			script := filepath.Join(dir, "fake-agy")
+			body := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + "'" + logPath + "'" + "\nif [ \"$1\" = \"--version\" ]; then\n  printf '%s\\n' '" + versionOut + "'\n  exit 0\nfi\ncat <<'EOF'\n" + antigravityUsageFixture + "\nEOF\n"
+			if err := os.WriteFile(script, []byte(body), 0700); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := accountAntigravityQuotaRead(context.Background(), script, os.Environ(), dir)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			d, reason := accountAntigravityQuotaParse(raw, err)
+			if reason != "" || d == nil || len(d.Buckets) == 0 {
+				t.Fatalf("got details=%+v reason=%q", d, reason)
+			}
+			invocations, err := os.ReadFile(logPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantLog := "--version\n--print /usage --mode plan --output-format json\n"
+			if string(invocations) != wantLog {
+				t.Fatalf("invocations=%q, want %q", string(invocations), wantLog)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name   string
+		script string
+	}{
+		{"empty_version", "#!/bin/sh\necho ''\n"},
+		{"codex_cli", "#!/bin/sh\necho 'codex-cli 0.77.0'\n"},
+		{"claude_cli", "#!/bin/sh\necho '2.1.326 (Claude Code)'\n"},
+		{"multiline", "#!/bin/sh\nprintf '1.5.21\\nextra\\n'\n"},
+		{"version_exit_1", "#!/bin/sh\nexit 1\n"},
+	} {
+		t.Run("rejects_"+tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			logPath := filepath.Join(dir, "invocations.log")
+			script := filepath.Join(dir, "fake-agy")
+			body := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + "'" + logPath + "'" + "\n" + strings.TrimPrefix(tc.script, "#!/bin/sh\n")
+			if err := os.WriteFile(script, []byte(body), 0700); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := accountAntigravityQuotaRead(context.Background(), script, os.Environ(), dir)
+			if raw != nil || err == nil || err.Error() != "unverified_cli" {
+				t.Fatalf("got raw=%v err=%v, want unverified_cli", raw, err)
+			}
+			if d, reason := accountAntigravityQuotaParse(raw, err); d != nil || reason != "unverified_cli" {
+				t.Fatalf("parse got details=%+v reason=%q, want unverified_cli", d, reason)
+			}
+			invocations, _ := os.ReadFile(logPath)
+			if string(invocations) != "--version\n" {
+				t.Fatalf("unexpected secondary invocation: %q", string(invocations))
+			}
+		})
+	}
+}
+
 func TestAccountsAddRejectsAntigravityExplicitDirectory(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX shell fixture")

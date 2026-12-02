@@ -1362,36 +1362,41 @@ reading without a click or a per-account opt-in. It is the worker described in t
 section, granted by default instead of one account at a time.
 
 **What is read, and what it costs.** Only the model-free readers the manual
-"Refresh subscription quota…" already uses, and only the two that check what they are
-about to run: Codex `account/rateLimits/read` through `codex app-server`, and the
-isolated native Claude usage exchange, which runs only on the one inspected build.
-Neither starts a model turn, a probe, a login or a session. A fallback or timing probe,
-which is a small paid request, is never made by this.
+"Refresh subscription quota…" already uses, and only the readers that verify what
+program they are about to run: Codex `account/rateLimits/read` through
+`codex app-server`, the isolated native Claude usage exchange (which runs only on the
+one inspected build), and Antigravity's read-only `/usage` exchange (after verifying
+`agy --version` reports a recognized Antigravity version token before running
+`--print /usage --mode plan`). None of these start a model turn, a probe, a login or
+a session. A fallback or timing probe, which is a small paid request, is never made by
+this.
 
-**Antigravity is not read by default.** Its reader runs the selected `agy` with
-`--print /usage` and has no check of the build before it starts, and looptender has no
-sign-in check for the provider, so nothing establishes that a login exists or that an
-updated `agy` still treats `/usage` as a command and not as a prompt. A default must not
-be able to spend a model turn, so an Antigravity account gets a grant only when a person
-chooses **Keep usage updated…** (or `--enable`) for it, exactly as before; that grant
-keeps working and is not changed by any of this.
+**Antigravity default polling.** Antigravity has no separate CLI sign-in check, so
+connected Antigravity accounts whose selection holds in the current environment and
+whose `agy` binary passes the `--version` pre-flight check are granted by default
+alongside Codex and Claude Code (until stopped after failed reads, turned off for the
+device, or paused for that account). Unrecognized binaries fail the pre-flight check
+with `unverified_cli` without running `--print /usage` and stop default updates
+immediately.
 
 **Which accounts.** An account is read by default only while all of these hold:
 
-- its card says **Signed in** from a sign-in check a person ran (so a provider
-  looptender has no sign-in check for, which today is Antigravity, is never read by
-  default);
+- for Codex and Claude Code, its card says **Signed in** from a sign-in check a person
+  ran; Antigravity has no sign-in check and is read once bound and verified;
 - its selection's binding holds in the process doing the reading, and its program and
   directories are the reviewed ones;
-- its provider is Codex or Claude Code, and that model-free reader is available on this
-  platform;
+- its provider is Codex, Claude Code, or Antigravity, and that model-free reader is
+  available on this platform;
 - usage updates are not turned off for the device or for that account.
 
-An account that needs review, is not signed in, was never checked, whose last check
-failed, or whose context changed gets nothing: no grant is issued, and a default grant
-it had is revoked. Each card says which of these applies. When the selected program is
-updated in place and everything else still holds, the default grant is issued again for
-the new program; a grant a person made themselves is still paused for review, as before.
+An account that needs review, is not signed in, whose check failed, whose provider has
+not passed a required sign-in check, or whose context changed gets nothing: no grant is
+issued, and a default grant it had is revoked. Each card says which of these applies.
+When the selected program is updated in place and everything else still holds, a default
+grant is issued again for the new program—including when an earlier manual grant no
+longer matches after the in-place upgrade, so accounts are not stranded in "updates
+paused" across routine CLI updates (unless paused for that account or turned off for
+the device). A matching person grant stays untouched at its 5-minute cadence.
 
 **How often.** About every 15 minutes per account, plus up to 3 minutes of jitter so
 accounts do not start together; never more often than 15 minutes for a default grant. A
@@ -1451,9 +1456,11 @@ eligible account you paused before is read again, so pause it again first
   and an earlier build kept no record that the pause was your choice. If it is signed
   in and eligible it is read again by default. Pause it again (the pause now lasts), or
   use `--default off` before starting the menu or a panel.
-- *After the selected program is updated.* A default grant is issued again for the
-  updated program, so default updates carry on. A grant you made yourself is paused
-  for review, as before, and stays paused until you enable it again.
+- *After the selected program is updated.* A default grant is issued for the
+  updated program while everything else holds—including when a grant a person made
+  earlier no longer matches after the update—so accounts do not stay stranded in "updates
+  paused" (unless the device default is off or that account was paused). A matching
+  person grant stays untouched at its 5-minute cadence.
 - *Downgrading to v0.4.0 or earlier.* The earlier build does not read
   `usage-refresh.json`. It treats every grant in `usage-polling.json` as one a person
   made: default grants keep running, at the 5-minute cadence, without the stop after
@@ -1501,7 +1508,7 @@ looptender accounts usage-polling --id ACCOUNT_ID --json
 looptender accounts usage-polling --id ACCOUNT_ID --disable
 ```
 
-Since v0.4.0, an eligible Codex or Claude Code account is [granted by default](#usage-kept-current-by-default), and this section describes a grant a person makes themselves (for example for Antigravity, or when `--default off` is set). Enabling itself contacts no provider.
+An eligible Codex, Claude Code, or Antigravity account is [granted by default](#usage-kept-current-by-default), and this section describes a grant a person makes themselves (for example at the 5-minute cadence, or when `--default off` is set). Enabling itself contacts no provider.
 A private grant binds the current revision, effective authentication context,
 executable metadata/file identity and selected directory identities. Changed
 selections/environments, replaced directories and updated/replaced executables
