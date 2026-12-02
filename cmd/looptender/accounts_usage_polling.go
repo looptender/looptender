@@ -151,7 +151,7 @@ func accountUsageDeviceCommand(e env, dir, setting string, perAccount, asJSON bo
 	}
 	fmt.Fprintf(e.stdout, "Usage updates by default: %s for this device\n", out.Default)
 	if out.Default == "on" {
-		fmt.Fprintf(e.stdout, "Connected Codex and Claude Code accounts that are signed in and whose selection holds here are read about every %s while the menu or a non-offline panel/dock is running. No login, probe or model request is started. Antigravity is read only when you turn it on for an account. Turn it off with --default off, or for one account with --id ACCOUNT_ID --disable.\n", accountUsageDefaultCadence)
+		fmt.Fprintf(e.stdout, "Connected Codex and Claude Code accounts that are signed in, and connected Antigravity accounts, whose selection holds here are read about every %s while the menu or a non-offline panel/dock is running. No login, probe or model request is started. Turn it off with --default off, or for one account with --id ACCOUNT_ID --disable.\n", accountUsageDefaultCadence)
 	}
 	fmt.Fprintf(e.stdout, "Accounts turned off: %d; default grants: %d; stopped after failed reads: %d\n", out.AccountsOff, out.DefaultGrants, out.Stopped)
 	if len(out.Reads) == 0 {

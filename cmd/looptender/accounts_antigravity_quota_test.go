@@ -224,13 +224,20 @@ func TestAccountAntigravityQuotaParseEpochOnlyForUnusedBucket(t *testing.T) {
 	}
 }
 
+const antigravityHelpFixture = `Usage of agy:
+  --disable-slash-commands        Disable slash command and skill expansion in print mode
+  --mode                          Set the agent execution mode for this session (accept-edits, auto, plan)
+  --output-format                 Output format for print mode (text, json, stream-json) (default text)
+  --print                         Run a single prompt non-interactively and print the response
+`
+
 func TestAccountAntigravityQuotaReadBoundsOutput(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX shell fixture")
 	}
 	dir := t.TempDir()
 	script := filepath.Join(dir, "fake-agy")
-	body := "#!/bin/sh\nhead -c 70000 /dev/zero | tr '\\0' 'a'\n"
+	body := "#!/bin/sh\ncase \"$1\" in\n  --version) printf '1.5.21\\n'; exit 0 ;;\n  --help) cat <<'EOF' >&2\n" + antigravityHelpFixture + "EOF\n    exit 0 ;;\n  *) head -c 70000 /dev/zero | tr '\\0' 'a' ;;\nesac\n"
 	if err := os.WriteFile(script, []byte(body), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -240,6 +247,92 @@ func TestAccountAntigravityQuotaReadBoundsOutput(t *testing.T) {
 	}
 	if d, reason := accountAntigravityQuotaParse(raw, err); d != nil || reason != "schema_unavailable" {
 		t.Fatalf("got details=%v reason=%q, want schema_unavailable", d, reason)
+	}
+}
+
+func TestAccountAntigravityQuotaReadPreflight(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell fixture")
+	}
+	for _, versionOut := range []string{"1.5.21", "agy 1.5.21", "v1.5.21", "1.5.22-rc.1", "1.5.22+abc1234", "1.5.22-rc.1+abc1234"} {
+		t.Run("accepts_"+versionOut, func(t *testing.T) {
+			dir := t.TempDir()
+			logPath := filepath.Join(dir, "invocations.log")
+			script := filepath.Join(dir, "fake-agy")
+			body := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + logPath + "'\ncase \"$1\" in\n  --version) printf '%s\\n' '" + versionOut + "'; exit 0 ;;\n  --help) cat <<'EOF' >&2\n" + antigravityHelpFixture + "EOF\n    exit 0 ;;\n  *) cat <<'EOF'\n" + antigravityUsageFixture + "\nEOF\n    ;;\nesac\n"
+			if err := os.WriteFile(script, []byte(body), 0700); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := accountAntigravityQuotaRead(context.Background(), script, os.Environ(), dir)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			d, reason := accountAntigravityQuotaParse(raw, err)
+			if reason != "" || d == nil || len(d.Buckets) == 0 {
+				t.Fatalf("got details=%+v reason=%q", d, reason)
+			}
+			invocations, err := os.ReadFile(logPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantLog := "--version\n--help\n--print /usage --mode plan --output-format json\n"
+			if string(invocations) != wantLog {
+				t.Fatalf("invocations=%q, want %q", string(invocations), wantLog)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name    string
+		body    string
+		wantLog string
+	}{
+		{"empty_version", "echo ''\n", "--version\n"},
+		{"codex_cli", "echo 'codex-cli 0.77.0'\n", "--version\n"},
+		{"claude_cli", "echo '2.1.326 (Claude Code)'\n", "--version\n"},
+		{"multiline", "printf '1.5.21\\nextra\\n'\n", "--version\n"},
+		{"version_exit_1", "exit 1\n", "--version\n"},
+		{"version_overflow", "head -c 70000 /dev/zero | tr '\\0' 'a'\n", "--version\n"},
+		{
+			"node_binary_rejected_by_help",
+			"case \"$1\" in\n  --version) printf 'v22.1.0\\n' ;;\n  --help) printf 'Usage: node [options] [ script.js ]\\n  -e, --eval script\\n  -p, --print [...]\\n' ;;\nesac\n",
+			"--version\n--help\n",
+		},
+		{
+			"help_missing_disable_slash_commands",
+			"case \"$1\" in\n  --version) printf '1.5.21\\n' ;;\n  --help) printf '  --print\\n  --mode\\n  --output-format\\n' >&2 ;;\nesac\n",
+			"--version\n--help\n",
+		},
+		{
+			"help_exit_1",
+			"case \"$1\" in\n  --version) printf '1.5.21\\n' ;;\n  --help) exit 1 ;;\nesac\n",
+			"--version\n--help\n",
+		},
+		{
+			"help_overflow",
+			"case \"$1\" in\n  --version) printf '1.5.21\\n' ;;\n  --help) head -c 70000 /dev/zero | tr '\\0' 'a' >&2 ;;\nesac\n",
+			"--version\n--help\n",
+		},
+	} {
+		t.Run("rejects_"+tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			logPath := filepath.Join(dir, "invocations.log")
+			script := filepath.Join(dir, "fake-agy")
+			body := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + logPath + "'\n" + tc.body
+			if err := os.WriteFile(script, []byte(body), 0700); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := accountAntigravityQuotaRead(context.Background(), script, os.Environ(), dir)
+			if raw != nil || !errors.Is(err, errAntigravityUnverifiedCLI) || err.Error() != "unverified_cli" {
+				t.Fatalf("got raw=%v err=%v, want unverified_cli", raw, err)
+			}
+			if d, reason := accountAntigravityQuotaParse(raw, err); d != nil || reason != "unverified_cli" {
+				t.Fatalf("parse got details=%+v reason=%q, want unverified_cli", d, reason)
+			}
+			invocations, _ := os.ReadFile(logPath)
+			if string(invocations) != tc.wantLog {
+				t.Fatalf("unexpected invocations=%q, want %q", string(invocations), tc.wantLog)
+			}
+		})
 	}
 }
 

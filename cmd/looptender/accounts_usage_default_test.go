@@ -43,18 +43,29 @@ func TestUsageDefaultGrantTable(t *testing.T) {
 		{"the last sign-in check failed", false, with(func(c *usageDefaultCandidate) { c.Status = accounts.StatusCheckFailed }), false, "check_failed", false},
 		{"a status this build does not know", false, with(func(c *usageDefaultCandidate) { c.Status = "example_new_state" }), false, "example_new_state", false},
 		{"a provider with no sign-in check, though its usage read is supported: never by default", false, with(func(c *usageDefaultCandidate) { c.Status = accounts.StatusUnsupported }), false, accounts.StatusUnsupported, false},
-		{"a provider whose reader could start a model turn (Antigravity), even reported signed in: never by default", false, with(func(c *usageDefaultCandidate) { c.ByDefault = false }), false, "opt_in_provider", false},
-		{"such a provider with no sign-in check either", false, with(func(c *usageDefaultCandidate) { c.ByDefault, c.Status = false, accounts.StatusUnsupported }), false, "opt_in_provider", false},
-		{"a default grant on record for such a provider: revoked", false, with(func(c *usageDefaultCandidate) {
+		{"an opt-in provider whose reader cannot run by default, even reported signed in", false, with(func(c *usageDefaultCandidate) { c.ByDefault = false }), false, "opt_in_provider", false},
+		{"such an opt-in provider with no sign-in check either", false, with(func(c *usageDefaultCandidate) { c.ByDefault, c.Status = false, accounts.StatusUnsupported }), false, "opt_in_provider", false},
+		{"a default grant on record for such an opt-in provider: revoked", false, with(func(c *usageDefaultCandidate) {
 			c.HasGrant, c.DefaultGrant, c.GrantMatches, c.ByDefault = true, true, true, false
 		}), false, "opt_in_provider", false},
-		{"a person's grant for such a provider: theirs, and left alone", false, with(func(c *usageDefaultCandidate) {
+		{"a person's grant for such an opt-in provider: theirs, and left alone", false, with(func(c *usageDefaultCandidate) {
 			c.HasGrant, c.GrantMatches, c.ByDefault = true, true, false
 		}), false, "opt_in_provider", false},
+		{"Antigravity (SignInOptional) not checked yet: granted by default", false, with(func(c *usageDefaultCandidate) { c.SignInOptional, c.Status = true, accounts.StatusNotChecked }), true, "", false},
+		{"Antigravity (SignInOptional) checked (unsupported sign-in): granted by default", false, with(func(c *usageDefaultCandidate) { c.SignInOptional, c.Status = true, accounts.StatusUnsupported }), true, "", false},
+		{"Antigravity (SignInOptional) needing review: never granted", false, with(func(c *usageDefaultCandidate) { c.SignInOptional, c.Status = true, accounts.StatusNeedsReview }), false, "needs_review", false},
+		{"Antigravity (SignInOptional) unbound: never granted", false, with(func(c *usageDefaultCandidate) {
+			c.SignInOptional, c.Status, c.Bound = true, accounts.StatusUnsupported, false
+		}), false, "needs_review", false},
+		{"Antigravity (SignInOptional) explicitly not signed in: refused", false, with(func(c *usageDefaultCandidate) { c.SignInOptional, c.Status = true, accounts.StatusNotSignedIn }), false, "not_signed_in", false},
+		{"Antigravity (SignInOptional) with failed check: refused", false, with(func(c *usageDefaultCandidate) { c.SignInOptional, c.Status = true, accounts.StatusCheckFailed }), false, "check_failed", false},
 		{"no sign-in check and no usage read", false, with(func(c *usageDefaultCandidate) { c.Status, c.Supported = accounts.StatusUnsupported, false }), false, "unsupported_provider", false},
 		{"the program or a directory could not be verified", false, with(func(c *usageDefaultCandidate) { c.Stamped = false }), false, "selection_unverifiable", false},
 		{"a grant a person made, matching", false, with(func(c *usageDefaultCandidate) { c.HasGrant, c.GrantMatches = true, true }), false, "granted_by_person", false},
-		{"a grant a person made, no longer matching: left for them", false, with(func(c *usageDefaultCandidate) { c.HasGrant = true }), false, "granted_by_person", false},
+		{"a grant a person made, no longer matching while eligible: re-issued by default", false, with(func(c *usageDefaultCandidate) { c.HasGrant = true }), true, "", false},
+		{"a grant a person made, no longer matching, with account_off: kept off", false, with(func(c *usageDefaultCandidate) { c.HasGrant, c.AccountOff = true, true }), false, "account_off", false},
+		{"a grant a person made, no longer matching, with device_off: kept off", true, with(func(c *usageDefaultCandidate) { c.HasGrant = true }), false, "device_off", false},
+		{"a grant a person made, no longer matching while needs_review: not granted", false, with(func(c *usageDefaultCandidate) { c.HasGrant, c.Bound = true, false }), false, "needs_review", false},
 		{"a default grant already in place", false, with(func(c *usageDefaultCandidate) { c.HasGrant, c.DefaultGrant, c.GrantMatches = true, true, true }), false, "already_granted", true},
 		{"a default grant whose program was updated in place: granted again", false, with(func(c *usageDefaultCandidate) { c.HasGrant, c.DefaultGrant = true, true }), true, "", false},
 		{"a default grant that stopped after failures: not granted again", false, with(func(c *usageDefaultCandidate) {
@@ -736,53 +747,207 @@ func TestUsageDefaultUnreadableRecordReadsNothing(t *testing.T) {
 	}
 }
 
-// Antigravity's reader does not check the build it runs, so it is never
-// granted by default, here even with a sign-in on record for it; a person's
-// own grant for it is written and read as before. Only Codex and Claude Code
-// are on the default list.
-func TestUsageDefaultLeavesAntigravityToThePerson(t *testing.T) {
+// Antigravity verifies the binary via --version before running --print /usage
+// and has no separate sign-in check, so bound and stamped Antigravity
+// accounts (both newly added not_checked and checked unsupported) are granted
+// by default alongside Codex and Claude Code, while changed contexts and
+// explicit off switches stay off, and a person's own grant stays theirs.
+func TestUsageDefaultAntigravity(t *testing.T) {
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
-	for provider, want := range map[string]bool{"codex": true, "claude-code": true, "antigravity": false, "cursor": false, "": false} {
+	for provider, want := range map[string]bool{"codex": true, "claude-code": true, "antigravity": true, "cursor": false, "": false} {
 		if usageDefaultProvider(provider) != want {
 			t.Fatalf("%q on the default list: %v", provider, !want)
 		}
 	}
-	dir, e := signedInFixture(t, "antigravity")
-	w := startUsageWorker(t, dir, at)
-	for range 3 {
-		w.advance(accountUsageDefaultCadence + accountUsageDefaultJitter)
+	for _, tc := range []struct {
+		name    string
+		checked bool
+	}{
+		{"unchecked_after_add", false},
+		{"checked_unsupported", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, e := accountFixture(t, "antigravity")
+			if tc.checked {
+				if err := accounts.Update(dir, func(f *accounts.File) error {
+					o := accounts.Observation{Revision: e.Revision, Context: e.Context, At: at, Auth: "unavailable", Reason: "unsupported"}
+					f.Entries[0].Attempt = &o
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f, err := accounts.Load(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			view := accounts.Project(f, at)
+			attachAccountUsageUpdating(&view, dir, os.Environ(), at)
+			if u := view.Cards[0].UsageUpdating; u.State != "default_pending" {
+				t.Fatalf("before worker: %+v", u)
+			}
+			if summary := panelQuotaSummary(dockReport{Accounts: &view, ReadAt: at}); !summary.WorkerEligible {
+				t.Fatal("bound Antigravity account must offer work to the worker")
+			}
+
+			w := startUsageWorker(t, dir, at)
+			w.reply.Store(antigravityUsageFixture)
+			waitUsage(t, func() bool { p, _ := accounts.LoadUsagePolling(dir); return len(p.Entries) == 1 })
+			p, r := usageRecords(t, dir)
+			if !r.DefaultGrant(e.ID, p.Entries[0].Grant) {
+				t.Fatalf("expected default grant, got %+v %+v", p.Entries, r)
+			}
+			w.advance(accountUsageDefaultJitter + time.Second)
+			waitUsage(t, func() bool { return w.calls.Load() == 1 })
+			waitUsage(t, func() bool { _, r := usageRecords(t, dir); return len(r.Reads) == 1 })
+			if _, r := usageRecords(t, dir); !r.Reads[0].Default || r.Reads[0].Outcome != accounts.UsageReadReported {
+				t.Fatalf("unexpected read record: %+v", r.Reads[0])
+			}
+
+			// A context change puts it into needs_review and revokes the default grant.
+			other := append(os.Environ(), "AGY_EXAMPLE=changed")
+			accountUsageDefaultReviewGrants(dir, other, w.now)
+			if p, r := usageRecords(t, dir); len(p.Entries) != 0 || len(r.Granted) != 0 {
+				t.Fatalf("changed Antigravity context kept default grant: %+v %+v", p.Entries, r)
+			}
+		})
 	}
-	if p, r := usageRecords(t, dir); len(p.Entries) != 0 || len(r.Granted) != 0 || len(r.Reads) != 0 || w.calls.Load() != 0 {
-		t.Fatalf("granted or read by default: %+v %+v calls %d", p.Entries, r, w.calls.Load())
+
+	t.Run("person_grant_and_off_switch_respected", func(t *testing.T) {
+		dir, e := accountFixture(t, "antigravity")
+		w := startUsageWorker(t, dir, at)
+		w.reply.Store(antigravityUsageFixture)
+		waitUsage(t, func() bool { p, _ := accounts.LoadUsagePolling(dir); return len(p.Entries) == 1 })
+		if err := setAccountUsagePolling(dir, e.ID, true, nil, os.Environ(), w.now); err != nil {
+			t.Fatal(err)
+		}
+		// Person's matching grant stays theirs across reviews and keeps 5m cadence.
+		accountUsageDefaultReviewGrants(dir, os.Environ(), w.now)
+		if p, r := usageRecords(t, dir); len(p.Entries) != 1 || r.DefaultGrant(e.ID, p.Entries[0].Grant) {
+			t.Fatalf("person grant lost to review: %+v %+v", p.Entries, r)
+		}
+		// Account off switch stays off and revokes any grant.
+		if err := setAccountUsagePolling(dir, e.ID, false, nil, os.Environ(), w.now); err != nil {
+			t.Fatal(err)
+		}
+		accountUsageDefaultReviewGrants(dir, os.Environ(), w.now)
+		if p, r := usageRecords(t, dir); len(p.Entries) != 0 || !r.AccountOff(e.ID) {
+			t.Fatalf("account off failed to hold: %+v %+v", p.Entries, r)
+		}
+	})
+}
+
+// When a CLI updates in place on an eligible account that holds an older manual
+// grant, default polling re-issues it as a default grant instead of leaving the
+// account stranded in "updates paused", while still respecting explicit
+// device/account off switches and untouched matching person grants.
+func TestUsageDefaultReissuesStaleManualGrant(t *testing.T) {
+	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
+	rewriteCLI := func(t *testing.T, cli string, content string) {
+		t.Helper()
+		if err := os.WriteFile(cli, []byte(content), 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
-	f, err := accounts.Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	view := accounts.Project(f, w.now())
-	attachAccountUsageUpdating(&view, dir, os.Environ(), w.now())
-	if u := view.Cards[0].UsageUpdating; u.State != "off" || u.Text != "Keep usage updated: off · not on by default for this provider; turn it on here if you want it" {
-		t.Fatalf("%+v", u)
-	}
-	if summary := panelQuotaSummary(dockReport{Accounts: &view, ReadAt: w.now()}); summary.WorkerEligible {
-		t.Fatal("an account that is not read by default keeps a worker running")
-	}
-	if err := setAccountUsagePolling(dir, e.ID, true, nil, os.Environ(), w.now); err != nil {
-		t.Fatal(err)
-	}
-	w.advance(time.Second)
-	waitUsage(t, func() bool { return w.calls.Load() == 1 })
-	waitUsage(t, func() bool { _, r := usageRecords(t, dir); return len(r.Reads) == 1 })
-	if p, r := usageRecords(t, dir); len(p.Entries) != 1 || len(r.Granted) != 0 || r.Reads[0].Default {
-		t.Fatalf("the person's grant: %+v %+v", p.Entries, r)
-	}
-	// And it stays theirs: no review turns it into a default grant or removes it.
-	for range 2 {
-		w.advance(accountUsageDefaultReview + time.Second)
-	}
-	if p, r := usageRecords(t, dir); len(p.Entries) != 1 || len(r.Granted) != 0 {
-		t.Fatalf("after reviews: %+v %+v", p.Entries, r)
-	}
+
+	t.Run("eligible_reissues_without_stranding", func(t *testing.T) {
+		dir, e := signedInFixture(t, "codex")
+		if err := setAccountUsagePolling(dir, e.ID, true, nil, os.Environ(), func() time.Time { return at }); err != nil {
+			t.Fatal(err)
+		}
+		// Matching person grant stays theirs across reviews.
+		accountUsageDefaultReviewGrants(dir, os.Environ(), func() time.Time { return at })
+		if p, r := usageRecords(t, dir); len(p.Entries) != 1 || r.DefaultGrant(e.ID, p.Entries[0].Grant) {
+			t.Fatalf("matching person grant replaced prematurely: %+v %+v", p.Entries, r)
+		}
+		oldGrant := func() string { p, _ := usageRecords(t, dir); return p.Entries[0].Grant }()
+
+		// Simulate an in-place CLI binary update (different size/digest, same path & context).
+		rewriteCLI(t, e.CLI, "updated codex binary v2 with longer content so size changes")
+
+		// Even before the worker reviews, projection reports default_pending instead of paused.
+		f, err := accounts.Load(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		beforeView := accounts.Project(f, at)
+		attachAccountUsageUpdating(&beforeView, dir, os.Environ(), at)
+		if u := beforeView.Cards[0].UsageUpdating; u.State != "default_pending" {
+			t.Fatalf("before review after in-place CLI update: %+v, want default_pending", u)
+		}
+		if summary := panelQuotaSummary(dockReport{Accounts: &beforeView, ReadAt: at}); !summary.WorkerEligible {
+			t.Fatal("stale manual grant eligible for default re-issue must offer work")
+		}
+
+		// Review re-issues a fresh default grant in place of the stale manual entry.
+		accountUsageDefaultReviewGrants(dir, os.Environ(), func() time.Time { return at })
+		p, r := usageRecords(t, dir)
+		if len(p.Entries) != 1 || p.Entries[0].Grant == oldGrant || !r.DefaultGrant(e.ID, p.Entries[0].Grant) {
+			t.Fatalf("expected re-issued default grant replacing %q, got %+v %+v", oldGrant, p.Entries, r)
+		}
+
+		// After review, card shows waiting (with NextAt set) until a scheduler heartbeat,
+		// and enabled ("on by default") once a scheduler is running; poll succeeds cleanly.
+		afterView := accounts.Project(f, at)
+		attachAccountUsageUpdating(&afterView, dir, os.Environ(), at)
+		if u := afterView.Cards[0].UsageUpdating; u.State != "waiting" || u.NextAt == nil {
+			t.Fatalf("after re-issue before scheduler heartbeat: %+v", u)
+		}
+		if err := accounts.UpdateUsagePolling(dir, func(f *accounts.UsagePolling) error { f.SchedulerAt = &at; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		afterView = accounts.Project(f, at)
+		attachAccountUsageUpdating(&afterView, dir, os.Environ(), at)
+		if u := afterView.Cards[0].UsageUpdating; u.State != "enabled" || !strings.Contains(u.Text, "on by default") {
+			t.Fatalf("after re-issue with active scheduler: %+v", u)
+		}
+		calls := 0
+		accountUsagePollDue(context.Background(), dir, os.Environ(), func() time.Time { return at.Add(accountUsageDefaultJitter + time.Second) },
+			func(context.Context, string, string, []string, string) ([]byte, error) {
+				calls++
+				return []byte(quotaResponse), nil
+			})
+		if calls != 1 {
+			t.Fatalf("expected 1 poll on re-issued grant, got %d", calls)
+		}
+	})
+
+	t.Run("device_off_does_not_reissue", func(t *testing.T) {
+		dir, e := signedInFixture(t, "codex")
+		if err := setAccountUsagePolling(dir, e.ID, true, nil, os.Environ(), func() time.Time { return at }); err != nil {
+			t.Fatal(err)
+		}
+		if err := setAccountUsageDeviceOff(dir, true); err != nil {
+			t.Fatal(err)
+		}
+		rewriteCLI(t, e.CLI, "updated binary v2 with longer content")
+		accountUsageDefaultReviewGrants(dir, os.Environ(), func() time.Time { return at })
+		p, r := usageRecords(t, dir)
+		if len(p.Entries) != 1 || r.DefaultGrant(e.ID, p.Entries[0].Grant) || len(r.Granted) != 0 {
+			t.Fatalf("device off re-issued grant: %+v %+v", p.Entries, r)
+		}
+		f, _ := accounts.Load(dir)
+		view := accounts.Project(f, at)
+		attachAccountUsageUpdating(&view, dir, os.Environ(), at)
+		if u := view.Cards[0].UsageUpdating; u.State != "paused" {
+			t.Fatalf("with device off, expected paused stale grant, got %+v", u)
+		}
+	})
+
+	t.Run("account_off_stays_off", func(t *testing.T) {
+		dir, e := signedInFixture(t, "codex")
+		if err := setAccountUsagePolling(dir, e.ID, true, nil, os.Environ(), func() time.Time { return at }); err != nil {
+			t.Fatal(err)
+		}
+		if err := setAccountUsagePolling(dir, e.ID, false, nil, os.Environ(), func() time.Time { return at }); err != nil {
+			t.Fatal(err)
+		}
+		rewriteCLI(t, e.CLI, "updated binary v2 with longer content")
+		accountUsageDefaultReviewGrants(dir, os.Environ(), func() time.Time { return at })
+		if p, r := usageRecords(t, dir); len(p.Entries) != 0 || !r.AccountOff(e.ID) || len(r.Granted) != 0 {
+			t.Fatalf("account off re-issued grant: %+v %+v", p.Entries, r)
+		}
+	})
 }
 
 // A switch turned off cannot be lost to a grant in progress. While a default

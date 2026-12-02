@@ -8,6 +8,8 @@ import (
 	"io"
 	"math"
 	"os/exec"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
@@ -19,23 +21,30 @@ var accountAntigravityQuotaArgs = []string{
 	"--print", "/usage", "--mode", "plan", "--output-format", "json",
 }
 
-var errAntigravityQuotaOutputLimit = errors.New("output_limit")
+var (
+	errAntigravityQuotaOutputLimit = errors.New("output_limit")
+	errAntigravityUnverifiedCLI    = errors.New("unverified_cli")
+	antigravityVersionPattern      = regexp.MustCompile(`^(?:agy )?v?([0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}(?:-[0-9A-Za-z][0-9A-Za-z.-]{0,31})?(?:\+[0-9A-Za-z][0-9A-Za-z.-]{0,31})?)$`)
+	antigravityHelpFlags           = []*regexp.Regexp{
+		regexp.MustCompile(`(?m)(?:^|\s)--disable-slash-commands(?:\s|$|,)`),
+		regexp.MustCompile(`(?m)(?:^|\s)--print(?:\s|$|,)`),
+		regexp.MustCompile(`(?m)(?:^|\s)--mode(?:\s|$|,)`),
+		regexp.MustCompile(`(?m)(?:^|\s)--output-format(?:\s|$|,)`),
+	}
+)
 
-func accountAntigravityQuotaRead(ctx context.Context, cli string, env []string, workdir string) (raw []byte, resultErr error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	defer func() {
-		if ctx.Err() != nil {
-			raw, resultErr = nil, ctx.Err()
-		}
-	}()
-	cmd := exec.CommandContext(ctx, cli, accountAntigravityQuotaArgs...)
+func runBoundedAntigravityCmd(ctx context.Context, cli string, args, env []string, workdir string, captureStderr bool) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, cli, args...)
 	cmd.Env, cmd.Dir = env, workdir
 	cmd.Stdin = bytes.NewReader(nil)
 	cmd.Stderr = io.Discard
 	cmd.WaitDelay = time.Second
 	out := &doctorBuffer{remaining: 64 * 1024}
 	cmd.Stdout = out
+	if captureStderr {
+		// Same Writer instance lets os/exec share one pipe without concurrent writes.
+		cmd.Stderr = out
+	}
 	err := cmd.Run()
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
@@ -49,6 +58,49 @@ func accountAntigravityQuotaRead(ctx context.Context, cli string, env []string, 
 	return bytes.Clone(out.Bytes()), nil
 }
 
+func antigravityHelpSupported(helpText string) bool {
+	for _, pat := range antigravityHelpFlags {
+		if !pat.MatchString(helpText) {
+			return false
+		}
+	}
+	return true
+}
+
+func accountAntigravityQuotaRead(ctx context.Context, cli string, env []string, workdir string) (raw []byte, resultErr error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	defer func() {
+		if ctx.Err() != nil {
+			raw, resultErr = nil, ctx.Err()
+		}
+	}()
+	// Pre-flight --version and --help checks before running --print /usage so
+	// unrelated CLIs (such as node/npm/bun/gemini) or replaced binaries are
+	// rejected as unverified_cli without receiving a slash-command argument.
+	verOut, err := runBoundedAntigravityCmd(ctx, cli, []string{"--version"}, env, workdir, false)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, errAntigravityUnverifiedCLI
+	}
+	if !antigravityVersionPattern.MatchString(strings.TrimSpace(string(verOut))) {
+		return nil, errAntigravityUnverifiedCLI
+	}
+	helpOut, err := runBoundedAntigravityCmd(ctx, cli, []string{"--help"}, env, workdir, true)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, errAntigravityUnverifiedCLI
+	}
+	if !antigravityHelpSupported(string(helpOut)) {
+		return nil, errAntigravityUnverifiedCLI
+	}
+	return runBoundedAntigravityCmd(ctx, cli, accountAntigravityQuotaArgs, env, workdir, false)
+}
+
 func accountAntigravityQuotaParse(raw []byte, err error) (*accounts.QuotaDetails, string) {
 	if err != nil {
 		switch {
@@ -58,6 +110,8 @@ func accountAntigravityQuotaParse(raw []byte, err error) (*accounts.QuotaDetails
 			return nil, "timeout"
 		case errors.Is(err, errAntigravityQuotaOutputLimit):
 			return nil, "schema_unavailable"
+		case errors.Is(err, errAntigravityUnverifiedCLI) || err.Error() == "unverified_cli":
+			return nil, "unverified_cli"
 		case errors.As(err, new(*exec.ExitError)):
 			return nil, "quota_unavailable"
 		default:
