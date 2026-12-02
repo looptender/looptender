@@ -44,19 +44,27 @@
     savedRungs: [],
     savedOrder: [],
     savedDisabled: [],
+    savedSwitchAt: Object.create(null),
     savedNewThreads: null,
     draftOrder: [],
     draftDisabled: [],
     draftRemoved: [],
+    draftSwitchAt: Object.create(null),
+    draftTouched: Object.create(null),
     trayOpen: false,
     trayQuery: "",
     openMenuId: "",
     kbGrab: null,
     simSeq: 0,
     simAbort: null,
+    simDebounceTimer: 0,
     simPlan: null,
     simLoading: false,
     simError: "",
+    simPreviewImplicit: false,
+    hasSliderPreview: false,
+    sliderDragging: false,
+    pendingRenderAfterDrag: false,
     review: null,
     reviewError: "",
     conflict: null,
@@ -6872,6 +6880,7 @@
     }
   }
   function ladderClearEdit(keepUndo) {
+    if (ladderEdit.simDebounceTimer) { clearTimeout(ladderEdit.simDebounceTimer); ladderEdit.simDebounceTimer = 0; }
     if (ladderEdit.simAbort) { ladderEdit.simAbort.abort(); ladderEdit.simAbort = null; }
     ladderCleanupPointerDrag(false);
     ladderEdit.active = false;
@@ -6880,10 +6889,13 @@
     ladderEdit.savedRungs = [];
     ladderEdit.savedOrder = [];
     ladderEdit.savedDisabled = [];
+    ladderEdit.savedSwitchAt = Object.create(null);
     ladderEdit.savedNewThreads = null;
     ladderEdit.draftOrder = [];
     ladderEdit.draftDisabled = [];
     ladderEdit.draftRemoved = [];
+    ladderEdit.draftSwitchAt = Object.create(null);
+    ladderEdit.draftTouched = Object.create(null);
     ladderEdit.trayOpen = false;
     ladderEdit.trayQuery = "";
     ladderEdit.openMenuId = "";
@@ -6891,6 +6903,10 @@
     ladderEdit.simLoading = false;
     ladderEdit.simError = "";
     ladderEdit.simPlan = null;
+    ladderEdit.simPreviewImplicit = false;
+    ladderEdit.hasSliderPreview = false;
+    ladderEdit.sliderDragging = false;
+    ladderEdit.pendingRenderAfterDrag = false;
     ladderEdit.review = null;
     ladderEdit.reviewError = "";
     ladderEdit.conflict = null;
@@ -6899,6 +6915,95 @@
       ladderEdit.undo = null;
       ladderEdit.undoStatus = null;
     }
+  }
+  function ladderNormSwitchAt(rawVal) {
+    if (typeof rawVal !== "number" || !isFinite(rawVal) || rawVal <= 0 || rawVal >= 1) return 0;
+    var rounded = Math.round(rawVal * 10000) / 10000;
+    return rounded >= 1 ? 0 : rounded;
+  }
+  function ladderSwitchAtPct(normVal) {
+    var nv = ladderNormSwitchAt(normVal);
+    if (nv <= 0) return 100;
+    var pct = Math.round(nv * 100);
+    return Math.max(1, Math.min(99, pct));
+  }
+  function ladderSwitchAtEqual(leftVal, rightVal) {
+    return Math.abs(ladderNormSwitchAt(leftVal) - ladderNormSwitchAt(rightVal)) < 1e-6;
+  }
+  function ladderSwitchAtSupportsProactive(rgObj) {
+    return !!(rgObj && (rgObj.provider === "claude-code" || rgObj.provider === "codex"));
+  }
+  function ladderSwitchAtEditableForRung(scopeKind, rgObj) {
+    if (!rgObj) return false;
+    if (scopeKind === "loop" && rgObj.id === "primary") return false;
+    return ladderSwitchAtSupportsProactive(rgObj);
+  }
+  function ladderDefaultSwitchAtForPos(posIdx, totalActive) {
+    if (totalActive <= 1) return 0;
+    if (posIdx === 0) return 0.85;
+    if (posIdx === totalActive - 1) return 0;
+    return 0.90;
+  }
+  function ladderLastEnabledIndex(rungsList) {
+    var lastIdx = -1;
+    for (var iIdx = 0; iIdx < rungsList.length; iIdx++) {
+      if (rungsList[iIdx] && !rungsList[iIdx].disabled) lastIdx = iIdx;
+    }
+    return lastIdx >= 0 ? lastIdx : (rungsList.length - 1);
+  }
+  function ladderHasAnySoftThreshold(swMap, idsList) {
+    if (!swMap) return false;
+    for (var iIdx = 0; iIdx < idsList.length; iIdx++) {
+      if (ladderNormSwitchAt(swMap[idsList[iIdx]]) > 0) return true;
+    }
+    return false;
+  }
+  function ladderApplySmartDefaults(optsObj) {
+    var prevActiveCount = (optsObj && typeof optsObj.prevActiveCount === "number") ? optsObj.prevActiveCount : 0;
+    var isAdd = !!(optsObj && optsObj.isAdd);
+    var isRemove = !!(optsObj && optsObj.isRemove);
+    var activeIds = ladderEdit.draftOrder.filter(function (rid) {
+      return ladderEdit.draftDisabled.indexOf(rid) < 0;
+    });
+    var hadSoft = ladderHasAnySoftThreshold(ladderEdit.draftSwitchAt, ladderEdit.draftOrder);
+    var grewFromSolo = isAdd && prevActiveCount <= 1 && activeIds.length >= 2;
+    var shrankToSolo = isRemove && activeIds.length <= 1;
+    // Preserve existing all-100% ladders on reorder-only edits; apply smart defaults
+    // when growing from a solo rung (1 -> 2+), adding/reordering in a ladder that
+    // already uses soft thresholds, or shrinking back to a solo rung.
+    if (!grewFromSolo && !hadSoft && !shrankToSolo) return;
+    var byId = ladderSavedById();
+    activeIds.forEach(function (rid, aIdx) {
+      var rgObj = byId[rid];
+      if (!ladderSwitchAtEditableForRung(ladderEdit.scope, rgObj)) return;
+      if (ladderEdit.draftTouched[rid]) return;
+      ladderEdit.draftSwitchAt[rid] = ladderDefaultSwitchAtForPos(aIdx, activeIds.length);
+    });
+  }
+  function ladderFormatSwitchAtShort(normVal, isLastRung) {
+    var nv = ladderNormSwitchAt(normVal);
+    var pct = ladderSwitchAtPct(nv);
+    if (isLastRung) {
+      return nv === 0 ? "pauses loops at hard limit" : ("pauses loops at " + pct + "%");
+    }
+    return nv === 0 ? "switches at hard limit" : ("switches at " + pct + "%");
+  }
+  function ladderFormatSwitchAtTag(normVal, isLastRung) {
+    var nv = ladderNormSwitchAt(normVal);
+    var pct = ladderSwitchAtPct(nv);
+    if (isLastRung) {
+      return nv === 0 ? "Pauses at limit" : ("Pauses at " + pct + "%");
+    }
+    return nv === 0 ? "Hard limit" : (pct + "%");
+  }
+  function ladderBuildDraftSwitchAtMap(includeRemoved) {
+    var outMap = {};
+    var idsList = includeRemoved ? ladderFullDraftOrder() : ladderEdit.draftOrder;
+    idsList.forEach(function (rid) {
+      if (ladderEdit.scope === "loop" && rid === "primary") return;
+      outMap[rid] = ladderNormSwitchAt(ladderEdit.draftSwitchAt[rid]);
+    });
+    return outMap;
   }
   function ladderEnsureA11yNodes() {
     if (!$("ladder-live")) {
@@ -6957,6 +7062,8 @@
     var parts = [];
     var hasHardErr = "";
     var warnMsgs = [];
+    var hasSwitchChange = false;
+    var switchChanges = Object.create(null);
     var seenChk = Object.create(null);
     if (!ladderEdit.draftOrder.length) hasHardErr = "Empty ladder \u2014 keep at least one route.";
     ladderEdit.draftOrder.forEach(function (rid) {
@@ -6967,6 +7074,11 @@
       if (ladderEdit.draftOrder[0] !== "primary") hasHardErr = "Keep primary at #1 in loop custom order.";
       else if (ladderEdit.draftOrder.length < 2) hasHardErr = "Keep at least one backup route below primary.";
     }
+    var lastEnIdx = -1;
+    ladderEdit.draftOrder.forEach(function (rid, dIdx) {
+      if (!draftDis[rid]) lastEnIdx = dIdx;
+    });
+    if (lastEnIdx < 0) lastEnIdx = ladderEdit.draftOrder.length - 1;
     ladderEdit.draftOrder.forEach(function (rid, dIdx) {
       var rg = byId[rid];
       var lbl = ladderRungTitle(rg);
@@ -6978,6 +7090,18 @@
       if (!!savedDis[rid] !== !!draftDis[rid]) {
         countNum++;
         if (parts.length < 2) parts.push(lbl + (draftDis[rid] ? " disabled" : " enabled"));
+      }
+      if (ladderSwitchAtEditableForRung(ladderEdit.scope, rg)) {
+        var oldSw = ladderNormSwitchAt(ladderEdit.savedSwitchAt[rid]);
+        var newSw = ladderNormSwitchAt(ladderEdit.draftSwitchAt[rid]);
+        if (!ladderSwitchAtEqual(oldSw, newSw)) {
+          countNum++;
+          hasSwitchChange = true;
+          switchChanges[rid] = { before: oldSw, after: newSw };
+          if (parts.length < 2) {
+            parts.push(lbl + " " + ladderFormatSwitchAtShort(newSw, dIdx === lastEnIdx));
+          }
+        }
       }
     });
     if (ladderEdit.draftRemoved.length) {
@@ -7000,14 +7124,79 @@
       hardError: hasHardErr,
       savedPos: savedPos,
       savedDis: savedDis,
-      draftDis: draftDis
+      draftDis: draftDis,
+      hasSwitchChange: hasSwitchChange,
+      switchChanges: switchChanges
     };
   }
   function ladderHasDraftChanges() {
     return ladderDraftChangesSummary().count > 0;
   }
-  function ladderTriggerDraftSim() {
+  function ladderSyncPreviewDOM() {
+    var previewHost = document.querySelector("[data-ladder-preview]");
+    if (!previewHost) return;
+    previewHost.replaceChildren();
+    if (ladderEdit.simLoading) {
+      previewHost.appendChild(el("p", "sub ladder-sim-loading", "Calculating preview\u2026"));
+      return;
+    }
+    if (ladderEdit.simError) {
+      var errEl = el("p", "ladder-sim-verdict is-unavailable", ladderEdit.simError);
+      errEl.setAttribute("role", "status");
+      errEl.setAttribute("aria-live", "polite");
+      previewHost.appendChild(errEl);
+      return;
+    }
+    var simData = ladderEdit.simPlan && ladderEdit.simPlan.simulation;
+    if (simData && simData.verdict) {
+      var toneCls = simData.outcome === "stops_refusal" ? "is-stop" : simData.outcome === "takes_over" ? "is-ok" : "is-pause";
+      var verdictBox = el("div", "ladder-sim-verdict " + toneCls);
+      verdictBox.setAttribute("role", "status");
+      verdictBox.setAttribute("aria-live", "polite");
+      verdictBox.appendChild(el("span", "ladder-sim-verdict-text", simData.verdict));
+      if (simData.fixHint) verdictBox.appendChild(el("span", "ui-badge ui-badge-attn ladder-sim-fix", "Fix: " + simData.fixHint));
+      previewHost.appendChild(verdictBox);
+    }
+  }
+  function ladderSyncChangeBarDOM() {
+    var barNode = document.querySelector(".ladder-change-bar");
+    if (!barNode || !ladderEdit.active) return;
+    var sum = ladderDraftChangesSummary();
+    var sumCol = barNode.querySelector(".ladder-change-summary");
+    if (sumCol) {
+      sumCol.replaceChildren();
+      var uCount = Number(barNode.dataset.usageLoops || "0");
+      if (sum.hardError) {
+        sumCol.appendChild(el("span", "ladder-change-err", sum.hardError));
+      } else if (sum.count === 0) {
+        sumCol.appendChild(el("span", "sub", "No unsaved changes."));
+      } else {
+        var headTxt = sum.count + (sum.count === 1 ? " change" : " changes");
+        if (sum.parts.length) headTxt += " \u00B7 " + sum.parts.join(" \u00B7 ");
+        if (ladderEdit.scope === "standard") {
+          headTxt += " \u00B7 " + uCount + (uCount === 1 ? " loop" : " loops") + " affected";
+        }
+        sumCol.appendChild(el("span", null, headTxt));
+        if (sum.warnings.length) sumCol.appendChild(el("span", "ladder-change-warn", sum.warnings[0]));
+      }
+      if (ladderEdit.reviewError) sumCol.appendChild(el("span", "ladder-change-err", ladderEdit.reviewError));
+    }
+    var revBtn = barNode.querySelector('[data-focus="ladder-review-apply"]');
+    if (revBtn) revBtn.disabled = !!sum.hardError || sum.count === 0 || ladderEdit.mode === "applying";
+  }
+  function ladderFinishSliderDrag() {
+    if (!ladderEdit.sliderDragging) return;
+    ladderEdit.sliderDragging = false;
+    if (ladderEdit.pendingRenderAfterDrag) {
+      ladderEdit.pendingRenderAfterDrag = false;
+      if (ladderEdit.active && routeScopeMatches(ladderEdit.scope, ladderEdit.loopKey)) {
+        render(false, true);
+      }
+    }
+  }
+  function ladderRunDraftSimNow() {
     if (!ladderEdit.active) return;
+    if (ladderEdit.simDebounceTimer) { clearTimeout(ladderEdit.simDebounceTimer); ladderEdit.simDebounceTimer = 0; }
     if (ladderEdit.simAbort) { ladderEdit.simAbort.abort(); ladderEdit.simAbort = null; }
     var scopeKey = ladderEdit.scope === "loop" ? ("loop:" + ladderEdit.loopKey) : "standard";
     var simEntry = routeSimFor(scopeKey);
@@ -7020,14 +7209,27 @@
       scope: ladderEdit.scope,
       draft: {
         order: ladderFullDraftOrder(),
-        disabled: ladderFullDraftDisabled()
+        disabled: ladderFullDraftDisabled(),
+        switchAt: ladderBuildDraftSwitchAtMap(true)
       }
     };
     if (ladderEdit.scope === "loop" && ladderEdit.loopKey) reqBody.loop = ladderEdit.loopKey;
+    var explicitLim = false;
     if (simEntry.limited && simEntry.limited.length) {
       var validLim = simEntry.limited.filter(function (rk) { return rk >= 1 && rk <= ladderEdit.draftOrder.length; });
-      if (validLim.length) reqBody.limited = validLim;
+      if (validLim.length) {
+        reqBody.limited = validLim;
+        explicitLim = true;
+      }
     }
+    var hasFirstSoft = ladderEdit.draftOrder.length > 0 && ladderNormSwitchAt(ladderEdit.draftSwitchAt[ladderEdit.draftOrder[0]]) > 0;
+    if (!explicitLim && (ladderEdit.hasSliderPreview || hasFirstSoft) && ladderEdit.draftOrder.length > 0) {
+      reqBody.limited = [1];
+      ladderEdit.simPreviewImplicit = true;
+    } else {
+      ladderEdit.simPreviewImplicit = false;
+    }
+    if (ladderEdit.sliderDragging) ladderSyncPreviewDOM();
     postRoutePlan(reqBody, abortCtl)
       .then(function (planObj) {
         if (!ladderEdit.active || seqVal !== ladderEdit.simSeq || abortCtl.signal.aborted) return;
@@ -7036,6 +7238,11 @@
         ladderEdit.simPlan = planObj;
         ladderEdit.simLoading = false;
         ladderEdit.simError = "";
+        if (ladderEdit.sliderDragging) {
+          ladderEdit.pendingRenderAfterDrag = true;
+          ladderSyncPreviewDOM();
+          return;
+        }
         if (routeScopeMatches(ladderEdit.scope, ladderEdit.loopKey)) render(false, true);
       })
       .catch(function () {
@@ -7043,8 +7250,25 @@
         ladderEdit.simAbort = null;
         ladderEdit.simLoading = false;
         ladderEdit.simError = "Preview unavailable";
+        if (ladderEdit.sliderDragging) {
+          ladderEdit.pendingRenderAfterDrag = true;
+          ladderSyncPreviewDOM();
+          return;
+        }
         if (routeScopeMatches(ladderEdit.scope, ladderEdit.loopKey)) render(false, true);
       });
+  }
+  function ladderTriggerDraftSim(optsObj) {
+    if (!ladderEdit.active) return;
+    if (optsObj && optsObj.debounced) {
+      if (ladderEdit.simDebounceTimer) clearTimeout(ladderEdit.simDebounceTimer);
+      ladderEdit.simDebounceTimer = setTimeout(function () {
+        ladderEdit.simDebounceTimer = 0;
+        ladderRunDraftSimNow();
+      }, 150);
+      return;
+    }
+    ladderRunDraftSimNow();
   }
   function ladderDraftPlanView(basePlan) {
     var byId = ladderSavedById();
@@ -7062,6 +7286,9 @@
       merged.rank = idx + 1;
       merged.primary = idx === 0;
       merged.disabled = !!draftDis[rid];
+      if (Object.prototype.hasOwnProperty.call(ladderEdit.draftSwitchAt, rid)) {
+        merged.switchAt = ladderNormSwitchAt(ladderEdit.draftSwitchAt[rid]);
+      }
       if (merged.disabled && !simRg) {
         merged.badge = "disabled";
         merged.badgeTone = "neutral";
@@ -7084,15 +7311,22 @@
       simulation: ladderEdit.simPlan ? ladderEdit.simPlan.simulation : null
     };
   }
-  function ladderEnterEdit(scopeKind, loopKey, basePlan) {
+  function ladderEnterEdit(scopeKind, loopKey, basePlan, focusSliderId) {
     if (!ladderIsEditable() || !basePlan) return;
     ladderClearEdit(true);
     var savedRungsArr = list(basePlan.ladder).map(function (rg) { return Object.assign({}, rg); });
     var ordIds = [];
     var disIds = [];
+    var swSaved = Object.create(null);
+    var swDraft = Object.create(null);
+    var swTouched = Object.create(null);
     savedRungsArr.forEach(function (rg) {
       ordIds.push(rg.id);
       if (rg.disabled) disIds.push(rg.id);
+      var normSw = ladderNormSwitchAt(rg.switchAt);
+      swSaved[rg.id] = normSw;
+      swDraft[rg.id] = normSw;
+      if (normSw > 0) swTouched[rg.id] = true;
     });
     ladderEdit.active = true;
     ladderEdit.scope = scopeKind;
@@ -7103,16 +7337,22 @@
     ladderEdit.savedRungs = savedRungsArr;
     ladderEdit.savedOrder = ordIds.slice();
     ladderEdit.savedDisabled = disIds.slice();
+    ladderEdit.savedSwitchAt = swSaved;
     ladderEdit.savedNewThreads = basePlan.newThreads ? Object.assign({}, basePlan.newThreads) : null;
     ladderEdit.draftOrder = ordIds.slice();
     ladderEdit.draftDisabled = disIds.slice();
     ladderEdit.draftRemoved = [];
+    ladderEdit.draftSwitchAt = swDraft;
+    ladderEdit.draftTouched = swTouched;
     ladderEdit.undo = null;
     ladderEdit.undoStatus = null;
     render(false, true);
-    var focusId = ordIds.length > (scopeKind === "loop" ? 1 : 0)
-      ? ("ladder-handle-" + (scopeKind === "loop" ? ("loop:" + loopKey) : "standard") + "-" + ordIds[scopeKind === "loop" ? 1 : 0])
-      : "ladder-exit-edit";
+    var scopeKeyStr = scopeKind === "loop" ? ("loop:" + loopKey) : "standard";
+    var focusId = focusSliderId
+      ? ("ladder-slider-" + scopeKeyStr + "-" + focusSliderId)
+      : (ordIds.length > (scopeKind === "loop" ? 1 : 0)
+        ? ("ladder-handle-" + scopeKeyStr + "-" + ordIds[scopeKind === "loop" ? 1 : 0])
+        : "ladder-exit-edit");
     focusOn(focusId);
     ladderAnnounceLive("Entered route ladder edit mode.");
   }
@@ -7146,9 +7386,11 @@
     if (fromIdx < minIdx || fromIdx >= ladderEdit.draftOrder.length) return false;
     var clampedTo = Math.max(minIdx, Math.min(ladderEdit.draftOrder.length - 1, toIdx));
     if (clampedTo === fromIdx) return false;
+    var prevActive = ladderEdit.draftOrder.filter(function (rid) { return ladderEdit.draftDisabled.indexOf(rid) < 0; }).length;
     var movedId = ladderEdit.draftOrder.splice(fromIdx, 1)[0];
     ladderEdit.draftOrder.splice(clampedTo, 0, movedId);
     ladderEdit.openMenuId = "";
+    ladderApplySmartDefaults({ prevActiveCount: prevActive });
     ladderTriggerDraftSim();
     render(false, true);
     if (announceStr) ladderAnnounceLive(announceStr);
@@ -7156,13 +7398,16 @@
   }
   function ladderToggleDisable(routeId) {
     if (ladderEdit.scope === "loop" && routeId === "primary") return;
+    var prevActive = ladderEdit.draftOrder.filter(function (rid) { return ladderEdit.draftDisabled.indexOf(rid) < 0; }).length;
     var pos = ladderEdit.draftDisabled.indexOf(routeId);
     var lbl = ladderRungTitle(ladderSavedById()[routeId]);
     if (pos >= 0) {
       ladderEdit.draftDisabled.splice(pos, 1);
+      ladderApplySmartDefaults({ prevActiveCount: prevActive, isAdd: true });
       ladderAnnounceLive(lbl + " enabled in draft.");
     } else {
       ladderEdit.draftDisabled.push(routeId);
+      ladderApplySmartDefaults({ prevActiveCount: prevActive, isRemove: true });
       ladderAnnounceLive(lbl + " disabled in draft.");
     }
     ladderEdit.openMenuId = "";
@@ -7173,10 +7418,12 @@
     if (!ladderCanRemoveId(routeId)) return;
     var pos = ladderEdit.draftOrder.indexOf(routeId);
     if (pos < 0) return;
+    var prevActive = ladderEdit.draftOrder.filter(function (rid) { return ladderEdit.draftDisabled.indexOf(rid) < 0; }).length;
     ladderEdit.draftOrder.splice(pos, 1);
     ladderEdit.draftDisabled = ladderEdit.draftDisabled.filter(function (dId) { return dId !== routeId; });
     if (ladderEdit.draftRemoved.indexOf(routeId) < 0) ladderEdit.draftRemoved.push(routeId);
     ladderEdit.openMenuId = "";
+    ladderApplySmartDefaults({ prevActiveCount: prevActive, isRemove: true });
     var lbl = ladderRungTitle(ladderSavedById()[routeId]);
     ladderAnnounceLive("Removed " + lbl + " from draft ladder.");
     ladderTriggerDraftSim();
@@ -7185,12 +7432,14 @@
   function ladderAddFromTray(routeId, insertAtIdx) {
     var remPos = ladderEdit.draftRemoved.indexOf(routeId);
     if (remPos < 0) return;
+    var prevActive = ladderEdit.draftOrder.filter(function (rid) { return ladderEdit.draftDisabled.indexOf(rid) < 0; }).length;
     ladderEdit.draftRemoved.splice(remPos, 1);
     ladderEdit.draftDisabled = ladderEdit.draftDisabled.filter(function (dId) { return dId !== routeId; });
     var minIdx = ladderEdit.scope === "loop" ? 1 : 0;
     var destIdx = typeof insertAtIdx === "number" ? Math.max(minIdx, Math.min(ladderEdit.draftOrder.length, insertAtIdx)) : ladderEdit.draftOrder.length;
     ladderEdit.draftOrder.splice(destIdx, 0, routeId);
     ladderEdit.trayOpen = false;
+    ladderApplySmartDefaults({ prevActiveCount: prevActive, isAdd: true });
     var lbl = ladderRungTitle(ladderSavedById()[routeId]);
     ladderAnnounceLive("Added " + lbl + " at position " + (destIdx + 1) + ".");
     ladderTriggerDraftSim();
@@ -7228,6 +7477,7 @@
   }
   function ladderPrepareApply() {
     if (!ladderEdit.active || !ladderIsEditable()) return;
+    if (ladderEdit.simDebounceTimer) { clearTimeout(ladderEdit.simDebounceTimer); ladderEdit.simDebounceTimer = 0; }
     var sum = ladderDraftChangesSummary();
     if (sum.hardError || sum.count === 0) return;
     ladderEdit.reviewError = "";
@@ -7237,6 +7487,9 @@
       order: ladderEdit.draftOrder.slice(),
       disabled: ladderEdit.draftDisabled.slice()
     };
+    if (sum.hasSwitchChange) {
+      prepBody.switchAt = ladderBuildDraftSwitchAtMap(false);
+    }
     if (ladderEdit.scope === "loop" && ladderEdit.loopKey) prepBody.loop = ladderEdit.loopKey;
     if (ladderEdit.revision) prepBody.expectedRevision = ladderEdit.revision;
     post("api/v1/routes/prepare", state.server.form, prepBody, { acceptConflict: true })
@@ -7275,6 +7528,15 @@
     var loopKey = ladderEdit.loopKey;
     var prevOrder = ladderEdit.savedOrder.slice();
     var prevDis = ladderEdit.savedDisabled.slice();
+    var hadSwitchChanges = ladderDraftChangesSummary().hasSwitchChange;
+    var prevSwitchAt = null;
+    if (hadSwitchChanges) {
+      prevSwitchAt = {};
+      prevOrder.forEach(function (rid) {
+        if (scopeKind === "loop" && rid === "primary") return;
+        prevSwitchAt[rid] = ladderNormSwitchAt(ladderEdit.savedSwitchAt[rid]);
+      });
+    }
     var prevRemovals = ladderEdit.draftRemoved.length > 0;
     ladderEdit.review = Object.assign({}, ladderEdit.review, { form: "" });
     ladderEdit.mode = "applying";
@@ -7313,6 +7575,7 @@
           loopKey: loopKey || "",
           order: prevOrder,
           disabled: prevDis,
+          switchAt: prevSwitchAt,
           revision: undoRev,
           hadRemovals: prevRemovals,
           expiresAt: expTime,
@@ -7345,6 +7608,9 @@
       order: uState.order.slice(),
       disabled: uState.disabled.slice()
     };
+    if (uState.switchAt) {
+      prepBody.switchAt = Object.assign({}, uState.switchAt);
+    }
     if (uState.scope === "loop" && uState.loopKey) prepBody.loop = uState.loopKey;
     if (uState.revision) prepBody.expectedRevision = uState.revision;
     post("api/v1/routes/prepare", state.server.form, prepBody, { acceptConflict: true })
@@ -7742,6 +8008,7 @@
     var sum = ladderDraftChangesSummary();
     var uCount = (basePlan && basePlan.usage && typeof basePlan.usage.loops === "number") ? basePlan.usage.loops : 0;
     var bar = el("div", "ladder-change-bar");
+    bar.dataset.usageLoops = String(uCount);
     bar.setAttribute("role", "region");
     bar.setAttribute("aria-label", "Unsaved ladder changes");
     var summaryCol = el("div", "ladder-change-summary");
@@ -7866,6 +8133,13 @@
     titleEl.id = "ladder-review-title";
     dlg.appendChild(titleEl);
 
+    var beforeLastEn = -1;
+    ladderEdit.savedOrder.forEach(function (rid, bIdx) { if (!sum.savedDis[rid]) beforeLastEn = bIdx; });
+    if (beforeLastEn < 0) beforeLastEn = ladderEdit.savedOrder.length - 1;
+    var afterLastEn = -1;
+    ladderEdit.draftOrder.forEach(function (rid, aIdx) { if (!sum.draftDis[rid]) afterLastEn = aIdx; });
+    if (afterLastEn < 0) afterLastEn = ladderEdit.draftOrder.length - 1;
+
     var diffGrid = el("div", "ladder-diff-grid");
     var beforeCol = el("div", "ladder-diff-col");
     beforeCol.appendChild(el("h4", "ladder-diff-heading", "Before"));
@@ -7874,7 +8148,13 @@
       var rg = byId[rid];
       var rowLi = el("li", "ladder-diff-row");
       rowLi.appendChild(el("span", null, "#" + (bIdx + 1) + " " + ladderRungTitle(rg) + (rg && rg.accountLabel ? " \u00B7 " + rg.accountLabel : "")));
-      if (sum.savedDis[rid]) rowLi.appendChild(el("span", "ladder-diff-tag", "Off"));
+      var bTags = el("span", "ladder-diff-tags");
+      var prevSw = ladderNormSwitchAt(ladderEdit.savedSwitchAt[rid]);
+      if (prevSw > 0 || (sum.switchChanges && sum.switchChanges[rid])) {
+        bTags.appendChild(el("span", "ladder-diff-tag is-muted", ladderFormatSwitchAtTag(prevSw, bIdx === beforeLastEn)));
+      }
+      if (sum.savedDis[rid]) bTags.appendChild(el("span", "ladder-diff-tag", "Off"));
+      if (bTags.childNodes.length) rowLi.appendChild(bTags);
       beforeUl.appendChild(rowLi);
     });
     beforeCol.appendChild(beforeUl);
@@ -7887,12 +8167,25 @@
       var rg = byId[rid];
       var rowLi = el("li", "ladder-diff-row");
       rowLi.appendChild(el("span", null, "#" + (aIdx + 1) + " " + ladderRungTitle(rg) + (rg && rg.accountLabel ? " \u00B7 " + rg.accountLabel : "")));
+      var aTags = el("span", "ladder-diff-tags");
       var oldRank = sum.savedPos[rid] || 0;
       if (oldRank && oldRank !== aIdx + 1) {
-        rowLi.appendChild(el("span", "ladder-diff-tag", (aIdx + 1 < oldRank ? "\u2191" : "\u2193") + " moved (was #" + oldRank + ")"));
-      } else if (!!sum.savedDis[rid] !== !!sum.draftDis[rid]) {
-        rowLi.appendChild(el("span", "ladder-diff-tag", sum.draftDis[rid] ? "Disabled" : "Enabled"));
+        aTags.appendChild(el("span", "ladder-diff-tag", (aIdx + 1 < oldRank ? "\u2191" : "\u2193") + " moved (was #" + oldRank + ")"));
       }
+      if (!!sum.savedDis[rid] !== !!sum.draftDis[rid]) {
+        aTags.appendChild(el("span", "ladder-diff-tag", sum.draftDis[rid] ? "Disabled" : "Enabled"));
+      }
+      var swDiff = sum.switchChanges && sum.switchChanges[rid];
+      if (swDiff) {
+        var wasLbl = swDiff.before > 0 ? (ladderSwitchAtPct(swDiff.before) + "%") : "limit";
+        aTags.appendChild(el("span", "ladder-diff-tag", ladderFormatSwitchAtTag(swDiff.after, aIdx === afterLastEn) + " (was " + wasLbl + ")"));
+      } else {
+        var keepSw = ladderNormSwitchAt(ladderEdit.draftSwitchAt[rid]);
+        if (keepSw > 0) {
+          aTags.appendChild(el("span", "ladder-diff-tag is-muted", ladderFormatSwitchAtTag(keepSw, aIdx === afterLastEn)));
+        }
+      }
+      if (aTags.childNodes.length) rowLi.appendChild(aTags);
       afterUl.appendChild(rowLi);
     });
     ladderEdit.draftRemoved.forEach(function (rid) {
@@ -7920,6 +8213,9 @@
       if (lc.noRouteApplies) effUl.appendChild(el("li", "ladder-change-warn", lc.loop + ": no route applies after saving."));
       if (lc.belowMinHealthy) effUl.appendChild(el("li", "ladder-change-warn", lc.loop + ": below minimum healthy route count."));
     });
+    if (sum.hasSwitchChange) {
+      effUl.appendChild(el("li", null, "Switch points take effect after each loop's current turn finishes, never mid-turn."));
+    }
     effUl.appendChild(el("li", null, "Running loops switch at their next handoff or reset."));
     dlg.appendChild(effUl);
 
@@ -8179,8 +8475,12 @@
       btnsWrap.appendChild(bEl);
     }
     addSimBtn("now", "Now", false, []);
-    addSimBtn("1", "#1 limited", rungsArr.length < 1, [1]);
-    addSimBtn("1,2", "#1 + #2 limited", rungsArr.length < 2, [1, 2]);
+    var firstSwPct = rungsArr.length >= 1 ? ladderSwitchAtPct(rungsArr[0].switchAt) : 100;
+    var secondSwPct = rungsArr.length >= 2 ? ladderSwitchAtPct(rungsArr[1].switchAt) : 100;
+    var lblFirst = firstSwPct < 100 ? ("#1 reaches " + firstSwPct + "%") : "#1 limited";
+    var lblFirstTwo = (firstSwPct < 100 || secondSwPct < 100) ? "#1 + #2 reach switch points" : "#1 + #2 limited";
+    addSimBtn("1", lblFirst, rungsArr.length < 1, [1]);
+    addSimBtn("1,2", lblFirstTwo, rungsArr.length < 2, [1, 2]);
     if (rungsArr.length > 2) {
       var custBtn = el("button", "chip-btn", "Custom");
       custBtn.type = "button";
@@ -8254,6 +8554,10 @@
       : "No active usage limit recorded";
     kv.appendChild(el("dt", null, "Usage limit"));
     kv.appendChild(el("dd", null, limTxt));
+    var detUsed = typeof rungItem.usedPercent === "number" && isFinite(rungItem.usedPercent) ? (Math.round(rungItem.usedPercent) + "% used") : "Unavailable";
+    var detSw = ladderNormSwitchAt(rungItem.switchAt);
+    kv.appendChild(el("dt", null, "Switch point"));
+    kv.appendChild(el("dd", null, detUsed + " \u00B7 " + (detSw > 0 ? (ladderSwitchAtPct(detSw) + "%") : "Hard limit only")));
     kv.appendChild(el("dt", null, "Active loops"));
     kv.appendChild(el("dd", null, rungItem.runningLoops === 1 ? "1 loop" : (rungItem.runningLoops || 0) + " loops"));
     var whyTxt = (simStep && simStep.action === "skipped" ? simStep.label : "") || rungItem.skipReason || "";
@@ -8271,13 +8575,231 @@
     wrap.appendChild(pre);
     return wrap;
   }
+  function ladderEnsureSwitchTicks(parentNode) {
+    if (!parentNode || document.getElementById("ladder-switch-ticks")) return;
+    var dl = el("datalist");
+    dl.id = "ladder-switch-ticks";
+    ["50", "75", "85", "90", "100"].forEach(function (tickVal) {
+      var optEl = el("option");
+      optEl.value = tickVal;
+      dl.appendChild(optEl);
+    });
+    parentNode.appendChild(dl);
+  }
+  function ladderDescribeMeter(rungItem, normSw, isLastRung) {
+    var nv = ladderNormSwitchAt(normSw);
+    var swPct = ladderSwitchAtPct(nv);
+    var isCustomLow = nv > 0 && nv < 0.50;
+    var hasUsed = typeof rungItem.usedPercent === "number" && isFinite(rungItem.usedPercent);
+    var usedVal = hasUsed ? Math.max(0, Math.min(100, rungItem.usedPercent)) : null;
+    var usedRound = hasUsed ? Math.round(usedVal) : null;
+    var proactiveOk = ladderSwitchAtSupportsProactive(rungItem);
+    var pastThreshold = hasUsed && nv > 0 && proactiveOk && (usedVal / 100) >= nv;
+    var barState = "unknown";
+    if (rungItem.disabled) barState = "disabled";
+    else if (hasUsed && pastThreshold) barState = "past";
+    else if (hasUsed) barState = "fresh";
+    else if (rungItem.limit && rungItem.limit.active) barState = "limit";
+
+    var usagePrefix = hasUsed
+      ? (usedRound + "% used")
+      : (rungItem.limit && rungItem.limit.active ? "At usage limit" : "Usage unavailable");
+    var actionPhrase = "";
+    if (rungItem.disabled) {
+      actionPhrase = "disabled";
+    } else if (!proactiveOk) {
+      actionPhrase = isLastRung ? "pauses loops at hard limit" : "switches at hard limit";
+    } else {
+      actionPhrase = ladderFormatSwitchAtShort(nv, isLastRung);
+    }
+    var captionTxt = (pastThreshold && !rungItem.disabled)
+      ? (usedRound + "% used \u00B7 " + (isLastRung ? ("past " + swPct + "% pause point") : ("past " + swPct + "% switch point")))
+      : (usagePrefix + " \u00B7 " + actionPhrase);
+
+    var readoutTxt = "";
+    if (isLastRung) {
+      readoutTxt = nv === 0
+        ? "Pauses loops at hard limit"
+        : ("Pauses loops at " + swPct + "% \u00B7 Keeps " + (100 - swPct) + "% for you");
+    } else {
+      readoutTxt = nv === 0
+        ? "100% \u00B7 Hard limit only"
+        : (swPct + "% \u00B7 Keeps " + (100 - swPct) + "% for you");
+    }
+    var valTxt = "";
+    if (isCustomLow) {
+      valTxt = "Custom " + (isLastRung ? "pause" : "switch") + " point " + swPct + " percent. Move slider to choose 50 to 100 percent.";
+    } else if (nv === 0) {
+      valTxt = (isLastRung ? "Pauses loops at hard limit (100 percent)" : "Switch at hard limit only (100 percent)") + (hasUsed ? ". Currently " + usedRound + " percent used." : ".");
+    } else {
+      valTxt = (isLastRung ? "Pauses loops at " : "Switch at ") + swPct + " percent, keeping " + (100 - swPct) + " percent for you." + (hasUsed ? " Currently " + usedRound + " percent used." : "");
+    }
+    return {
+      normSw: nv,
+      swPct: swPct,
+      isCustomLow: isCustomLow,
+      hasUsed: hasUsed,
+      usedVal: usedVal,
+      barState: barState,
+      caption: captionTxt,
+      readout: readoutTxt,
+      valueText: valTxt
+    };
+  }
+  function ladderBuildRungMeter(scopeKey, rungItem, isEditing, isLastRung, basePlan, opts) {
+    var activeNorm = isEditing && Object.prototype.hasOwnProperty.call(ladderEdit.draftSwitchAt, rungItem.id)
+      ? ladderNormSwitchAt(ladderEdit.draftSwitchAt[rungItem.id])
+      : ladderNormSwitchAt(rungItem.switchAt);
+    var desc = ladderDescribeMeter(rungItem, activeNorm, isLastRung);
+    var canEditSlider = isEditing && !rungItem.disabled && ladderSwitchAtEditableForRung(opts.scope, rungItem);
+    var canClickEdit = !isEditing && !rungItem.disabled && ladderIsEditable() && ladderSwitchAtEditableForRung(opts.scope, rungItem) && (opts.scope !== "loop" || !(basePlan && basePlan.usesStandard));
+
+    var meterEl = el("div", "ladder-meter" + (isEditing ? " is-editing" : ""));
+    meterEl.dataset.state = desc.barState;
+    meterEl.dataset.rungMeter = rungItem.id;
+
+    var topRow = el("div", "ladder-meter-top");
+    var trackCol = el("div", "ladder-meter-track");
+    var barEl = el("div", "ladder-usage-bar");
+    barEl.setAttribute("aria-hidden", "true");
+    var fillEl = el("div", "ladder-usage-fill");
+    fillEl.style.inlineSize = desc.hasUsed ? (desc.usedVal + "%") : "0%";
+    fillEl.hidden = !desc.hasUsed;
+    var mkEl = el("div", "ladder-usage-marker");
+    mkEl.style.insetInlineStart = desc.swPct + "%";
+    barEl.appendChild(fillEl);
+    barEl.appendChild(mkEl);
+    trackCol.appendChild(barEl);
+
+    var capId = "ladder-cap-" + scopeKey.replace(/[^a-zA-Z0-9_-]/g, "_") + "-" + rungItem.id.replace(/[^a-zA-Z0-9_-]/g, "_");
+    var capWrap = el("div", "ladder-meter-cap-row");
+    var capEl = null;
+    if (canClickEdit) {
+      capEl = el("button", "ladder-meter-cap-btn", desc.caption);
+      capEl.type = "button";
+      capEl.id = capId;
+      capEl.dataset.focus = "ladder-cap-" + scopeKey + "-" + rungItem.id;
+      capEl.title = "Edit switch point";
+      capEl.addEventListener("click", function () {
+        ladderEnterEdit(opts.scope, opts.loopKey || "", basePlan, rungItem.id);
+      });
+    } else {
+      capEl = el("p", "ladder-meter-cap", desc.caption);
+      capEl.id = capId;
+    }
+    capWrap.appendChild(capEl);
+    if (!isEditing && desc.isCustomLow) {
+      capWrap.appendChild(el("span", "ladder-custom-chip", "Custom: " + desc.swPct + "%"));
+    }
+    topRow.appendChild(trackCol);
+    topRow.appendChild(capWrap);
+    meterEl.appendChild(topRow);
+
+    if (isEditing) {
+      if (canEditSlider) {
+        var laneEl = el("div", "ladder-slider-lane");
+        var slEl = el("input", "ladder-slider" + (desc.isCustomLow ? " is-custom-low" : ""));
+        slEl.type = "range";
+        slEl.min = "50";
+        slEl.max = "100";
+        slEl.step = "1";
+        slEl.value = desc.isCustomLow ? "50" : String(desc.swPct);
+        slEl.setAttribute("list", "ladder-switch-ticks");
+        slEl.dataset.focus = "ladder-slider-" + scopeKey + "-" + rungItem.id;
+        slEl.dataset.rungSlider = rungItem.id;
+        slEl.setAttribute("aria-label", (isLastRung ? "Pauses loops at for " : "Switch point for ") + ladderRungTitle(rungItem));
+        slEl.setAttribute("aria-describedby", capId);
+        slEl.setAttribute("aria-valuetext", desc.valueText);
+
+        var metaRow = el("div", "ladder-slider-meta");
+        var readoutEl = el("span", "ladder-slider-readout", desc.readout);
+        metaRow.appendChild(readoutEl);
+
+        var customWrap = el("span", "ladder-custom-wrap");
+        customWrap.hidden = !desc.isCustomLow;
+        var customChip = el("span", "ladder-custom-chip", "Custom: " + desc.swPct + "%");
+        var use50Btn = el("button", "chip-btn ladder-use-50-btn", "Use 50%");
+        use50Btn.type = "button";
+        use50Btn.dataset.focus = "ladder-use-50-" + scopeKey + "-" + rungItem.id;
+        use50Btn.addEventListener("click", function () {
+          ladderEdit.draftSwitchAt[rungItem.id] = 0.50;
+          ladderEdit.draftTouched[rungItem.id] = true;
+          ladderEdit.hasSliderPreview = true;
+          ladderTriggerDraftSim({ immediate: true });
+          render(false, true);
+          focusOn("ladder-slider-" + scopeKey + "-" + rungItem.id);
+        });
+        customWrap.appendChild(customChip);
+        customWrap.appendChild(use50Btn);
+        metaRow.appendChild(customWrap);
+
+        function applySliderPct(pctNum, immediateFlag) {
+          var clamped = Math.max(50, Math.min(100, pctNum));
+          var nextNorm = clamped >= 100 ? 0 : ladderNormSwitchAt(clamped / 100);
+          ladderEdit.draftSwitchAt[rungItem.id] = nextNorm;
+          ladderEdit.draftTouched[rungItem.id] = true;
+          ladderEdit.hasSliderPreview = true;
+          var nextDesc = ladderDescribeMeter(rungItem, nextNorm, isLastRung);
+          meterEl.dataset.state = nextDesc.barState;
+          mkEl.style.insetInlineStart = nextDesc.swPct + "%";
+          capEl.textContent = nextDesc.caption;
+          readoutEl.textContent = nextDesc.readout;
+          slEl.classList.remove("is-custom-low");
+          slEl.setAttribute("aria-valuetext", nextDesc.valueText);
+          customWrap.hidden = true;
+          ladderSyncChangeBarDOM();
+          ladderTriggerDraftSim(immediateFlag ? { immediate: true } : { debounced: true });
+        }
+
+        slEl.addEventListener("pointerdown", function () {
+          ladderEdit.sliderDragging = true;
+        });
+        slEl.addEventListener("input", function () {
+          var parsedPct = parseInt(slEl.value, 10);
+          if (!isFinite(parsedPct)) parsedPct = 100;
+          applySliderPct(parsedPct, false);
+        });
+        slEl.addEventListener("change", function () {
+          var parsedPct = parseInt(slEl.value, 10);
+          if (!isFinite(parsedPct)) parsedPct = 100;
+          ladderEdit.sliderDragging = false;
+          ladderEdit.pendingRenderAfterDrag = false;
+          applySliderPct(parsedPct, true);
+        });
+        slEl.addEventListener("keydown", function (ev) {
+          if (ev.key === "PageUp" || ev.key === "PageDown") {
+            ev.preventDefault();
+            var curSw = ladderNormSwitchAt(ladderEdit.draftSwitchAt[rungItem.id]);
+            var basePct = (curSw > 0 && curSw < 0.50) ? 50 : (parseInt(slEl.value, 10) || 100);
+            var nextPct = ev.key === "PageUp" ? Math.min(100, basePct + 10) : Math.max(50, basePct - 10);
+            slEl.value = String(nextPct);
+            applySliderPct(nextPct, true);
+          }
+        });
+
+        laneEl.appendChild(slEl);
+        trackCol.appendChild(laneEl);
+        meterEl.appendChild(metaRow);
+      } else if (opts.scope === "loop" && rungItem.id === "primary") {
+        meterEl.appendChild(el("p", "sub ladder-slider-locked", "Loop primary switch point is fixed in custom order."));
+      } else if (!rungItem.disabled && !ladderSwitchAtSupportsProactive(rungItem)) {
+        meterEl.appendChild(el("p", "sub ladder-slider-locked", "Hard limit only (proactive switch points apply to Claude Code and Codex)."));
+      }
+    }
+
+    return meterEl;
+  }
   function renderLadderSection(parent, scopeKey, basePlan, opts) {
     var simEntry = routeSimFor(scopeKey);
     var activeSim = simEntry.mode !== "now";
     var isEditing = ladderEditMatches(opts.scope, opts.loopKey || "");
     var shownPlan = isEditing ? ladderDraftPlanView(basePlan) : ((activeSim && simEntry.plan) ? simEntry.plan : basePlan);
-    var simObj = activeSim && shownPlan ? shownPlan.simulation : null;
+    var showPreviewSim = !!(shownPlan && shownPlan.simulation && (activeSim || isEditing));
+    var simObj = showPreviewSim ? shownPlan.simulation : null;
+    var implicitEditSim = isEditing && !activeSim && !!ladderEdit.simPreviewImplicit;
     var rungsArr = list(shownPlan && shownPlan.ladder);
+    var lastEnabledIdx = ladderLastEnabledIndex(rungsArr);
+    ladderEnsureSwitchTicks(parent);
 
     if (!isEditing) {
       var undoBarNode = ladderBuildUndoBar(opts.scope, opts.loopKey || "");
@@ -8380,10 +8902,17 @@
     colEl.setAttribute("role", "list");
     if (isEditing) colEl.dataset.ladder = "true";
 
+    var primaryRungItem = rungsArr.length ? rungsArr[0] : null;
+    var primarySwVal = primaryRungItem ? ladderNormSwitchAt(primaryRungItem.switchAt) : 0;
+    var primaryLivePast = !!(primaryRungItem && typeof primaryRungItem.usedPercent === "number" && isFinite(primaryRungItem.usedPercent) && primarySwVal > 0 && ladderSwitchAtSupportsProactive(primaryRungItem) && (primaryRungItem.usedPercent / 100) >= primarySwVal);
+    var showActiveSimState = !implicitEditSim || primaryLivePast || !!(primaryRungItem && (primaryRungItem.disabled || (primaryRungItem.limit && primaryRungItem.limit.active)));
+
     rungsArr.forEach(function (rungItem, idx) {
       var stepTo = stepByTo[rungItem.id] || null;
-      var isSimLimited = !!limitedMap[rungItem.id];
-      var isWinner = !!(simObj && simObj.winnerId === rungItem.id && simObj.outcome === "takes_over");
+      var rungSwVal = ladderNormSwitchAt(rungItem.switchAt);
+      var rungLivePast = typeof rungItem.usedPercent === "number" && isFinite(rungItem.usedPercent) && rungSwVal > 0 && ladderSwitchAtSupportsProactive(rungItem) && (rungItem.usedPercent / 100) >= rungSwVal;
+      var isSimLimited = !!limitedMap[rungItem.id] && (!implicitEditSim || rungLivePast || !!(rungItem.limit && rungItem.limit.active));
+      var isWinner = !!(simObj && simObj.winnerId === rungItem.id && simObj.outcome === "takes_over" && showActiveSimState);
       var isStops = !!(stepTo && stepTo.action === "stops");
       var cardCls = "ladder-rung";
       if (isSimLimited) cardCls += " is-sim-limited";
@@ -8429,7 +8958,7 @@
                 render(false, true);
                 focusOn("ladder-handle-" + scopeKey + "-" + rungItem.id);
               } else {
-                ladderEdit.kbGrab = { id: rungItem.id, origIndex: curIdx, origOrder: ladderEdit.draftOrder.slice() };
+                ladderEdit.kbGrab = { id: rungItem.id, origIndex: curIdx, origOrder: ladderEdit.draftOrder.slice(), origSwitchAt: Object.assign(Object.create(null), ladderEdit.draftSwitchAt) };
                 ladderEdit.openMenuId = "";
                 ladderAnnounceLive("Picked up " + ladderRungTitle(rungItem) + ", position " + (curIdx + 1) + " of " + ladderEdit.draftOrder.length + ".");
                 render(false, true);
@@ -8451,9 +8980,11 @@
                 ev.preventDefault();
                 ev.stopPropagation();
                 var restoreOrd = ladderEdit.kbGrab.origOrder.slice();
+                var restoreSw = ladderEdit.kbGrab.origSwitchAt ? Object.assign(Object.create(null), ladderEdit.kbGrab.origSwitchAt) : null;
                 var restorePos = ladderEdit.kbGrab.origIndex + 1;
                 ladderEdit.kbGrab = null;
                 ladderEdit.draftOrder = restoreOrd;
+                if (restoreSw) ladderEdit.draftSwitchAt = restoreSw;
                 ladderTriggerDraftSim();
                 ladderAnnounceLive("Move cancelled. " + ladderRungTitle(rungItem) + " back at #" + restorePos + ".");
                 render(false, true);
@@ -8578,14 +9109,17 @@
       }
 
       rowWrap.appendChild(rungRowEl);
+      rowWrap.appendChild(ladderBuildRungMeter(scopeKey, rungItem, isEditing, idx === lastEnabledIdx, basePlan, opts));
       if (isOpen) rowWrap.appendChild(ladderRungDetailBox(scopeKey, rungItem, stepTo));
       colEl.appendChild(rowWrap);
 
       if (idx < rungsArr.length - 1) {
         var nextRung = rungsArr[idx + 1];
-        var nextStep = stepByTo[nextRung.id] || null;
+        var nextStep = showActiveSimState ? (stepByTo[nextRung.id] || null) : null;
         var connCls = "ladder-connector";
-        var connTxt = "on usage limit";
+        var connTxt = (rungSwVal > 0 && ladderSwitchAtSupportsProactive(rungItem))
+          ? ("at " + ladderSwitchAtPct(rungSwVal) + "% or usage limit")
+          : "on usage limit";
         if (nextStep) {
           if (nextStep.action === "same_thread" || nextStep.action === "new_thread" || nextStep.action === "headless") {
             connCls += " is-active";
@@ -8673,6 +9207,8 @@
       parent.appendChild(shell);
     }
 
+    var previewWrap = el("div", "ladder-preview-host");
+    previewWrap.dataset.ladderPreview = "true";
     if (simObj && simObj.verdict) {
       var vTone = simObj.outcome === "stops_refusal" ? "is-stop" : simObj.outcome === "takes_over" ? "is-ok" : "is-pause";
       var vBox = el("div", "ladder-sim-verdict " + vTone);
@@ -8680,7 +9216,10 @@
       vBox.setAttribute("aria-live", "polite");
       vBox.appendChild(el("span", "ladder-sim-verdict-text", simObj.verdict));
       if (simObj.fixHint) vBox.appendChild(el("span", "ui-badge ui-badge-attn ladder-sim-fix", "Fix: " + simObj.fixHint));
-      parent.appendChild(vBox);
+      previewWrap.appendChild(vBox);
+    }
+    if (isEditing || previewWrap.childNodes.length) {
+      parent.appendChild(previewWrap);
     }
   }
   function renderRoutes(d, pane) {
@@ -9607,9 +10146,18 @@
       }
       ladderCleanupPointerDrag(false);
     }
-    document.addEventListener("pointerup", function (ev) { finishLadderPointerDrag(ev, false); });
-    document.addEventListener("pointercancel", function (ev) { finishLadderPointerDrag(ev, true); });
-    window.addEventListener("blur", function () { if (ladderPtrDrag) ladderCleanupPointerDrag(true); });
+    document.addEventListener("pointerup", function (ev) {
+      finishLadderPointerDrag(ev, false);
+      ladderFinishSliderDrag();
+    });
+    document.addEventListener("pointercancel", function (ev) {
+      finishLadderPointerDrag(ev, true);
+      ladderFinishSliderDrag();
+    });
+    window.addEventListener("blur", function () {
+      if (ladderPtrDrag) ladderCleanupPointerDrag(true);
+      ladderFinishSliderDrag();
+    });
     document.addEventListener("click", function (ev) {
       if (ladderEdit.active && ladderEdit.openMenuId && !(ev.target && ev.target.closest && ev.target.closest(".ladder-menu-wrap"))) {
         ladderEdit.openMenuId = "";
@@ -9648,6 +10196,7 @@
           ev.preventDefault();
           ladderEdit.kbGrab = null;
           ladderEdit.draftOrder = gInfo.origOrder.slice();
+          if (gInfo.origSwitchAt) ladderEdit.draftSwitchAt = Object.assign(Object.create(null), gInfo.origSwitchAt);
           ladderTriggerDraftSim();
           ladderAnnounceLive("Move cancelled.");
           render(false, true);
