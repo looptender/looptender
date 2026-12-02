@@ -8834,10 +8834,10 @@
     if (!navigated && !force && selecting()) { state.pending = true; renderReadline(); return; }
     state.pending = false;
     var r = route(), pane = $("pane");
-    if (!navigated && !force && ladderEdit.active && ladderMatchesRouteObj(r)) {
+    if (!navigated && !force && typeof ladderEdit !== "undefined" && ladderEdit && ladderEdit.active && typeof ladderMatchesRouteObj === "function" && ladderMatchesRouteObj(r)) {
       state.pending = true;
       renderReadline();
-      ladderSyncConflictBannerDOM();
+      if (typeof ladderSyncConflictBannerDOM === "function") ladderSyncConflictBannerDOM();
       return;
     }
     if (!navigated && !force && r.view === "routes" && pane.contains(document.activeElement) && document.activeElement.matches("input, select, textarea")) { state.pending = true; renderReadline(); return; }

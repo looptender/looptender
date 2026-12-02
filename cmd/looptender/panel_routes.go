@@ -22,17 +22,17 @@ const panelRoutesPrefix = "api/v1/routes/"
 // reviews and immutable startup caller. They call the CLI's in-process
 // planners/writers, never a shell or a command assembled by the browser.
 type panelRouteInput struct {
-	Op              string `json:"op"`
-	Loop            string `json:"loop,omitempty"`
-	At              int    `json:"at,omitempty"`
-	supplied        map[string]bool
-	ID              string   `json:"id,omitempty"`
-	To              int      `json:"to,omitempty"`
-	Account         string   `json:"account,omitempty"`
-	Model           string   `json:"model,omitempty"`
-	Effort          string   `json:"effort,omitempty"`
-	Limit           string   `json:"limit,omitempty"`
-	Behavior        string   `json:"behavior,omitempty"`
+	Op               string `json:"op"`
+	Loop             string `json:"loop,omitempty"`
+	At               int    `json:"at,omitempty"`
+	supplied         map[string]bool
+	ID               string   `json:"id,omitempty"`
+	To               int      `json:"to,omitempty"`
+	Account          string   `json:"account,omitempty"`
+	Model            string   `json:"model,omitempty"`
+	Effort           string   `json:"effort,omitempty"`
+	Limit            string   `json:"limit,omitempty"`
+	Behavior         string   `json:"behavior,omitempty"`
 	NewConversation  bool     `json:"newConversation,omitempty"`
 	Loops            []string `json:"loops,omitempty"`
 	Provider         string   `json:"provider,omitempty"`
@@ -58,10 +58,10 @@ type panelRouteEditor struct {
 	Reason        string              `json:"reason,omitempty"`
 }
 type panelRouteReview struct {
-	lines    []string
-	requests []routeChangeRequest
-	keys     []string
-	account  *accounts.Entry
+	lines            []string
+	requests         []routeChangeRequest
+	keys             []string
+	account          *accounts.Entry
 	loopKey          string
 	entry            *registry.Entry
 	add              *fallbackAddReview
