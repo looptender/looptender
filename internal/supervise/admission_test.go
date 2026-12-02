@@ -102,14 +102,20 @@ func TestTheOverloadNoticeGoesWhileDeferred(t *testing.T) {
 	}
 }
 
-// Off admits at any load; overloaded admits a busy computer.
+// Off admits at any load and suppresses host-overload notices; overloaded admits a busy computer.
 func TestTheAdmissionLevelIsThePersons(t *testing.T) {
 	pinAdmission(t, decide.DeferAtOff)
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle})
 	setHost(t, true, 150)
-	if res := runTick(t, w, t0); res.Action != "wake" || len(p.sent) != 1 {
-		t.Fatalf("off: %+v", res)
+	res := runTick(t, w, t0)
+	if res.Action != "wake" || res.HostOverloadTold || len(p.sent) != 1 || strings.HasPrefix(p.sent[0], "[keepgoing:host-load") || !strings.Contains(p.sent[0], "keep going") {
+		t.Fatalf("off (0 children): res=%+v sent=%q", res, p.sent)
+	}
+	wActive := newWorld(t, true, false)
+	pActive := wActive.primary(decide.Observation{State: decide.Idle, ActiveChildren: 2})
+	if resA := runTick(t, wActive, t0); resA.Action != "none" || resA.HostOverloadTold || len(pActive.sent) != 0 {
+		t.Fatalf("off (active children): res=%+v sent=%q", resA, pActive.sent)
 	}
 	pinAdmission(t, decide.DeferAtOverloaded)
 	w2 := newWorld(t, true, false)
