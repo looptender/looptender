@@ -1350,3 +1350,27 @@ BB coverage, live transfer/attachment, person resume/start, running-service safe
 installed rollout and native Linux/Windows execution remain separate acceptance.
 No supervisor, adapter, process lifecycle, installer or person-only authority
 changes are made by this source guidance/audit repair.
+
+## Optional offline Cortex records (unreleased)
+
+`go test ./internal/cortexrecords` covers the five fictional continuity fixtures,
+strict JSON/fences, references, scopes, cycles, ambiguity, input bounds and the
+counts-only summary. `go test ./cmd/looptender -run '^TestCortexRecords'` exercises
+actual command dispatch, default text/JSON and error privacy, private preservation
+of both conflicting sources, the handoff privacy gate, unchanged input bytes,
+output failures and native no-follow/regular-file bounds including a FIFO.
+
+The macOS selector includes the command tests and Unix reader fixtures; its
+omission control and planner test preserve that selection. Linux's existing
+package discovery includes the pure package and command tests. Other platforms
+refuse acquisition; cross-compilation is not native execution. Temporary compiler
+overlays can remove duplicate-key, trailing-value, cross-scope, cycle, private
+output/gate and no-follow guards to demonstrate assertion sensitivity without
+editing the candidate. Record those local results in the implementation handoff.
+
+These are structural and privacy fixtures, not correctness, authenticated
+provenance, installed/live memory acceptance, measured agent improvement or a
+complete corpus inventory. There are no process lifecycle, installer, control,
+provider, transcript or UI changes. Native Linux execution and concurrent
+hostile-filesystem acceptance remain unverified; no snapshot/deadline guarantee
+is made. The [record contract](cortex-records.md) lists reader and schema limits.
