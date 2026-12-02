@@ -68,7 +68,7 @@ func antigravityHelpSupported(helpText string) bool {
 }
 
 func accountAntigravityQuotaRead(ctx context.Context, cli string, env []string, workdir string) (raw []byte, resultErr error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	defer func() {
 		if ctx.Err() != nil {

@@ -1098,7 +1098,7 @@
     else if (chkCount) top.appendChild(el("span", "dot dot-warn"));
     else top.appendChild(icon(d.allClear ? "check" : "unknown"));
     var line = d.needsLine || "Overview status unknown";
-    var topTitle = urgentNeeds ? "Decisions & bounds" : chkCount ? "Checks stopped" : (line || "Overview");
+    var topTitle = "Overview";
     var subParts = [];
     if (handoffCount) subParts.push(handoffCount + (handoffCount === 1 ? " handoff approval" : " handoff approvals"));
     if (decCount) subParts.push(decCount + (decCount === 1 ? " decision" : " decisions"));
@@ -5496,7 +5496,7 @@
     var b = el("button", "btn", text); b.type = "button"; b.dataset.focus = id; b.disabled = routeEdit.busy;
     b.addEventListener("click", run); return b;
   }
-  function routeRequest(step, input, form) {
+  function routeRequest(step, input, form, afterFocus) {
     routeEdit.busy = true; routeEdit.message = ""; render(false, true);
     return post("api/v1/routes/" + step, form || state.server.form, input)
       .then(function (r) {
@@ -5507,9 +5507,27 @@
         routeEdit.message = step === "confirm" ? "The save result is unknown. Read the current list before preparing another change; this save will not be retried." : "The panel did not answer. Nothing was saved. Try reading the editor again.";
         routeEdit.reply = null;
       }).then(function () {
-        routeEdit.busy = false; render(false, true); focusOn("route-feedback");
+        routeEdit.busy = false; render(false, true); focusOn(afterFocus || "route-feedback");
         announce(routeEdit.message || (routeEdit.reply && routeEdit.reply.text) || "Route editor loaded.");
       });
+  }
+  function openStandardAddRouteFlow(acctId) {
+    routeEdit.reply = null;
+    routeEdit.message = "";
+    if (acctId) {
+      if (routeEdit.draft.account !== acctId) {
+        routeEdit.models = [];
+        routeEdit.draft.model = "";
+        routeEdit.draft.effort = "";
+        routeEdit.draft.behavior = "";
+        routeEdit.draft.newConversation = false;
+      }
+      routeEdit.draft.account = acctId;
+    }
+    state.routesAdvOpen = true;
+    var nextFocus = acctId ? "route-field-model" : "route-field-account";
+    if (!routeEdit.data) routeRequest("read", { op: "read" }, null, nextFocus);
+    else { render(false, true); focusOn(nextFocus); }
   }
   function routeField(form, name, label, options, required) {
     var wrap = el("div", "route-field"), id = "route-field-" + name, control;
@@ -8280,9 +8298,50 @@
     }
 
     if (!rungsArr.length && !isEditing) {
-      var emptyLadder = emptyBox("No routes configured yet", "Add an account and configure a primary route to arm failover.");
-      emptyLadder.appendChild(link("#/accounts", "Open Accounts", "btn"));
-      parent.appendChild(emptyLadder);
+      if (opts.scope === "standard") {
+        var stdEditable = changesOn() && !!state.server && state.server.routeChanges === "person";
+        var quickAccounts = routeEdit.data && list(routeEdit.data.accounts).length
+          ? list(routeEdit.data.accounts)
+          : list(opts.docket && opts.docket.accounts && opts.docket.accounts.cards).filter(function (acct) {
+              return acct && acct.id && (acct.provider === "codex" || acct.provider === "claude-code");
+            });
+        var emptyDesc = stdEditable
+          ? (quickAccounts.length
+            ? "Pick a connected account below or add your first primary route to arm failover."
+            : "Add an account or configure a primary route to arm failover.")
+          : "Add an account and configure a primary route to arm failover.";
+        var emptyLadder = emptyBox("No routes configured yet", emptyDesc);
+        var actionsRow = el("div", "ladder-empty-actions");
+        if (stdEditable) {
+          var addFirstBtn = el("button", "btn is-primary", "+ Add first route");
+          addFirstBtn.type = "button";
+          addFirstBtn.dataset.focus = "ladder-empty-add-route";
+          addFirstBtn.addEventListener("click", function () { openStandardAddRouteFlow(""); });
+          actionsRow.appendChild(addFirstBtn);
+          quickAccounts.forEach(function (quickAcct) {
+            var qBtn = el("button", "btn", "Start with " + (quickAcct.label || quickAcct.id));
+            qBtn.type = "button";
+            qBtn.dataset.focus = "ladder-start-account-" + quickAcct.id;
+            qBtn.setAttribute("aria-label", "Start with " + (quickAcct.label || quickAcct.id) + " (" + routeProvider(quickAcct.provider) + ")");
+            qBtn.addEventListener("click", function () { openStandardAddRouteFlow(quickAcct.id); });
+            actionsRow.appendChild(qBtn);
+          });
+          if (!quickAccounts.length) actionsRow.appendChild(link("#/accounts", "Open Accounts", "btn"));
+        } else {
+          actionsRow.appendChild(link("#/accounts", "Open Accounts", "btn is-primary"));
+        }
+        emptyLadder.appendChild(actionsRow);
+        if (!stdEditable) {
+          emptyLadder.appendChild(el("p", "sub ladder-empty-note", changesOn() && state.server && state.server.routeChanges === "bb_caller"
+            ? "Read-only for route edits (opened from BB). Open an owner panel outside BB to configure routes."
+            : "Read-only window. Start the panel with --allow-changes to add or reorder routes."));
+        }
+        parent.appendChild(emptyLadder);
+        return;
+      }
+      var emptyLoopLadder = emptyBox("No routes configured yet", "Add an account and configure a primary route to arm failover.");
+      emptyLoopLadder.appendChild(link("#/accounts", "Open Accounts", "btn"));
+      parent.appendChild(emptyLoopLadder);
       return;
     }
 

@@ -1263,8 +1263,10 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   if (mapIdx < 0 || attnIdx < 0 || mapIdx > attnIdx) errs.push(`Setup Map (${mapIdx}) must precede Attention (${attnIdx})`);
 
   // Consistent categorized counts across picker badge and map filters
+  const pickTitle = w.document.querySelector("#picker .pick-needs .pick-name")?.textContent;
   const pickCount = w.document.querySelector("#picker .pick-needs .count")?.textContent;
   const pickSub = w.document.querySelector("#picker .pick-needs .pick-state")?.textContent || "";
+  if (pickTitle !== "Overview") errs.push(`sidebar home title mismatch: ${pickTitle}`);
   if (pickCount !== "2" || !pickSub.includes("1 checks stopped") || !pickSub.includes("1 at limit")) errs.push(`picker categorized counts wrong: count=${pickCount} sub=${pickSub}`);
   const decChip = w.document.querySelector('[data-focus="filter-decisions"]')?.textContent;
   const chkChip = w.document.querySelector('[data-focus="filter-checks"]')?.textContent;
@@ -2780,6 +2782,94 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   if (w.__renderError) errs.push(String(w.__renderError));
   dom.window.close();
   for (const e of errs) failures.push("route-ladder-editor: " + e);
+}
+
+// Empty Standard routes quick-start builder checks (#/routes with zero routes).
+for (const tc of [
+  { name: "editable-with-accounts", changes: "on", routeChanges: "person", withAccounts: true },
+  { name: "editable-no-accounts", changes: "on", routeChanges: "person", withAccounts: false },
+  { name: "readonly", changes: "off", routeChanges: "person", withAccounts: true },
+  { name: "bb-caller", changes: "on", routeChanges: "bb_caller", withAccounts: true },
+]) {
+  const dom = new JSDOM(html, { url: "http://127.0.0.1/#/routes", runScripts: "outside-only" });
+  const w = dom.window;
+  const errs = [];
+  const doc = clone(fixture.dock);
+  doc.routes = [];
+  doc.routesSummary = { availability: "known", trouble: false, picker: "No routes" };
+  doc.routeLadder = {
+    schemaVersion: 1, scope: "standard", editable: tc.changes === "on" && tc.routeChanges === "person",
+    revision: "r-empty-1", ladder: [], available: [], groups: [],
+    armed: { state: "not_armed", label: "Not armed", readyCount: 0, totalCount: 0, backupCount: 0, needsAction: 0 },
+    usage: { loops: 0, custom: 0 }
+  };
+  const cards = tc.withAccounts ? [
+    { id: "acct_1", label: "Example Primary", provider: "codex", selection: "inherited" },
+    { id: "acct_2", label: "Example Backup", provider: "claude-code", selection: "inherited" },
+    { id: "acct_3", label: "Example Antigravity", provider: "antigravity", selection: "inherited" }
+  ] : [];
+  doc.accounts = { state: "available", complete: true, cards };
+  const routeAccts = cards.filter((c) => c.provider === "codex" || c.provider === "claude-code")
+    .map((c) => ({ id: c.id, label: c.label, provider: c.provider, selection: c.selection }));
+  w.fetch = async (url, opts) => {
+    const path = String(url).split("?")[0];
+    if (path === "api/v1/routes/read") {
+      return {
+        ok: true, status: 200,
+        json: async () => ({
+          schemaVersion: 1,
+          editor: {
+            accountLabels: Object.fromEntries(routeAccts.map((a) => [a.id, a.label])),
+            standard: { state: "available", can: ["add"], routes: [] },
+            accounts: routeAccts,
+            loops: []
+          }
+        })
+      };
+    }
+    const payload = path === "api/v1/dock" ? clone(doc)
+      : path === "api/v1/server" ? { ...clone(fixture.server), servedBy: "panel", version: "v0.4.0", changes: tc.changes, routeChanges: tc.routeChanges, form: "f-session-1" }
+      : path === "api/v1/usage" ? clone(fixture.usage) : {};
+    return { ok: true, status: 200, text: async () => JSON.stringify(payload), json: async () => payload };
+  };
+  w.TextEncoder = TextEncoder; w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  w.scrollTo = () => {}; w.scrollBy = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.eval(js);
+  await new Promise((r) => setTimeout(r, 60));
+
+  const paneEl = w.document.getElementById("pane");
+  const addBtn = paneEl.querySelector('[data-focus="ladder-empty-add-route"]');
+  const pick1 = paneEl.querySelector('[data-focus="ladder-start-account-acct_1"]');
+  const pick2 = paneEl.querySelector('[data-focus="ladder-start-account-acct_2"]');
+  const pickAgy = paneEl.querySelector('[data-focus="ladder-start-account-acct_3"]');
+  const openAccts = [...paneEl.querySelectorAll('.empty a')].find((a) => a.textContent === "Open Accounts");
+
+  if (tc.name === "editable-with-accounts") {
+    if (!addBtn || addBtn.textContent !== "+ Add first route") errs.push("missing + Add first route primary CTA");
+    if (pick1?.textContent !== "Start with Example Primary" || pick2?.textContent !== "Start with Example Backup") {
+      errs.push("missing quick-pick account buttons");
+    }
+    if (pickAgy) errs.push("unsupported antigravity account leaked into standard route quick-picks");
+    pick2?.click();
+    await new Promise((r) => setTimeout(r, 60));
+    const sel = paneEl.querySelector("#route-field-account");
+    if (!paneEl.querySelector(".ladder-advanced")?.open || !sel || sel.value !== "acct_2") {
+      errs.push(`quick-pick click did not open add-route form pre-selecting acct_2 (value=${sel?.value})`);
+    }
+    if (w.document.activeElement?.id !== "route-field-model") {
+      errs.push("quick-pick click did not advance focus to model input");
+    }
+  } else if (tc.name === "editable-no-accounts") {
+    if (!addBtn || !openAccts || pick1) errs.push("editable empty state without accounts mismatch");
+  } else {
+    if (addBtn || pick1 || !openAccts) errs.push(`${tc.name} rendered edit actions or hid Open Accounts`);
+    const note = paneEl.querySelector(".ladder-empty-note")?.textContent || "";
+    if (tc.name === "bb-caller" && !note.includes("opened from BB")) errs.push("bb-caller missing read-only note: " + note);
+    if (tc.name === "readonly" && !note.includes("--allow-changes")) errs.push("readonly missing --allow-changes note: " + note);
+  }
+  if (w.__renderError) errs.push(String(w.__renderError));
+  dom.window.close();
+  for (const e of errs) failures.push(`empty-routes-${tc.name}: ${e}`);
 }
 
 if (failures.length) {

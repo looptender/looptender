@@ -304,6 +304,8 @@ html:not(.has-script) .needs-script { visibility: hidden; }
 .panel-fold-body { padding: 0 1.2rem 1.1rem; border-top: 1px solid var(--line); }
 .empty { margin-top: 1.25rem; padding: 2rem 1.25rem; text-align: center; color: var(--ink-2); border: 1px solid var(--line); border-radius: var(--radius); }
 .empty p { margin: 0.25rem auto; max-width: 52ch; }
+.ladder-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; margin-top: 0.85rem; }
+.ladder-empty-note { margin-top: 0.65rem; }
 .placeholder { color: var(--ink); margin: 0.6rem 0 0; }
 .clear { display: flex; gap: 0.55rem; align-items: center; color: var(--ink); background: var(--good-soft); border-color: var(--good-line); font-weight: 500; }
 .clear svg { color: var(--good); }

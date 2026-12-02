@@ -56,7 +56,7 @@ func accountQuotaExecutionEnvironment(e accounts.Entry, env []string) []string {
 // safe-mode alone would still permit managed hooks. skip_behaviors also excludes
 // the native behavior reader, which otherwise scans persisted conversations.
 func accountClaudeQuotaRead(ctx context.Context, cli string, env []string, workdir string) (raw []byte, resultErr error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	defer func() {
 		if ctx.Err() != nil {

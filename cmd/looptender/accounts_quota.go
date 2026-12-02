@@ -142,11 +142,7 @@ func accountQuotaRefreshInternal(ctx context.Context, dir, id string, expected *
 	if s.Entry.Provider != "codex" && s.Entry.Provider != "claude-code" && s.Entry.Provider != "antigravity" {
 		a.Reason = "unsupported_provider"
 	} else {
-		timeout := 5 * time.Second
-		if s.Entry.Provider == "antigravity" {
-			timeout = 10 * time.Second
-		}
-		c, cancel := context.WithTimeout(ctx, timeout)
+		c, cancel := context.WithTimeout(ctx, 15*time.Second)
 		// Always shadow inherited carriers. A typed nil disables capture for this
 		// invocation; detailed refreshes attach only their own fresh trace.
 		c = context.WithValue(c, quotaReceiptContextKey{}, trace)

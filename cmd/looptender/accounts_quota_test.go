@@ -85,7 +85,7 @@ func TestAccountQuotaSelectionPrivacyAndFailedRefresh(t *testing.T) {
 			t.Fatal("wrong selection")
 		}
 		deadline, ok := ctx.Deadline()
-		if !ok || time.Until(deadline) > 5*time.Second {
+		if !ok || time.Until(deadline) > 15*time.Second {
 			t.Fatal("unbounded read")
 		}
 		homes := 0

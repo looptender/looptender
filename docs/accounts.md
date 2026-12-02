@@ -886,7 +886,7 @@ exchange is `initialize`, `initialized`, then
 `account/rateLimits/read` with `excludeResetCreditDetails:true`. It does not
 start a login, explicitly refresh tokens, open credential files, call a model
 or call the separate token-usage endpoint. The official CLI may perform its
-own ordinary authentication/network work. The read has a five-second deadline,
+own ordinary authentication/network work. The read has a fifteen-second deadline,
 a 64 KiB stdout bound, discarded stderr, strict response correlation and owned
 process cleanup. A rejected or unsupported CLI returns unavailable evidence.
 
@@ -939,7 +939,7 @@ managed/unreadable hook policy, unexpected conversation/control request, malform
 response or incorrect correlation refuses the read. Runtime preload injection
 also refuses. The pinned native UI invalidation notification is discarded without
 a response; other unexpected frames refuse. The selected environment and caller provenance are retained.
-The five-second deadline, 64 KiB output bound and owned-child cleanup apply.
+The fifteen-second deadline, 64 KiB output bound and owned-child cleanup apply.
 
 Claude's experimental reply conceals whether quota came from a provider request,
 a cache or seeded evidence, and strips provider observation time and some error
@@ -970,7 +970,7 @@ installed-panel acceptance from a source-only change.
 
 **Antigravity selected-context reads** run the selected `agy` CLI with
 `--print /usage --mode plan --output-format json` in read-only plan mode, with
-empty stdin, discarded stderr, a 10-second deadline and a 64 KiB stdout bound.
+empty stdin, discarded stderr, a 15-second deadline and a 64 KiB stdout bound.
 Only `inherited` selections are supported for `antigravity`; `explicit_directory`
 is rejected because no separate-account directory variable has been verified for
 `agy`. The parser requires `status: "SUCCESS"`, `num_turns: 0`,
