@@ -79,6 +79,20 @@ Existing configured supervision or a failed status lookup blocks creating anothe
 
 **Takeover on a usage limit (v0.4.0; bounded detection in v0.5.0).** Inside the collapsed **Options** accordion (when not following the standard route list), **Check cross-provider takeover** asks the host's looptender whether another usable provider is available for the thread (see [a takeover for a BB loop](../../docs/setup.md#a-takeover-for-a-bb-loop)). When one is reported, it is offered as an opt-in checkbox (off by default, so threads on Antigravity, Codex, or any other provider never default to another provider's model), and the preview details show looptender's own sentence for what happens. Creation uses exactly the previewed choice. When takeover is off, the plugin passes `--new-thread-provider none` directly instead of probing with `--detect-takeover` on every preview, and asks `--detect-takeover` only when takeover detection is requested without a cached offer; an older CLI that refuses either flag is asked again without it and offers nothing, so nothing changes with it. Only the provider and model labels cross from the host.
 
+**Explicit agent continuation (unreleased guidance).** A person’s request to
+continue an existing supervised coordinator includes the packaged
+[continuation handoff workflow](skills/keepgoing/references/continuation-handoff.md).
+The agent verifies one predecessor, recovers canonical work and lanes, uses CLI
+preview/apply with destination takeover to preserve the same loop/state, verifies
+lane IDs with the read-only roster audit, reconciles existing references and
+archives only after idle/safety checks. No duplicate setup or thread is created.
+The transfer retains holds and requires person resume/start; a rename is not
+running supervision. Manual Continue can lack `sourceThreadId`, so the agent uses
+the person’s explicit source reference with structured loop/BB verification.
+The plugin still never parses prompts or transcripts. This differs from the
+separate-state Continue existing form below; offline fixtures are not installed
+agent or live migration acceptance.
+
 **A thread that takes over a supervised one (v0.5.0).** On a thread with no loop of its own that is not a child lane, the plugin looks for exactly one existing loop the thread takes over, from structured data only:
 
 - **Declared successor.** A held loop (not supervising, not superseded or archived) whose owner, or a person, ran `looptender successor -c CONFIG --thread THIS_THREAD` (`status --json` `successorThread`). A declaration that status marks `superseded` (overtaken by a later move) or `unavailable` declares nothing. This is the case for BB's **Hand off to new thread** and for `bb thread spawn` with a `Continue from @thread:` prompt. Those leave no structured link, because the reference is prompt text, and the plugin never reads it. Without the declaration, a handoff thread shows **Add to Looptender** as before.

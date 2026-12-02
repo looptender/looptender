@@ -72,6 +72,11 @@ variants.push(["fresh: none", (l) => { delete l.buildFreshness; }]);
 variants.push(["observed never woken", (l) => { l.observed = true; l.observedWakes = false; l.observedNote = "Observed, never woken: looptender reads this session's tier-0 sessionpipe events and never sends to, wakes, re-prompts or stops it."; l.can = ["pause"]; }]);
 variants.push(["observed wake_only with held wake", (l) => { l.observed = true; l.observedWakes = true; l.observedNote = "Observed, woken only when idle: looptender wakes it through sessionpipe ask when idle."; l.can = ["pause", "resume"]; l.sessionpipeWake = { since: "2030-01-01T00:00:00Z", forSeconds: 0, held: true, outcome: "refused", code: "folder", until: "2030-01-01T01:00:00Z", text: "last wake refused: folder, next attempt after 2030-01-01T01:00:00Z or the session's next turn; nothing is sent until then" }; }]);
 variants.push(["long detail", (l) => { l.detail = long; }]);
+variants.push(["cortex linked", (l) => { l.cortex = { slug: "example-app", state: "linked", linkedCount: 3, targetCount: 3, changedAt: "2030-01-01T00:00:00Z" }; }]);
+variants.push(["cortex drifted", (l) => { l.cortex = { slug: "example-app", state: "drifted", linkedCount: 1, driftedCount: 1, targetCount: 2, changedAt: "2030-01-01T00:00:00Z" }; }]);
+variants.push(["cortex unlinked", (l) => { l.cortex = { slug: "example-app", state: "unlinked" }; }]);
+variants.push(["cortex missing", (l) => { l.cortex = { slug: "example-app", state: "missing" }; }]);
+variants.push(["cortex absent", (l) => { delete l.cortex; }]);
 
 function scenario(mutateData) {
   const d = clone(fixture.dock);
@@ -279,6 +284,42 @@ const expectations = [
       return /Not answering/.test(t) && /Enabled/.test(t) && /1 pointed/.test(t) && /service not installed/.test(t) && /socket is not answering/.test(warn)
         ? null : "not-answering router card missing expected fields or warning: " + t;
     } }]],
+  ["loop detail renders neutral Cortex Linked pill, leaves Overview untouched, and leaks zero paths", (d) => target(d, (l) => {
+    l.cortex = { slug: "example-app", state: "linked", linkedCount: 3, targetCount: 3, changedAt: "2030-01-01T00:00:00Z" };
+  }),
+    [{ hash: "#/", fn: (w) => (!w.document.querySelector("#pane .now-cortex") && !/\bCortex\b/.test(text(w, "#pane")) ? null : "Overview unexpectedly rendered Cortex UI") },
+     { hash: "loop", fn: (w, h) => {
+       if (!h.endsWith(fixture.dock.loops[0].key)) return null;
+       const row = w.document.querySelector("#pane .now-cortex");
+       if (!row) return "loop detail missing .now-cortex row";
+       const pill = row.querySelector(".cortex-pill");
+       if (!pill || !pill.classList.contains("ui-badge-plain") || pill.classList.contains("ui-badge-good")) return "linked Cortex pill must be neutral (ui-badge-plain), not green";
+       const t = row.textContent;
+       if (!/Cortex/.test(t) || !/Linked \(3 targets\)/.test(t) || !/Project example-app/.test(t)) return "unexpected linked Cortex copy: " + t;
+       if (/\/Users\/|\/home\/|registry\.json/.test(t)) return "Cortex row leaked filesystem path or filename: " + t;
+       return null;
+     } }]],
+  ["loop detail renders calm Cortex Drifted pill with link hint and omits row when absent", (d) => {
+    target(d, (l) => { l.cortex = { slug: "example-app", state: "drifted", linkedCount: 1, driftedCount: 1, targetCount: 2, changedAt: "2030-01-01T00:00:00Z" }; });
+    if (d.loops[1]) delete track(d.loops[1]).cortex;
+    return d;
+  },
+    [{ hash: "#/", fn: (w) => (!w.document.querySelector("#pane .now-cortex") ? null : "Overview unexpectedly rendered Cortex row on drifted loop") },
+     { hash: "loop", fn: (w, h) => {
+       if (h.endsWith(fixture.dock.loops[0].key)) {
+         const row = w.document.querySelector("#pane .now-cortex");
+         if (!row) return "drifted loop missing .now-cortex row";
+         const pill = row.querySelector(".cortex-pill");
+         if (!pill || !pill.classList.contains("ui-badge-attn")) return "drifted Cortex pill missing calm warning tone (ui-badge-attn)";
+         const t = row.textContent;
+         if (!/Drifted \(1 unlinked\)/.test(t) || !/Run looptender cortex link/.test(t)) return "unexpected drifted Cortex copy: " + t;
+         return null;
+       }
+       if (fixture.dock.loops[1] && h.endsWith(fixture.dock.loops[1].key)) {
+         return !w.document.querySelector("#pane .now-cortex") ? null : "loop without cortex unexpectedly rendered .now-cortex";
+       }
+       return null;
+     } }]],
 ];
 for (const [name, mutate, checks, server] of expectations) await render(name, scenario(mutate), checks, server || fixture.server);
 

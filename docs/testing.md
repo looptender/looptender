@@ -793,6 +793,16 @@ Accounts correction review: the catalog reader now uses snapshot LstatRecord/Ope
 
 ## Sessionpipe reporting integration
 
+`internal/report/sessionpipe_state_test.go` covers unreleased strict restart
+snapshot validation. Duplicate fields (including escaped duplicates) and case
+aliases reproduced unwanted POSTs before the fix. Fictional loopback regressions
+now require refusal without a POST or changed snapshot bytes across two fresh
+reporters, alongside malformed/unsupported schema and invalid sequence bounds.
+Valid reordered/whitespace-bearing snapshots retain identity and advance sequences;
+the last permitted two-sequence reservation succeeds and subsequent exhaustion
+refuses without rewriting state. These are native fixtures, not durable replay,
+installed receiver or live acceptance evidence.
+
 `internal/report/sessionpipe_test.go` uses fictional loopback receivers shaped from the published v1 discovery/event/acknowledgement examples. It checks private payload allowlists, identity and sequences across fresh reporter instances, concurrent reservation exclusion, corrupt state, uncertain acknowledgements and transport refusal. Configuration fixtures require explicit bearer auth. Missing/null required-state-field regressions first reproduced sequence reuse and a POST on the initial implementation; strict loading now leaves the corrupt bytes unchanged and attempts no POST. A full Tick fixture reproduces repeated uncertain claim-episode delivery before the caller fix, then verifies one attempt with unsent/retry-stopped persistence across fresh reporters, receiver recovery and a distinct new episode. Independent per-check error reports remain new events. A real ordinary webhook 503 fixture retains its existing within-call and across-check retries; an accepted Sessionpipe POST with failed history publication also forbids retry. Existing decision tests retain their semantics. Cross-compilation is separate from native execution; no live receiver, GUI/phone, provider, account, installation, power-loss or upstream conformance acceptance is claimed.
 
 Capability/documentation review covers README, configuration, adapter reference, architecture, Sessionpipe setup, canonical schema and compatibility reference, roadmap and changelog. The OUT feature remains source-only and partial. The standalone 401/restart regression reproduces four network calls on base `c26dfa3` where only the initial discovery/POST pair is allowed; the new implementation refuses the second call. Authentication-pause regressions additionally cover POST-401 persistence across fresh reporters and credential changes, explicit resume without replay, identity/sequence continuity, pending/corrupt gate refusal (including duplicate and incorrectly cased members) without network or evidence replacement, contention with an in-flight request, and distinct 403/429/503 outcomes. Command fixtures check foreign caller/check-lock refusal and unchanged loop holds. A migration fixture refuses while the new report lock is held. Lifecycle review: no subprocess, installer, OS integration or stop mechanism is added; private sequence publication reuses snapshot primitives and the existing migration-fenced delivery lock. The separate nonwaiting Sessionpipe send/resume lock is migration-fenced; bounded network I/O holds it, while delivery-history writes still use their separate short lock. The Windows storage/control job explicitly selects Sessionpipe report and resume fixtures; portable resume tests use absent fictional executables and never start a provider. Native fixture execution and compilation must be recorded separately. No changes to loop authority or the pure engine are implied.
@@ -1333,3 +1343,29 @@ names without workflow changes. Report native Darwin fixtures, Linux/Windows
 compilation, later hosted execution and skips separately. Windows acquisition and
 upgrade remain unsupported. No test establishes installed all-loop coverage,
 resident compatibility, recurring consumption or lifecycle deployment acceptance.
+
+## Coordinator continuation handoff audit (unreleased)
+
+The packaged continuation workflow is an agent action under the person's explicit
+continuation request. It uses existing state-preserving CLI transfer/takeover and
+recovery, rather than separate-state setup or transcript discovery. The read-only
+`continuation_roster.py` audits supplied direct-lane IDs only. Its offline Python
+fixtures cover ordinary/no-op reruns, archived/deleted and cross-provider rows,
+partial/unknown outcomes, missing/preexisting/new lanes, exact parent binding,
+conflicting/duplicate/malformed input, coverage declarations and resource bounds,
+and a relocated package under a Unicode path with unchanged input files.
+`continuation-handoff.test.ts` runs these through the normal plugin test selection.
+Existing focused Go transfer fixtures verify ownership, holds/state preservation
+and interrupted recovery; plugin predecessor and handoff fixtures separately cover
+structured source ambiguity and dirty/incomplete descendant checks.
+
+Coverage declarations remain untrusted input. BB CLI list is a bounded window
+with no CLI pagination option; count excludes archived/hidden lanes. Neither a
+short array, inventory's complete flag nor an agent-written expected count proves
+full membership. No collector or new BB core API is supplied. Supported ownership,
+verified lane and reference transfer can proceed while unknown full coverage
+blocks complete-migration claims and archival. Actual agent adherence, exhaustive
+BB coverage, live transfer/attachment, person resume/start, running-service safety,
+installed rollout and native Linux/Windows execution remain separate acceptance.
+No supervisor, adapter, process lifecycle, installer or person-only authority
+changes are made by this source guidance/audit repair.

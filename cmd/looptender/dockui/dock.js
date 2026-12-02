@@ -2806,6 +2806,71 @@
   }
 
   // Last decision, hold and route: short answers under the loop's name.
+  function cortexNowItem(c) {
+    if (!c || !c.state) return null;
+    var tone = "plain";
+    var label = "Unavailable";
+    var subText = "";
+    var subCmd = "";
+    switch (c.state) {
+      case "linked":
+        tone = "plain";
+        label = c.linkedCount > 0
+          ? "Linked (" + c.linkedCount + (c.linkedCount === 1 ? " target)" : " targets)")
+          : "Linked";
+        if (c.slug) subText = "Project " + c.slug;
+        break;
+      case "drifted":
+        tone = "attn";
+        label = c.driftedCount > 0 ? "Drifted (" + c.driftedCount + " unlinked)" : "Drifted";
+        subText = "Run ";
+        subCmd = "looptender cortex link";
+        break;
+      case "bound":
+        tone = "plain";
+        label = "Bound";
+        subText = "Project memory directory present";
+        break;
+      case "unlinked":
+        tone = "plain";
+        label = "Not bound";
+        subText = "Run ";
+        subCmd = "looptender cortex link --bind-loops";
+        break;
+      case "missing":
+        tone = "attn";
+        label = "Missing";
+        subText = "Bound project memory directory is missing";
+        break;
+      case "unsupported":
+        tone = "attn";
+        label = "Unsupported";
+        subText = "Bound project memory directory is unsupported";
+        break;
+      case "unavailable":
+        tone = "plain";
+        label = "Unavailable";
+        subText = "Project memory status could not be read";
+        break;
+      default:
+        return null;
+    }
+    var item = el("div", "now-cortex");
+    item.appendChild(el("dt", null, "Cortex"));
+    var dd = el("dd");
+    var pill = uiBadge(tone, label);
+    pill.classList.add("cortex-pill");
+    dd.appendChild(pill);
+    if (subText || subCmd) {
+      var sub = el("span", "sub cortex-hint");
+      if (subText) sub.appendChild(document.createTextNode(subText));
+      if (subCmd) sub.appendChild(el("code", null, subCmd));
+      dd.appendChild(sub);
+    }
+    item.appendChild(dd);
+    return item;
+  }
+
   function nowRow(l) {
     var dl = el("dl", "now");
     function card(label, value, sub) {
@@ -2827,6 +2892,8 @@
     if (l.away) card("Route", say(l.away.short), say(l.away.why));
     // The no-progress flag informs; it is never a need.
     if (l.noProgress && l.noProgress.availability === "flagged") card("Progress", "No progress", l.noProgress.text.replace(/^No progress: /, ""));
+    var cx = cortexNowItem(l.cortex);
+    if (cx) dl.appendChild(cx);
     return dl;
   }
 
