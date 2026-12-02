@@ -1,0 +1,1 @@
+- Align the optional Sessionpipe demo with the corrected report stream: require one initial startup announcement, a report alone after restart, exact sequence gaps and acknowledgements for batches of two then one. Schema and privacy validation remain mandatory; this fixture does not certify GUI state retention.

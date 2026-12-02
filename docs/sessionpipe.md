@@ -691,7 +691,10 @@ The fixture binds an ephemeral loopback receiver, imports the actual core
 batch, event-data and acknowledgement validators plus `filterEvent`, and starts two bounded
 `report test` CLI processes with fictional configuration. It validates the wire
 shape, tier-0 filtering, private-field exclusion and identity/sequences across
-process restart, then removes its temporary state. It does not start a provider,
+process restart, then removes its temporary state. It requires the initial
+startup-plus-report batch (sequences 1/2) and the later report alone (sequence 4),
+with exact two-event then one-event acknowledgements; the reserved sequence gap
+does not create a repeated start. It does not start a provider,
 Sessionpipe daemon or GUI. Node 20+ and already-built core dependencies are
 prerequisites; no npm download or upstream build runs. Use only a trusted checkout.
 

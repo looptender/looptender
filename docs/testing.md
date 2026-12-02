@@ -819,8 +819,14 @@ lifecycle, OS integration or installer changes apply. README's adapter row,
 Sessionpipe mapping/delivery limits, upstream draft and changelog fragment were
 updated; configuration, adapter reference, architecture, roadmap and canonical
 report schema remain accurate because setup, IN, controls and configuration fields
-are unchanged. No roadmap acceptance is checked off, no release is claimed, and
-the audit-owned schema demo needs its separate 2+1 batch expectation update.
+are unchanged. No roadmap acceptance is checked off and no release is claimed.
+The separately integrated audit-owned schema demo requires batches of two then
+one, startup source only on the first, exact sequences 1/2 then 4 and matching
+acknowledgement counts. It passes with the committed sender build against both
+real generated-core builds above. The old sender fails the startup-source
+assertion; a separate old-serializer negative build with only that source corrected
+still fails the second batch-size assertion. Schema validation and known-data/privacy checks remain
+mandatory.
 Native macOS checks passed: `go test ./internal/report ./internal/supervise`;
 `go test -race ./internal/report ./internal/supervise ./cmd/looptender -run 'TestSessionpipe|TestReportResume' -count=1`;
 and the subsequently added one-event discovery-limit test passed separately with
