@@ -25,7 +25,27 @@ A working test for the area between internal use and a service: use is permitted
 
 The distinction is how the software is used or distributed, not whether its user earns money. Charging for a product or service that contains or provides looptender is different from running looptender yourself while doing paid work. If a case does not clearly fit the license, request terms before shipping it.
 
-For commercial terms, open a [licensing inquiry](https://github.com/looptender/looptender/issues/new?title=Commercial%20licensing%20inquiry) requesting a private contact. Keep confidential business details out of public issues. A commercial agreement is separate from buying the project; an inquiry does not grant permission.
+For commercial terms, email Seatbelt Labs at [connor@seatbeltlabs.com](mailto:connor@seatbeltlabs.com) or open a [licensing inquiry](https://github.com/looptender/looptender/issues/new?title=Commercial%20licensing%20inquiry) requesting a private contact. Keep confidential business details out of public issues. A commercial agreement is separate from buying the project; an inquiry does not grant permission.
+
+## Open boundary pledge
+
+looptender runs unattended alongside authenticated agent tools. Users and security teams need to inspect what executes with their credentials and process authority, so the project draws a clear line between the public local runtime and any future paid or commercial offerings:
+
+- **Local runtime stays source-available and reproducibly built.** Anything that runs locally on your machine with access to credentials, prompts, repositories, or process control stays source-available and reproducibly built, and is never obfuscated.
+- **No moving existing public features behind a paywall.** Public local supervision capabilities remain part of the public core; existing public features will not be moved behind a paywall.
+- **Commercial layers stay outside the safety boundary.** Future paid or commercial offerings (such as signed native desktop apps, hosted multi-device fleet sync, team dashboards, SSO and audit features, or optional route proposal engines that cannot bypass public safety holds) sit outside the local runtime or talk to it only through public interfaces.
+
+## Licensing FAQ
+
+These answers explain how the project reads the [Sustainable Use License, Version 1.0](LICENSE) and how future releases are planned. They clarify policy without altering or replacing the governing license text.
+
+- **Personal use:** Permitted without a fee to supervise your own agent sessions and inspect or modify the source for that use.
+- **Internal company use:** Permitted without a fee inside your company or organization to supervise your company's own agents and internal work.
+- **Consulting and contractor work:** Permitted as internal business use when you run your own installation while doing paid consulting or client work. This does not permit selling customers access to looptender, distributing a branded copy to clients as a commercial product, or operating it as a hosted service for third parties.
+- **CI runners:** Running looptender inside your own or your company's internal CI/CD and build runners for internal engineering workflows is permitted internal business use. Offering a commercial CI, agent-hosting, or managed runner service whose commercial value derives substantially from providing looptender to outside customers requires a separate commercial agreement.
+- **Commercial / OEM agreement required:** Embedding or bundling looptender (or its implementation) inside a commercial product such as an IDE, agent host, or platform, commercially redistributing modified or unmodified versions, or offering hosted resale or managed third-party access requires a separate commercial or OEM agreement with Seatbelt Labs.
+- **Potential move to FSL-1.1-ALv2 before v1.0:** Before v1.0, we intend to evaluate moving future releases from SUL 1.0 to [FSL-1.1-ALv2](https://fsl.software/) (Functional Source License, Apache 2.0 conversion). That change, if adopted, would only loosen terms for future releases and would never tighten terms; any version already published under SUL 1.0 keeps its SUL 1.0 license permanently for anyone who received it.
+- **Commercial and OEM inquiries:** Contact Seatbelt Labs at [connor@seatbeltlabs.com](mailto:connor@seatbeltlabs.com) to discuss commercial distribution, OEM embedding, or hosted service terms.
 
 ## Third-party material
 

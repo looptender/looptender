@@ -286,7 +286,7 @@ looptender is **source-available** (not OSI-approved open source) under the [Sus
 - **Permitted without a fee:** Personal use, ordinary internal company use supervising your company's own agents, using your own installation in consulting or client work, and inspecting or modifying the source for a permitted use.
 - **Separate agreement required:** Selling or commercially redistributing looptender or a modified version, incorporating its implementation into a commercial product (such as an IDE, agent host or managed service), or offering it as a paid hosted service.
 
-An agent or tool that makes itself supervisable, or that calls a permitted looptender installation through its command line and JSON output, does not by itself require a commercial agreement. See the [licensing guide](LICENSING.md) for examples and commercial inquiries; the license text governs.
+An agent or tool that makes itself supervisable, or that calls a permitted looptender installation through its command line and JSON output, does not by itself require a commercial agreement. See the [licensing guide](LICENSING.md) for the open boundary pledge, licensing FAQ, examples, and commercial inquiries; the license text governs.
 
 Stored prompt files are bounded to 4 MiB of nonblank UTF-8; their policy records
 are bounded to 16 KiB. These local read budgets (v0.4.0) are not provider or
