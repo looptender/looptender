@@ -104,7 +104,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.BoolVar(&o.createDecisions, "create-decisions-record", false, "with --decisions-record, create that file empty (mode 0600); refused if it exists or is inside a Git worktree")
 	fs.BoolVar(&o.noDecisions, "no-decisions-record", false, "with --succeeds, do not carry over the earlier loop's decisions record")
 	fs.StringVar(&o.memoryDirPath, "memory-dir", "", "the loop's private project memory directory outside any repository; looptender only stats it, never opens files inside it")
-	fs.BoolVar(&o.noMemoryDir, "no-memory-dir", false, "with --succeeds, do not carry over the earlier loop's project memory directory")
+	fs.BoolVar(&o.noMemoryDir, "no-memory-dir", false, "do not automatically bind a registered Cortex project memory directory or carry over a predecessor loop's project memory directory")
 	fs.BoolVar(&o.acceptPredecessorHold, "accept-predecessor-hold", false, "with --succeeds: a person continues a held loop despite its succession hold, after reading why; only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker")
 	fs.StringVar(&o.displayName, "display-name", "", "the readable name every list shows for this line of work (default: the BB thread's title at the first check, else --name); one line up to 80 characters")
 	fs.StringVar(&o.directory, "directory", "", "new private setup directory outside any checkout")

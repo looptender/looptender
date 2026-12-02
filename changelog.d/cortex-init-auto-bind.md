@@ -1,0 +1,1 @@
+- Automatically bind a registered Cortex project's canonical memory directory (`source: "cortex"`) during `looptender init` when tracked repositories match one project in `projects/registry.json`, preserving explicit `--memory-dir` and `--succeeds` inheritance precedence and allowing `--no-memory-dir` on any `looptender init` to decline binding.

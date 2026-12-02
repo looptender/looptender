@@ -21,14 +21,18 @@ notes) should live in one private, project-scoped directory outside every Git
 checkout and outside any single per-thread scratch folder, so Antigravity,
 Claude, Codex, and Cursor sessions all find the same state across handoffs.
 
-- **Bind a pointer (`lstat`-only):** pass `--memory-dir DIR` to `looptender init`
-  (carried forward automatically on `init --succeeds` unless `--no-memory-dir` is
-  set) or run `looptender memory-dir set --path DIR | show [--private] | clear`.
-  Looptender records only the pointer in `state/memory-dir.json` and never opens
-  or reads files inside the directory during supervision. Full `prompt_goal`
-  wakes and handoff briefs include the stat-verified `memoryDir`,
-  `decisionsRecord`, and `loop.memory` (`work_file` / `previous_file`) pointers
-  so the receiving agent finds them on turn 1.
+- **Bind a pointer (`lstat`-only):** pass `--memory-dir DIR` to `looptender init`,
+  rely on automatic binding when tracked repositories match a single registered
+  Cortex project (or automatic carry-over on `init --succeeds`), decline either
+  with `--no-memory-dir`, or run `looptender memory-dir set --path DIR | show [--private] | clear`.
+  Precedence during `looptender init` is explicit `--memory-dir DIR` (`named`),
+  then `--no-memory-dir`, then predecessor carry-over on `--succeeds`
+  (`inherited`), then single-match Cortex lookup (`cortex`). Looptender records
+  only the pointer in `state/memory-dir.json` and never opens or reads files
+  inside the directory during supervision. Full `prompt_goal` wakes and handoff
+  briefs include the stat-verified `memoryDir`, `decisionsRecord`, and
+  `loop.memory` (`work_file` / `previous_file`) pointers so the receiving agent
+  finds them on turn 1.
 - **Explicit one-time migration (operator-invoked only):** run
   `looptender memory migrate --from DIR [--from DIR...] [--to DIR] [--dry-run] [--conflict-policy fail|skip] [--json]`
   to consolidate files from provider-specific login directories or legacy
@@ -54,7 +58,11 @@ Claude, Codex, and Cursor sessions all find the same state across handoffs.
     creates `<userConfigDir>/looptender/projects/<slug>/memory` (`0700`) and
     registers the project in `projects/registry.json` (idempotent for the same
     project; refuses hijacking an existing slug bound to another project or
-    paths inside Looptender config/state directories).
+    paths inside Looptender config/state directories). Subsequent
+    `looptender init` runs whose tracked repositories match that registered
+    project automatically bind its canonical memory directory (`source: "cortex"`)
+    unless overridden with `--memory-dir DIR`, inherited via `--succeeds`, or
+    declined with `--no-memory-dir`.
   - `looptender cortex status [--project DIR] [--slug NAME] [--private] [--json]`
     performs a stat-only check of the canonical directory (`present`, `missing`,
     `unsupported`), discovers Claude Code memory targets for the project (default
