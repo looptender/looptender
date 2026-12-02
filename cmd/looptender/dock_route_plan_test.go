@@ -744,8 +744,13 @@ routes:
 		t.Fatalf("expected codex-high skipped at 42%% >= 40%% switch_at and claude-headless to win, got %+v", draftPlan.Simulation)
 	}
 
-	// Reject malformed draft.switchAt payloads (out-of-range, unknown ID, duplicate keys).
+	// Reject malformed draft.switchAt payloads (null, non-number, out-of-range, unknown ID, duplicate keys).
 	for _, bad := range []string{
+		`{"scope":"standard","draft":{"switchAt":{"claude-opus":null}}}`,
+		`{"scope":"standard","draft":{"switchAt":{"claude-opus":"0.85"}}}`,
+		`{"scope":"standard","draft":{"switchAt":{"claude-opus":true}}}`,
+		`{"scope":"standard","draft":{"switchAt":{"claude-opus":[]}}}`,
+		`{"scope":"standard","draft":{"switchAt":{"claude-opus":{}}}}`,
 		`{"scope":"standard","draft":{"switchAt":{"claude-opus":-0.1}}}`,
 		`{"scope":"standard","draft":{"switchAt":{"claude-opus":1.1}}}`,
 		`{"scope":"standard","draft":{"switchAt":{"unknown-id":0.8}}}`,
@@ -757,7 +762,7 @@ routes:
 	}
 
 	// 3. tickAccountQuota reads the saved local caches read-only without spawning CLIs,
-	//    and fails closed when readings become stale.
+	//    and fails closed when readings become stale or provider is unsupported (antigravity).
 	oldDir, oldNow := usageWatchAccountsDir, accountQuotaNow
 	usageWatchAccountsDir = fx.accountsDir
 	accountQuotaNow = func() time.Time { return fx.now }
@@ -776,6 +781,44 @@ routes:
 	}
 	if _, okBad := tickAccountQuota("not-a-valid-id"); okBad {
 		t.Fatal("expected invalid account ID to fail closed")
+	}
+	// Antigravity quota views must fail closed in quotaViewToProbeUsage.
+	agAt := fx.now.Add(-5 * time.Minute)
+	agQV := accounts.QuotaView{
+		State:       "reported",
+		Source:      accounts.AntigravityQuotaSource,
+		Freshness:   "provider_unknown",
+		RetrievedAt: &agAt,
+		Summary:     &accounts.QuotaSummary{State: "reported"},
+		Details: &accounts.QuotaDetails{
+			Buckets: []accounts.QuotaBucket{
+				{Key: "gemini-5h", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 25, ResetsAt: &futureReset}}},
+				{Key: "3p-5h", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 95, ResetsAt: &futureReset}}},
+			},
+		},
+	}
+	if _, okAG := quotaViewToProbeUsage("antigravity", agQV, fx.now); okAG {
+		t.Fatal("expected quotaViewToProbeUsage to fail closed for antigravity")
+	}
+	// Antigravity usedPercent in routeplan filters by model family (never mixes 3p and gemini).
+	agEntry := accounts.Entry{ID: "ag111111111111111111111111111111", Label: "AG", Provider: "antigravity"}
+	agCat := &accounts.File{Entries: []accounts.Entry{agEntry}}
+	agMap := buildRoutePlanAccountMap(agCat, accounts.View{}, map[string]accounts.QuotaView{agEntry.ID: agQV}, nil, fx.now)
+	agMeta := agMap[agEntry.ID]
+	geminiRung := routeplan.RungInput{ID: "ag-gem", Provider: "antigravity", Model: "gemini-3-pro"}
+	applyAccountMetaToRung(&geminiRung, agMeta, true)
+	if geminiRung.UsedPercent == nil || *geminiRung.UsedPercent != 25 {
+		t.Fatalf("expected gemini rung usedPercent=25 (not 95 from 3p bucket), got %v", geminiRung.UsedPercent)
+	}
+	thirdPartyRung := routeplan.RungInput{ID: "ag-3p", Provider: "antigravity", Model: "claude-sonnet-4"}
+	applyAccountMetaToRung(&thirdPartyRung, agMeta, true)
+	if thirdPartyRung.UsedPercent == nil || *thirdPartyRung.UsedPercent != 95 {
+		t.Fatalf("expected 3p rung usedPercent=95, got %v", thirdPartyRung.UsedPercent)
+	}
+	unknownRung := routeplan.RungInput{ID: "ag-unk", Provider: "antigravity", Model: "custom-model"}
+	applyAccountMetaToRung(&unknownRung, agMeta, true)
+	if unknownRung.UsedPercent != nil {
+		t.Fatalf("expected unknown antigravity model family to omit usedPercent, got %v", *unknownRung.UsedPercent)
 	}
 	// Advance past Codex 30m freshness -> Codex reading becomes stale and fails closed.
 	accountQuotaNow = func() time.Time { return fx.now.Add(40 * time.Minute) }

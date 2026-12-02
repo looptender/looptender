@@ -648,10 +648,15 @@ routes:
 		t.Fatalf("expected 409 conflict for stale revision, got code=%d reply=%+v", recStale.Code, staleReply)
 	}
 
-	// 5. Reject malformed/invalid switchAt payloads (400 or refused).
+	// 5. Reject malformed/invalid switchAt payloads (400 or refused), including null and non-numeric values.
 	for _, badBody := range []string{
 		`{"op":"move","id":"large-same","to":1,"switchAt":{"large-same":0.8}}`,
 		`{"op":"ladder","order":["codex-new","large-same"],"switchAt":null}`,
+		`{"op":"ladder","order":["codex-new","large-same"],"switchAt":{"large-same":null}}`,
+		`{"op":"ladder","order":["codex-new","large-same"],"switchAt":{"large-same":"0.85"}}`,
+		`{"op":"ladder","order":["codex-new","large-same"],"switchAt":{"large-same":true}}`,
+		`{"op":"ladder","order":["codex-new","large-same"],"switchAt":{"large-same":[]}}`,
+		`{"op":"ladder","order":["codex-new","large-same"],"switchAt":{"large-same":{}}}`,
 		`{"op":"ladder","order":["codex-new","large-same"],"switchAt":{"large-same":0.8,"large-same":0.9}}`,
 		`{"op":"ladder","order":["codex-new","large-same"],"switchAt":{"unknown":0.8}}`,
 		`{"op":"ladder","order":["codex-new"],"switchAt":{"large-same":0.8}}`,
@@ -737,5 +742,33 @@ routes:
 	}
 	if ownCfgCleared.FallbackSet.Candidates[0].SwitchAt != 0 {
 		t.Fatalf("expected candidate[0].SwitchAt == 0 after clear, got %+v", ownCfgCleared.FallbackSet.Candidates[0])
+	}
+
+	// 7. yamlListFile.setSwitchAt skips a multi-line block scalar as the first field and inserts cleanly after a plain scalar.
+	multilineYAML := `version: 1
+routes:
+  - model: |
+      claude-opus-4
+    id: multi-first
+    provider: claude-code
+    group: claude-work
+    enter: same_conversation
+`
+	ylf, err := listSpans([]byte(multilineYAML), "routes", "by-hand", "invalid")
+	if err != nil {
+		t.Fatalf("listSpans: %v", err)
+	}
+	editedLines, ok := ylf.setSwitchAt(0, 0.85)
+	if !ok {
+		t.Fatal("expected setSwitchAt to skip multi-line block scalar and insert below plain scalar")
+	}
+	editedRaw := strings.Join(editedLines, "")
+	if !strings.Contains(editedRaw, "    id: multi-first\n    switch_at: 0.85\n") {
+		t.Fatalf("unexpected insertion after skipping multi-line scalar:\n%s", editedRaw)
+	}
+	// Verify block scalar remains intact and valid YAML.
+	ylf2, err := listSpans([]byte(editedRaw), "routes", "by-hand", "invalid")
+	if err != nil || len(ylf2.items) != 1 {
+		t.Fatalf("edited YAML with block scalar failed to re-parse: err=%v\n%s", err, editedRaw)
 	}
 }

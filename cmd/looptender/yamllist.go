@@ -367,11 +367,11 @@ func (f *yamlListFile) setSwitchAt(at int, val float64) ([]string, bool) {
 		lines[l] = line[:close] + sep + "switch_at: " + want + line[close:]
 		return lines, true
 	}
-	// Block style: insert "switch_at: <val>" below the first scalar field at that key's indentation.
+	// Block style: insert "switch_at: <val>" below the first plain single-line scalar field at that key's indentation.
 	for i := 0; i+1 < len(item.Content); i += 2 {
 		ki, vi := item.Content[i], item.Content[i+1]
 		last := vi.Line - 1
-		if vi.Kind != yaml.ScalarNode || last < 0 || last >= len(lines) || ki.Column < 1 {
+		if vi.Kind != yaml.ScalarNode || vi.Style != 0 || strings.Contains(vi.Value, "\n") || ki.Line != vi.Line || last < 0 || last >= len(lines) || ki.Column < 1 {
 			continue
 		}
 		add := strings.Repeat(" ", ki.Column-1) + "switch_at: " + want + f.eol

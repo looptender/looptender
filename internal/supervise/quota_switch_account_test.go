@@ -169,6 +169,35 @@ func TestQuotaSwitchAccountQuotaBridge(t *testing.T) {
 					}, true
 				},
 			},
+			{
+				name: "empty provider source fails closed",
+				source: func(string) (probe.Usage, bool) {
+					return probe.Usage{
+						At:      t0.Add(-5 * time.Minute),
+						Source:  "",
+						Windows: []probe.UsageWindow{{Key: "five_hour", Used: 0.99, ResetsAt: &future}},
+					}, true
+				},
+			},
+			{
+				name: "unrecognized provider source fails closed",
+				source: func(string) (probe.Usage, bool) {
+					return probe.Usage{
+						At:      t0.Add(-5 * time.Minute),
+						Source:  "antigravity_quota",
+						Windows: []probe.UsageWindow{{Key: "gemini-5h", Used: 0.99, ResetsAt: &future}},
+					}, true
+				},
+			},
+		}
+
+		if accountQuotaMatchesProvider("", probe.UsageSourceClaude) ||
+			accountQuotaMatchesProvider("claude-code", "") ||
+			accountQuotaMatchesProvider("claude-code", "unknown_source") ||
+			accountQuotaMatchesProvider("antigravity", probe.UsageSourceClaude) ||
+			!accountQuotaMatchesProvider("claude-code", probe.UsageSourceClaude) ||
+			!accountQuotaMatchesProvider("codex", probe.UsageSourceCodex) {
+			t.Fatal("accountQuotaMatchesProvider must only allow explicit claude-code/codex pairs")
 		}
 
 		for _, tc := range cases {

@@ -370,15 +370,32 @@ func ApplyDraft(scope string, saved []RungInput, budget NewThreadsBudget, draft 
 			if id == "" {
 				return nil, budget, errors.New("draft switchAt contains empty route id")
 			}
-			if _, ok := byID[id]; !ok {
+			orig, ok := byID[id]
+			if !ok {
 				return nil, budget, fmt.Errorf("draft switchAt references unknown route %q", id)
 			}
 			if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 1 {
 				return nil, budget, fmt.Errorf("draft switchAt for %q must be 0 or in (0, 1]", id)
 			}
+			nv := v
+			if nv == 1 {
+				nv = 0
+			}
+			if scope == ScopeLoop && id == "primary" {
+				cur := orig.SwitchAt
+				if cur == 1 {
+					cur = 0
+				}
+				if nv != cur {
+					return nil, budget, errors.New("draft cannot change primary switchAt in loop scope")
+				}
+			}
 		}
 		for i := range out {
 			if v, ok := draft.SwitchAt[out[i].ID]; ok {
+				if v == 1 {
+					v = 0
+				}
 				out[i].SwitchAt = v
 			}
 		}

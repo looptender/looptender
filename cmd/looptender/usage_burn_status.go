@@ -63,8 +63,18 @@ func tickAccountQuota(accountID string) (probe.Usage, bool) {
 }
 
 // quotaViewToProbeUsage converts a reported, non-stale saved QuotaView into a
-// probe.Usage containing only valid, active (non-ended) windows.
+// probe.Usage containing only valid, active (non-ended) windows. Fails closed
+// for providers other than claude-code and codex.
 func quotaViewToProbeUsage(provider string, qv accounts.QuotaView, now time.Time) (probe.Usage, bool) {
+	var source string
+	switch provider {
+	case "claude-code":
+		source = probe.UsageSourceClaude
+	case "codex":
+		source = probe.UsageSourceCodex
+	default:
+		return probe.Usage{}, false
+	}
 	if qv.State != "reported" || qv.Summary == nil || qv.Summary.State != "reported" {
 		return probe.Usage{}, false
 	}
@@ -129,13 +139,6 @@ func quotaViewToProbeUsage(provider string, qv accounts.QuotaView, now time.Time
 	}
 	if len(windows) == 0 {
 		return probe.Usage{}, false
-	}
-	var source string
-	switch provider {
-	case "claude-code":
-		source = probe.UsageSourceClaude
-	case "codex":
-		source = probe.UsageSourceCodex
 	}
 	return probe.Usage{
 		At:      at.UTC(),

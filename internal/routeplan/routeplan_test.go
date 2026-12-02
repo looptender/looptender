@@ -942,4 +942,39 @@ func TestSwitchAtAndUsedPercentInPlanAndDraft(t *testing.T) {
 			t.Fatalf("expected ApplyDraft to reject %+v", d)
 		}
 	}
+
+	// 5. Draft switchAt == 1.0 normalizes to 0 (limit-only, matching saved behavior).
+	normRungs, _, err := ApplyDraft(ScopeStandard, saved, NewThreadsBudget{}, Draft{
+		SwitchAt: map[string]float64{"r1": 1.0},
+	})
+	if err != nil {
+		t.Fatalf("ApplyDraft switchAt=1.0 failed: %v", err)
+	}
+	if normRungs[0].SwitchAt != 0 {
+		t.Fatalf("expected switchAt=1.0 to normalize to 0, got %v", normRungs[0].SwitchAt)
+	}
+
+	// 6. Loop scope rejects changing primary's switchAt while allowing unchanged primary and backup edits.
+	loopSaved := []RungInput{
+		{ID: "primary", Provider: "claude-code", Model: "claude-opus", SwitchAt: 0.85, Probe: ProbeState{Status: ProbeOK}},
+		{ID: "backup-a", Provider: "codex", Model: "gpt-5.4", Probe: ProbeState{Status: ProbeOK}},
+	}
+	for _, badLoop := range []Draft{
+		{SwitchAt: map[string]float64{"primary": 0.75}},
+		{SwitchAt: map[string]float64{"primary": 0}},
+		{SwitchAt: map[string]float64{"primary": 1.0}},
+	} {
+		if _, _, err := ApplyDraft(ScopeLoop, loopSaved, NewThreadsBudget{}, badLoop); err == nil {
+			t.Fatalf("expected ScopeLoop ApplyDraft to reject changing primary switchAt %+v", badLoop)
+		}
+	}
+	okLoop, _, err := ApplyDraft(ScopeLoop, loopSaved, NewThreadsBudget{}, Draft{
+		SwitchAt: map[string]float64{"primary": 0.85, "backup-a": 0.80},
+	})
+	if err != nil {
+		t.Fatalf("expected ScopeLoop ApplyDraft with unchanged primary to succeed, got %v", err)
+	}
+	if okLoop[0].SwitchAt != 0.85 || okLoop[1].SwitchAt != 0.80 {
+		t.Fatalf("unexpected loop draft switchAt: %+v", okLoop)
+	}
 }

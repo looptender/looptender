@@ -167,7 +167,7 @@ func panelReadRoute(body io.Reader) (panelRouteInput, bool) {
 		if d.Decode(&value) != nil {
 			return in, false
 		}
-		if key == "switchAt" && !strictJSONUniqueObject(bytes.TrimSpace(value)) {
+		if key == "switchAt" && !strictJSONNumberObject(bytes.TrimSpace(value)) {
 			return in, false
 		}
 	}

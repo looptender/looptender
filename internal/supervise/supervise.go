@@ -1947,16 +1947,13 @@ func (t *tick) quotaSwitchInput(target string) (decide.QuotaSwitch, *time.Time) 
 }
 
 func accountQuotaMatchesProvider(candProvider, source string) bool {
-	if candProvider == "" || source == "" {
-		return true
-	}
 	switch source {
 	case probe.UsageSourceClaude:
 		return candProvider == "claude-code"
 	case probe.UsageSourceCodex:
 		return candProvider == "codex"
 	default:
-		return true
+		return false
 	}
 }
 

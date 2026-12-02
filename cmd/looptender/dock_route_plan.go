@@ -221,7 +221,7 @@ func strictJSONObjectKeys(raw []byte, allowed []string, nested map[string][]stri
 			}
 		} else if key == "switchAt" {
 			trimmed := bytes.TrimSpace(val)
-			if !bytes.Equal(trimmed, []byte("null")) && !strictJSONUniqueObject(trimmed) {
+			if !bytes.Equal(trimmed, []byte("null")) && !strictJSONNumberObject(trimmed) {
 				return false
 			}
 		}
@@ -235,8 +235,12 @@ func strictJSONObjectKeys(raw []byte, allowed []string, nested map[string][]stri
 	return true
 }
 
-func strictJSONUniqueObject(raw []byte) bool {
+// strictJSONNumberObject validates that raw is a JSON object with unique keys
+// whose values are all finite JSON numbers (rejecting null, strings, booleans,
+// arrays, and nested objects).
+func strictJSONNumberObject(raw []byte) bool {
 	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
 	t, err := d.Token()
 	if err != nil || t != json.Delim('{') {
 		return false
@@ -249,8 +253,16 @@ func strictJSONUniqueObject(raw []byte) bool {
 			return false
 		}
 		seen[key] = true
-		var val json.RawMessage
-		if err := d.Decode(&val); err != nil {
+		valTok, err := d.Token()
+		if err != nil {
+			return false
+		}
+		num, ok := valTok.(json.Number)
+		if !ok {
+			return false
+		}
+		f, err := num.Float64()
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
 			return false
 		}
 	}
@@ -335,15 +347,41 @@ func validRoutePlanID(id string) bool {
 // routePlanAccountMeta holds strictly privacy-safe account metadata plus
 // internal-only comparison keys used to detect sameLoginAs.
 type routePlanAccountMeta struct {
-	handle       string
-	label        string
-	provider     string
-	fingerprint  string
-	configDirKey string
-	signedOut    bool
-	limitActive  bool
-	limitResets  *time.Time
-	usedPercent  *float64
+	handle              string
+	label               string
+	provider            string
+	fingerprint         string
+	configDirKey        string
+	signedOut           bool
+	limitActive         bool
+	limitResets         *time.Time
+	usedPercent         *float64
+	usedPercentByFamily map[string]float64
+	limitActiveByFamily map[string]bool
+	limitResetsByFamily map[string]*time.Time
+}
+
+func antigravityBucketFamily(bucketKey string) string {
+	switch {
+	case strings.HasPrefix(bucketKey, "gemini-"):
+		return "gemini"
+	case strings.HasPrefix(bucketKey, "3p-"):
+		return "3p"
+	default:
+		return ""
+	}
+}
+
+func antigravityModelFamily(model string) string {
+	m := strings.ToLower(strings.TrimSpace(model))
+	switch {
+	case strings.Contains(m, "gemini"):
+		return "gemini"
+	case strings.Contains(m, "claude"), strings.Contains(m, "gpt"), strings.Contains(m, "oss"):
+		return "3p"
+	default:
+		return ""
+	}
 }
 
 func loadRoutePlanAccounts(accountsDir string, now time.Time) map[string]routePlanAccountMeta {
@@ -399,11 +437,42 @@ func buildRoutePlanAccountMap(catalog *accounts.File, view accounts.View, qViews
 			}
 			var highestUsed float64
 			hasUsed := false
-			considerWindow := func(used float64, resetsAt *time.Time) {
+			considerWindow := func(bucketKey string, used float64, resetsAt *time.Time) {
 				if resetsAt != nil && !resetsAt.After(now) {
 					return
 				}
 				if math.IsNaN(used) || math.IsInf(used, 0) || used < 0 || used > 100 {
+					return
+				}
+				if e.Provider == "antigravity" {
+					fam := antigravityBucketFamily(bucketKey)
+					if fam == "" {
+						return
+					}
+					if fresh {
+						if meta.usedPercentByFamily == nil {
+							meta.usedPercentByFamily = map[string]float64{}
+						}
+						if cur, exists := meta.usedPercentByFamily[fam]; !exists || used > cur {
+							meta.usedPercentByFamily[fam] = used
+						}
+					}
+					if used >= 100 {
+						if meta.limitActiveByFamily == nil {
+							meta.limitActiveByFamily = map[string]bool{}
+						}
+						meta.limitActiveByFamily[fam] = true
+						if resetsAt != nil {
+							if meta.limitResetsByFamily == nil {
+								meta.limitResetsByFamily = map[string]*time.Time{}
+							}
+							t := resetsAt.UTC()
+							if prev := meta.limitResetsByFamily[fam]; prev == nil || t.Before(*prev) {
+								cp := t
+								meta.limitResetsByFamily[fam] = &cp
+							}
+						}
+					}
 					return
 				}
 				if fresh && (!hasUsed || used > highestUsed) {
@@ -424,12 +493,12 @@ func buildRoutePlanAccountMap(catalog *accounts.File, view accounts.View, qViews
 			if qv.Details != nil {
 				for _, b := range qv.Details.Buckets {
 					for _, w := range b.Windows {
-						considerWindow(w.UsedPercent, w.ResetsAt)
+						considerWindow(b.Key, w.UsedPercent, w.ResetsAt)
 					}
 				}
 			} else {
 				for _, w := range qv.Windows {
-					considerWindow(float64(w.UsedPercent), w.ResetsAt)
+					considerWindow("", float64(w.UsedPercent), w.ResetsAt)
 				}
 			}
 			if hasUsed {
@@ -619,6 +688,27 @@ func applyAccountMetaToRung(r *routeplan.RungInput, meta routePlanAccountMeta, o
 	}
 	if meta.signedOut && r.Health == routeplan.HealthOK {
 		r.Health = routeplan.HealthSignedOut
+	}
+	if meta.provider == "antigravity" {
+		fam := antigravityModelFamily(r.Model)
+		if fam == "" {
+			return
+		}
+		if meta.limitActiveByFamily[fam] {
+			r.Limit.Active = true
+			if resets := meta.limitResetsByFamily[fam]; resets != nil && (r.Limit.ResetsAt == nil || resets.Before(*r.Limit.ResetsAt)) {
+				cp := *resets
+				r.Limit.ResetsAt = &cp
+			}
+			if r.Limit.Source == "" {
+				r.Limit.Source = routeplan.LimitSourceRecorded
+			}
+		}
+		if used, exists := meta.usedPercentByFamily[fam]; exists {
+			cp := used
+			r.UsedPercent = &cp
+		}
+		return
 	}
 	if meta.limitActive {
 		r.Limit.Active = true
