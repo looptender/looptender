@@ -438,10 +438,13 @@ task text, `Event.Text`, arbitrary `Event.Data`, paths, hostnames, model/account
 identities, report error details and transcripts are omitted. No tier selection
 can enable their transmission.
 
-Each report is a two-event batch. `session.started` with source `resume` precedes
-the mapped report so even a receiver that missed earlier batches sees a start.
-It describes the report stream, not the creation or resumption of an agent.
-Both events have distinct ULIDs and increasing sequences.
+Unreleased: only the initial sequence reservation includes `session.started`
+with source `startup`, followed by the mapped report. Subsequent reports carry
+one mapped event, including `report test` and reports from a fresh CLI process.
+A process restart is not evidence that the report stream or supervised agent
+resumed. The announcement describes the report stream; it asserts no provider
+turn. Events have distinct ULIDs and increasing sequences. Existing streams keep
+their identity and do not get another announcement when upgraded.
 
 | Report | Sessionpipe event | Tier-0 data |
 | --- | --- | --- |
@@ -455,32 +458,46 @@ usage reading or a claim that work is running. The protocol's `limits.observed`
 and attention words require tier 1, which this integration never sends. A board
 can show needs-you/ended facts; it cannot explain the hold or certify work state
 from this report stream. There is no periodic heartbeat, attention-answer flow,
-phone push or GUI acceptance claim. Repeated starts and later events can affect a
-receiver's attention display; use looptender status as the authority for holds.
+phone push or GUI acceptance claim. Current protocol attention settlement does
+not include `session.started` or custom extensions. The reviewed GUI still clears
+attention on these events, independently of the sender fix; see the
+[local upstream issue drafts](sessionpipe-gui-issues.md). Use looptender status as
+the authority for holds. Reporting neither reads controls to reconstruct state
+nor changes them; a test report never claims attention was answered.
 
 ## State and delivery limits
 
 `sessionpipe.json` in the loop's private state directory holds schema 1, the
 opaque identity and the next sequence. The existing nonwaiting `delivery` lock
 serializes reservations across callers, including separate reporter instances.
-Two sequences are reserved and atomically published before the POST. Contention,
+Two sequences remain reserved and atomically published before each POST for
+snapshot compatibility. Later single-event batches use the second reserved slot,
+leaving permitted gaps (first batch sequences 1/2, then 4, 6, ...). Contention,
 corrupt/oversized/nonregular state or publication failure refuses that send. Existing snapshots require non-null version, identity and next-sequence fields; defaults apply only when the file is genuinely absent. Invalid snapshots remain unchanged.
 Unreleased validation also rejects duplicate fields (including escaped duplicates)
 and incorrectly cased field names. Such snapshots cannot replace the identity or
 roll back a sequence reservation: no POST occurs, including after restart, and
 the original bytes are preserved. Field order and whitespace remain unrestricted.
-Sequences consumed by failures are not reused. Retain this file across restart
+Sequences consumed by failures are not reused. The initial announcement belongs
+to the first reservation, not the first confirmed delivery. Discovery failure
+before reservation leaves it available; a crash after reservation, body/advertised
+batch-limit failure, failed POST or malformed/partial acknowledgement consumes
+it. Later reports do not replay it, even if the receiver never saw a start. This
+is a known loss boundary of this partial best-effort sender, not full compliance
+with the protocol's start-before-other-events rule in the presence of loss.
+Deduplicated acknowledgements do not cause another announcement. No new replay,
+retry or durable-delivery guarantee is introduced. Retain this file across restart
 and migration; do not copy the same loop state to concurrent independent owners.
 Removing it starts a new report identity. Publication uses the existing private
 snapshot primitives; it does not promise power-loss durability.
 
 Discovery and POST share a maximum 15-second deadline (or the shorter configured
-report timeout). Responses are bounded to 64 KiB. The two-event body must fit the
-receiver's advertised batch limits; no splitting occurs. One POST is attempted,
+report timeout). Responses are bounded to 64 KiB. The actual one- or two-event
+body must fit the receiver's advertised batch limits; no splitting occurs. One POST is attempted,
 without redirects or automatic retry. A network failure, unexpected status,
 malformed response, rejected event or acknowledgement count mismatch leaves
 delivery unverified and consumes its sequence reservation. Only HTTP 202 with
-accepted plus duplicate counts totaling two, no rejected events and a valid tier
+accepted plus duplicate counts totaling the actual batch size, no rejected events and a valid tier
 cap is recorded as HTTP accepted. No HTTP acknowledgement proves board or phone
 receipt. Diagnostic history remains in `deliveries.json`; the new `protocol_failed` outcome makes older strict history readers report unavailable until upgraded (it does not change loop state); discovery/setup failure
 has no POST attempt, and protocol failure is recorded separately.
@@ -651,13 +668,13 @@ BACK remains held, and this fictional evidence does not complete Sessionpipe acc
 | --- | --- | --- |
 | Compatibility | Protocol integer 1; current source review core/CLI 0.18.6 at `a41f397`; historical built-core 0.11.0 schema/data/privacy demo | Earlier research pins are not acceptance evidence; future incompatible integers refuse. Existing slices are in v0.3.0; no current installed-package acceptance claim. |
 | Discovery | Origin-root GET, protocol/events/bearer/tier checks; same-origin endpoint; absent batch limits use 50/262144 | Per-report read, no 24-hour cache; no authenticated discovery, redirected discovery or foreign endpoint. |
-| Event endpoint | POST `{events:[...]}`, content type, bearer and `sessionpipe-protocol: 1`; advertised two-event/byte bounds | No native endpoint, file sink, outbox, control or pairing endpoint. No webhook HMAC is needed for v1 bearer delivery. |
+| Event endpoint | POST `{events:[...]}`, content type, bearer and `sessionpipe-protocol: 1`; advertised actual event/byte bounds | No native endpoint, file sink, outbox, control or pairing endpoint. No webhook HMAC is needed for v1 bearer delivery. |
 | Envelopes / fields | Protocol, ULID, fixed harness, opaque session ID, reserved seq, UTC milliseconds, tier 0, empty privacy rulesets, typed data | No source/loop/task names, transcript, arbitrary report data, account/model, machine/path/repo/title/URL or attention words. |
 | Event vocabulary | `session.started`, `attention.needed`, `session.ended`; empty-data `looptender.<report>` extensions | No invented provider turns, limit readings, periodic heartbeat, attention-cleared/answer assertion, backfill or forget. Extensions may need a receiver view. |
 | Authentication / errors | Explicit bearer config; token withheld from discovery and errors; HTTP/transport failures diagnostic only; persistent POST-401 pause; no redirects | Bearer-only subset: no signed-only batches or automatic reauth, login or credential copying. Resume affects future reports only; no durable replay. Error classification never reaches routing. |
-| Acknowledgements | Only 202; accepted+duplicates exactly two, zero rejected, valid tier; duplicate acknowledgement accepted | Invalid/oversized/missing/rejected/mismatched responses remain unverified; no automatic resend or cursor advance. |
+| Acknowledgements | Only 202; accepted+duplicates exactly the sent event count, zero rejected, valid tier; duplicate acknowledgement accepted | Invalid/oversized/missing/rejected/mismatched responses remain unverified; no automatic resend or cursor advance. |
 | Restart / concurrency | Fresh CLI processes retain identity and sequences; private two-sequence reservation under nonwaiting delivery lock; separate nonwaiting report gate serializes sends/resume; rejected/corrupt state refuses send | Contention can lose a best-effort report. No replay/outbox/indefinite retry, crash-before-POST recovery or power-loss guarantee. |
-| Evidence | Native macOS fictional Go receivers, race tests, optional built-core schema/data/privacy demo; [source-built GUI 0.8.12 fictional receiver/UI fixtures](#fictional-gui-receiverui-evidence-2026-11-27) with private inspected screenshots | Completion/stop declarations remain filtered from the board despite accepted receipts and direct-page visibility. No installed/live receiver, physical-phone/native-app/WebKit, notification repetition or full upstream conformance certification. |
+| Evidence | Native macOS fictional Go receivers, race tests, optional built-core schema/data/privacy demo; [source-built GUI 0.8.12 fictional receiver/UI fixtures](#fictional-gui-receiverui-evidence-2026-11-27) with private inspected screenshots | Completion/stop declarations remain filtered from the board despite accepted receipts and direct-page visibility. [Current GUI issue drafts](sessionpipe-gui-issues.md) distinguish sender lifecycle correction from remaining reducer, board and control-copy gaps. No installed/live receiver, physical-phone/native-app/WebKit, notification repetition or full upstream conformance certification. |
 | IN | [Observed sessions](#observed-sessions): one session from a person-added tier-0 file sink, allowlisted types and words; [opt-in idle wakes](#waking-an-observed-session-opt-in) through `sessionpipe ask` | No error classes or usage (tier 1 only); no stop, nudge, re-prompt or takeover; observing checked live once, no wake delivered live yet. |
 | BACK | None exposed; #233 remains held | Explicit authorization is still held. Current signed harness controls and GUI plugins do not grant looptender hold authority; recheck upstream before any future proposal. |
 
