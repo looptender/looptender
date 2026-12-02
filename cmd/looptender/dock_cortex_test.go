@@ -16,6 +16,72 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
+func TestDockCortexCanonicalBindingWithoutLinkedTargets(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		createTarget bool
+		drift        bool
+		wantState    string
+		wantTargets  int
+		wantDrifted  int
+	}{
+		{name: "absent", wantState: "bound"},
+		{name: "empty", createTarget: true, wantState: "bound", wantTargets: 1},
+		{name: "drifted", createTarget: true, drift: true, wantState: "drifted", wantTargets: 1, wantDrifted: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfgHome := isolateTestUserDir(t, root)
+			t.Setenv("BB_THREAD_ID", "")
+			t.Setenv(control.SupervisedLoopVar, "")
+			repo := filepath.Join(root, "work", "app-canonical")
+			if err := os.MkdirAll(repo, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			var out, errBuf bytes.Buffer
+			if code := cortexCommand(env{ctx: context.Background(), stdout: &out, stderr: &errBuf}, []string{"init", "--project", repo}); code != exitOK {
+				t.Fatalf("cortex init failed (%d): %s", code, errBuf.String())
+			}
+			canonical := filepath.Join(cfgHome, "projects", "app-canonical", "memory")
+			if tc.createTarget {
+				target := filepath.Join(root, "home", ".claude", "projects", encodeClaudeProjectPath(repo), "memory")
+				if err := os.MkdirAll(target, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if tc.drift {
+					if err := os.WriteFile(filepath.Join(target, "MEMORY.md"), []byte("PRIVATE_FIXTURE_PROSE\n"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			regDir := filepath.Join(root, "registry")
+			cfgPath, stateDir := registerTestLoopForRepo(t, root, regDir, "loop-canonical", repo)
+			now := time.Now().UTC()
+			if err := control.SaveMemoryDir(stateDir, control.MemoryDir{Path: canonical, By: "person", NamedAt: now, Baseline: control.MemoryDirStamp{ModTime: now}}); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := config.Load(cfgPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			view := dockCortexOf(cfg, filepath.Join(root, "accounts"))
+			if view == nil || view.State != tc.wantState || view.Slug != "app-canonical" || view.LinkedCount != 0 || view.DriftedCount != tc.wantDrifted || view.TargetCount != tc.wantTargets || view.ChangedAt.IsZero() {
+				t.Fatalf("unexpected canonical binding view: %+v", view)
+			}
+			raw, err := json.Marshal(view)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(raw), `"slug":"app-canonical"`) || strings.Contains(string(raw), root) || strings.Contains(string(raw), "PRIVATE_FIXTURE_PROSE") {
+				t.Fatalf("canonical binding JSON lost slug or leaked private data: %s", raw)
+			}
+		})
+	}
+}
+
 func TestDockCortexStatOnlyStatesAndNoPathLeak(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

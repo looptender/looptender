@@ -2351,9 +2351,11 @@ func dockCortexOf(cfg *config.Config, accountsDir string) *dockCortexView {
 
 	if matchesCortex && matched != nil {
 		linkedCount, driftedCount, targetCount := countDockCortexTargets(matched.RepoPath, canonicalDir, accountsDir)
-		state := "linked"
+		state := "bound"
 		if driftedCount > 0 {
 			state = "drifted"
+		} else if linkedCount > 0 {
+			state = "linked"
 		}
 		return &dockCortexView{
 			Slug:         matched.Slug,
