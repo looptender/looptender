@@ -37,14 +37,13 @@ looptender runs unattended alongside authenticated agent tools. Users and securi
 
 ## Licensing FAQ
 
-These answers explain how the project reads the [Sustainable Use License, Version 1.0](LICENSE) and how future releases are planned. They clarify policy without altering or replacing the governing license text.
+These answers explain how the project reads the [Sustainable Use License, Version 1.0](LICENSE). They clarify policy without altering or replacing the governing license text.
 
 - **Personal use:** Permitted without a fee to supervise your own agent sessions and inspect or modify the source for that use.
 - **Internal company use:** Permitted without a fee inside your company or organization to supervise your company's own agents and internal work.
 - **Consulting and contractor work:** Permitted as internal business use when you run your own installation while doing paid consulting or client work. This does not permit selling customers access to looptender, distributing a branded copy to clients as a commercial product, or operating it as a hosted service for third parties.
 - **CI runners:** Running looptender inside your own or your company's internal CI/CD and build runners for internal engineering workflows is permitted internal business use. Offering a commercial CI, agent-hosting, or managed runner service whose commercial value derives substantially from providing looptender to outside customers requires a separate commercial agreement.
 - **Commercial / OEM agreement required:** Embedding or bundling looptender (or its implementation) inside a commercial product such as an IDE, agent host, or platform, commercially redistributing modified or unmodified versions, or offering hosted resale or managed third-party access requires a separate commercial or OEM agreement with the licensor (Connor Burgess / Seatbelt Labs).
-- **Potential move to FSL-1.1-ALv2 before v1.0:** Before v1.0, we intend to evaluate moving future releases from SUL 1.0 to [FSL-1.1-ALv2](https://fsl.software/) (Functional Source License, Apache 2.0 conversion). That change, if adopted, would only loosen terms for future releases and would never tighten terms; any version already published under SUL 1.0 keeps its SUL 1.0 license permanently for anyone who received it.
 - **Commercial and OEM inquiries:** Contact Seatbelt Labs at [connor@seatbeltlabs.com](mailto:connor@seatbeltlabs.com) to discuss commercial distribution, OEM embedding, or hosted service terms.
 
 ## Third-party material
