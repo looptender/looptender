@@ -62,7 +62,7 @@
     conflict: null,
     ownReview: null,
     undo: null,
-    undoStatus: "",
+    undoStatus: null,
     editorData: null
   };
   var ladderPtrDrag = null;
@@ -6847,10 +6847,7 @@
   }
   function ladderClearEdit(keepUndo) {
     if (ladderEdit.simAbort) { ladderEdit.simAbort.abort(); ladderEdit.simAbort = null; }
-    if (ladderPtrDrag && ladderPtrDrag.rafId && typeof cancelAnimationFrame === "function") {
-      cancelAnimationFrame(ladderPtrDrag.rafId);
-    }
-    ladderPtrDrag = null;
+    ladderCleanupPointerDrag(false);
     ladderEdit.active = false;
     ladderEdit.mode = "view";
     ladderEdit.revision = "";
@@ -6874,7 +6871,7 @@
     if (!keepUndo) {
       ladderClearUndoTimer();
       ladderEdit.undo = null;
-      ladderEdit.undoStatus = "";
+      ladderEdit.undoStatus = null;
     }
   }
   function ladderEnsureA11yNodes() {
@@ -7085,7 +7082,7 @@
     ladderEdit.draftDisabled = disIds.slice();
     ladderEdit.draftRemoved = [];
     ladderEdit.undo = null;
-    ladderEdit.undoStatus = "";
+    ladderEdit.undoStatus = null;
     render(false, true);
     var focusId = ordIds.length > (scopeKind === "loop" ? 1 : 0)
       ? ("ladder-handle-" + (scopeKind === "loop" ? ("loop:" + loopKey) : "standard") + "-" + ordIds[scopeKind === "loop" ? 1 : 0])
@@ -7283,7 +7280,8 @@
         var undoRev = replyObj.revision || "";
         ladderClearEdit(true);
         var expTime = Date.now() + 30000;
-        ladderEdit.undoStatus = scopeKind === "loop" ? "Custom routes updated" : "Standard routes updated";
+        var appliedTxt = scopeKind === "loop" ? "Custom routes updated" : "Standard routes updated";
+        ladderEdit.undoStatus = { scope: scopeKind, loopKey: loopKey || "", text: appliedTxt };
         ladderEdit.undo = {
           scope: scopeKind,
           loopKey: loopKey || "",
@@ -7295,11 +7293,11 @@
           busy: false,
           timer: setTimeout(function () {
             ladderEdit.undo = null;
-            ladderEdit.undoStatus = "";
+            ladderEdit.undoStatus = null;
             if (route().view === "routes" || route().view === "loop") render(false, true);
           }, 30000)
         };
-        ladderAnnounceLive(ladderEdit.undoStatus + (prevRemovals ? "." : ". Undo available for 30 seconds."));
+        ladderAnnounceLive(appliedTxt + (prevRemovals ? "." : ". Undo available for 30 seconds."));
         render(false, true);
         if (scopeKind === "loop" && loopKey) loadLoopRoutePlan(loopKey, true, false);
         load(true);
@@ -7327,7 +7325,7 @@
       .then(function (prepRes) {
         if (prepRes.outcome === "conflict") {
           ladderClearUndoTimer();
-          ladderEdit.undoStatus = "Routes changed elsewhere \u2014 undo unavailable.";
+          ladderEdit.undoStatus = { scope: uState.scope, loopKey: uState.loopKey || "", text: "Routes changed elsewhere \u2014 undo unavailable." };
           ladderEdit.undo = null;
           render(false, true);
           return;
@@ -7340,13 +7338,13 @@
         return post("api/v1/routes/confirm", prepRes.form, confBody, { acceptConflict: true }).then(function (confRes) {
           ladderClearUndoTimer();
           if (confRes.outcome === "changed" || confRes.outcome === "unchanged") {
-            ladderEdit.undoStatus = "Restored previous route order.";
+            ladderEdit.undoStatus = { scope: uState.scope, loopKey: uState.loopKey || "", text: "Restored previous route order." };
             ladderEdit.undo = null;
             ladderAnnounceLive("Restored previous route order.");
             if (uState.scope === "loop" && uState.loopKey) loadLoopRoutePlan(uState.loopKey, true, false);
             load(true);
           } else {
-            ladderEdit.undoStatus = confRes.text || "Could not restore previous order.";
+            ladderEdit.undoStatus = { scope: uState.scope, loopKey: uState.loopKey || "", text: confRes.text || "Could not restore previous order." };
             ladderEdit.undo = null;
           }
           render(false, true);
@@ -7354,7 +7352,7 @@
       })
       .catch(function () {
         if (ladderEdit.undo) ladderEdit.undo.busy = false;
-        ladderEdit.undoStatus = "Undo did not complete. Reload to inspect current routes.";
+        ladderEdit.undoStatus = { scope: uState.scope, loopKey: uState.loopKey || "", text: "Undo did not complete. Reload to inspect current routes." };
         render(false, true);
       });
   }
@@ -7387,8 +7385,9 @@
       .then(function (replyObj) {
         ladderEdit.ownReview = null;
         if (replyObj.outcome === "changed" || replyObj.outcome === "unchanged") {
-          ladderEdit.undoStatus = "Created custom route order for " + (ownRev.loopName || "this loop") + ".";
-          ladderAnnounceLive(ladderEdit.undoStatus);
+          var ownTxt = "Created custom route order for " + (ownRev.loopName || "this loop") + ".";
+          ladderEdit.undoStatus = { scope: "loop", loopKey: ownRev.loopKey, text: ownTxt };
+          ladderAnnounceLive(ownTxt);
           loadLoopRoutePlan(ownRev.loopKey, true, false);
           load(true);
         } else {
@@ -7539,6 +7538,13 @@
     var dObj = ladderPtrDrag;
     ladderPtrDrag = null;
     if (dObj.rafId && typeof cancelAnimationFrame === "function") cancelAnimationFrame(dObj.rafId);
+    if (dObj.handleEl && typeof dObj.handleEl.releasePointerCapture === "function") {
+      try {
+        if (!dObj.handleEl.hasPointerCapture || dObj.handleEl.hasPointerCapture(dObj.pointerId)) {
+          dObj.handleEl.releasePointerCapture(dObj.pointerId);
+        }
+      } catch (_) {}
+    }
     var colEl = document.querySelector("[data-ladder]");
     ladderRenderDropMarker(colEl, null, dObj.routeId);
     if (dObj.itemWrap) {
@@ -7749,13 +7755,15 @@
   }
   function ladderBuildUndoBar(scopeKind, loopKey) {
     var u = ladderEdit.undo;
-    var statusTxt = ladderEdit.undoStatus;
+    var stMatch = ladderEdit.undoStatus && ladderEdit.undoStatus.scope === scopeKind && (ladderEdit.undoStatus.loopKey || "") === (loopKey || "")
+      ? ladderEdit.undoStatus.text
+      : "";
     var activeUndo = u && u.scope === scopeKind && (u.loopKey || "") === (loopKey || "") && Date.now() < u.expiresAt;
-    if (!activeUndo && !statusTxt) return null;
+    if (!activeUndo && !stMatch) return null;
     var bar = el("div", "ladder-undo-bar");
     bar.setAttribute("role", "status");
     bar.setAttribute("aria-live", "polite");
-    var msgSpan = el("span", null, activeUndo && !u.hadRemovals ? (statusTxt + " \u00B7 Undo available (30s)") : statusTxt);
+    var msgSpan = el("span", null, activeUndo && !u.hadRemovals ? (stMatch + " \u00B7 Undo available (30s)") : stMatch);
     bar.appendChild(msgSpan);
     var acts = el("div", "ladder-change-actions");
     if (activeUndo && !u.hadRemovals) {
@@ -7772,7 +7780,7 @@
     disBtn.addEventListener("click", function () {
       ladderClearUndoTimer();
       ladderEdit.undo = null;
-      ladderEdit.undoStatus = "";
+      ladderEdit.undoStatus = null;
       render(false, true);
     });
     acts.appendChild(disBtn);
@@ -7794,14 +7802,17 @@
       ownEff.appendChild(el("li", null, "Running loops switch at their next handoff or reset."));
       dlg.appendChild(ownEff);
       var ownActs = el("div", "ladder-review-actions");
-      var ownCancel = el("button", "btn", "Cancel");
-      ownCancel.type = "button";
-      ownCancel.dataset.focus = "ladder-own-cancel";
-      ownCancel.addEventListener("click", function () {
+      function closeOwnDialog() {
+        var retKey = ownRev.loopKey;
         ladderEdit.ownReview = null;
         ladderCloseDialogNode(dlg);
         render(false, true);
-      });
+        focusOn("ladder-customize-loop-" + retKey);
+      }
+      var ownCancel = el("button", "btn", "Cancel");
+      ownCancel.type = "button";
+      ownCancel.dataset.focus = "ladder-own-cancel";
+      ownCancel.addEventListener("click", closeOwnDialog);
       var ownApply = el("button", "btn is-primary", ownRev.busy ? "Creating\u2026" : "Create custom order");
       ownApply.type = "button";
       ownApply.disabled = !!ownRev.busy;
@@ -7812,9 +7823,11 @@
       dlg.appendChild(ownActs);
       dlg.addEventListener("cancel", function (ev) {
         ev.preventDefault();
-        ladderEdit.ownReview = null;
-        ladderCloseDialogNode(dlg);
-        render(false, true);
+        if (ownRev.busy) return;
+        closeOwnDialog();
+      });
+      dlg.addEventListener("click", function (ev) {
+        if (ev.target === dlg && !ownRev.busy) closeOwnDialog();
       });
       return dlg;
     }
@@ -7881,21 +7894,23 @@
       if (lc.noRouteApplies) effUl.appendChild(el("li", "ladder-change-warn", lc.loop + ": no route applies after saving."));
       if (lc.belowMinHealthy) effUl.appendChild(el("li", "ladder-change-warn", lc.loop + ": below minimum healthy route count."));
     });
-    effUl.appendChild(el("li", null, "Running threads switch at their next handoff or switch-back."));
+    effUl.appendChild(el("li", null, "Running loops switch at their next handoff or reset."));
     dlg.appendChild(effUl);
 
-    var actionsRow = el("div", "ladder-review-actions");
-    var backEditBtn = el("button", "btn", "Back to edit");
-    backEditBtn.type = "button";
-    backEditBtn.disabled = ladderEdit.mode === "applying";
-    backEditBtn.dataset.focus = "ladder-review-back";
-    backEditBtn.addEventListener("click", function () {
+    function closeReviewDialog() {
+      if (ladderEdit.mode === "applying") return;
       ladderEdit.mode = "edit";
       ladderEdit.review = null;
       ladderCloseDialogNode(dlg);
       render(false, true);
       focusOn("ladder-review-apply");
-    });
+    }
+    var actionsRow = el("div", "ladder-review-actions");
+    var backEditBtn = el("button", "btn", "Back to edit");
+    backEditBtn.type = "button";
+    backEditBtn.disabled = ladderEdit.mode === "applying";
+    backEditBtn.dataset.focus = "ladder-review-back";
+    backEditBtn.addEventListener("click", closeReviewDialog);
     actionsRow.appendChild(backEditBtn);
 
     var applyScopeCount = list(chg.loops).length || ((basePlan && basePlan.usage && basePlan.usage.loops) || 0);
@@ -7912,12 +7927,10 @@
 
     dlg.addEventListener("cancel", function (ev) {
       ev.preventDefault();
-      if (ladderEdit.mode === "applying") return;
-      ladderEdit.mode = "edit";
-      ladderEdit.review = null;
-      ladderCloseDialogNode(dlg);
-      render(false, true);
-      focusOn("ladder-review-apply");
+      closeReviewDialog();
+    });
+    dlg.addEventListener("click", function (ev) {
+      if (ev.target === dlg) closeReviewDialog();
     });
     return dlg;
   }
@@ -9514,6 +9527,7 @@
     }
     document.addEventListener("pointerup", function (ev) { finishLadderPointerDrag(ev, false); });
     document.addEventListener("pointercancel", function (ev) { finishLadderPointerDrag(ev, true); });
+    window.addEventListener("blur", function () { if (ladderPtrDrag) ladderCleanupPointerDrag(true); });
     document.addEventListener("click", function (ev) {
       if (ladderEdit.active && ladderEdit.openMenuId && !(ev.target && ev.target.closest && ev.target.closest(".ladder-menu-wrap"))) {
         ladderEdit.openMenuId = "";
@@ -9537,8 +9551,10 @@
           }
         } else if (ladderEdit.ownReview) {
           ev.preventDefault();
+          var prevOwnKey = ladderEdit.ownReview.loopKey;
           ladderEdit.ownReview = null;
           render(false, true);
+          focusOn("ladder-customize-loop-" + prevOwnKey);
         } else if (ladderEdit.active && ladderEdit.openMenuId) {
           var prevMenuId = ladderEdit.openMenuId;
           ev.preventDefault();

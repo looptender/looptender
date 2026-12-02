@@ -421,8 +421,10 @@ func (c *panelChanges) prepareRoutes(session string, in panelRouteInput) panelRo
 		if !in.supplied["order"] {
 			return panelRouteFailure("Include the route order to prepare ladder edits.")
 		}
-		if in.ID != "" || in.To != 0 || in.At != 0 || len(in.Loops) != 0 || in.Account != "" || in.Model != "" || in.Effort != "" || in.Limit != "" || in.Behavior != "" || in.NewConversation || in.Provider != "" {
-			return panelRouteFailure("Unexpected fields in ladder edit request.")
+		for field := range in.supplied {
+			if !slices.Contains([]string{"op", "loop", "order", "disabled", "expectedRevision"}, field) {
+				return panelRouteFailure("Unexpected fields in ladder edit request.")
+			}
 		}
 		for _, id := range in.Order {
 			if !validRoutePlanID(id) {

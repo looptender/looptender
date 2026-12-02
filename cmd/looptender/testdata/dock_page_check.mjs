@@ -2630,6 +2630,16 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
     errs.push("live draft simulation did not POST updated draft order to api/routes/plan");
   }
 
+  // Also verify window blur cancels an active lifted pointer drag cleanly.
+  mockRects();
+  const blurHandle = paneEl.querySelector('[data-focus="ladder-handle-standard-r_codex"]');
+  blurHandle.dispatchEvent(pEvent("pointerdown", 200, 11));
+  w.document.dispatchEvent(pEvent("pointermove", 105, 11));
+  if (!paneEl.querySelector("[data-lifted]")) errs.push("pointer move did not lift before blur check");
+  w.dispatchEvent(new w.Event("blur"));
+  await new Promise((r) => setTimeout(r, 20));
+  if (paneEl.querySelector("[data-lifted]")) errs.push("window blur did not clean up lifted pointer drag");
+
   // 4. Keyboard grab/move/drop via Space -> ArrowDown -> Space + polite #ladder-live announcements + zero writes.
   const ladderLive = w.document.getElementById("ladder-live");
   if (!ladderLive || ladderLive.getAttribute("aria-live") !== "polite") errs.push("#ladder-live polite live region missing");
@@ -2691,13 +2701,22 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   }
   if (!paneEl.textContent.includes("Draft preview:")) errs.push("Edit mode draft simulation verdict missing");
 
-  // 7. Review & apply -> opens <dialog>, Apply saves via prepare -> confirm, then 30s Undo restores previous saved order!
+  // 7. Review & apply -> opens <dialog>, backdrop click closes and restores focus, Apply saves via prepare -> confirm, then 30s Undo restores previous saved order!
   paneEl.querySelector('[data-focus="ladder-review-apply"]')?.click();
   await new Promise((r) => setTimeout(r, 40));
   const revDlg = paneEl.querySelector("dialog.ladder-review-dialog");
-  if (!revDlg || (!revDlg.open && !revDlg.hasAttribute("open")) || !revDlg.textContent.includes("Apply to 1 loop")) {
+  if (!revDlg || (!revDlg.open && !revDlg.hasAttribute("open")) || !revDlg.textContent.includes("Apply to 1 loop") || !revDlg.textContent.includes("Running loops switch")) {
     errs.push("Review dialog did not open with Before/After diff and 'Apply to 1 loop': " + revDlg?.textContent);
   }
+  // Backdrop click closes dialog cleanly and returns focus to opener.
+  revDlg?.dispatchEvent(new w.MouseEvent("click", { bubbles: true, cancelable: true }));
+  await new Promise((r) => setTimeout(r, 25));
+  if (paneEl.querySelector("dialog.ladder-review-dialog") || w.document.activeElement?.getAttribute("data-focus") !== "ladder-review-apply") {
+    errs.push("backdrop click did not close Review dialog or restore focus");
+  }
+  // Re-open and confirm.
+  paneEl.querySelector('[data-focus="ladder-review-apply"]')?.click();
+  await new Promise((r) => setTimeout(r, 40));
   paneEl.querySelector('[data-focus="ladder-review-confirm"]')?.click();
   await new Promise((r) => setTimeout(r, 60));
   if (savedStdOrder.join(",") !== "r_codex,r_pri,r_test" || savedStdDisabled.join(",") !== "r_test") {
@@ -2730,15 +2749,26 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   paneEl.querySelector('[data-focus="ladder-discard"]')?.click();
   await new Promise((r) => setTimeout(r, 30));
 
-  // 9. Per-loop 'Customize for this loop' (own op) + pinned primary in custom loop Edit mode.
+  // 9. Standard undoStatus must not leak onto loop pages; Per-loop 'Customize for this loop' backdrop cancel restores focus + Confirm + pinned primary.
   w.location.hash = "#/loop/" + kStd;
   w.dispatchEvent(new w.HashChangeEvent("hashchange"));
   await new Promise((r) => setTimeout(r, 60));
+  if (paneEl.querySelector(".ladder-undo-bar")) {
+    errs.push("standard undo status leaked onto loop page");
+  }
   paneEl.querySelector('[data-focus="ladder-customize-loop-' + kStd + '"]')?.click();
   await new Promise((r) => setTimeout(r, 40));
-  if (!paneEl.querySelector("dialog.ladder-review-dialog")?.textContent.includes("Copy Standard routes")) {
+  const ownDlg = paneEl.querySelector("dialog.ladder-review-dialog");
+  if (!ownDlg?.textContent.includes("Copy Standard routes")) {
     errs.push("Customize for this loop did not open confirmation dialog");
   }
+  ownDlg?.dispatchEvent(new w.MouseEvent("click", { bubbles: true, cancelable: true }));
+  await new Promise((r) => setTimeout(r, 25));
+  if (paneEl.querySelector("dialog.ladder-review-dialog") || w.document.activeElement?.getAttribute("data-focus") !== ("ladder-customize-loop-" + kStd)) {
+    errs.push("ownReview backdrop click did not restore focus to Customize button");
+  }
+  paneEl.querySelector('[data-focus="ladder-customize-loop-' + kStd + '"]')?.click();
+  await new Promise((r) => setTimeout(r, 40));
   paneEl.querySelector('[data-focus="ladder-own-apply"]')?.click();
   await new Promise((r) => setTimeout(r, 60));
   paneEl.querySelector('[data-focus="ladder-enter-edit-loop-' + kStd + '"]')?.click();

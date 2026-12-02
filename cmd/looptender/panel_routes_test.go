@@ -461,11 +461,28 @@ func TestPanelRouteLadderValidationLoopPrimaryPinAndCallerRefusal(t *testing.T) 
 		{Op: "ladder", Order: []string{"does-not-exist"}, supplied: map[string]bool{"op": true, "order": true}},
 		{Op: "ladder", Order: []string{"large-same", "large-same"}, supplied: map[string]bool{"op": true, "order": true}},
 		{Op: "ladder", Order: []string{"large-same"}, Disabled: []string{"codex-new"}, supplied: map[string]bool{"op": true, "order": true, "disabled": true}},
-		{Op: "ladder", ID: "large-same", Order: []string{"large-same"}, supplied: map[string]bool{"op": true, "order": true}},
+		{Op: "ladder", ID: "large-same", Order: []string{"large-same"}, supplied: map[string]bool{"op": true, "id": true, "order": true}},
 	} {
 		out := c.prepareRoutes("page", bad)
 		if out.Outcome != "refused" || out.Form != "" {
 			t.Fatalf("expected refusal for invalid ladder input %+v, got %+v", bad, out)
+		}
+	}
+
+	// Unexpected zero-valued keys in JSON (e.g. "to":0, "newConversation":false, "at":0, "id":"") must be rejected.
+	for _, rawZero := range []string{
+		`{"op":"ladder","order":["large-same"],"to":0}`,
+		`{"op":"ladder","order":["large-same"],"at":0}`,
+		`{"op":"ladder","order":["large-same"],"newConversation":false}`,
+		`{"op":"ladder","order":["large-same"],"id":""}`,
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(rawZero))
+		req.Header.Set(panelFormHeader, c.prepareValue("page"))
+		rec := httptest.NewRecorder()
+		c.serveRoutes(rec, req, panelRoutesPrefix+"prepare", "page")
+		var reply panelRouteReply
+		if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil || reply.Outcome != "refused" || reply.Form != "" {
+			t.Fatalf("expected refusal for zero-valued unexpected field %s, got code=%d reply=%+v err=%v", rawZero, rec.Code, reply, err)
 		}
 	}
 

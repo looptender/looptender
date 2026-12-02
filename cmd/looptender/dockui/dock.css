@@ -565,6 +565,8 @@ html:not(.has-script) .needs-script { visibility: hidden; }
   .chip-btn[aria-pressed="true"], .view-switch button[aria-pressed="true"], .cat-pill[aria-pressed="true"] { background: Highlight; color: HighlightText; border-color: Highlight; forced-color-adjust: none; }
   .build-pill, .cat-pill, .map-card, .task-card, .task-drawer, .acct-stat, .unconfirmed-badge, .gap-note, .path-inspector, .map-badge-fallback, .list-loop-card, .list-route-row, .loop-route-bar, .loop-route-mgmt, .loop-route-panel, .loop-route-review, .loop-route-result, .loop-route-row, .loop-route-details, .how-advanced, .account-shared-warning, .ladder-armed-pill, .ladder-now-strip, .ladder-info-pop, .ladder-rung, .ladder-placeholder-rung, .ladder-end, .ladder-detail-pop, .ladder-cap-chip, .ladder-budget-chip, .ladder-sim-verdict, .ladder-return-rail, .ladder-handle, .ladder-menu-pop, .ladder-tray, .ladder-tray-item, .ladder-change-bar, .ladder-undo-bar, .ladder-conflict-bar, .ladder-review-dialog, .ladder-diff-row { border: 1px solid CanvasText; }
   .ladder-rung.is-sim-winner { outline: 2px solid Highlight; outline-offset: -2px; border-color: Highlight; }
+  .ladder-rung.is-sim-limited, .ladder-rung.is-same-login, .ladder-rung.is-at-limit, .ladder-rung.is-disabled { opacity: 1; }
+  .ladder-tray-item.is-in-ladder, .ladder-diff-row.is-removed, .ladder-menu-item:disabled, .ladder-rung-wrap.is-drag-origin { opacity: 1; }
   .ladder-rung-wrap.is-kb-grabbed > .ladder-rung-row { outline: 2px solid Highlight; outline-offset: -2px; border-color: Highlight; }
   .ladder-drop-marker { background: Highlight; color: HighlightText; }
   .ladder-drop-pill { background: Highlight; color: HighlightText; border: 1px solid CanvasText; }
