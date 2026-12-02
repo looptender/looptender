@@ -33,9 +33,12 @@ type panelRouteInput struct {
 	Effort          string   `json:"effort,omitempty"`
 	Limit           string   `json:"limit,omitempty"`
 	Behavior        string   `json:"behavior,omitempty"`
-	NewConversation bool     `json:"newConversation,omitempty"`
-	Loops           []string `json:"loops,omitempty"`
-	Provider        string   `json:"provider,omitempty"`
+	NewConversation  bool     `json:"newConversation,omitempty"`
+	Loops            []string `json:"loops,omitempty"`
+	Provider         string   `json:"provider,omitempty"`
+	Order            []string `json:"order,omitempty"`
+	Disabled         []string `json:"disabled,omitempty"`
+	ExpectedRevision string   `json:"expectedRevision,omitempty"`
 }
 type panelRouteAccount struct {
 	ID        string `json:"id"`
@@ -59,21 +62,24 @@ type panelRouteReview struct {
 	requests []routeChangeRequest
 	keys     []string
 	account  *accounts.Entry
-	loopKey  string
-	entry    *registry.Entry
-	add      *fallbackAddReview
+	loopKey          string
+	entry            *registry.Entry
+	add              *fallbackAddReview
+	expectedRevision string
 }
 type panelRouteReply struct {
-	AccountLabels map[string]string `json:"accountLabels,omitempty"`
-	Lines         []string          `json:"lines,omitempty"`
-	SchemaVersion int               `json:"schemaVersion"`
-	Editor        *panelRouteEditor `json:"editor,omitempty"`
-	Changes       []routeChangeOut  `json:"changes,omitempty"`
-	Models        []bbModel         `json:"models,omitempty"`
-	Form          string            `json:"form,omitempty"`
-	Text          string            `json:"text,omitempty"`
-	Outcome       string            `json:"outcome,omitempty"`
-	Stage         string            `json:"stage,omitempty"`
+	AccountLabels   map[string]string `json:"accountLabels,omitempty"`
+	Lines           []string          `json:"lines,omitempty"`
+	SchemaVersion   int               `json:"schemaVersion"`
+	Editor          *panelRouteEditor `json:"editor,omitempty"`
+	Changes         []routeChangeOut  `json:"changes,omitempty"`
+	Models          []bbModel         `json:"models,omitempty"`
+	Form            string            `json:"form,omitempty"`
+	Text            string            `json:"text,omitempty"`
+	Outcome         string            `json:"outcome,omitempty"`
+	Stage           string            `json:"stage,omitempty"`
+	Revision        string            `json:"revision,omitempty"`
+	CurrentRevision string            `json:"currentRevision,omitempty"`
 }
 
 func (c *panelChanges) routeAccountDirectory() (string, error) {
@@ -145,7 +151,7 @@ func panelReadRoute(body io.Reader) (panelRouteInput, bool) {
 	if t, err := d.Token(); err != nil || t != json.Delim('{') {
 		return in, false
 	}
-	allowed := []string{"op", "id", "to", "account", "model", "effort", "limit", "behavior", "newConversation", "loops", "provider", "loop", "at"}
+	allowed := []string{"op", "id", "to", "account", "model", "effort", "limit", "behavior", "newConversation", "loops", "provider", "loop", "at", "order", "disabled", "expectedRevision"}
 	seen := map[string]bool{}
 	for d.More() {
 		t, err := d.Token()
@@ -166,6 +172,9 @@ func panelReadRoute(body io.Reader) (panelRouteInput, bool) {
 		return in, false
 	}
 	if json.Unmarshal(raw, &in) != nil || !seen["op"] || (seen["loop"] && !panelKeyPattern.MatchString(in.Loop)) {
+		return in, false
+	}
+	if len(in.Order) > config.MaxStandardRoutes+1 || len(in.Disabled) > config.MaxStandardRoutes+1 || len(in.ExpectedRevision) > 64 {
 		return in, false
 	}
 	in.supplied = seen
@@ -218,6 +227,9 @@ func (c *panelChanges) serveRoutes(w http.ResponseWriter, r *http.Request, rest,
 				break
 			}
 		}
+		if rev, ok := c.currentRouteRevision(in.Loop); ok {
+			reply.Revision = rev
+		}
 		reply.Editor = &v
 	case "models":
 		if in.Op != "models" || (in.Provider != "codex" && in.Provider != "claude-code") {
@@ -253,11 +265,55 @@ func (c *panelChanges) serveRoutes(w http.ResponseWriter, r *http.Request, rest,
 	}
 	reply.SchemaVersion = 1
 	w.Header().Set("Content-Type", "application/json")
+	if reply.Outcome == "conflict" {
+		w.WriteHeader(http.StatusConflict)
+	}
 	_ = json.NewEncoder(w).Encode(reply)
 }
 
 func panelRouteFailure(text string) panelRouteReply {
 	return panelRouteReply{Outcome: "refused", Text: text}
+}
+
+func panelRouteConflict(currentRevision string) panelRouteReply {
+	return panelRouteReply{
+		Outcome:         "conflict",
+		CurrentRevision: currentRevision,
+		Text:            "Routes changed elsewhere. Reload draft to continue.",
+	}
+}
+
+func (c *panelChanges) currentRouteRevision(loopKey string) (string, bool) {
+	if loopKey == "" {
+		path, err := config.StandardRoutesPath()
+		if err != nil {
+			return "", false
+		}
+		loaded, err := config.LoadRoutes(path)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return "", true
+			}
+			return "", false
+		}
+		return standardRoutesRevision(loaded), true
+	}
+	entry, ok := panelRouteEntry(c.registry, loopKey)
+	if !ok {
+		return "", false
+	}
+	cfg, ok := clientConfig(entry)
+	if !ok {
+		return "", false
+	}
+	if cfg.Loop.FollowsStandard() {
+		return c.currentRouteRevision("")
+	}
+	fb := currentRoutes(cfg)
+	if fb == nil {
+		return "", false
+	}
+	return loopRoutesRevision(fb), true
 }
 
 // Core writers resolve a loop by name. An opaque-key review must therefore
@@ -283,9 +339,12 @@ func (c *panelChanges) prepareRoutes(session string, in panelRouteInput) panelRo
 	if in.At != 0 && (in.Loop == "" || in.Op != "add") {
 		return panelRouteFailure("Insertion position applies only to selected-loop add.")
 	}
+	if in.Op != "ladder" && (len(in.Order) > 0 || len(in.Disabled) > 0 || in.ExpectedRevision != "" || in.supplied["order"] || in.supplied["disabled"] || in.supplied["expectedRevision"]) {
+		return panelRouteFailure("Batch ladder fields apply only to ladder edits.")
+	}
 	base := routeChangeRequest{op: in.Op, id: in.ID, to: in.To, caller: c.caller, source: "panel", registry: c.registry, now: c.now().UTC()}
 	if in.Loop != "" {
-		if !slices.Contains([]string{"add", "move", "remove", "off", "on", "own"}, in.Op) || len(in.Loops) != 0 {
+		if !slices.Contains([]string{"add", "move", "remove", "off", "on", "own", "ladder"}, in.Op) || len(in.Loops) != 0 {
 			return panelRouteFailure("This action is not supported for a selected loop.")
 		}
 		entry, ok := panelRouteEntry(c.registry, in.Loop)
@@ -355,6 +414,36 @@ func (c *panelChanges) prepareRoutes(session string, in panelRouteInput) panelRo
 		review.requests = []routeChangeRequest{base}
 	case "move", "remove", "off", "on":
 		review.requests = []routeChangeRequest{base}
+	case "ladder":
+		if in.Loop == "" && c.caller != "" {
+			return panelRouteFailure(agentIdentityRefusal().Text)
+		}
+		if !in.supplied["order"] {
+			return panelRouteFailure("Include the route order to prepare ladder edits.")
+		}
+		if in.ID != "" || in.To != 0 || in.At != 0 || len(in.Loops) != 0 || in.Account != "" || in.Model != "" || in.Effort != "" || in.Limit != "" || in.Behavior != "" || in.NewConversation || in.Provider != "" {
+			return panelRouteFailure("Unexpected fields in ladder edit request.")
+		}
+		for _, id := range in.Order {
+			if !validRoutePlanID(id) {
+				return panelRouteFailure("Invalid route ID in ladder order.")
+			}
+		}
+		for _, id := range in.Disabled {
+			if !validRoutePlanID(id) {
+				return panelRouteFailure("Invalid route ID in disabled list.")
+			}
+		}
+		if in.ExpectedRevision != "" {
+			curRev, revOK := c.currentRouteRevision(in.Loop)
+			if !revOK || curRev != in.ExpectedRevision {
+				return panelRouteConflict(curRev)
+			}
+			review.expectedRevision = in.ExpectedRevision
+		}
+		base.order = append([]string{}, in.Order...)
+		base.disabled = append([]string{}, in.Disabled...)
+		review.requests = []routeChangeRequest{base}
 	case "follow_standard":
 		if len(in.Loops) == 0 || len(in.Loops) > 64 {
 			return panelRouteFailure("Select between one and 64 loops per review.")
@@ -394,6 +483,9 @@ func (c *panelChanges) prepareRoutes(session string, in panelRouteInput) panelRo
 	reply.Lines = review.lines
 	if review.account != nil {
 		reply.AccountLabels = map[string]string{review.requests[0].id: review.account.Label}
+	}
+	if rev, ok := c.currentRouteRevision(in.Loop); ok {
+		reply.Revision = rev
 	}
 	reply.Form = value
 	reply.Text = "Review before saving. Holds, budgets, ownership and conversation-creation limits stay in place. This does not run a model or check account access."
@@ -500,6 +592,11 @@ func (c *panelChanges) confirmRoutes(session, value, op, loopKey string) panelRo
 	}
 	// Preflight all selected loops before any writes. This reduces partial
 	// completion but is not atomic: each core writer rechecks under its lock.
+	if op == "ladder" && review.expectedRevision != "" {
+		if curRev, revOK := c.currentRouteRevision(loopKey); !revOK || curRev != review.expectedRevision {
+			return panelRouteConflict(curRev)
+		}
+	}
 	for i, req := range review.requests {
 		if req.op == "follow_standard" {
 			e, _, _, exists := panelEntry(c.registry, review.keys[i])
@@ -509,6 +606,10 @@ func (c *panelChanges) confirmRoutes(session, value, op, loopKey string) panelRo
 		}
 		out, _ := panelRouteChange(req, false)
 		if (out.Outcome != "preview" && out.Outcome != "unchanged") || out.Expect != req.expect {
+			if op == "ladder" && review.expectedRevision != "" {
+				curRev, _ := c.currentRouteRevision(loopKey)
+				return panelRouteConflict(curRev)
+			}
 			return panelRouteReply{Outcome: "review_again", Text: "The route list or a selected loop changed. Nothing was changed. Review again."}
 		}
 	}
@@ -525,9 +626,18 @@ func (c *panelChanges) confirmRoutes(session, value, op, loopKey string) panelRo
 		out, _ := panelRouteChange(req, true)
 		return out
 	})
+	if op == "ladder" && review.expectedRevision != "" && reply.Outcome == "review_again" {
+		if curRev, revOK := c.currentRouteRevision(loopKey); !revOK || curRev != review.expectedRevision {
+			c.reader.forget()
+			return panelRouteConflict(curRev)
+		}
+	}
 	reply.Lines = review.lines
 	if review.account != nil {
 		reply.AccountLabels = map[string]string{review.requests[0].id: review.account.Label}
+	}
+	if rev, ok := c.currentRouteRevision(loopKey); ok {
+		reply.Revision = rev
 	}
 	c.reader.forget()
 	return reply

@@ -118,6 +118,8 @@ type routeChangeRequest struct {
 	like     string       // add: the LOOP:ID the route was copied from
 	handoff  bool         // follow-standard: also turn handoff on for rate limits, if it is off
 	loop     string       // a registered loop's own list; "" for the standard list
+	order    []string     // ladder: ordered route IDs
+	disabled []string     // ladder: route IDs switched off
 	expect   string
 	caller   string // BB_THREAD_ID; "" for a person
 	source   string // cli
@@ -449,7 +451,7 @@ func planStandardChange(req routeChangeRequest, path string) (*standardPlan, *ro
 			at = i
 		}
 	}
-	if req.op != "add" && at < 0 {
+	if req.op != "add" && req.op != "ladder" && at < 0 {
 		known := "The list has no routes."
 		if len(o.Before) > 0 {
 			known = "The list has: " + strings.Join(o.Before, ", ") + "."
@@ -536,6 +538,59 @@ func planStandardChange(req routeChangeRequest, path string) (*standardPlan, *ro
 				return nil, refuseRoute("edit_by_hand", "Route %s cannot be switched %s line by line; edit routes.yaml by hand.", req.id, req.op)
 			}
 		}
+	case "ladder":
+		if absent || len(cur.Routes) == 0 {
+			return nil, refuseRoute("unknown_route", "The standard route list has no routes.")
+		}
+		byID := map[string]config.Route{}
+		beforeOrder := make([]string, 0, len(cur.Routes))
+		beforeDis := map[string]bool{}
+		for _, rt := range cur.Routes {
+			byID[rt.ID] = rt
+			beforeOrder = append(beforeOrder, rt.ID)
+			beforeDis[rt.ID] = rt.Disabled
+		}
+		if len(req.order) == 0 {
+			return nil, refuseRoute("empty_ladder", "The route ladder must keep at least one route.")
+		}
+		seenOrder := map[string]bool{}
+		for _, id := range req.order {
+			if id == "" || seenOrder[id] {
+				return nil, refuseRoute("invalid_order", "The route order contains an empty or duplicate route ID.")
+			}
+			if _, ok := byID[id]; !ok {
+				return nil, refuseRoute("unknown_route", "No standard route has the id %q.", bbLabel(id, 40))
+			}
+			seenOrder[id] = true
+		}
+		disMap := map[string]bool{}
+		for _, id := range req.disabled {
+			if id == "" || disMap[id] {
+				return nil, refuseRoute("invalid_disabled", "The disabled list contains an empty or duplicate route ID.")
+			}
+			if !seenOrder[id] {
+				return nil, refuseRoute("invalid_disabled", "Every disabled route must also appear in the route order.")
+			}
+			disMap[id] = true
+		}
+		want = make([]config.Route, 0, len(req.order))
+		for _, id := range req.order {
+			rt := byID[id]
+			rt.Disabled = disMap[id]
+			want = append(want, rt)
+		}
+		if sameRoutes(cur.Routes, want) {
+			o.Outcome, o.Reason = "unchanged", "The standard route ladder matches the saved configuration."
+		} else {
+			edited, editErr := applyBatchYAMLEdit(raw, "routes", byHand, "The standard route list is not valid YAML.", beforeOrder, beforeDis, req.order, disMap)
+			if editErr != nil {
+				return nil, refuseRoute("edit_by_hand", "%v", editErr)
+			}
+			lines = strings.SplitAfter(string(edited), "\n")
+			if len(lines) > 0 && lines[len(lines)-1] == "" {
+				lines = lines[:len(lines)-1]
+			}
+		}
 	default:
 		return nil, refuseRoute("usage", "unknown change %q", req.op)
 	}
@@ -567,6 +622,13 @@ func planStandardChange(req routeChangeRequest, path string) (*standardPlan, *ro
 	fmt.Fprintf(h, "route_change/1\x00%s\x00%s\x00%d\x00%d\x00", req.op, req.id, req.to, req.at)
 	if req.op == "add" {
 		b, _ := json.Marshal(req.route)
+		h.Write(b)
+	}
+	if req.op == "ladder" {
+		b, _ := json.Marshal(struct {
+			Order    []string `json:"order"`
+			Disabled []string `json:"disabled"`
+		}{req.order, req.disabled})
 		h.Write(b)
 	}
 	if absent {
@@ -1041,7 +1103,9 @@ func routeHistoryIDs(dir string) (map[string]bool, string, error) {
 			}
 			return nil, "", fmt.Errorf("line %d is not a history record; %s", i+1, historyRecovery)
 		}
-		ids[rec.Route] = true
+		if rec.Route != "" {
+			ids[rec.Route] = true
+		}
 		for _, id := range append(rec.Before, rec.After...) {
 			ids[id] = true
 		}
@@ -1190,6 +1254,8 @@ func planOwnChange(req routeChangeRequest, cfg *config.Config) (*fallbackEdit, r
 		}
 	case "off", "on":
 		p, err = planFallbackToggle(cfg, req.id, req.op == "off")
+	case "ladder":
+		p, err = planFallbackLadder(cfg, req.order, req.disabled)
 	default:
 		err = fmt.Errorf("unknown change %q", req.op)
 	}
@@ -1222,6 +1288,13 @@ func planOwnChange(req routeChangeRequest, cfg *config.Config) (*fallbackEdit, r
 	}
 	h := sha256.New()
 	fmt.Fprintf(h, "route_change/1\x00own\x00%s\x00%s\x00%s\x00%d\x00%x\x00%s\x00%q", req.loop, req.op, req.id, req.to, sha256.Sum256(raw), cfg.SourcesDigest(), p.active)
+	if req.op == "ladder" {
+		b, _ := json.Marshal(struct {
+			Order    []string `json:"order"`
+			Disabled []string `json:"disabled"`
+		}{req.order, req.disabled})
+		h.Write(b)
+	}
 	out.Expect = fmt.Sprintf("%x", h.Sum(nil))
 	return p, out, nil
 }
@@ -1308,8 +1381,195 @@ func routeChangeDone(o routeChangeOut) string {
 		return fmt.Sprintf("Moved route %s to place %d of %d in %s.", o.Route, o.To, len(o.After), list)
 	case "remove":
 		return fmt.Sprintf("Removed route %s from %s. Its id is not used again.", o.Route, list)
+	case "ladder":
+		return fmt.Sprintf("Updated %s.", list)
 	}
 	return fmt.Sprintf("Switched route %s %s in %s.", o.Route, o.Op, list)
+}
+
+// applyBatchYAMLEdit updates disabled flags, removals, and ordering on a
+// line-delimited YAML list without stripping unrelated comments or fields.
+func applyBatchYAMLEdit(raw []byte, key, byHand, invalid string, beforeOrder []string, beforeDis map[string]bool, targetOrder []string, targetDis map[string]bool) ([]byte, error) {
+	curRaw := append([]byte{}, raw...)
+	curOrder := append([]string{}, beforeOrder...)
+	curDis := make(map[string]bool, len(beforeDis))
+	for k, v := range beforeDis {
+		curDis[k] = v
+	}
+	keepSet := make(map[string]bool, len(targetOrder))
+	for _, id := range targetOrder {
+		keepSet[id] = true
+		if curDis[id] == targetDis[id] {
+			continue
+		}
+		f, err := listSpans(curRaw, key, byHand, invalid)
+		if err != nil {
+			return nil, err
+		}
+		if len(f.spans) != len(curOrder) {
+			return nil, errors.New(byHand)
+		}
+		at := slices.Index(curOrder, id)
+		if at < 0 {
+			return nil, errors.New(byHand)
+		}
+		lines, ok := f.setDisabled(at, targetDis[id])
+		if !ok {
+			return nil, errors.New(byHand)
+		}
+		curRaw = []byte(strings.Join(lines, ""))
+		curDis[id] = targetDis[id]
+	}
+	for idx := len(curOrder) - 1; idx >= 0; idx-- {
+		if keepSet[curOrder[idx]] {
+			continue
+		}
+		f, err := listSpans(curRaw, key, byHand, invalid)
+		if err != nil {
+			return nil, err
+		}
+		if len(f.spans) != len(curOrder) {
+			return nil, errors.New(byHand)
+		}
+		lines, _ := cutPasteEntry(f.lines, f.spans, idx, 0)
+		curRaw = []byte(strings.Join(lines, ""))
+		curOrder = append(curOrder[:idx], curOrder[idx+1:]...)
+	}
+	for pos, id := range targetOrder {
+		at := slices.Index(curOrder, id)
+		if at < 0 {
+			return nil, errors.New(byHand)
+		}
+		if at == pos {
+			continue
+		}
+		f, err := listSpans(curRaw, key, byHand, invalid)
+		if err != nil {
+			return nil, err
+		}
+		if len(f.spans) != len(curOrder) {
+			return nil, errors.New(byHand)
+		}
+		lines, _ := cutPasteEntry(f.lines, f.spans, at, pos+1)
+		curRaw = []byte(strings.Join(lines, ""))
+		moved := curOrder[at]
+		curOrder = append(curOrder[:at], curOrder[at+1:]...)
+		curOrder = append(curOrder[:pos], append([]string{moved}, curOrder[pos:]...)...)
+	}
+	return curRaw, nil
+}
+
+func planFallbackLadder(cfg *config.Config, order, disabled []string) (*fallbackEdit, error) {
+	p, err := newFallbackEdit("fallback_ladder", cfg)
+	if err != nil {
+		return nil, err
+	}
+	if len(order) == 0 || order[0] != state.Primary {
+		return nil, errors.New("In a loop's custom order, primary stays at rank 1 and cannot be moved or removed.")
+	}
+	if slices.Contains(disabled, state.Primary) {
+		return nil, errors.New("The loop's primary route cannot be disabled.")
+	}
+	candOrder := order[1:]
+	if len(candOrder) == 0 {
+		return nil, errors.New("A loop's own route list must keep at least one route below primary; use Reset to Standard instead.")
+	}
+	byID := make(map[string]config.Candidate, len(p.order))
+	beforeOrder := make([]string, 0, len(p.order))
+	beforeDis := make(map[string]bool, len(p.order))
+	for _, c := range p.order {
+		byID[c.ID] = c
+		beforeOrder = append(beforeOrder, c.ID)
+		beforeDis[c.ID] = c.Disabled
+	}
+	seen := make(map[string]bool, len(candOrder))
+	for _, id := range candOrder {
+		if id == "" || id == state.Primary || seen[id] {
+			return nil, errors.New("The route order contains an empty or duplicate route ID.")
+		}
+		if _, ok := byID[id]; !ok {
+			return nil, fmt.Errorf("No backup route has the id %q.", bbLabel(id, 40))
+		}
+		seen[id] = true
+	}
+	disMap := make(map[string]bool, len(disabled))
+	for _, id := range disabled {
+		if id == "" || disMap[id] {
+			return nil, errors.New("The disabled list contains an empty or duplicate route ID.")
+		}
+		if !seen[id] {
+			return nil, errors.New("Every disabled route must also appear in the route order.")
+		}
+		disMap[id] = true
+	}
+	if p.active != "" && p.active != state.Primary {
+		if !seen[p.active] || disMap[p.active] {
+			return nil, fmt.Errorf("The loop is running on %q right now. Keep it enabled until it moves back to primary.", p.active)
+		}
+	}
+	var removed []string
+	unchanged := len(candOrder) == len(p.order)
+	want := make([]config.Candidate, 0, len(candOrder))
+	for i, id := range candOrder {
+		c := byID[id]
+		c.Disabled = disMap[id]
+		want = append(want, c)
+		if unchanged && (p.order[i].ID != c.ID || p.order[i].Disabled != c.Disabled) {
+			unchanged = false
+		}
+	}
+	for _, c := range p.order {
+		if !seen[c.ID] {
+			removed = append(removed, c.ID)
+			unchanged = false
+		}
+	}
+	if unchanged {
+		p.unchanged = "The loop's route ladder matches the saved configuration."
+		return p, nil
+	}
+	raw, err := os.ReadFile(cfg.Loop.Fallbacks)
+	if err != nil {
+		return nil, errors.New("The fallbacks file is unreadable.")
+	}
+	byHand := "The fallbacks file's candidates list cannot be edited line by line;\n  edit it by hand."
+	edited, err := applyBatchYAMLEdit(raw, "candidates", byHand, "The fallbacks file is not valid YAML.", beforeOrder, beforeDis, candOrder, disMap)
+	if err != nil {
+		return nil, err
+	}
+	parsed, err := config.ParseFallbacks(edited)
+	before, _ := config.ParseFallbacks(raw)
+	if err != nil || before == nil || len(parsed.Candidates) != len(want) ||
+		!reflect.DeepEqual(parsed.Redundancy, before.Redundancy) || !reflect.DeepEqual(parsed.Probe, before.Probe) {
+		return nil, errors.New(byHand)
+	}
+	for i, c := range parsed.Candidates {
+		exp := byID[want[i].ID]
+		exp.Disabled = want[i].Disabled
+		if !reflect.DeepEqual(c, exp) {
+			return nil, errors.New(byHand)
+		}
+	}
+	p.fallbacksYAML = edited
+	p.order = want
+	p.removed = removed
+	removedSet := make(map[string]bool, len(removed))
+	for _, id := range removed {
+		removedSet[id] = true
+	}
+	p.recheck = func() error {
+		st, err := state.Load(cfg.Loop.StateDir)
+		if err != nil {
+			return errors.New("the loop's saved state is unreadable, so its current target is unknown; nothing written")
+		}
+		curTarget := st.Target()
+		if curTarget != "" && curTarget != state.Primary && (removedSet[curTarget] || disMap[curTarget]) {
+			return fmt.Errorf("the loop moved to %q since the preview; nothing written", curTarget)
+		}
+		return nil
+	}
+	p.confirm, p.done = "Save updated route ladder?", "Updated loop route ladder."
+	return p, nil
 }
 
 func printRouteChange(e env, o routeChangeOut) {

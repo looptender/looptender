@@ -34,6 +34,38 @@
   var USAGE = "api/v1/usage";
   var ROUTE_PLAN = "api/routes/plan";
   var state = { data: null, identifiers: false, paused: false, timer: 0, busy: false, again: false, missed: false, lastOk: null, failed: false, failedSince: 0, failedLong: false, notice: "", pending: false, said: "", server: null, treeOpen: Object.create(null), accountOpen: Object.create(null), accountDetailsOpen: Object.create(null), ruleOpen: Object.create(null), advRoutesOpen: Object.create(null), routesAdvOpen: false, routeSim: Object.create(null), routeLoopPlan: Object.create(null), routeLadderInfo: Object.create(null), routeLadderDetail: Object.create(null), usage: null, usageText: "", usageFailed: false, usageBusy: false, accountRemove: null, acctMgmt: null, acctHelpOpen: false, acctCliHelpOpen: false, mapMode: "map", mapQuery: "", mapFilter: "all", mapShowRetired: false, mapSelected: null, activeDrawer: null, issueStaleNotice: "", changeSerial: 0, supersededChangeResult: null, retainedNeeds: [], retainedLoops: Object.create(null), acctFilter: "all", acctDensity: "compact", handoffChange: null, handoffChangeSerial: 0 };
+  var ladderEdit = {
+    active: false,
+    scope: "standard",
+    loopKey: "",
+    loopName: "",
+    mode: "view",
+    revision: "",
+    savedRungs: [],
+    savedOrder: [],
+    savedDisabled: [],
+    savedNewThreads: null,
+    draftOrder: [],
+    draftDisabled: [],
+    draftRemoved: [],
+    trayOpen: false,
+    trayQuery: "",
+    openMenuId: "",
+    kbGrab: null,
+    simSeq: 0,
+    simAbort: null,
+    simPlan: null,
+    simLoading: false,
+    simError: "",
+    review: null,
+    reviewError: "",
+    conflict: null,
+    ownReview: null,
+    undo: null,
+    undoStatus: "",
+    editorData: null
+  };
+  var ladderPtrDrag = null;
 
   var TONES = {
     supervising: "good", waiting_for_you: "attn", waiting_on_limit: "limit", waiting_on_network: "limit", checks_failing: "warn",
@@ -3004,6 +3036,30 @@
       }));
     }
     if (brief) headChips.push(brief);
+    var editable = ladderIsEditable();
+    if (editable && loopPlan && loopPlan.usesStandard && !ladderEditMatches("loop", l.key)) {
+      var customBtn = el("button", "chip-btn", "Customize for this loop");
+      customBtn.type = "button";
+      customBtn.dataset.focus = "ladder-customize-loop-" + l.key;
+      customBtn.title = "Copies Standard routes into this loop's own editable order. Later Standard changes won't affect it.";
+      customBtn.addEventListener("click", function () { ladderPrepareOwn(l.key, l.name); });
+      headChips.push(customBtn);
+    } else if (editable && loopPlan && !loopPlan.usesStandard) {
+      if (ladderEditMatches("loop", l.key)) {
+        headChips.push(el("span", "ladder-edit-badge", "Editing"));
+        var doneLoopBtn = el("button", "btn", "Done");
+        doneLoopBtn.type = "button";
+        doneLoopBtn.dataset.focus = "ladder-exit-edit";
+        doneLoopBtn.addEventListener("click", function () { ladderExitEdit(); });
+        headChips.push(doneLoopBtn);
+      } else {
+        var editLoopBtn = el("button", "chip-btn", "Edit");
+        editLoopBtn.type = "button";
+        editLoopBtn.dataset.focus = "ladder-enter-edit-loop-" + l.key;
+        editLoopBtn.addEventListener("click", function () { ladderEnterEdit("loop", l.key, loopPlan); });
+        headChips.push(editLoopBtn);
+      }
+    }
     var routing = panel("Preferred routes", headChips);
     if (l.observed && l.observedNote) routing.appendChild(el("p", "sub observed-note", l.observedNote));
     if (loopPlan) {
@@ -3375,11 +3431,17 @@
     return box;
   }
   function post(path, form, body) {
+    var reqOpts = arguments.length > 3 ? arguments[3] : null;
     return fetch(path, {
       method: "POST", cache: "no-store", credentials: "same-origin",
       headers: { "Content-Type": "application/json", Accept: "application/json", "X-Keepgoing-Form": form }, body: JSON.stringify(body)
     })
       .then(function (r) {
+        if (reqOpts && reqOpts.acceptConflict && r.status === 409) {
+          return r.json().catch(function () {
+            return { schemaVersion: 1, outcome: "conflict", text: "Routes changed elsewhere. Reload draft." };
+          });
+        }
         if (!r.ok) { var e = new Error("status " + r.status); e.status = r.status; throw e; }
         return r.json();
       })
@@ -6767,6 +6829,1099 @@
     var mm = String(dt.getMinutes()).padStart(2, "0");
     return hh + ":" + mm;
   }
+  function ladderIsEditable() {
+    return changesOn() && !!state.server && state.server.routeChanges === "person";
+  }
+  function ladderEditMatches(scopeKind, loopKey) {
+    return !!ladderEdit.active && ladderEdit.scope === scopeKind && (scopeKind !== "loop" || ladderEdit.loopKey === (loopKey || ""));
+  }
+  function ladderMatchesRouteObj(rObj) {
+    if (!ladderEdit.active || !rObj) return false;
+    return ladderEdit.scope === "standard" ? rObj.view === "routes" : (rObj.view === "loop" && rObj.key === ladderEdit.loopKey);
+  }
+  function ladderClearUndoTimer() {
+    if (ladderEdit.undo && ladderEdit.undo.timer) {
+      clearTimeout(ladderEdit.undo.timer);
+      ladderEdit.undo.timer = 0;
+    }
+  }
+  function ladderClearEdit(keepUndo) {
+    if (ladderEdit.simAbort) { ladderEdit.simAbort.abort(); ladderEdit.simAbort = null; }
+    if (ladderPtrDrag && ladderPtrDrag.rafId && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(ladderPtrDrag.rafId);
+    }
+    ladderPtrDrag = null;
+    ladderEdit.active = false;
+    ladderEdit.mode = "view";
+    ladderEdit.revision = "";
+    ladderEdit.savedRungs = [];
+    ladderEdit.savedOrder = [];
+    ladderEdit.savedDisabled = [];
+    ladderEdit.savedNewThreads = null;
+    ladderEdit.draftOrder = [];
+    ladderEdit.draftDisabled = [];
+    ladderEdit.draftRemoved = [];
+    ladderEdit.trayOpen = false;
+    ladderEdit.trayQuery = "";
+    ladderEdit.openMenuId = "";
+    ladderEdit.kbGrab = null;
+    ladderEdit.simLoading = false;
+    ladderEdit.simError = "";
+    ladderEdit.simPlan = null;
+    ladderEdit.review = null;
+    ladderEdit.reviewError = "";
+    ladderEdit.conflict = null;
+    if (!keepUndo) {
+      ladderClearUndoTimer();
+      ladderEdit.undo = null;
+      ladderEdit.undoStatus = "";
+    }
+  }
+  function ladderEnsureA11yNodes() {
+    if (!$("ladder-live")) {
+      var lLive = el("div", "sr-only");
+      lLive.id = "ladder-live";
+      lLive.setAttribute("role", "status");
+      lLive.setAttribute("aria-live", "polite");
+      document.body.appendChild(lLive);
+    }
+    if (!$("ladder-kb-help")) {
+      var kbHelp = el("p", "sr-only", "Press Space or Enter to pick up, Arrow Up or Arrow Down to move, Space or Enter to drop, Escape to cancel.");
+      kbHelp.id = "ladder-kb-help";
+      document.body.appendChild(kbHelp);
+    }
+  }
+  function ladderAnnounceLive(msgTxt) {
+    ladderEnsureA11yNodes();
+    var liveNode = $("ladder-live");
+    if (!liveNode) return;
+    liveNode.textContent = "";
+    liveNode.textContent = msgTxt || "";
+  }
+  function ladderRungTitle(rObj) {
+    if (!rObj) return "Configured route";
+    return (rObj.model || routeProvider(rObj.provider)) + (rObj.effort ? " \u00B7 " + rObj.effort : "");
+  }
+  function ladderReadyForPrimary(rObj) {
+    if (!rObj || rObj.disabled) return false;
+    if (rObj.health && rObj.health !== "ok") return false;
+    return rObj.probe && rObj.probe.status === "ok";
+  }
+  function ladderSavedById() {
+    var byId = Object.create(null);
+    list(ladderEdit.savedRungs).forEach(function (rg) { byId[rg.id] = rg; });
+    return byId;
+  }
+  function ladderFullDraftOrder() {
+    return ladderEdit.draftOrder.concat(ladderEdit.draftRemoved);
+  }
+  function ladderFullDraftDisabled() {
+    var disOut = ladderEdit.draftDisabled.slice();
+    ladderEdit.draftRemoved.forEach(function (rid) {
+      if (disOut.indexOf(rid) < 0) disOut.push(rid);
+    });
+    return disOut;
+  }
+  function ladderDraftChangesSummary() {
+    var byId = ladderSavedById();
+    var savedDis = Object.create(null);
+    ladderEdit.savedDisabled.forEach(function (rid) { savedDis[rid] = true; });
+    var draftDis = Object.create(null);
+    ladderEdit.draftDisabled.forEach(function (rid) { draftDis[rid] = true; });
+    var savedPos = Object.create(null);
+    ladderEdit.savedOrder.forEach(function (rid, iIdx) { savedPos[rid] = iIdx + 1; });
+    var countNum = 0;
+    var parts = [];
+    var hasHardErr = "";
+    var warnMsgs = [];
+    var seenChk = Object.create(null);
+    if (!ladderEdit.draftOrder.length) hasHardErr = "Empty ladder \u2014 keep at least one route.";
+    ladderEdit.draftOrder.forEach(function (rid) {
+      if (seenChk[rid]) hasHardErr = "Duplicate route in ladder.";
+      seenChk[rid] = true;
+    });
+    if (!hasHardErr && ladderEdit.scope === "loop") {
+      if (ladderEdit.draftOrder[0] !== "primary") hasHardErr = "Keep primary at #1 in loop custom order.";
+      else if (ladderEdit.draftOrder.length < 2) hasHardErr = "Keep at least one backup route below primary.";
+    }
+    ladderEdit.draftOrder.forEach(function (rid, dIdx) {
+      var rg = byId[rid];
+      var lbl = ladderRungTitle(rg);
+      var oldRank = savedPos[rid] || 0;
+      if (oldRank && oldRank !== dIdx + 1) {
+        countNum++;
+        if (parts.length < 2) parts.push(lbl + " moved to #" + (dIdx + 1));
+      }
+      if (!!savedDis[rid] !== !!draftDis[rid]) {
+        countNum++;
+        if (parts.length < 2) parts.push(lbl + (draftDis[rid] ? " disabled" : " enabled"));
+      }
+    });
+    if (ladderEdit.draftRemoved.length) {
+      countNum += ladderEdit.draftRemoved.length;
+      if (parts.length < 2) {
+        var rLbl = ladderRungTitle(byId[ladderEdit.draftRemoved[0]]);
+        parts.push(rLbl + " removed" + (ladderEdit.draftRemoved.length > 1 ? " (+" + (ladderEdit.draftRemoved.length - 1) + ")" : ""));
+      }
+    }
+    if (ladderEdit.draftOrder.length) {
+      var topRung = byId[ladderEdit.draftOrder[0]];
+      if (topRung && ladderEdit.scope === "standard" && !ladderReadyForPrimary(topRung)) {
+        warnMsgs.push("#1 needs test");
+      }
+    }
+    return {
+      count: countNum,
+      parts: parts,
+      warnings: warnMsgs,
+      hardError: hasHardErr,
+      savedPos: savedPos,
+      savedDis: savedDis,
+      draftDis: draftDis
+    };
+  }
+  function ladderHasDraftChanges() {
+    return ladderDraftChangesSummary().count > 0;
+  }
+  function ladderTriggerDraftSim() {
+    if (!ladderEdit.active) return;
+    if (ladderEdit.simAbort) { ladderEdit.simAbort.abort(); ladderEdit.simAbort = null; }
+    var scopeKey = ladderEdit.scope === "loop" ? ("loop:" + ladderEdit.loopKey) : "standard";
+    var simEntry = routeSimFor(scopeKey);
+    var seqVal = ++ladderEdit.simSeq;
+    var abortCtl = new AbortController();
+    ladderEdit.simAbort = abortCtl;
+    ladderEdit.simLoading = true;
+    ladderEdit.simError = "";
+    var reqBody = {
+      scope: ladderEdit.scope,
+      draft: {
+        order: ladderFullDraftOrder(),
+        disabled: ladderFullDraftDisabled()
+      }
+    };
+    if (ladderEdit.scope === "loop" && ladderEdit.loopKey) reqBody.loop = ladderEdit.loopKey;
+    if (simEntry.limited && simEntry.limited.length) {
+      var validLim = simEntry.limited.filter(function (rk) { return rk >= 1 && rk <= ladderEdit.draftOrder.length; });
+      if (validLim.length) reqBody.limited = validLim;
+    }
+    postRoutePlan(reqBody, abortCtl)
+      .then(function (planObj) {
+        if (!ladderEdit.active || seqVal !== ladderEdit.simSeq || abortCtl.signal.aborted) return;
+        ladderEdit.simAbort = null;
+        if (!planObj || planObj.schemaVersion !== SCHEMA || !Array.isArray(planObj.ladder)) throw new Error("plan schema");
+        ladderEdit.simPlan = planObj;
+        ladderEdit.simLoading = false;
+        ladderEdit.simError = "";
+        if (routeScopeMatches(ladderEdit.scope, ladderEdit.loopKey)) render(false, true);
+      })
+      .catch(function () {
+        if (!ladderEdit.active || seqVal !== ladderEdit.simSeq || abortCtl.signal.aborted) return;
+        ladderEdit.simAbort = null;
+        ladderEdit.simLoading = false;
+        ladderEdit.simError = "Preview unavailable";
+        if (routeScopeMatches(ladderEdit.scope, ladderEdit.loopKey)) render(false, true);
+      });
+  }
+  function ladderDraftPlanView(basePlan) {
+    var byId = ladderSavedById();
+    var simSource = ladderEdit.simPlan || basePlan || {};
+    var simById = Object.create(null);
+    list(simSource.ladder).forEach(function (rg) { simById[rg.id] = rg; });
+    var draftDis = Object.create(null);
+    ladderEdit.draftDisabled.forEach(function (rid) { draftDis[rid] = true; });
+    var projectedRungs = [];
+    ladderEdit.draftOrder.forEach(function (rid, idx) {
+      var origRg = byId[rid];
+      var simRg = simById[rid];
+      if (!origRg && !simRg) return;
+      var merged = Object.assign({}, origRg || {}, simRg || {});
+      merged.rank = idx + 1;
+      merged.primary = idx === 0;
+      merged.disabled = !!draftDis[rid];
+      if (merged.disabled && !simRg) {
+        merged.badge = "disabled";
+        merged.badgeTone = "neutral";
+        merged.badgeLabel = "Disabled";
+      }
+      projectedRungs.push(merged);
+    });
+    return {
+      schemaVersion: SCHEMA,
+      scope: ladderEdit.scope,
+      loopKey: ladderEdit.loopKey,
+      loopName: ladderEdit.loopName,
+      revision: ladderEdit.revision,
+      draft: true,
+      triggers: (simSource && simSource.triggers) || "usage_limits_only",
+      ladder: projectedRungs,
+      newThreads: (simSource && simSource.newThreads) || ladderEdit.savedNewThreads,
+      armed: (simSource && simSource.armed) || (basePlan && basePlan.armed),
+      usage: (simSource && simSource.usage) || (basePlan && basePlan.usage) || { loops: 0, custom: 0 },
+      simulation: ladderEdit.simPlan ? ladderEdit.simPlan.simulation : null
+    };
+  }
+  function ladderEnterEdit(scopeKind, loopKey, basePlan) {
+    if (!ladderIsEditable() || !basePlan) return;
+    ladderClearEdit(true);
+    var savedRungsArr = list(basePlan.ladder).map(function (rg) { return Object.assign({}, rg); });
+    var ordIds = [];
+    var disIds = [];
+    savedRungsArr.forEach(function (rg) {
+      ordIds.push(rg.id);
+      if (rg.disabled) disIds.push(rg.id);
+    });
+    ladderEdit.active = true;
+    ladderEdit.scope = scopeKind;
+    ladderEdit.loopKey = loopKey || "";
+    ladderEdit.loopName = basePlan.loopName || "";
+    ladderEdit.mode = "edit";
+    ladderEdit.revision = basePlan.revision || "";
+    ladderEdit.savedRungs = savedRungsArr;
+    ladderEdit.savedOrder = ordIds.slice();
+    ladderEdit.savedDisabled = disIds.slice();
+    ladderEdit.savedNewThreads = basePlan.newThreads ? Object.assign({}, basePlan.newThreads) : null;
+    ladderEdit.draftOrder = ordIds.slice();
+    ladderEdit.draftDisabled = disIds.slice();
+    ladderEdit.draftRemoved = [];
+    ladderEdit.undo = null;
+    ladderEdit.undoStatus = "";
+    render(false, true);
+    var focusId = ordIds.length > (scopeKind === "loop" ? 1 : 0)
+      ? ("ladder-handle-" + (scopeKind === "loop" ? ("loop:" + loopKey) : "standard") + "-" + ordIds[scopeKind === "loop" ? 1 : 0])
+      : "ladder-exit-edit";
+    focusOn(focusId);
+    ladderAnnounceLive("Entered route ladder edit mode.");
+  }
+  function ladderExitEdit() {
+    if (!ladderEdit.active) return;
+    var wasScope = ladderEdit.scope;
+    var wasKey = ladderEdit.loopKey;
+    ladderClearEdit(true);
+    render(false, true);
+    focusOn(wasScope === "loop" ? ("ladder-enter-edit-loop-" + wasKey) : "ladder-enter-edit");
+    ladderAnnounceLive("Exited edit mode. Changes discarded.");
+  }
+  function ladderReloadDraft() {
+    var wasScope = ladderEdit.scope;
+    var wasKey = ladderEdit.loopKey;
+    ladderClearEdit(true);
+    ladderAnnounceLive("Reloading current route ladder.");
+    if (wasScope === "loop" && wasKey) {
+      loadLoopRoutePlan(wasKey, true, false);
+    }
+    load(true);
+  }
+  function ladderCanRemoveId(routeId) {
+    if (ladderEdit.scope === "loop") {
+      return routeId !== "primary" && ladderEdit.draftOrder.length > 2;
+    }
+    return ladderEdit.draftOrder.length > 1;
+  }
+  function ladderMoveInDraft(fromIdx, toIdx, announceStr) {
+    var minIdx = ladderEdit.scope === "loop" ? 1 : 0;
+    if (fromIdx < minIdx || fromIdx >= ladderEdit.draftOrder.length) return false;
+    var clampedTo = Math.max(minIdx, Math.min(ladderEdit.draftOrder.length - 1, toIdx));
+    if (clampedTo === fromIdx) return false;
+    var movedId = ladderEdit.draftOrder.splice(fromIdx, 1)[0];
+    ladderEdit.draftOrder.splice(clampedTo, 0, movedId);
+    ladderEdit.openMenuId = "";
+    ladderTriggerDraftSim();
+    render(false, true);
+    if (announceStr) ladderAnnounceLive(announceStr);
+    return true;
+  }
+  function ladderToggleDisable(routeId) {
+    if (ladderEdit.scope === "loop" && routeId === "primary") return;
+    var pos = ladderEdit.draftDisabled.indexOf(routeId);
+    var lbl = ladderRungTitle(ladderSavedById()[routeId]);
+    if (pos >= 0) {
+      ladderEdit.draftDisabled.splice(pos, 1);
+      ladderAnnounceLive(lbl + " enabled in draft.");
+    } else {
+      ladderEdit.draftDisabled.push(routeId);
+      ladderAnnounceLive(lbl + " disabled in draft.");
+    }
+    ladderEdit.openMenuId = "";
+    ladderTriggerDraftSim();
+    render(false, true);
+  }
+  function ladderRemoveFromDraft(routeId) {
+    if (!ladderCanRemoveId(routeId)) return;
+    var pos = ladderEdit.draftOrder.indexOf(routeId);
+    if (pos < 0) return;
+    ladderEdit.draftOrder.splice(pos, 1);
+    ladderEdit.draftDisabled = ladderEdit.draftDisabled.filter(function (dId) { return dId !== routeId; });
+    if (ladderEdit.draftRemoved.indexOf(routeId) < 0) ladderEdit.draftRemoved.push(routeId);
+    ladderEdit.openMenuId = "";
+    var lbl = ladderRungTitle(ladderSavedById()[routeId]);
+    ladderAnnounceLive("Removed " + lbl + " from draft ladder.");
+    ladderTriggerDraftSim();
+    render(false, true);
+  }
+  function ladderAddFromTray(routeId, insertAtIdx) {
+    var remPos = ladderEdit.draftRemoved.indexOf(routeId);
+    if (remPos < 0) return;
+    ladderEdit.draftRemoved.splice(remPos, 1);
+    ladderEdit.draftDisabled = ladderEdit.draftDisabled.filter(function (dId) { return dId !== routeId; });
+    var minIdx = ladderEdit.scope === "loop" ? 1 : 0;
+    var destIdx = typeof insertAtIdx === "number" ? Math.max(minIdx, Math.min(ladderEdit.draftOrder.length, insertAtIdx)) : ladderEdit.draftOrder.length;
+    ladderEdit.draftOrder.splice(destIdx, 0, routeId);
+    ladderEdit.trayOpen = false;
+    var lbl = ladderRungTitle(ladderSavedById()[routeId]);
+    ladderAnnounceLive("Added " + lbl + " at position " + (destIdx + 1) + ".");
+    ladderTriggerDraftSim();
+    render(false, true);
+  }
+  function ladderOpenDialogNode(dlgEl) {
+    if (!dlgEl) return;
+    if (typeof dlgEl.showModal === "function") {
+      try {
+        if (!dlgEl.open) dlgEl.showModal();
+      } catch (_) {
+        dlgEl.setAttribute("open", "");
+      }
+    } else {
+      dlgEl.setAttribute("open", "");
+    }
+  }
+  function ladderCloseDialogNode(dlgEl) {
+    if (!dlgEl) return;
+    if (typeof dlgEl.close === "function") {
+      try { dlgEl.close(); } catch (_) {}
+    }
+    dlgEl.removeAttribute("open");
+  }
+  function ladderSyncConflictBannerDOM() {
+    var cNode = document.querySelector(".ladder-conflict-bar");
+    if (ladderEdit.conflict && cNode) {
+      var msgNode = cNode.querySelector(".ladder-conflict-msg");
+      if (msgNode) msgNode.textContent = ladderEdit.conflict.text || "Routes changed elsewhere \u2014 reload draft";
+      return;
+    }
+    if (ladderEdit.conflict && ladderEdit.active && ladderMatchesRouteObj(route())) {
+      render(false, true);
+    }
+  }
+  function ladderPrepareApply() {
+    if (!ladderEdit.active || !ladderIsEditable()) return;
+    var sum = ladderDraftChangesSummary();
+    if (sum.hardError || sum.count === 0) return;
+    ladderEdit.reviewError = "";
+    ladderEdit.conflict = null;
+    var prepBody = {
+      op: "ladder",
+      order: ladderEdit.draftOrder.slice(),
+      disabled: ladderEdit.draftDisabled.slice()
+    };
+    if (ladderEdit.scope === "loop" && ladderEdit.loopKey) prepBody.loop = ladderEdit.loopKey;
+    if (ladderEdit.revision) prepBody.expectedRevision = ladderEdit.revision;
+    post("api/v1/routes/prepare", state.server.form, prepBody, { acceptConflict: true })
+      .then(function (replyObj) {
+        if (!ladderEdit.active) return;
+        if (replyObj.outcome === "conflict") {
+          ladderEdit.conflict = {
+            currentRevision: replyObj.currentRevision || "",
+            text: replyObj.text || "Routes changed elsewhere \u2014 reload draft"
+          };
+          ladderEdit.mode = "edit";
+          ladderEdit.review = null;
+          render(false, true);
+          ladderAnnounceLive("Routes changed elsewhere. Reload draft to continue.");
+          return;
+        }
+        if (replyObj.outcome !== "preview" && replyObj.outcome !== "unchanged") {
+          ladderEdit.reviewError = replyObj.text || "Review could not be prepared.";
+          render(false, true);
+          return;
+        }
+        ladderEdit.review = replyObj;
+        ladderEdit.mode = "review";
+        render(false, true);
+      })
+      .catch(function () {
+        if (!ladderEdit.active) return;
+        ladderEdit.reviewError = "Could not prepare route changes. Nothing was changed.";
+        render(false, true);
+      });
+  }
+  function ladderConfirmApply() {
+    if (!ladderEdit.active || !ladderEdit.review || !ladderEdit.review.form) return;
+    var formTok = ladderEdit.review.form;
+    var scopeKind = ladderEdit.scope;
+    var loopKey = ladderEdit.loopKey;
+    var prevOrder = ladderEdit.savedOrder.slice();
+    var prevDis = ladderEdit.savedDisabled.slice();
+    var prevRemovals = ladderEdit.draftRemoved.length > 0;
+    ladderEdit.review = Object.assign({}, ladderEdit.review, { form: "" });
+    ladderEdit.mode = "applying";
+    ladderEdit.reviewError = "";
+    render(false, true);
+    var confBody = { op: "ladder" };
+    if (scopeKind === "loop" && loopKey) confBody.loop = loopKey;
+    post("api/v1/routes/confirm", formTok, confBody, { acceptConflict: true })
+      .then(function (replyObj) {
+        if (replyObj.outcome === "conflict") {
+          ladderEdit.mode = "edit";
+          ladderEdit.review = null;
+          ladderEdit.conflict = {
+            currentRevision: replyObj.currentRevision || "",
+            text: replyObj.text || "Routes changed elsewhere \u2014 reload draft"
+          };
+          render(false, true);
+          ladderAnnounceLive("Routes changed elsewhere. Draft was not applied.");
+          return;
+        }
+        if (replyObj.outcome !== "changed" && replyObj.outcome !== "unchanged") {
+          ladderEdit.mode = "edit";
+          ladderEdit.review = null;
+          ladderEdit.reviewError = replyObj.text || "Route changes were not applied.";
+          render(false, true);
+          return;
+        }
+        ladderClearUndoTimer();
+        var undoRev = replyObj.revision || "";
+        ladderClearEdit(true);
+        var expTime = Date.now() + 30000;
+        ladderEdit.undoStatus = scopeKind === "loop" ? "Custom routes updated" : "Standard routes updated";
+        ladderEdit.undo = {
+          scope: scopeKind,
+          loopKey: loopKey || "",
+          order: prevOrder,
+          disabled: prevDis,
+          revision: undoRev,
+          hadRemovals: prevRemovals,
+          expiresAt: expTime,
+          busy: false,
+          timer: setTimeout(function () {
+            ladderEdit.undo = null;
+            ladderEdit.undoStatus = "";
+            if (route().view === "routes" || route().view === "loop") render(false, true);
+          }, 30000)
+        };
+        ladderAnnounceLive(ladderEdit.undoStatus + (prevRemovals ? "." : ". Undo available for 30 seconds."));
+        render(false, true);
+        if (scopeKind === "loop" && loopKey) loadLoopRoutePlan(loopKey, true, false);
+        load(true);
+      })
+      .catch(function () {
+        ladderEdit.mode = "edit";
+        ladderEdit.review = null;
+        ladderEdit.reviewError = "Save outcome is unknown. Reload before preparing another edit.";
+        render(false, true);
+      });
+  }
+  function ladderUndoApply() {
+    var uState = ladderEdit.undo;
+    if (!uState || uState.busy || uState.hadRemovals) return;
+    uState.busy = true;
+    render(false, true);
+    var prepBody = {
+      op: "ladder",
+      order: uState.order.slice(),
+      disabled: uState.disabled.slice()
+    };
+    if (uState.scope === "loop" && uState.loopKey) prepBody.loop = uState.loopKey;
+    if (uState.revision) prepBody.expectedRevision = uState.revision;
+    post("api/v1/routes/prepare", state.server.form, prepBody, { acceptConflict: true })
+      .then(function (prepRes) {
+        if (prepRes.outcome === "conflict") {
+          ladderClearUndoTimer();
+          ladderEdit.undoStatus = "Routes changed elsewhere \u2014 undo unavailable.";
+          ladderEdit.undo = null;
+          render(false, true);
+          return;
+        }
+        if ((prepRes.outcome !== "preview" && prepRes.outcome !== "unchanged") || !prepRes.form) {
+          throw new Error("undo prepare");
+        }
+        var confBody = { op: "ladder" };
+        if (uState.scope === "loop" && uState.loopKey) confBody.loop = uState.loopKey;
+        return post("api/v1/routes/confirm", prepRes.form, confBody, { acceptConflict: true }).then(function (confRes) {
+          ladderClearUndoTimer();
+          if (confRes.outcome === "changed" || confRes.outcome === "unchanged") {
+            ladderEdit.undoStatus = "Restored previous route order.";
+            ladderEdit.undo = null;
+            ladderAnnounceLive("Restored previous route order.");
+            if (uState.scope === "loop" && uState.loopKey) loadLoopRoutePlan(uState.loopKey, true, false);
+            load(true);
+          } else {
+            ladderEdit.undoStatus = confRes.text || "Could not restore previous order.";
+            ladderEdit.undo = null;
+          }
+          render(false, true);
+        });
+      })
+      .catch(function () {
+        if (ladderEdit.undo) ladderEdit.undo.busy = false;
+        ladderEdit.undoStatus = "Undo did not complete. Reload to inspect current routes.";
+        render(false, true);
+      });
+  }
+  function ladderPrepareOwn(loopKey, loopName) {
+    if (!ladderIsEditable() || !loopKey) return;
+    ladderEdit.reviewError = "";
+    post("api/v1/routes/prepare", state.server.form, { op: "own", loop: loopKey }, { acceptConflict: true })
+      .then(function (replyObj) {
+        if ((replyObj.outcome !== "preview" && replyObj.outcome !== "unchanged") || !replyObj.form) {
+          ladderEdit.reviewError = replyObj.text || "Could not prepare custom route copy.";
+          render(false, true);
+          return;
+        }
+        ladderEdit.ownReview = { loopKey: loopKey, loopName: loopName, reply: replyObj, busy: false };
+        render(false, true);
+      })
+      .catch(function () {
+        ladderEdit.reviewError = "Could not prepare custom route copy.";
+        render(false, true);
+      });
+  }
+  function ladderConfirmOwn() {
+    var ownRev = ladderEdit.ownReview;
+    if (!ownRev || !ownRev.reply || !ownRev.reply.form || ownRev.busy) return;
+    var formTok = ownRev.reply.form;
+    ownRev.reply.form = "";
+    ownRev.busy = true;
+    render(false, true);
+    post("api/v1/routes/confirm", formTok, { op: "own", loop: ownRev.loopKey }, { acceptConflict: true })
+      .then(function (replyObj) {
+        ladderEdit.ownReview = null;
+        if (replyObj.outcome === "changed" || replyObj.outcome === "unchanged") {
+          ladderEdit.undoStatus = "Created custom route order for " + (ownRev.loopName || "this loop") + ".";
+          ladderAnnounceLive(ladderEdit.undoStatus);
+          loadLoopRoutePlan(ownRev.loopKey, true, false);
+          load(true);
+        } else {
+          ladderEdit.reviewError = replyObj.text || "Could not copy standard routes.";
+        }
+        render(false, true);
+      })
+      .catch(function () {
+        ladderEdit.ownReview = null;
+        ladderEdit.reviewError = "Save outcome is unknown. Reload before retrying.";
+        render(false, true);
+      });
+  }
+  function ladderAnimateFlip(colEl, doMoveFn) {
+    var reduced = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced || !colEl) { doMoveFn(); return; }
+    var wraps = Array.prototype.slice.call(colEl.querySelectorAll(".ladder-rung-wrap[data-rung]"));
+    var firstRects = Object.create(null);
+    wraps.forEach(function (wn) {
+      if (wn.getBoundingClientRect) firstRects[wn.dataset.rung] = wn.getBoundingClientRect();
+    });
+    doMoveFn();
+    wraps.forEach(function (wn) {
+      if (!wn.getBoundingClientRect) return;
+      var beforeR = firstRects[wn.dataset.rung];
+      var afterR = wn.getBoundingClientRect();
+      if (!beforeR || !afterR || (!beforeR.height && !afterR.height)) return;
+      var deltaY = beforeR.top - afterR.top;
+      if (Math.abs(deltaY) < 1) return;
+      wn.style.transition = "none";
+      wn.style.transform = "translate3d(0, " + deltaY + "px, 0)";
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(function () {
+          wn.style.transition = "transform 180ms cubic-bezier(0.2, 0, 0, 1)";
+          wn.style.transform = "";
+          setTimeout(function () {
+            wn.style.transition = "";
+          }, 200);
+        });
+      } else {
+        wn.style.transition = "";
+        wn.style.transform = "";
+      }
+    });
+  }
+  function ladderMoveDomNode(colEl, wrapNode, refNode, handleFocusNode) {
+    if (!colEl || !wrapNode || !refNode) return;
+    if (typeof colEl.moveBefore === "function") {
+      try {
+        colEl.moveBefore(wrapNode, refNode);
+        return;
+      } catch (_) {}
+    }
+    if (typeof refNode.before === "function") {
+      refNode.before(wrapNode);
+    } else {
+      colEl.insertBefore(wrapNode, refNode);
+    }
+    if (handleFocusNode && typeof handleFocusNode.focus === "function") {
+      handleFocusNode.focus();
+    }
+  }
+  function ladderFindDropTarget(colEl, dragObj, clientX, clientY) {
+    var trayEl = document.querySelector(".ladder-tray");
+    if (trayEl && dragObj.srcType === "rung" && ladderCanRemoveId(dragObj.routeId)) {
+      var trayR = trayEl.getBoundingClientRect ? trayEl.getBoundingClientRect() : null;
+      if (trayR && trayR.width > 0 && clientX >= trayR.left && clientX <= trayR.right && clientY >= trayR.top && clientY <= trayR.bottom) {
+        return { overTray: true, dropIdx: null, dropY: 0 };
+      }
+    }
+    var minIdx = ladderEdit.scope === "loop" ? 1 : 0;
+    var allWraps = colEl ? Array.prototype.slice.call(colEl.querySelectorAll(".ladder-rung-wrap[data-rung]")) : [];
+    var otherWraps = allWraps.filter(function (wn) { return wn !== dragObj.itemWrap; });
+    var hasLayout = allWraps.some(function (wn) { return wn.getBoundingClientRect && wn.getBoundingClientRect().height > 0; });
+    var colR = colEl && colEl.getBoundingClientRect ? colEl.getBoundingClientRect() : { top: 0 };
+    if (!hasLayout) {
+      var stepSlots = Math.round((clientY - dragObj.startY) / 56);
+      var maxSlot = dragObj.srcType === "tray" ? allWraps.length : Math.max(minIdx, allWraps.length - 1);
+      var baseSlot = dragObj.srcType === "tray" ? allWraps.length : dragObj.fromIndex;
+      var calcSlot = Math.max(minIdx, Math.min(maxSlot, baseSlot + stepSlots));
+      return { overTray: false, dropIdx: calcSlot, dropY: calcSlot * 56 };
+    }
+    var targetIdx = otherWraps.length;
+    var dropY = 0;
+    for (var iIdx = 0; iIdx < otherWraps.length; iIdx++) {
+      var wr = otherWraps[iIdx].getBoundingClientRect();
+      var midY = wr.top + wr.height / 2;
+      if (clientY < midY) {
+        targetIdx = iIdx;
+        dropY = Math.max(0, wr.top - colR.top - 4);
+        break;
+      }
+      dropY = Math.max(0, wr.bottom - colR.top + 4);
+    }
+    if (targetIdx < minIdx) {
+      targetIdx = minIdx;
+      if (otherWraps[minIdx] && otherWraps[minIdx].getBoundingClientRect) {
+        dropY = Math.max(0, otherWraps[minIdx].getBoundingClientRect().top - colR.top - 4);
+      }
+    }
+    return { overTray: false, dropIdx: targetIdx, dropY: dropY };
+  }
+  function ladderRenderDropMarker(colEl, targetInfo, draggedId) {
+    if (!colEl) return;
+    var markerEl = colEl.querySelector("[data-drop-marker]");
+    var trayEl = document.querySelector(".ladder-tray");
+    if (trayEl) trayEl.classList.toggle("is-drop-remove", !!(targetInfo && targetInfo.overTray));
+    if (!markerEl) return;
+    if (!targetInfo || targetInfo.overTray || targetInfo.dropIdx == null) {
+      markerEl.hidden = true;
+      return;
+    }
+    var targetRank = targetInfo.dropIdx + 1;
+    var draggedObj = ladderSavedById()[draggedId];
+    var guardWarn = targetRank === 1 && ladderEdit.scope === "standard" && !ladderReadyForPrimary(draggedObj);
+    markerEl.hidden = false;
+    markerEl.style.setProperty("--drop-y", targetInfo.dropY + "px");
+    markerEl.style.top = targetInfo.dropY + "px";
+    markerEl.classList.toggle("is-primary-guard", guardWarn);
+    var pillSpan = markerEl.querySelector(".ladder-drop-pill");
+    if (pillSpan) {
+      pillSpan.textContent = guardWarn ? "\u2192 #1 \u00B7 needs test first" : ("\u2192 #" + targetRank);
+    }
+  }
+  function ladderAutoScrollStep() {
+    if (!ladderPtrDrag || !ladderPtrDrag.lifted) return;
+    var vh = window.innerHeight || 800;
+    var cy = ladderPtrDrag.curY;
+    var delta = 0;
+    if (cy < 56) delta = -10;
+    else if (cy > vh - 56) delta = 10;
+    if (delta !== 0) {
+      if (typeof window.scrollBy === "function") window.scrollBy(0, delta);
+      var colEl = document.querySelector("[data-ladder]");
+      var nextT = ladderFindDropTarget(colEl, ladderPtrDrag, ladderPtrDrag.curX, ladderPtrDrag.curY);
+      ladderPtrDrag.overTray = nextT.overTray;
+      ladderPtrDrag.dropIdx = nextT.dropIdx;
+      ladderRenderDropMarker(colEl, nextT, ladderPtrDrag.routeId);
+      if (typeof requestAnimationFrame === "function") {
+        ladderPtrDrag.rafId = requestAnimationFrame(ladderAutoScrollStep);
+      }
+      return;
+    }
+    ladderPtrDrag.rafId = 0;
+  }
+  function ladderCleanupPointerDrag(cancelled) {
+    if (!ladderPtrDrag) return;
+    var dObj = ladderPtrDrag;
+    ladderPtrDrag = null;
+    if (dObj.rafId && typeof cancelAnimationFrame === "function") cancelAnimationFrame(dObj.rafId);
+    var colEl = document.querySelector("[data-ladder]");
+    ladderRenderDropMarker(colEl, null, dObj.routeId);
+    if (dObj.itemWrap) {
+      delete dObj.itemWrap.dataset.lifted;
+      dObj.itemWrap.classList.remove("is-lifted");
+      dObj.itemWrap.style.transform = "";
+      dObj.itemWrap.style.position = "";
+      dObj.itemWrap.style.zIndex = "";
+    }
+    if (cancelled) {
+      ladderAnnounceLive("Move cancelled.");
+      if (dObj.handleEl && typeof dObj.handleEl.focus === "function") dObj.handleEl.focus();
+    }
+  }
+  function ladderStartPointerDrag(ev, srcType, routeId, scopeKey) {
+    var btnNum = typeof ev.button === "number" ? ev.button : 0;
+    if (btnNum !== 0 || ladderPtrDrag || !ladderEdit.active || ladderEdit.mode !== "edit") return;
+    var hEl = ev.currentTarget;
+    var wrapEl = srcType === "rung" ? (hEl.closest ? hEl.closest(".ladder-rung-wrap[data-rung]") : null) : null;
+    var pId = ev.pointerId != null ? ev.pointerId : 0;
+    if (hEl && typeof hEl.setPointerCapture === "function" && ev.pointerId != null) {
+      try { hEl.setPointerCapture(ev.pointerId); } catch (_) {}
+    }
+    ladderPtrDrag = {
+      pointerId: pId,
+      srcType: srcType,
+      routeId: routeId,
+      scopeKey: scopeKey,
+      fromIndex: srcType === "rung" ? ladderEdit.draftOrder.indexOf(routeId) : -1,
+      handleEl: hEl,
+      itemWrap: wrapEl,
+      startX: typeof ev.clientX === "number" ? ev.clientX : 0,
+      startY: typeof ev.clientY === "number" ? ev.clientY : 0,
+      curX: typeof ev.clientX === "number" ? ev.clientX : 0,
+      curY: typeof ev.clientY === "number" ? ev.clientY : 0,
+      lifted: false,
+      dropIdx: null,
+      overTray: false,
+      rafId: 0
+    };
+  }
+  function ladderBuildTray(scopeKey, basePlan, isLoopCustom) {
+    var tray = el("aside", "ladder-tray" + (ladderEdit.trayOpen ? " is-sheet-open" : ""));
+    tray.setAttribute("aria-label", "Available routes");
+    var tHead = el("div", "ladder-tray-head");
+    tHead.appendChild(el("h3", "ladder-tray-title", "Available routes"));
+    var closeSheet = el("button", "btn ladder-tray-close", "Close");
+    closeSheet.type = "button";
+    closeSheet.addEventListener("click", function () {
+      ladderEdit.trayOpen = false;
+      render(false, true);
+      focusOn("ladder-sheet-toggle");
+    });
+    tHead.appendChild(closeSheet);
+    tray.appendChild(tHead);
+    tray.appendChild(el("p", "ladder-tray-drop-hint", isLoopCustom ? "Drag backup rungs onto this panel to remove, or click + to restore." : "Drag a rung onto this panel to remove, or drag back to insert."));
+
+    var searchEl = el("input", "ladder-tray-search");
+    searchEl.type = "search";
+    searchEl.placeholder = "Search model or account";
+    searchEl.setAttribute("aria-label", "Search available routes");
+    searchEl.dataset.focus = "ladder-tray-search";
+    searchEl.value = ladderEdit.trayQuery || "";
+    tray.appendChild(searchEl);
+
+    var groupsHost = el("div", "ladder-tray-groups");
+    function populateTrayGroups(qText) {
+      groupsHost.replaceChildren();
+      var qLower = (qText || "").trim().toLowerCase();
+      var inDraft = Object.create(null);
+      ladderEdit.draftOrder.forEach(function (rid) { inDraft[rid] = true; });
+      var disMap = Object.create(null);
+      ladderEdit.draftDisabled.forEach(function (rid) { disMap[rid] = true; });
+
+      var grouped = Object.create(null);
+      var groupNames = [];
+      ladderEdit.savedRungs.forEach(function (rg) {
+        if (isLoopCustom && rg.id === "primary") return;
+        var hay = [rg.model || "", rg.effort || "", rg.accountLabel || "", routeProvider(rg.provider), rg.host || ""].join(" ").toLowerCase();
+        if (qLower && hay.indexOf(qLower) < 0) return;
+        var gName = rg.accountLabel || "Other accounts";
+        if (!grouped[gName]) { grouped[gName] = []; groupNames.push(gName); }
+        grouped[gName].push(rg);
+      });
+      if (!groupNames.length) {
+        groupsHost.appendChild(el("p", "sub", qLower ? "No routes match your search." : "No removed routes in tray."));
+        return;
+      }
+      groupNames.forEach(function (gName) {
+        var gWrap = el("div", "ladder-tray-group");
+        gWrap.appendChild(el("h4", "ladder-tray-group-title", gName));
+        var gUl = el("ul", "ladder-tray-list");
+        grouped[gName].forEach(function (rg) {
+          var activeHere = !!inDraft[rg.id];
+          var li = el("li", "ladder-tray-item" + (activeHere ? " is-in-ladder" : ""));
+          if (!activeHere) {
+            var th = el("button", "ladder-handle ladder-tray-handle", "\u283F");
+            th.type = "button";
+            th.dataset.trayHandle = rg.id;
+            th.setAttribute("aria-label", "Drag " + ladderRungTitle(rg) + " into ladder");
+            th.addEventListener("pointerdown", function (ev) { ladderStartPointerDrag(ev, "tray", rg.id, scopeKey); });
+            li.appendChild(th);
+          }
+          var metaCol = el("span", "ladder-tray-meta");
+          metaCol.appendChild(el("span", "ladder-tray-model", ladderRungTitle(rg)));
+          metaCol.appendChild(el("span", "ladder-tray-sub", (rg.host || routeProvider(rg.provider)) + (rg.probe && rg.probe.status !== "ok" ? " \u00B7 Needs test" : "")));
+          li.appendChild(metaCol);
+          if (activeHere) {
+            var inPill = el("button", "btn ladder-tray-add", disMap[rg.id] ? "In ladder (Off)" : "In ladder");
+            inPill.type = "button";
+            inPill.disabled = true;
+            inPill.setAttribute("aria-disabled", "true");
+            li.appendChild(inPill);
+          } else {
+            var addTrayBtn = el("button", "btn ladder-tray-add", "+ Add");
+            addTrayBtn.type = "button";
+            addTrayBtn.dataset.trayAdd = rg.id;
+            addTrayBtn.dataset.focus = "tray-add-" + rg.id;
+            addTrayBtn.setAttribute("aria-label", "Add " + ladderRungTitle(rg) + " to ladder");
+            addTrayBtn.addEventListener("click", function () { ladderAddFromTray(rg.id); });
+            li.appendChild(addTrayBtn);
+          }
+          gUl.appendChild(li);
+        });
+        gWrap.appendChild(gUl);
+        groupsHost.appendChild(gWrap);
+      });
+    }
+    populateTrayGroups(ladderEdit.trayQuery);
+    searchEl.addEventListener("input", function () {
+      ladderEdit.trayQuery = searchEl.value;
+      populateTrayGroups(ladderEdit.trayQuery);
+    });
+    tray.appendChild(groupsHost);
+
+    var footer = el("div", "ladder-tray-footer");
+    var addNewBtn = el("button", "btn", "+ Add new route\u2026");
+    addNewBtn.type = "button";
+    addNewBtn.dataset.focus = "ladder-tray-add-new";
+    addNewBtn.addEventListener("click", function () {
+      ladderEdit.trayOpen = false;
+      if (isLoopCustom) {
+        loopRouteSwitchPanel("add");
+        if (!loopRouteEdit.data) loopRouteRequest("read", { op: "read", loop: ladderEdit.loopKey }, null, ladderEdit.loopKey, "loop-route-account");
+        else { render(false, true); focusOn("loop-route-account"); }
+      } else {
+        state.routesAdvOpen = true;
+        if (!routeEdit.data) routeRequest("read", { op: "read" });
+        else { render(false, true); focusOn("route-field-account"); }
+      }
+    });
+    footer.appendChild(addNewBtn);
+    tray.appendChild(footer);
+    return tray;
+  }
+  function ladderBuildConflictBar() {
+    if (!ladderEdit.conflict) return null;
+    var cBar = el("div", "ladder-conflict-bar");
+    cBar.setAttribute("role", "alert");
+    cBar.appendChild(el("span", "ladder-conflict-msg", ladderEdit.conflict.text || "Routes changed elsewhere \u2014 reload draft"));
+    var relBtn = el("button", "btn is-primary", "Reload draft");
+    relBtn.type = "button";
+    relBtn.dataset.focus = "ladder-reload-draft";
+    relBtn.addEventListener("click", function () { ladderReloadDraft(); });
+    cBar.appendChild(relBtn);
+    return cBar;
+  }
+  function ladderBuildChangeBar(scopeKey, basePlan) {
+    var sum = ladderDraftChangesSummary();
+    var uCount = (basePlan && basePlan.usage && typeof basePlan.usage.loops === "number") ? basePlan.usage.loops : 0;
+    var bar = el("div", "ladder-change-bar");
+    bar.setAttribute("role", "region");
+    bar.setAttribute("aria-label", "Unsaved ladder changes");
+    var summaryCol = el("div", "ladder-change-summary");
+    if (sum.hardError) {
+      summaryCol.appendChild(el("span", "ladder-change-err", sum.hardError));
+    } else if (sum.count === 0) {
+      summaryCol.appendChild(el("span", "sub", "No unsaved changes."));
+    } else {
+      var headTxt = sum.count + (sum.count === 1 ? " change" : " changes");
+      if (sum.parts.length) headTxt += " \u00B7 " + sum.parts.join(" \u00B7 ");
+      if (ladderEdit.scope === "standard") {
+        headTxt += " \u00B7 " + uCount + (uCount === 1 ? " loop" : " loops") + " affected";
+      }
+      summaryCol.appendChild(el("span", null, headTxt));
+      if (sum.warnings.length) summaryCol.appendChild(el("span", "ladder-change-warn", sum.warnings[0]));
+    }
+    if (ladderEdit.reviewError) {
+      summaryCol.appendChild(el("span", "ladder-change-err", ladderEdit.reviewError));
+    }
+    bar.appendChild(summaryCol);
+
+    var actCol = el("div", "ladder-change-actions");
+    var discBtn = el("button", "btn", "Discard");
+    discBtn.type = "button";
+    discBtn.dataset.focus = "ladder-discard";
+    discBtn.addEventListener("click", function () { ladderExitEdit(); });
+    actCol.appendChild(discBtn);
+
+    var revBtn = el("button", "btn is-primary", "Review & apply");
+    revBtn.type = "button";
+    revBtn.dataset.focus = "ladder-review-apply";
+    revBtn.disabled = !!sum.hardError || sum.count === 0 || ladderEdit.mode === "applying";
+    revBtn.addEventListener("click", function () { ladderPrepareApply(); });
+    actCol.appendChild(revBtn);
+    bar.appendChild(actCol);
+    return bar;
+  }
+  function ladderBuildUndoBar(scopeKind, loopKey) {
+    var u = ladderEdit.undo;
+    var statusTxt = ladderEdit.undoStatus;
+    var activeUndo = u && u.scope === scopeKind && (u.loopKey || "") === (loopKey || "") && Date.now() < u.expiresAt;
+    if (!activeUndo && !statusTxt) return null;
+    var bar = el("div", "ladder-undo-bar");
+    bar.setAttribute("role", "status");
+    bar.setAttribute("aria-live", "polite");
+    var msgSpan = el("span", null, activeUndo && !u.hadRemovals ? (statusTxt + " \u00B7 Undo available (30s)") : statusTxt);
+    bar.appendChild(msgSpan);
+    var acts = el("div", "ladder-change-actions");
+    if (activeUndo && !u.hadRemovals) {
+      var uBtn = el("button", "btn", u.busy ? "Undoing\u2026" : "Undo");
+      uBtn.type = "button";
+      uBtn.disabled = !!u.busy;
+      uBtn.dataset.focus = "ladder-undo-btn";
+      uBtn.addEventListener("click", function () { ladderUndoApply(); });
+      acts.appendChild(uBtn);
+    }
+    var disBtn = el("button", "chip-btn", "Dismiss");
+    disBtn.type = "button";
+    disBtn.dataset.focus = "ladder-undo-dismiss";
+    disBtn.addEventListener("click", function () {
+      ladderClearUndoTimer();
+      ladderEdit.undo = null;
+      ladderEdit.undoStatus = "";
+      render(false, true);
+    });
+    acts.appendChild(disBtn);
+    bar.appendChild(acts);
+    return bar;
+  }
+  function ladderBuildReviewDialog(basePlan) {
+    var dlg = el("dialog", "ladder-review-dialog");
+    dlg.setAttribute("aria-labelledby", "ladder-review-title");
+    dlg.dataset.focus = "ladder-review-dialog";
+    if (ladderEdit.ownReview) {
+      var ownRev = ladderEdit.ownReview;
+      var ownTitle = el("h3", "ladder-review-title", "Copy Standard routes for " + (ownRev.loopName || "this loop"));
+      ownTitle.id = "ladder-review-title";
+      dlg.appendChild(ownTitle);
+      dlg.appendChild(el("p", "sub", "Copies Standard routes into this loop's own independent order. Later changes to Standard won't affect it."));
+      var ownEff = el("ul", "ladder-review-effect");
+      list(ownRev.reply && ownRev.reply.lines).forEach(function (ln) { ownEff.appendChild(el("li", null, ln)); });
+      ownEff.appendChild(el("li", null, "Running loops switch at their next handoff or reset."));
+      dlg.appendChild(ownEff);
+      var ownActs = el("div", "ladder-review-actions");
+      var ownCancel = el("button", "btn", "Cancel");
+      ownCancel.type = "button";
+      ownCancel.dataset.focus = "ladder-own-cancel";
+      ownCancel.addEventListener("click", function () {
+        ladderEdit.ownReview = null;
+        ladderCloseDialogNode(dlg);
+        render(false, true);
+      });
+      var ownApply = el("button", "btn is-primary", ownRev.busy ? "Creating\u2026" : "Create custom order");
+      ownApply.type = "button";
+      ownApply.disabled = !!ownRev.busy;
+      ownApply.dataset.focus = "ladder-own-apply";
+      ownApply.addEventListener("click", function () { ladderConfirmOwn(); });
+      ownActs.appendChild(ownCancel);
+      ownActs.appendChild(ownApply);
+      dlg.appendChild(ownActs);
+      dlg.addEventListener("cancel", function (ev) {
+        ev.preventDefault();
+        ladderEdit.ownReview = null;
+        ladderCloseDialogNode(dlg);
+        render(false, true);
+      });
+      return dlg;
+    }
+
+    var replyObj = ladderEdit.review;
+    var chg = list(replyObj && replyObj.changes)[0] || {};
+    var sum = ladderDraftChangesSummary();
+    var byId = ladderSavedById();
+    var titleEl = el("h3", "ladder-review-title", ladderEdit.scope === "loop" ? ("Review changes to " + (ladderEdit.loopName || "custom routes")) : "Review changes to Standard routes");
+    titleEl.id = "ladder-review-title";
+    dlg.appendChild(titleEl);
+
+    var diffGrid = el("div", "ladder-diff-grid");
+    var beforeCol = el("div", "ladder-diff-col");
+    beforeCol.appendChild(el("h4", "ladder-diff-heading", "Before"));
+    var beforeUl = el("ul", "ladder-diff-list");
+    ladderEdit.savedOrder.forEach(function (rid, bIdx) {
+      var rg = byId[rid];
+      var rowLi = el("li", "ladder-diff-row");
+      rowLi.appendChild(el("span", null, "#" + (bIdx + 1) + " " + ladderRungTitle(rg) + (rg && rg.accountLabel ? " \u00B7 " + rg.accountLabel : "")));
+      if (sum.savedDis[rid]) rowLi.appendChild(el("span", "ladder-diff-tag", "Off"));
+      beforeUl.appendChild(rowLi);
+    });
+    beforeCol.appendChild(beforeUl);
+    diffGrid.appendChild(beforeCol);
+
+    var afterCol = el("div", "ladder-diff-col");
+    afterCol.appendChild(el("h4", "ladder-diff-heading", "After"));
+    var afterUl = el("ul", "ladder-diff-list");
+    ladderEdit.draftOrder.forEach(function (rid, aIdx) {
+      var rg = byId[rid];
+      var rowLi = el("li", "ladder-diff-row");
+      rowLi.appendChild(el("span", null, "#" + (aIdx + 1) + " " + ladderRungTitle(rg) + (rg && rg.accountLabel ? " \u00B7 " + rg.accountLabel : "")));
+      var oldRank = sum.savedPos[rid] || 0;
+      if (oldRank && oldRank !== aIdx + 1) {
+        rowLi.appendChild(el("span", "ladder-diff-tag", (aIdx + 1 < oldRank ? "\u2191" : "\u2193") + " moved (was #" + oldRank + ")"));
+      } else if (!!sum.savedDis[rid] !== !!sum.draftDis[rid]) {
+        rowLi.appendChild(el("span", "ladder-diff-tag", sum.draftDis[rid] ? "Disabled" : "Enabled"));
+      }
+      afterUl.appendChild(rowLi);
+    });
+    ladderEdit.draftRemoved.forEach(function (rid) {
+      var rg = byId[rid];
+      var remLi = el("li", "ladder-diff-row is-removed");
+      remLi.appendChild(el("span", null, "\u2014 " + ladderRungTitle(rg) + (rg && rg.accountLabel ? " \u00B7 " + rg.accountLabel : "")));
+      remLi.appendChild(el("span", "ladder-diff-tag is-remove", "\u2212 removed"));
+      afterUl.appendChild(remLi);
+    });
+    afterCol.appendChild(afterUl);
+    diffGrid.appendChild(afterCol);
+    dlg.appendChild(diffGrid);
+
+    var effUl = el("ul", "ladder-review-effect");
+    if (ladderEdit.scope === "standard") {
+      var followCount = list(chg.loops).length || ((basePlan && basePlan.usage && basePlan.usage.loops) || 0);
+      var custCount = (basePlan && basePlan.usage && basePlan.usage.custom) || 0;
+      effUl.appendChild(el("li", null, "Used by " + followCount + (followCount === 1 ? " loop" : " loops") + (custCount ? ". " + custCount + (custCount === 1 ? " custom loop won't change." : " custom loops won't change.") : ".")));
+    }
+    if (sum.warnings.length) {
+      effUl.appendChild(el("li", "ladder-change-warn", "Primary route needs a one-time test before it can take over."));
+    }
+    list(chg.loops).forEach(function (lc) {
+      if (lc.currentLeavesList) effUl.appendChild(el("li", "ladder-change-warn", lc.loop + ": current route leaves this list until its next move."));
+      if (lc.noRouteApplies) effUl.appendChild(el("li", "ladder-change-warn", lc.loop + ": no route applies after saving."));
+      if (lc.belowMinHealthy) effUl.appendChild(el("li", "ladder-change-warn", lc.loop + ": below minimum healthy route count."));
+    });
+    effUl.appendChild(el("li", null, "Running threads switch at their next handoff or switch-back."));
+    dlg.appendChild(effUl);
+
+    var actionsRow = el("div", "ladder-review-actions");
+    var backEditBtn = el("button", "btn", "Back to edit");
+    backEditBtn.type = "button";
+    backEditBtn.disabled = ladderEdit.mode === "applying";
+    backEditBtn.dataset.focus = "ladder-review-back";
+    backEditBtn.addEventListener("click", function () {
+      ladderEdit.mode = "edit";
+      ladderEdit.review = null;
+      ladderCloseDialogNode(dlg);
+      render(false, true);
+      focusOn("ladder-review-apply");
+    });
+    actionsRow.appendChild(backEditBtn);
+
+    var applyScopeCount = list(chg.loops).length || ((basePlan && basePlan.usage && basePlan.usage.loops) || 0);
+    var applyLabel = ladderEdit.scope === "loop"
+      ? "Apply to this loop"
+      : applyScopeCount > 0 ? ("Apply to " + applyScopeCount + (applyScopeCount === 1 ? " loop" : " loops")) : "Apply changes";
+    var applyBtn = el("button", "btn is-primary", ladderEdit.mode === "applying" ? "Applying\u2026" : applyLabel);
+    applyBtn.type = "button";
+    applyBtn.disabled = ladderEdit.mode === "applying";
+    applyBtn.dataset.focus = "ladder-review-confirm";
+    applyBtn.addEventListener("click", function () { ladderConfirmApply(); });
+    actionsRow.appendChild(applyBtn);
+    dlg.appendChild(actionsRow);
+
+    dlg.addEventListener("cancel", function (ev) {
+      ev.preventDefault();
+      if (ladderEdit.mode === "applying") return;
+      ladderEdit.mode = "edit";
+      ladderEdit.review = null;
+      ladderCloseDialogNode(dlg);
+      render(false, true);
+      focusOn("ladder-review-apply");
+    });
+    return dlg;
+  }
+
   function routeSimFor(scopeKey) {
     if (!state.routeSim[scopeKey]) {
       state.routeSim[scopeKey] = { mode: "now", limited: [], customOpen: false, plan: null, loading: false, error: "", seq: 0, readAt: "", abort: null };
@@ -6799,6 +7954,13 @@
         if (!latest || latest.seq !== seqVal || abortCtl.signal.aborted) return;
         if (!planObj || planObj.schemaVersion !== SCHEMA || !Array.isArray(planObj.ladder)) throw new Error("plan schema");
         state.routeLoopPlan[loopKey] = { status: "ready", data: planObj, seq: seqVal, readAt: curReadAt, abort: null };
+        if (ladderEditMatches("loop", loopKey)) {
+          if (planObj.revision && ladderEdit.revision && planObj.revision !== ladderEdit.revision) {
+            ladderEdit.conflict = { currentRevision: planObj.revision, text: "Routes changed elsewhere \u2014 reload draft" };
+            ladderSyncConflictBannerDOM();
+          }
+          return;
+        }
         var simEntry = routeSimFor("loop:" + loopKey);
         if (simEntry.mode !== "now" && simEntry.limited && simEntry.limited.length) {
           selectRouteSim("loop:" + loopKey, "loop", loopKey, simEntry.mode, simEntry.limited, planObj, fromRefresh);
@@ -6810,7 +7972,7 @@
         var latest = state.routeLoopPlan[loopKey];
         if (!latest || latest.seq !== seqVal || abortCtl.signal.aborted) return;
         state.routeLoopPlan[loopKey] = { status: "error", data: null, seq: seqVal, readAt: curReadAt, abort: null };
-        if (routeScopeMatches("loop", loopKey)) render(false, !fromRefresh);
+        if (!ladderEditMatches("loop", loopKey) && routeScopeMatches("loop", loopKey)) render(false, !fromRefresh);
       });
   }
   function selectRouteSim(scopeKey, scopeKind, loopKey, modeVal, limitedRanks, basePlan, fromRefresh) {
@@ -6832,6 +7994,15 @@
     simEntry.mode = modeVal;
     simEntry.limited = cleanRanks;
     simEntry.customOpen = modeVal === "custom";
+    if (ladderEditMatches(scopeKind, loopKey || "")) {
+      if (modeVal === "now") {
+        ladderEdit.simLoading = false;
+        ladderEdit.simError = "";
+      }
+      ladderTriggerDraftSim();
+      if (!fromRefresh && routeScopeMatches(scopeKind, loopKey)) render(false, true);
+      return;
+    }
     if (modeVal === "now") {
       simEntry.seq += 1;
       simEntry.plan = null;
@@ -7064,23 +8235,38 @@
   function renderLadderSection(parent, scopeKey, basePlan, opts) {
     var simEntry = routeSimFor(scopeKey);
     var activeSim = simEntry.mode !== "now";
-    var shownPlan = (activeSim && simEntry.plan) ? simEntry.plan : basePlan;
+    var isEditing = ladderEditMatches(opts.scope, opts.loopKey || "");
+    var shownPlan = isEditing ? ladderDraftPlanView(basePlan) : ((activeSim && simEntry.plan) ? simEntry.plan : basePlan);
     var simObj = activeSim && shownPlan ? shownPlan.simulation : null;
     var rungsArr = list(shownPlan && shownPlan.ladder);
 
-    parent.appendChild(ladderNowStrip(basePlan, opts.docket, opts));
-    parent.appendChild(ladderWhatIfControls(scopeKey, basePlan, simEntry, opts));
+    if (!isEditing) {
+      var undoBarNode = ladderBuildUndoBar(opts.scope, opts.loopKey || "");
+      if (undoBarNode) parent.appendChild(undoBarNode);
+      if (ladderEdit.ownReview && opts.scope === "loop" && ladderEdit.ownReview.loopKey === opts.loopKey) {
+        parent.appendChild(ladderBuildReviewDialog(basePlan));
+      } else if (ladderEdit.reviewError && !ladderEdit.active) {
+        parent.appendChild(el("p", "ladder-change-err", ladderEdit.reviewError));
+      }
+    } else {
+      var conflictBarNode = ladderBuildConflictBar();
+      if (conflictBarNode) parent.appendChild(conflictBarNode);
+    }
 
-    if (activeSim && simEntry.loading) {
+    parent.appendChild(ladderNowStrip(basePlan, opts.docket, opts));
+    parent.appendChild(ladderWhatIfControls(scopeKey, isEditing ? shownPlan : basePlan, simEntry, opts));
+
+    if ((isEditing && ladderEdit.simLoading) || (!isEditing && activeSim && simEntry.loading)) {
       parent.appendChild(el("p", "sub ladder-sim-loading", "Calculating simulated path\u2026"));
-    } else if (activeSim && simEntry.error) {
-      var errBox = el("p", "ladder-sim-verdict is-unavailable", simEntry.error);
+    } else if ((isEditing && ladderEdit.simError) || (!isEditing && activeSim && simEntry.error)) {
+      var errText = isEditing ? ladderEdit.simError : simEntry.error;
+      var errBox = el("p", "ladder-sim-verdict is-unavailable", errText);
       errBox.setAttribute("role", "status");
       errBox.setAttribute("aria-live", "polite");
       parent.appendChild(errBox);
     }
 
-    if (!rungsArr.length) {
+    if (!rungsArr.length && !isEditing) {
       var emptyLadder = emptyBox("No routes configured yet", "Add an account and configure a primary route to arm failover.");
       emptyLadder.appendChild(link("#/accounts", "Open Accounts", "btn"));
       parent.appendChild(emptyLadder);
@@ -7101,10 +8287,12 @@
     var anyRunningBelowPrimary = rungsArr.some(function (rItem) { return !rItem.primary && rItem.runningLoops > 0; });
     var hasSimTakeover = !!(simObj && simObj.outcome === "takes_over" && simObj.winnerRank > 1);
     var returnLabel = (simObj && simObj.returnsAt) ? ("back to #1 at " + ladderFmtClock(simObj.returnsAt)) : "back to #1 on reset";
+    var editSum = isEditing ? ladderDraftChangesSummary() : null;
 
     var shell = el("div", "ladder-shell" + (opts.compact ? " is-compact" : "") + ((hasSimTakeover || anyRunningBelowPrimary) ? " has-return-active" : ""));
     var colEl = el("div", "ladder-col");
     colEl.setAttribute("role", "list");
+    if (isEditing) colEl.dataset.ladder = "true";
 
     rungsArr.forEach(function (rungItem, idx) {
       var stepTo = stepByTo[rungItem.id] || null;
@@ -7119,9 +8307,78 @@
       if (rungItem.badge === "limit" || rungItem.badge === "limit_unknown") cardCls += " is-at-limit";
       if (rungItem.disabled) cardCls += " is-disabled";
 
-      var rowWrap = el("div", "ladder-rung-wrap");
+      var isGrabbed = isEditing && ladderEdit.kbGrab && ladderEdit.kbGrab.id === rungItem.id;
+      var rowWrap = el("div", "ladder-rung-wrap" + (isGrabbed ? " is-kb-grabbed" : ""));
       rowWrap.setAttribute("role", "listitem");
+      rowWrap.dataset.rung = rungItem.id;
+      var rungRowEl = el("div", "ladder-rung-row");
       var isOpen = state.routeLadderDetail[scopeKey] === rungItem.id;
+      var pinnedPrimary = isEditing && opts.scope === "loop" && rungItem.id === "primary";
+      var minMoveIdx = opts.scope === "loop" ? 1 : 0;
+
+      if (isEditing) {
+        if (pinnedPrimary) {
+          var pinTag = el("span", "ladder-handle-pinned", "Pin");
+          pinTag.title = "Loop primary stays at #1.";
+          rungRowEl.appendChild(pinTag);
+        } else {
+          var hBtn = el("button", "ladder-handle", "\u283F");
+          hBtn.type = "button";
+          hBtn.dataset.handle = "true";
+          hBtn.dataset.focus = "ladder-handle-" + scopeKey + "-" + rungItem.id;
+          hBtn.setAttribute("aria-label", "Reorder " + ladderRungTitle(rungItem) + ", position " + (idx + 1) + " of " + rungsArr.length);
+          hBtn.setAttribute("aria-describedby", "ladder-kb-help");
+          hBtn.setAttribute("aria-pressed", String(!!isGrabbed));
+          hBtn.addEventListener("pointerdown", function (ev) {
+            ladderStartPointerDrag(ev, "rung", rungItem.id, scopeKey);
+          });
+          hBtn.addEventListener("keydown", function (ev) {
+            var curIdx = ladderEdit.draftOrder.indexOf(rungItem.id);
+            if (ev.key === " " || ev.key === "Enter") {
+              ev.preventDefault();
+              if (ladderEdit.kbGrab && ladderEdit.kbGrab.id === rungItem.id) {
+                var oIdx = ladderEdit.kbGrab.origIndex;
+                ladderEdit.kbGrab = null;
+                ladderAnnounceLive(ladderRungTitle(rungItem) + " moved from #" + (oIdx + 1) + " to #" + (curIdx + 1) + ".");
+                render(false, true);
+                focusOn("ladder-handle-" + scopeKey + "-" + rungItem.id);
+              } else {
+                ladderEdit.kbGrab = { id: rungItem.id, origIndex: curIdx, origOrder: ladderEdit.draftOrder.slice() };
+                ladderEdit.openMenuId = "";
+                ladderAnnounceLive("Picked up " + ladderRungTitle(rungItem) + ", position " + (curIdx + 1) + " of " + ladderEdit.draftOrder.length + ".");
+                render(false, true);
+                focusOn("ladder-handle-" + scopeKey + "-" + rungItem.id);
+              }
+              return;
+            }
+            if (ladderEdit.kbGrab && ladderEdit.kbGrab.id === rungItem.id) {
+              if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {
+                ev.preventDefault();
+                var nIdx = ev.key === "ArrowUp" ? curIdx - 1 : curIdx + 1;
+                if (nIdx >= minMoveIdx && nIdx < ladderEdit.draftOrder.length) {
+                  ladderMoveInDraft(curIdx, nIdx, "Position " + (nIdx + 1) + " of " + ladderEdit.draftOrder.length + ".");
+                  focusOn("ladder-handle-" + scopeKey + "-" + rungItem.id);
+                }
+                return;
+              }
+              if (ev.key === "Escape") {
+                ev.preventDefault();
+                ev.stopPropagation();
+                var restoreOrd = ladderEdit.kbGrab.origOrder.slice();
+                var restorePos = ladderEdit.kbGrab.origIndex + 1;
+                ladderEdit.kbGrab = null;
+                ladderEdit.draftOrder = restoreOrd;
+                ladderTriggerDraftSim();
+                ladderAnnounceLive("Move cancelled. " + ladderRungTitle(rungItem) + " back at #" + restorePos + ".");
+                render(false, true);
+                focusOn("ladder-handle-" + scopeKey + "-" + rungItem.id);
+              }
+            }
+          });
+          rungRowEl.appendChild(hBtn);
+        }
+      }
+
       var cardBtn = el("button", cardCls);
       cardBtn.type = "button";
       cardBtn.dataset.rungId = rungItem.id;
@@ -7135,17 +8392,27 @@
       var rankCol = el("span", "ladder-rank-col");
       rankCol.appendChild(el("span", "ladder-rank", "#" + rungItem.rank));
       if (rungItem.primary) rankCol.appendChild(el("span", "ladder-primary-tag", "PRIMARY"));
+      if (isEditing && editSum) {
+        var oldRk = editSum.savedPos[rungItem.id] || 0;
+        if (oldRk && oldRk !== idx + 1) {
+          rankCol.appendChild(el("span", "ladder-draft-tag", "Moved \u00B7 was #" + oldRk));
+        }
+      }
       cardBtn.appendChild(rankCol);
 
       var infoCol = el("span", "ladder-info-col");
-      var titleStr = (rungItem.model || routeProvider(rungItem.provider)) + (rungItem.effort ? " \u00B7 " + rungItem.effort : "");
+      var titleStr = ladderRungTitle(rungItem);
       infoCol.appendChild(el("span", "ladder-rung-title", titleStr));
       var subStr = (rungItem.accountLabel || "Account unset") + (rungItem.host ? " \u00B7 " + rungItem.host : "");
       infoCol.appendChild(el("span", "ladder-rung-sub sub", subStr));
       cardBtn.appendChild(infoCol);
 
       var statusCol = el("span", "ladder-status-col");
-      if (isSimLimited) {
+      if (rungItem.disabled) {
+        var disBadge = uiBadge("plain", "Disabled");
+        disBadge.title = "Switched off in this ladder.";
+        statusCol.appendChild(disBadge);
+      } else if (isSimLimited) {
         var limSimBadge = uiBadge("plain", "Limited (simulated)");
         limSimBadge.title = "Simulated usage limit on this rung.";
         statusCol.appendChild(limSimBadge);
@@ -7166,7 +8433,65 @@
         statusCol.appendChild(capChip);
       }
       cardBtn.appendChild(statusCol);
-      rowWrap.appendChild(cardBtn);
+      rungRowEl.appendChild(cardBtn);
+
+      if (isEditing) {
+        var menuWrap = el("div", "ladder-menu-wrap");
+        var mBtn = el("button", "chip-btn ladder-menu-btn", "\u22EF");
+        mBtn.type = "button";
+        mBtn.dataset.menuToggle = rungItem.id;
+        mBtn.dataset.focus = "rung-menu-" + scopeKey + "-" + rungItem.id;
+        mBtn.setAttribute("aria-haspopup", "menu");
+        mBtn.setAttribute("aria-expanded", String(ladderEdit.openMenuId === rungItem.id));
+        mBtn.setAttribute("aria-label", "Actions for #" + rungItem.rank + " " + titleStr);
+        mBtn.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          ladderEdit.openMenuId = ladderEdit.openMenuId === rungItem.id ? "" : rungItem.id;
+          render(false, true);
+        });
+        menuWrap.appendChild(mBtn);
+        if (ladderEdit.openMenuId === rungItem.id) {
+          var mPop = el("div", "ladder-menu-pop");
+          mPop.setAttribute("role", "menu");
+          function appendMenuAction(lblTxt, disFlag, dangerFlag, onPick) {
+            var mi = el("button", "ladder-menu-item" + (dangerFlag ? " is-danger" : ""), lblTxt);
+            mi.type = "button";
+            mi.setAttribute("role", "menuitem");
+            mi.disabled = !!disFlag;
+            mi.addEventListener("click", function (ev) {
+              ev.stopPropagation();
+              onPick();
+            });
+            mPop.appendChild(mi);
+          }
+          if (!pinnedPrimary) {
+            appendMenuAction(opts.scope === "loop" ? "Move to #2" : "Move to top", idx <= minMoveIdx, false, function () {
+              ladderMoveInDraft(idx, minMoveIdx, titleStr + " moved from #" + (idx + 1) + " to #" + (minMoveIdx + 1) + ".");
+            });
+            appendMenuAction("Move up", idx <= minMoveIdx, false, function () {
+              ladderMoveInDraft(idx, idx - 1, titleStr + " moved from #" + (idx + 1) + " to #" + idx + ".");
+            });
+            appendMenuAction("Move down", idx >= rungsArr.length - 1, false, function () {
+              ladderMoveInDraft(idx, idx + 1, titleStr + " moved from #" + (idx + 1) + " to #" + (idx + 2) + ".");
+            });
+            appendMenuAction(rungItem.disabled ? "Enable" : "Disable", false, false, function () {
+              ladderToggleDisable(rungItem.id);
+            });
+            appendMenuAction("Remove", !ladderCanRemoveId(rungItem.id), true, function () {
+              ladderRemoveFromDraft(rungItem.id);
+            });
+          }
+          appendMenuAction("Details", false, false, function () {
+            ladderEdit.openMenuId = "";
+            state.routeLadderDetail[scopeKey] = isOpen ? "" : rungItem.id;
+            render(false, true);
+          });
+          menuWrap.appendChild(mPop);
+        }
+        rungRowEl.appendChild(menuWrap);
+      }
+
+      rowWrap.appendChild(rungRowEl);
       if (isOpen) rowWrap.appendChild(ladderRungDetailBox(scopeKey, rungItem, stepTo));
       colEl.appendChild(rowWrap);
 
@@ -7194,6 +8519,25 @@
         colEl.appendChild(connEl);
       }
     });
+
+    if (isEditing) {
+      var dropMarker = el("div", "ladder-drop-marker");
+      dropMarker.dataset.dropMarker = "true";
+      dropMarker.hidden = true;
+      dropMarker.appendChild(el("span", "ladder-drop-pill", ""));
+      colEl.appendChild(dropMarker);
+
+      var addRowEl = el("div", "ladder-add-trigger-row");
+      var sheetBtn = el("button", "btn ladder-sheet-toggle", "+ Add route (" + ladderEdit.draftRemoved.length + " available)");
+      sheetBtn.type = "button";
+      sheetBtn.dataset.focus = "ladder-sheet-toggle";
+      sheetBtn.addEventListener("click", function () {
+        ladderEdit.trayOpen = !ladderEdit.trayOpen;
+        render(false, true);
+      });
+      addRowEl.appendChild(sheetBtn);
+      colEl.appendChild(addRowEl);
+    }
 
     if (rungsArr.length === 1) {
       var placeholderConn = el("div", "ladder-connector is-skipped");
@@ -7228,7 +8572,20 @@
       shell.appendChild(railEl);
     }
 
-    parent.appendChild(shell);
+    if (isEditing) {
+      var editWs = el("div", "ladder-edit-workspace");
+      var leftCol = el("div", "ladder-edit-col");
+      leftCol.appendChild(shell);
+      editWs.appendChild(leftCol);
+      editWs.appendChild(ladderBuildTray(scopeKey, basePlan, opts.scope === "loop"));
+      parent.appendChild(editWs);
+      parent.appendChild(ladderBuildChangeBar(scopeKey, basePlan));
+      if (ladderEdit.mode === "review" || ladderEdit.mode === "applying") {
+        parent.appendChild(ladderBuildReviewDialog(basePlan));
+      }
+    } else {
+      parent.appendChild(shell);
+    }
 
     if (simObj && simObj.verdict) {
       var vTone = simObj.outcome === "stops_refusal" ? "is-stop" : simObj.outcome === "takes_over" ? "is-ok" : "is-pause";
@@ -7245,7 +8602,24 @@
     var ladderPlan = d.routeLadder || null;
     var stdScopeKey = "standard";
     var simEntry = routeSimFor(stdScopeKey);
+    var editable = ladderIsEditable();
     var headControls = el("span", "pane-pills");
+    if (ladderPlan && editable) {
+      if (ladderEditMatches("standard", "")) {
+        headControls.appendChild(el("span", "ladder-edit-badge", "Editing"));
+        var doneStdBtn = el("button", "btn", "Done");
+        doneStdBtn.type = "button";
+        doneStdBtn.dataset.focus = "ladder-exit-edit";
+        doneStdBtn.addEventListener("click", function () { ladderExitEdit(); });
+        headControls.appendChild(doneStdBtn);
+      } else {
+        var editStdBtn = el("button", "btn", "Edit");
+        editStdBtn.type = "button";
+        editStdBtn.dataset.focus = "ladder-enter-edit";
+        editStdBtn.addEventListener("click", function () { ladderEnterEdit("standard", "", ladderPlan); });
+        headControls.appendChild(editStdBtn);
+      }
+    }
     if (ladderPlan && ladderPlan.armed) {
       headControls.appendChild(ladderArmedPill(ladderPlan.armed, list(ladderPlan.ladder).length > 0, simEntry.mode !== "now", function () {
         if (simEntry.mode === "1") selectRouteSim(stdScopeKey, "standard", "", "now", [], ladderPlan);
@@ -7268,7 +8642,6 @@
     if (state.routeLadderInfo[stdScopeKey]) pane.appendChild(ladderInfoDisclosure(stdScopeKey));
 
     var routes = list(d.routes), rs = d.routesSummary || {};
-    var editable = changesOn() && state.server && state.server.routeChanges === "person";
 
     if (ladderPlan) {
       var uSum = ladderPlan.usage || {};
@@ -7286,7 +8659,7 @@
       pane.appendChild(el("p", "sub", "Standard Route Ladder unavailable; inspect route readings below."));
     }
 
-    if (editable) pane.appendChild(routeEditorBox());
+    if (!ladderPlan && editable) pane.appendChild(routeEditorBox());
 
     // Loops on the route, one per line with their state.
     function loopLines(items) {
@@ -7338,7 +8711,7 @@
     advFold.addEventListener("toggle", function () { state.routesAdvOpen = advFold.open; });
     var advContent = el("div", "how-group how-advanced-body");
 
-    if (!editable) advContent.appendChild(routeEditorBox());
+    if (!editable || ladderPlan) advContent.appendChild(routeEditorBox());
 
     var cliAdv = howBox("how-std-routes-cli", "Standard route CLI commands");
     var cliBody = el("div", "how-body");
@@ -7448,6 +8821,12 @@
     if (!navigated && !force && selecting()) { state.pending = true; renderReadline(); return; }
     state.pending = false;
     var r = route(), pane = $("pane");
+    if (!navigated && !force && ladderEdit.active && ladderMatchesRouteObj(r)) {
+      state.pending = true;
+      renderReadline();
+      ladderSyncConflictBannerDOM();
+      return;
+    }
     if (!navigated && !force && r.view === "routes" && pane.contains(document.activeElement) && document.activeElement.matches("input, select, textarea")) { state.pending = true; renderReadline(); return; }
     if (!navigated && !force && r.view === "loop" && pane.contains(document.activeElement) && document.activeElement.closest && document.activeElement.closest(".loop-route-flow") && document.activeElement.matches("input, select, textarea")) { state.pending = true; renderReadline(); return; }
     if (!navigated && !force && r.view === "home" && pane.contains(document.activeElement) && document.activeElement.matches("input.map-search")) { state.pending = true; renderReadline(); return; }
@@ -7482,6 +8861,8 @@
       return false;
     }
     retainedRouteEditor = null;
+    var activeDlg = pane.querySelector("dialog.ladder-review-dialog");
+    if (activeDlg) ladderOpenDialogNode(activeDlg);
     var gone = panelGone();
     $("layout").classList.toggle("is-gone", gone);
     var older = gone ? null : pageOlderLine(d);
@@ -7775,6 +9156,9 @@
     var extCtl = arguments.length > 1 ? arguments[1] : null;
     var ctl = new AbortController();
     var onExtAbort = null;
+    function detachExt() {
+      if (extCtl && extCtl.signal && onExtAbort) { extCtl.signal.removeEventListener("abort", onExtAbort); onExtAbort = null; }
+    }
     if (extCtl && extCtl.signal) {
       if (extCtl.signal.aborted) ctl.abort();
       else {
@@ -7784,12 +9168,35 @@
     }
     var timer = setTimeout(function () { ctl.abort(); }, readTimeoutMs());
     return fetch(url, { cache: "no-store", credentials: "same-origin", headers: { Accept: "application/json" }, signal: ctl.signal })
-      .then(function (r) { if (!r.ok) throw new Error("status " + r.status); return r.text(); })
+      .then(function (r) { detachExt(); if (!r.ok) throw new Error("status " + r.status); return r.text(); }, function (e) { detachExt(); throw e; })
       .then(function (rawBody) { return parseDockQuotaJSON(rawBody); })
-      .finally(function () {
-        clearTimeout(timer);
-        if (extCtl && extCtl.signal && onExtAbort) extCtl.signal.removeEventListener("abort", onExtAbort);
-      });
+      .finally(function () { clearTimeout(timer); });
+  }
+
+  function postRoutePlan(planBody, extCtl) {
+    var ctl = new AbortController();
+    var onExtAbort = null;
+    function detachExt() {
+      if (extCtl && extCtl.signal && onExtAbort) { extCtl.signal.removeEventListener("abort", onExtAbort); onExtAbort = null; }
+    }
+    if (extCtl && extCtl.signal) {
+      if (extCtl.signal.aborted) ctl.abort();
+      else {
+        onExtAbort = function () { ctl.abort(); };
+        extCtl.signal.addEventListener("abort", onExtAbort, { once: true });
+      }
+    }
+    var timer = setTimeout(function () { ctl.abort(); }, readTimeoutMs());
+    return fetch(ROUTE_PLAN, {
+      method: "POST",
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(planBody),
+      signal: ctl.signal
+    })
+      .then(function (r) { detachExt(); if (!r.ok) throw new Error("status " + r.status); return r.json(); }, function (e) { detachExt(); throw e; })
+      .finally(function () { clearTimeout(timer); });
   }
 
   // A bounded companion to the current main read on Accounts and Home. No
@@ -7829,10 +9236,11 @@
     getJSON(SERVER)
       .then(function (d) {
         if (!d || d.schemaVersion !== 1) return;
-        var was = changesOn(), allowanceWas = state.server && state.server.sendAllowanceEdit === true;
+        var was = changesOn(), allowanceWas = state.server && state.server.sendAllowanceEdit === true, editWas = ladderIsEditable();
         state.server = d;
         renderServed();
-        if ((changesOn() !== was || allowanceWas !== (d.sendAllowanceEdit === true)) && state.data) render(false, true);
+        if (ladderEdit.active && !ladderIsEditable()) ladderClearEdit(false);
+        if ((changesOn() !== was || allowanceWas !== (d.sendAllowanceEdit === true) || editWas !== ladderIsEditable()) && state.data) render(false, true);
       })
       .catch(function () { /* the page works without it */ });
   }
@@ -7942,8 +9350,14 @@
         state.data = d; state.lastOk = Date.now(); state.failed = false; state.failedSince = 0; state.failedLong = false; state.failCount = 0; state.failedKind = "";
         if (wantsUsage(route())) loadUsage();
         var curRoute = route();
+        if (curRoute.view === "routes" && ladderEditMatches("standard", "")) {
+          var freshRev = d.routeLadder && d.routeLadder.revision;
+          if (freshRev && ladderEdit.revision && freshRev !== ladderEdit.revision) {
+            ladderEdit.conflict = { currentRevision: freshRev, text: "Routes changed elsewhere \u2014 reload draft" };
+          }
+        }
         if (curRoute.view === "loop") loadLoopRoutePlan(curRoute.key, true, true);
-        if (curRoute.view === "routes") {
+        if (curRoute.view === "routes" && !ladderEditMatches("standard", "")) {
           var stdSim = routeSimFor("standard");
           if (stdSim.mode !== "now" && stdSim.limited && stdSim.limited.length) {
             selectRouteSim("standard", "standard", "", stdSim.mode, stdSim.limited, d.routeLadder || null, true);
@@ -7989,6 +9403,7 @@
   }
 
   document.addEventListener("DOMContentLoaded", function () {
+    ladderEnsureA11yNodes();
     $("refresh").addEventListener("click", function () { clearTimeout(state.timer); load(true); });
     $("pause").addEventListener("click", function () {
       state.paused = !state.paused;
@@ -8014,17 +9429,137 @@
     window.addEventListener("hashchange", function () {
       var nextRoute = route();
       if (nextRoute.view !== "loop" || nextRoute.key !== loopRouteEdit.loopKey) loopRouteReset("", "");
+      if (ladderEdit.active && !ladderMatchesRouteObj(nextRoute)) ladderClearEdit(false);
+      if (ladderEdit.ownReview && (nextRoute.view !== "loop" || nextRoute.key !== ladderEdit.ownReview.loopKey)) ladderEdit.ownReview = null;
       if (nextRoute.view !== "accounts") state.acctMgmt = null;
       render(true);
       loadSavedAccounts(false);
       if (wantsUsage(nextRoute)) loadUsage();
       if (nextRoute.view === "loop") loadLoopRoutePlan(nextRoute.key, false);
     });
+    window.addEventListener("beforeunload", function (ev) {
+      if (ladderEdit.active && ladderHasDraftChanges()) {
+        ev.preventDefault();
+        ev.returnValue = "";
+      }
+    });
+    document.addEventListener("pointermove", function (ev) {
+      if (!ladderPtrDrag) return;
+      var evPid = ev.pointerId != null ? ev.pointerId : 0;
+      if (evPid !== ladderPtrDrag.pointerId) return;
+      var cx = typeof ev.clientX === "number" ? ev.clientX : 0;
+      var cy = typeof ev.clientY === "number" ? ev.clientY : 0;
+      var dx = cx - ladderPtrDrag.startX;
+      var dy = cy - ladderPtrDrag.startY;
+      if (!ladderPtrDrag.lifted && Math.hypot(dx, dy) < 4) return;
+      ladderPtrDrag.lifted = true;
+      ladderPtrDrag.curX = cx;
+      ladderPtrDrag.curY = cy;
+      if (ladderPtrDrag.itemWrap) {
+        ladderPtrDrag.itemWrap.dataset.lifted = "true";
+        ladderPtrDrag.itemWrap.classList.add("is-lifted");
+        ladderPtrDrag.itemWrap.style.position = "relative";
+        ladderPtrDrag.itemWrap.style.zIndex = "4";
+        ladderPtrDrag.itemWrap.style.transform = "translate3d(" + dx + "px, " + dy + "px, 0)";
+      }
+      var colEl = document.querySelector("[data-ladder]");
+      var dropInfo = ladderFindDropTarget(colEl, ladderPtrDrag, cx, cy);
+      ladderPtrDrag.overTray = dropInfo.overTray;
+      ladderPtrDrag.dropIdx = dropInfo.dropIdx;
+      ladderRenderDropMarker(colEl, dropInfo, ladderPtrDrag.routeId);
+      var vh = window.innerHeight || 800;
+      if ((cy < 56 || cy > vh - 56) && !ladderPtrDrag.rafId && typeof requestAnimationFrame === "function") {
+        ladderPtrDrag.rafId = requestAnimationFrame(ladderAutoScrollStep);
+      }
+    });
+    function finishLadderPointerDrag(ev, isCancel) {
+      if (!ladderPtrDrag) return;
+      var evPid = ev.pointerId != null ? ev.pointerId : 0;
+      if (evPid !== ladderPtrDrag.pointerId) return;
+      var dSnap = ladderPtrDrag;
+      var colEl = document.querySelector("[data-ladder]");
+      if (isCancel || !dSnap.lifted) {
+        ladderCleanupPointerDrag(isCancel);
+        return;
+      }
+      if (dSnap.overTray && dSnap.srcType === "rung") {
+        ladderCleanupPointerDrag(false);
+        ladderRemoveFromDraft(dSnap.routeId);
+        return;
+      }
+      if (dSnap.srcType === "tray" && dSnap.dropIdx != null) {
+        ladderCleanupPointerDrag(false);
+        ladderAddFromTray(dSnap.routeId, dSnap.dropIdx);
+        return;
+      }
+      if (dSnap.srcType === "rung" && dSnap.dropIdx != null && dSnap.dropIdx !== dSnap.fromIndex) {
+        var fromPos = dSnap.fromIndex;
+        var toPos = dSnap.dropIdx;
+        var movedId = dSnap.routeId;
+        var wrapEl = dSnap.itemWrap;
+        var handleEl = dSnap.handleEl;
+        var allWraps = colEl ? Array.prototype.slice.call(colEl.querySelectorAll(".ladder-rung-wrap[data-rung]")) : [];
+        var nonDragged = allWraps.filter(function (wn) { return wn !== wrapEl; });
+        var refEl = nonDragged[toPos] || (colEl ? colEl.querySelector(".ladder-end") : null);
+        var movedLbl = ladderRungTitle(ladderSavedById()[movedId]);
+        ladderAnimateFlip(colEl, function () {
+          if (wrapEl && refEl && colEl) ladderMoveDomNode(colEl, wrapEl, refEl, handleEl);
+        });
+        ladderCleanupPointerDrag(false);
+        ladderMoveInDraft(fromPos, toPos, movedLbl + " moved from #" + (fromPos + 1) + " to #" + (toPos + 1) + ".");
+        focusOn("ladder-handle-" + dSnap.scopeKey + "-" + movedId);
+        return;
+      }
+      ladderCleanupPointerDrag(false);
+    }
+    document.addEventListener("pointerup", function (ev) { finishLadderPointerDrag(ev, false); });
+    document.addEventListener("pointercancel", function (ev) { finishLadderPointerDrag(ev, true); });
+    document.addEventListener("click", function (ev) {
+      if (ladderEdit.active && ladderEdit.openMenuId && !(ev.target && ev.target.closest && ev.target.closest(".ladder-menu-wrap"))) {
+        ladderEdit.openMenuId = "";
+        render(false, true);
+      }
+    });
     document.addEventListener("keydown", function (ev) {
       if (ev.key === "Escape") {
         var curRoute = route();
         var curScope = curRoute.view === "routes" ? "standard" : curRoute.view === "loop" ? ("loop:" + curRoute.key) : "";
-        if (state.change && state.change.preview && !state.change.busy) { ev.preventDefault(); cancelChange(); }
+        if (ladderPtrDrag) {
+          ev.preventDefault();
+          ladderCleanupPointerDrag(true);
+        } else if (ladderEdit.active && (ladderEdit.mode === "review" || ladderEdit.mode === "applying")) {
+          if (ladderEdit.mode !== "applying") {
+            ev.preventDefault();
+            ladderEdit.mode = "edit";
+            ladderEdit.review = null;
+            render(false, true);
+            focusOn("ladder-review-apply");
+          }
+        } else if (ladderEdit.ownReview) {
+          ev.preventDefault();
+          ladderEdit.ownReview = null;
+          render(false, true);
+        } else if (ladderEdit.active && ladderEdit.openMenuId) {
+          var prevMenuId = ladderEdit.openMenuId;
+          ev.preventDefault();
+          ladderEdit.openMenuId = "";
+          render(false, true);
+          focusOn("rung-menu-" + curScope + "-" + prevMenuId);
+        } else if (ladderEdit.active && ladderEdit.kbGrab) {
+          var gInfo = ladderEdit.kbGrab;
+          ev.preventDefault();
+          ladderEdit.kbGrab = null;
+          ladderEdit.draftOrder = gInfo.origOrder.slice();
+          ladderTriggerDraftSim();
+          ladderAnnounceLive("Move cancelled.");
+          render(false, true);
+          focusOn("ladder-handle-" + curScope + "-" + gInfo.id);
+        } else if (ladderEdit.active && ladderEdit.trayOpen) {
+          ev.preventDefault();
+          ladderEdit.trayOpen = false;
+          render(false, true);
+          focusOn("ladder-sheet-toggle");
+        } else if (state.change && state.change.preview && !state.change.busy) { ev.preventDefault(); cancelChange(); }
         else if (curScope && state.routeLadderDetail[curScope]) {
           var prevRungId = state.routeLadderDetail[curScope];
           ev.preventDefault(); state.routeLadderDetail[curScope] = ""; render(false, true); focusOn("rung-card-" + curScope + "-" + prevRungId);

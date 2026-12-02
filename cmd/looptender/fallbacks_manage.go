@@ -26,7 +26,7 @@ import (
 // fallbackEdit is one resolved change to a loop's fallback setup. Nothing in
 // it has been written. A nil YAML means that file is left untouched.
 type fallbackEdit struct {
-	kind           string // fallback_handoff, fallback_remove or fallback_move
+	kind           string // fallback_handoff, fallback_remove, fallback_move or fallback_ladder
 	cfg            *config.Config
 	cfgPath        string
 	fallbacksYAML  []byte
@@ -37,6 +37,7 @@ type fallbackEdit struct {
 	rateLimitAdded bool               // handoff on: rate_limit joined other classes
 	replacedList   string             // handoff off: a custom list that is not remembered
 	order          []config.Candidate // resulting handoff order
+	removed        []string           // candidate ids removed in fallback_ladder
 	rules          config.Redundancy
 	active         string // current target id
 	failoverOn     []string
@@ -533,7 +534,7 @@ func writeFallbackEdit(p *fallbackEdit) (int, error) {
 	if code, err := fallbackAddAllowed(p.cfg); err != nil {
 		return code, fmt.Errorf("%w; nothing written", err)
 	}
-	listChange := p.kind == "fallback_move" || p.kind == "fallback_remove" || p.kind == "fallback_toggle" || p.kind == "fallback_handoff"
+	listChange := p.kind == "fallback_move" || p.kind == "fallback_remove" || p.kind == "fallback_toggle" || p.kind == "fallback_handoff" || p.kind == "fallback_ladder"
 	caller := os.Getenv("BB_THREAD_ID")
 	if listChange {
 		if ref := ownListAuthority(p.cfg.Loop.StateDir, caller); ref != nil {
@@ -570,6 +571,11 @@ func writeFallbackEdit(p *fallbackEdit) (int, error) {
 				return exitFailed, fmt.Errorf("%w. Run the same command again to finish", err)
 			}
 			return exitFailed, fmt.Errorf("the fallback was removed, but %w. Run the same command again to finish; do not reuse the id %s until it succeeds", err, p.subject)
+		}
+	}
+	for _, remID := range p.removed {
+		if err := clearFallbackLeftovers(p.cfg, remID); err != nil {
+			return exitFailed, fmt.Errorf("removed fallbacks, but %w. Do not reuse removed route ids until cleanup succeeds", err)
 		}
 	}
 	if listChange && !p.cleanupOnly {
