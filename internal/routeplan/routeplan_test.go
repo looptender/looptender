@@ -2,6 +2,7 @@ package routeplan
 
 import (
 	"encoding/json"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -814,5 +815,166 @@ func TestDisabledPrimarySameLoginAndEarliestResetFiltering(t *testing.T) {
 	}
 	if resPaused.Simulation == nil || resPaused.Simulation.ReturnsAt == nil || !resPaused.Simulation.ReturnsAt.Equal(earliestReachable) {
 		t.Fatalf("Simulation.ReturnsAt = %v, want %v", resPaused.Simulation.ReturnsAt, earliestReachable)
+	}
+}
+
+func TestSwitchAtAndUsedPercentInPlanAndDraft(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	used88 := 88.0
+	used92 := 92.0
+	used40 := 40.0
+
+	saved := []RungInput{
+		{ID: "r1", Provider: "claude-code", AccountHandle: "a1", Model: "claude-opus", Takeover: TakeoverSameThread, Probe: ProbeState{Status: ProbeOK}, SwitchAt: 0.85, UsedPercent: &used88},
+		{ID: "r2", Provider: "codex", AccountHandle: "a2", Model: "gpt-5.4", Takeover: TakeoverNewThread, Probe: ProbeState{Status: ProbeOK}, SwitchAt: 0.90, UsedPercent: &used92},
+		{ID: "r3", Provider: "claude-code", AccountHandle: "a3", Model: "claude-sonnet", Takeover: TakeoverHeadless, Probe: ProbeState{Status: ProbeOK}, UsedPercent: &used40},
+	}
+
+	// 1. JSON serialization omits zero SwitchAt / nil UsedPercent and preserves set values.
+	plan := Plan(PlanInput{
+		Scope:      ScopeStandard,
+		HostIsChat: true,
+		NewThreads: NewThreadsBudget{Enabled: true, Max: 3, Used: 0},
+		Rungs:      saved,
+		Now:        now,
+	})
+	if plan.Ladder[0].SwitchAt != 0.85 || plan.Ladder[0].UsedPercent == nil || *plan.Ladder[0].UsedPercent != 88.0 {
+		t.Fatalf("r1 switchAt/usedPercent = %+v", plan.Ladder[0])
+	}
+	if plan.Ladder[2].SwitchAt != 0 || plan.Ladder[2].UsedPercent == nil || *plan.Ladder[2].UsedPercent != 40.0 {
+		t.Fatalf("r3 switchAt/usedPercent = %+v", plan.Ladder[2])
+	}
+	// Existing 14-badge precedence stays unchanged (ready, not a new badge).
+	if plan.Ladder[0].Badge != BadgeReady || plan.Ladder[1].Badge != BadgeReady {
+		t.Fatalf("switch_at must not alter 14-badge precedence: %q, %q", plan.Ladder[0].Badge, plan.Ladder[1].Badge)
+	}
+	rawJSON, err := json.Marshal(plan.Ladder[2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(rawJSON), `"switchAt"`) {
+		t.Fatalf("expected zero switchAt to be omitted in JSON, got %s", rawJSON)
+	}
+
+	// 2. Simulation triggers on #1 reaching switch_at (even when #1 is not in LimitedRanks),
+	//    skips #2 whose live usage >= its switch_at, and selects #3.
+	simPlan := Plan(PlanInput{
+		Scope:        ScopeStandard,
+		HostIsChat:   true,
+		NewThreads:   NewThreadsBudget{Enabled: true, Max: 3, Used: 0},
+		Rungs:        saved,
+		LimitedRanks: []int{3}, // #1 is NOT in LimitedRanks, yet #1 is at 88% >= 85%
+		Now:          now,
+	})
+	if simPlan.Simulation == nil || simPlan.Simulation.Outcome != OutcomePauses {
+		t.Fatalf("expected pause when #1 at switch_at, #2 at switch_at, #3 limited; got %+v", simPlan.Simulation)
+	}
+	if len(simPlan.Simulation.Steps) < 1 || simPlan.Simulation.Steps[0].Reason != ReasonSwitchAt {
+		t.Fatalf("expected #2 skipped with ReasonSwitchAt, got %+v", simPlan.Simulation.Steps)
+	}
+
+	// With #1 at 88% >= 85%, #2 at 92% >= 90%, #3 at 40% (no limit) -> #3 wins!
+	simWin := Plan(PlanInput{
+		Scope:        ScopeStandard,
+		HostIsChat:   true,
+		NewThreads:   NewThreadsBudget{Enabled: true, Max: 3, Used: 0},
+		Rungs:        saved,
+		LimitedRanks: []int{1},
+		Now:          now,
+	})
+	if simWin.Simulation == nil || simWin.Simulation.Outcome != OutcomeTakesOver || simWin.Simulation.WinnerID != "r3" {
+		t.Fatalf("expected r3 to take over after skipping r2 at switch_at, got %+v", simWin.Simulation)
+	}
+	if !strings.Contains(simWin.Simulation.Verdict, "88% usage (switch_at 85%)") {
+		t.Fatalf("expected threshold-aware verdict, got %q", simWin.Simulation.Verdict)
+	}
+
+	// 3. Refusal/restriction invariant STILL wins over switch_at.
+	restricted := append([]RungInput{}, saved...)
+	restricted[0].Health = HealthRestricted
+	simRef := Plan(PlanInput{
+		Scope:        ScopeStandard,
+		HostIsChat:   true,
+		NewThreads:   NewThreadsBudget{Enabled: true, Max: 3, Used: 0},
+		Rungs:        restricted,
+		LimitedRanks: []int{1},
+		Now:          now,
+	})
+	if simRef.Simulation == nil || simRef.Simulation.Outcome != OutcomeStopsRefusal {
+		t.Fatalf("restricted primary must still stop refusal even when UsedPercent >= SwitchAt, got %+v", simRef.Simulation)
+	}
+
+	// 4. ApplyDraft updates SwitchAt cleanly and rejects invalid values / unknown IDs.
+	updated, _, err := ApplyDraft(ScopeStandard, saved, NewThreadsBudget{Enabled: true, Max: 3}, Draft{
+		SwitchAt: map[string]float64{"r1": 0.95, "r2": 0},
+	})
+	if err != nil {
+		t.Fatalf("ApplyDraft valid switchAt failed: %v", err)
+	}
+	if updated[0].SwitchAt != 0.95 || updated[1].SwitchAt != 0 {
+		t.Fatalf("unexpected draft switchAt values: r1=%v r2=%v", updated[0].SwitchAt, updated[1].SwitchAt)
+	}
+	// Raising #1's switch_at to 0.95 (above 88%) and clearing #2's switch_at lets #2 win when #1 is simulated limited!
+	draftSim := Plan(PlanInput{
+		Scope:        ScopeStandard,
+		Draft:        true,
+		HostIsChat:   true,
+		NewThreads:   NewThreadsBudget{Enabled: true, Max: 3},
+		Rungs:        updated,
+		LimitedRanks: []int{1},
+		Now:          now,
+	})
+	if draftSim.Simulation == nil || draftSim.Simulation.WinnerID != "r2" || !strings.Contains(draftSim.Simulation.Verdict, "reaches 95% (switch_at)") {
+		t.Fatalf("unexpected draft simulation: %+v", draftSim.Simulation)
+	}
+
+	badDrafts := []Draft{
+		{SwitchAt: map[string]float64{"unknown": 0.85}},
+		{SwitchAt: map[string]float64{"": 0.85}},
+		{SwitchAt: map[string]float64{"r1": -0.01}},
+		{SwitchAt: map[string]float64{"r1": 1.01}},
+		{SwitchAt: map[string]float64{"r1": math.NaN()}},
+		{SwitchAt: map[string]float64{"r1": math.Inf(1)}},
+		{SwitchAt: map[string]float64{"r1": math.Inf(-1)}},
+	}
+	for _, d := range badDrafts {
+		if _, _, err := ApplyDraft(ScopeStandard, saved, NewThreadsBudget{}, d); err == nil {
+			t.Fatalf("expected ApplyDraft to reject %+v", d)
+		}
+	}
+
+	// 5. Draft switchAt == 1.0 normalizes to 0 (limit-only, matching saved behavior).
+	normRungs, _, err := ApplyDraft(ScopeStandard, saved, NewThreadsBudget{}, Draft{
+		SwitchAt: map[string]float64{"r1": 1.0},
+	})
+	if err != nil {
+		t.Fatalf("ApplyDraft switchAt=1.0 failed: %v", err)
+	}
+	if normRungs[0].SwitchAt != 0 {
+		t.Fatalf("expected switchAt=1.0 to normalize to 0, got %v", normRungs[0].SwitchAt)
+	}
+
+	// 6. Loop scope rejects changing primary's switchAt while allowing unchanged primary and backup edits.
+	loopSaved := []RungInput{
+		{ID: "primary", Provider: "claude-code", Model: "claude-opus", SwitchAt: 0.85, Probe: ProbeState{Status: ProbeOK}},
+		{ID: "backup-a", Provider: "codex", Model: "gpt-5.4", Probe: ProbeState{Status: ProbeOK}},
+	}
+	for _, badLoop := range []Draft{
+		{SwitchAt: map[string]float64{"primary": 0.75}},
+		{SwitchAt: map[string]float64{"primary": 0}},
+		{SwitchAt: map[string]float64{"primary": 1.0}},
+	} {
+		if _, _, err := ApplyDraft(ScopeLoop, loopSaved, NewThreadsBudget{}, badLoop); err == nil {
+			t.Fatalf("expected ScopeLoop ApplyDraft to reject changing primary switchAt %+v", badLoop)
+		}
+	}
+	okLoop, _, err := ApplyDraft(ScopeLoop, loopSaved, NewThreadsBudget{}, Draft{
+		SwitchAt: map[string]float64{"primary": 0.85, "backup-a": 0.80},
+	})
+	if err != nil {
+		t.Fatalf("expected ScopeLoop ApplyDraft with unchanged primary to succeed, got %v", err)
+	}
+	if okLoop[0].SwitchAt != 0.85 || okLoop[1].SwitchAt != 0.80 {
+		t.Fatalf("unexpected loop draft switchAt: %+v", okLoop)
 	}
 }

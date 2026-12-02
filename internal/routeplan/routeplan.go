@@ -9,6 +9,7 @@ package routeplan
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -111,6 +112,7 @@ const (
 // Simulation step reasons.
 const (
 	ReasonLimited                 = "limited"
+	ReasonSwitchAt                = "switch_at"
 	ReasonSkippedDisabled         = "skipped_disabled"
 	ReasonSkippedSignedOut        = "skipped_signed_out"
 	ReasonSkippedRestricted       = "skipped_restricted"
@@ -193,13 +195,16 @@ type RungInput struct {
 	Health           string
 	RunningLoops     int
 	Disabled         bool
+	SwitchAt         float64
+	UsedPercent      *float64
 }
 
 // Draft describes an unsaved Edit-mode preview mutation applied in memory only.
 type Draft struct {
-	Order             []string `json:"order,omitempty"`
-	Disabled          []string `json:"disabled,omitempty"`
-	NewThreadsEnabled *bool    `json:"newThreadsEnabled,omitempty"`
+	Order             []string           `json:"order,omitempty"`
+	Disabled          []string           `json:"disabled,omitempty"`
+	NewThreadsEnabled *bool              `json:"newThreadsEnabled,omitempty"`
+	SwitchAt          map[string]float64 `json:"switchAt,omitempty"`
 }
 
 // PlanInput is the complete pure input to Plan.
@@ -239,6 +244,8 @@ type Rung struct {
 	SameLoginRank int        `json:"sameLoginRank,omitempty"`
 	RunningLoops  int        `json:"runningLoops"`
 	Disabled      bool       `json:"disabled,omitempty"`
+	SwitchAt      float64    `json:"switchAt,omitempty"`
+	UsedPercent   *float64   `json:"usedPercent,omitempty"`
 	Badge         string     `json:"badge"`
 	BadgeTone     string     `json:"badgeTone"`
 	BadgeLabel    string     `json:"badgeLabel"`
@@ -356,6 +363,41 @@ func ApplyDraft(scope string, saved []RungInput, budget NewThreadsBudget, draft 
 		}
 		for i := range out {
 			out[i].Disabled = dis[out[i].ID]
+		}
+	}
+	if draft.SwitchAt != nil {
+		for id, v := range draft.SwitchAt {
+			if id == "" {
+				return nil, budget, errors.New("draft switchAt contains empty route id")
+			}
+			orig, ok := byID[id]
+			if !ok {
+				return nil, budget, fmt.Errorf("draft switchAt references unknown route %q", id)
+			}
+			if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 1 {
+				return nil, budget, fmt.Errorf("draft switchAt for %q must be 0 or in (0, 1]", id)
+			}
+			nv := v
+			if nv == 1 {
+				nv = 0
+			}
+			if scope == ScopeLoop && id == "primary" {
+				cur := orig.SwitchAt
+				if cur == 1 {
+					cur = 0
+				}
+				if nv != cur {
+					return nil, budget, errors.New("draft cannot change primary switchAt in loop scope")
+				}
+			}
+		}
+		for i := range out {
+			if v, ok := draft.SwitchAt[out[i].ID]; ok {
+				if v == 1 {
+					v = 0
+				}
+				out[i].SwitchAt = v
+			}
 		}
 	}
 	nextBudget := budget
@@ -508,6 +550,16 @@ func resolveRung(raw RungInput, rank int, sameLoginAs string, sameLoginRank int,
 		SameLoginRank: sameLoginRank,
 		RunningLoops:  max(0, raw.RunningLoops),
 		Disabled:      raw.Disabled,
+	}
+	if !math.IsNaN(raw.SwitchAt) && !math.IsInf(raw.SwitchAt, 0) && raw.SwitchAt > 0 && raw.SwitchAt <= 1 {
+		r.SwitchAt = raw.SwitchAt
+	}
+	if raw.UsedPercent != nil {
+		u := *raw.UsedPercent
+		if !math.IsNaN(u) && !math.IsInf(u, 0) && u >= 0 && u <= 100 {
+			cp := u
+			r.UsedPercent = &cp
+		}
 	}
 
 	r.Badge = resolveBadge(r, hostIsChat, budget, now)
@@ -965,6 +1017,7 @@ func simulate(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, limitedRa
 
 	// If #1 is disabled (e.g. in a Standard draft preview), it cannot remain
 	// active: record the disabled skip and evaluate lower rungs.
+	primaryAtThreshold := !primary.Disabled && rungThresholdReached(primary)
 	if primary.Disabled {
 		sim.Steps = append(sim.Steps, SimStep{
 			From:     primary.ID,
@@ -975,12 +1028,16 @@ func simulate(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, limitedRa
 			Reason:   ReasonSkippedDisabled,
 			Label:    "skipped · disabled",
 		})
-	} else if !isLimited[primary.ID] && !primary.Limit.Active {
-		// #1 is enabled and neither simulated-limited nor currently at limit.
+	} else if !isLimited[primary.ID] && !primary.Limit.Active && !primaryAtThreshold {
+		// #1 is enabled and neither simulated-limited, at limit, nor at switch_at.
 		sim.Outcome = OutcomeTakesOver
 		sim.WinnerID = primary.ID
 		sim.WinnerRank = primary.Rank
-		sim.Verdict = fmt.Sprintf("#1 (%s) remains active; no failover needed.", rungShortName(primary))
+		if primary.SwitchAt > 0 {
+			sim.Verdict = fmt.Sprintf("#1 (%s) remains active (switches at %.0f%% usage); no failover needed.", rungShortName(primary), primary.SwitchAt*100)
+		} else {
+			sim.Verdict = fmt.Sprintf("#1 (%s) remains active; no failover needed.", rungShortName(primary))
+		}
 		return sim
 	}
 
@@ -1010,8 +1067,12 @@ func simulate(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, limitedRa
 
 		// Evaluate eligibility strictly in engine order.
 		reason := backupSkipReason(r, hostIsChat, budget, now, true)
-		if reason == "" && (r.Limit.Active || isLimited[r.ID]) {
-			reason = ReasonLimited
+		if reason == "" {
+			if r.Limit.Active || isLimited[r.ID] {
+				reason = ReasonLimited
+			} else if rungThresholdReached(r) {
+				reason = ReasonSwitchAt
+			}
 		}
 		if reason != "" {
 			sim.Steps = append(sim.Steps, SimStep{
@@ -1048,9 +1109,14 @@ func simulate(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, limitedRa
 			t := primary.Limit.ResetsAt.UTC()
 			sim.ReturnsAt = &t
 		}
-		if primary.Disabled {
+		switch {
+		case primary.Disabled:
 			sim.Verdict = fmt.Sprintf("#1 (%s) is disabled: #%d (%s) handles the loop instead.", rungShortName(primary), r.Rank, rungShortName(r))
-		} else {
+		case !primary.Limit.Active && primaryAtThreshold:
+			sim.Verdict = thresholdTakeoverVerdict(primary, r, sim.ReturnsAt)
+		case primary.SwitchAt > 0:
+			sim.Verdict = takeoverVerdictWithSwitchAt(primary.SwitchAt, r, sim.ReturnsAt)
+		default:
 			sim.Verdict = takeoverVerdict(r, sim.ReturnsAt)
 		}
 		return sim
@@ -1068,13 +1134,29 @@ func simulate(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, limitedRa
 	})
 	sim.Outcome = OutcomePauses
 	sim.ReturnsAt = earliestReset(ladder, hostIsChat, budget, now)
-	if primary.Disabled {
+	switch {
+	case primary.Disabled:
 		sim.Verdict = "Primary route is disabled and no backup route can take over. The loop pauses and notifies."
-	} else {
+	case !primary.Limit.Active && primaryAtThreshold:
+		sim.Verdict = fmt.Sprintf("#1 (%s) is at %.0f%% usage (switch_at %.0f%%): no backup route can take over. The loop pauses and notifies.", rungShortName(primary), *primary.UsedPercent, primary.SwitchAt*100)
+	case primary.SwitchAt > 0:
+		sim.Verdict = fmt.Sprintf("If #1 hits a usage limit or reaches %.0f%% (switch_at): no backup route can take over. The loop pauses and notifies.", primary.SwitchAt*100)
+	default:
 		sim.Verdict = "If #1 hits a usage limit: no backup route can take over. The loop pauses and notifies."
 	}
 	sim.FixHint = firstFixHint
 	return sim
+}
+
+func rungThresholdReached(r Rung) bool {
+	if r.SwitchAt <= 0 || r.SwitchAt > 1 || r.UsedPercent == nil {
+		return false
+	}
+	u := *r.UsedPercent
+	if math.IsNaN(u) || math.IsInf(u, 0) || u < 0 || u > 100 {
+		return false
+	}
+	return u/100 >= r.SwitchAt
 }
 
 func rungShortName(r Rung) string {
@@ -1096,6 +1178,11 @@ func stepSkipLabel(r Rung, reason string, budget NewThreadsBudget) string {
 	switch reason {
 	case ReasonLimited:
 		return "skipped · at usage limit"
+	case ReasonSwitchAt:
+		if r.UsedPercent != nil && r.SwitchAt > 0 {
+			return fmt.Sprintf("skipped · %.0f%% ≥ %.0f%% switch_at", *r.UsedPercent, r.SwitchAt*100)
+		}
+		return "skipped · at switch_at threshold"
 	case ReasonSkippedDisabled:
 		return "skipped · disabled"
 	case ReasonSkippedSignedOut:
@@ -1142,6 +1229,21 @@ func takeoverStepLabel(r Rung, budget NewThreadsBudget) string {
 }
 
 func takeoverVerdict(r Rung, returnsAt *time.Time) string {
+	how, back := takeoverHowAndBack(r, returnsAt)
+	return fmt.Sprintf("If #1 hits a usage limit: #%d (%s) takes over %s, then the loop returns to #1 %s.", r.Rank, rungShortName(r), how, back)
+}
+
+func takeoverVerdictWithSwitchAt(switchAt float64, r Rung, returnsAt *time.Time) string {
+	how, back := takeoverHowAndBack(r, returnsAt)
+	return fmt.Sprintf("If #1 hits a usage limit or reaches %.0f%% (switch_at): #%d (%s) takes over %s, then the loop returns to #1 %s.", switchAt*100, r.Rank, rungShortName(r), how, back)
+}
+
+func thresholdTakeoverVerdict(primary, r Rung, returnsAt *time.Time) string {
+	how, back := takeoverHowAndBack(r, returnsAt)
+	return fmt.Sprintf("#1 (%s) is at %.0f%% usage (switch_at %.0f%%): #%d (%s) takes over %s at turn end, then the loop returns to #1 %s.", rungShortName(primary), *primary.UsedPercent, primary.SwitchAt*100, r.Rank, rungShortName(r), how, back)
+}
+
+func takeoverHowAndBack(r Rung, returnsAt *time.Time) (string, string) {
 	how := "on the same thread"
 	switch r.Takeover {
 	case TakeoverNewThread:
@@ -1153,7 +1255,7 @@ func takeoverVerdict(r Rung, returnsAt *time.Time) string {
 	if returnsAt != nil {
 		back = "at " + returnsAt.UTC().Format("15:04")
 	}
-	return fmt.Sprintf("If #1 hits a usage limit: #%d (%s) takes over %s, then the loop returns to #1 %s.", r.Rank, rungShortName(r), how, back)
+	return how, back
 }
 
 func fixHintFor(r Rung, reason string) string {

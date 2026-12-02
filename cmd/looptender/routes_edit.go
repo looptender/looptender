@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -112,14 +113,15 @@ type routeChangeRequest struct {
 	dryRun   bool
 	op       string
 	id       string
-	to       int          // move: the new 1-based place
-	at       int          // add: the 1-based place, 0 for last
-	route    config.Route // add
-	like     string       // add: the LOOP:ID the route was copied from
-	handoff  bool         // follow-standard: also turn handoff on for rate limits, if it is off
-	loop     string       // a registered loop's own list; "" for the standard list
-	order    []string     // ladder: ordered route IDs
-	disabled []string     // ladder: route IDs switched off
+	to       int                // move: the new 1-based place
+	at       int                // add: the 1-based place, 0 for last
+	route    config.Route       // add
+	like     string             // add: the LOOP:ID the route was copied from
+	handoff  bool               // follow-standard: also turn handoff on for rate limits, if it is off
+	loop     string             // a registered loop's own list; "" for the standard list
+	order    []string           // ladder: ordered route IDs
+	disabled []string           // ladder: route IDs switched off
+	switchAt map[string]float64 // ladder: optional per-route switch_at map (nil preserves existing)
 	expect   string
 	caller   string // BB_THREAD_ID; "" for a person
 	source   string // cli
@@ -545,10 +547,12 @@ func planStandardChange(req routeChangeRequest, path string) (*standardPlan, *ro
 		byID := map[string]config.Route{}
 		beforeOrder := make([]string, 0, len(cur.Routes))
 		beforeDis := map[string]bool{}
+		beforeSwitchAt := map[string]float64{}
 		for _, rt := range cur.Routes {
 			byID[rt.ID] = rt
 			beforeOrder = append(beforeOrder, rt.ID)
 			beforeDis[rt.ID] = rt.Disabled
+			beforeSwitchAt[rt.ID] = rt.SwitchAt
 		}
 		if len(req.order) == 0 {
 			return nil, refuseRoute("empty_ladder", "The route ladder must keep at least one route.")
@@ -573,16 +577,40 @@ func planStandardChange(req routeChangeRequest, path string) (*standardPlan, *ro
 			}
 			disMap[id] = true
 		}
+		targetSwitchAt := map[string]float64{}
+		if req.switchAt != nil {
+			for id, v := range req.switchAt {
+				if id == "" || !seenOrder[id] {
+					return nil, refuseRoute("invalid_switch_at", "Every switch_at route must appear in the route order.")
+				}
+				if _, ok := normalizeSwitchAtForSave(v); !ok {
+					return nil, refuseRoute("invalid_switch_at", "switch_at must be a finite number between 0 and 1.")
+				}
+			}
+			for _, id := range req.order {
+				if v, ok := req.switchAt[id]; ok {
+					nv, _ := normalizeSwitchAtForSave(v)
+					targetSwitchAt[id] = nv
+				} else {
+					targetSwitchAt[id] = 0
+				}
+			}
+		} else {
+			for _, id := range req.order {
+				targetSwitchAt[id] = byID[id].SwitchAt
+			}
+		}
 		want = make([]config.Route, 0, len(req.order))
 		for _, id := range req.order {
 			rt := byID[id]
 			rt.Disabled = disMap[id]
+			rt.SwitchAt = targetSwitchAt[id]
 			want = append(want, rt)
 		}
 		if sameRoutes(cur.Routes, want) {
 			o.Outcome, o.Reason = "unchanged", "The standard route ladder matches the saved configuration."
 		} else {
-			edited, editErr := applyBatchYAMLEdit(raw, "routes", byHand, "The standard route list is not valid YAML.", beforeOrder, beforeDis, req.order, disMap)
+			edited, editErr := applyBatchYAMLEdit(raw, "routes", byHand, "The standard route list is not valid YAML.", beforeOrder, beforeDis, beforeSwitchAt, req.order, disMap, targetSwitchAt)
 			if editErr != nil {
 				return nil, refuseRoute("edit_by_hand", "%v", editErr)
 			}
@@ -626,9 +654,10 @@ func planStandardChange(req routeChangeRequest, path string) (*standardPlan, *ro
 	}
 	if req.op == "ladder" {
 		b, _ := json.Marshal(struct {
-			Order    []string `json:"order"`
-			Disabled []string `json:"disabled"`
-		}{req.order, req.disabled})
+			Order    []string           `json:"order"`
+			Disabled []string           `json:"disabled"`
+			SwitchAt map[string]float64 `json:"switchAt,omitempty"`
+		}{req.order, req.disabled, req.switchAt})
 		h.Write(b)
 	}
 	if absent {
@@ -1255,7 +1284,7 @@ func planOwnChange(req routeChangeRequest, cfg *config.Config) (*fallbackEdit, r
 	case "off", "on":
 		p, err = planFallbackToggle(cfg, req.id, req.op == "off")
 	case "ladder":
-		p, err = planFallbackLadder(cfg, req.order, req.disabled)
+		p, err = planFallbackLadder(cfg, req.order, req.disabled, req.switchAt)
 	default:
 		err = fmt.Errorf("unknown change %q", req.op)
 	}
@@ -1290,9 +1319,10 @@ func planOwnChange(req routeChangeRequest, cfg *config.Config) (*fallbackEdit, r
 	fmt.Fprintf(h, "route_change/1\x00own\x00%s\x00%s\x00%s\x00%d\x00%x\x00%s\x00%q", req.loop, req.op, req.id, req.to, sha256.Sum256(raw), cfg.SourcesDigest(), p.active)
 	if req.op == "ladder" {
 		b, _ := json.Marshal(struct {
-			Order    []string `json:"order"`
-			Disabled []string `json:"disabled"`
-		}{req.order, req.disabled})
+			Order    []string           `json:"order"`
+			Disabled []string           `json:"disabled"`
+			SwitchAt map[string]float64 `json:"switchAt,omitempty"`
+		}{req.order, req.disabled, req.switchAt})
 		h.Write(b)
 	}
 	out.Expect = fmt.Sprintf("%x", h.Sum(nil))
@@ -1387,38 +1417,73 @@ func routeChangeDone(o routeChangeOut) string {
 	return fmt.Sprintf("Switched route %s %s in %s.", o.Route, o.Op, list)
 }
 
-// applyBatchYAMLEdit updates disabled flags, removals, and ordering on a
-// line-delimited YAML list without stripping unrelated comments or fields.
-func applyBatchYAMLEdit(raw []byte, key, byHand, invalid string, beforeOrder []string, beforeDis map[string]bool, targetOrder []string, targetDis map[string]bool) ([]byte, error) {
+// normalizeSwitchAtForSave validates a switch_at value in [0, 1] and
+// normalizes 0 and 1.0 to 0 (limit-only / cleared).
+func normalizeSwitchAtForSave(v float64) (float64, bool) {
+	if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 1 {
+		return 0, false
+	}
+	if v == 0 || v == 1 {
+		return 0, true
+	}
+	return v, true
+}
+
+// applyBatchYAMLEdit updates disabled flags, switch_at thresholds, removals,
+// and ordering on a line-delimited YAML list without stripping unrelated
+// comments or fields.
+func applyBatchYAMLEdit(raw []byte, key, byHand, invalid string, beforeOrder []string, beforeDis map[string]bool, beforeSwitchAt map[string]float64, targetOrder []string, targetDis map[string]bool, targetSwitchAt map[string]float64) ([]byte, error) {
 	curRaw := append([]byte{}, raw...)
 	curOrder := append([]string{}, beforeOrder...)
 	curDis := make(map[string]bool, len(beforeDis))
 	for k, v := range beforeDis {
 		curDis[k] = v
 	}
+	curSwitchAt := make(map[string]float64, len(beforeSwitchAt))
+	for k, v := range beforeSwitchAt {
+		curSwitchAt[k] = v
+	}
 	keepSet := make(map[string]bool, len(targetOrder))
 	for _, id := range targetOrder {
 		keepSet[id] = true
-		if curDis[id] == targetDis[id] {
-			continue
+		if curDis[id] != targetDis[id] {
+			f, err := listSpans(curRaw, key, byHand, invalid)
+			if err != nil {
+				return nil, err
+			}
+			if len(f.spans) != len(curOrder) {
+				return nil, errors.New(byHand)
+			}
+			at := slices.Index(curOrder, id)
+			if at < 0 {
+				return nil, errors.New(byHand)
+			}
+			lines, ok := f.setDisabled(at, targetDis[id])
+			if !ok {
+				return nil, errors.New(byHand)
+			}
+			curRaw = []byte(strings.Join(lines, ""))
+			curDis[id] = targetDis[id]
 		}
-		f, err := listSpans(curRaw, key, byHand, invalid)
-		if err != nil {
-			return nil, err
+		if curSwitchAt[id] != targetSwitchAt[id] {
+			f, err := listSpans(curRaw, key, byHand, invalid)
+			if err != nil {
+				return nil, err
+			}
+			if len(f.spans) != len(curOrder) {
+				return nil, errors.New(byHand)
+			}
+			at := slices.Index(curOrder, id)
+			if at < 0 {
+				return nil, errors.New(byHand)
+			}
+			lines, ok := f.setSwitchAt(at, targetSwitchAt[id])
+			if !ok {
+				return nil, errors.New(byHand)
+			}
+			curRaw = []byte(strings.Join(lines, ""))
+			curSwitchAt[id] = targetSwitchAt[id]
 		}
-		if len(f.spans) != len(curOrder) {
-			return nil, errors.New(byHand)
-		}
-		at := slices.Index(curOrder, id)
-		if at < 0 {
-			return nil, errors.New(byHand)
-		}
-		lines, ok := f.setDisabled(at, targetDis[id])
-		if !ok {
-			return nil, errors.New(byHand)
-		}
-		curRaw = []byte(strings.Join(lines, ""))
-		curDis[id] = targetDis[id]
 	}
 	for idx := len(curOrder) - 1; idx >= 0; idx-- {
 		if keepSet[curOrder[idx]] {
@@ -1459,7 +1524,7 @@ func applyBatchYAMLEdit(raw []byte, key, byHand, invalid string, beforeOrder []s
 	return curRaw, nil
 }
 
-func planFallbackLadder(cfg *config.Config, order, disabled []string) (*fallbackEdit, error) {
+func planFallbackLadder(cfg *config.Config, order, disabled []string, switchAt map[string]float64) (*fallbackEdit, error) {
 	p, err := newFallbackEdit("fallback_ladder", cfg)
 	if err != nil {
 		return nil, err
@@ -1477,10 +1542,12 @@ func planFallbackLadder(cfg *config.Config, order, disabled []string) (*fallback
 	byID := make(map[string]config.Candidate, len(p.order))
 	beforeOrder := make([]string, 0, len(p.order))
 	beforeDis := make(map[string]bool, len(p.order))
+	beforeSwitchAt := make(map[string]float64, len(p.order))
 	for _, c := range p.order {
 		byID[c.ID] = c
 		beforeOrder = append(beforeOrder, c.ID)
 		beforeDis[c.ID] = c.Disabled
+		beforeSwitchAt[c.ID] = c.SwitchAt
 	}
 	seen := make(map[string]bool, len(candOrder))
 	for _, id := range candOrder {
@@ -1502,6 +1569,37 @@ func planFallbackLadder(cfg *config.Config, order, disabled []string) (*fallback
 		}
 		disMap[id] = true
 	}
+	targetSwitchAt := make(map[string]float64, len(candOrder))
+	if switchAt != nil {
+		curPrimary, _ := normalizeSwitchAtForSave(cfg.Loop.SwitchAt)
+		for id, v := range switchAt {
+			nv, ok := normalizeSwitchAtForSave(v)
+			if !ok {
+				return nil, errors.New("switch_at must be a finite number between 0 and 1.")
+			}
+			if id == state.Primary {
+				if nv != curPrimary {
+					return nil, errors.New("The loop's primary switch_at is configured in looptender.yaml and cannot be changed via fallbacks ladder edits.")
+				}
+				continue
+			}
+			if !seen[id] {
+				return nil, errors.New("Every switch_at route must appear in the route order.")
+			}
+		}
+		for _, id := range candOrder {
+			if v, ok := switchAt[id]; ok {
+				nv, _ := normalizeSwitchAtForSave(v)
+				targetSwitchAt[id] = nv
+			} else {
+				targetSwitchAt[id] = 0
+			}
+		}
+	} else {
+		for _, id := range candOrder {
+			targetSwitchAt[id] = byID[id].SwitchAt
+		}
+	}
 	if p.active != "" && p.active != state.Primary {
 		if !seen[p.active] || disMap[p.active] {
 			return nil, fmt.Errorf("The loop is running on %q right now. Keep it enabled until it moves back to primary.", p.active)
@@ -1513,8 +1611,9 @@ func planFallbackLadder(cfg *config.Config, order, disabled []string) (*fallback
 	for i, id := range candOrder {
 		c := byID[id]
 		c.Disabled = disMap[id]
+		c.SwitchAt = targetSwitchAt[id]
 		want = append(want, c)
-		if unchanged && (p.order[i].ID != c.ID || p.order[i].Disabled != c.Disabled) {
+		if unchanged && (p.order[i].ID != c.ID || p.order[i].Disabled != c.Disabled || p.order[i].SwitchAt != c.SwitchAt) {
 			unchanged = false
 		}
 	}
@@ -1533,7 +1632,7 @@ func planFallbackLadder(cfg *config.Config, order, disabled []string) (*fallback
 		return nil, errors.New("The fallbacks file is unreadable.")
 	}
 	byHand := "The fallbacks file's candidates list cannot be edited line by line;\n  edit it by hand."
-	edited, err := applyBatchYAMLEdit(raw, "candidates", byHand, "The fallbacks file is not valid YAML.", beforeOrder, beforeDis, candOrder, disMap)
+	edited, err := applyBatchYAMLEdit(raw, "candidates", byHand, "The fallbacks file is not valid YAML.", beforeOrder, beforeDis, beforeSwitchAt, candOrder, disMap, targetSwitchAt)
 	if err != nil {
 		return nil, err
 	}
@@ -1546,6 +1645,7 @@ func planFallbackLadder(cfg *config.Config, order, disabled []string) (*fallback
 	for i, c := range parsed.Candidates {
 		exp := byID[want[i].ID]
 		exp.Disabled = want[i].Disabled
+		exp.SwitchAt = want[i].SwitchAt
 		if !reflect.DeepEqual(c, exp) {
 			return nil, errors.New(byHand)
 		}

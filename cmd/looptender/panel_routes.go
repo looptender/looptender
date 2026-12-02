@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"crypto/subtle"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -26,19 +28,20 @@ type panelRouteInput struct {
 	Loop             string `json:"loop,omitempty"`
 	At               int    `json:"at,omitempty"`
 	supplied         map[string]bool
-	ID               string   `json:"id,omitempty"`
-	To               int      `json:"to,omitempty"`
-	Account          string   `json:"account,omitempty"`
-	Model            string   `json:"model,omitempty"`
-	Effort           string   `json:"effort,omitempty"`
-	Limit            string   `json:"limit,omitempty"`
-	Behavior         string   `json:"behavior,omitempty"`
-	NewConversation  bool     `json:"newConversation,omitempty"`
-	Loops            []string `json:"loops,omitempty"`
-	Provider         string   `json:"provider,omitempty"`
-	Order            []string `json:"order,omitempty"`
-	Disabled         []string `json:"disabled,omitempty"`
-	ExpectedRevision string   `json:"expectedRevision,omitempty"`
+	ID               string             `json:"id,omitempty"`
+	To               int                `json:"to,omitempty"`
+	Account          string             `json:"account,omitempty"`
+	Model            string             `json:"model,omitempty"`
+	Effort           string             `json:"effort,omitempty"`
+	Limit            string             `json:"limit,omitempty"`
+	Behavior         string             `json:"behavior,omitempty"`
+	NewConversation  bool               `json:"newConversation,omitempty"`
+	Loops            []string           `json:"loops,omitempty"`
+	Provider         string             `json:"provider,omitempty"`
+	Order            []string           `json:"order,omitempty"`
+	Disabled         []string           `json:"disabled,omitempty"`
+	SwitchAt         map[string]float64 `json:"switchAt,omitempty"`
+	ExpectedRevision string             `json:"expectedRevision,omitempty"`
 }
 type panelRouteAccount struct {
 	ID        string `json:"id"`
@@ -151,7 +154,7 @@ func panelReadRoute(body io.Reader) (panelRouteInput, bool) {
 	if t, err := d.Token(); err != nil || t != json.Delim('{') {
 		return in, false
 	}
-	allowed := []string{"op", "id", "to", "account", "model", "effort", "limit", "behavior", "newConversation", "loops", "provider", "loop", "at", "order", "disabled", "expectedRevision"}
+	allowed := []string{"op", "id", "to", "account", "model", "effort", "limit", "behavior", "newConversation", "loops", "provider", "loop", "at", "order", "disabled", "switchAt", "expectedRevision"}
 	seen := map[string]bool{}
 	for d.More() {
 		t, err := d.Token()
@@ -164,6 +167,9 @@ func panelReadRoute(body io.Reader) (panelRouteInput, bool) {
 		if d.Decode(&value) != nil {
 			return in, false
 		}
+		if key == "switchAt" && !strictJSONNumberObject(bytes.TrimSpace(value)) {
+			return in, false
+		}
 	}
 	if t, err := d.Token(); err != nil || t != json.Delim('}') {
 		return in, false
@@ -174,7 +180,7 @@ func panelReadRoute(body io.Reader) (panelRouteInput, bool) {
 	if json.Unmarshal(raw, &in) != nil || !seen["op"] || (seen["loop"] && !panelKeyPattern.MatchString(in.Loop)) {
 		return in, false
 	}
-	if len(in.Order) > config.MaxStandardRoutes+1 || len(in.Disabled) > config.MaxStandardRoutes+1 || len(in.ExpectedRevision) > 64 {
+	if len(in.Order) > config.MaxStandardRoutes+1 || len(in.Disabled) > config.MaxStandardRoutes+1 || len(in.SwitchAt) > config.MaxStandardRoutes+1 || len(in.ExpectedRevision) > 64 {
 		return in, false
 	}
 	in.supplied = seen
@@ -339,7 +345,7 @@ func (c *panelChanges) prepareRoutes(session string, in panelRouteInput) panelRo
 	if in.At != 0 && (in.Loop == "" || in.Op != "add") {
 		return panelRouteFailure("Insertion position applies only to selected-loop add.")
 	}
-	if in.Op != "ladder" && (len(in.Order) > 0 || len(in.Disabled) > 0 || in.ExpectedRevision != "" || in.supplied["order"] || in.supplied["disabled"] || in.supplied["expectedRevision"]) {
+	if in.Op != "ladder" && (len(in.Order) > 0 || len(in.Disabled) > 0 || len(in.SwitchAt) > 0 || in.ExpectedRevision != "" || in.supplied["order"] || in.supplied["disabled"] || in.supplied["switchAt"] || in.supplied["expectedRevision"]) {
 		return panelRouteFailure("Batch ladder fields apply only to ladder edits.")
 	}
 	base := routeChangeRequest{op: in.Op, id: in.ID, to: in.To, caller: c.caller, source: "panel", registry: c.registry, now: c.now().UTC()}
@@ -422,19 +428,34 @@ func (c *panelChanges) prepareRoutes(session string, in panelRouteInput) panelRo
 			return panelRouteFailure("Include the route order to prepare ladder edits.")
 		}
 		for field := range in.supplied {
-			if !slices.Contains([]string{"op", "loop", "order", "disabled", "expectedRevision"}, field) {
+			if !slices.Contains([]string{"op", "loop", "order", "disabled", "switchAt", "expectedRevision"}, field) {
 				return panelRouteFailure("Unexpected fields in ladder edit request.")
 			}
 		}
+		orderSet := make(map[string]bool, len(in.Order))
 		for _, id := range in.Order {
 			if !validRoutePlanID(id) {
 				return panelRouteFailure("Invalid route ID in ladder order.")
 			}
+			orderSet[id] = true
 		}
 		for _, id := range in.Disabled {
 			if !validRoutePlanID(id) {
 				return panelRouteFailure("Invalid route ID in disabled list.")
 			}
+		}
+		if in.supplied["switchAt"] {
+			sw := make(map[string]float64, len(in.SwitchAt))
+			for id, v := range in.SwitchAt {
+				if !validRoutePlanID(id) || !orderSet[id] {
+					return panelRouteFailure("Invalid route ID in switchAt map.")
+				}
+				if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 1 {
+					return panelRouteFailure("Invalid switchAt threshold; must be between 0 and 1.")
+				}
+				sw[id] = v
+			}
+			base.switchAt = sw
 		}
 		if in.ExpectedRevision != "" {
 			curRev, revOK := c.currentRouteRevision(in.Loop)

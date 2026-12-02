@@ -544,3 +544,231 @@ func TestPanelRouteLadderValidationLoopPrimaryPinAndCallerRefusal(t *testing.T) 
 		t.Fatalf("expected reordered first backup candidate %q, got %+v", ownCands[len(ownCands)-1], updatedCfg.FallbackSet.Candidates)
 	}
 }
+
+func TestPanelRouteLadderSwitchAtBatchAndValidation(t *testing.T) {
+	r, c, _ := routePanelFixture(t)
+	// Block-style standard routes with a comment we must preserve.
+	blockRoutes := `# preserved standard header comment
+version: 1
+routes:
+  # preserved route comment
+  - id: large-same
+    provider: claude-code
+    model: claude-opus-4-6
+    group: claude-work
+    enter: same_conversation
+  - {id: codex-new, provider: codex, model: gpt-5.4, group: codex-work, enter: new_conversation, switch_at: 0.9}
+`
+	write(t, r.list, blockRoutes, 0600)
+
+	rev0, ok := c.currentRouteRevision("")
+	if !ok || rev0 == "" {
+		t.Fatalf("expected initial revision, got ok=%v rev=%q", ok, rev0)
+	}
+
+	// 1. Omitting switchAt entirely preserves existing switch_at (0.9 on codex-new).
+	prepReorderOnly := c.prepareRoutes("page", panelRouteInput{
+		Op:               "ladder",
+		Order:            []string{"codex-new", "large-same"},
+		Disabled:         []string{},
+		ExpectedRevision: rev0,
+		supplied:         map[string]bool{"op": true, "order": true, "disabled": true, "expectedRevision": true},
+	})
+	if prepReorderOnly.Outcome != "preview" {
+		t.Fatalf("reorder-only prepare failed: %+v", prepReorderOnly)
+	}
+	doneReorder := c.confirmRoutes("page", prepReorderOnly.Form, "ladder", "")
+	if doneReorder.Outcome != "changed" {
+		t.Fatalf("reorder-only confirm failed: %+v", doneReorder)
+	}
+	afterReorder, err := config.LoadRoutes(r.list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterReorder.Routes[0].ID != "codex-new" || afterReorder.Routes[0].SwitchAt != 0.9 || afterReorder.Routes[1].SwitchAt != 0 {
+		t.Fatalf("omitting switchAt must preserve existing values: %+v", afterReorder.Routes)
+	}
+
+	// 2. Atomically set switch_at on block entry (0.85) and update flow entry (0.9 -> 0.75) via HTTP JSON.
+	rev1, _ := c.currentRouteRevision("")
+	prepHTTP := func(body string) (*httptest.ResponseRecorder, panelRouteReply) {
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		req.Header.Set(panelFormHeader, c.prepareValue("page"))
+		rec := httptest.NewRecorder()
+		c.serveRoutes(rec, req, panelRoutesPrefix+"prepare", "page")
+		var reply panelRouteReply
+		_ = json.Unmarshal(rec.Body.Bytes(), &reply)
+		return rec, reply
+	}
+	recSet, setPrep := prepHTTP(`{"op":"ladder","order":["codex-new","large-same"],"disabled":[],"switchAt":{"codex-new":0.75,"large-same":0.85},"expectedRevision":"` + rev1 + `"}`)
+	if recSet.Code != http.StatusOK || setPrep.Outcome != "preview" || setPrep.Form == "" {
+		t.Fatalf("switchAt set prepare failed: code=%d reply=%+v", recSet.Code, setPrep)
+	}
+	setDone := c.confirmRoutes("page", setPrep.Form, "ladder", "")
+	if setDone.Outcome != "changed" || setDone.Revision == "" || setDone.Revision == rev1 {
+		t.Fatalf("switchAt set confirm failed: %+v (rev1=%s)", setDone, rev1)
+	}
+	rawAfterSet := r.read()
+	if !strings.Contains(rawAfterSet, "# preserved standard header comment") || !strings.Contains(rawAfterSet, "# preserved route comment") {
+		t.Fatalf("comments were stripped:\n%s", rawAfterSet)
+	}
+	parsedSet, err := config.LoadRoutes(r.list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsedSet.Routes[0].SwitchAt != 0.75 || parsedSet.Routes[1].SwitchAt != 0.85 {
+		t.Fatalf("unexpected saved switch_at values: %+v", parsedSet.Routes)
+	}
+
+	// 3. Clear switch_at via 1.0 (flow entry) and 0 (block entry), verifying switch_at is removed cleanly.
+	rev2 := setDone.Revision
+	recClear, clearPrep := prepHTTP(`{"op":"ladder","order":["codex-new","large-same"],"disabled":[],"switchAt":{"codex-new":1.0,"large-same":0},"expectedRevision":"` + rev2 + `"}`)
+	if recClear.Code != http.StatusOK || clearPrep.Outcome != "preview" || clearPrep.Form == "" {
+		t.Fatalf("switchAt clear prepare failed: code=%d reply=%+v", recClear.Code, clearPrep)
+	}
+	clearDone := c.confirmRoutes("page", clearPrep.Form, "ladder", "")
+	if clearDone.Outcome != "changed" {
+		t.Fatalf("switchAt clear confirm failed: %+v", clearDone)
+	}
+	rawAfterClear := r.read()
+	if strings.Contains(rawAfterClear, "switch_at") {
+		t.Fatalf("expected switch_at removed on 0/1.0, still present:\n%s", rawAfterClear)
+	}
+	parsedClear, err := config.LoadRoutes(r.list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsedClear.Routes[0].SwitchAt != 0 || parsedClear.Routes[1].SwitchAt != 0 {
+		t.Fatalf("expected 0 switch_at after clear, got %+v", parsedClear.Routes)
+	}
+
+	// 4. Stale expectedRevision returns 409 Conflict.
+	recStale, staleReply := prepHTTP(`{"op":"ladder","order":["codex-new","large-same"],"disabled":[],"switchAt":{"large-same":0.8},"expectedRevision":"` + rev1 + `"}`)
+	if recStale.Code != http.StatusConflict || staleReply.Outcome != "conflict" {
+		t.Fatalf("expected 409 conflict for stale revision, got code=%d reply=%+v", recStale.Code, staleReply)
+	}
+
+	// 5. Reject malformed/invalid switchAt payloads (400 or refused), including null and non-numeric values.
+	for _, badBody := range []string{
+		`{"op":"move","id":"large-same","to":1,"switchAt":{"large-same":0.8}}`,
+		`{"op":"ladder","order":["codex-new","large-same"],"switchAt":null}`,
+		`{"op":"ladder","order":["codex-new","large-same"],"switchAt":{"large-same":null}}`,
+		`{"op":"ladder","order":["codex-new","large-same"],"switchAt":{"large-same":"0.85"}}`,
+		`{"op":"ladder","order":["codex-new","large-same"],"switchAt":{"large-same":true}}`,
+		`{"op":"ladder","order":["codex-new","large-same"],"switchAt":{"large-same":[]}}`,
+		`{"op":"ladder","order":["codex-new","large-same"],"switchAt":{"large-same":{}}}`,
+		`{"op":"ladder","order":["codex-new","large-same"],"switchAt":{"large-same":0.8,"large-same":0.9}}`,
+		`{"op":"ladder","order":["codex-new","large-same"],"switchAt":{"unknown":0.8}}`,
+		`{"op":"ladder","order":["codex-new"],"switchAt":{"large-same":0.8}}`,
+		`{"op":"ladder","order":["codex-new","large-same"],"switchAt":{"large-same":-0.1}}`,
+		`{"op":"ladder","order":["codex-new","large-same"],"switchAt":{"large-same":1.5}}`,
+	} {
+		rec, reply := prepHTTP(badBody)
+		if rec.Code == http.StatusOK && reply.Outcome != "refused" {
+			t.Fatalf("expected 400 or refused for %s, got code=%d reply=%+v", badBody, rec.Code, reply)
+		}
+		if reply.Form != "" {
+			t.Fatalf("invalid switchAt must never return a confirm token: %s", badBody)
+		}
+	}
+
+	// 6. Custom loop fallbacks.yaml: set/update/clear candidate switch_at, accept unchanged primary, refuse changing primary.
+	ed := c.routeEditor()
+	ownKey := ""
+	var ownCands []string
+	for _, lp := range ed.Loops {
+		if lp.View.Loop == "example-loop" {
+			ownKey = lp.Key
+			for _, rt := range lp.View.Routes {
+				ownCands = append(ownCands, rt.ID)
+			}
+		}
+	}
+	ownOrder := append([]string{"primary"}, ownCands...)
+	// Refuses attempting to change primary's switch_at via fallbacks ladder edit.
+	refPrimary := c.prepareRoutes("page", panelRouteInput{
+		Op:       "ladder",
+		Loop:     ownKey,
+		Order:    ownOrder,
+		SwitchAt: map[string]float64{"primary": 0.85, ownCands[0]: 0.8},
+		supplied: map[string]bool{"op": true, "loop": true, "order": true, "switchAt": true},
+	})
+	if refPrimary.Outcome != "refused" || refPrimary.Form != "" {
+		t.Fatalf("expected refusal when trying to modify primary switch_at in fallbacks ladder, got %+v", refPrimary)
+	}
+	// Accepts unchanged primary (0) + sets candidate switch_at.
+	ownRev, _ := c.currentRouteRevision(ownKey)
+	ownPrep := c.prepareRoutes("page", panelRouteInput{
+		Op:               "ladder",
+		Loop:             ownKey,
+		Order:            ownOrder,
+		SwitchAt:         map[string]float64{"primary": 0, ownCands[0]: 0.82},
+		ExpectedRevision: ownRev,
+		supplied:         map[string]bool{"op": true, "loop": true, "order": true, "switchAt": true, "expectedRevision": true},
+	})
+	if ownPrep.Outcome != "preview" || ownPrep.Form == "" {
+		t.Fatalf("expected valid loop switchAt preview, got %+v", ownPrep)
+	}
+	ownDone := c.confirmRoutes("page", ownPrep.Form, "ladder", ownKey)
+	if ownDone.Outcome != "changed" || ownDone.Revision == ownRev {
+		t.Fatalf("expected valid loop switchAt confirm with updated revision, got %+v", ownDone)
+	}
+	ownCfg, err := config.Load(r.own.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ownCfg.FallbackSet.Candidates[0].SwitchAt != 0.82 {
+		t.Fatalf("expected candidate[0].SwitchAt == 0.82, got %+v", ownCfg.FallbackSet.Candidates[0])
+	}
+	// Clearing via omitted key in supplied switchAt map removes switch_at cleanly.
+	ownPrepClear := c.prepareRoutes("page", panelRouteInput{
+		Op:               "ladder",
+		Loop:             ownKey,
+		Order:            ownOrder,
+		SwitchAt:         map[string]float64{},
+		ExpectedRevision: ownDone.Revision,
+		supplied:         map[string]bool{"op": true, "loop": true, "order": true, "switchAt": true, "expectedRevision": true},
+	})
+	if ownPrepClear.Outcome != "preview" || ownPrepClear.Form == "" {
+		t.Fatalf("expected valid loop switchAt clear preview, got %+v", ownPrepClear)
+	}
+	ownDoneClear := c.confirmRoutes("page", ownPrepClear.Form, "ladder", ownKey)
+	if ownDoneClear.Outcome != "changed" {
+		t.Fatalf("expected valid loop switchAt clear confirm, got %+v", ownDoneClear)
+	}
+	ownCfgCleared, err := config.Load(r.own.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ownCfgCleared.FallbackSet.Candidates[0].SwitchAt != 0 {
+		t.Fatalf("expected candidate[0].SwitchAt == 0 after clear, got %+v", ownCfgCleared.FallbackSet.Candidates[0])
+	}
+
+	// 7. yamlListFile.setSwitchAt skips a multi-line block scalar as the first field and inserts cleanly after a plain scalar.
+	multilineYAML := `version: 1
+routes:
+  - model: |
+      claude-opus-4
+    id: multi-first
+    provider: claude-code
+    group: claude-work
+    enter: same_conversation
+`
+	ylf, err := listSpans([]byte(multilineYAML), "routes", "by-hand", "invalid")
+	if err != nil {
+		t.Fatalf("listSpans: %v", err)
+	}
+	editedLines, ok := ylf.setSwitchAt(0, 0.85)
+	if !ok {
+		t.Fatal("expected setSwitchAt to skip multi-line block scalar and insert below plain scalar")
+	}
+	editedRaw := strings.Join(editedLines, "")
+	if !strings.Contains(editedRaw, "    id: multi-first\n    switch_at: 0.85\n") {
+		t.Fatalf("unexpected insertion after skipping multi-line scalar:\n%s", editedRaw)
+	}
+	// Verify block scalar remains intact and valid YAML.
+	ylf2, err := listSpans([]byte(editedRaw), "routes", "by-hand", "invalid")
+	if err != nil || len(ylf2.items) != 1 {
+		t.Fatalf("edited YAML with block scalar failed to re-parse: err=%v\n%s", err, editedRaw)
+	}
+}

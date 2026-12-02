@@ -80,6 +80,12 @@ type Options struct {
 	// UsageRead reads an account's quota for the loop's usage watch; nil
 	// reads nothing, so the watch never warns.
 	UsageRead UsageReadFunc
+	// AccountQuota returns the latest saved read-only subscription quota
+	// reading for an accounts catalog ID without invoking any provider CLI or
+	// reading credentials. Used by quotaSwitchInput when a route states
+	// account: and switch_at > 0 and probe-recorded usage is absent, unusable,
+	// or older than the saved account quota reading. Nil disables bridging.
+	AccountQuota func(accountID string) (probe.Usage, bool)
 	// AccountCheck runs the accounts catalog's own login check (the CLI's
 	// version and auth status: no model request) of an entry, so its login
 	// fingerprint is current. Called when the active target is at a usage
@@ -1896,7 +1902,9 @@ func (t *tick) rejectSwitchBack(from string) {
 }
 
 // quotaSwitchInput builds the pure quota-threshold input from the active
-// route's recorded health usage reading (never touching credentials).
+// route's recorded health usage reading and, when configured with account:,
+// fresh saved read-only account quota readings (never spawning provider CLIs
+// or touching credentials).
 func (t *tick) quotaSwitchInput(target string) (decide.QuotaSwitch, *time.Time) {
 	var cand config.Candidate
 	if target == state.Primary {
@@ -1906,25 +1914,59 @@ func (t *tick) quotaSwitchInput(target string) (decide.QuotaSwitch, *time.Time) 
 	} else {
 		return decide.QuotaSwitch{}, nil
 	}
-	if cand.SwitchAt <= 0 || t.reg == nil {
+	if math.IsNaN(cand.SwitchAt) || math.IsInf(cand.SwitchAt, 0) || cand.SwitchAt <= 0 || cand.SwitchAt > 1 {
 		return decide.QuotaSwitch{}, nil
-	}
-	identity := probe.UsageIdentity(cand)
-	e := t.reg.Candidates[cand.ID]
-	if e == nil || !e.Usage.For(identity) {
-		return decide.QuotaSwitch{Threshold: cand.SwitchAt}, nil
 	}
 	maxAge := config.DefaultProbeTTL
 	if t.fb != nil && t.fb.Probe.TTL.Duration > 0 {
 		maxAge = t.fb.Probe.TTL.Duration
 	}
-	u := e.Usage
+
+	var probeUsage *probe.Usage
+	if t.reg != nil {
+		identity := probe.UsageIdentity(cand)
+		if e := t.reg.Candidates[cand.ID]; e != nil && e.Usage.For(identity) {
+			probeUsage = e.Usage
+		}
+	}
+	pQS, pReset, pUsable := evalQuotaUsage(probeUsage, cand.SwitchAt, t.now, maxAge)
+
+	if cand.Account != "" && t.opts.AccountQuota != nil {
+		if au, ok := t.opts.AccountQuota(cand.Account); ok && accountQuotaMatchesProvider(cand.Provider, au.Source) {
+			aQS, aReset, aUsable := evalQuotaUsage(&au, cand.SwitchAt, t.now, maxAge)
+			if aUsable && (!pUsable || au.At.After(probeUsage.At)) {
+				return aQS, aReset
+			}
+		}
+	}
+
+	if probeUsage != nil {
+		return pQS, pReset
+	}
+	return decide.QuotaSwitch{Threshold: cand.SwitchAt}, nil
+}
+
+func accountQuotaMatchesProvider(candProvider, source string) bool {
+	switch source {
+	case probe.UsageSourceClaude:
+		return candProvider == "claude-code"
+	case probe.UsageSourceCodex:
+		return candProvider == "codex"
+	default:
+		return false
+	}
+}
+
+func evalQuotaUsage(u *probe.Usage, threshold float64, now time.Time, maxAge time.Duration) (decide.QuotaSwitch, *time.Time, bool) {
+	if u == nil || u.At.IsZero() || len(u.Windows) == 0 {
+		return decide.QuotaSwitch{Threshold: threshold}, nil, false
+	}
 	var highest float64
 	var winKey string
 	var winReset *time.Time
 	activeWindows := 0
 	for _, w := range u.Windows {
-		if w.ResetsAt != nil && !w.ResetsAt.After(t.now) {
+		if w.ResetsAt != nil && !w.ResetsAt.After(now) {
 			continue
 		}
 		if math.IsNaN(w.Used) || math.IsInf(w.Used, 0) || w.Used < 0 || w.Used > 1 {
@@ -1935,22 +1977,25 @@ func (t *tick) quotaSwitchInput(target string) (decide.QuotaSwitch, *time.Time) 
 			highest = w.Used
 			winKey = w.Key
 		}
-		if w.Used >= cand.SwitchAt && w.ResetsAt != nil {
+		if w.Used >= threshold && w.ResetsAt != nil {
 			if winReset == nil || w.ResetsAt.After(*winReset) {
-				t := *w.ResetsAt
-				winReset = &t
+				rt := *w.ResetsAt
+				winReset = &rt
 			}
 		}
 	}
-	return decide.QuotaSwitch{
-		Threshold:        cand.SwitchAt,
+	age := now.Sub(u.At)
+	qs := decide.QuotaSwitch{
+		Threshold:        threshold,
 		ReadingAvailable: true,
 		HighestUsed:      highest,
-		ReadingAge:       t.now.Sub(u.At),
+		ReadingAge:       age,
 		MaxAge:           maxAge,
 		Stale:            activeWindows == 0,
 		Window:           winKey,
-	}, winReset
+	}
+	usable := activeWindows > 0 && maxAge > 0 && age >= 0 && age <= maxAge
+	return qs, winReset, usable
 }
 
 // switchBackReady reports whether the loop may try to return to its primary:

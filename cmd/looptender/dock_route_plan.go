@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"mime"
 	"net/http"
 	"os"
@@ -182,7 +183,7 @@ func parseRoutePlanBody(body io.Reader) (routePlanRequest, error) {
 		return req, errRoutePlanBadRequest
 	}
 	if !strictJSONObjectKeys(raw, []string{"scope", "loop", "host", "limited", "limitedIds", "draft"}, map[string][]string{
-		"draft": {"order", "disabled", "newThreadsEnabled"},
+		"draft": {"order", "disabled", "newThreadsEnabled", "switchAt"},
 	}) {
 		return req, errRoutePlanBadRequest
 	}
@@ -218,6 +219,11 @@ func strictJSONObjectKeys(raw []byte, allowed []string, nested map[string][]stri
 			if !bytes.Equal(trimmed, []byte("null")) && !strictJSONObjectKeys(trimmed, sub, nil) {
 				return false
 			}
+		} else if key == "switchAt" {
+			trimmed := bytes.TrimSpace(val)
+			if !bytes.Equal(trimmed, []byte("null")) && !strictJSONNumberObject(trimmed) {
+				return false
+			}
 		}
 	}
 	if t, err := d.Token(); err != nil || t != json.Delim('}') {
@@ -227,6 +233,44 @@ func strictJSONObjectKeys(raw []byte, allowed []string, nested map[string][]stri
 		return false
 	}
 	return true
+}
+
+// strictJSONNumberObject validates that raw is a JSON object with unique keys
+// whose values are all finite JSON numbers (rejecting null, strings, booleans,
+// arrays, and nested objects).
+func strictJSONNumberObject(raw []byte) bool {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	t, err := d.Token()
+	if err != nil || t != json.Delim('{') {
+		return false
+	}
+	seen := map[string]bool{}
+	for d.More() {
+		tok, err := d.Token()
+		key, ok := tok.(string)
+		if err != nil || !ok || seen[key] {
+			return false
+		}
+		seen[key] = true
+		valTok, err := d.Token()
+		if err != nil {
+			return false
+		}
+		num, ok := valTok.(json.Number)
+		if !ok {
+			return false
+		}
+		f, err := num.Float64()
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			return false
+		}
+	}
+	if t, err := d.Token(); err != nil || t != json.Delim('}') {
+		return false
+	}
+	_, err = d.Token()
+	return err == io.EOF
 }
 
 func validateRoutePlanRequest(req *routePlanRequest) error {
@@ -264,7 +308,7 @@ func validateRoutePlanRequest(req *routePlanRequest) error {
 		}
 	}
 	if req.Draft != nil {
-		if len(req.Draft.Order) > config.MaxStandardRoutes || len(req.Draft.Disabled) > config.MaxStandardRoutes {
+		if len(req.Draft.Order) > config.MaxStandardRoutes+1 || len(req.Draft.Disabled) > config.MaxStandardRoutes+1 || len(req.Draft.SwitchAt) > config.MaxStandardRoutes+1 {
 			return errRoutePlanBadRequest
 		}
 		for _, id := range req.Draft.Order {
@@ -274,6 +318,11 @@ func validateRoutePlanRequest(req *routePlanRequest) error {
 		}
 		for _, id := range req.Draft.Disabled {
 			if !validRoutePlanID(id) {
+				return errRoutePlanBadRequest
+			}
+		}
+		for id, v := range req.Draft.SwitchAt {
+			if !validRoutePlanID(id) || math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 1 {
 				return errRoutePlanBadRequest
 			}
 		}
@@ -298,14 +347,41 @@ func validRoutePlanID(id string) bool {
 // routePlanAccountMeta holds strictly privacy-safe account metadata plus
 // internal-only comparison keys used to detect sameLoginAs.
 type routePlanAccountMeta struct {
-	handle       string
-	label        string
-	provider     string
-	fingerprint  string
-	configDirKey string
-	signedOut    bool
-	limitActive  bool
-	limitResets  *time.Time
+	handle              string
+	label               string
+	provider            string
+	fingerprint         string
+	configDirKey        string
+	signedOut           bool
+	limitActive         bool
+	limitResets         *time.Time
+	usedPercent         *float64
+	usedPercentByFamily map[string]float64
+	limitActiveByFamily map[string]bool
+	limitResetsByFamily map[string]*time.Time
+}
+
+func antigravityBucketFamily(bucketKey string) string {
+	switch {
+	case strings.HasPrefix(bucketKey, "gemini-"):
+		return "gemini"
+	case strings.HasPrefix(bucketKey, "3p-"):
+		return "3p"
+	default:
+		return ""
+	}
+}
+
+func antigravityModelFamily(model string) string {
+	m := strings.ToLower(strings.TrimSpace(model))
+	switch {
+	case strings.Contains(m, "gemini"):
+		return "gemini"
+	case strings.Contains(m, "claude"), strings.Contains(m, "gpt"), strings.Contains(m, "oss"):
+		return "3p"
+	default:
+		return ""
+	}
 }
 
 func loadRoutePlanAccounts(accountsDir string, now time.Time) map[string]routePlanAccountMeta {
@@ -348,17 +424,86 @@ func buildRoutePlanAccountMap(catalog *accounts.File, view accounts.View, qViews
 			meta.signedOut = true
 		}
 		if qv, ok := qViews[e.ID]; ok && qv.State == "reported" {
-			for _, w := range qv.Windows {
-				if w.UsedPercent >= 100 && (w.ResetsAt == nil || w.ResetsAt.After(now)) {
+			fresh := qv.Freshness != "stale" && qv.Freshness != "unavailable"
+			if qv.Summary != nil && qv.Summary.State != "reported" {
+				fresh = false
+			}
+			at := qv.ObservedAt
+			if at == nil {
+				at = qv.RetrievedAt
+			}
+			if at == nil || at.IsZero() || at.After(now) || now.Sub(*at) > config.DefaultProbeTTL {
+				fresh = false
+			}
+			var highestUsed float64
+			hasUsed := false
+			considerWindow := func(bucketKey string, used float64, resetsAt *time.Time) {
+				if resetsAt != nil && !resetsAt.After(now) {
+					return
+				}
+				if math.IsNaN(used) || math.IsInf(used, 0) || used < 0 || used > 100 {
+					return
+				}
+				if e.Provider == "antigravity" {
+					fam := antigravityBucketFamily(bucketKey)
+					if fam == "" {
+						return
+					}
+					if fresh {
+						if meta.usedPercentByFamily == nil {
+							meta.usedPercentByFamily = map[string]float64{}
+						}
+						if cur, exists := meta.usedPercentByFamily[fam]; !exists || used > cur {
+							meta.usedPercentByFamily[fam] = used
+						}
+					}
+					if used >= 100 {
+						if meta.limitActiveByFamily == nil {
+							meta.limitActiveByFamily = map[string]bool{}
+						}
+						meta.limitActiveByFamily[fam] = true
+						if resetsAt != nil {
+							if meta.limitResetsByFamily == nil {
+								meta.limitResetsByFamily = map[string]*time.Time{}
+							}
+							t := resetsAt.UTC()
+							if prev := meta.limitResetsByFamily[fam]; prev == nil || t.Before(*prev) {
+								cp := t
+								meta.limitResetsByFamily[fam] = &cp
+							}
+						}
+					}
+					return
+				}
+				if fresh && (!hasUsed || used > highestUsed) {
+					highestUsed = used
+					hasUsed = true
+				}
+				if used >= 100 {
 					meta.limitActive = true
-					if w.ResetsAt != nil {
-						t := w.ResetsAt.UTC()
+					if resetsAt != nil {
+						t := resetsAt.UTC()
 						if meta.limitResets == nil || t.Before(*meta.limitResets) {
 							cp := t
 							meta.limitResets = &cp
 						}
 					}
 				}
+			}
+			if qv.Details != nil {
+				for _, b := range qv.Details.Buckets {
+					for _, w := range b.Windows {
+						considerWindow(b.Key, w.UsedPercent, w.ResetsAt)
+					}
+				}
+			} else {
+				for _, w := range qv.Windows {
+					considerWindow("", float64(w.UsedPercent), w.ResetsAt)
+				}
+			}
+			if hasUsed {
+				cp := highestUsed
+				meta.usedPercent = &cp
 			}
 		}
 		out[e.ID] = meta
@@ -381,7 +526,7 @@ func standardRoutesRevision(rs *config.Routes) string {
 	}
 	h := sha256.New()
 	for _, rt := range rs.Routes {
-		_, _ = io.WriteString(h, rt.ID+"\x00"+rt.Provider+"\x00"+rt.Model+"\x00"+rt.Effort+"\x00"+rt.Group+"\x00"+rt.Account+"\x00"+rt.Enter+"\x00")
+		_, _ = io.WriteString(h, rt.ID+"\x00"+rt.Provider+"\x00"+rt.Model+"\x00"+rt.Effort+"\x00"+rt.Group+"\x00"+rt.Account+"\x00"+rt.Enter+"\x00"+strconv.FormatFloat(rt.SwitchAt, 'f', -1, 64)+"\x00")
 		if rt.Disabled {
 			_, _ = io.WriteString(h, "1\n")
 		} else {
@@ -398,7 +543,7 @@ func loopRoutesRevision(fb *config.Fallbacks) string {
 	h := sha256.New()
 	for _, c := range fb.Candidates {
 		enter := routePlanTakeoverForAgent(c.Agent)
-		_, _ = io.WriteString(h, c.ID+"\x00"+c.Provider+"\x00"+c.Agent.Model()+"\x00"+agentEffort(c.Agent)+"\x00"+c.Group+"\x00"+enter+"\x00")
+		_, _ = io.WriteString(h, c.ID+"\x00"+c.Provider+"\x00"+c.Agent.Model()+"\x00"+agentEffort(c.Agent)+"\x00"+c.Group+"\x00"+enter+"\x00"+strconv.FormatFloat(c.SwitchAt, 'f', -1, 64)+"\x00")
 		if c.Disabled {
 			_, _ = io.WriteString(h, "1\n")
 		} else {
@@ -544,6 +689,27 @@ func applyAccountMetaToRung(r *routeplan.RungInput, meta routePlanAccountMeta, o
 	if meta.signedOut && r.Health == routeplan.HealthOK {
 		r.Health = routeplan.HealthSignedOut
 	}
+	if meta.provider == "antigravity" {
+		fam := antigravityModelFamily(r.Model)
+		if fam == "" {
+			return
+		}
+		if meta.limitActiveByFamily[fam] {
+			r.Limit.Active = true
+			if resets := meta.limitResetsByFamily[fam]; resets != nil && (r.Limit.ResetsAt == nil || resets.Before(*r.Limit.ResetsAt)) {
+				cp := *resets
+				r.Limit.ResetsAt = &cp
+			}
+			if r.Limit.Source == "" {
+				r.Limit.Source = routeplan.LimitSourceRecorded
+			}
+		}
+		if used, exists := meta.usedPercentByFamily[fam]; exists {
+			cp := used
+			r.UsedPercent = &cp
+		}
+		return
+	}
 	if meta.limitActive {
 		r.Limit.Active = true
 		if meta.limitResets != nil && (r.Limit.ResetsAt == nil || meta.limitResets.Before(*r.Limit.ResetsAt)) {
@@ -553,6 +719,10 @@ func applyAccountMetaToRung(r *routeplan.RungInput, meta routePlanAccountMeta, o
 		if r.Limit.Source == "" {
 			r.Limit.Source = routeplan.LimitSourceRecorded
 		}
+	}
+	if meta.usedPercent != nil {
+		cp := *meta.usedPercent
+		r.UsedPercent = &cp
 	}
 }
 
@@ -681,6 +851,7 @@ func buildStandardRoutePlanInput(entries []registry.Entry, accts map[string]rout
 			ConfigDirKey: opaqueDirKey(rt.AccountDir),
 			RunningLoops: runningByID[rt.ID],
 			Disabled:     rt.Disabled,
+			SwitchAt:     rt.SwitchAt,
 		}
 		if rt.Account != "" {
 			if meta, ok := accts[rt.Account]; ok && meta.provider == rt.Provider {
@@ -751,6 +922,7 @@ func buildLoopRoutePlanInput(entries []registry.Entry, loopKey string, accts map
 		Probe:        routeplan.ProbeState{Status: routeplan.ProbeNone},
 		Health:       routeplan.HealthOK,
 		ConfigDirKey: opaqueDirKey(primaryDir),
+		SwitchAt:     primaryCand.SwitchAt,
 	}
 	if isRunning && activeTarget == state.Primary {
 		primaryRung.RunningLoops = 1
@@ -801,6 +973,7 @@ func buildLoopRoutePlanInput(entries []registry.Entry, loopKey string, accts map
 				Health:       routeplan.HealthOK,
 				ConfigDirKey: opaqueDirKey(dir),
 				Disabled:     c.Disabled,
+				SwitchAt:     c.SwitchAt,
 			}
 			if isRunning && activeTarget == c.ID {
 				rung.RunningLoops = 1
