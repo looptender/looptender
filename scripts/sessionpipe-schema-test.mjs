@@ -28,7 +28,11 @@ for (const core of cores) {
   console.log(`PASS: ${checks.api} core schema rejects malformed batches, known data and acknowledgements`);
 }
 
-for (const incomplete of [{}, { validate() {} }, { Batch: { parse() {} } }]) {
+for (const incomplete of [
+  {}, { validate() {} }, { Batch: { parse() {} } },
+  { Batch: { parse() {} }, BatchResponse: { parse() {} }, EventData: { shape: {} } },
+  { validate() {}, dataSchema() {}, problems() {}, SCHEMAS: { batch: {}, 'batch-response': {}, 'event-data': {} } },
+]) {
   assert.throws(() => schemaChecks(incomplete), /Unsupported Sessionpipe core schema exports/);
 }
 // A fixture for the earlier export contract, separate from the real-core runs.

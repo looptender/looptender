@@ -4,7 +4,8 @@
 export function schemaChecks(schema) {
   if (typeof schema.validate === 'function' && typeof schema.dataSchema === 'function' &&
       typeof schema.problems === 'function' &&
-      ['batch', 'batch-response', 'event-data'].every(name => schema.SCHEMAS?.[name])) {
+      ['batch', 'batch-response', 'event-data'].every(name => schema.SCHEMAS?.[name]) &&
+      schema.SCHEMAS['event-data'].properties?.['session.started']) {
     const check = (name, value) => {
       const errors = schema.validate(name, value);
       if (!Array.isArray(errors) || errors.length) throw new Error(`Sessionpipe ${name} schema validation failed`);
@@ -23,7 +24,7 @@ export function schemaChecks(schema) {
     };
   }
   if (typeof schema.Batch?.parse === 'function' && typeof schema.BatchResponse?.parse === 'function' &&
-      schema.EventData?.shape && typeof schema.EventData.shape === 'object') {
+      typeof schema.EventData?.shape?.['session.started']?.parse === 'function') {
     return {
       api: 'legacy',
       batch: value => schema.Batch.parse(value),
