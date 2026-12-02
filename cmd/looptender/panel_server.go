@@ -359,6 +359,23 @@ func (h *panelHandler) allowOpening(r *http.Request) bool {
 func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	dockSecurityHeaders(w.Header())
 	if r.Method == http.MethodPost {
+		// Read-only route ladder planner (including unsaved draft preview):
+		// check the loopback/same-origin network guard BEFORE touching session
+		// state; makes zero mutations and zero provider CLI calls.
+		if strings.HasSuffix(r.URL.Path, "/"+dockRoutePlanPath) || strings.HasSuffix(r.URL.Path, "/"+dockRoutePlanV1Path) {
+			if !dockAllowReadOnlyPost(r, h.state.port) {
+				http.Error(w, "refused", http.StatusForbidden)
+				return
+			}
+			rest, ok := h.state.authorize(r)
+			if !ok || !isRoutePlanPath(rest) {
+				http.Error(w, "refused", http.StatusForbidden)
+				return
+			}
+			h.state.touch()
+			h.page.serveRoutePlan(w, r)
+			return
+		}
 		// A change: its own stricter guard, then the session, then the
 		// anti-forgery value the change handler checks.
 		if !panelAllowPost(r, h.state.port) {

@@ -281,6 +281,23 @@ func dockSecurityHeaders(h http.Header) {
 
 func (s *dockServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	dockSecurityHeaders(w.Header())
+	if r.Method == http.MethodPost {
+		if !dockAllowReadOnlyPost(r, s.port) {
+			http.Error(w, "refused", http.StatusForbidden)
+			return
+		}
+		resource, ok := s.auth.authorize(r)
+		if !ok {
+			http.Error(w, "refused", http.StatusForbidden)
+			return
+		}
+		if isRoutePlanPath(resource) {
+			s.serveRoutePlan(w, r)
+			return
+		}
+		http.Error(w, "refused", http.StatusForbidden)
+		return
+	}
 	if !s.guard.allow(r) {
 		http.Error(w, "refused", http.StatusForbidden)
 		return
@@ -302,6 +319,8 @@ func (s *dockServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case dockServerPath:
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(s.served)
+	case dockRoutePlanPath, dockRoutePlanV1Path:
+		s.serveRoutePlan(w, r)
 	case dockAccountsPath:
 		body, err := s.reader.accountsJSON(r.URL.Query().Get("reference"))
 		if err != nil {
@@ -519,6 +538,7 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 		result.AccountUses, result.AccountUsesOmitted = dockAccountUses(result, view, catalog, identifiers, d.clock())
 		result.AccountUse = buildDockAccountUse(result, catalog, qViews, logins, pollingGranted, usageHistory, d.clock())
 		result.SharedAccountNeeds = dockSharedAccountWarnings(result.AccountUse)
+		result.RouteLadder = dockStandardRouteLadder(d.directory, catalog, view, qViews, logins, d.clock())
 	}()
 
 	now := d.clock()

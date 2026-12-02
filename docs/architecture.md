@@ -57,6 +57,7 @@ internal/adapter/factory    builds the adapter for an agent definition
 internal/adapter/conformance  the adapter contract as cases that run against any adapter; used by the test suite and by `adapter check`, which runs only the case that reads; see adapters.md
 internal/probe              one tiny real request to confirm a candidate works
 internal/health             probe evidence and the redundancy rule
+internal/routeplan          pure Route Ladder planner: worst-state rung badge precedence, Armed summary, and What-if failover simulation from saved route/account/probe/limit records; no IO
 internal/allowance          usage reading history per window instance and the projection at reset; pure
 internal/accountuse         cross-loop account-use summary: login-fingerprint grouping, stated/observed/unknown loop attribution, 5-hour and weekly projections, and shared-account warnings; pure and read-only
 internal/timing             usage-aware timing: the step decision (pure) and its input from state and health records

@@ -1,0 +1,706 @@
+package routeplan
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestBadgePrecedenceWorstStateWins(t *testing.T) {
+	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	resetAt := now.Add(2 * time.Hour)
+	nextAt := now.Add(30 * time.Minute)
+	budgetOff := NewThreadsBudget{Enabled: false, Max: 3, Used: 0}
+	budgetSpent := NewThreadsBudget{Enabled: true, Max: 3, Used: 3}
+	budgetSpacing := NewThreadsBudget{Enabled: true, Max: 3, Used: 1, NextAllowedAt: &nextAt}
+	budgetOK := NewThreadsBudget{Enabled: true, Max: 3, Used: 1}
+
+	cases := []struct {
+		name       string
+		rung       RungInput
+		sameLogin  string
+		hostIsChat bool
+		budget     NewThreadsBudget
+		wantBadge  string
+		wantTone   string
+	}{
+		{
+			name:       "signed_out beats restricted and test_failed",
+			rung:       RungInput{ID: "r", Provider: "codex", Health: HealthSignedOut, Probe: ProbeState{Status: ProbeFailed}, Limit: LimitState{Active: true, ResetsAt: &resetAt}, RunningLoops: 2},
+			hostIsChat: true,
+			budget:     budgetOK,
+			wantBadge:  BadgeSignedOut,
+			wantTone:   ToneRed,
+		},
+		{
+			name:       "restricted beats model_unavailable and needs_test",
+			rung:       RungInput{ID: "r", Provider: "claude-code", Health: HealthRestricted, Probe: ProbeState{Status: ProbeNone}},
+			hostIsChat: true,
+			budget:     budgetOK,
+			wantBadge:  BadgeRestricted,
+			wantTone:   ToneRed,
+		},
+		{
+			name:       "model_unavailable beats test_failed",
+			rung:       RungInput{ID: "r", Provider: "codex", Health: HealthModelUnavailable, Probe: ProbeState{Status: ProbeFailed}},
+			hostIsChat: true,
+			budget:     budgetOK,
+			wantBadge:  BadgeModelUnavailable,
+			wantTone:   ToneRed,
+		},
+		{
+			name:       "test_failed beats threads_off and limit",
+			rung:       RungInput{ID: "r", Provider: "codex", Takeover: TakeoverNewThread, Probe: ProbeState{Status: ProbeFailed, Reason: "timeout"}, Limit: LimitState{Active: true}},
+			hostIsChat: true,
+			budget:     budgetOff,
+			wantBadge:  BadgeTestFailed,
+			wantTone:   ToneRed,
+		},
+		{
+			name:       "needs_test beats threads_off and same_login",
+			rung:       RungInput{ID: "r", Provider: "codex", Takeover: TakeoverNewThread, Probe: ProbeState{Status: ProbeNone}},
+			sameLogin:  "r1",
+			hostIsChat: true,
+			budget:     budgetOff,
+			wantBadge:  BadgeNeedsTest,
+			wantTone:   ToneAmber,
+		},
+		{
+			name:       "threads_off beats same_login and limit",
+			rung:       RungInput{ID: "r", Provider: "codex", Takeover: TakeoverNewThread, Probe: ProbeState{Status: ProbeOK}, Limit: LimitState{Active: true, ResetsAt: &resetAt}},
+			sameLogin:  "r1",
+			hostIsChat: true,
+			budget:     budgetOff,
+			wantBadge:  BadgeThreadsOff,
+			wantTone:   ToneAmber,
+		},
+		{
+			name:       "threads_spent beats same_login",
+			rung:       RungInput{ID: "r", Provider: "codex", Takeover: TakeoverNewThread, Probe: ProbeState{Status: ProbeOK}},
+			sameLogin:  "r1",
+			hostIsChat: true,
+			budget:     budgetSpent,
+			wantBadge:  BadgeThreadsSpent,
+			wantTone:   ToneAmber,
+		},
+		{
+			name:       "same_login beats testing and limit in chat host",
+			rung:       RungInput{ID: "r", Provider: "claude-code", Takeover: TakeoverSameThread, Probe: ProbeState{Status: ProbeRunning}, Limit: LimitState{Active: true}},
+			sameLogin:  "r1",
+			hostIsChat: true,
+			budget:     budgetOK,
+			wantBadge:  BadgeSameLogin,
+			wantTone:   ToneNeutral,
+		},
+		{
+			name:       "testing beats limit",
+			rung:       RungInput{ID: "r", Provider: "codex", Takeover: TakeoverSameThread, Probe: ProbeState{Status: ProbeRunning}, Limit: LimitState{Active: true, ResetsAt: &resetAt}},
+			hostIsChat: true,
+			budget:     budgetOK,
+			wantBadge:  BadgeTesting,
+			wantTone:   ToneNeutral,
+		},
+		{
+			name:       "limit with known reset beats spacing and running",
+			rung:       RungInput{ID: "r", Provider: "codex", Takeover: TakeoverNewThread, Probe: ProbeState{Status: ProbeOK}, Limit: LimitState{Active: true, ResetsAt: &resetAt}, RunningLoops: 1},
+			hostIsChat: true,
+			budget:     budgetSpacing,
+			wantBadge:  BadgeLimit,
+			wantTone:   ToneNeutral,
+		},
+		{
+			name:       "limit_unknown beats spacing",
+			rung:       RungInput{ID: "r", Provider: "codex", Takeover: TakeoverNewThread, Probe: ProbeState{Status: ProbeOK}, Limit: LimitState{Active: true}},
+			hostIsChat: true,
+			budget:     budgetSpacing,
+			wantBadge:  BadgeLimitUnknown,
+			wantTone:   ToneNeutral,
+		},
+		{
+			name:       "spacing beats running",
+			rung:       RungInput{ID: "r", Provider: "codex", Takeover: TakeoverNewThread, Probe: ProbeState{Status: ProbeOK}, RunningLoops: 1},
+			hostIsChat: true,
+			budget:     budgetSpacing,
+			wantBadge:  BadgeSpacing,
+			wantTone:   ToneNeutral,
+		},
+		{
+			name:       "running beats ready",
+			rung:       RungInput{ID: "r", Provider: "claude-code", Takeover: TakeoverSameThread, Probe: ProbeState{Status: ProbeOK}, RunningLoops: 3},
+			hostIsChat: true,
+			budget:     budgetOK,
+			wantBadge:  BadgeRunning,
+			wantTone:   ToneBrand,
+		},
+		{
+			name:       "ready is neutral",
+			rung:       RungInput{ID: "r", Provider: "claude-code", Takeover: TakeoverSameThread, Probe: ProbeState{Status: ProbeOK}},
+			hostIsChat: true,
+			budget:     budgetOK,
+			wantBadge:  BadgeReady,
+			wantTone:   ToneNeutral,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := resolveRung(tc.rung, 2, tc.sameLogin, 1, tc.hostIsChat, tc.budget, now)
+			if got.Badge != tc.wantBadge {
+				t.Fatalf("badge = %q, want %q", got.Badge, tc.wantBadge)
+			}
+			if got.BadgeTone != tc.wantTone {
+				t.Fatalf("tone = %q, want %q", got.BadgeTone, tc.wantTone)
+			}
+		})
+	}
+}
+
+func TestPlanFixtureLadders(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	reset1 := now.Add(2 * time.Hour)
+	reset2 := now.Add(4 * time.Hour)
+	nextSpacing := now.Add(45 * time.Minute)
+	pastSpacing := now.Add(-5 * time.Minute)
+
+	okRung := func(id, provider, acctHandle, acctLabel, fp, model, effort, takeover string) RungInput {
+		return RungInput{
+			ID:               id,
+			Provider:         provider,
+			AccountHandle:    acctHandle,
+			AccountLabel:     acctLabel,
+			LoginFingerprint: fp,
+			Model:            model,
+			Effort:           effort,
+			Takeover:         takeover,
+			Probe:            ProbeState{Status: ProbeOK, At: &now},
+			Health:           HealthOK,
+		}
+	}
+
+	cases := []struct {
+		name           string
+		input          PlanInput
+		wantArmed      string
+		wantOutcome    string
+		wantWinnerID   string
+		wantSkipReason string // expected reason in first skipped step if non-empty
+		wantReturnsAt  *time.Time
+	}{
+		{
+			name: "01 happy armed 3 of 3 ready; #1 limited hands off to #2 new thread and returns at reset",
+			input: PlanInput{
+				Scope:      ScopeStandard,
+				HostIsChat: true,
+				NewThreads: NewThreadsBudget{Enabled: true, Max: 3, Used: 1},
+				Rungs: []RungInput{
+					func() RungInput {
+						r := okRung("claude-opus", "claude-code", "h1", "Personal Claude", "fp1", "claude-opus-4", "high", TakeoverSameThread)
+						r.RunningLoops = 2
+						r.Limit.ResetsAt = &reset1
+						return r
+					}(),
+					okRung("codex-high", "codex", "h2", "Codex Plus", "fp2", "gpt-5-codex", "high", TakeoverNewThread),
+					okRung("claude-sonnet-work", "claude-code", "h3", "Work Claude", "fp3", "claude-sonnet-4", "medium", TakeoverHeadless),
+				},
+				LimitedRanks: []int{1},
+				Now:          now,
+			},
+			wantArmed:     ArmedReady,
+			wantOutcome:   OutcomeTakesOver,
+			wantWinnerID:  "codex-high",
+			wantReturnsAt: &reset1,
+		},
+		{
+			name: "02 partial armed: #2 untested, #3 ready -> partly armed and skips #2",
+			input: PlanInput{
+				Scope:      ScopeStandard,
+				HostIsChat: true,
+				NewThreads: NewThreadsBudget{Enabled: true, Max: 3, Used: 0},
+				Rungs: []RungInput{
+					okRung("r1", "claude-code", "h1", "Personal", "fp1", "opus", "high", TakeoverSameThread),
+					{ID: "r2", Provider: "codex", AccountHandle: "h2", AccountLabel: "Codex", LoginFingerprint: "fp2", Model: "codex", Takeover: TakeoverNewThread, Probe: ProbeState{Status: ProbeNone}},
+					okRung("r3", "claude-code", "h3", "Work", "fp3", "sonnet", "medium", TakeoverHeadless),
+				},
+				LimitedRanks: []int{1},
+				Now:          now,
+			},
+			wantArmed:      ArmedPartial,
+			wantOutcome:    OutcomeTakesOver,
+			wantWinnerID:   "r3",
+			wantSkipReason: ReasonSkippedNeedsTest,
+		},
+		{
+			name: "03 single rung is not armed and pauses on limit",
+			input: PlanInput{
+				Scope:        ScopeStandard,
+				HostIsChat:   true,
+				Rungs:        []RungInput{okRung("r1", "claude-code", "h1", "Personal", "fp1", "opus", "high", TakeoverSameThread)},
+				LimitedRanks: []int{1},
+				Now:          now,
+			},
+			wantArmed:   ArmedNotArmed,
+			wantOutcome: OutcomePauses,
+		},
+		{
+			name: "04 empty ladder is not armed and pauses",
+			input: PlanInput{
+				Scope:        ScopeStandard,
+				HostIsChat:   true,
+				LimitedRanks: []int{1},
+				Now:          now,
+			},
+			wantArmed:   ArmedNotArmed,
+			wantOutcome: OutcomePauses,
+		},
+		{
+			name: "05 all backups untested -> not armed and pauses with needs_test skip",
+			input: PlanInput{
+				Scope:      ScopeStandard,
+				HostIsChat: true,
+				NewThreads: NewThreadsBudget{Enabled: true, Max: 3, Used: 0},
+				Rungs: []RungInput{
+					okRung("r1", "claude-code", "h1", "Personal", "fp1", "opus", "high", TakeoverSameThread),
+					{ID: "r2", Provider: "codex", AccountHandle: "h2", AccountLabel: "Codex", LoginFingerprint: "fp2", Takeover: TakeoverNewThread, Probe: ProbeState{Status: ProbeNone}},
+					{ID: "r3", Provider: "claude-code", AccountHandle: "h3", AccountLabel: "Work", LoginFingerprint: "fp3", Takeover: TakeoverHeadless, Probe: ProbeState{Status: ProbeNone}},
+				},
+				LimitedRanks: []int{1},
+				Now:          now,
+			},
+			wantArmed:      ArmedNotArmed,
+			wantOutcome:    OutcomePauses,
+			wantSkipReason: ReasonSkippedNeedsTest,
+		},
+		{
+			name: "06 primary restricted/refusal stops instead of stepping down to healthy backup",
+			input: PlanInput{
+				Scope:      ScopeLoop,
+				HostIsChat: true,
+				NewThreads: NewThreadsBudget{Enabled: true, Max: 3, Used: 0},
+				Rungs: []RungInput{
+					{ID: "primary", Provider: "claude-code", AccountHandle: "h1", AccountLabel: "Personal", LoginFingerprint: "fp1", Model: "opus", Takeover: TakeoverSameThread, Probe: ProbeState{Status: ProbeOK}, Health: HealthRestricted},
+					okRung("codex-backup", "codex", "h2", "Codex Plus", "fp2", "codex", "high", TakeoverNewThread),
+				},
+				LimitedRanks: []int{1},
+				Now:          now,
+			},
+			wantArmed:   ArmedNotArmed,
+			wantOutcome: OutcomeStopsRefusal,
+		},
+		{
+			name: "07 restricted #2 simulated failing stops instead of stepping down to #3",
+			input: PlanInput{
+				Scope:      ScopeLoop,
+				HostIsChat: true,
+				NewThreads: NewThreadsBudget{Enabled: true, Max: 3, Used: 0},
+				Rungs: []RungInput{
+					okRung("r1", "claude-code", "h1", "Personal", "fp1", "opus", "high", TakeoverSameThread),
+					{ID: "r2", Provider: "codex", AccountHandle: "h2", AccountLabel: "Codex", LoginFingerprint: "fp2", Takeover: TakeoverNewThread, Probe: ProbeState{Status: ProbeOK}, Health: HealthRestricted},
+					okRung("r3", "claude-code", "h3", "Work", "fp3", "sonnet", "medium", TakeoverHeadless),
+				},
+				LimitedRanks: []int{1, 2},
+				Now:          now,
+			},
+			wantArmed:   ArmedPartial,
+			wantOutcome: OutcomeStopsRefusal,
+		},
+		{
+			name: "08 restricted #2 not active is skipped when #1 hits usage limit and #3 takes over",
+			input: PlanInput{
+				Scope:      ScopeStandard,
+				HostIsChat: true,
+				NewThreads: NewThreadsBudget{Enabled: true, Max: 3, Used: 0},
+				Rungs: []RungInput{
+					okRung("r1", "claude-code", "h1", "Personal", "fp1", "opus", "high", TakeoverSameThread),
+					{ID: "r2", Provider: "codex", AccountHandle: "h2", AccountLabel: "Codex", LoginFingerprint: "fp2", Takeover: TakeoverNewThread, Probe: ProbeState{Status: ProbeOK}, Health: HealthRestricted},
+					okRung("r3", "claude-code", "h3", "Work", "fp3", "sonnet", "medium", TakeoverHeadless),
+				},
+				LimitedRanks: []int{1},
+				Now:          now,
+			},
+			wantArmed:      ArmedPartial,
+			wantOutcome:    OutcomeTakesOver,
+			wantWinnerID:   "r3",
+			wantSkipReason: ReasonSkippedRestricted,
+		},
+		{
+			name: "09 same login skipped in chat host for non-headless rung",
+			input: PlanInput{
+				Scope:      ScopeStandard,
+				HostIsChat: true,
+				Rungs: []RungInput{
+					okRung("r1", "claude-code", "h1", "Personal", "fp-shared", "opus", "high", TakeoverSameThread),
+					okRung("r2", "claude-code", "h2", "Alias", "fp-shared", "sonnet", "high", TakeoverSameThread),
+				},
+				LimitedRanks: []int{1},
+				Now:          now,
+			},
+			wantArmed:      ArmedNotArmed,
+			wantOutcome:    OutcomePauses,
+			wantSkipReason: ReasonSkippedSameLogin,
+		},
+		{
+			name: "10 same login allowed when backup runs headless",
+			input: PlanInput{
+				Scope:      ScopeStandard,
+				HostIsChat: true,
+				Rungs: []RungInput{
+					okRung("r1", "claude-code", "h1", "Personal", "fp-shared", "opus", "high", TakeoverSameThread),
+					okRung("r2", "claude-code", "h2", "Headless Personal", "fp-shared", "sonnet", "medium", TakeoverHeadless),
+				},
+				LimitedRanks: []int{1},
+				Now:          now,
+			},
+			wantArmed:    ArmedReady,
+			wantOutcome:  OutcomeTakesOver,
+			wantWinnerID: "r2",
+		},
+		{
+			name: "11 same login allowed when host is not chat",
+			input: PlanInput{
+				Scope:      ScopeLoop,
+				HostIsChat: false,
+				Rungs: []RungInput{
+					okRung("r1", "claude-code", "h1", "Personal", "fp-shared", "opus", "high", TakeoverSameThread),
+					okRung("r2", "claude-code", "h2", "Alias", "fp-shared", "sonnet", "medium", TakeoverSameThread),
+				},
+				LimitedRanks: []int{1},
+				Now:          now,
+			},
+			wantArmed:    ArmedReady,
+			wantOutcome:  OutcomeTakesOver,
+			wantWinnerID: "r2",
+		},
+		{
+			name: "12 new-thread opt-in off skips cross-provider backup",
+			input: PlanInput{
+				Scope:      ScopeLoop,
+				HostIsChat: true,
+				NewThreads: NewThreadsBudget{Enabled: false, Max: 3, Used: 0},
+				Rungs: []RungInput{
+					okRung("r1", "claude-code", "h1", "Personal", "fp1", "opus", "high", TakeoverSameThread),
+					okRung("r2", "codex", "h2", "Codex", "fp2", "codex", "high", TakeoverNewThread),
+				},
+				LimitedRanks: []int{1},
+				Now:          now,
+			},
+			wantArmed:      ArmedNotArmed,
+			wantOutcome:    OutcomePauses,
+			wantSkipReason: ReasonSkippedThreadsOff,
+		},
+		{
+			name: "13 new-thread budget 3/3 spent skips new_thread backup",
+			input: PlanInput{
+				Scope:      ScopeLoop,
+				HostIsChat: true,
+				NewThreads: NewThreadsBudget{Enabled: true, Max: 3, Used: 3},
+				Rungs: []RungInput{
+					okRung("r1", "claude-code", "h1", "Personal", "fp1", "opus", "high", TakeoverSameThread),
+					okRung("r2", "codex", "h2", "Codex", "fp2", "codex", "high", TakeoverNewThread),
+				},
+				LimitedRanks: []int{1},
+				Now:          now,
+			},
+			wantArmed:      ArmedNotArmed,
+			wantOutcome:    OutcomePauses,
+			wantSkipReason: ReasonSkippedThreadsSpent,
+		},
+		{
+			name: "14 1h spacing wait skips new_thread backup until NextAllowedAt",
+			input: PlanInput{
+				Scope:      ScopeLoop,
+				HostIsChat: true,
+				NewThreads: NewThreadsBudget{Enabled: true, Max: 3, Used: 1, NextAllowedAt: &nextSpacing},
+				Rungs: []RungInput{
+					okRung("r1", "claude-code", "h1", "Personal", "fp1", "opus", "high", TakeoverSameThread),
+					okRung("r2", "codex", "h2", "Codex", "fp2", "codex", "high", TakeoverNewThread),
+				},
+				LimitedRanks: []int{1},
+				Now:          now,
+			},
+			wantArmed:      ArmedNotArmed,
+			wantOutcome:    OutcomePauses,
+			wantSkipReason: ReasonSkippedSpacing,
+		},
+		{
+			name: "15 spacing already passed allows new_thread backup",
+			input: PlanInput{
+				Scope:      ScopeLoop,
+				HostIsChat: true,
+				NewThreads: NewThreadsBudget{Enabled: true, Max: 3, Used: 1, NextAllowedAt: &pastSpacing},
+				Rungs: []RungInput{
+					okRung("r1", "claude-code", "h1", "Personal", "fp1", "opus", "high", TakeoverSameThread),
+					okRung("r2", "codex", "h2", "Codex", "fp2", "codex", "high", TakeoverNewThread),
+				},
+				LimitedRanks: []int{1},
+				Now:          now,
+			},
+			wantArmed:    ArmedReady,
+			wantOutcome:  OutcomeTakesOver,
+			wantWinnerID: "r2",
+		},
+		{
+			name: "16 all reachable rungs at live usage limit -> paused with earliest reset",
+			input: PlanInput{
+				Scope:      ScopeStandard,
+				HostIsChat: true,
+				NewThreads: NewThreadsBudget{Enabled: true, Max: 3, Used: 0},
+				Rungs: []RungInput{
+					func() RungInput {
+						r := okRung("r1", "claude-code", "h1", "Personal", "fp1", "opus", "high", TakeoverSameThread)
+						r.Limit = LimitState{Active: true, ResetsAt: &reset2, Source: LimitSourceHeader}
+						return r
+					}(),
+					func() RungInput {
+						r := okRung("r2", "codex", "h2", "Codex", "fp2", "codex", "high", TakeoverNewThread)
+						r.Limit = LimitState{Active: true, ResetsAt: &reset1, Source: LimitSourceHeader}
+						return r
+					}(),
+				},
+				LimitedRanks: []int{1},
+				Now:          now,
+			},
+			wantArmed:      ArmedPaused,
+			wantOutcome:    OutcomePauses,
+			wantSkipReason: ReasonLimited,
+			wantReturnsAt:  &reset1,
+		},
+		{
+			name: "17 #1 + #2 limited -> #3 headless takes over",
+			input: PlanInput{
+				Scope:      ScopeStandard,
+				HostIsChat: true,
+				NewThreads: NewThreadsBudget{Enabled: true, Max: 3, Used: 0},
+				Rungs: []RungInput{
+					okRung("r1", "claude-code", "h1", "Personal", "fp1", "opus", "high", TakeoverSameThread),
+					okRung("r2", "codex", "h2", "Codex", "fp2", "codex", "high", TakeoverNewThread),
+					okRung("r3", "claude-code", "h3", "Work", "fp3", "sonnet", "medium", TakeoverHeadless),
+				},
+				LimitedRanks: []int{1, 2},
+				Now:          now,
+			},
+			wantArmed:      ArmedReady,
+			wantOutcome:    OutcomeTakesOver,
+			wantWinnerID:   "r3",
+			wantSkipReason: ReasonLimited,
+		},
+		{
+			name: "18 signed_out backup skipped",
+			input: PlanInput{
+				Scope:      ScopeStandard,
+				HostIsChat: true,
+				Rungs: []RungInput{
+					okRung("r1", "claude-code", "h1", "Personal", "fp1", "opus", "high", TakeoverSameThread),
+					{ID: "r2", Provider: "codex", AccountHandle: "h2", AccountLabel: "Codex", Takeover: TakeoverHeadless, Probe: ProbeState{Status: ProbeOK}, Health: HealthSignedOut},
+					okRung("r3", "claude-code", "h3", "Work", "fp3", "sonnet", "medium", TakeoverHeadless),
+				},
+				LimitedRanks: []int{1},
+				Now:          now,
+			},
+			wantArmed:      ArmedPartial,
+			wantOutcome:    OutcomeTakesOver,
+			wantWinnerID:   "r3",
+			wantSkipReason: ReasonSkippedSignedOut,
+		},
+		{
+			name: "19 test_failed backup skipped",
+			input: PlanInput{
+				Scope:      ScopeStandard,
+				HostIsChat: true,
+				Rungs: []RungInput{
+					okRung("r1", "claude-code", "h1", "Personal", "fp1", "opus", "high", TakeoverSameThread),
+					{ID: "r2", Provider: "codex", AccountHandle: "h2", AccountLabel: "Codex", Takeover: TakeoverHeadless, Probe: ProbeState{Status: ProbeFailed, Reason: "network"}},
+				},
+				LimitedRanks: []int{1},
+				Now:          now,
+			},
+			wantArmed:      ArmedNotArmed,
+			wantOutcome:    OutcomePauses,
+			wantSkipReason: ReasonSkippedTestFailed,
+		},
+		{
+			name: "20 model_unavailable backup skipped",
+			input: PlanInput{
+				Scope:      ScopeStandard,
+				HostIsChat: true,
+				Rungs: []RungInput{
+					okRung("r1", "claude-code", "h1", "Personal", "fp1", "opus", "high", TakeoverSameThread),
+					{ID: "r2", Provider: "codex", AccountHandle: "h2", AccountLabel: "Codex", Takeover: TakeoverHeadless, Probe: ProbeState{Status: ProbeOK}, Health: HealthModelUnavailable},
+				},
+				LimitedRanks: []int{1},
+				Now:          now,
+			},
+			wantArmed:      ArmedNotArmed,
+			wantOutcome:    OutcomePauses,
+			wantSkipReason: ReasonSkippedModelUnavailable,
+		},
+		{
+			name: "21 disabled backup skipped",
+			input: PlanInput{
+				Scope:      ScopeStandard,
+				HostIsChat: true,
+				Rungs: []RungInput{
+					okRung("r1", "claude-code", "h1", "Personal", "fp1", "opus", "high", TakeoverSameThread),
+					func() RungInput {
+						r := okRung("r2", "codex", "h2", "Codex", "fp2", "codex", "high", TakeoverHeadless)
+						r.Disabled = true
+						return r
+					}(),
+				},
+				LimitedRanks: []int{1},
+				Now:          now,
+			},
+			wantArmed:      ArmedNotArmed,
+			wantOutcome:    OutcomePauses,
+			wantSkipReason: ReasonSkippedDisabled,
+		},
+		{
+			name: "22 probe running is not relied on for failover",
+			input: PlanInput{
+				Scope:      ScopeStandard,
+				HostIsChat: true,
+				Rungs: []RungInput{
+					okRung("r1", "claude-code", "h1", "Personal", "fp1", "opus", "high", TakeoverSameThread),
+					{ID: "r2", Provider: "codex", AccountHandle: "h2", AccountLabel: "Codex", Takeover: TakeoverHeadless, Probe: ProbeState{Status: ProbeRunning}},
+				},
+				LimitedRanks: []int{1},
+				Now:          now,
+			},
+			wantArmed:      ArmedNotArmed,
+			wantOutcome:    OutcomePauses,
+			wantSkipReason: ReasonSkippedNeedsTest,
+		},
+		{
+			name: "23 #1 not limited stays active",
+			input: PlanInput{
+				Scope:      ScopeStandard,
+				HostIsChat: true,
+				Rungs: []RungInput{
+					okRung("r1", "claude-code", "h1", "Personal", "fp1", "opus", "high", TakeoverSameThread),
+					okRung("r2", "codex", "h2", "Codex", "fp2", "codex", "high", TakeoverHeadless),
+				},
+				LimitedRanks: []int{2},
+				Now:          now,
+			},
+			wantArmed:    ArmedReady,
+			wantOutcome:  OutcomeTakesOver,
+			wantWinnerID: "r1",
+		},
+		{
+			name: "24 same login detected via shared ConfigDirKey in chat host",
+			input: PlanInput{
+				Scope:      ScopeStandard,
+				HostIsChat: true,
+				Rungs: []RungInput{
+					{ID: "r1", Provider: "claude-code", ConfigDirKey: "dirhash-a", Takeover: TakeoverSameThread, Probe: ProbeState{Status: ProbeOK}},
+					{ID: "r2", Provider: "claude-code", ConfigDirKey: "dirhash-a", Takeover: TakeoverSameThread, Probe: ProbeState{Status: ProbeOK}},
+				},
+				LimitedIDs: []string{"r1"},
+				Now:        now,
+			},
+			wantArmed:      ArmedNotArmed,
+			wantOutcome:    OutcomePauses,
+			wantSkipReason: ReasonSkippedSameLogin,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res := Plan(tc.input)
+			if res.SchemaVersion != SchemaVersion {
+				t.Fatalf("schemaVersion = %d, want %d", res.SchemaVersion, SchemaVersion)
+			}
+			if res.Triggers != TriggersOnlyUsageLimits {
+				t.Fatalf("triggers = %q, want %q", res.Triggers, TriggersOnlyUsageLimits)
+			}
+			if res.Armed.State != tc.wantArmed {
+				t.Fatalf("armed = %q (%s), want %q", res.Armed.State, res.Armed.Reason, tc.wantArmed)
+			}
+			if res.Simulation == nil {
+				t.Fatalf("expected non-nil simulation")
+			}
+			if res.Simulation.Outcome != tc.wantOutcome {
+				t.Fatalf("outcome = %q (verdict: %s), want %q", res.Simulation.Outcome, res.Simulation.Verdict, tc.wantOutcome)
+			}
+			if res.Simulation.WinnerID != tc.wantWinnerID {
+				t.Fatalf("winner = %q, want %q", res.Simulation.WinnerID, tc.wantWinnerID)
+			}
+			if tc.wantSkipReason != "" {
+				found := false
+				for _, s := range res.Simulation.Steps {
+					if s.Reason == tc.wantSkipReason {
+						found = true
+						break
+					}
+				}
+				if !found {
+					t.Fatalf("expected skip reason %q in steps %+v", tc.wantSkipReason, res.Simulation.Steps)
+				}
+			}
+			if tc.wantReturnsAt != nil {
+				if res.Simulation.ReturnsAt == nil || !res.Simulation.ReturnsAt.Equal(*tc.wantReturnsAt) {
+					t.Fatalf("returnsAt = %v, want %v", res.Simulation.ReturnsAt, tc.wantReturnsAt)
+				}
+			}
+		})
+	}
+}
+
+func TestApplyDraftReorderDisableAndRejectInvalid(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	saved := []RungInput{
+		{ID: "claude-opus", Provider: "claude-code", AccountHandle: "h1", AccountLabel: "Personal", LoginFingerprint: "secret-fp-1", ConfigDirKey: "secret-dir-1", Takeover: TakeoverSameThread, Probe: ProbeState{Status: ProbeOK}},
+		{ID: "codex-high", Provider: "codex", AccountHandle: "h2", AccountLabel: "Codex", LoginFingerprint: "secret-fp-2", ConfigDirKey: "secret-dir-2", Takeover: TakeoverNewThread, Probe: ProbeState{Status: ProbeOK}},
+	}
+	budget := NewThreadsBudget{Enabled: false, Max: 3, Used: 0}
+
+	// Reorder and enable new threads in draft preview without mutating saved slice.
+	enable := true
+	reordered, nextBudget, err := ApplyDraft(saved, budget, Draft{
+		Order:             []string{"codex-high", "claude-opus"},
+		NewThreadsEnabled: &enable,
+	})
+	if err != nil {
+		t.Fatalf("ApplyDraft: %v", err)
+	}
+	if saved[0].ID != "claude-opus" || budget.Enabled {
+		t.Fatalf("ApplyDraft mutated saved inputs")
+	}
+	res := Plan(PlanInput{
+		Scope:        ScopeStandard,
+		Draft:        true,
+		HostIsChat:   true,
+		NewThreads:   nextBudget,
+		Rungs:        reordered,
+		LimitedRanks: []int{1},
+		Now:          now,
+	})
+	if !res.Draft || res.Ladder[0].ID != "codex-high" || res.Ladder[1].ID != "claude-opus" {
+		t.Fatalf("unexpected draft ladder: %+v", res.Ladder)
+	}
+	if res.Armed.State != ArmedReady || res.Simulation == nil || res.Simulation.WinnerID != "claude-opus" {
+		t.Fatalf("unexpected draft plan: armed=%+v sim=%+v", res.Armed, res.Simulation)
+	}
+
+	// Verify sensitive comparison keys never serialize to JSON.
+	raw, err := json.Marshal(res)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if strings.Contains(string(raw), "secret-fp-") || strings.Contains(string(raw), "secret-dir-") {
+		t.Fatalf("sensitive keys leaked into JSON: %s", string(raw))
+	}
+
+	// Reject unknown, duplicate, and empty draft IDs.
+	for _, bad := range []Draft{
+		{Order: []string{"does-not-exist"}},
+		{Order: []string{"claude-opus", "claude-opus"}},
+		{Order: []string{""}},
+		{Disabled: []string{"unknown-id"}},
+		{Disabled: []string{"claude-opus", "claude-opus"}},
+	} {
+		if _, _, err := ApplyDraft(saved, budget, bad); err == nil {
+			t.Fatalf("expected error for invalid draft %+v", bad)
+		}
+	}
+}
