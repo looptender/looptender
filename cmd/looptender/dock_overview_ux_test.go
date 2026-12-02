@@ -30,10 +30,18 @@ func TestDockOverviewGlossaryAndBoundaryInvariants(t *testing.T) {
 	}
 
 	// No fake Work Intensity slider or policy controls shipped in live panel UI.
-	for _, fake := range []string{`type="range"`, `type = "range"`, "work-intensity", "intensity-slider", "Unleashed", "Fresh measured quota"} {
+	// Real range inputs are allowed exclusively inside ladderBuildRungMeter (never on Overview/index.html).
+	for _, fake := range []string{"work-intensity", "intensity-slider", "Unleashed", "Fresh measured quota"} {
 		if strings.Contains(html, fake) || strings.Contains(js, fake) {
 			t.Errorf("panel UI contains unimplemented control or disallowed provider-fresh claim %q", fake)
 		}
+	}
+	if strings.Contains(html, `type="range"`) || strings.Contains(html, `type = "range"`) {
+		t.Errorf("index.html must not contain range inputs")
+	}
+	meterBody := jsFunction(t, js, "function ladderBuildRungMeter(scopeKey, rungItem, isEditing, isLastRung, basePlan, opts) {")
+	if strings.Count(js, `type = "range"`) != 1 || strings.Count(meterBody, `type = "range"`) != 1 || strings.Contains(js, `type="range"`) {
+		t.Errorf("dock.js range inputs must be owned exclusively by ladderBuildRungMeter")
 	}
 
 	// Quota provenance v1 parser + raw ingestion boundary + fail-closed invariants.
@@ -158,7 +166,7 @@ func TestDockOverviewGlossaryAndBoundaryInvariants(t *testing.T) {
 	if r := cssRule(t, css, ".pick-needs .count"); !strings.Contains(r, "var(--good)") || !strings.Contains(r, "var(--surface)") {
 		t.Errorf(".pick-needs .count must use brand-blue background and surface foreground: %s", r)
 	}
-	for _, selector := range []string{".ladder-rung", ".ladder-detail-pop", ".ladder-sim-verdict", ".ladder-return-rail"} {
+	for _, selector := range []string{".ladder-rung", ".ladder-detail-pop", ".ladder-sim-verdict", ".ladder-return-rail", ".ladder-meter", ".ladder-usage-bar"} {
 		rule := cssRule(t, css, selector)
 		if strings.Contains(rule, "border-left") || strings.Contains(rule, "border-inline-start") {
 			t.Errorf("%s must use uniform borders without left-accent stripes: %s", selector, rule)
@@ -169,6 +177,36 @@ func TestDockOverviewGlossaryAndBoundaryInvariants(t *testing.T) {
 	}
 	if !strings.Contains(css, ".ladder-armed-pill") || !strings.Contains(css, ".ladder-rung.is-sim-winner { outline: 2px solid Highlight") {
 		t.Error("dock.css missing Route Ladder forced-colors rules")
+	}
+	fcIdx := strings.LastIndex(css, "@media (forced-colors: active)")
+	if fcIdx < 0 {
+		t.Fatal("dock.css missing final @media (forced-colors: active) block")
+	}
+	for _, baseSel := range []string{".ladder-usage-bar {", ".ladder-usage-marker {", ".ladder-meter.is-editing .ladder-usage-bar {"} {
+		baseIdx := strings.Index(css, baseSel)
+		if baseIdx < 0 || fcIdx < baseIdx {
+			t.Errorf("final @media (forced-colors: active) block must appear after base rule %q so forced-colors system tokens are not overridden", baseSel)
+		}
+	}
+	fcBlock := css[fcIdx:]
+	for _, want := range []string{
+		`.ladder-meter, .ladder-meter.is-editing { border: 1px solid CanvasText; }`,
+		`.ladder-meter[data-state="disabled"] { opacity: 1; }`,
+		`.ladder-usage-bar { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; }`,
+		`.ladder-meter.is-editing .ladder-usage-bar { background: Canvas; }`,
+		`.ladder-meter[data-state="unknown"] .ladder-usage-bar { border: 1px dashed CanvasText; background: Canvas; }`,
+		`.ladder-usage-fill { forced-color-adjust: none; background: GrayText; }`,
+		`.ladder-usage-marker { forced-color-adjust: none; background: Highlight; }`,
+		`.ladder-custom-chip { border: 1px solid CanvasText; }`,
+	} {
+		if !strings.Contains(fcBlock, want) {
+			t.Errorf("final forced-colors block lacks switch-at slider/bar rule %q", want)
+		}
+	}
+	for _, want := range []string{`accent-color: var(--good)`, `touch-action: pan-y`} {
+		if !strings.Contains(css, want) {
+			t.Errorf("dock.css lacks switch-at slider rule %q", want)
+		}
 	}
 	drawBody := jsFunction(t, js, "function drawSetupEdges(topo, canvasEl, svgEl) {")
 	for _, want := range []string{`"edge-arrow"`, `badgeCollides(`, `if (placed)`, `suppressedBadges`, `"data-suppressed-badges"`, `inSeq`, `outCountByRoute`, `maxBadgeW`, `#map-badge-fallback`} {

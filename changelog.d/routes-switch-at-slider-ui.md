@@ -1,0 +1,1 @@
+- Added per-rung live usage bars and aligned 50–100% switch-point sliders to the Route Ladder on `#/routes` and custom `#/loop/<key>` views, with `Pauses loops at` last-rung copy, custom `<50%` YAML preservation chips, smart auto-defaults with a manual-edit guard, debounced `/api/routes/plan` live previews, and `Review & apply` / 30s Undo persistence for threshold edits.

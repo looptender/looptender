@@ -2918,6 +2918,406 @@ for (const tc of [
   for (const e of errs) failures.push(`empty-routes-${tc.name}: ${e}`);
 }
 
+// Switch-at slider ladder UI: per-rung usage bar, aligned 50-100% slider, last-rung
+// "Pauses loops at" copy, custom <50% YAML chip, smart auto-defaults with touched
+// guard, 150ms debounce + abort/seq drop + mid-drag DOM preservation, threshold-only
+// Review & apply + 30s Undo, ScopeLoop primary immutability, and zero jargon/Overview bleed.
+{
+  const dom = new JSDOM(html, { url: "http://127.0.0.1/#/routes", runScripts: "outside-only" });
+  const w = dom.window;
+  const errs = [];
+  const baseRungs = [
+    { id: "r_pri", rank: 1, primary: true, provider: "claude-code", model: "claude-sonnet", accountLabel: "Rocinante", host: "Headless", takeover: "headless", probe: { status: "ok" }, limit: { active: false }, health: "ok", runningLoops: 1, switchAt: 0.85, usedPercent: 62, badge: "running", badgeTone: "brand", badgeLabel: "Running · 1 loop", capability: "Headless", reachable: true },
+    { id: "r_low", rank: 2, primary: false, provider: "codex", model: "gpt-5.2-codex", accountLabel: "Tycho", host: "Headless", takeover: "headless", probe: { status: "ok" }, limit: { active: false }, health: "ok", runningLoops: 0, switchAt: 0.30, usedPercent: 18, badge: "ready", badgeTone: "neutral", badgeLabel: "Ready", capability: "Headless", reachable: true },
+    { id: "r_agy", rank: 3, primary: false, provider: "antigravity", model: "gemini-pro", accountLabel: "Eros", host: "Headless", takeover: "headless", probe: { status: "ok" }, limit: { active: false }, health: "ok", runningLoops: 0, switchAt: 0.40, usedPercent: 35, badge: "ready", badgeTone: "neutral", badgeLabel: "Ready", capability: "Headless", reachable: true },
+    { id: "r_last", rank: 4, primary: false, provider: "claude-code", model: "claude-opus", accountLabel: "Nauvoo", host: "Headless", takeover: "headless", probe: { status: "ok" }, limit: { active: false }, health: "ok", runningLoops: 0, switchAt: 0, badge: "ready", badgeTone: "neutral", badgeLabel: "Ready", capability: "Headless", reachable: true }
+  ];
+  let savedOrder = baseRungs.map((r) => r.id);
+  let savedDisabled = [];
+  let savedSwitchAt = { r_pri: 0.85, r_low: 0.30, r_agy: 0.40, r_last: 0 };
+  let rev = "r-sw-1";
+  const planCalls = [];
+  const prepCalls = [];
+  let holdNextPlan = null;
+
+  const kLoop = fixture.dock.loops[0].key;
+  function buildStdPlan() {
+    const disSet = new Set(savedDisabled);
+    const byId = Object.fromEntries(baseRungs.map((r) => [r.id, r]));
+    return {
+      schemaVersion: 1,
+      scope: "standard",
+      revision: rev,
+      triggers: "usage_limits_only",
+      ladder: savedOrder.map((id, i) => ({
+        ...clone(byId[id]),
+        rank: i + 1,
+        primary: i === 0,
+        disabled: disSet.has(id),
+        switchAt: savedSwitchAt[id] || 0
+      })),
+      newThreads: { enabled: true, max: 3, used: 0 },
+      armed: { state: "armed", label: "Armed · 4 of 4 ready", readyCount: 4, totalCount: 4, backupCount: 3, needsAction: 0 },
+      usage: { loops: 2, custom: 0 }
+    };
+  }
+  function buildDock(readAt) {
+    const doc = clone(fixture.dock);
+    doc.readAt = readAt;
+    doc.routeLadder = buildStdPlan();
+    return doc;
+  }
+  let liveDock = buildDock("2030-03-04T12:00:00Z");
+
+  w.fetch = async (url, opts) => {
+    const path = String(url).split("?")[0];
+    const method = (opts && opts.method) || "GET";
+    const bodyObj = opts && opts.body ? JSON.parse(opts.body) : null;
+    if (path === "api/routes/plan" && method === "POST") {
+      const rec = { body: bodyObj, signal: opts && opts.signal };
+      planCalls.push(rec);
+      if (holdNextPlan) {
+        const waiter = holdNextPlan;
+        holdNextPlan = null;
+        await waiter;
+      }
+      const swMap = (bodyObj && bodyObj.draft && bodyObj.draft.switchAt) || {};
+      const ord = (bodyObj && bodyObj.draft && bodyObj.draft.order) || savedOrder;
+      const disSet = new Set((bodyObj && bodyObj.draft && bodyObj.draft.disabled) || []);
+      const byId = Object.fromEntries(baseRungs.map((r) => [r.id, r]));
+      const rungsOut = ord.filter((id) => byId[id]).map((id, i) => ({
+        ...clone(byId[id]),
+        rank: i + 1,
+        primary: i === 0,
+        disabled: disSet.has(id),
+        switchAt: Object.prototype.hasOwnProperty.call(swMap, id) ? swMap[id] : (savedSwitchAt[id] || 0)
+      }));
+      const pSw = rungsOut[0] ? Math.round((rungsOut[0].switchAt || 0) * 100) : 0;
+      const resp = {
+        schemaVersion: 1,
+        scope: bodyObj.scope || "standard",
+        revision: rev,
+        draft: true,
+        triggers: "usage_limits_only",
+        ladder: rungsOut,
+        newThreads: { enabled: true, max: 3, used: 0 },
+        armed: { state: "armed", label: "Armed · 4 of 4 ready", readyCount: 4, totalCount: 4, backupCount: 3, needsAction: 0 },
+        usage: { loops: 2, custom: 0 },
+        simulation: (bodyObj.limited && bodyObj.limited.length) ? {
+          limitedRanks: bodyObj.limited,
+          limitedIds: bodyObj.limited.map((rk) => rungsOut[rk - 1] && rungsOut[rk - 1].id).filter(Boolean),
+          steps: [],
+          outcome: "takes_over",
+          winnerId: rungsOut[1] ? rungsOut[1].id : "",
+          winnerRank: 2,
+          verdict: pSw > 0 ? ("Preview: switches at " + pSw + "% to #2.") : "Preview: switches at hard limit to #2."
+        } : undefined
+      };
+      return { ok: true, status: 200, text: async () => JSON.stringify(resp), json: async () => resp };
+    }
+    if (path === "api/routes/plan" && method === "GET" && String(url).includes("scope=loop")) {
+      const loopPlan = {
+        schemaVersion: 1,
+        scope: "loop",
+        loopKey: kLoop,
+        loopName: "custom-loop",
+        usesStandard: false,
+        revision: "r-loop-sw-1",
+        triggers: "usage_limits_only",
+        ladder: [
+          { ...clone(baseRungs[0]), id: "primary", rank: 1, primary: true, switchAt: 0.85, usedPercent: 62 },
+          { ...clone(baseRungs[3]), id: "b_backup", rank: 2, primary: false, switchAt: 0, usedPercent: 12 }
+        ],
+        newThreads: { enabled: true, max: 3, used: 0 },
+        armed: { state: "armed", label: "Armed · 2 of 2 ready", readyCount: 2, totalCount: 2, backupCount: 1, needsAction: 0 },
+        usage: { loops: 1, custom: 1 }
+      };
+      return { ok: true, status: 200, text: async () => JSON.stringify(loopPlan), json: async () => loopPlan };
+    }
+    if (path === "api/v1/routes/prepare") {
+      prepCalls.push(bodyObj);
+      return {
+        ok: true, status: 200,
+        json: async () => ({
+          schemaVersion: 1, outcome: "preview", form: "f-sw-" + prepCalls.length, revision: rev,
+          changes: [{ schemaVersion: 1, kind: "route_change", outcome: "preview", op: "ladder", list: bodyObj.loop ? "own" : "standard", before: savedOrder.slice(), after: (bodyObj.order || []).slice(), routes: [], loops: [{ loop: "loop-a", current: "primary", before: savedOrder, after: bodyObj.order || [], newlySkipped: [] }], warnings: [] }]
+        })
+      };
+    }
+    if (path === "api/v1/routes/confirm") {
+      const lastPrep = prepCalls[prepCalls.length - 1];
+      if (lastPrep && !lastPrep.loop) {
+        savedOrder = (lastPrep.order || savedOrder).slice();
+        savedDisabled = (lastPrep.disabled || []).slice();
+        if (lastPrep.switchAt) savedSwitchAt = { ...lastPrep.switchAt };
+        rev = "r-sw-" + (prepCalls.length + 1);
+        liveDock = buildDock("2030-03-04T12:00:10Z");
+      }
+      return { ok: true, status: 200, json: async () => ({ schemaVersion: 1, outcome: "changed", revision: rev, text: "Saved." }) };
+    }
+    const payload = path === "api/v1/dock" ? clone(liveDock)
+      : path === "api/v1/server" ? { ...clone(fixture.server), servedBy: "panel", version: "v0.4.0", changes: "on", routeChanges: "person", form: "f-session-sw" }
+      : path === "api/v1/usage" ? clone(fixture.usage) : {};
+    return { ok: true, status: 200, text: async () => JSON.stringify(payload), json: async () => payload };
+  };
+  w.TextEncoder = TextEncoder;
+  w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  w.scrollTo = () => {}; w.scrollBy = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.eval(js);
+  await new Promise((r) => setTimeout(r, 80));
+
+  const paneEl = w.document.getElementById("pane");
+
+  // 1. View mode bars, markers, last-rung copy, custom <50% chip, zero sliders, zero jargon.
+  if (paneEl.querySelector("input.ladder-slider")) errs.push("View mode must not render range sliders");
+  if (paneEl.querySelector("button.ladder-rung .ladder-meter")) errs.push(".ladder-meter must be a sibling of button.ladder-rung, never nested inside it");
+  const mPri = paneEl.querySelector('[data-rung-meter="r_pri"]');
+  const mLow = paneEl.querySelector('[data-rung-meter="r_low"]');
+  const mLast = paneEl.querySelector('[data-rung-meter="r_last"]');
+  if (!mPri || mPri.dataset.state !== "fresh" || mPri.querySelector(".ladder-usage-fill")?.style.inlineSize !== "62%" || mPri.querySelector(".ladder-usage-marker")?.style.insetInlineStart !== "85%") {
+    errs.push("View mode #1 bar/marker mismatch");
+  }
+  if (!mPri?.textContent.includes("62% used") || !mPri?.textContent.includes("switches at 85%")) {
+    errs.push("View mode #1 caption mismatch: " + mPri?.textContent);
+  }
+  if (!mLow?.textContent.includes("Custom: 30%") || mLow.querySelector(".ladder-usage-marker")?.style.insetInlineStart !== "30%") {
+    errs.push("View mode <50% custom YAML rung did not preserve 30% marker/chip: " + mLow?.textContent);
+  }
+  const mAgy = paneEl.querySelector('[data-rung-meter="r_agy"]');
+  if (!mAgy || mAgy.querySelector(".ladder-usage-marker")?.style.insetInlineStart !== "100%" || mAgy.querySelector(".ladder-custom-chip") || !mAgy.textContent.includes("switches at hard limit")) {
+    errs.push("non-Claude/Codex rung with hand-edited switch_at leaked proactive marker/chip: " + mAgy?.textContent);
+  }
+  if (!mLast || mLast.dataset.state !== "unknown" || !mLast.textContent.includes("Usage unavailable") || !mLast.textContent.includes("pauses loops at hard limit")) {
+    errs.push("View mode last rung missing unknown state or 'pauses loops at hard limit': " + mLast?.textContent);
+  }
+  if (!paneEl.querySelector('[data-focus="sim-standard-1"]')?.textContent.includes("#1 reaches 85%")) {
+    errs.push("What-if #1 button did not reflect 85% switch point");
+  }
+  // Jargon check on main ladder surface (excluding collapsed .ladder-advanced JSON).
+  const mainLadderText = paneEl.querySelector(".ladder-main-panel")?.textContent || "";
+  for (const banned of ["switch_at", "routes.yaml", "fallbacks.yaml", "looptender.yaml", "bb.new_thread"]) {
+    if (mainLadderText.includes(banned)) errs.push("main ladder surface leaked config jargon: " + banned);
+  }
+
+  // Click View-mode caption to enter Edit mode and focus #1 slider.
+  paneEl.querySelector('[data-focus="ladder-cap-standard-r_pri"]')?.click();
+  await new Promise((r) => setTimeout(r, 40));
+  const dlTicks = [...w.document.querySelectorAll("#ladder-switch-ticks option")].map((o) => o.value).join(",");
+  if (dlTicks !== "50,75,85,90,100") errs.push("datalist #ladder-switch-ticks mismatch: " + dlTicks);
+  const slPri = paneEl.querySelector('[data-rung-slider="r_pri"]');
+  const slLow = paneEl.querySelector('[data-rung-slider="r_low"]');
+  const slAgy = paneEl.querySelector('[data-rung-slider="r_agy"]');
+  const slLast = paneEl.querySelector('[data-rung-slider="r_last"]');
+  if (!slPri || w.document.activeElement !== slPri) errs.push("clicking View-mode caption did not enter Edit mode and focus #1 slider");
+  if (!paneEl.querySelector('[data-rung-meter="r_pri"] .ladder-slider-readout')?.textContent.includes("Keeps 15% for you")) {
+    errs.push("Edit mode #1 missing 'Keeps 15% for you' readout");
+  }
+  if (!slLow || slLow.value !== "50" || !paneEl.querySelector('[data-rung-meter="r_low"] .ladder-custom-chip')?.textContent.includes("Custom: 30%")) {
+    errs.push("Edit mode <50% rung did not pin slider to 50 with Custom: 30% chip");
+  }
+  if (slAgy) errs.push("non-Claude/Codex antigravity rung must not render an editable proactive slider");
+  if (!slLast || !paneEl.querySelector('[data-rung-meter="r_last"] .ladder-slider-readout')?.textContent.includes("Pauses loops at hard limit")) {
+    errs.push("Edit mode last rung missing 'Pauses loops at hard limit' readout");
+  }
+
+  // 2. Keyboard PageDown/PageUp +-10 and 150ms debounce + mid-drag DOM preservation + abort/seq drop.
+  planCalls.length = 0;
+  slPri.dispatchEvent(new w.KeyboardEvent("keydown", { key: "PageDown", bubbles: true, cancelable: true }));
+  if (slPri.value !== "75" || !slPri.getAttribute("aria-valuetext")?.includes("75 percent")) {
+    errs.push("PageDown did not step slider by -10 to 75: value=" + slPri.value);
+  }
+  await new Promise((r) => setTimeout(r, 30));
+  if (planCalls.length !== 1 || planCalls[0].body.draft.switchAt.r_pri !== 0.75) {
+    errs.push("PageDown did not flush immediate plan preview with 0.75");
+  }
+
+  // Rapid input events coalesce under 150ms debounce; pointerdown preserves live slider element while preview resolves.
+  planCalls.length = 0;
+  const liveSlNode = paneEl.querySelector('[data-rung-slider="r_pri"]');
+  liveSlNode.dispatchEvent(new w.MouseEvent("pointerdown", { bubbles: true }));
+  liveSlNode.value = "82"; liveSlNode.dispatchEvent(new w.Event("input", { bubbles: true }));
+  liveSlNode.value = "80"; liveSlNode.dispatchEvent(new w.Event("input", { bubbles: true }));
+  liveSlNode.value = "78"; liveSlNode.dispatchEvent(new w.Event("input", { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 40));
+  if (planCalls.length !== 0) errs.push("input events fired plan preview before 150ms debounce");
+  await new Promise((r) => setTimeout(r, 160));
+  if (planCalls.length !== 1 || planCalls[0].body.draft.switchAt.r_pri !== 0.78) {
+    errs.push("150ms debounced preview did not coalesce to 0.78: count=" + planCalls.length);
+  }
+  if (paneEl.querySelector('[data-rung-slider="r_pri"]') !== liveSlNode) {
+    errs.push("debounced plan response destroyed active slider DOM element mid-drag");
+  }
+  if (!paneEl.querySelector('[data-ladder-preview]')?.textContent.includes("switches at 78%")) {
+    errs.push("in-place preview did not update while dragging slider");
+  }
+  // Document pointerup must defer re-render by a macrotask so the live slider receives synchronous change and flushes immediately.
+  planCalls.length = 0;
+  w.document.dispatchEvent(new w.MouseEvent("pointerup", { bubbles: true }));
+  if (!liveSlNode.isConnected) errs.push("document pointerup synchronously detached slider before change could fire");
+  liveSlNode.value = "78"; liveSlNode.dispatchEvent(new w.Event("change", { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 30));
+  if (planCalls.length !== 1 || planCalls[0].body.draft.switchAt.r_pri !== 0.78) {
+    errs.push("synchronous change after pointerup did not flush immediate plan preview: count=" + planCalls.length);
+  }
+
+  // Verify implicit Now-mode preview does NOT dim #1 when 62% < 78%, and DOES dim when 62% >= 60%.
+  if (paneEl.querySelector('[data-rung="r_pri"] .ladder-rung.is-sim-limited')) {
+    errs.push("implicit Now-mode preview falsely dimmed #1 below threshold");
+  }
+  let releaseSlow = null;
+  holdNextPlan = new Promise((res) => { releaseSlow = res; });
+  planCalls.length = 0;
+  const slForAbort = paneEl.querySelector('[data-rung-slider="r_pri"]');
+  slForAbort.value = "76"; slForAbort.dispatchEvent(new w.Event("change", { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 15));
+  const slowReq = planCalls[0];
+  slForAbort.value = "60"; slForAbort.dispatchEvent(new w.Event("change", { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 35));
+  if (!slowReq?.signal?.aborted) errs.push("newer slider request did not abort earlier in-flight plan request");
+  if (releaseSlow) releaseSlow();
+  await new Promise((r) => setTimeout(r, 35));
+  if (!paneEl.querySelector('[data-ladder-preview]')?.textContent.includes("switches at 60%")) {
+    errs.push("stale aborted response overwrote newer 60% preview");
+  }
+  if (!paneEl.querySelector('[data-rung="r_pri"] .ladder-rung.is-sim-limited')) {
+    errs.push("#1 at 62% with 60% threshold should highlight live threshold state");
+  }
+
+  // 3. Threshold-only Review & apply (preserving untouched 0.30 custom value + 100% -> 0 normalization) + 30s Undo restoring switchAt.
+  const slLastEdit = paneEl.querySelector('[data-rung-slider="r_last"]');
+  slLastEdit.value = "90"; slLastEdit.dispatchEvent(new w.Event("change", { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 30));
+  const slPriFinal = paneEl.querySelector('[data-rung-slider="r_pri"]');
+  slPriFinal.value = "80"; slPriFinal.dispatchEvent(new w.Event("change", { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 30));
+
+  const revBtn = paneEl.querySelector('[data-focus="ladder-review-apply"]');
+  if (!revBtn || revBtn.disabled) errs.push("Review & apply remained disabled for threshold-only changes");
+  revBtn?.click();
+  await new Promise((r) => setTimeout(r, 40));
+  const lastPrep = prepCalls[prepCalls.length - 1];
+  if (!lastPrep?.switchAt || lastPrep.switchAt.r_pri !== 0.8 || lastPrep.switchAt.r_low !== 0.3 || lastPrep.switchAt.r_agy !== 0.4 || lastPrep.switchAt.r_last !== 0.9) {
+    errs.push("prepare op:ladder switchAt mismatch (custom 0.30 / non-Claude 0.40 preservation or normalization broken): " + JSON.stringify(lastPrep?.switchAt));
+  }
+  const dlgTxt = paneEl.querySelector("dialog.ladder-review-dialog")?.textContent || "";
+  if (!dlgTxt.includes("80% (was 85%)") || !dlgTxt.includes("Pauses at 90% (was limit)")) {
+    errs.push("Review dialog missing threshold diff tags: " + dlgTxt);
+  }
+  paneEl.querySelector('[data-focus="ladder-review-confirm"]')?.click();
+  await new Promise((r) => setTimeout(r, 60));
+  if (savedSwitchAt.r_pri !== 0.8 || savedSwitchAt.r_low !== 0.3 || savedSwitchAt.r_agy !== 0.4 || savedSwitchAt.r_last !== 0.9) {
+    errs.push("Confirm did not persist threshold changes: " + JSON.stringify(savedSwitchAt));
+  }
+  paneEl.querySelector('[data-focus="ladder-undo-btn"]')?.click();
+  await new Promise((r) => setTimeout(r, 60));
+  if (savedSwitchAt.r_pri !== 0.85 || savedSwitchAt.r_low !== 0.3 || savedSwitchAt.r_agy !== 0.4 || savedSwitchAt.r_last !== 0) {
+    errs.push("30s Undo did not restore prior switchAt thresholds: " + JSON.stringify(savedSwitchAt));
+  }
+
+  // Moving non-Claude/Codex rung (with hand-edited 0.40) to #1 must still show '#1 limited' (not '#1 reaches 40%').
+  paneEl.querySelector('[data-focus="ladder-enter-edit"]')?.click();
+  await new Promise((r) => setTimeout(r, 30));
+  paneEl.querySelector('[data-focus="rung-menu-standard-r_agy"]')?.click();
+  await new Promise((r) => setTimeout(r, 20));
+  [...paneEl.querySelectorAll('.ladder-menu-pop [role="menuitem"]')].find((b) => b.textContent === "Move to top")?.click();
+  await new Promise((r) => setTimeout(r, 30));
+  if (paneEl.querySelector('[data-focus="sim-standard-1"]')?.textContent !== "#1 limited") {
+    errs.push("What-if #1 button leaked proactive threshold for non-Claude/Codex rung: " + paneEl.querySelector('[data-focus="sim-standard-1"]')?.textContent);
+  }
+  paneEl.querySelector('[data-focus="ladder-discard"]')?.click();
+  await new Promise((r) => setTimeout(r, 30));
+
+  // Test "Use 50%" button clears custom <50% chip cleanly.
+  paneEl.querySelector('[data-focus="ladder-enter-edit"]')?.click();
+  await new Promise((r) => setTimeout(r, 30));
+  paneEl.querySelector('[data-focus="ladder-use-50-standard-r_low"]')?.click();
+  await new Promise((r) => setTimeout(r, 30));
+  if (paneEl.querySelector('[data-rung-slider="r_low"]')?.value !== "50" || !paneEl.querySelector('[data-rung-meter="r_low"] .ladder-custom-wrap')?.hidden) {
+    errs.push("Use 50% button did not replace custom 30% chip");
+  }
+  paneEl.querySelector('[data-focus="ladder-discard"]')?.click();
+  await new Promise((r) => setTimeout(r, 30));
+
+  // 4. Smart auto-defaults: (a) preserve all-100% ladder on reorder-only, (b) 1->2->3 growth auto-defaults with touched guard.
+  savedOrder = ["r_pri", "r_low", "r_last"];
+  savedSwitchAt = { r_pri: 0, r_low: 0, r_last: 0 };
+  liveDock = buildDock("2030-03-04T12:00:20Z");
+  w.document.getElementById("refresh")?.click();
+  await new Promise((r) => setTimeout(r, 60));
+  paneEl.querySelector('[data-focus="ladder-enter-edit"]')?.click();
+  await new Promise((r) => setTimeout(r, 30));
+  // Reorder r_low to top on all-100% ladder -> both stay 100%!
+  paneEl.querySelector('[data-focus="rung-menu-standard-r_low"]')?.click();
+  await new Promise((r) => setTimeout(r, 20));
+  [...paneEl.querySelectorAll('.ladder-menu-pop [role="menuitem"]')].find((b) => b.textContent === "Move to top")?.click();
+  await new Promise((r) => setTimeout(r, 30));
+  if (paneEl.querySelector('[data-rung-slider="r_low"]')?.value !== "100" || paneEl.querySelector('[data-rung-slider="r_pri"]')?.value !== "100") {
+    errs.push("reorder-only edit on all-100% ladder unexpectedly rewrote thresholds");
+  }
+  // Remove r_pri and r_last down to solo r_low (100%), then add r_pri (1->2: #1=85%, #2=100%), then add r_last (2->3: #1=85%, #2=90%, #3=100%).
+  for (const remId of ["r_pri", "r_last"]) {
+    paneEl.querySelector('[data-focus="rung-menu-standard-' + remId + '"]')?.click();
+    await new Promise((r) => setTimeout(r, 15));
+    [...paneEl.querySelectorAll('.ladder-menu-pop [role="menuitem"]')].find((b) => b.textContent === "Remove")?.click();
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  if (paneEl.querySelector('[data-rung-slider="r_low"]')?.value !== "100") errs.push("solo rung did not stay at 100%");
+  paneEl.querySelector('[data-tray-add="r_pri"]')?.click();
+  await new Promise((r) => setTimeout(r, 30));
+  if (paneEl.querySelector('[data-rung-slider="r_low"]')?.value !== "85" || paneEl.querySelector('[data-rung-slider="r_pri"]')?.value !== "100") {
+    errs.push("1->2 growth did not set #1=85% and #2=100%: got " + paneEl.querySelector('[data-rung-slider="r_low"]')?.value + "/" + paneEl.querySelector('[data-rung-slider="r_pri"]')?.value);
+  }
+  // Manually adjust #1 to 78% (touched), then add #3 -> #1 stays 78%, #2 gets 90%, #3 stays 100%.
+  const slTouched = paneEl.querySelector('[data-rung-slider="r_low"]');
+  slTouched.value = "78"; slTouched.dispatchEvent(new w.Event("change", { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 25));
+  paneEl.querySelector('[data-tray-add="r_last"]')?.click();
+  await new Promise((r) => setTimeout(r, 30));
+  if (paneEl.querySelector('[data-rung-slider="r_low"]')?.value !== "78" || paneEl.querySelector('[data-rung-slider="r_pri"]')?.value !== "90" || paneEl.querySelector('[data-rung-slider="r_last"]')?.value !== "100") {
+    errs.push("2->3 growth with touched guard failed: got " + [
+      paneEl.querySelector('[data-rung-slider="r_low"]')?.value,
+      paneEl.querySelector('[data-rung-slider="r_pri"]')?.value,
+      paneEl.querySelector('[data-rung-slider="r_last"]')?.value
+    ].join("/"));
+  }
+  paneEl.querySelector('[data-focus="ladder-discard"]')?.click();
+  await new Promise((r) => setTimeout(r, 30));
+
+  // 5. ScopeLoop primary switchAt immutability & Overview invariance.
+  w.location.hash = "#/loop/" + kLoop;
+  w.dispatchEvent(new w.HashChangeEvent("hashchange"));
+  await new Promise((r) => setTimeout(r, 60));
+  paneEl.querySelector('[data-focus="ladder-enter-edit-loop-' + kLoop + '"]')?.click();
+  await new Promise((r) => setTimeout(r, 35));
+  if (paneEl.querySelector('[data-rung-slider="primary"]')) errs.push("ScopeLoop primary unexpectedly rendered an editable slider");
+  const slLoopBackup = paneEl.querySelector('[data-rung-slider="b_backup"]');
+  if (!slLoopBackup) errs.push("ScopeLoop backup rung missing editable slider");
+  else {
+    slLoopBackup.value = "90"; slLoopBackup.dispatchEvent(new w.Event("change", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 30));
+    paneEl.querySelector('[data-focus="ladder-review-apply"]')?.click();
+    await new Promise((r) => setTimeout(r, 35));
+    const loopPrep = prepCalls[prepCalls.length - 1];
+    if (!loopPrep?.switchAt || Object.prototype.hasOwnProperty.call(loopPrep.switchAt, "primary") || loopPrep.switchAt.b_backup !== 0.9) {
+      errs.push("ScopeLoop prepare leaked primary switchAt or missed backup threshold: " + JSON.stringify(loopPrep?.switchAt));
+    }
+  }
+  paneEl.querySelector('[data-focus="ladder-review-back"]')?.click();
+  await new Promise((r) => setTimeout(r, 20));
+  paneEl.querySelector('[data-focus="ladder-discard"]')?.click();
+  await new Promise((r) => setTimeout(r, 25));
+
+  // Overview must never render ladder usage bars or sliders.
+  w.location.hash = "#/";
+  w.dispatchEvent(new w.HashChangeEvent("hashchange"));
+  await new Promise((r) => setTimeout(r, 50));
+  if (paneEl.querySelector(".ladder-meter, .ladder-slider")) errs.push("Overview unexpectedly rendered route ladder sliders/meters");
+
+  if (w.__renderError) errs.push(String(w.__renderError));
+  dom.window.close();
+  for (const e of errs) failures.push("switch-at-slider-ladder: " + e);
+}
+
 if (failures.length) {
   console.error(`dock.js failed while rendering ${failures.length} time(s):`);
   for (const f of failures.slice(0, 30)) console.error("  " + f);
