@@ -38,6 +38,15 @@ Claude, Codex, and Cursor sessions all find the same state across handoffs.
   metadata-only `migration-manifest.json` (hashes, sizes, timestamps — no prose)
   and prints the exact `--memory-dir`, `--decisions-record`, and `--memory-work`
   flags to bind on the next loop.
+- **Planned direction — Cortex (working name):** Building on `memory-dir` and
+  `memory migrate`, **Cortex** *(planned, not built)* aims to manage canonical,
+  provider-independent local project memory outside repositories and host apps
+  with opt-in linking of provider-native memory directories (Claude Code,
+  isolated account directories, Codex, Antigravity, Cursor) and stat-only
+  pointer handoff across sessions and providers while supervision continues to
+  read no memory content. Optional encrypted/remote **Cloud Cortex** sync across
+  machines is also [planned](roadmap.md#owner-priorities-and-implementation-boundaries),
+  aligned with the open local runtime boundary.
 
 ## Standalone filesystem inspection (source only)
 
