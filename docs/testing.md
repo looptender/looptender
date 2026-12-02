@@ -494,6 +494,15 @@ Not exercised: a service-managed daemon restart, a host reboot, power loss (the 
 
 ## Adapter contract suite (T1)
 
+The Cursor-only factory cases in `cursor_test.go` additionally cover exact resume
+after initialization without terminal success, repeated read/reconstruction with
+no prompt replay, and unsafe lifecycle output before and after a saved session.
+They retain unknown failure classes and exercise a fictional uninspected version
+without granting a fresh-start exception. These native stand-in fixtures add no
+Cursor CLI version, live outage, permission, probe, fallback or `runner.Spec`
+acceptance. Guard-removal controls should fail when exact resume or the existing
+unsafe/saved-session conflict fences are weakened.
+
 `go test ./internal/adapter/conformance` runs the [adapter contract](adapters.md#the-adapter-contract) against the process, Claude Code, Codex and Cursor adapters. The test binary is its own stand-in agent: it is started again as the status command, the wrapper, the CLI or the Codex app-server, and a file in a temporary directory tells it which situation to act out. No provider is contacted. The home and temporary directories are pointed at watched directories for the run.
 
 v0.4.0 Cursor coverage builds its separate factory runner, with explicit exact-resume/owned-stop declarations rather than `SpecFor`. The fictional CLI returns `--version` before any generation/turn receipt, parses `--resume=ID`, and emits init/result lifecycle records. Shared cases cover missing terminal, malformed/oversized output, success-looking output with nonzero exit, exact saved-session reuse after reconstruction, owned stop/foreign-process safety, active-send refusal and prompt privacy. Waiting and typed errors are unsupported and skipped; separate stdout-prose/stderr failure fixtures require class `unknown`. The existing generation/quit acknowledgement and physical-exit cleanup are unchanged. Native macOS race fixture evidence is separate from Linux/Windows execution and real Cursor/account/provider/version acceptance; no live probe is made.
@@ -783,6 +792,16 @@ Accounts correction review: the catalog reader now uses snapshot LstatRecord/Ope
 `TestTransferReconcile` uses fictional BB metadata and disposable Git worktrees to exercise read-only mapping and private publication. The initial regression failed on base because the command did not exist. Cases cover unchanged controls/holds and Git metadata, declaration/activity separation, retained absent dormant work, missing unfinished rows, stale digest/revision, ownership, duplicate/partial listings, parent mismatch, changed snapshots, interrupted reads, corrupt goal evidence and symlink/nonregular inputs/records. `TestMigrationReview` covers interrupted publication checks, identity/ownership and history/file bounds. Status reads are diagnostic only and disclose no assignment text or paths. The transfer-prefix command cases are selected by the existing native Windows transfer/recovery job; selection is not a claim that a pending head has executed there. No live BB migration, worker reassignment, task/goal/hold changes, installed runtime upgrade, rendered UI, or platform service acceptance follows from these fixtures. Record exact-head execution evidence separately in the PR.
 
 ## Sessionpipe reporting integration
+
+`internal/report/sessionpipe_state_test.go` covers unreleased strict restart
+snapshot validation. Duplicate fields (including escaped duplicates) and case
+aliases reproduced unwanted POSTs before the fix. Fictional loopback regressions
+now require refusal without a POST or changed snapshot bytes across two fresh
+reporters, alongside malformed/unsupported schema and invalid sequence bounds.
+Valid reordered/whitespace-bearing snapshots retain identity and advance sequences;
+the last permitted two-sequence reservation succeeds and subsequent exhaustion
+refuses without rewriting state. These are native fixtures, not durable replay,
+installed receiver or live acceptance evidence.
 
 `internal/report/sessionpipe_test.go` uses fictional loopback receivers shaped from the published v1 discovery/event/acknowledgement examples. It checks private payload allowlists, identity and sequences across fresh reporter instances, concurrent reservation exclusion, corrupt state, uncertain acknowledgements and transport refusal. Configuration fixtures require explicit bearer auth. Missing/null required-state-field regressions first reproduced sequence reuse and a POST on the initial implementation; strict loading now leaves the corrupt bytes unchanged and attempts no POST. A full Tick fixture reproduces repeated uncertain claim-episode delivery before the caller fix, then verifies one attempt with unsent/retry-stopped persistence across fresh reporters, receiver recovery and a distinct new episode. Independent per-check error reports remain new events. A real ordinary webhook 503 fixture retains its existing within-call and across-check retries; an accepted Sessionpipe POST with failed history publication also forbids retry. Existing decision tests retain their semantics. Cross-compilation is separate from native execution; no live receiver, GUI/phone, provider, account, installation, power-loss or upstream conformance acceptance is claimed.
 
@@ -1324,3 +1343,29 @@ names without workflow changes. Report native Darwin fixtures, Linux/Windows
 compilation, later hosted execution and skips separately. Windows acquisition and
 upgrade remain unsupported. No test establishes installed all-loop coverage,
 resident compatibility, recurring consumption or lifecycle deployment acceptance.
+
+## Coordinator continuation handoff audit (unreleased)
+
+The packaged continuation workflow is an agent action under the person's explicit
+continuation request. It uses existing state-preserving CLI transfer/takeover and
+recovery, rather than separate-state setup or transcript discovery. The read-only
+`continuation_roster.py` audits supplied direct-lane IDs only. Its offline Python
+fixtures cover ordinary/no-op reruns, archived/deleted and cross-provider rows,
+partial/unknown outcomes, missing/preexisting/new lanes, exact parent binding,
+conflicting/duplicate/malformed input, coverage declarations and resource bounds,
+and a relocated package under a Unicode path with unchanged input files.
+`continuation-handoff.test.ts` runs these through the normal plugin test selection.
+Existing focused Go transfer fixtures verify ownership, holds/state preservation
+and interrupted recovery; plugin predecessor and handoff fixtures separately cover
+structured source ambiguity and dirty/incomplete descendant checks.
+
+Coverage declarations remain untrusted input. BB CLI list is a bounded window
+with no CLI pagination option; count excludes archived/hidden lanes. Neither a
+short array, inventory's complete flag nor an agent-written expected count proves
+full membership. No collector or new BB core API is supplied. Supported ownership,
+verified lane and reference transfer can proceed while unknown full coverage
+blocks complete-migration claims and archival. Actual agent adherence, exhaustive
+BB coverage, live transfer/attachment, person resume/start, running-service safety,
+installed rollout and native Linux/Windows execution remain separate acceptance.
+No supervisor, adapter, process lifecycle, installer or person-only authority
+changes are made by this source guidance/audit repair.
