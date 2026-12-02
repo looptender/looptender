@@ -565,7 +565,8 @@ html:not(.has-script) .needs-script { visibility: hidden; }
   .chip-btn[aria-pressed="true"], .view-switch button[aria-pressed="true"], .cat-pill[aria-pressed="true"] { background: Highlight; color: HighlightText; border-color: Highlight; forced-color-adjust: none; }
   .build-pill, .cat-pill, .map-card, .task-card, .task-drawer, .acct-stat, .unconfirmed-badge, .gap-note, .path-inspector, .map-badge-fallback, .list-loop-card, .list-route-row, .loop-route-bar, .loop-route-mgmt, .loop-route-panel, .loop-route-review, .loop-route-result, .loop-route-row, .loop-route-details, .how-advanced, .account-shared-warning, .ladder-armed-pill, .ladder-now-strip, .ladder-info-pop, .ladder-rung, .ladder-placeholder-rung, .ladder-end, .ladder-detail-pop, .ladder-cap-chip, .ladder-budget-chip, .ladder-sim-verdict, .ladder-return-rail { border: 1px solid CanvasText; }
   .ladder-rung.is-sim-winner { outline: 2px solid Highlight; outline-offset: -2px; border-color: Highlight; }
-  .ladder-connector.is-active .ladder-conn-line { border-color: Highlight; }
+  .ladder-rung.is-sim-limited, .ladder-rung.is-same-login, .ladder-rung.is-at-limit, .ladder-rung.is-disabled { opacity: 1; }
+  .ladder-connector.is-active .ladder-conn-line { background: Highlight; }
   .pick-needs .count { background: Highlight; color: HighlightText; forced-color-adjust: none; border: 1px solid CanvasText; }
   .loop-route-field select { appearance: menulist; -webkit-appearance: menulist; background-image: none; padding-right: 0.65rem; }
   .map-card.is-selected { outline: 2.5px solid Highlight; outline-offset: -2px; border-color: Highlight; }

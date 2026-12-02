@@ -2139,33 +2139,46 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   };
   const planCalls = [];
   let failPlan = false;
+  let holdPlan = null;
+  let activeLadderDoc = clone(docLadder);
+  let activeLoopStdPlan = clone(loopStdPlan);
+  let activeLoopCustPlan = clone(loopCustPlan);
   const vc = new VirtualConsole();
   vc.on("jsdomError", (e) => errs.push(String(e.message || e)));
   const dom = new JSDOM(html, { runScripts: "outside-only", pretendToBeVisual: true, url: "http://127.0.0.1/s/ladder/#/routes", virtualConsole: vc });
   const w = dom.window;
-  w.fetch = async (url) => {
+  w.fetch = async (url, init) => {
     const full = String(url);
     const qPath = full.replace(/^.*\/s\/[^/]+\//, "");
     if (qPath.startsWith("api/routes/plan")) {
       planCalls.push(qPath);
+      if (holdPlan) {
+        await new Promise((resolve, reject) => {
+          holdPlan = resolve;
+          if (init && init.signal) {
+            if (init.signal.aborted) reject(new Error("aborted"));
+            else init.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+          }
+        });
+      }
       if (failPlan) return { ok: false, status: 503, text: async () => "unavailable" };
       const u = new URL(full, "http://127.0.0.1");
       const scope = u.searchParams.get("scope") || "standard";
       const limited = u.searchParams.get("limited") || "";
-      let res = stdPlan;
+      let res = activeLadderDoc.routeLadder;
       if (scope === "loop") {
         const lk = u.searchParams.get("loop");
-        const baseLP = lk === kCust ? loopCustPlan : loopStdPlan;
+        const baseLP = lk === kCust ? activeLoopCustPlan : activeLoopStdPlan;
         res = limited === "1" ? { ...clone(baseLP), simulation: { limitedRanks: [1], limitedIds: ["r_pri"], steps: [{ from: "r_pri", to: "r_codex", fromRank: 1, toRank: 2, action: "new_thread", reason: "eligible", label: "opens new thread (2 of 3)" }], outcome: "takes_over", winnerId: "r_codex", winnerRank: 2, verdict: "If #1 hits a usage limit: #2 (gpt-5.2-codex · Codex Plus) takes over in a new thread, then the loop returns to #1 when #1 resets." } } : baseLP;
       } else {
-        if (limited === "1") res = stdSim1;
+        if (limited === "1") res = { ...clone(stdSim1), ladder: clone(activeLadderDoc.routeLadder.ladder) };
         else if (limited === "1,2") res = stdSim12;
         else if (limited === "1,2,5") res = stdSimRefusal;
       }
       return { ok: true, status: 200, text: async () => JSON.stringify(res), json: async () => res };
     }
     const path = qPath.split("?")[0];
-    const payload = path === "api/v1/dock" ? clone(docLadder) : path === "api/v1/server" ? { ...clone(fixture.server), servedBy: "panel", version: "v0.4.0", changes: "off" } : path === "api/v1/usage" ? clone(fixture.usage) : {};
+    const payload = path === "api/v1/dock" ? clone(activeLadderDoc) : path === "api/v1/server" ? { ...clone(fixture.server), servedBy: "panel", version: "v0.4.0", changes: "off" } : path === "api/v1/usage" ? clone(fixture.usage) : {};
     return { ok: true, status: 200, text: async () => JSON.stringify(payload), json: async () => payload };
   };
   w.TextEncoder = TextEncoder;
@@ -2225,18 +2238,32 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   await new Promise((r) => setTimeout(r, 40));
   if (!paneEl.textContent.includes("skipped · needs test") || !paneEl.textContent.includes("Fix: Test gemini-3.1-pro")) errs.push("sim #1+#2 limited missing skip reason or fixHint");
 
-  // Custom toggle for refusal stop (keeps #1,#2 from prior selection and adds #5 -> limited=1,2,5).
+  // Custom toggle for refusal stop (keeps #1,#2 from prior selection and adds #5 -> limited=1,2,5), plus data-focus + live verdict attributes.
   paneEl.querySelector('[data-focus="sim-standard-custom"]')?.click();
   await new Promise((r) => setTimeout(r, 25));
-  [...paneEl.querySelectorAll(".ladder-whatif-custom button")].find((b) => b.textContent === "#5")?.click();
+  const customRank5Btn = paneEl.querySelector('[data-focus="sim-standard-rank-5"]');
+  if (!customRank5Btn) errs.push("custom #5 toggle missing data-focus attribute");
+  customRank5Btn?.focus();
+  customRank5Btn?.click();
   await new Promise((r) => setTimeout(r, 40));
-  if (!paneEl.querySelector(".ladder-sim-verdict.is-stop") || !paneEl.querySelector(".ladder-rung.is-sim-stops")) errs.push("refusal simulation failed to show stops_refusal outcome");
+  const refusalVerdict = paneEl.querySelector(".ladder-sim-verdict.is-stop");
+  if (!refusalVerdict || !paneEl.querySelector(".ladder-rung.is-sim-stops")) errs.push("refusal simulation failed to show stops_refusal outcome");
+  if (refusalVerdict && (refusalVerdict.getAttribute("role") !== "status" || refusalVerdict.getAttribute("aria-live") !== "polite")) {
+    errs.push("simulation verdict box missing role=status aria-live=polite");
+  }
+  if (w.document.activeElement?.getAttribute("data-focus") !== "sim-standard-rank-5") {
+    errs.push("custom rank toggle did not restore focus after simulation render");
+  }
 
-  // Simulator failure shows Preview unavailable rather than guessing.
+  // Simulator failure shows Preview unavailable with polite live region rather than guessing.
   failPlan = true;
   paneEl.querySelector('[data-focus="sim-standard-1"]')?.click();
   await new Promise((r) => setTimeout(r, 40));
-  if (!paneEl.querySelector(".ladder-sim-verdict.is-unavailable")?.textContent.includes("Preview unavailable")) errs.push("failed /api/routes/plan did not render Preview unavailable");
+  const unavailVerdict = paneEl.querySelector(".ladder-sim-verdict.is-unavailable");
+  if (!unavailVerdict?.textContent.includes("Preview unavailable")) errs.push("failed /api/routes/plan did not render Preview unavailable");
+  if (unavailVerdict && (unavailVerdict.getAttribute("role") !== "status" || unavailVerdict.getAttribute("aria-live") !== "polite")) {
+    errs.push("unavailable verdict box missing role=status aria-live=polite");
+  }
   failPlan = false;
 
   // Per-loop Uses Standard / Custom order ladder + collapsed Terminal commands.
@@ -2253,6 +2280,94 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   w.dispatchEvent(new w.HashChangeEvent("hashchange"));
   await new Promise((r) => setTimeout(r, 60));
   if (!paneEl.textContent.includes("Custom order")) errs.push("custom loop page missing Custom order pill");
+
+  // Periodic refresh while viewing #/loop/<key> must keep retained ladder mounted (never flash 'Loading route ladder…').
+  holdPlan = true;
+  activeLadderDoc = { ...activeLadderDoc, readAt: "2030-03-04T12:00:15Z" };
+  w.document.getElementById("refresh")?.click();
+  await new Promise((r) => setTimeout(r, 25));
+  if (paneEl.querySelectorAll(".ladder-rung").length < 2 || paneEl.textContent.includes("Loading route ladder")) {
+    errs.push("loop background refresh tore down retained ladder into loading placeholder");
+  }
+  if (typeof holdPlan === "function") holdPlan();
+  holdPlan = null;
+  await new Promise((r) => setTimeout(r, 40));
+
+  // Cross-view simulation settle must not clobber another active view when user navigates away mid-request.
+  w.location.hash = "#/routes";
+  w.dispatchEvent(new w.HashChangeEvent("hashchange"));
+  await new Promise((r) => setTimeout(r, 50));
+  let resolveStaleSim = null;
+  holdPlan = true;
+  const origFetch = w.fetch;
+  w.fetch = async (url, init) => {
+    const full = String(url);
+    if (holdPlan && full.includes("scope=standard") && full.includes("limited=1")) {
+      return new Promise((resolve) => {
+        resolveStaleSim = () => resolve({ ok: true, status: 200, text: async () => JSON.stringify(stdSim1), json: async () => stdSim1 });
+      });
+    }
+    return origFetch(url, init);
+  };
+  paneEl.querySelector('[data-focus="sim-standard-1"]')?.click();
+  w.location.hash = "#/home";
+  w.dispatchEvent(new w.HashChangeEvent("hashchange"));
+  await new Promise((r) => setTimeout(r, 30));
+  holdPlan = false;
+  if (resolveStaleSim) resolveStaleSim();
+  await new Promise((r) => setTimeout(r, 40));
+  w.fetch = origFetch;
+  if (paneEl.querySelector(".ladder-rung") || w.document.getElementById("pane-title")?.textContent !== "Overview") {
+    errs.push("stale simulation settlement clobbered navigated Overview view");
+  }
+
+  // Background refresh while selecting text preserves DOM selection without forcing render; ladder shrink clamps limitedRanks cleanly.
+  w.location.hash = "#/routes";
+  w.dispatchEvent(new w.HashChangeEvent("hashchange"));
+  await new Promise((r) => setTimeout(r, 50));
+  paneEl.querySelector('[data-focus="sim-standard-1,2"]')?.click();
+  await new Promise((r) => setTimeout(r, 40));
+  const origGetSelection = w.getSelection;
+  const keptNodeBeforeRefresh = paneEl.querySelector(".ladder-rung");
+  w.getSelection = () => ({ isCollapsed: false, anchorNode: paneEl.firstChild });
+  activeLadderDoc = { ...activeLadderDoc, readAt: "2030-03-04T12:00:30Z" };
+  w.document.getElementById("refresh")?.click();
+  await new Promise((r) => setTimeout(r, 50));
+  if (!paneEl.contains(keptNodeBeforeRefresh)) {
+    errs.push("background refresh forced render while selecting text");
+  }
+  w.getSelection = origGetSelection;
+
+  // Shrinking ladder from 5 rungs to 1 clamps limited=[1,2] down to limited=[1]; shrinking to 0 resets mode cleanly to Now.
+  const preShrinkCount = planCalls.length;
+  activeLadderDoc = {
+    ...activeLadderDoc,
+    readAt: "2030-03-04T12:00:45Z",
+    routeLadder: { ...clone(stdPlan), ladder: ladderRungs.slice(0, 1) }
+  };
+  w.document.getElementById("refresh")?.click();
+  await new Promise((r) => setTimeout(r, 50));
+  const shrinkCalls = planCalls.slice(preShrinkCount);
+  if (!shrinkCalls.some((u) => u.includes("limited=1") && !u.includes("limited=1,2"))) {
+    errs.push("shrunk ladder failed to clamp limitedRanks from 1,2 to 1: " + shrinkCalls.join(","));
+  }
+  if (paneEl.querySelector('[data-focus="sim-standard-1"]')?.getAttribute("aria-pressed") !== "true") {
+    errs.push("shrunk 1-rung ladder did not normalize preset mode from 1,2 to 1");
+  }
+  const preEmptyCount = planCalls.length;
+  activeLadderDoc = {
+    ...activeLadderDoc,
+    readAt: "2030-03-04T12:01:00Z",
+    routeLadder: { ...clone(stdPlan), ladder: [] }
+  };
+  w.document.getElementById("refresh")?.click();
+  await new Promise((r) => setTimeout(r, 50));
+  if (planCalls.slice(preEmptyCount).length !== 0) {
+    errs.push("empty shrunk ladder still queried out-of-range simulation ranks");
+  }
+  if (paneEl.querySelector('[data-focus="sim-standard-now"]')?.getAttribute("aria-pressed") !== "true") {
+    errs.push("empty shrunk ladder did not reset what-if mode to Now");
+  }
 
   if (w.__renderError) errs.push(String(w.__renderError));
   dom.window.close();

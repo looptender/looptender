@@ -2987,7 +2987,7 @@
     // Ordered preferred routes / per-loop Route Ladder.
     var c = l.chain, entries = list(c.entries);
     var loopPlanEntry = state.routeLoopPlan[l.key] || null;
-    var loopPlan = loopPlanEntry && loopPlanEntry.status === "ready" ? loopPlanEntry.data : null;
+    var loopPlan = loopPlanEntry && loopPlanEntry.data ? loopPlanEntry.data : null;
     var brief = !c.brief ? null : c.availability !== "none_configured" && c.brief.indexOf("unknown") >= 0 ? unknown(c.brief) :
       el("span", c.availability === "none_configured" ? "sub" : "chain-ready" + (c.brief.indexOf(CURRENT_UNAFFECTED) >= 0 ? " is-calm" : c.short ? " is-short" : ""), c.brief);
     var usesStd = loopPlan ? !!loopPlan.usesStandard : !!c.standard;
@@ -6769,9 +6769,13 @@
   }
   function routeSimFor(scopeKey) {
     if (!state.routeSim[scopeKey]) {
-      state.routeSim[scopeKey] = { mode: "now", limited: [], customOpen: false, plan: null, loading: false, error: "", seq: 0, readAt: "" };
+      state.routeSim[scopeKey] = { mode: "now", limited: [], customOpen: false, plan: null, loading: false, error: "", seq: 0, readAt: "", abort: null };
     }
     return state.routeSim[scopeKey];
+  }
+  function routeScopeMatches(scopeKind, loopKey) {
+    var curRoute = route();
+    return scopeKind === "standard" ? curRoute.view === "routes" : (curRoute.view === "loop" && curRoute.key === loopKey);
   }
   function routePlanURL(scopeKind, loopKey, limitedRanks) {
     var qs = ["scope=" + encodeURIComponent(scopeKind)];
@@ -6779,69 +6783,89 @@
     if (limitedRanks && limitedRanks.length) qs.push("limited=" + limitedRanks.join(","));
     return ROUTE_PLAN + "?" + qs.join("&");
   }
-  function loadLoopRoutePlan(loopKey, forceRead) {
+  function loadLoopRoutePlan(loopKey, forceRead, fromRefresh) {
     if (!loopKey) return;
     var curData = state.data, curReadAt = (curData && curData.readAt) || "";
     var curEntry = state.routeLoopPlan[loopKey];
     if (!forceRead && curEntry && (curEntry.status === "loading" || (curEntry.status === "ready" && curEntry.readAt === curReadAt))) return;
     if (curEntry && curEntry.status === "ready" && curEntry.readAt === curReadAt) return;
+    if (curEntry && curEntry.abort) curEntry.abort.abort();
     var seqVal = ((curEntry && curEntry.seq) || 0) + 1;
-    state.routeLoopPlan[loopKey] = { status: "loading", data: curEntry ? curEntry.data : null, seq: seqVal, readAt: curReadAt };
-    getJSON(routePlanURL("loop", loopKey, []))
+    var abortCtl = new AbortController();
+    state.routeLoopPlan[loopKey] = { status: "loading", data: curEntry ? curEntry.data : null, seq: seqVal, readAt: curReadAt, abort: abortCtl };
+    getJSON(routePlanURL("loop", loopKey, []), abortCtl)
       .then(function (planObj) {
         var latest = state.routeLoopPlan[loopKey];
-        if (!latest || latest.seq !== seqVal) return;
+        if (!latest || latest.seq !== seqVal || abortCtl.signal.aborted) return;
         if (!planObj || planObj.schemaVersion !== SCHEMA || !Array.isArray(planObj.ladder)) throw new Error("plan schema");
-        state.routeLoopPlan[loopKey] = { status: "ready", data: planObj, seq: seqVal, readAt: curReadAt };
+        state.routeLoopPlan[loopKey] = { status: "ready", data: planObj, seq: seqVal, readAt: curReadAt, abort: null };
         var simEntry = routeSimFor("loop:" + loopKey);
         if (simEntry.mode !== "now" && simEntry.limited && simEntry.limited.length) {
-          selectRouteSim("loop:" + loopKey, "loop", loopKey, simEntry.mode, simEntry.limited, planObj);
+          selectRouteSim("loop:" + loopKey, "loop", loopKey, simEntry.mode, simEntry.limited, planObj, fromRefresh);
           return;
         }
-        if (route().view === "loop" && route().key === loopKey) render(false, true);
+        if (routeScopeMatches("loop", loopKey)) render(false, !fromRefresh);
       })
       .catch(function () {
         var latest = state.routeLoopPlan[loopKey];
-        if (!latest || latest.seq !== seqVal) return;
-        state.routeLoopPlan[loopKey] = { status: "error", data: null, seq: seqVal, readAt: curReadAt };
-        if (route().view === "loop" && route().key === loopKey) render(false, true);
+        if (!latest || latest.seq !== seqVal || abortCtl.signal.aborted) return;
+        state.routeLoopPlan[loopKey] = { status: "error", data: null, seq: seqVal, readAt: curReadAt, abort: null };
+        if (routeScopeMatches("loop", loopKey)) render(false, !fromRefresh);
       });
   }
-  function selectRouteSim(scopeKey, scopeKind, loopKey, modeVal, limitedRanks, basePlan) {
+  function selectRouteSim(scopeKey, scopeKind, loopKey, modeVal, limitedRanks, basePlan, fromRefresh) {
     var simEntry = routeSimFor(scopeKey);
+    if (simEntry.abort) { simEntry.abort.abort(); simEntry.abort = null; }
+    var hasLadder = !!(basePlan && Array.isArray(basePlan.ladder));
+    var maxRank = hasLadder ? basePlan.ladder.length : 0;
+    var cleanRanks = [];
+    if (Array.isArray(limitedRanks)) {
+      limitedRanks.forEach(function (rk) {
+        if (typeof rk === "number" && rk >= 1 && (!hasLadder || rk <= maxRank) && cleanRanks.indexOf(rk) < 0) {
+          cleanRanks.push(rk);
+        }
+      });
+      cleanRanks.sort(function (aNum, bNum) { return aNum - bNum; });
+    }
+    if (modeVal !== "now" && !cleanRanks.length) modeVal = "now";
+    else if (modeVal === "1,2" && cleanRanks.length === 1 && cleanRanks[0] === 1) modeVal = "1";
     simEntry.mode = modeVal;
-    simEntry.limited = limitedRanks.slice();
+    simEntry.limited = cleanRanks;
     simEntry.customOpen = modeVal === "custom";
     if (modeVal === "now") {
       simEntry.seq += 1;
       simEntry.plan = null;
       simEntry.loading = false;
       simEntry.error = "";
-      render(false, true);
+      if (routeScopeMatches(scopeKind, loopKey)) render(false, !fromRefresh);
       return;
     }
     var seqVal = (simEntry.seq += 1);
+    var abortCtl = new AbortController();
+    simEntry.abort = abortCtl;
     simEntry.loading = true;
     simEntry.error = "";
     simEntry.readAt = (state.data && state.data.readAt) || "";
-    render(false, true);
-    getJSON(routePlanURL(scopeKind, loopKey, limitedRanks))
+    if (!fromRefresh && routeScopeMatches(scopeKind, loopKey)) render(false, true);
+    getJSON(routePlanURL(scopeKind, loopKey, cleanRanks), abortCtl)
       .then(function (planObj) {
         var curEntry = state.routeSim[scopeKey];
-        if (!curEntry || curEntry.seq !== seqVal) return;
+        if (!curEntry || curEntry.seq !== seqVal || abortCtl.signal.aborted) return;
+        curEntry.abort = null;
         if (!planObj || planObj.schemaVersion !== SCHEMA || !planObj.simulation) throw new Error("plan sim");
         curEntry.plan = planObj;
         curEntry.loading = false;
         curEntry.error = "";
-        render(false, true);
+        if (routeScopeMatches(scopeKind, loopKey)) render(false, !fromRefresh);
       })
       .catch(function () {
         var curEntry = state.routeSim[scopeKey];
-        if (!curEntry || curEntry.seq !== seqVal) return;
+        if (!curEntry || curEntry.seq !== seqVal || abortCtl.signal.aborted) return;
+        curEntry.abort = null;
         curEntry.plan = null;
         curEntry.loading = false;
         curEntry.error = "Preview unavailable";
-        render(false, true);
+        if (routeScopeMatches(scopeKind, loopKey)) render(false, !fromRefresh);
       });
   }
   function ladderArmedPill(armedObj, clickable, activeSim, onClick) {
@@ -6966,6 +6990,7 @@
         var isOn = simEntry.limited.indexOf(rungItem.rank) >= 0;
         var togBtn = el("button", "chip-btn", "#" + rungItem.rank);
         togBtn.type = "button";
+        togBtn.dataset.focus = "sim-" + scopeKey + "-rank-" + rungItem.rank;
         togBtn.setAttribute("aria-pressed", String(isOn));
         togBtn.addEventListener("click", function () {
           var next = simEntry.limited.filter(function (rk) { return rk !== rungItem.rank; });
@@ -7049,7 +7074,10 @@
     if (activeSim && simEntry.loading) {
       parent.appendChild(el("p", "sub ladder-sim-loading", "Calculating simulated path\u2026"));
     } else if (activeSim && simEntry.error) {
-      parent.appendChild(el("p", "ladder-sim-verdict is-unavailable", simEntry.error));
+      var errBox = el("p", "ladder-sim-verdict is-unavailable", simEntry.error);
+      errBox.setAttribute("role", "status");
+      errBox.setAttribute("aria-live", "polite");
+      parent.appendChild(errBox);
     }
 
     if (!rungsArr.length) {
@@ -7205,6 +7233,8 @@
     if (simObj && simObj.verdict) {
       var vTone = simObj.outcome === "stops_refusal" ? "is-stop" : simObj.outcome === "takes_over" ? "is-ok" : "is-pause";
       var vBox = el("div", "ladder-sim-verdict " + vTone);
+      vBox.setAttribute("role", "status");
+      vBox.setAttribute("aria-live", "polite");
       vBox.appendChild(el("span", "ladder-sim-verdict-text", simObj.verdict));
       if (simObj.fixHint) vBox.appendChild(el("span", "ui-badge ui-badge-attn ladder-sim-fix", "Fix: " + simObj.fixHint));
       parent.appendChild(vBox);
@@ -7742,12 +7772,24 @@
   }
 
   function getJSON(url) {
+    var extCtl = arguments.length > 1 ? arguments[1] : null;
     var ctl = new AbortController();
+    var onExtAbort = null;
+    if (extCtl && extCtl.signal) {
+      if (extCtl.signal.aborted) ctl.abort();
+      else {
+        onExtAbort = function () { ctl.abort(); };
+        extCtl.signal.addEventListener("abort", onExtAbort, { once: true });
+      }
+    }
     var timer = setTimeout(function () { ctl.abort(); }, readTimeoutMs());
     return fetch(url, { cache: "no-store", credentials: "same-origin", headers: { Accept: "application/json" }, signal: ctl.signal })
       .then(function (r) { if (!r.ok) throw new Error("status " + r.status); return r.text(); })
       .then(function (rawBody) { return parseDockQuotaJSON(rawBody); })
-      .finally(function () { clearTimeout(timer); });
+      .finally(function () {
+        clearTimeout(timer);
+        if (extCtl && extCtl.signal && onExtAbort) extCtl.signal.removeEventListener("abort", onExtAbort);
+      });
   }
 
   // A bounded companion to the current main read on Accounts and Home. No
@@ -7899,11 +7941,12 @@
         }
         state.data = d; state.lastOk = Date.now(); state.failed = false; state.failedSince = 0; state.failedLong = false; state.failCount = 0; state.failedKind = "";
         if (wantsUsage(route())) loadUsage();
-        if (route().view === "loop") loadLoopRoutePlan(route().key, true);
-        if (route().view === "routes") {
+        var curRoute = route();
+        if (curRoute.view === "loop") loadLoopRoutePlan(curRoute.key, true, true);
+        if (curRoute.view === "routes") {
           var stdSim = routeSimFor("standard");
           if (stdSim.mode !== "now" && stdSim.limited && stdSim.limited.length) {
-            selectRouteSim("standard", "standard", "", stdSim.mode, stdSim.limited, d.routeLadder || null);
+            selectRouteSim("standard", "standard", "", stdSim.mode, stdSim.limited, d.routeLadder || null, true);
           }
         }
         if (render(false) !== false) notice("cut", d.complete === false ? "This read was cut off before every loop was read. Loops that were not read are listed as could not be read; it reads again shortly." : "");
