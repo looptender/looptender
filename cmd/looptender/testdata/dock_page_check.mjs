@@ -2929,12 +2929,12 @@ for (const tc of [
   const baseRungs = [
     { id: "r_pri", rank: 1, primary: true, provider: "claude-code", model: "claude-sonnet", accountLabel: "Rocinante", host: "Headless", takeover: "headless", probe: { status: "ok" }, limit: { active: false }, health: "ok", runningLoops: 1, switchAt: 0.85, usedPercent: 62, badge: "running", badgeTone: "brand", badgeLabel: "Running · 1 loop", capability: "Headless", reachable: true },
     { id: "r_low", rank: 2, primary: false, provider: "codex", model: "gpt-5.2-codex", accountLabel: "Tycho", host: "Headless", takeover: "headless", probe: { status: "ok" }, limit: { active: false }, health: "ok", runningLoops: 0, switchAt: 0.30, usedPercent: 18, badge: "ready", badgeTone: "neutral", badgeLabel: "Ready", capability: "Headless", reachable: true },
-    { id: "r_agy", rank: 3, primary: false, provider: "antigravity", model: "gemini-pro", accountLabel: "Eros", host: "Headless", takeover: "headless", probe: { status: "ok" }, limit: { active: false }, health: "ok", runningLoops: 0, switchAt: 0, usedPercent: 35, badge: "ready", badgeTone: "neutral", badgeLabel: "Ready", capability: "Headless", reachable: true },
+    { id: "r_agy", rank: 3, primary: false, provider: "antigravity", model: "gemini-pro", accountLabel: "Eros", host: "Headless", takeover: "headless", probe: { status: "ok" }, limit: { active: false }, health: "ok", runningLoops: 0, switchAt: 0.40, usedPercent: 35, badge: "ready", badgeTone: "neutral", badgeLabel: "Ready", capability: "Headless", reachable: true },
     { id: "r_last", rank: 4, primary: false, provider: "claude-code", model: "claude-opus", accountLabel: "Nauvoo", host: "Headless", takeover: "headless", probe: { status: "ok" }, limit: { active: false }, health: "ok", runningLoops: 0, switchAt: 0, badge: "ready", badgeTone: "neutral", badgeLabel: "Ready", capability: "Headless", reachable: true }
   ];
   let savedOrder = baseRungs.map((r) => r.id);
   let savedDisabled = [];
-  let savedSwitchAt = { r_pri: 0.85, r_low: 0.30, r_agy: 0, r_last: 0 };
+  let savedSwitchAt = { r_pri: 0.85, r_low: 0.30, r_agy: 0.40, r_last: 0 };
   let rev = "r-sw-1";
   const planCalls = [];
   const prepCalls = [];
@@ -3083,6 +3083,10 @@ for (const tc of [
   if (!mLow?.textContent.includes("Custom: 30%") || mLow.querySelector(".ladder-usage-marker")?.style.insetInlineStart !== "30%") {
     errs.push("View mode <50% custom YAML rung did not preserve 30% marker/chip: " + mLow?.textContent);
   }
+  const mAgy = paneEl.querySelector('[data-rung-meter="r_agy"]');
+  if (!mAgy || mAgy.querySelector(".ladder-usage-marker")?.style.insetInlineStart !== "100%" || mAgy.querySelector(".ladder-custom-chip") || !mAgy.textContent.includes("switches at hard limit")) {
+    errs.push("non-Claude/Codex rung with hand-edited switch_at leaked proactive marker/chip: " + mAgy?.textContent);
+  }
   if (!mLast || mLast.dataset.state !== "unknown" || !mLast.textContent.includes("Usage unavailable") || !mLast.textContent.includes("pauses loops at hard limit")) {
     errs.push("View mode last rung missing unknown state or 'pauses loops at hard limit': " + mLast?.textContent);
   }
@@ -3146,8 +3150,15 @@ for (const tc of [
   if (!paneEl.querySelector('[data-ladder-preview]')?.textContent.includes("switches at 78%")) {
     errs.push("in-place preview did not update while dragging slider");
   }
+  // Document pointerup must defer re-render by a macrotask so the live slider receives synchronous change and flushes immediately.
+  planCalls.length = 0;
   w.document.dispatchEvent(new w.MouseEvent("pointerup", { bubbles: true }));
-  await new Promise((r) => setTimeout(r, 25));
+  if (!liveSlNode.isConnected) errs.push("document pointerup synchronously detached slider before change could fire");
+  liveSlNode.value = "78"; liveSlNode.dispatchEvent(new w.Event("change", { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 30));
+  if (planCalls.length !== 1 || planCalls[0].body.draft.switchAt.r_pri !== 0.78) {
+    errs.push("synchronous change after pointerup did not flush immediate plan preview: count=" + planCalls.length);
+  }
 
   // Verify implicit Now-mode preview does NOT dim #1 when 62% < 78%, and DOES dim when 62% >= 60%.
   if (paneEl.querySelector('[data-rung="r_pri"] .ladder-rung.is-sim-limited')) {
@@ -3185,8 +3196,8 @@ for (const tc of [
   revBtn?.click();
   await new Promise((r) => setTimeout(r, 40));
   const lastPrep = prepCalls[prepCalls.length - 1];
-  if (!lastPrep?.switchAt || lastPrep.switchAt.r_pri !== 0.8 || lastPrep.switchAt.r_low !== 0.3 || lastPrep.switchAt.r_agy !== 0 || lastPrep.switchAt.r_last !== 0.9) {
-    errs.push("prepare op:ladder switchAt mismatch (custom 0.30 or normalization broken): " + JSON.stringify(lastPrep?.switchAt));
+  if (!lastPrep?.switchAt || lastPrep.switchAt.r_pri !== 0.8 || lastPrep.switchAt.r_low !== 0.3 || lastPrep.switchAt.r_agy !== 0.4 || lastPrep.switchAt.r_last !== 0.9) {
+    errs.push("prepare op:ladder switchAt mismatch (custom 0.30 / non-Claude 0.40 preservation or normalization broken): " + JSON.stringify(lastPrep?.switchAt));
   }
   const dlgTxt = paneEl.querySelector("dialog.ladder-review-dialog")?.textContent || "";
   if (!dlgTxt.includes("80% (was 85%)") || !dlgTxt.includes("Pauses at 90% (was limit)")) {
@@ -3194,14 +3205,27 @@ for (const tc of [
   }
   paneEl.querySelector('[data-focus="ladder-review-confirm"]')?.click();
   await new Promise((r) => setTimeout(r, 60));
-  if (savedSwitchAt.r_pri !== 0.8 || savedSwitchAt.r_low !== 0.3 || savedSwitchAt.r_last !== 0.9) {
+  if (savedSwitchAt.r_pri !== 0.8 || savedSwitchAt.r_low !== 0.3 || savedSwitchAt.r_agy !== 0.4 || savedSwitchAt.r_last !== 0.9) {
     errs.push("Confirm did not persist threshold changes: " + JSON.stringify(savedSwitchAt));
   }
   paneEl.querySelector('[data-focus="ladder-undo-btn"]')?.click();
   await new Promise((r) => setTimeout(r, 60));
-  if (savedSwitchAt.r_pri !== 0.85 || savedSwitchAt.r_low !== 0.3 || savedSwitchAt.r_last !== 0) {
+  if (savedSwitchAt.r_pri !== 0.85 || savedSwitchAt.r_low !== 0.3 || savedSwitchAt.r_agy !== 0.4 || savedSwitchAt.r_last !== 0) {
     errs.push("30s Undo did not restore prior switchAt thresholds: " + JSON.stringify(savedSwitchAt));
   }
+
+  // Moving non-Claude/Codex rung (with hand-edited 0.40) to #1 must still show '#1 limited' (not '#1 reaches 40%').
+  paneEl.querySelector('[data-focus="ladder-enter-edit"]')?.click();
+  await new Promise((r) => setTimeout(r, 30));
+  paneEl.querySelector('[data-focus="rung-menu-standard-r_agy"]')?.click();
+  await new Promise((r) => setTimeout(r, 20));
+  [...paneEl.querySelectorAll('.ladder-menu-pop [role="menuitem"]')].find((b) => b.textContent === "Move to top")?.click();
+  await new Promise((r) => setTimeout(r, 30));
+  if (paneEl.querySelector('[data-focus="sim-standard-1"]')?.textContent !== "#1 limited") {
+    errs.push("What-if #1 button leaked proactive threshold for non-Claude/Codex rung: " + paneEl.querySelector('[data-focus="sim-standard-1"]')?.textContent);
+  }
+  paneEl.querySelector('[data-focus="ladder-discard"]')?.click();
+  await new Promise((r) => setTimeout(r, 30));
 
   // Test "Use 50%" button clears custom <50% chip cleanly.
   paneEl.querySelector('[data-focus="ladder-enter-edit"]')?.click();

@@ -65,6 +65,7 @@
     hasSliderPreview: false,
     sliderDragging: false,
     pendingRenderAfterDrag: false,
+    sliderRenderTimer: 0,
     review: null,
     reviewError: "",
     conflict: null,
@@ -6881,6 +6882,7 @@
   }
   function ladderClearEdit(keepUndo) {
     if (ladderEdit.simDebounceTimer) { clearTimeout(ladderEdit.simDebounceTimer); ladderEdit.simDebounceTimer = 0; }
+    if (ladderEdit.sliderRenderTimer) { clearTimeout(ladderEdit.sliderRenderTimer); ladderEdit.sliderRenderTimer = 0; }
     if (ladderEdit.simAbort) { ladderEdit.simAbort.abort(); ladderEdit.simAbort = null; }
     ladderCleanupPointerDrag(false);
     ladderEdit.active = false;
@@ -6907,6 +6909,7 @@
     ladderEdit.hasSliderPreview = false;
     ladderEdit.sliderDragging = false;
     ladderEdit.pendingRenderAfterDrag = false;
+    ladderEdit.sliderRenderTimer = 0;
     ladderEdit.review = null;
     ladderEdit.reviewError = "";
     ladderEdit.conflict = null;
@@ -7188,10 +7191,17 @@
     if (!ladderEdit.sliderDragging) return;
     ladderEdit.sliderDragging = false;
     if (ladderEdit.pendingRenderAfterDrag) {
-      ladderEdit.pendingRenderAfterDrag = false;
-      if (ladderEdit.active && routeScopeMatches(ladderEdit.scope, ladderEdit.loopKey)) {
-        render(false, true);
-      }
+      if (ladderEdit.sliderRenderTimer) clearTimeout(ladderEdit.sliderRenderTimer);
+      // Defer post-drag redraw by one macrotask so the native range input receives
+      // its synchronous `change` event before being replaced in the DOM.
+      ladderEdit.sliderRenderTimer = setTimeout(function () {
+        ladderEdit.sliderRenderTimer = 0;
+        if (!ladderEdit.active || !ladderEdit.pendingRenderAfterDrag || ladderEdit.sliderDragging) return;
+        ladderEdit.pendingRenderAfterDrag = false;
+        if (routeScopeMatches(ladderEdit.scope, ladderEdit.loopKey)) {
+          render(false, true);
+        }
+      }, 0);
     }
   }
   function ladderRunDraftSimNow() {
@@ -7222,7 +7232,8 @@
         explicitLim = true;
       }
     }
-    var hasFirstSoft = ladderEdit.draftOrder.length > 0 && ladderNormSwitchAt(ladderEdit.draftSwitchAt[ladderEdit.draftOrder[0]]) > 0;
+    var firstDraftObj = ladderEdit.draftOrder.length > 0 ? ladderSavedById()[ladderEdit.draftOrder[0]] : null;
+    var hasFirstSoft = !!(firstDraftObj && ladderSwitchAtSupportsProactive(firstDraftObj) && ladderNormSwitchAt(ladderEdit.draftSwitchAt[firstDraftObj.id]) > 0);
     if (!explicitLim && (ladderEdit.hasSliderPreview || hasFirstSoft) && ladderEdit.draftOrder.length > 0) {
       reqBody.limited = [1];
       ladderEdit.simPreviewImplicit = true;
@@ -7478,6 +7489,7 @@
   function ladderPrepareApply() {
     if (!ladderEdit.active || !ladderIsEditable()) return;
     if (ladderEdit.simDebounceTimer) { clearTimeout(ladderEdit.simDebounceTimer); ladderEdit.simDebounceTimer = 0; }
+    if (ladderEdit.sliderRenderTimer) { clearTimeout(ladderEdit.sliderRenderTimer); ladderEdit.sliderRenderTimer = 0; }
     var sum = ladderDraftChangesSummary();
     if (sum.hardError || sum.count === 0) return;
     ladderEdit.reviewError = "";
@@ -8149,7 +8161,7 @@
       var rowLi = el("li", "ladder-diff-row");
       rowLi.appendChild(el("span", null, "#" + (bIdx + 1) + " " + ladderRungTitle(rg) + (rg && rg.accountLabel ? " \u00B7 " + rg.accountLabel : "")));
       var bTags = el("span", "ladder-diff-tags");
-      var prevSw = ladderNormSwitchAt(ladderEdit.savedSwitchAt[rid]);
+      var prevSw = ladderSwitchAtSupportsProactive(rg) ? ladderNormSwitchAt(ladderEdit.savedSwitchAt[rid]) : 0;
       if (prevSw > 0 || (sum.switchChanges && sum.switchChanges[rid])) {
         bTags.appendChild(el("span", "ladder-diff-tag is-muted", ladderFormatSwitchAtTag(prevSw, bIdx === beforeLastEn)));
       }
@@ -8180,7 +8192,7 @@
         var wasLbl = swDiff.before > 0 ? (ladderSwitchAtPct(swDiff.before) + "%") : "limit";
         aTags.appendChild(el("span", "ladder-diff-tag", ladderFormatSwitchAtTag(swDiff.after, aIdx === afterLastEn) + " (was " + wasLbl + ")"));
       } else {
-        var keepSw = ladderNormSwitchAt(ladderEdit.draftSwitchAt[rid]);
+        var keepSw = ladderSwitchAtSupportsProactive(rg) ? ladderNormSwitchAt(ladderEdit.draftSwitchAt[rid]) : 0;
         if (keepSw > 0) {
           aTags.appendChild(el("span", "ladder-diff-tag is-muted", ladderFormatSwitchAtTag(keepSw, aIdx === afterLastEn)));
         }
@@ -8475,8 +8487,8 @@
       btnsWrap.appendChild(bEl);
     }
     addSimBtn("now", "Now", false, []);
-    var firstSwPct = rungsArr.length >= 1 ? ladderSwitchAtPct(rungsArr[0].switchAt) : 100;
-    var secondSwPct = rungsArr.length >= 2 ? ladderSwitchAtPct(rungsArr[1].switchAt) : 100;
+    var firstSwPct = (rungsArr.length >= 1 && ladderSwitchAtSupportsProactive(rungsArr[0])) ? ladderSwitchAtPct(rungsArr[0].switchAt) : 100;
+    var secondSwPct = (rungsArr.length >= 2 && ladderSwitchAtSupportsProactive(rungsArr[1])) ? ladderSwitchAtPct(rungsArr[1].switchAt) : 100;
     var lblFirst = firstSwPct < 100 ? ("#1 reaches " + firstSwPct + "%") : "#1 limited";
     var lblFirstTwo = (firstSwPct < 100 || secondSwPct < 100) ? "#1 + #2 reach switch points" : "#1 + #2 limited";
     addSimBtn("1", lblFirst, rungsArr.length < 1, [1]);
@@ -8555,7 +8567,7 @@
     kv.appendChild(el("dt", null, "Usage limit"));
     kv.appendChild(el("dd", null, limTxt));
     var detUsed = typeof rungItem.usedPercent === "number" && isFinite(rungItem.usedPercent) ? (Math.round(rungItem.usedPercent) + "% used") : "Unavailable";
-    var detSw = ladderNormSwitchAt(rungItem.switchAt);
+    var detSw = ladderSwitchAtSupportsProactive(rungItem) ? ladderNormSwitchAt(rungItem.switchAt) : 0;
     kv.appendChild(el("dt", null, "Switch point"));
     kv.appendChild(el("dd", null, detUsed + " \u00B7 " + (detSw > 0 ? (ladderSwitchAtPct(detSw) + "%") : "Hard limit only")));
     kv.appendChild(el("dt", null, "Active loops"));
@@ -8587,13 +8599,13 @@
     parentNode.appendChild(dl);
   }
   function ladderDescribeMeter(rungItem, normSw, isLastRung) {
-    var nv = ladderNormSwitchAt(normSw);
+    var proactiveOk = ladderSwitchAtSupportsProactive(rungItem);
+    var nv = proactiveOk ? ladderNormSwitchAt(normSw) : 0;
     var swPct = ladderSwitchAtPct(nv);
     var isCustomLow = nv > 0 && nv < 0.50;
     var hasUsed = typeof rungItem.usedPercent === "number" && isFinite(rungItem.usedPercent);
     var usedVal = hasUsed ? Math.max(0, Math.min(100, rungItem.usedPercent)) : null;
     var usedRound = hasUsed ? Math.round(usedVal) : null;
-    var proactiveOk = ladderSwitchAtSupportsProactive(rungItem);
     var pastThreshold = hasUsed && nv > 0 && proactiveOk && (usedVal / 100) >= nv;
     var barState = "unknown";
     if (rungItem.disabled) barState = "disabled";
@@ -8762,6 +8774,7 @@
         slEl.addEventListener("change", function () {
           var parsedPct = parseInt(slEl.value, 10);
           if (!isFinite(parsedPct)) parsedPct = 100;
+          if (ladderEdit.sliderRenderTimer) { clearTimeout(ladderEdit.sliderRenderTimer); ladderEdit.sliderRenderTimer = 0; }
           ladderEdit.sliderDragging = false;
           ladderEdit.pendingRenderAfterDrag = false;
           applySliderPct(parsedPct, true);

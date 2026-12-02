@@ -1043,22 +1043,6 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
   .acct-mode-bar { align-items: stretch; }
   .acct-mode-actions { width: 100%; }
 }
-@media (forced-colors: active) {
-  .panel-gone { border: 2px solid CanvasText; }
-  .stat-tile { border: 1px solid CanvasText; }
-  .stat-tile[aria-pressed="true"] { border: 2px solid Highlight; }
-  .account-card.is-drop-before, .account-card.is-drop-after { outline: 2px solid Highlight; }
-  .acct-mode-bar, .acct-mgmt-panel, .acct-mgmt-path, .acct-help-fold, .acct-details, .acct-stat, .account-connect {
-    border: 1px solid CanvasText;
-  }
-  .acct-signin-action.has-quota { border-top: 1px solid CanvasText; }
-  .ladder-meter { border: 1px solid CanvasText; }
-  .ladder-usage-bar { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; }
-  .ladder-meter[data-state="unknown"] .ladder-usage-bar { border: 1px dashed CanvasText; }
-  .ladder-usage-fill { forced-color-adjust: none; background: GrayText; }
-  .ladder-usage-marker { forced-color-adjust: none; background: Highlight; }
-  .ladder-custom-chip { border: 1px solid CanvasText; }
-}
 
 /* Per-loop Preferred routes flow and collapsed advanced Terminal commands */
 .loop-route-flow { margin-top: 1rem; display: grid; gap: 0.75rem; min-width: 0; overflow-wrap: anywhere; scroll-margin-top: 5rem; }
@@ -1608,4 +1592,23 @@ dialog.ladder-review-dialog::backdrop { background: rgba(17, 21, 27, 0.55); }
   .ladder-slider-lane { margin-inline-start: 0; inline-size: 100%; }
   .ladder-slider { min-height: 2.75rem; }
   .ladder-use-50-btn { min-height: 2.75rem; padding: 0 0.75rem; }
+}
+
+@media (forced-colors: active) {
+  .panel-gone { border: 2px solid CanvasText; }
+  .stat-tile { border: 1px solid CanvasText; }
+  .stat-tile[aria-pressed="true"] { border: 2px solid Highlight; }
+  .account-card.is-drop-before, .account-card.is-drop-after { outline: 2px solid Highlight; }
+  .acct-mode-bar, .acct-mgmt-panel, .acct-mgmt-path, .acct-help-fold, .acct-details, .acct-stat, .account-connect {
+    border: 1px solid CanvasText;
+  }
+  .acct-signin-action.has-quota { border-top: 1px solid CanvasText; }
+  .ladder-meter, .ladder-meter.is-editing { border: 1px solid CanvasText; }
+  .ladder-meter[data-state="disabled"] { opacity: 1; }
+  .ladder-usage-bar { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; }
+  .ladder-meter.is-editing .ladder-usage-bar { background: Canvas; }
+  .ladder-meter[data-state="unknown"] .ladder-usage-bar { border: 1px dashed CanvasText; background: Canvas; }
+  .ladder-usage-fill { forced-color-adjust: none; background: GrayText; }
+  .ladder-usage-marker { forced-color-adjust: none; background: Highlight; }
+  .ladder-custom-chip { border: 1px solid CanvasText; }
 }
