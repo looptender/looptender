@@ -69,7 +69,7 @@ For each PR, every contributor other than the project steward must personally po
 
 Use a GitHub permalink to the agreement at a specific commit, and confirm you have any necessary employer authorization. For a substantial contribution from someone employed elsewhere, the maintainer will ask for the employer's written confirmation that the contributor may make it on these terms before merging. Do not accept for another contributor. The maintainer must verify acceptance from every contributor before merging and retain the public record. The metadata check only verifies sign-offs; it does not automate this review. The steward does not need to grant rights to themself.
 
-This agreement does not apply retroactively. Do not assume that an earlier DCO sign-off grants commercial relicensing permission. Preserve third-party notices and disclose imported material and its license in the PR. See the [licensing guide](LICENSING.md).
+This agreement does not apply retroactively. Do not assume that an earlier DCO sign-off grants commercial relicensing permission. Preserve third-party notices and disclose imported material and its license in the PR. Before v1.0 and broader external code contributions, contributors should check the current contribution and licensing terms in [LICENSING.md](LICENSING.md) and [CONTRIBUTOR_LICENSE_AGREEMENT.md](CONTRIBUTOR_LICENSE_AGREEMENT.md), as formal CLA and legal entity terms are slated for legal review ahead of v1.0.
 
 ## Public data
 
