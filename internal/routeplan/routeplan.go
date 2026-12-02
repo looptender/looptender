@@ -181,8 +181,8 @@ type RungInput struct {
 	Provider         string
 	AccountHandle    string
 	AccountLabel     string
-	LoginFingerprint string
-	ConfigDirKey     string
+	LoginFingerprint string `json:"-"`
+	ConfigDirKey     string `json:"-"`
 	Group            string
 	Host             string
 	Model            string
@@ -303,15 +303,23 @@ type PlanResult struct {
 }
 
 // ApplyDraft validates and applies an unsaved Edit-mode draft to a copy of the
-// saved rungs and new-thread budget. Unknown or duplicate IDs are rejected so
-// a preview can never invent routes.
-func ApplyDraft(saved []RungInput, budget NewThreadsBudget, draft Draft) ([]RungInput, NewThreadsBudget, error) {
+// saved rungs and new-thread budget. When draft.Order is provided it must be an
+// exact permutation of saved rung IDs (no omissions, duplicates, or unknown
+// IDs). In loop scope, "primary" is pinned to rank 1 and cannot be disabled.
+func ApplyDraft(scope string, saved []RungInput, budget NewThreadsBudget, draft Draft) ([]RungInput, NewThreadsBudget, error) {
 	byID := make(map[string]RungInput, len(saved))
+	hasPrimary := false
 	for _, r := range saved {
 		byID[r.ID] = r
+		if r.ID == "primary" {
+			hasPrimary = true
+		}
 	}
 	var out []RungInput
 	if len(draft.Order) > 0 {
+		if len(draft.Order) != len(saved) {
+			return nil, budget, errors.New("draft order must include every saved route exactly once")
+		}
 		seen := make(map[string]bool, len(draft.Order))
 		out = make([]RungInput, 0, len(draft.Order))
 		for _, id := range draft.Order {
@@ -329,6 +337,9 @@ func ApplyDraft(saved []RungInput, budget NewThreadsBudget, draft Draft) ([]Rung
 		out = make([]RungInput, len(saved))
 		copy(out, saved)
 	}
+	if scope == ScopeLoop && hasPrimary && (len(out) == 0 || out[0].ID != "primary") {
+		return nil, budget, errors.New("draft cannot move primary out of rank 1 in loop scope")
+	}
 	if draft.Disabled != nil {
 		dis := make(map[string]bool, len(draft.Disabled))
 		for _, id := range draft.Disabled {
@@ -337,6 +348,9 @@ func ApplyDraft(saved []RungInput, budget NewThreadsBudget, draft Draft) ([]Rung
 			}
 			if _, ok := byID[id]; !ok {
 				return nil, budget, fmt.Errorf("draft disabled list references unknown route %q", id)
+			}
+			if scope == ScopeLoop && id == "primary" {
+				return nil, budget, errors.New("draft cannot disable primary in loop scope")
 			}
 			dis[id] = true
 		}
@@ -433,7 +447,8 @@ func normalizeHealth(h string) string {
 
 // detectSameLogin checks whether rung idx shares a provider and verified login
 // fingerprint (or account handle, or shared config directory key) with an
-// earlier rung in the ladder.
+// earlier enabled rung in the ladder. Disabled earlier rungs are ignored so
+// disabling #1 in a draft does not falsely mark enabled #2 as same_login.
 func detectSameLogin(rungs []RungInput, idx int) (string, int) {
 	cur := rungs[idx]
 	if cur.Provider == "" {
@@ -441,7 +456,7 @@ func detectSameLogin(rungs []RungInput, idx int) (string, int) {
 	}
 	for j := 0; j < idx; j++ {
 		prev := rungs[j]
-		if prev.Provider != cur.Provider {
+		if prev.Disabled || prev.Provider != cur.Provider {
 			continue
 		}
 		if cur.LoginFingerprint != "" && prev.LoginFingerprint != "" && cur.LoginFingerprint == prev.LoginFingerprint {
@@ -680,10 +695,21 @@ func rungNeedsAction(r Rung) bool {
 	}
 }
 
-func earliestReset(ladder []Rung) *time.Time {
+// earliestReset returns the earliest known limit reset among reachable rungs
+// (#1 when enabled and healthy, plus lower rungs that have no non-limit
+// blocking condition). Disabled and structurally unreachable rungs are excluded
+// so they cannot corrupt ResumesAt or ReturnsAt.
+func earliestReset(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, now time.Time) *time.Time {
 	var earliest *time.Time
-	for _, r := range ladder {
+	for i, r := range ladder {
 		if !r.Limit.Active || r.Limit.ResetsAt == nil {
+			continue
+		}
+		if i == 0 {
+			if r.Disabled || r.Health != HealthOK {
+				continue
+			}
+		} else if backupSkipReason(r, hostIsChat, budget, now, true) != "" {
 			continue
 		}
 		t := r.Limit.ResetsAt.UTC()
@@ -738,6 +764,16 @@ func computeArmed(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, now t
 	primary := ladder[0]
 
 	if total == 1 {
+		if primary.Disabled {
+			return ArmedSummary{
+				State:       ArmedNotArmed,
+				Label:       "Not armed",
+				ReadyCount:  readyCount,
+				TotalCount:  total,
+				NeedsAction: needsAction,
+				Reason:      "Primary route is disabled.",
+			}
+		}
 		if primary.Health == HealthRestricted {
 			return ArmedSummary{
 				State:       ArmedNotArmed,
@@ -770,7 +806,7 @@ func computeArmed(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, now t
 	}
 
 	// Primary restricted: refusal/restriction never fails over.
-	if primary.Health == HealthRestricted {
+	if !primary.Disabled && primary.Health == HealthRestricted {
 		return ArmedSummary{
 			State:       ArmedNotArmed,
 			Label:       "Not armed",
@@ -783,8 +819,8 @@ func computeArmed(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, now t
 	}
 
 	// All reachable routes (primary + every otherwise-eligible backup) are currently at limit.
-	if primary.Limit.Active && backupReachable == 0 && backupIgnoringLimit > 0 {
-		resumes := earliestReset(ladder)
+	if !primary.Disabled && primary.Limit.Active && backupReachable == 0 && backupIgnoringLimit > 0 {
+		resumes := earliestReset(ladder, hostIsChat, budget, now)
 		return ArmedSummary{
 			State:       ArmedPaused,
 			Label:       pausedLabel(resumes),
@@ -911,8 +947,8 @@ func simulate(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, limitedRa
 
 	primary := ladder[0]
 
-	// Invariant: refusal/restriction on the primary rung NEVER fails over.
-	if primary.Health == HealthRestricted {
+	// Invariant: refusal/restriction on an active primary rung NEVER fails over.
+	if !primary.Disabled && primary.Health == HealthRestricted {
 		sim.Outcome = OutcomeStopsRefusal
 		sim.Steps = append(sim.Steps, SimStep{
 			From:     primary.ID,
@@ -927,8 +963,20 @@ func simulate(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, limitedRa
 		return sim
 	}
 
-	// If #1 is neither simulated-limited nor currently at limit, it stays active.
-	if !isLimited[primary.ID] && !primary.Limit.Active {
+	// If #1 is disabled (e.g. in a Standard draft preview), it cannot remain
+	// active: record the disabled skip and evaluate lower rungs.
+	if primary.Disabled {
+		sim.Steps = append(sim.Steps, SimStep{
+			From:     primary.ID,
+			To:       primary.ID,
+			FromRank: primary.Rank,
+			ToRank:   primary.Rank,
+			Action:   ActionSkipped,
+			Reason:   ReasonSkippedDisabled,
+			Label:    "skipped · disabled",
+		})
+	} else if !isLimited[primary.ID] && !primary.Limit.Active {
+		// #1 is enabled and neither simulated-limited nor currently at limit.
 		sim.Outcome = OutcomeTakesOver
 		sim.WinnerID = primary.ID
 		sim.WinnerRank = primary.Rank
@@ -945,7 +993,7 @@ func simulate(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, limitedRa
 
 		// If a restricted rung is explicitly simulated as active/failing, stop
 		// rather than stepping down past a refusal.
-		if r.Health == HealthRestricted && isLimited[r.ID] {
+		if !r.Disabled && r.Health == HealthRestricted && isLimited[r.ID] {
 			sim.Outcome = OutcomeStopsRefusal
 			sim.Steps = append(sim.Steps, SimStep{
 				From:     prevID,
@@ -996,11 +1044,15 @@ func simulate(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, limitedRa
 		sim.Outcome = OutcomeTakesOver
 		sim.WinnerID = r.ID
 		sim.WinnerRank = r.Rank
-		if primary.Limit.ResetsAt != nil {
+		if !primary.Disabled && primary.Limit.ResetsAt != nil {
 			t := primary.Limit.ResetsAt.UTC()
 			sim.ReturnsAt = &t
 		}
-		sim.Verdict = takeoverVerdict(r, sim.ReturnsAt)
+		if primary.Disabled {
+			sim.Verdict = fmt.Sprintf("#1 (%s) is disabled: #%d (%s) handles the loop instead.", rungShortName(primary), r.Rank, rungShortName(r))
+		} else {
+			sim.Verdict = takeoverVerdict(r, sim.ReturnsAt)
+		}
 		return sim
 	}
 
@@ -1015,8 +1067,12 @@ func simulate(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, limitedRa
 		Label:    "End of ladder · pause and notify",
 	})
 	sim.Outcome = OutcomePauses
-	sim.ReturnsAt = earliestReset(ladder)
-	sim.Verdict = "If #1 hits a usage limit: no backup route can take over. The loop pauses and notifies."
+	sim.ReturnsAt = earliestReset(ladder, hostIsChat, budget, now)
+	if primary.Disabled {
+		sim.Verdict = "Primary route is disabled and no backup route can take over. The loop pauses and notifies."
+	} else {
+		sim.Verdict = "If #1 hits a usage limit: no backup route can take over. The loop pauses and notifies."
+	}
 	sim.FixHint = firstFixHint
 	return sim
 }

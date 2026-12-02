@@ -21,6 +21,7 @@ import (
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/routeplan"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/userdir"
 )
 
 // isolateRoutePlanEnv isolates every userdir, routes, accounts, and registry
@@ -59,6 +60,15 @@ func isolateRoutePlanEnv(t *testing.T) (root, routesFile, accountsDir, regDir st
 	t.Setenv("KEEPGOING_ACCOUNTS_DIR", "")
 	t.Setenv("LOOPTENDER_REGISTRY_DIR", regDir)
 	t.Setenv("KEEPGOING_REGISTRY_DIR", "")
+
+	cfgHome, err := userdir.Config()
+	if err != nil || !pathWithin(root, cfgHome) {
+		t.Fatalf("userdir.Config escaped root: %q %v", cfgHome, err)
+	}
+	stHome, err := userdir.State()
+	if err != nil || !pathWithin(root, stHome) {
+		t.Fatalf("userdir.State escaped root: %q %v", stHome, err)
+	}
 	return root, routesFile, accountsDir, regDir
 }
 
@@ -485,23 +495,39 @@ func TestDockRoutePlanPostDraftReadOnlyAndValidation(t *testing.T) {
 		t.Fatalf("read-only panel POST route plan status = %d, body = %s", panelRec.Code, panelRec.Body.String())
 	}
 
-	// 3. Reject missing fetch metadata / cross-origin POST (403).
+	// 3. Reject missing fetch metadata / cross-origin POST and oversized Content-Length upfront (403).
 	badOriginRec := httptest.NewRecorder()
 	fx.server.ServeHTTP(badOriginRec, makePost(body, false))
 	if badOriginRec.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 for POST without panelAllowPost headers, got %d", badOriginRec.Code)
 	}
+	oversized := `{"scope":"standard","draft":{"order":["` + strings.Repeat("a", routePlanMaxBody) + `"]}}`
+	overCLRec := httptest.NewRecorder()
+	fx.server.ServeHTTP(overCLRec, makePost(oversized, true))
+	if overCLRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for oversized Content-Length, got %d", overCLRec.Code)
+	}
+	// Chunked oversized body (ContentLength == -1) is rejected by http.MaxBytesReader (400).
+	chunkedReq := makePost(oversized, true)
+	chunkedReq.ContentLength = -1
+	chunkedRec := httptest.NewRecorder()
+	fx.server.ServeHTTP(chunkedRec, chunkedReq)
+	if chunkedRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for oversized chunked body, got %d", chunkedRec.Code)
+	}
 
-	// 4. Reject malformed drafts, unknown keys, duplicate keys, out-of-range ranks, and oversized body (400).
+	// 4. Reject partial draft orders, loop primary move/disable, malformed drafts, unknown/duplicate keys, and out-of-range ranks (400).
 	badBodies := []string{
-		`{"scope":"standard","draft":{"order":["injected-unknown-route"]}}`,
-		`{"scope":"standard","draft":{"order":["codex-high","codex-high"]}}`,
+		`{"scope":"standard","draft":{"order":["codex-high"]}}`,
+		`{"scope":"standard","draft":{"order":["injected-unknown-route","claude-opus","claude-headless"]}}`,
+		`{"scope":"standard","draft":{"order":["codex-high","codex-high","claude-headless"]}}`,
+		`{"scope":"loop","loop":"` + fx.ownLoopKey + `","draft":{"order":["codex-own","primary"]}}`,
+		`{"scope":"loop","loop":"` + fx.ownLoopKey + `","draft":{"disabled":["primary"]}}`,
 		`{"scope":"standard","unknownField":true}`,
 		`{"scope":"standard","scope":"loop"}`,
 		`{"scope":"standard","limited":[0]}`,
 		`{"scope":"standard","limited":[99]}`,
 		`{"scope":"loop","loop":"not-a-valid-key"}`,
-		`{"scope":"standard","draft":{"order":["` + strings.Repeat("a", routePlanMaxBody) + `"]}}`,
 	}
 	for _, bad := range badBodies {
 		r := httptest.NewRecorder()
@@ -526,5 +552,73 @@ func TestDockRoutePlanPostDraftReadOnlyAndValidation(t *testing.T) {
 	fx.server.ServeHTTP(bqRec, badQueryReq)
 	if bqRec.Code != http.StatusBadRequest {
 		t.Fatalf("out-of-range limited status = %d, want 400", bqRec.Code)
+	}
+}
+
+func TestDockRoutePlanFailClosedArchiveAndProbeFreshness(t *testing.T) {
+	fx := newRoutePlanTestFixture(t)
+	stdStateDir := filepath.Join(fx.root, "loops", "alpha", "state")
+
+	// 1. Future-skewed probe (+10m), stale ProbeOK (-7h > 6h default TTL),
+	//    and stale unknown-reset rate_limit (-7h) are all ignored/expired cleanly.
+	staleHealth := &health.Registry{
+		Candidates: map[string]*health.Entry{
+			"claude-opus":     {Last: &probe.Result{At: fx.now.Add(10 * time.Minute), OK: true}},
+			"codex-high":      {Last: &probe.Result{At: fx.now.Add(-7 * time.Hour), OK: true}},
+			"claude-headless": {Last: &probe.Result{At: fx.now.Add(-7 * time.Hour), OK: false, ErrorClass: "rate_limit"}},
+		},
+	}
+	if err := staleHealth.Save(stdStateDir); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := fx.reader.routePlan(routePlanRequest{Scope: routeplan.ScopeStandard})
+	if err != nil {
+		t.Fatalf("routePlan stale/skewed: %v", err)
+	}
+	for _, r := range plan.Ladder {
+		if r.Probe.Status != routeplan.ProbeNone {
+			t.Fatalf("rung %q: expected ProbeNone after skew/stale expiry, got %+v", r.ID, r.Probe)
+		}
+		if r.Limit.Active {
+			t.Fatalf("rung %q: expected stale unknown-reset rate_limit expired, got %+v", r.ID, r.Limit)
+		}
+		if r.Badge != routeplan.BadgeNeedsTest {
+			t.Fatalf("rung %q: expected needs_test badge, got %q", r.ID, r.Badge)
+		}
+	}
+
+	// Fresh unknown-reset rate_limit (-10m) stays active as limit_unknown.
+	freshRL := &health.Registry{
+		Candidates: map[string]*health.Entry{
+			"claude-opus":     {Last: &probe.Result{At: fx.now.Add(-5 * time.Minute), OK: true}},
+			"codex-high":      {Last: &probe.Result{At: fx.now.Add(-5 * time.Minute), OK: true}},
+			"claude-headless": {Last: &probe.Result{At: fx.now.Add(-10 * time.Minute), OK: false, ErrorClass: "rate_limit"}},
+		},
+	}
+	if err := freshRL.Save(stdStateDir); err != nil {
+		t.Fatal(err)
+	}
+	planFresh, err := fx.reader.routePlan(routePlanRequest{Scope: routeplan.ScopeStandard})
+	if err != nil {
+		t.Fatalf("routePlan fresh rate_limit: %v", err)
+	}
+	if !planFresh.Ladder[2].Limit.Active || planFresh.Ladder[2].Badge != routeplan.BadgeLimitUnknown {
+		t.Fatalf("expected fresh unknown-reset rate_limit active as limit_unknown, got %+v", planFresh.Ladder[2])
+	}
+
+	// 2. Corrupt archive.json on the standard-following loop fails closed:
+	//    the loop is excluded from standard Usage.Loops and probe aggregation.
+	if err := os.WriteFile(filepath.Join(stdStateDir, control.ArchiveFileName), []byte("{corrupt-json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	planCorrupt, err := fx.reader.routePlan(routePlanRequest{Scope: routeplan.ScopeStandard})
+	if err != nil {
+		t.Fatalf("routePlan corrupt archive: %v", err)
+	}
+	if planCorrupt.Usage.Loops != 0 {
+		t.Fatalf("corrupt archive.json loop must fail closed and not count in Usage.Loops, got %+v", planCorrupt.Usage)
+	}
+	if planCorrupt.Ladder[0].Probe.Status != routeplan.ProbeNone {
+		t.Fatalf("corrupt archive.json loop must not supply probes, got %+v", planCorrupt.Ladder[0].Probe)
 	}
 }

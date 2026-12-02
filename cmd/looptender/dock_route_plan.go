@@ -78,6 +78,11 @@ func dockAllowReadOnlyPost(r *http.Request, port int) bool {
 	if t, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || t != "application/json" {
 		return false
 	}
+	// Reject declared bodies larger than routePlanMaxBody upfront; chunked
+	// requests (ContentLength == -1) remain bounded by http.MaxBytesReader.
+	if r.ContentLength > routePlanMaxBody {
+		return false
+	}
 	return true
 }
 
@@ -445,12 +450,35 @@ func routePlanSafeErrorReason(errClass string) string {
 	}
 }
 
-func applyProbeToRung(r *routeplan.RungInput, last *probe.Result, now time.Time) {
-	if last == nil {
+const routePlanProbeClockSlack = time.Minute
+
+func routePlanProbeTTL(p config.ProbePolicy) time.Duration {
+	if p.TTL.Duration > 0 {
+		return p.TTL.Duration
+	}
+	return config.DefaultProbeTTL
+}
+
+func probeTimestampUsable(last *probe.Result, now time.Time) bool {
+	if last == nil || last.At.IsZero() {
+		return false
+	}
+	return !last.At.After(now.Add(routePlanProbeClockSlack))
+}
+
+func applyProbeToRung(r *routeplan.RungInput, last *probe.Result, now time.Time, ttl time.Duration) {
+	if !probeTimestampUsable(last, now) {
 		return
 	}
+	if ttl <= 0 {
+		ttl = config.DefaultProbeTTL
+	}
 	at := last.At.UTC()
+	fresh := now.Sub(at) <= ttl
 	if last.OK {
+		if !fresh {
+			return
+		}
 		r.Probe = routeplan.ProbeState{Status: routeplan.ProbeOK, At: &at}
 		return
 	}
@@ -465,13 +493,20 @@ func applyProbeToRung(r *routeplan.RungInput, last *probe.Result, now time.Time)
 		r.Health = routeplan.HealthModelUnavailable
 		r.Probe = routeplan.ProbeState{Status: routeplan.ProbeFailed, At: &at, Reason: "model unavailable"}
 	case "rate_limit":
-		r.Probe = routeplan.ProbeState{Status: routeplan.ProbeOK, At: &at}
-		if last.ResetsAt == nil || last.ResetsAt.After(now) {
-			r.Limit.Active = true
-			if last.ResetsAt != nil {
+		if fresh {
+			r.Probe = routeplan.ProbeState{Status: routeplan.ProbeOK, At: &at}
+		}
+		if last.ResetsAt != nil {
+			if last.ResetsAt.After(now) {
 				t := last.ResetsAt.UTC()
+				r.Limit.Active = true
 				r.Limit.ResetsAt = &t
+				r.Limit.Source = routeplan.LimitSourceRecorded
 			}
+		} else if fresh {
+			// Unknown reset time expires with the probe TTL so an old
+			// rate-limit reading never freezes a route forever.
+			r.Limit.Active = true
 			r.Limit.Source = routeplan.LimitSourceRecorded
 		}
 	default:
@@ -528,7 +563,7 @@ func (d *dockReader) routePlan(req routePlanRequest) (routeplan.PlanResult, erro
 	}
 
 	if req.Draft != nil {
-		rungs, budget, err := routeplan.ApplyDraft(planIn.Rungs, planIn.NewThreads, *req.Draft)
+		rungs, budget, err := routeplan.ApplyDraft(planIn.Scope, planIn.Rungs, planIn.NewThreads, *req.Draft)
 		if err != nil {
 			return routeplan.PlanResult{}, errRoutePlanBadRequest
 		}
@@ -567,8 +602,12 @@ func buildStandardRoutePlanInput(entries []registry.Entry, accts map[string]rout
 		if !ok {
 			continue
 		}
-		ctl, _ := control.Load(e.StateDir)
-		if arch, _ := loopArchive(e.StateDir, ctl); arch != nil {
+		ctl, ctlErr := control.Load(e.StateDir)
+		if ctlErr != nil && !errors.Is(ctlErr, os.ErrNotExist) {
+			continue
+		}
+		arch, archErr := control.LoadArchive(e.StateDir)
+		if archErr != nil || control.Archived(arch, ctl) {
 			continue
 		}
 		if cfg.Loop.FollowsStandard() {
@@ -583,7 +622,7 @@ func buildStandardRoutePlanInput(entries []registry.Entry, accts map[string]rout
 			}
 			if reg, err := health.Load(e.StateDir); err == nil {
 				for id, ent := range reg.Candidates {
-					if ent == nil || ent.Last == nil {
+					if ent == nil || !probeTimestampUsable(ent.Last, now) {
 						continue
 					}
 					if prev := latestProbe[id]; prev == nil || ent.Last.At.After(prev.At) {
@@ -601,6 +640,7 @@ func buildStandardRoutePlanInput(entries []registry.Entry, accts map[string]rout
 		return in
 	}
 
+	stdTTL := routePlanProbeTTL(std.Probe)
 	hasNewConvRoute := false
 	for _, rt := range std.Routes {
 		takeover := routePlanTakeoverForEnter(rt.Enter)
@@ -631,7 +671,7 @@ func buildStandardRoutePlanInput(entries []registry.Entry, accts map[string]rout
 			}
 		}
 		if p, ok := latestProbe[rt.ID]; ok {
-			applyProbeToRung(&rung, p, now)
+			applyProbeToRung(&rung, p, now, stdTTL)
 		}
 		in.Rungs = append(in.Rungs, rung)
 	}
@@ -703,9 +743,14 @@ func buildLoopRoutePlanInput(entries []registry.Entry, loopKey string, accts map
 			applyAccountMetaToRung(&primaryRung, meta, true)
 		}
 	}
+	fb := currentRoutes(cfg)
+	loopTTL := config.DefaultProbeTTL
+	if fb != nil {
+		loopTTL = routePlanProbeTTL(fb.Probe)
+	}
 	if reg != nil && reg.Candidates[state.Primary] != nil && reg.Candidates[state.Primary].Last != nil {
-		applyProbeToRung(&primaryRung, reg.Candidates[state.Primary].Last, now)
-	} else if !st.CheckedAt.IsZero() && (st.LastState == "active" || st.LastState == "idle") {
+		applyProbeToRung(&primaryRung, reg.Candidates[state.Primary].Last, now, loopTTL)
+	} else if !st.CheckedAt.IsZero() && !st.CheckedAt.After(now.Add(routePlanProbeClockSlack)) && (st.LastState == "active" || st.LastState == "idle") {
 		at := st.CheckedAt.UTC()
 		primaryRung.Probe = routeplan.ProbeState{Status: routeplan.ProbeOK, At: &at}
 	}
@@ -721,7 +766,7 @@ func buildLoopRoutePlanInput(entries []registry.Entry, loopKey string, accts map
 	}
 
 	rungs := []routeplan.RungInput{primaryRung}
-	if fb := currentRoutes(cfg); fb != nil {
+	if fb != nil {
 		for _, c := range fb.Candidates {
 			if c.Agent.Adapter == "bb" && c.Agent.BB != nil && c.Agent.BB.NewThread {
 				budget.Enabled = true
@@ -749,7 +794,7 @@ func buildLoopRoutePlanInput(entries []registry.Entry, loopKey string, accts map
 				}
 			}
 			if reg != nil && reg.Candidates[c.ID] != nil && reg.Candidates[c.ID].Last != nil {
-				applyProbeToRung(&rung, reg.Candidates[c.ID].Last, now)
+				applyProbeToRung(&rung, reg.Candidates[c.ID].Last, now, loopTTL)
 			}
 			if st.DeclineHeldTarget == c.ID {
 				rung.Health = routeplan.HealthRestricted

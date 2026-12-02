@@ -654,9 +654,18 @@ func TestApplyDraftReorderDisableAndRejectInvalid(t *testing.T) {
 	}
 	budget := NewThreadsBudget{Enabled: false, Max: 3, Used: 0}
 
+	// Verify RungInput itself omits internal keys when marshaled (json:"-").
+	rawInput, err := json.Marshal(saved[0])
+	if err != nil {
+		t.Fatalf("marshal RungInput: %v", err)
+	}
+	if strings.Contains(string(rawInput), "secret-fp-") || strings.Contains(string(rawInput), "secret-dir-") {
+		t.Fatalf("RungInput leaked internal keys into JSON: %s", string(rawInput))
+	}
+
 	// Reorder and enable new threads in draft preview without mutating saved slice.
 	enable := true
-	reordered, nextBudget, err := ApplyDraft(saved, budget, Draft{
+	reordered, nextBudget, err := ApplyDraft(ScopeStandard, saved, budget, Draft{
 		Order:             []string{"codex-high", "claude-opus"},
 		NewThreadsEnabled: &enable,
 	})
@@ -691,16 +700,119 @@ func TestApplyDraftReorderDisableAndRejectInvalid(t *testing.T) {
 		t.Fatalf("sensitive keys leaked into JSON: %s", string(raw))
 	}
 
-	// Reject unknown, duplicate, and empty draft IDs.
+	// Reject partial orders (omitted rungs), unknown, duplicate, and empty draft IDs.
 	for _, bad := range []Draft{
-		{Order: []string{"does-not-exist"}},
+		{Order: []string{"claude-opus"}}, // partial order omits codex-high
+		{Order: []string{"does-not-exist", "claude-opus"}},
 		{Order: []string{"claude-opus", "claude-opus"}},
-		{Order: []string{""}},
+		{Order: []string{"", "claude-opus"}},
 		{Disabled: []string{"unknown-id"}},
 		{Disabled: []string{"claude-opus", "claude-opus"}},
 	} {
-		if _, _, err := ApplyDraft(saved, budget, bad); err == nil {
-			t.Fatalf("expected error for invalid draft %+v", bad)
+		if _, _, err := ApplyDraft(ScopeStandard, saved, budget, bad); err == nil {
+			t.Fatalf("expected error for invalid standard draft %+v", bad)
 		}
+	}
+
+	// Loop scope: primary is pinned to rank 1 and cannot be disabled.
+	loopSaved := []RungInput{
+		{ID: "primary", Provider: "claude-code", Takeover: TakeoverSameThread, Probe: ProbeState{Status: ProbeOK}},
+		{ID: "codex-high", Provider: "codex", Takeover: TakeoverNewThread, Probe: ProbeState{Status: ProbeOK}},
+		{ID: "claude-work", Provider: "claude-code", Takeover: TakeoverHeadless, Probe: ProbeState{Status: ProbeOK}},
+	}
+	// Reordering lower backups while keeping primary at #1 is allowed.
+	if _, _, err := ApplyDraft(ScopeLoop, loopSaved, budget, Draft{
+		Order:    []string{"primary", "claude-work", "codex-high"},
+		Disabled: []string{"codex-high"},
+	}); err != nil {
+		t.Fatalf("expected valid loop backup reorder, got %v", err)
+	}
+	// Moving primary out of #1, omitting a rung, or disabling primary is refused.
+	for _, badLoop := range []Draft{
+		{Order: []string{"codex-high", "primary", "claude-work"}},
+		{Order: []string{"primary", "codex-high"}}, // omitted claude-work
+		{Disabled: []string{"primary"}},
+	} {
+		if _, _, err := ApplyDraft(ScopeLoop, loopSaved, budget, badLoop); err == nil {
+			t.Fatalf("expected error for invalid loop draft %+v", badLoop)
+		}
+	}
+}
+
+func TestDisabledPrimarySameLoginAndEarliestResetFiltering(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	earliestUnreachable := now.Add(15 * time.Minute)
+	earliestReachable := now.Add(2 * time.Hour)
+	laterReachable := now.Add(4 * time.Hour)
+
+	// 1. Disabling #1 in a draft does NOT falsely mark enabled #2 (same login) as same_login,
+	//    and simulate never says "#1 remains active" when #1 is disabled.
+	resDisabledPrimary := Plan(PlanInput{
+		Scope:      ScopeStandard,
+		Draft:      true,
+		HostIsChat: true,
+		Rungs: []RungInput{
+			{ID: "r1", Provider: "claude-code", LoginFingerprint: "fp-shared", Takeover: TakeoverSameThread, Probe: ProbeState{Status: ProbeOK}, Limit: LimitState{Active: true, ResetsAt: &earliestUnreachable}, Disabled: true},
+			{ID: "r2", Provider: "claude-code", LoginFingerprint: "fp-shared", Takeover: TakeoverSameThread, Probe: ProbeState{Status: ProbeOK}},
+		},
+		LimitedRanks: []int{2}, // even when #1 is not in LimitedRanks, disabled #1 cannot remain active
+		Now:          now,
+	})
+	if resDisabledPrimary.Ladder[1].SameLoginAs != "" || resDisabledPrimary.Ladder[1].Badge == BadgeSameLogin {
+		t.Fatalf("disabled #1 must not mark enabled #2 as same_login: %+v", resDisabledPrimary.Ladder[1])
+	}
+	if resDisabledPrimary.Simulation == nil || resDisabledPrimary.Simulation.Outcome != OutcomePauses {
+		t.Fatalf("disabled #1 with limited #2 should pause, got %+v", resDisabledPrimary.Simulation)
+	}
+	if resDisabledPrimary.Simulation.Steps[0].Reason != ReasonSkippedDisabled {
+		t.Fatalf("expected first step skipped_disabled, got %+v", resDisabledPrimary.Simulation.Steps)
+	}
+	if resDisabledPrimary.Simulation.ReturnsAt != nil {
+		t.Fatalf("disabled #1 reset must not leak into ReturnsAt, got %v", resDisabledPrimary.Simulation.ReturnsAt)
+	}
+
+	// 1b. Disabled #1 with healthy #2 hands off to #2 (never says #1 remains active) and has nil ReturnsAt.
+	resDisabledTakeover := Plan(PlanInput{
+		Scope:      ScopeStandard,
+		Draft:      true,
+		HostIsChat: true,
+		Rungs: []RungInput{
+			{ID: "r1", Provider: "claude-code", LoginFingerprint: "fp-shared", Takeover: TakeoverSameThread, Probe: ProbeState{Status: ProbeOK}, Limit: LimitState{Active: true, ResetsAt: &earliestUnreachable}, Disabled: true},
+			{ID: "r2", Provider: "claude-code", LoginFingerprint: "fp-shared", Takeover: TakeoverSameThread, Probe: ProbeState{Status: ProbeOK}},
+		},
+		LimitedRanks: []int{1},
+		Now:          now,
+	})
+	if resDisabledTakeover.Simulation == nil || resDisabledTakeover.Simulation.Outcome != OutcomeTakesOver || resDisabledTakeover.Simulation.WinnerID != "r2" {
+		t.Fatalf("expected r2 to handle disabled #1, got %+v", resDisabledTakeover.Simulation)
+	}
+	if resDisabledTakeover.Simulation.ReturnsAt != nil {
+		t.Fatalf("disabled #1 must not produce ReturnsAt, got %v", resDisabledTakeover.Simulation.ReturnsAt)
+	}
+
+	// 2. earliestReset ignores disabled and unreachable rungs (signed_out, needs_test) so they
+	//    cannot corrupt ArmedSummary.ResumesAt or Simulation.ReturnsAt.
+	resPaused := Plan(PlanInput{
+		Scope:      ScopeStandard,
+		HostIsChat: true,
+		NewThreads: NewThreadsBudget{Enabled: true, Max: 3, Used: 0},
+		Rungs: []RungInput{
+			{ID: "r1", Provider: "claude-code", LoginFingerprint: "fp1", Takeover: TakeoverSameThread, Probe: ProbeState{Status: ProbeOK}, Limit: LimitState{Active: true, ResetsAt: &laterReachable}},
+			{ID: "r2-disabled", Provider: "codex", LoginFingerprint: "fp2", Takeover: TakeoverHeadless, Probe: ProbeState{Status: ProbeOK}, Limit: LimitState{Active: true, ResetsAt: &earliestUnreachable}, Disabled: true},
+			{ID: "r3-untested", Provider: "codex", LoginFingerprint: "fp3", Takeover: TakeoverHeadless, Probe: ProbeState{Status: ProbeNone}, Limit: LimitState{Active: true, ResetsAt: &earliestUnreachable}},
+			{ID: "r4-signedout", Provider: "codex", LoginFingerprint: "fp4", Takeover: TakeoverHeadless, Probe: ProbeState{Status: ProbeOK}, Health: HealthSignedOut, Limit: LimitState{Active: true, ResetsAt: &earliestUnreachable}},
+			{ID: "r5-reachable", Provider: "codex", LoginFingerprint: "fp5", Takeover: TakeoverHeadless, Probe: ProbeState{Status: ProbeOK}, Limit: LimitState{Active: true, ResetsAt: &earliestReachable}},
+		},
+		LimitedRanks: []int{1},
+		Now:          now,
+	})
+	if resPaused.Armed.State != ArmedPaused {
+		t.Fatalf("expected paused, got %+v", resPaused.Armed)
+	}
+	if resPaused.Armed.ResumesAt == nil || !resPaused.Armed.ResumesAt.Equal(earliestReachable) {
+		t.Fatalf("Armed.ResumesAt = %v, want %v (must ignore unreachable/disabled rungs)", resPaused.Armed.ResumesAt, earliestReachable)
+	}
+	if resPaused.Simulation == nil || resPaused.Simulation.ReturnsAt == nil || !resPaused.Simulation.ReturnsAt.Equal(earliestReachable) {
+		t.Fatalf("Simulation.ReturnsAt = %v, want %v", resPaused.Simulation.ReturnsAt, earliestReachable)
 	}
 }
