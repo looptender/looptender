@@ -2374,6 +2374,414 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   for (const e of errs) failures.push("route-ladder: " + e);
 }
 
+// Route Ladder Edit Mode, Pointer-Events DnD, Keyboard/Menu Reorder, Tray, Live Draft Sim, Review Dialog, 409 Conflict & 30s Undo.
+{
+  const errs = [];
+  const kStd = "l0000000000000001";
+  const kCust = "l0000000000000002";
+  const baseRungs = [
+    {
+      id: "r_pri", rank: 1, primary: true, provider: "claude-code", accountHandle: "acct_1", accountLabel: "Personal Claude",
+      group: "claude-main", host: "Claude thread", model: "claude-opus-4-6", effort: "high", takeover: "same_thread",
+      probe: { status: "ok", at: "2030-03-04T11:55:00Z" }, limit: { active: false }, health: "ok",
+      runningLoops: 2, badge: "running", badgeTone: "brand", badgeLabel: "Running · 2", capability: "Same thread", reachable: true
+    },
+    {
+      id: "r_codex", rank: 2, primary: false, provider: "codex", accountHandle: "acct_2", accountLabel: "Codex Plus",
+      group: "codex-main", host: "Codex thread", model: "gpt-5.2-codex", effort: "high", takeover: "new_thread",
+      probe: { status: "ok", at: "2030-03-04T11:50:00Z" }, limit: { active: false }, health: "ok",
+      runningLoops: 1, badge: "ready", badgeTone: "neutral", badgeLabel: "Ready", capability: "New thread · 2 left", reachable: true
+    },
+    {
+      id: "r_test", rank: 3, primary: false, provider: "antigravity", accountHandle: "acct_3", accountLabel: "Spare Agy",
+      group: "agy-spare", host: "Headless CLI", model: "gemini-3.1-pro", effort: "medium", takeover: "headless",
+      probe: { status: "none" }, limit: { active: false }, health: "ok",
+      runningLoops: 0, badge: "needs_test", badgeTone: "amber", badgeLabel: "Needs test", capability: "Headless", reachable: false
+    }
+  ];
+  const loopPrimaryRung = {
+    id: "primary", rank: 1, primary: true, provider: "claude-code", accountHandle: "acct_1", accountLabel: "Personal Claude",
+    group: "claude-main", host: "Claude thread", model: "claude-opus-4-6", effort: "high", takeover: "same_thread",
+    probe: { status: "ok", at: "2030-03-04T11:55:00Z" }, limit: { active: false }, health: "ok",
+    runningLoops: 1, badge: "running", badgeTone: "brand", badgeLabel: "Running · 1", capability: "Same thread", reachable: true
+  };
+  let savedStdOrder = ["r_pri", "r_codex", "r_test"];
+  let savedStdDisabled = [];
+  let stdRevision = "r-init-111111";
+  let stdUsesOwn = false;
+  let forceConflictOnConfirm = false;
+  let forceConflictOnPrepare = false;
+
+  const writeCalls = [];
+  const draftPlanCalls = [];
+  const baseDocEdit = clone(fixture.dock);
+  function currentStdPlan() {
+    const byId = Object.fromEntries(baseRungs.map((r) => [r.id, r]));
+    return {
+      schemaVersion: 1,
+      scope: "standard",
+      revision: stdRevision,
+      triggers: "usage_limits_only",
+      ladder: savedStdOrder.map((id, idx) => ({
+        ...clone(byId[id]),
+        rank: idx + 1,
+        primary: idx === 0,
+        disabled: savedStdDisabled.includes(id)
+      })),
+      newThreads: { enabled: true, max: 3, used: 1 },
+      armed: { state: "partial", label: "Partly armed · 1 needs test", readyCount: 2, totalCount: 3, backupCount: 1, needsAction: 1 },
+      usage: { loops: 3, custom: 1 }
+    };
+  }
+  function currentDockSnapshot(readAtStr) {
+    return {
+      ...clone(baseDocEdit),
+      readAt: readAtStr || "2030-03-04T12:00:00Z",
+      allClear: true,
+      needsYou: [],
+      routeLadder: currentStdPlan(),
+      routes: [],
+      loops: [
+        { ...clone(baseDocEdit.loops[0]), key: kStd, name: "std-edit-loop", state: "supervising", phrase: "Supervising", can: ["pause"], chain: { availability: "known", standard: !stdUsesOwn, brief: "Ready", how: "Standard", entries: [] } },
+        { ...clone(baseDocEdit.loops[0]), key: kCust, name: "cust-edit-loop", state: "supervising", phrase: "Supervising", can: ["pause"], chain: { availability: "known", standard: false, brief: "Ready", how: "Custom", entries: [] } }
+      ]
+    };
+  }
+  let liveDocEdit = currentDockSnapshot("2030-03-04T12:00:00Z");
+
+  const vc = new VirtualConsole();
+  vc.on("jsdomError", (e) => errs.push(String(e.message || e)));
+  const dom = new JSDOM(html, { runScripts: "outside-only", pretendToBeVisual: true, url: "http://127.0.0.1/s/edit/#/routes", virtualConsole: vc });
+  const w = dom.window;
+  w.fetch = async (url, init) => {
+    const full = String(url);
+    const qPath = full.replace(/^.*\/s\/[^/]+\//, "");
+    const path = qPath.split("?")[0];
+    const method = (init && init.method) || "GET";
+    const bodyObj = init && init.body ? JSON.parse(String(init.body)) : {};
+
+    if (path === "api/routes/plan") {
+      if (method === "POST") {
+        draftPlanCalls.push(bodyObj);
+        const byId = Object.fromEntries(baseRungs.map((r) => [r.id, r]));
+        const ord = Array.isArray(bodyObj.draft?.order) ? bodyObj.draft.order : savedStdOrder;
+        const dis = Array.isArray(bodyObj.draft?.disabled) ? bodyObj.draft.disabled : [];
+        const res = {
+          ...currentStdPlan(),
+          draft: true,
+          ladder: ord.filter((id) => byId[id]).map((id, idx) => ({
+            ...clone(byId[id]),
+            rank: idx + 1,
+            primary: idx === 0,
+            disabled: dis.includes(id)
+          })),
+          simulation: Array.isArray(bodyObj.limited) && bodyObj.limited.length ? {
+            limitedRanks: bodyObj.limited,
+            limitedIds: [ord[0]],
+            steps: [{ from: ord[0], to: ord[1] || "end_of_ladder", fromRank: 1, toRank: ord[1] ? 2 : 0, action: ord[1] ? "new_thread" : "pauses", reason: "eligible", label: "draft simulation" }],
+            outcome: ord[1] ? "takes_over" : "pauses",
+            winnerId: ord[1] || "",
+            winnerRank: ord[1] ? 2 : 0,
+            verdict: ord[1] ? `Draft preview: #2 (${ord[1]}) takes over.` : "Draft pauses."
+          } : null
+        };
+        return { ok: true, status: 200, text: async () => JSON.stringify(res), json: async () => res };
+      }
+      const u = new URL(full, "http://127.0.0.1");
+      const lp = u.searchParams.get("loop") || "";
+      const custPlan = {
+        schemaVersion: 1,
+        scope: "loop",
+        loopKey: lp,
+        loopName: lp === kCust ? "cust-edit-loop" : "std-edit-loop",
+        usesStandard: lp === kStd ? !stdUsesOwn : false,
+        revision: "r-loop-1111",
+        triggers: "usage_limits_only",
+        ladder: [clone(loopPrimaryRung), ...baseRungs.slice(1).map((r, i) => ({ ...clone(r), rank: i + 2, primary: false }))],
+        newThreads: { enabled: true, max: 3, used: 0 },
+        armed: { state: "partial", label: "Partly armed · 1 needs test", readyCount: 2, totalCount: 3, backupCount: 1, needsAction: 1 }
+      };
+      return { ok: true, status: 200, text: async () => JSON.stringify(custPlan), json: async () => custPlan };
+    }
+    if (path === "api/v1/routes/prepare") {
+      writeCalls.push({ path, body: bodyObj });
+      if (forceConflictOnPrepare || (bodyObj.expectedRevision && bodyObj.expectedRevision !== stdRevision)) {
+        const conflict = { schemaVersion: 1, outcome: "conflict", currentRevision: "r-ext-9999", text: "Routes changed elsewhere. Reload draft to continue." };
+        return { ok: false, status: 409, json: async () => conflict, text: async () => JSON.stringify(conflict) };
+      }
+      if (bodyObj.op === "own") {
+        const reply = { schemaVersion: 1, outcome: "preview", form: "f-own-1", lines: ["Copies standard routes to custom order."], changes: [] };
+        return { ok: true, status: 200, json: async () => reply };
+      }
+      const reply = {
+        schemaVersion: 1,
+        outcome: "preview",
+        form: "f-tok-" + writeCalls.length,
+        revision: stdRevision,
+        changes: [{
+          schemaVersion: 1,
+          kind: "route_change",
+          outcome: "preview",
+          op: "ladder",
+          list: bodyObj.loop ? "own" : "standard",
+          before: savedStdOrder.slice(),
+          after: (bodyObj.order || []).slice(),
+          routes: [],
+          loops: [{ loop: "std-edit-loop", current: "primary", before: savedStdOrder, after: bodyObj.order || [], newlySkipped: [] }],
+          warnings: []
+        }]
+      };
+      return { ok: true, status: 200, json: async () => reply };
+    }
+    if (path === "api/v1/routes/confirm") {
+      writeCalls.push({ path, body: bodyObj });
+      if (forceConflictOnConfirm) {
+        stdRevision = "r-ext-conf";
+        const conflict = { schemaVersion: 1, outcome: "conflict", currentRevision: stdRevision, text: "Routes changed elsewhere — reload draft" };
+        return { ok: false, status: 409, json: async () => conflict, text: async () => JSON.stringify(conflict) };
+      }
+      if (bodyObj.op === "own") {
+        stdUsesOwn = true;
+        liveDocEdit = currentDockSnapshot("2030-03-04T12:00:08Z");
+        return { ok: true, status: 200, json: async () => ({ schemaVersion: 1, outcome: "changed", text: "Copied." }) };
+      }
+      const prevPrep = writeCalls.slice().reverse().find((c) => c.path === "api/v1/routes/prepare")?.body;
+      if (prevPrep && Array.isArray(prevPrep.order)) {
+        savedStdOrder = prevPrep.order.slice();
+        savedStdDisabled = Array.isArray(prevPrep.disabled) ? prevPrep.disabled.slice() : [];
+        stdRevision = "r-rev-" + writeCalls.length;
+        liveDocEdit = currentDockSnapshot("2030-03-04T12:00:10Z");
+      }
+      return { ok: true, status: 200, json: async () => ({ schemaVersion: 1, outcome: "changed", revision: stdRevision, text: "Saved." }) };
+    }
+    const payload = path === "api/v1/dock" ? clone(liveDocEdit)
+      : path === "api/v1/server" ? { ...clone(fixture.server), servedBy: "panel", version: "v0.4.0", changes: "on", routeChanges: "person", form: "f-session-1" }
+      : path === "api/v1/usage" ? clone(fixture.usage) : {};
+    return { ok: true, status: 200, text: async () => JSON.stringify(payload), json: async () => payload };
+  };
+  w.TextEncoder = TextEncoder;
+  w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  w.scrollTo = () => {}; w.scrollBy = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.eval(js);
+  await new Promise((r) => setTimeout(r, 80));
+
+  const paneEl = w.document.getElementById("pane");
+  // 1. View mode is strictly read-only: zero handles, zero tray, zero edit menus, zero draggable attributes.
+  if (paneEl.querySelector("[data-handle], .ladder-tray, [data-menu-toggle], [draggable='true']")) {
+    errs.push("View mode rendered edit handles/tray/menus unexpectedly");
+  }
+  const enterEditBtn = paneEl.querySelector('[data-focus="ladder-enter-edit"]');
+  if (!enterEditBtn) errs.push("View mode missing Edit button when editable=true");
+  enterEditBtn?.click();
+  await new Promise((r) => setTimeout(r, 40));
+
+  // 2. Edit mode renders handles, Available tray, and sticky change bar without HTML5 draggable.
+  if (paneEl.querySelectorAll("[data-handle]").length !== 3 || !paneEl.querySelector(".ladder-tray") || !paneEl.querySelector(".ladder-change-bar")) {
+    errs.push("Edit mode missing handles, Available tray, or change bar");
+  }
+  if (paneEl.querySelector("[draggable='true']")) errs.push("Edit mode must not use HTML5 draggable='true'");
+
+  // 3. Pointer-Events DnD with 4px threshold, live drop marker (-> #1 · needs test first), Esc cancel, then commit reorder with ZERO writes.
+  const colEl = paneEl.querySelector("[data-ladder]");
+  const mockRects = () => {
+    colEl.getBoundingClientRect = () => ({ top: 100, left: 0, right: 500, bottom: 320, width: 500, height: 220 });
+    [...colEl.querySelectorAll(".ladder-rung-wrap[data-rung]")].forEach((node, idx) => {
+      node.getBoundingClientRect = () => ({ top: 100 + idx * 70, bottom: 160 + idx * 70, left: 0, right: 500, width: 500, height: 60 });
+    });
+  };
+  mockRects();
+
+  // Drag untested r_test (#3, y=270) upward above #1 (y=110) and inspect marker -> '#1 · needs test first', then cancel with Escape.
+  const handleTest = paneEl.querySelector('[data-focus="ladder-handle-standard-r_test"]');
+  const pEvent = (type, y, pid = 7) => {
+    const ev = new w.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: 20, clientY: y });
+    ev.pointerId = pid;
+    return ev;
+  };
+  handleTest.dispatchEvent(pEvent("pointerdown", 270));
+  w.document.dispatchEvent(pEvent("pointermove", 268)); // <4px -> must not lift yet
+  if (paneEl.querySelector("[data-lifted]")) errs.push("pointer movement below 4px threshold lifted rung prematurely");
+  w.document.dispatchEvent(pEvent("pointermove", 105)); // >=4px above #1
+  const liftedEl = paneEl.querySelector('[data-rung="r_test"][data-lifted]');
+  const markerEl = paneEl.querySelector("[data-drop-marker]");
+  if (!liftedEl || !liftedEl.style.transform.includes("translate")) errs.push("pointer drag did not lift real node with transform translate");
+  if (!markerEl || markerEl.hidden || !markerEl.textContent.includes("#1 \u00B7 needs test first")) {
+    errs.push("dragging untested rung to #1 did not show '-> #1 · needs test first' marker: " + markerEl?.textContent);
+  }
+  w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await new Promise((r) => setTimeout(r, 20));
+  if (paneEl.querySelector("[data-lifted]") || [...paneEl.querySelectorAll(".ladder-rung-wrap[data-rung]")].map((n) => n.dataset.rung).join(",") !== "r_pri,r_codex,r_test") {
+    errs.push("Escape during pointer drag did not cancel cleanly");
+  }
+
+  // Now drag r_codex (#2) above r_pri (#1) and drop -> triggers draft sim POST api/routes/plan and ZERO prepare/confirm writes!
+  mockRects();
+  const handleCodex = paneEl.querySelector('[data-focus="ladder-handle-standard-r_codex"]');
+  handleCodex.dispatchEvent(pEvent("pointerdown", 200, 9));
+  w.document.dispatchEvent(pEvent("pointermove", 105, 9));
+  w.document.dispatchEvent(pEvent("pointerup", 105, 9));
+  await new Promise((r) => setTimeout(r, 40));
+  const orderAfterDrag = [...paneEl.querySelectorAll(".ladder-rung-wrap[data-rung]")].map((n) => n.dataset.rung);
+  if (orderAfterDrag.join(",") !== "r_codex,r_pri,r_test") {
+    errs.push("pointer drop failed to reorder ladder: " + orderAfterDrag.join(","));
+  }
+  if (writeCalls.length !== 0) errs.push("pointer drag/drop triggered unexpected write calls");
+  if (!draftPlanCalls.some((b) => Array.isArray(b.draft?.order) && b.draft.order[0] === "r_codex")) {
+    errs.push("live draft simulation did not POST updated draft order to api/routes/plan");
+  }
+
+  // Also verify window blur cancels an active lifted pointer drag cleanly.
+  mockRects();
+  const blurHandle = paneEl.querySelector('[data-focus="ladder-handle-standard-r_codex"]');
+  blurHandle.dispatchEvent(pEvent("pointerdown", 200, 11));
+  w.document.dispatchEvent(pEvent("pointermove", 105, 11));
+  if (!paneEl.querySelector("[data-lifted]")) errs.push("pointer move did not lift before blur check");
+  w.dispatchEvent(new w.Event("blur"));
+  await new Promise((r) => setTimeout(r, 20));
+  if (paneEl.querySelector("[data-lifted]")) errs.push("window blur did not clean up lifted pointer drag");
+
+  // 4. Keyboard grab/move/drop via Space -> ArrowDown -> Space + polite #ladder-live announcements + zero writes.
+  const ladderLive = w.document.getElementById("ladder-live");
+  if (!ladderLive || ladderLive.getAttribute("aria-live") !== "polite") errs.push("#ladder-live polite live region missing");
+  paneEl.querySelector('[data-focus="ladder-handle-standard-r_codex"]')?.focus();
+  paneEl.querySelector('[data-focus="ladder-handle-standard-r_codex"]')?.dispatchEvent(new w.KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+  await new Promise((r) => setTimeout(r, 20));
+  if (!ladderLive.textContent.includes("Picked up")) errs.push("#ladder-live did not announce keyboard pickup: " + ladderLive.textContent);
+  paneEl.querySelector('[data-focus="ladder-handle-standard-r_codex"]')?.dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+  await new Promise((r) => setTimeout(r, 25));
+  if (!ladderLive.textContent.includes("Position 2 of 3")) errs.push("#ladder-live did not announce move position: " + ladderLive.textContent);
+  paneEl.querySelector('[data-focus="ladder-handle-standard-r_codex"]')?.dispatchEvent(new w.KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+  await new Promise((r) => setTimeout(r, 35));
+  if ([...paneEl.querySelectorAll(".ladder-rung-wrap[data-rung]")].map((n) => n.dataset.rung).join(",") !== "r_pri,r_codex,r_test") {
+    errs.push("keyboard Space/ArrowDown/Space did not move rung back cleanly");
+  }
+  if (writeCalls.length !== 0) errs.push("keyboard move triggered unexpected write calls");
+
+  // 5. Menu '...' actions: Move to top + Remove into tray + search tray + '+' add back.
+  paneEl.querySelector('[data-focus="rung-menu-standard-r_test"]')?.click();
+  await new Promise((r) => setTimeout(r, 20));
+  const remMenuItem = [...paneEl.querySelectorAll('.ladder-menu-pop [role="menuitem"]')].find((b) => b.textContent === "Remove");
+  remMenuItem?.click();
+  await new Promise((r) => setTimeout(r, 40));
+  if (paneEl.querySelectorAll(".ladder-rung-wrap[data-rung]").length !== 2) errs.push("Remove via menu did not move rung to tray");
+  const traySearch = paneEl.querySelector('[data-focus="ladder-tray-search"]');
+  if (traySearch) {
+    traySearch.value = "gemini";
+    traySearch.dispatchEvent(new w.Event("input", { bubbles: true }));
+  }
+  const trayAddBtn = paneEl.querySelector('[data-tray-add="r_test"]');
+  if (!trayAddBtn) errs.push("removed rung missing '+' button in Available tray");
+  trayAddBtn?.click();
+  await new Promise((r) => setTimeout(r, 40));
+  if (paneEl.querySelectorAll(".ladder-rung-wrap[data-rung]").length !== 3) errs.push("tray '+' button did not re-insert rung");
+
+  // Disable r_test via '...' menu and move r_codex to #1 so Review & apply has an active diff, while checking background poll preserves draft!
+  paneEl.querySelector('[data-focus="rung-menu-standard-r_codex"]')?.click();
+  await new Promise((r) => setTimeout(r, 20));
+  [...paneEl.querySelectorAll('.ladder-menu-pop [role="menuitem"]')].find((b) => b.textContent === "Move to top")?.click();
+  await new Promise((r) => setTimeout(r, 30));
+  paneEl.querySelector('[data-focus="rung-menu-standard-r_test"]')?.click();
+  await new Promise((r) => setTimeout(r, 20));
+  [...paneEl.querySelectorAll('.ladder-menu-pop [role="menuitem"]')].find((b) => b.textContent === "Disable")?.click();
+  await new Promise((r) => setTimeout(r, 40));
+
+  // Background poll during active Edit draft must NOT clobber draft order!
+  liveDocEdit = currentDockSnapshot("2030-03-04T12:00:05Z");
+  w.document.getElementById("refresh")?.click();
+  await new Promise((r) => setTimeout(r, 50));
+  if ([...paneEl.querySelectorAll(".ladder-rung-wrap[data-rung]")].map((n) => n.dataset.rung).join(",") !== "r_codex,r_pri,r_test") {
+    errs.push("background refresh clobbered active Edit draft order");
+  }
+
+  // 6. What-if simulation while in Edit mode calls POST api/routes/plan with draft AND limited.
+  paneEl.querySelector('[data-focus="sim-standard-1"]')?.click();
+  await new Promise((r) => setTimeout(r, 40));
+  if (!draftPlanCalls.some((b) => Array.isArray(b.limited) && b.limited[0] === 1 && Array.isArray(b.draft?.order) && b.draft.order[0] === "r_codex")) {
+    errs.push("What-if simulation in Edit mode did not send POST api/routes/plan with draft + limited");
+  }
+  if (!paneEl.textContent.includes("Draft preview:")) errs.push("Edit mode draft simulation verdict missing");
+
+  // 7. Review & apply -> opens <dialog>, backdrop click closes and restores focus, Apply saves via prepare -> confirm, then 30s Undo restores previous saved order!
+  paneEl.querySelector('[data-focus="ladder-review-apply"]')?.click();
+  await new Promise((r) => setTimeout(r, 40));
+  const revDlg = paneEl.querySelector("dialog.ladder-review-dialog");
+  if (!revDlg || (!revDlg.open && !revDlg.hasAttribute("open")) || !revDlg.textContent.includes("Apply to 1 loop") || !revDlg.textContent.includes("Running loops switch")) {
+    errs.push("Review dialog did not open with Before/After diff and 'Apply to 1 loop': " + revDlg?.textContent);
+  }
+  // Backdrop click closes dialog cleanly and returns focus to opener.
+  revDlg?.dispatchEvent(new w.MouseEvent("click", { bubbles: true, cancelable: true }));
+  await new Promise((r) => setTimeout(r, 25));
+  if (paneEl.querySelector("dialog.ladder-review-dialog") || w.document.activeElement?.getAttribute("data-focus") !== "ladder-review-apply") {
+    errs.push("backdrop click did not close Review dialog or restore focus");
+  }
+  // Re-open and confirm.
+  paneEl.querySelector('[data-focus="ladder-review-apply"]')?.click();
+  await new Promise((r) => setTimeout(r, 40));
+  paneEl.querySelector('[data-focus="ladder-review-confirm"]')?.click();
+  await new Promise((r) => setTimeout(r, 60));
+  if (savedStdOrder.join(",") !== "r_codex,r_pri,r_test" || savedStdDisabled.join(",") !== "r_test") {
+    errs.push("confirm did not persist reordered/disabled ladder");
+  }
+  const undoBar = paneEl.querySelector(".ladder-undo-bar");
+  if (!undoBar || !undoBar.textContent.includes("Standard routes updated") || !paneEl.querySelector('[data-focus="ladder-undo-btn"]')) {
+    errs.push("30s Applied · Undo bar missing after apply: " + undoBar?.textContent);
+  }
+  paneEl.querySelector('[data-focus="ladder-undo-btn"]')?.click();
+  await new Promise((r) => setTimeout(r, 60));
+  if (savedStdOrder.join(",") !== "r_pri,r_codex,r_test" || savedStdDisabled.length !== 0) {
+    errs.push("Undo did not restore prior saved order and disabled flags");
+  }
+
+  // 8. 409 Conflict handling displays 'Routes changed elsewhere — reload draft'.
+  paneEl.querySelector('[data-focus="ladder-enter-edit"]')?.click();
+  await new Promise((r) => setTimeout(r, 30));
+  paneEl.querySelector('[data-focus="rung-menu-standard-r_codex"]')?.click();
+  await new Promise((r) => setTimeout(r, 20));
+  [...paneEl.querySelectorAll('.ladder-menu-pop [role="menuitem"]')].find((b) => b.textContent === "Move to top")?.click();
+  await new Promise((r) => setTimeout(r, 30));
+  forceConflictOnPrepare = true;
+  paneEl.querySelector('[data-focus="ladder-review-apply"]')?.click();
+  await new Promise((r) => setTimeout(r, 40));
+  forceConflictOnPrepare = false;
+  if (!paneEl.querySelector(".ladder-conflict-bar")?.textContent.includes("Routes changed elsewhere")) {
+    errs.push("409 conflict on prepare did not display conflict banner");
+  }
+  paneEl.querySelector('[data-focus="ladder-discard"]')?.click();
+  await new Promise((r) => setTimeout(r, 30));
+
+  // 9. Standard undoStatus must not leak onto loop pages; Per-loop 'Customize for this loop' backdrop cancel restores focus + Confirm + pinned primary.
+  w.location.hash = "#/loop/" + kStd;
+  w.dispatchEvent(new w.HashChangeEvent("hashchange"));
+  await new Promise((r) => setTimeout(r, 60));
+  if (paneEl.querySelector(".ladder-undo-bar")) {
+    errs.push("standard undo status leaked onto loop page");
+  }
+  paneEl.querySelector('[data-focus="ladder-customize-loop-' + kStd + '"]')?.click();
+  await new Promise((r) => setTimeout(r, 40));
+  const ownDlg = paneEl.querySelector("dialog.ladder-review-dialog");
+  if (!ownDlg?.textContent.includes("Copy Standard routes")) {
+    errs.push("Customize for this loop did not open confirmation dialog");
+  }
+  ownDlg?.dispatchEvent(new w.MouseEvent("click", { bubbles: true, cancelable: true }));
+  await new Promise((r) => setTimeout(r, 25));
+  if (paneEl.querySelector("dialog.ladder-review-dialog") || w.document.activeElement?.getAttribute("data-focus") !== ("ladder-customize-loop-" + kStd)) {
+    errs.push("ownReview backdrop click did not restore focus to Customize button");
+  }
+  paneEl.querySelector('[data-focus="ladder-customize-loop-' + kStd + '"]')?.click();
+  await new Promise((r) => setTimeout(r, 40));
+  paneEl.querySelector('[data-focus="ladder-own-apply"]')?.click();
+  await new Promise((r) => setTimeout(r, 60));
+  paneEl.querySelector('[data-focus="ladder-enter-edit-loop-' + kStd + '"]')?.click();
+  await new Promise((r) => setTimeout(r, 40));
+  if (paneEl.querySelector('[data-rung="primary"] [data-handle]')) {
+    errs.push("pinned loop primary unexpectedly rendered a drag handle in custom edit mode");
+  }
+
+  if (w.__renderError) errs.push(String(w.__renderError));
+  dom.window.close();
+  for (const e of errs) failures.push("route-ladder-editor: " + e);
+}
+
 if (failures.length) {
   console.error(`dock.js failed while rendering ${failures.length} time(s):`);
   for (const f of failures.slice(0, 30)) console.error("  " + f);

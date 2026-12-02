@@ -391,6 +391,23 @@ func standardRoutesRevision(rs *config.Routes) string {
 	return "r-" + hex.EncodeToString(h.Sum(nil))[:12]
 }
 
+func loopRoutesRevision(fb *config.Fallbacks) string {
+	if fb == nil {
+		return ""
+	}
+	h := sha256.New()
+	for _, c := range fb.Candidates {
+		enter := routePlanTakeoverForAgent(c.Agent)
+		_, _ = io.WriteString(h, c.ID+"\x00"+c.Provider+"\x00"+c.Agent.Model()+"\x00"+agentEffort(c.Agent)+"\x00"+c.Group+"\x00"+enter+"\x00")
+		if c.Disabled {
+			_, _ = io.WriteString(h, "1\n")
+		} else {
+			_, _ = io.WriteString(h, "0\n")
+		}
+	}
+	return "r-" + hex.EncodeToString(h.Sum(nil))[:12]
+}
+
 func routePlanTakeoverForEnter(enter string) string {
 	switch enter {
 	case config.EnterNewConversation:
@@ -811,11 +828,20 @@ func buildLoopRoutePlanInput(entries []registry.Entry, loopKey string, accts map
 	if dn := namingOf(cfg.Loop, "").DisplayName; dn != "" {
 		name = dn
 	}
+	rev := ""
+	if !cfg.Loop.FollowsStandard() {
+		rev = loopRoutesRevision(fb)
+	} else if path, err := config.StandardRoutesPath(); err == nil {
+		if loaded, err := config.LoadRoutes(path); err == nil {
+			rev = standardRoutesRevision(loaded)
+		}
+	}
 	return routeplan.PlanInput{
 		Scope:        routeplan.ScopeLoop,
 		LoopKey:      loopKey,
 		LoopName:     clip(name, dockMaxText),
 		UsesStandard: cfg.Loop.FollowsStandard(),
+		Revision:     rev,
 		HostIsChat:   cfg.Loop.Adapter == "bb",
 		NewThreads:   budget,
 		Rungs:        rungs,
