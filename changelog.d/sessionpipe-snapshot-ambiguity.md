@@ -1,0 +1,1 @@
+- Refuse Sessionpipe report sequence snapshots with duplicate or incorrectly cased fields, preserving their bytes and sending no POST rather than silently replacing the stream identity or reusing reserved sequences after restart. Valid snapshots retain their existing identity and sequence behavior; no recovery or reporting authority is added.
