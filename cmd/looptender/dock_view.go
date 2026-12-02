@@ -18,6 +18,7 @@ import (
 	"github.com/looptender/looptender/internal/incident"
 	"github.com/looptender/looptender/internal/probe"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/routeplan"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -101,9 +102,10 @@ type dockReport struct {
 	// Routes is the same data grouped by route: a model on an account at an
 	// effort level, as configured. Each loop's chain entries name their
 	// route by key, so the views are one feed.
-	Routes        []dockRoute    `json:"routes"`
-	RoutesOmitted int            `json:"routesOmitted"`
-	RoutesSummary dockRoutesLine `json:"routesSummary"`
+	Routes        []dockRoute           `json:"routes"`
+	RoutesOmitted int                   `json:"routesOmitted"`
+	RoutesSummary dockRoutesLine        `json:"routesSummary"`
+	RouteLadder   *routeplan.PlanResult `json:"routeLadder,omitempty"`
 	// Versions is where each build on this computer runs, against the newest
 	// one seen here. Only the page's endpoint fills it.
 	Versions *dockVersions `json:"versions,omitempty"`
