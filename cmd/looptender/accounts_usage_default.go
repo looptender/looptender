@@ -14,7 +14,7 @@ import (
 // person checked, whose selection still holds here and whose provider has a
 // model-free reader gets a polling grant without a click, unless the device
 // switch or the account's own switch is off. Everything else is the existing
-// opt-in worker: the same reader, locks, reservation and owners. A grant a
+// opt-in worker: the same reader, locks, reservation and owners. A matching grant a
 // person made keeps its own cadence and is never replaced or removed here.
 const (
 	// accountUsageDefaultCadence is how often a default grant is read. A

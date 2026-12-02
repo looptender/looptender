@@ -1356,7 +1356,7 @@ supervisor login or an account identity assertion.
 
 ## Usage kept current by default
 
-In v0.4.0, a connected account's saved usage and quota
+A connected account's saved usage and quota
 refresh on their own: the Accounts cards, the menu-bar item and `status` show a recent
 reading without a click or a per-account opt-in. It is the worker described in the next
 section, granted by default instead of one account at a time.
@@ -1366,17 +1366,18 @@ section, granted by default instead of one account at a time.
 program they are about to run: Codex `account/rateLimits/read` through
 `codex app-server`, the isolated native Claude usage exchange (which runs only on the
 one inspected build), and Antigravity's read-only `/usage` exchange (after verifying
-`agy --version` reports a recognized Antigravity version token before running
+`agy --version` reports a recognized Antigravity semver token and `agy --help` exposes
+`--disable-slash-commands`, `--print`, `--mode`, and `--output-format` before running
 `--print /usage --mode plan`). None of these start a model turn, a probe, a login or
 a session. A fallback or timing probe, which is a small paid request, is never made by
 this.
 
 **Antigravity default polling.** Antigravity has no separate CLI sign-in check, so
 connected Antigravity accounts whose selection holds in the current environment and
-whose `agy` binary passes the `--version` pre-flight check are granted by default
-alongside Codex and Claude Code (until stopped after failed reads, turned off for the
-device, or paused for that account). Unrecognized binaries fail the pre-flight check
-with `unverified_cli` without running `--print /usage` and stop default updates
+whose `agy` binary passes the `--version` and `--help` pre-flight checks are granted
+by default alongside Codex and Claude Code (until stopped after failed reads, turned off
+for the device, or paused for that account). Unrecognized binaries fail pre-flight with
+`unverified_cli` without running `--print /usage` and stop default updates
 immediately.
 
 **Which accounts.** An account is read by default only while all of these hold:
@@ -1512,8 +1513,12 @@ An eligible Codex, Claude Code, or Antigravity account is [granted by default](#
 A private grant binds the current revision, effective authentication context,
 executable metadata/file identity and selected directory identities. Changed
 selections/environments, replaced directories and updated/replaced executables
-invalidate it. Review/update the selection using its existing rules, then enable
-again. Revocation works even after change/removal. Status output omits private
+invalidate it. For an eligible account whose earlier manual grant no longer matches
+solely because the selected executable updated in place while everything else holds,
+default updates automatically re-issue a default grant when enabled for the device (and
+not paused for that account) rather than leaving updates paused; otherwise, review or
+update the selection using its existing rules, then enable again. Revocation works even
+after change/removal. Status output omits private
 grants and fingerprints. `--directory` selects an existing private catalog for
 CLI settings; it does not redirect panel/menu clients from their default catalog.
 
