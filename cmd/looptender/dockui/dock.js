@@ -32,7 +32,8 @@
   // What looptender did: worded by the same read as API, served on its own
   // for its size, and read only for the Usage page and a loop's page.
   var USAGE = "api/v1/usage";
-  var state = { data: null, identifiers: false, paused: false, timer: 0, busy: false, again: false, missed: false, lastOk: null, failed: false, failedSince: 0, failedLong: false, notice: "", pending: false, said: "", server: null, treeOpen: Object.create(null), accountOpen: Object.create(null), accountDetailsOpen: Object.create(null), ruleOpen: Object.create(null), advRoutesOpen: Object.create(null), usage: null, usageText: "", usageFailed: false, usageBusy: false, accountRemove: null, acctMgmt: null, acctHelpOpen: false, acctCliHelpOpen: false, mapMode: "map", mapQuery: "", mapFilter: "all", mapShowRetired: false, mapSelected: null, activeDrawer: null, issueStaleNotice: "", changeSerial: 0, supersededChangeResult: null, retainedNeeds: [], retainedLoops: Object.create(null), acctFilter: "all", acctDensity: "compact", handoffChange: null, handoffChangeSerial: 0 };
+  var ROUTE_PLAN = "api/routes/plan";
+  var state = { data: null, identifiers: false, paused: false, timer: 0, busy: false, again: false, missed: false, lastOk: null, failed: false, failedSince: 0, failedLong: false, notice: "", pending: false, said: "", server: null, treeOpen: Object.create(null), accountOpen: Object.create(null), accountDetailsOpen: Object.create(null), ruleOpen: Object.create(null), advRoutesOpen: Object.create(null), routesAdvOpen: false, routeSim: Object.create(null), routeLoopPlan: Object.create(null), routeLadderInfo: Object.create(null), routeLadderDetail: Object.create(null), usage: null, usageText: "", usageFailed: false, usageBusy: false, accountRemove: null, acctMgmt: null, acctHelpOpen: false, acctCliHelpOpen: false, mapMode: "map", mapQuery: "", mapFilter: "all", mapShowRetired: false, mapSelected: null, activeDrawer: null, issueStaleNotice: "", changeSerial: 0, supersededChangeResult: null, retainedNeeds: [], retainedLoops: Object.create(null), acctFilter: "all", acctDensity: "compact", handoffChange: null, handoffChangeSerial: 0 };
 
   var TONES = {
     supervising: "good", waiting_for_you: "attn", waiting_on_limit: "limit", waiting_on_network: "limit", checks_failing: "warn",
@@ -2983,31 +2984,58 @@
       pane.appendChild(assignmentPanel(l.assignments));
     }
 
-    // The ordered preferred routes are the main structure.
+    // Ordered preferred routes / per-loop Route Ladder.
     var c = l.chain, entries = list(c.entries);
+    var loopPlanEntry = state.routeLoopPlan[l.key] || null;
+    var loopPlan = loopPlanEntry && loopPlanEntry.status === "ready" ? loopPlanEntry.data : null;
     var brief = !c.brief ? null : c.availability !== "none_configured" && c.brief.indexOf("unknown") >= 0 ? unknown(c.brief) :
       el("span", c.availability === "none_configured" ? "sub" : "chain-ready" + (c.brief.indexOf(CURRENT_UNAFFECTED) >= 0 ? " is-calm" : c.short ? " is-short" : ""), c.brief);
-    var routing = panel("Preferred routes", [brief]);
-    var howText = c.how || "Unknown.";
-    var how = el("p", "sub chain-how", howText.replace(/^This loop's own list, in order of preference\. /, "In order of preference. ").replace(/^In order of preference\. It moves automatically on (.+), to the first ready route below\.$/, "In order of preference; moves on $1 to the next ready route."));
-    how.title = howText;
-    routing.appendChild(how);
+    var usesStd = loopPlan ? !!loopPlan.usesStandard : !!c.standard;
+    var scopeChip = uiBadge(usesStd ? "plain" : "good", usesStd ? "Uses Standard" : "Custom order");
+    scopeChip.title = usesStd ? "Follows Standard routes from the Routes tab." : "Independent route order for this loop.";
+    var loopScopeKey = "loop:" + l.key;
+    var loopSimState = routeSimFor(loopScopeKey);
+    var headChips = [];
+    headChips.push(scopeChip);
+    if (loopPlan && loopPlan.armed) {
+      headChips.push(ladderArmedPill(loopPlan.armed, list(loopPlan.ladder).length > 0, loopSimState.mode !== "now", function () {
+        if (loopSimState.mode === "1") selectRouteSim(loopScopeKey, "loop", l.key, "now", [], loopPlan);
+        else selectRouteSim(loopScopeKey, "loop", l.key, "1", [1], loopPlan);
+      }));
+    }
+    if (brief) headChips.push(brief);
+    var routing = panel("Preferred routes", headChips);
     if (l.observed && l.observedNote) routing.appendChild(el("p", "sub observed-note", l.observedNote));
-    var ol = el("ol", "route-list is-ordered");
-    entries.forEach(function (e) {
-      var bound = boundAccount(e.catalogAccount);
-      var item = routeItem({
-        route: e.route, position: e.position, badge: String(e.position + 1), title: e.title, titleAccount: bound || e.titleAccount, active: e.inUse, use: e.use, off: e.disabled,
-        readiness: e.position > 0 && e.readiness !== "current" ? e.readiness : "", phrase: e.phrase, notes: notesOf(e.notes),
-        after: list(e.after),
-        meta: e.meta, named: e.named, usage: e.usage, boxes: e.current ? [laneBox(l)] : [], compact: true
+    if (loopPlan) {
+      renderLadderSection(routing, loopScopeKey, loopPlan, { scope: "loop", loopKey: l.key, compact: true, docket: d });
+    } else {
+      if (loopPlanEntry && loopPlanEntry.status === "error") {
+        routing.appendChild(el("p", "sub ladder-unavailable", "Route ladder preview unavailable; showing saved order."));
+      } else if (loopPlanEntry && loopPlanEntry.status === "loading") {
+        routing.appendChild(el("p", "sub", "Loading route ladder\u2026"));
+      } else {
+        var howText = c.how || "Unknown.";
+        var howFallback = el("p", "sub chain-how", howText.replace(/^This loop's own list, in order of preference\. /, "In order of preference. ").replace(/^In order of preference\. It moves automatically on (.+), to the first ready route below\.$/, "In order of preference; moves on $1 to the next ready route."));
+        howFallback.title = howText;
+        routing.appendChild(howFallback);
+      }
+      var ol = el("ol", "route-list is-ordered");
+      entries.forEach(function (eItem) {
+        var bound = boundAccount(eItem.catalogAccount);
+        var rItem = routeItem({
+          route: eItem.route, position: eItem.position, badge: String(eItem.position + 1), title: eItem.title, titleAccount: bound || eItem.titleAccount, active: eItem.inUse, use: eItem.use, off: eItem.disabled,
+          readiness: eItem.position > 0 && eItem.readiness !== "current" ? eItem.readiness : "", phrase: eItem.phrase, notes: notesOf(eItem.notes),
+          after: list(eItem.after),
+          meta: eItem.meta, named: eItem.named, usage: eItem.usage, boxes: eItem.current ? [laneBox(l)] : [], compact: true
+        });
+        rItem.setAttribute("aria-label", "Choice " + (eItem.position + 1) + ": " + eItem.title + (eItem.use ? ", " + eItem.use : ""));
+        ol.appendChild(rItem);
       });
-      item.setAttribute("aria-label", "Choice " + (e.position + 1) + ": " + e.title + (e.use ? ", " + e.use : ""));
-      ol.appendChild(item);
-    });
-    routing.appendChild(ol);
-    if (c.more) routing.appendChild(el("p", "sub", c.more));
-    if (!entries.some(function (e) { return e.current; })) routing.appendChild(laneBox(l));
+      routing.appendChild(ol);
+      if (c.more) routing.appendChild(el("p", "sub", c.more));
+    }
+    if (!loopPlan && !entries.some(function (eItem) { return eItem.current; })) routing.appendChild(laneBox(l));
+    else if (loopPlan) routing.appendChild(laneBox(l));
     // Per-loop preferred routes controls/editor, plus collapsed advanced Terminal commands.
     if (c.availability !== "unknown") {
       routing.appendChild(loopRouteFlowBox(l));
@@ -3017,8 +3045,9 @@
       adv.addEventListener("toggle", function () { state.advRoutesOpen[l.key] = adv.open; });
       var how = el("div", "how-group how-advanced-body");
       how.appendChild(addRouteBox(l));
-      var order = reorderBox(l);
-      if (order) how.appendChild(order);
+      var orderBox = reorderBox(l);
+      if (orderBox) how.appendChild(orderBox);
+      if (loopPlan) how.appendChild(ladderJsonBox("Planner summary (JSON)", loopPlan));
       adv.appendChild(how);
       routing.appendChild(adv);
     }
@@ -6724,100 +6753,603 @@
     });
     return group ? "BB thread (" + group + ")" : "BB thread · default";
   }
-  function renderRoutes(d, pane) {
-    pane.appendChild(back());
-    pane.appendChild(paneHead("Routes"));
-    var routes = list(d.routes), rs = d.routesSummary || {};
-    var editable = changesOn() && state.server && state.server.routeChanges === "person";
-    if (!routes.length) {
-      pane.appendChild(emptyBox(d.registry.availability === "available" ? "No routes to show." : "Unknown: the registry could not be read.", ""));
-      if (d.registry.availability === "available") pane.appendChild(routeEditorBox());
+  function ladderToneClass(toneVal) {
+    if (toneVal === "red") return "warn";
+    if (toneVal === "amber") return "attn";
+    if (toneVal === "brand") return "good";
+    return "plain";
+  }
+  function ladderFmtClock(isoStr) {
+    if (!isoStr) return "";
+    var dt = new Date(isoStr);
+    if (!isFinite(dt.getTime())) return "";
+    var hh = String(dt.getHours()).padStart(2, "0");
+    var mm = String(dt.getMinutes()).padStart(2, "0");
+    return hh + ":" + mm;
+  }
+  function routeSimFor(scopeKey) {
+    if (!state.routeSim[scopeKey]) {
+      state.routeSim[scopeKey] = { mode: "now", limited: [], customOpen: false, plan: null, loading: false, error: "", seq: 0, readAt: "" };
+    }
+    return state.routeSim[scopeKey];
+  }
+  function routePlanURL(scopeKind, loopKey, limitedRanks) {
+    var qs = ["scope=" + encodeURIComponent(scopeKind)];
+    if (scopeKind === "loop" && loopKey) qs.push("loop=" + encodeURIComponent(loopKey));
+    if (limitedRanks && limitedRanks.length) qs.push("limited=" + limitedRanks.join(","));
+    return ROUTE_PLAN + "?" + qs.join("&");
+  }
+  function loadLoopRoutePlan(loopKey, forceRead) {
+    if (!loopKey) return;
+    var curData = state.data, curReadAt = (curData && curData.readAt) || "";
+    var curEntry = state.routeLoopPlan[loopKey];
+    if (!forceRead && curEntry && (curEntry.status === "loading" || (curEntry.status === "ready" && curEntry.readAt === curReadAt))) return;
+    if (curEntry && curEntry.status === "ready" && curEntry.readAt === curReadAt) return;
+    var seqVal = ((curEntry && curEntry.seq) || 0) + 1;
+    state.routeLoopPlan[loopKey] = { status: "loading", data: curEntry ? curEntry.data : null, seq: seqVal, readAt: curReadAt };
+    getJSON(routePlanURL("loop", loopKey, []))
+      .then(function (planObj) {
+        var latest = state.routeLoopPlan[loopKey];
+        if (!latest || latest.seq !== seqVal) return;
+        if (!planObj || planObj.schemaVersion !== SCHEMA || !Array.isArray(planObj.ladder)) throw new Error("plan schema");
+        state.routeLoopPlan[loopKey] = { status: "ready", data: planObj, seq: seqVal, readAt: curReadAt };
+        var simEntry = routeSimFor("loop:" + loopKey);
+        if (simEntry.mode !== "now" && simEntry.limited && simEntry.limited.length) {
+          selectRouteSim("loop:" + loopKey, "loop", loopKey, simEntry.mode, simEntry.limited, planObj);
+          return;
+        }
+        if (route().view === "loop" && route().key === loopKey) render(false, true);
+      })
+      .catch(function () {
+        var latest = state.routeLoopPlan[loopKey];
+        if (!latest || latest.seq !== seqVal) return;
+        state.routeLoopPlan[loopKey] = { status: "error", data: null, seq: seqVal, readAt: curReadAt };
+        if (route().view === "loop" && route().key === loopKey) render(false, true);
+      });
+  }
+  function selectRouteSim(scopeKey, scopeKind, loopKey, modeVal, limitedRanks, basePlan) {
+    var simEntry = routeSimFor(scopeKey);
+    simEntry.mode = modeVal;
+    simEntry.limited = limitedRanks.slice();
+    simEntry.customOpen = modeVal === "custom";
+    if (modeVal === "now") {
+      simEntry.seq += 1;
+      simEntry.plan = null;
+      simEntry.loading = false;
+      simEntry.error = "";
+      render(false, true);
       return;
     }
-    var sum = el("p", "route-summary");
-    sum.appendChild(el("span", null, rs.total || routes.length + " routes"));
-    if (rs.inUseText) sum.appendChild(el("span", "sub", rs.inUseText));
-    if (rs.trouble && rs.first) sum.appendChild(link("#/routes/" + rs.first, rs.problem, "c-warn"));
-    else if (rs.problem) sum.appendChild(el("span", "sub", rs.problem));
-    pane.appendChild(sum);
+    var seqVal = (simEntry.seq += 1);
+    simEntry.loading = true;
+    simEntry.error = "";
+    simEntry.readAt = (state.data && state.data.readAt) || "";
+    render(false, true);
+    getJSON(routePlanURL(scopeKind, loopKey, limitedRanks))
+      .then(function (planObj) {
+        var curEntry = state.routeSim[scopeKey];
+        if (!curEntry || curEntry.seq !== seqVal) return;
+        if (!planObj || planObj.schemaVersion !== SCHEMA || !planObj.simulation) throw new Error("plan sim");
+        curEntry.plan = planObj;
+        curEntry.loading = false;
+        curEntry.error = "";
+        render(false, true);
+      })
+      .catch(function () {
+        var curEntry = state.routeSim[scopeKey];
+        if (!curEntry || curEntry.seq !== seqVal) return;
+        curEntry.plan = null;
+        curEntry.loading = false;
+        curEntry.error = "Preview unavailable";
+        render(false, true);
+      });
+  }
+  function ladderArmedPill(armedObj, clickable, activeSim, onClick) {
+    if (!armedObj) return el("span", "ladder-armed-pill is-neutral", "Unknown");
+    var cls = "ladder-armed-pill";
+    var dotTone = "calm";
+    if (armedObj.state === "armed") { cls += " is-armed"; dotTone = "good"; }
+    else if (armedObj.state === "partial") { cls += " is-partial"; dotTone = "attn"; }
+    else if (armedObj.state === "not_armed") { cls += " is-not-armed"; dotTone = "attn"; }
+    else if (armedObj.state === "paused") { cls += " is-paused"; dotTone = "calm"; }
+    var tagName = clickable ? "button" : "span";
+    var pillEl = el(tagName, cls);
+    if (clickable) {
+      pillEl.type = "button";
+      pillEl.dataset.focus = "ladder-armed-pill";
+      pillEl.setAttribute("aria-pressed", String(!!activeSim));
+      pillEl.addEventListener("click", onClick);
+    }
+    pillEl.title = (armedObj.reason || armedObj.label || "") + (clickable ? " Click to preview #1 limited." : "");
+    pillEl.appendChild(el("span", armedObj.state === "paused" ? "ladder-armed-pause" : "dot dot-" + dotTone));
+    pillEl.appendChild(document.createTextNode(armedObj.label || "Armed"));
+    return pillEl;
+  }
+  function ladderNowStrip(planObj, docket, opts) {
+    var rungsArr = list(planObj && planObj.ladder);
+    var activeParts = [];
+    rungsArr.forEach(function (rungItem) {
+      if (rungItem.runningLoops > 0) {
+        activeParts.push(rungItem.runningLoops + (rungItem.runningLoops === 1 ? " loop on #" : " loops on #") + rungItem.rank);
+      }
+    });
+    var wrap = el("div", "ladder-now-strip");
+    var leftEl = el("div", "ladder-now-main");
+    leftEl.appendChild(el("span", "ladder-now-label", "Now"));
+    var summaryStr = activeParts.length ? activeParts.join(" \u00B7 ") : (opts && opts.scope === "loop" ? "No active turn running on this ladder" : "No active loops on Standard routes right now");
+    leftEl.appendChild(el("span", "ladder-now-text", summaryStr));
+    wrap.appendChild(leftEl);
+    var budget = planObj && planObj.newThreads;
+    if (opts && opts.scope === "loop" && budget) {
+      var dotsEl = el("span", "ladder-budget-chip");
+      var leftCount = budget.max > 0 ? Math.max(0, budget.max - budget.used) : 0;
+      var dotStr = "";
+      for (var dIdx = 0; dIdx < Math.min(budget.max || 0, 6); dIdx++) {
+        dotStr += dIdx < leftCount ? "\u25CF" : "\u25CB";
+      }
+      var budgetTxt = budget.enabled
+        ? ("New threads " + (dotStr ? dotStr + " " : "") + leftCount + " of " + budget.max + " left" + (budget.nextAllowedAt ? " \u00B7 next after " + ladderFmtClock(budget.nextAllowedAt) : ""))
+        : "New threads across providers: Off";
+      dotsEl.textContent = budgetTxt;
+      dotsEl.title = "Cross-provider handoffs are opt-in and capped per loop, spaced 1h apart.";
+      wrap.appendChild(dotsEl);
+    } else if (docket && opts && opts.scope === "standard") {
+      var customLoops = list(docket.loops).filter(function (lp) { return lp.state !== "archived" && lp.chain && lp.chain.availability === "known" && !lp.chain.standard; });
+      if (customLoops.length) {
+        var customJump = el("span", "ladder-now-custom sub", "Custom order loops: ");
+        customLoops.slice(0, 3).forEach(function (cl, cIdx) {
+          if (cIdx) customJump.appendChild(document.createTextNode(", "));
+          customJump.appendChild(link("#/loop/" + cl.key, cl.name));
+        });
+        if (customLoops.length > 3) customJump.appendChild(document.createTextNode(" +" + (customLoops.length - 3) + " more"));
+        wrap.appendChild(customJump);
+      }
+    }
+    return wrap;
+  }
+  function ladderInfoDisclosure(scopeKey) {
+    var boxEl = el("div", "ladder-info-pop");
+    boxEl.setAttribute("role", "region");
+    boxEl.setAttribute("aria-label", "How the Route Ladder works");
+    var itemsArr = [
+      "Starts on #1.",
+      "Steps down only on usage limits, never on refusals or errors.",
+      "Returns to #1 when its limit resets.",
+      "Opening a new thread on another provider is opt-in: max 3 per loop, 1h apart."
+    ];
+    var ulEl = el("ul", "ladder-info-list");
+    itemsArr.forEach(function (lineStr) { ulEl.appendChild(el("li", null, lineStr)); });
+    boxEl.appendChild(ulEl);
+    var closeBtn = el("button", "btn ladder-info-close", "Close");
+    closeBtn.type = "button";
+    closeBtn.addEventListener("click", function () { state.routeLadderInfo[scopeKey] = false; render(false, true); focusOn("ladder-info-" + scopeKey); });
+    boxEl.appendChild(closeBtn);
+    return boxEl;
+  }
+  function ladderWhatIfControls(scopeKey, basePlan, simEntry, opts) {
+    var rungsArr = list(basePlan && basePlan.ladder);
+    var row = el("div", "ladder-whatif-bar");
+    row.setAttribute("role", "region");
+    row.setAttribute("aria-label", "What-if failover simulator");
+    row.appendChild(el("span", "ladder-whatif-label", "What if"));
+    var btnsWrap = el("div", "ladder-whatif-pills");
+    function addSimBtn(modeVal, labelTxt, disabledFlag, ranksArr) {
+      var bEl = el("button", "chip-btn", labelTxt);
+      bEl.type = "button";
+      bEl.disabled = !!disabledFlag;
+      bEl.dataset.focus = "sim-" + scopeKey + "-" + modeVal;
+      bEl.setAttribute("aria-pressed", String(simEntry.mode === modeVal));
+      bEl.addEventListener("click", function () {
+        selectRouteSim(scopeKey, opts.scope, opts.loopKey || "", modeVal, ranksArr, basePlan);
+      });
+      btnsWrap.appendChild(bEl);
+    }
+    addSimBtn("now", "Now", false, []);
+    addSimBtn("1", "#1 limited", rungsArr.length < 1, [1]);
+    addSimBtn("1,2", "#1 + #2 limited", rungsArr.length < 2, [1, 2]);
+    if (rungsArr.length > 2) {
+      var custBtn = el("button", "chip-btn", "Custom");
+      custBtn.type = "button";
+      custBtn.dataset.focus = "sim-" + scopeKey + "-custom";
+      custBtn.setAttribute("aria-pressed", String(simEntry.mode === "custom"));
+      custBtn.addEventListener("click", function () {
+        var nextRanks = simEntry.limited && simEntry.limited.length ? simEntry.limited.slice() : [1];
+        selectRouteSim(scopeKey, opts.scope, opts.loopKey || "", simEntry.mode === "custom" ? "now" : "custom", simEntry.mode === "custom" ? [] : nextRanks, basePlan);
+      });
+      btnsWrap.appendChild(custBtn);
+    }
+    row.appendChild(btnsWrap);
+    if (simEntry.mode === "custom" && rungsArr.length > 2) {
+      var customRow = el("div", "ladder-whatif-custom");
+      customRow.appendChild(el("span", "sub", "Toggle limited rungs:"));
+      rungsArr.forEach(function (rungItem) {
+        var isOn = simEntry.limited.indexOf(rungItem.rank) >= 0;
+        var togBtn = el("button", "chip-btn", "#" + rungItem.rank);
+        togBtn.type = "button";
+        togBtn.setAttribute("aria-pressed", String(isOn));
+        togBtn.addEventListener("click", function () {
+          var next = simEntry.limited.filter(function (rk) { return rk !== rungItem.rank; });
+          if (!isOn) next.push(rungItem.rank);
+          next.sort(function (aNum, bNum) { return aNum - bNum; });
+          selectRouteSim(scopeKey, opts.scope, opts.loopKey || "", next.length ? "custom" : "now", next, basePlan);
+        });
+        customRow.appendChild(togBtn);
+      });
+      row.appendChild(customRow);
+    }
+    return row;
+  }
+  function ladderRungDetailBox(scopeKey, rungItem, simStep) {
+    var boxEl = el("div", "ladder-detail-pop");
+    boxEl.setAttribute("role", "region");
+    boxEl.setAttribute("aria-label", "Details for #" + rungItem.rank);
+    var headEl = el("div", "ladder-detail-head");
+    headEl.appendChild(el("strong", null, "#" + rungItem.rank + " " + (rungItem.model || routeProvider(rungItem.provider)) + (rungItem.effort ? " \u00B7 " + rungItem.effort : "")));
+    var closeBtn = el("button", "btn ladder-detail-close", "Close");
+    closeBtn.type = "button";
+    closeBtn.dataset.focus = "rung-close-" + scopeKey + "-" + rungItem.id;
+    closeBtn.addEventListener("click", function () {
+      state.routeLadderDetail[scopeKey] = "";
+      render(false, true);
+      focusOn("rung-card-" + scopeKey + "-" + rungItem.id);
+    });
+    headEl.appendChild(closeBtn);
+    boxEl.appendChild(headEl);
+
+    var kv = el("dl", "drawer-kv ladder-detail-kv");
+    kv.appendChild(el("dt", null, "Provider"));
+    kv.appendChild(el("dd", null, routeProvider(rungItem.provider)));
+    kv.appendChild(el("dt", null, "Account"));
+    var acctTxt = rungItem.accountLabel || "None named";
+    if (rungItem.sameLoginRank > 0) acctTxt += " (same login as #" + rungItem.sameLoginRank + ")";
+    kv.appendChild(el("dd", null, acctTxt));
+    kv.appendChild(el("dt", null, "Host & quota group"));
+    kv.appendChild(el("dd", null, (rungItem.host || "Configured") + (rungItem.group ? " \u00B7 group " + rungItem.group : "")));
+    kv.appendChild(el("dt", null, "Takeover mode"));
+    kv.appendChild(el("dd", null, rungItem.capability || rungItem.takeover));
+    var probeObj = rungItem.probe || {};
+    var probeTxt = probeObj.status === "ok" ? "Passed" : probeObj.status === "failed" ? "Failed" : probeObj.status === "running" ? "Running" : "Not tested yet";
+    if (probeObj.at) probeTxt += " \u00B7 " + fmt(secFmt, probeObj.at);
+    if (probeObj.reason) probeTxt += " (" + probeObj.reason + ")";
+    kv.appendChild(el("dt", null, "Latest test"));
+    kv.appendChild(el("dd", null, probeTxt));
+    var limObj = rungItem.limit || {};
+    var limTxt = limObj.active
+      ? ("Active" + (limObj.resetsAt ? " \u00B7 resets " + fmt(secFmt, limObj.resetsAt) : "") + (limObj.source ? " (" + limObj.source + ")" : ""))
+      : "No active usage limit recorded";
+    kv.appendChild(el("dt", null, "Usage limit"));
+    kv.appendChild(el("dd", null, limTxt));
+    kv.appendChild(el("dt", null, "Active loops"));
+    kv.appendChild(el("dd", null, rungItem.runningLoops === 1 ? "1 loop" : (rungItem.runningLoops || 0) + " loops"));
+    var whyTxt = (simStep && simStep.action === "skipped" ? simStep.label : "") || rungItem.skipReason || "";
+    if (whyTxt) {
+      kv.appendChild(el("dt", null, "Why skipped"));
+      kv.appendChild(el("dd", null, whyTxt));
+    }
+    boxEl.appendChild(kv);
+    return boxEl;
+  }
+  function ladderJsonBox(titleStr, planObj) {
+    var wrap = el("div", "ladder-json-fold");
+    wrap.appendChild(el("p", "sub", titleStr));
+    var pre = el("pre", "ladder-json-pre", JSON.stringify(planObj, null, 2));
+    wrap.appendChild(pre);
+    return wrap;
+  }
+  function renderLadderSection(parent, scopeKey, basePlan, opts) {
+    var simEntry = routeSimFor(scopeKey);
+    var activeSim = simEntry.mode !== "now";
+    var shownPlan = (activeSim && simEntry.plan) ? simEntry.plan : basePlan;
+    var simObj = activeSim && shownPlan ? shownPlan.simulation : null;
+    var rungsArr = list(shownPlan && shownPlan.ladder);
+
+    parent.appendChild(ladderNowStrip(basePlan, opts.docket, opts));
+    parent.appendChild(ladderWhatIfControls(scopeKey, basePlan, simEntry, opts));
+
+    if (activeSim && simEntry.loading) {
+      parent.appendChild(el("p", "sub ladder-sim-loading", "Calculating simulated path\u2026"));
+    } else if (activeSim && simEntry.error) {
+      parent.appendChild(el("p", "ladder-sim-verdict is-unavailable", simEntry.error));
+    }
+
+    if (!rungsArr.length) {
+      var emptyLadder = emptyBox("No routes configured yet", "Add an account and configure a primary route to arm failover.");
+      emptyLadder.appendChild(link("#/accounts", "Open Accounts", "btn"));
+      parent.appendChild(emptyLadder);
+      return;
+    }
+
+    var limitedMap = Object.create(null);
+    var stepByTo = Object.create(null);
+    var endStep = null;
+    if (simObj) {
+      list(simObj.limitedIds).forEach(function (lid) { limitedMap[lid] = true; });
+      list(simObj.steps).forEach(function (stItem) {
+        if (stItem.to === "end_of_ladder") endStep = stItem;
+        else if (!stepByTo[stItem.to]) stepByTo[stItem.to] = stItem;
+      });
+    }
+
+    var anyRunningBelowPrimary = rungsArr.some(function (rItem) { return !rItem.primary && rItem.runningLoops > 0; });
+    var hasSimTakeover = !!(simObj && simObj.outcome === "takes_over" && simObj.winnerRank > 1);
+    var returnLabel = (simObj && simObj.returnsAt) ? ("back to #1 at " + ladderFmtClock(simObj.returnsAt)) : "back to #1 on reset";
+
+    var shell = el("div", "ladder-shell" + (opts.compact ? " is-compact" : "") + ((hasSimTakeover || anyRunningBelowPrimary) ? " has-return-active" : ""));
+    var colEl = el("div", "ladder-col");
+    colEl.setAttribute("role", "list");
+
+    rungsArr.forEach(function (rungItem, idx) {
+      var stepTo = stepByTo[rungItem.id] || null;
+      var isSimLimited = !!limitedMap[rungItem.id];
+      var isWinner = !!(simObj && simObj.winnerId === rungItem.id && simObj.outcome === "takes_over");
+      var isStops = !!(stepTo && stepTo.action === "stops");
+      var cardCls = "ladder-rung";
+      if (isSimLimited) cardCls += " is-sim-limited";
+      if (isWinner) cardCls += " is-sim-winner";
+      if (isStops) cardCls += " is-sim-stops";
+      if (rungItem.badge === "same_login") cardCls += " is-same-login";
+      if (rungItem.badge === "limit" || rungItem.badge === "limit_unknown") cardCls += " is-at-limit";
+      if (rungItem.disabled) cardCls += " is-disabled";
+
+      var rowWrap = el("div", "ladder-rung-wrap");
+      rowWrap.setAttribute("role", "listitem");
+      var isOpen = state.routeLadderDetail[scopeKey] === rungItem.id;
+      var cardBtn = el("button", cardCls);
+      cardBtn.type = "button";
+      cardBtn.dataset.rungId = rungItem.id;
+      cardBtn.dataset.focus = "rung-card-" + scopeKey + "-" + rungItem.id;
+      cardBtn.setAttribute("aria-expanded", String(isOpen));
+      cardBtn.addEventListener("click", function () {
+        state.routeLadderDetail[scopeKey] = isOpen ? "" : rungItem.id;
+        render(false, true);
+      });
+
+      var rankCol = el("span", "ladder-rank-col");
+      rankCol.appendChild(el("span", "ladder-rank", "#" + rungItem.rank));
+      if (rungItem.primary) rankCol.appendChild(el("span", "ladder-primary-tag", "PRIMARY"));
+      cardBtn.appendChild(rankCol);
+
+      var infoCol = el("span", "ladder-info-col");
+      var titleStr = (rungItem.model || routeProvider(rungItem.provider)) + (rungItem.effort ? " \u00B7 " + rungItem.effort : "");
+      infoCol.appendChild(el("span", "ladder-rung-title", titleStr));
+      var subStr = (rungItem.accountLabel || "Account unset") + (rungItem.host ? " \u00B7 " + rungItem.host : "");
+      infoCol.appendChild(el("span", "ladder-rung-sub sub", subStr));
+      cardBtn.appendChild(infoCol);
+
+      var statusCol = el("span", "ladder-status-col");
+      if (isSimLimited) {
+        var limSimBadge = uiBadge("plain", "Limited (simulated)");
+        limSimBadge.title = "Simulated usage limit on this rung.";
+        statusCol.appendChild(limSimBadge);
+      } else if (isWinner && activeSim) {
+        var winBadge = uiBadge("good", "Takes over");
+        winBadge.title = (simObj && simObj.verdict) || "Takes over in this simulation.";
+        statusCol.appendChild(winBadge);
+      } else {
+        var badgeEl = uiBadge(ladderToneClass(rungItem.badgeTone), rungItem.badgeLabel || "Ready");
+        if (rungItem.badge === "running") badgeEl.classList.add("is-ladder-running");
+        if (rungItem.badge === "limit" || rungItem.badge === "limit_unknown") badgeEl.classList.add("is-ladder-limit");
+        if (rungItem.badgeTooltip) badgeEl.title = rungItem.badgeTooltip;
+        statusCol.appendChild(badgeEl);
+      }
+      if (rungItem.capability) {
+        var capChip = el("span", "ladder-cap-chip", rungItem.capability);
+        capChip.title = "How this route takes over on a usage limit.";
+        statusCol.appendChild(capChip);
+      }
+      cardBtn.appendChild(statusCol);
+      rowWrap.appendChild(cardBtn);
+      if (isOpen) rowWrap.appendChild(ladderRungDetailBox(scopeKey, rungItem, stepTo));
+      colEl.appendChild(rowWrap);
+
+      if (idx < rungsArr.length - 1) {
+        var nextRung = rungsArr[idx + 1];
+        var nextStep = stepByTo[nextRung.id] || null;
+        var connCls = "ladder-connector";
+        var connTxt = "on usage limit";
+        if (nextStep) {
+          if (nextStep.action === "same_thread" || nextStep.action === "new_thread" || nextStep.action === "headless") {
+            connCls += " is-active";
+            connTxt = nextStep.label || nextStep.action;
+          } else if (nextStep.action === "skipped") {
+            connCls += (nextStep.reason === "skipped_needs_test" || nextStep.reason === "skipped_threads_off" || nextStep.reason === "skipped_threads_spent") ? " is-warn" : " is-skipped";
+            connTxt = nextStep.label || "skipped";
+          } else if (nextStep.action === "stops") {
+            connCls += " is-stops";
+            connTxt = nextStep.label || "stops";
+          }
+        }
+        var connEl = el("div", connCls);
+        connEl.appendChild(el("span", "ladder-conn-line"));
+        connEl.appendChild(el("span", "ladder-conn-text", connTxt));
+        connEl.appendChild(el("span", "ladder-conn-arrow", "\u25BC"));
+        colEl.appendChild(connEl);
+      }
+    });
+
+    if (rungsArr.length === 1) {
+      var placeholderConn = el("div", "ladder-connector is-skipped");
+      placeholderConn.appendChild(el("span", "ladder-conn-line"));
+      placeholderConn.appendChild(el("span", "ladder-conn-text", "on usage limit"));
+      placeholderConn.appendChild(el("span", "ladder-conn-arrow", "\u25BC"));
+      colEl.appendChild(placeholderConn);
+      var singleHint = el("div", "ladder-placeholder-rung");
+      singleHint.appendChild(el("span", "ladder-placeholder-title", "No backup route configured"));
+      singleHint.appendChild(el("span", "sub", "Without a backup, loops pause on a usage limit."));
+      colEl.appendChild(singleHint);
+    }
+
+    var endConn = el("div", "ladder-connector" + (endStep ? " is-stops" : ""));
+    endConn.appendChild(el("span", "ladder-conn-line"));
+    endConn.appendChild(el("span", "ladder-conn-text", endStep ? endStep.label : "if all routes above are unavailable"));
+    endConn.appendChild(el("span", "ladder-conn-arrow", "\u25BC"));
+    colEl.appendChild(endConn);
+
+    var endCard = el("div", "ladder-end" + (simObj && simObj.outcome === "pauses" ? " is-sim-pauses" : ""));
+    endCard.appendChild(el("span", "ladder-end-title", "End of ladder"));
+    endCard.appendChild(el("span", "sub", "Pause and notify. Resumes on the first route that resets."));
+    colEl.appendChild(endCard);
+
+    shell.appendChild(colEl);
+
+    if (rungsArr.length >= 2) {
+      var railEl = el("div", "ladder-return-rail" + ((hasSimTakeover || anyRunningBelowPrimary) ? " is-active" : ""));
+      railEl.title = "Switch-back rule: loops return automatically toward #1 when its usage limit resets.";
+      railEl.appendChild(el("span", "ladder-return-arrow", "\u2191"));
+      railEl.appendChild(el("span", "ladder-return-label", returnLabel));
+      shell.appendChild(railEl);
+    }
+
+    parent.appendChild(shell);
+
+    if (simObj && simObj.verdict) {
+      var vTone = simObj.outcome === "stops_refusal" ? "is-stop" : simObj.outcome === "takes_over" ? "is-ok" : "is-pause";
+      var vBox = el("div", "ladder-sim-verdict " + vTone);
+      vBox.appendChild(el("span", "ladder-sim-verdict-text", simObj.verdict));
+      if (simObj.fixHint) vBox.appendChild(el("span", "ui-badge ui-badge-attn ladder-sim-fix", "Fix: " + simObj.fixHint));
+      parent.appendChild(vBox);
+    }
+  }
+  function renderRoutes(d, pane) {
+    pane.appendChild(back());
+    var ladderPlan = d.routeLadder || null;
+    var stdScopeKey = "standard";
+    var simEntry = routeSimFor(stdScopeKey);
+    var headControls = el("span", "pane-pills");
+    if (ladderPlan && ladderPlan.armed) {
+      headControls.appendChild(ladderArmedPill(ladderPlan.armed, list(ladderPlan.ladder).length > 0, simEntry.mode !== "now", function () {
+        if (simEntry.mode === "1") selectRouteSim(stdScopeKey, "standard", "", "now", [], ladderPlan);
+        else selectRouteSim(stdScopeKey, "standard", "", "1", [1], ladderPlan);
+      }));
+    }
+    var infoBtn = el("button", "chip-btn ladder-info-btn", "i");
+    infoBtn.type = "button";
+    infoBtn.dataset.focus = "ladder-info-" + stdScopeKey;
+    infoBtn.setAttribute("aria-label", "How the Route Ladder works");
+    infoBtn.setAttribute("aria-expanded", String(!!state.routeLadderInfo[stdScopeKey]));
+    infoBtn.addEventListener("click", function () { state.routeLadderInfo[stdScopeKey] = !state.routeLadderInfo[stdScopeKey]; render(false, true); });
+    headControls.appendChild(infoBtn);
+    pane.appendChild(paneHead("Standard routes", headControls));
+
+    var subMeta = el("div", "ladder-sub-row");
+    subMeta.appendChild(el("p", "sub ladder-subtitle", "Start at the top. Step down on a usage limit. Climb back when it resets."));
+    subMeta.appendChild(el("span", "sub ladder-trigger-note", "Triggers: usage limits only"));
+    pane.appendChild(subMeta);
+    if (state.routeLadderInfo[stdScopeKey]) pane.appendChild(ladderInfoDisclosure(stdScopeKey));
+
+    var routes = list(d.routes), rs = d.routesSummary || {};
+    var editable = changesOn() && state.server && state.server.routeChanges === "person";
+
+    if (ladderPlan) {
+      var uSum = ladderPlan.usage || {};
+      var usageMeta = el("p", "sub ladder-usage-meta",
+        "Used by " + (uSum.loops || 0) + ((uSum.loops || 0) === 1 ? " loop" : " loops") +
+        (uSum.custom ? " \u00B7 " + uSum.custom + " custom" : ""));
+      pane.appendChild(usageMeta);
+      var ladderPanel = el("section", "panel ladder-main-panel");
+      ladderPanel.setAttribute("aria-label", "Standard Route Ladder");
+      renderLadderSection(ladderPanel, stdScopeKey, ladderPlan, { scope: "standard", loopKey: "", compact: false, docket: d });
+      pane.appendChild(ladderPanel);
+    } else if (!routes.length) {
+      pane.appendChild(emptyBox(d.registry.availability === "available" ? "No routes to show." : "Unknown: the registry could not be read.", ""));
+    } else {
+      pane.appendChild(el("p", "sub", "Standard Route Ladder unavailable; inspect route readings below."));
+    }
+
     if (editable) pane.appendChild(routeEditorBox());
 
     // Loops on the route, one per line with their state.
     function loopLines(items) {
-      var u = el("ul");
-      items.forEach(function (x) {
+      var uEl = el("ul");
+      items.forEach(function (xItem) {
         var li = el("li");
-        li.appendChild(link("#/loop/" + x.key, x.loop));
-        li.appendChild(el("span", "sub", " · " + (x.line || x.phrase || "")));
-        u.appendChild(li);
+        li.appendChild(link("#/loop/" + xItem.key, xItem.loop));
+        li.appendChild(el("span", "sub", " \u00B7 " + (xItem.line || xItem.phrase || "")));
+        uEl.appendChild(li);
       });
-      return u;
+      return uEl;
     }
     // Loops that only keep it on standby, grouped by which choice it is for
     // them, since the order is the point of preferred routes.
     function byChoice(groups) {
-      var w = el("div");
-      groups.forEach(function (g) {
-        var p = el("p", "standby", g.label + " ");
-        list(g.loops).forEach(function (x, i) {
+      var wEl = el("div");
+      groups.forEach(function (gItem) {
+        var p = el("p", "standby", gItem.label + " ");
+        list(gItem.loops).forEach(function (xItem, i) {
           if (i) p.appendChild(document.createTextNode(", "));
-          p.appendChild(link("#/loop/" + x.key, x.loop));
+          p.appendChild(link("#/loop/" + xItem.key, xItem.loop));
         });
-        w.appendChild(p);
+        wEl.appendChild(p);
       });
-      return w;
+      return wEl;
     }
-    function buildRouteCard(n) {
-      var running = list(n.runningNow), recorded = list(n.recordedFor), standby = list(n.standby), unk = list(n.unknown);
+    function buildRouteCard(nItem) {
+      var running = list(nItem.runningNow), recorded = list(nItem.recordedFor), standby = list(nItem.standby), unk = list(nItem.unknown);
       var boxes = [];
       if (running.length) boxes.push(box("Running now", loopLines(running)));
       if (recorded.length) boxes.push(box("Current", loopLines(recorded)));
       if (standby.length) boxes.push(box("Standby", byChoice(standby)));
       if (unk.length) boxes.push(box("Listed (current route unread)", byChoice(unk)));
-      if (n.more) boxes.push(el("p", "sub", n.more));
-      var hide = n.readiness === "current" || n.readiness === "main" || (n.readiness === "unknown" && n.probeAgeSeconds == null);
-      var allNotes = notesOf(n.notes);
-      var primaryNotes = allNotes.filter(function (x) { return x.tone === "limit" || x.tone === "attn"; }).slice(0, 1);
-      var extraNotes = allNotes.filter(function (x) { return primaryNotes.indexOf(x) < 0; });
+      if (nItem.more) boxes.push(el("p", "sub", nItem.more));
+      var hide = nItem.readiness === "current" || nItem.readiness === "main" || (nItem.readiness === "unknown" && nItem.probeAgeSeconds == null);
+      var allNotes = notesOf(nItem.notes);
+      var primaryNotes = allNotes.filter(function (xItem) { return xItem.tone === "limit" || xItem.tone === "attn"; }).slice(0, 1);
+      var extraNotes = allNotes.filter(function (xItem) { return primaryNotes.indexOf(xItem) < 0; });
       return routeItem({
-        anchor: "route-" + n.key, route: n.key, title: routeDisplayTitle(n), titleAccount: n.titleAccount, active: running.length > 0, use: n.useText,
-        readiness: hide ? "" : n.readiness, phrase: n.phrase, notes: primaryNotes, extraNotes: extraNotes, meta: n.meta, usage: n.usage, boxes: boxes, compact: true
+        anchor: "route-" + nItem.key, route: nItem.key, title: routeDisplayTitle(nItem), titleAccount: nItem.titleAccount, active: running.length > 0, use: nItem.useText,
+        readiness: hide ? "" : nItem.readiness, phrase: nItem.phrase, notes: primaryNotes, extraNotes: extraNotes, meta: nItem.meta, usage: nItem.usage, boxes: boxes, compact: true
       });
     }
 
-    var configured = [], defaults = [];
-    routes.forEach(function (n) {
-      if (n.title === "BB thread · model not configured") defaults.push(n);
-      else configured.push(n);
-    });
+    var targetKey = route().view === "routes" ? route().key : "";
+    var advFold = el("details", "how-advanced ladder-advanced");
+    advFold.open = !!state.routesAdvOpen || !!targetKey || (!ladderPlan && routes.length > 0);
+    advFold.appendChild(el("summary", "how-advanced-summary", "Advanced (CLI \u00B7 Route readings \u00B7 Planner JSON)"));
+    advFold.addEventListener("toggle", function () { state.routesAdvOpen = advFold.open; });
+    var advContent = el("div", "how-group how-advanced-body");
 
-    if (configured.length) {
-      var wrap = panel("Configured routes", rs.trouble ? [el("span", "sub", "at a limit first")] : []);
-      var ul = el("ul", "route-list");
-      configured.forEach(function (n) { ul.appendChild(buildRouteCard(n)); });
-      wrap.appendChild(ul);
-      if (d.routesOmitted) wrap.appendChild(el("p", "more", d.routesOmitted + (d.routesOmitted === 1 ? " more route is" : " more routes are") + " not shown."));
-      pane.appendChild(wrap);
+    if (!editable) advContent.appendChild(routeEditorBox());
+
+    var cliAdv = howBox("how-std-routes-cli", "Standard route CLI commands");
+    var cliBody = el("div", "how-body");
+    cliBody.appendChild(howStep("copy-std-list", "List standard routes.", "looptender routes list", ""));
+    cliBody.appendChild(howStep("copy-std-check", "Test a route (uses one real request).", "looptender routes check ROUTE_ID --exact", "Put the route ID in place of ROUTE_ID."));
+    advContent.appendChild(howEnd(cliAdv, cliBody));
+
+    if (routes.length) {
+      var configured = [], defaults = [];
+      routes.forEach(function (nItem) {
+        if (nItem.title === "BB thread \u00B7 model not configured") defaults.push(nItem);
+        else configured.push(nItem);
+      });
+      if (configured.length) {
+        var wrap = panel("Configured routes", rs.trouble ? [el("span", "sub", "at a limit first")] : []);
+        var ul = el("ul", "route-list");
+        configured.forEach(function (nItem) { ul.appendChild(buildRouteCard(nItem)); });
+        wrap.appendChild(ul);
+        if (d.routesOmitted) wrap.appendChild(el("p", "more", d.routesOmitted + (d.routesOmitted === 1 ? " more route is" : " more routes are") + " not shown."));
+        advContent.appendChild(wrap);
+      }
+      if (defaults.length) {
+        var hasTarget = targetKey && defaults.some(function (nItem) { return nItem.key === targetKey; });
+        var defLoopCount = 0;
+        defaults.forEach(function (nItem) { defLoopCount += list(nItem.runningNow).length + list(nItem.recordedFor).length; });
+        var defFold = el("details", "panel panel-fold");
+        if (hasTarget || !configured.length) defFold.open = true;
+        var defLabel = "Default BB threads (" + defaults.length + ")" + (defLoopCount ? " \u00B7 " + defLoopCount + (defLoopCount === 1 ? " loop" : " loops") + " without a configured model" : "");
+        defFold.appendChild(el("summary", "panel-fold-summary", defLabel));
+        var foldBody = el("div", "panel-fold-body");
+        var dul = el("ul", "route-list");
+        defaults.forEach(function (nItem) { dul.appendChild(buildRouteCard(nItem)); });
+        foldBody.appendChild(dul);
+        defFold.appendChild(foldBody);
+        advContent.appendChild(defFold);
+      }
     }
 
-    if (defaults.length) {
-      var targetKey = route().view === "routes" ? route().key : "";
-      var hasTarget = targetKey && defaults.some(function (n) { return n.key === targetKey; });
-      var defLoopCount = 0;
-      defaults.forEach(function (n) { defLoopCount += list(n.runningNow).length + list(n.recordedFor).length; });
-      var fold = el("details", "panel panel-fold");
-      if (hasTarget || !configured.length) fold.open = true;
-      var label = "Default BB threads (" + defaults.length + ")" + (defLoopCount ? " · " + defLoopCount + (defLoopCount === 1 ? " loop" : " loops") + " without a configured model" : "");
-      fold.appendChild(el("summary", "panel-fold-summary", label));
-      var foldBody = el("div", "panel-fold-body");
-      var dul = el("ul", "route-list");
-      defaults.forEach(function (n) { dul.appendChild(buildRouteCard(n)); });
-      foldBody.appendChild(dul);
-      fold.appendChild(foldBody);
-      pane.appendChild(fold);
-    }
-
-    if (!editable) pane.appendChild(routeEditorBox());
+    if (ladderPlan) advContent.appendChild(ladderJsonBox("Planner summary (JSON)", ladderPlan));
+    advFold.appendChild(advContent);
+    pane.appendChild(advFold);
   }
 
   // ---- Reading, rendering, and what a screen reader is told ----
@@ -7367,6 +7899,13 @@
         }
         state.data = d; state.lastOk = Date.now(); state.failed = false; state.failedSince = 0; state.failedLong = false; state.failCount = 0; state.failedKind = "";
         if (wantsUsage(route())) loadUsage();
+        if (route().view === "loop") loadLoopRoutePlan(route().key, true);
+        if (route().view === "routes") {
+          var stdSim = routeSimFor("standard");
+          if (stdSim.mode !== "now" && stdSim.limited && stdSim.limited.length) {
+            selectRouteSim("standard", "standard", "", stdSim.mode, stdSim.limited, d.routeLadder || null);
+          }
+        }
         if (render(false) !== false) notice("cut", d.complete === false ? "This read was cut off before every loop was read. Loops that were not read are listed as could not be read; it reads again shortly." : "");
         loadSavedAccounts(true);
       })
@@ -7435,12 +7974,20 @@
       if (nextRoute.view !== "accounts") state.acctMgmt = null;
       render(true);
       loadSavedAccounts(false);
-      if (wantsUsage(route())) loadUsage();
+      if (wantsUsage(nextRoute)) loadUsage();
+      if (nextRoute.view === "loop") loadLoopRoutePlan(nextRoute.key, false);
     });
     document.addEventListener("keydown", function (ev) {
       if (ev.key === "Escape") {
+        var curRoute = route();
+        var curScope = curRoute.view === "routes" ? "standard" : curRoute.view === "loop" ? ("loop:" + curRoute.key) : "";
         if (state.change && state.change.preview && !state.change.busy) { ev.preventDefault(); cancelChange(); }
-        else if (loopRouteEdit.reply && loopRouteEdit.reply.form && !loopRouteEdit.busy) {
+        else if (curScope && state.routeLadderDetail[curScope]) {
+          var prevRungId = state.routeLadderDetail[curScope];
+          ev.preventDefault(); state.routeLadderDetail[curScope] = ""; render(false, true); focusOn("rung-card-" + curScope + "-" + prevRungId);
+        } else if (curScope && state.routeLadderInfo[curScope]) {
+          ev.preventDefault(); state.routeLadderInfo[curScope] = false; render(false, true); focusOn("ladder-info-" + curScope);
+        } else if (loopRouteEdit.reply && loopRouteEdit.reply.form && !loopRouteEdit.busy) {
           ev.preventDefault(); loopRouteEdit.reqSeq += 1; loopRouteEdit.reply = null; loopRouteEdit.message = ""; render(false, true);
         } else if (loopRouteEdit.panel && !loopRouteEdit.busy) {
           ev.preventDefault(); loopRouteSwitchPanel(""); render(false, true);

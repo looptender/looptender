@@ -2006,6 +2006,259 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   for (const e of errs) failures.push("shared-account-warning: " + e);
 }
 
+// Route Ladder View mode, What-if simulator, per-loop Uses Standard / Custom
+// scope, detail popover, info disclosure, and collapsed Advanced fold.
+{
+  const errs = [];
+  const baseDoc = clone(fixture.dock);
+  const kStd = "l666666666666";
+  const kCust = "l777777777777";
+  const ladderRungs = [
+    {
+      id: "r_pri", rank: 1, primary: true, provider: "claude-code", accountHandle: "acct_1", accountLabel: "Personal Claude",
+      group: "claude-personal", host: "Claude thread", model: "claude-opus-4-6", effort: "high", takeover: "same_thread",
+      probe: { status: "ok", at: "2030-03-04T11:50:00Z" },
+      limit: { active: false, resetsAt: "2030-03-04T15:40:00Z", source: "header" },
+      health: "ok", runningLoops: 2, badge: "running", badgeTone: "brand", badgeLabel: "Running · 2 loops",
+      badgeTooltip: "2 loops are on this route now.", capability: "Same thread", reachable: false
+    },
+    {
+      id: "r_codex", rank: 2, primary: false, provider: "codex", accountHandle: "acct_2", accountLabel: "Codex Plus",
+      group: "codex-plus", host: "Codex thread", model: "gpt-5.2-codex", effort: "high", takeover: "new_thread",
+      probe: { status: "ok", at: "2030-03-04T11:45:00Z" }, limit: { active: false }, health: "ok",
+      runningLoops: 1, badge: "running", badgeTone: "brand", badgeLabel: "Running · 1 loop",
+      badgeTooltip: "1 loop is on this route now.", capability: "New thread · 2 left", reachable: true
+    },
+    {
+      id: "r_same", rank: 3, primary: false, provider: "claude-code", accountHandle: "acct_1", accountLabel: "Work Claude",
+      group: "claude-work", host: "Claude thread", model: "claude-sonnet-4-6", effort: "high", takeover: "new_thread",
+      probe: { status: "ok", at: "2030-03-04T11:40:00Z" }, limit: { active: false }, health: "ok",
+      sameLoginAs: "r_pri", sameLoginRank: 1, runningLoops: 0, badge: "same_login", badgeTone: "neutral",
+      badgeLabel: "Same login as #1", badgeTooltip: "Shares a login with an earlier route in this chat host, so it cannot take over here.",
+      capability: "New thread · 2 left", reachable: false, skipReason: "skipped_same_login"
+    },
+    {
+      id: "r_test", rank: 4, primary: false, provider: "antigravity", accountHandle: "acct_3", accountLabel: "Spare Agy",
+      group: "agy-spare", host: "Headless CLI", model: "gemini-3.1-pro", effort: "medium", takeover: "headless",
+      probe: { status: "none" }, limit: { active: false }, health: "ok",
+      runningLoops: 0, badge: "needs_test", badgeTone: "amber", badgeLabel: "Needs test",
+      badgeTooltip: "Run a one-time test before this route can take over.", capability: "Headless",
+      reachable: false, skipReason: "skipped_needs_test"
+    },
+    {
+      id: "r_rest", rank: 5, primary: false, provider: "codex", accountHandle: "acct_4", accountLabel: "Restricted Box",
+      group: "codex-rest", host: "Headless CLI", model: "gpt-5.2-codex", effort: "low", takeover: "headless",
+      probe: { status: "ok", at: "2030-03-04T11:30:00Z" }, limit: { active: false }, health: "restricted",
+      runningLoops: 0, badge: "restricted", badgeTone: "red", badgeLabel: "Restricted",
+      badgeTooltip: "Not a usage limit. Looptender will not fail over on this.", capability: "Headless",
+      reachable: false, skipReason: "skipped_restricted"
+    }
+  ];
+  const stdPlan = {
+    schemaVersion: 1,
+    scope: "standard",
+    revision: "rev_1",
+    triggers: "usage_limits_only",
+    ladder: ladderRungs,
+    newThreads: { enabled: true, max: 3, used: 1, nextAllowedAt: "2030-03-04T12:30:00Z" },
+    armed: { state: "partial", label: "Partly armed · 1 needs test", readyCount: 2, totalCount: 5, backupCount: 1, needsAction: 2, reason: "1 backup route ready, but 2 route(s) need attention." },
+    usage: { loops: 3, custom: 1 }
+  };
+  const stdSim1 = {
+    ...clone(stdPlan),
+    simulation: {
+      limitedRanks: [1],
+      limitedIds: ["r_pri"],
+      steps: [{ from: "r_pri", to: "r_codex", fromRank: 1, toRank: 2, action: "new_thread", reason: "eligible", label: "opens new thread (2 of 3)" }],
+      outcome: "takes_over",
+      winnerId: "r_codex",
+      winnerRank: 2,
+      returnsAt: "2030-03-04T15:40:00Z",
+      verdict: "If #1 hits a usage limit: #2 (gpt-5.2-codex · Codex Plus) takes over in a new thread, then the loop returns to #1 at 15:40."
+    }
+  };
+  const stdSim12 = {
+    ...clone(stdPlan),
+    simulation: {
+      limitedRanks: [1, 2],
+      limitedIds: ["r_pri", "r_codex"],
+      steps: [
+        { from: "r_pri", to: "r_same", fromRank: 1, toRank: 3, action: "skipped", reason: "skipped_same_login", label: "skipped · same login as #1" },
+        { from: "r_same", to: "r_test", fromRank: 3, toRank: 4, action: "skipped", reason: "skipped_needs_test", label: "skipped · needs test" },
+        { from: "r_test", to: "r_rest", fromRank: 4, toRank: 5, action: "skipped", reason: "skipped_restricted", label: "skipped · restricted" },
+        { from: "r_rest", to: "end_of_ladder", fromRank: 5, toRank: 0, action: "pauses", reason: "end_of_ladder", label: "End of ladder · pause and notify" }
+      ],
+      outcome: "pauses",
+      returnsAt: "2030-03-04T15:40:00Z",
+      verdict: "If #1 hits a usage limit: no backup route can take over. The loop pauses and notifies.",
+      fixHint: "Test gemini-3.1-pro · Spare Agy"
+    }
+  };
+  const stdSimRefusal = {
+    ...clone(stdPlan),
+    simulation: {
+      limitedRanks: [1, 2, 5],
+      limitedIds: ["r_pri", "r_codex", "r_rest"],
+      steps: [
+        { from: "r_pri", to: "r_rest", fromRank: 1, toRank: 5, action: "stops", reason: "stops_refusal", label: "stops · restricted (refusals never fail over)" }
+      ],
+      outcome: "stops_refusal",
+      verdict: "Loop stops on #5 (gpt-5.2-codex · Restricted Box): restricted or refused turns never fail over to another route."
+    }
+  };
+  const loopStdPlan = {
+    schemaVersion: 1,
+    scope: "loop",
+    loopKey: kStd,
+    loopName: "ladder-std-loop",
+    usesStandard: true,
+    triggers: "usage_limits_only",
+    ladder: ladderRungs.slice(0, 2),
+    newThreads: { enabled: true, max: 3, used: 1, nextAllowedAt: "2030-03-04T12:30:00Z" },
+    armed: { state: "armed", label: "Armed · 2 of 2 ready", readyCount: 2, totalCount: 2, backupCount: 1, needsAction: 0, reason: "1 backup route(s) ready to take over on a usage limit." }
+  };
+  const loopCustPlan = {
+    ...clone(loopStdPlan),
+    loopKey: kCust,
+    loopName: "ladder-custom-loop",
+    usesStandard: false
+  };
+  const docLadder = {
+    ...baseDoc,
+    readAt: "2030-03-04T12:00:00Z",
+    allClear: true,
+    needsYou: [],
+    routeLadder: stdPlan,
+    routes: [
+      { key: "rleg1", provider: "claude-code", model: "claude-opus-4-6", title: "claude-opus-4-6", meta: ["BB thread"], readiness: "ready", phrase: "Ready", usage: { availability: "unavailable", readLine: "No reading" }, runningNow: [], recordedFor: [], standby: [], unknown: [], leftBy: [] }
+    ],
+    loops: [
+      { ...clone(baseDoc.loops[0]), key: kStd, name: "ladder-std-loop", state: "supervising", phrase: "Supervising", can: ["pause"], chain: { availability: "known", standard: true, brief: "Ready", how: "Standard list.", entries: [] } },
+      { ...clone(baseDoc.loops[0]), key: kCust, name: "ladder-custom-loop", state: "supervising", phrase: "Supervising", can: ["pause"], chain: { availability: "known", standard: false, brief: "Ready", how: "Custom list.", entries: [] } }
+    ]
+  };
+  const planCalls = [];
+  let failPlan = false;
+  const vc = new VirtualConsole();
+  vc.on("jsdomError", (e) => errs.push(String(e.message || e)));
+  const dom = new JSDOM(html, { runScripts: "outside-only", pretendToBeVisual: true, url: "http://127.0.0.1/s/ladder/#/routes", virtualConsole: vc });
+  const w = dom.window;
+  w.fetch = async (url) => {
+    const full = String(url);
+    const qPath = full.replace(/^.*\/s\/[^/]+\//, "");
+    if (qPath.startsWith("api/routes/plan")) {
+      planCalls.push(qPath);
+      if (failPlan) return { ok: false, status: 503, text: async () => "unavailable" };
+      const u = new URL(full, "http://127.0.0.1");
+      const scope = u.searchParams.get("scope") || "standard";
+      const limited = u.searchParams.get("limited") || "";
+      let res = stdPlan;
+      if (scope === "loop") {
+        const lk = u.searchParams.get("loop");
+        const baseLP = lk === kCust ? loopCustPlan : loopStdPlan;
+        res = limited === "1" ? { ...clone(baseLP), simulation: { limitedRanks: [1], limitedIds: ["r_pri"], steps: [{ from: "r_pri", to: "r_codex", fromRank: 1, toRank: 2, action: "new_thread", reason: "eligible", label: "opens new thread (2 of 3)" }], outcome: "takes_over", winnerId: "r_codex", winnerRank: 2, verdict: "If #1 hits a usage limit: #2 (gpt-5.2-codex · Codex Plus) takes over in a new thread, then the loop returns to #1 when #1 resets." } } : baseLP;
+      } else {
+        if (limited === "1") res = stdSim1;
+        else if (limited === "1,2") res = stdSim12;
+        else if (limited === "1,2,5") res = stdSimRefusal;
+      }
+      return { ok: true, status: 200, text: async () => JSON.stringify(res), json: async () => res };
+    }
+    const path = qPath.split("?")[0];
+    const payload = path === "api/v1/dock" ? clone(docLadder) : path === "api/v1/server" ? { ...clone(fixture.server), servedBy: "panel", version: "v0.4.0", changes: "off" } : path === "api/v1/usage" ? clone(fixture.usage) : {};
+    return { ok: true, status: 200, text: async () => JSON.stringify(payload), json: async () => payload };
+  };
+  w.TextEncoder = TextEncoder;
+  w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.eval(js);
+  await new Promise((r) => setTimeout(r, 80));
+
+  const paneEl = w.document.getElementById("pane");
+  const visibleMainText = [...paneEl.children].filter((c) => !c.matches("details.how-advanced")).map((c) => c.textContent).join("\n");
+  if (!visibleMainText.includes("Standard routes") || !visibleMainText.includes("Start at the top. Step down on a usage limit. Climb back when it resets.") || !visibleMainText.includes("Triggers: usage limits only")) {
+    errs.push("Routes tab missing Route Ladder header/subtitle/triggers copy");
+  }
+  if (!visibleMainText.includes("2 loops on #1") || !visibleMainText.includes("1 loop on #2")) {
+    errs.push("Now strip missing active loop counts: " + visibleMainText);
+  }
+  if (!paneEl.querySelector(".ladder-end")?.textContent.includes("Pause and notify")) {
+    errs.push("End of ladder footer missing");
+  }
+  const rungsRendered = paneEl.querySelectorAll(".ladder-rung");
+  if (rungsRendered.length !== 5) errs.push(`expected 5 ladder rungs, got ${rungsRendered.length}`);
+  if (rungsRendered[0].querySelectorAll(".ladder-status-col .ui-badge").length !== 1 || rungsRendered[0].querySelectorAll(".ladder-cap-chip").length !== 1) {
+    errs.push("rung #1 must carry 1 worst-state badge and 1 capability chip");
+  }
+  for (const jargon of ["fallbacks.yaml", "check --exact", "handoff on", "bb.new_thread"]) {
+    if (visibleMainText.includes(jargon)) errs.push(`Routes main surface leaked CLI jargon ${jargon}`);
+  }
+  const advStd = paneEl.querySelector("details.ladder-advanced");
+  if (!advStd || advStd.open) errs.push("Advanced disclosure must start collapsed on #/routes");
+
+  // Info (i) popover opens and closes on Esc.
+  paneEl.querySelector('[data-focus="ladder-info-standard"]')?.click();
+  await new Promise((r) => setTimeout(r, 20));
+  if (!paneEl.querySelector(".ladder-info-pop")?.textContent.includes("Starts on #1.")) errs.push("info disclosure did not open");
+  w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape" }));
+  await new Promise((r) => setTimeout(r, 20));
+  if (paneEl.querySelector(".ladder-info-pop")) errs.push("Escape did not close info disclosure");
+
+  // Click rung card detail disclosure.
+  paneEl.querySelector('[data-focus="rung-card-standard-r_codex"]')?.click();
+  await new Promise((r) => setTimeout(r, 20));
+  if (!paneEl.querySelector(".ladder-detail-pop")?.textContent.includes("Codex Plus")) errs.push("rung detail popover did not open");
+  paneEl.querySelector('[data-focus="rung-close-standard-r_codex"]')?.click();
+  await new Promise((r) => setTimeout(r, 20));
+  if (paneEl.querySelector(".ladder-detail-pop")) errs.push("detail Close button did not close popover");
+
+  // Clicking Armed pill activates '#1 limited' simulation via /api/routes/plan.
+  paneEl.querySelector('[data-focus="ladder-armed-pill"]')?.click();
+  await new Promise((r) => setTimeout(r, 40));
+  if (!planCalls.some((u) => u.includes("scope=standard") && u.includes("limited=1"))) errs.push("clicking Armed pill did not query /api/routes/plan?scope=standard&limited=1");
+  if (!paneEl.querySelector(".ladder-rung.is-sim-winner")?.textContent.includes("Takes over")) errs.push("sim #1 limited did not highlight winning rung");
+  if (!paneEl.querySelector(".ladder-return-rail.is-active")?.textContent.includes("back to #1 at")) errs.push("sim #1 limited did not update return rail with reset time");
+  if (!paneEl.querySelector(".ladder-sim-verdict.is-ok")?.textContent.includes("#2 (gpt-5.2-codex · Codex Plus) takes over")) errs.push("sim #1 limited verdict missing");
+
+  // '#1 + #2 limited' triggers pause + fixHint and skip labels.
+  paneEl.querySelector('[data-focus="sim-standard-1,2"]')?.click();
+  await new Promise((r) => setTimeout(r, 40));
+  if (!paneEl.textContent.includes("skipped · needs test") || !paneEl.textContent.includes("Fix: Test gemini-3.1-pro")) errs.push("sim #1+#2 limited missing skip reason or fixHint");
+
+  // Custom toggle for refusal stop (keeps #1,#2 from prior selection and adds #5 -> limited=1,2,5).
+  paneEl.querySelector('[data-focus="sim-standard-custom"]')?.click();
+  await new Promise((r) => setTimeout(r, 25));
+  [...paneEl.querySelectorAll(".ladder-whatif-custom button")].find((b) => b.textContent === "#5")?.click();
+  await new Promise((r) => setTimeout(r, 40));
+  if (!paneEl.querySelector(".ladder-sim-verdict.is-stop") || !paneEl.querySelector(".ladder-rung.is-sim-stops")) errs.push("refusal simulation failed to show stops_refusal outcome");
+
+  // Simulator failure shows Preview unavailable rather than guessing.
+  failPlan = true;
+  paneEl.querySelector('[data-focus="sim-standard-1"]')?.click();
+  await new Promise((r) => setTimeout(r, 40));
+  if (!paneEl.querySelector(".ladder-sim-verdict.is-unavailable")?.textContent.includes("Preview unavailable")) errs.push("failed /api/routes/plan did not render Preview unavailable");
+  failPlan = false;
+
+  // Per-loop Uses Standard / Custom order ladder + collapsed Terminal commands.
+  w.location.hash = "#/loop/" + kStd;
+  w.dispatchEvent(new w.HashChangeEvent("hashchange"));
+  await new Promise((r) => setTimeout(r, 60));
+  const loopStdText = [...paneEl.children].filter((c) => !c.querySelector || !c.matches("details.how-advanced")).map((c) => c.textContent).join("\n");
+  if (!loopStdText.includes("Uses Standard") || !loopStdText.includes("Armed · 2 of 2 ready") || !loopStdText.includes("New threads ●●○ 2 of 3 left")) {
+    errs.push("loop page missing Uses Standard / Armed / New threads budget");
+  }
+  const loopAdv = paneEl.querySelector("details.how-advanced");
+  if (!loopAdv || loopAdv.open) errs.push("loop page Terminal commands (advanced) must start collapsed");
+  w.location.hash = "#/loop/" + kCust;
+  w.dispatchEvent(new w.HashChangeEvent("hashchange"));
+  await new Promise((r) => setTimeout(r, 60));
+  if (!paneEl.textContent.includes("Custom order")) errs.push("custom loop page missing Custom order pill");
+
+  if (w.__renderError) errs.push(String(w.__renderError));
+  dom.window.close();
+  for (const e of errs) failures.push("route-ladder: " + e);
+}
+
 if (failures.length) {
   console.error(`dock.js failed while rendering ${failures.length} time(s):`);
   for (const f of failures.slice(0, 30)) console.error("  " + f);
