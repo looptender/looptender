@@ -1,0 +1,1 @@
+- Use the shared bounded display name in automatic BB wake headers, so a transferred loop follows the current target's saved title while explicit custom names remain pinned. Retain safe slug fallback, identifier masking, stable loop identity and the nonapproval disclaimer without additional BB requests or transcript reads.

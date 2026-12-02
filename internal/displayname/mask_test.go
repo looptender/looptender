@@ -1,9 +1,9 @@
-package main
+package displayname
 
 import "testing"
 
 // Fictional notes only.
-func TestDockMaskNote(t *testing.T) {
+func TestMaskIdentifiers(t *testing.T) {
 	for _, c := range []struct{ in, want string }{
 		{"Needs a decision on the refund table. Answer, then resume.", "Needs a decision on the refund table. Answer, then resume."},
 		{"", ""},
@@ -46,9 +46,9 @@ func TestDockMaskNote(t *testing.T) {
 		{"thr_example0001 at /example/path via https://example.com by a@example.com",
 			"[hidden] at [hidden] via [hidden] by [hidden]"},
 	} {
-		got, masked := dockMaskNote(c.in)
+		got, masked := MaskIdentifiers(c.in)
 		if got != c.want || masked != (c.in != c.want) {
-			t.Errorf("dockMaskNote(%q) = %q, %t; want %q", c.in, got, masked, c.want)
+			t.Errorf("MaskIdentifiers(%q) = %q, %t; want %q", c.in, got, masked, c.want)
 		}
 	}
 }

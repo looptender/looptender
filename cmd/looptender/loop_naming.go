@@ -7,13 +7,14 @@ import (
 	"unicode/utf8"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/displayname"
 	"github.com/looptender/looptender/internal/state"
 )
 
 // A loop has one display name, the same on every surface: status and
 // doctor, client status, panel list, the dock report, and through them the
-// BB card, the menu and the page. It is made here and only here (namingOf);
-// no surface composes its own. It belongs to the line of work, not to a
+// BB card, the menu and the page. internal/displayname selects it through
+// namingOf; no surface composes its own. It belongs to the line of work, not to a
 // thread or a slug:
 //
 //   - Explicit custom names and ambiguous legacy inherited names stay pinned.
@@ -84,21 +85,15 @@ func namingOf(l config.Loop, thread string) loopNaming {
 		}
 	}
 	dn, nameErr := state.LoadDisplayName(l.StateDir)
-	auto := nameErr == nil && (dn == nil || state.AutoDisplayNameSource(dn.Source))
-	if nameErr == nil && dn != nil && (!auto || dn.Source == state.DisplayNameInheritedTitle) {
-		if masked, _ := dockMaskNote(dn.Name); strings.TrimSpace(masked) != "" {
-			n.DisplayName, n.NameSource = masked, dn.Source
-		}
-	}
+	var title *state.ThreadTitle
 	if thread != "" {
-		if t, err := state.LoadThreadTitle(l.StateDir); err == nil && t != nil && t.Thread == thread {
+		title, _ = state.LoadThreadTitle(l.StateDir)
+	}
+	n.DisplayName, n.NameSource = displayname.Resolve(l.Name, thread, dn, nameErr, title)
+	if thread != "" {
+		if t := title; t != nil && t.Thread == thread {
 			at := t.ReadAt
 			n.ThreadTitle, n.ThreadTitleReadAt = t.Title, &at
-			if auto {
-				if masked, _ := dockMaskNote(state.CleanDisplayName(t.Title)); strings.TrimSpace(masked) != "" {
-					n.DisplayName, n.NameSource = masked, state.DisplayNameThreadTitle
-				}
-			}
 			masked, _ := dockMaskNote(t.Title)
 			n.TitleDiffers = masked != n.DisplayName
 		}

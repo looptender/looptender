@@ -44,6 +44,7 @@ internal/config             a loop's configuration file (looptender.yaml, or kee
 internal/envvar             the environment variables' two names: LOOPTENDER_X, and the earlier KEEPGOING_X
 internal/userdir            the per-user directories and their name: looptender, or keepgoing where one already exists; the explicit move between them
 internal/prompt             opt-in current-goal context for wake and handoff messages
+internal/displayname        pure shared display-label selection and identifier masking; no I/O or decision authority
 internal/decide             the pure decision engine
 internal/wakecache          pure labels for an idle wake against the prompt cache (evidence, no decision)
 internal/loopcontext        the supervision context a session may read: built purely from configuration, control and state
@@ -577,11 +578,14 @@ only read that record. See [collection contract](design/usage-measurement.md#aut
 
 ### Automatic BB display naming
 
-The command layer's shared naming contract derives automatic display names from
+The shared `internal/displayname` policy derives automatic display names from
 `thread-title.json` only when it matches the current target thread. Observations
 already made by the supervisor update that private display cache; no decision
 reads it. Menu, panel and offline client views share the same result without
-querying BB. `display-name.json` retains custom/automatic/inherited provenance;
+querying BB. BB wake headers use the same bounded, masked label, bound to the
+send destination rather than the former target; they read only the existing
+bounded display records and do not change stable loop identity or the wake's
+nonapproval disclaimer. `display-name.json` retains custom/automatic/inherited provenance;
 custom and ambiguous legacy inheritance remain pinned. No control, archive,
 creation or lifecycle policy changes with display naming.
 
