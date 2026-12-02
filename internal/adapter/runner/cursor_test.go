@@ -230,7 +230,7 @@ func TestCursorSessionSafety(t *testing.T) {
 					if err := os.WriteFile(string(c.dir), nil, 0600); err != nil {
 						t.Fatal(err)
 					}
-					if _, err := c.remember(ParseCursorEvents([]byte(cursorSuccess))); err == nil {
+					if _, err := c.remember(cursorReading(Status{Stdout: []byte(cursorSuccess)})); err == nil {
 						t.Fatal("ignored unavailable metadata")
 					}
 					return

@@ -218,7 +218,24 @@ These still name agents and were left, with the reason:
 - `internal/incident`'s allowed adapter names: a storage allowlist that should change deliberately.
 - `doctor`'s version pattern, and the account variables `CLAUDE_CONFIG_DIR` and `CODEX_HOME` written out in `doctor` (where it reads an agent's CLI, account and working directory) and in `init` (where it builds an agent from an account directory). Both switch on the typed settings, so they were left with them.
 
-**Not on the contract.** Cursor (`cursor.go`) keeps its own adapter and is the next to adopt it. From its code as it is, adopting needs three additions to the contract that neither ported agent uses: an output size limit on the turn's stream, a strict session rule (a returned session that differs from the saved one is refused, and so is a new conversation after a turn with no verified session), and a reading that can say the output is unsafe to act on, which the runner reports as an unknown state with an error. It also reads a crashed turn's output, where the shared runner does not. Antigravity has an unregistered runner of its own that no loop can select; see the [Antigravity foundation](antigravity.md#detached-runner). BB and process targets are not one-turn-per-process agents.
+**Partial Cursor port (unreleased).** Cursor (`cursor.go`) retains its concrete
+adapter and now uses an unregistered turn specification for the shared
+stopped-turn reader and identity admission. `ReadCrashed` opts into parsing an
+already bounded crashed stream to recover an initialized identity, never
+completion. `Reading.UnsafeSession` refuses admission before metadata is read.
+The optional internal identity policy separates a bounded metadata read from
+pure admission; nil preserves the existing Claude/Codex/custom behavior,
+including opaque identifiers and session replacement. Publication stays in the
+existing callers: Headless retains its guards, reset fences and completed
+restore, while Cursor retains its own session writer and sample-to-save boundary.
+This extraction does not solve that boundary's concurrency limits or widen the
+shared-guard restoration exception to Cursor/crashed output.
+
+Cursor still owns its observation mapping, launch-version record and narrow
+version-specific fresh-start refusal. Never-run Observe returns idle without
+inspecting the session; never-run Send checks it before launch. Cursor gains no
+registry entry, probes, limit lookup, usage reader, reset or conversation-key
+interface. Full Headless/registry adoption and roadmap K1 remain unfinished. Antigravity has an unregistered runner of its own that no loop can select; see the [Antigravity foundation](antigravity.md#detached-runner). BB and process targets are not one-turn-per-process agents.
 
 **Agents defined in configuration (roadmap K2, v0.2.0).** A loop or fallback may set `adapter: custom` and describe an agent looptender has no built-in runner for. `internal/config/custom.go` holds the definition and its validation; `internal/adapter/runner/definition.go` turns it into a `runner.Spec`, so it runs through the same shared runner, probe and factory as Claude Code and Codex. See [an agent defined in configuration](configuration.md#an-agent-defined-in-configuration) for the format.
 
