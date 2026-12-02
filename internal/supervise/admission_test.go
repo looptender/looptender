@@ -126,6 +126,59 @@ func TestTheAdmissionLevelIsThePersons(t *testing.T) {
 	}
 }
 
+// Toggling defer_at to off suppresses overload notices while off, still clears
+// the prior episode if load recovers, and never double-tells if load stayed
+// overloaded across high -> off -> high.
+func TestTheOverloadEpisodeClearsDuringDeferAtOffWhenLoadRecovers(t *testing.T) {
+	t.Run("recovers while off then tells again when re-enabled", func(t *testing.T) {
+		pinAdmission(t, decide.DeferAtHigh)
+		w := newWorld(t, true, false)
+		p := w.primary(decide.Observation{State: decide.Idle})
+		setHost(t, true, 150)
+		res1 := runTick(t, w, t0)
+		if res1.Action != "wake" || !res1.HostOverloadTold || len(p.sent) != 1 {
+			t.Fatalf("first overload: %+v sent=%d", res1, len(p.sent))
+		}
+
+		pinAdmission(t, decide.DeferAtOff)
+		setHost(t, true, 4)
+		res2 := runTick(t, w, t0.Add(2*time.Hour))
+		if res2.Action != "wake" || res2.HostOverloadTold || len(p.sent) != 2 {
+			t.Fatalf("recovered while off: %+v sent=%d", res2, len(p.sent))
+		}
+
+		pinAdmission(t, decide.DeferAtHigh)
+		setHost(t, true, 150)
+		res3 := runTick(t, w, t0.Add(4*time.Hour))
+		if res3.Action != "wake" || !res3.HostOverloadTold || len(p.sent) != 3 {
+			t.Fatalf("new overload after recovery: %+v sent=%d", res3, len(p.sent))
+		}
+	})
+
+	t.Run("same overload episode across high -> off -> high does not double-tell", func(t *testing.T) {
+		pinAdmission(t, decide.DeferAtHigh)
+		w := newWorld(t, true, false)
+		p := w.primary(decide.Observation{State: decide.Idle})
+		setHost(t, true, 150)
+		res1 := runTick(t, w, t0)
+		if res1.Action != "wake" || !res1.HostOverloadTold || len(p.sent) != 1 {
+			t.Fatalf("first overload: %+v sent=%d", res1, len(p.sent))
+		}
+
+		pinAdmission(t, decide.DeferAtOff)
+		res2 := runTick(t, w, t0.Add(2*time.Hour))
+		if res2.Action != "wake" || res2.HostOverloadTold || len(p.sent) != 2 {
+			t.Fatalf("overloaded while off: %+v sent=%d", res2, len(p.sent))
+		}
+
+		pinAdmission(t, decide.DeferAtHigh)
+		res3 := runTick(t, w, t0.Add(4*time.Hour))
+		if res3.Action != "none" || res3.HostOverloadTold || !strings.HasPrefix(res3.Reason, "deferred: ") || len(p.sent) != 2 {
+			t.Fatalf("re-enabled in same episode should defer without double-telling: %+v sent=%d", res3, len(p.sent))
+		}
+	})
+}
+
 // A load that cannot be read admits, and the check says so.
 func TestAnUnreadableLoadAdmits(t *testing.T) {
 	w := newWorld(t, true, false)
