@@ -465,6 +465,10 @@ opaque identity and the next sequence. The existing nonwaiting `delivery` lock
 serializes reservations across callers, including separate reporter instances.
 Two sequences are reserved and atomically published before the POST. Contention,
 corrupt/oversized/nonregular state or publication failure refuses that send. Existing snapshots require non-null version, identity and next-sequence fields; defaults apply only when the file is genuinely absent. Invalid snapshots remain unchanged.
+Unreleased validation also rejects duplicate fields (including escaped duplicates)
+and incorrectly cased field names. Such snapshots cannot replace the identity or
+roll back a sequence reservation: no POST occurs, including after restart, and
+the original bytes are preserved. Field order and whitespace remain unrestricted.
 Sequences consumed by failures are not reused. Retain this file across restart
 and migration; do not copy the same loop state to concurrent independent owners.
 Removing it starts a new report identity. Publication uses the existing private
@@ -544,6 +548,12 @@ GUI `c7a813d`; the current protocol was rechecked before implementation.
 Regression fixtures cover privacy, restart identity/sequence, reservation
 contention/concurrency, corrupted state, acknowledgement mismatch and bounded
 transport. See [testing](testing.md#sessionpipe-reporting-integration).
+The unreleased snapshot-validation fix was checked against primary core source
+[`91cd277`](https://github.com/spacesheep-dev/sessionpipe/tree/91cd2779dbca2b2c47800a214056db6137fd61a5)
+on 2026-12-03: [protocol §3](https://github.com/spacesheep-dev/sessionpipe/blob/91cd2779dbca2b2c47800a214056db6137fd61a5/spec/PROTOCOL.md#3-the-session-block)
+still requires monotonic per-sender sequences, and [HTTP §2](https://github.com/spacesheep-dev/sessionpipe/blob/91cd2779dbca2b2c47800a214056db6137fd61a5/spec/HTTP.md#2-events-post-events)
+deduplicates on harness, session identity and sequence. This check supports the
+local refusal of ambiguous restart state, not renewed full protocol certification.
 Installed/live receiver and GUI, physical phone, installed artifacts and upstream
 conformance remain unverified. Bounded fictional GUI evidence is recorded below.
 Local native fixtures ran on macOS; record exact-head hosted native
