@@ -1324,3 +1324,29 @@ names without workflow changes. Report native Darwin fixtures, Linux/Windows
 compilation, later hosted execution and skips separately. Windows acquisition and
 upgrade remain unsupported. No test establishes installed all-loop coverage,
 resident compatibility, recurring consumption or lifecycle deployment acceptance.
+
+## Coordinator continuation handoff audit (unreleased)
+
+The packaged continuation workflow is an agent action under the person's explicit
+continuation request. It uses existing state-preserving CLI transfer/takeover and
+recovery, rather than separate-state setup or transcript discovery. The read-only
+`continuation_roster.py` audits supplied direct-lane IDs only. Its offline Python
+fixtures cover ordinary/no-op reruns, archived/deleted and cross-provider rows,
+partial/unknown outcomes, missing/preexisting/new lanes, exact parent binding,
+conflicting/duplicate/malformed input, coverage declarations and resource bounds,
+and a relocated package under a Unicode path with unchanged input files.
+`continuation-handoff.test.ts` runs these through the normal plugin test selection.
+Existing focused Go transfer fixtures verify ownership, holds/state preservation
+and interrupted recovery; plugin predecessor and handoff fixtures separately cover
+structured source ambiguity and dirty/incomplete descendant checks.
+
+Coverage declarations remain untrusted input. BB CLI list is a bounded window
+with no CLI pagination option; count excludes archived/hidden lanes. Neither a
+short array, inventory's complete flag nor an agent-written expected count proves
+full membership. No collector or new BB core API is supplied. Supported ownership,
+verified lane and reference transfer can proceed while unknown full coverage
+blocks complete-migration claims and archival. Actual agent adherence, exhaustive
+BB coverage, live transfer/attachment, person resume/start, running-service safety,
+installed rollout and native Linux/Windows execution remain separate acceptance.
+No supervisor, adapter, process lifecycle, installer or person-only authority
+changes are made by this source guidance/audit repair.

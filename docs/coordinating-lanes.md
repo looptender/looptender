@@ -261,6 +261,16 @@ immediately rename the new BB thread with
 BB and looptender display names from staying on `"Continue from ..."` or generic
 placeholder titles.
 
+For an explicit person continuation of an existing supervised coordinator, the
+incoming agent also performs the packaged [continuation handoff workflow](../integrations/bb-plugin-keepgoing/skills/keepgoing/references/continuation-handoff.md):
+verify exactly one predecessor, recover canonical work and lanes, preview/apply
+state-preserving transfer to the current thread with destination takeover, verify
+lane IDs, reconcile references and retire only when idle and safe. No second
+generic migration confirmation is needed. Transfer remains held for person
+resume/start. This unreleased agent workflow does not add transcript discovery
+to the supervisor or plugin, and is distinct from the separate-state
+`init --succeeds` form described below. Installed/live acceptance is unverified.
+
 What each side of a handoff does, also when the new thread is in another BB
 project on the same host (the declaration is described just below). A new
 thread on another host is not covered: the plugin finds and continues only
