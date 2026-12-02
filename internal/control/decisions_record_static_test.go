@@ -89,6 +89,7 @@ var decisionsScopedRefs = map[string]map[string]bool{
 		"github.com/looptender/looptender/internal/prompt.ComposeGoal":  true,
 		"github.com/looptender/looptender/internal/prompt.ComposeWake":  true,
 	},
+	"planInitMemoryDir": {"strings.Join": true},
 	// Setup creates the record empty: write-only, exclusive, closed at once.
 	"createDecisionsRecordEmpty": {
 		"os.OpenFile": true, "os.SameFile": true, "os.O_WRONLY": true, "os.O_CREATE": true, "os.O_EXCL": true,
@@ -106,6 +107,8 @@ var decisionsSamePackage = map[string][]string{
 		"bbThreadOf", "configDefault", "configFlagHelp", "registryDirectory", "supervisedBy", "when",
 		"checkDecisionsRecordPath", "decisionsForbiddenRoots", "decisionsForbiddenRootsFor", "createDecisionsRecordEmpty", "decideDecisionsCaller",
 		"projectMemoryBaseDir", "underProjectMemory", "pathInForbiddenRoots", "checkMemoryDirPath", "memoryDirForbiddenRoots", "memoryDirForbiddenRootsFor", "observeMemoryDir",
+		// Read-only Cortex projects/registry.json lookup and safe error formatting during explicit `looptender init` (never opens files inside memory directories).
+		"lookupCortexForRepos", "formatCortexErr",
 	},
 	"prompt.go":  {"ComposeGoal", "ObserveSharedPointers", "PointerLines", "DecisionsRecordObserver", "MemoryDirObserver", "decisionsRecordUnusable", "memoryDirUnusable", "memoryWorkUnusable"},
 	"handoff.go": {},

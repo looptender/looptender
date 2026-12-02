@@ -621,6 +621,80 @@ func resolveCortexRepoPath(raw string) (string, error) {
 	return resolved, nil
 }
 
+// lookupCortexForRepos performs a read-only lookup in the user's Cortex
+// projects registry matching any tracked repository path against registered
+// projects. It refuses symlinked config/projects roots via cortexProjectsRoot.
+//
+// Return values:
+//   - matched != nil, nil: exactly one Cortex project matched (even if multiple
+//     repo entries resolve to the same slug); projectsBase is the validated
+//     projects root directory.
+//   - matched == nil, len(ambiguousSlugs) > 1, nil: tracked repos matched more
+//     than one distinct Cortex slug (sorted for deterministic reporting).
+//   - matched == nil, nil, nil: no registry exists or no tracked repo matched.
+//   - err != nil: the projects root or registry.json exists but is unreadable,
+//     corrupt, or symlinked (always safe/path-free via cortexSafeError).
+func lookupCortexForRepos(repos []string) (matched *cortexProjectEntry, projectsBase string, ambiguousSlugs []string, err error) {
+	if len(repos) == 0 {
+		return nil, "", nil, nil
+	}
+	projectsBase, err = cortexProjectsRoot()
+	if err != nil {
+		return nil, "", nil, err
+	}
+	reg, err := loadCortexRegistry(projectsBase)
+	if err != nil {
+		return nil, projectsBase, nil, err
+	}
+	if len(reg.Projects) == 0 {
+		return nil, projectsBase, nil, nil
+	}
+	bySlug := map[string]cortexProjectEntry{}
+	for _, raw := range repos {
+		canon, ok := canonicalizeRepoForCortexMatch(raw)
+		if !ok {
+			continue
+		}
+		if ent, exists := reg.Projects[canon]; exists {
+			bySlug[ent.Slug] = ent
+		}
+	}
+	switch len(bySlug) {
+	case 0:
+		return nil, projectsBase, nil, nil
+	case 1:
+		for _, ent := range bySlug {
+			cp := ent
+			return &cp, projectsBase, nil, nil
+		}
+	default:
+		slugs := make([]string, 0, len(bySlug))
+		for s := range bySlug {
+			slugs = append(slugs, s)
+		}
+		sort.Strings(slugs)
+		return nil, projectsBase, slugs, nil
+	}
+	return nil, projectsBase, nil, nil
+}
+
+// canonicalizeRepoForCortexMatch resolves a tracked repository path the same
+// way resolveCortexRepoPath does (cleaning and resolving symlinks) without
+// mutating anything on disk.
+func canonicalizeRepoForCortexMatch(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", false
+	}
+	if resolved, err := resolveCortexRepoPath(trimmed); err == nil {
+		return resolved, true
+	}
+	if canon, err := canonicalFuturePath(trimmed); err == nil && filepath.IsAbs(canon) {
+		return filepath.Clean(canon), true
+	}
+	return "", false
+}
+
 func resolveCortexProject(projectFlag string, projectVisited bool, slugFlag string, slugVisited bool) (cortexResolvedProject, error) {
 	projectsBase, err := cortexProjectsRoot()
 	if err != nil {
