@@ -784,6 +784,43 @@ Accounts correction review: the catalog reader now uses snapshot LstatRecord/Ope
 
 ## Sessionpipe reporting integration
 
+Unreleased report-stream lifecycle regression: real `await-user` and `complete`
+commands followed by repeated `report test` calls retain control bytes and opaque
+identity, with one initial start and sequences 1/2, 4, 6. Running
+`go test ./cmd/looptender -run '^TestSessionpipeReportTestRetainsControlAndStream$' -count=1`
+with the new test and the serializer from base `64ba2740` fails both cases at
+`repeated lifecycle announcement` (six events instead of four). Fresh reporter
+fixtures cover every attention/error/end mapping, exact one-event accepted or
+duplicate acknowledgements versus over/under-counts, unchanged two-slot private
+reservations, and one-event advertised limits after the initial reservation.
+Initial discovery failure leaves the announcement available; transport failure,
+partial/malformed acknowledgements and a simulated crash after reservation consume
+it without replay. This deliberate best-effort loss boundary is documented in
+[Sessionpipe delivery limits](sessionpipe.md#state-and-delivery-limits).
+
+The exclusive audit lane exercised the candidate binary with actual fresh CLI
+processes against source-built GUI `1a475e8`: completion remains done after test
+reports, and controls remain unchanged; attention still incorrectly becomes idle
+on custom extensions. A separate noncompleted extension-first fixture later
+renders needs-you at await-user. [Local upstream issue drafts](sessionpipe-gui-issues.md)
+record the pinned obsolete GUI reducer, completion-board filtering and reporting-only
+pairing-copy repros. No GUI code, demo-script code, BACK/control capability or
+provider execution is added by this sender change. No package boundary, process
+lifecycle, OS integration or installer changes apply. README's adapter row,
+Sessionpipe mapping/delivery limits, upstream draft and changelog fragment were
+updated; configuration, adapter reference, architecture, roadmap and canonical
+report schema remain accurate because setup, IN, controls and configuration fields
+are unchanged. No roadmap acceptance is checked off, no release is claimed, and
+the audit-owned schema demo needs its separate 2+1 batch expectation update.
+Native macOS checks passed: `go test ./internal/report ./internal/supervise`;
+`go test -race ./internal/report ./internal/supervise ./cmd/looptender -run 'TestSessionpipe|TestReportResume' -count=1`;
+and the subsequently added one-event discovery-limit test passed separately with
+`-race`. `go build ./cmd/looptender` also passed with its output outside the
+checkout. These are native fixture/build results, not hosted CI or Windows/Linux
+execution. The full command-package suite and upstream conformance were not run
+for this focused change.
+
+
 `internal/report/sessionpipe_state_test.go` covers unreleased strict restart
 snapshot validation. Duplicate fields (including escaped duplicates) and case
 aliases reproduced unwanted POSTs before the fix. Fictional loopback regressions

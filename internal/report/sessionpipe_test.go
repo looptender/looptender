@@ -40,7 +40,15 @@ func pipeReceiver(t *testing.T, ack string, receive func(*http.Request, pipeBatc
 			receive(r, batch)
 		}
 		w.WriteHeader(202)
-		w.Write([]byte(ack))
+		if ack == "dynamic" || ack == "duplicates" {
+			accepted, duplicates := len(batch.Events), 0
+			if ack == "duplicates" {
+				accepted, duplicates = 0, accepted
+			}
+			json.NewEncoder(w).Encode(map[string]any{"accepted": accepted, "duplicates": duplicates, "rejected": []any{}, "max_tier": 0})
+		} else {
+			w.Write([]byte(ack))
+		}
 	}))
 	t.Cleanup(srv.Close)
 	return srv
@@ -61,7 +69,7 @@ func pipeConfig(t *testing.T, endpoint string) config.Report {
 
 func TestSessionpipeRestartPrivacyAndEvidence(t *testing.T) {
 	var batches []pipeBatch
-	srv := pipeReceiver(t, pipeAck, func(_ *http.Request, b pipeBatch) { batches = append(batches, b) })
+	srv := pipeReceiver(t, "dynamic", func(_ *http.Request, b pipeBatch) { batches = append(batches, b) })
 	c := pipeConfig(t, srv.URL)
 	dir := t.TempDir()
 	for _, event := range []string{"await_user", "complete", "limit_wait"} {
@@ -75,14 +83,18 @@ func TestSessionpipeRestartPrivacyAndEvidence(t *testing.T) {
 	}
 	id := ""
 	for i, b := range batches {
-		if len(b.Events) != 2 {
+		wantCount, firstSeq := 1, 2+i*2
+		if i == 0 {
+			wantCount, firstSeq = 2, 1
+		}
+		if len(b.Events) != wantCount {
 			t.Fatal(b)
 		}
 		if i == 0 {
 			id = b.Events[0].Session["id"].(string)
 		}
 		for j, e := range b.Events {
-			if e.Protocol != 1 || e.Tier != 0 || e.Harness["name"] != "looptender" || e.Session["id"] != id || e.Session["seq"] != float64(1+i*2+j) || len(e.ID) != 26 {
+			if e.Protocol != 1 || e.Tier != 0 || e.Harness["name"] != "looptender" || e.Session["id"] != id || e.Session["seq"] != float64(firstSeq+j) || len(e.ID) != 26 {
 				t.Fatalf("bad event: %+v", e)
 			}
 		}
@@ -93,7 +105,7 @@ func TestSessionpipeRestartPrivacyAndEvidence(t *testing.T) {
 			}
 		}
 	}
-	if batches[0].Events[1].Type != "attention.needed" || batches[1].Events[1].Type != "session.ended" {
+	if batches[0].Events[1].Type != "attention.needed" || batches[1].Events[0].Type != "session.ended" {
 		t.Fatal(batches)
 	}
 	h, err := LoadDeliveries(dir)
@@ -250,7 +262,7 @@ func TestSessionpipeDeliveryLockAndPreview(t *testing.T) {
 func TestSessionpipeConcurrentReportersAndDuplicateAck(t *testing.T) {
 	var mu sync.Mutex
 	var batches []pipeBatch
-	srv := pipeReceiver(t, `{"accepted":0,"duplicates":2,"rejected":[],"max_tier":0}`, func(_ *http.Request, b pipeBatch) { mu.Lock(); defer mu.Unlock(); batches = append(batches, b) })
+	srv := pipeReceiver(t, "duplicates", func(_ *http.Request, b pipeBatch) { mu.Lock(); defer mu.Unlock(); batches = append(batches, b) })
 	c := pipeConfig(t, srv.URL)
 	dir := t.TempDir()
 	seed, err := NewRecorded(c, dir)
@@ -415,5 +427,183 @@ func TestSessionpipeAcceptedPOSTWithUnavailableHistoryForbidsRetry(t *testing.T)
 	err = r.Report(context.Background(), Event{Type: "error"})
 	if !errors.Is(err, ErrNoRetry) || !errors.Is(err, ErrDeliveryHistory) || posts != 1 {
 		t.Fatalf("err=%v posts=%d", err, posts)
+	}
+}
+
+// A reservation, not an acknowledged delivery, consumes the sole announcement.
+// This is loss under the existing best-effort contract, never a synthetic resume.
+func TestSessionpipeInitialAnnouncementLossBoundary(t *testing.T) {
+	for _, mode := range []string{"discovery", "transport", "partial-ack", "malformed-ack", "reserved-before-crash"} {
+		t.Run(mode, func(t *testing.T) {
+			calls := 0
+			var batches []pipeBatch
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == "GET" {
+					calls++
+					if mode == "discovery" && calls == 1 {
+						w.WriteHeader(503)
+						return
+					}
+					w.Write([]byte(`{"protocol":[1],"max_tier":0,"capabilities":["events"],"auth":["bearer"],"endpoints":{"events":"/events"}}`))
+					return
+				}
+				var b pipeBatch
+				if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+					t.Error(err)
+				}
+				batches = append(batches, b)
+				if len(batches) == 1 && mode != "discovery" && mode != "reserved-before-crash" {
+					if mode == "transport" {
+						conn, _, err := w.(http.Hijacker).Hijack()
+						if err != nil {
+							t.Error(err)
+							return
+						}
+						conn.Close()
+						return
+					}
+					w.WriteHeader(202)
+					if mode == "partial-ack" {
+						w.Write([]byte(`{"accepted":1,"duplicates":0,"rejected":[],"max_tier":0}`))
+					} else {
+						w.Write([]byte(`{}`))
+					}
+					return
+				}
+				w.WriteHeader(202)
+				json.NewEncoder(w).Encode(map[string]any{"accepted": len(b.Events), "duplicates": 0, "rejected": []any{}, "max_tier": 0})
+			}))
+			defer srv.Close()
+			c := pipeConfig(t, srv.URL)
+			dir := t.TempDir()
+			if mode == "reserved-before-crash" {
+				if _, err := reservePipe(dir); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				r, err := NewRecorded(c, dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err = r.Report(context.Background(), Event{Type: "await_user"}); err == nil {
+					t.Fatal("initial failure hidden")
+				}
+			}
+			r, err := NewRecorded(c, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = r.Report(context.Background(), Event{Type: "test"}); err != nil {
+				t.Fatal(err)
+			}
+			last := batches[len(batches)-1]
+			wantCount, wantSeq := 1, float64(4)
+			if mode == "discovery" {
+				wantCount, wantSeq = 2, 2
+			}
+			if len(last.Events) != wantCount || last.Events[len(last.Events)-1].Session["seq"] != wantSeq {
+				t.Fatalf("%+v", batches)
+			}
+			if wantCount == 1 && last.Events[0].Type != "looptender.test" {
+				t.Fatalf("false restart: %+v", last)
+			}
+		})
+	}
+}
+
+func TestSessionpipeAcknowledgementMatchesActualBatchSize(t *testing.T) {
+	for _, ack := range []struct {
+		body string
+		ok   bool
+	}{
+		{`{"accepted":1,"duplicates":0,"rejected":[],"max_tier":0}`, true},
+		{`{"accepted":0,"duplicates":1,"rejected":[],"max_tier":0}`, true},
+		{pipeAck, false},
+		{`{"accepted":0,"duplicates":2,"rejected":[],"max_tier":0}`, false},
+		{`{"accepted":0,"duplicates":0,"rejected":[],"max_tier":0}`, false},
+		{`{"accepted":-1,"duplicates":2,"rejected":[],"max_tier":0}`, false},
+	} {
+		t.Run(ack.body, func(t *testing.T) {
+			srv := pipeReceiver(t, ack.body, nil)
+			c := pipeConfig(t, srv.URL)
+			dir := t.TempDir()
+			if _, err := reservePipe(dir); err != nil {
+				t.Fatal(err)
+			}
+			r, err := NewRecorded(c, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = r.Report(context.Background(), Event{Type: "test"})
+			if (err == nil) != ack.ok {
+				t.Fatalf("err=%v want accepted=%v", err, ack.ok)
+			}
+			s, err := reservePipe(dir)
+			if err != nil || s.Next != 5 {
+				t.Fatalf("reused reservation %+v %v", s, err)
+			}
+		})
+	}
+}
+
+func TestSessionpipeLaterReportsDoNotAssertLifecycle(t *testing.T) {
+	for _, kind := range []string{"test", "limit_wait", "await_user", "error", "child_error", "hung_turn", "refusal_streak", "complete", "stop"} {
+		t.Run(kind, func(t *testing.T) {
+			body, err := pipeBody(Event{Type: kind}, pipeState{ID: "00000000000000000000000000000001", Next: 9}, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var b pipeBatch
+			if err := json.Unmarshal(body, &b); err != nil {
+				t.Fatal(err)
+			}
+			if len(b.Events) != 1 || b.Events[0].Type == "session.started" {
+				t.Fatalf("false lifecycle: %s", body)
+			}
+			e := b.Events[0]
+			want := "attention.needed"
+			switch kind {
+			case "test", "limit_wait":
+				want = "looptender." + kind
+			case "complete", "stop":
+				want = "session.ended"
+			}
+			if e.Type != want {
+				t.Fatalf("%s", body)
+			}
+			if want == "attention.needed" && (e.Data["attention_id"] != e.ID || e.Data["kind"] != "error") {
+				t.Fatalf("%s", body)
+			}
+		})
+	}
+}
+
+func TestSessionpipeSingleEventDiscoveryLimitAfterInitialReservation(t *testing.T) {
+	posts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			w.Write([]byte(`{"protocol":[1],"max_tier":0,"capabilities":["events"],"auth":["bearer"],"endpoints":{"events":"/events"},"batch":{"max_events":1}}`))
+			return
+		}
+		posts++
+		w.WriteHeader(202)
+		w.Write([]byte(`{"accepted":1,"duplicates":0,"rejected":[],"max_tier":0}`))
+	}))
+	defer srv.Close()
+	c := pipeConfig(t, srv.URL)
+	dir := t.TempDir()
+	r, err := NewRecorded(c, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Report(context.Background(), Event{Type: "test"}); err == nil || posts != 0 {
+		t.Fatal("initial two-event batch exceeded advertised bound")
+	}
+	r, err = NewRecorded(c, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Report(context.Background(), Event{Type: "test"}); err != nil || posts != 1 {
+		t.Fatalf("later one-event batch: posts=%d err=%v", posts, err)
 	}
 }

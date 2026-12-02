@@ -68,9 +68,9 @@ func TestSessionpipeValidStateRestartAndSequenceBoundary(t *testing.T) {
 	for _, next := range []uint64{9, maxNext} {
 		t.Run(fmt.Sprint(next), func(t *testing.T) {
 			posts := 0
-			srv := pipeReceiver(t, pipeAck, func(_ *http.Request, b pipeBatch) {
+			srv := pipeReceiver(t, "dynamic", func(_ *http.Request, b pipeBatch) {
 				for j, event := range b.Events {
-					if event.Session["id"] != id || event.Session["seq"] != float64(next+uint64(posts*2+j)) {
+					if event.Session["id"] != id || event.Session["seq"] != float64(next+uint64(posts*2+j)+1) {
 						t.Errorf("identity or sequence changed: %+v", event.Session)
 					}
 				}

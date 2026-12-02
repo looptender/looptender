@@ -195,9 +195,16 @@ func pipeBody(e Event, s pipeState, now time.Time) ([]byte, error) {
 		id, err := pipeULID(now)
 		return pipeEvent{Protocol: 1, ID: id, Type: kind, Time: at.UTC().Format("2006-01-02T15:04:05.000Z"), Tier: 0, Harness: map[string]string{"name": "looptender"}, Session: map[string]any{"id": s.ID, "seq": seq}, Privacy: map[string]any{"rulesets": []string{}, "pii": false}, Data: data}, err
 	}
-	start, err := makeEvent("session.started", s.Next, map[string]any{"source": "resume"})
-	if err != nil {
-		return nil, errSessionpipe
+	// A CLI process restart is not a report-stream restart. Announce only
+	// the initial reservation; subsequent diagnostic reports prove no lifecycle
+	// transition. A lost initial POST is not replayed by this best-effort sender.
+	var events []pipeEvent
+	if s.Next == 1 {
+		start, err := makeEvent("session.started", s.Next, map[string]any{"source": "startup"})
+		if err != nil {
+			return nil, errSessionpipe
+		}
+		events = append(events, start)
 	}
 	kind := "looptender." + eventName(e.Type)
 	data := map[string]any{}
@@ -207,14 +214,16 @@ func pipeBody(e Event, s pipeState, now time.Time) ([]byte, error) {
 		data["reason"] = "other"
 	case "await_user", "error", "child_error", "hung_turn", "refusal_streak":
 		kind = "attention.needed"
-		data["attention_id"] = start.ID
 		data["kind"] = "error"
 	}
 	event, err := makeEvent(kind, s.Next+1, data)
 	if err != nil {
 		return nil, errSessionpipe
 	}
-	return json.Marshal(pipeBatch{[]pipeEvent{start, event}})
+	if kind == "attention.needed" {
+		event.Data["attention_id"] = event.ID
+	}
+	return json.Marshal(pipeBatch{append(events, event)})
 }
 
 // Discovery and send share one total timeout, never follow redirects, and
@@ -324,7 +333,11 @@ func (w *Webhook) reportPipe(ctx context.Context, e Event, observe func(Delivery
 	if meta.Batch.MaxBytes != nil {
 		maxBytes = *meta.Batch.MaxBytes
 	}
-	if maxEvents < 2 || maxBytes < len(body) {
+	eventCount := 1
+	if s.Next == 1 {
+		eventCount = 2
+	}
+	if maxEvents < eventCount || maxBytes < len(body) {
 		return fail("body_failed")
 	}
 	req, err = http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), bytes.NewReader(body))
@@ -374,7 +387,7 @@ func (w *Webhook) reportPipe(ctx context.Context, e Event, observe func(Delivery
 		Rejected   *[]json.RawMessage `json:"rejected"`
 		MaxTier    *int               `json:"max_tier"`
 	}
-	if readPipeJSON(resp.Body, &ack) != nil || ack.Accepted == nil || ack.Duplicates == nil || ack.MaxTier == nil || *ack.MaxTier < 0 || *ack.MaxTier > 3 || *ack.Accepted < 0 || *ack.Duplicates < 0 || *ack.Accepted > 2 || *ack.Duplicates > 2 || *ack.Accepted+*ack.Duplicates != 2 || ack.Rejected == nil || len(*ack.Rejected) != 0 {
+	if readPipeJSON(resp.Body, &ack) != nil || ack.Accepted == nil || ack.Duplicates == nil || ack.MaxTier == nil || *ack.MaxTier < 0 || *ack.MaxTier > 3 || *ack.Accepted < 0 || *ack.Duplicates < 0 || *ack.Accepted > eventCount || *ack.Duplicates > eventCount || *ack.Accepted+*ack.Duplicates != eventCount || ack.Rejected == nil || len(*ack.Rejected) != 0 {
 		a.Outcome = "protocol_failed"
 		return fail("protocol_failed")
 	}
