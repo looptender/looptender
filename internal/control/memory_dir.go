@@ -202,6 +202,79 @@ func MemoryDirStrictUnder(path, root string) bool {
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
+// ValidCortexSlug reports whether s matches [a-z0-9][a-z0-9-]{0,47}.
+func ValidCortexSlug(s string) bool {
+	if len(s) == 0 || len(s) > 48 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isAlnum := (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+		if i == 0 && !isAlnum {
+			return false
+		}
+		if !isAlnum && c != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+// MemoryDirUnderCortexMemory reports whether path is
+// <projectsBase>/<slug>/memory or a path strictly inside it, where <slug> is a
+// valid Cortex project slug. It never allowlists <projectsBase> itself,
+// <projectsBase>/registry.json, or <projectsBase>/<slug> outside memory/.
+// Never opens any file or directory.
+func MemoryDirUnderCortexMemory(path, projectsBase string) bool {
+	if path == "" || projectsBase == "" {
+		return false
+	}
+	resolvedBase, ok := resolveStrictRoot(filepath.Clean(projectsBase))
+	if !ok {
+		return false
+	}
+	rel, err := filepath.Rel(filepath.Clean(resolvedBase), filepath.Clean(path))
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return false
+	}
+	sep := string(filepath.Separator)
+	i := -1
+	for idx := 0; idx < len(rel); idx++ {
+		if rel[idx] == sep[0] {
+			i = idx
+			break
+		}
+	}
+	if i <= 0 {
+		return false
+	}
+	slug := rel[:i]
+	if !ValidCortexSlug(slug) {
+		return false
+	}
+	rest := rel[i+1:]
+	if rest != "memory" && !strings.HasPrefix(rest, "memory"+string(filepath.Separator)) {
+		return false
+	}
+	slugDir := filepath.Join(resolvedBase, slug)
+	if info, lerr := memoryDirLstat(slugDir); lerr == nil {
+		if info.Mode()&fs.ModeSymlink != 0 || !info.IsDir() {
+			return false
+		}
+	} else if !errors.Is(lerr, fs.ErrNotExist) {
+		return false
+	}
+	memDir := filepath.Join(slugDir, "memory")
+	if info, lerr := memoryDirLstat(memDir); lerr == nil {
+		if info.Mode()&fs.ModeSymlink != 0 || !info.IsDir() {
+			return false
+		}
+	} else if !errors.Is(lerr, fs.ErrNotExist) {
+		return false
+	}
+	return true
+}
+
 func resolveStrictRoot(root string) (string, bool) {
 	if info, err := memoryDirLstat(root); err == nil {
 		if info.Mode()&fs.ModeSymlink != 0 || !info.IsDir() {

@@ -38,15 +38,60 @@ Claude, Codex, and Cursor sessions all find the same state across handoffs.
   metadata-only `migration-manifest.json` (hashes, sizes, timestamps — no prose)
   and prints the exact `--memory-dir`, `--decisions-record`, and `--memory-work`
   flags to bind on the next loop.
-- **Planned direction — Cortex (working name):** Building on `memory-dir` and
-  `memory migrate`, **Cortex** *(planned, not built)* aims to manage canonical,
-  provider-independent local project memory outside repositories and host apps
-  with opt-in linking of provider-native memory directories (Claude Code,
-  isolated account directories, Codex, Antigravity, Cursor) and stat-only
-  pointer handoff across sessions and providers while supervision continues to
-  read no memory content. Optional encrypted/remote **Cloud Cortex** sync across
-  machines is also [planned](roadmap.md#owner-priorities-and-implementation-boundaries),
-  aligned with the open local runtime boundary.
+- **Canonical project memory & Claude Code linking (`looptender cortex`, operator-invoked only):**
+  Building on `memory-dir` and `memory migrate`, unreleased source adds
+  `looptender cortex` to manage one canonical, provider-independent project
+  memory directory at `<userConfigDir>/looptender/projects/<slug>/memory`
+  (`0700` dirs) backed by a metadata-only project registry at
+  `<userConfigDir>/looptender/projects/registry.json` (`0600`, `schemaVersion: 1`,
+  mapping canonical project root path to slug and memory directory — never
+  written inside any Git repository, never storing memory prose, and never read
+  by ticks or daemons). All subcommands accept `--project DIR` (defaults to the
+  working directory), `--slug NAME` (`[a-z0-9][a-z0-9-]{0,47}`), `--private`
+  (paths are redacted in text and JSON output unless `--private` is passed), and
+  `--json`:
+  - `looptender cortex init [--project DIR] [--slug NAME] [--private] [--json]`
+    creates `<userConfigDir>/looptender/projects/<slug>/memory` (`0700`) and
+    registers the project in `projects/registry.json` (idempotent for the same
+    project; refuses hijacking an existing slug bound to another project or
+    paths inside Looptender config/state directories).
+  - `looptender cortex status [--project DIR] [--slug NAME] [--private] [--json]`
+    performs a stat-only check of the canonical directory (`present`, `missing`,
+    `unsupported`), discovers Claude Code memory targets for the project (default
+    `~/.claude/projects/<encoded>/memory` plus every configured `claude-code`
+    account with `selection: explicit_directory` whose base directory exists),
+    reports each target's state (`linked`, `unlinked_empty`, `unlinked_data`,
+    `diverged_symlink`, `unsupported`), and reports each registered loop tracking
+    the project (`bound`, `bound_other`, `unbound`, `unavailable`).
+  - `looptender cortex link [--project DIR] [--slug NAME] [--dry-run] [--conflict-policy fail|skip] [--bind-loops] [--private] [--json]`
+    (Unix only; Windows returns unsupported) scans every `unlinked_data` target
+    using the same bounded no-symlink scanner and SHA-256 + case-folded conflict
+    detection as `memory migrate` before modifying anything. Under the default
+    `--conflict-policy fail`, any conflict aborts with zero writes and reports
+    conflicting relative paths, hashes, sizes, and timestamps (no prose). On
+    apply, non-conflicting unique files are copied atomically (`0600`) into the
+    canonical directory with a metadata-only `migration-manifest.json`, each
+    `unlinked_data` directory is renamed to a non-colliding
+    `memory.bak-<YYYYMMDD-HHMMSS>` backup before creating the symlink (never
+    deleting user data), each `unlinked_empty` target whose config root exists
+    on disk is symlinked, and `diverged_symlink` / `unsupported` targets are
+    never touched. With `--bind-loops`, unbound registered loops tracking the
+    project have `state/memory-dir.json` saved through the same control lock and
+    `memory-dir` validation without clobbering loops bound elsewhere.
+  - `looptender cortex unlink [--project DIR] [--slug NAME] [--dry-run] [--private] [--json]`
+    (Unix only; Windows returns unsupported) replaces each `linked` symlink with
+    an independent private copy (`0700` dir, `0600` files, bounded safe copy)
+    while leaving the canonical Cortex directory and `projects/registry.json`
+    intact.
+  - Legacy `<userConfigDir>/looptender/project-memory/<slug>` paths remain
+    allowlisted alongside `<userConfigDir>/looptender/projects/<slug>/memory`
+    for `memory-dir`, `decisions`, and `memory migrate`, while all other
+    Looptender config/state paths (including `projects/` and
+    `projects/registry.json`) remain forbidden.
+  - Additional provider links (Codex, Antigravity, Cursor) and optional
+    encrypted/remote **Cloud Cortex** sync across devices remain
+    [planned](roadmap.md#owner-priorities-and-implementation-boundaries),
+    aligned with the open local runtime boundary.
 
 ## Standalone filesystem inspection (source only)
 
