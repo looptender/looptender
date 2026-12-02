@@ -23,7 +23,11 @@ func accountCodexRead(ctx context.Context, cli string, env []string, workdir str
 // The two callers supply fixed read methods; no method or parameter comes from
 // the panel. No login, token refresh, model or reset-credit request is sent.
 func accountCodexRPC(ctx context.Context, cli string, env []string, workdir, method string, params any) (raw []byte, resultErr error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	timeout := 5 * time.Second
+	if method == "account/rateLimits/read" {
+		timeout = 15 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	defer func() {
 		if ctx.Err() != nil {

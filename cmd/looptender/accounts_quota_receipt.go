@@ -215,7 +215,7 @@ func (t *quotaReceiptTrace) parsedReply(raw []byte, details *accounts.QuotaDetai
 	t.finish = t.clock()
 	wall := t.finish.wall.Sub(t.start.wall)
 	elapsed := t.finish.monotonic - t.start.monotonic
-	if t.start.wall.IsZero() || t.finish.wall.IsZero() || t.start.wall.Year() < 2000 || t.finish.wall.Year() > 9999 || wall < 0 || t.start.monotonic < 0 || t.finish.monotonic < 0 || elapsed < 0 || elapsed > 5*time.Second || wall-elapsed > time.Second || elapsed-wall > time.Second {
+	if t.start.wall.IsZero() || t.finish.wall.IsZero() || t.start.wall.Year() < 2000 || t.finish.wall.Year() > 9999 || wall < 0 || t.start.monotonic < 0 || t.finish.monotonic < 0 || elapsed < 0 || elapsed > 15*time.Second || wall-elapsed > time.Second || elapsed-wall > time.Second {
 		t.reason = "clock_unavailable"
 		return
 	}

@@ -190,7 +190,7 @@ func accountUsagePollDue(ctx context.Context, dir string, env []string, now func
 		return
 	}
 	sort.SliceStable(f.Entries, func(i, j int) bool { return f.Entries[i].NextAt.Before(f.Entries[j].NextAt) })
-	batch, cancel := context.WithTimeout(ctx, 12*time.Second)
+	batch, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()
 	count := 0
 	for _, p := range f.Entries {

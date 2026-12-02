@@ -311,7 +311,7 @@ func TestQuotaReceiptPortableClockAndCarrier(t *testing.T) {
 		{"wall rollback", quotaReceiptTick{at.Add(-time.Nanosecond), time.Millisecond}},
 		{"monotonic rollback", quotaReceiptTick{at.Add(time.Millisecond), -time.Nanosecond}},
 		{"wall jump", quotaReceiptTick{at.Add(2 * time.Second), time.Millisecond}},
-		{"over deadline", quotaReceiptTick{at.Add(5*time.Second + time.Nanosecond), 5*time.Second + time.Nanosecond}},
+		{"over deadline", quotaReceiptTick{at.Add(15*time.Second + time.Nanosecond), 15*time.Second + time.Nanosecond}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			clock, _ := receiptClock(quotaReceiptTick{at, 0}, tc.end)
@@ -327,6 +327,19 @@ func TestQuotaReceiptPortableClockAndCarrier(t *testing.T) {
 			}
 		})
 	}
+	t.Run("within 15s deadline", func(t *testing.T) {
+		clock, _ := receiptClock(quotaReceiptTick{at, 0}, quotaReceiptTick{at.Add(14 * time.Second), 14 * time.Second})
+		trace := newUnitReceiptTrace(clock)
+		ctx := context.WithValue(context.Background(), quotaReceiptContextKey{}, trace)
+		ticket := beginUnitQuotaRequest(ctx, "account/rateLimits/read", map[string]bool{"excludeResetCreditDetails": true})
+		ticket.wrote()
+		ticket.received([]byte(receiptQuotaResult))
+		details, _ := accountQuotaDetailsParse([]byte(receiptQuotaResult), nil)
+		trace.parsedReply([]byte(receiptQuotaResult), details, "")
+		if trace.reason != "" || len(trace.parsed) == 0 {
+			t.Fatalf("expected 14s read inside 15s deadline to pass, got reason=%q", trace.reason)
+		}
+	})
 	clock, count := receiptClock(quotaReceiptTick{at, 0})
 	trace := newUnitReceiptTrace(clock)
 	ctx := context.WithValue(context.Background(), quotaReceiptContextKey{}, trace)
@@ -435,7 +448,7 @@ func TestQuotaReceiptDefaultClockAndPublicationClock(t *testing.T) {
 				t.Fatal(err)
 			}
 			if kind == "real" {
-				if got.receipt == nil || got.receipt.elapsed < 0 || got.receipt.elapsed > 5*time.Second || got.receipt.startedAt.After(got.receipt.completedAt) {
+				if got.receipt == nil || got.receipt.elapsed < 0 || got.receipt.elapsed > 15*time.Second || got.receipt.startedAt.After(got.receipt.completedAt) {
 					t.Fatal("default clock receipt missing", got.receiptReason)
 				}
 			} else if got.receipt != nil || got.receiptReason != "clock_unavailable" {
