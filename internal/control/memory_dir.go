@@ -264,6 +264,14 @@ func MemoryDirUnderCortexMemory(path, projectsBase string) bool {
 	} else if !errors.Is(lerr, fs.ErrNotExist) {
 		return false
 	}
+	memDir := filepath.Join(slugDir, "memory")
+	if info, lerr := memoryDirLstat(memDir); lerr == nil {
+		if info.Mode()&fs.ModeSymlink != 0 || !info.IsDir() {
+			return false
+		}
+	} else if !errors.Is(lerr, fs.ErrNotExist) {
+		return false
+	}
 	return true
 }
 

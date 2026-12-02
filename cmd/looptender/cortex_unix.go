@@ -3,7 +3,7 @@
 package main
 
 import (
-	"fmt"
+	"errors"
 	"os"
 )
 
@@ -21,7 +21,7 @@ func cortexChmodDirNoFollow(dir string, mode os.FileMode) error {
 		return err
 	}
 	if linfo.Mode()&os.ModeSymlink != 0 || !linfo.IsDir() {
-		return fmt.Errorf("refusing non-directory or symbolic link: %s", dir)
+		return errors.New("refusing non-directory or symbolic link")
 	}
 	f, err := openMigrateNoFollow(dir)
 	if err != nil {
@@ -33,7 +33,7 @@ func cortexChmodDirNoFollow(dir string, mode os.FileMode) error {
 		return err
 	}
 	if !finfo.IsDir() || !os.SameFile(linfo, finfo) {
-		return fmt.Errorf("directory changed during chmod: %s", dir)
+		return errors.New("directory changed during chmod")
 	}
 	return f.Chmod(mode)
 }

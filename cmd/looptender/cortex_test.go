@@ -11,10 +11,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/userdir"
 )
 
@@ -253,6 +255,217 @@ func TestSupervisionNeverInvokesCortex(t *testing.T) {
 				t.Errorf("%s references cortex symbol %s", path, id.Name)
 			}
 			return true
+		})
+	}
+}
+
+func TestCortexRegistryLockingAndConcurrency(t *testing.T) {
+	if !migrateLockNames[cortexProjectsLock+".lock"] {
+		t.Fatalf("%s.lock must be registered in migrateLockNames", cortexProjectsLock)
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfgHome := isolateTestUserDir(t, root)
+	if r, err := filepath.EvalSymlinks(cfgHome); err == nil {
+		cfgHome = r
+	}
+	projectsBase := filepath.Join(cfgHome, "projects")
+	if err := os.MkdirAll(projectsBase, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	repoLocked := filepath.Join(root, "repo-locked")
+	_ = os.MkdirAll(repoLocked, 0o700)
+
+	// 1. Holding cortex-projects.lock causes cortex init to return exitSkipped without leaking paths.
+	held, err := lock.AcquireNamed(projectsBase, cortexProjectsLock)
+	if err != nil {
+		t.Fatalf("acquire lock: %v", err)
+	}
+	var out, errBuf bytes.Buffer
+	code := cortexCommand(env{ctx: context.Background(), stdout: &out, stderr: &errBuf}, []string{"init", "--project", repoLocked})
+	_ = held.Release()
+	if code != exitSkipped {
+		t.Fatalf("expected exitSkipped when registry lock is held, got %d (err=%q)", code, errBuf.String())
+	}
+	if strings.Contains(errBuf.String(), projectsBase) || strings.Contains(errBuf.String(), repoLocked) {
+		t.Fatalf("locked error leaked host path: %q", errBuf.String())
+	}
+
+	// 2. Concurrent cortex init across distinct repos never loses entries or races.
+	const n = 6
+	repos := make([]string, n)
+	for i := 0; i < n; i++ {
+		repos[i] = filepath.Join(root, "work", "repo-"+string(rune('a'+i)))
+		_ = os.MkdirAll(repos[i], 0o700)
+	}
+	var wg sync.WaitGroup
+	errs := make(chan string, n)
+	for i := 0; i < n; i++ {
+		repo := repos[i]
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for attempt := 0; attempt < 40; attempt++ {
+				var o, eb bytes.Buffer
+				c := cortexCommand(env{ctx: context.Background(), stdout: &o, stderr: &eb}, []string{"init", "--project", repo, "--json"})
+				if c == exitOK {
+					return
+				}
+				if c == exitSkipped {
+					time.Sleep(5 * time.Millisecond)
+					continue
+				}
+				errs <- eb.String()
+				return
+			}
+			errs <- "exceeded lock retries"
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for msg := range errs {
+		t.Fatalf("concurrent init failed: %s", msg)
+	}
+	reg, err := loadCortexRegistry(projectsBase)
+	if err != nil {
+		t.Fatalf("loadCortexRegistry after concurrent init: %v", err)
+	}
+	if len(reg.Projects) != n {
+		t.Fatalf("expected %d registered projects, got %d", n, len(reg.Projects))
+	}
+
+	// 3. Two goroutines racing for the same slug on different repos: at most one wins.
+	raceA := filepath.Join(root, "race-a")
+	raceB := filepath.Join(root, "race-b")
+	_ = os.MkdirAll(raceA, 0o700)
+	_ = os.MkdirAll(raceB, 0o700)
+	var rwg sync.WaitGroup
+	codes := make([]int, 2)
+	for idx, r := range []string{raceA, raceB} {
+		rwg.Add(1)
+		go func(i int, repo string) {
+			defer rwg.Done()
+			for attempt := 0; attempt < 20; attempt++ {
+				var o, eb bytes.Buffer
+				c := cortexCommand(env{ctx: context.Background(), stdout: &o, stderr: &eb}, []string{"init", "--project", repo, "--slug", "contested-slug"})
+				if c == exitSkipped {
+					time.Sleep(5 * time.Millisecond)
+					continue
+				}
+				codes[i] = c
+				return
+			}
+			codes[i] = exitSkipped
+		}(idx, r)
+	}
+	rwg.Wait()
+	wins := 0
+	for _, c := range codes {
+		if c == exitOK {
+			wins++
+		}
+	}
+	if wins != 1 {
+		t.Fatalf("expected exactly 1 winner for contested slug, got codes=%v", codes)
+	}
+}
+
+func TestCortexRefusesProjectInsideLoopStateSubdir(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	isolateTestUserDir(t, root)
+
+	for _, marker := range []string{control.FileName, "state.json"} {
+		stateDir := filepath.Join(root, "custom-state-"+marker)
+		nested := filepath.Join(stateDir, "nested", "subdir")
+		if err := os.MkdirAll(nested, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(stateDir, marker), []byte("{}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var out, errBuf bytes.Buffer
+		code := cortexCommand(env{ctx: context.Background(), stdout: &out, stderr: &errBuf}, []string{"init", "--project", nested})
+		if code != exitUsage || !strings.Contains(errBuf.String(), "loop's state directory") {
+			t.Fatalf("marker=%s: expected loop state subdir refusal, got code=%d err=%q", marker, code, errBuf.String())
+		}
+		if strings.Contains(errBuf.String(), nested) || strings.Contains(errBuf.String(), stateDir) {
+			t.Fatalf("marker=%s: refusal leaked path: %q", marker, errBuf.String())
+		}
+	}
+}
+
+func TestCortexRegistryValidationRejectsBadKeysAndDuplicateSlugs(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
+
+	repoA := filepath.Join(root, "repo-a")
+	repoB := filepath.Join(root, "repo-b")
+	memA := filepath.Join(root, "projects", "dup-slug", "memory")
+	uncleanKey := repoA + string(filepath.Separator) + ".." + string(filepath.Separator) + "repo-a"
+
+	cases := []struct {
+		name    string
+		reg     cortexRegistry
+		wantSub string
+	}{
+		{
+			name: "mismatched key and repoPath",
+			reg: cortexRegistry{
+				SchemaVersion: 1,
+				Projects: map[string]cortexProjectEntry{
+					repoA: {Slug: "app-a", RepoPath: repoB, MemoryDir: memA, CreatedAt: now, UpdatedAt: now},
+				},
+			},
+			wantSub: "invalid project entry",
+		},
+		{
+			name: "uncleaned map key",
+			reg: cortexRegistry{
+				SchemaVersion: 1,
+				Projects: map[string]cortexProjectEntry{
+					uncleanKey: {Slug: "app-a", RepoPath: uncleanKey, MemoryDir: memA, CreatedAt: now, UpdatedAt: now},
+				},
+			},
+			wantSub: "invalid project entry",
+		},
+		{
+			name: "duplicate slugs across entries",
+			reg: cortexRegistry{
+				SchemaVersion: 1,
+				Projects: map[string]cortexProjectEntry{
+					repoA: {Slug: "dup-slug", RepoPath: repoA, MemoryDir: memA, CreatedAt: now, UpdatedAt: now},
+					repoB: {Slug: "dup-slug", RepoPath: repoB, MemoryDir: memA, CreatedAt: now, UpdatedAt: now},
+				},
+			},
+			wantSub: "duplicate project slugs",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			projectsBase := filepath.Join(root, "case-"+slugifyProjectName(tc.name))
+			if err := os.MkdirAll(projectsBase, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.MarshalIndent(tc.reg, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(projectsBase, cortexRegistryFileName), raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := loadCortexRegistry(projectsBase); err == nil || !strings.Contains(err.Error(), tc.wantSub) {
+				t.Fatalf("expected error containing %q, got %v", tc.wantSub, err)
+			}
 		})
 	}
 }

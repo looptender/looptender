@@ -16,6 +16,7 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/userdir"
@@ -31,7 +32,71 @@ const (
 	cortexSchemaVersion    = 1
 	cortexRegistryFileName = "registry.json"
 	cortexRegistryMaxBytes = 1 << 20
+	// cortexProjectsLock serializes load-modify-save updates to
+	// projects/registry.json. Listed in migrateLockNames (migrate.go).
+	cortexProjectsLock = "cortex-projects"
 )
+
+// cortexSafeError carries a fixed, path-free message safe to display even when
+// --private is not set.
+type cortexSafeError struct {
+	msg string
+}
+
+func (e cortexSafeError) Error() string { return e.msg }
+
+func safeErr(format string, args ...any) error {
+	return cortexSafeError{msg: fmt.Sprintf(format, args...)}
+}
+
+var errCortexSlugConflict = errors.New("cortex slug conflict")
+
+func formatCortexErr(err error, private bool, fallback string) string {
+	if err == nil {
+		return ""
+	}
+	if private {
+		return err.Error()
+	}
+	if errors.Is(err, lock.ErrHeld) {
+		return "projects registry is being changed by another command; try again"
+	}
+	var se cortexSafeError
+	if errors.As(err, &se) {
+		return se.msg
+	}
+	if errors.Is(err, errDecisionsNotOwner) {
+		return errDecisionsNotOwner.Error()
+	}
+	if errors.Is(err, control.ErrMemoryDirUnreadable) {
+		return control.ErrMemoryDirUnreadable.Error()
+	}
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "symbolic link"):
+		return "refused symbolic link"
+	case strings.Contains(msg, "non-regular"):
+		return "refused non-regular file"
+	case strings.Contains(msg, "nesting exceeds"):
+		return fmt.Sprintf("directory nesting exceeds %d levels", memoryMigrateMaxDepth)
+	case strings.Contains(msg, "file bound"):
+		return fmt.Sprintf("exceeds %d file bound", memoryMigrateMaxFiles)
+	case strings.Contains(msg, "total bound"):
+		return fmt.Sprintf("exceeds %d byte total bound", memoryMigrateMaxTotalBytes)
+	case strings.Contains(msg, "byte bound"):
+		return fmt.Sprintf("file exceeds %d byte bound", memoryMigrateMaxFileBytes)
+	case strings.Contains(msg, "changed during open"):
+		return "entry changed during scan"
+	case errors.Is(err, fs.ErrPermission):
+		return "permission denied"
+	case errors.Is(err, fs.ErrNotExist):
+		return "path does not exist"
+	}
+	if fallback != "" {
+		return fallback
+	}
+	return "operation failed"
+}
 
 const (
 	cortexTargetLinked          = "linked"
@@ -188,7 +253,7 @@ type cortexLinkReport struct {
 	SchemaVersion  int                      `json:"schemaVersion"`
 	Operation      string                   `json:"operation"`
 	DryRun         bool                     `json:"dryRun"`
-	Outcome        string                   `json:"outcome"` // preview, conflicts, linked
+	Outcome        string                   `json:"outcome"` // preview, conflicts, linked, partial, failed
 	Slug           string                   `json:"slug"`
 	WillInit       bool                     `json:"willInit,omitempty"`
 	Initialized    bool                     `json:"initialized,omitempty"`
@@ -219,7 +284,7 @@ type cortexUnlinkReport struct {
 	SchemaVersion int                        `json:"schemaVersion"`
 	Operation     string                     `json:"operation"`
 	DryRun        bool                       `json:"dryRun"`
-	Outcome       string                     `json:"outcome"` // preview, unlinked, nothing_to_do
+	Outcome       string                     `json:"outcome"` // preview, unlinked, partial, failed, nothing_to_do
 	Slug          string                     `json:"slug"`
 	FileCount     int                        `json:"fileCount"`
 	Targets       []cortexUnlinkTargetAction `json:"targets"`
@@ -270,18 +335,84 @@ func encodeClaudeProjectPath(repoPath string) string {
 	return b.String()
 }
 
-func cortexProjectsRoot() (string, error) {
-	base, err := cortexProjectsBaseDir()
+// resolveDirNoLeafSymlink resolves only the parent of p (so system prefix
+// symlinks like /var -> /private/var resolve cleanly) while checking p itself
+// with os.Lstat so a symbolic link at p is never silently followed.
+func resolveDirNoLeafSymlink(p string) (string, error) {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", safeErr("directory path could not be resolved")
+	}
+	abs = filepath.Clean(abs)
+	if info, lerr := os.Lstat(abs); lerr == nil {
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return "", safeErr("directory path is a symbolic link")
+		}
+		if !info.IsDir() {
+			return "", safeErr("directory path is not a regular directory")
+		}
+	} else if !errors.Is(lerr, fs.ErrNotExist) {
+		return "", safeErr("directory path could not be examined")
+	}
+	parent := filepath.Dir(abs)
+	if parent == abs {
+		return abs, nil
+	}
+	resolvedParent, err := canonicalFuturePath(parent)
+	if err != nil {
+		return "", safeErr("parent directory could not be resolved")
+	}
+	resolved := filepath.Join(resolvedParent, filepath.Base(abs))
+	if info, lerr := os.Lstat(resolved); lerr == nil {
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return "", safeErr("directory path is a symbolic link")
+		}
+		if !info.IsDir() {
+			return "", safeErr("directory path is not a regular directory")
+		}
+	} else if !errors.Is(lerr, fs.ErrNotExist) {
+		return "", safeErr("directory path could not be examined")
+	}
+	return resolved, nil
+}
+
+// resolvePathKeepLeaf resolves only the parent of rawPath so leaf symlinks
+// (such as a symlinked ~/.claude) are preserved for os.Lstat inspection rather
+// than silently followed.
+func resolvePathKeepLeaf(rawPath string) (string, error) {
+	abs, err := filepath.Abs(rawPath)
 	if err != nil {
 		return "", err
 	}
-	resolved, err := canonicalFuturePath(base)
+	abs = filepath.Clean(abs)
+	parent := filepath.Dir(abs)
+	if parent == abs {
+		return abs, nil
+	}
+	resolvedParent, err := canonicalFuturePath(parent)
 	if err != nil {
-		return "", fmt.Errorf("cannot resolve projects directory: %w", err)
+		return "", err
+	}
+	return filepath.Join(resolvedParent, filepath.Base(abs)), nil
+}
+
+func cortexProjectsRoot() (string, error) {
+	cfgDir, err := userdir.Config()
+	if err != nil {
+		return "", safeErr("user configuration directory is unavailable")
+	}
+	resolvedCfg, err := resolveDirNoLeafSymlink(cfgDir)
+	if err != nil {
+		return "", safeErr("configuration directory is a symbolic link or not a regular directory")
+	}
+	projectsRaw := filepath.Join(resolvedCfg, "projects")
+	resolved, err := resolveDirNoLeafSymlink(projectsRaw)
+	if err != nil {
+		return "", safeErr("projects directory is a symbolic link or not a regular directory")
 	}
 	for cur := resolved; ; cur = filepath.Dir(cur) {
 		if _, err := os.Lstat(filepath.Join(cur, ".git")); err == nil {
-			return "", errors.New("projects registry directory must be outside every Git checkout")
+			return "", safeErr("projects registry directory must be outside every Git checkout")
 		}
 		parent := filepath.Dir(cur)
 		if parent == cur {
@@ -298,13 +429,13 @@ func loadCortexRegistry(projectsBase string) (cortexRegistry, error) {
 	}
 	if info, err := os.Lstat(projectsBase); err == nil {
 		if info.Mode()&fs.ModeSymlink != 0 || !info.IsDir() {
-			return empty, errors.New("projects directory is not a regular directory")
+			return empty, safeErr("projects directory is not a regular directory")
 		}
 		if resolved, rerr := filepath.EvalSymlinks(projectsBase); rerr != nil || resolved != projectsBase {
-			return empty, errors.New("projects directory contains a symbolic link")
+			return empty, safeErr("projects directory contains a symbolic link")
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
-		return empty, err
+		return empty, safeErr("projects directory could not be examined")
 	} else {
 		return empty, nil
 	}
@@ -315,44 +446,49 @@ func loadCortexRegistry(projectsBase string) (cortexRegistry, error) {
 		return empty, nil
 	}
 	if err != nil {
-		return empty, err
+		return empty, safeErr("projects registry could not be examined")
 	}
 	if linfo.Mode()&fs.ModeSymlink != 0 || !linfo.Mode().IsRegular() {
-		return empty, errors.New("projects registry must be a regular non-symlink file")
+		return empty, safeErr("projects registry must be a regular non-symlink file")
 	}
 	if linfo.Size() > cortexRegistryMaxBytes {
-		return empty, errors.New("projects registry exceeds size limit")
+		return empty, safeErr("projects registry exceeds size limit")
 	}
 	f, err := openMigrateNoFollow(regPath)
 	if err != nil {
-		return empty, err
+		return empty, safeErr("projects registry could not be opened")
 	}
 	defer f.Close()
 	finfo, err := f.Stat()
 	if err != nil {
-		return empty, err
+		return empty, safeErr("projects registry could not be examined")
 	}
 	if !finfo.Mode().IsRegular() || !os.SameFile(linfo, finfo) || finfo.Size() > cortexRegistryMaxBytes {
-		return empty, errors.New("projects registry changed during read or is invalid")
+		return empty, safeErr("projects registry changed during read or is invalid")
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, cortexRegistryMaxBytes+1))
 	if err != nil || len(raw) > cortexRegistryMaxBytes {
-		return empty, errors.New("projects registry could not be read within bounds")
+		return empty, safeErr("projects registry could not be read within bounds")
 	}
 	var reg cortexRegistry
 	if err := json.Unmarshal(raw, &reg); err != nil {
-		return empty, fmt.Errorf("projects registry is malformed: %w", err)
+		return empty, safeErr("projects registry is malformed")
 	}
 	if reg.SchemaVersion != cortexSchemaVersion {
-		return empty, fmt.Errorf("unsupported projects registry schemaVersion %d", reg.SchemaVersion)
+		return empty, safeErr("unsupported projects registry schemaVersion %d", reg.SchemaVersion)
 	}
 	if reg.Projects == nil {
 		reg.Projects = map[string]cortexProjectEntry{}
 	}
+	seenSlugs := map[string]bool{}
 	for k, ent := range reg.Projects {
-		if !control.ValidCortexSlug(ent.Slug) || !filepath.IsAbs(k) || !filepath.IsAbs(ent.RepoPath) || !filepath.IsAbs(ent.MemoryDir) {
-			return empty, errors.New("projects registry contains an invalid project entry")
+		if !control.ValidCortexSlug(ent.Slug) || !filepath.IsAbs(k) || k != filepath.Clean(k) || ent.RepoPath != k || !filepath.IsAbs(ent.MemoryDir) {
+			return empty, safeErr("projects registry contains an invalid project entry")
 		}
+		if seenSlugs[ent.Slug] {
+			return empty, safeErr("projects registry contains duplicate project slugs")
+		}
+		seenSlugs[ent.Slug] = true
 	}
 	return reg, nil
 }
@@ -364,10 +500,10 @@ func saveCortexRegistry(projectsBase string, reg cortexRegistry) error {
 	regPath := filepath.Join(projectsBase, cortexRegistryFileName)
 	if info, err := os.Lstat(regPath); err == nil {
 		if info.Mode()&fs.ModeSymlink != 0 || !info.Mode().IsRegular() {
-			return errors.New("refusing non-regular or symbolic-link projects registry")
+			return safeErr("refusing non-regular or symbolic-link projects registry")
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
-		return err
+		return safeErr("projects registry could not be examined")
 	}
 	reg.SchemaVersion = cortexSchemaVersion
 	if reg.Projects == nil {
@@ -375,27 +511,34 @@ func saveCortexRegistry(projectsBase string, reg cortexRegistry) error {
 	}
 	raw, err := json.MarshalIndent(reg, "", "  ")
 	if err != nil {
-		return err
+		return safeErr("projects registry could not be encoded")
 	}
-	return snapshot.WriteFileAtomic(regPath, append(raw, '\n'), 0o600, true)
+	if err := snapshot.WriteFileAtomic(regPath, append(raw, '\n'), 0o600, true); err != nil {
+		return fmt.Errorf("write projects registry: %w", err)
+	}
+	return nil
 }
 
 func ensureCortexPrivateDir(dir string) error {
-	if canon, err := canonicalFuturePath(dir); err != nil || canon != dir {
-		return errors.New("directory path contains a symbolic link or cannot be resolved")
+	resolved, err := resolveDirNoLeafSymlink(dir)
+	if err != nil {
+		return err
+	}
+	if resolved != dir {
+		return safeErr("directory path contains a symbolic link")
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	if _, err := verifyMigrateRootDir(dir); err != nil {
-		return err
+		return safeErr("directory is a symbolic link or not a regular directory")
 	}
 	return cortexChmodDirNoFollow(dir, 0o700)
 }
 
 func ensureCortexMemoryDir(projectsBase, slug string) (string, error) {
 	if !control.ValidCortexSlug(slug) {
-		return "", errors.New("invalid project slug")
+		return "", safeErr("invalid project slug")
 	}
 	if err := ensureCortexPrivateDir(projectsBase); err != nil {
 		return "", err
@@ -409,7 +552,7 @@ func ensureCortexMemoryDir(projectsBase, slug string) (string, error) {
 		return "", err
 	}
 	if _, err := checkMemoryDirPath(memDir, memoryDirForbiddenRootsFor("", "")); err != nil {
-		return "", err
+		return "", safeErr("%s", err.Error())
 	}
 	return memDir, nil
 }
@@ -419,48 +562,61 @@ func resolveCortexRepoPath(raw string) (string, error) {
 	if proj == "" {
 		cwd, err := os.Getwd()
 		if err != nil {
-			return "", fmt.Errorf("cannot determine working directory: %w", err)
+			return "", safeErr("cannot determine working directory")
 		}
 		proj = cwd
 	}
 	abs, err := filepath.Abs(proj)
 	if err != nil {
-		return "", fmt.Errorf("cannot resolve project directory: %w", err)
+		return "", safeErr("cannot resolve project directory")
 	}
 	info, err := os.Stat(abs)
 	if err != nil {
-		return "", fmt.Errorf("project directory is unavailable: %w", err)
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", safeErr("project directory does not exist")
+		}
+		if errors.Is(err, fs.ErrPermission) {
+			return "", safeErr("project directory is not accessible")
+		}
+		return "", safeErr("project directory is unavailable")
 	}
 	if !info.IsDir() {
-		return "", errors.New("project path is not a directory")
+		return "", safeErr("project path is not a directory")
 	}
 	resolved, err := filepath.EvalSymlinks(abs)
 	if err != nil {
-		return "", fmt.Errorf("project directory could not be resolved: %w", err)
+		return "", safeErr("project directory could not be resolved")
 	}
 	resolved = filepath.Clean(resolved)
 	if control.MemoryDirPathText(resolved) != resolved {
-		return "", errors.New("project path must contain only graphic UTF-8 characters (max 1024 bytes)")
+		return "", safeErr("project path must contain only graphic UTF-8 characters (max 1024 bytes)")
 	}
 	// Refuse project paths inside looptender's own config/state directories.
 	if cfgDir, err := userdir.Config(); err == nil {
 		if c, cerr := canonicalFuturePath(cfgDir); cerr == nil {
 			if pathWithin(c, resolved) {
-				return "", errors.New("project directory must be outside looptender's configuration directory")
+				return "", safeErr("project directory must be outside looptender's configuration directory")
 			}
 		}
 	}
 	if stDir, err := userdir.State(); err == nil {
 		if c, cerr := canonicalFuturePath(stDir); cerr == nil {
 			if pathWithin(c, resolved) {
-				return "", errors.New("project directory must be outside looptender's state directory")
+				return "", safeErr("project directory must be outside looptender's state directory")
 			}
 		}
 	}
-	for _, marker := range []string{control.FileName, "state.json"} {
-		if _, err := os.Lstat(filepath.Join(resolved, marker)); err == nil {
-			return "", errors.New("project directory must be outside any loop's state directory")
+	for cur, depth := resolved, 0; depth < 256; depth++ {
+		for _, marker := range []string{control.FileName, "state.json"} {
+			if _, err := os.Lstat(filepath.Join(cur, marker)); err == nil {
+				return "", safeErr("project directory must be outside any loop's state directory")
+			}
 		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
 	}
 	return resolved, nil
 }
@@ -478,7 +634,7 @@ func resolveCortexProject(projectFlag string, projectVisited bool, slugFlag stri
 
 	trimmedSlug := strings.TrimSpace(slugFlag)
 	if slugVisited && !control.ValidCortexSlug(trimmedSlug) {
-		return cortexResolvedProject{}, errors.New("--slug must match [a-z0-9][a-z0-9-]{0,47}")
+		return cortexResolvedProject{}, safeErr("--slug must match [a-z0-9][a-z0-9-]{0,47}")
 	}
 
 	// If --slug is specified without --project and is already registered,
@@ -508,7 +664,7 @@ func resolveCortexProject(projectFlag string, projectVisited bool, slugFlag stri
 
 	if ent, exists := reg.Projects[repoPath]; exists {
 		if slugVisited && trimmedSlug != ent.Slug {
-			return cortexResolvedProject{}, fmt.Errorf("project is already registered under slug %q; cannot rebind to %q", ent.Slug, trimmedSlug)
+			return cortexResolvedProject{}, safeErr("project is already registered under slug %q; cannot rebind to %q", ent.Slug, trimmedSlug)
 		}
 		memDir := filepath.Join(projectsBase, ent.Slug, "memory")
 		return cortexResolvedProject{
@@ -527,11 +683,11 @@ func resolveCortexProject(projectFlag string, projectVisited bool, slugFlag stri
 		slug = slugifyProjectName(filepath.Base(repoPath))
 	}
 	if !control.ValidCortexSlug(slug) {
-		return cortexResolvedProject{}, errors.New("derived slug is invalid; pass --slug matching [a-z0-9][a-z0-9-]{0,47}")
+		return cortexResolvedProject{}, safeErr("derived slug is invalid; pass --slug matching [a-z0-9][a-z0-9-]{0,47}")
 	}
 	for existingRepo, ent := range reg.Projects {
 		if ent.Slug == slug && existingRepo != repoPath {
-			return cortexResolvedProject{}, fmt.Errorf("slug %q is already bound to another project; choose a distinct --slug", slug)
+			return cortexResolvedProject{}, safeErr("slug %q is already bound to another project; choose a distinct --slug", slug)
 		}
 	}
 	memDir := filepath.Join(projectsBase, slug, "memory")
@@ -585,7 +741,12 @@ func inspectCortexTarget(id, label, accountID, configRoot, encoded, canonicalDir
 		t.Reason = "config directory could not be examined"
 		return t
 	}
-	if rootInfo.Mode()&fs.ModeSymlink != 0 || !rootInfo.IsDir() {
+	if rootInfo.Mode()&fs.ModeSymlink != 0 {
+		t.State = cortexTargetUnsupported
+		t.Reason = "config directory is a symbolic link"
+		return t
+	}
+	if !rootInfo.IsDir() {
 		t.State = cortexTargetUnsupported
 		t.Reason = "config directory is not a regular directory"
 		return t
@@ -681,16 +842,16 @@ func discoverCortexTargets(repoPath, canonicalDir string) []cortexTarget {
 	var targets []cortexTarget
 
 	add := func(id, label, accountID, rawRoot string) {
-		canonRoot, err := canonicalFuturePath(rawRoot)
+		rootPath, err := resolvePathKeepLeaf(rawRoot)
 		if err != nil {
 			return
 		}
-		canonRoot = filepath.Clean(canonRoot)
-		if seenRoots[canonRoot] {
+		rootPath = filepath.Clean(rootPath)
+		if seenRoots[rootPath] {
 			return
 		}
-		seenRoots[canonRoot] = true
-		targets = append(targets, inspectCortexTarget(id, label, accountID, canonRoot, encoded, canonicalDir))
+		seenRoots[rootPath] = true
+		targets = append(targets, inspectCortexTarget(id, label, accountID, rootPath, encoded, canonicalDir))
 	}
 
 	// 1. Default Claude Code config directory (<home>/.claude).
@@ -713,7 +874,7 @@ func discoverCortexTargets(repoPath, canonicalDir string) []cortexTarget {
 				if serr != nil || info.Mode()&fs.ModeSymlink != 0 || !info.IsDir() {
 					continue
 				}
-				resolved, rerr := filepath.EvalSymlinks(dir)
+				resolved, rerr := resolveDirNoLeafSymlink(dir)
 				if rerr != nil || strings.TrimSpace(resolved) == "" {
 					continue
 				}
@@ -786,13 +947,13 @@ func ensureParentDirsNoFollow(root, targetParent string) error {
 		return err
 	}
 	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-		return errors.New("target parent is outside config root")
+		return safeErr("target parent is outside config root")
 	}
 	parts := strings.Split(filepath.ToSlash(rel), "/")
 	cur := root
 	for _, part := range parts {
 		if part == "" || part == "." || part == ".." {
-			return errors.New("invalid path component")
+			return safeErr("invalid path component")
 		}
 		cur = filepath.Join(cur, part)
 		info, lerr := os.Lstat(cur)
@@ -806,10 +967,10 @@ func ensureParentDirsNoFollow(root, targetParent string) error {
 			return lerr
 		}
 		if info.Mode()&fs.ModeSymlink != 0 || !info.IsDir() {
-			return errors.New("refusing symbolic link or non-directory on target path")
+			return safeErr("refusing symbolic link or non-directory on target path")
 		}
 		if resolved, rerr := filepath.EvalSymlinks(cur); rerr != nil || resolved != cur {
-			return errors.New("refusing symbolic link on target path")
+			return safeErr("refusing symbolic link on target path")
 		}
 	}
 	return nil
@@ -831,36 +992,73 @@ func chooseCortexBackupPath(parentDir string, now time.Time) (string, string, er
 			return "", "", err
 		}
 	}
-	return "", "", errors.New("could not find an unused backup directory name")
+	return "", "", safeErr("could not find an unused backup directory name")
 }
 
-func registerCortexProject(proj cortexResolvedProject, now time.Time) (string, bool, error) {
-	memDir, err := ensureCortexMemoryDir(proj.ProjectsBase, proj.Slug)
+func registerCortexProject(proj cortexResolvedProject, slugVisited bool, explicitSlug string, now time.Time) (string, bool, error) {
+	if err := ensureCortexPrivateDir(proj.ProjectsBase); err != nil {
+		return "", false, err
+	}
+	held, err := lock.AcquireNamed(proj.ProjectsBase, cortexProjectsLock)
+	if err != nil {
+		if errors.Is(err, lock.ErrHeld) {
+			return "", false, lock.ErrHeld
+		}
+		return "", false, safeErr("projects registry lock could not be taken")
+	}
+	defer held.Release()
+
+	// Reload registry fresh under the lock and re-verify slug ownership / collisions.
+	reg, err := loadCortexRegistry(proj.ProjectsBase)
 	if err != nil {
 		return "", false, err
 	}
+
 	ts := now.UTC()
-	if proj.Registered {
-		existing := proj.Registry.Projects[proj.RepoPath]
+	if existing, exists := reg.Projects[proj.RepoPath]; exists {
+		if slugVisited && explicitSlug != existing.Slug {
+			return "", false, fmt.Errorf("%w: %w", errCortexSlugConflict, safeErr("project is already registered under slug %q; cannot rebind to %q", existing.Slug, explicitSlug))
+		}
+		memDir, err := ensureCortexMemoryDir(proj.ProjectsBase, existing.Slug)
+		if err != nil {
+			return "", false, err
+		}
 		if existing.MemoryDir == memDir {
 			return memDir, false, nil
 		}
 		existing.MemoryDir = memDir
 		existing.UpdatedAt = ts
-		proj.Registry.Projects[proj.RepoPath] = existing
-		if err := saveCortexRegistry(proj.ProjectsBase, proj.Registry); err != nil {
+		reg.Projects[proj.RepoPath] = existing
+		if err := saveCortexRegistry(proj.ProjectsBase, reg); err != nil {
 			return "", false, err
 		}
 		return memDir, false, nil
 	}
-	proj.Registry.Projects[proj.RepoPath] = cortexProjectEntry{
-		Slug:      proj.Slug,
+
+	slug := proj.Slug
+	if slugVisited {
+		slug = explicitSlug
+	}
+	if !control.ValidCortexSlug(slug) {
+		return "", false, fmt.Errorf("%w: %w", errCortexSlugConflict, safeErr("invalid project slug"))
+	}
+	for existingRepo, ent := range reg.Projects {
+		if ent.Slug == slug && existingRepo != proj.RepoPath {
+			return "", false, fmt.Errorf("%w: %w", errCortexSlugConflict, safeErr("slug %q is already bound to another project; choose a distinct --slug", slug))
+		}
+	}
+	memDir, err := ensureCortexMemoryDir(proj.ProjectsBase, slug)
+	if err != nil {
+		return "", false, err
+	}
+	reg.Projects[proj.RepoPath] = cortexProjectEntry{
+		Slug:      slug,
 		RepoPath:  proj.RepoPath,
 		MemoryDir: memDir,
 		CreatedAt: ts,
 		UpdatedAt: ts,
 	}
-	if err := saveCortexRegistry(proj.ProjectsBase, proj.Registry); err != nil {
+	if err := saveCortexRegistry(proj.ProjectsBase, reg); err != nil {
 		return "", false, err
 	}
 	return memDir, true, nil
@@ -893,12 +1091,18 @@ func cortexInitCommand(e env, args []string, nowFn func() time.Time) int {
 
 	proj, err := resolveCortexProject(*project, visited["project"], *slug, visited["slug"])
 	if err != nil {
-		e.errf("cortex init: %v", err)
+		e.errf("cortex init: %s", formatCortexErr(err, *private, "project could not be resolved"))
 		return exitUsage
 	}
-	memDir, newlyRegistered, err := registerCortexProject(proj, nowFn())
+	memDir, newlyRegistered, err := registerCortexProject(proj, visited["slug"], strings.TrimSpace(*slug), nowFn())
 	if err != nil {
-		e.errf("cortex init: %v", err)
+		e.errf("cortex init: %s", formatCortexErr(err, *private, "could not initialize project memory directory"))
+		if errors.Is(err, lock.ErrHeld) {
+			return exitSkipped
+		}
+		if errors.Is(err, errCortexSlugConflict) {
+			return exitUsage
+		}
 		return exitFailed
 	}
 	outcome := "already_initialized"
@@ -962,7 +1166,7 @@ func cortexStatusCommand(e env, args []string) int {
 
 	proj, err := resolveCortexProject(*project, visited["project"], *slug, visited["slug"])
 	if err != nil {
-		e.errf("cortex status: %v", err)
+		e.errf("cortex status: %s", formatCortexErr(err, *private, "project could not be resolved"))
 		return exitUsage
 	}
 
@@ -1099,7 +1303,7 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 
 	proj, err := resolveCortexProject(*project, visited["project"], *slug, visited["slug"])
 	if err != nil {
-		e.errf("cortex link: %v", err)
+		e.errf("cortex link: %s", formatCortexErr(err, *private, "project could not be resolved"))
 		return exitUsage
 	}
 
@@ -1131,7 +1335,7 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 		dataSources = append(dataSources, t.ID)
 		items, serr := scanMigrateTree(t.Path, !*dryRun, &fileCount, &totalBytes)
 		if serr != nil {
-			e.errf("cortex link: scan %s: %v", t.ID, serr)
+			e.errf("cortex link: scan %s: %s", t.ID, formatCortexErr(serr, *private, "source directory scan failed"))
 			return exitFailed
 		}
 		for _, it := range items {
@@ -1167,7 +1371,7 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 	// Scan existing canonical directory for symlinks and case-folded collisions.
 	destByFold, derr := scanExistingDestEntries(proj.MemoryDir)
 	if derr != nil {
-		e.errf("cortex link: canonical memory directory check failed: %v", derr)
+		e.errf("cortex link: canonical memory directory check failed: %s", formatCortexErr(derr, *private, "canonical memory directory scan failed"))
 		return exitFailed
 	}
 
@@ -1199,7 +1403,7 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 			continue
 		}
 		if verr := verifyNoSymlinkPathUnder(proj.MemoryDir, rel); verr != nil {
-			e.errf("cortex link: %v", verr)
+			e.errf("cortex link: %s", formatCortexErr(verr, *private, "canonical path check failed"))
 			return exitFailed
 		}
 		var existingRels []string
@@ -1208,20 +1412,20 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 		} else if _, lerr := os.Lstat(filepath.Join(proj.MemoryDir, filepath.FromSlash(rel))); lerr == nil {
 			existingRels = []string{rel}
 		} else if !errors.Is(lerr, fs.ErrNotExist) {
-			e.errf("cortex link: cannot examine canonical file %s: %v", rel, lerr)
+			e.errf("cortex link: cannot examine canonical file %s: %s", rel, formatCortexErr(lerr, *private, "filesystem check failed"))
 			return exitFailed
 		}
 		if len(existingRels) > 0 {
 			allIdentical := true
 			for _, exRel := range existingRels {
 				if verr := verifyNoSymlinkPathUnder(proj.MemoryDir, exRel); verr != nil {
-					e.errf("cortex link: %v", verr)
+					e.errf("cortex link: %s", formatCortexErr(verr, *private, "canonical path check failed"))
 					return exitFailed
 				}
 				dstPath := filepath.Join(proj.MemoryDir, filepath.FromSlash(exRel))
 				_, dstHash, dstInfo, rerr := readBoundedRegularFile(dstPath)
 				if rerr != nil {
-					e.errf("cortex link: canonical entry %s: %v", exRel, rerr)
+					e.errf("cortex link: canonical entry %s: %s", exRel, formatCortexErr(rerr, *private, "canonical file read failed"))
 					return exitFailed
 				}
 				if dstHash != item.sha256 {
@@ -1378,9 +1582,15 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 
 	// Apply mode.
 	now := nowFn()
-	memDir, newlyRegistered, err := registerCortexProject(proj, now)
+	memDir, newlyRegistered, err := registerCortexProject(proj, visited["slug"], strings.TrimSpace(*slug), now)
 	if err != nil {
-		e.errf("cortex link: initialize canonical memory directory: %v", err)
+		e.errf("cortex link: initialize canonical memory directory: %s", formatCortexErr(err, *private, "initialization failed"))
+		if errors.Is(err, lock.ErrHeld) {
+			return exitSkipped
+		}
+		if errors.Is(err, errCortexSlugConflict) {
+			return exitUsage
+		}
 		return exitFailed
 	}
 	rep.Initialized = newlyRegistered || canonObs.State == control.MemoryDirMissing
@@ -1396,7 +1606,7 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 				return exitFailed
 			}
 		} else if !errors.Is(lerr, fs.ErrNotExist) {
-			e.errf("cortex link: cannot examine manifest path: %v", lerr)
+			e.errf("cortex link: cannot examine manifest path: %s", formatCortexErr(lerr, *private, "filesystem check failed"))
 			return exitFailed
 		}
 	}
@@ -1405,7 +1615,7 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 	for _, si := range toWrite {
 		item := si.item
 		if err := ensureNoSymlinkParentDir(memDir, item.rel); err != nil {
-			e.errf("cortex link: %v", err)
+			e.errf("cortex link: %s", formatCortexErr(err, *private, "canonical parent directory setup failed"))
 			return exitFailed
 		}
 		dstPath := filepath.Join(memDir, filepath.FromSlash(item.rel))
@@ -1417,11 +1627,11 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 			e.errf("cortex link: destination %s appeared concurrently; refusing to overwrite", item.rel)
 			return exitFailed
 		} else if !errors.Is(lerr, fs.ErrNotExist) {
-			e.errf("cortex link: cannot examine destination %s: %v", item.rel, lerr)
+			e.errf("cortex link: cannot examine destination %s: %s", item.rel, formatCortexErr(lerr, *private, "filesystem check failed"))
 			return exitFailed
 		}
 		if err := snapshot.WriteFileAtomic(dstPath, item.data, 0o600, true); err != nil {
-			e.errf("cortex link: write %s: %v", item.rel, err)
+			e.errf("cortex link: write %s: %s", item.rel, formatCortexErr(err, *private, "atomic file write failed"))
 			return exitFailed
 		}
 	}
@@ -1465,15 +1675,15 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 		}
 		manifestBytes, err := json.MarshalIndent(manifest, "", "  ")
 		if err != nil {
-			e.errf("cortex link: encode manifest: %v", err)
+			e.errf("cortex link: encode manifest: %s", formatCortexErr(err, *private, "manifest encoding failed"))
 			return exitFailed
 		}
 		if _, err := verifyMigrateRootDir(memDir); err != nil {
-			e.errf("cortex link: %v", err)
+			e.errf("cortex link: %s", formatCortexErr(err, *private, "canonical memory directory verification failed"))
 			return exitFailed
 		}
 		if err := snapshot.WriteFileAtomic(manifestPath, append(manifestBytes, '\n'), 0o600, true); err != nil {
-			e.errf("cortex link: write manifest: %v", err)
+			e.errf("cortex link: write manifest: %s", formatCortexErr(err, *private, "manifest write failed"))
 			return exitFailed
 		}
 		if *private {
@@ -1483,6 +1693,7 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 
 	// 2 & 3. Link unlinked_data (rename to backup first) and unlinked_empty targets.
 	anyFailed := false
+	anySucceeded := rep.Initialized || len(toWrite) > 0
 	for i, t := range targets {
 		switch rep.Targets[i].Action {
 		case "backup_and_link":
@@ -1496,23 +1707,32 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 			backupPath, backupName, berr := chooseCortexBackupPath(t.ProjectDir, now)
 			if berr != nil {
 				rep.Targets[i].Action = "failed"
-				rep.Targets[i].Reason = berr.Error()
+				rep.Targets[i].Reason = formatCortexErr(berr, *private, "backup path selection failed")
 				anyFailed = true
 				continue
 			}
 			if rerr := os.Rename(t.Path, backupPath); rerr != nil {
 				rep.Targets[i].Action = "failed"
-				rep.Targets[i].Reason = fmt.Sprintf("backup rename failed: %v", rerr)
+				if *private {
+					rep.Targets[i].Reason = fmt.Sprintf("backup rename failed: %v", rerr)
+				} else {
+					rep.Targets[i].Reason = "backup rename failed"
+				}
 				anyFailed = true
 				continue
 			}
 			if serr := cortexCreateSymlink(memDir, t.Path); serr != nil {
 				_ = os.Rename(backupPath, t.Path)
 				rep.Targets[i].Action = "failed"
-				rep.Targets[i].Reason = fmt.Sprintf("symlink creation failed: %v", serr)
+				if *private {
+					rep.Targets[i].Reason = fmt.Sprintf("symlink creation failed: %v", serr)
+				} else {
+					rep.Targets[i].Reason = "symlink creation failed"
+				}
 				anyFailed = true
 				continue
 			}
+			anySucceeded = true
 			rep.Targets[i].BackupName = backupName
 			if *private {
 				rep.Targets[i].BackupPath = backupPath
@@ -1522,7 +1742,7 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 		case "link":
 			if perr := ensureParentDirsNoFollow(t.ConfigRoot, t.ProjectDir); perr != nil {
 				rep.Targets[i].Action = "failed"
-				rep.Targets[i].Reason = perr.Error()
+				rep.Targets[i].Reason = formatCortexErr(perr, *private, "parent directory setup failed")
 				anyFailed = true
 				continue
 			}
@@ -1542,22 +1762,31 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 				}
 				if rmErr := os.Remove(t.Path); rmErr != nil {
 					rep.Targets[i].Action = "failed"
-					rep.Targets[i].Reason = fmt.Sprintf("remove empty directory failed: %v", rmErr)
+					if *private {
+						rep.Targets[i].Reason = fmt.Sprintf("remove empty directory failed: %v", rmErr)
+					} else {
+						rep.Targets[i].Reason = "remove empty directory failed"
+					}
 					anyFailed = true
 					continue
 				}
 			} else if !errors.Is(lerr, fs.ErrNotExist) {
 				rep.Targets[i].Action = "failed"
-				rep.Targets[i].Reason = lerr.Error()
+				rep.Targets[i].Reason = formatCortexErr(lerr, *private, "target path could not be examined")
 				anyFailed = true
 				continue
 			}
 			if serr := cortexCreateSymlink(memDir, t.Path); serr != nil {
 				rep.Targets[i].Action = "failed"
-				rep.Targets[i].Reason = fmt.Sprintf("symlink creation failed: %v", serr)
+				if *private {
+					rep.Targets[i].Reason = fmt.Sprintf("symlink creation failed: %v", serr)
+				} else {
+					rep.Targets[i].Reason = "symlink creation failed"
+				}
 				anyFailed = true
 				continue
 			}
+			anySucceeded = true
 			if *private {
 				rep.Targets[i].SymlinkTarget = memDir
 			}
@@ -1573,13 +1802,23 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 			outcome, berr := bindLoopMemoryDirToCortex(l.Config, memDir)
 			rep.Loops[i].Action = outcome
 			if berr != nil {
-				rep.Loops[i].Reason = berr.Error()
+				rep.Loops[i].Reason = formatCortexErr(berr, *private, "loop memory-dir binding failed")
 				anyFailed = true
+			} else if outcome == "bound" {
+				anySucceeded = true
 			}
 		}
 	}
 
-	rep.Outcome = "linked"
+	if anyFailed {
+		if anySucceeded {
+			rep.Outcome = "partial"
+		} else {
+			rep.Outcome = "failed"
+		}
+	} else {
+		rep.Outcome = "linked"
+	}
 	writeCortexLinkOutput(e, rep, *private, *asJSON)
 	if anyFailed {
 		return exitFailed
@@ -1597,6 +1836,10 @@ func writeCortexLinkOutput(e env, r cortexLinkReport, private, asJSON bool) {
 		header = "Dry run (no changes made)"
 	} else if r.Outcome == "conflicts" {
 		header = "Refused due to conflicts (no changes made)"
+	} else if r.Outcome == "partial" {
+		header = "Partially linked Cortex memory (some operations failed)"
+	} else if r.Outcome == "failed" {
+		header = "Failed to link Cortex memory"
 	}
 	fmt.Fprintf(e.stdout, "%s for project %s\n", header, r.Slug)
 	if private && r.MemoryDir != "" {
@@ -1679,7 +1922,7 @@ func cortexUnlinkCommand(e env, args []string) int {
 
 	proj, err := resolveCortexProject(*project, visited["project"], *slug, visited["slug"])
 	if err != nil {
-		e.errf("cortex unlink: %v", err)
+		e.errf("cortex unlink: %s", formatCortexErr(err, *private, "project could not be resolved"))
 		return exitUsage
 	}
 
@@ -1702,7 +1945,7 @@ func cortexUnlinkCommand(e env, args []string) int {
 		var totalBytes int64
 		items, serr := scanMigrateTree(proj.MemoryDir, !*dryRun, &fileCount, &totalBytes)
 		if serr != nil {
-			e.errf("cortex unlink: scan canonical memory directory: %v", serr)
+			e.errf("cortex unlink: scan canonical memory directory: %s", formatCortexErr(serr, *private, "canonical memory directory scan failed"))
 			return exitFailed
 		}
 		scanned = items
@@ -1758,20 +2001,30 @@ func cortexUnlinkCommand(e env, args []string) int {
 	}
 
 	anyFailed := false
+	unlinkedCount := 0
 	for i, t := range targets {
 		if rep.Targets[i].Action != "unlink" {
 			continue
 		}
 		if uerr := replaceSymlinkWithPrivateCopy(t.Path, t.ProjectDir, proj.MemoryDir, scanned); uerr != nil {
 			rep.Targets[i].Action = "failed"
-			rep.Targets[i].Reason = uerr.Error()
+			rep.Targets[i].Reason = formatCortexErr(uerr, *private, "unlink private copy failed")
 			anyFailed = true
 			continue
 		}
 		rep.Targets[i].Action = "unlinked"
+		unlinkedCount++
 	}
 
-	rep.Outcome = "unlinked"
+	if anyFailed {
+		if unlinkedCount > 0 {
+			rep.Outcome = "partial"
+		} else {
+			rep.Outcome = "failed"
+		}
+	} else {
+		rep.Outcome = "unlinked"
+	}
 	writeCortexUnlinkOutput(e, rep, *private, *asJSON)
 	if anyFailed {
 		return exitFailed
@@ -1785,11 +2038,11 @@ func replaceSymlinkWithPrivateCopy(linkPath, parentDir, canonicalDir string, fil
 		return fmt.Errorf("cannot inspect link: %w", err)
 	}
 	if info.Mode()&fs.ModeSymlink == 0 {
-		return errors.New("target is no longer a symbolic link")
+		return safeErr("target is no longer a symbolic link")
 	}
 	rawLink, err := os.Readlink(linkPath)
 	if err != nil || !symlinkPointsTo(linkPath, rawLink, canonicalDir) {
-		return errors.New("symbolic link target changed before unlink")
+		return safeErr("symbolic link target changed before unlink")
 	}
 	stagingDir, err := os.MkdirTemp(parentDir, ".memory-unlink-*")
 	if err != nil {
@@ -1837,6 +2090,10 @@ func writeCortexUnlinkOutput(e env, r cortexUnlinkReport, private, asJSON bool) 
 		header = "Dry run (no changes made)"
 	} else if r.Outcome == "nothing_to_do" {
 		header = "No linked targets to unlink"
+	} else if r.Outcome == "partial" {
+		header = "Partially unlinked Cortex memory (some operations failed)"
+	} else if r.Outcome == "failed" {
+		header = "Failed to unlink Cortex memory"
 	}
 	fmt.Fprintf(e.stdout, "%s for project %s\n", header, r.Slug)
 	if private && r.MemoryDir != "" {

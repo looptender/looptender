@@ -647,3 +647,256 @@ func TestCortexUnlinkDryRunAndPrivateCopy(t *testing.T) {
 		t.Fatalf("expected nothing_to_do on second unlink, got %+v (%v)", secondRep, err)
 	}
 }
+
+func TestCortexLeafSymlinkRefusalsUnix(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfgHome := isolateTestUserDir(t, root)
+	if r, err := filepath.EvalSymlinks(cfgHome); err == nil {
+		cfgHome = r
+	}
+	home := filepath.Join(root, "home")
+	repo := filepath.Join(root, "workspace", "leaf-sym-app")
+	outside := filepath.Join(root, "outside-target")
+	for _, d := range []string{repo, outside} {
+		_ = os.MkdirAll(d, 0o700)
+	}
+
+	runCortex := func(args ...string) (int, string, string) {
+		var out, errBuf bytes.Buffer
+		code := cortexCommand(env{ctx: context.Background(), stdout: &out, stderr: &errBuf}, args)
+		return code, out.String(), errBuf.String()
+	}
+
+	// 1. Symlinked ~/.claude must be marked unsupported (not silently followed).
+	symClaude := filepath.Join(home, ".claude")
+	if err := os.Symlink(outside, symClaude); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := runCortex("status", "--project", repo, "--json")
+	if code != exitOK {
+		t.Fatalf("status with symlinked ~/.claude failed (%d): %s", code, errOut)
+	}
+	var stRep cortexStatusReport
+	if err := json.Unmarshal([]byte(out), &stRep); err != nil || len(stRep.Targets) != 1 || stRep.Targets[0].State != cortexTargetUnsupported || !strings.Contains(stRep.Targets[0].Reason, "symbolic link") {
+		t.Fatalf("expected unsupported symlinked ~/.claude target, got %+v (%v)", stRep, err)
+	}
+	// cortex link must skip_unsupported and never touch outside.
+	code, out, errOut = runCortex("link", "--project", repo, "--json")
+	if code != exitOK {
+		t.Fatalf("link with symlinked ~/.claude failed (%d): %s", code, errOut)
+	}
+	var linkRep cortexLinkReport
+	if err := json.Unmarshal([]byte(out), &linkRep); err != nil || len(linkRep.Targets) != 1 || linkRep.Targets[0].Action != "skip_unsupported" {
+		t.Fatalf("expected skip_unsupported for symlinked ~/.claude, got %+v (%v)", linkRep, err)
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+		t.Fatalf("symlinked ~/.claude target leaked writes into outside dir: %v", entries)
+	}
+
+	// 2. Symlinked projects/ directory must be refused by init and status without leaking paths.
+	_ = os.RemoveAll(filepath.Join(cfgHome, "projects"))
+	if err := os.Symlink(outside, filepath.Join(cfgHome, "projects")); err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range []string{"init", "status"} {
+		code, _, errOut := runCortex(sub, "--project", repo)
+		if code != exitUsage || !strings.Contains(errOut, "symbolic link") {
+			t.Fatalf("cortex %s unexpectedly accepted symlinked projects/: code=%d err=%q", sub, code, errOut)
+		}
+		if strings.Contains(errOut, cfgHome) || strings.Contains(errOut, outside) {
+			t.Fatalf("cortex %s leaked path on symlinked projects/: %q", sub, errOut)
+		}
+	}
+
+	// 3. Symlinked userdir.Config() (looptender/) itself must be refused.
+	_ = os.RemoveAll(cfgHome)
+	if err := os.Symlink(outside, cfgHome); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut = runCortex("init", "--project", repo)
+	if code != exitUsage || !strings.Contains(errOut, "symbolic link") {
+		t.Fatalf("cortex init unexpectedly accepted symlinked config dir: code=%d err=%q", code, errOut)
+	}
+	if strings.Contains(errOut, cfgHome) || strings.Contains(errOut, outside) {
+		t.Fatalf("cortex init leaked path on symlinked config dir: %q", errOut)
+	}
+}
+
+func TestCortexErrorAndReasonRedactionUnix(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("chmod 0500 read-only checks do not apply under root")
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfgHome := isolateTestUserDir(t, root)
+	if r, err := filepath.EvalSymlinks(cfgHome); err == nil {
+		cfgHome = r
+	}
+	home := filepath.Join(root, "home")
+
+	runCortex := func(args ...string) (int, string, string) {
+		var out, errBuf bytes.Buffer
+		code := cortexCommand(env{ctx: context.Background(), stdout: &out, stderr: &errBuf}, args)
+		return code, out.String(), errBuf.String()
+	}
+
+	// 1. Missing --project path must not leak raw path without --private.
+	missingRepo := filepath.Join(root, "secret-missing-project")
+	code, _, errOut := runCortex("init", "--project", missingRepo)
+	if code != exitUsage || strings.Contains(errOut, missingRepo) || strings.Contains(errOut, root) {
+		t.Fatalf("missing project leaked path or wrong code: code=%d err=%q", code, errOut)
+	}
+
+	// 2. Symlink inside unlinked_data source must not leak host path without --private.
+	repoSym := filepath.Join(root, "workspace", "err-sym")
+	_ = os.MkdirAll(repoSym, 0o700)
+	symMem := filepath.Join(home, ".claude", "projects", encodeClaudeProjectPath(repoSym), "memory")
+	_ = os.MkdirAll(symMem, 0o700)
+	_ = os.Symlink(filepath.Join(root, "elsewhere"), filepath.Join(symMem, "link.md"))
+	code, _, errOut = runCortex("link", "--project", repoSym)
+	if code != exitFailed || !strings.Contains(errOut, "symbolic link") || strings.Contains(errOut, root) || strings.Contains(errOut, symMem) {
+		t.Fatalf("symlink scan error leaked host path: code=%d err=%q", code, errOut)
+	}
+
+	// 3. Oversized file (>2 MiB) inside unlinked_data must not leak host path without --private.
+	repoBig := filepath.Join(root, "workspace", "err-big")
+	_ = os.MkdirAll(repoBig, 0o700)
+	bigMem := filepath.Join(home, ".claude", "projects", encodeClaudeProjectPath(repoBig), "memory")
+	_ = os.MkdirAll(bigMem, 0o700)
+	_ = os.WriteFile(filepath.Join(bigMem, "huge.md"), bytes.Repeat([]byte("a"), memoryMigrateMaxFileBytes+1), 0o600)
+	code, _, errOut = runCortex("link", "--project", repoBig)
+	if code != exitFailed || !strings.Contains(errOut, "byte bound") || strings.Contains(errOut, root) || strings.Contains(errOut, bigMem) {
+		t.Fatalf("oversized file error leaked host path: code=%d err=%q", code, errOut)
+	}
+
+	// 4. Excessive nesting (> depth 4) must not leak host path without --private.
+	repoDeep := filepath.Join(root, "workspace", "err-deep")
+	_ = os.MkdirAll(repoDeep, 0o700)
+	deepMem := filepath.Join(home, ".claude", "projects", encodeClaudeProjectPath(repoDeep), "memory")
+	deepSub := filepath.Join(deepMem, "d1", "d2", "d3", "d4", "d5")
+	_ = os.MkdirAll(deepSub, 0o700)
+	_ = os.WriteFile(filepath.Join(deepSub, "note.md"), []byte("deep\n"), 0o600)
+	code, _, errOut = runCortex("link", "--project", repoDeep)
+	if code != exitFailed || !strings.Contains(errOut, "nesting exceeds") || strings.Contains(errOut, root) || strings.Contains(errOut, deepMem) {
+		t.Fatalf("deep nesting error leaked host path: code=%d err=%q", code, errOut)
+	}
+}
+
+func TestCortexPartialAndFailedOutcomesUnix(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("chmod 0500 read-only checks do not apply under root")
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfgHome := isolateTestUserDir(t, root)
+	if r, err := filepath.EvalSymlinks(cfgHome); err == nil {
+		cfgHome = r
+	}
+	home := filepath.Join(root, "home")
+
+	runCortex := func(args ...string) (int, string, string) {
+		var out, errBuf bytes.Buffer
+		code := cortexCommand(env{ctx: context.Background(), stdout: &out, stderr: &errBuf}, args)
+		return code, out.String(), errBuf.String()
+	}
+
+	// Setup repo and pre-initialize Cortex so link/unlink outcomes reflect target results only.
+	repo := filepath.Join(root, "workspace", "outcome-app")
+	_ = os.MkdirAll(repo, 0o700)
+	encoded := encodeClaudeProjectPath(repo)
+	if code, _, errOut := runCortex("init", "--project", repo); code != exitOK {
+		t.Fatalf("init failed (%d): %s", code, errOut)
+	}
+
+	// Default ~/.claude has an unlinked_empty target inside a read-only project parent -> link fails -> outcome == "failed", no path leaked.
+	defProjDir := filepath.Join(home, ".claude", "projects", encoded)
+	_ = os.MkdirAll(defProjDir, 0o700)
+	if err := os.Chmod(defProjDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(defProjDir, 0o700) })
+
+	code, out, _ := runCortex("link", "--project", repo, "--json")
+	if code != exitFailed {
+		t.Fatalf("expected exitFailed when only target fails, got %d (%s)", code, out)
+	}
+	if strings.Contains(out, root) || strings.Contains(out, defProjDir) {
+		t.Fatalf("failed link JSON leaked host path without --private: %s", out)
+	}
+	var failLinkRep cortexLinkReport
+	if err := json.Unmarshal([]byte(out), &failLinkRep); err != nil || failLinkRep.Outcome != "failed" {
+		t.Fatalf("expected outcome=failed, got %+v (%v)", failLinkRep, err)
+	}
+
+	// Add an explicit account whose link succeeds while default still fails -> outcome == "partial".
+	fakeCLI := filepath.Join(root, "bin", "claude")
+	_ = os.MkdirAll(filepath.Dir(fakeCLI), 0o700)
+	_ = os.WriteFile(fakeCLI, []byte("#!/bin/sh\nexit 0\n"), 0o700)
+	accDir, err := accountsDirectory("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = os.MkdirAll(accDir, 0o700)
+	acctGood := filepath.Join(root, "claude-good")
+	_ = os.MkdirAll(acctGood, 0o700)
+	addTestClaudeAccount(t, accDir, "Claude Good", "claude-code", "explicit_directory", acctGood, fakeCLI, root)
+
+	code, out, _ = runCortex("link", "--project", repo, "--json")
+	if code != exitFailed {
+		t.Fatalf("expected exitFailed on partial link, got %d (%s)", code, out)
+	}
+	if strings.Contains(out, root) || strings.Contains(out, defProjDir) {
+		t.Fatalf("partial link JSON leaked host path without --private: %s", out)
+	}
+	var partialLinkRep cortexLinkReport
+	if err := json.Unmarshal([]byte(out), &partialLinkRep); err != nil || partialLinkRep.Outcome != "partial" {
+		t.Fatalf("expected outcome=partial, got %+v (%v)", partialLinkRep, err)
+	}
+
+	// Restore defProjDir, link default too, then test unlink failed + partial outcomes.
+	if err := os.Chmod(defProjDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errOut := runCortex("link", "--project", repo); code != exitOK {
+		t.Fatalf("link after chmod failed (%d): %s", code, errOut)
+	}
+
+	// Make BOTH parents read-only -> unlink fails on both -> outcome == "failed", no path leaked.
+	acctGoodProjDir := filepath.Join(acctGood, "projects", encoded)
+	_ = os.Chmod(defProjDir, 0o500)
+	_ = os.Chmod(acctGoodProjDir, 0o500)
+	t.Cleanup(func() { _ = os.Chmod(acctGoodProjDir, 0o700) })
+
+	code, out, _ = runCortex("unlink", "--project", repo, "--json")
+	if code != exitFailed {
+		t.Fatalf("expected exitFailed when all unlinks fail, got %d (%s)", code, out)
+	}
+	if strings.Contains(out, root) || strings.Contains(out, defProjDir) || strings.Contains(out, acctGoodProjDir) {
+		t.Fatalf("failed unlink JSON leaked host path without --private: %s", out)
+	}
+	var failUnlinkRep cortexUnlinkReport
+	if err := json.Unmarshal([]byte(out), &failUnlinkRep); err != nil || failUnlinkRep.Outcome != "failed" {
+		t.Fatalf("expected unlink outcome=failed, got %+v (%v)", failUnlinkRep, err)
+	}
+
+	// Make acctGood writable while default stays read-only -> outcome == "partial".
+	_ = os.Chmod(acctGoodProjDir, 0o700)
+	code, out, _ = runCortex("unlink", "--project", repo, "--json")
+	if code != exitFailed {
+		t.Fatalf("expected exitFailed on partial unlink, got %d (%s)", code, out)
+	}
+	if strings.Contains(out, root) || strings.Contains(out, defProjDir) {
+		t.Fatalf("partial unlink JSON leaked host path without --private: %s", out)
+	}
+	var partialUnlinkRep cortexUnlinkReport
+	if err := json.Unmarshal([]byte(out), &partialUnlinkRep); err != nil || partialUnlinkRep.Outcome != "partial" {
+		t.Fatalf("expected unlink outcome=partial, got %+v (%v)", partialUnlinkRep, err)
+	}
+}

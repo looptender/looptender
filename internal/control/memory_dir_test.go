@@ -113,3 +113,70 @@ func TestMemoryDirRoundTripAndClearLeavesDirIntact(t *testing.T) {
 		t.Fatalf("ClearMemoryDir must never remove the directory itself: %v", err)
 	}
 }
+
+func TestMemoryDirUnderCortexMemoryRejectsSymlinkSlugAndMemory(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectsBase := filepath.Join(root, "projects")
+	outside := filepath.Join(root, "outside")
+	if err := os.MkdirAll(projectsBase, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(outside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	// Real non-symlink <projectsBase>/<slug>/memory and child file are allowed.
+	realMem := filepath.Join(projectsBase, "good-app", "memory")
+	if err := os.MkdirAll(realMem, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if !MemoryDirUnderCortexMemory(realMem, projectsBase) {
+		t.Fatalf("expected real %s to be allowed", realMem)
+	}
+	if !MemoryDirUnderCortexMemory(filepath.Join(realMem, "decisions.md"), projectsBase) {
+		t.Fatalf("expected file under %s to be allowed", realMem)
+	}
+
+	// Regular file at <slug>/memory must be refused.
+	fileMemSlug := filepath.Join(projectsBase, "file-mem")
+	if err := os.MkdirAll(fileMemSlug, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fileMem := filepath.Join(fileMemSlug, "memory")
+	if err := os.WriteFile(fileMem, []byte("not a dir\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if MemoryDirUnderCortexMemory(fileMem, projectsBase) {
+		t.Fatalf("expected non-dir %s to be refused", fileMem)
+	}
+
+	// Symlink at <slug>/memory and symlink at <slug> must both be refused.
+	symMemSlug := filepath.Join(projectsBase, "sym-mem")
+	if err := os.MkdirAll(symMemSlug, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	symMem := filepath.Join(symMemSlug, "memory")
+	if err := os.Symlink(outside, symMem); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks unavailable on windows: %v", err)
+		}
+		t.Fatal(err)
+	}
+	if MemoryDirUnderCortexMemory(symMem, projectsBase) {
+		t.Fatalf("expected symlinked memory dir %s to be refused", symMem)
+	}
+	if MemoryDirUnderCortexMemory(filepath.Join(symMem, "decisions.md"), projectsBase) {
+		t.Fatalf("expected file under symlinked memory dir %s to be refused", symMem)
+	}
+
+	symSlug := filepath.Join(projectsBase, "sym-slug")
+	if err := os.Symlink(outside, symSlug); err != nil {
+		t.Fatal(err)
+	}
+	if MemoryDirUnderCortexMemory(filepath.Join(symSlug, "memory"), projectsBase) {
+		t.Fatalf("expected symlinked slug dir %s/memory to be refused", symSlug)
+	}
+}
