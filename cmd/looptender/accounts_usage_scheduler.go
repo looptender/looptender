@@ -163,6 +163,10 @@ func attachAccountUsageUpdating(view *accounts.View, dir string, env []string, a
 			status.Text = "Usage updates paused: selection changed; review and enable again"
 			selection, err := accountQuotaCapture(dir, p.ID, env)
 			if err != nil || !panelQuotaProviderSupported(selection.Entry.Provider) || !accountUsageMatches(p, selection) {
+				if grant, _ := usageDefaultGrant(refresh.Off, cands[c.ID]); grant {
+					status.State = "default_pending"
+					status.Text = "Keep usage updated: on by default · starts while the menu or a non-offline panel/dock is running"
+				}
 				break
 			}
 			if stopped, ok := refresh.StoppedFor(p.ID, p.Grant); ok && byDefault {

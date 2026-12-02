@@ -14,7 +14,7 @@ import (
 // person checked, whose selection still holds here and whose provider has a
 // model-free reader gets a polling grant without a click, unless the device
 // switch or the account's own switch is off. Everything else is the existing
-// opt-in worker: the same reader, locks, reservation and owners. A grant a
+// opt-in worker: the same reader, locks, reservation and owners. A matching grant a
 // person made keeps its own cadence and is never replaced or removed here.
 const (
 	// accountUsageDefaultCadence is how often a default grant is read. A
@@ -54,29 +54,30 @@ const (
 // holds in this process, whether its provider has a model-free reader here,
 // whether its files could be verified, and what grant it has.
 type usageDefaultCandidate struct {
-	Status       string // accounts.Status* of the card
-	Bound        bool   // the selection's binding holds in this environment
-	Supported    bool   // a model-free reader exists for the provider on this platform
-	ByDefault    bool   // that reader cannot start a model turn whatever program is selected
-	Stamped      bool   // the executable and directories could be verified
-	AccountOff   bool   // a person turned updates off for this account
-	HasGrant     bool   // usage-polling.json has an entry for the account
-	DefaultGrant bool   // that entry was issued by default
-	GrantMatches bool   // that entry still matches the selection
-	Stopped      bool   // default updates stopped for that entry after failures
+	Status         string // accounts.Status* of the card
+	Bound          bool   // the selection's binding holds in this environment
+	Supported      bool   // a model-free reader exists for the provider on this platform
+	ByDefault      bool   // that reader verifies what program it is about to run before querying usage
+	SignInOptional bool   // provider has no sign-in check and is allowed once bound/stamped
+	Stamped        bool   // the executable and directories could be verified
+	AccountOff     bool   // a person turned updates off for this account
+	HasGrant       bool   // usage-polling.json has an entry for the account
+	DefaultGrant   bool   // that entry was issued by default
+	GrantMatches   bool   // that entry still matches the selection
+	Stopped        bool   // default updates stopped for that entry after failures
 }
 
 // usageDefaultGrant says whether a default grant is issued for c now, and
 // the fixed reason when it is not. It is a pure function. A grant is issued
-// only for a signed-in, bound, supported, verifiable account with both
-// switches on, that has no grant of a person's and no matching default
-// grant. A provider whose reader is not on the default list (Antigravity)
-// is never granted by default, whatever its card says: see
-// usageDefaultProvider. Nor is one whose sign-in looptender has no check
-// for, since nobody established a login. A person can still turn updates on
-// for such an account themselves. A default grant that no longer matches
-// (the executable was updated in place, say) is issued again; one that stopped after failures is not,
-// until its selection changes or a person turns updates on.
+// only for a bound, supported, verifiable account with both switches on, that
+// has no matching person grant and no matching default grant. Providers whose
+// reader cannot verify what program they are about to invoke stay opt-in via
+// usageDefaultProvider. Providers without a sign-in check are rejected unless
+// SignInOptional allows them once bound (Antigravity). When an existing grant
+// (default or manual) no longer matches because the executable updated in
+// place and everything else holds, a default grant is issued again; one that
+// stopped after failures stays stopped until its selection changes or a person
+// turns updates on.
 func usageDefaultGrant(deviceOff bool, c usageDefaultCandidate) (bool, string) {
 	switch {
 	case deviceOff:
@@ -89,14 +90,16 @@ func usageDefaultGrant(deviceOff bool, c usageDefaultCandidate) (bool, string) {
 		return false, usageDefaultOptIn
 	case !c.Bound || c.Status == accounts.StatusNeedsReview:
 		return false, usageDefaultNeedsReview
-	case c.Status != accounts.StatusSignedIn:
+	case !c.SignInOptional && c.Status != accounts.StatusSignedIn:
 		if c.Status == "" {
 			return false, accounts.StatusNotChecked
 		}
 		return false, c.Status
+	case c.SignInOptional && c.Status != accounts.StatusSignedIn && c.Status != accounts.StatusUnsupported && c.Status != accounts.StatusNotChecked && c.Status != "":
+		return false, c.Status
 	case !c.Stamped:
 		return false, usageDefaultUnverifiable
-	case c.HasGrant && !c.DefaultGrant:
+	case c.HasGrant && !c.DefaultGrant && c.GrantMatches:
 		return false, usageDefaultByPerson
 	case c.HasGrant && c.GrantMatches && c.Stopped:
 		return false, usageDefaultStoppedReason
@@ -107,15 +110,17 @@ func usageDefaultGrant(deviceOff bool, c usageDefaultCandidate) (bool, string) {
 }
 
 // usageDefaultProvider says whether a provider's usage read may be granted by
-// default. It may only when the read cannot become a model request whatever
-// program the selection names: Codex's is a status call to its app server,
-// which takes no prompt, and Claude Code's runs only the one inspected build,
-// identified by digest before it starts. Antigravity's runs the selected
-// program with "--print /usage" and checks nothing first, so a later build
-// could take that as a prompt; it stays a person's choice per account. A new
-// provider is off this list until its reader has such a check.
+// default. It may only when the reader verifies what program it is about to
+// run before speaking to it: Codex's calls app-server status, Claude Code's
+// stages only the inspected binary digest, and Antigravity's verifies agy's
+// --version token before running --print /usage in read-only plan mode. A new
+// provider stays off this list until its reader has such a check.
 func usageDefaultProvider(provider string) bool {
-	return provider == "codex" || provider == "claude-code"
+	return provider == "codex" || provider == "claude-code" || provider == "antigravity"
+}
+
+func usageDefaultSignInOptional(provider string) bool {
+	return provider == "antigravity"
 }
 
 // usageDefaultKeeps says whether an existing default grant stays in place
@@ -198,7 +203,7 @@ func accountUsageDefaultCandidates(dir string, env []string, at time.Time) (ids 
 	accounts.AttachQuota(&view, accounts.QuotaViews(dir, catalog, env, at))
 	cands, selections = map[string]usageDefaultCandidate{}, map[string]accountQuotaSelection{}
 	for _, card := range view.Cards {
-		c := usageDefaultCandidate{Status: card.Status.State, Supported: panelQuotaProviderSupported(card.Provider), ByDefault: usageDefaultProvider(card.Provider), AccountOff: refresh.AccountOff(card.ID)}
+		c := usageDefaultCandidate{Status: card.Status.State, Supported: panelQuotaProviderSupported(card.Provider), ByDefault: usageDefaultProvider(card.Provider), SignInOptional: usageDefaultSignInOptional(card.Provider), AccountOff: refresh.AccountOff(card.ID)}
 		s, err := accountQuotaCapture(dir, card.ID, env)
 		if err == nil {
 			c.Bound = true
@@ -289,8 +294,10 @@ var usageDefaultGrantStep func()
 // written under the refresh lock, which every switch a person has also
 // takes, and the switches are read again inside it. So a device or account
 // switch turned off is either seen here, and nothing is granted, or comes
-// after both writes and finds the grant with its note. An entry that is not
-// the default one on record is a person's and is never replaced. If the note
+// after both writes and finds the grant with its note. A matching person
+// grant is never replaced; a stale manual entry whose executable updated in
+// place while the selection still holds is replaced by the new default grant
+// when eligible. If the note
 // cannot be saved after the entry was written, the entry is taken out again:
 // an entry without its note would read as a person's grant.
 func grantAccountUsageDefault(dir string, s accountQuotaSelection, at time.Time) error {
@@ -316,8 +323,8 @@ func grantAccountUsageDefault(dir string, s accountQuotaSelection, at time.Time)
 			for _, e := range p.Entries {
 				if e.ID != id {
 					entries = append(entries, e)
-				} else if !f.DefaultGrant(e.ID, e.Grant) {
-					return accounts.ErrChanged // a person's grant appeared: theirs stays
+				} else if !f.DefaultGrant(e.ID, e.Grant) && accountUsageMatches(e, s) {
+					return accounts.ErrChanged // a matching person grant appeared: theirs stays
 				}
 			}
 			p.Entries = append(entries, accounts.UsagePoll{ID: id, Revision: s.Entry.Revision, Binding: s.Bound, Executable: stamp, Grant: grant, NextAt: at.Add(usageDefaultJitter(id, at))})
