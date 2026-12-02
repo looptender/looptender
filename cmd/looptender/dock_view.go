@@ -346,6 +346,21 @@ type dockLoop struct {
 	// but the row, the page and "Worth knowing" say it in words, so a loop
 	// that is supervising does not read as all well.
 	LanesFailed string `json:"lanesFailed,omitempty"`
+	// Cortex holds the read-only, stat-only Cortex project memory status for
+	// this loop (no filesystem paths, no memory contents). Absent when the
+	// loop has neither a memory-dir binding nor a matching Cortex project.
+	Cortex *dockCortexView `json:"cortex,omitempty"`
+}
+
+// dockCortexView is the stat-only Cortex status surfaced on the loop detail
+// page. It carries no filesystem paths and never reads memory file contents.
+type dockCortexView struct {
+	Slug         string    `json:"slug,omitempty"`
+	State        string    `json:"state"` // linked, drifted, bound, unlinked, missing, unsupported, unavailable
+	LinkedCount  int       `json:"linkedCount,omitempty"`
+	DriftedCount int       `json:"driftedCount,omitempty"`
+	TargetCount  int       `json:"targetCount,omitempty"`
+	ChangedAt    time.Time `json:"changedAt,omitzero"`
 }
 
 type dockTarget struct {
@@ -1148,6 +1163,9 @@ type dockInput struct {
 	// LaneTitles is the loop's private lane-titles file; nil when missing or
 	// unusable.
 	LaneTitles *state.LaneTitles
+	// Cortex is the stat-only Cortex project memory summary for this loop;
+	// nil when neither memory-dir nor a matching Cortex project exists.
+	Cortex *dockCortexView
 }
 
 // dockHold is the retained history record of an awaiting-user hold starting.
@@ -1642,6 +1660,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	st := in.Status
 	l.MigrationReview = dockMigrationReviewOf(st)
 	l.Assignments = dockAssignmentsOf(st)
+	l.Cortex = in.Cortex
 	if snap != nil && st == nil && len(l.Issues) < dockMaxIssues {
 		l.Issues = append(l.Issues, "Its full status could not be read; some details are unknown.")
 	}

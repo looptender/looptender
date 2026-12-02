@@ -696,6 +696,7 @@ func (d *dockReader) readLoop(ctx context.Context, dir string, entry registry.En
 		if out, err := readStatus(ctx, cfg, now, d.staleAfter, reuse); err == nil {
 			in.Status = &out
 		}
+		in.Cortex = dockCortexOf(cfg, d.accountsDir)
 	}
 	// The retained history, read as timeline reads it: recent entries, when
 	// and why a hold began, and how long the last result has repeated.

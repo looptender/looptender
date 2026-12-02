@@ -68,5 +68,12 @@
  "archived.hold",
  "archived.continuedIn",
  "archived.continuedIn.key",
- "archived.continuedIn.loop"
+ "archived.continuedIn.loop",
+ "cortex",
+ "cortex.slug",
+ "cortex.state",
+ "cortex.linkedCount",
+ "cortex.driftedCount",
+ "cortex.targetCount",
+ "cortex.changedAt"
 ]

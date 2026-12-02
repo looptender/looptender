@@ -213,7 +213,7 @@ func TestCortexInitAndRegistryPortable(t *testing.T) {
 	}
 
 	// 7. Top-level usage documents cortex.
-	if !strings.Contains(usage, "cortex init|status|link|unlink") {
+	if !strings.Contains(usage, "cortex init|status|link|unlink|manifest") {
 		t.Fatalf("top-level usage missing cortex command")
 	}
 }
@@ -237,9 +237,12 @@ func TestSupervisionNeverInvokesCortex(t *testing.T) {
 		"cortexStatusCommand":    true,
 		"cortexLinkCommand":      true,
 		"cortexUnlinkCommand":    true,
+		"cortexManifestCommand":  true,
 		"loadCortexRegistry":     true,
 		"saveCortexRegistry":     true,
+		"lookupCortexForRepos":   true,
 		"discoverCortexTargets":  true,
+		"dockCortexOf":           true,
 	}
 	for _, path := range files {
 		f, err := parser.ParseFile(fset, path, nil, 0)
