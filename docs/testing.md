@@ -784,6 +784,15 @@ Accounts correction review: the catalog reader now uses snapshot LstatRecord/Ope
 
 ## Sessionpipe reporting integration
 
+The optional `scripts/sessionpipe-schema-test.mjs` requires at least one explicit
+trusted built-core path and exercises real schema acceptance and malformed
+batch, event-data and acknowledgement rejection. The demo detects generated
+or legacy parse exports explicitly and refuses unsupported APIs. Generated APIs
+were checked with source-built 0.21.0 and the v0.18.6 tag, and the full loopback
+two-process CLI demo passed against both. Legacy parse exports have a separate
+contract fixture, not real-package acceptance. The demo installs nothing and
+provides no GUI or provider acceptance evidence; see its [commands and pins](sessionpipe.md#repeatable-local-demo-and-upstream-documentation-preparation).
+
 `internal/report/sessionpipe_state_test.go` covers unreleased strict restart
 snapshot validation. Duplicate fields (including escaped duplicates) and case
 aliases reproduced unwanted POSTs before the fix. Fictional loopback regressions

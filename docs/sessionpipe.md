@@ -671,12 +671,29 @@ node scripts/sessionpipe-demo.mjs /tmp/example-keepgoing /path/to/sessionpipe/pa
 ```
 
 The fixture binds an ephemeral loopback receiver, imports the actual core
-`Batch`, `EventData`, `BatchResponse` and `filterEvent`, and starts two bounded
+batch, event-data and acknowledgement validators plus `filterEvent`, and starts two bounded
 `report test` CLI processes with fictional configuration. It validates the wire
 shape, tier-0 filtering, private-field exclusion and identity/sequences across
 process restart, then removes its temporary state. It does not start a provider,
 Sessionpipe daemon or GUI. Node 20+ and already-built core dependencies are
 prerequisites; no npm download or upstream build runs. Use only a trusted checkout.
+
+Unreleased compatibility handling recognizes the generated
+`validate`/`dataSchema`/`problems` API and the older
+`Batch`/`BatchResponse`/`EventData` parse exports. Unknown or incomplete exports
+fail before the receiver starts; validation is never disabled. To check malformed
+batch, known event-data and acknowledgement rejection against each trusted build:
+
+```sh
+node scripts/sessionpipe-schema-test.mjs /path/to/sessionpipe/packages/core
+```
+
+The generated API and full two-process demo were exercised with source-built core
+0.21.0 at [`91cd277`](https://github.com/spacesheep-dev/sessionpipe/tree/91cd2779dbca2b2c47800a214056db6137fd61a5)
+and the v0.18.6 tag at [`80eba34`](https://github.com/spacesheep-dev/sessionpipe/tree/80eba3484b239f2ededa15cc2f3b826a25c33d98).
+The older parse/shape API has an explicit export-contract fixture; it was not
+validated against a runnable older package. These checks do not certify GUI
+rendering, live provider behavior or full upstream conformance.
 
 The local demo was exercised against existing core 0.11.0 artifacts; those
 artifacts were not rebuilt or certified against upstream HEAD. The primary
