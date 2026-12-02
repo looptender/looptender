@@ -91,6 +91,26 @@ Claude, Codex, and Cursor sessions all find the same state across handoffs.
     an independent private copy (`0700` dir, `0600` files, bounded safe copy)
     while leaving the canonical Cortex directory and `projects/registry.json`
     intact.
+  - `looptender cortex manifest [--project DIR] [--slug NAME] [--private] [--json]`
+    (operator-invoked only; never called by supervision) scans the canonical
+    Cortex memory directory with the bounded no-symlink scanner (excluding
+    `migration-manifest.json`), builds a deterministic metadata-only
+    `cortexsync.Manifest` (`schemaVersion: 1`, sorted POSIX relative paths,
+    lowercase SHA-256 digests, byte counts, UTC modification times, and
+    canonical `treeSha256`), and outputs JSON or a calm human summary with zero
+    memory prose and redacted host paths unless `--private` is passed. The pure
+    `internal/cortexsync` package defines `BuildManifest` and `Diff`
+    (`unchanged`, `local_only`, `remote_only`, `diverged`, with case-normalized
+    collision guards) with zero network, filesystem I/O, credentials, or prose as
+    the local contract for future Cloud Cortex sync.
+  - **Read-only local panel visibility:** On a loop's detail page
+    (`#/loop/<key>`) only (leaving Overview untouched), the local panel shows a
+    calm, stat-only `Cortex` summary row when the loop has a `memory-dir`
+    binding or matches a registered Cortex project (`linked`, `drifted`,
+    `bound`, `unlinked`, `missing`, `unsupported`, `unavailable`, with target
+    counts and a calm `looptender cortex link` hint when drifted or unbound;
+    zero filesystem paths and zero memory prose). Loops using neither Cortex nor
+    `memory-dir` omit the row cleanly.
   - Legacy `<userConfigDir>/looptender/project-memory/<slug>` paths remain
     allowlisted alongside `<userConfigDir>/looptender/projects/<slug>/memory`
     for `memory-dir`, `decisions`, and `memory migrate`, while all other

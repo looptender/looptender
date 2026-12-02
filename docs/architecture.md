@@ -72,6 +72,7 @@ internal/inbox              user-level deduplicated cross-loop notice log (`inbo
 internal/rundiscovery       pure run identity/boundary contract; no IO
 internal/rungraph           graph.json: persisted run references, attempts and links; diagnostic only
 internal/control            control.json, goal.json and migration-review.json: holds, BB ownership/transfer fences, private goal revisions, serialized updates
+internal/cortexsync         pure metadata-only Cortex sync manifest builder and case-collision-aware diff (`BuildManifest`, `Diff`); no IO, no network, no credentials, no prose
 internal/state              state.json, sends.json, progress.json, runs.jsonl, the progress fingerprint, and read-only worktree listings
 internal/window             weekly time windows
 internal/lock               named advisory locks for ticks, daemon, controls, and services
