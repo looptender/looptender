@@ -86,7 +86,8 @@ func capturedWakeText(s PolicyState, raw []byte, err error) (string, error) {
 // BB thread. BB shows such a message as typed by the person, or as from the
 // thread that started the supervisor, and offers no way to declare another
 // origin, so the line says what it is. It is not a signature: any text can
-// copy it. loop is a validated loop name.
+// copy it. loop is a bounded, sanitized display label (or the validated slug
+// when no display label is available); it is not a control identifier.
 func WakeHeader(loop string) string {
 	return "Automatic looptender wake for loop " + loop + ": not a new instruction from a person and not an approval."
 }
