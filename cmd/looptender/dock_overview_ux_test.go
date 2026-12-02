@@ -158,6 +158,18 @@ func TestDockOverviewGlossaryAndBoundaryInvariants(t *testing.T) {
 	if r := cssRule(t, css, ".pick-needs .count"); !strings.Contains(r, "var(--good)") || !strings.Contains(r, "var(--surface)") {
 		t.Errorf(".pick-needs .count must use brand-blue background and surface foreground: %s", r)
 	}
+	for _, selector := range []string{".ladder-rung", ".ladder-detail-pop", ".ladder-sim-verdict", ".ladder-return-rail"} {
+		rule := cssRule(t, css, selector)
+		if strings.Contains(rule, "border-left") || strings.Contains(rule, "border-inline-start") {
+			t.Errorf("%s must use uniform borders without left-accent stripes: %s", selector, rule)
+		}
+	}
+	if r := cssRule(t, css, ".ui-badge-plain"); !strings.Contains(r, "var(--sunk)") || !strings.Contains(r, "var(--ink-2)") {
+		t.Errorf(".ui-badge-plain (Ready) must remain neutral: %s", r)
+	}
+	if !strings.Contains(css, ".ladder-armed-pill") || !strings.Contains(css, ".ladder-rung.is-sim-winner { outline: 2px solid Highlight") {
+		t.Error("dock.css missing Route Ladder forced-colors rules")
+	}
 	drawBody := jsFunction(t, js, "function drawSetupEdges(topo, canvasEl, svgEl) {")
 	for _, want := range []string{`"edge-arrow"`, `badgeCollides(`, `if (placed)`, `suppressedBadges`, `"data-suppressed-badges"`, `inSeq`, `outCountByRoute`, `maxBadgeW`, `#map-badge-fallback`} {
 		if !strings.Contains(drawBody, want) {
