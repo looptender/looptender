@@ -630,7 +630,13 @@ owned Stop during final publication, and release on IO/gate/start errors.
 Version-query failure still permits an admitted launch with no token; failed
 publication leaves no old marker. The actual migration command fixture refuses
 an occupied target operation lock, preserves state bytes and unwinds earlier
-locks before succeeding after release. Native lock execution is separate from
+locks before succeeding after release. It compares non-lock bytes while the
+operation guard is held and all bytes before acquisition/after release: Windows
+byte-range ownership forbids a separate handle reading the held byte. The
+supervisor hold fixture permits only the released empty operation guard for a
+never-run stop observation; other holds create no target state. An executable
+receipt detects even a version query, and send accounting must stay zero.
+Native lock execution is separate from
 cross-compilation and live provider acceptance. These fixtures do not certify
 mixed binaries/direct writers, network filesystems or orphan-output finality.
 

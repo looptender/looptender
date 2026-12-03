@@ -789,7 +789,18 @@ func TestMigrateCursorOperationBusyUnwinds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer operation.Release()
+	// Windows locks a byte range even in an empty file. Capture all bytes only
+	// without ownership; do not try to read that range through another handle.
+	if err := operation.Release(); err != nil {
+		t.Fatal(err)
+	}
+	operationPath := filepath.Join(target, lock.CursorOperation+".lock")
+	payload := map[string]string{lock.CursorOperation + ".lock": "", "run.json": "{}", "session": "11111111-1111-4111-8111-111111111111\n", "cursor-version": "2026.09.18-9a7762b\n", "stdout": "example output"}
+	for name, content := range payload {
+		if err := os.WriteFile(filepath.Join(target, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	earlier := filepath.Join(h.inside.StateDir, lock.Control+".lock")
 	free, err := lock.AcquireNamed(h.inside.StateDir, lock.Control)
 	if err != nil {
@@ -797,12 +808,15 @@ func TestMigrateCursorOperationBusyUnwinds(t *testing.T) {
 	}
 	free.Release()
 	before := h.tree(t)
-	capture := func() map[string]string {
+	capture := func(held bool) map[string]string {
 		files := map[string]string{}
 		for _, root := range []string{h.config, h.state} {
 			err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
 				if err != nil {
 					return err
+				}
+				if held && path == operationPath {
+					return nil
 				}
 				if entry.Type().IsRegular() {
 					b, err := os.ReadFile(path)
@@ -819,7 +833,14 @@ func TestMigrateCursorOperationBusyUnwinds(t *testing.T) {
 		}
 		return files
 	}
-	beforeBytes := capture()
+	beforeBytes := capture(false)
+	unlockedBytes := capture(false)
+	delete(unlockedBytes, operationPath)
+	operation, err = lock.AcquireNamed(target, lock.CursorOperation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer operation.Release()
 	originalHold := migrateHoldFile
 	t.Cleanup(func() { migrateHoldFile = originalHold })
 	acquired := false
@@ -844,7 +865,7 @@ func TestMigrateCursorOperationBusyUnwinds(t *testing.T) {
 		if !found {
 			t.Fatalf("exact operation lock not reported: %+v", out.Refusals)
 		}
-		if !reflect.DeepEqual(beforeBytes, capture()) {
+		if !reflect.DeepEqual(unlockedBytes, capture(true)) {
 			t.Fatal("refused migration rewrote fixture state")
 		}
 		if !same(before, h.tree(t)) {
@@ -859,11 +880,23 @@ func TestMigrateCursorOperationBusyUnwinds(t *testing.T) {
 	if migrateHoldLocks && !acquired {
 		t.Fatal("fixture did not exercise an earlier acquired lock")
 	}
-	operation.Release()
+	if err := operation.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(beforeBytes, capture(false)) {
+		t.Fatal("refused migration changed bytes, including the released operation guard")
+	}
 	if code, out, _ := migrateRun(t, "--apply"); code != exitOK || out.Outcome != "done" {
 		t.Fatalf("after operation release: %d %+v", code, out)
 	}
-	if _, err := os.Stat(filepath.Join(h.config, "looptender", "loops", "example-inside", "state", "targets", "primary", lock.CursorOperation+".lock")); err != nil {
+	movedTarget := filepath.Join(h.config, "looptender", "loops", "example-inside", "state", "targets", "primary")
+	if _, err := os.Stat(filepath.Join(movedTarget, lock.CursorOperation+".lock")); err != nil {
 		t.Fatalf("lock did not travel with migrated target: %v", err)
+	}
+	for name, want := range payload {
+		b, err := os.ReadFile(filepath.Join(movedTarget, name))
+		if err != nil || string(b) != want {
+			t.Fatalf("moved %s: %q %v", name, b, err)
+		}
 	}
 }

@@ -66,7 +66,12 @@ version lookup, startup waiting and final version publication. A competing
 observation returns unknown with an error; a competing send reports that nothing
 started. Lock contention does not wait or authorize another route. Ordinary
 filesystem opens/reads/writes can still stall; this is not a universal IO timeout.
-An idle observation still skips session inspection but may create the lock file.
+An idle observation still skips session inspection but may create the target
+directory and its empty lock file. A stop check deliberately observes before
+deciding whether a stop is needed, so a never-run stopped loop may also create
+this guard; it creates no turn or session and invokes no provider command.
+Disabled, paused, completed and awaiting-user holds without a stop still skip
+observation entirely.
 
 The turn sampler's shared lock remains transient. The wrapper does not need the
 operation lock, so its existing startup handshake can finish. Stop stays outside
