@@ -620,6 +620,20 @@ Daemon control-change regressions explicitly preserve file size and modification
 
 Control-snapshot fixtures deliberately hold the production reader open across `control.Save`, verify the original snapshot and replacement are distinct, and check read-only access, missing files, relative paths and accented Latin/CJK paths longer than 300 characters. The writer uses Windows POSIX rename flags; the first reader-sharing-only revision failed this held-reader test natively because legacy `MoveFileEx` still rejected replacement. Windows writer fixtures additionally verify read-only originals and staging cleanup, and inject typed unsupported/access/sharing failures to check no fallback, unchanged source/destination and handle release. A signature fixture saves a pause while its hashing reader remains open. The Windows-only comparison opens an explicit legacy handle without delete sharing, verifies replacement fails without changing controls, then closes it and verifies replacement succeeds; it does not assume future Go releases retain the old sharing mode. The Windows job explicitly runs these fixtures. Local macOS execution and Windows cross-compilation alone do not prove Windows sharing behavior; native execution must be recorded in the PR. This isolates a concrete reader/write conflict without claiming attribution of every earlier timeout or live service acceptance.
 
+### Cursor admission helper prerequisite
+
+The unused `internal/lock/admission` helper is separately qualified from Cursor.
+Focused race tests cover actual OS ownership and independent nonmutating queries,
+separate-process reader isolation, owner exit/surviving child, incomplete and
+corrupt sentinel bytes, detected replacement, pre/post acquisition cancellation,
+deadlines, IO faults and cached checked release. Matching migration probes are
+helper fixtures only: production migration is not wired. Linux's additional
+fixture requires a matching OFD probe and rejects treating generic flock as
+that mechanism when executed natively.
+Native Darwin evidence and Linux/Windows test-binary compilation must be reported
+separately. No helper test closes Cursor conformance, K1, native-other-platform
+or live acceptance. See [contract and limits](cursor-admission-primitive.md).
+
 ### Cursor CLI source adapter
 
 The unreleased send-admission extraction adds production-path fixtures in
