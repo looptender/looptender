@@ -235,7 +235,12 @@ restore, while `Cursor` retains its own session writer and sample-to-save bounda
 This extraction does not solve that boundary's concurrency limits or widen the
 shared-guard restoration exception to `Cursor`/crashed output.
 
-`Cursor` still owns its observation mapping, launch-version record and narrow
+`Cursor`'s per-instance private Spec also supplies a send-only missing-session
+policy to the shared admission gate. Nil policy retains the generic
+exact-resume/reset/abandoned-turn rule; a lost saved identity refuses before any
+policy, and a generic reset cannot bypass `Cursor`'s version rule. Observation
+uses the data-only recovery predicate and never invokes this policy. `Cursor`
+still owns its observation mapping, launch-version record and narrow
 version-specific fresh-start refusal. Never-run Observe returns idle without
 inspecting the session; never-run Send checks it before launch. `Cursor` gains no
 registry entry, probes, limit lookup, usage reader, reset or conversation-key

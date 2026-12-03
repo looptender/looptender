@@ -72,8 +72,14 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(3)
 	case "cursor":
-		// The version query is not a turn: it records nothing and reads no prompt.
+		// The version query is not a turn and reads no prompt. An optional
+		// receipt lets admission tests prove a refusal did not even query it.
 		if len(os.Args) == 2 && os.Args[1] == "--version" {
+			if receipt := os.Getenv("KEEPGOING_CURSOR_FIXTURE_VERSION_RECEIPT"); receipt != "" {
+				if err := os.WriteFile(receipt, []byte("version queried"), 0600); err != nil {
+					os.Exit(2)
+				}
+			}
 			switch v := os.Getenv("KEEPGOING_CURSOR_FIXTURE_VERSION"); v {
 			case "":
 				_, _ = os.Stdout.WriteString("2026.09.18-9a7762b\n")
