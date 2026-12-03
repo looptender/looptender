@@ -84,14 +84,46 @@ func reservePipe(dir string) (pipeState, error) {
 		}
 		b, err := io.ReadAll(io.LimitReader(f, 1025))
 		f.Close()
+		if err != nil || len(b) > 1024 {
+			return pipeState{}, errSessionpipe
+		}
 		var stored struct {
 			Version *int    `json:"version"`
 			ID      *string `json:"id"`
 			Next    *uint64 `json:"next"`
 		}
+		// Match the private schema exactly: struct decoding alone accepts
+		// duplicate keys and case aliases, which can roll back reserved sequences
+		// or replace the stream identity. Never repair ambiguous evidence.
 		dec := json.NewDecoder(bytes.NewReader(b))
-		dec.DisallowUnknownFields()
-		if err != nil || len(b) > 1024 || dec.Decode(&stored) != nil || dec.Decode(new(any)) != io.EOF || stored.Version == nil || stored.ID == nil || stored.Next == nil {
+		opening, err := dec.Token()
+		if err != nil || opening != json.Delim('{') {
+			return pipeState{}, errSessionpipe
+		}
+		seen := map[string]bool{}
+		for dec.More() {
+			token, err := dec.Token()
+			key, ok := token.(string)
+			if err != nil || !ok || seen[key] {
+				return pipeState{}, errSessionpipe
+			}
+			seen[key] = true
+			switch key {
+			case "version":
+				err = dec.Decode(&stored.Version)
+			case "id":
+				err = dec.Decode(&stored.ID)
+			case "next":
+				err = dec.Decode(&stored.Next)
+			default:
+				return pipeState{}, errSessionpipe
+			}
+			if err != nil {
+				return pipeState{}, errSessionpipe
+			}
+		}
+		closing, err := dec.Token()
+		if err != nil || closing != json.Delim('}') || dec.Decode(new(any)) != io.EOF || stored.Version == nil || stored.ID == nil || stored.Next == nil {
 			return pipeState{}, errSessionpipe
 		}
 		s = pipeState{Version: *stored.Version, ID: *stored.ID, Next: *stored.Next}

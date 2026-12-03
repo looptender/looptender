@@ -1,0 +1,1 @@
+- Extend Cursor's offline factory conformance with initialized-failure exact resume and replay refusal for ambiguous, unbound or changed lifecycle identities. Retain the saved session and unknown failures without changing runtime behavior, provider support, permissions or fallback eligibility; shared `runner.Spec` adoption and live acceptance remain open.

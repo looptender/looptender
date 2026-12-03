@@ -470,6 +470,7 @@ html:not(.has-script) .needs-script { visibility: hidden; }
 .now dt { font-family: var(--mono); font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-2); }
 .now dd { margin: 0.2rem 0 0; font-size: 0.925rem; font-weight: 560; overflow-wrap: anywhere; }
 .now dd .sub { display: block; font-weight: 400; font-size: 0.8125rem; margin-top: 0.1rem; }
+.now-cortex .cortex-hint code { font-size: 0.78rem; }
 .lane-list { list-style: none; margin: 0.35rem 0 0; padding: 0; }
 .lane { display: flex; flex-wrap: wrap; gap: 0.1rem 0.6rem; align-items: baseline; padding: 0.35rem 0; font-size: 0.875rem; }
 .lane + .lane { border-top: 1px solid var(--line); }
@@ -1611,4 +1612,5 @@ dialog.ladder-review-dialog::backdrop { background: rgba(17, 21, 27, 0.55); }
   .ladder-usage-fill { forced-color-adjust: none; background: GrayText; }
   .ladder-usage-marker { forced-color-adjust: none; background: Highlight; }
   .ladder-custom-chip { border: 1px solid CanvasText; }
+  .cortex-pill { border: 1px solid CanvasText; }
 }

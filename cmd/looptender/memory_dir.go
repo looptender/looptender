@@ -324,6 +324,17 @@ func inspectLoopMemoryDirBinding(stateDir, canonicalDir string) string {
 	return "bound_other"
 }
 
+// loopMemoryDirMatchesCortex returns memoryDirOf(cfg) and whether the loop's
+// memory-dir.json pointer matches canonicalDir, strictly stat-only and without
+// returning any filesystem path.
+func loopMemoryDirMatchesCortex(cfg *config.Config, canonicalDir string) (*memoryDirView, bool) {
+	v := memoryDirOf(cfg)
+	if v == nil || canonicalDir == "" {
+		return v, false
+	}
+	return v, inspectLoopMemoryDirBinding(cfg.Loop.StateDir, canonicalDir) == "bound"
+}
+
 // bindLoopMemoryDirToCortex binds an unbound loop's memory-dir.json to
 // canonicalDir using the same control lock, caller check, path validation, and
 // control.SaveMemoryDir path as `memory-dir set`. It never clobbers a loop

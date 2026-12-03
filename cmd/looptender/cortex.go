@@ -16,6 +16,7 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/cortexsync"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/snapshot"
@@ -292,17 +293,28 @@ type cortexUnlinkReport struct {
 	MemoryDir     string                     `json:"memoryDir,omitempty"`
 }
 
+type cortexManifestReport struct {
+	SchemaVersion int                 `json:"schemaVersion"`
+	Operation     string              `json:"operation"`
+	Slug          string              `json:"slug"`
+	Manifest      cortexsync.Manifest `json:"manifest"`
+	RepoPath      string              `json:"repoPath,omitempty"`
+	MemoryDir     string              `json:"memoryDir,omitempty"`
+}
+
 func cortexCommand(e env, args []string) int {
 	return cortexCommandWithClock(e, args, time.Now)
 }
 
 func cortexCommandWithClock(e env, args []string, nowFn func() time.Time) int {
 	if len(args) == 0 {
-		e.errf("usage: looptender cortex init|status|link|unlink [--project DIR] [--slug NAME] [--private] [--json]")
+		e.errf("usage: looptender cortex init|status|link|unlink|manifest [--project DIR] [--slug NAME] [--private] [--json]\n       looptender cortex records --file FILE [--private] [--json] [--format summary|handoff]")
 		return exitUsage
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
+	case "records":
+		return cortexRecordsCommand(e, rest)
 	case "init":
 		return cortexInitCommand(e, rest, nowFn)
 	case "status":
@@ -311,11 +323,13 @@ func cortexCommandWithClock(e env, args []string, nowFn func() time.Time) int {
 		return cortexLinkCommand(e, rest, nowFn)
 	case "unlink":
 		return cortexUnlinkCommand(e, rest)
+	case "manifest":
+		return cortexManifestCommand(e, rest, nowFn)
 	case "-h", "--help", "help":
-		fmt.Fprintln(e.stdout, "usage: looptender cortex init|status|link|unlink [--project DIR] [--slug NAME] [--private] [--json]")
+		fmt.Fprintln(e.stdout, "usage: looptender cortex init|status|link|unlink|manifest [--project DIR] [--slug NAME] [--private] [--json]\n       looptender cortex records --file FILE [--private] [--json] [--format summary|handoff]")
 		return exitOK
 	default:
-		e.errf("cortex: unknown subcommand %q; use init, status, link, or unlink", sub)
+		e.errf("cortex: unknown subcommand %q; use init, status, link, unlink, manifest, or records", sub)
 		return exitUsage
 	}
 }
@@ -911,6 +925,10 @@ func symlinkPointsTo(linkPath, rawTarget, canonicalDir string) bool {
 }
 
 func discoverCortexTargets(repoPath, canonicalDir string) []cortexTarget {
+	return discoverCortexTargetsWithAccountsDir(repoPath, canonicalDir, "")
+}
+
+func discoverCortexTargetsWithAccountsDir(repoPath, canonicalDir, accountsDir string) []cortexTarget {
 	encoded := encodeClaudeProjectPath(repoPath)
 	seenRoots := map[string]bool{}
 	var targets []cortexTarget
@@ -934,7 +952,7 @@ func discoverCortexTargets(repoPath, canonicalDir string) []cortexTarget {
 	}
 
 	// 2. Configured claude-code accounts with Mode == "explicit_directory".
-	if accDir, err := accountsDirectory(""); err == nil {
+	if accDir, err := accountsDirectory(accountsDir); err == nil {
 		if file, lerr := accounts.Load(accDir); lerr == nil {
 			for _, ent := range file.Entries {
 				if ent.Provider != "claude-code" || ent.Mode != "explicit_directory" {
@@ -2186,4 +2204,193 @@ func writeCortexUnlinkOutput(e env, r cortexUnlinkReport, private, asJSON bool) 
 			fmt.Fprintf(e.stdout, "    path: %s\n", control.MemoryDirPathText(t.Path))
 		}
 	}
+}
+
+// --- cortex manifest ---
+
+func cortexManifestCommand(e env, args []string, nowFn func() time.Time) int {
+	fl := flag.NewFlagSet("cortex manifest", flag.ContinueOnError)
+	fl.SetOutput(io.Discard)
+	project := fl.String("project", "", "project directory (defaults to working directory)")
+	slug := fl.String("slug", "", "explicit project slug ([a-z0-9][a-z0-9-]{0,47})")
+	private := fl.Bool("private", false, "include private filesystem paths in output")
+	asJSON := fl.Bool("json", false, "machine-readable JSON report")
+	if err := fl.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fl.SetOutput(e.stdout)
+			fl.PrintDefaults()
+			return exitOK
+		}
+		e.errf("usage: looptender cortex manifest [--project DIR] [--slug NAME] [--private] [--json]")
+		return exitUsage
+	}
+	if fl.NArg() != 0 {
+		e.errf("usage: looptender cortex manifest [--project DIR] [--slug NAME] [--private] [--json]")
+		return exitUsage
+	}
+	visited := map[string]bool{}
+	fl.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+
+	proj, err := resolveCortexProject(*project, visited["project"], *slug, visited["slug"])
+	if err != nil {
+		e.errf("cortex manifest: %s", formatCortexErr(err, *private, "project could not be resolved"))
+		return exitUsage
+	}
+
+	canonObs := observeMemoryDir(proj.MemoryDir, memoryDirForbiddenRootsFor("", ""))
+	if canonObs.State != control.MemoryDirPresent {
+		if canonObs.Reason != "" {
+			e.errf("cortex manifest: canonical memory directory is %s: %s", canonObs.State, canonObs.Reason)
+		} else {
+			e.errf("cortex manifest: canonical memory directory is %s; initialize it with looptender cortex init", canonObs.State)
+		}
+		return exitFailed
+	}
+
+	fileCount := 0
+	var totalBytes int64
+	scanned, serr := scanMigrateTree(proj.MemoryDir, false, &fileCount, &totalBytes)
+	if serr != nil {
+		e.errf("cortex manifest: scan canonical memory directory: %s", formatCortexErr(serr, *private, "canonical memory directory scan failed"))
+		return exitFailed
+	}
+
+	entries := make([]cortexsync.Entry, 0, len(scanned))
+	for _, it := range scanned {
+		if it.rel == memoryMigrateManifestFile || strings.HasSuffix(it.rel, "/"+memoryMigrateManifestFile) {
+			continue
+		}
+		entries = append(entries, cortexsync.Entry{
+			RelativePath: it.rel,
+			SHA256:       it.sha256,
+			Bytes:        it.bytes,
+			ModTime:      it.modTime,
+		})
+	}
+
+	manifest, merr := cortexsync.BuildManifest(proj.Slug, nowFn(), entries)
+	if merr != nil {
+		e.errf("cortex manifest: %s", formatCortexErr(merr, *private, "manifest build failed"))
+		return exitFailed
+	}
+
+	rep := cortexManifestReport{
+		SchemaVersion: cortexSchemaVersion,
+		Operation:     "manifest",
+		Slug:          proj.Slug,
+		Manifest:      manifest,
+	}
+	if *private {
+		rep.RepoPath = proj.RepoPath
+		rep.MemoryDir = proj.MemoryDir
+	}
+
+	if *asJSON {
+		if json.NewEncoder(e.stdout).Encode(rep) != nil {
+			return exitFailed
+		}
+		return exitOK
+	}
+
+	shortHash := manifest.TreeSHA256
+	if len(shortHash) > 12 {
+		shortHash = shortHash[:12]
+	}
+	fmt.Fprintf(e.stdout, "Cortex sync manifest for project %s\n", rep.Slug)
+	fmt.Fprintf(e.stdout, "  files: %d (%d bytes)\n", manifest.EntryCount, manifest.TotalBytes)
+	fmt.Fprintf(e.stdout, "  treeSha256: %s\n", shortHash)
+	if *private {
+		fmt.Fprintf(e.stdout, "  project: %s\n", control.MemoryDirPathText(rep.RepoPath))
+		fmt.Fprintf(e.stdout, "  memory: %s\n", control.MemoryDirPathText(rep.MemoryDir))
+	}
+	return exitOK
+}
+
+// --- Read-only panel projection (stat-only, zero paths) ---
+
+// dockCortexOf computes a stat-only Cortex status summary for the local panel's
+// loop detail view. It never opens or reads files inside any memory directory,
+// never exposes filesystem paths, and returns nil when the loop has neither a
+// memory-dir binding nor a matching registered Cortex project.
+func dockCortexOf(cfg *config.Config, accountsDir string) *dockCortexView {
+	if cfg == nil {
+		return nil
+	}
+	matched, projectsBase, _, lookupErr := lookupCortexForRepos(cfg.Loop.Progress.Repositories)
+	if lookupErr != nil {
+		matched = nil
+	}
+	canonicalDir := ""
+	if matched != nil && projectsBase != "" {
+		canonicalDir = filepath.Join(projectsBase, matched.Slug, "memory")
+	}
+
+	memView, matchesCortex := loopMemoryDirMatchesCortex(cfg, canonicalDir)
+	if memView == nil {
+		if matched == nil {
+			return nil
+		}
+		linkedCount, driftedCount, targetCount := countDockCortexTargets(matched.RepoPath, canonicalDir, accountsDir)
+		return &dockCortexView{
+			Slug:         matched.Slug,
+			State:        "unlinked",
+			LinkedCount:  linkedCount,
+			DriftedCount: driftedCount,
+			TargetCount:  targetCount,
+		}
+	}
+
+	if memView.State != control.MemoryDirPresent {
+		slug := ""
+		if matched != nil {
+			slug = matched.Slug
+		}
+		return &dockCortexView{
+			Slug:  slug,
+			State: memView.State,
+		}
+	}
+
+	if matchesCortex && matched != nil {
+		linkedCount, driftedCount, targetCount := countDockCortexTargets(matched.RepoPath, canonicalDir, accountsDir)
+		state := "bound"
+		if driftedCount > 0 {
+			state = "drifted"
+		} else if linkedCount > 0 {
+			state = "linked"
+		}
+		return &dockCortexView{
+			Slug:         matched.Slug,
+			State:        state,
+			LinkedCount:  linkedCount,
+			DriftedCount: driftedCount,
+			TargetCount:  targetCount,
+			ChangedAt:    memView.ChangedAt,
+		}
+	}
+
+	return &dockCortexView{
+		State:     "bound",
+		ChangedAt: memView.ChangedAt,
+	}
+}
+
+func countDockCortexTargets(repoPath, canonicalDir, accountsDir string) (linkedCount, driftedCount, targetCount int) {
+	for _, t := range discoverCortexTargetsWithAccountsDir(repoPath, canonicalDir, accountsDir) {
+		switch t.State {
+		case cortexTargetLinked:
+			linkedCount++
+			targetCount++
+		case cortexTargetUnlinkedData, cortexTargetDivergedSymlink:
+			driftedCount++
+			targetCount++
+		case cortexTargetUnsupported:
+			targetCount++
+		case cortexTargetUnlinkedEmpty:
+			if t.ConfigRootExists {
+				targetCount++
+			}
+		}
+	}
+	return linkedCount, driftedCount, targetCount
 }

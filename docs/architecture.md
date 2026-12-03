@@ -44,6 +44,7 @@ internal/config             a loop's configuration file (looptender.yaml, or kee
 internal/envvar             the environment variables' two names: LOOPTENDER_X, and the earlier KEEPGOING_X
 internal/userdir            the per-user directories and their name: looptender, or keepgoing where one already exists; the explicit move between them
 internal/prompt             opt-in current-goal context for wake and handoff messages
+internal/displayname        pure shared display-label selection and identifier masking; no I/O or decision authority
 internal/decide             the pure decision engine
 internal/wakecache          pure labels for an idle wake against the prompt cache (evidence, no decision)
 internal/loopcontext        the supervision context a session may read: built purely from configuration, control and state
@@ -72,6 +73,8 @@ internal/inbox              user-level deduplicated cross-loop notice log (`inbo
 internal/rundiscovery       pure run identity/boundary contract; no IO
 internal/rungraph           graph.json: persisted run references, attempts and links; diagnostic only
 internal/control            control.json, goal.json and migration-review.json: holds, BB ownership/transfer fences, private goal revisions, serialized updates
+internal/cortexrecords      pure optional Markdown record validation and conflict-preserving private preview; explicit command only, no IO or authority
+internal/cortexsync         pure metadata-only Cortex sync manifest builder and case-collision-aware diff (`BuildManifest`, `Diff`); no IO, no network, no credentials, no prose
 internal/state              state.json, sends.json, progress.json, runs.jsonl, the progress fingerprint, and read-only worktree listings
 internal/window             weekly time windows
 internal/lock               named advisory locks for ticks, daemon, controls, and services
@@ -593,11 +596,14 @@ only read that record. See [collection contract](design/usage-measurement.md#aut
 
 ### Automatic BB display naming
 
-The command layer's shared naming contract derives automatic display names from
+The shared `internal/displayname` policy derives automatic display names from
 `thread-title.json` only when it matches the current target thread. Observations
 already made by the supervisor update that private display cache; no decision
 reads it. Menu, panel and offline client views share the same result without
-querying BB. `display-name.json` retains custom/automatic/inherited provenance;
+querying BB. BB wake headers use the same bounded, masked label, bound to the
+send destination rather than the former target; they read only the existing
+bounded display records and do not change stable loop identity or the wake's
+nonapproval disclaimer. `display-name.json` retains custom/automatic/inherited provenance;
 custom and ambiguous legacy inheritance remain pinned. No control, archive,
 creation or lifecycle policy changes with display naming.
 
@@ -654,3 +660,13 @@ the prepublication size guard before any config staging.
 Daemon/service consumption, hooks, schedules and all-loop installation remain
 unwired. Source acceptance does not establish installed or natural-run coverage
 across all configured loops.
+
+## Offline Cortex record inspection (unreleased)
+
+`internal/cortexrecords` consumes bounded caller-supplied Markdown bytes and
+returns strict validated claims, asserted display relations and a counts-only
+summary. `cmd/looptender/cortex_records*` owns explicit file selection, bounded
+no-follow acquisition and private output gating. No config, registry, provider,
+control, daemon, prompt or panel consumer reads these records. The existing
+canonical WORK resources and continuity tools remain separate and unchanged.
+See [record semantics and file limits](cortex-records.md).
