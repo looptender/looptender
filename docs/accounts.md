@@ -76,7 +76,7 @@ This adds one entry and prints its ID. It never signs in, reads a credential,
 calls a model, or changes a loop or route.
 
 **Another provider.** The same, with `--provider codex` and its `CODEX_HOME`.
-A provider that manages its own login, such as Cursor or BB:
+A provider that manages its own login, such as Grok Build or BB:
 
     looptender accounts add --label "example-cursor" --provider cursor \
       --selection externally_managed
@@ -158,29 +158,29 @@ Code; it is not claimed for Codex, so a CODEX_HOME at `~/.codex` gets no
 warning.
 
 Claude Code and Codex have status checks for their selected executable.
-Cursor, BB and other providers may be selected as externally_managed entries,
+Grok Build, BB and other providers may be selected as externally_managed entries,
 without CLI, account-directory or working-directory flags. `externally_managed`
 is the only selection they accept, and `add` and `update` choose it when
 `--selection` is left out; any other selection is refused with a message naming
 the flag. BB and other cards say external or unsupported; use their own
 controls. This is not generic API authentication.
 
-**Cursor (unreleased).** `accounts check` on a Cursor entry finds `agent` on
+**Grok Build (unreleased).** `accounts check` on a Grok Build entry finds `agent` on
 the PATH of the environment the check runs in, runs `agent --version` and
 `agent status --format json`, and names the executable it ran in its output
 (`executable` in `--json`; the panel's result line), never in the catalog.
 Neither command sends a prompt or uses allowance. The entry reads signed in
-only when Cursor reports `authenticated`, an access and a refresh token, and
+only when Grok Build reports `authenticated`, an access and a refresh token, and
 an account identity; the identity is never stored or shown. Stored
 credentials without an identity (the CLI answers that way offline), a
 partial login, a failed or unrecognised status reply all record a failed
-check, never "not signed in"; Cursor's own `unauthenticated` reply records
+check, never "not signed in"; Grok Build's own `unauthenticated` reply records
 not signed in. When `CURSOR_API_KEY` or `CURSOR_AUTH_TOKEN` is set the status
 command is not run, because it describes the stored login, not that
-credential. The recorded version is the date part of Cursor's version
+credential. The recorded version is the date part of Grok Build's version
 (`2026.09.18`), so earlier looptender builds still read the catalog. The
-panel offers Check for a Cursor account but never runs it on its own: no
-Cursor build is pinned, so the check runs whatever `agent` is on PATH.
+panel offers Check for a Grok Build account but never runs it on its own: no
+Grok Build build is pinned, so the check runs whatever `agent` is on PATH.
 
     looptender accounts add --label "Example external" --provider bb \
       --selection externally_managed --json
@@ -339,7 +339,7 @@ loop keys only); these contexts are presentation groups, not account counts.
 Above the cards, **Add an account** gives the `accounts add` command to copy
 for three cases: another subscription of a provider you use (sign in with the
 provider's own tool in a new folder, then name that folder as an
-explicit_directory entry), a provider that manages its own login (Cursor, BB:
+explicit_directory entry), a provider that manages its own login (Grok Build, BB:
 externally_managed), and an API key (its own entry; the key is never taken).
 Values the page cannot know are placeholders (`ACCOUNT_LABEL`, `PROVIDER`,
 `FOLDER`), each explained in one line. It is open when there are no accounts,

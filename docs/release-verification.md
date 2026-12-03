@@ -1,5 +1,10 @@
 # Release verification
 
+Naming update (2026-12-03): **Grok Build (formerly Cursor)** is the current product
+name. The `cursor` adapter/CLI identifiers and dated evidence below retain their
+original spelling; see the [naming and compatibility boundary](cursor.md).
+
+
 Release preparation and live compatibility are separate evidence. A successful fixture run does not certify a provider login, paid turn, installed service, or a five-minute onboarding experience.
 
 ## Archive contents and packaging from the next release

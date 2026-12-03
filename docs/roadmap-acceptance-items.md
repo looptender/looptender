@@ -1,5 +1,10 @@
 # Roadmap item traceability matrix
 
+Naming update (2026-12-03): **Grok Build (formerly Cursor)** is the current product
+name. The `cursor` adapter/CLI identifiers and dated evidence below retain their
+original spelling; see the [naming and compatibility boundary](cursor.md).
+
+
 Snapshot: [`f35a0a94`](https://github.com/looptender/looptender/blob/f35a0a9424f37a7f7078f98387564511589eac03/docs/roadmap.md).
 Companion: [acceptance audit, execution results and evaluation protocol](roadmap-acceptance-audit.md).
 

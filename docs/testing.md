@@ -1,5 +1,10 @@
 # Testing
 
+Naming update (2026-12-03): **Grok Build (formerly Cursor)** is the current product
+name. The `cursor` adapter/CLI identifiers and dated evidence below retain their
+original spelling; see the [naming and compatibility boundary](cursor.md).
+
+
 The current source command package is `cmd/looptender`. Historical validation commands, measurements and source paths below retain `cmd/keepgoing` as it was at the recorded revisions. To rerun those checks on current source, use `cmd/looptender` for the command package; the historical records themselves are unchanged.
 
 For a built or unpacked executable, [release verification](release-verification.md) provides a provider-free setup smoke check, a [local recovery smoke check](release-verification.md#check-recovery-with-local-stand-ins), and a separate live walkthrough. Both scripts run in macOS/Linux CI. Recovery uses stand-in providers, a loopback webhook and actual temporary daemon processes; neither script certifies real provider sessions.
