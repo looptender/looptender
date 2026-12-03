@@ -105,6 +105,19 @@ func TestMain(m *testing.M) {
 				_, _ = os.Stdout.WriteString("2026.09.18-9a7762b\n")
 			case "fail":
 				os.Exit(1)
+			case "burst":
+				_, _ = os.Stdout.WriteString("2026.09.18-9a7762b")
+				chunk := make([]byte, 4096)
+				for i := range chunk {
+					chunk[i] = ' '
+				}
+				for i := 0; i < 256; i++ {
+					if _, err := os.Stdout.Write(chunk); err != nil {
+						os.Exit(2)
+					}
+				}
+			case "block":
+				time.Sleep(30 * time.Second) // caller cancels this owned fixture
 			default:
 				_, _ = os.Stdout.WriteString(v + "\n")
 			}

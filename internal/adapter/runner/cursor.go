@@ -454,11 +454,12 @@ func (c *Cursor) version(ctx context.Context) string {
 	// from; the loop's own entries come after, so they win.
 	cmd.Env = append(envvar.WithoutSupervisorSession(os.Environ()), envList(c.cfg.Env)...)
 	cmd.WaitDelay = time.Second
-	out, err := cmd.Output()
-	if err != nil || len(out) > 128 {
+	out := &boundedBuffer{limit: 128}
+	cmd.Stdout = out
+	if err := cmd.Run(); err != nil || out.over {
 		return ""
 	}
-	v := strings.TrimSpace(string(out))
+	v := strings.TrimSpace(out.buf.String())
 	if !config.CursorVersionPattern.MatchString(v) {
 		return ""
 	}

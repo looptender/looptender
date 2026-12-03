@@ -58,6 +58,7 @@ UNIX_TEST_GLOBS = {
     './internal/prompt': ('internal/prompt/policy_create_test.go',),
     './internal/control': ('internal/control/goal_create_test.go',),
     './internal/adapter/runner': (
+        'internal/adapter/runner/cursor_version_capture_test.go',
         'internal/adapter/runner/cursor_admission_test.go',
         'internal/adapter/runner/cursor_operation_test.go',
         'internal/adapter/runner/*_darwin*_test.go', 'internal/adapter/runner/*_unix*_test.go'),
