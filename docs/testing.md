@@ -138,6 +138,17 @@ Apply this review before checking off a roadmap item and before merging changes 
 
 Ownership reporting regression tests use a disposable authenticated diagnostic endpoint. They publish an actual first-claim adoption before querying, so an already-current daemon must be reported as continuing without depending on poll timing. Older claims, competing startup identities, transfers, and unknown, malformed or newer snapshots remain covered; reporting must not alter control state or grant authority. The existing daemon survival and later-takeover lifecycle tests remain separate.
 
+The two quota JavaScript consumer fixtures retain their five-second subprocess
+execution deadline and decoder assertions. Their test-only diagnostics report
+launch, JavaScript entry, assertion completion and process settlement separately,
+with the same child's validated version and fixed exit/context fields. Retained
+output is capped at 4 KiB per stream and raw child output is not printed.
+Success requires assertion completion and a clean zero exit; a completion tag alone cannot pass.
+Finite owned-process controls distinguish assertion, deadline, launch and POSIX
+signal outcomes. These diagnostics do not establish the cause of an earlier CI
+termination or change production quota behavior. The deadline cancels the owned
+child; it is not a hard bound on operating-system process/pipe settlement.
+
 ## Lifecycle and platform review
 
 Apply these checks when changing runners, stop commands, service integrations, installers or platform UI. They are review requirements, not claims that current implementations satisfy every case.
@@ -583,6 +594,14 @@ Two required-check workflows produce the six checks on a pull request. The separ
 - macOS-menu-only PRs (`integrations/macos/`) run `Other checks` on Ubuntu and `macos-15` (with cached `integrations/macos/.build`).
 - Ready PRs skip `Other checks (macos-15)` when only portable shared Go packages changed, skip Swift build/test when `integrations/macos/` and menu contracts did not change, skip `Windows` when only Darwin/Unix/Linux-only Go files changed, and skip redundant `ready_for_review` re-runs when the same SHA already passed on Ubuntu and requires no macOS job.
 - `merge_group`, non-duplicate pushes to `main`, manual full runs, and any error or file-list truncation run everything (`full` Ubuntu race + `ci-macos-race.py` + `smoke` + cached Swift + all three Windows jobs + `BB plugin typecheck`). The required `Build and test (ubuntu-24.04)` and `Build and test (macos-15)` gate jobs continue to wait on every job in `checks.yml`.
+
+**macOS setup caching.** Only `Other checks` disables the optional setup-go cache
+on macOS; Ubuntu retains it. A [native macOS job on d6b4a2a4](https://github.com/looptender/looptender/actions/runs/47127917926/job/144346822700)
+hit its 15-minute limit after a cache restore failure and about ten minutes in
+setup. A rejected-download timer in the pinned action is a leading explanation,
+not an instrumented hosted cause. Toolchain pins, test deadlines, selection,
+Go's local caches and the separate Swift cache are unchanged. Full cold native
+CI completion still requires execution evidence.
 
 **The Windows jobs' time.** The storage/control, task/account/run and process diagnostics run as three jobs, each with a 12-minute limit and none a required check. The storage job alone ran 8.6 to 12.0 minutes (median 10.8) over 33 successful runs on 2026-11-30 and was cancelled at its limit once (run 46366064347) with no failing test; the task, account and run steps that followed the transfer steps now run in their own job, with every step and command unchanged, and the storage job keeps the first half. The expected time of each is a measurement to take from the first runs on this change, not a bound. The tasks, accounts and runs job now runs the whole `internal/snapshot`, `internal/accounts`, `internal/adapter/conformance` and `internal/rungraph` packages rather than name-filtered subsets; process diagnostics repeat detached start 20 times under a three-minute test deadline. Historic timings from the earlier split are not a current runtime bound: the unconditional not-found retries in the earlier Windows record change pushed storage diagnostics close to its limit and made detached start exceed its deadline. Marker-aware reads remove the scheduled delay for truly missing records. Cite the current-head run and its individual job results before claiming current CI timing or success.
 
@@ -1544,3 +1563,22 @@ complete corpus inventory. There are no process lifecycle, installer, control,
 provider, transcript or UI changes. Native Linux execution and concurrent
 hostile-filesystem acceptance remain unverified; no snapshot/deadline guarantee
 is made. The [record contract](cortex-records.md) lists reader and schema limits.
+
+## External Cortex continuity fixture and pilot worksheet
+
+`python3 -B -m unittest discover -s tools/cortex-continuity-pilot -v` runs the
+separate-process fictional handoff controls, paired-input checks, manifest and
+local input refusals, unknown/missing measurement handling, independent outcome
+fields and administrative grading refusals. Protocol v2 adds rule-dependent
+outputs with echo-without-application controls, private random grading IDs,
+no-prior-exposure declarations and counterbalanced within-pair execution order. `pilot.py local-check` exposes ten
+positive/negative controls without a model call. The existing Linux standalone
+continuity runner selects this suite; selection is not hosted execution evidence.
+
+See the [source audit](cortex-continuity-evaluation.md) and
+[external manual protocol](../tools/cortex-continuity-pilot/README.md). The fixture
+proves only its deterministic distinctions. The worksheet does not authenticate
+receipts or enforce resource approval, grading independence or harness isolation.
+Record local Python/OS and exact executed checks separately from unrun Linux,
+Windows, installed/live handoffs and external pilot results. No supervision,
+provider, native-memory configuration or roadmap acceptance changes.

@@ -73,7 +73,8 @@ class Example(unittest.TestCase):
             self.assertEqual(runner.main(), 0)
         self.assertEqual(call.call_args_list, [unittest.mock.call(runner.ROOT / path, pattern)
                                             for path, pattern in runner.SUITES])
-        self.assertEqual(len(runner.SUITES), 4)
+        self.assertEqual(len(runner.SUITES), 5)
+        self.assertIn(('tools/cortex-continuity-pilot', 'test_*.py'), runner.SUITES)
 
     def test_unsupported_platform_refuses(self):
         with patch.object(runner.sys, 'platform', 'win32'), patch.object(runner, 'run_suite') as call:

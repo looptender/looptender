@@ -558,6 +558,7 @@ jobs:
         if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'
         with:
           go-version: "1.26.11"
+          cache: ${{ runner.os != 'macOS' }}
       - name: Check the rule that decides what a change needs
         if: runner.os == 'Linux'
         run: scripts/ci-scope-test.sh
