@@ -1,0 +1,1 @@
+- Add a source-only continuity delivery audit, fictional separate-process controls and an external manual pilot worksheet comparing normal memory with a curated Cortex package. Keep supplied/discovered/read/applied evidence, task outcomes and costs distinct; no model calls, live acceptance, runtime integration or improvement claim.

@@ -1488,3 +1488,20 @@ complete corpus inventory. There are no process lifecycle, installer, control,
 provider, transcript or UI changes. Native Linux execution and concurrent
 hostile-filesystem acceptance remain unverified; no snapshot/deadline guarantee
 is made. The [record contract](cortex-records.md) lists reader and schema limits.
+
+## External Cortex continuity fixture and pilot worksheet
+
+`python3 -B -m unittest discover -s tools/cortex-continuity-pilot -v` runs the
+separate-process fictional handoff controls, paired-input checks, manifest and
+local input refusals, unknown/missing measurement handling, independent outcome
+fields and administrative grading refusals. `pilot.py local-check` exposes nine
+positive/negative controls without a model call. The existing Linux standalone
+continuity runner selects this suite; selection is not hosted execution evidence.
+
+See the [source audit](cortex-continuity-evaluation.md) and
+[external manual protocol](../tools/cortex-continuity-pilot/README.md). The fixture
+proves only its deterministic distinctions. The worksheet does not authenticate
+receipts or enforce resource approval, grading independence or harness isolation.
+Record local Python/OS and exact executed checks separately from unrun Linux,
+Windows, installed/live handoffs and external pilot results. No supervision,
+provider, native-memory configuration or roadmap acceptance changes.
