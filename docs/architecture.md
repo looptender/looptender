@@ -73,6 +73,7 @@ internal/inbox              user-level deduplicated cross-loop notice log (`inbo
 internal/rundiscovery       pure run identity/boundary contract; no IO
 internal/rungraph           graph.json: persisted run references, attempts and links; diagnostic only
 internal/control            control.json, goal.json and migration-review.json: holds, BB ownership/transfer fences, private goal revisions, serialized updates
+internal/cortexrecords      pure optional Markdown record validation and conflict-preserving private preview; explicit command only, no IO or authority
 internal/cortexsync         pure metadata-only Cortex sync manifest builder and case-collision-aware diff (`BuildManifest`, `Diff`); no IO, no network, no credentials, no prose
 internal/state              state.json, sends.json, progress.json, runs.jsonl, the progress fingerprint, and read-only worktree listings
 internal/window             weekly time windows
@@ -642,3 +643,13 @@ the prepublication size guard before any config staging.
 Daemon/service consumption, hooks, schedules and all-loop installation remain
 unwired. Source acceptance does not establish installed or natural-run coverage
 across all configured loops.
+
+## Offline Cortex record inspection (unreleased)
+
+`internal/cortexrecords` consumes bounded caller-supplied Markdown bytes and
+returns strict validated claims, asserted display relations and a counts-only
+summary. `cmd/looptender/cortex_records*` owns explicit file selection, bounded
+no-follow acquisition and private output gating. No config, registry, provider,
+control, daemon, prompt or panel consumer reads these records. The existing
+canonical WORK resources and continuity tools remain separate and unchanged.
+See [record semantics and file limits](cortex-records.md).
