@@ -25,12 +25,19 @@ import (
 // The documented print interface has no structured failure taxonomy; failures
 // remain unknown and cannot trigger failover.
 type Cursor struct {
-	cfg config.Cursor
-	dir Dir
+	cfg  config.Cursor
+	dir  Dir
+	spec Spec
 }
 
-func NewCursor(cfg config.Cursor, dir string) *Cursor { return &Cursor{cfg: cfg, dir: Dir(dir)} }
-func (c *Cursor) Name() string                        { return "cursor" }
+func NewCursor(cfg config.Cursor, dir string) *Cursor {
+	c := &Cursor{cfg: cfg, dir: Dir(dir), spec: *cursorTurnSpec}
+	// Bind the receiver, not a configuration snapshot or a global callback:
+	// later reads use this Cursor's current configured version allowlist.
+	c.spec.missingSession = c.freshStartAllowed
+	return c
+}
+func (c *Cursor) Name() string { return "cursor" }
 
 // CursorOutcome deliberately excludes message, tool and error prose.
 type CursorOutcome struct {
@@ -174,7 +181,7 @@ func cursorString(fields map[string]json.RawMessage, key string, value *string) 
 	return ok && len(raw) > 0 && raw[0] == '"' && json.Unmarshal(raw, value) == nil
 }
 
-// cursorTurnSpec shares stopped-turn reading and identity admission only. It is
+// cursorTurnSpec is the immutable template for private per-instance specs. It is
 // deliberately unregistered: Cursor keeps its own send/version rule, observation
 // mapping and interfaces, with no probes, reset or limit lookup.
 var cursorTurnSpec = &Spec{
@@ -218,7 +225,7 @@ func cursorReading(st Status) Reading {
 // remember publishes only a newly admitted identity. The helpers do not widen
 // Cursor's existing sample-to-save guard contract or shared-guard restoration.
 func (c *Cursor) remember(r Reading) (string, error) {
-	id, err := admitTurnIdentity(cursorTurnSpec, c.dir, r)
+	id, err := admitTurnIdentity(&c.spec, c.dir, r)
 	if errors.Is(err, errUnsafeSession) {
 		return "", errors.New("cursor: conflicting or invalid session identity; inspect the private turn records")
 	}
@@ -234,7 +241,7 @@ func (c *Cursor) remember(r Reading) (string, error) {
 }
 
 func (c *Cursor) Observe(ctx context.Context) (decide.Observation, error) {
-	st, err := c.dir.statusWithOutputLimit(cursorTurnSpec.MaxOutput)
+	st, err := c.dir.statusWithOutputLimit(c.spec.MaxOutput)
 	if err != nil {
 		return decide.Observation{State: decide.Unknown, ErrorClass: decide.ErrUnknown, Evidence: runnerEvidence(st)}, err
 	}
@@ -245,7 +252,7 @@ func (c *Cursor) Observe(ctx context.Context) (decide.Observation, error) {
 	case Running:
 		return decide.Observation{State: decide.Active, ErrorClass: decide.ErrNone, Evidence: detail}, nil
 	}
-	r, _ := readStoppedTurn(cursorTurnSpec, st)
+	r, _ := readStoppedTurn(&c.spec, st)
 	if _, err := c.remember(r); err != nil {
 		return decide.Observation{State: decide.Unknown, ErrorClass: decide.ErrUnknown, Evidence: detail}, err
 	}
@@ -269,22 +276,20 @@ func (c *Cursor) args(session string) []string {
 // Send passes task text only through private stdin. It never requests automatic
 // approval, changes workspace trust, or resumes a provider's most recent chat.
 func (c *Cursor) Send(ctx context.Context, prompt string, mode adapter.Mode) error {
-	st, err := c.dir.statusWithOutputLimit(cursorTurnSpec.MaxOutput)
+	st, err := c.dir.statusWithOutputLimit(c.spec.MaxOutput)
 	if err != nil {
 		return err
 	}
 	if st.Phase == Running {
 		return adapter.ErrUnsupported{Op: fmt.Sprintf("sending to a running headless turn (%s mode)", mode)}
 	}
-	r, _ := readStoppedTurn(cursorTurnSpec, st)
+	r, _ := readStoppedTurn(&c.spec, st)
 	session, err := c.remember(r)
 	if err != nil {
 		return err
 	}
-	if st.Phase != NeverRun && session == "" {
-		if err := c.freshStartAllowed(st); err != nil {
-			return err
-		}
+	if err := admitSendIdentity(&c.spec, st, sendIdentity{session: session}); err != nil {
+		return err
 	}
 	// Record which CLI version runs this turn. If the turn fails before it
 	// starts, the fresh-start rule is judged by this version, not by whatever

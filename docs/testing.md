@@ -617,6 +617,17 @@ Control-snapshot fixtures deliberately hold the production reader open across `c
 
 ### Cursor CLI source adapter
 
+The unreleased send-admission extraction adds production-path fixtures in
+`send_admission_test.go`: private policy isolation, reconstruction and allowlist
+updates after construction; refusal before even a version query with unchanged
+records; no missing-session policy on new/initialized sends or observation; lost
+identity before policy; and nil-policy reset/abandoned/non-exact behavior. A
+test-only version receipt observes query ordering without recording prompts.
+The existing version-shape/update and crashed-session fixtures remain required.
+This shares admission only, with no new launch, persistence, reset or registry
+authority.
+
+
 The unreleased partial Spec port shares stopped-turn parsing and identity
 admission with Headless while retaining Cursor's concrete adapter, observation
 mapping and version gate. `turn_identity_test.go` exercises the production

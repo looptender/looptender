@@ -52,3 +52,34 @@ func admitTurnIdentity(spec *Spec, dir Dir, r Reading) (admittedIdentity, error)
 	}
 	return admittedIdentity{saved: saved, session: session}, nil
 }
+
+// sendIdentity is already inspected by the caller under its existing authority.
+// A generic explicit reset cannot override a provider-specific missing-ID rule.
+type sendIdentity struct {
+	session     string
+	lost, reset bool
+}
+
+// sessionRecoveryRequired is data-only, including when Observe uses it.
+func sessionRecoveryRequired(spec *Spec, st Status, id sendIdentity) bool {
+	return id.lost || (spec.Capabilities.ExactResume && id.session == "" &&
+		(st.Phase == Finished || st.Phase == Crashed) && !st.Record.Abandoned && !id.reset)
+}
+
+// admitSendIdentity adds no inspection, persistence or launch authority. Running
+// turns have already been refused by both callers before identity admission.
+func admitSendIdentity(spec *Spec, st Status, id sendIdentity) error {
+	if id.lost {
+		return errSessionLost
+	}
+	if spec.missingSession != nil {
+		if st.Phase != NeverRun && id.session == "" {
+			return spec.missingSession(st)
+		}
+		return nil
+	}
+	if sessionRecoveryRequired(spec, st, id) {
+		return errSessionLost
+	}
+	return nil
+}
