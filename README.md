@@ -158,7 +158,7 @@ Agent tools have their own loops, retries and background agents, and each knows 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/looptender-tools-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/looptender-tools-light.svg">
-  <img alt="Diagram: one machine with four groups of agent tools side by side, each keeping its own session: BB threads, headless Claude Code and Codex, standalone Cursor and Antigravity CLIs, and custom or sessionpipe agents. Below them, one looptender supervisor on the same machine connects to each session to watch, wake, bound, and hold. Caption: The session stays where it lives." src="docs/assets/looptender-tools-light.svg" width="960">
+  <img alt="Diagram: one machine with four groups of agent tools side by side, each keeping its own session: BB threads, headless Claude Code and Codex, standalone Grok Build (formerly Cursor) and Antigravity CLIs, and custom or sessionpipe agents. Below them, one looptender supervisor on the same machine connects to each session to watch, wake, bound, and hold. Caption: The session stays where it lives." src="docs/assets/looptender-tools-light.svg" width="960">
 </picture>
 
 ## Works with
