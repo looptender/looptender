@@ -636,6 +636,16 @@ or live acceptance. See [contract and limits](cursor-admission-primitive.md).
 
 ### Cursor CLI source adapter
 
+Version query fixtures use real fictional subprocesses for valid tokens, raw 128- and 129-byte
+responses, a finite oversized burst, invalid/nonzero output and cancellation. Actual
+Send fixtures require unchanged admitted-launch behavior, correct marker bytes
+or absence, and conservative later fresh-start refusal without version evidence.
+A shared-buffer property checks retained bytes and complete write consumption;
+reviewed stdout wiring is separate evidence. Result-only overflow tests also
+pass with unbounded capture followed by rejection and do not measure peak RSS.
+Native platform execution must be recorded separately from compilation.
+
+
 The integrated `cursor_admission_test.go` fixtures require a sender waiting on
 an actual finite Observe owner while an independent process repeatedly observes
 through launch and settlement. They check both fresh queries, exact resume and

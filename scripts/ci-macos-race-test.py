@@ -41,6 +41,7 @@ def validate_strict_admission_selection(subsets, cmd_globs):
 class MacOSRaceTests(unittest.TestCase):
     def test_cursor_integration_selection_and_omission(self):
         for source, patterns in (
+                ('internal/adapter/runner/cursor_version_capture_test.go', macos_race.UNIX_TEST_GLOBS['./internal/adapter/runner']),
                 ('internal/adapter/runner/cursor_admission_test.go', macos_race.UNIX_TEST_GLOBS['./internal/adapter/runner']),
                 ('internal/adapter/runner/cursor_operation_test.go', macos_race.UNIX_TEST_GLOBS['./internal/adapter/runner']),
                 ('cmd/looptender/migrate_admission_test.go', macos_race.CMD_TEST_GLOBS),

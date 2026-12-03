@@ -96,8 +96,11 @@ record, before returning idle, saving a session or invalidating version evidence
 These checks are defensive, not atomic fencing against writers that ignore the
 lock. The launch must clear the old version marker successfully (or find it
 absent); other removal failures refuse before delivery. Version lookup failure
-still yields an empty token and may launch after admission. Missing/failed new
-version publication is conservative; it never restores the old marker. Atomic
+still yields an empty token and may launch after admission. Unreleased version
+capture retains at most 128 stdout bytes and refuses overflow before parsing;
+excess output is drained under the existing command deadline. This is a retained
+capture bound; overall process memory and filesystem IO time remain separate
+limits. Missing/failed new version publication is conservative; it never restores the old marker. Atomic
 publication retains its existing non-durable (sync=false) semantics; it promises
 no power-loss durability. A failed launch after invalidation may leave the prior
 turn without version evidence and therefore reduce its fresh-start retry
