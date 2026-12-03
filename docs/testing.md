@@ -1494,7 +1494,9 @@ is made. The [record contract](cortex-records.md) lists reader and schema limits
 `python3 -B -m unittest discover -s tools/cortex-continuity-pilot -v` runs the
 separate-process fictional handoff controls, paired-input checks, manifest and
 local input refusals, unknown/missing measurement handling, independent outcome
-fields and administrative grading refusals. `pilot.py local-check` exposes nine
+fields and administrative grading refusals. Protocol v2 adds rule-dependent
+outputs with echo-without-application controls, private random grading IDs,
+no-prior-exposure declarations and counterbalanced within-pair execution order. `pilot.py local-check` exposes ten
 positive/negative controls without a model call. The existing Linux standalone
 continuity runner selects this suite; selection is not hosted execution evidence.
 

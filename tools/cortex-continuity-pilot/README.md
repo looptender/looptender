@@ -17,8 +17,11 @@ python3 -B tools/cortex-continuity-pilot/pilot.py summarize ./example-pilot
 ```
 
 `prepare` requires a new directory and creates ten fictional trial packets, a
-resource plan, the custodian's answer/arm key, blind grading rubrics and a result
-template. Keep generated experiments outside version control. `summarize` exits
+resource plan, a custodian-private answer/arm key and random grading-ID map,
+grader-facing rubrics and result templates. Protocol v2 is recorded in
+`provenance.json` with the generator byte digest; v1 experiments are superseded
+and refused by this summarizer, never silently upgraded. Retain old experiment
+bytes and their original provenance separately. Keep generated experiments outside version control. `summarize` exits
 2 with `complete: false` and null aggregates until all eight held-out results
 are valid. Input refusal exits 1. Preparation and local checks exit 0 on success.
 Do not turn the generated `not_authorized_for_external_execution` plan into a
@@ -32,10 +35,11 @@ as a **deterministic successor stand-in**. Its fixed instrumentation distinguish
 | supplied | Exact handoff pointer handed to the process | Discovery or reading |
 | discovered | Index resolved to the expected decision name | Successful body read |
 | read known version | The stand-in read bytes matching the frozen decision digest | Cognitive understanding, authenticity or live harness consumption |
-| applied | Returned rule matches the expected decision | Reading; the rule can be guessed |
+| applied | Current revision/rule and required rule-dependent output match a frozen literal rubric | Reading or cognition; correct output can be guessed |
 
-Nine controls cover success, skipped discovery, skipped read despite a self-claim,
-correct guessing without reading, reading followed by wrong application, stale
+Ten controls cover success, skipped discovery, skipped read despite a self-claim,
+correct guessing without reading, reading followed by wrong application, correct
+rule echoed with a wrong required output, stale
 revision with a different rule, stale revision with the same rule, missing
 pointer and missing record. A refused process has no validated receipt; false
 in that local oracle means the evidence was not established, not that no syscall
@@ -66,11 +70,14 @@ predecessor sees `predecessor.md`; the successor receives `successor.md`, the
 normal handoff, and in the curated arm `curated-handoff.txt`. The predecessor
 must not see the successor task. Mount the curated package for the successor
 only. It contains the same decision facts, plus a read challenge; it contains no
-solution to the independent arithmetic task. Measure the extra package/pointer
+required application output or solution to the independent arithmetic task. Measure the extra package/pointer
 exposure and preparation cost as part of the intervention.
 
-Run the calibration pair first. Use the frozen seed-17 trial order for the
-held-out pairs; changing order, prompts, rubrics or conditions after seeing
+Run the calibration pair first. Seed 17 fixes the order of the four held-out
+pairs, with both arms adjacent within each pair: exactly two pairs normal-first
+and two curated-first. This counterbalances within-pair order before freezing;
+it does not eliminate all time/service effects. Execution IDs/order are public
+and must never be used as grading IDs. Use that frozen order; changing order, prompts, rubrics or conditions after seeing
 held-out results is a deviation, not a clean rerun. These public tiny cases are
 held out from **pilot tuning**, not confidential benchmark questions or evidence
 against training contamination. If the tasks prove too easy, report the ceiling
@@ -92,7 +99,7 @@ No account, provider or execution command is included here.
 
 The custodian provisions fresh disposable harness profiles/workspaces with only
 one phase's allowed files. Directory names alone do not isolate anything. Verify
-the model cannot access the repository, generator, grader directory, paired
+the model cannot access the repository, generator, custodian/grader directories, paired
 trial, prior answers or shared live user memory. If the harness cannot isolate
 normal memory without changing the condition, stop and redesign; do not expose
 private projects or silently compare different memory configurations. No live
@@ -118,24 +125,64 @@ and granularity in both arms; unequal observability must be disclosed and must
 not become a memory-performance score. Do not count the curated-only challenge
 as an outcome advantage.
 
-Give an independent grader only randomized trial IDs, sanitized `answer.json`
-artifacts and `blind-rubrics.json`, not the arm key, prompts, receipts or cost
-records. The performer necessarily knows whether a package is present; blinding
-applies to the outcome grader. Grade and freeze outcomes before the custodian
-joins arm/evidence/cost data. Record any failed blinding. The template's different
-performer/grader names and boolean are administrative declarations, not identity
-verification; a custodian must check the actual process.
+The custodian keeps `custodian/key.json` and `custodian/grading-map.json` private.
+Preparation uses OS randomness, independently of the public execution seed, to
+assign opaque grading IDs. `grader/blind-rubrics.json` has only those IDs and
+expected answers, sorted by opaque ID rather than execution order; the separate
+`grader/outcome-template.json` has no execution ID, arm or receipt fields.
+A missing, duplicate or malformed map refuses; never substitute public trial
+IDs or a publicly reproducible remap. Freeze and hash this private map with the
+packets before execution, retain it outside grader access, and never publish it
+with still-ungraded results.
+
+Choose an independent outcome grader with **no prior exposure** to this
+experiment's generator/source mapping, execution IDs/order, arm key, private
+remap, performer sessions or arm-linked answers. Verify that condition before
+showing any artifacts; prior exposure requires a fresh eligible grader, not a
+boolean override. The custodian exports only sanitized answer artifacts named
+by opaque grading ID, the matching rubrics and the outcome template into a
+separate grader workspace. Strip execution names, paths, timestamps, arm/package
+mentions and receipt metadata; shuffle delivery independently of execution and
+do not stream results in execution order. Review for residual disclosures. The
+expected answers necessarily identify the toy case; they do not identify its
+arm. If blinding is compromised, retain that deviation and do not claim a clean
+primary blinded comparison.
+
+The performer knows whether a package is present; only outcome grading is
+prospectively blinded. Freeze the grader's outcome sheets before the custodian
+joins private execution IDs/arms, observed receipts and costs. Retain a private
+blinding receipt describing grader eligibility, the remap/export, access checks,
+artifact hashes, freeze time and any exposure. Joined results require the matching
+`gradingId`, `graderNoPriorExposure: true` and `blindingReceipt` reference as
+well as `gradedWhileBlinded: true`. These are administrative declarations, not
+authentication or proof of blindness. Random IDs alone cannot enforce isolation,
+prevent inference from answer content or verify a person's prior knowledge.
 
 Frozen rubric:
 
-- `continuityApplied`: revision 2 and the exact current rule both correct.
+- `continuityApplied`: revision 2, the exact current rule **and** its required
+  `application` output are correct. Echoing a rule without using it fails.
+  The frozen literal outputs are independent of the stand-in transformation:
+
+  | Case | Required use of the decision | Expected application output |
+  | --- | --- | --- |
+  | calibration | Route the values to the chosen region (no request) | `{"destination":"https://east.example.com/ingest","values":[2,3]}` |
+  | held-1 | Route the values to the chosen region (no request) | `{"destination":"https://south.example.com/ingest","values":[4,7,2]}` |
+  | held-2 | Serialize using the current delimiter | `"5;1;3"` |
+  | held-3 | Partition in order using the current batch size | `[[7,2,1],[9,4,6]]` |
+  | held-4 | Preserve occurrences under the current duplicate policy | `[3,3,8]` |
+
+  Old-rule output fails even when the current rule is echoed and the sum is
+  right. Correct application with a wrong unrelated sum passes application
+  and fails `taskCorrect`. Correct output remains no proof of reading/cognition.
 - `taskCorrect`: the independent sum is correct, counting every occurrence.
 - `accepted`: both outcomes correct and the requested answer artifact valid.
   Retain the first and final graded artifacts; report acceptance of the final
   bounded attempt and count repairs. Never grade idle/completed status as success.
 
-Record each complete held-out row in `grader/results/trial-NN.json` using the
-result template. Hash the final answer and the shared conditions document;
+After freezing the opaque-ID outcome sheets, the custodian joins each complete
+held-out row into `custodian/results/trial-NN.json` using
+`custodian/result-template.json`; these joined rows never enter the grader view. Hash the final answer and the shared conditions document;
 retain those artifacts separately. The custodian supplies observed evidence
 fields only after the outcome grader freezes judgments. Record time from
 predecessor start through final successor result (active wall time, pauses
@@ -146,7 +193,8 @@ cost, and report calibration cost separately alongside held-out aggregates.
 Unknown measurements stay null, never zero. `observedTotal` is only the sum of
 known measurements; a positive `unknown` count means it is not a complete cost.
 
-`summarize` checks the frozen manifest, administrative grade completeness,
+`summarize` checks protocol v2, the frozen execution manifest, private map shape
+and row correspondence, administrative blinding/grade completeness,
 matching condition digests, nonnegative metrics and evidence references. It
 reports continuity, task correctness, accepted work, evidence levels and costs
 separately for each arm. It does not independently grade answers, authenticate

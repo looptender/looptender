@@ -41,7 +41,8 @@ Keep these observations separate rather than promoting one into the next:
 2. **Discovered:** the successor located the intended record/version reference.
 3. **Read:** known bytes were successfully returned to that successor's context
    through an observed tool or attachment boundary. This is not cognitive proof.
-4. **Applied:** independent grading finds the required decision in the result.
+4. **Applied:** independent grading finds the current decision and its required
+   decision-dependent task output correct; echoing the rule alone is insufficient.
    Application can be guessed and therefore does not prove reading.
 
 Record unknown when the boundary is not observable. A path in a message,
@@ -75,8 +76,9 @@ isolated successor execution with delivery/read observations.
 
 The external pilot compares normal harness memory with the same facts plus a
 small curated Cortex package. One calibration pair and four held-out pairs use
-matched conditions, fresh predecessor/successor sessions, independent blinded
-outcome grading and separately reviewed delivery/read evidence. It measures
+matched conditions, counterbalanced within-pair order, fresh predecessor/successor
+sessions, private opaque grading-ID remaps and independent outcome grading
+requiring no prior arm/mapping exposure and separately reviewed delivery/read evidence. It measures
 continuity, independent task correctness, accepted results, repairs, time,
 tokens and human curation cost separately. Preparation makes no model calls.
 
