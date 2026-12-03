@@ -37,6 +37,17 @@ def validate_strict_admission_selection(subsets, cmd_globs):
 
 
 class MacOSRaceTests(unittest.TestCase):
+    def test_cortex_skills_selection_and_omission(self):
+        source = 'cmd/looptender/cortex_skills_test.go'
+        names = set(macos_race.TEST_FUNC.findall((macos_race.ROOT / source).read_text()))
+        self.assertTrue(names)
+        selected = set(macos_race.collect_tests(macos_race.ROOT, macos_race.CMD_TEST_GLOBS))
+        self.assertTrue(names <= selected)
+        omitted = tuple(p for p in macos_race.CMD_TEST_GLOBS if p != source)
+        self.assertFalse(names <= set(macos_race.collect_tests(macos_race.ROOT, omitted)))
+        for suffix in ('.go', '_test.go', '_read_unix.go', '_read_unix_test.go'):
+            self.assertTrue(ci_plan.needs_macos_race(['cmd/looptender/cortex_skills' + suffix]))
+
     def test_cortex_records_selection_and_omission(self):
         source = 'cmd/looptender/cortex_records_test.go'
         names = set(macos_race.TEST_FUNC.findall((macos_race.ROOT / source).read_text()))

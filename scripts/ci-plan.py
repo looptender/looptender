@@ -139,7 +139,7 @@ def needs_macos_race(files):
             continue
         if '_darwin' in f or '_unix' in f or f.startswith(MACOS_SENSITIVE_INTERNAL):
             return True
-        if f.startswith(('cmd/looptender/cortex_records', 'cmd/looptender/service', 'cmd/looptender/router_service', 'cmd/looptender/control_freeze',
+        if f.startswith(('cmd/looptender/cortex_skills', 'cmd/looptender/cortex_records', 'cmd/looptender/service', 'cmd/looptender/router_service', 'cmd/looptender/control_freeze',
                          'cmd/looptender/legacy_retire', 'cmd/looptender/panel_claude_quota', 'cmd/looptender/panel_account_selection',
                          'cmd/looptender/doctor_ac', 'cmd/looptender/start', 'cmd/looptender/adopt',
                          'cmd/looptender/replace_build', 'scripts/ci-macos-race', '.github/workflows/checks.yml')) or f in ('go.mod', 'go.sum'):
