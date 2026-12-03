@@ -90,7 +90,7 @@ A registry reference maps to a durable loop through its entry's runtime director
 | Send attempt, `intent` | Before every automatic adapter send | `adapter_call` |
 | Attempt outcome `adapter_returned` or `adapter_error` | After that adapter call returns | `adapter_call` |
 | Run → goal revision | A check finds a valid `goal.json` while the run is open | `goal_record` |
-| Run → chat/session | A check's target is a BB thread (its configured thread ID, or the thread looptender created for a handoff to a `bb.new_thread` candidate) or a headless Claude, Codex or Cursor runner with a saved UUID-shaped resume ID | `configured_target`, `created_thread` or `runner_session_file` |
+| Run → chat/session | A check's target is a BB thread (its configured thread ID, or the thread looptender created for a handoff to a `bb.new_thread` candidate) or a headless Claude, Codex or Grok Build runner with a saved UUID-shaped resume ID | `configured_target`, `created_thread` or `runner_session_file` |
 | Run's opening invocation | An accepted `enable`, `start` or `resume` that opens a run carries `--routine` | the run's own source |
 | Run → routine invocation (trigger) | `tick`, `enable`, `resume`, `start` or `daemon` carries `--routine` while a run is already open (or adopted on first check) | `external` |
 | Registry reference | `registry add` finds an existing graph | `registry_add` |

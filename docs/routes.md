@@ -54,7 +54,7 @@ A route's `group` is a free-text label you choose for the usage limit it draws o
 
 `account` is optional. It is the ID of an [accounts catalog](accounts.md#say-which-account-a-route-uses) entry (the 32 hexadecimal characters `accounts add` prints), and it says which account you state this route uses. looptender never sets, derives or guesses it, and it changes nothing about how the route runs, is tested or is chosen. `validate` and `doctor` compare it with the catalog for consistency only; see [Say which account a route uses](accounts.md#say-which-account-a-route-uses). A route without it runs exactly as before. **Upgrade first:** an older looptender build reads a `routes.yaml` that contains `account` as invalid, so a loop that follows it has no other routes, and it refuses a loop configuration or `fallbacks.yaml` with the field outright. Every following loop's supervisor, the panel, the BB plugin's CLI and the menu's CLI must run a build that knows it before you add it. Check with the panel's [Versions view](dock.md) and `doctor` (`supervisor.live_version`); see [Say which account a route uses](accounts.md#say-which-account-a-route-uses).
 
-Left to a loop's own list: a specific other conversation, a different working directory, custom probe commands, and process or Cursor targets. A loop that needs any of those keeps a `fallbacks.yaml`. There are no per-loop overrides of the standard list.
+Left to a loop's own list: a specific other conversation, a different working directory, custom probe commands, and process or Grok Build targets. A loop that needs any of those keeps a `fallbacks.yaml`. There are no per-loop overrides of the standard list.
 
 ## Following the list
 

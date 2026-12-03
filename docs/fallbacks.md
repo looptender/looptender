@@ -97,7 +97,7 @@ Writes happen under the loop's tick lock with the guards `retarget` uses: the ca
 
 Without writing anything:
 
-- Cursor, process or unknown agents, and any loop with a Cursor primary.
+- Grok Build, process or unknown agents, and any loop with a Grok Build primary.
 - A quota group equal to the primary's or another candidate's.
 - The same login as an existing target with the same model. Logins are compared by provider and account directory (symlinks resolved); the CLI's current login counts as one login. With a different model the candidate is accepted with a warning, since it helps only when that model has its own limit. Only headless targets can be compared: a BB primary's account is not visible, which the preview states. Other credentials in the environment are not inspected.
 - A config path or fallbacks file that is a symbolic link, because relative paths resolve against the directory the file is opened from.
@@ -115,7 +115,7 @@ keepgoing fallbacks list  -c /private/example-loop/keepgoing.yaml
 
 Until a probe passes, the candidate is not healthy and is not used; `fallbacks list` names candidates that were never probed.
 
-Not covered yet: detecting accounts or logins, listing models for headless CLIs, BB threads on providers other than `claude-code` and `codex`, process/Cursor candidates, removing a loop's last fallback, and a BB plugin UI. Tests use fake CLI discovery and temporary loops; no provider was called. See the [roadmap](roadmap.md#11-useful-supervision-features-from-product-analysis).
+Not covered yet: detecting accounts or logins, listing models for headless CLIs, BB threads on providers other than `claude-code` and `codex`, process/Grok Build candidates, removing a loop's last fallback, and a BB plugin UI. Tests use fake CLI discovery and temporary loops; no provider was called. See the [roadmap](roadmap.md#11-useful-supervision-features-from-product-analysis).
 
 ## Change or remove a fallback
 
@@ -223,7 +223,7 @@ v0.2.0 records how much of an account's quota a provider says is used, when a pr
 | --- | --- | --- |
 | `claude` | `rate_limit_event` messages in the probe's own `stream-json` output | Whenever the probe's output contains the event with usable windows |
 | `codex` | The app-server's `account/rateLimits/read` reply | After a successful probe, and after a probe fails without a recognized code. Successful-probe collection is fixture-tested. The read makes no model call. |
-| `command`, and every other provider including Cursor | none | Never; shown as unavailable |
+| `command`, and every other provider including Grok Build | none | Never; shown as unavailable |
 
 No extra model call is added for usage collection. Codex adds a structured status read through its app-server after a successful probe; that read may communicate with the provider. looptender does not directly read stored credentials or directly call a provider usage endpoint: the Codex CLI handles its own authentication and status request. Claude takes usage from the existing probe output, with no extra status read. To get the event, the Claude probe now asks for `--output-format stream-json --verbose` instead of `json`; it is still one request, judged from the same final result object. That equivalence is checked with fixtures and one live probe on one CLI version (see the end of this section); a CLI that rejects those flags would fail its probe.
 

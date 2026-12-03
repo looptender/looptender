@@ -96,7 +96,7 @@ owner remain unchanged; the line still says the wake is neither a person's new
 instruction nor an approval. This naming correction is unreleased source and does
 not update an already running supervisor.
 
-This covers wakes, nudges, re-prompts, briefs to an existing thread, and child-error notices. The rest of the message is unchanged; a loop with [`loop.prompt_context`](#supervision-context-in-sends) adds the supervision context at the end, after the line and the whole message. Headless Claude Code, Codex and Cursor prompts do not get the line.
+This covers wakes, nudges, re-prompts, briefs to an existing thread, and child-error notices. The rest of the message is unchanged; a loop with [`loop.prompt_context`](#supervision-context-in-sends) adds the supervision context at the end, after the line and the whole message. Headless Claude Code, Codex and Grok Build prompts do not get the line.
 
 One message is not covered: the first prompt of a [handoff to a new conversation](fallbacks.md#hand-off-to-a-new-conversation). It goes through `bb thread spawn`, so it gets no wake line and keeps the supervisor's `BB_THREAD_ID`. When a BB thread started the supervisor by hand, BB shows that prompt as sent by that thread.
 
@@ -270,7 +270,7 @@ It names no device. When `control.json` or `state.json` cannot be read, it says 
 
 `looptender context --here [--json]` answers for the session running it, without `-c`:
 
-- **The caller.** With `BB_THREAD_ID` set, the caller is that BB thread. Its form is checked (a value that is not a BB thread ID exits 2) but it is not checked with BB, and the working directory is not used. Without it, the caller is identified only by its working directory: a loop whose active target is a headless agent (Claude Code, Codex, Cursor or a custom adapter) working in that directory is found, whichever conversation in the directory is asking. Only that exact directory matches: an agent that has moved into a subdirectory, or a parent, of its loop's working directory is not found, and is told `no loop targets a session working in <dir>`. A process loop's session is its resume command, which a working directory cannot match, so a process loop is never found this way. The output says which of these applied.
+- **The caller.** With `BB_THREAD_ID` set, the caller is that BB thread. Its form is checked (a value that is not a BB thread ID exits 2) but it is not checked with BB, and the working directory is not used. Without it, the caller is identified only by its working directory: a loop whose active target is a headless agent (Claude Code, Codex, Grok Build or a custom adapter) working in that directory is found, whichever conversation in the directory is asking. Only that exact directory matches: an agent that has moved into a subdirectory, or a parent, of its loop's working directory is not found, and is told `no loop targets a session working in <dir>`. A process loop's session is its resume command, which a working directory cannot match, so a process loop is never found this way. The output says which of these applied.
 - **Turns started by looptender.** The headless and process turns that `tick` and `daemon` start do not inherit the `BB_THREAD_ID` the supervisor was started with (see [what a supervised session inherits](#what-a-supervised-session-inherits)), so an agent asking `--here` from such a turn is identified by its working directory and finds its own loop, unless the loop's configuration sets `BB_THREAD_ID` in its `env`. A supervisor still running an older build passes it on until it is restarted; an agent in its turns is then identified as that BB thread, not as its own session, and can be shown that thread's loop or none. The output says so for every BB caller.
 - **The search.** It reads the caller's [session records](#one-loop-per-session), the ones `enable` and each check write, under both directory names, and checks each loop listed there against its current configuration and state: the configuration must still load and name the state directory it was recorded with, and the loop's active target must be the caller's session. A loop on a fallback no longer targets the primary it left. A loop that has never recorded this session, for example one not enabled or checked since it was pointed at it, is not found. It never looks up a parent thread, so a lane is not found through the loop that supervises its parent: a lane asking gets `no loop targets this session`.
 - **The answer.** One loop: `loop <name> targets this session`, then that loop's context as `context -c` prints it. More than one: each is named and each context printed, as `enable` names a second loop on a session. None: `no loop targets this session`, or for a working directory `no loop targets a session working in <dir>`. Recorded loops that do not count are reported under `not counted` as a count and a reason only (for example `1 recorded loop(s): its active route targets another session`): a loop that does not target the caller is never named, so a session does not learn about loops other than its own. A loop that could not be checked is named with its configuration path, since it is what makes the answer unknown. When a record cannot be read, the claim directory cannot be trusted, or a recorded loop cannot be checked (its configuration does not load, its `state.json` cannot be read, or its active route starts a BB thread not recorded yet), the answer is `unknown`, never "no loop", and it exits 1.
@@ -298,7 +298,7 @@ The tag uses the compatibility name `keepgoing`, as the [child-error notice](#ch
 | --- | --- | --- |
 | BB thread | The text `bb thread tell` sends; for a [new conversation](fallbacks.md#hand-off-to-a-new-conversation), the end of its first message (`bb thread spawn`), after the ownership note. | Lane retries and turn retries: they send no text. |
 | Claude Code, Codex, an agent defined in configuration | The end of the turn's prompt, on standard input or in the private prompt file the runner passes. | A probe's request; a running turn, which cannot be sent to. |
-| Cursor | The end of the prompt its runner sends. | A probe's request. |
+| Grok Build | The end of the prompt its runner sends. | A probe's request. |
 | Generic process | The end of the resume command's standard input. | The status, stop and probe commands, which never receive prompt text. Whether the agent behind the resume command reads it is up to that command. |
 
 **When.** It goes with wakes, nudges, re-prompts, refusal continues, handoff briefs and switch-back briefs, but not with every one:
@@ -307,7 +307,7 @@ The tag uses the compatibility name `keepgoing`, as the [child-error notice](#ch
 - any other send carries it when no record of a sent context exists (the first send after the key is turned on, once a check has run with it off), when the control file was saved since (`enable`, `resume`, a change of owner, a pause, a hold or a question), or when the context's content changed: the target, the owner, the holds and note, a limit's setting, the permission settings, the lane policy or the commands. Its counts used and remaining, time remaining, whether a limit is reached or its used amount could not be read, and whether the window is open now are left out of that comparison, so they alone never send it again;
 - on a headless target it also goes with the turn that starts a new conversation that looptender knows of: the turn after `session reset` (while the reset waits for that turn), and every turn of an agent defined without `exact_resume`, since each of its turns is a new conversation.
 
-The notice-only wake that [errored lanes](#children-in-error) cause while other lanes still run never carries it: that message is a notice and nothing else. looptender cannot see a new conversation behind a BB thread, a generic process or Cursor; on those, a pause and resume sends the context again.
+The notice-only wake that [errored lanes](#children-in-error) cause while other lanes still run never carries it: that message is a notice and nothing else. looptender cannot see a new conversation behind a BB thread, a generic process or Grok Build; on those, a pause and resume sends the context again.
 
 **What is recorded.** `state.json` keeps `contextSent`: a digest of the content as compared above and the time of the last control save, the time and the length in bytes, never the text. It is saved only when the adapter call returned without error, so a failed send carries the context again next time. Each send's length in bytes, tag line included, is recorded with its provenance: `contextBytes` on `promptSend.last` and on the run graph's attempt, and, for the sends of a check the adapter did not refuse to start, on that check's incident record. The [savings figures](#savings-figures) add them up. With the key off, the record is cleared and every sent byte is what it was before this setting existed.
 
@@ -385,7 +385,7 @@ For a Codex target, a check records the token counts Codex reports for each fini
 - **Where it is kept.** One record, `state.turnUsage` (layout `version` 1), for one target: the latest turn with the time of the check that recorded it, and one sum per UTC day (of that check) with the number of turns and, for each count, its total and how many turns reported it, for at most 31 days, the oldest dropped first. A handoff, a switch-back, a retarget or a transfer clears it with the target's other observations, and a turn of another target starts a new record.
 - **Where it shows.** Only in `status`. The text prints `tokens per turn:` with the latest turn's counts and how long ago they were recorded, and `tokens per turn by day` with the three newest days; a count some turns of a day did not report says how many turns it is from. `status --json` has the object `turnUsage`, `version` 1: `availability` (`recorded` or `unavailable`), `reason` (`not_recorded` or `not_supported`), `target`, `latest` (`inputTokens`, `cachedInputTokens`, `cacheWriteInputTokens`, `outputTokens`, `reasoningOutputTokens`, each left out when not reported, `recordedAt`, `ageSeconds`, `age`), `text` and `days` (`day`, `turns`, and for each count `tokens` and `turns`, oldest first). The panel does not show it.
 
-Claude Code is not covered: no Claude Code result object with usage fields has been captured, so its turns read `not_supported`, as do BB, Cursor, process and defined agents; see the [capability matrix](adapters.md#turn-usage-reading). Tested with fixtures only; the Codex shape is the one in the repository's fixtures, and no live turn was run for this.
+Claude Code is not covered: no Claude Code result object with usage fields has been captured, so its turns read `not_supported`, as do BB, Grok Build, process and defined agents; see the [capability matrix](adapters.md#turn-usage-reading). Tested with fixtures only; the Codex shape is the one in the repository's fixtures, and no live turn was run for this.
 
 ### Savings figures
 
@@ -981,7 +981,7 @@ It refuses, and changes nothing:
 - while a turn is running on that target (wait for it, or `looptender stop` and let a check stop it);
 - while a check is running (exit code 75; try again);
 - from a BB thread that does not own the loop, as for the other control commands;
-- for a BB thread or process target, whose conversation looptender does not own; for a Cursor target, whose runner keeps its own session rule; and for a defined agent without `exact_resume`, whose every turn already starts a new conversation.
+- for a BB thread or process target, whose conversation looptender does not own; for a Grok Build target, whose runner keeps its own session rule; and for a defined agent without `exact_resume`, whose every turn already starts a new conversation.
 
 Reset owns the existing exclusive turn lock from its status sample through fence publication and session deletion, including before the first turn. Observe rechecks the sampled generation before saving a reported session. Send retains the same guard through session-derived arguments and setup, releasing it at the protocol 3 handoff before waiting for its wrapper. Contention refuses reset without waiting; a short competing observation may make the target appear busy. Provider limit queries happen outside these guards. Ordinary same-loop CLI commands also serialize under the tick lock; these runner guards do not authorize another loop or caller to reset the target.
 
@@ -1823,7 +1823,7 @@ A reply in a conversation does not release an awaiting-user hold. Use explicit R
 General resume remains person-controlled; [condition waits and owner-question withdrawal](#withdrawing-the-sessions-own-question) end only their own recorded holds under their separate guards. On top of the ownership rule above, `resume`, `retarget`, `client prepare-resume`, `client resume`, the panel's and `client review`'s resume, and `complete` while the loop is already awaiting a person refuse two callers, even when they own the loop:
 
 - **The loop's current target thread.** `BB_THREAD_ID` equals the BB thread of the route the loop is on now. Every command the session runs, and a BB terminal opened on that thread, carries that ID.
-- **Anything this loop's supervisor started.** `tick` and `daemon` put `LOOPTENDER_SUPERVISED_LOOP`, set to the loop's state directory, in their own environment. A headless Claude Code, Codex or Cursor turn, a process-adapter command, a probe and every program those start inherit it. A process carrying another loop's state directory there is not refused for this loop.
+- **Anything this loop's supervisor started.** `tick` and `daemon` put `LOOPTENDER_SUPERVISED_LOOP`, set to the loop's state directory, in their own environment. A headless Claude Code, Codex or Grok Build turn, a process-adapter command, a probe and every program those start inherit it. A process carrying another loop's state directory there is not refused for this loop.
 
 Nothing is changed. The command says the request came from the supervised session and names the panel and an ordinary terminal, and exits 1. `client prepare-resume` and `client resume` report the issue `supervised_session`. A person resumes from an ordinary terminal or from a panel started there; an operator thread that is not the target resumes as before. `pause`, `stop` and `await-user` stay available to the session: they add a hold; `complete` stays available when the loop is not awaiting a person. `enable` is not refused: it clears no hold.
 
@@ -1837,7 +1837,7 @@ How strong all of this is: every person-versus-agent decision above reads `BB_TH
 
 ### What a supervised session inherits
 
-A headless Claude Code, Codex, Cursor or ACP turn, and every command of the process adapter, runs with the supervisor's environment minus an exact list of names. The names describe the session the supervisor itself was started from:
+A headless Claude Code, Codex, Grok Build or ACP turn, and every command of the process adapter, runs with the supervisor's environment minus an exact list of names. The names describe the session the supervisor itself was started from:
 
 | Variable | What it is |
 | --- | --- |
@@ -1857,7 +1857,7 @@ The same list is removed for every program a supervisor runs that is configured 
 - the wrapper handshake, which runs this build to check its turn protocol;
 - scheduled and manual probes, built-in or `command`;
 - the Codex and custom-agent limits lookups;
-- the Cursor version check;
+- the Grok Build version check;
 - the yield `busy_command`;
 - the connectivity check's command;
 - `git` in the progress check, because a repository's configuration can name programs git runs.

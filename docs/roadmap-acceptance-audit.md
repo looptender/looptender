@@ -1,5 +1,10 @@
 # Roadmap acceptance audit
 
+Naming update (2026-12-03): **Grok Build (formerly Cursor)** is the current product
+name. The `cursor` adapter/CLI identifiers and dated evidence below retain their
+original spelling; see the [naming and compatibility boundary](cursor.md).
+
+
 Audit date: 2026-11-22. Baseline: `f35a0a9424f37a7f7078f98387564511589eac03`
 (`origin/main` when this lane started). This is an acceptance inventory and a
 bounded test-only contribution, not a roadmap check-off or rollout authorization.

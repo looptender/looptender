@@ -12,7 +12,7 @@ From an existing Git project with at least one commit, run:
 looptender init
 ```
 
-Published v0.1.5 detects `codex`, `claude`, and `bb` on `PATH`. v0.2.0 also discovers Cursor through the `agent` executable, preserving the existing selection order when other CLIs are installed; the desktop `cursor` launcher is not a headless CLI. Choose a task file or enter a task with clear completion criteria, choose an agent, and accept or adjust the operating limits. The default is one agent with no fallbacks. A BB target requires an existing thread ID and its provider label; headless targets start a new session on their first wake and resume that session afterward. Setup does not attach to existing headless or IDE conversations.
+Published v0.1.5 detects `codex`, `claude`, and `bb` on `PATH`. v0.2.0 also discovers Grok Build through the `agent` executable, preserving the existing selection order when other CLIs are installed; the desktop `cursor` launcher is not a headless CLI. Choose a task file or enter a task with clear completion criteria, choose an agent, and accept or adjust the operating limits. The default is one agent with no fallbacks. A BB target requires an existing thread ID and its provider label; headless targets start a new session on their first wake and resume that session afterward. Setup does not attach to existing headless or IDE conversations.
 
 The wizard shows the target, project, account directory when explicitly selected, quota groups, fallback order, operating limits, and future probe behavior. It does not run providers, test authentication, create accounts, alter permissions, enable supervision, or install a scheduler.
 
@@ -88,7 +88,7 @@ Use [goal revise](goals.md#revise-explicitly) to change the title or references 
 
 A coordinator's setup can also name a [decisions record](decisions-record.md): a private file outside every repository, where the agent keeps the person's standing decisions. Name an existing file with `init --decisions-record FILE`, have setup create it empty with `--create-decisions-record`, or name it later with `looptender decisions set -c CONFIG --path FILE`. With `--succeeds`, the earlier loop's record is carried over unless you replace or decline it. With `prompt_goal`, every full wake then points at it.
 
-Goal task input is bounded to 1 MiB of UTF-8 text; file input must be a regular file. Offline fixtures cover the released BB/Claude Code/Codex setup paths and the v0.2.0 Cursor path, preview/create consistency, source-copy behavior, fresh composition after goal revision, preserved holds, private output and cleanup. No live provider or installed loop was changed.
+Goal task input is bounded to 1 MiB of UTF-8 text; file input must be a regular file. Offline fixtures cover the released BB/Claude Code/Codex setup paths and the v0.2.0 Grok Build path, preview/create consistency, source-copy behavior, fresh composition after goal revision, preserved holds, private output and cleanup. No live provider or installed loop was changed.
 
 ## Scripted setup
 
@@ -135,7 +135,7 @@ This records the supplied target; it does not verify the thread's identity, swit
 
 <a id="cursor-setup"></a>
 
-## Cursor setup
+## Grok Build setup
 
 With v0.2.0 or newer, choose `cursor` in the wizard or pass `--agent cursor`. Published v0.1.5 does not support this choice.
 
@@ -145,9 +145,9 @@ looptender-dev init --non-interactive --agent cursor \
   --task-file /private/example-task.md --with-goal --max-sends 10
 ```
 
-Setup resolves `agent` on `PATH` and saves that executable, the project directory and optional `--model`. It never runs the provider or checks/changes its login; run `looptender doctor` afterwards to check the CLI version and stored login. Existing Cursor credentials and permissions are inherited, and Cursor must already trust the project directory or the first turn fails before it starts. `--account-dir` and `--fallback` are rejected for Cursor without writing a setup; the wizard skips those questions. Cursor is also unavailable as a fallback for other agents. `--dry-run` and the private stdin/JSON path below work as for other targets.
+Setup resolves `agent` on `PATH` and saves that executable, the project directory and optional `--model`. It never runs the provider or checks/changes its login; run `looptender doctor` afterwards to check the CLI version and stored login. Existing Grok Build credentials and permissions are inherited, and Grok Build must already trust the project directory or the first turn fails before it starts. `--account-dir` and `--fallback` are rejected for Grok Build without writing a setup; the wizard skips those questions. Grok Build is also unavailable as a fallback for other agents. `--dry-run` and the private stdin/JSON path below work as for other targets.
 
-This starts a separate CLI conversation on the first wake. Existing IDE chats, interactive permission bridging, quota/reset detection and automatic fallback recovery are unavailable. Text/JSON previews and doctor disclose these limits; reading a version string does not establish a supported version range. Review [Cursor evidence and remaining live checks](cursor.md) before starting. Creation stays disabled, including with an optional goal.
+This starts a separate CLI conversation on the first wake. Existing IDE chats, interactive permission bridging, quota/reset detection and automatic fallback recovery are unavailable. Text/JSON previews and doctor disclose these limits; reading a version string does not establish a supported version range. Review [Grok Build evidence and remaining live checks](cursor.md) before starting. Creation stays disabled, including with an optional goal.
 
 ## Structured setup for integrations
 

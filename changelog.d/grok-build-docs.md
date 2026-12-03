@@ -1,0 +1,1 @@
+Document the Grok Build product name (formerly Cursor), retaining existing `cursor` adapter identifiers, `agent` commands and dated evidence. Distinguish the unverified Grok Build TUI and the announced December 7 integration mention change.

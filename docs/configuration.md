@@ -186,9 +186,9 @@ A running headless turn cannot be steered or queued into. A nudge to a stalled h
 
 ## cursor
 
-The Cursor CLI adapter is in v0.2.0, not v0.1.5. It accepts `cli` (default `agent`), required `workdir`, optional `model`, optional `env`, and optional `fresh_start_versions`: up to 16 further CLI versions, written as the CLI prints them, for which you have confirmed that it writes its first stream records before submitting a prompt. That list only widens [when a new conversation may follow a turn that failed before starting](cursor.md#turns-identity-and-controls); leave it out unless you have checked. There is no `extra_args` or automatic approval flag. Use guided `init --agent cursor` or write the YAML directly.
+The Grok Build CLI adapter is in v0.2.0, not v0.1.5. It accepts `cli` (default `agent`), required `workdir`, optional `model`, optional `env`, and optional `fresh_start_versions`: up to 16 further CLI versions, written as the CLI prints them, for which you have confirmed that it writes its first stream records before submitting a prompt. That list only widens [when a new conversation may follow a turn that failed before starting](cursor.md#turns-identity-and-controls); leave it out unless you have checked. There is no `extra_args` or automatic approval flag. Use guided `init --agent cursor` or write the YAML directly.
 
-Only standalone primary loops are accepted: no `fallbacks`, enabled `switch_back`, or Cursor fallback candidates. Failures remain unknown because the reviewed print schema lacks structured error classes/reset times. See [Cursor supervision](cursor.md) for stdin transport, exact identity, output bounds, permission behavior and unverified live acceptance.
+Only standalone primary loops are accepted: no `fallbacks`, enabled `switch_back`, or Grok Build fallback candidates. Failures remain unknown because the reviewed print schema lacks structured error classes/reset times. See [Grok Build supervision](cursor.md) for stdin transport, exact identity, output bounds, permission behavior and unverified live acceptance.
 
 <a id="sessionpipe-observed"></a>
 
@@ -486,7 +486,7 @@ loop:
 | `down_at` | `0.95` | The projected use at reset that makes timing step down, finite, above 0 and at most 1. |
 | `min_on_step` | `2h` | The least time between timing moves, except the return at a reset; between 1m and 168h. |
 
-Timing needs `loop.fallbacks` or `loop.routes: standard` (the resolved list's `probe.daily_cap` and `probe.timeout` apply) and a way to probe the first route (`loop.provider` of `claude-code` or `codex`, or `loop.probe`); `validate` refuses it otherwise and names what is missing. It is not available for Cursor loops.
+Timing needs `loop.fallbacks` or `loop.routes: standard` (the resolved list's `probe.daily_cap` and `probe.timeout` apply) and a way to probe the first route (`loop.provider` of `claude-code` or `codex`, or `loop.probe`); `validate` refuses it otherwise and names what is missing. It is not available for Grok Build loops.
 
 Multi-step previews currently need the loop's own `fallbacks.yaml`: the standard route list deliberately excludes routes on the first route's quota group. A followed standard list with unresolved or ineligible step references keeps loading with a `timing preview unavailable` warning and omits `timingWould`. A readable primary-only or no-step standard configuration may preview; support for same-allowance standard steps remains U7. Malformed explicit steps, ceilings, thresholds and durations still fail validation.
 

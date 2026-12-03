@@ -1,5 +1,10 @@
 # Where the supervisor runs: the command center
 
+Naming update (2026-12-03): **Grok Build (formerly Cursor)** is the current product
+name. The `cursor` adapter/CLI identifiers and dated evidence below retain their
+original spelling; see the [naming and compatibility boundary](cursor.md).
+
+
 Decision record and research, 2026-11-13. This page explains where looptender runs, where a person sees and controls it, and how that person is reached when they are elsewhere. Most of what it describes for the future is **planned, not built**; each section says which parts exist on `main` today. Vendor products change quickly, so every outside claim links to its source and gives the date the source shows, or the date it was read when the page shows none.
 
 ## The decision

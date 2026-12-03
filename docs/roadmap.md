@@ -1,5 +1,10 @@
 # Roadmap
 
+Naming update (2026-12-03): **Grok Build (formerly Cursor)** is the current product
+name. The `cursor` adapter/CLI identifiers and dated evidence below retain their
+original spelling; see the [naming and compatibility boundary](cursor.md).
+
+
 Looptender's direction is an operations layer for agent work and automations.
 Supervision is the current delivered foundation; unified automation management
 and scheduling are planned capabilities within that broader direction.

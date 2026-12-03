@@ -297,7 +297,7 @@ func TestAdapterCheckTextQualifiesExecutionAndCoverage(t *testing.T) {
 			}
 		}
 		if listing {
-			const coverage = "The adapter contract. Offline stand-ins cover process, Claude Code, Codex and Cursor; Cursor typed-error and waiting cases, other adapters and integrator staging are not covered.\n"
+			const coverage = "The adapter contract. Offline stand-ins cover process, Claude Code, Codex and Grok Build (formerly Cursor, adapter `cursor`); Grok Build typed-error and waiting cases, other adapters and integrator staging are not covered.\n"
 			if !strings.HasPrefix(text, coverage) {
 				t.Error(text)
 			}

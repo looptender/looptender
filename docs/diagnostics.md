@@ -34,9 +34,9 @@ JSON has `schemaVersion: 1`, `version` (this doctor's binary), `checkedAt`, `sta
 
 <a id="cursor-diagnostics"></a>
 
-## Cursor diagnostics
+## Grok Build diagnostics
 
-For a Cursor loop, doctor resolves the configured `agent` executable and may read `--version`; `--offline` skips that call. It recognizes the date/hash version shape without treating it as a verified compatibility range. Account identity, login health and quota state remain unavailable. The `agent.<target>.capabilities` check also describes the missing IDE attachment, interactive permission bridge and quota/reset/fallback support. Doctor never runs Cursor login, model-list or prompt commands. These source-only checks do not establish real-provider readiness; see [Cursor evidence](cursor.md).
+For a Grok Build loop, doctor resolves the configured `agent` executable and may read `--version`; `--offline` skips that call. It recognizes the date/hash version shape without treating it as a verified compatibility range. Account identity, login health and quota state remain unavailable. The `agent.<target>.capabilities` check also describes the missing IDE attachment, interactive permission bridge and quota/reset/fallback support. Doctor never runs Grok Build login, model-list or prompt commands. These source-only checks do not establish real-provider readiness; see [Grok Build evidence](cursor.md).
 
 ## BB automation diagnostics
 
@@ -110,7 +110,7 @@ Inspection works offline without commands, permission changes, temporary writes,
 
 ## Saved headless sessions
 
-For each configured primary or enabled fallback using the Claude Code or Codex headless adapter (and the primary-only Cursor adapter in v0.2.0), doctor inspects `targets/<target>/session` under the loop's state directory. The `agent.<target>.session` check and the JSON `sessions` map identify the saved resume ID. Text output labels it as saved and unverified live. BB and custom process targets do not have these fields.
+For each configured primary or enabled fallback using the Claude Code or Codex headless adapter (and the primary-only Grok Build adapter in v0.2.0), doctor inspects `targets/<target>/session` under the loop's state directory. The `agent.<target>.session` check and the JSON `sessions` map identify the saved resume ID. Text output labels it as saved and unverified live. BB and custom process targets do not have these fields.
 
 Each map entry has `state` (`saved`, `missing`, or `unavailable`), an optional `id`, `source: "runner_session_file"`, `liveVerified: false`, and an explanatory `message`. Missing records are normal before a resume ID is saved. An unreadable or unrecognized record produces a warning without displaying its content. Only UUID-shaped IDs from regular files of at most 128 bytes are displayed; symlink records are not followed. Other ID formats still work as before in the runner, but diagnostics withhold them.
 

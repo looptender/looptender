@@ -158,7 +158,7 @@ Agent tools have their own loops, retries and background agents, and each knows 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/looptender-tools-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/looptender-tools-light.svg">
-  <img alt="Diagram: one machine with four groups of agent tools side by side, each keeping its own session: BB threads, headless Claude Code and Codex, standalone Cursor and Antigravity CLIs, and custom or sessionpipe agents. Below them, one looptender supervisor on the same machine connects to each session to watch, wake, bound, and hold. Caption: The session stays where it lives." src="docs/assets/looptender-tools-light.svg" width="960">
+  <img alt="Diagram: one machine with four groups of agent tools side by side, each keeping its own session: BB threads, headless Claude Code and Codex, standalone Grok Build (formerly Cursor) and Antigravity CLIs, and custom or sessionpipe agents. Below them, one looptender supervisor on the same machine connects to each session to watch, wake, bound, and hold. Caption: The session stays where it lives." src="docs/assets/looptender-tools-light.svg" width="960">
 </picture>
 
 ## Works with
@@ -170,12 +170,16 @@ Supervision runs on the same machine as the agent tool. None of these adapters a
 | **BB threads** | Released in v0.2.0 | Existing thread you pick; lane awareness, retrying a failed turn by reference, and the separate BB plugin. |
 | **Claude Code** | Released in v0.2.0 | Headless sessions started and resumed by exact session ID, with wakes, bounded re-prompts, fallbacks, limits and reports (no lane support). |
 | **Codex** | Released in v0.2.0 | Headless sessions started and resumed by exact session ID, with wakes, bounded re-prompts, fallbacks, limits and reports (no lane support). |
-| **Cursor CLI** | Released in v0.2.0 | Primary-only standalone runner with exact session resume; failures stay unclassified and it cannot be a fallback. Shared offline conformance (v0.4.0) covers applicable cases with fictional CLI stand-ins; typed errors and waiting are unsupported. |
+| **Grok Build CLI (formerly Cursor)** | Released in v0.2.0 | Primary-only standalone runner with exact session resume; failures stay unclassified and it cannot be a fallback. Shared offline conformance (v0.4.0) covers applicable cases with fictional CLI stand-ins; typed errors and waiting are unsupported. |
 | **Antigravity CLI** | Released in v0.3.0 | Primary-only ACP adapter with exact session resume and model-free `/usage` quota reads; cannot be a fallback. [Details](docs/antigravity.md). |
 | **sessionpipe** | Released in v0.3.0 (nudges, re-prompts, stop & takeover: Planned) | Reports tier-0 loop state to a configured receiver (unreleased: announces the report stream once, with later test reports preserving its lifecycle; GUI attention-display compatibility remains open); observes a tier-0 session file without sending by default, with separate explicit idle waking (`wake_only`), surfaced in the panel, macOS menu and BB plugin. v0.4.0 input validation rejects malformed sequences and reports persistent Unknown after attention tracking overflows or reader continuity is lost; no event-based recovery is supported; current receiver/GUI/phone acceptance remains open. [Details](docs/sessionpipe.md). |
 | **Agents defined in configuration** | Released in v0.2.0 | Describe another command-line agent (`adapter: custom`) by its status and resume commands; tested with stand-ins only. |
 | **Remote alerts** | Released in v0.3.0 (`TG5` chat steering: Planned) | Telegram bot pairing/topics/reviewed controls (`TG1`–`TG4`), plus Slack, Discord, ntfy and Pushover presets; local fixtures only. [Telegram](docs/telegram.md). |
 | **Loops across devices** | Planned | Cross-device fleet coordination and remote panel access; design-only and not built. [Roadmap](docs/roadmap.md). |
+
+Grok Build naming: the existing `cursor` adapter still runs `agent`; this does not
+establish support for the new Grok Build TUI. See the [rename and compatibility
+boundary](docs/cursor.md).
 
 Telegram pairing and outgoing test alerts do not start incoming polling. For `/status`, `/help` and phone buttons, the person starts `looptender telegram poll` or installs the supported background service; see [pairing and incoming replies](docs/telegram.md#pairing-alerts-and-incoming-replies-are-separate).
 

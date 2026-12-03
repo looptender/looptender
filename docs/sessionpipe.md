@@ -603,7 +603,7 @@ These are read-only source checks, not installation or execution evidence.
 
 The v1 tier-0 event vocabulary and required nonnegative sequence contract remain
 compatible with the earlier `06b8268` pin. Current proto rules bound JSON integers
-to `2^53 - 1`. The registry now includes Cursor, Copilot CLI, Droid, Kiro and
+to `2^53 - 1`. The registry now includes Grok Build, Copilot CLI, Droid, Kiro and
 OpenCode alongside the original harnesses and Autopilot; this is upstream's
 registry, not our cross-harness acceptance. CLI ask and account/pool behavior has
 changed since the historical 0.18.2 lab; no new ask or account behavior was tested.

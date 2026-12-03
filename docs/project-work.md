@@ -19,7 +19,7 @@ assignment, dispatch, host compaction or enforced turn-end hook.
 Persistent coordinator files (`WORK.md`, decisions/ledger records, and memory
 notes) should live in one private, project-scoped directory outside every Git
 checkout and outside any single per-thread scratch folder, so Antigravity,
-Claude, Codex, and Cursor sessions all find the same state across handoffs.
+Claude, Codex, and Grok Build sessions all find the same state across handoffs.
 
 - **Bind a pointer (`lstat`-only):** pass `--memory-dir DIR` to `looptender init`,
   rely on automatic binding when tracked repositories match a single registered
@@ -116,7 +116,7 @@ Claude, Codex, and Cursor sessions all find the same state across handoffs.
     for `memory-dir`, `decisions`, and `memory migrate`, while all other
     Looptender config/state paths (including `projects/` and
     `projects/registry.json`) remain forbidden.
-  - Additional provider links (Codex, Antigravity, Cursor) and optional
+  - Additional provider links (Codex, Antigravity, Grok Build) and optional
     encrypted/remote **Cloud Cortex** sync across devices remain
     [planned](roadmap.md#owner-priorities-and-implementation-boundaries),
     aligned with the open local runtime boundary.
@@ -1007,7 +1007,7 @@ empty supplied flags and incomplete pairs refuse. No shell/home expansion,
 resource creation, copying or semantic WORK write occurs. References may be
 unavailable; later manual inspection reports that state.
 
-The same flags work with BB, Claude, Codex, Cursor, Antigravity and observed
+The same flags work with BB, Claude, Codex, Grok Build, Antigravity and observed
 Sessionpipe init. Ordinary task/task-file, `--with-goal`, prompt policy receipts,
 `--display-name`, `--succeeds`, `--decisions-record` (and `--create-decisions-record` /
 `--no-decisions-record`) and configured fallbacks retain their existing semantics on
