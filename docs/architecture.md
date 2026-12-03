@@ -231,9 +231,16 @@ The optional internal identity policy separates a bounded metadata read from
 pure admission; nil preserves the existing Claude/Codex/custom behavior,
 including opaque identifiers and session replacement. Publication stays in the
 existing callers: Headless retains its guards, reset fences and completed
-restore, while `Cursor` retains its own session writer and sample-to-save boundary.
-This extraction does not solve that boundary's concurrency limits or widen the
-shared-guard restoration exception to `Cursor`/crashed output.
+restore, while `Cursor` retains its own session writer. The unreleased
+operation-race correction serializes both concrete Cursor methods with an
+exclusive per-target `cursor-operation.lock` from before sampling through
+session admission and final launch-version publication. The transient shared
+turn sampler and Headless restoration exception are unchanged: Cursor never
+writes under shared turn ownership. Lock order is tick (when held), operation,
+then transient turn ownership; wrappers use only turn ownership. Stop does not
+take operation ownership and remains available for an existing owned wrapper,
+without cancelling a future prelaunch send. See [the operational limits](cursor.md#operation-ownership-unreleased).
+
 
 `Cursor`'s per-instance private Spec also supplies a send-only missing-session
 policy to the shared admission gate. Nil policy retains the generic

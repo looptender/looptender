@@ -18,6 +18,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/evidence"
+	"github.com/looptender/looptender/internal/lock"
 )
 
 // Cursor runs one print-mode turn per send. Only provider lifecycle fields and
@@ -28,6 +29,8 @@ type Cursor struct {
 	cfg  config.Cursor
 	dir  Dir
 	spec Spec
+	// Deterministic fixture interleavings only; never set by configuration.
+	operationTest func(string, Status)
 }
 
 func NewCursor(cfg config.Cursor, dir string) *Cursor {
@@ -223,7 +226,7 @@ func cursorReading(st Status) Reading {
 }
 
 // remember publishes only a newly admitted identity. The helpers do not widen
-// Cursor's existing sample-to-save guard contract or shared-guard restoration.
+// shared-guard restoration. Both production callers hold operation ownership.
 func (c *Cursor) remember(r Reading) (string, error) {
 	id, err := admitTurnIdentity(&c.spec, c.dir, r)
 	if errors.Is(err, errUnsafeSession) {
@@ -233,19 +236,58 @@ func (c *Cursor) remember(r Reading) (string, error) {
 		return "", err
 	}
 	if id.saved == "" && id.session != "" {
-		if err := c.dir.SaveSession(id.session); err != nil {
+		if err := saveCursorSession(c.dir, id.session); err != nil {
 			return "", errors.New("cursor: could not save session identity")
 		}
 	}
 	return id.session, nil
 }
 
+var errCursorOperationBusy = errors.New("cursor: another operation is in progress")
+
+// The separate operation guard spans version queries and wrapper waiting.
+// A turn guard is never retained here; the wrapper needs only turn.lock.
+func (c *Cursor) operation() (*lock.Lock, error) {
+	guard, err := lock.AcquireNamed(string(c.dir), lock.CursorOperation)
+	if errors.Is(err, lock.ErrHeld) {
+		return nil, errCursorOperationBusy
+	}
+	if err != nil {
+		return nil, errors.New("cursor: operation ownership is unavailable")
+	}
+	return guard, nil
+}
+
+func (c *Cursor) operationPoint(stage string, st Status) {
+	if c.operationTest != nil {
+		c.operationTest(stage, st)
+	}
+}
+
+// Private failure seams for deterministic fixture IO, with ordinary production
+// publication semantics. A failed version write never restores the old marker.
+var saveCursorSession = func(dir Dir, id string) error { return dir.SaveSession(id) }
+var removeCursorVersion = os.Remove
+var publishCursorVersion = func(path string, b []byte) error {
+	return snapshot.WriteFileAtomic(path, b, 0o600, false)
+}
+
 func (c *Cursor) Observe(ctx context.Context) (decide.Observation, error) {
+	operation, err := c.operation()
+	if err != nil {
+		return decide.Observation{State: decide.Unknown, ErrorClass: decide.ErrUnknown}, err
+	}
+	defer operation.Release()
 	st, err := c.dir.statusWithOutputLimit(c.spec.MaxOutput)
 	if err != nil {
 		return decide.Observation{State: decide.Unknown, ErrorClass: decide.ErrUnknown, Evidence: runnerEvidence(st)}, err
 	}
 	detail := runnerEvidence(st)
+	c.operationPoint("sampled", st)
+	// Defensive detection only: noncooperating writers can still race this read.
+	if err := c.dir.sameGeneration(st); err != nil {
+		return decide.Observation{State: decide.Unknown, ErrorClass: decide.ErrUnknown, Evidence: detail}, err
+	}
 	switch st.Phase {
 	case NeverRun:
 		return decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, Evidence: detail}, nil
@@ -253,6 +295,10 @@ func (c *Cursor) Observe(ctx context.Context) (decide.Observation, error) {
 		return decide.Observation{State: decide.Active, ErrorClass: decide.ErrNone, Evidence: detail}, nil
 	}
 	r, _ := readStoppedTurn(&c.spec, st)
+	c.operationPoint("remember", st)
+	if err := c.dir.sameGeneration(st); err != nil {
+		return decide.Observation{State: decide.Unknown, ErrorClass: decide.ErrUnknown, Evidence: detail}, err
+	}
 	if _, err := c.remember(r); err != nil {
 		return decide.Observation{State: decide.Unknown, ErrorClass: decide.ErrUnknown, Evidence: detail}, err
 	}
@@ -276,14 +322,27 @@ func (c *Cursor) args(session string) []string {
 // Send passes task text only through private stdin. It never requests automatic
 // approval, changes workspace trust, or resumes a provider's most recent chat.
 func (c *Cursor) Send(ctx context.Context, prompt string, mode adapter.Mode) error {
+	operation, err := c.operation()
+	if err != nil {
+		return adapter.ErrNotStarted{Reason: err.Error()}
+	}
+	defer operation.Release()
 	st, err := c.dir.statusWithOutputLimit(c.spec.MaxOutput)
 	if err != nil {
 		return err
+	}
+	c.operationPoint("sampled", st)
+	if err := c.dir.sameGeneration(st); err != nil {
+		return notSpawned{err}
 	}
 	if st.Phase == Running {
 		return adapter.ErrUnsupported{Op: fmt.Sprintf("sending to a running headless turn (%s mode)", mode)}
 	}
 	r, _ := readStoppedTurn(&c.spec, st)
+	c.operationPoint("remember", st)
+	if err := c.dir.sameGeneration(st); err != nil {
+		return notSpawned{err}
+	}
 	session, err := c.remember(r)
 	if err != nil {
 		return err
@@ -296,13 +355,20 @@ func (c *Cursor) Send(ctx context.Context, prompt string, mode adapter.Mode) err
 	// is installed when the re-prompt comes (the CLI can update itself between).
 	// The previous turn's record is removed first so it can never stand in.
 	version := c.version(ctx)
-	_ = os.Remove(c.dir.path(cursorTurnVersionName))
+	c.operationPoint("version", st)
+	if err := c.dir.sameGeneration(st); err != nil {
+		return notSpawned{err}
+	}
+	if err := removeCursorVersion(c.dir.path(cursorTurnVersionName)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return adapter.ErrNotStarted{Reason: "cursor: previous launch version could not be cleared"}
+	}
 	if err := c.dir.Start(c.args(session), c.cfg.Workdir, prompt, envList(c.cfg.Env)); err != nil {
 		return err
 	}
+	c.operationPoint("started", st)
 	if version != "" {
 		// Best effort: without a record a later fresh start is refused.
-		_ = snapshot.WriteFileAtomic(c.dir.path(cursorTurnVersionName), []byte(version+"\n"), 0o600, false)
+		_ = publishCursorVersion(c.dir.path(cursorTurnVersionName), []byte(version+"\n"))
 	}
 	return nil
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -776,5 +777,93 @@ func TestMigrateListsEveryPanelDirectoryLock(t *testing.T) {
 		if !migrateIsLock(n + ".lock") {
 			t.Errorf("%s.lock is a lock file in the panel directory and is not in migrateLockNames", n)
 		}
+	}
+}
+
+// The actual command must discover the operation lock in a target directory,
+// refuse before moving, and unwind locks it acquired earlier in the same walk.
+func TestMigrateCursorOperationBusyUnwinds(t *testing.T) {
+	h := newMigrateHome(t)
+	target := filepath.Join(h.inside.StateDir, "targets", "primary")
+	operation, err := lock.AcquireNamed(target, lock.CursorOperation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer operation.Release()
+	earlier := filepath.Join(h.inside.StateDir, lock.Control+".lock")
+	free, err := lock.AcquireNamed(h.inside.StateDir, lock.Control)
+	if err != nil {
+		t.Fatal(err)
+	}
+	free.Release()
+	before := h.tree(t)
+	capture := func() map[string]string {
+		files := map[string]string{}
+		for _, root := range []string{h.config, h.state} {
+			err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				if entry.Type().IsRegular() {
+					b, err := os.ReadFile(path)
+					if err != nil {
+						return err
+					}
+					files[path] = string(b)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		return files
+	}
+	beforeBytes := capture()
+	originalHold := migrateHoldFile
+	t.Cleanup(func() { migrateHoldFile = originalHold })
+	acquired := false
+	migrateHoldFile = func(path string) (*lock.Lock, error) {
+		l, err := originalHold(path)
+		if path == earlier && err == nil {
+			acquired = true
+		}
+		return l, err
+	}
+	for _, args := range [][]string{nil, {"--apply"}} {
+		code, out, _ := migrateRun(t, args...)
+		if code != exitFailed || out.Outcome != "refused" {
+			t.Fatalf("busy operation not refused: %d %+v", code, out)
+		}
+		found := false
+		for _, r := range out.Refusals {
+			if r.Code == "in_use" && r.Path == filepath.Join(target, lock.CursorOperation+".lock") {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("exact operation lock not reported: %+v", out.Refusals)
+		}
+		if !reflect.DeepEqual(beforeBytes, capture()) {
+			t.Fatal("refused migration rewrote fixture state")
+		}
+		if !same(before, h.tree(t)) {
+			t.Fatal("busy migration changed tree")
+		}
+		check, err := lock.HoldFile(earlier)
+		if err != nil {
+			t.Fatalf("earlier migration lock leaked: %v", err)
+		}
+		check.Release()
+	}
+	if migrateHoldLocks && !acquired {
+		t.Fatal("fixture did not exercise an earlier acquired lock")
+	}
+	operation.Release()
+	if code, out, _ := migrateRun(t, "--apply"); code != exitOK || out.Outcome != "done" {
+		t.Fatalf("after operation release: %d %+v", code, out)
+	}
+	if _, err := os.Stat(filepath.Join(h.config, "looptender", "loops", "example-inside", "state", "targets", "primary", lock.CursorOperation+".lock")); err != nil {
+		t.Fatalf("lock did not travel with migrated target: %v", err)
 	}
 }

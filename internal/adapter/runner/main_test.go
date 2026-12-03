@@ -96,6 +96,17 @@ func TestMain(m *testing.M) {
 		if os.WriteFile(os.Getenv("KEEPGOING_TEST_RESULT"), capture, 0600) != nil {
 			os.Exit(2)
 		}
+		if log := os.Getenv("KEEPGOING_CURSOR_FIXTURE_DELIVERIES"); log != "" {
+			f, err := os.OpenFile(log, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+			if err != nil {
+				os.Exit(2)
+			}
+			_, err = f.WriteString("x")
+			closeErr := f.Close()
+			if err != nil || closeErr != nil {
+				os.Exit(2)
+			}
+		}
 		if os.Getenv("KEEPGOING_CURSOR_FIXTURE_WAIT") != "" {
 			deadline := time.Now().Add(30 * time.Second)
 			for time.Now().Before(deadline) {

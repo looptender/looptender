@@ -622,6 +622,19 @@ Control-snapshot fixtures deliberately hold the production reader open across `c
 
 ### Cursor CLI source adapter
 
+The unreleased operation-race fixtures in `cursor_operation_test.go` pause real
+Observe/Send paths at sampling, session writing, version lookup and final
+publication. They assert competing methods are excluded, exact resume/delivery
+and marker bytes, defensive generation replacement (including NeverRun),
+owned Stop during final publication, and release on IO/gate/start errors.
+Version-query failure still permits an admitted launch with no token; failed
+publication leaves no old marker. The actual migration command fixture refuses
+an occupied target operation lock, preserves state bytes and unwinds earlier
+locks before succeeding after release. Native lock execution is separate from
+cross-compilation and live provider acceptance. These fixtures do not certify
+mixed binaries/direct writers, network filesystems or orphan-output finality.
+
+
 The unreleased send-admission extraction adds production-path fixtures in
 `send_admission_test.go`: private policy isolation, reconstruction and allowlist
 updates after construction; refusal before even a version query with unchanged
