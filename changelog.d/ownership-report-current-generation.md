@@ -1,0 +1,1 @@
+- Fix `enable` incorrectly warning that a supervisor will stop when it has already adopted the newly saved ownership generation. Inconsistent or newer diagnostic snapshots now report uncertainty; ownership and transfer rules are unchanged.
