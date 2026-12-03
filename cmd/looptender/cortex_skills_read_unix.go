@@ -22,6 +22,7 @@ type skillScanner struct {
 	roots                 []cortexskills.Root
 	obs                   []cortexskills.Observation
 	entries, files, bytes int
+	statEntry             func(int, string, *unix.Stat_t, int) error
 }
 
 func skillReadCode(err error) string {
@@ -150,7 +151,26 @@ func (s *skillScanner) resolve(f *os.File, target, code, path string, hops int) 
 	}
 	return f, resolved, code, 1
 }
+
+// Missing describes only initial selected-root acquisition. Once a directory
+// has been enumerated, a vanished entry is a detected change, not an absent root.
+func skillScanFailure(code string) string {
+	if code == "missing" {
+		return "changed_during_scan"
+	}
+	return code
+}
+
+// Retain the first root-level failure; later traversal cannot erase a limit or
+// turn a known incomplete scan into a successful missing-root observation.
+func (s *skillScanner) incomplete(root int, code string) {
+	if s.roots[root].Code == "observed" {
+		s.roots[root].Code = skillScanFailure(code)
+	}
+}
+
 func (s *skillScanner) add(root int, path, target, code string, data []byte, key string) {
+	code = skillScanFailure(code)
 	s.obs = append(s.obs, cortexskills.Observation{Root: root, Path: path, DirectoryID: filepath.Base(filepath.Dir(path)), LinkTarget: target, Code: code, Data: data, FileKey: key})
 }
 func (s *skillScanner) read(root int, f *os.File, display, target string) {
@@ -200,12 +220,12 @@ func (s *skillScanner) walk(root int, dir *os.File, physical, display, link stri
 	defer dir.Close()
 	var st unix.Stat_t
 	if unix.Fstat(int(dir.Fd()), &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR {
-		s.roots[root].Code = "unsafe_type"
+		s.incomplete(root, "unsafe_type")
 		return
 	}
 	key := fmt.Sprintf("%d:%d", st.Dev, st.Ino)
 	if ancestors[key] {
-		s.roots[root].Code = "cycle_unknown"
+		s.incomplete(root, "cycle_unknown")
 		return
 	}
 	ancestors[key] = true
@@ -213,11 +233,11 @@ func (s *skillScanner) walk(root int, dir *os.File, physical, display, link stri
 	remaining := cortexskills.MaxEntries - s.entries
 	entries, err := dir.ReadDir(remaining + 1)
 	if err != nil && err != io.EOF {
-		s.roots[root].Code = "read_unknown"
+		s.incomplete(root, "read_unknown")
 		return
 	}
 	if len(entries) > remaining {
-		s.roots[root].Code = "entry_limit"
+		s.incomplete(root, "entry_limit")
 		s.entries = cortexskills.MaxEntries
 		return
 	}
@@ -229,7 +249,7 @@ func (s *skillScanner) walk(root int, dir *os.File, physical, display, link stri
 	for _, entry := range entries {
 		if entry.Name() == "SKILL.md" {
 			if !validSkillPath(filepath.Join(physical, "SKILL.md")) || !validSkillPath(filepath.Join(display, "SKILL.md")) {
-				s.roots[root].Code = "path_limit"
+				s.incomplete(root, "path_limit")
 				return
 			}
 			f, target, code := skillAcquire(int(dir.Fd()), "SKILL.md")
@@ -250,8 +270,8 @@ func (s *skillScanner) walk(root int, dir *os.File, physical, display, link stri
 		// Inspect without following links, including on filesystems where directory
 		// entry type hints are unavailable. Ordinary assets are never opened.
 		var entryStat unix.Stat_t
-		if err := unix.Fstatat(int(dir.Fd()), entry.Name(), &entryStat, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-			s.roots[root].Code = skillReadCode(err)
+		if err := s.statEntry(int(dir.Fd()), entry.Name(), &entryStat, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			s.incomplete(root, skillReadCode(err))
 			continue
 		}
 		if entryStat.Mode&unix.S_IFMT == unix.S_IFREG {
@@ -260,11 +280,11 @@ func (s *skillScanner) walk(root int, dir *os.File, physical, display, link stri
 		p := filepath.Join(physical, entry.Name())
 		d := filepath.Join(display, entry.Name())
 		if depth >= cortexskills.MaxDepth {
-			s.roots[root].Code = "depth_limit"
+			s.incomplete(root, "depth_limit")
 			continue
 		}
 		if !validSkillPath(p) || !validSkillPath(d) {
-			s.roots[root].Code = "path_limit"
+			s.incomplete(root, "path_limit")
 			continue
 		}
 		f, target, code := skillAcquire(int(dir.Fd()), entry.Name())
@@ -276,7 +296,7 @@ func (s *skillScanner) walk(root int, dir *os.File, physical, display, link stri
 		info, err := f.Stat()
 		if err != nil {
 			f.Close()
-			s.roots[root].Code = "read_unknown"
+			s.incomplete(root, "read_unknown")
 			continue
 		}
 		if !info.IsDir() {
@@ -290,7 +310,13 @@ func (s *skillScanner) walk(root int, dir *os.File, physical, display, link stri
 	}
 }
 func scanCortexSkills(roots []cortexskills.Root) ([]cortexskills.Root, []cortexskills.Observation) {
-	s := skillScanner{roots: roots}
+	return scanCortexSkillsWithStat(roots, unix.Fstatat)
+}
+
+// Per-scan dependency permits deterministic filesystem-race fixtures without
+// global hooks or changing the native acquisition implementation.
+func scanCortexSkillsWithStat(roots []cortexskills.Root, statEntry func(int, string, *unix.Stat_t, int) error) ([]cortexskills.Root, []cortexskills.Observation) {
+	s := skillScanner{roots: roots, statEntry: statEntry}
 	for i, r := range roots {
 		f, target, code := skillAcquirePath(r.Path)
 		f, physical, code, hops := s.resolve(f, target, code, r.Path, 0)

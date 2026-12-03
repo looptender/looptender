@@ -35,6 +35,10 @@ func cortexSkillsCommand(e env, args []string) int {
 	return cortexSkillsCommandHome(e, args, os.UserHomeDir)
 }
 func cortexSkillsCommandHome(e env, args []string, home func() (string, error)) int {
+	return cortexSkillsCommandScan(e, args, home, scanCortexSkills)
+}
+
+func cortexSkillsCommandScan(e env, args []string, home func() (string, error), scan func([]cortexskills.Root) ([]cortexskills.Root, []cortexskills.Observation)) int {
 	help := "usage: looptender cortex skills inventory [--user=false] [--project /absolute/project ...] [--private] [--json]\nOffline selected-layout observations only; discovery verification and ownership attribution are deferred. No skill bodies are output."
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		fmt.Fprintln(e.stdout, help)
@@ -84,7 +88,7 @@ func cortexSkillsCommandHome(e env, args []string, home func() (string, error)) 
 			return exitUsage
 		}
 	}
-	roots, obs := scanCortexSkills(roots)
+	roots, obs := scan(roots)
 	report := cortexskills.Build(roots, obs, *private)
 	var output []byte
 	if *asJSON {

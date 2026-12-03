@@ -3,6 +3,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -237,5 +239,66 @@ func TestCortexSkillsNoFollowReplacementRace(t *testing.T) {
 				t.Fatal("unexpected acquired data")
 			}
 		}
+	}
+}
+
+func TestCortexSkillsVanishedChildCoverage(t *testing.T) {
+	for _, earlier := range []string{"none", "depth_limit", "entry_limit"} {
+		t.Run(earlier, func(t *testing.T) {
+			base := skillsTemp(t)
+			selected := filepath.Join(base, ".agents/skills")
+			vanished := filepath.Join(selected, "z-fictional-private-vanished")
+			if err := os.MkdirAll(vanished, 0700); err != nil {
+				t.Fatal(err)
+			}
+			switch earlier {
+			case "depth_limit":
+				skillsWrite(t, filepath.Join(selected, "a/b/c/d/e/SKILL.md"), skillFixture)
+			case "entry_limit":
+				for i := 0; i < cortexskills.MaxEntries; i++ {
+					skillsWrite(t, filepath.Join(selected, "a", fmt.Sprintf("asset-%04d", i)), "")
+				}
+			}
+			removed := false
+			scan := func(roots []cortexskills.Root) ([]cortexskills.Root, []cortexskills.Observation) {
+				return scanCortexSkillsWithStat(roots, func(fd int, name string, st *unix.Stat_t, flags int) error {
+					if name == filepath.Base(vanished) {
+						if err := os.Remove(vanished); err != nil {
+							t.Fatal(err)
+						}
+						removed = true
+					}
+					return unix.Fstatat(fd, name, st, flags)
+				})
+			}
+			var out, stderr bytes.Buffer
+			code := cortexSkillsCommandScan(env{stdout: &out, stderr: &stderr}, []string{"inventory", "--user=false", "--project", base, "--json"}, func() (string, error) { t.Fatal("unexpected user root lookup"); return "", nil }, scan)
+			if !removed {
+				t.Fatal("fixture did not remove enumerated child")
+			}
+			var report cortexskills.Report
+			if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+				t.Fatal(err)
+			}
+			if code != 1 || report.Coverage != "incomplete" {
+				t.Fatalf("vanished child cleared incompleteness: exit=%d coverage=%s", code, report.Coverage)
+			}
+			expected := earlier
+			if expected == "none" {
+				expected = "changed_during_scan"
+			}
+			root := report.Roots[4]
+			if root.State != expected || root.Coverage != "incomplete" {
+				t.Fatalf("lost first failure: state=%s coverage=%s want=%s", root.State, root.Coverage, expected)
+			}
+			if strings.Contains(out.String()+stderr.String(), "fictional-private") || strings.Contains(out.String()+stderr.String(), base) {
+				t.Fatal("failure output leaked path")
+			}
+			for _, r := range report.Roots[:4] {
+				if r.State != "missing" || r.Coverage != "complete_selected_scope" {
+					t.Fatal("initial missing root changed", r)
+				}
+			}
+		})
 	}
 }

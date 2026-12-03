@@ -51,7 +51,10 @@ in text and escaped in JSON. JSON uses `schemaVersion: 1`.
   are deferred capabilities, not completed by this inventory.** Names and YAML
   claims never authenticate ownership, correctness, permission or authority.
 
-An absent selected root is `missing`; permission refusal is `unreadable`;
+An initially absent selected root is `missing`; an enumerated child disappearing
+is `changed_during_scan`, with incomplete coverage and exit 1. Later traversal
+failures retain the first root-level failure, including depth/entry limits.
+Permission refusal is `unreadable`;
 unsupported acquisition, unresolved links, malformed metadata and scan limits
 remain incomplete rather than empty or absent. Exit 0 means the bounded selected
 scope was observed (missing roots are permitted); exit 1 retains the report with
