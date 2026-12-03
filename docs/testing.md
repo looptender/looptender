@@ -138,6 +138,17 @@ Apply this review before checking off a roadmap item and before merging changes 
 
 Ownership reporting regression tests use a disposable authenticated diagnostic endpoint. They publish an actual first-claim adoption before querying, so an already-current daemon must be reported as continuing without depending on poll timing. Older claims, competing startup identities, transfers, and unknown, malformed or newer snapshots remain covered; reporting must not alter control state or grant authority. The existing daemon survival and later-takeover lifecycle tests remain separate.
 
+The two quota JavaScript consumer fixtures retain their five-second subprocess
+execution deadline and decoder assertions. Their test-only diagnostics report
+launch, JavaScript entry, assertion completion and process settlement separately,
+with the same child's validated version and fixed exit/context fields. Retained
+output is capped at 4 KiB per stream and raw child output is not printed.
+Success requires assertion completion and a clean zero exit; a completion tag alone cannot pass.
+Finite owned-process controls distinguish assertion, deadline, launch and POSIX
+signal outcomes. These diagnostics do not establish the cause of an earlier CI
+termination or change production quota behavior. The deadline cancels the owned
+child; it is not a hard bound on operating-system process/pipe settlement.
+
 ## Lifecycle and platform review
 
 Apply these checks when changing runners, stop commands, service integrations, installers or platform UI. They are review requirements, not claims that current implementations satisfy every case.

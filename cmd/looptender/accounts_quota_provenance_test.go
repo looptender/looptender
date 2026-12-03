@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"github.com/looptender/looptender/internal/accounts"
@@ -75,15 +74,11 @@ func TestQuotaProvenanceOldConsumersAndNativeFixture(t *testing.T) {
   c.quota.summary={...s,source:'unsupported'};assert.equal(accountQuotaSummary(c),null);
  }
  console.log('Unchanged JS decoder PASS: all source additive output, old summary fallback, legacy source/time conflicts');`
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, node, "--input-type=commonjs", "-")
-	cmd.Stdin = bytes.NewBufferString(source)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("old web consumer: %v\n%s", err, out)
+	result := runQuotaConsumer(context.Background(), node, source, nil)
+	if !result.passed() {
+		t.Fatalf("old web consumer: %s", result)
 	}
-	t.Log(string(out))
+	t.Log(result.String())
 }
 
 func TestQuotaProvenanceIndependentOfCollectionMode(t *testing.T) {
