@@ -390,6 +390,11 @@ jobs:
       - name: Verify native headless runner lifecycle and owned cancellation
         if: steps.scope.outputs.scope != 'docs'
         run: go test -race -v ./internal/adapter/runner -count=1
+      - name: Verify the full Cursor admission primitive on Windows
+        # Portable process, sentinel, noninheritance and failure fixtures must
+        # run too; a Windows-only test-name inventory does not select them.
+        if: steps.scope.outputs.scope != 'docs'
+        run: python scripts/ci-go-test-ran.py go test -race -v ./internal/lock/admission -count=1
       - name: Verify Cursor command recovery and active holds on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -race -v ./cmd/looptender -run '^TestCursorCommand' -count=1
