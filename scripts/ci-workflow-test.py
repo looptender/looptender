@@ -40,7 +40,36 @@ def validate_cursor_supervisor_selection(text):
     assert command in text, 'native Cursor selection must include cleanup/accounting and Stop recovery'
 
 
+def validate_checks_setup_cache(text):
+    # Only the optional cache on Other checks varies by OS. This recognizes
+    # one comparison, not a general GitHub expression language.
+    jobs = re.findall(r'^  ([a-z][a-z-]*):\n(.*?)(?=^  [a-z][a-z-]*:|\Z)',
+                      text.split('\njobs:\n', 1)[1], re.M | re.S)
+    checks_setup = []
+    for name, body in jobs:
+        for step in re.split(r'^      - ', body, flags=re.M)[1:]:
+            if not step.startswith('uses: actions/setup-go@'):
+                continue
+            if name == 'checks':
+                checks_setup.append(step)
+            else:
+                assert not re.search(r'^          cache:', step, re.M), 'setup-go cache input outside Other checks'
+    assert len(checks_setup) == 1, 'Other checks requires one setup-go step'
+    step = checks_setup[0]
+    assert step.splitlines()[0] == 'uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0', 'Other checks setup-go pin changed'
+    assert re.search(r'^          go-version: "1\.26\.11"$', step, re.M), 'Other checks Go version changed'
+    assert "        if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'\n" in step, 'Other checks setup condition changed'
+    inputs = re.findall(r'^          cache: (.*)$', step, re.M)
+    assert len(inputs) == 1, 'Other checks setup-go requires a single OS cache comparison'
+    cache = re.fullmatch(r"\$\{\{ runner.os (!=|==) '([^']+)' \}\}", inputs[0])
+    assert cache, 'Other checks setup-go requires a single OS cache comparison'
+    operator, target = cache.groups()
+    enabled = {os: os != target if operator == '!=' else os == target for os in ('macOS', 'Linux')}
+    assert enabled == {'macOS': False, 'Linux': True}, 'Other checks cache must be macOS=false Ubuntu=true'
+
+
 def validate(text):
+    validate_checks_setup_cache(text)
     validate_admission_native_selection(text)
     validate_cursor_supervisor_selection(text)
     for job in ('windows-acl', 'windows-tasks', 'windows-processes'):
@@ -109,6 +138,20 @@ def validate(text):
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_other_checks_setup_cache_scope_and_mutations(self):
+        validate_checks_setup_cache(WORKFLOW)
+        cache = "          cache: ${{ runner.os != 'macOS' }}\n"
+        mutations = (
+            ('remove', WORKFLOW.replace(cache, '', 1), 'requires a single OS cache comparison'),
+            ('invert', WORKFLOW.replace(cache, cache.replace('!=', '=='), 1), 'macOS=false Ubuntu=true'),
+            ('outside-scope', WORKFLOW.replace('          go-version: "1.26.11"\n',
+                                               '          go-version: "1.26.11"\n' + cache, 1),
+             'cache input outside Other checks'),
+        )
+        for name, changed, reason in mutations:
+            with self.subTest(mutation=name), self.assertRaisesRegex(AssertionError, reason):
+                validate_checks_setup_cache(changed)
+
     def test_cursor_cleanup_selection_negative_control(self):
         validate_cursor_supervisor_selection(WORKFLOW)
         with self.assertRaises(AssertionError):
