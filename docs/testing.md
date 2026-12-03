@@ -136,6 +136,8 @@ Apply this review before checking off a roadmap item and before merging changes 
 4. **Reconcile the roadmap and changelog.** Link completed work to its implementation and applicable test/live evidence. Keep partial acceptance unchecked with its remaining work explicit. Update release notes when their promised contents change; a docs-only correction must not imply a feature shipped or passed live tests. Close or revise dependent claims if a prerequisite changes.
 5. **Report the result and next gap.** The PR and milestone check-in should say what changed for users, where it is available, what verified it and what remains open. The PR template's documentation review is a concrete record of this check, not an automatic correctness test. Missing evidence stays missing even when all documentation links and CI jobs pass.
 
+Ownership reporting regression tests use a disposable authenticated diagnostic endpoint. They publish an actual first-claim adoption before querying, so an already-current daemon must be reported as continuing without depending on poll timing. Older claims, competing startup identities, transfers, and unknown, malformed or newer snapshots remain covered; reporting must not alter control state or grant authority. The existing daemon survival and later-takeover lifecycle tests remain separate.
+
 ## Lifecycle and platform review
 
 Apply these checks when changing runners, stop commands, service integrations, installers or platform UI. They are review requirements, not claims that current implementations satisfy every case.
@@ -622,12 +624,12 @@ Control-snapshot fixtures deliberately hold the production reader open across `c
 
 ### Cursor admission helper prerequisite
 
-The unused `internal/lock/admission` helper is separately qualified from Cursor.
+The `internal/lock/admission` helper retains separate qualification from its
+unreleased Cursor integration.
 Focused race tests cover actual OS ownership and independent nonmutating queries,
 separate-process reader isolation, owner exit/surviving child, incomplete and
 corrupt sentinel bytes, detected replacement, pre/post acquisition cancellation,
-deadlines, IO faults and cached checked release. Matching migration probes are
-helper fixtures only: production migration is not wired. Linux's additional
+deadlines, IO faults and cached checked release. Matching migration probes also serve the command integration. Linux's additional
 fixture requires a matching OFD probe and rejects treating generic flock as
 that mechanism when executed natively.
 Native Darwin evidence and Linux/Windows test-binary compilation must be reported
@@ -635,6 +637,50 @@ separately. No helper test closes Cursor conformance, K1, native-other-platform
 or live acceptance. See [contract and limits](cursor-admission-primitive.md).
 
 ### Cursor CLI source adapter
+
+The integrated `cursor_admission_test.go` fixtures require a sender waiting on
+an actual finite Observe owner while an independent process repeatedly observes
+through launch and settlement. They check both fresh queries, exact resume and
+one delivery, immediate second-sender refusal, context/budget boundaries,
+incomplete-only maintenance, unchanged turn bytes before admission, checked
+cleanup diagnostics for successful/ambiguous Start and prelaunch refusal, and
+direct Stop without cancelling a pending future launch. Supervisor fixtures verify spent attempts and no immediate replay.
+Migration fixtures exercise matching preview/apply refusal, empty/corrupt state,
+late-result sole ownership and unknown settlement, received-result expiry,
+combined hold bounds, actual moves with failed cleanup/rebase and no Finish.
+Normal moves assert no remaining marker; a separately injected marker tests
+only skipping Finish. Both exact runner fixture files are registered in the
+macOS subset, with per-file omission controls.
+The Linux-only substitution fixture requires generic flock to fail that refusal
+oracle; compilation does not execute it. Local native and hosted evidence must
+be recorded separately. K1 and live acceptance remain open.
+
+The unreleased operation-race fixtures in `cursor_operation_test.go` pause real
+Observe/Send paths at sampling, session writing, version lookup and final
+publication. They assert competing methods are excluded, exact resume/delivery
+and marker bytes, defensive generation replacement (including NeverRun),
+owned Stop during final publication, and release on IO/gate/start errors.
+Stop acknowledgement is acceptance, not settled exit. The stop/publication
+fixture now forces that interval with a barrier in its owned wrapper: it proves
+the matching acknowledgement can coexist with Running, then requires the same
+turn to settle Crashed without a published exit while final publication and
+both adapter guards remain held. Ordinary cancellation is also exercised;
+exactly one agent delivery and both guards' release remain required. A bounded
+settlement read never retries Stop or changes its production acknowledgement
+contract.
+Version-query failure still permits an admitted launch with no token; failed
+publication leaves no old marker. The actual migration command fixture refuses
+an occupied target operation lock, preserves state bytes and unwinds earlier
+locks before succeeding after release. It compares non-lock bytes while the
+operation guard is held and all bytes before acquisition/after release: Windows
+byte-range ownership forbids a separate handle reading the held byte. The
+supervisor hold fixture permits only the released empty operation guard for a
+never-run stop observation; other holds create no target state. An executable
+receipt detects even a version query, and send accounting must stay zero.
+Native lock execution is separate from
+cross-compilation and live provider acceptance. These fixtures do not certify
+mixed binaries/direct writers, network filesystems or orphan-output finality.
+
 
 The unreleased send-admission extraction adds production-path fixtures in
 `send_admission_test.go`: private policy isolation, reconstruction and allowlist

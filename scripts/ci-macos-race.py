@@ -52,11 +52,15 @@ PLATFORM_PACKAGES = (
 )
 
 # Larger internal/ packages that contain platform-specific *_darwin*_test.go or
-# *_unix*_test.go files alongside large portable suites; run their unix/darwin tests.
+# *_unix*_test.go files alongside large portable suites; run their unix/darwin
+# tests and explicitly selected portable OS-sensitive regressions.
 UNIX_TEST_GLOBS = {
     './internal/prompt': ('internal/prompt/policy_create_test.go',),
     './internal/control': ('internal/control/goal_create_test.go',),
-    './internal/adapter/runner': ('internal/adapter/runner/*_darwin*_test.go', 'internal/adapter/runner/*_unix*_test.go'),
+    './internal/adapter/runner': (
+        'internal/adapter/runner/cursor_admission_test.go',
+        'internal/adapter/runner/cursor_operation_test.go',
+        'internal/adapter/runner/*_darwin*_test.go', 'internal/adapter/runner/*_unix*_test.go'),
     './internal/adapter/bb': ('internal/adapter/bb/*_darwin*_test.go', 'internal/adapter/bb/*_unix*_test.go'),
     './internal/config': ('internal/config/*_darwin*_test.go', 'internal/config/*_unix*_test.go',
                           'internal/config/edit_capture_test.go', 'internal/config/memory_test.go', 'internal/config/load_captured_test.go', 'internal/config/load_captured_private_test.go'),
@@ -66,11 +70,17 @@ UNIX_TEST_GLOBS = {
     './internal/probe': ('internal/probe/*_darwin*_test.go', 'internal/probe/*_unix*_test.go'),
     './internal/netretry': ('internal/netretry/*_darwin*_test.go', 'internal/netretry/*_unix*_test.go'),
     './internal/state': ('internal/state/*_darwin*_test.go', 'internal/state/*_unix*_test.go'),
-    './internal/supervise': ('internal/supervise/*_darwin*_test.go', 'internal/supervise/*_unix*_test.go'),
+    './internal/supervise': (
+        'internal/supervise/cursor_test.go',
+        'internal/supervise/cursor_cleanup_test.go',
+        'internal/supervise/*_darwin*_test.go', 'internal/supervise/*_unix*_test.go'),
 }
 
 # cmd/looptender test files exercising macOS launchd/service/daemon/socket/freeze/darwin behavior.
 CMD_TEST_GLOBS = (
+    'cmd/looptender/ownership_report_test.go',
+    'cmd/looptender/migrate_admission_test.go',
+    'cmd/looptender/migrate_admission_unix_test.go',
     'cmd/looptender/cortex_records_test.go',
     'cmd/looptender/cortex_skills_test.go',
     'cmd/looptender/memory_upgrade_test.go',

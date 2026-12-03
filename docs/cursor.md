@@ -58,6 +58,77 @@ Once that hold is reached, fix the cause and run `keepgoing resume`. As for ever
 
 Stop uses the existing [owned cancellation channel](operations.md#owned-headless-cancellation), not a saved PID. Pause, awaiting-user and completed holds prevent further sends; pause does not cancel a running turn. In the 2026-11-13 walkthrough, one live stop ended the inspected Cursor CLI `2026.09.18-9a7762b` and the processes in the wrapper's group on macOS. That version left a separate per-project helper outside the group, which looptender did not manage. Cursor is now branded Grok Build; this observation does not establish the behavior of newer builds.
 
+## Operation ownership (unreleased)
+
+Both observation and sending acquire an exclusive per-target
+`cursor-operation.lock` before sampling and hold it through session writes,
+version lookup, startup waiting and final version publication. A sender first
+reserves `cursor-admission.lock` without waiting. Another sender refuses
+immediately; new observations return unknown before operation acquisition.
+Observers also query admission freshly under operation ownership, so a reader
+that passed the first check cannot sample after a sender reserved admission.
+The admitted sender waits for an existing finite observation under a fixed
+one-second monotonic budget capped by the caller's context. Only exact operation
+contention is retried. Cancellation or expiry before final admission reports
+no-start; existing version and turn work then uses the original caller context.
+This is bounded availability, not a scheduling or filesystem latency guarantee.
+No contention authorizes another route.
+
+An ordinary missing-state observation creates no admission file. Idle observation
+still skips session inspection but may create the target directory and empty
+operation lock. Only an exact incomplete admission sentinel, without accompanying
+cancellation or cleanup uncertainty, permits one pre-operation exclusive
+initialization and checked release followed by fresh queries. Corrupt, unsafe or
+otherwise unknown state refuses. A stop check also observes and may perform this
+narrow one-byte initialization, but creates no turn/session and invokes no
+provider command. Disabled, paused, completed and awaiting-user holds without a
+stop still skip observation entirely. Ordinary filesystem calls can stall;
+neither admission nor cleanup has a universal IO timeout.
+
+The turn sampler's shared lock remains transient. The wrapper does not need the
+operation lock, so its existing startup handshake can finish. Stop stays outside
+operation ownership and can stop an already running owned wrapper. Stop during a
+prelaunch version query does not cancel a future launch; existing tick/control
+ordering still applies.
+
+Generation checks detect a changed record, including a newly created first
+record, before returning idle, saving a session or invalidating version evidence.
+These checks are defensive, not atomic fencing against writers that ignore the
+lock. The launch must clear the old version marker successfully (or find it
+absent); other removal failures refuse before delivery. Version lookup failure
+still yields an empty token and may launch after admission. Missing/failed new
+version publication is conservative; it never restores the old marker. Atomic
+publication retains its existing non-durable (sync=false) semantics; it promises
+no power-loss durability. A failed launch after invalidation may leave the prior
+turn without version evidence and therefore reduce its fresh-start retry
+eligibility.
+
+All participating adapter processes must use this locking contract. Coordinate
+upgrades; older binaries, direct runner starts, hostile writers and network
+filesystem lock semantics are not made safe by it. A crashed wrapper's orphan
+may still write output: this lock does not prove final output or orphan death.
+Current structured initialized-identity recovery and unknown-error behavior are
+unchanged, with no new shared-lock write exception or reset authority.
+
+Post-start operation/admission cleanup failures are ordinary errors, retaining
+the spent send and failure receipt. A successful Start retains its explicit
+started outcome in the cleanup diagnostic; an ambiguous launch remains unknown
+and cannot claim no-start. Prelaunch refusal does not claim a successful Start.
+Cleanup does not grant retry authority.
+
+Migration recognizes existing operation and admission lock files in the per-user
+trees it walks, using the matching OFD-aware admission probe on Linux, and
+refuses while one is held. Empty admission state is not initialized by migration. A probe
+timeout refuses the whole migration without moves and reports acquisition and
+cleanup settlement unknown; one eventual-result owner releases any late guard.
+After actual moves, admission cleanup uncertainty still permits normal reference
+rebasing, but reports failed/partial with moved facts and skips final cleanup
+(Finish), leaving any remaining continuation state untouched. Normal completed
+moves may already have removed their markers. Windows retains probe-only
+migration, without a retained move fence. It does not close races with new
+files created after enumeration, or recursively inspect external registered state directories (which retain their existing daemon/tick
+checks). Native platform execution and deployment remain separate acceptance.
+
 ## Permissions and unsupported recovery
 
 looptender never adds `--force`, `--yolo`, `--approve-mcps`, or `--trust`. Grok Build's existing workspace trust, permissions and approval configuration still apply. Print mode can edit permitted workspace files and run permitted commands; it rejects actions that require interactive approval. Existing unrestricted settings can allow more actions. This adapter does not offer an interactive permission bridge or infer a permission wait from response prose. See [Grok Build's headless permissions](https://cursor.com/docs/cli/headless).
