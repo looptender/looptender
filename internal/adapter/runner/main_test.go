@@ -36,12 +36,32 @@ func TestMain(m *testing.M) {
 		case "late": // takes the turn lock long after Start stopped waiting
 			time.Sleep(1500 * time.Millisecond)
 			onDecline = func() { os.WriteFile(os.Getenv("KEEPGOING_TEST_DECLINED"), nil, 0o600) }
+		case "cursor-stop-barrier":
+			// Only this owned test wrapper installs the barrier. watchStop has
+			// persisted its acknowledgement before killOwnedChild invokes it.
+			registerOwnedChildTerminator(func() {
+				ready := os.Getenv("KEEPGOING_TEST_STOP_BARRIER")
+				if err := os.WriteFile(ready, nil, 0600); err != nil {
+					os.Exit(2)
+				}
+				deadline := time.Now().Add(15 * time.Second)
+				for time.Now().Before(deadline) {
+					if _, err := os.Stat(ready + ".release"); err == nil {
+						return
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				return // bounded fallback; never leave an indefinitely blocked watcher
+			})
 		case "linger": // stays alive after its exit code can be seen
 			afterPublish = func() { time.Sleep(3 * time.Second) }
 		}
 	}
 	MaybeRunTurn()
 	switch os.Getenv("KEEPGOING_TEST_HELPER") {
+	case "cursor-admission-observer":
+		cursorAdmissionObserverFixture()
+		os.Exit(0)
 	case "antigravity-acp":
 		antigravityStandIn()
 	case "antigravity-sleeper":
@@ -95,6 +115,17 @@ func TestMain(m *testing.M) {
 		capture, _ := json.Marshal(map[string]any{"args": os.Args[1:], "prompt": string(input), "cwd": cwd, "value": os.Getenv("KEEPGOING_CURSOR_FIXTURE_VALUE")})
 		if os.WriteFile(os.Getenv("KEEPGOING_TEST_RESULT"), capture, 0600) != nil {
 			os.Exit(2)
+		}
+		if log := os.Getenv("KEEPGOING_CURSOR_FIXTURE_DELIVERIES"); log != "" {
+			f, err := os.OpenFile(log, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+			if err != nil {
+				os.Exit(2)
+			}
+			_, err = f.WriteString("x")
+			closeErr := f.Close()
+			if err != nil || closeErr != nil {
+				os.Exit(2)
+			}
 		}
 		if os.Getenv("KEEPGOING_CURSOR_FIXTURE_WAIT") != "" {
 			deadline := time.Now().Add(30 * time.Second)

@@ -35,8 +35,14 @@ def validate_admission_native_selection(text):
     assert not re.search(r'^        continue-on-error: true', step, re.M), 'admission failure cannot be optional'
 
 
+def validate_cursor_supervisor_selection(text):
+    command = "python scripts/ci-go-test-ran.py go test -race -v ./internal/supervise -run '^TestCursor' -count=1"
+    assert command in text, 'native Cursor selection must include cleanup/accounting and Stop recovery'
+
+
 def validate(text):
     validate_admission_native_selection(text)
+    validate_cursor_supervisor_selection(text)
     for job in ('windows-acl', 'windows-tasks', 'windows-processes'):
         match = re.search(r'^  ' + job + r':\n(.*?)(?=^  [a-z][a-z-]*:|\Z)', text, re.M | re.S)
         assert match, f'missing {job}'
@@ -103,6 +109,11 @@ def validate(text):
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_cursor_cleanup_selection_negative_control(self):
+        validate_cursor_supervisor_selection(WORKFLOW)
+        with self.assertRaises(AssertionError):
+            validate_cursor_supervisor_selection(WORKFLOW.replace("'^TestCursor'", "'^TestCursorHolds'"))
+
     def test_admission_full_native_package_cannot_be_omitted_or_narrowed(self):
         command = 'run: python scripts/ci-go-test-ran.py go test -race -v ./internal/lock/admission -count=1'
         replacements = (
