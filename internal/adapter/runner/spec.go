@@ -63,6 +63,10 @@ type Spec struct {
 	// identity optionally admits a reported identity against saved metadata.
 	// Nil preserves legacy session replacement and opaque identifier support.
 	identity *identityPolicy
+	// missingSession checks a prior attempt with no admitted identity before a
+	// send. It may read local evidence only; nil preserves generic reset and
+	// abandoned-turn rules. Observation never calls it.
+	missingSession func(Status) error
 	// Limits, when set, is a structured account-limit lookup used when a
 	// failed turn or probe could not be classified.
 	Limits *LimitLookup
@@ -406,8 +410,7 @@ func (h *Headless) session() (session string, lost bool) {
 // An abandoned wrapper is different: its handshake proved it ran no agent.
 func (h *Headless) needsSessionRecovery(st Status, reset bool) bool {
 	session, lost := h.session()
-	return lost || (h.spec.Capabilities.ExactResume && session == "" &&
-		(st.Phase == Finished || st.Phase == Crashed) && !st.Record.Abandoned && !reset)
+	return sessionRecoveryRequired(h.spec, st, sendIdentity{session: session, lost: lost, reset: reset})
 }
 
 // Only deterministic reset lifecycle tests set these hooks; they run while
@@ -595,8 +598,9 @@ func (h *Headless) Send(ctx context.Context, prompt string, mode adapter.Mode) e
 			return err
 		}
 	}
-	if h.needsSessionRecovery(st, reset) {
-		return errSessionLost
+	session, lost := h.session()
+	if err := admitSendIdentity(h.spec, st, sendIdentity{session: session, lost: lost, reset: reset}); err != nil {
+		return err
 	}
 	argv := h.Args()
 	if afterSessionCommit != nil {
