@@ -1,12 +1,10 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"os/exec"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestPanelAccountQuotaClientCapabilityAndProvenance(t *testing.T) {
@@ -43,13 +41,9 @@ for(const bad of [{freshness:'fresh'},{source:'claude:get_usage'},{retrievedAt:n
 }
 console.log('Legacy/explicit provider capability and source/time/freshness contract PASS');
 `
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, node, "--input-type=commonjs", "-")
-	cmd.Stdin = bytes.NewBufferString(source)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("client contract: %v\n%s", err, out)
+	result := runQuotaConsumer(context.Background(), node, source, nil)
+	if !result.passed() {
+		t.Fatalf("client contract: %s", result)
 	}
-	t.Log(string(out))
+	t.Log(result.String())
 }

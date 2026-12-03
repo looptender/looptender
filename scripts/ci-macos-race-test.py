@@ -39,6 +39,19 @@ def validate_strict_admission_selection(subsets, cmd_globs):
 
 
 class MacOSRaceTests(unittest.TestCase):
+    def test_quota_consumer_diagnostic_selection_and_omission(self):
+        for source in ('cmd/looptender/accounts_quota_provenance_test.go',
+                       'cmd/looptender/panel_quota_consumer_test.go',
+                       'cmd/looptender/quota_consumer_diagnostics_controls_test.go'):
+            with self.subTest(source=source):
+                names = set(macos_race.TEST_FUNC.findall((macos_race.ROOT / source).read_text()))
+                self.assertTrue(names)
+                self.assertLessEqual(names, set(macos_race.collect_tests(macos_race.ROOT, macos_race.CMD_TEST_GLOBS)))
+                omitted = tuple(p for p in macos_race.CMD_TEST_GLOBS if not fnmatch.fnmatch(source, p))
+                self.assertFalse(names <= set(macos_race.collect_tests(macos_race.ROOT, omitted)))
+                self.assertTrue(ci_plan.needs_macos_race([source]))
+        self.assertTrue(ci_plan.needs_macos_race(['cmd/looptender/quota_consumer_diagnostics_test.go']))
+
     def test_cursor_integration_selection_and_omission(self):
         for source, patterns in (
                 ('internal/adapter/runner/cursor_admission_test.go', macos_race.UNIX_TEST_GLOBS['./internal/adapter/runner']),
