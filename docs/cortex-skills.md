@@ -1,0 +1,139 @@
+# Offline Cortex skill inventory (unreleased)
+
+`looptender cortex skills inventory` is an explicit, read-only observation of
+selected filesystem layouts. It is separate from Cortex memory records and does
+not load skills into prompts or supervision. It does not install, synchronize,
+copy, move, delete, execute instructions or scripts, contact providers, fetch
+sources, or change configuration. This capability is source-only and unreleased.
+
+```sh
+looptender cortex skills inventory
+looptender cortex skills inventory --json
+looptender cortex skills inventory --user=false --project /absolute/example/project --json
+looptender cortex skills inventory --project /absolute/example/project --private
+```
+
+By default it selects exactly these five paths relative to the user's home:
+`.claude/skills`, `.codex/skills`, `.gemini/skills`,
+`.gemini/antigravity-cli/skills`, and `.agents/skills`. `--user=false` excludes
+these. Each explicit `--project` adds the same five relative layouts below that
+absolute, clean directory, up to four projects. At least one selection is required.
+These project layouts are observations, **not a claim that a harness searches
+those locations**. There is no implicit current-project selection, ancestor
+search, configuration lookup, plugin/cache search or addition of other roots.
+
+## Output and comparison scope
+
+Text and JSON default to counts, fixed codes and generated aliases, including
+errors. `--private` adds paths, directory IDs, supplied names and link targets;
+store that output privately. Neither mode outputs skill bodies, descriptions,
+raw errors, native file identities or content hashes. Private strings are quoted
+in text and escaped in JSON. JSON uses `schemaVersion: 1`.
+
+- `roots` identifies each selected layout, its user/project scope, state and
+  coverage. Aliases are local to one invocation, not persistent IDs.
+- `candidateObservations` counts reported candidates, including unresolved links
+  that may not be installations. `readableInstallations` counts successful
+  `SKILL.md` acquisitions, including repeated installation paths/aliases.
+- `uniqueFiles` deduplicates acquired device/inode identities across overlapping
+  roots and links. `uniqueContents` counts distinct acquired `SKILL.md` bytes.
+  Both counts concern readable observations only. No whole-bundle comparison is
+  made: resources, scripts and dependencies can differ despite identical headers
+  and bodies. An overlapping selection is retained as a separate observation,
+  with the same generated file/content alias rather than another unique file.
+- `groups` separately reports repeated directory IDs (folder basenames, not
+  global harness IDs), supplied frontmatter names, and byte-identical contents.
+  `same_file_aliases`, `byte_identical`, `content_difference`, and `unknown`
+  distinguish relationships. Unequal bytes do not prove behavioral conflicts or
+  version differences. Groups establish no harness precedence or active choice.
+- `discovery: not_verified` and `ownership: unknown` apply to every observation.
+  **Runtime discovery verification and plugin/provenance ownership attribution
+  are deferred capabilities, not completed by this inventory.** Names and YAML
+  claims never authenticate ownership, correctness, permission or authority.
+
+An initially absent selected root is `missing`; an enumerated child disappearing
+is `changed_during_scan`, with incomplete coverage and exit 1. Later traversal
+failures retain the first root-level failure, including depth/entry limits.
+Permission refusal is `unreadable`;
+unsupported acquisition, unresolved links, malformed metadata and scan limits
+remain incomplete rather than empty or absent. Exit 0 means the bounded selected
+scope was observed (missing roots are permitted); exit 1 retains the report with
+`coverage: incomplete`, or reports a fixed acquisition/output error. Invalid
+arguments use the CLI's usage exit code. Invalid arguments emit fixed stderr
+codes even with `--json`. Reported counts are lower bounds whenever coverage is
+incomplete. `observedEntries` counts retained directory entries, excluding an
+oversized directory that could not be listed within the remaining budget.
+`complete_selected_scope` never means complete harness coverage or verified use.
+
+## Acquisition boundary
+
+Native acquisition is implemented for Darwin and Linux only. Other platforms
+report `platform_unsupported` without scanning. Each ancestor, selected root and
+target component is acquired descriptor-relative with no-follow protection;
+lexical containment alone does not authorize a read. FIFOs, sockets, devices and
+other special inputs are refused, and file opens are nonblocking. No arbitrary
+external link target is statted to establish whether it exists.
+
+A traversal route may follow **one** symlink, including a root or `SKILL.md`
+symlink, only when its cleaned textual target is in a selected root. All target
+ancestors/components must themselves pass no-follow acquisition. Interior `..`
+steps are refused so cleaning cannot erase a symlink component; leading relative
+parent steps are allowed only when the resulting target stays in a selected root. A target missing
+inside that boundary is `broken_link`; a target outside it is
+`external_link_unknown`, whether it exists or not. A second link is
+`link_chain_unknown`. Thus common single-link installs into another selected
+layout can be observed, while installs into unselected caches remain unresolved.
+Selecting a project whose own ancestor is a symlink is refused; this is an
+intentional restriction. There is no flag to relax traversal safeguards.
+
+Budgets per invocation: at most 25 selected roots, 2,048 directory entries,
+256 file-read attempts, directory traversal depth four below each selected root,
+64 KiB per `SKILL.md`, 8 MiB aggregate bytes, 4,096 bytes and 64 components per
+selected/acquired path. Reads may consume one extra byte to detect overflow.
+A single link may address a deeper target within a selected root, but does not
+reset traversal depth. A directory containing `SKILL.md` ends recursion; its
+bundled subdirectories are not inventoried. Non-link ordinary asset files are not opened; a link target can be opened to
+determine its type, but only a selected `SKILL.md` is read.
+A directory listing that exceeds the remaining entry budget is refused as a
+whole; other observations remain available with incomplete coverage.
+
+Only a UTF-8 file with a bounded YAML header is eligible for a supplied name.
+Headers are capped at 16 KiB; parsed trees at 256 elements and depth eight.
+Anchors, aliases, merge keys, duplicate/case-aliased mapping keys and invalid names
+are refused as metadata. A missing or unsupported header remains a readable file
+observation with incomplete metadata, not a declaration that a harness rejects it.
+Other supplied fields do not establish provenance or ownership.
+
+This is not an atomic filesystem snapshot or a wall-clock I/O deadline. File
+identity, size and modification-time checks detect some concurrent changes;
+in-place changes with restored metadata, inode reuse, directory changes and
+renames can evade detection. Repeated observations of one file with differing
+bytes are marked `changed_during_scan` and withheld from stable comparisons.
+Mounts and hard links are not provenance evidence. No stored-hash change tracking
+or historical cache is used.
+
+## Discovery documentation reviewed
+
+Primary documentation checked **2026-12-03** describes different harness rules.
+This table supplies context, not a runtime discovery result; inventory does not
+invoke those harnesses or implement their precedence rules.
+
+| Source | Documented locations relevant to this selection | Limits of this inventory |
+| --- | --- | --- |
+| [Claude Code skills](https://code.claude.com/docs/en/skills) | Personal `.claude/skills` and project `.claude/skills`; skill-folder symlinks are supported. | Managed, plugin, synced and ancestor discovery are not inspected. This is not evidence of Claude support for `.agents/skills`. |
+| [Codex skills](https://learn.chatgpt.com/docs/build-skills) (redirected from the official developer skills page) | User and repository `.agents/skills`, including repository ancestor discovery and skill-folder symlinks. | The requested `.codex/skills` layout is observed without claiming current documented discovery. Admin and bundled locations are omitted. |
+| [Gemini CLI skills](https://geminicli.com/docs/cli/skills/) | User/workspace `.gemini/skills` and `.agents/skills`; its documentation specifies its own tier/alias precedence. | Extensions, built-ins and active choice are not inspected. Its precedence is not generalized to other harnesses. |
+| [Antigravity skills](https://antigravity.google/docs/skills) | CLI workspace `.agents/skills`, global `.gemini/config/skills`, and compatibility `.gemini/antigravity-cli/skills` and `.gemini/skills`. | CLI and App differ. The requested roots omit config/plugin locations; those are not silently added. No universal shared-root support is claimed. |
+
+## Verification and remaining acceptance
+
+Fictional tests cover duplicate names/IDs, byte equality/differences, overlapping
+roots and aliases, broken/external/chained links, no-follow ancestors and target
+components, replacement races, permissions, special files, malformed metadata,
+budgets, project/user scopes, privacy and unchanged source bytes. The macOS race
+selector includes the command fixtures and Unix acquisition fixtures. Pure
+metadata/comparison tests are portable. Native execution, platform compilation,
+full hosted CI and live harness discovery are separate evidence: see the change's
+handoff for checks actually run. Live discovery, ownership manifests, whole-bundle
+comparison, synchronization, migration, agent consumption and roadmap completion
+are not established by these fixtures.
