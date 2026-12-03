@@ -79,6 +79,7 @@ internal/cortexsync         pure metadata-only Cortex sync manifest builder and 
 internal/state              state.json, sends.json, progress.json, runs.jsonl, the progress fingerprint, and read-only worktree listings
 internal/window             weekly time windows
 internal/lock               named advisory locks for ticks, daemon, controls, and services
+internal/lock/admission     unused fixed-file Cursor sender reservation/nonmutating query prerequisite; no runtime or migration wiring
 internal/snapshot           read-only opens and atomic replacement that do not block each other on Windows; used for the records in the state directory that one command replaces while another reads; also where the records a check saves (state, the send ledger, controls, the incident and delivery journals) are flushed to the device before they are published, which only a test binary can turn off
 internal/testexec           test-only installer for shell stand-in CLIs; see testing.md
 internal/scenario           test-only scenario suite that drives the built binary, and its stand-in for bb, claude and codex; see testing.md

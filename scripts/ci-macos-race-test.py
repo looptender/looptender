@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('ci_macos_race', Path(__file__).with_name('ci-macos-race.py'))
 macos_race = importlib.util.module_from_spec(spec)
@@ -37,6 +38,22 @@ def validate_strict_admission_selection(subsets, cmd_globs):
 
 
 class MacOSRaceTests(unittest.TestCase):
+    def test_admission_exact_package_and_omission(self):
+        package = './internal/lock/admission'
+        self.assertEqual(macos_race.PLATFORM_PACKAGES.count(package), 1)
+        self.assertGreater(macos_race.verify_coverage(), 0)
+        without = tuple(p for p in macos_race.PLATFORM_PACKAGES if p != package)
+        with patch.object(macos_race, 'PLATFORM_PACKAGES', without):
+            with self.assertRaises(ValueError) as failure:
+                macos_race.verify_coverage()
+        for source in ('backend_darwin.go', 'backend_unix.go'):
+            self.assertIn('internal/lock/admission/' + source, str(failure.exception))
+        # The exact whole package also includes portable admission/process tests;
+        # its parent is deliberately insufficient coverage.
+        for source in ('admission.go', 'admission_test.go', 'process_test.go',
+                       'backend_darwin.go', 'backend_unix.go'):
+            self.assertTrue(ci_plan.needs_macos_race(['internal/lock/admission/' + source]))
+
     def test_cortex_skills_selection_and_omission(self):
         source = 'cmd/looptender/cortex_skills_test.go'
         names = set(macos_race.TEST_FUNC.findall((macos_race.ROOT / source).read_text()))
@@ -222,7 +239,8 @@ class MacOSRaceTests(unittest.TestCase):
         covered = set(macos_race.PLATFORM_PACKAGES) | set(macos_race.UNIX_TEST_GLOBS)
         for pkg in sorted(covered):
             prefix = pkg.removeprefix('./') + '/'
-            if prefix not in ci_plan.MACOS_SENSITIVE_INTERNAL:
+            # Planner prefixes cover descendants; execution packages are exact.
+            if not prefix.startswith(ci_plan.MACOS_SENSITIVE_INTERNAL):
                 self.assertNotIn(pkg, macos_race.PLATFORM_PACKAGES)
                 patterns = macos_race.UNIX_TEST_GLOBS[pkg]
                 self.assertTrue(patterns)
