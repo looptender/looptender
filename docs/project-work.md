@@ -19,7 +19,9 @@ assignment, dispatch, host compaction or enforced turn-end hook.
 Persistent coordinator files (`WORK.md`, decisions/ledger records, and memory
 notes) should live in one private, project-scoped directory outside every Git
 checkout and outside any single per-thread scratch folder, so Antigravity,
-Claude, Codex, and Grok Build sessions all find the same state across handoffs.
+Claude, Codex, and Grok Build sessions can be given the same durable pointers
+across handoffs. A stored pointer or directory link does not prove a later
+session discovered or read its contents.
 
 - **Bind a pointer (`lstat`-only):** pass `--memory-dir DIR` to `looptender init`,
   rely on automatic binding when tracked repositories match a single registered
@@ -103,6 +105,10 @@ Claude, Codex, and Grok Build sessions all find the same state across handoffs.
     (`unchanged`, `local_only`, `remote_only`, `diverged`, with case-normalized
     collision guards) with zero network, filesystem I/O, credentials, or prose as
     the local contract for future Cloud Cortex sync.
+    This is a local inventory/comparison contract, not network synchronization
+    or signer attestation. Digests do not establish authorship, semantic accuracy
+    or safety. JSON still includes relative filenames and hashes without
+    `--private`; host-path redaction is not metadata confidentiality.
   - **Read-only local panel visibility:** On a loop's detail page
     (`#/loop/<key>`) only (leaving Overview untouched), the local panel shows a
     calm, stat-only `Cortex` summary row when the loop has a `memory-dir`
