@@ -16,8 +16,16 @@ import (
 
 // Post-move retained-lock cleanup is a Unix contract. Windows remains probe-only.
 func TestMigrateAdmissionPostMoveCleanupKeepsTruth(t *testing.T) {
-	for _, rebaseFault := range []bool{false, true} {
-		t.Run(map[bool]string{false: "rebase", true: "rebase-failure"}[rebaseFault], func(t *testing.T) {
+	for _, tc := range []struct {
+		name                      string
+		rebaseFault, injectMarker bool
+	}{
+		{"normal-rebase", false, false},
+		{"normal-rebase-failure", true, false},
+		{"injected-no-finish", false, true},
+		{"injected-rebase-failure", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			h := newMigrateHome(t)
 			_, _ = admissionTarget(t, h)
 			oldProbe, oldRewrite := migrateAdmissionProbe, migrateBeforeRewrite
@@ -35,10 +43,17 @@ func TestMigrateAdmissionPostMoveCleanupKeepsTruth(t *testing.T) {
 			marker := filepath.Join(h.config, userdir.LegacyName+".moving")
 			migrateBeforeRewrite = func() {
 				rewrites++
-				if e := os.WriteFile(marker, nil, 0600); e != nil {
-					t.Fatal(e)
+				if _, e := os.Stat(marker); !os.IsNotExist(e) {
+					t.Fatal("normal Move did not clear its marker", e)
 				}
-				if rebaseFault {
+				// Injection only tests skipping Finish; it is not production
+				// evidence that a normal completed move retains a marker.
+				if tc.injectMarker {
+					if e := os.WriteFile(marker, nil, 0600); e != nil {
+						t.Fatal(e)
+					}
+				}
+				if tc.rebaseFault {
 					p := filepath.Join(h.config, "looptender", "registry", registry.FileName)
 					if e := os.WriteFile(p, []byte("invalid"), 0600); e != nil {
 						t.Fatal(e)
@@ -61,10 +76,16 @@ func TestMigrateAdmissionPostMoveCleanupKeepsTruth(t *testing.T) {
 			if !moved || strings.Contains(out.Message, "Nothing was moved") {
 				t.Fatal("move hidden", out)
 			}
-			if _, e := os.Stat(marker); e != nil {
-				t.Fatal("Finish cleared uncertain continuation", e)
+			if _, e := os.Stat(marker); tc.injectMarker && e != nil || !tc.injectMarker && !os.IsNotExist(e) {
+				t.Fatal("remaining continuation state changed", tc.injectMarker, e)
 			}
-			if rebaseFault {
+			if !strings.Contains(out.Message, "Final cleanup (Finish) was skipped") || strings.Contains(out.Message, "markers were retained") {
+				t.Fatal("cleanup outcome overstated", out.Message)
+			}
+			if target, e := os.Readlink(filepath.Join(h.config, userdir.LegacyName)); e != nil || target != userdir.Name {
+				t.Fatal("normal moved alias lost", target, e)
+			}
+			if tc.rebaseFault {
 				if !strings.Contains(out.Message, "rebasing also failed") {
 					t.Fatal("rebase error hidden", out)
 				}

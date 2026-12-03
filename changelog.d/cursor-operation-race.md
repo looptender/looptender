@@ -6,6 +6,7 @@ admission state permits one checked initialization before observation. Generatio
 changes and old-version removal failures refuse before delivery; post-start
 cleanup errors retain the spent attempt. Migration uses matching admission
 probes, refuses timed-out acquisition with settlement unknown, and preserves
-actual moved/rebased facts and continuation markers on cleanup failure.
+actual moved/rebased facts and skips final cleanup on release failure, leaving
+any remaining continuation state untouched.
 Stop remains available for an existing owned wrapper; mixed-version writers,
 orphan output and installed/live platform acceptance remain outside this change.

@@ -292,7 +292,7 @@ func migrateCommand(e env, args []string) int {
 		} else {
 			out.Message += " Reference rebasing was attempted for the actual moved places."
 		}
-		out.Message += " Completion markers were retained; inspect ownership before continuing."
+		out.Message += " Final cleanup (Finish) was skipped; any remaining continuation state was left untouched. Inspect ownership before continuing."
 		return finish(exitFailed)
 	case failed != nil:
 		out.Outcome = "failed"

@@ -111,20 +111,22 @@ Current structured initialized-identity recovery and unknown-error behavior are
 unchanged, with no new shared-lock write exception or reset authority.
 
 Post-start operation/admission cleanup failures are ordinary errors, retaining
-the spent send and failure receipt; ambiguous launch outcomes cannot claim
-no-start. Cleanup does not grant retry authority.
+the spent send and failure receipt. A successful Start retains its explicit
+started outcome in the cleanup diagnostic; an ambiguous launch remains unknown
+and cannot claim no-start. Prelaunch refusal does not claim a successful Start.
+Cleanup does not grant retry authority.
 
-Migration recognizes existing operation and admission lock files in the per-user trees it
-walks, using the matching OFD-aware admission probe on Linux, and refuses while
-one is held. Empty admission state is not initialized by migration. A probe
+Migration recognizes existing operation and admission lock files in the per-user
+trees it walks, using the matching OFD-aware admission probe on Linux, and
+refuses while one is held. Empty admission state is not initialized by migration. A probe
 timeout refuses the whole migration without moves and reports acquisition and
 cleanup settlement unknown; one eventual-result owner releases any late guard.
 After actual moves, admission cleanup uncertainty still permits normal reference
-rebasing, but reports failed/partial with moved facts and preserves continuation
-markers instead of finishing. Windows retains probe-only migration, without a
-retained move fence. It does not
-close races with new files created after enumeration, or recursively inspect
-external registered state directories (which retain their existing daemon/tick
+rebasing, but reports failed/partial with moved facts and skips final cleanup
+(Finish), leaving any remaining continuation state untouched. Normal completed
+moves may already have removed their markers. Windows retains probe-only
+migration, without a retained move fence. It does not close races with new
+files created after enumeration, or recursively inspect external registered state directories (which retain their existing daemon/tick
 checks). Native platform execution and deployment remain separate acceptance.
 
 ## Permissions and unsupported recovery

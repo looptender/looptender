@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -444,16 +445,21 @@ func TestCursorAdmissionOriginalContextAfterAdmission(t *testing.T) {
 }
 
 func TestCursorAdmissionPostStartCleanupNeverRefunds(t *testing.T) {
-	for _, kind := range []string{"operation", "admission", "both", "ambiguous"} {
+	for _, kind := range []string{"operation", "admission", "both", "ambiguous", "prelaunch"} {
 		t.Run(kind, func(t *testing.T) {
 			c, _, deliveries := operationFixture(t, cursorSuccess, "0", false)
 			io := c.coordinationIO()
 			ro, ra, start := io.releaseOperation, io.release, io.start
-			if kind == "operation" || kind == "both" || kind == "ambiguous" {
+			if kind == "operation" || kind == "both" || kind == "ambiguous" || kind == "prelaunch" {
 				io.releaseOperation = func(g *lock.Lock) error { ro(g); return errors.New("fixture release") }
 			}
-			if kind == "admission" || kind == "both" || kind == "ambiguous" {
+			if kind == "admission" || kind == "both" || kind == "ambiguous" || kind == "prelaunch" {
 				io.release = func(g *admission.Guard) admission.ReleaseResult { r := ra(g); r.CloseFailed = true; return r }
+			}
+			if kind == "prelaunch" {
+				old := removeCursorVersion
+				defer func() { removeCursorVersion = old }()
+				removeCursorVersion = func(string) error { return errors.New("fixture removal refusal") }
 			}
 			if kind == "ambiguous" {
 				io.start = func(a []string, w, p string, e []string) error {
@@ -466,12 +472,34 @@ func TestCursorAdmissionPostStartCleanupNeverRefunds(t *testing.T) {
 			c.coordination = &io
 			e := c.Send(context.Background(), "fictional spent attempt", adapter.ModeAuto)
 			var no adapter.ErrNotStarted
-			if e == nil || errors.As(e, &no) {
-				t.Fatal("started outcome refunded or hidden", e)
+			if e == nil {
+				t.Fatal("cleanup hidden")
 			}
-			waitFor(t, c.dir, Finished)
-			if deliveryCount(t, deliveries) != 1 {
-				t.Fatal("not actually started")
+			knownStart := errors.Is(e, errCursorTurnStarted) || strings.Contains(e.Error(), "cursor: turn started")
+			if kind == "prelaunch" {
+				if !errors.As(e, &no) || knownStart || deliveryCount(t, deliveries) != 0 {
+					t.Fatal("prelaunch outcome misstated", e)
+				}
+			} else {
+				if errors.As(e, &no) {
+					t.Fatal("started outcome refunded", e)
+				}
+				if kind == "ambiguous" {
+					if knownStart || !errors.Is(e, errCursorStartUnknown) {
+						t.Fatal("ambiguous launch claimed success", e)
+					}
+				} else if !knownStart {
+					t.Fatal("successful Start outcome missing", e)
+				}
+				waitFor(t, c.dir, Finished)
+				if deliveryCount(t, deliveries) != 1 {
+					t.Fatal("not actually started")
+				}
+			}
+			wantOperation := kind != "admission"
+			wantAdmission := kind != "operation"
+			if errors.Is(e, errCursorCleanup) != wantOperation || errors.Is(e, admission.ErrCleanup) != wantAdmission {
+				t.Fatal("guard cleanup information lost", e)
 			}
 		})
 	}

@@ -641,11 +641,14 @@ an actual finite Observe owner while an independent process repeatedly observes
 through launch and settlement. They check both fresh queries, exact resume and
 one delivery, immediate second-sender refusal, context/budget boundaries,
 incomplete-only maintenance, unchanged turn bytes before admission, checked
-cleanup after real/ambiguous Start, and direct Stop without cancelling a pending
-future launch. Supervisor fixtures verify spent attempts and no immediate replay.
+cleanup diagnostics for successful/ambiguous Start and prelaunch refusal, and
+direct Stop without cancelling a pending future launch. Supervisor fixtures verify spent attempts and no immediate replay.
 Migration fixtures exercise matching preview/apply refusal, empty/corrupt state,
 late-result sole ownership and unknown settlement, received-result expiry,
 combined hold bounds, actual moves with failed cleanup/rebase and no Finish.
+Normal moves assert no remaining marker; a separately injected marker tests
+only skipping Finish. Both exact runner fixture files are registered in the
+macOS subset, with per-file omission controls.
 The Linux-only substitution fixture requires generic flock to fail that refusal
 oracle; compilation does not execute it. Local native and hosted evidence must
 be recorded separately. K1 and live acceptance remain open.

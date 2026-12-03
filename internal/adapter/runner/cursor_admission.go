@@ -13,6 +13,7 @@ import (
 
 var errCursorAdmissionBusy = errors.New("cursor: another sender or initializer owns admission")
 var errCursorCleanup = errors.New("cursor: coordination cleanup could not be fully verified")
+var errCursorTurnStarted = errors.New("cursor: turn started")
 var errCursorStartUnknown = errors.New("cursor: launch outcome is unknown; no no-start claim can be made")
 
 // Per-instance fixture seams only. No configuration or environment installs these.
@@ -138,6 +139,7 @@ func (c *Cursor) sendCoordinated(ctx context.Context, prompt string, mode adapte
 		return noStart(admission.ErrUnknown)
 	}
 	var o *lock.Lock
+	started := false
 	defer func() {
 		var cleanup error
 		if o != nil && io.releaseOperation(o) != nil {
@@ -147,6 +149,9 @@ func (c *Cursor) sendCoordinated(ctx context.Context, prompt string, mode adapte
 			cleanup = errors.Join(cleanup, admission.ErrCleanup)
 		}
 		if cleanup != nil {
+			if started {
+				cleanup = errors.Join(errCursorTurnStarted, cleanup)
+			}
 			ret = errors.Join(ret, cleanup)
 		}
 	}()
@@ -186,5 +191,12 @@ func (c *Cursor) sendCoordinated(ctx context.Context, prompt string, mode adapte
 		return noStart(e)
 	}
 	c.operationPoint("work-admitted", Status{})
-	return c.sendOwned(ctx, prompt, mode, io.start)
+	start := func(args []string, workdir, prompt string, env []string) error {
+		err := io.start(args, workdir, prompt, env)
+		// A nil Start result is the existing successful launch receipt. An
+		// error cannot establish that outcome, even if delivery may have occurred.
+		started = err == nil
+		return err
+	}
+	return c.sendOwned(ctx, prompt, mode, start)
 }
