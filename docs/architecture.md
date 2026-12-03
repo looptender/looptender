@@ -79,7 +79,7 @@ internal/cortexsync         pure metadata-only Cortex sync manifest builder and 
 internal/state              state.json, sends.json, progress.json, runs.jsonl, the progress fingerprint, and read-only worktree listings
 internal/window             weekly time windows
 internal/lock               named advisory locks for ticks, daemon, controls, and services
-internal/lock/admission     unused fixed-file Cursor sender reservation/nonmutating query prerequisite; no runtime or migration wiring
+internal/lock/admission     fixed-file Cursor sender reservation/nonmutating query and matching migration probe
 internal/snapshot           read-only opens and atomic replacement that do not block each other on Windows; used for the records in the state directory that one command replaces while another reads; also where the records a check saves (state, the send ledger, controls, the incident and delivery journals) are flushed to the device before they are published, which only a test binary can turn off
 internal/testexec           test-only installer for shell stand-in CLIs; see testing.md
 internal/scenario           test-only scenario suite that drives the built binary, and its stand-in for bb, claude and codex; see testing.md
@@ -237,8 +237,12 @@ operation-race correction serializes both concrete Cursor methods with an
 exclusive per-target `cursor-operation.lock` from before sampling through
 session admission and final launch-version publication. The transient shared
 turn sampler and Headless restoration exception are unchanged: Cursor never
-writes under shared turn ownership. Lock order is tick (when held), operation,
-then transient turn ownership; wrappers use only turn ownership. Stop does not
+writes under shared turn ownership. Send reserves admission before bounded
+operation acquisition; Observe queries
+admission before and freshly under operation ownership. Narrow incomplete-only
+initialization finishes before operation ownership. Lock order is tick (when
+held), sender admission, operation, then transient turn ownership; wrappers use
+only turn ownership. Stop does not
 take operation ownership and remains available for an existing owned wrapper,
 without cancelling a future prelaunch send. See [the operational limits](cursor.md#operation-ownership-unreleased).
 

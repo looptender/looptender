@@ -31,6 +31,7 @@ type Cursor struct {
 	spec Spec
 	// Deterministic fixture interleavings only; never set by configuration.
 	operationTest func(string, Status)
+	coordination  *cursorCoordination
 }
 
 func NewCursor(cfg config.Cursor, dir string) *Cursor {
@@ -249,7 +250,7 @@ var errCursorOperationBusy = errors.New("cursor: another operation is in progres
 // A turn guard is never retained here; the wrapper needs only turn.lock.
 func (c *Cursor) operation() (*lock.Lock, error) {
 	guard, err := lock.AcquireNamed(string(c.dir), lock.CursorOperation)
-	if errors.Is(err, lock.ErrHeld) {
+	if err == lock.ErrHeld {
 		return nil, errCursorOperationBusy
 	}
 	if err != nil {
@@ -273,11 +274,9 @@ var publishCursorVersion = func(path string, b []byte) error {
 }
 
 func (c *Cursor) Observe(ctx context.Context) (decide.Observation, error) {
-	operation, err := c.operation()
-	if err != nil {
-		return decide.Observation{State: decide.Unknown, ErrorClass: decide.ErrUnknown}, err
-	}
-	defer operation.Release()
+	return c.observeCoordinated(ctx)
+}
+func (c *Cursor) observeOwned(ctx context.Context) (decide.Observation, error) {
 	st, err := c.dir.statusWithOutputLimit(c.spec.MaxOutput)
 	if err != nil {
 		return decide.Observation{State: decide.Unknown, ErrorClass: decide.ErrUnknown, Evidence: runnerEvidence(st)}, err
@@ -322,11 +321,9 @@ func (c *Cursor) args(session string) []string {
 // Send passes task text only through private stdin. It never requests automatic
 // approval, changes workspace trust, or resumes a provider's most recent chat.
 func (c *Cursor) Send(ctx context.Context, prompt string, mode adapter.Mode) error {
-	operation, err := c.operation()
-	if err != nil {
-		return adapter.ErrNotStarted{Reason: err.Error()}
-	}
-	defer operation.Release()
+	return c.sendCoordinated(ctx, prompt, mode)
+}
+func (c *Cursor) sendOwned(ctx context.Context, prompt string, mode adapter.Mode, start func([]string, string, string, []string) error) error {
 	st, err := c.dir.statusWithOutputLimit(c.spec.MaxOutput)
 	if err != nil {
 		return err
@@ -362,7 +359,12 @@ func (c *Cursor) Send(ctx context.Context, prompt string, mode adapter.Mode) err
 	if err := removeCursorVersion(c.dir.path(cursorTurnVersionName)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return adapter.ErrNotStarted{Reason: "cursor: previous launch version could not be cleared"}
 	}
-	if err := c.dir.Start(c.args(session), c.cfg.Workdir, prompt, envList(c.cfg.Env)); err != nil {
+	if err := start(c.args(session), c.cfg.Workdir, prompt, envList(c.cfg.Env)); err != nil {
+		var absent notSpawned
+		var none adapter.ErrNotStarted
+		if !errors.As(err, &absent) && errors.As(err, &none) {
+			return errCursorStartUnknown
+		}
 		return err
 	}
 	c.operationPoint("started", st)

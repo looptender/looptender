@@ -62,16 +62,28 @@ Stop uses the existing [owned cancellation channel](operations.md#owned-headless
 
 Both observation and sending acquire an exclusive per-target
 `cursor-operation.lock` before sampling and hold it through session writes,
-version lookup, startup waiting and final version publication. A competing
-observation returns unknown with an error; a competing send reports that nothing
-started. Lock contention does not wait or authorize another route. Ordinary
-filesystem opens/reads/writes can still stall; this is not a universal IO timeout.
-An idle observation still skips session inspection but may create the target
-directory and its empty lock file. A stop check deliberately observes before
-deciding whether a stop is needed, so a never-run stopped loop may also create
-this guard; it creates no turn or session and invokes no provider command.
-Disabled, paused, completed and awaiting-user holds without a stop still skip
-observation entirely.
+version lookup, startup waiting and final version publication. A sender first
+reserves `cursor-admission.lock` without waiting. Another sender refuses
+immediately; new observations return unknown before operation acquisition.
+Observers also query admission freshly under operation ownership, so a reader
+that passed the first check cannot sample after a sender reserved admission.
+The admitted sender waits for an existing finite observation under a fixed
+one-second monotonic budget capped by the caller's context. Only exact operation
+contention is retried. Cancellation or expiry before final admission reports
+no-start; existing version and turn work then uses the original caller context.
+This is bounded availability, not a scheduling or filesystem latency guarantee.
+No contention authorizes another route.
+
+An ordinary missing-state observation creates no admission file. Idle observation
+still skips session inspection but may create the target directory and empty
+operation lock. Only an exact incomplete admission sentinel, without accompanying
+cancellation or cleanup uncertainty, permits one pre-operation exclusive
+initialization and checked release followed by fresh queries. Corrupt, unsafe or
+otherwise unknown state refuses. A stop check also observes and may perform this
+narrow one-byte initialization, but creates no turn/session and invokes no
+provider command. Disabled, paused, completed and awaiting-user holds without a
+stop still skip observation entirely. Ordinary filesystem calls can stall;
+neither admission nor cleanup has a universal IO timeout.
 
 The turn sampler's shared lock remains transient. The wrapper does not need the
 operation lock, so its existing startup handshake can finish. Stop stays outside
@@ -98,8 +110,19 @@ may still write output: this lock does not prove final output or orphan death.
 Current structured initialized-identity recovery and unknown-error behavior are
 unchanged, with no new shared-lock write exception or reset authority.
 
-Migration recognizes existing operation lock files in the per-user trees it
-walks and refuses while one is held, releasing locks already taken. It does not
+Post-start operation/admission cleanup failures are ordinary errors, retaining
+the spent send and failure receipt; ambiguous launch outcomes cannot claim
+no-start. Cleanup does not grant retry authority.
+
+Migration recognizes existing operation and admission lock files in the per-user trees it
+walks, using the matching OFD-aware admission probe on Linux, and refuses while
+one is held. Empty admission state is not initialized by migration. A probe
+timeout refuses the whole migration without moves and reports acquisition and
+cleanup settlement unknown; one eventual-result owner releases any late guard.
+After actual moves, admission cleanup uncertainty still permits normal reference
+rebasing, but reports failed/partial with moved facts and preserves continuation
+markers instead of finishing. Windows retains probe-only migration, without a
+retained move fence. It does not
 close races with new files created after enumeration, or recursively inspect
 external registered state directories (which retain their existing daemon/tick
 checks). Native platform execution and deployment remain separate acceptance.

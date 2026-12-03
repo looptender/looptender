@@ -47,13 +47,16 @@ func operationFree(t *testing.T, c *Cursor) {
 func busyOperations(t *testing.T, c *Cursor) {
 	t.Helper()
 	other := NewCursor(c.cfg, string(c.dir))
+	io := other.coordinationIO()
+	io.budget = 20 * time.Millisecond
+	other.coordination = &io
 	obs, err := other.Observe(context.Background())
 	if !errors.Is(err, errCursorOperationBusy) || obs.State != decide.Unknown || obs.ErrorClass != decide.ErrUnknown {
 		t.Fatalf("observation crossed operation ownership: %+v %v", obs, err)
 	}
 	err = other.Send(context.Background(), "fictional competing prompt", adapter.ModeAuto)
 	var none adapter.ErrNotStarted
-	if !errors.As(err, &none) || none.Reason != errCursorOperationBusy.Error() {
+	if !errors.As(err, &none) || (none.Reason != errCursorAdmissionBusy.Error() && none.Reason != "cursor: sender admission did not complete") {
 		t.Fatalf("send crossed operation ownership: %v", err)
 	}
 }

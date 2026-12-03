@@ -11,6 +11,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/lock/admission"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -134,5 +135,44 @@ func TestCursorStopPreservesNeverRunMetadata(t *testing.T) {
 	entries, err := os.ReadDir(target)
 	if err != nil || len(entries) != len(saved)+1 {
 		t.Fatalf("stop added turn state: %v %v", entries, err)
+	}
+}
+
+func TestCursorStopInitializesOnlyIncompleteAdmission(t *testing.T) {
+	w := newWorld(t, false, false)
+	w.cfg.Loop.Agent = config.Agent{Adapter: "cursor", Provider: "cursor", Cursor: &config.Cursor{CLI: filepath.Join(w.dir, "must-not-run"), Workdir: w.dir}}
+	target := filepath.Join(w.dir, "targets", "primary")
+	if e := os.MkdirAll(target, 0700); e != nil {
+		t.Fatal(e)
+	}
+	p := filepath.Join(target, admission.Name)
+	if e := os.WriteFile(p, nil, 0600); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := control.Update(w.dir, func(f *control.File) { f.Stop = true; f.Paused = true }); e != nil {
+		t.Fatal(e)
+	}
+	for i := 0; i < 2; i++ {
+		res, e := Tick(context.Background(), w.cfg, Options{Now: time.Now()})
+		if e != nil || res.State != "idle" {
+			t.Fatal(res, e)
+		}
+	}
+	b, e := os.ReadFile(p)
+	if e != nil || string(b) != "1" {
+		t.Fatal("incomplete stop observation not initialized", b, e)
+	}
+	entries, e := os.ReadDir(target)
+	if e != nil || len(entries) != 2 {
+		t.Fatal("stop changed turn state", entries, e)
+	}
+	for _, entry := range entries {
+		if entry.Name() != admission.Name && entry.Name() != lock.CursorOperation+".lock" {
+			t.Fatal("unexpected provider record", entry.Name())
+		}
+	}
+	used, e := state.LoadSends(w.dir)
+	if e != nil || used != 0 {
+		t.Fatal("stop initialization spent sends", used, e)
 	}
 }

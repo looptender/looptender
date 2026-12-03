@@ -66,11 +66,16 @@ UNIX_TEST_GLOBS = {
     './internal/probe': ('internal/probe/*_darwin*_test.go', 'internal/probe/*_unix*_test.go'),
     './internal/netretry': ('internal/netretry/*_darwin*_test.go', 'internal/netretry/*_unix*_test.go'),
     './internal/state': ('internal/state/*_darwin*_test.go', 'internal/state/*_unix*_test.go'),
-    './internal/supervise': ('internal/supervise/*_darwin*_test.go', 'internal/supervise/*_unix*_test.go'),
+    './internal/supervise': (
+        'internal/supervise/cursor_test.go',
+        'internal/supervise/cursor_cleanup_test.go',
+        'internal/supervise/*_darwin*_test.go', 'internal/supervise/*_unix*_test.go'),
 }
 
 # cmd/looptender test files exercising macOS launchd/service/daemon/socket/freeze/darwin behavior.
 CMD_TEST_GLOBS = (
+    'cmd/looptender/migrate_admission_test.go',
+    'cmd/looptender/migrate_admission_unix_test.go',
     'cmd/looptender/cortex_records_test.go',
     'cmd/looptender/cortex_skills_test.go',
     'cmd/looptender/memory_upgrade_test.go',

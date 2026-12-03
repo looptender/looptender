@@ -42,6 +42,9 @@ func TestMain(m *testing.M) {
 	}
 	MaybeRunTurn()
 	switch os.Getenv("KEEPGOING_TEST_HELPER") {
+	case "cursor-admission-observer":
+		cursorAdmissionObserverFixture()
+		os.Exit(0)
 	case "antigravity-acp":
 		antigravityStandIn()
 	case "antigravity-sleeper":

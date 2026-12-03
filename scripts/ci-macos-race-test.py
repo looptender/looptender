@@ -1,5 +1,6 @@
 """Unit tests for scripts/ci-macos-race.py coverage and verification."""
 import importlib.util
+import fnmatch
 import json
 from pathlib import Path
 import tempfile
@@ -38,6 +39,20 @@ def validate_strict_admission_selection(subsets, cmd_globs):
 
 
 class MacOSRaceTests(unittest.TestCase):
+    def test_cursor_integration_selection_and_omission(self):
+        for source, patterns in (
+                ('cmd/looptender/migrate_admission_test.go', macos_race.CMD_TEST_GLOBS),
+                ('cmd/looptender/migrate_admission_unix_test.go', macos_race.CMD_TEST_GLOBS),
+                ('internal/supervise/cursor_cleanup_test.go', macos_race.UNIX_TEST_GLOBS['./internal/supervise']),
+                ('internal/supervise/cursor_test.go', macos_race.UNIX_TEST_GLOBS['./internal/supervise'])):
+            with self.subTest(source=source):
+                names = set(macos_race.TEST_FUNC.findall((macos_race.ROOT / source).read_text()))
+                self.assertTrue(names)
+                self.assertLessEqual(names, set(macos_race.collect_tests(macos_race.ROOT, patterns)))
+                omitted = tuple(p for p in patterns if not fnmatch.fnmatch(source, p))
+                self.assertFalse(names <= set(macos_race.collect_tests(macos_race.ROOT, omitted)))
+                self.assertTrue(ci_plan.needs_macos_race([source]))
+
     def test_admission_exact_package_and_omission(self):
         package = './internal/lock/admission'
         self.assertEqual(macos_race.PLATFORM_PACKAGES.count(package), 1)

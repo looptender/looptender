@@ -622,12 +622,12 @@ Control-snapshot fixtures deliberately hold the production reader open across `c
 
 ### Cursor admission helper prerequisite
 
-The unused `internal/lock/admission` helper is separately qualified from Cursor.
+The `internal/lock/admission` helper retains separate qualification from its
+unreleased Cursor integration.
 Focused race tests cover actual OS ownership and independent nonmutating queries,
 separate-process reader isolation, owner exit/surviving child, incomplete and
 corrupt sentinel bytes, detected replacement, pre/post acquisition cancellation,
-deadlines, IO faults and cached checked release. Matching migration probes are
-helper fixtures only: production migration is not wired. Linux's additional
+deadlines, IO faults and cached checked release. Matching migration probes also serve the command integration. Linux's additional
 fixture requires a matching OFD probe and rejects treating generic flock as
 that mechanism when executed natively.
 Native Darwin evidence and Linux/Windows test-binary compilation must be reported
@@ -635,6 +635,20 @@ separately. No helper test closes Cursor conformance, K1, native-other-platform
 or live acceptance. See [contract and limits](cursor-admission-primitive.md).
 
 ### Cursor CLI source adapter
+
+The integrated `cursor_admission_test.go` fixtures require a sender waiting on
+an actual finite Observe owner while an independent process repeatedly observes
+through launch and settlement. They check both fresh queries, exact resume and
+one delivery, immediate second-sender refusal, context/budget boundaries,
+incomplete-only maintenance, unchanged turn bytes before admission, checked
+cleanup after real/ambiguous Start, and direct Stop without cancelling a pending
+future launch. Supervisor fixtures verify spent attempts and no immediate replay.
+Migration fixtures exercise matching preview/apply refusal, empty/corrupt state,
+late-result sole ownership and unknown settlement, received-result expiry,
+combined hold bounds, actual moves with failed cleanup/rebase and no Finish.
+The Linux-only substitution fixture requires generic flock to fail that refusal
+oracle; compilation does not execute it. Local native and hosted evidence must
+be recorded separately. K1 and live acceptance remain open.
 
 The unreleased operation-race fixtures in `cursor_operation_test.go` pause real
 Observe/Send paths at sampling, session writing, version lookup and final
