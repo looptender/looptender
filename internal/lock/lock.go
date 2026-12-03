@@ -30,6 +30,9 @@ const (
 	// Launch is held by start --background from a BB thread around its
 	// clean-up of earlier launches, the launch and its acknowledgement.
 	Launch = "launch"
+	// CursorOperation serializes the concrete cursor adapter's sampling,
+	// session admission and launch-version publication, not the wrapper.
+	CursorOperation = "cursor-operation"
 )
 
 // Lock is a held lock.
