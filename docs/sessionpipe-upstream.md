@@ -22,7 +22,12 @@ advertise protocol 1/events/bearer and accept same-origin two-event batches.
 `await_user` and selected error reports become `attention.needed` without words;
 `complete` and `stop` become `session.ended`. Other reports are empty-data
 `looptender.<type>` extensions, which conforming receivers store but may not
-render. Every batch first announces `session.started` for the report stream.
+render. Unreleased sender correction announces `session.started` only with the
+initial report-stream reservation; later reports and CLI restarts send only the
+mapped event. Initial announcement loss is not replayed, under the existing
+best-effort contract. The reviewed GUI's obsolete attention settlement remains a
+separate [local issue draft](sessionpipe-gui-issues.md); this correction does not
+claim that a GUI test preserves needs-you.
 There is no inference of provider work state, success or usage allowances.
 No loop/task names, prompts, transcript, files, account/model or private report
 data are included. No remote command can answer a looptender hold through this

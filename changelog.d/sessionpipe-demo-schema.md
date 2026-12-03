@@ -1,0 +1,1 @@
+- Repair the optional Sessionpipe schema demo for the generated core validation API and current report-test receipt wording, retaining explicit legacy export detection and refusing unsupported schemas. The demo still validates batch, known event data, acknowledgements and tier-0 filtering; no reporting protocol or controls change.

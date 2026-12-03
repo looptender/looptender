@@ -8,10 +8,11 @@ import { pathToFileURL } from 'node:url';
 import { createServer } from 'node:http';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
+import { schemaChecks } from './sessionpipe-schema.mjs';
 const [binaryArg, coreArg] = process.argv.slice(2);
 if (!binaryArg || !coreArg) throw new Error('Pass a built keepgoing binary and an existing built Sessionpipe core package; this demo installs nothing.');
 const binary = resolve(binaryArg), core = resolve(coreArg);
-const { Batch, BatchResponse, EventData } = await import(pathToFileURL(join(core, 'dist/schema.js')));
+const checks = schemaChecks(await import(pathToFileURL(join(core, 'dist/schema.js'))));
 const { filterEvent } = await import(pathToFileURL(join(core, 'dist/index.js')));
 const dir = await mkdtemp(join(tmpdir(), 'sessionpipe-fixture-'));
 let lastSeq = 0, identity, posts = 0;
@@ -26,21 +27,23 @@ const server = createServer(async (req, res) => {
     assert.equal(req.headers.authorization, 'Bearer fictional-token');
     assert.equal(req.headers['sessionpipe-protocol'], '1');
     let body = ''; for await (const chunk of req) { body += chunk; assert.ok(body.length < 262144); }
-    const batch = Batch.parse(JSON.parse(body)); assert.equal(batch.events.length, 2);
-    for (const e of batch.events) {
+    const count = posts === 0 ? 2 : 1;
+    const batch = checks.batch(JSON.parse(body)); assert.equal(batch.events.length, count);
+    for (const [i, e] of batch.events.entries()) {
       assert.equal(e.harness.name, 'looptender'); assert.equal(e.tier, 0);
       identity ??= e.session.id; assert.equal(e.session.id, identity);
-      assert.ok(e.session.seq > lastSeq); lastSeq = e.session.seq;
+      assert.ok(e.session.seq > lastSeq); assert.equal(e.session.seq, posts === 0 ? i + 1 : 4); lastSeq = e.session.seq;
       assert.ok(!seen.has(e.id)); seen.add(e.id);
       assert.deepEqual(filterEvent(e, 0, false), e);
-      if (EventData.shape[e.type]) EventData.shape[e.type].parse(e.data);
+      checks.data(e);
       assert.deepEqual(Object.keys(e.session).sort(), ['id', 'seq']);
     }
-    assert.equal(batch.events[0].type, 'session.started');
-    assert.equal(batch.events[1].type, 'looptender.test');
+    assert.equal(batch.events[0].type, posts === 0 ? 'session.started' : 'looptender.test');
+    if (posts === 0) assert.deepEqual(batch.events[0].data, { source: 'startup' });
+    assert.equal(batch.events.at(-1).type, 'looptender.test');
     for (const privateValue of ['fictional-token', 'private-demo-loop', 'private-demo-prompt', dir]) assert.ok(!body.includes(privateValue));
     posts++;
-    const ack = BatchResponse.parse({ accepted: 2, duplicates: 0, rejected: [], max_tier: 0 });
+    const ack = checks.ack({ accepted: count, duplicates: 0, rejected: [], max_tier: 0 });
     res.writeHead(202, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(ack));
   } catch (err) { res.writeHead(400); res.end('{}'); server.fixtureError = err; }
 });
@@ -53,11 +56,11 @@ try {
   // Separate CLI processes prove persistence, rather than one in-memory reporter.
   for (let i = 0; i < 2; i++) {
     let result; try { result = await run(binary, ['report', 'test', '-c', config], {env, timeout:20000, maxBuffer:65536}); } catch (err) { throw server.fixtureError ?? err; }
-    assert.match(result.stdout, /HTTP accepted; receipt unverified/);
+    assert.match(result.stdout, /report accepted by transport; receipt unverified/);
   }
   if (server.fixtureError) throw server.fixtureError;
-  assert.equal(posts, 2); assert.equal(lastSeq, 4);
-  console.log('PASS: two restarted CLI reports; real Sessionpipe core schema/data/filter; opaque identity, sequences 1–4, no private report content.');
+  assert.equal(posts, 2); assert.equal(lastSeq, 4); assert.equal(seen.size, 3);
+  console.log('PASS: two restarted CLI reports, batches 2+1; real Sessionpipe core schema/data/filter; opaque identity, sequences 1/2 then 4, no private report content.');
 } finally {
   server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
   await rm(dir, { recursive:true, force:true });

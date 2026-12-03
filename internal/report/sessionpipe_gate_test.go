@@ -29,7 +29,7 @@ func TestSessionpipeUnauthorizedPersistsUntilExplicitResume(t *testing.T) {
 			return
 		}
 		w.WriteHeader(202)
-		w.Write([]byte(pipeAck))
+		w.Write([]byte(`{"accepted":1,"duplicates":0,"rejected":[],"max_tier":0}`))
 	}))
 	defer srv.Close()
 	c := pipeConfig(t, srv.URL)

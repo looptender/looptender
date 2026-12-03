@@ -2,6 +2,7 @@ package supervise
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -26,10 +27,16 @@ func TestSessionpipeUnknownClaimEpisodeDoesNotRetry(t *testing.T) {
 			fmt.Fprint(w, `{"protocol":[1],"max_tier":0,"capabilities":["events"],"auth":["bearer"],"endpoints":{"events":"/events"}}`)
 			return
 		}
+		var batch struct {
+			Events []json.RawMessage `json:"events"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&batch); err != nil {
+			t.Error(err)
+		}
 		posts++
 		w.WriteHeader(202)
 		if accepted {
-			fmt.Fprint(w, `{"accepted":2,"duplicates":0,"rejected":[],"max_tier":0}`)
+			json.NewEncoder(w).Encode(map[string]any{"accepted": len(batch.Events), "duplicates": 0, "rejected": []any{}, "max_tier": 0})
 		} else {
 			fmt.Fprint(w, `{}`)
 		}
