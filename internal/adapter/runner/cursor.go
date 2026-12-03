@@ -174,32 +174,67 @@ func cursorString(fields map[string]json.RawMessage, key string, value *string) 
 	return ok && len(raw) > 0 && raw[0] == '"' && json.Unmarshal(raw, value) == nil
 }
 
-// remember checks existing metadata before saving. Do not silently replace a
-// saved identity or ignore a persistence failure before the next send.
-func (c *Cursor) remember(out CursorOutcome) (string, error) {
-	if out.UnsafeSession {
+// cursorTurnSpec shares stopped-turn reading and identity admission only. It is
+// deliberately unregistered: Cursor keeps its own send/version rule, observation
+// mapping and interfaces, with no probes, reset or limit lookup.
+var cursorTurnSpec = &Spec{
+	Name:        "cursor",
+	MaxOutput:   cursorMaxOutput,
+	ReadCrashed: true,
+	Read:        cursorReading,
+	identity: &identityPolicy{
+		inspect: func(dir Dir) (string, error) {
+			saved, err := dir.InspectSession()
+			if err != nil {
+				return "", errors.New("cursor: saved session identity is unavailable")
+			}
+			return saved, nil
+		},
+		admit: func(saved string, r Reading) (string, error) {
+			if r.Session == "" {
+				return saved, nil
+			}
+			if saved != "" && saved != r.Session {
+				return "", errors.New("cursor: returned session differs from the saved session")
+			}
+			return r.Session, nil
+		},
+	},
+}
+
+func cursorReading(st Status) Reading {
+	out := ParseCursorEvents(st.Stdout)
+	detail := runnerEvidence(st)
+	detail.Source = "cursor_events"
+	completed := st.Phase == Finished && st.ExitCodeKnown && st.ExitCode == 0 && out.Success
+	if !completed && out.ConnectionLost {
+		// Diagnostic only; the error class remains unknown.
+		detail.Category = "connection_error"
+	}
+	return Reading{Session: out.SessionID, UnsafeSession: out.UnsafeSession,
+		Completed: completed, Class: decide.ErrUnknown, Evidence: evidence.Clean(detail)}
+}
+
+// remember publishes only a newly admitted identity. The helpers do not widen
+// Cursor's existing sample-to-save guard contract or shared-guard restoration.
+func (c *Cursor) remember(r Reading) (string, error) {
+	id, err := admitTurnIdentity(cursorTurnSpec, c.dir, r)
+	if errors.Is(err, errUnsafeSession) {
 		return "", errors.New("cursor: conflicting or invalid session identity; inspect the private turn records")
 	}
-	saved, err := c.dir.InspectSession()
 	if err != nil {
-		return "", errors.New("cursor: saved session identity is unavailable")
+		return "", err
 	}
-	if out.SessionID == "" {
-		return saved, nil
-	}
-	if saved != "" && saved != out.SessionID {
-		return "", errors.New("cursor: returned session differs from the saved session")
-	}
-	if saved == "" {
-		if err := c.dir.SaveSession(out.SessionID); err != nil {
+	if id.saved == "" && id.session != "" {
+		if err := c.dir.SaveSession(id.session); err != nil {
 			return "", errors.New("cursor: could not save session identity")
 		}
 	}
-	return out.SessionID, nil
+	return id.session, nil
 }
 
 func (c *Cursor) Observe(ctx context.Context) (decide.Observation, error) {
-	st, err := c.dir.statusWithOutputLimit(cursorMaxOutput)
+	st, err := c.dir.statusWithOutputLimit(cursorTurnSpec.MaxOutput)
 	if err != nil {
 		return decide.Observation{State: decide.Unknown, ErrorClass: decide.ErrUnknown, Evidence: runnerEvidence(st)}, err
 	}
@@ -210,22 +245,14 @@ func (c *Cursor) Observe(ctx context.Context) (decide.Observation, error) {
 	case Running:
 		return decide.Observation{State: decide.Active, ErrorClass: decide.ErrNone, Evidence: detail}, nil
 	}
-	out := ParseCursorEvents(st.Stdout)
-	if _, err := c.remember(out); err != nil {
+	r, _ := readStoppedTurn(cursorTurnSpec, st)
+	if _, err := c.remember(r); err != nil {
 		return decide.Observation{State: decide.Unknown, ErrorClass: decide.ErrUnknown, Evidence: detail}, err
 	}
-	detail.Source = "cursor_events"
-	detail = evidence.Clean(detail)
-	if st.Phase == Finished && st.ExitCodeKnown && st.ExitCode == 0 && out.Success {
-		return decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, Evidence: detail}, nil
+	if r.Completed {
+		return decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, Evidence: r.Evidence}, nil
 	}
-	if out.ConnectionLost {
-		// Diagnostic only: the class below stays unknown, so this can never
-		// make a failure eligible for failover.
-		detail.Category = "connection_error"
-		detail = evidence.Clean(detail)
-	}
-	return decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, Evidence: detail}, nil
+	return decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, Evidence: r.Evidence}, nil
 }
 
 func (c *Cursor) args(session string) []string {
@@ -242,18 +269,15 @@ func (c *Cursor) args(session string) []string {
 // Send passes task text only through private stdin. It never requests automatic
 // approval, changes workspace trust, or resumes a provider's most recent chat.
 func (c *Cursor) Send(ctx context.Context, prompt string, mode adapter.Mode) error {
-	st, err := c.dir.statusWithOutputLimit(cursorMaxOutput)
+	st, err := c.dir.statusWithOutputLimit(cursorTurnSpec.MaxOutput)
 	if err != nil {
 		return err
 	}
 	if st.Phase == Running {
 		return adapter.ErrUnsupported{Op: fmt.Sprintf("sending to a running headless turn (%s mode)", mode)}
 	}
-	var out CursorOutcome
-	if st.Phase != NeverRun {
-		out = ParseCursorEvents(st.Stdout)
-	}
-	session, err := c.remember(out)
+	r, _ := readStoppedTurn(cursorTurnSpec, st)
+	session, err := c.remember(r)
 	if err != nil {
 		return err
 	}

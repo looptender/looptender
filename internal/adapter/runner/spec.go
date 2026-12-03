@@ -56,6 +56,13 @@ type Spec struct {
 	// additionally rely on the completed agent's stable file. Observe may parse
 	// concurrently under a shared generation guard and restore identical bytes.
 	Read func(turn Status) Reading
+	// ReadCrashed permits the stopped-turn reader to recover identity from
+	// bounded crashed output, never completion. It does not change Headless's
+	// crash observation or authorize a fresh conversation.
+	ReadCrashed bool
+	// identity optionally admits a reported identity against saved metadata.
+	// Nil preserves legacy session replacement and opaque identifier support.
+	identity *identityPolicy
 	// Limits, when set, is a structured account-limit lookup used when a
 	// failed turn or probe could not be classified.
 	Limits *LimitLookup
@@ -126,6 +133,9 @@ type Settings struct {
 type Reading struct {
 	// Session is the session identity the turn reported, or "".
 	Session string
+	// UnsafeSession distinguishes ambiguous identity from no reported identity.
+	// Admission refuses it before reading or changing saved metadata.
+	UnsafeSession bool
 	// Completed: the turn ended healthy, by the agent's report and its exit
 	// code together.
 	Completed bool
@@ -501,7 +511,7 @@ func (h *Headless) Observe(ctx context.Context) (obs decide.Observation, err err
 		// from part of it, and no session is taken from it.
 		return decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown}, nil
 	}
-	r := h.spec.Read(st)
+	r, _ := readStoppedTurn(h.spec, st)
 	if beforeSessionCommit != nil {
 		beforeSessionCommit()
 	}
@@ -513,7 +523,11 @@ func (h *Headless) Observe(ctx context.Context) (obs decide.Observation, err err
 		return decide.Observation{State: decide.Unknown}, err
 	}
 	if !reset {
-		if err := h.dir.restoreCompletedSession(r.Session); err != nil {
+		id, err := admitTurnIdentity(h.spec, h.dir, r)
+		if err != nil {
+			return decide.Observation{State: decide.Unknown}, err
+		}
+		if err := h.dir.restoreCompletedSession(id.session); err != nil {
 			return decide.Observation{State: decide.Unknown}, err
 		}
 	}
@@ -572,7 +586,12 @@ func (h *Headless) Send(ctx context.Context, prompt string, mode adapter.Mode) e
 		return err
 	}
 	if st.Phase == Finished && !unread && !reset {
-		if err := h.dir.SaveSession(h.spec.Read(st).Session); err != nil {
+		r, _ := readStoppedTurn(h.spec, st)
+		id, err := admitTurnIdentity(h.spec, h.dir, r)
+		if err != nil {
+			return err
+		}
+		if err := h.dir.SaveSession(id.session); err != nil {
 			return err
 		}
 	}

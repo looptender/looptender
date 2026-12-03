@@ -617,6 +617,19 @@ Control-snapshot fixtures deliberately hold the production reader open across `c
 
 ### Cursor CLI source adapter
 
+The unreleased partial Spec port shares stopped-turn parsing and identity
+admission with Headless while retaining Cursor's concrete adapter, observation
+mapping and version gate. `turn_identity_test.go` exercises the production
+Observe/Send boundaries: never-run observation versus send metadata checks,
+strict/unsafe identity error ordering and evidence, refusal without turn/session
+mutation, crash identity recovery without success, reconstruction without
+rewriting a matching identity, and legacy opaque-ID replacement/resume. Shared
+reader tests check crash opt-in and never allow crash completion; incomplete
+identity policies fail closed. Existing Cursor lifecycle/version/crash/stop and
+Headless reset/restore fixtures remain necessary: this extraction adds no
+provider acceptance, fallback eligibility or shared-guard publication authority.
+
+
 Agents defined in configuration are tested with stand-ins only. `internal/config/custom_test.go` loads a definition and checks every refusal (a command line instead of argv, the prompt as an argument, comparing text, a class outside the allowlist, a capability with no rule and a rule with no capability). `internal/adapter/runner/definition_test.go` writes out the command lines and reads fixed outputs, including prose placed in every field prose could be. `definition_unix_test.go` runs the definition through the journeys the built-in runners' fixtures run, each test naming the fixture it follows, and adds the waiting hold, the prompt file, the output bound and that the environment cannot take a turn's prompt away. `internal/probe/custom_test.go` runs the probe and limit lookup, `internal/adapter/capability` checks the matrix column against what a full and a bare definition's runner set, and `internal/scenario/defined_agent_test.go` supervises a defined agent through the built binary. The adapter conformance suite (roadmap T1, partial in v0.4.0) does not run definitions yet, so none of this ran through it.
 
 The runner contract (`internal/adapter/runner/spec_test.go`) checks that each registered specification is complete and declares only capabilities with evidence, writes out every turn and probe command line in full, reads fixed outputs into readings, and drives the shared runner with a stand-in specification for the parts neither ported agent uses (waiting on a person, a limit lookup asked only for an unclassified failure). The Claude Code and Codex fixtures that existed before the port run unmodified. The adapter conformance suite (roadmap T1, partial in v0.4.0) also runs the Claude Code and Codex adapters against stand-ins; it does not yet cover every adapter.
