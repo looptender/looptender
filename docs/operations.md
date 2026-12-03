@@ -86,6 +86,16 @@ Every message looptender sends to an existing BB thread with `bb thread tell` st
 Automatic looptender wake for loop example-loop: not a new instruction from a person and not an approval.
 ```
 
+The name in this line uses the same bounded, identifier-masked display-name policy
+as status and the panel. Explicit custom names stay pinned; automatic names follow
+the latest saved structured BB title only when it matches the thread receiving
+the wake. A missing, unreadable or mismatched title falls back to the registered
+slug (or the existing temporary automatic inheritance name). No extra BB request
+or transcript read is made. The slug, configuration, state directory, history and
+owner remain unchanged; the line still says the wake is neither a person's new
+instruction nor an approval. This naming correction is unreleased source and does
+not update an already running supervisor.
+
 This covers wakes, nudges, re-prompts, briefs to an existing thread, and child-error notices. The rest of the message is unchanged; a loop with [`loop.prompt_context`](#supervision-context-in-sends) adds the supervision context at the end, after the line and the whole message. Headless Claude Code, Codex and Cursor prompts do not get the line.
 
 One message is not covered: the first prompt of a [handoff to a new conversation](fallbacks.md#hand-off-to-a-new-conversation). It goes through `bb thread spawn`, so it gets no wake line and keeps the supervisor's `BB_THREAD_ID`. When a BB thread started the supervisor by hand, BB shows that prompt as sent by that thread.

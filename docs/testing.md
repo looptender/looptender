@@ -494,6 +494,15 @@ Not exercised: a service-managed daemon restart, a host reboot, power loss (the 
 
 ## Adapter contract suite (T1)
 
+The Cursor-only factory cases in `cursor_test.go` additionally cover exact resume
+after initialization without terminal success, repeated read/reconstruction with
+no prompt replay, and unsafe lifecycle output before and after a saved session.
+They retain unknown failure classes and exercise a fictional uninspected version
+without granting a fresh-start exception. These native stand-in fixtures add no
+Cursor CLI version, live outage, permission, probe, fallback or `runner.Spec`
+acceptance. Guard-removal controls should fail when exact resume or the existing
+unsafe/saved-session conflict fences are weakened.
+
 `go test ./internal/adapter/conformance` runs the [adapter contract](adapters.md#the-adapter-contract) against the process, Claude Code, Codex and Cursor adapters. The test binary is its own stand-in agent: it is started again as the status command, the wrapper, the CLI or the Codex app-server, and a file in a temporary directory tells it which situation to act out. No provider is contacted. The home and temporary directories are pointed at watched directories for the run.
 
 v0.4.0 Cursor coverage builds its separate factory runner, with explicit exact-resume/owned-stop declarations rather than `SpecFor`. The fictional CLI returns `--version` before any generation/turn receipt, parses `--resume=ID`, and emits init/result lifecycle records. Shared cases cover missing terminal, malformed/oversized output, success-looking output with nonzero exit, exact saved-session reuse after reconstruction, owned stop/foreign-process safety, active-send refusal and prompt privacy. Waiting and typed errors are unsupported and skipped; separate stdout-prose/stderr failure fixtures require class `unknown`. The existing generation/quit acknowledgement and physical-exit cleanup are unchanged. Native macOS race fixture evidence is separate from Linux/Windows execution and real Cursor/account/provider/version acceptance; no live probe is made.

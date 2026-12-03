@@ -479,6 +479,16 @@ The matrix says what each adapter supports. The contract says what every adapter
 
 The cases live in `internal/adapter/conformance`. The test suite runs applicable cases against the process adapter and the headless Claude Code, Codex and Cursor adapters, each built by the real factory and driven by a stand-in executable that is put into each situation in turn. The Codex stand-in fails the way the recorded Codex limit does: the turn's output carries only prose, and the limit is told from any other failure by what the stand-in's app-server answers. A second test breaks an in-memory adapter in twenty-seven ways and requires each fault to fail its own case with a message that says what to change.
 
+Cursor-specific factory fixtures also reconstruct the adapter after an initialized
+turn without a terminal result, then verify exact resume and unchanged private
+stdin delivery. Conflicting initialization/result identities, duplicate session
+keys, a result without initialization, a changed completed session and an empty
+failed turn on an uninspected fictional version refuse another send without
+replacing or inventing the saved identity. These are offline stand-in cases, not
+new provider support or a port to `runner.Spec`; see
+[`TestCursorConformanceInitializedFailureResumesExactly`](../internal/adapter/conformance/cursor_test.go)
+and `TestCursorConformanceUnsafeLifecycleNeverReplays`.
+
 Current results, with stand-ins only:
 
 | Adapter | Result |
