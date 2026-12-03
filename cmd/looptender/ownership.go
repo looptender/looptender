@@ -242,6 +242,20 @@ func reportRunningDaemon(e env, stateDir, loop string, before *control.Ownership
 		e.errf("warning: a supervisor is running for %s and its build does not say which owner it belongs to; if it was not started for this BB thread it will stop at its next control poll, and status will say so. %s", loop, fix)
 		return
 	}
+	identityBytes, identityErr := hex.DecodeString(snap.Owner.Identity)
+	if snap.Owner.Bound != (snap.Owner.Generation > 0) || snap.Owner.Generation > after.Generation ||
+		identityErr != nil || (snap.Owner.Identity != "" && len(identityBytes) != 8) {
+		e.errf("warning: a supervisor is running for %s, but its owner snapshot is inconsistent or newer than this command; cannot determine whether it keeps supervising. Check looptender status before starting another supervisor.", loop)
+		return
+	}
+	// The daemon can adopt the saved claim before this query. Generations are
+	// monotonic within this state directory; an already-current bound claim
+	// does not need to follow an earlier one. Startup identity is not ownership.
+	// This comparison describes the snapshot only and grants no control rights.
+	if snap.Owner.Bound && snap.Owner.Generation == after.Generation {
+		fmt.Fprintf(e.stdout, "the running supervisor keeps supervising %s for this owner\n", loop)
+		return
+	}
 	lease := ownerLease{generation: snap.Owner.Generation}
 	if snap.Owner.Bound {
 		lease.thread = "bound"
