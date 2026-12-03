@@ -308,11 +308,13 @@ func cortexCommand(e env, args []string) int {
 
 func cortexCommandWithClock(e env, args []string, nowFn func() time.Time) int {
 	if len(args) == 0 {
-		e.errf("usage: looptender cortex init|status|link|unlink|manifest [--project DIR] [--slug NAME] [--private] [--json]\n       looptender cortex records --file FILE [--private] [--json] [--format summary|handoff]")
+		e.errf("usage: looptender cortex init|status|link|unlink|manifest [--project DIR] [--slug NAME] [--private] [--json]\n       looptender cortex records --file FILE [--private] [--json] [--format summary|handoff]\n       looptender cortex skills inventory [--user=false] [--project DIR] [--private] [--json]")
 		return exitUsage
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
+	case "skills":
+		return cortexSkillsCommand(e, rest)
 	case "records":
 		return cortexRecordsCommand(e, rest)
 	case "init":
@@ -326,10 +328,10 @@ func cortexCommandWithClock(e env, args []string, nowFn func() time.Time) int {
 	case "manifest":
 		return cortexManifestCommand(e, rest, nowFn)
 	case "-h", "--help", "help":
-		fmt.Fprintln(e.stdout, "usage: looptender cortex init|status|link|unlink|manifest [--project DIR] [--slug NAME] [--private] [--json]\n       looptender cortex records --file FILE [--private] [--json] [--format summary|handoff]")
+		fmt.Fprintln(e.stdout, "usage: looptender cortex init|status|link|unlink|manifest [--project DIR] [--slug NAME] [--private] [--json]\n       looptender cortex records --file FILE [--private] [--json] [--format summary|handoff]\n       looptender cortex skills inventory [--user=false] [--project DIR] [--private] [--json]")
 		return exitOK
 	default:
-		e.errf("cortex: unknown subcommand %q; use init, status, link, unlink, manifest, or records", sub)
+		e.errf("cortex: unknown subcommand %q; use init, status, link, unlink, manifest, records, or skills", sub)
 		return exitUsage
 	}
 }
