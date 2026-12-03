@@ -177,6 +177,13 @@ Supervision runs on the same machine as the agent tool. None of these adapters a
 | **Remote alerts** | Released in v0.3.0 (`TG5` chat steering: Planned) | Telegram bot pairing/topics/reviewed controls (`TG1`–`TG4`), plus Slack, Discord, ntfy and Pushover presets; local fixtures only. [Telegram](docs/telegram.md). |
 | **Loops across devices** | Planned | Cross-device fleet coordination and remote panel access; design-only and not built. [Roadmap](docs/roadmap.md). |
 
+Unreleased: [Grok Build operation ownership](docs/cursor.md#operation-ownership-unreleased)
+serializes observation, session writes and launch-version publication. A sender
+reserves admission before waiting up to one second for an existing observation;
+new readers yield and another sender refuses immediately. This requires
+cooperating upgraded callers and adds no
+provider, reset or fallback capability.
+
 Grok Build naming: the existing `cursor` adapter still runs `agent`; this does not
 establish support for the new Grok Build TUI. See the [rename and compatibility
 boundary](docs/cursor.md).

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -14,15 +15,15 @@ import (
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/inbox"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/lock/admission"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/session"
 	"github.com/looptender/looptender/internal/userdir"
+	"gopkg.in/yaml.v3"
 )
 
 // migrate moves this user's per-user directories from the tool's earlier
@@ -73,8 +74,8 @@ const (
 
 // migrateLockWait bounds how long one lock file may take to open and be
 // tried. On some file systems (FAT, exFAT, some network volumes) opening a
-// lock file can wait without end; a lock that cannot be tried in time is
-// treated as in use, and named.
+// lock file can wait without end. Timeout refuses the entire migration;
+// acquisition and cleanup settlement remain unknown.
 var migrateLockWait = 3 * time.Second
 
 // migrateLockNames are the tool's own lock files, by exact name. Session
@@ -83,8 +84,8 @@ var migrateLockWait = 3 * time.Second
 // loop's state directory must be listed here: one that is not is neither
 // looked at nor held while those directories move.
 var migrateLockNames = func() map[string]bool {
-	names := map[string]bool{}
-	for _, n := range []string{lock.Tick, lock.Daemon, lock.Control, lock.Service, lock.Launch, "turn", panelOpenLock, panelServerLock, notifyMenuLock, handoffRequestLock, cortexProjectsLock, "routes", registry.LockName, inbox.LockName, "incident", "delivery", report.SessionpipeLock, "graph", clientsLock, "telegram", telegramPollLock} {
+	names := map[string]bool{admission.Name: true}
+	for _, n := range []string{lock.Tick, lock.Daemon, lock.Control, lock.Service, lock.Launch, lock.CursorOperation, "turn", panelOpenLock, panelServerLock, notifyMenuLock, handoffRequestLock, cortexProjectsLock, "routes", registry.LockName, inbox.LockName, "incident", "delivery", report.SessionpipeLock, "graph", clientsLock, "telegram", telegramPollLock} {
 		names[n+".lock"] = true
 	}
 	return names
@@ -92,6 +93,19 @@ var migrateLockNames = func() map[string]bool {
 
 // The lock calls, replaced by tests.
 var migrateHoldFile, migrateHeldFile = lock.HoldFile, lock.HeldFile
+
+type migrateAdmissionGuard interface {
+	Release() admission.ReleaseResult
+}
+
+var migrateAdmissionProbe = func(ctx context.Context, dir string) (migrateAdmissionGuard, error) {
+	g, e := admission.TryHoldExisting(ctx, dir)
+	if e != nil {
+		return nil, e
+	}
+	return g, nil
+}
+var errMigrateCleanup = errors.New("Admission lock cleanup could not be fully verified.")
 
 var migrateClaimLock = regexp.MustCompile(`^[0-9a-f]{32}(-record)?\.lock$`)
 
@@ -132,7 +146,17 @@ func migrateCommand(e env, args []string) int {
 	if *undo {
 		out.Operation = "undo"
 	}
+	var held *migrateHeld
 	finish := func(code int) int {
+		if held != nil && held.release() != nil {
+			if out.Outcome != "refused" {
+				out.Outcome = "failed"
+			}
+			code = exitFailed
+			if !strings.Contains(out.Message, errMigrateCleanup.Error()) {
+				out.Message += " " + errMigrateCleanup.Error()
+			}
+		}
 		if *asJSON {
 			if json.NewEncoder(e.stdout).Encode(out) != nil {
 				return exitFailed
@@ -147,7 +171,7 @@ func migrateCommand(e env, args []string) int {
 		out.Outcome, out.Message = "failed", err.Error()
 		return finish(exitFailed)
 	}
-	held := &migrateHeld{hold: *apply && migrateHoldLocks}
+	held = &migrateHeld{hold: *apply && migrateHoldLocks}
 	defer held.release()
 
 	// What each place needs, and what in it must not be in use. A place
@@ -245,7 +269,7 @@ func migrateCommand(e env, args []string) int {
 	}
 	// Checks may run again from here; the registry is rewritten under its
 	// own lock.
-	held.release()
+	cleanupErr := held.release()
 	if migrateBeforeRewrite != nil {
 		migrateBeforeRewrite()
 	}
@@ -257,6 +281,19 @@ func migrateCommand(e env, args []string) int {
 	out.References = n
 	movedText := migrateMovedText(moved)
 	switch {
+	case cleanupErr != nil:
+		out.Outcome = "failed"
+		out.Message = movedText + errMigrateCleanup.Error()
+		if failed != nil {
+			out.Message += " A subsequent move failed: " + failed.Error() + "."
+		}
+		if rerr != nil {
+			out.Message += " Reference rebasing also failed: " + rerr.Error() + "."
+		} else {
+			out.Message += " Reference rebasing was attempted for the actual moved places."
+		}
+		out.Message += " Final cleanup (Finish) was skipped; any remaining continuation state was left untouched. Inspect ownership before continuing."
+		return finish(exitFailed)
 	case failed != nil:
 		out.Outcome = "failed"
 		out.Message = movedText + failedAt.Base + " was not moved: " + failed.Error() + "."
@@ -295,16 +332,27 @@ func migrateMovedText(moved []userdir.Place) string {
 // daemon, panel or registry edit can start in a directory while it moves.
 // When hold is false locks are only looked at.
 type migrateHeld struct {
-	hold  bool
-	locks []*lock.Lock
-	slow  bool // a lock could not be tried in time: look no further
+	afterProbe func()           // deterministic receipt/deadline fixture; never configured
+	now        func() time.Time // fixture clock, never configured
+	hold       bool
+	locks      []*lock.Lock
+	admissions []migrateAdmissionGuard
+	cleanup    error
+	slow       bool // a lock could not be tried in time: look no further
 }
 
-func (h *migrateHeld) release() {
+func (h *migrateHeld) release() error {
 	for _, l := range h.locks {
 		_ = l.Release()
 	}
 	h.locks = nil
+	for _, g := range h.admissions {
+		if g.Release().Err() != nil {
+			h.cleanup = errMigrateCleanup
+		}
+	}
+	h.admissions = nil
+	return h.cleanup
 }
 
 // errLockSlow means a lock file could not be opened and tried in time, and
@@ -314,67 +362,124 @@ var (
 	errStopWalk = errors.New("stopped")
 )
 
-// probe looks at one lock file: busy when another holds it. When holding,
-// a free lock is taken and kept. Nothing here can wait longer than
-// migrateLockWait: a lock that cannot be tried in that time is in use as
-// far as the move is concerned. (Its attempt is left to finish or not;
-// whatever it takes is let go when the command exits.)
-func (h *migrateHeld) probe(path string) (busy bool, err error) {
-	if !h.hold {
-		type result struct {
-			busy bool
-			err  error
-		}
-		done := make(chan result, 1)
-		held := migrateHeldFile // read here: the attempt may outlive this call
-		go func() {
-			b, err := held(path)
-			done <- result{b, err}
-		}()
-		select {
-		case r := <-done:
-			return r.busy, r.err
-		case <-time.After(migrateLockWait):
-			return true, errLockSlow
-		}
+// probe bounds acquisition-result waiting, not every native filesystem call.
+// An unbuffered handoff transfers sole ownership to the caller. On timeout the
+// worker owns any eventual result and releases it once; settlement stays unknown.
+type migrateProbeResult struct {
+	generic   *lock.Lock
+	admission migrateAdmissionGuard
+	busy      bool
+	err       error
+}
+
+func releaseMigrateProbe(r migrateProbeResult) error {
+	if r.generic != nil {
+		_ = r.generic.Release()
 	}
-	if len(h.locks) >= migrateHoldLimit {
+	if r.admission != nil && r.admission.Release().Err() != nil {
+		return errMigrateCleanup
+	}
+	return nil
+}
+func (h *migrateHeld) probe(path string) (bool, error) {
+	if h.hold && len(h.locks)+len(h.admissions) >= migrateHoldLimit {
 		return false, errors.New("too many locks to hold")
 	}
-	type result struct {
-		l   *lock.Lock
-		err error
+	isAdmission := filepath.Base(path) == admission.Name
+	hold, held, probe, retaining := migrateHoldFile, migrateHeldFile, migrateAdmissionProbe, h.hold
+	now := time.Now
+	if h.now != nil {
+		now = h.now
 	}
-	done := make(chan result, 1)
-	hold := migrateHoldFile // read here: the attempt may outlive this call
+	until := now().Add(migrateLockWait)
+	ctx, cancel := context.WithDeadline(context.Background(), until)
+	defer cancel()
+	done := make(chan migrateProbeResult)
+	abandoned := make(chan struct{})
 	go func() {
-		l, err := hold(path)
-		done <- result{l, err}
+		var r migrateProbeResult
+		switch {
+		case isAdmission:
+			r.admission, r.err = probe(ctx, filepath.Dir(path))
+		case retaining:
+			r.generic, r.err = hold(path)
+		default:
+			r.busy, r.err = held(path)
+		}
+		select {
+		case done <- r: // caller alone owns result from this handshake
+		case <-abandoned:
+			_ = releaseMigrateProbe(r)
+		} // already returned unknown; no response mutation
 	}()
-	var l *lock.Lock
+	var r migrateProbeResult
 	select {
-	case r := <-done:
-		l, err = r.l, r.err
-	case <-time.After(migrateLockWait):
-		// An attempt that succeeds after all lets its lock go at once. It
-		// touches nothing but its own result.
-		go func() {
-			if r := <-done; r.l != nil {
-				_ = r.l.Release()
+	case r = <-done:
+		if h.afterProbe != nil {
+			h.afterProbe()
+		}
+		if ctx.Err() != nil || !now().Before(until) {
+			if releaseMigrateProbe(r) != nil {
+				h.cleanup = errMigrateCleanup
 			}
-		}()
+			h.slow = true
+			return true, errLockSlow
+		}
+	case <-ctx.Done():
+		close(abandoned)
+		h.slow = true
 		return true, errLockSlow
 	}
-	switch {
-	case errors.Is(err, lock.ErrHeld):
-		return true, nil
-	case errors.Is(err, os.ErrNotExist):
-		return false, nil
-	case err != nil:
-		return false, err
+	owned := r.generic != nil || r.admission != nil
+	if r.err != nil && owned {
+		if releaseMigrateProbe(r) != nil {
+			h.cleanup = errMigrateCleanup
+		}
+		return false, errors.New("probe returned an uncertain owned result")
 	}
-	h.locks = append(h.locks, l)
-	return false, nil
+	if isAdmission {
+		// Exact bare sentinels only: joined cleanup/cancellation outranks Busy/Absent.
+		switch r.err {
+		case admission.ErrBusy:
+			return true, nil
+		case admission.ErrAbsent:
+			return false, nil
+		case nil:
+			if r.admission == nil {
+				return false, errors.New("missing admission probe ownership")
+			}
+		default:
+			return false, r.err
+		}
+		if retaining {
+			h.admissions = append(h.admissions, r.admission)
+			return false, nil
+		}
+		if releaseMigrateProbe(r) != nil {
+			h.cleanup = errMigrateCleanup
+			return false, errMigrateCleanup
+		}
+		return false, nil
+	}
+	switch r.err {
+	case lock.ErrHeld:
+		return true, nil
+	case nil:
+	case os.ErrNotExist:
+		return false, nil
+	default:
+		if errors.Is(r.err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, r.err
+	}
+	if retaining {
+		if r.generic == nil {
+			return false, errors.New("missing probe ownership")
+		}
+		h.locks = append(h.locks, r.generic)
+	}
+	return r.busy, nil
 }
 
 // inUse looks through a directory that is about to be renamed for anything
@@ -396,10 +501,12 @@ func (h *migrateHeld) inUse(root string) []migrateRefusal {
 		if seen++; seen > migrateWalkLimit {
 			return errors.New("too many entries")
 		}
-		if !d.Type().IsRegular() {
+		name := d.Name()
+		// The dedicated probe must reject an unsafe admission leaf rather than
+		// silently omitting it. Other lock discovery retains its old policy.
+		if !d.Type().IsRegular() && name != admission.Name {
 			return nil
 		}
-		name := d.Name()
 		switch {
 		case migrateIsLock(name):
 			busy, err := h.probe(path)
@@ -407,7 +514,7 @@ func (h *migrateHeld) inUse(root string) []migrateRefusal {
 				// The move is refused now whatever else is found; on a
 				// volume where every open stalls, trying the rest would only
 				// cost the bound again for each.
-				out = append(out, migrateRefusal{Code: "lock_not_tried", Path: path, Message: "this lock could not be tried in " + migrateLockWait.String() + " (the file system may not support locks well), so it is taken to be in use"})
+				out = append(out, migrateRefusal{Code: "lock_not_tried", Path: path, Message: "this lock could not be tried in " + migrateLockWait.String() + " (the file system may not support locks well), so acquisition and cleanup settlement remain unknown; this entire migration is refused without moves"})
 				h.slow = true
 				return errStopWalk
 			}
@@ -510,7 +617,7 @@ func (h *migrateHeld) loopsInUse(places []userdir.Place, walked []string) []migr
 		} {
 			busy, err := h.probe(filepath.Join(l.stateDir, probe.name+".lock"))
 			if errors.Is(err, errLockSlow) {
-				out = append(out, migrateRefusal{Code: "lock_not_tried", Loop: l.name, Message: "its " + probe.name + " lock could not be tried in " + migrateLockWait.String() + ", so it is taken to be running"})
+				out = append(out, migrateRefusal{Code: "lock_not_tried", Loop: l.name, Message: "its " + probe.name + " lock could not be tried in " + migrateLockWait.String() + "; acquisition and cleanup settlement remain unknown, so this entire migration is refused without moves"})
 				h.slow = true
 				return out
 			}

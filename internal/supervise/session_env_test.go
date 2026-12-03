@@ -15,6 +15,12 @@ import (
 // No test takes a claim in the person's own session directory.
 func TestMain(m *testing.M) {
 	runner.MaybeRunTurn()
+	if receipt := os.Getenv("KEEPGOING_SUPERVISE_CURSOR_RECEIPT"); receipt != "" {
+		if os.WriteFile(receipt, []byte("invoked"), 0o600) != nil {
+			os.Exit(2)
+		}
+		os.Exit(0)
+	}
 	if os.Getenv("KEEPGOING_SUPERVISE_AGY_HELPER") == "1" {
 		runSuperviseAntigravityStandIn()
 		os.Exit(0)
