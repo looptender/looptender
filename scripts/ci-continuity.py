@@ -15,6 +15,7 @@ from fixture_environment import isolated_environment
 # isolated. Reuse the original tests, including the extraction/source parity cases.
 SUITES = (
     ('tools/continuity/tests', 'test_*.py'),
+    ('tools/cortex-continuity-pilot', 'test_*.py'),
     ('tools/coordinator-workflow', 'test_project_work.py'),
     ('tools/coordinator-workflow', 'test_coverage.py'),
     ('tools/coordinator-workflow', 'test_extraction.py'),
