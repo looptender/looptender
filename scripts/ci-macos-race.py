@@ -37,6 +37,7 @@ DARWIN_GOOS_LINE = re.compile(r'^[^\n]*\bruntime\.GOOS\b[^\n]*"darwin"')
 PLATFORM_PACKAGES = (
     './internal/hostcheck',
     './internal/lock',
+    './internal/lock/admission',
     './internal/session',
     './internal/userdir',
     './internal/diskspace',

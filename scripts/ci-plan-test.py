@@ -16,6 +16,16 @@ NEVER = lambda: None
 
 
 class PlanTests(unittest.TestCase):
+    def test_admission_portable_changes_select_native_platform_jobs(self):
+        for source in ('internal/lock/admission/admission.go',
+                       'internal/lock/admission/admission_test.go',
+                       'internal/lock/admission/process_test.go'):
+            with self.subTest(source=source):
+                ready = plan.plan('pull_request', 'false', NEVER, lambda: [source])
+                self.assertTrue(ready[4]['run_macos_race'])
+                self.assertTrue(ready[4]['run_windows'])
+                self.assertTrue(ready[4]['run_race'])
+
     def test_ready_memory_setup_reference_paths_select_native_subset(self):
         for stem in ('memory_setup_inventory', 'memory_setup_references'):
             for suffix in ('.go', '_test.go'):

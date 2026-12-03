@@ -98,3 +98,10 @@ fixture asserts the generic-flock mismatch when run natively; compilation does
 not execute that assertion. Native Linux/Windows execution, filesystem fault behavior, live providers,
 installed services and rollout remain separate acceptance work. A synthetic
 reported cleanup failure is not native kernel failure evidence.
+
+Native CI selection is registered explicitly: macOS includes the exact helper
+package in its whole-package race registry; Windows runs the full package,
+including portable process/sentinel/error fixtures. Selection regressions reject
+omission and Windows name filtering. Linux retains automatic go-list partition
+selection. Registration and local inventory checks are not hosted execution or
+native Linux/Windows qualification evidence.
