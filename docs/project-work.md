@@ -50,7 +50,7 @@ Claude, Codex, and Cursor sessions all find the same state across handoffs.
   `<userConfigDir>/looptender/projects/registry.json` (`0600`, `schemaVersion: 1`,
   mapping canonical project root path to slug and memory directory — never
   written inside any Git repository, never storing memory prose, and never read
-  by ticks or daemons). All subcommands accept `--project DIR` (defaults to the
+  by ticks or daemons). These management subcommands accept `--project DIR` (defaults to the
   working directory), `--slug NAME` (`[a-z0-9][a-z0-9-]{0,47}`), `--private`
   (paths are redacted in text and JSON output unless `--private` is passed), and
   `--json`:
@@ -120,6 +120,14 @@ Claude, Codex, and Cursor sessions all find the same state across handoffs.
     encrypted/remote **Cloud Cortex** sync across devices remain
     [planned](roadmap.md#owner-priorities-and-implementation-boundaries),
     aligned with the open local runtime boundary.
+
+## Optional Cortex memory records (unreleased)
+
+The separate [`looptender cortex records --file FILE`](cortex-records.md) command
+reads explicitly selected Markdown files offline. It supports optional fenced
+JSON provenance, asserted supersession and conflict references, with counts-only
+default output and a private handoff preview. It has no project/slug discovery
+and does not participate in canonical memory management or runtime decisions.
 
 ## Standalone filesystem inspection (source only)
 

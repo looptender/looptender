@@ -1,0 +1,126 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"path/filepath"
+	"strings"
+
+	"github.com/looptender/looptender/internal/cortexrecords"
+)
+
+type cortexRecordFiles []string
+
+func (f *cortexRecordFiles) String() string { return "" }
+func (f *cortexRecordFiles) Set(s string) error {
+	if len(*f) >= cortexrecords.MaxFiles || len(s) > 4096 {
+		return errors.New("input_bound_exceeded")
+	}
+	*f = append(*f, s)
+	return nil
+}
+
+func cortexRecordsCommand(e env, args []string) int {
+	fl := flag.NewFlagSet("cortex records", flag.ContinueOnError)
+	// flag errors echo supplied names and values. Never expose them, even when
+	// --private occurs later in an invalid argument list.
+	fl.SetOutput(io.Discard)
+	var files cortexRecordFiles
+	fl.Var(&files, "file", "absolute Markdown file; repeat for the complete relation set")
+	private := fl.Bool("private", false, "include supplied record text and sources")
+	asJSON := fl.Bool("json", false, "JSON output with the same privacy boundary")
+	format := fl.String("format", "summary", "summary or handoff (requires --private)")
+	err := fl.Parse(args)
+	if errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintln(e.stdout, "usage: looptender cortex records --file /absolute/memory.md [--file /absolute/other.md] [--private] [--json] [--format summary|handoff]")
+		return 0
+	}
+	if err != nil || fl.NArg() != 0 || len(files) == 0 || (*format != "summary" && *format != "handoff") {
+		e.errf("cortex records: invalid_arguments")
+		return exitUsage
+	}
+	if *format == "handoff" && !*private {
+		e.errf("cortex records: private_required")
+		return exitUsage
+	}
+	fail := func(code string) int {
+		if *asJSON {
+			b, _ := json.Marshal(struct {
+				Code string `json:"code"`
+			}{code})
+			fmt.Fprintln(e.stdout, string(b))
+		} else {
+			e.errf("cortex records: %s", code)
+		}
+		return 1
+	}
+	var inputs []cortexrecords.MarkdownFile
+	total := 0
+	seen := map[string]bool{}
+	for i, p := range files {
+		if !filepath.IsAbs(p) || filepath.Clean(p) != p || strings.ToLower(filepath.Ext(p)) != ".md" || seen[p] {
+			return fail("invalid_file_selection")
+		}
+		seen[p] = true
+		data, err := readCortexRecordFile(p, cortexrecords.MaxFileBytes)
+		if err != nil {
+			return fail("file_read_refused")
+		}
+		total += len(data)
+		if total > cortexrecords.MaxTotalBytes {
+			return fail("input_bound_exceeded")
+		}
+		// File aliases are generated, not hashes of private names. The command
+		// never returns the selected path, even in private reports.
+		inputs = append(inputs, cortexrecords.MarkdownFile{RelativePath: fmt.Sprintf("file-%03d.md", i+1), Content: data})
+	}
+	result, err := cortexrecords.Evaluate(inputs)
+	if err != nil {
+		var refusal *cortexrecords.RefusalError
+		if errors.As(err, &refusal) {
+			return fail(string(refusal.Code))
+		}
+		return fail("record_input_refused")
+	}
+	var output any = result.Summary
+	if *private {
+		result.Summary.Redacted = false
+		output = result
+	}
+	if *format == "handoff" {
+		preview := cortexrecords.PrivateHandoff(result)
+		if *asJSON {
+			output = struct {
+				Preview string `json:"preview"`
+			}{preview}
+		} else {
+			n, err := io.WriteString(e.stdout, preview)
+			if err != nil || n != len(preview) {
+				return 1
+			}
+			return 0
+		}
+	}
+	if *asJSON || *private {
+		b, err := json.MarshalIndent(output, "", "  ")
+		if err != nil {
+			return fail("output_refused")
+		}
+		b = append(b, '\n')
+		n, err := e.stdout.Write(b)
+		if err != nil || n != len(b) {
+			return 1
+		}
+		return 0
+	}
+	s := result.Summary
+	summary := fmt.Sprintf("%s; runtime_authority=none\nfiles=%d plain_markdown_files=%d records=%d asserted_superseded=%d conflict_pairs=%d unknown=%d review_needed=%d\n", s.TrustBoundary, s.ScannedFiles, s.PlainMarkdownFiles, s.RecordCount, s.AssertedSupersededCount, s.UnresolvedConflictPairs, s.UnknownCount, s.ReviewNeededCount)
+	n, err := io.WriteString(e.stdout, summary)
+	if err != nil || n != len(summary) {
+		return 1
+	}
+	return 0
+}

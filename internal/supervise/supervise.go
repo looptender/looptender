@@ -22,6 +22,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/displayname"
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/handoff"
 	"github.com/looptender/looptender/internal/health"
@@ -2438,7 +2439,7 @@ func (t *tick) send(a adapter.Adapter, message prompt.Message, mode adapter.Mode
 	if a.Name() == "bb" {
 		// A BB thread cannot otherwise tell this from a person's message
 		// or a peer thread's.
-		message = prompt.WithWakeHeader(t.cfg.Loop.Name, message)
+		message = prompt.WithWakeHeader(t.wakeDisplayName(a), message)
 	}
 	attempt := t.graphBegin(target, action, string(mode), message)
 	conversation, _ := conversationKey(a) // before the send, which may start one
@@ -2482,6 +2483,26 @@ func (t *tick) sentContext(rec *state.ContextSent, n int, outcome string, err er
 	if err == nil {
 		t.st.ContextSent = rec
 	}
+}
+
+// wakeDisplayName uses only bounded display records already saved by normal
+// observation. Bind automatic titles to the actual send destination, including a
+// handoff target; the old target's title must not label the new conversation.
+// A display-record read failure changes no decision or send permission.
+func (t *tick) wakeDisplayName(a adapter.Adapter) string {
+	thread := ""
+	if k, ok := a.(adapter.ConversationKeyer); ok {
+		if key, known := k.ConversationKey(); known {
+			thread = key
+		}
+	}
+	name, nameErr := state.LoadDisplayName(t.loop.StateDir)
+	var title *state.ThreadTitle
+	if thread != "" {
+		title, _ = state.LoadThreadTitle(t.loop.StateDir)
+	}
+	label, _ := displayname.Resolve(t.loop.Name, thread, name, nameErr, title)
+	return label
 }
 
 // conversationKey is the hashed conversation the next send to a goes to.
