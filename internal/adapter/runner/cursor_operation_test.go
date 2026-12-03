@@ -178,48 +178,118 @@ func TestCursorOperationExcludesBothMethodsThroughPublication(t *testing.T) {
 	}
 }
 
+// Only post-admission owner Send cases use this allowance. The real functions
+// and clock are copied unchanged; this is not a production timing assertion.
+func postAdmissionOwner(t *testing.T, c *Cursor) {
+	t.Helper()
+	io := c.coordinationIO()
+	if io.budget != time.Second {
+		t.Fatalf("production admission default changed: %s", io.budget)
+	}
+	io.budget = 5 * time.Second
+	c.coordination = &io
+}
+
+func requireOperationHeld(t *testing.T, c *Cursor, stage string) {
+	t.Helper()
+	probe, err := lock.AcquireNamed(string(c.dir), lock.CursorOperation)
+	if probe != nil {
+		release := probe.Release()
+		t.Fatalf("operation ownership absent at %s: acquire=%v release=%v", stage, err, release)
+	}
+	if err != lock.ErrHeld {
+		t.Fatalf("operation contention unknown at %s: %v", stage, err)
+	}
+}
+
+func requireCursorGuardsFree(t *testing.T, c *Cursor) {
+	t.Helper()
+	a, err := admission.Acquire(context.Background(), string(c.dir))
+	if err != nil || a == nil {
+		t.Fatalf("admission ownership not free: %v", err)
+	}
+	o, err := lock.AcquireNamed(string(c.dir), lock.CursorOperation)
+	if err != nil || o == nil {
+		cleanup := a.Release().Err()
+		t.Fatalf("operation ownership not free: %v; admission cleanup=%v", err, cleanup)
+	}
+	operationErr := o.Release()
+	admissionErr := a.Release().Err()
+	if operationErr != nil || admissionErr != nil {
+		t.Fatalf("guard probe cleanup: operation=%v admission=%v", operationErr, admissionErr)
+	}
+}
+
 func TestCursorOperationHeldInsideSessionPublication(t *testing.T) {
 	for _, method := range []string{"observe", "send"} {
 		t.Run(method, func(t *testing.T) {
-			c, _, deliveries := operationFixture(t, cursorSuccess, "0", false)
+			c, capture, deliveries := operationFixture(t, cursorSuccess, "0", false)
 			c.dir = identityStoppedFixture(t, cursorSuccess, true)
+			if method == "send" {
+				postAdmissionOwner(t, c)
+			}
+			var receipts []string
+			c.operationTest = func(stage string, _ Status) {
+				if stage == "work-admitted" || stage == "remember" {
+					receipts = append(receipts, stage)
+				}
+			}
 			original := saveCursorSession
 			t.Cleanup(func() { saveCursorSession = original })
-			checked := false
 			saveCursorSession = func(dir Dir, id string) error {
+				receipts = append(receipts, "save-entered")
 				before := sendRecords(t, dir)
 				busyOperations(t, c)
 				if !reflect.DeepEqual(before, sendRecords(t, dir)) {
-					t.Fatal("contender wrote during strict session publication")
+					t.Fatal("contender wrote before strict session publication")
 				}
+				requireOperationHeld(t, c, "before real save")
 				if err := original(dir, id); err != nil {
 					return err
 				}
+				requireOperationHeld(t, c, "after real save")
+				after := sendRecords(t, dir)
 				busyOperations(t, c)
-				checked = true
+				if !reflect.DeepEqual(after, sendRecords(t, dir)) {
+					t.Fatal("contender wrote after strict session publication")
+				}
+				receipts = append(receipts, "save-completed")
 				return nil
 			}
+			var err error
 			if method == "observe" {
-				if _, err := c.Observe(context.Background()); err != nil {
-					t.Fatal(err)
-				}
+				_, err = c.Observe(context.Background())
 			} else {
-				if err := c.Send(context.Background(), "fictional resume", adapter.ModeAuto); err != nil {
-					t.Fatal(err)
-				}
-				waitFor(t, c.dir, Finished)
+				err = c.Send(context.Background(), "fictional resume", adapter.ModeAuto)
 			}
-			if !checked || c.dir.Session() != cursorSession {
-				t.Fatal("session publication not verified")
+			wantReceipts := []string{"remember", "save-entered", "save-completed"}
+			if method == "send" {
+				wantReceipts = append([]string{"work-admitted"}, wantReceipts...)
 			}
+			if !reflect.DeepEqual(receipts, wantReceipts) {
+				t.Fatalf("publication stages not reached in order: got=%v want=%v outcome=%v", receipts, wantReceipts, err)
+			}
+			if err != nil {
+				t.Fatalf("publication operation failed after required stages: %v", err)
+			}
+			b, err := os.ReadFile(c.dir.path("session"))
+			if err != nil || string(b) != cursorSession+"\n" {
+				t.Fatalf("wrong saved identity: %q %v", b, err)
+			}
+			requireCursorGuardsFree(t, c)
 			want := 0
 			if method == "send" {
 				want = 1
+				waitFor(t, c.dir, Finished)
+				got := readCursorCapture(t, capture)
+				argv := []string{"-p", "--output-format", "stream-json", "--model", "example-model", "--resume=" + cursorSession}
+				if got.Prompt != "fictional resume" || !reflect.DeepEqual(got.Args, argv) {
+					t.Fatalf("wrong intended resume: prompt=%q argv=%q", got.Prompt, got.Args)
+				}
 			}
 			if deliveryCount(t, deliveries) != want {
 				t.Fatal("publication contention delivered extra prompt")
 			}
-			operationFree(t, c)
 		})
 	}
 }
@@ -237,10 +307,24 @@ func TestCursorOperationGenerationReplacementRefuses(t *testing.T) {
 			if tc.stopped {
 				c.dir = identityStoppedFixture(t, cursorSuccess, true)
 			}
+			if tc.method == "send" {
+				postAdmissionOwner(t, c)
+			}
+			var receipts []string
 			var replacement map[string]string
 			c.operationTest = func(stage string, _ Status) {
+				if stage == "work-admitted" {
+					receipts = append(receipts, stage)
+				}
 				if stage != tc.stage {
 					return
+				}
+				receipts = append(receipts, "replacement-entered")
+				if tc.stage == "version" {
+					b, err := os.ReadFile(versionReceipt(c))
+					if err != nil || len(b) == 0 {
+						t.Fatalf("version replacement preceded query: %v", err)
+					}
 				}
 				// Intentionally bypass operation ownership to test defensive detection.
 				if err := os.MkdirAll(string(c.dir), 0700); err != nil {
@@ -256,6 +340,7 @@ func TestCursorOperationGenerationReplacementRefuses(t *testing.T) {
 					t.Fatal(err)
 				}
 				replacement = sendRecords(t, c.dir)
+				receipts = append(receipts, "replacement-written")
 			}
 			var err error
 			if tc.method == "observe" {
@@ -267,8 +352,15 @@ func TestCursorOperationGenerationReplacementRefuses(t *testing.T) {
 			} else {
 				err = c.Send(context.Background(), "fictional stale prompt", adapter.ModeAuto)
 			}
+			wantReceipts := []string{"replacement-entered", "replacement-written"}
+			if tc.method == "send" {
+				wantReceipts = append([]string{"work-admitted"}, wantReceipts...)
+			}
+			if !reflect.DeepEqual(receipts, wantReceipts) {
+				t.Fatalf("replacement stage %s not reached in order: got=%v want=%v outcome=%v", tc.stage, receipts, wantReceipts, err)
+			}
 			if !errors.Is(err, errSuperseded) {
-				t.Fatalf("stale generation accepted: %v", err)
+				t.Fatalf("generation replacement not refused: %v", err)
 			}
 			if replacement == nil || !reflect.DeepEqual(replacement, sendRecords(t, c.dir)) {
 				t.Fatal("stale operation mutated replacement records")
@@ -281,9 +373,59 @@ func TestCursorOperationGenerationReplacementRefuses(t *testing.T) {
 					t.Fatal("stale operation queried version")
 				}
 			}
-			operationFree(t, c)
+			requireCursorGuardsFree(t, c)
 		})
 	}
+}
+
+func TestCursorOperationExpiryAfterRealAcquisition(t *testing.T) {
+	c, capture, deliveries := operationFixture(t, cursorSuccess, "0", false)
+	c.dir = identityStoppedFixture(t, cursorSuccess, true)
+	before := sendRecords(t, c.dir)
+	io := c.coordinationIO()
+	if io.budget != time.Second {
+		t.Fatalf("production admission default changed: %s", io.budget)
+	}
+	logicalNow := time.Now()
+	io.now = func() time.Time { return logicalNow }
+	operation := io.operation
+	injected := false
+	io.operation = func() (*lock.Lock, error) {
+		o, err := operation()
+		if err == nil && o != nil {
+			injected = true
+			logicalNow = logicalNow.Add(io.budget + time.Nanosecond)
+		}
+		return o, err
+	}
+	c.coordination = &io
+	var receipts []string
+	c.operationTest = func(stage string, _ Status) {
+		receipts = append(receipts, stage)
+		if stage != "admission-owned" && stage != "operation-acquired" {
+			t.Fatalf("expired admission reached forbidden stage %s", stage)
+		}
+	}
+	err := c.Send(context.Background(), "fictional expired prompt", adapter.ModeAuto)
+	if !injected || !reflect.DeepEqual(receipts, []string{"admission-owned", "operation-acquired"}) {
+		t.Fatalf("expiry injection not reached: injected=%t stages=%v outcome=%v", injected, receipts, err)
+	}
+	var none adapter.ErrNotStarted
+	if !errors.As(err, &none) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expired admission was not typed no-start/deadline: %v", err)
+	}
+	if !reflect.DeepEqual(before, sendRecords(t, c.dir)) {
+		t.Fatal("expired admission changed turn records")
+	}
+	for _, path := range []string{capture, versionReceipt(c)} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("expired admission reached version/provider")
+		}
+	}
+	if deliveryCount(t, deliveries) != 0 {
+		t.Fatal("expired admission delivered prompt")
+	}
+	requireCursorGuardsFree(t, c)
 }
 
 func TestCursorOperationStopAvailableDuringFinalPublication(t *testing.T) {
