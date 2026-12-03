@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="456" viewBox="0 0 960 456" role="img" aria-labelledby="t d">
   <title id="t">looptender runs beside your agent tools</title>
-  <desc id="d">One machine, drawn as a clean instrument frame. Inside it, four groups of agent tools sit side by side, each keeping its own session: BB threads, headless Claude Code and Codex, standalone Cursor and Antigravity CLIs, and custom or sessionpipe agents. Below them, one looptender supervisor on the same machine connects to each session to watch, wake, bound, and hold.</desc>
+  <desc id="d">One machine, drawn as a clean instrument frame. Inside it, four groups of agent tools sit side by side, each keeping its own session: BB threads, headless Claude Code and Codex, standalone Grok Build (formerly Cursor) and Antigravity CLIs, and custom or sessionpipe agents. Below them, one looptender supervisor on the same machine connects to each session to watch, wake, bound, and hold.</desc>
   <defs>
     <marker id="arr-acc-light" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
       <path d="M1 1.5 L8.5 5 L1 8.5" fill="none" stroke="#0B658C" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter"/>
@@ -29,7 +29,7 @@
   <text x="372" y="194" text-anchor="middle" font-family="'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#4A5564">wakes · fallbacks · limits</text>
   <rect x="490" y="84" width="196" height="126" rx="4" fill="#FFFFFF" stroke="#D3D9E2" stroke-width="1.2"/>
   <text x="588" y="108" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.5" font-weight="500" letter-spacing="0.9" fill="#5D6979">STANDALONE CLI</text>
-  <text x="588" y="134" text-anchor="middle" font-family="'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#11151B">Cursor · Antigravity</text>
+  <text x="588" y="134" text-anchor="middle" font-family="'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#11151B">Grok Build · Antigravity</text>
   <rect x="510" y="148" width="156" height="24" rx="2" fill="#F3F5F7" stroke="#D3D9E2" stroke-width="1"/>
   <text x="588" y="164" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" font-weight="500" fill="#11151B">saved session ID</text>
   <text x="588" y="194" text-anchor="middle" font-family="'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#4A5564">first route only</text>
