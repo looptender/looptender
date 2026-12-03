@@ -136,6 +136,8 @@ Apply this review before checking off a roadmap item and before merging changes 
 4. **Reconcile the roadmap and changelog.** Link completed work to its implementation and applicable test/live evidence. Keep partial acceptance unchecked with its remaining work explicit. Update release notes when their promised contents change; a docs-only correction must not imply a feature shipped or passed live tests. Close or revise dependent claims if a prerequisite changes.
 5. **Report the result and next gap.** The PR and milestone check-in should say what changed for users, where it is available, what verified it and what remains open. The PR template's documentation review is a concrete record of this check, not an automatic correctness test. Missing evidence stays missing even when all documentation links and CI jobs pass.
 
+Ownership reporting regression tests use a disposable authenticated diagnostic endpoint. They publish an actual first-claim adoption before querying, so an already-current daemon must be reported as continuing without depending on poll timing. Older claims, competing startup identities, transfers, and unknown, malformed or newer snapshots remain covered; reporting must not alter control state or grant authority. The existing daemon survival and later-takeover lifecycle tests remain separate.
+
 ## Lifecycle and platform review
 
 Apply these checks when changing runners, stop commands, service integrations, installers or platform UI. They are review requirements, not claims that current implementations satisfy every case.
