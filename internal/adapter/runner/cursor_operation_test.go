@@ -15,6 +15,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/lock/admission"
 )
 
 func operationFixture(t *testing.T, output, exit string, wait bool) (*Cursor, string, string) {
@@ -286,44 +287,143 @@ func TestCursorOperationGenerationReplacementRefuses(t *testing.T) {
 }
 
 func TestCursorOperationStopAvailableDuringFinalPublication(t *testing.T) {
-	c, _, deliveries := operationFixture(t, cursorSuccess, "0", true)
-	reached, resume := make(chan struct{}), make(chan struct{})
-	var once sync.Once
-	release := func() { once.Do(func() { close(resume) }) }
-	t.Cleanup(release)
-	c.operationTest = func(stage string, _ Status) {
-		if stage == "started" {
-			close(reached)
-			<-resume
-		}
+	for _, delayed := range []bool{false, true} {
+		t.Run(map[bool]string{false: "ordinary", true: "ack-before-termination"}[delayed], func(t *testing.T) {
+			c, _, deliveries := operationFixture(t, cursorSuccess, "0", true)
+			barrier := filepath.Join(c.cfg.Workdir, "stop-barrier")
+			if delayed {
+				c.cfg.Env["KEEPGOING_TEST_WRAPPER"] = "cursor-stop-barrier"
+				c.cfg.Env["KEEPGOING_TEST_STOP_BARRIER"] = barrier
+			}
+			reached, resume := make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			release := func() { once.Do(func() { close(resume) }) }
+			releaseTermination := func() {
+				if err := os.WriteFile(barrier+".release", nil, 0600); err != nil {
+					t.Error(err)
+				}
+			}
+			c.operationTest = func(stage string, _ Status) {
+				if stage == "started" {
+					close(reached)
+					<-resume
+				}
+			}
+			done, finished := make(chan error, 1), make(chan struct{})
+			t.Cleanup(func() {
+				// Unblock only our owned fixtures even when a negative control
+				// fails before Stop or settlement. Never leave Send behind.
+				releaseTermination()
+				_ = os.WriteFile(c.cfg.Env["KEEPGOING_CURSOR_FIXTURE_WAIT"], nil, 0600)
+				release()
+				select {
+				case <-finished:
+				case <-time.After(10 * time.Second):
+					t.Error("send did not unwind")
+				}
+				deadline := time.Now().Add(10 * time.Second)
+				for {
+					st, err := c.dir.Status()
+					if err != nil || st.Phase != Running {
+						break
+					}
+					if time.Now().After(deadline) {
+						t.Error("owned fixture wrapper did not settle during cleanup")
+						break
+					}
+					time.Sleep(20 * time.Millisecond)
+				}
+			})
+			go func() {
+				defer close(finished)
+				done <- c.Send(context.Background(), "fictional running task", adapter.ModeAuto)
+			}()
+			select {
+			case <-reached:
+			case <-time.After(10 * time.Second):
+				t.Fatal("turn not started")
+			}
+			// Start's wrapper handshake is not an agent-delivery receipt.
+			deadlineDelivery := time.Now().Add(10 * time.Second)
+			for deliveryCount(t, deliveries) == 0 {
+				if time.Now().After(deadlineDelivery) {
+					t.Fatal("agent delivery not observed")
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			if deliveryCount(t, deliveries) != 1 {
+				t.Fatal("first turn was not delivered exactly once")
+			}
+			running, err := c.dir.Status()
+			if err != nil || running.Phase != Running {
+				t.Fatal("owned turn not running", running, err)
+			}
+			busyOperations(t, c)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := NewCursor(c.cfg, string(c.dir)).Stop(ctx); err != nil {
+				t.Fatal(err)
+			}
+			request, requestErr := readStopMessage(c.dir.path("stop-request.json"))
+			ack, ackErr := readStopMessage(c.dir.path("stop-ack.json"))
+			if requestErr != nil || ackErr != nil || request != ack || request.Key != running.Record.StopKey {
+				t.Fatal("Stop did not receive this owned turn's acknowledgement", requestErr, ackErr)
+			}
+			if delayed {
+				receipt(t, barrier)
+				st, err := c.dir.Status()
+				if err != nil || st.Phase != Running || st.ExitCodeKnown {
+					t.Fatal("acknowledgement incorrectly required settled exit", st, err)
+				}
+			}
+			// Acknowledgement is acceptance, not termination. Let the owned
+			// stop proceed, then require actual settlement while A/O and final
+			// publication remain blocked. Do not retry Stop or enlarge its wait.
+			releaseTermination()
+			deadline := time.Now().Add(10 * time.Second)
+			for {
+				st, err := c.dir.Status()
+				if err != nil || !reflect.DeepEqual(st.Record, running.Record) {
+					t.Fatal("stopped generation changed", st, err)
+				}
+				if st.Phase != Running {
+					if st.Phase != Crashed || st.ExitCodeKnown {
+						t.Fatal("stopped turn was treated as completed", st)
+					}
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("owned stop did not settle while publication was blocked", st)
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			if _, err := os.Stat(c.dir.path("exit")); !os.IsNotExist(err) {
+				t.Fatal("stopped turn published an exit", err)
+			}
+			if deliveryCount(t, deliveries) != 1 {
+				t.Fatal("stop changed delivery count")
+			}
+			select {
+			case <-finished:
+				t.Fatal("send escaped final publication barrier")
+			default:
+			}
+			busyOperations(t, c)
+			release()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("send did not finish")
+			}
+			operationFree(t, c)
+			if state, err := admission.Query(context.Background(), string(c.dir)); err != nil || state != admission.Free {
+				t.Fatal("admission ownership leaked", state, err)
+			}
+		})
 	}
-	done := make(chan error, 1)
-	go func() { done <- c.Send(context.Background(), "fictional running task", adapter.ModeAuto) }()
-	select {
-	case <-reached:
-	case <-time.After(10 * time.Second):
-		t.Fatal("turn not started")
-	}
-	busyOperations(t, c)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := NewCursor(c.cfg, string(c.dir)).Stop(ctx); err != nil {
-		t.Fatal(err)
-	}
-	release()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("send did not finish")
-	}
-	st, err := c.dir.Status()
-	if err != nil || st.Phase == Running || deliveryCount(t, deliveries) != 1 {
-		t.Fatalf("owned stop unavailable: %+v %v", st, err)
-	}
-	operationFree(t, c)
 }
 
 func TestCursorOperationFailuresReleaseAndPreserveEvidence(t *testing.T) {

@@ -658,6 +658,14 @@ Observe/Send paths at sampling, session writing, version lookup and final
 publication. They assert competing methods are excluded, exact resume/delivery
 and marker bytes, defensive generation replacement (including NeverRun),
 owned Stop during final publication, and release on IO/gate/start errors.
+Stop acknowledgement is acceptance, not settled exit. The stop/publication
+fixture now forces that interval with a barrier in its owned wrapper: it proves
+the matching acknowledgement can coexist with Running, then requires the same
+turn to settle Crashed without a published exit while final publication and
+both adapter guards remain held. Ordinary cancellation is also exercised;
+exactly one agent delivery and both guards' release remain required. A bounded
+settlement read never retries Stop or changes its production acknowledgement
+contract.
 Version-query failure still permits an admitted launch with no token; failed
 publication leaves no old marker. The actual migration command fixture refuses
 an occupied target operation lock, preserves state bytes and unwinds earlier

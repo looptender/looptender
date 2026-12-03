@@ -36,6 +36,23 @@ func TestMain(m *testing.M) {
 		case "late": // takes the turn lock long after Start stopped waiting
 			time.Sleep(1500 * time.Millisecond)
 			onDecline = func() { os.WriteFile(os.Getenv("KEEPGOING_TEST_DECLINED"), nil, 0o600) }
+		case "cursor-stop-barrier":
+			// Only this owned test wrapper installs the barrier. watchStop has
+			// persisted its acknowledgement before killOwnedChild invokes it.
+			registerOwnedChildTerminator(func() {
+				ready := os.Getenv("KEEPGOING_TEST_STOP_BARRIER")
+				if err := os.WriteFile(ready, nil, 0600); err != nil {
+					os.Exit(2)
+				}
+				deadline := time.Now().Add(15 * time.Second)
+				for time.Now().Before(deadline) {
+					if _, err := os.Stat(ready + ".release"); err == nil {
+						return
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				return // bounded fallback; never leave an indefinitely blocked watcher
+			})
 		case "linger": // stays alive after its exit code can be seen
 			afterPublish = func() { time.Sleep(3 * time.Second) }
 		}
