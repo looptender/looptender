@@ -79,3 +79,36 @@ func pending(f *os.File) (bool, error) {
 	}
 	return false, nil
 }
+
+// leafInfo must capture identity now, not when a later SameFile call reopens
+// this path. Windows os.Lstat may defer loading the volume/file index until
+// then; a replacement could make both comparisons describe the new object.
+// File.Stat uses GetFileInformationByHandle and captures the identity eagerly.
+func leafInfo(path string) (os.FileInfo, error) {
+	return metadataInfo(path, openMetadata, (*os.File).Close)
+}
+func metadataInfo(path string, open func(string) (*os.File, error), close func(*os.File) error) (os.FileInfo, error) {
+	f, e := open(path)
+	if e != nil {
+		return nil, e
+	}
+	st, statErr := f.Stat()
+	leafErr := safeLeaf(f)
+	closeErr := close(f)
+	if e := errors.Join(statErr, leafErr, closeErr); e != nil {
+		return nil, e
+	}
+	return st, nil
+}
+func openMetadata(path string) (*os.File, error) {
+	p, e := syscall.UTF16PtrFromString(path)
+	if e != nil {
+		return nil, e
+	}
+	const readAttributes = 0x80
+	h, e := syscall.CreateFile(p, readAttributes, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE, nil, syscall.OPEN_EXISTING, syscall.FILE_FLAG_OPEN_REPARSE_POINT|syscall.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if e != nil {
+		return nil, e
+	}
+	return os.NewFile(uintptr(h), path), nil
+}

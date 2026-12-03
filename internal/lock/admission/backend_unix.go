@@ -18,3 +18,6 @@ func openFile(path string, write, create bool) (*os.File, error) {
 	return os.OpenFile(path, flags|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
 }
 func safeLeaf(*os.File) error { return nil }
+
+// Unix Lstat snapshots inode identity eagerly.
+func leafInfo(path string) (os.FileInfo, error) { return os.Lstat(path) }

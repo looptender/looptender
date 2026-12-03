@@ -44,6 +44,13 @@ handle. Unsupported operations refuse without a fallback. Handle creation uses
 close-on-exec/noninheritable handles. Windows reads share read/write/delete and
 reject a detected reparse leaf. Unix leaf opens use NOFOLLOW/NONBLOCK.
 
+Windows leaf identity is captured eagerly from an attribute-only, no-follow,
+fully shared handle before opening the admission object. A deferred path-based
+`os.Lstat` identity is insufficient: a later `SameFile` can otherwise resolve a
+replacement name. Metadata open/stat/reparse/close failures remain Unknown.
+This is detected-replacement protection within the cooperative namespace, not
+universal hostile-namespace containment.
+
 Generic lock backends and diagnostic Inspect remain unchanged. In particular,
 Linux's diagnostic /proc lock reader cannot prove a negative; it is not this
 helper's authority. TryHoldExisting provides a matching noncreating,

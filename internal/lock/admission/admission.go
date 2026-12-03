@@ -108,7 +108,7 @@ type operations struct {
 }
 
 func defaults() operations {
-	return operations{open: openFile, lstat: os.Lstat, mkdir: os.MkdirAll, acquire: take, pending: pending, unlock: drop, close: (*os.File).Close, init: func(f *os.File) error {
+	return operations{open: openFile, lstat: leafInfo, mkdir: os.MkdirAll, acquire: take, pending: pending, unlock: drop, close: (*os.File).Close, init: func(f *os.File) error {
 		n, e := f.WriteAt([]byte{sentinel}, 0)
 		if e != nil || n != 1 {
 			return ErrUnknown

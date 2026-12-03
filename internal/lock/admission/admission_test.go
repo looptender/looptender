@@ -569,3 +569,52 @@ func TestAdmissionInitializationRequiresOwnership(t *testing.T) {
 	g.Release()
 	state(t, dir, Free)
 }
+
+// The captured FileInfo must describe the old object even if the name is
+// replaced before its first SameFile call. Windows os.Lstat alone is lazy.
+func TestAdmissionLeafIdentitySnapshotSurvivesReplacement(t *testing.T) {
+	requireSupported(t)
+	dir := t.TempDir()
+	p := filepath.Join(dir, Name)
+	if e := os.WriteFile(p, []byte("1"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	before, e := defaults().lstat(p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e := os.Rename(p, p+".old"); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.WriteFile(p, []byte("1"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	old, e := openFile(p+".old", false, false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer old.Close()
+	oldInfo, e := old.Stat()
+	if e != nil {
+		t.Fatal(e)
+	}
+	replacement, e := openFile(p, false, false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer replacement.Close()
+	newInfo, e := replacement.Stat()
+	if e != nil {
+		t.Fatal(e)
+	}
+	if os.SameFile(oldInfo, newInfo) {
+		t.Fatal("fixture did not create a distinct replacement")
+	}
+	if !os.SameFile(before, oldInfo) || os.SameFile(before, newInfo) {
+		t.Fatal("captured identity was rebound to replacement name")
+	}
+	// Comparing once must not make a second comparison change its meaning.
+	if !os.SameFile(before, oldInfo) {
+		t.Fatal("identity snapshot changed")
+	}
+}
