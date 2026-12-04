@@ -280,6 +280,9 @@ This is a cooperative stable local namespace/filesystem contract, without hostil
 procfs, arbitrary namespace ABA, remote-filesystem, VM rollback or power-loss
 protection. Local Darwin fixture execution, Linux compilation, native Linux
 qualification and installed manager behavior are separate acceptance steps.
-Native Linux procfs/namespace/cross-process clocks, physical suspend/reboot and
-installed service acceptance remain unverified by local source tests. This
+Linux has native CI production-reader smoke evidence from the reset fixture;
+[dedicated native qualification](testing.md#native-linux-service-budget-clock-qualification)
+adds explicit procfs/TID/namespace, process-comparison and error-path checks whose
+new native execution remains pending. Local cross-compilation is not execution.
+Physical suspend/reboot and installed service acceptance remain unverified. This
 unreleased slice does not install, enable or restart anything by itself.
