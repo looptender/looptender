@@ -19,7 +19,7 @@ var dockPRDeliveryKey = regexp.MustCompile(`^l[0-9a-f]{12}$`)
 var errDockPRDelivery = errors.New("saved_observation_unavailable")
 
 // Dependencies are local to one server; production always uses the existing
-// bounded registry/config/diagnostic readers. No aggregate, remote or control IO.
+// bounded registry/config/diagnostic readers. No aggregate/remote IO or control mutations.
 type dockPRDeliveryOps struct {
 	load   func() (registry.File, error)
 	config func(registry.Entry) (*config.Config, bool)
