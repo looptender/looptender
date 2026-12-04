@@ -182,6 +182,9 @@ func (g dockGuard) allow(r *http.Request) bool {
 }
 
 type dockServer struct {
+	prDeliveryGate sync.Mutex
+	prDeliveryOps  *dockPRDeliveryOps // optional local fixture dependencies
+
 	port   int
 	guard  dockGuard
 	auth   dockAuth
@@ -319,6 +322,8 @@ func (s *dockServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case dockServerPath:
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(s.served)
+	case dockPRDeliveryPath:
+		s.servePRDelivery(w, r)
 	case dockRoutePlanPath, dockRoutePlanV1Path:
 		s.serveRoutePlan(w, r)
 	case dockAccountsPath:
