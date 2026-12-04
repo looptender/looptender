@@ -2992,6 +2992,166 @@
     if (!l || !l.observed) return "";
     return l.observedWakes ? "Observed, woken only when idle" : "Observed, never woken";
   }
+  // One explicit, ephemeral local observation, never part of aggregate state.
+  var prDelivery = { key: "", serial: 0, disabled: false, expired: false, abort: null, busy: false, data: null, message: "", shown: false };
+  function prKeys(v, keys) {
+    return !!v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === keys.length && keys.every(function (k) { return Object.prototype.hasOwnProperty.call(v, k); });
+  }
+  function prEnum(v, values) { return typeof v === "string" && values.split("|").indexOf(v) !== -1; }
+  function prCount(v, max) { return Number.isSafeInteger(v) && v >= 0 && v <= max; }
+  function prDecimal(v, max, positive) {
+    return typeof v === "string" && /^(0|[1-9][0-9]*)$/.test(v) && (!positive || v !== "0") && (v.length < max.length || (v.length === max.length && v <= max));
+  }
+  function prTime(v) {
+    if (typeof v !== "string" || v.length > 30) return false;
+    var m = /^([2-9][0-9]{3})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.([0-9]{1,9}))?Z$/.exec(v);
+    if (!m || (m[7] && /0$/.test(m[7]))) return false;
+    // Calendar validation only: never Date.parse or a freshness calculation.
+    var y = +m[1], mo = +m[2], day = +m[3];
+    var days = [31, y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    return mo >= 1 && mo <= 12 && day >= 1 && day <= days[mo - 1] && +m[4] <= 23 && +m[5] <= 59 && +m[6] <= 59;
+  }
+  function prSHA(v) { return v === null || (typeof v === "string" && /^[0-9a-f]{40}$/.test(v)); }
+  function prEndpoint(v) { return prEnum(v, "not_attempted|error|invalid|admitted"); }
+  function prComplete(v) { return prEnum(v, "unknown|incomplete|ambiguous|complete"); }
+  function prPresence(v) { return prEnum(v, "unavailable|absent|null|value"); }
+  function prChecks(v) {
+    var names = ["running", "success", "failure", "cancelled", "skipped", "neutral", "timed_out", "action_required", "stale", "unknown"];
+    if (!prKeys(v, ["endpoint", "queriedCommit", "completeness", "summary", "observedCount", "results"]) || !prEndpoint(v.endpoint) || !prSHA(v.queriedCommit) || !prComplete(v.completeness) || !prEnum(v.summary, "unknown|observed|none_observed") || !prCount(v.observedCount, 100) || !prKeys(v.results, names) || !names.every(function (k) { return prCount(v.results[k], 100); })) return false;
+    if (names.reduce(function (s, k) { return s + v.results[k]; }, 0) !== v.observedCount) return false;
+    if (v.endpoint !== "admitted") return v.completeness === "unknown" && v.summary === "unknown" && v.observedCount === 0;
+    if (v.completeness === "complete" && v.observedCount === 0) return v.summary === "none_observed";
+    return v.summary === (v.observedCount > 0 ? "observed" : "unknown");
+  }
+  function prStatuses(v) {
+    if (!prKeys(v, ["endpoint", "queriedCommit", "completeness", "observedCount", "result"]) || !prEndpoint(v.endpoint) || !prSHA(v.queriedCommit) || !prComplete(v.completeness) || !prCount(v.observedCount, 100) || !prEnum(v.result, "unknown|none_observed|present_unsupported")) return false;
+    if (v.endpoint !== "admitted") return v.completeness === "unknown" && v.observedCount === 0 && v.result === "unknown";
+    if (v.completeness === "complete" && v.observedCount === 0) return v.result === "none_observed";
+    if (v.result === "none_observed") return v.observedCount === 0 && v.completeness === "complete";
+    return v.result !== "unknown" || v.observedCount === 0;
+  }
+  function prObserved(v) {
+    if (!prKeys(v, ["endpoint", "state", "draft", "head", "base", "baseTarget", "potentialMerge", "identity", "mergeable", "mergeState", "mergePresence", "reviewDecision", "reviewDecisionPresence", "generalComments", "reviews", "threads"]) || !prEndpoint(v.endpoint) || !prEnum(v.state, "unknown|OPEN|CLOSED|MERGED") || !(v.draft === null || typeof v.draft === "boolean") || ![v.head, v.base, v.baseTarget, v.potentialMerge].every(prSHA) || !prEnum(v.identity, "unknown|base_observed|stale_base|stale_merge") || !prEnum(v.mergeable, "unknown|UNKNOWN|MERGEABLE|CONFLICTING") || !prEnum(v.mergeState, "unknown|UNKNOWN|BEHIND|BLOCKED|CLEAN|DIRTY|DRAFT|HAS_HOOKS|UNSTABLE") || !prPresence(v.mergePresence) || !prEnum(v.reviewDecision, "unknown|APPROVED|CHANGES_REQUESTED|REVIEW_REQUIRED") || !prPresence(v.reviewDecisionPresence) || !(v.generalComments === null || prCount(v.generalComments, 1000000))) return false;
+    var rv = v.reviews, th = v.threads, counts = ["currentApprovals", "staleApprovals", "changesRequested", "unstructured", "unknown"];
+    return prKeys(rv, ["completeness", "observedCount"].concat(counts)) && prComplete(rv.completeness) && prCount(rv.observedCount, 100) && counts.every(function (k) { return prCount(rv[k], 100); }) && counts.reduce(function (s, k) { return s + rv[k]; }, 0) <= rv.observedCount && prKeys(th, ["completeness", "observedCount", "unresolved"]) && prComplete(th.completeness) && prCount(th.observedCount, 100) && prCount(th.unresolved, 100) && th.unresolved <= th.observedCount;
+  }
+  function prCapture(v) {
+    if (!prKeys(v, ["finishedAt", "freshnessAtRead", "attribution", "callerKind", "consistency", "remoteRevision", "testedTree", "queueMembership", "pr", "headChecks", "mergeChecks", "headStatuses", "mergeStatuses", "policy"]) || !prTime(v.finishedAt) || !prEnum(v.freshnessAtRead, "fresh|stale|unknown") || !prEnum(v.attribution, "historical_only|local_binding_matches_remote_uncompared") || !prEnum(v.callerKind, "manual|bb") || v.consistency !== "single_read" || v.remoteRevision !== "uncompared" || v.testedTree !== "not_collected" || v.queueMembership !== "not_collected" || !prObserved(v.pr) || !prChecks(v.headChecks) || !prChecks(v.mergeChecks) || !prStatuses(v.headStatuses) || !prStatuses(v.mergeStatuses)) return false;
+    var p = v.policy;
+    return prKeys(p, ["endpoint", "completeness", "queueRequirement"]) && prEndpoint(p.endpoint) && prComplete(p.completeness) && prEnum(p.queueRequirement, "unknown|present|absent_in_complete_rules") && (p.endpoint === "admitted" || (p.completeness === "unknown" && p.queueRequirement === "unknown")) && (p.queueRequirement !== "absent_in_complete_rules" || p.completeness === "complete");
+  }
+  function prResponse(v, key) {
+    if (!prKeys(v, ["schemaVersion", "loopKey", "readAt", "view"]) || v.schemaVersion !== 1 || v.loopKey !== key || !/^l[0-9a-f]{12}$/.test(v.loopKey) || !prTime(v.readAt)) return false;
+    var w = v.view;
+    if (!prKeys(w, ["state", "attribution", "binding", "latest", "historical"]) || !prEnum(w.state, "not_recorded|unavailable|tracked|cleared|pending|cached|historical") || !prEnum(w.attribution, "unknown|not_captured|historical_only|local_binding_matches_remote_uncompared") || !Array.isArray(w.historical) || w.historical.length + (w.latest === null ? 0 : 1) > 2 || !w.historical.every(function (c) { return prCapture(c) && c.attribution === "historical_only"; }) || (w.latest !== null && (!prCapture(w.latest) || w.latest.attribution !== "local_binding_matches_remote_uncompared" || w.latest.freshnessAtRead !== "fresh"))) return false;
+    if (w.state === "not_recorded" || w.state === "unavailable") return w.binding === null && w.latest === null && w.historical.length === 0 && w.attribution === (w.state === "not_recorded" ? "not_captured" : "unknown");
+    var b = w.binding;
+    if (!prKeys(b, ["repo", "pr", "revision", "attempt"]) || !prDecimal(b.revision, "18446744073709551615", true) || !prDecimal(b.attempt, "18446744073709551615", false)) return false;
+    if (w.state === "cleared") return b.repo === null && b.pr === null && w.latest === null && w.historical.length === 0 && w.attribution === "not_captured";
+    if (typeof b.repo !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(b.repo) || !prDecimal(b.pr, "9223372036854775807", true)) return false;
+    if (w.state === "tracked") return w.latest === null && w.historical.length === 0 && w.attribution === "not_captured";
+    if (w.state === "pending") return w.latest === null && w.historical.length <= 1 && w.attribution === "historical_only";
+    if (w.state === "cached") return w.latest !== null && w.historical.length <= 1 && w.attribution === "local_binding_matches_remote_uncompared";
+    return w.latest === null && w.historical.length >= 1 && w.attribution === "historical_only";
+  }
+  function prInvalidate(expired) {
+    if (prDelivery.abort) prDelivery.abort.abort();
+    if (prDelivery.serial >= Number.MAX_SAFE_INTEGER) prDelivery.disabled = true;
+    else prDelivery.serial++;
+    prDelivery.abort = null; prDelivery.busy = false; prDelivery.data = null; prDelivery.key = ""; prDelivery.message = ""; prDelivery.shown = false;
+    if (expired) prDelivery.expired = true;
+    // Privacy wins even if the ordinary render is deferred by text selection.
+    var box = document.getElementById("saved-pr-observation");
+    if (box) box.replaceChildren(el("summary", null, "Saved PR observation"), el("p", "sub", expired ? "Session unavailable; reopen the panel to read saved evidence." : "Saved observation cleared."));
+  }
+  function prSelected(key) {
+    var r = route(), matches = state.data && list(state.data.loops).filter(function (l) { return l.key === key; });
+    return state.identifiers && !prDelivery.expired && !panelGone() && r.view === "loop" && r.key === key && matches && matches.length === 1 && matches[0].evidence === "available";
+  }
+  function prReconcile() {
+    if (prDelivery.key && !prSelected(prDelivery.key)) prInvalidate(false);
+  }
+  function prRead(key) {
+    if (!prSelected(key) || prDelivery.busy || prDelivery.disabled) return;
+    prInvalidate(false);
+    if (prDelivery.disabled) return;
+    prDelivery.key = key; prDelivery.busy = true; prDelivery.abort = new AbortController();
+    var serial = prDelivery.serial, ctl = prDelivery.abort;
+    function current() { return serial === prDelivery.serial && prDelivery.key === key && prSelected(key); }
+    render(false, true);
+    fetch("api/v1/pr-delivery?loop=" + encodeURIComponent(key) + "&identifiers=1", { cache: "no-store", credentials: "same-origin", headers: { Accept: "application/json" }, signal: ctl.signal })
+      .then(function (r) {
+        if (!current()) return null;
+        if (r.status === 401 || r.status === 403) { prInvalidate(true); render(false, true); return null; }
+        if (!r.ok) throw new Error(r.status === 404 ? "unsupported" : r.status === 429 || r.status === 409 || r.status === 503 ? "busy" : "failed");
+        return r.text();
+      })
+      .then(function (text) {
+        if (text === null || !current()) return;
+        if (typeof text !== "string" || text.length > 262144) throw new Error("schema");
+        var result = JSON.parse(text);
+        if (!prResponse(result, key)) throw new Error("schema");
+        prDelivery.data = result; prDelivery.message = "Saved observation read.";
+      })
+      .catch(function (err) {
+        if (!current()) return;
+        prDelivery.message = err.message === "unsupported" ? "Saved PR observations are unsupported by this version." : err.message === "busy" ? "Saved PR observation unavailable or busy; read again when ready." : "Could not read a supported saved PR observation. Nothing was adopted; read again when ready.";
+      })
+      .then(function () {
+        if (!current()) return;
+        prDelivery.busy = false; prDelivery.abort = null;
+        render(false, true);
+      });
+  }
+  function prFacts(c) {
+    var dl = el("dl", "facts");
+    function row(k, v) { dl.appendChild(fact(k, v === null ? "unknown" : String(v))); }
+    row("Capture finished", c.finishedAt); row("Freshness when files were read", c.freshnessAtRead); row("Attribution", c.attribution); row("Caller", c.callerKind);
+    row("Consistency", "single_read; remote revision uncompared; tested tree not collected");
+    var p = c.pr;
+    row("PR", p.state + "; endpoint " + p.endpoint + "; draft " + (p.draft === null ? "unknown" : String(p.draft)));
+    row("Identity", p.identity); row("Head", p.head); row("Base", p.base); row("Base target", p.baseTarget); row("Potential merge", p.potentialMerge);
+    row("Merge observation", p.mergeable + "; " + p.mergeState + "; presence " + p.mergePresence);
+    row("Review decision", p.reviewDecision + "; presence " + p.reviewDecisionPresence); row("General comments", p.generalComments);
+    var rv = p.reviews;
+    row("Reviews", rv.completeness + "; observed " + rv.observedCount + "; current approvals " + rv.currentApprovals + "; stale approvals " + rv.staleApprovals + "; changes requested " + rv.changesRequested + "; unstructured " + rv.unstructured + "; unknown " + rv.unknown);
+    row("Review threads", p.threads.completeness + "; observed " + p.threads.observedCount + "; unresolved " + p.threads.unresolved);
+    [["Head checks", c.headChecks], ["Merge checks", c.mergeChecks]].forEach(function (pair) {
+      var checks = pair[1];
+      row(pair[0], checks.endpoint + "; " + checks.completeness + "; " + checks.summary + "; observed " + checks.observedCount);
+      row(pair[0] + " commit", checks.queriedCommit);
+      row(pair[0] + " results", Object.keys(checks.results).map(function (k) { return k + " " + checks.results[k]; }).join("; "));
+    });
+    [["Head statuses", c.headStatuses], ["Merge statuses", c.mergeStatuses]].forEach(function (pair) { var s = pair[1]; row(pair[0], s.endpoint + "; " + s.completeness + "; " + s.result + "; observed " + s.observedCount); row(pair[0] + " commit", s.queriedCommit); });
+    row("Queue requirement", c.policy.queueRequirement + "; endpoint " + c.policy.endpoint + "; " + c.policy.completeness); row("Queue membership", "not collected");
+    return dl;
+  }
+  function renderPRDelivery(l) {
+    var box = el("details", "pr-delivery"); box.id = "saved-pr-observation"; box.open = prDelivery.key === l.key;
+    box.appendChild(el("summary", null, "Saved PR observation"));
+    if (!state.identifiers) { box.appendChild(el("p", "sub", "Show identifiers to read this loop’s saved PR observation")); return box; }
+    var btn = el("button", "btn", "Read saved PR observation"); btn.type = "button"; btn.id = "read-saved-pr";
+    btn.disabled = prDelivery.busy || prDelivery.disabled || !prSelected(l.key); btn.setAttribute("aria-busy", String(prDelivery.busy));
+    btn.addEventListener("click", function () { prRead(l.key); }); box.appendChild(btn);
+    box.appendChild(el("p", "sub", "Reads local saved evidence; does not contact GitHub."));
+    var msg = el("p", "sub", prDelivery.expired ? "Session unavailable; reopen the panel to read saved evidence." : prDelivery.busy ? "Reading saved PR observation…" : prDelivery.message || (!prSelected(l.key) ? "Current loop binding unavailable." : "No saved observation read in this view.")); msg.setAttribute("role", "status"); msg.setAttribute("aria-live", "polite"); box.appendChild(msg);
+    if (prDelivery.key === l.key && prDelivery.data) {
+      var d = prDelivery.data, w = d.view;
+      if (prDelivery.shown) box.appendChild(el("p", "sub", "Read earlier; freshness shown at read"));
+      prDelivery.shown = true;
+      var facts = el("dl", "facts"); facts.appendChild(fact("Files read at", d.readAt)); facts.appendChild(fact("Saved observation", w.state)); facts.appendChild(fact("Attribution", w.attribution));
+      if (w.binding) {
+        if (w.binding.repo !== null) facts.appendChild(fact("PR", w.binding.repo + "#" + w.binding.pr));
+        facts.appendChild(fact("Binding revision", w.binding.revision)); facts.appendChild(fact("Attempt", w.binding.attempt));
+      }
+      box.appendChild(facts);
+      if (w.latest) box.appendChild(prFacts(w.latest));
+      w.historical.forEach(function (c) { box.appendChild(el("h4", null, "Earlier capture — not run evidence")); box.appendChild(prFacts(c)); });
+      box.appendChild(el("p", "sub", "Saved evidence only; no readiness, merge permission or run completion is inferred."));
+    }
+    return box;
+  }
+
   function renderLoop(d, pane, key) {
     pane.appendChild(back());
     var l = loopByKey(key);
@@ -3216,6 +3376,7 @@
     }
     dl.appendChild(fact("Device", (state.identifiers && dev.hostText) || dev.text || unknown()));
     checksBody.appendChild(dl);
+    checksBody.appendChild(renderPRDelivery(l));
     if (list(l.issues).length) {
       var ul = el("ul", "issues");
       ul.setAttribute("aria-label", "Missing evidence");
@@ -3398,7 +3559,7 @@
     var timer = setTimeout(function () { abort.abort(); }, usageTimeout());
     var wasText = state.usageText, wasFailed = state.usageFailed;
     fetch(USAGE, { cache: "no-store", credentials: "same-origin", headers: { Accept: "application/json" }, priority: route().view === "usage" ? "auto" : "low", signal: abort.signal })
-      .then(function (r) { if (!r.ok) throw new Error("status " + r.status); return r.text(); })
+      .then(function (r) { if (!r.ok) { if (r.status === 401 || r.status === 403) prInvalidate(true); throw new Error("status " + r.status); } return r.text(); })
       .then(function (text) {
         var u = JSON.parse(text);
         if (!u || u.schemaVersion !== SCHEMA || !Array.isArray(u.loops)) throw new Error("schema");
@@ -9519,6 +9680,7 @@
 
   // force redraws even while text is selected: hiding identifiers must not wait.
   function render(navigated, force) {
+    prReconcile();
     var d = state.data;
     if (!d) return;
     // Text someone is selecting is not replaced under them; the next read,
@@ -9873,7 +10035,7 @@
     }
     var timer = setTimeout(function () { ctl.abort(); }, readTimeoutMs());
     return fetch(url, { cache: "no-store", credentials: "same-origin", headers: { Accept: "application/json" }, signal: ctl.signal })
-      .then(function (r) { detachExt(); if (!r.ok) throw new Error("status " + r.status); return r.text(); }, function (e) { detachExt(); throw e; })
+      .then(function (r) { detachExt(); if (!r.ok) { if (r.status === 401 || r.status === 403) prInvalidate(true); throw new Error("status " + r.status); } return r.text(); }, function (e) { detachExt(); throw e; })
       .then(function (rawBody) { return parseDockQuotaJSON(rawBody); })
       .finally(function () { clearTimeout(timer); });
   }
@@ -10061,7 +10223,7 @@
           state.retainedNeeds = [];
           state.retainedLoops = Object.create(null);
         }
-        state.data = d; state.lastOk = Date.now(); state.failed = false; state.failedSince = 0; state.failedLong = false; state.failCount = 0; state.failedKind = "";
+        state.data = d; prReconcile(); state.lastOk = Date.now(); state.failed = false; state.failedSince = 0; state.failedLong = false; state.failCount = 0; state.failedKind = "";
         if (wantsUsage(route())) loadUsage();
         var curRoute = route();
         if (curRoute.view === "routes" && ladderEditMatches("standard", "")) {
@@ -10126,6 +10288,7 @@
       renderReadline();
     });
     $("identifiers").addEventListener("click", function () {
+      prInvalidate(false);
       state.identifiers = !state.identifiers;
       this.setAttribute("aria-pressed", String(state.identifiers));
       if (!state.identifiers) scrubRetainedForHiddenIds();
@@ -10141,6 +10304,7 @@
       focusPaneTitle(true);
     });
     window.addEventListener("hashchange", function () {
+      prInvalidate(false);
       var nextRoute = route();
       if (nextRoute.view !== "loop" || nextRoute.key !== loopRouteEdit.loopKey) loopRouteReset("", "");
       if (ladderEdit.active && !ladderMatchesRouteObj(nextRoute)) ladderClearEdit(false);

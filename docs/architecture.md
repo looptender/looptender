@@ -727,10 +727,24 @@ configuration-source checks, noncreating tick→control transactions and bounded
 `pr-delivery.json` publication. `internal/prready` owns pure record validation,
 raw admission and the separate single-read projection over shared fixed requests;
 FC5 retains its original decoder/evaluation. No supervisor, adapter, decision,
-notice, panel or runs consumer acts on the record. CLI status only reads its
+notice or runs consumer acts on the record. The panel UI may explicitly request
+a single selected-loop summary; no automatic capture or control follows. CLI status only reads its
 bracketed cached diagnostic. The ordinary dock aggregate explicitly excludes this
 optional delivery read while retaining all other status fields; its browser
 projection does not consume delivery. No new lock inventory, YAML or state/control schema
 is introduced. See [PR delivery boundaries](pr-delivery.md), including
 point-in-time held-file identity, cooperative namespace/ABA limits and native
 platform gaps. The cache does not authenticate acquisition or grant authority.
+
+
+The selected PR browser adapter admits one fixed endpoint summary, including
+exact decimal-string PR/revision/attempt and bounded complete field sets. It
+rejects response text over 256Ki UTF-16 code units before JSON adoption (not a
+streaming or wire-byte guarantee); the endpoint owns encoded-byte bounds.
+One request serial binds ephemeral data to the selected key and identifiers
+mode. Navigation, privacy, selection uncertainty and expiry invalidate it before
+any deferred rendering. Late responses cannot update newer busy/result state.
+No request is made by render or aggregate refresh, and freshness-at-read is never
+recomputed in JavaScript. The frontend can report unsupported while endpoint
+integration remains separate; browser, installed and live acceptance require
+separate evidence. See [explicit panel reads](pr-delivery.md#explicit-selected-loop-panel-read-unreleased).

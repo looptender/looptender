@@ -5,10 +5,10 @@ one bounded structured GitHub observation on request, and shows the cached resul
 in CLI `status`. This is a partial source implementation of FC1. It is independent
 of [`pr-ready`](pr-ready.md): no readiness, merge permission, queue membership,
 actual tested tree or task completion is inferred. No daemon, scheduler, notice,
-panel or runs integration queries or acts on this cache. Per-lane binding remains
+runs integration queries or acts on this cache. The source panel UI supports only
+an explicit selected-loop read through its versioned local endpoint. Per-lane binding remains
 unimplemented. Ordinary panel aggregate status reads explicitly skip the optional
-delivery-cache reader; ordinary CLI status retains it. This adds no selected-loop
-panel endpoint or display. Installing a released binary does not imply this source is present.
+delivery-cache reader; ordinary CLI status retains it. Installing a released binary does not imply this source is present.
 
 ```sh
 looptender delivery track -c example.yaml --repo example-org/example-app --pr 42 --expected-revision 0
@@ -153,3 +153,28 @@ GitHub permissions/data. Unsupported/error identity operations refuse. In
 particular, compilation alone does not establish Windows directory-handle and
 sharing behavior. FC1's wider consumer/live acceptance and FC5's existing gaps
 remain open; there is no roadmap acceptance checkoff.
+
+## Explicit selected-loop panel read (unreleased)
+
+Under “Checks and diagnostics”, the collapsed “Saved PR observation” section
+contains no PR identifiers. With identifiers hidden it only asks you to show
+them. Showing identifiers does not fetch a PR observation. “Read saved PR
+observation” requests one local saved summary for the selected loop; it does not
+contact GitHub, capture, track, clear, merge or act on the loop. The UI requires
+the matching endpoint implementation; an older endpoint reports unsupported,
+not an absent PR. This source slice is not installed/live acceptance.
+
+PR, binding revision and attempt retain exact decimal strings. Counts,
+completeness, failures, missing evidence, historical captures and unknown queue
+membership remain separate; none is readiness or merge permission. Freshness
+is labeled “Freshness when files were read” beside the exact source read time
+and capture time. Later renders say “Read earlier; freshness shown at read”;
+the browser never recalculates that classification using its clock.
+
+Only an explicit click requests another observation. Aggregate refresh,
+visibility changes and navigation never fetch it. Hiding identifiers, leaving
+the selected loop, unavailable binding or session expiry clears retained data
+and invalidates late replies. Abort requests do not prove local filesystem reads
+have stopped. One ephemeral result is retained; nothing is stored in browser
+storage or attached to runs, needs-you or AllClear. Failed/unsupported/oversized
+summaries are rejected whole without rendering raw error details or identifiers.
