@@ -537,6 +537,15 @@ func removeServiceFiles(h serviceHost, dir string, p servicePlan, definition []b
 			return errors.New("cannot remove service definition")
 		}
 	}
+	if p.SchemaVersion == 2 {
+		// Removing a plan-only interrupted setup would erase the final armed
+		// witness. Unknown presence also cannot justify deleting that witness.
+		_, journalErr := os.Lstat(filepath.Join(dir, serviceBudgetName))
+		_, stageErr := os.Lstat(filepath.Join(dir, serviceBudgetStage))
+		if journalErr != nil && stageErr != nil {
+			return errors.New("armed setup incomplete; sole service record retained because no budget journal/stage witness is verified")
+		}
+	}
 	if err := os.Remove(filepath.Join(dir, h.recordName())); err != nil {
 		return errors.New("cannot remove service record")
 	}

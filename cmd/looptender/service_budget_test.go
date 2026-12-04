@@ -957,3 +957,144 @@ func TestServiceBudgetNullEntryJournalRefuses(t *testing.T) {
 		})
 	}
 }
+
+func TestServiceBudgetPlanOnlyRemovalRetainsArming(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("launchd fake-manager install/remove composition; native Linux remains separate")
+	}
+	for _, cut := range []string{"clock", "short_write"} {
+		t.Run(cut, func(t *testing.T) {
+			f := newServiceFixture(t)
+			raw, err := os.ReadFile(f.f.cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, f.f.cfg, strings.Replace(string(raw), "daemon: {interval:", "daemon: {adopt_installed_build: false, interval:", 1), 0600)
+			if err := control.Save(f.cfg.Loop.StateDir, control.File{}); err != nil {
+				t.Fatal(err)
+			}
+			if cut == "clock" {
+				// Exact production setup cut: persisted schema2 plan, then the
+				// seeding routine's clock fails before any journal/stage write.
+				cfg, err := config.Load(f.f.cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				path, err := filepath.EvalSymlinks(f.f.cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				p, err := newServicePlan(f.host, f.cfg.Loop.StateDir, path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err = armServiceBudget(&p, 5, 1800, cfg); err != nil {
+					t.Fatal(err)
+				}
+				var held []*lock.Lock
+				for _, name := range []string{lock.Service, lock.Daemon, lock.Tick} {
+					l, err := lock.AcquireNamed(p.StateDir, name)
+					if err != nil {
+						t.Fatal(err)
+					}
+					held = append(held, l)
+				}
+				encoded, _ := json.MarshalIndent(p, "", "  ")
+				if err = writeServiceFile(filepath.Join(p.StateDir, f.host.recordName()), encoded); err != nil {
+					t.Fatal(err)
+				}
+				clockCalls := 0
+				err = seedServiceBudgetWithClock(p.StateDir, p, func() (servicebudget.Sample, error) {
+					clockCalls++
+					return servicebudget.Sample{}, errors.New("fictional clock failure")
+				})
+				for i := len(held) - 1; i >= 0; i-- {
+					if e := held[i].Release(); e != nil {
+						t.Fatal(e)
+					}
+				}
+				if err == nil || clockCalls != 1 {
+					t.Fatal("clock cut failed", clockCalls, err)
+				}
+			} else {
+				snapshot.InjectWriteFaults(func(path string) (int, error) {
+					if strings.HasSuffix(path, serviceBudgetStage) {
+						return 2, errors.New("fictional short write")
+					}
+					return 0, nil
+				})
+				code, _, _ := f.call(t, "install", "--max-starts", "5", "--start-window", "30m")
+				snapshot.InjectWriteFaults(nil)
+				if code == exitOK {
+					t.Fatal("short write admitted setup")
+				}
+			}
+			p := f.plan(t)
+			planPath := filepath.Join(p.StateDir, f.host.recordName())
+			before, err := os.ReadFile(planPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			controls, _ := os.ReadFile(filepath.Join(p.StateDir, control.FileName))
+			if p.SchemaVersion != 2 || !budgetArtifactsAbsent(p.StateDir) {
+				t.Fatal("not a sole-plan cut", p)
+			}
+			code, _, errs := f.call(t, "remove")
+			if code == exitOK || !strings.Contains(errs, "sole service record retained") {
+				t.Fatal("removal erased final arming witness", code, errs)
+			}
+			for _, flags := range [][]string{nil, {"--max-starts", "5", "--start-window", "30m"}} {
+				if code, _, _ := f.call(t, "install", flags...); code == exitOK {
+					t.Fatal("reinstall bypassed incomplete arming", flags)
+				}
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			var out, entryErr bytes.Buffer
+			if code := serviceDaemon(env{ctx, &out, &entryErr}, []string{"-c", p.Config, "--state-dir", p.StateDir}); code != exitOK || !strings.Contains(entryErr.String(), "armed evidence") {
+				t.Fatal("legacy entry lost armed fence", code, entryErr.String())
+			}
+			after, err := os.ReadFile(planPath)
+			afterControls, _ := os.ReadFile(filepath.Join(p.StateDir, control.FileName))
+			if err != nil || !bytes.Equal(before, after) || !bytes.Equal(controls, afterControls) || !budgetArtifactsAbsent(p.StateDir) {
+				t.Fatal("remove/reinstall changed evidence", err)
+			}
+			if _, err = os.Lstat(p.Definition); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("definition unexpectedly present", err)
+			}
+			for _, args := range f.manager.calls {
+				if len(args) > 0 && (args[0] == "enable" || args[0] == "bootstrap") {
+					t.Fatal("failed setup/reinstall activated", args)
+				}
+			}
+			calls, _ := os.ReadFile(filepath.Join(f.f.bbDir, "calls"))
+			if len(calls) != 0 {
+				t.Fatal("ordinary provider work", string(calls))
+			}
+			if _, err = os.Lstat(filepath.Join(p.StateDir, "runs.jsonl")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("ordinary daemon started", err)
+			}
+		})
+	}
+}
+
+func TestServiceBudgetSeededSupportedRemovalRetainsJournal(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("launchd fake-manager supported removal")
+	}
+	b := newBudgetFixture(t)
+	_, before := b.record(t)
+	if code, _, errs := b.f.call(t, "remove"); code != exitOK {
+		t.Fatal(code, errs)
+	}
+	if _, err := os.Lstat(filepath.Join(b.p.StateDir, b.f.host.recordName())); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("seeded removal retained unnecessary plan", err)
+	}
+	after, err := os.ReadFile(filepath.Join(b.p.StateDir, serviceBudgetName))
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("seeded removal changed journal", err)
+	}
+	if code, _, _ := b.f.call(t, "install"); code == exitOK {
+		t.Fatal("seeded history allowed legacy reinstall")
+	}
+}

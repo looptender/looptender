@@ -306,10 +306,13 @@ func legacyBudgetEvidence(h serviceHost, dir string) bool {
 	return false
 }
 func seedServiceBudget(dir string, p servicePlan) error {
+	return seedServiceBudgetWithClock(dir, p, servicebudget.ReadClock)
+}
+func seedServiceBudgetWithClock(dir string, p servicePlan, clock func() (servicebudget.Sample, error)) error {
 	if !budgetArtifactsAbsent(dir) {
 		return servicebudget.ErrUnavailable
 	}
-	s, e := servicebudget.ReadClock()
+	s, e := clock()
 	if e != nil {
 		return e
 	}

@@ -259,7 +259,11 @@ including aging its old reservations; an unresolved stage or conflict still
 refuses. A committed reservation stays spent even when its invocation returned
 unavailable. No stage sweeping or reset of corrupt/missing history is provided.
 
-Removal retains journal/stage history. Reinstall, including an unarmed reinstall,
+Removal retains journal/stage history. If interrupted arming left only its
+schema-2 plan, removal may disable/unload and remove its definition but retains
+that final armed witness and reports incomplete cleanup. It does not seed or
+repair the missing journal. Unknown witness presence also retains the plan.
+Reinstall, including an unarmed reinstall,
 refuses that retained history rather than silently reseeding or changing its
 policy epoch. Migration retains these bytes and existing lock refusal; it does
 not rebind an armed plan/journal to a new state directory. No automatic upgrade,
