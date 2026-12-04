@@ -94,6 +94,8 @@ type runsLoop struct {
 	OmittedRuns       int                   `json:"omittedRuns"`
 	Blocker           runsBlocker           `json:"blocker"`
 	DaemonAcquisition *runsDaemonSample     `json:"daemonAcquisition,omitempty"`
+	// CurrentDelivery is independently read loop cache, never recorded run evidence.
+	CurrentDelivery *deliveryView `json:"currentDelivery,omitempty"`
 }
 
 type runsRegistrationRef struct {
@@ -247,10 +249,17 @@ var runsLimitations = []string{
 	"The saved active target is what the last check recorded. Target moves are in looptender timeline, not here.",
 }
 
+const runsDeliveryLimit = "Current PR delivery is an independently read loop cache, not attributed to any recorded run. Historical captures are not run history; no remote refresh, readiness or action authority is implied."
+
 func runsCommand(e env, args []string) int {
+	return runsCommandWithDelivery(e, args, readDeliveryStatus)
+}
+
+// The reader is per invocation: ordinary/shared run readers never collect delivery.
+func runsCommandWithDelivery(e env, args []string, deliveryReader func(*config.Config, time.Time) *deliveryView) int {
 	fs := flag.NewFlagSet("runs", flag.ContinueOnError)
 	fs.SetOutput(io.Discard) // Never echo parser or config values.
-	path := fs.String("c", "", configFlagHelp("configuration used only to locate state_dir"))
+	path := fs.String("c", "", configFlagHelp("configuration used to locate state_dir; --delivery also validates cached PR attribution"))
 	dir := fs.String("state-dir", "", "read this directory without loading configuration")
 	registration := fs.String("registry-id", "", "select a registered loop by its loop_ reference")
 	all := fs.Bool("all", false, "list every registered loop with its current run")
@@ -258,6 +267,7 @@ func runsCommand(e env, args []string) int {
 	ref := fs.String("id", "", "show one recorded reference and what it links to")
 	limit := fs.Int("limit", runsDefaultLimit, "recent runs, edges or registered loops to print (1-256)")
 	asJSON := fs.Bool("json", false, "print the versioned report")
+	delivery := fs.Bool("delivery", false, "show current cached PR observation for one config-bound loop, not run history")
 	cooperative := fs.Bool("cooperative-daemon-sample", false, "opt in to one bounded live local acquisition sample; content reads may affect OS atime")
 	stale := fs.Duration("stale-after", defaultStaleAfter, "age at which the last check's child listing is too old to report as current; set above your scheduler interval")
 	if err := fs.Parse(args); err != nil {
@@ -278,6 +288,10 @@ func runsCommand(e env, args []string) int {
 		}
 	}
 	registered := set["registry-id"] || *all
+	if *delivery && (set["state-dir"] || *all || set["id"]) {
+		e.errf("runs: --delivery requires one config-bound loop, without --state-dir, --all or --id")
+		return exitUsage
+	}
 	if *cooperative && (*all || set["id"]) {
 		e.errf("runs: cooperative daemon sample requires one loop, without --all or --id")
 		return exitUsage
@@ -291,6 +305,7 @@ func runsCommand(e env, args []string) int {
 	r := runsReport{SchemaVersion: runsSchemaVersion, ReadAt: runsNow(), View: "loop", Loops: []runsLoop{}, Limitations: runsLimitations}
 	failed := false
 	sampleDir := ""
+	var deliveryCfg *config.Config
 	switch {
 	case registered:
 		regDir, err := registryDirectory(*directory)
@@ -322,6 +337,7 @@ func runsCommand(e env, args []string) int {
 			failed = failed || bad
 			if c != nil {
 				sampleDir = c.dir
+				deliveryCfg = c.cfg
 			}
 			r.Loops = append(r.Loops, loop)
 			if set["id"] {
@@ -362,10 +378,22 @@ func runsCommand(e env, args []string) int {
 		sampleDir = c.dir
 		loop, bad := c.readLoop(*limit)
 		loop.Loop, failed = name, bad
+		deliveryCfg = c.cfg
 		r.Loops = append(r.Loops, loop)
 		if set["id"] {
 			r.View, r.Node = "node", c.readNode(*ref)
 		}
+	}
+	if *delivery && len(r.Loops) == 1 {
+		v := &deliveryView{State: "unavailable", Attribution: "unknown"}
+		if deliveryCfg != nil {
+			v = deliveryReader(deliveryCfg, r.ReadAt)
+			if v == nil {
+				v = &deliveryView{State: "not_recorded", Attribution: "not_captured"}
+			}
+		}
+		r.Loops[0].CurrentDelivery = v
+		r.Limitations = append(append([]string{}, r.Limitations...), runsDeliveryLimit)
 	}
 	if *cooperative && len(r.Loops) == 1 {
 		r.Loops[0].DaemonAcquisition = readRunsDaemonSample(e.ctx, sampleDir)
@@ -379,6 +407,14 @@ func runsCommand(e env, args []string) int {
 		}
 	} else {
 		printRuns(e.stdout, r)
+		if *delivery && len(r.Loops) == 1 {
+			if _, err := fmt.Fprintln(e.stdout, "\nCurrent cached PR observation for selected loop; not attributed to any recorded run:"); err != nil {
+				return exitFailed
+			}
+			if err := printDelivery(e.stdout, r.Loops[0].CurrentDelivery); err != nil {
+				return exitFailed
+			}
+		}
 	}
 	// A missing graph, a hold or an unknown reference is a valid answer.
 	// Records that exist but cannot be read are a partial result.
