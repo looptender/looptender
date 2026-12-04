@@ -800,9 +800,11 @@ command is supplied.
 The report lock spans publication/network/finalization. Journal generation,
 expected target identity/bytes and a single exclusively created0600 stage fence
 cooperating publishers. Known prepublication failures remove only an
-identity-proven owned stage with unchanged target. A replacement error sends
-nothing on that invocation; later flush can reconcile only exact valid committed
-state and known stage absence. Unknown/conflicting evidence refuses without
+identity-proven owned stage with unchanged target. A replacement error prevents
+any further network on that invocation: failure before POST prevents delivery,
+while failure recording a response cannot undo an already-completed POST.
+Later flush can reconcile only exact valid committed state and known stage
+absence. Unknown/conflicting evidence refuses without
 repair. Accepted journal state never POSTs, including after failed local clear or
 history publication; explicit flush performs local settlement only.
 
