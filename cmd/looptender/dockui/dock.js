@@ -3019,7 +3019,8 @@
     var names = ["running", "success", "failure", "cancelled", "skipped", "neutral", "timed_out", "action_required", "stale", "unknown"];
     if (!prKeys(v, ["endpoint", "queriedCommit", "completeness", "summary", "observedCount", "results"]) || !prEndpoint(v.endpoint) || !prSHA(v.queriedCommit) || !prComplete(v.completeness) || !prEnum(v.summary, "unknown|observed|none_observed") || !prCount(v.observedCount, 100) || !prKeys(v.results, names) || !names.every(function (k) { return prCount(v.results[k], 100); })) return false;
     if (names.reduce(function (s, k) { return s + v.results[k]; }, 0) !== v.observedCount) return false;
-    if (v.endpoint !== "admitted") return v.completeness === "unknown" && v.summary === "unknown" && v.observedCount === 0;
+    if (v.endpoint === "error" || v.endpoint === "not_attempted") return v.completeness === "unknown" && v.summary === "unknown" && v.observedCount === 0;
+    if (v.endpoint === "invalid" && v.completeness !== "unknown") return false;
     if (v.completeness === "complete" && v.observedCount === 0) return v.summary === "none_observed";
     return v.summary === (v.observedCount > 0 ? "observed" : "unknown");
   }

@@ -1,6 +1,7 @@
 // Finite endpoint-schema and asynchronous privacy checks against actual dock.js.
 // No production exports, network, real cache or hidden test-only UI path.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { JSDOM } = require(process.env.DOCK_JSDOM_DIR);
@@ -69,6 +70,22 @@ export async function checkSavedPR({html, js, fixture}) {
     for(const pr of ['1','42','99','999','9007199254740993','9223372036854775806','9223372036854775807']) {
       reset();response.view.binding.pr=pr;await read();ok(text().includes('example-org/example-app#'+pr),'canonical PR '+pr);
     }
+    // Derived through CaptureObservation, owned-cache validation and the Go panel
+    // endpoint at e1a0309e; one failed row plus a malformed sibling. Only the
+    // fixture-generated registry key was normalized to this DOM fixture key.
+    const retainedInvalid = JSON.parse(readFileSync(new URL('./dock_pr_delivery_retained_invalid.json', import.meta.url), 'utf8'));
+    reset();response=clone(retainedInvalid);await read();
+    ok(text().includes('invalid; unknown; observed') && text().includes('failure 1') && !text().includes('Nothing was adopted'),'projected invalid collection retains failure and independent qualifiers');
+    ok(text().includes('example-org/example-app#42') && text().includes('present') && text().includes('uncompared'),'projected response retains independent identity/policy/revision');
+    for(const [label,mutate] of [
+      ['invalid complete',d=>d.view.latest.headChecks.completeness='complete'],
+      ['invalid bad sum',d=>d.view.latest.headChecks.results.failure=0],
+      ['error retained rows',d=>d.view.latest.headChecks.endpoint='error'],
+      ['not attempted retained rows',d=>d.view.latest.headChecks.endpoint='not_attempted']
+    ]) {reset();response=clone(retainedInvalid);mutate(response);await read();ok(text().includes('Nothing was adopted'),label+' refuses');}
+    reset();response.view.latest.headChecks.endpoint='invalid';response.view.latest.headChecks.completeness='unknown';response.view.latest.headChecks.summary='unknown';await read();
+    ok(text().includes('invalid; unknown; unknown')&&!text().includes('Nothing was adopted'),'zero invalid remains unknown');
+
     const bad = [
       ['PR zero',d=>d.view.binding.pr='0'],['PR leading zero',d=>d.view.binding.pr='01'],['PR sign',d=>d.view.binding.pr='+42'],['PR whitespace',d=>d.view.binding.pr='42 '],['PR decimal',d=>d.view.binding.pr='4.2'],['PR exponent',d=>d.view.binding.pr='1e3'],['PR unicode',d=>d.view.binding.pr='４２'],['PR overflow',d=>d.view.binding.pr='9223372036854775808'],['PR too long',d=>d.view.binding.pr='10000000000000000000'],['numeric PR',d=>d.view.binding.pr=9007199254740992],['missing PR',d=>delete d.view.binding.pr],['null PR',d=>d.view.binding.pr=null],['revision zero',d=>d.view.binding.revision='0'],['attempt overflow',d=>d.view.binding.attempt='18446744073709551616'],['schema',d=>d.schemaVersion=2],['extra field',d=>d.view.ready=true],['wrong key',d=>d.loopKey=keyB],['missing result',d=>delete d.view.latest.headChecks.results.success],['fraction',d=>d.view.latest.headChecks.results.success=0.5],['negative',d=>d.view.latest.headChecks.observedCount=-1],['sum',d=>d.view.latest.headChecks.results.success=1],['count bound',d=>d.view.latest.pr.generalComments=1000001],['invalid calendar',d=>d.readAt='2030-02-30T00:00:00Z'],['invalid hour',d=>d.readAt='2030-01-01T24:00:00Z'],['noncanonical fraction',d=>d.readAt='2030-01-01T00:00:00.100Z'],['HTML repo',d=>d.view.binding.repo='<img src=x onerror=alert(1)>/example'],['null list',d=>d.view.historical=null],['missing field',d=>delete d.view.latest.policy],['review sum',d=>d.view.latest.pr.reviews.unknown=1],['thread sum',d=>d.view.latest.pr.threads.unresolved=1],['complete zero statuses unsupported',d=>d.view.latest.headStatuses.result='present_unsupported'],['bad attribution',d=>d.view.latest.attribution='historical_only'],['bad failed completeness',d=>d.view.latest.headChecks.endpoint='error']
     ];
