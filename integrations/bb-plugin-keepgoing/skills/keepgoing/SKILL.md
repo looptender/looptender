@@ -112,3 +112,38 @@ is accepted. Legacy/unreceipted attempts cannot be cleared, and automatic
 reconnect remains unsupported. Capacity refusal preserves all records. Continue authorized work and the manual file-backed
 workflow normally: this observer never sets a supervision hold or requires a
 person to unblock agent turns. Never edit its database to replay a check.
+
+### Explicit shared-path observation
+
+`bb looptender shared-paths --describe --record <saved-id> --host <host-id> --json`
+returns private preparation bindings from that exact enrolled device. To collect,
+supply those fixed bindings and one explicit lowercase 40-hex commit OID for each
+configured repository, in index order:
+
+```sh
+bb looptender shared-paths --record record-example --host host_example --describe-token <token> --sources <digest> --base 1:<oid> --json
+```
+
+This requires an existing saved reference and a compatible configured looptender
+binary; settings-only config paths do not qualify. There is no binary fallback,
+automatic describe/adopt, retry, background capture or cache. The first native
+collector profile is Darwin-only; other systems refuse. Plugin source tests use
+fictional SDK and process responses, not installed/native or live acceptance.
+
+Default collect output is anonymous labels and complete pair counts. Explicit
+`--identifiers` adds only label/thread ID/primary-or-child role from the same
+frozen roster; it does not establish task ownership. The scope is tracked net
+paths from explicit common bases, excluding untracked paths and submodule
+interiors. Same-worktree pairs are marked separately with null counts. Counts do
+not indicate semantic conflicts or merge readiness. Digests compare supplied
+bindings; they are not authority, authentication or freshness guarantees.
+
+Hidden and archived membership is paged through empty results and checked again
+with exact identities. Matching opening/closing observations are cooperative
+checks, not atomic snapshots or protection against every intervening change.
+The caller has a 20-second total deadline including serialization, and refuses
+partial/late output. Cancellation does not prove remote work or filesystem IO has
+stopped. Unknown collection/settlement is unavailable, never permission to retry.
+No paths, titles, diagnostics or digests accompany public counts; describe output
+is explicitly private binding metadata. Exit codes are 0 for admitted success,
+1 for unavailable, and 2 for invalid command arguments.
