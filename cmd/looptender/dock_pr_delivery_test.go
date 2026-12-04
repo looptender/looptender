@@ -322,14 +322,14 @@ func TestDockPRDeliveryStatesAndNanosecondFreshness(t *testing.T) {
 				}
 				want = "historical"
 			}
-			before := treeDigest(t, filepath.Dir(cfg.Path()))
-			beforeRecords := dockPRTreeRecords(t, filepath.Dir(cfg.Path()))
+			before, beforeRecords := treeDigestWithRecords(t, filepath.Dir(cfg.Path()))
 			v := dockPRResponse(t, dockPRRequest(s, "GET", dockKey(e.ID), "&identifiers=1")).View
 			if v.State != want {
 				t.Fatalf("%s got %s", kind, v.State)
 			}
-			if treeDigest(t, filepath.Dir(cfg.Path())) != before {
-				t.Fatalf("read changed fixture; diagnostic differences: %v (separate non-atomic reads)", dockPRTreeDifferences(beforeRecords, dockPRTreeRecords(t, filepath.Dir(cfg.Path()))))
+			after, afterRecords := treeDigestWithRecords(t, filepath.Dir(cfg.Path()))
+			if after != before {
+				t.Fatalf("read changed fixture; exact digest-input differences: %v", dockPRTreeDifferences(filepath.Dir(cfg.Path()), beforeRecords, afterRecords))
 			}
 			if kind == "cleared" && (v.Binding.Pr != nil || v.Binding.Repo != nil) {
 				t.Fatal("tombstone identifiers")
@@ -499,49 +499,15 @@ func TestDockPRDeliveryTrackLargeIdentity(t *testing.T) {
 	}
 }
 
-// Diagnostic only: preserve treeDigest's WalkDir/DirEntry.Info then ReadFile
-// acquisition semantics, including directory metadata. This separate read is
-// not an atomic snapshot of the digest and must never replace its equality gate.
-type dockPRTreeRecord struct {
-	Type    os.FileMode
-	Mode    os.FileMode
-	Size    int64
-	Mtime   int64
-	Content string
-}
-
-func dockPRTreeRecords(t *testing.T, root string) map[string]dockPRTreeRecord {
-	t.Helper()
-	records := make(map[string]dockPRTreeRecord)
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		r := dockPRTreeRecord{Type: info.Mode().Type(), Mode: info.Mode(), Size: info.Size(), Mtime: info.ModTime().UnixNano()}
-		if info.Mode().IsRegular() {
-			b, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			r.Content = fmt.Sprintf("%x", sha256.Sum256(b))
-		}
-		records[filepath.ToSlash(rel)] = r
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
+// Differences explain the strict digest gate; they never decide pass/fail.
+func dockPRTreeDifferences(root string, beforeRecords, afterRecords []treeDigestRecord) []string {
+	before, after := map[string]treeDigestRecord{}, map[string]treeDigestRecord{}
+	for _, r := range beforeRecords {
+		before[r.Path] = r
 	}
-	return records
-}
-func dockPRTreeDifferences(before, after map[string]dockPRTreeRecord) []string {
+	for _, r := range afterRecords {
+		after[r.Path] = r
+	}
 	keys := make(map[string]bool)
 	for k := range before {
 		keys[k] = true
@@ -555,16 +521,24 @@ func dockPRTreeDifferences(before, after map[string]dockPRTreeRecord) []string {
 	}
 	sort.Strings(paths)
 	var out []string
-	for _, p := range paths {
-		a, aok := before[p]
-		b, bok := after[p]
+	for _, path := range paths {
+		a, aok := before[path]
+		b, bok := after[path]
+		rel, err := filepath.Rel(root, path)
+		p := "<outside fixture>"
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			p = filepath.ToSlash(rel)
+		}
 		if !aok {
-			out = append(out, fmt.Sprintf("%q added: %+v", p, b))
+			out = append(out, fmt.Sprintf("%q added", p))
 			continue
 		}
 		if !bok {
-			out = append(out, fmt.Sprintf("%q removed: %+v", p, a))
+			out = append(out, fmt.Sprintf("%q removed", p))
 			continue
+		}
+		if a.Ordinal != b.Ordinal {
+			out = append(out, fmt.Sprintf("%q order: %d -> %d", p, a.Ordinal, b.Ordinal))
 		}
 		if a.Type != b.Type {
 			out = append(out, fmt.Sprintf("%q type: %v -> %v", p, a.Type, b.Type))
@@ -596,8 +570,7 @@ func TestDockPRDeliveryTreeDiagnostics(t *testing.T) {
 			if err := os.Chtimes(path, at, at); err != nil {
 				t.Fatal(err)
 			}
-			before := dockPRTreeRecords(t, root)
-			digest := treeDigest(t, root)
+			digest, before := treeDigestWithRecords(t, root)
 			must := func(err error) {
 				t.Helper()
 				if err != nil {
@@ -623,23 +596,23 @@ func TestDockPRDeliveryTreeDiagnostics(t *testing.T) {
 				must(os.Remove(path))
 				must(os.Mkdir(path, 0700))
 			}
-			after := dockPRTreeRecords(t, root)
-			diffs := dockPRTreeDifferences(before, after)
+			afterDigest, after := treeDigestWithRecords(t, root)
+			diffs := dockPRTreeDifferences(root, before, after)
 			if kind == "unchanged" {
-				if len(diffs) != 0 || treeDigest(t, root) != digest {
+				if len(diffs) != 0 || afterDigest != digest {
 					t.Fatalf("unchanged: %v", diffs)
 				}
 				return
 			}
-			if treeDigest(t, root) == digest {
+			if afterDigest == digest {
 				t.Fatal("original digest missed deliberate mutation")
 			}
 			want := `"fictional" ` + kind + ":"
 			if kind == "added" {
-				want = `"added" added:`
+				want = `"added" added`
 			}
 			if kind == "removed" {
-				want = `"fictional" removed:`
+				want = `"fictional" removed`
 			}
 			if !strings.Contains(strings.Join(diffs, "\n"), want) {
 				t.Fatalf("missing %s diagnostic: %v", kind, diffs)
@@ -650,5 +623,109 @@ func TestDockPRDeliveryTreeDiagnostics(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Retain the original digest algorithm as an independent byte-stream oracle.
+// The fixture is static; each algorithm walks separately only in this parity test.
+func TestDockPRDeliveryDigestInputParity(t *testing.T) {
+	root := t.TempDir()
+	sub := filepath.Join(root, "fictional directory")
+	if err := os.Mkdir(sub, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, b := range map[string][]byte{"empty": {}, "unicode-λ": []byte("line one\nλ\x00\xff"), "fictional directory/child": []byte("child")} {
+		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(name)), b, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		return os.Chtimes(path, at, at)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var original bytes.Buffer
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&original, "%s %v %d %d\n", path, info.Mode(), info.Size(), info.ModTime().UnixNano())
+		if info.Mode().IsRegular() {
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			original.Write(b)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var actual bytes.Buffer
+	var records []treeDigestRecord
+	treeDigestWrite(t, root, &actual, func(r treeDigestRecord) { records = append(records, r) })
+	if !bytes.Equal(actual.Bytes(), original.Bytes()) {
+		t.Fatal("original hash input bytes/order changed")
+	}
+	expected := fmt.Sprintf("%x", sha256.Sum256(original.Bytes()))
+	digest, withRecords := treeDigestWithRecords(t, root)
+	if treeDigest(t, root) != expected || digest != expected || !reflect.DeepEqual(records, withRecords) {
+		t.Fatal("wrapper/digest/record parity")
+	}
+	if len(records) != 5 || records[0].Path != root || records[0].Ordinal != 0 {
+		t.Fatal("root/path inventory")
+	}
+	for i, r := range records {
+		if r.Ordinal != i || !filepath.IsAbs(r.Path) {
+			t.Fatal("path/order not retained")
+		}
+	}
+	changed := append([]treeDigestRecord(nil), records...)
+	changed[1].Ordinal += 10
+	if !strings.Contains(strings.Join(dockPRTreeDifferences(root, records, changed), "\n"), "order:") {
+		t.Fatal("order difference lost")
+	}
+	changed = append([]treeDigestRecord(nil), records...)
+	changed[1].Path = filepath.Join(root, "different identity")
+	diff := strings.Join(dockPRTreeDifferences(root, records, changed), "\n")
+	if !strings.Contains(diff, "removed") || !strings.Contains(diff, "added") || strings.Contains(diff, root) {
+		t.Fatal("path identity lost or disclosed")
+	}
+}
+
+func TestDockPRDeliveryRecordsUseHashedBytes(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "fictional")
+	if err := os.WriteFile(path, []byte("alpha"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var stream bytes.Buffer
+	var fileRecord treeDigestRecord
+	treeDigestWrite(t, root, &stream, func(r treeDigestRecord) {
+		if r.Path == path {
+			// Change disk only after the original bytes were hashed. A diagnostic
+			// reread after this callback would disagree with the captured record.
+			fileRecord = r
+			if err := os.WriteFile(path, []byte("bravo"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	if fileRecord.Content != fmt.Sprintf("%x", sha256.Sum256([]byte("alpha"))) || !bytes.HasSuffix(stream.Bytes(), []byte("alpha")) {
+		t.Fatal("record not derived from hashed content")
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || string(b) != "bravo" {
+		t.Fatal("mutation control did not run")
 	}
 }
