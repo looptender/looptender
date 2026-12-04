@@ -216,6 +216,9 @@ type recorded struct {
 // NewRecorded returns a reporter even when setup fails: subscribed events can
 // then record setup_failed with no request. The error is for immediate diagnostics.
 func NewRecorded(cfg config.Report, dir string) (Reporter, error) {
+	if cfg.Delivery == "pending" && !pendingSupported() {
+		return unsupportedPending{}, ErrSessionpipePlatform
+	}
 	w, err := New(cfg)
 	if w != nil {
 		w.stateDir = dir
@@ -250,6 +253,9 @@ func (r recorded) Report(ctx context.Context, e Event) error {
 	// attempt, or alter a hold. Callers report the error after the existing action.
 	if (r.cfg.Format == "sessionpipe" || r.cfg.Format == "ntfy" || r.cfg.Format == "slack" || r.cfg.Format == "discord" || r.cfg.Format == "pushover") && sendErr == nil && historyErr != nil {
 		// An accepted POST must not be replayed because its diagnostics failed.
+		if r.cfg.Delivery == "pending" {
+			return errors.Join(historyErr, ErrNoRetry, ErrSessionpipeAccepted)
+		}
 		return errors.Join(historyErr, ErrNoRetry)
 	}
 	return errors.Join(sendErr, historyErr)
@@ -275,11 +281,12 @@ func (r recorded) Dropped(e Event) error {
 
 // DeliveryStatus is historical evidence, never endpoint health or send authority.
 type DeliveryStatus struct {
-	SessionpipeGate string     `json:"sessionpipeGate,omitempty"`
-	State           string     `json:"state"`
-	Dropped         uint64     `json:"dropped"`
-	Latest          *Delivery  `json:"latest,omitempty"`
-	Warnings        []Delivery `json:"warnings"`
+	SessionpipePending string     `json:"sessionpipePending,omitempty"`
+	SessionpipeGate    string     `json:"sessionpipeGate,omitempty"`
+	State              string     `json:"state"`
+	Dropped            uint64     `json:"dropped"`
+	Latest             *Delivery  `json:"latest,omitempty"`
+	Warnings           []Delivery `json:"warnings"`
 }
 
 func InspectDeliveries(dir string) DeliveryStatus {
@@ -289,6 +296,26 @@ func InspectDeliveries(dir string) DeliveryStatus {
 			s.SessionpipeGate = "unavailable"
 		} else {
 			s.SessionpipeGate = gate.Status
+		}
+	}
+	if pendingVersion(dir) == 2 {
+		s.SessionpipePending = "unavailable"
+		if j, e := loadPipeJournal(dir); e == nil {
+			if _, e = presentPipeGate(dir); e == nil {
+				s.SessionpipePending = "empty"
+				if p := j.journal.Pending; p != nil {
+					s.SessionpipePending = p.Phase
+					if p.Expired {
+						s.SessionpipePending += " expired"
+					}
+					if p.Protocol {
+						s.SessionpipePending += " protocol_blocked"
+					}
+					if p.Auth {
+						s.SessionpipePending += " authentication_required"
+					}
+				}
+			}
 		}
 	}
 	h, err := LoadDeliveries(dir)
@@ -328,4 +355,11 @@ func processDelivery(d Delivery) bool {
 		}
 	}
 	return false
+}
+
+// Unsupported pending mode refuses before diagnostics or secret/state IO.
+type unsupportedPending struct{}
+
+func (unsupportedPending) Report(context.Context, Event) error {
+	return pendingResult(ErrSessionpipePlatform)
 }

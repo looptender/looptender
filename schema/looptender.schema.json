@@ -336,6 +336,7 @@
               "type": "string",
               "default": "LOOPTENDER_WEBHOOK_SECRET"
             },
+            "delivery": {"type": "string", "enum": ["pending"], "description": "Sessionpipe only; opt-in one-slot journal and explicit flush on Darwin/Linux, existing valid streams only"},
             "secret_file": {
               "type": "string"
             },

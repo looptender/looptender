@@ -189,6 +189,23 @@ Cortex's local behavior has fictional regression coverage for [binding and stat-
 
 - [ ] Implement the planned HOME, configurable Accounts and shared-intensity journeys against the [bounded acceptance contract](design/orchestration-policy.md#acceptance-and-build-order). Source code, fixture execution, released packages, installed opt-ins and live acceptance must remain separate in every report. This documentation adds no implementation check-off.
 
+### Cortex dual-format evaluation (planned)
+
+Keep Cortex in Looptender while evaluating a bounded semantic contract, derived
+representations and host delivery separately. The [evaluation plan](cortex-format-evaluation.md)
+uses JSON as the experiment's single editable reference, with generated
+experimental `.ctx` and optional generated Markdown. It does not replace current
+project Markdown memory or the [implemented records convention](cortex-records.md),
+adopt a production format/global store, change licensing or move repositories.
+All milestones below remain unchecked; a plan or offline fixture does not close
+installed/live consumption or outcome acceptance.
+
+- [ ] **CXT1 — Semantic/reference contract.** Define the supported domain, bounded types and references, supersession validation, conflict/revocation/expiry distinctions, supplied source attribution and explicit incomplete/mandatory-omission handling. Map compatibility with existing records without silently changing their schema or authority. Independent contract review precedes codec work.
+- [ ] **CXT2 — Derived codec correctness.** From the reviewed JSON reference, generate `.ctx` and optional Markdown bound to the same source revision/hash. Prove JSON → `.ctx` → records equality within that domain, deterministic output and bounded refusal of corrupt, truncated, stale-revision and unknown-version inputs, with independent negative controls. Derived copies are not independently edited or silently imported.
+- [ ] **CXT3 — Independent one-host delivery qualification.** Pin the installed route/version and qualify supported discovery, overrides, import and context budgets with fictional project-local normal, shadowed, oversized and stale cases. Distinguish file written, loaded, request inclusion and correctly applied; unobservable stages remain unknown. This work can proceed independently of codec results and grants no global provider-file writes or configuration changes.
+- [ ] **CXT4 — Controlled selection/application evaluation.** After CXT1 and qualified delivery, compare the same available evidence with a competent baseline, frozen hidden grading, superseded-decision/project-exception cases and one changed factor per comparison. CXT2 is additionally required for an encoding arm. Predeclare session/attempt counts and stop rules; account for preparation, maintenance, failures and provider-native usage, keeping bytes, model tokens and cost distinct. Each arm receives only its designated representation.
+- [ ] **CXT5 — Adopt, revise or stop.** Review correctness, delivery evidence, task outcomes and full accounting against predeclared criteria. Retain a standard encoding if sufficient; advance `.ctx` only with correct semantics and useful measured benefit. Tiny pilots establish neither general benefit nor noninferiority. Production adoption or migration requires a separate reviewed decision; existing holds remain intact.
+
 ### Delivery priorities after roadmap reassessment
 
 The project is source-available under the **Sustainable Use License 1.0**. See the [licensing guide](../LICENSING.md). Personal and internal-company use of the local supervisor stays free of charge; optional paid products or support remain business hypotheses, not prerequisites for it.

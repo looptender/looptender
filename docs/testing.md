@@ -1582,3 +1582,22 @@ receipts or enforce resource approval, grading independence or harness isolation
 Record local Python/OS and exact executed checks separately from unrun Linux,
 Windows, installed/live handoffs and external pilot results. No supervision,
 provider, native-memory configuration or roadmap acceptance changes.
+
+### Sessionpipe pending journal qualification
+
+`internal/report/sessionpipe_pending_test.go` covers strict ACKs, occupied-slot
+refusal, publisher write/sync/close/replace/cleanup faults, consumed-stage
+reconciliation, failed response-block persistence/reconstruction, accepted-only
+settlement, admission bounds and finite competing Report/flush/resume calls.
+Owned finite test subprocesses exit at torn-stage, prepared, uncertain and accepted
+publication boundaries; byte/state/POST assertions distinguish each outcome.
+Those subprocesses and a complete publication fixture call real File.Sync,
+while ordinary cases retain the report package's existing test-only flush skip;
+no test claims power-loss survival.
+Command fixtures preserve actual control bytes and exercise ownership/tick
+fences. Native Darwin/Linux migration fixtures require busy refusal/unwind and
+later byte-preserving state/gate/stage moves. macOS explicitly selects these
+files; Linux race partitions select packages and Windows selects the pre-IO
+unsupported cases through the existing Sessionpipe inventory. Cross-compilation
+is not native execution. These tests do not certify remote retention, pre-dedup
+hooks, power loss, installed receivers, GUI/phone or live provider behavior.
