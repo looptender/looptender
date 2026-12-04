@@ -164,6 +164,13 @@ contact GitHub, capture, track, clear, merge or act on the loop. The UI requires
 the matching endpoint implementation; an older endpoint reports unsupported,
 not an absent PR. This source slice is not installed/live acceptance.
 
+The endpoint rechecks the selected registry binding and configuration sources
+around the saved read. It admits one such request at a time per server and
+returns busy rather than queuing another. Responses contain at most two capture
+summaries and are limited to 256 KiB of encoded JSON; unsupported or oversized
+summaries are refused whole. These read brackets do not make the saved evidence
+an atomic or current remote observation.
+
 PR, binding revision and attempt retain exact decimal strings. Counts,
 completeness, failures, missing evidence, historical captures and unknown queue
 membership remain separate; none is readiness or merge permission. Freshness
