@@ -66,8 +66,12 @@ func TestPanelSendAllowanceTypingPreservationBoundary(t *testing.T) {
 	if at < 0 {
 		t.Fatal("render boundary missing")
 	}
+	source += jsFunction(t, js, "function prReconcile() {") + "\n}\n"
 	source += render[:at] + "rebuilt++; return;\n}\n"
 	source += `
+const prDelivery={key:""};
+function prSelected(){throw new Error("unexpected saved-read selection");}
+function prInvalidate(){throw new Error("unexpected saved-read invalidation");}
 let rebuilt=0,reads=0,exists=true;
 const input={id:'allowance-input',matches:()=>true};
 const document={activeElement:input};

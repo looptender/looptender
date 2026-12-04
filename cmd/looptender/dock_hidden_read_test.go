@@ -53,7 +53,7 @@ func TestDockReadsTimeOutG2(t *testing.T) {
 	// increment. Each bounded read must retain its own deadline, signal, cleanup
 	// and failure path; generic reviewed changes deliberately keep unknown-save
 	// semantics without automatic timeout/replay.
-	owners := []string{"function accountUsageRequest(c, enable, confirm) {", "function getJSON(url) {", "function postRoutePlan(planBody, extCtl) {", "function loadUsage() {", "function loadSavedAccounts(retry) {", "function accountQuotaPost(id, step, form, recovery) {", "function accountCheckPost(id, form) {", "function post(path, form, body) {", "function accountConnectPost(c, step, form, attempt) {", "function allowancePost(key, step, form, amount) {", "function saveNotify(body) {"}
+	owners := []string{"function prRead(key) {", "function accountUsageRequest(c, enable, confirm) {", "function getJSON(url) {", "function postRoutePlan(planBody, extCtl) {", "function loadUsage() {", "function loadSavedAccounts(retry) {", "function accountQuotaPost(id, step, form, recovery) {", "function accountCheckPost(id, form) {", "function post(path, form, body) {", "function accountConnectPost(c, step, form, attempt) {", "function allowancePost(key, step, form, amount) {", "function saveNotify(body) {"}
 	ownedFetches := 0
 	for _, head := range owners {
 		source := jsFunction(t, js, head)
@@ -70,9 +70,10 @@ func TestDockReadsTimeOutG2(t *testing.T) {
 		head     string
 		required []string
 	}{
-		{"function getJSON(url) {", []string{"new AbortController()", "ctl.abort()", "readTimeoutMs()", "signal: ctl.signal", "if (!r.ok) throw", ".finally(function () { clearTimeout(timer); });"}},
+		{"function prRead(key) {", []string{"new AbortController()", "ctl.abort()", "readTimeoutMs()", "clearTimeout(timer)", "signal: ctl.signal", "!settled && serial", "settled = true", ".then(finish)", "prDelivery.busy = false"}},
+		{"function getJSON(url) {", []string{"new AbortController()", "ctl.abort()", "readTimeoutMs()", "signal: ctl.signal", "if (!r.ok) {", "prInvalidate(true)", "throw new Error(\"status \" + r.status)", ".finally(function () { clearTimeout(timer); });"}},
 		{"function postRoutePlan(planBody, extCtl) {", []string{"new AbortController()", "ctl.abort()", "readTimeoutMs()", "signal: ctl.signal", "if (!r.ok) throw", ".finally(function () { clearTimeout(timer); });"}},
-		{"function loadUsage() {", []string{"new AbortController()", "abort.abort()", "usageTimeout()", "signal: abort.signal", "if (!r.ok) throw", ".catch(function () { state.usageFailed = true; })", "clearTimeout(timer)", "state.usageBusy = false"}},
+		{"function loadUsage() {", []string{"new AbortController()", "abort.abort()", "usageTimeout()", "signal: abort.signal", "if (!r.ok) {", "prInvalidate(true)", "throw new Error(\"status \" + r.status)", ".catch(function () { state.usageFailed = true; })", "clearTimeout(timer)", "state.usageBusy = false"}},
 		{"function loadSavedAccounts(retry) {", []string{"new AbortController()", "ctl.abort()", "readTimeoutMs()", "signal: ctl.signal", "if (!r.ok) throw", ".catch(function () { if (current()) savedAccounts.status = \"failed\"; })", ".finally(function () {", "clearTimeout(timer)", "seq === savedAccounts.serial", "state.data.accountsReference === ref", "state.identifiers === asked"}},
 		{"function accountConnectPost(c, step, form, attempt) {", []string{"new AbortController()", "ctl.abort()", "15000", "signal: ctl.signal", "if (!r.ok)", ".finally(function () { clearTimeout(timer); });"}},
 		{"function allowancePost(key, step, form, amount) {", []string{"new AbortController()", "abort.abort()", "15000", "signal: abort.signal", "if (!r.ok)", "allowanceReply(d, key, step)", ".finally(function () { clearTimeout(timer); });"}},
