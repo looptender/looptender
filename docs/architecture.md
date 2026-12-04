@@ -688,3 +688,15 @@ no-follow acquisition and private output gating. No config, registry, provider,
 control, daemon, prompt or panel consumer reads these records. The existing
 canonical WORK resources and continuity tools remain separate and unchanged.
 See [record semantics and file limits](cortex-records.md).
+
+### Sessionpipe report recovery journal (unreleased)
+
+Opt-in Darwin/Linux `delivery: pending` stays in internal/report. One strict
+version2 record atomically carries sequence reservation and immutable tier0
+bytes; a fixed stage and generation/identity checks serialize publication under
+the existing sessionpipe lock. The legacy gate restricts, never authorizes, the
+journal. Tick/owner/transfer checks remain command-layer responsibilities for
+explicit flush/resume. No background worker, provider retry, new snapshot backend
+or supervision-control authority is added. A response block exists across restart
+only if persisted; otherwise the uncertain journal can be explicitly replayed
+under the [qualified receiver limits](sessionpipe.md#pending-report-recovery-source-only).

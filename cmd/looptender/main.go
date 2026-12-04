@@ -145,6 +145,7 @@ Fallbacks:
 
 Reporting:
   report test              Send a test webhook (--dry-run prints it instead)
+  report flush             Explicit bounded Sessionpipe pending-batch attempt
   report resume            Clear a Sessionpipe report pause without sending or resuming a loop
   telegram setup|status|test|poll|topics|disconnect
                            Pair and run a personal Telegram bot over outbound HTTPS
@@ -632,6 +633,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return fallbacksCheck(e, cfg, now, *f.id, *f.exact, *f.asJSON, *f.dryRun)
 	case "fallbacks list":
 		return fallbacksList(e, cfg, now, *f.asJSON)
+	case "report flush":
+		if *f.dryRun || len(positional) != 0 {
+			e.errf("usage: looptender report flush [-c looptender.yaml]")
+			return exitUsage
+		}
+		return changeReport(e, cfg, true)
 	case "report resume":
 		if *f.dryRun || len(positional) != 0 {
 			e.errf("usage: looptender report resume [-c looptender.yaml]; sends nothing")
