@@ -540,8 +540,8 @@ by this design document.
 
 ### First pooling slice: pure preview
 
-The first implementation slice is scoped to `internal/poolplan`, a pure preview
-accepting caller-supplied structured evidence. Its initial supported evidence is
+The first source-only slice is an unconsumed [pure `internal/poolplan` preview](../poolplan.md)
+accepting caller-supplied structured evidence. The package has no runtime caller. Its initial supported evidence is
 Codex only: fresh quota bound to the explicit account/context and allowance IDs,
 with compatible window identities and a complete occupancy snapshot for the
 proposed scope. Unknown/stale/conflicting identity, quota or occupancy must refuse
