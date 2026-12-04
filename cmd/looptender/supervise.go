@@ -304,6 +304,11 @@ func daemonAs(e env, cfg *config.Config, cfgPath string, dryRun, takeOver bool, 
 		return exitFailed
 	}
 	defer l.Release()
+	return daemonOwned(e, cfg, cfgPath, dryRun, takeOver, mode, expectedStateDir, l, false)
+}
+
+// daemonOwned retains the caller's daemon handle through all supervision.
+func daemonOwned(e env, cfg *config.Config, cfgPath string, dryRun, takeOver bool, mode, expectedStateDir string, l *lock.Lock, budgetArmed bool) int {
 	defer markSupervised(cfg.Loop.StateDir)()
 	lease, err := bindDaemonOwner(cfg.Loop.StateDir, takeOver)
 	if err != nil {
@@ -316,10 +321,7 @@ func daemonAs(e env, cfg *config.Config, cfgPath string, dryRun, takeOver bool, 
 		defer monitor.Close()
 		defer l.RevokeDiagnostic()
 	}
-	var adopter *buildAdopter
-	if !dryRun {
-		adopter = newBuildAdopter(cfgPath, cfg.Loop.StateDir, mode, expectedStateDir, l)
-	}
+	adopter := daemonBuildAdopter(cfg, cfgPath, mode, expectedStateDir, l, dryRun, budgetArmed)
 	return daemonLoop(e, cfg, cfgPath, dryRun, lease, monitor, adopter)
 }
 

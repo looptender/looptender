@@ -36,6 +36,7 @@ DARWIN_GOOS_LINE = re.compile(r'^[^\n]*\bruntime\.GOOS\b[^\n]*"darwin"')
 # launchd, APFS, or Unix socket handling. Run whole package under -race.
 PLATFORM_PACKAGES = (
     './internal/hostcheck',
+    './internal/servicebudget',
     './internal/lock',
     './internal/lock/admission',
     './internal/session',

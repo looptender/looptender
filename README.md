@@ -293,6 +293,8 @@ No installed-loop, Windows execution or power-loss durability is claimed.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for commit sign-offs and the short [contributor agreement](CONTRIBUTOR_LICENSE_AGREEMENT.md). Use fictional data everywhere, and keep documentation clear about what is implemented, released and verified ([capability and documentation review](docs/testing.md#capability-and-documentation-review)).
 
+The unreleased source adds an optional [service entry budget](docs/services.md#opt-in-service-entry-budget-unreleased-source) for newly prepared Darwin/Linux user services. It reserves entries before startup and requires an explicit person reset after a committed exhaustion latch; existing services stay unarmed. Native Linux clock and installed-service acceptance remain unverified by local source fixtures.
+
 ## License
 
 looptender is **source-available** (not OSI-approved open source) under the [Sustainable Use License 1.0](LICENSE).

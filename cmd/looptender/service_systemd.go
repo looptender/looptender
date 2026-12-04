@@ -47,7 +47,8 @@ func systemdQuote(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, `%`, `%%`).Replace(s) + `"`
 }
 func systemdDefinition(p servicePlan) []byte {
-	args := []string{":" + p.Executable, "__service-daemon", "-c", p.Config, "--state-dir", p.StateDir}
+	args := serviceArguments(p)
+	args[0] = ":" + args[0]
 	for i := range args {
 		args[i] = systemdQuote(args[i])
 	}

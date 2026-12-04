@@ -65,6 +65,10 @@ type servicePlan struct {
 	StateDir      string `json:"stateDir"`
 	Config        string `json:"config"`
 	Executable    string `json:"executable"`
+	BudgetClock   string `json:"budgetClock,omitempty"`
+	BudgetMax     int    `json:"budgetMax,omitempty"`
+	BudgetWindow  int64  `json:"budgetWindow,omitempty"`
+	BudgetEpoch   string `json:"budgetEpoch,omitempty"`
 	SearchPath    string `json:"searchPath"` // private record only; never in reports
 }
 
@@ -87,7 +91,7 @@ func validateServicePlan(h serviceHost, dir string, p servicePlan) error {
 	if h.platform == "linux" {
 		label += ".service"
 	}
-	if p.SchemaVersion != 1 || p.Backend != h.backend() || p.UID != h.uid || p.StateDir != dir || p.Label != label || p.Definition != filepath.Join(h.definitionDir(), label+h.definitionSuffix()) {
+	if !validServiceBudgetPlan(p) || p.SchemaVersion == 2 && p.BudgetClock != serviceBudgetClock(h.platform) || p.Backend != h.backend() || p.UID != h.uid || p.StateDir != dir || p.Label != label || p.Definition != filepath.Join(h.definitionDir(), label+h.definitionSuffix()) {
 		return errors.New("service record does not match this user and state directory")
 	}
 	for _, s := range []string{h.home, h.definitionDir(), p.Config, p.Executable, p.StateDir, p.Definition} {
@@ -122,7 +126,7 @@ func launchdDefinition(p servicePlan) ([]byte, error) {
 	b.WriteString("<key>Label</key>")
 	str(p.Label)
 	b.WriteString("<key>ProgramArguments</key><array>\n")
-	for _, s := range []string{p.Executable, "__service-daemon", "-c", p.Config, "--state-dir", p.StateDir} {
+	for _, s := range serviceArguments(p) {
 		str(s)
 	}
 	b.WriteString("</array><key>WorkingDirectory</key>")

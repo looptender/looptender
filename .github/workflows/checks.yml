@@ -616,6 +616,11 @@ jobs:
       - name: Check third-party notices match the executable's modules
         if: runner.os == 'Linux' && steps.scope.outputs.scope != 'docs' && needs.plan.outputs.scope != 'docs' && needs.plan.outputs.scope != 'dockui' && needs.plan.outputs.scope != 'macos-only'
         run: scripts/third-party-notices.sh --check
+      - name: Qualify native Linux service budget clock
+        if: runner.os == 'Linux' && steps.scope.outputs.scope != 'docs' && needs.plan.outputs.scope != 'docs' && needs.plan.outputs.scope != 'dockui' && needs.plan.outputs.scope != 'macos-only'
+        env:
+          LOOPTENDER_TEST_LINUX_CLOCK_REQUIRED: "1"
+        run: python3 scripts/ci-go-test-ran.py go test -race -v ./internal/servicebudget -run '^TestLinuxNativeClock' -count=1 -timeout=60s
       - name: Check race partition coverage and failure handling
         if: runner.os == 'Linux'
         run: python3 scripts/ci-race-test.py
