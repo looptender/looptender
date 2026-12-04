@@ -28,11 +28,11 @@ const launch: SharedPathsLaunch = (bin, args, done) => {
  * from that attempt can subsequently become available, and there is no retry. */
 export async function runSharedPathsProcess(
   bin: string, args: readonly string[], input: Buffer, remainingMs: () => number,
-  signal: AbortSignal, start: SharedPathsLaunch = launch,
+  signal: AbortSignal, start: SharedPathsLaunch = launch, stdoutLimit: 1024 | 131072 = 131072,
 ): Promise<Buffer> {
   const remaining = remainingMs();
   const failure = () => new Error("shared_paths_process_unavailable");
-  if (signal.aborted || !Number.isFinite(remaining) || remaining <= 0 || input.length > 256 * 1024) throw failure();
+  if (signal.aborted || !Number.isFinite(remaining) || remaining <= 0 || input.length > 256 * 1024 || (stdoutLimit !== 1024 && stdoutLimit !== 131072)) throw failure();
   return new Promise<Buffer>((resolve, reject) => {
     let child: SharedPathsChild | undefined, settled = false, finished = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -67,7 +67,7 @@ export async function runSharedPathsProcess(
       if (!child.stdin || !child.stdout || !child.stderr) { abort(); return; }
       child.stdout.on("data", chunk => {
         if (finished) return;
-        if (!Buffer.isBuffer(chunk) || chunk.length > 128 * 1024 - stdoutBytes) { abort(); return; }
+        if (!Buffer.isBuffer(chunk) || chunk.length > stdoutLimit - stdoutBytes) { abort(); return; }
         stdoutBytes += chunk.length;
         chunks.push(Buffer.from(chunk));
       });
@@ -96,7 +96,7 @@ export async function sharedPathsOnHost(mode: SharedPathsMode, input: unknown, s
     const remaining = () => request.budgetMs - (now()-started);
     const bytes = Buffer.from(JSON.stringify(request));
     if(bytes.length>262144) return unavailable("resource_limit");
-    const raw = await run(request.executable,["__shared-paths",mode,"--request-stdin","--json"],bytes,remaining,signal);
+    const raw = await run(request.executable,["__shared-paths",mode,"--request-stdin","--json"],bytes,remaining,signal,undefined,mode==="collect"?131072:1024);
     const result = sharedPathsResponse(mode,raw,request);
     const encoded=Buffer.from(JSON.stringify(result));
     if(encoded.length>(mode==="collect"?131072:1024)) return unavailable("resource_limit");

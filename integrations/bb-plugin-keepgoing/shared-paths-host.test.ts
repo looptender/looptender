@@ -98,3 +98,35 @@ test("shared paths host refuses duplicate stdout, failed acquisition and post-se
     assert.equal(r.outcome,"unavailable");assert.equal(calls,1);assert.ok(!JSON.stringify(r).includes("private"));
   }
 });
+
+test("shared paths host mode caps refuse overflow before close and accept exact boundaries",async t=>{
+  for(const mode of ["describe","validate","collect"] as const) {
+    const cap=mode==="collect"?131072:1024;
+    for(const overflow of [false,true]) {
+      const stdout=new EventEmitter(),stderr=new EventEmitter(),ctl=new AbortController();
+      let close!:Parameters<SharedPathsLaunch>[2],kills=0,launches=0;
+      const start:SharedPathsLaunch=(_bin,_args,done)=>{launches++;close=done;return{stdout,stderr,stdin:{once:()=>{},end:()=>{}},kill:()=>{kills++;return true;}};};
+      t.after(()=>ctl.abort());
+      let settled=false;
+      const pending=sharedPathsOnHost(mode,operations[mode+"Request"],ctl.signal,
+        (bin,args,input,remaining,signal,_start,limit)=>runSharedPathsProcess(bin,args,input,remaining,signal,start,limit),()=>0,"darwin")
+        .then(result=>{settled=true;return result;});
+      // Padding is inside the object, keeping the hidden stdout frame exact.
+      const json=JSON.stringify(operations[mode+"Response"]);
+      const bytes=Buffer.from(json.slice(0,-1)+" ".repeat(cap-Buffer.byteLength(json))+"}");
+      assert.equal(bytes.length,cap);stdout.emit("data",bytes);
+      assert.equal(kills,0);
+      if(overflow) {
+        stdout.emit("data",Buffer.from("\n"));
+        await new Promise<void>(resolve=>setImmediate(resolve));
+        assert.equal(settled,true,`${mode}: overflow must refuse before close`);
+        assert.equal(kills,1);assert.equal((await pending).outcome,"unavailable");
+        stdout.emit("data",Buffer.from(json));close(null);stderr.emit("error");ctl.abort();
+        assert.equal(kills,1,"late completion/events must not signal again");
+      } else {
+        close(null);assert.equal((await pending).outcome,"available");ctl.abort();assert.equal(kills,0);
+      }
+      assert.equal(launches,1);
+    }
+  }
+});

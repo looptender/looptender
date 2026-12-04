@@ -31,3 +31,17 @@ test("shared paths strict boundaries resist unknowns, unsafe values and incomple
   assert.throws(()=>c.sharedPathsEncoding("\ud800"));
   const r=structuredClone(f.collectResponse);r.pairs=[];assert.equal(c.sharedPathsCollectResponse.safeParse(r).success,false);
 });
+
+test("shared paths response outer frame is one object and at most one LF",()=>{
+  const fixture=load("operations");
+  for(const mode of ["describe","validate","collect"] as const) {
+    const request=fixture[mode+"Request"],value=fixture[mode+"Response"];
+    for(const body of [JSON.stringify(value),JSON.stringify(value,null,2)]) {
+      for(const suffix of ["","\n"]) assert.doesNotThrow(()=>c.sharedPathsResponse(mode,Buffer.from(body+suffix),request));
+      for(const [prefix,suffix] of [[" ",""],["\t",""],["\n",""],["","\r\n"],["","\n\n"],[""," "],["","\t"],["","\n "],[" \t","\n\n"]])
+        assert.throws(()=>c.sharedPathsResponse(mode,Buffer.from(prefix+body+suffix),request),`${mode}: ${JSON.stringify([prefix,suffix])}`);
+    }
+    // Ordinary JSON whitespace remains legal for the generic request decoder.
+    assert.doesNotThrow(()=>c.requestSchemas[mode].parse(c.decodeSharedPaths(Buffer.from(" \t"+JSON.stringify(request)+"\r\n\n"))));
+  }
+});
