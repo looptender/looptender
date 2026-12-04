@@ -503,7 +503,7 @@ receipt. Diagnostic history remains in `deliveries.json`; the new `protocol_fail
 has no POST attempt, and protocol failure is recorded separately.
 
 This is **best-effort reporting**, not a conformant durable Sessionpipe sender:
-it has no outbox, cursor, indefinite backoff, replay or daily discovery cache. Authentication failures now have the report-only pause described below. It does not retry uncertain delivery;
+the default best-effort mode has no outbox, cursor, indefinite backoff, replay or daily discovery cache. Authentication failures now have the report-only pause described below. It does not retry uncertain delivery;
 a later report is a new event with new sequences. Discovery runs per report.
 An attempted Sessionpipe POST that fails or has an uncertain acknowledgement returns the shared transport marker `report.ErrNoRetry`. Once-per-episode supervision reports persist `retryStopped: true` while retaining `sent: false` and the actual attempt count; later checks and fresh reporter instances do not repeat that episode, even after receiver recovery. A new episode starts its own accounting. Independent per-check failed-check reports remain new events and can still send; this is not global notification deduplication. Failures before POST remain eligible for the existing bounded episode retry, as no delivery was attempted. An accepted POST followed by diagnostic-history failure also forbids retry. Ordinary webhook backend retry behavior is unchanged.
 
@@ -671,9 +671,9 @@ BACK remains held, and this fictional evidence does not complete Sessionpipe acc
 | Event endpoint | POST `{events:[...]}`, content type, bearer and `sessionpipe-protocol: 1`; advertised actual event/byte bounds | No native endpoint, file sink, outbox, control or pairing endpoint. No webhook HMAC is needed for v1 bearer delivery. |
 | Envelopes / fields | Protocol, ULID, fixed harness, opaque session ID, reserved seq, UTC milliseconds, tier 0, empty privacy rulesets, typed data | No source/loop/task names, transcript, arbitrary report data, account/model, machine/path/repo/title/URL or attention words. |
 | Event vocabulary | `session.started`, `attention.needed`, `session.ended`; empty-data `looptender.<report>` extensions | No invented provider turns, limit readings, periodic heartbeat, attention-cleared/answer assertion, backfill or forget. Extensions may need a receiver view. |
-| Authentication / errors | Explicit bearer config; token withheld from discovery and errors; HTTP/transport failures diagnostic only; persistent POST-401 pause; no redirects | Bearer-only subset: no signed-only batches or automatic reauth, login or credential copying. Resume affects future reports only; no durable replay. Error classification never reaches routing. |
+| Authentication / errors | Explicit bearer config; token withheld from discovery and errors; HTTP/transport failures diagnostic only; persistent POST-401 pause; no redirects | Bearer-only subset: no signed-only batches or automatic reauth, login or credential copying. Default resume affects future reports only; opt-in source pending mode has the separate [explicit recovery contract](#pending-report-recovery-source-only). Error classification never reaches routing. |
 | Acknowledgements | Only 202; accepted+duplicates exactly the sent event count, zero rejected, valid tier; duplicate acknowledgement accepted | Invalid/oversized/missing/rejected/mismatched responses remain unverified; no automatic resend or cursor advance. |
-| Restart / concurrency | Fresh CLI processes retain identity and sequences; private two-sequence reservation under nonwaiting delivery lock; separate nonwaiting report gate serializes sends/resume; rejected/corrupt state refuses send | Contention can lose a best-effort report. No replay/outbox/indefinite retry, crash-before-POST recovery or power-loss guarantee. |
+| Restart / concurrency | Fresh CLI processes retain identity and sequences; private two-sequence reservation under nonwaiting delivery lock; separate nonwaiting report gate serializes sends/resume; rejected/corrupt state refuses send | Contention can lose a best-effort report. Default mode has no replay/outbox/indefinite retry or crash-before-POST recovery; source pending mode adds only bounded explicit replay. Neither promises power-loss consistency. |
 | Evidence | Native macOS fictional Go receivers, race tests, optional built-core schema/data/privacy demo; [source-built GUI 0.8.12 fictional receiver/UI fixtures](#fictional-gui-receiverui-evidence-2026-11-27) with private inspected screenshots | Completion/stop declarations remain filtered from the board despite accepted receipts and direct-page visibility. [Current GUI issue drafts](sessionpipe-gui-issues.md) distinguish sender lifecycle correction from remaining reducer, board and control-copy gaps. No installed/live receiver, physical-phone/native-app/WebKit, notification repetition or full upstream conformance certification. |
 | IN | [Observed sessions](#observed-sessions): one session from a person-added tier-0 file sink, allowlisted types and words; [opt-in idle wakes](#waking-an-observed-session-opt-in) through `sessionpipe ask` | No error classes or usage (tier 1 only); no stop, nudge, re-prompt or takeover; observing checked live once, no wake delivered live yet. |
 | BACK | None exposed; #233 remains held | Explicit authorization is still held. Current signed harness controls and GUI plugins do not grant looptender hold authority; recheck upstream before any future proposal. |
@@ -729,3 +729,91 @@ with core delivery scenarios. Those are local implementation gaps, not missing
 upstream protocol capabilities. IN already reads through the ordinary adapter;
 F8 remains an optional early-check direction. BACK remains an explicit owner hold,
 independent of upstream capability growth.
+
+## Pending report recovery (source only)
+
+Unreleased Darwin/Linux source supports `loop.report.delivery: pending` with
+`format: sessionpipe` and explicit bearer reporting. Omit `delivery` for the
+unchanged best-effort default. Other platforms refuse pending mode before state
+or secret IO. This is a one-slot partial sender, not full Sessionpipe conformance.
+No worker, timer, service or automatic retry is started.
+
+Select this mode only for a receiver preserving the qualified stored-event
+deduplication contract. The source-built GUI receiver/store at
+[`1a475e8`](https://github.com/spacesheep-dev/sessionpipe-gui/tree/1a475e871760bed45ca7bb2f84dc757e82cd5219)
+was qualified offline for immutable tier-0 replay, lost acknowledgements,
+injected partial application and process restart. Its store deduplicates on
+harness/session/sequence before ordinary stored-event application. Pre-dedup
+arrival hooks, startup effects and physical notifications are outside that
+qualification. Silent store loss/reset can apply the same batch again, even at
+the same URL. Protocol discovery supplies no receiver epoch or retention lease;
+this is a conditional retained-store assumption, never exactly-once certification
+for generic receivers or durable physical receipt.
+
+Only physically present, strict valid version-1 `sessionpipe.json` **and** a
+physically present ready `sessionpipe-gate.json` may upgrade. Missing, corrupt,
+unsafe, pending or unauthorized evidence refuses upgrade. There is no virgin
+stream setup, discard/reset or downgrade command. Keep existing valid streams;
+do not manufacture records or remove runtime files to enable this mode. Version2
+always refuses the old best-effort sender, even when its slot is empty.
+
+A new subscribed report atomically reserves sequences with its immutable tier-0
+body before POST. The initial startup is retained only if that original
+reservation includes it. An occupied slot refuses newer reports explicitly;
+they are not queued, coalesced, substituted or claimed delivered. Thus a prolonged
+outage can omit later reports. Loop controls and provider work are unaffected.
+
+```sh
+looptender report flush -c looptender.yaml
+```
+
+An explicit flush checks current ownership and transfer fences and attempts at
+most one discovery plus one POST within the existing caller/15-second budget.
+It generates no new event, identity or sequence. Uncertain requests retain exact
+bytes for conditional receiver deduplication. Backoff across invocations is2s,
+10s,60s,5min, then30min;429 may require a longer wait. There is no sleeping retry
+worker. Eligibility ends at24hours or16 admitted attempts; expired evidence stays
+in the fixed-size slot. Clock rollback and target/endpoint changes refuse. A
+pending terminal report may remain indefinitely when nobody invokes flush.
+
+Only a full strict202 acknowledgment with all events accepted or duplicate,
+zero rejected and valid tier/counts establishes HTTP acceptance. Duplicate,
+case-alias, missing/null fields and extra JSON refuse. Partial rejection,
+400/403/413, redirects, unsupported discovery or invalid ACK block protocol
+recovery; this slice does not split, re-filter or discard events. Transport errors,
+5xx and429 retain unknown outcomes. Delivery history remains diagnostic and says
+receipt unverified; HTTP acceptance is not board visibility or task completion.
+
+The v2 journal is authoritative; a valid legacy gate may only restrict it.
+Status reports journal restrictions separately, so a ready legacy gate does not
+hide pending authentication, protocol or expiry evidence.
+Missing/invalid gates and unexpected fixed staging files block network. Durable401
+blocks require `report resume`, which sends nothing, clears only authentication
+restrictions and preserves payload, counters, expiry/protocol blocks and loop
+holds. Legacy pending is not a correlated v2 attempt and cannot be cleared by
+v2 resume. **Only durably recorded401/protocol blocks survive a crash.** If
+response-block publication fails cleanly, the earlier uncertain attempt remains
+unknown and may later be retried only by explicit qualified flush. Knowledge of
+a response that was never persisted is not restart-stable. No witness or reset
+command is supplied.
+
+The report lock spans publication/network/finalization. Journal generation,
+expected target identity/bytes and a single exclusively created0600 stage fence
+cooperating publishers. Known prepublication failures remove only an
+identity-proven owned stage with unchanged target. A replacement error sends
+nothing on that invocation; later flush can reconcile only exact valid committed
+state and known stage absence. Unknown/conflicting evidence refuses without
+repair. Accepted journal state never POSTs, including after failed local clear or
+history publication; explicit flush performs local settlement only.
+
+The body is bounded to8KiB, state to16KiB and one stage to16KiB; unresolved state
+is retained, not pruned by age. These bounds exclude existing gate/history files
+and their legacy staging behavior. Stable cooperative local namespace is assumed,
+not hostile rollback protection, remote filesystem or power-loss atomicity.
+Migration uses existing report/delivery lock refusal and moves state/gate/stage
+bytes together; it neither recovers a batch nor rebinds the receiver. Native
+Windows migration exclusion is not promised by this Darwin/Linux mode.
+
+Fictional native fixtures and compilation are separate from installed receiver,
+GUI/phone, cold OS/reboot and live acceptance, which remain unverified. BACK#233,
+IN and separate `wake_only` authorization are unchanged.
