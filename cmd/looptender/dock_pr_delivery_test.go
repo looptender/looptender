@@ -66,8 +66,8 @@ func TestDockPRDeliveryGuardedSelectedRead(t *testing.T) {
 	if _, err := deliveryMutate(deliveryEnv(), cfg, "capture", "", 0, 1, deliveryQuery(t, &calls), deliveryNow, realDeliveryOps()); err != nil {
 		t.Fatal(err)
 	}
-	before := treeDigest(t, filepath.Dir(cfg.Path()))
-	regBefore := treeDigest(t, s.reader.directory)
+	before, beforeRecords := treeDigestWithRecords(t, filepath.Dir(cfg.Path()))
+	regBefore, regBeforeRecords := treeDigestWithRecords(t, s.reader.directory)
 	got := dockPRResponse(t, dockPRRequest(s, "GET", dockKey(e.ID), "&identifiers=1"))
 	if got.View.State != "cached" || got.View.Latest == nil || got.View.Latest.HeadChecks.Results.Failure != 1 || got.View.Latest.Policy.QueueRequirement != "present" {
 		t.Fatalf("lost independent facts %+v", got.View)
@@ -78,8 +78,10 @@ func TestDockPRDeliveryGuardedSelectedRead(t *testing.T) {
 	if got.View.Latest.Pr.Reviews.ObservedCount != 1 || got.View.Latest.Pr.Threads.Unresolved != 1 {
 		t.Fatal("lost review facts")
 	}
-	if before != treeDigest(t, filepath.Dir(cfg.Path())) || regBefore != treeDigest(t, s.reader.directory) || calls != 6 {
-		t.Fatal("read mutated or queried")
+	after, afterRecords := treeDigestWithRecords(t, filepath.Dir(cfg.Path()))
+	regAfter, regAfterRecords := treeDigestWithRecords(t, s.reader.directory)
+	if before != after || regBefore != regAfter || calls != 6 {
+		t.Fatalf("read mutated or queried: config=%v registry=%v query_count=%d want=6", dockPRTreeDifferences(filepath.Dir(cfg.Path()), beforeRecords, afterRecords), dockPRTreeDifferences(s.reader.directory, regBeforeRecords, regAfterRecords), calls)
 	}
 	raw, _ := json.Marshal(got)
 	for _, secret := range []string{cfg.Path(), cfg.SourcesDigest(), "ownerThread", "sourceDigest", "addressDigest", "rows", "parents", "\"ready\"", "\"rules\"", "check-name"} {
