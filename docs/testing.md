@@ -1697,6 +1697,13 @@ and live-provider acceptance remain outside these fixtures.
 
 ## Cached per-loop PR delivery fixtures (unreleased)
 
+`TestDockSkipsDeliveryReaderPreservesStatusAndProjection` checks that ordinary
+dock aggregate reads do not invoke the optional delivery reader, while default
+status reads do. It compares all other status fields (normalizing only the live
+disk-measurement timestamp after checking its ordering) and both identifier-mode
+projections. The connected CLI delivery test remains the positive cache-read
+control. These fixtures do not qualify installed or live panel behavior.
+
 `TestDelivery*` in `internal/prready` exercises actual bounded raw admission,
 nullable and contradictory check lifecycle fields, independent dimensions,
 strict owned records and exact whole-output bounds. Existing FC5 tests retain
