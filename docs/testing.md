@@ -1720,3 +1720,15 @@ failure ordering without claiming power-loss recovery. Tests distinguish local
 native filesystem execution from cross-compilation. Local Darwin execution does
 not establish native Linux/Windows, hosted pinned-toolchain, installed binary or
 live acceptance. See [delivery qualification limits](pr-delivery.md#bounds-and-qualification-limits).
+
+
+### Saved PR observation browser checks (unreleased)
+
+`testdata/dock_pr_delivery_check.mjs` is called by the existing actual-page
+`dock_page_check.mjs` harness, so the required-mode page test executes the finite
+summary admission, exact decimal, stale-response and identifiers clearing cases.
+It uses deferred mocked fetch replies that deliberately ignore abort signals;
+serial/key/mode checks must still reject them. The separately owned Go endpoint
+requires its own production-reader/auth/binding tests and combined integration.
+`tools/panel-pr-delivery-browser-fixture` prepares fictional rendered QA only;
+its presence is not an executed browser, native-platform or installed/live pass.
