@@ -150,6 +150,9 @@ Reporting:
   telegram setup|status|test|poll|topics|disconnect
                            Pair and run a personal Telegram bot over outbound HTTPS
 
+PR observations (requires configuration and an initialized loop):
+  delivery                 Track, capture or clear cached per-loop PR observations
+
 Tools (no config needed):
   init                     Guide setup of a disabled loop outside the checkout
   pr-backlog               Check configured GitHub PR WIP policy (read-only)
@@ -339,6 +342,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return exitOK
 	case "pr-backlog":
 		return prBacklogCommand(e, rest, nil)
+	case "delivery":
+		return deliveryCommand(e, rest, nil)
 	case "pr-ready":
 		return prReady(e, rest, nil)
 	case "ci-wait":

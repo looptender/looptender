@@ -152,12 +152,11 @@ func read(ctx context.Context, gh Query, repo string, number int) (Snapshot, err
 		}
 		return nil
 	}
-	parts := strings.Split(repo, "/")
 	var envelope struct {
 		Errors []json.RawMessage
 		Data   *struct{ Repository *struct{ PullRequest *PR } }
 	}
-	err := call(&envelope, "api", "--hostname", "github.com", "graphql", "-f", "query="+query, "-f", "owner="+parts[0], "-f", "name="+parts[1], "-F", "number="+strconv.Itoa(number))
+	err := call(&envelope, prArguments(repo, number)...)
 	if err != nil || len(envelope.Errors) > 0 || envelope.Data == nil || envelope.Data.Repository == nil || envelope.Data.Repository.PullRequest == nil {
 		return s, errors.New("PR unavailable")
 	}
@@ -166,7 +165,7 @@ func read(ctx context.Context, gh Query, repo string, number int) (Snapshot, err
 		return s, errors.New("identity unavailable")
 	}
 	api := func(dst any, path string) error {
-		return call(dst, "api", "--hostname", "github.com", "--method", "GET", "repos/"+repo+"/"+path)
+		return call(dst, apiArguments(repo, path)...)
 	}
 	for _, item := range []struct {
 		sha      string
@@ -406,4 +405,13 @@ func inventory(c Checks, sha string) (map[string]bool, string) {
 		}
 	}
 	return keys, ""
+}
+
+// Fixed request construction is shared; FC5 keeps its original read/admission order.
+func prArguments(repo string, number int) []string {
+	parts := strings.Split(repo, "/")
+	return []string{"api", "--hostname", "github.com", "graphql", "-f", "query=" + query, "-f", "owner=" + parts[0], "-f", "name=" + parts[1], "-F", "number=" + strconv.Itoa(number)}
+}
+func apiArguments(repo, path string) []string {
+	return []string{"api", "--hostname", "github.com", "--method", "GET", "repos/" + repo + "/" + path}
 }

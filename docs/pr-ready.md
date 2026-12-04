@@ -35,3 +35,12 @@ The second full read must match all captured structured identities and revisions
 ## Evidence and gaps
 
 `internal/prready/ready_test.go` and `cmd/looptender/prready_test.go` use fictional evidence for success, drafts/conflicts, stale merges, changing head/base/target/review/attempt/policy, missing/empty/truncated inventories, ambiguous check attempts, app identity, review states, queue policy, skips/cancellations and bounded failures. These establish source behavior only. No live successful readiness, queue integration, installed release, independent-review acceptance or native Windows/Linux execution is established by those fixtures. FC5 remains open for these unsupported contracts and live acceptance.
+
+## Independent cached observations (unreleased)
+
+The explicit per-loop [delivery commands](pr-delivery.md) share fixed requests
+and transport with this helper but use a separate single-read raw admission and
+projection. They preserve independent failures, incomplete reviews and queue
+requirements, including PRs without a potential merge. Their capture exit zero
+means saved admitted acquisition, not readiness. This helper's original decoder,
+request ordering, conservative refusals and exit contract remain unchanged.

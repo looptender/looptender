@@ -1,0 +1,1 @@
+{"total_count":1,"check_runs":[{"id":2,"name":"fictional test","status":"completed","conclusion":"success","started_at":null,"completed_at":"2026-01-01T00:00:00Z","head_sha":"cccccccccccccccccccccccccccccccccccccccc","app":{"id":10},"check_suite":{"id":20},"external_id":"","details_url":""}]}
