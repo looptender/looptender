@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/looptender/looptender/internal/prready"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/rungraph"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -301,7 +303,13 @@ func TestRunsDeliveryStatesAndExistingExitPolicy(t *testing.T) {
 			case "control-missing":
 				remove(filepath.Join(cfg.Loop.StateDir, control.FileName))
 			case "graph-missing":
-				remove(filepath.Join(cfg.Loop.StateDir, rungraph.FileName))
+				graphPath := filepath.Join(cfg.Loop.StateDir, rungraph.FileName)
+				if e := snapshot.Remove(graphPath); e != nil {
+					t.Fatal(e)
+				}
+				if _, e := snapshot.LstatRecord(graphPath); !os.IsNotExist(e) {
+					t.Fatalf("graph absence not established: %v", e)
+				}
 			case "graph-corrupt":
 				put(filepath.Join(cfg.Loop.StateDir, rungraph.FileName), []byte("{"))
 			case "state-corrupt":
@@ -342,6 +350,42 @@ func TestRunsDeliveryStatesAndExistingExitPolicy(t *testing.T) {
 		})
 	}
 }
+
+// Raw payload loss is distinct from supported record removal on Windows.
+// Exercise both platforms without skipping true absence or weakening refusal.
+func TestRunsDeliveryRawGraphRemovalPreservesPlatformMeaning(t *testing.T) {
+	cfg := deliveryFixture(t)
+	runsClock(t, deliveryAt)
+	deliveryTrack(t, cfg)
+	runsDeliveryCapture(t, cfg, 1)
+	if _, availability := rungraph.Load(cfg.Loop.StateDir); availability != rungraph.Available {
+		t.Fatal("fixture graph not published", availability)
+	}
+	graphPath := filepath.Join(cfg.Loop.StateDir, rungraph.FileName)
+	if e := os.Remove(graphPath); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := os.Stat(graphPath); !os.IsNotExist(e) {
+		t.Fatalf("payload not absent: %v", e)
+	}
+	wantCode, wantGraph := exitOK, rungraph.Missing
+	if runtime.GOOS == "windows" {
+		marker, e := os.Stat(graphPath + ".present")
+		if e != nil || !marker.Mode().IsRegular() || marker.Size() != 0 {
+			t.Fatal("published graph marker was not retained", e)
+		}
+		wantCode, wantGraph = exitFailed, rungraph.Corrupt
+	}
+	before := snapshotTree(t, filepath.Dir(cfg.Path()))
+	code, r, raw := runsExec(t, "-c", cfg.Path(), "--delivery")
+	if code != wantCode || len(r.Loops) != 1 || r.Loops[0].Graph.Availability != wantGraph || r.Loops[0].CurrentDelivery.Latest == nil {
+		t.Fatal("raw loss changed platform refusal or independent delivery", code, raw)
+	}
+	if snapshotTree(t, filepath.Dir(cfg.Path())) != before {
+		t.Fatal("raw-loss read repaired marker or records")
+	}
+}
+
 func mustRunsDeliveryConfig(t *testing.T, path string) *config.Config {
 	t.Helper()
 	cfg, e := config.Load(path)
