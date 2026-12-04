@@ -56,7 +56,7 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
                            Explicit setup --apply upgrades one private config; direct-only scope
   memory migrate           Explicit migration consolidates legacy folders into one private project memory directory
   cortex skills inventory               Observe selected skill layouts offline (discovery/ownership deferred)
-  cortex records --file FILE             Inspect optional memory records offline (private handoff opt-in)
+  cortex records --file FILE             Inspect optional memory records offline (private handoff/packet opt-in)
   cortex init|status|link|unlink|manifest  Manage canonical project memory, opt-in Claude Code links, and metadata-only sync manifests (operator-only)
   doctor                   Diagnose setup and recent checks without model calls
   runs                     Show recorded runs, sends and chat/session references offline; follow one with --id (text or --json)

@@ -703,7 +703,10 @@ summary. `cmd/looptender/cortex_records*` owns explicit file selection, bounded
 no-follow acquisition and private output gating. No config, registry, provider,
 control, daemon, prompt or panel consumer reads these records. The existing
 canonical WORK resources and continuity tools remain separate and unchanged.
-See [record semantics and file limits](cortex-records.md).
+The pure opt-in scope packet validates the complete set before retaining every
+record in explicitly requested exact scopes, with complete membership inventory
+and a versioned source/request binding. It does not infer applicability or resolve
+exceptions. See [record semantics and file limits](cortex-records.md).
 
 ### Sessionpipe report recovery journal (unreleased)
 

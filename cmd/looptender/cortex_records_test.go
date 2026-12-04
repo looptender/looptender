@@ -128,3 +128,57 @@ func TestCortexRecordsOutputFailure(t *testing.T) {
 		}
 	}
 }
+
+func TestCortexRecordsScopePacket(t *testing.T) {
+	raw, e := os.ReadFile("../../internal/cortexrecords/testdata/conflict.md")
+	if e != nil {
+		t.Fatal(e)
+	}
+	var parsed struct {
+		Records []struct {
+			Scope string `json:"scope"`
+		} `json:"records"`
+	}
+	p := recordsInput(t, string(raw))
+	_, all, _ := recordsRun("--file", p, "--private", "--json")
+	if e = json.Unmarshal([]byte(all), &parsed); e != nil {
+		t.Fatal(e)
+	}
+	scope := parsed.Records[0].Scope
+	args := []string{"--file", p, "--private", "--format", "packet", "--scope", scope}
+	for _, jsonFlag := range []bool{false, true} {
+		flags := append([]string(nil), args...)
+		if jsonFlag {
+			flags = append(flags, "--json")
+		}
+		code, out, err := recordsRun(flags...)
+		if code != 0 || err != "" || !strings.Contains(out, "Service is in the east") || !strings.Contains(out, "Service is in the west") || strings.Contains(out, p) {
+			t.Fatal("packet lost sources/privacy", code, err)
+		}
+		if jsonFlag && !json.Valid([]byte(out)) {
+			t.Fatal("invalid packet JSON")
+		}
+		w := &cortexShortWriter{}
+		var stderr bytes.Buffer
+		if code = cortexRecordsCommand(env{stdout: w, stderr: &stderr}, flags); code == 0 || w.calls != 1 {
+			t.Fatal("writer failure retried")
+		}
+		code, out, err = recordsRun(append(flags, "--max-bytes", "1")...)
+		if code == 0 || strings.Contains(out+err, scope) || strings.Contains(out, "Service") {
+			t.Fatal("overflow leaked content")
+		}
+	}
+	for _, flags := range [][]string{
+		{"--format", "packet", "--scope", scope},
+		{"--format", "packet", "--private", "--scope", "fictional-secret"},
+		{"--format", "packet", "--private", "--scope", scope, "--scope", scope},
+		{"--format", "packet", "--private", "--scope", ""},
+		{"--format", "packet", "--private", "--max-bytes", "fictional-secret"},
+		{"--scope", "fictional-secret"}, {"--max-bytes", "1"},
+	} {
+		code, out, err := recordsRun(append([]string{"--file", p}, flags...)...)
+		if code == 0 || strings.Contains(out+err, "fictional-secret") || strings.Contains(out+err, scope) {
+			t.Fatal("unsafe flag failure")
+		}
+	}
+}

@@ -1,0 +1,1 @@
+- Add an opt-in private Cortex records packet for explicit exact scopes, retaining all matching records and complete included/omitted inventories with versioned source/request binding and a final UTF-8 byte budget. Scope membership remains unverified; no authority, relevance ranking, live delivery or coding-benefit claim is added.

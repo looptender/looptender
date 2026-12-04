@@ -24,8 +24,9 @@ advertise protocol 1/events/bearer and accept same-origin two-event batches.
 `looptender.<type>` extensions, which conforming receivers store but may not
 render. Unreleased sender correction announces `session.started` only with the
 initial report-stream reservation; later reports and CLI restarts send only the
-mapped event. Initial announcement loss is not replayed, under the existing
-best-effort contract. The reviewed GUI's obsolete attention settlement remains a
+mapped event. Under the default best-effort contract, initial announcement loss
+is not replayed. The opt-in pending mode retains it only when the original
+reserved batch includes it. The reviewed GUI's obsolete attention settlement remains a
 separate [local issue draft](sessionpipe-gui-issues.md); this correction does not
 claim that a GUI test preserves needs-you.
 There is no inference of provider work state, success or usage allowances.
@@ -33,12 +34,21 @@ No loop/task names, prompts, transcript, files, account/model or private report
 data are included. No remote command can answer a looptender hold through this
 integration.
 
-Delivery is best effort, with one bounded POST per report, bearer authentication, no
-redirects, strict 202 counts, and private sequence reservation before sending.
+Default delivery is best effort, with one bounded POST per report, bearer
+authentication, no redirects, strict 202 counts, and private sequence reservation
+before sending.
 POST-401 pauses persist across restart until explicit report-only resume; resuming
-sends nothing and does not clear loop holds. It does not claim the full durable
-sender contract: outbox replay, indefinite backoff and full conformance remain follow-up.
-Receiver/board/phone live acceptance remains open.
+sends nothing and does not clear loop holds.
+
+Unreleased Darwin/Linux source also provides opt-in
+[pending report recovery](sessionpipe.md#pending-report-recovery-source-only): one
+immutable pending batch and explicit bounded `report flush` attempts using its
+original identity, sequences and bytes. It requires an existing valid stream and
+a receiver that preserves the qualified stored-event deduplication contract;
+receiver store loss can apply a replay again. An occupied slot refuses newer
+reports, so it is not a complete outbox. No worker, timer or automatic retry is
+started. Full sender conformance and receiver/board/phone live acceptance remain
+open.
 
 A reproducible local fixture uses the real Sessionpipe core schema and privacy
 filter to validate two separate looptender CLI report processes. It needs an

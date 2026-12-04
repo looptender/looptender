@@ -1631,6 +1631,17 @@ unsupported cases through the existing Sessionpipe inventory. Cross-compilation
 is not native execution. These tests do not certify remote retention, pre-dedup
 hooks, power loss, installed receivers, GUI/phone or live provider behavior.
 
+### Exact-scope Cortex packet checks (unreleased)
+
+`go test -race ./internal/cortexrecords` covers complete-set validation, exact
+scope membership, record/relationship preservation, source/request binding and
+final UTF-8 budget equality/overflow. `go test -race ./cmd/looptender -run
+'TestCortexRecords'` covers private gating, fixed-code errors, legacy output,
+no-follow reads and single-attempt writer failure. These fictional checks do not
+establish applicability, model consumption or coding benefit. Native reader
+execution is Darwin/Linux only; packet projection itself is pure Go. The existing
+Cortex command test selection includes the added packet test without new CI rules.
+
 ## Native Linux service-budget clock qualification
 
 At head `04d222e5`, the Ubuntu race partition explicitly recorded
