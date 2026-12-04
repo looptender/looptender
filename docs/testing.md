@@ -1695,7 +1695,7 @@ head before claiming the newly added boundaries qualified. Existing smoke is
 retained; hostile procfs/namespace ABA, physical suspend/reboot, installed service
 and live-provider acceptance remain outside these fixtures.
 
-### Cached per-loop PR delivery fixtures (unreleased)
+## Cached per-loop PR delivery fixtures (unreleased)
 
 `TestDelivery*` in `internal/prready` exercises actual bounded raw admission,
 nullable and contradictory check lifecycle fields, independent dimensions,
