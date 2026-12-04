@@ -364,6 +364,8 @@ func (s *dockServer) asset(w http.ResponseWriter, name, contentType string) {
 // read runs on the reader's own context, never a request's: a page that
 // reloads mid-read must not cut the read short for everyone else.
 type dockReader struct {
+	deliveryReader func(*config.Config, time.Time) *deliveryView // optional diagnostic dependency; nil uses production reader
+
 	accountsDir string // test/private catalog override; never supplied by browser
 	builds      *buildSession
 	ctx         context.Context // the command's lifetime; nil means background
@@ -693,7 +695,7 @@ func (d *dockReader) readLoop(ctx context.Context, dir string, entry registry.En
 			}
 		}
 		reuse := func(context.Context, string, string, bool) daemonStatus { return daemon }
-		if out, err := readStatus(ctx, cfg, now, d.staleAfter, reuse); err == nil {
+		if out, err := readStatusWithOptions(ctx, cfg, now, d.staleAfter, reuse, statusReadOptions{skipDelivery: true, deliveryReader: d.deliveryReader}); err == nil {
 			in.Status = &out
 		}
 		in.Cortex = dockCortexOf(cfg, d.accountsDir)

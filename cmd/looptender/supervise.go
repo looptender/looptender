@@ -1533,6 +1533,17 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 // readStatus builds the status report. It reads local records and the existing
 // daemon endpoint through query; it never queries a provider or writes.
 func readStatus(ctx context.Context, cfg *config.Config, now time.Time, staleAfter time.Duration, query clientDaemonQuery) (statusOut, error) {
+	return readStatusWithOptions(ctx, cfg, now, staleAfter, query, statusReadOptions{})
+}
+
+// Optional diagnostics stay enabled for ordinary status callers. The dock
+// aggregate excludes delivery because its projection does not consume it.
+type statusReadOptions struct {
+	skipDelivery   bool
+	deliveryReader func(*config.Config, time.Time) *deliveryView
+}
+
+func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Time, staleAfter time.Duration, query clientDaemonQuery, options statusReadOptions) (statusOut, error) {
 	l := cfg.Loop
 	// An unreadable control or state record does not stop status: it says
 	// which, and what to do, and shows what it can. The error is still
@@ -1593,7 +1604,13 @@ func readStatus(ctx context.Context, cfg *config.Config, now time.Time, staleAft
 	if latest, err := state.Load(l.StateDir); err == nil {
 		flagState = latest
 	}
-	out.Delivery = readDeliveryStatus(cfg, now)
+	if !options.skipDelivery {
+		reader := options.deliveryReader
+		if reader == nil {
+			reader = readDeliveryStatus
+		}
+		out.Delivery = reader(cfg, now)
+	}
 	out.NoProgress = noProgressOf(cfg, flagState, ctl, journal, graph, now)
 	out.UsageBurn = describeUsageBurn(l.StateDir, now)
 	out.UsageWatch = describeUsageWatch(l.StateDir)

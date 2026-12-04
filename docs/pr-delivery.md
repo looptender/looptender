@@ -7,8 +7,10 @@ implementation of FC1. It is independent
 of [`pr-ready`](pr-ready.md): no readiness, merge permission, queue membership,
 actual tested tree or task completion is inferred. No daemon, scheduler, notice or
 panel integration queries or acts on this cache. Explicit runs only reads it.
-Per-lane binding remains
-unimplemented. Installing a released binary does not imply this source is present.
+Per-lane binding remains unimplemented. Ordinary panel aggregate status reads
+explicitly skip the optional delivery-cache reader; ordinary CLI status retains
+it. This adds no selected-loop panel endpoint or display. Installing a released
+binary does not imply this source is present.
 
 ```sh
 looptender delivery track -c example.yaml --repo example-org/example-app --pr 42 --expected-revision 0

@@ -729,7 +729,9 @@ raw admission and the separate single-read projection over shared fixed requests
 FC5 retains its original decoder/evaluation. No supervisor, adapter, decision,
 notice or panel consumer acts on the record. CLI status and explicit single-loop
 `runs --delivery` only read its bracketed cached diagnostic, independently of run
-history. No new lock inventory, YAML or state/control schema
+history. The ordinary dock aggregate explicitly excludes this optional delivery
+read while retaining all other status fields; its browser projection does not
+consume delivery. No new lock inventory, YAML or state/control schema
 is introduced. See [PR delivery boundaries](pr-delivery.md), including
 point-in-time held-file identity, cooperative namespace/ABA limits and native
 platform gaps. The cache does not authenticate acquisition or grant authority.
