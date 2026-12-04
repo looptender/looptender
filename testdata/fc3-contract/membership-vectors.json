@@ -1,0 +1,3481 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "members-0",
+      "membership": {
+        "members": [],
+        "excluded": []
+      },
+      "pairs": [],
+      "expected": {
+        "admitted": false,
+        "pairCount": 0,
+        "code": "unavailable_membership"
+      }
+    },
+    {
+      "name": "members-1",
+      "membership": {
+        "members": [
+          {
+            "label": "L1",
+            "role": "primary",
+            "threadId": "thr_parent",
+            "parentThreadId": null,
+            "projectId": "project_example",
+            "environmentId": "env_example",
+            "hostId": "host_example",
+            "path": "/fiction/member-01",
+            "status": "open"
+          }
+        ],
+        "excluded": []
+      },
+      "pairs": [],
+      "expected": {
+        "admitted": true,
+        "pairCount": 0,
+        "code": null
+      }
+    },
+    {
+      "name": "members-32",
+      "membership": {
+        "members": [
+          {
+            "label": "L1",
+            "role": "primary",
+            "threadId": "thr_parent",
+            "parentThreadId": null,
+            "projectId": "project_example",
+            "environmentId": "env_example",
+            "hostId": "host_example",
+            "path": "/fiction/member-01",
+            "status": "open"
+          },
+          {
+            "label": "L2",
+            "role": "child",
+            "threadId": "thr_child_02",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_02",
+            "hostId": "host_example",
+            "path": "/fiction/member-02",
+            "status": "open"
+          },
+          {
+            "label": "L3",
+            "role": "child",
+            "threadId": "thr_child_03",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_03",
+            "hostId": "host_example",
+            "path": "/fiction/member-03",
+            "status": "open"
+          },
+          {
+            "label": "L4",
+            "role": "child",
+            "threadId": "thr_child_04",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_04",
+            "hostId": "host_example",
+            "path": "/fiction/member-04",
+            "status": "open"
+          },
+          {
+            "label": "L5",
+            "role": "child",
+            "threadId": "thr_child_05",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_05",
+            "hostId": "host_example",
+            "path": "/fiction/member-05",
+            "status": "open"
+          },
+          {
+            "label": "L6",
+            "role": "child",
+            "threadId": "thr_child_06",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_06",
+            "hostId": "host_example",
+            "path": "/fiction/member-06",
+            "status": "open"
+          },
+          {
+            "label": "L7",
+            "role": "child",
+            "threadId": "thr_child_07",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_07",
+            "hostId": "host_example",
+            "path": "/fiction/member-07",
+            "status": "open"
+          },
+          {
+            "label": "L8",
+            "role": "child",
+            "threadId": "thr_child_08",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_08",
+            "hostId": "host_example",
+            "path": "/fiction/member-08",
+            "status": "open"
+          },
+          {
+            "label": "L9",
+            "role": "child",
+            "threadId": "thr_child_09",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_09",
+            "hostId": "host_example",
+            "path": "/fiction/member-09",
+            "status": "open"
+          },
+          {
+            "label": "L10",
+            "role": "child",
+            "threadId": "thr_child_10",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_10",
+            "hostId": "host_example",
+            "path": "/fiction/member-10",
+            "status": "open"
+          },
+          {
+            "label": "L11",
+            "role": "child",
+            "threadId": "thr_child_11",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_11",
+            "hostId": "host_example",
+            "path": "/fiction/member-11",
+            "status": "open"
+          },
+          {
+            "label": "L12",
+            "role": "child",
+            "threadId": "thr_child_12",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_12",
+            "hostId": "host_example",
+            "path": "/fiction/member-12",
+            "status": "open"
+          },
+          {
+            "label": "L13",
+            "role": "child",
+            "threadId": "thr_child_13",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_13",
+            "hostId": "host_example",
+            "path": "/fiction/member-13",
+            "status": "open"
+          },
+          {
+            "label": "L14",
+            "role": "child",
+            "threadId": "thr_child_14",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_14",
+            "hostId": "host_example",
+            "path": "/fiction/member-14",
+            "status": "open"
+          },
+          {
+            "label": "L15",
+            "role": "child",
+            "threadId": "thr_child_15",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_15",
+            "hostId": "host_example",
+            "path": "/fiction/member-15",
+            "status": "open"
+          },
+          {
+            "label": "L16",
+            "role": "child",
+            "threadId": "thr_child_16",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_16",
+            "hostId": "host_example",
+            "path": "/fiction/member-16",
+            "status": "open"
+          },
+          {
+            "label": "L17",
+            "role": "child",
+            "threadId": "thr_child_17",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_17",
+            "hostId": "host_example",
+            "path": "/fiction/member-17",
+            "status": "open"
+          },
+          {
+            "label": "L18",
+            "role": "child",
+            "threadId": "thr_child_18",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_18",
+            "hostId": "host_example",
+            "path": "/fiction/member-18",
+            "status": "open"
+          },
+          {
+            "label": "L19",
+            "role": "child",
+            "threadId": "thr_child_19",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_19",
+            "hostId": "host_example",
+            "path": "/fiction/member-19",
+            "status": "open"
+          },
+          {
+            "label": "L20",
+            "role": "child",
+            "threadId": "thr_child_20",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_20",
+            "hostId": "host_example",
+            "path": "/fiction/member-20",
+            "status": "open"
+          },
+          {
+            "label": "L21",
+            "role": "child",
+            "threadId": "thr_child_21",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_21",
+            "hostId": "host_example",
+            "path": "/fiction/member-21",
+            "status": "open"
+          },
+          {
+            "label": "L22",
+            "role": "child",
+            "threadId": "thr_child_22",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_22",
+            "hostId": "host_example",
+            "path": "/fiction/member-22",
+            "status": "open"
+          },
+          {
+            "label": "L23",
+            "role": "child",
+            "threadId": "thr_child_23",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_23",
+            "hostId": "host_example",
+            "path": "/fiction/member-23",
+            "status": "open"
+          },
+          {
+            "label": "L24",
+            "role": "child",
+            "threadId": "thr_child_24",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_24",
+            "hostId": "host_example",
+            "path": "/fiction/member-24",
+            "status": "open"
+          },
+          {
+            "label": "L25",
+            "role": "child",
+            "threadId": "thr_child_25",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_25",
+            "hostId": "host_example",
+            "path": "/fiction/member-25",
+            "status": "open"
+          },
+          {
+            "label": "L26",
+            "role": "child",
+            "threadId": "thr_child_26",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_26",
+            "hostId": "host_example",
+            "path": "/fiction/member-26",
+            "status": "open"
+          },
+          {
+            "label": "L27",
+            "role": "child",
+            "threadId": "thr_child_27",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_27",
+            "hostId": "host_example",
+            "path": "/fiction/member-27",
+            "status": "open"
+          },
+          {
+            "label": "L28",
+            "role": "child",
+            "threadId": "thr_child_28",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_28",
+            "hostId": "host_example",
+            "path": "/fiction/member-28",
+            "status": "open"
+          },
+          {
+            "label": "L29",
+            "role": "child",
+            "threadId": "thr_child_29",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_29",
+            "hostId": "host_example",
+            "path": "/fiction/member-29",
+            "status": "open"
+          },
+          {
+            "label": "L30",
+            "role": "child",
+            "threadId": "thr_child_30",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_30",
+            "hostId": "host_example",
+            "path": "/fiction/member-30",
+            "status": "open"
+          },
+          {
+            "label": "L31",
+            "role": "child",
+            "threadId": "thr_child_31",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_31",
+            "hostId": "host_example",
+            "path": "/fiction/member-31",
+            "status": "open"
+          },
+          {
+            "label": "L32",
+            "role": "child",
+            "threadId": "thr_child_32",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_member_32",
+            "hostId": "host_example",
+            "path": "/fiction/member-32",
+            "status": "open"
+          }
+        ],
+        "excluded": []
+      },
+      "pairs": [
+        {
+          "a": "L1",
+          "b": "L2",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L3",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L4",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L5",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L6",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L7",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L8",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L9",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L10",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L11",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L12",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L13",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L14",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L15",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L16",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L17",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L18",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L19",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L20",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L21",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L22",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L23",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L24",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L25",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L1",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L3",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L4",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L5",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L6",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L7",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L8",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L9",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L10",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L11",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L12",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L13",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L14",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L15",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L16",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L17",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L18",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L19",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L20",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L21",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L22",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L23",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L24",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L25",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L2",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L4",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L5",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L6",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L7",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L8",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L9",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L10",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L11",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L12",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L13",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L14",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L15",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L16",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L17",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L18",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L19",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L20",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L21",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L22",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L23",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L24",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L25",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L3",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L5",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L6",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L7",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L8",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L9",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L10",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L11",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L12",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L13",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L14",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L15",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L16",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L17",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L18",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L19",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L20",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L21",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L22",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L23",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L24",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L25",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L4",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L6",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L7",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L8",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L9",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L10",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L11",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L12",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L13",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L14",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L15",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L16",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L17",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L18",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L19",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L20",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L21",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L22",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L23",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L24",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L25",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L5",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L7",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L8",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L9",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L10",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L11",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L12",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L13",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L14",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L15",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L16",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L17",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L18",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L19",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L20",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L21",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L22",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L23",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L24",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L25",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L6",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L8",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L9",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L10",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L11",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L12",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L13",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L14",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L15",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L16",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L17",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L18",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L19",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L20",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L21",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L22",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L23",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L24",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L25",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L7",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L8",
+          "b": "L9",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L8",
+          "b": "L10",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L8",
+          "b": "L11",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L8",
+          "b": "L12",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L8",
+          "b": "L13",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L8",
+          "b": "L14",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L8",
+          "b": "L15",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L8",
+          "b": "L16",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L8",
+          "b": "L17",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L8",
+          "b": "L18",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L8",
+          "b": "L19",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L8",
+          "b": "L20",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L8",
+          "b": "L21",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L8",
+          "b": "L22",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L8",
+          "b": "L23",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L8",
+          "b": "L24",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L8",
+          "b": "L25",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L8",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L8",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L8",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L8",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L8",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L8",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L8",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L9",
+          "b": "L10",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L9",
+          "b": "L11",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L9",
+          "b": "L12",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L9",
+          "b": "L13",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L9",
+          "b": "L14",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L9",
+          "b": "L15",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L9",
+          "b": "L16",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L9",
+          "b": "L17",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L9",
+          "b": "L18",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L9",
+          "b": "L19",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L9",
+          "b": "L20",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L9",
+          "b": "L21",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L9",
+          "b": "L22",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L9",
+          "b": "L23",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L9",
+          "b": "L24",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L9",
+          "b": "L25",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L9",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L9",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L9",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L9",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L9",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L9",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L9",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L10",
+          "b": "L11",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L10",
+          "b": "L12",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L10",
+          "b": "L13",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L10",
+          "b": "L14",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L10",
+          "b": "L15",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L10",
+          "b": "L16",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L10",
+          "b": "L17",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L10",
+          "b": "L18",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L10",
+          "b": "L19",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L10",
+          "b": "L20",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L10",
+          "b": "L21",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L10",
+          "b": "L22",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L10",
+          "b": "L23",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L10",
+          "b": "L24",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L10",
+          "b": "L25",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L10",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L10",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L10",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L10",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L10",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L10",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L10",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L11",
+          "b": "L12",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L11",
+          "b": "L13",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L11",
+          "b": "L14",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L11",
+          "b": "L15",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L11",
+          "b": "L16",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L11",
+          "b": "L17",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L11",
+          "b": "L18",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L11",
+          "b": "L19",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L11",
+          "b": "L20",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L11",
+          "b": "L21",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L11",
+          "b": "L22",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L11",
+          "b": "L23",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L11",
+          "b": "L24",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L11",
+          "b": "L25",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L11",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L11",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L11",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L11",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L11",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L11",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L11",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L12",
+          "b": "L13",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L12",
+          "b": "L14",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L12",
+          "b": "L15",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L12",
+          "b": "L16",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L12",
+          "b": "L17",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L12",
+          "b": "L18",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L12",
+          "b": "L19",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L12",
+          "b": "L20",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L12",
+          "b": "L21",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L12",
+          "b": "L22",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L12",
+          "b": "L23",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L12",
+          "b": "L24",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L12",
+          "b": "L25",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L12",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L12",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L12",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L12",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L12",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L12",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L12",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L13",
+          "b": "L14",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L13",
+          "b": "L15",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L13",
+          "b": "L16",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L13",
+          "b": "L17",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L13",
+          "b": "L18",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L13",
+          "b": "L19",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L13",
+          "b": "L20",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L13",
+          "b": "L21",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L13",
+          "b": "L22",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L13",
+          "b": "L23",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L13",
+          "b": "L24",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L13",
+          "b": "L25",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L13",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L13",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L13",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L13",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L13",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L13",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L13",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L14",
+          "b": "L15",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L14",
+          "b": "L16",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L14",
+          "b": "L17",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L14",
+          "b": "L18",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L14",
+          "b": "L19",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L14",
+          "b": "L20",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L14",
+          "b": "L21",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L14",
+          "b": "L22",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L14",
+          "b": "L23",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L14",
+          "b": "L24",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L14",
+          "b": "L25",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L14",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L14",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L14",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L14",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L14",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L14",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L14",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L15",
+          "b": "L16",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L15",
+          "b": "L17",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L15",
+          "b": "L18",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L15",
+          "b": "L19",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L15",
+          "b": "L20",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L15",
+          "b": "L21",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L15",
+          "b": "L22",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L15",
+          "b": "L23",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L15",
+          "b": "L24",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L15",
+          "b": "L25",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L15",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L15",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L15",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L15",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L15",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L15",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L15",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L16",
+          "b": "L17",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L16",
+          "b": "L18",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L16",
+          "b": "L19",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L16",
+          "b": "L20",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L16",
+          "b": "L21",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L16",
+          "b": "L22",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L16",
+          "b": "L23",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L16",
+          "b": "L24",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L16",
+          "b": "L25",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L16",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L16",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L16",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L16",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L16",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L16",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L16",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L17",
+          "b": "L18",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L17",
+          "b": "L19",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L17",
+          "b": "L20",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L17",
+          "b": "L21",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L17",
+          "b": "L22",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L17",
+          "b": "L23",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L17",
+          "b": "L24",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L17",
+          "b": "L25",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L17",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L17",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L17",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L17",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L17",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L17",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L17",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L18",
+          "b": "L19",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L18",
+          "b": "L20",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L18",
+          "b": "L21",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L18",
+          "b": "L22",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L18",
+          "b": "L23",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L18",
+          "b": "L24",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L18",
+          "b": "L25",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L18",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L18",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L18",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L18",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L18",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L18",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L18",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L19",
+          "b": "L20",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L19",
+          "b": "L21",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L19",
+          "b": "L22",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L19",
+          "b": "L23",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L19",
+          "b": "L24",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L19",
+          "b": "L25",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L19",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L19",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L19",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L19",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L19",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L19",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L19",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L20",
+          "b": "L21",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L20",
+          "b": "L22",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L20",
+          "b": "L23",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L20",
+          "b": "L24",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L20",
+          "b": "L25",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L20",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L20",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L20",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L20",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L20",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L20",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L20",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L21",
+          "b": "L22",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L21",
+          "b": "L23",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L21",
+          "b": "L24",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L21",
+          "b": "L25",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L21",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L21",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L21",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L21",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L21",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L21",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L21",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L22",
+          "b": "L23",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L22",
+          "b": "L24",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L22",
+          "b": "L25",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L22",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L22",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L22",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L22",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L22",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L22",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L22",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L23",
+          "b": "L24",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L23",
+          "b": "L25",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L23",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L23",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L23",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L23",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L23",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L23",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L23",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L24",
+          "b": "L25",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L24",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L24",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L24",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L24",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L24",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L24",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L24",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L25",
+          "b": "L26",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L25",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L25",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L25",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L25",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L25",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L25",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L26",
+          "b": "L27",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L26",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L26",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L26",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L26",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L26",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L27",
+          "b": "L28",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L27",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L27",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L27",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L27",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L28",
+          "b": "L29",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L28",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L28",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L28",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L29",
+          "b": "L30",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L29",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L29",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L30",
+          "b": "L31",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L30",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        },
+        {
+          "a": "L31",
+          "b": "L32",
+          "count": 0,
+          "relationship": "independent"
+        }
+      ],
+      "expected": {
+        "admitted": true,
+        "pairCount": 496,
+        "code": null
+      }
+    },
+    {
+      "name": "same-worktree",
+      "membership": {
+        "members": [
+          {
+            "label": "L1",
+            "role": "primary",
+            "threadId": "thr_parent",
+            "parentThreadId": null,
+            "projectId": "project_example",
+            "environmentId": "env_example",
+            "hostId": "host_example",
+            "path": "/fiction/member-01",
+            "status": "open"
+          },
+          {
+            "label": "L2",
+            "role": "child",
+            "threadId": "thr_child_02",
+            "parentThreadId": "thr_parent",
+            "projectId": "project_example",
+            "environmentId": "env_example",
+            "hostId": "host_example",
+            "path": "/fiction/member-01",
+            "status": "open"
+          }
+        ],
+        "excluded": []
+      },
+      "pairs": [
+        {
+          "a": "L1",
+          "b": "L2",
+          "count": null,
+          "relationship": "same_worktree"
+        }
+      ],
+      "expected": {
+        "admitted": true,
+        "pairCount": 1,
+        "code": null
+      }
+    }
+  ],
+  "relationalNegatives": [
+    {
+      "name": "missing-pair",
+      "mutation": "members-32 remove last pair",
+      "code": "invalid_request"
+    },
+    {
+      "name": "duplicate-pair",
+      "mutation": "members-32 replace last pair with first",
+      "code": "invalid_request"
+    },
+    {
+      "name": "reversed-pair",
+      "mutation": "same-worktree swap a,b",
+      "code": "invalid_request"
+    },
+    {
+      "name": "zero-for-shared",
+      "mutation": "same-worktree count=0 relationship=independent",
+      "code": "invalid_request"
+    },
+    {
+      "name": "labels-gap",
+      "mutation": "members-32 last label=L31",
+      "code": "unavailable_membership"
+    },
+    {
+      "name": "extra-primary",
+      "mutation": "members-32 last role=primary",
+      "code": "unavailable_membership"
+    },
+    {
+      "name": "wrong-parent",
+      "mutation": "members-32 last parentThreadId=thr_other",
+      "code": "unavailable_membership"
+    },
+    {
+      "name": "excluded-open",
+      "mutation": "members-1 add excluded with both timestamps null",
+      "code": "unavailable_membership"
+    },
+    {
+      "name": "duplicate-id",
+      "mutation": "members-32 last threadId=thr_parent",
+      "code": "unavailable_membership"
+    },
+    {
+      "name": "member-33",
+      "mutation": "members-32 append L33",
+      "code": "unavailable_membership"
+    }
+  ]
+}
