@@ -3079,8 +3079,8 @@
     prInvalidate(false);
     if (prDelivery.disabled) return;
     prDelivery.key = key; prDelivery.busy = true; prDelivery.abort = new AbortController();
-    var serial = prDelivery.serial, ctl = prDelivery.abort;
-    function current() { return serial === prDelivery.serial && prDelivery.key === key && prSelected(key); }
+    var serial = prDelivery.serial, ctl = prDelivery.abort, settled = false, timer = null;
+    function current() { return !settled && serial === prDelivery.serial && prDelivery.key === key && prSelected(key); }
     render(false, true);
     // The native disabled button is replaced during this read. Restore its
     // place only if the initiating focus has not since been moved or abandoned.
@@ -3088,6 +3088,7 @@
     function movedFocus() { retainFocus = false; }
     function movedByKey(e) { if (e.key === "Tab" || e.key === "Escape") movedFocus(); }
     function releaseFocus() {
+      clearTimeout(timer);
       document.removeEventListener("focusin", movedFocus);
       document.removeEventListener("pointerdown", movedFocus);
       document.removeEventListener("keydown", movedByKey);
@@ -3099,6 +3100,22 @@
     document.addEventListener("keydown", movedByKey);
     window.addEventListener("blur", movedFocus);
     prDelivery.releaseFocus = releaseFocus;
+    function finish() {
+      if (!current()) return;
+      var restoreFocus = retainFocus && document.activeElement === document.body;
+      releaseFocus();
+      prDelivery.busy = false; prDelivery.abort = null;
+      render(false, true);
+      var button = document.getElementById("read-saved-pr");
+      if (restoreFocus && current() && button && !button.disabled) button.focus();
+      settled = true;
+    }
+    timer = setTimeout(function () {
+      if (!current()) return;
+      prDelivery.message = "Saved PR observation read timed out. Read again when ready.";
+      ctl.abort();
+      finish();
+    }, readTimeoutMs());
     fetch("api/v1/pr-delivery?loop=" + encodeURIComponent(key) + "&identifiers=1", { cache: "no-store", credentials: "same-origin", headers: { Accept: "application/json" }, signal: ctl.signal })
       .then(function (r) {
         if (!current()) return null;
@@ -3117,15 +3134,7 @@
         if (!current()) return;
         prDelivery.message = err.message === "unsupported" ? "Saved PR observations are unsupported by this version." : err.message === "busy" ? "Saved PR observation unavailable or busy; read again when ready." : "Could not read a supported saved PR observation. Nothing was adopted; read again when ready.";
       })
-      .then(function () {
-        if (!current()) return;
-        var restoreFocus = retainFocus && document.activeElement === document.body;
-        releaseFocus();
-        prDelivery.busy = false; prDelivery.abort = null;
-        render(false, true);
-        var button = document.getElementById("read-saved-pr");
-        if (restoreFocus && current() && button && !button.disabled) button.focus();
-      });
+      .then(finish);
   }
   function prFacts(c) {
     var dl = el("dl", "facts");

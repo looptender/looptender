@@ -24,6 +24,18 @@ export async function checkSavedPR({html, js, fixture}) {
   function ok(v, msg) { assertions++; assert.ok(v, msg); }
   const dom = new JSDOM(html, {url:'http://127.0.0.1/#/loop/'+keyA,runScripts:'outside-only',pretendToBeVisual:true});
   const w = dom.window;
+  const readTimers = new Map();
+  const nativeSetTimeout = w.setTimeout.bind(w), nativeClearTimeout = w.clearTimeout.bind(w);
+  let nextReadTimer = -1;
+  w.setTimeout = (fn, ms, ...args) => {
+    if (String(fn).includes('prDelivery.message = "Saved PR observation read timed out.')) {
+      ok(ms >= 4000 && ms <= 30000, 'saved read uses bounded incumbent deadline');
+      const id = nextReadTimer--; readTimers.set(id, fn); return id;
+    }
+    return nativeSetTimeout(fn, ms, ...args);
+  };
+  w.clearTimeout = id => {readTimers.delete(id);nativeClearTimeout(id);};
+
   const dock = clone(fixture.dock);
   dock.loops = [clone(dock.loops[0]),clone(dock.loops[0])];
   dock.loops.forEach((l,i) => {l.key=i?keyB:keyA;l.evidence='available';l.name=i?'Example B':'Example A';});
@@ -138,6 +150,24 @@ export async function checkSavedPR({html, js, fixture}) {
     ok(button().disabled && w.document.activeElement!==button(),'older serial cannot focus newer pending read');
     currentFocus.resolve({ok:true,status:200,text:async()=>JSON.stringify(savedPRFixture())});await settle();
     ok(w.document.activeElement===button(),'older completion does not cancel newer focus continuity');
+
+    ok(readTimers.size===0,'settled and invalidated reads clear deadline timers');
+    for(const stage of ['headers','body']) {
+      reset();response='deferred';button().focus();await read();const late=pending.shift();
+      let deliverBody;
+      if(stage==='body') {
+        late.resolve({ok:true,status:200,text:()=>new Promise(resolve=>{deliverBody=resolve;})});await settle();
+      }
+      ok(readTimers.size===1,'one deadline covers '+stage);
+      const deadline=[...readTimers.values()][0];deadline();await settle();
+      ok(late.signal.aborted && !button().disabled && text().includes('timed out'),'deadline releases busy and requests abort during '+stage);
+      ok(w.document.activeElement===button() && readTimers.size===0,'timeout cleans timer and restores initiated focus');
+      const beforeLate=reads;
+      if(stage==='body')deliverBody(JSON.stringify(savedPRFixture()));
+      else late.resolve({ok:true,status:200,text:async()=>JSON.stringify(savedPRFixture())});
+      await settle();
+      ok(text().includes('timed out')&&!text().includes('example-org')&&reads===beforeLate,'late '+stage+' cannot adopt or automatically replay');
+    }
 
     // Ignore AbortSignal deliberately: serial/privacy guard must drop late replies.
     reset();response='deferred';button().click();button().click();await settle();ok(pending.length===1,'double click only one request');
