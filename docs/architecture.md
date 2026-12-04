@@ -61,6 +61,7 @@ internal/health             probe evidence and the redundancy rule
 internal/routeplan          pure Route Ladder planner: worst-state rung badge precedence, Armed summary, and What-if failover simulation from saved route/account/probe/limit records; no IO
 internal/allowance          usage reading history per window instance and the projection at reset; pure
 internal/accountuse         cross-loop account-use summary: login-fingerprint grouping, stated/observed/unknown loop attribution, 5-hour and weekly projections, and shared-account warnings; pure and read-only
+internal/poolplan           pure supplied-evidence account-allocation preview; no IO, authentication, reservation or runtime caller (poolplan.md)
 internal/timing             usage-aware timing: the step decision (pure) and its input from state and health records
 internal/contextwindow      context-threshold reset: the decision (pure), previewed by status only; nothing acts on it
 internal/handoff            the brief a fallback receives

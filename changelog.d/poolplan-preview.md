@@ -1,0 +1,1 @@
+- Add an unconsumed pure account-allocation preview for supplied structured Codex evidence: bounded occupancy and shared-allowance accounting, configured weights and preferred routes, conservative unknown evidence, retained charges and explicit non-authentication limits. No reader, CLI, reservation, account switching or dispatch is added; operational pooling remains planned.
