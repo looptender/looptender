@@ -1612,3 +1612,22 @@ no-follow reads and single-attempt writer failure. These fictional checks do not
 establish applicability, model consumption or coding benefit. Native reader
 execution is Darwin/Linux only; packet projection itself is pure Go. The existing
 Cortex command test selection includes the added packet test without new CI rules.
+
+### Cached per-loop PR delivery fixtures (unreleased)
+
+`TestDelivery*` in `internal/prready` exercises actual bounded raw admission,
+nullable and contradictory check lifecycle fields, independent dimensions,
+strict owned records and exact whole-output bounds. Existing FC5 tests retain
+the original read/evaluation behavior. `TestPRDelivery*` in the command package
+uses fictional disk-loaded configuration, physical controls, fake GitHub queries
+and real temporary-directory locks/publication. It covers missing prerequisites,
+strict/manual ownership, source changes/reloads, overlapping attempts,
+clear/rebind, migration/aliases, held-file correspondence, full status brackets,
+limits and injected write/sync/close/replacement/release uncertainty. No real
+loop is tracked and no remote GitHub fixture is queried.
+
+The writer calls file Sync directly; its injectable file-operation seam checks
+failure ordering without claiming power-loss recovery. Tests distinguish local
+native filesystem execution from cross-compilation. Local Darwin execution does
+not establish native Linux/Windows, hosted pinned-toolchain, installed binary or
+live acceptance. See [delivery qualification limits](pr-delivery.md#bounds-and-qualification-limits).

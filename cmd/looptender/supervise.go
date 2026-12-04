@@ -655,6 +655,7 @@ func archiveSignature(stateDir string) string {
 }
 
 type statusOut struct {
+	Delivery             *deliveryView             `json:"delivery,omitempty"`
 	Assignments          control.AssignmentSummary `json:"assignments"`
 	MigrationReview      *control.MigrationSummary `json:"migrationReview,omitempty"`
 	MigrationReviewError string                    `json:"migrationReviewError,omitempty"`
@@ -1068,6 +1069,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if cfg.Loop.AssignmentLifecycle || out.Assignments.Availability != "not_recorded" {
 		printAssignmentSummary(e, out.Assignments)
 	}
+	_ = printDelivery(e.stdout, out.Delivery)
 	if out.MigrationReview != nil {
 		printReconcile(e, *out.MigrationReview, false)
 	}
@@ -1589,6 +1591,7 @@ func readStatus(ctx context.Context, cfg *config.Config, now time.Time, staleAft
 	if latest, err := state.Load(l.StateDir); err == nil {
 		flagState = latest
 	}
+	out.Delivery = readDeliveryStatus(cfg, now)
 	out.NoProgress = noProgressOf(cfg, flagState, ctl, journal, graph, now)
 	out.UsageBurn = describeUsageBurn(l.StateDir, now)
 	out.UsageWatch = describeUsageWatch(l.StateDir)

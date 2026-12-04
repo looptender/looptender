@@ -153,6 +153,7 @@ Reporting:
 Tools (no config needed):
   init                     Guide setup of a disabled loop outside the checkout
   pr-backlog               Check configured GitHub PR WIP policy (read-only)
+  delivery                 Track, capture or clear cached per-loop PR observations
   pr-ready                 Check exact head/base readiness (read-only)
   ci-wait                  Wait for every CI workflow on a PR head or exact commit
   admission check          Whether this computer's load admits new work (exit 75: wait)
@@ -339,6 +340,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return exitOK
 	case "pr-backlog":
 		return prBacklogCommand(e, rest, nil)
+	case "delivery":
+		return deliveryCommand(e, rest, nil)
 	case "pr-ready":
 		return prReady(e, rest, nil)
 	case "ci-wait":

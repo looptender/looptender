@@ -704,3 +704,16 @@ explicit flush/resume. No background worker, provider retry, new snapshot backen
 or supervision-control authority is added. A response block exists across restart
 only if persisted; otherwise the uncertain journal can be explicitly replayed
 under the [qualified receiver limits](sessionpipe.md#pending-report-recovery-source-only).
+
+## Explicit cached PR delivery observation (unreleased)
+
+The command layer owns `delivery track/capture/clear`, physical-control and full
+configuration-source checks, noncreating tick→control transactions and bounded
+`pr-delivery.json` publication. `internal/prready` owns pure record validation,
+raw admission and the separate single-read projection over shared fixed requests;
+FC5 retains its original decoder/evaluation. No supervisor, adapter, decision,
+notice, panel or runs consumer acts on the record. CLI status only reads its
+bracketed cached diagnostic. No new lock inventory, YAML or state/control schema
+is introduced. See [PR delivery boundaries](pr-delivery.md), including
+point-in-time held-file identity, cooperative namespace/ABA limits and native
+platform gaps. The cache does not authenticate acquisition or grant authority.
