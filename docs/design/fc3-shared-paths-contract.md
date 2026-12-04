@@ -232,9 +232,11 @@ of paths is not that identity proof. Independent pairs have integer0..4096 and
 relationship:independent. Count cannot exceed either admitted member path-set
 size. Response validation must check full relational coverage, not array size.
 
-Scope is literal tracked_net_from_explicit_common_base. Untracked/ignored,
-gitlinks/submodule changes/interiors and intermediate changes canceled back to
-base are excluded. Paths are exact UTF-8 bytes, repository-namespaced, no
+Scope is literal tracked_net_from_explicit_common_base. Untracked paths,
+including ignored untracked files, gitlinks/submodule changes/interiors and
+intermediate changes canceled back to base are excluded. A tracked path remains
+eligible even when it matches an ignore pattern; ignore rules never remove a
+tracked path from this net-tracked scope. Paths are exact UTF-8 bytes, repository-namespaced, no
 normalization/case folding. Renames disabled yields old/new names. Counts are
 informational path intersection, never semantic conflict or merge readiness.
 
@@ -442,7 +444,9 @@ layers and add connected production-path tests. Detect omission of closing
 membership/token/source checks, server-local execution, inherited environment,
 wrong true member index/HEAD, copied mtime, attribute source, cleanup and final
 post-serialization deadline. Native tests use fictional owned repositories and
-finite processes. Whole original fingerprints are TEST evidence only, never a
+finite processes. Include a tracked path matching an ignore pattern and an
+ignored untracked path: the former remains eligible, the latter is excluded.
+Whole original fingerprints are TEST evidence only, never a
 production walker. No install/live/other-platform claim from compilation or a
 selected test name. Record capability/lifecycle docs, real execution versus skips,
 remaining limitations and independent reviews before source acceptance.
