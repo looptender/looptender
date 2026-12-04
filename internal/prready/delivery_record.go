@@ -274,11 +274,22 @@ func (o Observation) Validate() error {
 		}
 		counts := map[string]int{}
 		ids := map[int64]bool{}
+		attempts := map[struct {
+			name string
+			app  int64
+		}]bool{}
+		duplicateAttempt := false
 		for _, row := range c.Rows {
 			if row.ID <= 0 || row.ID > 1<<53-1 || row.App <= 0 || row.App > 1<<53-1 || ids[row.ID] || !boundedText(row.Name, 256) || !validPresence(row.ConclusionPresence) || !validPresence(row.CompletionPresence) || !validPresence(row.StartPresence) {
 				return bad
 			}
 			ids[row.ID] = true
+			key := struct {
+				name string
+				app  int64
+			}{row.Name, row.App}
+			duplicateAttempt = duplicateAttempt || attempts[key]
+			attempts[key] = true
 			if row.Result == "running" && (row.ConclusionPresence == "value" || row.CompletionPresence == "value") {
 				return bad
 			}
@@ -290,6 +301,9 @@ func (o Observation) Validate() error {
 			}
 			counts[row.Result]++
 		}
+		if duplicateAttempt && c.Completeness != "ambiguous" && c.Completeness != "unknown" {
+			return bad
+		}
 		if !reflect.DeepEqual(counts, c.Results) {
 			return bad
 		}
@@ -300,6 +314,18 @@ func (o Observation) Validate() error {
 		}
 		if c.Endpoint.Outcome == "not_attempted" || c.Endpoint.Outcome == "error" {
 			if len(c.Rows) != 0 || c.Completeness != "unknown" {
+				return bad
+			}
+		}
+		if c.Endpoint.Outcome == "admitted" && c.Completeness == "unknown" {
+			return bad
+		}
+		if len(c.Rows) == 0 {
+			want := "unknown"
+			if c.Completeness == "complete" {
+				want = "none_observed"
+			}
+			if c.Summary != want {
 				return bad
 			}
 		}
@@ -320,6 +346,25 @@ func (o Observation) Validate() error {
 		if !validEndpoint(s.Endpoint) || !completeness(s.Completeness) || s.Count < 0 || s.Count > 100 || enum(s.Result, "unknown", "present_unsupported", "none_observed") != s.Result {
 			return bad
 		}
+
+		if s.Endpoint.Outcome != "admitted" {
+			if s.Completeness != "unknown" || s.Result != "unknown" || s.Count != 0 {
+				return bad
+			}
+		} else {
+			if s.Completeness != "complete" && s.Completeness != "incomplete" {
+				return bad
+			}
+			want := "present_unsupported"
+			if s.Count == 0 && s.Completeness == "complete" {
+				want = "none_observed"
+			}
+			// The projector also uses present_unsupported for an empty partial
+			// page: its nonzero total is not retained as an attributed count.
+			if s.Result != want {
+				return bad
+			}
+		}
 	}
 	if o.HeadStatuses.Endpoint.Key != "" && o.HeadStatuses.Endpoint.Key != p.Head {
 		return bad
@@ -330,8 +375,37 @@ func (o Observation) Validate() error {
 	if !validEndpoint(o.Policy.Endpoint) || o.Policy.Endpoint.Key != "rules" || !completeness(o.Policy.Completeness) || len(o.Policy.Rules) > 100 || o.Policy.Rules == nil || enum(o.Policy.QueueRequirement, "unknown", "present", "absent_in_complete_rules") != o.Policy.QueueRequirement {
 		return bad
 	}
+	hasQueue := false
 	for _, s := range o.Policy.Rules {
+		hasQueue = hasQueue || s == "merge_queue"
 		if enum(s, "merge_queue", "required_status_checks", "pull_request", "unsupported") != s {
+			return bad
+		}
+	}
+
+	switch o.Policy.Endpoint.Outcome {
+	case "not_attempted", "error":
+		if len(o.Policy.Rules) != 0 || o.Policy.Completeness != "unknown" || o.Policy.QueueRequirement != "unknown" {
+			return bad
+		}
+	case "invalid":
+		// A malformed later rule may leave earlier classifications retained.
+		if o.Policy.Completeness != "unknown" || o.Policy.QueueRequirement != "unknown" {
+			return bad
+		}
+	case "admitted":
+		complete := "complete"
+		if len(o.Policy.Rules) == 100 {
+			complete = "incomplete"
+		}
+		queue := "unknown"
+		if complete == "complete" {
+			queue = "absent_in_complete_rules"
+		}
+		if hasQueue {
+			queue = "present"
+		}
+		if o.Policy.Completeness != complete || o.Policy.QueueRequirement != queue {
 			return bad
 		}
 	}
