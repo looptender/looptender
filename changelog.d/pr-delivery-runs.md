@@ -1,0 +1,1 @@
+- Add opt-in single-loop `runs --delivery` to show the current cached PR observation beside recorded runs, without capture, run attribution or merge authority. Default runs and shared dock reads remain unchanged; panel, per-lane and live acceptance remain open.

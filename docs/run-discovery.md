@@ -186,6 +186,46 @@ A registry selector checks the binding first, as registered status does: the reg
 
 Add `--json` for the versioned report, `--limit N` (1–256, default 10) and `--stale-after D` (default 30m) for how old the last check's lane listing may be. The limit bounds earlier runs, each run's chat/session references and goal revisions, a reference's links, a chat's sends, the lanes a loop is waiting on and registered loops. Omitted counts are always printed.
 
+### Current cached PR observation (unreleased)
+
+`looptender runs -c example.yaml --delivery` adds a separate current-loop cache
+view; `--registry-id` with a verified config binding is also supported. Default
+config selection works as usual. `--delivery` refuses `--state-dir`, `--all` and
+`--id`: it does not discover a config, aggregate private PR diagnostics or attach
+a capture to an earlier reference. Ordinary runs/shared dock reads do no added
+delivery IO. The separate `--cooperative-daemon-sample` remains an independent
+opt-in that may query a local daemon.
+
+The text footer and optional schema-2 `loops[].currentDelivery` reuse
+[cached delivery status](pr-delivery.md). There is no `currentDelivery` on a run,
+send or reference. Historical captures inside this view are capture history,
+not evidence for `recent` runs. Graph and cache reads are independent/non-atomic;
+report `readAt` is a display instant, not capture time or remote currentness.
+The cache retains capture finish, single-read/remote-uncompared, collection,
+freshness and attribution labels. Five minutes exactly is fresh by display
+policy; older or unknown/future evidence is historical or unavailable.
+`--stale-after` still applies only to child listings and `--limit` does not trim
+PR evidence or change completeness.
+
+Unrequested output omits the optional field. Requested absence is `not_recorded`
+with `not_captured` attribution, not validated ownership; a tombstone is `cleared`.
+Pending/failed collection cannot restore earlier green as latest. Unknown,
+corrupt or unavailable cache/control/source data stays explicit. Failed registry
+binding reports unavailable without reading the stale directory. Delivery
+availability does not alter the existing whole-runs exit policy: exit zero never
+means passing CI, readiness or permission to merge. Formatter/encoder errors can
+return failure after partial output. No graph/cache/control/config record is written
+(file reads may update OS access times),
+no lock is added or taken by the delivery reader, and no remote request occurs.
+Existing runs lock inspections retain their separate behavior.
+
+Only opted-in output adds this field; strict old JSON consumers must update
+before requesting it. Default output and existing fields keep their meanings.
+The view includes the same explicit repo/PR and admitted structured diagnostics
+as status, excluding private provenance hashes/owner/caller identifiers and raw
+API prose/URLs/credentials. No raw-cache flag is added. Panel, per-lane, installed
+and live acceptance remain separate; FC1 and FC5 remain unchecked.
+
 ### Following a reference
 
 ```sh
@@ -239,6 +279,7 @@ A lookup answers `found`, `not_recorded`, `not_recorded_or_expired` when retenti
 | run fields | `id`, `state` (`open` or `completion_declared`), `origin`, `recordedAt`, `source`, `closedAt`, `reopens`, `invocation` (the one that opened it), `triggers[]` and `omittedTriggers` (later invocations while open), `sessionEvidence`, `sessions[]`, `omittedSessions`, `goalRevisions[]`, `omittedGoalRevisions`, `attempts`, `unrecorded[]` |
 | `sessions[]` | `ref`, `provider`, `id`, `target`, `evidence`, `source`, `recordedAt`, `link` |
 | `attempts` | `total`, `unconfirmed`, and the newest three in `latest[]` with `outcome` (`intent`, `adapter_returned`, `adapter_error`) and `session` |
+| `loops[].currentDelivery` (optional, `--delivery` only) | Current selected-loop PR cache; no run attribution. Shares the cached status dimensions and limits in [PR observations](pr-delivery.md). |
 | `loops[].blocker` | `availability` (`blocked`, `held`, `listed`, `none`, `unknown`), `reason`, `checkedAt`, `ageSeconds`, `stale`, `target`, `lastCheckCause`, `children[]` with `ref`, `status`, `holds` and `supervised` (`registrationId`, `loop`, `run`), `omittedChildren`, `owner`, `lock` (verified holder reference, currently `unavailable`), and `locks[]` (`name`, `availability`, `reason`, `metadata`); see [what a loop is waiting on](#what-a-loop-is-waiting-on-d4-partial) |
 | `node` | With `--id`: `ref`, `status`, `reason` (e.g. `registered_no_run_yet` / `not_recorded_in_graph` for unlinked registered references), `type`, `recordedAt`, `source`, `edges[]`, `omittedEdges`, and the run or send detail; for a chat/session, its `attempts[]`, `omittedAttempts` and `ambiguousAttempts` |
 | `omitted`, `limitations[]` | Registered loops not shown, and fixed statements of what the report cannot establish |
