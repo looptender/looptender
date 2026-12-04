@@ -149,8 +149,12 @@ or exception resolution. Plain Markdown outside records is not selected context.
 
 `--scope` repeats at most 256 times; requests must contain at least one distinct,
 nonempty valid scope (the existing 128-byte identifier syntax), each present in
-the validated set. Invalid/duplicate requests return `invalid_packet_scope`;
-unknown scopes return `unknown_packet_scope`. `--scope` and `--max-bytes` are
+the validated set. CLI flag syntax and acquisition bounds (a 257th scope,
+a scope over 128 bytes, or malformed integer syntax) return privacy-safe
+`invalid_arguments`. After valid flag acquisition and complete input validation,
+invalid/duplicate scope requests return `invalid_packet_scope`; unknown scopes
+return `unknown_packet_scope`. Whole-input refusal can precede request validation.
+`--scope` and `--max-bytes` are
 accepted only with `--format packet`. Packet and handoff require `--private`;
 legacy summary defaults and outputs remain unchanged. Invalid flags/errors never
 print supplied values. The pure `cortexrecords.ScopePacket` API returns private
@@ -176,8 +180,8 @@ The final emitted UTF-8 bytes, including framing, newline, inventory, binding an
 provenance, must fit `--max-bytes`: default 256 KiB, allowed 1 byte through 4 MiB.
 The default matches the existing manual memory brief budget; the maximum permits
 larger bounded record sets without coupling output to the 16 MiB raw-input bound.
-It is not a promise that every valid set fits, or a token/billing cap. Invalid
-budgets return `invalid_packet_budget`; overflow returns
+It is not a promise that every valid set fits, or a token/billing cap. Parsed but out-of-range
+budgets return `invalid_packet_budget` after complete input validation; overflow returns
 `packet_output_bound_exceeded` with no packet content. No clipping or partial API
 result occurs. An output-writer failure may still expose a prefix; it returns
 failure and is never retried. No new filesystem/discovery dependencies are added;
