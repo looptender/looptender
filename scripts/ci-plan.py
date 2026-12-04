@@ -58,6 +58,7 @@ MACOS_SENSITIVE_FILES = (
 # internal/ packages that hold darwin/unix OS-specific code or process fixtures.
 MACOS_SENSITIVE_INTERNAL = (
     'internal/hostcheck/',
+    'internal/servicebudget/',
     'internal/lock/',
     'internal/session/',
     'internal/userdir/',

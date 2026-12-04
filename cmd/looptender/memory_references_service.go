@@ -11,7 +11,8 @@ import (
 )
 
 // This decoder is stricter than ordinary service management. It only recovers
-// declared config references; it changes neither that parser nor its schema.
+// declared config references for supported service-plan versions; it grants no
+// runtime authority or enrollment.
 func parseMemoryReferenceService(raw []byte, h serviceHost, dir string) (servicePlan, error) {
 	var p servicePlan
 	if len(raw) > 65536 || memoryJSON(raw) != nil {
@@ -21,11 +22,38 @@ func parseMemoryReferenceService(raw []byte, h serviceHost, dir string) (service
 	if json.Unmarshal(raw, &fields) != nil || fields == nil {
 		return p, errMemoryReferences
 	}
+	var version int
+	if json.Unmarshal(fields["schemaVersion"], &version) != nil || (version != 1 && version != 2) {
+		return p, errMemoryReferences
+	}
+	if version == 2 {
+		for _, key := range []string{"schemaVersion", "uid", "backend", "label", "definition", "stateDir", "config", "executable", "searchPath", "budgetMax", "budgetWindow", "budgetClock", "budgetEpoch"} {
+			if _, ok := fields[key]; !ok {
+				return p, errMemoryReferences
+			}
+		}
+	}
 	for key, value := range fields {
 		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
 			return p, errMemoryReferences
 		}
 		switch key {
+		case "budgetMax", "budgetWindow":
+			if version != 2 {
+				return p, errMemoryReferences
+			}
+			var n int64
+			if json.Unmarshal(value, &n) != nil {
+				return p, errMemoryReferences
+			}
+		case "budgetClock", "budgetEpoch":
+			if version != 2 {
+				return p, errMemoryReferences
+			}
+			var s string
+			if json.Unmarshal(value, &s) != nil {
+				return p, errMemoryReferences
+			}
 		case "schemaVersion", "uid":
 			var n int
 			if json.Unmarshal(value, &n) != nil {

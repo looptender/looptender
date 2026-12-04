@@ -14,38 +14,44 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/servicebudget"
 )
 
 const serviceRecordName = "service-launchd.json"
 
 type serviceReport struct {
-	Backend           string            `json:"backend"`
-	Operation         string            `json:"operation"`
-	DryRun            bool              `json:"dryRun"`
-	Recorded          bool              `json:"recorded"`
-	DefinitionPresent bool              `json:"definitionPresent"`
-	Label             string            `json:"label"`
-	Definition        string            `json:"definition"`
-	Registration      string            `json:"registration"`
-	Message           string            `json:"message"`
-	ActiveState       string            `json:"activeState,omitempty"`
-	UnitFileState     string            `json:"unitFileState,omitempty"`
-	Execution         *serviceExecution `json:"execution,omitempty"`
-	Binding           *serviceBinding   `json:"binding,omitempty"`
-	Executable        *serviceBinary    `json:"executable,omitempty"`
-	Health            *serviceHealth    `json:"health,omitempty"`
-	Daemon            *daemonStatus     `json:"daemon,omitempty"`
+	Budget            *serviceBudgetStatus `json:"budget,omitempty"`
+	Backend           string               `json:"backend"`
+	Operation         string               `json:"operation"`
+	DryRun            bool                 `json:"dryRun"`
+	Recorded          bool                 `json:"recorded"`
+	DefinitionPresent bool                 `json:"definitionPresent"`
+	Label             string               `json:"label"`
+	Definition        string               `json:"definition"`
+	Registration      string               `json:"registration"`
+	Message           string               `json:"message"`
+	ActiveState       string               `json:"activeState,omitempty"`
+	UnitFileState     string               `json:"unitFileState,omitempty"`
+	Execution         *serviceExecution    `json:"execution,omitempty"`
+	Binding           *serviceBinding      `json:"binding,omitempty"`
+	Executable        *serviceBinary       `json:"executable,omitempty"`
+	Health            *serviceHealth       `json:"health,omitempty"`
+	Daemon            *daemonStatus        `json:"daemon,omitempty"`
 }
 
 func serviceCommand(e env, args []string, h serviceHost) int {
 	if len(args) == 0 {
-		e.errf("usage: looptender service install|remove|status [-c config] [--dry-run] [--json]")
+		e.errf("usage: looptender service install|remove|status|budget [-c config] [--dry-run] [--json]")
 		return exitUsage
 	}
 	op, args := args[0], args[1:]
+	if op == "budget" {
+		return serviceBudgetCommand(e, args, h)
+	}
 	if op != "install" && op != "remove" && op != "status" {
-		e.errf("service: expected install, remove, or status")
+		e.errf("service: expected install, remove, status, or budget")
 		return exitUsage
 	}
 	fs := flag.NewFlagSet("service "+op, flag.ContinueOnError)
@@ -54,6 +60,8 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 	statePath := fs.String("state-dir", "", "remove/status: locate the recorded service even when config is broken")
 	dry := fs.Bool("dry-run", false, "preview local changes without contacting the service manager or writing files")
 	asJSON := fs.Bool("json", false, "print structured service status")
+	budgetMax := fs.Int("max-starts", 0, "install: opt-in durable service-entry limit (1–20); pair with --start-window")
+	budgetWindow := fs.Duration("start-window", 0, "install: suspend-inclusive entry window (60s–24h)")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return exitOK
@@ -61,12 +69,16 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 		return exitUsage
 	}
 	explicitConfig := false
+	budgetSelected := false
 	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "max-starts" || f.Name == "start-window" {
+			budgetSelected = true
+		}
 		if f.Name == "c" {
 			explicitConfig = true
 		}
 	})
-	if fs.NArg() != 0 || (*statePath != "" && (op == "install" || explicitConfig)) || (*dry && op == "status") {
+	if budgetSelected && (op != "install" || *budgetMax <= 0 || *budgetWindow <= 0) || (op != "install" && (*budgetMax != 0 || *budgetWindow != 0)) || (*budgetMax == 0) != (*budgetWindow == 0) || *budgetWindow%time.Second != 0 || fs.NArg() != 0 || (*statePath != "" && (op == "install" || explicitConfig)) || (*dry && op == "status") {
 		e.errf("service: --state-dir is for remove/status instead of -c; --dry-run is for install/remove; no positional arguments")
 		return exitUsage
 	}
@@ -136,6 +148,10 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 		return exitFailed
 	}
 	if !exists {
+		if op == "install" && !budgetArtifactsAbsent(dir) {
+			e.errf("service: retained budget history/stage refuses reinstall; no reset or reseed performed")
+			return exitFailed
+		}
 		p, err = newServicePlan(h, dir, path)
 		// Removal/status need only the deterministic identity, not an executable.
 		if op != "install" {
@@ -146,6 +162,16 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 		if err != nil {
 			e.errf("service: %v", err)
 			return exitFailed
+		}
+	}
+	if op == "install" && *budgetMax != 0 {
+		if exists {
+			e.errf("service: already recorded; no budget upgrade performed")
+			return exitFailed
+		}
+		if err := armServiceBudget(&p, *budgetMax, int64(*budgetWindow/time.Second), cfg); err != nil {
+			e.errf("service: %v", err)
+			return exitUsage
 		}
 	}
 	r := serviceReport{Backend: p.Backend, Operation: op, DryRun: *dry, Recorded: exists, Label: p.Label, Definition: p.Definition, Registration: "not_checked"}
@@ -165,6 +191,9 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 		return exitFailed
 	}
 	if op == "status" {
+		if exists {
+			r.Budget = inspectServiceBudget(dir, p)
+		}
 		if exists {
 			b := inspectServiceBinary(e.ctx, p.Executable, h.executable)
 			r.Executable = &b
@@ -301,6 +330,14 @@ func installService(e env, h serviceHost, cfg *config.Config, p servicePlan, exi
 		e.errf("service: %v", err)
 		return exitFailed
 	}
+	if p.SchemaVersion == 2 {
+		cb, present, readErr := readBudgetServiceFile(filepath.Join(p.StateDir, control.FileName))
+		var c control.File
+		if readErr != nil || !present || control.CheckControlPath(p.StateDir) != nil || servicebudget.DecodeStrict(cb, &c, false) != nil {
+			e.errf("service: budget arming requires an existing readable control record; no controls created or service activated")
+			return exitFailed
+		}
+	}
 	if p.Backend == "launchd" {
 		launchLock, err := lock.AcquireNamed(p.StateDir, lock.Launch)
 		if err != nil {
@@ -328,14 +365,24 @@ func installService(e env, h serviceHost, cfg *config.Config, p servicePlan, exi
 		e.errf("service: cannot create private service record")
 		return exitFailed
 	}
+	if p.SchemaVersion == 2 {
+		if err := seedServiceBudget(p.StateDir, p); err != nil {
+			e.errf("service: budget initialization unavailable; incomplete record retained, nothing activated")
+			return exitFailed
+		}
+	}
 	if err := writeServiceFile(p.Definition, definition); err != nil {
 		e.errf("service: cannot create definition; installation incomplete, record retained")
 		return exitFailed
 	}
 	// The launched daemon must acquire these itself. service.lock serializes
 	// installers/removers; daemon.lock prevents duplicate supervision processes.
-	_ = tick.Release()
-	_ = daemonLock.Release()
+	tickErr := tick.Release()
+	daemonErr := daemonLock.Release()
+	if p.SchemaVersion == 2 && (tickErr != nil || daemonErr != nil) {
+		e.errf("service: lock release uncertain; files retained, nothing activated")
+		return exitFailed
+	}
 	if p.Backend == "systemd" {
 		return activateSystemdService(e, h, p, r, asJSON)
 	}
@@ -361,6 +408,9 @@ func printService(e env, r serviceReport, asJSON bool, code int) int {
 		fmt.Fprintln(e.stdout, string(b))
 	} else {
 		fmt.Fprintf(e.stdout, "service: %s; recorded %t; definition present %t; registration %s\n%s\n%s\n", r.Label, r.Recorded, r.DefinitionPresent, r.Registration, r.Definition, r.Message)
+		if r.Budget != nil {
+			fmt.Fprintf(e.stdout, "service budget: %s; reservations %d/%d; window %ds (separate from daemon health)\n", r.Budget.State, r.Budget.Reserved, r.Budget.Max, r.Budget.WindowSeconds)
+		}
 		if r.ActiveState != "" {
 			fmt.Fprintf(e.stdout, "unit: active %s; enablement %s\n", r.ActiveState, r.UnitFileState)
 		}
@@ -395,23 +445,29 @@ func printService(e env, r serviceReport, asJSON bool, code int) int {
 }
 
 func readServicePlan(h serviceHost, dir string) (servicePlan, bool, error) {
+	return readServicePlanUsing(h, dir, readServiceFile)
+}
+func readBudgetServicePlan(h serviceHost, dir string) (servicePlan, bool, error) {
+	return readServicePlanUsing(h, dir, readBudgetServiceFile)
+}
+func readServicePlanUsing(h serviceHost, dir string, read func(string) ([]byte, bool, error)) (servicePlan, bool, error) {
 	var p servicePlan
-	b, exists, err := readServiceFile(filepath.Join(dir, h.recordName()))
+	b, exists, err := read(filepath.Join(dir, h.recordName()))
 	if err != nil || !exists {
 		return p, exists, err
 	}
-	d := json.NewDecoder(bytes.NewReader(b))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&p); err != nil {
+	if servicebudget.DecodeStrict(b, &p, false) != nil {
 		return p, true, errors.New("invalid service record; raw values withheld")
-	}
-	if err := d.Decode(new(any)); err != io.EOF {
-		return p, true, errors.New("invalid trailing service record data")
 	}
 	return p, true, validateServicePlan(h, dir, p)
 }
 
-func readServiceFile(path string) ([]byte, bool, error) {
+func readServiceFile(path string) ([]byte, bool, error) { return readServiceFileMode(path, false) }
+
+// Armed admission/reset needs checked cleanup; legacy service readers retain
+// their existing ignored-close behavior.
+func readBudgetServiceFile(path string) ([]byte, bool, error) { return readServiceFileMode(path, true) }
+func readServiceFileMode(path string, checkedClose bool) ([]byte, bool, error) {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, false, nil
@@ -426,7 +482,12 @@ func readServiceFile(path string) ([]byte, bool, error) {
 	if err != nil {
 		return nil, true, errors.New("service file cannot be read")
 	}
-	defer f.Close()
+	closed := false
+	defer func() {
+		if !closed {
+			_ = f.Close()
+		}
+	}()
 	opened, err := f.Stat()
 	if err != nil || !os.SameFile(info, opened) {
 		return nil, true, errors.New("service file changed while opening")
@@ -435,6 +496,11 @@ func readServiceFile(path string) ([]byte, bool, error) {
 	if err != nil || len(b) > 65536 {
 		return nil, true, errors.New("service file cannot be read within the size limit")
 	}
+	if err := f.Close(); checkedClose && err != nil {
+		closed = true
+		return nil, true, errors.New("service file close unavailable")
+	}
+	closed = true
 	return b, true, nil
 }
 
@@ -501,8 +567,22 @@ func serviceDaemon(e env, args []string) int {
 	fs.SetOutput(e.stderr)
 	path := fs.String("c", "", "config path")
 	expected := fs.String("state-dir", "", "expected state directory")
+	binding := fs.String("budget-binding", "", "required recorded armed-service identity")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || !filepath.IsAbs(*path) || !filepath.IsAbs(*expected) {
 		return exitUsage
+	}
+	armedFlag := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "budget-binding" {
+			armedFlag = true
+		}
+	})
+	h := localServiceHost()
+	if armedFlag {
+		return armedServiceEntry(e, h, *path, *expected, *binding, productionServiceBudgetIO())
+	}
+	if legacyBudgetEvidence(h, *expected) {
+		return budgetRefusal(e, "armed evidence requires exact armed invocation")
 	}
 	cfg, err := config.Load(*path)
 	if err != nil {

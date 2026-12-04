@@ -187,3 +187,95 @@ keepgoing service remove --state-dir /private/example-loop/state
 `--state-dir` is available only for status/remove and cannot be combined with `-c`. If the recovery record itself is missing, corrupt, or no longer matches the definition, automatic removal refuses. Restore the recorded files from a known backup or inspect the exact LaunchAgent manually; the command never guesses which unrelated service to unload. All runtime records and definitions belong outside Git checkouts and must remain private.
 
 Offline manager fixtures cover these operations and failures. Native macOS tests validate plist syntax, and a read-only check verified the missing-service exit code. No live LaunchAgent was installed or removed for this implementation, and no real provider call was used. Installed-service lifecycle and soak verification remain roadmap acceptance work.
+
+## Opt-in service entry budget (unreleased source)
+
+Existing services keep their previous behavior. A newly installed service can opt
+in with `looptender service install -c looptender.yaml --max-starts 5
+--start-window 30m`. Both flags are required together; supported bounds are 1–20
+entries and 60 seconds–24 hours. First set
+`loop.daemon.adopt_installed_build: false` explicitly. No default is enabled by
+upgrading a binary. Arming requires an existing readable control record; it
+creates or enables no loop controls. The budget covers recognized service entry admissions on
+Darwin/Linux, including entries whose later configuration, ownership or transfer
+startup fails. It does not count failed execs before the binary runs, every OS
+launch, ordinary `daemon`/`start`, provider sends, or another service. Native
+manager limits and existing 30-second restart spacing remain in force.
+
+Each admission is saved and read back before loading configuration or starting
+ordinary supervision. The Nth admission is allowed; the next entry publishes an
+exhaustion latch and exits cleanly without ordinary work. A successfully committed
+latch does not expire as time passes. Readiness, clean exit, crash and later loop
+resume do not refund reservations. A running daemon is never killed by the budget;
+a competing entry leaves it untouched. Saved stop takes priority: a verified
+configuration and existing ownership/transfer guards permit only the existing
+bounded stop-only check; unavailable authority leaves it pending. Stop-only may
+contact the configured adapter/reporter, but cannot wake ordinary work.
+
+`looptender service budget status -c looptender.yaml` reports the journal state,
+reservation count and exact digest without contacting a service manager. Normal
+`service status` also reports the separate budget snapshot. Neither an `armed`
+label nor a manager's successful exit proves healthy supervision. Counts include
+stored reservations that may age at the next explicit entry; status does not
+prune them. Held/unavailable entries exit zero to avoid an on-failure restart
+loop, with a diagnostic distinguishing refusal from supervision. Other admitted
+startup failures retain their nonzero outcome and spent reservation.
+
+A person may use `looptender service budget reset -c looptender.yaml --expect
+<DIGEST>` with the exact current status digest. Reset acquires service, daemon and
+tick locks without waiting, reloads config, verifies plan/journal identity and
+existing owner/hold-clearer/transfer guards, then clears only the budget window
+and latch and increments its generation. It accepts a new known clock domain,
+including after reboot. It never clears stop, pause, ownership, task holds,
+history or send allowances and never starts supervision or calls a manager.
+A live daemon, supervised caller, stale digest, changed binding, corrupt journal
+or unknown clock refuses. This uses existing cooperative caller guards, not
+cryptographic proof of a human against a same-user process that can edit files
+or its environment. An explicit later supported start remains a separate action.
+
+The schema-2 plan binds canonical config/state paths, backend/user, executable,
+definition, policy, clock scheme and a fresh epoch to independent armed argv.
+Missing, legacy, changed or malformed plans cannot turn an armed invocation into
+an unarmed one. An unarmed service entry refuses visible armed history. Automatic
+installed-build adoption stays disabled for the entire armed daemon lifetime,
+even if a config reload changes adoption to nil/true. Ordinary unarmed adoption
+remains unchanged. Inherited service handovers (earlier/current forms) with armed
+or unavailable budget evidence refuse before returning to another build. Manual
+`daemon`/`start` lifetimes do not inherit service-budget enforcement or its adoption
+restriction; this is not global restart protection. Manual binary rollback or deletion of all private evidence is
+outside this cooperative guarantee.
+
+Private `restart-budget.json` retains a bounded versioned journal (at most 20
+integer timestamps, 64 KiB file limit); `restart-budget.stage` is a fixed
+publication stage. Armed plan/control/definition reads and reset-state preflight
+use the same 64 KiB regular-file limit. Missing/corrupt/unsafe targets and any existing stage refuse
+ordinary startup. Known prepublication failures clean only this invocation's
+identity-proven stage. Failed replacement, directory sync or readback permits
+no startup in that invocation, even when a new target was committed. **Only a
+durably recorded exhaustion latch survives a crash.** A failed write cannot
+promise persistent knowledge of observed exhaustion. A later explicit entry may
+reconcile an exact valid unlatched committed journal with known stage absence,
+including aging its old reservations; an unresolved stage or conflict still
+refuses. A committed reservation stays spent even when its invocation returned
+unavailable. No stage sweeping or reset of corrupt/missing history is provided.
+
+Removal retains journal/stage history. Reinstall, including an unarmed reinstall,
+refuses that retained history rather than silently reseeding or changing its
+policy epoch. Migration retains these bytes and existing lock refusal; it does
+not rebind an armed plan/journal to a new state directory. No automatic upgrade,
+disarm, adoption, rebind or recovery from deleted/corrupt artifacts is supplied.
+
+The window uses suspend-inclusive elapsed time: Darwin `CLOCK_MONOTONIC_RAW`
+with boot-session UUID, or Linux `CLOCK_BOOTTIME` with boot ID and a pinned
+sampling-thread guard requiring current/time-for-children namespace identity,
+stable correspondence and zero offsets. Unknown/missing APIs, procfs evidence,
+clock errors, domain change and decreasing elapsed values refuse; no wall-time
+fallback or automatic reboot refund. Namespace handles and offset/identity reads
+are bounded, but synchronous OS/filesystem calls have no universal latency bound.
+This is a cooperative stable local namespace/filesystem contract, without hostile
+procfs, arbitrary namespace ABA, remote-filesystem, VM rollback or power-loss
+protection. Local Darwin fixture execution, Linux compilation, native Linux
+qualification and installed manager behavior are separate acceptance steps.
+Native Linux procfs/namespace/cross-process clocks, physical suspend/reboot and
+installed service acceptance remain unverified by local source tests. This
+unreleased slice does not install, enable or restart anything by itself.

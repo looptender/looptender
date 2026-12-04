@@ -1582,3 +1582,32 @@ receipts or enforce resource approval, grading independence or harness isolation
 Record local Python/OS and exact executed checks separately from unrun Linux,
 Windows, installed/live handoffs and external pilot results. No supervision,
 provider, native-memory configuration or roadmap acceptance changes.
+
+## Service entry budget (unreleased)
+
+`internal/servicebudget` tests exercise exact reservation/window/latch policy,
+failed-publication aging versus durable latch semantics, strict records, checked
+clock conversion and sampling-thread namespace correspondence with fictional
+callbacks. `TestServiceBudget*` uses private fictional files, fake manager/BB
+fixtures and per-call IO failures. It covers pre-config reservation, same daemon
+handle, actual owner binding, failed config/owner startup consumption, plan/argv
+and journal refusal, stop-only priority, off adoption across reload settings,
+fixed-stage ownership/uncertainty, retained history/removal/migration, and
+lock/digest/person reset with byte-preserved loop controls. Reset/seed source
+fixtures exercise the local Darwin clock reader; no installed manager is called.
+
+macOS selects the whole exact servicebudget package and existing service test
+glob, with omission controls; planner sensitivity includes portable policy and
+namespace changes. Linux's partition discovery includes both packages. Windows
+compilation and portable pure tests do not qualify its unsupported service budget.
+Local native Darwin race fixtures, portable compilation, future native Linux
+clock/procfs and hosted integration, and installed service/suspend/reboot tests
+must be recorded separately. Existing selected legacy service/adoption/stop tests
+remain compatibility evidence, not a claim that every lifecycle case ran.
+The saved-service reference decoder recognizes exact schema-2 writer fields with
+strict type/binding/missing-field controls; schema-1 field recognition stays
+unchanged. This is read-only reference compatibility, not runtime authority or
+enrollment. File/count bounds do not prove filesystem deadlines or power-loss durability.
+Only committed latch knowledge is restart-stable; failed publication may leave a
+valid unlatched record available for later explicit entry after aging. No private
+model or source fixture certifies a manager restart, live loop or provider turn.
