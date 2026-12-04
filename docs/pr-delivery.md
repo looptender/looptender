@@ -2,18 +2,21 @@
 
 `delivery` explicitly binds one PR to an **already initialized loop**, captures
 one bounded structured GitHub observation on request, and shows the cached result
-in CLI `status`. This is a partial source implementation of FC1. It is independent
+in CLI `status` or explicit single-loop `runs --delivery`. This is a partial source
+implementation of FC1. It is independent
 of [`pr-ready`](pr-ready.md): no readiness, merge permission, queue membership,
-actual tested tree or task completion is inferred. No daemon, scheduler, notice,
-runs integration queries or acts on this cache. The source panel UI supports only
-an explicit selected-loop read through its versioned local endpoint. Per-lane binding remains
-unimplemented. Ordinary panel aggregate status reads explicitly skip the optional
-delivery-cache reader; ordinary CLI status retains it. Installing a released binary does not imply this source is present.
+actual tested tree or task completion is inferred. No daemon, scheduler or notice
+queries or acts on this cache. Explicit runs only reads it. The source panel UI
+supports an explicit selected-loop read through its versioned local endpoint.
+Per-lane binding remains unimplemented. Ordinary panel aggregate status reads
+skip the optional delivery-cache reader; ordinary CLI status retains it.
+Installing a released binary does not imply this source is present.
 
 ```sh
 looptender delivery track -c example.yaml --repo example-org/example-app --pr 42 --expected-revision 0
 looptender delivery capture -c example.yaml --expected-revision 1 --json
 looptender status -c example.yaml --json
+looptender runs -c example.yaml --delivery --json
 looptender delivery clear -c example.yaml --expected-revision 1
 ```
 
