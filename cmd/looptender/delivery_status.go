@@ -9,6 +9,9 @@ import (
 )
 
 func printDeliveryStatus(w io.Writer, s report.DeliveryStatus) {
+	if s.SessionpipePending != "" {
+		fmt.Fprintf(w, "Sessionpipe pending journal: %s; resume clears authentication only; explicit qualified flush handles eligible pending or accepted settlement\n", s.SessionpipePending)
+	}
 	if s.SessionpipeGate != "" {
 		fmt.Fprintf(w, "Sessionpipe reports: %s; report resume clears a valid pause without sending or changing loop holds\n", s.SessionpipeGate)
 	}
@@ -37,6 +40,8 @@ func printDeliveryStatus(w io.Writer, s report.DeliveryStatus) {
 
 func doctorDeliveries(r *doctorReport, s report.DeliveryStatus) {
 	switch {
+	case s.SessionpipePending != "" && s.SessionpipePending != "empty":
+		r.add("notifications", "warning", "Sessionpipe pending journal needs inspection.", "Resume clears authentication only. Explicit qualified report flush can settle accepted state or replay an eligible unknown batch; protocol, expiry, unsafe or missing evidence stays blocked. Loop holds are unchanged.")
 	case s.SessionpipeGate != "" && s.SessionpipeGate != "ready":
 		r.add("notifications", "warning", "Sessionpipe reporting is paused or its gate is unavailable.", "Inspect receiver credentials and private state, then explicitly run report resume for a valid gate. This never resumes a loop or replays a report.")
 	case s.State == "unavailable":

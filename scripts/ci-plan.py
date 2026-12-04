@@ -50,6 +50,7 @@ DOC_ROOT_NAMES = ('LICENSE', 'LICENSING', 'NOTICE', 'COPYING', 'AUTHORS')
 # Exact opt-in new-setup publication paths; other control/prompt changes keep
 # their existing selection. The macOS runner selects named tests, not packages.
 MACOS_SENSITIVE_FILES = (
+    'cmd/looptender/sessionpipe_pending_test.go', 'cmd/looptender/report_resume.go',
     'cmd/looptender/migrate_admission_test.go',
     'internal/prompt/policy.go', 'internal/prompt/policy_create_test.go',
     'internal/control/goal.go', 'internal/control/goal_create_test.go',

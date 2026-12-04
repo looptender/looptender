@@ -68,7 +68,7 @@ UNIX_TEST_GLOBS = {
                           'internal/config/edit_capture_test.go', 'internal/config/memory_test.go', 'internal/config/load_captured_test.go', 'internal/config/load_captured_private_test.go'),
     './internal/textfile': ('internal/textfile/read_private_test.go',),
     './internal/registry': ('internal/registry/*_darwin*_test.go', 'internal/registry/*_unix*_test.go'),
-    './internal/report': ('internal/report/*_darwin*_test.go', 'internal/report/*_unix*_test.go'),
+    './internal/report': ('internal/report/sessionpipe_pending_test.go', 'internal/report/*_darwin*_test.go', 'internal/report/*_unix*_test.go'),
     './internal/probe': ('internal/probe/*_darwin*_test.go', 'internal/probe/*_unix*_test.go'),
     './internal/netretry': ('internal/netretry/*_darwin*_test.go', 'internal/netretry/*_unix*_test.go'),
     './internal/state': ('internal/state/*_darwin*_test.go', 'internal/state/*_unix*_test.go'),
@@ -80,6 +80,7 @@ UNIX_TEST_GLOBS = {
 
 # cmd/looptender test files exercising macOS launchd/service/daemon/socket/freeze/darwin behavior.
 CMD_TEST_GLOBS = (
+    'cmd/looptender/sessionpipe_pending_test.go',
     'cmd/looptender/accounts_quota_provenance_test.go',
     'cmd/looptender/panel_quota_consumer_test.go',
     'cmd/looptender/quota_consumer_diagnostics_controls_test.go',

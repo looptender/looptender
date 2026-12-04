@@ -861,3 +861,15 @@ token metadata collection. Default: false. Requires the matching BB plugin's
 `usage-events` bridge; an older/missing plugin records unavailable, with no log
 fallback. See [scope, limits and freshness](design/usage-measurement.md#automatic-collection-opt-in).
 It does not change routes, models, controls, Accounts polling or subscription quota. Saved account quota has its own, separate default in v0.4.0 ([usage kept current by default](accounts.md#usage-kept-current-by-default)); it is a device setting, not a key of this file.
+
+### Sessionpipe pending reports (unreleased)
+
+`loop.report.delivery: pending` is an opt-in Darwin/Linux-only one-slot journal
+for Sessionpipe bearer reporting. Omission preserves best effort. It supports
+only physically present valid existing streams and a physically present ready
+gate; no virgin initialization, downgrade or discard. An occupied slot refuses
+newer reports. Recovery requires an explicit ownership-checked `report flush`,
+a qualified retained receiver and the [recovery limits](sessionpipe.md#pending-report-recovery-source-only).
+This setting does not certify receiver retention, start a worker or release a
+loop hold. Only durably published authentication/protocol blocks survive restart;
+a response whose block publication failed can remain an unknown attempt.
