@@ -109,6 +109,36 @@ export async function checkSavedPR({html, js, fixture}) {
     reset();response.view.latest.headStatuses.completeness='incomplete';response.view.latest.headStatuses.result='present_unsupported';await read();ok(!text().includes('Nothing was adopted'),'actual partial empty status form retained');
     reset();response.view.latest.headChecks={endpoint:'error',queriedCommit:null,completeness:'unknown',summary:'unknown',observedCount:0,results:response.view.latest.headChecks.results};await read();ok(text().includes('error; unknown; unknown'),'failed zero collection stays unknown');
 
+    // Focus continuity through replacement of the native disabled read button.
+    for(const status of [200,500]) {
+      reset();responseStatus=status;button().focus();await read();
+      ok(w.document.activeElement===button(),'initiated focus restored after '+status);
+    }
+    for(const move of ['focus','Tab','pointer','blur']) {
+      reset();response='deferred';button().focus();await read();
+      ok(button().disabled,'pending read retains native disabled guard');
+      if(move==='focus') {w.document.getElementById('refresh').focus();w.document.activeElement.blur();}
+      if(move==='Tab') w.document.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Tab',bubbles:true}));
+      if(move==='pointer') w.document.dispatchEvent(new w.Event('pointerdown',{bubbles:true}));
+      if(move==='blur') w.dispatchEvent(new w.Event('blur'));
+      pending.shift().resolve({ok:true,status:200,text:async()=>JSON.stringify(savedPRFixture())});await settle();
+      ok(w.document.activeElement!==button(),'completion does not steal focus after '+move);
+    }
+    for(const invalidate of ['route','mode']) {
+      reset();response='deferred';button().focus();await read();const stale=pending.shift();
+      if(invalidate==='route') {await navigate(keyB);await navigate(keyA);}
+      else {w.document.getElementById('identifiers').click();await settle();w.document.getElementById('identifiers').click();await settle();}
+      stale.resolve({ok:true,status:200,text:async()=>JSON.stringify(savedPRFixture())});await settle();
+      ok(w.document.activeElement!==button(),'stale completion cannot focus after '+invalidate);
+    }
+    reset();response='deferred';button().focus();await read();const staleFocus=pending.shift();
+    await navigate(keyB);await navigate(keyA);
+    button().focus();await read();const currentFocus=pending.shift();
+    staleFocus.resolve({ok:true,status:200,text:async()=>JSON.stringify(savedPRFixture())});await settle();
+    ok(button().disabled && w.document.activeElement!==button(),'older serial cannot focus newer pending read');
+    currentFocus.resolve({ok:true,status:200,text:async()=>JSON.stringify(savedPRFixture())});await settle();
+    ok(w.document.activeElement===button(),'older completion does not cancel newer focus continuity');
+
     // Ignore AbortSignal deliberately: serial/privacy guard must drop late replies.
     reset();response='deferred';button().click();button().click();await settle();ok(pending.length===1,'double click only one request');
     await navigate(keyB);await navigate(keyA);ok(pending[0].signal.aborted,'route-away abort requested');

@@ -3056,6 +3056,7 @@
     return w.latest === null && w.historical.length >= 1 && w.attribution === "historical_only";
   }
   function prInvalidate(expired) {
+    if (prDelivery.releaseFocus) prDelivery.releaseFocus();
     if (prDelivery.abort) prDelivery.abort.abort();
     if (prDelivery.serial >= Number.MAX_SAFE_INTEGER) prDelivery.disabled = true;
     else prDelivery.serial++;
@@ -3074,12 +3075,30 @@
   }
   function prRead(key) {
     if (!prSelected(key) || prDelivery.busy || prDelivery.disabled) return;
+    var initiatedWithFocus = document.activeElement === document.getElementById("read-saved-pr");
     prInvalidate(false);
     if (prDelivery.disabled) return;
     prDelivery.key = key; prDelivery.busy = true; prDelivery.abort = new AbortController();
     var serial = prDelivery.serial, ctl = prDelivery.abort;
     function current() { return serial === prDelivery.serial && prDelivery.key === key && prSelected(key); }
     render(false, true);
+    // The native disabled button is replaced during this read. Restore its
+    // place only if the initiating focus has not since been moved or abandoned.
+    var retainFocus = initiatedWithFocus;
+    function movedFocus() { retainFocus = false; }
+    function movedByKey(e) { if (e.key === "Tab" || e.key === "Escape") movedFocus(); }
+    function releaseFocus() {
+      document.removeEventListener("focusin", movedFocus);
+      document.removeEventListener("pointerdown", movedFocus);
+      document.removeEventListener("keydown", movedByKey);
+      window.removeEventListener("blur", movedFocus);
+      if (prDelivery.releaseFocus === releaseFocus) prDelivery.releaseFocus = null;
+    }
+    document.addEventListener("focusin", movedFocus);
+    document.addEventListener("pointerdown", movedFocus);
+    document.addEventListener("keydown", movedByKey);
+    window.addEventListener("blur", movedFocus);
+    prDelivery.releaseFocus = releaseFocus;
     fetch("api/v1/pr-delivery?loop=" + encodeURIComponent(key) + "&identifiers=1", { cache: "no-store", credentials: "same-origin", headers: { Accept: "application/json" }, signal: ctl.signal })
       .then(function (r) {
         if (!current()) return null;
@@ -3100,8 +3119,12 @@
       })
       .then(function () {
         if (!current()) return;
+        var restoreFocus = retainFocus && document.activeElement === document.body;
+        releaseFocus();
         prDelivery.busy = false; prDelivery.abort = null;
         render(false, true);
+        var button = document.getElementById("read-saved-pr");
+        if (restoreFocus && current() && button && !button.disabled) button.focus();
       });
   }
   function prFacts(c) {
