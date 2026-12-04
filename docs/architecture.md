@@ -727,11 +727,38 @@ configuration-source checks, noncreating tick→control transactions and bounded
 `pr-delivery.json` publication. `internal/prready` owns pure record validation,
 raw admission and the separate single-read projection over shared fixed requests;
 FC5 retains its original decoder/evaluation. No supervisor, adapter, decision,
-notice or panel consumer acts on the record. CLI status and explicit single-loop
-`runs --delivery` only read its bracketed cached diagnostic, independently of run
-history. The ordinary dock aggregate explicitly excludes this optional delivery
-read while retaining all other status fields; its browser projection does not
-consume delivery. No new lock inventory, YAML or state/control schema
+notice or automatic consumer acts on the record. CLI status and explicit
+single-loop `runs --delivery` read its bracketed cached diagnostic independently
+of run history. The panel UI may explicitly request one selected-loop summary;
+no automatic capture or control follows. Ordinary dock aggregate reads exclude
+this optional delivery read while retaining all other status fields; the
+aggregate browser projection does not consume delivery. No new lock inventory,
+YAML or state/control schema
 is introduced. See [PR delivery boundaries](pr-delivery.md), including
 point-in-time held-file identity, cooperative namespace/ABA limits and native
 platform gaps. The cache does not authenticate acquisition or grant authority.
+
+
+The read-only `api/v1/pr-delivery` endpoint stays behind the existing dock token
+and panel session guards. It accepts only GET with one registry-derived loop key
+and `identifiers=1`. It resolves a unique current entry, reads only that loop's
+existing cached delivery view, then rechecks the complete entry tuple and captured
+configuration sources. Changed or ambiguous bindings refuse without a fallback.
+A nonwaiting gate admits one selected read per server; it adds no worker, retry
+or automatic collection. These cooperative read brackets do not exclude ABA or
+promise cancellation of a blocked filesystem read.
+
+The selected PR browser adapter admits one fixed endpoint summary, including
+exact decimal-string PR/revision/attempt and bounded complete field sets. It
+rejects response text over 256Ki UTF-16 code units before JSON adoption (not a
+streaming or wire-byte guarantee). Before writing a successful response, the
+endpoint checks actual encoded bytes: 512 for the binding, 32 KiB per capture,
+and 256 KiB for the complete response including its newline. At most two
+captures are included; oversized or unsupported summaries are refused whole.
+One request serial binds ephemeral data to the selected key and identifiers
+mode. Navigation, privacy, selection uncertainty and expiry invalidate it before
+any deferred rendering. Late responses cannot update newer busy/result state.
+No request is made by render or aggregate refresh, and freshness-at-read is never
+recomputed in JavaScript. An older binary without this endpoint reports
+unsupported. Browser, installed and live acceptance require separate evidence.
+See [explicit panel reads](pr-delivery.md#explicit-selected-loop-panel-read-unreleased).

@@ -1,0 +1,1 @@
+- Add an explicit selected-loop saved PR observation UI with identifiers required, exact decimal identities, bounded summary admission and late-response privacy guards. It reads local evidence through the matching endpoint, never captures or grants merge permission; older endpoints show unsupported.

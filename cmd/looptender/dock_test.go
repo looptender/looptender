@@ -55,28 +55,65 @@ func dockLoopNamed(t *testing.T, r dockReport, name string) dockLoop {
 func treeDigest(t *testing.T, root string) string {
 	t.Helper()
 	h := sha256.New()
+	treeDigestWrite(t, root, h, nil)
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+// Optional diagnostic records contain the exact values used by the same walk,
+// not values from a later stat/read. Full path and ordinal stay internal.
+type treeDigestRecord struct {
+	Path    string
+	Ordinal int
+	Type    os.FileMode
+	Mode    os.FileMode
+	Size    int64
+	Mtime   int64
+	Content string
+}
+
+func treeDigestWithRecords(t *testing.T, root string) (string, []treeDigestRecord) {
+	t.Helper()
+	h := sha256.New()
+	var records []treeDigestRecord
+	treeDigestWrite(t, root, h, func(r treeDigestRecord) { records = append(records, r) })
+	return fmt.Sprintf("%x", h.Sum(nil)), records
+}
+func treeDigestWrite(t *testing.T, root string, h io.Writer, record func(treeDigestRecord)) {
+	t.Helper()
+	treeDigestWriteWithInfo(t, root, h, record, func(_ string, d fs.DirEntry) (os.FileInfo, error) { return d.Info() })
+}
+func treeDigestWriteWithInfo(t *testing.T, root string, h io.Writer, record func(treeDigestRecord), acquire func(string, fs.DirEntry) (os.FileInfo, error)) {
+	t.Helper()
+	ordinal := 0
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		info, err := d.Info()
+		info, err := acquire(path, d)
 		if err != nil {
 			return err
 		}
 		fmt.Fprintf(h, "%s %v %d %d\n", path, info.Mode(), info.Size(), info.ModTime().UnixNano())
+		r := treeDigestRecord{Path: path, Ordinal: ordinal, Type: info.Mode().Type(), Mode: info.Mode(), Size: info.Size(), Mtime: info.ModTime().UnixNano()}
 		if info.Mode().IsRegular() {
 			b, err := os.ReadFile(path)
 			if err != nil {
 				return err
 			}
 			h.Write(b)
+			if record != nil {
+				r.Content = fmt.Sprintf("%x", sha256.Sum256(b))
+			}
 		}
+		if record != nil {
+			record(r)
+		}
+		ordinal++
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return fmt.Sprintf("%x", h.Sum(nil))
 }
 
 func TestDockReportCoversEveryStateFromFixtures(t *testing.T) {

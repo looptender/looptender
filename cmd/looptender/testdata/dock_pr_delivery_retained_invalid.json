@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "loopKey": "l000000000001",
+  "readAt": "2026-01-01T00:00:01Z",
+  "view": {
+    "state": "cached",
+    "attribution": "local_binding_matches_remote_uncompared",
+    "binding": {
+      "repo": "example-org/example-app",
+      "pr": "42",
+      "revision": "1",
+      "attempt": "1"
+    },
+    "latest": {
+      "finishedAt": "2026-01-01T00:00:01Z",
+      "freshnessAtRead": "fresh",
+      "attribution": "local_binding_matches_remote_uncompared",
+      "callerKind": "manual",
+      "consistency": "single_read",
+      "remoteRevision": "uncompared",
+      "testedTree": "not_collected",
+      "queueMembership": "not_collected",
+      "pr": {
+        "endpoint": "admitted",
+        "state": "OPEN",
+        "draft": false,
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "baseTarget": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "potentialMerge": "cccccccccccccccccccccccccccccccccccccccc",
+        "identity": "base_observed",
+        "mergeable": "MERGEABLE",
+        "mergeState": "CLEAN",
+        "mergePresence": "value",
+        "reviewDecision": "APPROVED",
+        "reviewDecisionPresence": "value",
+        "generalComments": 0,
+        "reviews": {
+          "completeness": "complete",
+          "observedCount": 1,
+          "currentApprovals": 1,
+          "staleApprovals": 0,
+          "changesRequested": 0,
+          "unstructured": 0,
+          "unknown": 0
+        },
+        "threads": {
+          "completeness": "complete",
+          "observedCount": 1,
+          "unresolved": 1
+        }
+      },
+      "headChecks": {
+        "endpoint": "invalid",
+        "queriedCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "completeness": "unknown",
+        "summary": "observed",
+        "observedCount": 1,
+        "results": {
+          "running": 0,
+          "success": 0,
+          "failure": 1,
+          "cancelled": 0,
+          "skipped": 0,
+          "neutral": 0,
+          "timed_out": 0,
+          "action_required": 0,
+          "stale": 0,
+          "unknown": 0
+        }
+      },
+      "mergeChecks": {
+        "endpoint": "admitted",
+        "queriedCommit": "cccccccccccccccccccccccccccccccccccccccc",
+        "completeness": "complete",
+        "summary": "observed",
+        "observedCount": 1,
+        "results": {
+          "running": 0,
+          "success": 1,
+          "failure": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "neutral": 0,
+          "timed_out": 0,
+          "action_required": 0,
+          "stale": 0,
+          "unknown": 0
+        }
+      },
+      "headStatuses": {
+        "endpoint": "admitted",
+        "queriedCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "completeness": "complete",
+        "observedCount": 0,
+        "result": "none_observed"
+      },
+      "mergeStatuses": {
+        "endpoint": "admitted",
+        "queriedCommit": "cccccccccccccccccccccccccccccccccccccccc",
+        "completeness": "complete",
+        "observedCount": 0,
+        "result": "none_observed"
+      },
+      "policy": {
+        "endpoint": "admitted",
+        "completeness": "complete",
+        "queueRequirement": "present"
+      }
+    },
+    "historical": []
+  }
+}

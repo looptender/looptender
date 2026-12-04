@@ -3365,3 +3365,6 @@ if (failures.length) {
   process.exit(1);
 }
 console.log(`dock.js rendered ${scenarios.length} scenarios on every page without an exception`);
+
+// Separate finite endpoint contract; not an aggregate field or source-only test.
+await (await import('./dock_pr_delivery_check.mjs')).checkSavedPR({ html, js, fixture });

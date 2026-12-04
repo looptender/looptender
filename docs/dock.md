@@ -819,3 +819,15 @@ by usage polling. Status distinguishes enabled, backoff and paused scheduler or
 changed-selection states. An eligible Codex, Claude Code, or Antigravity account is read by default, about every 15 minutes, with the card saying so ("Updates on by default · not started yet" until a worker has run) or saying why not ([usage kept current by default](accounts.md#usage-kept-current-by-default)); **Pause usage updates…** then turns that account off for good. No persistent service is installed
 or started either way. The already-running menu owns only its authorized foreground child. See [the complete cadence, lifecycle and evidence
 contract](accounts.md#automatic-selected-context-usage).
+
+
+## Saved PR observations (unreleased source)
+
+A selected loop's “Checks and diagnostics” includes an explicit
+[read of saved PR evidence](pr-delivery.md#explicit-selected-loop-panel-read-unreleased).
+Identifiers must be shown, and only the read button calls its local endpoint.
+The ordinary aggregate does not read delivery caches. Hiding identifiers or
+leaving the loop clears the ephemeral display; history remains separate from
+run evidence. This is diagnostic-only and works without change permissions.
+Older endpoint versions show unsupported. Source fixtures do not establish
+installed/live or rendered browser acceptance.
