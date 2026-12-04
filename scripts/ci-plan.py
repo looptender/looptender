@@ -60,6 +60,7 @@ MACOS_SENSITIVE_FILES = (
 MACOS_SENSITIVE_INTERNAL = (
     'internal/hostcheck/',
     'internal/servicebudget/',
+    'internal/sharedpaths/',
     'internal/lock/',
     'internal/session/',
     'internal/userdir/',
@@ -142,7 +143,7 @@ def needs_macos_race(files):
             continue
         if '_darwin' in f or '_unix' in f or f.startswith(MACOS_SENSITIVE_INTERNAL):
             return True
-        if f.startswith(('cmd/looptender/accounts_quota_provenance', 'cmd/looptender/panel_quota_consumer', 'cmd/looptender/quota_consumer_diagnostics',
+        if f.startswith(('cmd/looptender/shared_paths', 'cmd/looptender/accounts_quota_provenance', 'cmd/looptender/panel_quota_consumer', 'cmd/looptender/quota_consumer_diagnostics',
                          'cmd/looptender/cortex_skills', 'cmd/looptender/cortex_records', 'cmd/looptender/service', 'cmd/looptender/router_service', 'cmd/looptender/control_freeze',
                          'cmd/looptender/legacy_retire', 'cmd/looptender/panel_claude_quota', 'cmd/looptender/panel_account_selection',
                          'cmd/looptender/doctor_ac', 'cmd/looptender/start', 'cmd/looptender/adopt',

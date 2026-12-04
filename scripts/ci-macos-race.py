@@ -37,6 +37,7 @@ DARWIN_GOOS_LINE = re.compile(r'^[^\n]*\bruntime\.GOOS\b[^\n]*"darwin"')
 PLATFORM_PACKAGES = (
     './internal/hostcheck',
     './internal/servicebudget',
+    './internal/sharedpaths',
     './internal/lock',
     './internal/lock/admission',
     './internal/session',
@@ -80,6 +81,7 @@ UNIX_TEST_GLOBS = {
 
 # cmd/looptender test files exercising macOS launchd/service/daemon/socket/freeze/darwin behavior.
 CMD_TEST_GLOBS = (
+    'cmd/looptender/shared_paths*_test.go',
     'cmd/looptender/dock_delivery_read_test.go',
     'cmd/looptender/dock_pr_delivery_test.go',
     'cmd/looptender/pr_delivery*test.go',
