@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -66,8 +68,8 @@ func TestDockPRDeliveryGuardedSelectedRead(t *testing.T) {
 	if _, err := deliveryMutate(deliveryEnv(), cfg, "capture", "", 0, 1, deliveryQuery(t, &calls), deliveryNow, realDeliveryOps()); err != nil {
 		t.Fatal(err)
 	}
-	before, beforeRecords := treeDigestWithRecords(t, filepath.Dir(cfg.Path()))
-	regBefore, regBeforeRecords := treeDigestWithRecords(t, s.reader.directory)
+	before, beforeRecords := dockPRObservedTree(t, filepath.Dir(cfg.Path()))
+	regBefore, regBeforeRecords := dockPRObservedTree(t, s.reader.directory)
 	got := dockPRResponse(t, dockPRRequest(s, "GET", dockKey(e.ID), "&identifiers=1"))
 	if got.View.State != "cached" || got.View.Latest == nil || got.View.Latest.HeadChecks.Results.Failure != 1 || got.View.Latest.Policy.QueueRequirement != "present" {
 		t.Fatalf("lost independent facts %+v", got.View)
@@ -78,8 +80,8 @@ func TestDockPRDeliveryGuardedSelectedRead(t *testing.T) {
 	if got.View.Latest.Pr.Reviews.ObservedCount != 1 || got.View.Latest.Pr.Threads.Unresolved != 1 {
 		t.Fatal("lost review facts")
 	}
-	after, afterRecords := treeDigestWithRecords(t, filepath.Dir(cfg.Path()))
-	regAfter, regAfterRecords := treeDigestWithRecords(t, s.reader.directory)
+	after, afterRecords := dockPRObservedTree(t, filepath.Dir(cfg.Path()))
+	regAfter, regAfterRecords := dockPRObservedTree(t, s.reader.directory)
 	if before != after || regBefore != regAfter || calls != 6 {
 		t.Fatalf("read mutated or queried: config=%v registry=%v query_count=%d want=6", dockPRTreeDifferences(filepath.Dir(cfg.Path()), beforeRecords, afterRecords), dockPRTreeDifferences(s.reader.directory, regBeforeRecords, regAfterRecords), calls)
 	}
@@ -324,12 +326,12 @@ func TestDockPRDeliveryStatesAndNanosecondFreshness(t *testing.T) {
 				}
 				want = "historical"
 			}
-			before, beforeRecords := treeDigestWithRecords(t, filepath.Dir(cfg.Path()))
+			before, beforeRecords := dockPRObservedTree(t, filepath.Dir(cfg.Path()))
 			v := dockPRResponse(t, dockPRRequest(s, "GET", dockKey(e.ID), "&identifiers=1")).View
 			if v.State != want {
 				t.Fatalf("%s got %s", kind, v.State)
 			}
-			after, afterRecords := treeDigestWithRecords(t, filepath.Dir(cfg.Path()))
+			after, afterRecords := dockPRObservedTree(t, filepath.Dir(cfg.Path()))
 			if after != before {
 				t.Fatalf("read changed fixture; exact digest-input differences: %v", dockPRTreeDifferences(filepath.Dir(cfg.Path()), beforeRecords, afterRecords))
 			}
@@ -572,7 +574,7 @@ func TestDockPRDeliveryTreeDiagnostics(t *testing.T) {
 			if err := os.Chtimes(path, at, at); err != nil {
 				t.Fatal(err)
 			}
-			digest, before := treeDigestWithRecords(t, root)
+			digest, before := dockPRObservedTree(t, root)
 			must := func(err error) {
 				t.Helper()
 				if err != nil {
@@ -598,7 +600,7 @@ func TestDockPRDeliveryTreeDiagnostics(t *testing.T) {
 				must(os.Remove(path))
 				must(os.Mkdir(path, 0700))
 			}
-			afterDigest, after := treeDigestWithRecords(t, root)
+			afterDigest, after := dockPRObservedTree(t, root)
 			diffs := dockPRTreeDifferences(root, before, after)
 			if kind == "unchanged" {
 				if len(diffs) != 0 || afterDigest != digest {
@@ -729,5 +731,184 @@ func TestDockPRDeliveryRecordsUseHashedBytes(t *testing.T) {
 	b, err := os.ReadFile(path)
 	if err != nil || string(b) != "bravo" {
 		t.Fatal("mutation control did not run")
+	}
+}
+
+type dockPRFakeDirectoryFile struct {
+	info              os.FileInfo
+	statErr, closeErr error
+	events            *[]string
+}
+
+func (f *dockPRFakeDirectoryFile) Stat() (os.FileInfo, error) {
+	*f.events = append(*f.events, "stat")
+	return f.info, f.statErr
+}
+func (f *dockPRFakeDirectoryFile) Close() error {
+	*f.events = append(*f.events, "close")
+	return f.closeErr
+}
+func TestDockPRDeliveryObserverAcquisitionErrors(t *testing.T) {
+	dir := t.TempDir()
+	i, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"success", "open", "stat", "close", "nil", "type", "reparse"} {
+		t.Run(kind, func(t *testing.T) {
+			var events []string
+			f := &dockPRFakeDirectoryFile{info: i, events: &events}
+			boom := errors.New("fictional")
+			switch kind {
+			case "stat":
+				f.statErr = boom
+			case "close":
+				f.closeErr = boom
+			case "nil":
+				f.info = nil
+			case "type":
+				f.info = dockPRInfoOverride{FileInfo: i, mode: 0600}
+			case "reparse":
+				f.info = dockPRInfoOverride{FileInfo: i, mode: os.ModeDir | os.ModeSymlink | 0700}
+			}
+			got, err := dockPRDirectoryMetadata("fictional", func(string) (dockPRDirectoryFile, error) {
+				events = append(events, "open")
+				if kind == "open" {
+					return nil, boom
+				}
+				return f, nil
+			})
+			want := []string{"open", "stat", "close"}
+			if kind == "open" {
+				want = []string{"open"}
+			}
+			if !reflect.DeepEqual(events, want) {
+				t.Fatalf("ownership schedule %v", events)
+			}
+			if kind == "success" {
+				if err != nil || got != i {
+					t.Fatal("valid acquisition refused")
+				}
+			} else if err == nil || got != nil {
+				t.Fatal("acquisition failure admitted")
+			}
+		})
+	}
+}
+
+type dockPRInfoOverride struct {
+	os.FileInfo
+	mode  os.FileMode
+	mtime time.Time
+	size  int64
+}
+
+func (i dockPRInfoOverride) Mode() os.FileMode  { return i.mode }
+func (i dockPRInfoOverride) IsDir() bool        { return i.mode.IsDir() }
+func (i dockPRInfoOverride) ModTime() time.Time { return i.mtime }
+func (i dockPRInfoOverride) Size() int64        { return i.size }
+func TestDockPRDeliveryObserverInputSchema(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "fictional"), []byte("line\n\x00λ"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var expected, actual bytes.Buffer
+	var records []treeDigestRecord
+	acquire := func(path string, d fs.DirEntry) (os.FileInfo, error) {
+		i, err := d.Info()
+		if err != nil {
+			return nil, err
+		}
+		return dockPRInfoOverride{FileInfo: i, mode: i.Mode(), mtime: time.Unix(123, 456), size: i.Size() + 7}, nil
+	}
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		i, err := acquire(path, d)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&expected, "%s %v %d %d\n", path, i.Mode(), i.Size(), i.ModTime().UnixNano())
+		if i.Mode().IsRegular() {
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			expected.Write(b)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	treeDigestWriteWithInfo(t, root, &actual, func(r treeDigestRecord) { records = append(records, r) }, acquire)
+	if !bytes.Equal(expected.Bytes(), actual.Bytes()) || len(records) != 2 || records[0].Mtime != 123000000456 {
+		t.Fatal("strategy changed hash schema or omitted directory metadata")
+	}
+	// This assertion is intentionally platform-scoped: Windows uses a new
+	// acquisition route; the legacy byte oracle remains a separate test.
+	if runtime.GOOS != "windows" {
+		a, _ := dockPRObservedTree(t, root)
+		if a != treeDigest(t, root) {
+			t.Fatal("non-Windows acquisition changed")
+		}
+	}
+}
+
+func TestDockPRDeliveryLegacyClassification(t *testing.T) {
+	for _, kind := range []string{"divergence", "stable", "mode", "size", "content", "path", "order", "identity", "handle-time", "after-close", "registry", "missing-handle", "backward-time", "file-time", "digest"} {
+		t.Run(kind, func(t *testing.T) {
+			mode := os.ModeDir | 0700
+			inv := []treeDigestRecord{{Path: "state/targets", Type: os.ModeDir, Mode: mode, Ordinal: 0, Mtime: 20}, {Path: "state/targets/primary", Type: os.ModeDir, Mode: mode, Ordinal: 1, Mtime: 20}, {Path: "fictional", Mode: 0600, Ordinal: 2, Content: "fictional-hash", Mtime: 20}}
+			h0 := []dockPRWindowsMetadata{{Path: inv[0].Path, Type: uint32(os.ModeDir), Mode: uint32(mode), Mtime: 20, Volume: 1, IndexLow: 1}, {Path: inv[1].Path, Type: uint32(os.ModeDir), Mode: uint32(mode), Mtime: 20, Volume: 1, IndexLow: 2}}
+			h1 := append([]dockPRWindowsMetadata(nil), h0...)
+			e1 := dockPRWindowsPhase{Digest: "later", RegistryDigest: "registry", Inventory: append([]treeDigestRecord(nil), inv...)}
+			e2 := e1
+			e2.Inventory = append([]treeDigestRecord(nil), inv...)
+			e0 := e1
+			e0.Digest = "earlier"
+			e0.Inventory = append([]treeDigestRecord(nil), inv...)
+			e0.Inventory[0].Mtime = 10
+			switch kind {
+			case "stable":
+				e0.Digest = e1.Digest
+				e0.Inventory[0].Mtime = 20
+			case "mode":
+				e0.Inventory[0].Mode |= 0044
+			case "size":
+				e0.Inventory[0].Size++
+			case "content":
+				e0.Inventory[2].Content = "changed"
+			case "path":
+				e0.Inventory[2].Path = "different"
+			case "order":
+				e0.Inventory[2].Ordinal++
+			case "identity":
+				h1[0].IndexLow++
+			case "handle-time":
+				h1[0].Mtime++
+			case "after-close":
+				e2.Inventory[0].Mtime++
+			case "registry":
+				e2.RegistryDigest = "different"
+			case "missing-handle":
+				h1 = h1[:1]
+			case "backward-time":
+				e0.Inventory[0].Mtime = 30
+			case "file-time":
+				e0.Inventory[2].Mtime = 10
+			case "digest":
+				e0.Digest = e1.Digest
+			}
+			label, err := dockPRClassifyLegacy(e0, e1, e2, h0, h1)
+			if kind == "stable" || kind == "divergence" {
+				if err != nil || label == "unqualified" {
+					t.Fatal("documented case refused")
+				}
+			} else if err == nil || label != "unqualified" {
+				t.Fatalf("broader discrepancy %s admitted", kind)
+			}
+		})
 	}
 }

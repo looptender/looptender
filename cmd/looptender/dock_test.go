@@ -80,12 +80,16 @@ func treeDigestWithRecords(t *testing.T, root string) (string, []treeDigestRecor
 }
 func treeDigestWrite(t *testing.T, root string, h io.Writer, record func(treeDigestRecord)) {
 	t.Helper()
+	treeDigestWriteWithInfo(t, root, h, record, func(_ string, d fs.DirEntry) (os.FileInfo, error) { return d.Info() })
+}
+func treeDigestWriteWithInfo(t *testing.T, root string, h io.Writer, record func(treeDigestRecord), acquire func(string, fs.DirEntry) (os.FileInfo, error)) {
+	t.Helper()
 	ordinal := 0
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		info, err := d.Info()
+		info, err := acquire(path, d)
 		if err != nil {
 			return err
 		}
