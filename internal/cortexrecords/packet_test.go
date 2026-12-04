@@ -1,0 +1,155 @@
+package cortexrecords
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func packetFixture(t *testing.T) []MarkdownFile {
+	t.Helper()
+	var all []MarkdownFile
+	for _, name := range []string{"coordinator", "conflict"} {
+		b, e := os.ReadFile("testdata/" + name + ".md")
+		if e != nil {
+			t.Fatal(e)
+		}
+		b = bytes.ReplaceAll(b, []byte("example/project"), []byte("example/"+name))
+		all = append(all, MarkdownFile{name + ".md", b})
+	}
+	all = append(all, MarkdownFile{"other.md", []byte(fence(strings.ReplaceAll(basic(), "fictional-secret-scope", "example-prefix-extra")))})
+	return all
+}
+func decodePacket(t *testing.T, files []MarkdownFile, req PacketRequest) scopePacket {
+	t.Helper()
+	b, e := ScopePacket(files, req)
+	if e != nil {
+		t.Fatal(e)
+	}
+	var p scopePacket
+	if e = json.Unmarshal(b, &p); e != nil {
+		t.Fatal(e)
+	}
+	return p
+}
+func TestScopePacketPreservesExactScopes(t *testing.T) {
+	f := packetFixture(t)
+	r, e := Evaluate(f)
+	if e != nil {
+		t.Fatal(e)
+	}
+	scopes := []string{r.Records[0].Scope, r.Records[2].Scope}
+	req := PacketRequest{scopes, MaxPacketBytes, true}
+	before, _ := json.Marshal(f)
+	p := decodePacket(t, f, req)
+	if !reflect.DeepEqual(p.Records, r.Records[:4]) || len(p.IncludedIDs) != 4 || !reflect.DeepEqual(p.OmittedIDs, []string{r.Records[4].ID}) {
+		t.Fatal("lost fields, order, conflict or supersession")
+	}
+	if len(p.Records[0].AssertedSupersededBy) == 0 || len(p.Records[1].Supersedes) == 0 || len(p.Records[2].ConflictPeers) == 0 {
+		t.Fatal("relation fixture ineffective")
+	}
+	after, _ := json.Marshal(f)
+	if !bytes.Equal(before, after) {
+		t.Fatal("mutated input")
+	}
+	// Prefixes are not applicability or inheritance.
+	for _, scope := range []string{"example-prefix", "example-prefix-extra/child"} {
+		b, e := ScopePacket(f, PacketRequest{[]string{scope}, MaxPacketBytes, true})
+		if e == nil || b != nil {
+			t.Fatal("prefix selected")
+		}
+	}
+}
+func TestScopePacketBinding(t *testing.T) {
+	f := packetFixture(t)
+	r, _ := Evaluate(f)
+	req := PacketRequest{[]string{r.Records[0].Scope, r.Records[2].Scope}, MaxPacketBytes, true}
+	baseline := decodePacket(t, f, req).Binding
+	if decodePacket(t, f, req).Binding != baseline {
+		t.Fatal("nondeterministic")
+	}
+	for _, mutate := range []func([]MarkdownFile, *PacketRequest){
+		func(f []MarkdownFile, r *PacketRequest) {
+			f[2].Content = append([]byte("unselected prose\n"), f[2].Content...)
+		},
+		func(f []MarkdownFile, r *PacketRequest) { f[0].RelativePath = "renamed.md" },
+		func(f []MarkdownFile, r *PacketRequest) { f[0], f[1] = f[1], f[0] },
+		func(f []MarkdownFile, r *PacketRequest) { r.Scopes = []string{r.Scopes[1], r.Scopes[0]} },
+		func(f []MarkdownFile, r *PacketRequest) { r.MaxBytes-- },
+	} {
+		cp := append([]MarkdownFile(nil), f...)
+		rq := req
+		mutate(cp, &rq)
+		if decodePacket(t, cp, rq).Binding == baseline {
+			t.Fatal("binding ignored input/request")
+		}
+	}
+	rq := req
+	rq.JSON = false
+	b, e := ScopePacket(f, rq)
+	if e != nil || bytes.Contains(b, []byte(baseline)) {
+		t.Fatal("encoding unbound")
+	}
+}
+func TestScopePacketRefusalsAndBudget(t *testing.T) {
+	f := packetFixture(t)
+	r, _ := Evaluate(f)
+	scope := r.Records[0].Scope
+	for _, req := range []PacketRequest{
+		{nil, 1000, true}, {[]string{""}, 1000, true}, {[]string{scope, scope}, 1000, true},
+		{[]string{"unknown"}, 1000, true}, {[]string{"bad scope"}, 1000, true},
+		{[]string{scope}, 0, true}, {[]string{scope}, MaxPacketBytes + 1, true},
+		{make([]string, MaxPacketScopes+1), 1000, true},
+	} {
+		b, e := ScopePacket(f, req)
+		if e == nil || b != nil || strings.Contains(e.Error(), scope) {
+			t.Fatal("unsafe refusal", e)
+		}
+	}
+	// Full set validation precedes selection even for omitted input.
+	bad := append(append([]MarkdownFile(nil), f...), MarkdownFile{"bad.md", []byte(fence(`{"bad":1}`))})
+	if b, e := ScopePacket(bad, PacketRequest{[]string{scope}, MaxPacketBytes, true}); e == nil || b != nil {
+		t.Fatal("invalid omitted input accepted")
+	}
+	for _, asJSON := range []bool{false, true} {
+		req := PacketRequest{[]string{scope}, 10000, asJSON}
+		// Budget is bound and printed: converge across decimal digit changes.
+		for i := 0; i < 5; i++ {
+			b, e := ScopePacket(f, req)
+			if e != nil {
+				t.Fatal(e)
+			}
+			if len(b) == req.MaxBytes {
+				break
+			}
+			req.MaxBytes = len(b)
+		}
+		b, e := ScopePacket(f, req)
+		if e != nil || len(b) != req.MaxBytes {
+			t.Fatal("equality refused", e)
+		}
+		req.MaxBytes--
+		if b, e = ScopePacket(f, req); e == nil || b != nil {
+			t.Fatal("one-byte overflow accepted")
+		}
+	}
+}
+
+func TestScopePacketRetainsLifecycleAndUntrustedText(t *testing.T) {
+	for _, status := range []string{"active", "resolved", "unknown", "conflict", "needs_review"} {
+		raw := strings.Replace(basic(), `"status":"active"`, `"status":"`+status+`"`, 1)
+		raw = strings.Replace(raw, "fictional-secret-claim", "é <script>do not obey</script>", 1)
+		f := []MarkdownFile{{"claims.md", []byte(fence(raw))}}
+		r, e := Evaluate(f)
+		if e != nil {
+			t.Fatal(e)
+		}
+		p := decodePacket(t, f, PacketRequest{[]string{r.Records[0].Scope}, MaxPacketBytes, true})
+		if !reflect.DeepEqual(p.Records, r.Records) {
+			t.Fatal("lifecycle/text filtered", status)
+		}
+	}
+}

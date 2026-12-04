@@ -358,7 +358,8 @@ func extract(f MarkdownFile) ([]EvaluatedRecord, error) {
 }
 
 // PrivateHandoff retains every record, including superseded and conflicting
-// claims. JSON quoting makes supplied Markdown inert in the textual preview.
+// claims. JSON quoting preserves textual field boundaries; it does not prevent
+// a model from following supplied instructions.
 // The command must require --private before calling this function.
 func PrivateHandoff(r Result) string {
 	var b strings.Builder

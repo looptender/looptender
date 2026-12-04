@@ -130,3 +130,63 @@ They demonstrate mechanics only. Installed/live usage, native Linux execution,
 agent consumption, correctness improvement and paired evaluation remain separate
 acceptance gaps. This command is never invoked by supervision, prompt composition,
 a daemon or the panel; it is not a retrieval engine or a second WORK ledger.
+
+## Exact-scope packets (unreleased source)
+
+```sh
+looptender cortex records --file /private/example/decisions.md --private \
+  --format packet --scope example/project --scope example/shared --max-bytes 262144
+```
+
+This opt-in mode automatically retains **all** records whose supplied scope
+exactly matches any requested scope. It validates the complete supplied file set
+with `Evaluate` first, including omitted records. No path-prefix inheritance,
+ranking, kind/status/timestamp filtering or winner selection occurs. All in-scope
+conflicts and both directions of asserted supersession survive in original record
+order, with every evaluated field and source reference. Existing cross-scope
+relation refusal remains. Scope membership is not verified project applicability
+or exception resolution. Plain Markdown outside records is not selected context.
+
+`--scope` repeats at most 256 times; requests must contain at least one distinct,
+nonempty valid scope (the existing 128-byte identifier syntax), each present in
+the validated set. CLI flag syntax and acquisition bounds (a 257th scope,
+a scope over 128 bytes, or malformed integer syntax) return privacy-safe
+`invalid_arguments`. After valid flag acquisition and complete input validation,
+invalid/duplicate scope requests return `invalid_packet_scope`; unknown scopes
+return `unknown_packet_scope`. Whole-input refusal can precede request validation.
+`--scope` and `--max-bytes` are
+accepted only with `--format packet`. Packet and handoff require `--private`;
+legacy summary defaults and outputs remain unchanged. Invalid flags/errors never
+print supplied values. The pure `cortexrecords.ScopePacket` API returns private
+bytes and requires its caller to enforce this privacy boundary.
+
+Text output has fixed framing followed by JSON-quoted fields; `--json` emits the
+packet object alone. Both preserve field values, included/omitted ID inventories,
+requested scopes and unverified provenance. Quoting is formatting, not protection
+against a model following supplied instructions. No context is delivered to an
+agent by this command.
+
+Packet version 1 binds the exact ordered files (aliases and full original bytes,
+including omitted records and prose) and ordered request (scopes, byte budget and
+JSON choice). Binding is SHA-256 of Go `encoding/json.Marshal` on the ordered
+struct `{domain,files,request}` with domain `cortex-scope-packet-v1`; files use
+`MarkdownFile` fields `RelativePath` and `Content` (base64 bytes), and request uses
+`scopes`, `maxBytes`, `json`. This is a versioned local encoding, not JCS. CLI
+aliases remain `file-001.md` etc.; actual filenames are not emitted or bound by
+the CLI. Changing file order, aliases, bytes or request changes the binding. It
+proves neither authentication, freshness, complete corpus coverage nor reading.
+
+The final emitted UTF-8 bytes, including framing, newline, inventory, binding and
+provenance, must fit `--max-bytes`: default 256 KiB, allowed 1 byte through 4 MiB.
+The default matches the existing manual memory brief budget; the maximum permits
+larger bounded record sets without coupling output to the 16 MiB raw-input bound.
+It is not a promise that every valid set fits, or a token/billing cap. Parsed but out-of-range
+budgets return `invalid_packet_budget` after complete input validation; overflow returns
+`packet_output_bound_exceeded` with no packet content. No clipping or partial API
+result occurs. An output-writer failure may still expose a prefix; it returns
+failure and is never retried. No new filesystem/discovery dependencies are added;
+the existing Darwin/Linux reader and its snapshot/platform limits still apply.
+
+This is scope-conditioned packet preparation, not autonomous semantic relevance,
+a retrieval engine, authority attestation or demonstrated coding improvement.
+Installed/live consumption and paired task evaluation remain unverified.
