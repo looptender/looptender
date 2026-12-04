@@ -40,6 +40,23 @@ def validate_cursor_supervisor_selection(text):
     assert command in text, 'native Cursor selection must include cleanup/accounting and Stop recovery'
 
 
+LINUX_CLOCK_COMMAND = "python3 scripts/ci-go-test-ran.py go test -race -v ./internal/servicebudget -run '^TestLinuxNativeClock' -count=1 -timeout=60s"
+LINUX_CLOCK_CONDITION = "runner.os == 'Linux' && steps.scope.outputs.scope != 'docs' && needs.plan.outputs.scope != 'docs' && needs.plan.outputs.scope != 'dockui' && needs.plan.outputs.scope != 'macos-only'"
+
+
+def validate_linux_clock_qualification(text):
+    job = re.search(r'^  checks:\n(.*?)(?=^  [a-z][a-z-]*:|\Z)', text, re.M | re.S)
+    assert job, 'missing Other checks job'
+    steps = [s for s in re.split(r'^      - ', job[1], flags=re.M)[1:]
+             if s.startswith('name: Qualify native Linux service budget clock\n')]
+    assert len(steps) == 1, 'missing or duplicate native Linux clock qualification'
+    step = steps[0]
+    assert '        if: ' + LINUX_CLOCK_CONDITION + '\n' in step, 'native Linux clock scope changed'
+    assert '          LOOPTENDER_TEST_LINUX_CLOCK_REQUIRED: "1"\n' in step, 'native Linux positive qualification must be required'
+    assert '        run: ' + LINUX_CLOCK_COMMAND + '\n' in step, 'native Linux clock execution must be explicit and uncached'
+    assert not re.search(r'^        continue-on-error:', step, re.M), 'native Linux qualification cannot be optional'
+
+
 def validate_checks_setup_cache(text):
     # Only the optional cache on Other checks varies by OS. This recognizes
     # one comparison, not a general GitHub expression language.
@@ -70,6 +87,7 @@ def validate_checks_setup_cache(text):
 
 def validate(text):
     validate_checks_setup_cache(text)
+    validate_linux_clock_qualification(text)
     validate_admission_native_selection(text)
     validate_cursor_supervisor_selection(text)
     for job in ('windows-acl', 'windows-tasks', 'windows-processes'):
@@ -138,6 +156,20 @@ def validate(text):
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_linux_clock_qualification_and_mutations(self):
+        validate_linux_clock_qualification(WORKFLOW)
+        start = WORKFLOW.index('      - name: Qualify native Linux service budget clock\n')
+        end = WORKFLOW.index('      - ', start + 8)
+        step = WORKFLOW[start:end]
+        for name, changed_step in (
+                ('omitted', ''),
+                ('cached', step.replace('-count=1 -timeout=60s', '-timeout=60s', 1)),
+                ('optional', step.replace('          LOOPTENDER_TEST_LINUX_CLOCK_REQUIRED: "1"', '          LOOPTENDER_TEST_LINUX_CLOCK_REQUIRED: "0"', 1)),
+                ('wrong-platform', step.replace('        if: ' + LINUX_CLOCK_CONDITION, "        if: runner.os == 'macOS'", 1))):
+            with self.subTest(name=name):
+                with self.assertRaises(AssertionError):
+                    validate_linux_clock_qualification(WORKFLOW[:start] + changed_step + WORKFLOW[end:])
+
     def test_other_checks_setup_cache_scope_and_mutations(self):
         validate_checks_setup_cache(WORKFLOW)
         cache = "          cache: ${{ runner.os != 'macOS' }}\n"

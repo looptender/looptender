@@ -48,6 +48,7 @@ internal/displayname        pure shared display-label selection and identifier m
 internal/decide             the pure decision engine
 internal/wakecache          pure labels for an idle wake against the prompt cache (evidence, no decision)
 internal/loopcontext        the supervision context a session may read: built purely from configuration, control and state
+internal/servicebudget      pure opt-in service-entry decisions and bounded platform clock evidence; command layer owns journal IO/locks
 internal/admission          per-computer load admission settings (admission.yaml): loading, validation and default level
 internal/supervise          one tick: observe, probe, decide, act, record
 internal/adapter            the Adapter interface and the code-to-class mapping
@@ -302,6 +303,7 @@ Runtime records live in `state_dir`, outside any repository. Managed service def
 | `sessionpipe-gate.json`, `sessionpipe.lock` | Sessionpipe reporting | private report-only ready/pending/unauthorized gate; nonwaiting send/resume lock, migration fenced; no loop authority |
 | `deliveries.json`, `delivery.lock` | report diagnostic writer | bounded typed delivery evidence (64 records/128 KiB); separate short lock; never send/replay authority |
 | `daemon-endpoint.json` | daemon | private loopback endpoint and random verification key; removed on clean exit, stale records do not prove liveness |
+| `restart-budget.json`, `restart-budget.stage` | armed service entry/reset | bounded entry reservations and durable exhaustion latch; fixed unresolved stage refuses; retained on service removal |
 | `service-launchd.json`, `service-systemd.json` | service commands | private backend-specific plan/recovery record; no task text or credentials |
 | `tick.lock`, `daemon.lock`, `control.lock`, `service.lock` | the tool | advisory locks, released by the OS on exit . Every lock file the tool keeps in a loop's state directory or under the per-user directories (these, `turn.lock`, `graph.lock`, `incident.lock`, `delivery.lock`, `sessionpipe.lock`, the registry's, the inbox's (`inbox.lock`), the route list's, the panel's two, `handoff-requests.lock`, `cortex-projects.lock`, Telegram's two (`telegram.lock`, `telegram-poll.lock`), and the session claims) is listed by name in `migrateLockNames` in `cmd/looptender/migrate.go`; a new one must be added there, or `migrate` neither looks at it nor holds it while the directories move |
 | `targets/<id>/` | the tool | headless turn files (`run.json` with private stop key, `turn.lock` held by the live turn wrapper, `turn.started` naming the turn whose wrapper took the lock, `turn.finishing` while a wrapper publishes its exit code, stop request/acknowledgement, prompt, stdout, stderr, exit code, session id) the BB log cursor (`bb-cursor.json`), the sessionpipe reader's record (`sessionpipe-read.json`: position, a hash of the file's start and protocol words, never text) and, with `sessionpipe.send: wake_only`, the last wake's record (`sessionpipe-ask.json`: process, start, outcome and refusal code, never text), and, from internal fixtures only, create-once ACP interaction-hold records (`acp-prompt-reserved.json`, `acp-needs-user.json`, `acp-hold-adopted.json`) |
@@ -339,6 +341,19 @@ The backend consumes bounded `systemctl --user show` properties for the exact un
 The unit uses KillMode=process to keep service removal from killing detached agent turns. It does not guarantee survival across user-manager shutdown. It never enables login lingering, changes another timer, or creates a login session.
 
 Linux service status may bind a loop responder to the recorded user unit. New daemon diagnostic snapshots include the process PID and a validated Linux invocation ID in their authenticated response, without persisting or publicly reporting those fields. The command layer brackets a fresh challenge with strict structured manager observations and uses a pure comparison to require an unchanged active main PID/invocation and matching response. Missing, changed, or unsupported data is unavailable; a valid mismatch is reported separately. This check never controls lifecycle or failover and is not a security boundary against local writers of runtime state. macOS binding remains unavailable.
+
+## Opt-in service entry admission (unreleased)
+
+`internal/servicebudget` supplies pure policy/strict record validation and the
+Darwin/Linux clock reader; `cmd/looptender/service_budget*` owns explicit install
+arming, fixed-stage journal publication, admission, status and reset. Schema-2
+plans carry independent armed invocation binding. The same daemon lock spans
+strict binding, stop-only handling, durable reservation before config loading,
+and the lock-owned daemon continuation. Install does not hold a lifetime service
+lock in entry; reset uses nonwaiting service→daemon→tick. Existing locks already
+participate in migration. An immutable disabled adopter prevents armed reloads
+from probing or switching builds. No generic engine, adapter, registry or loop
+control authority changes. See [service budget semantics and limits](services.md#opt-in-service-entry-budget-unreleased-source).
 
 ## BB setup integration
 

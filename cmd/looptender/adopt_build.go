@@ -704,6 +704,14 @@ func (p adoptPayload) valid() bool {
 var adoptReturnConfigWait = 30 * time.Second
 
 func (p adoptPayload) run(e env) int {
+	// Armed services never produce an adoption handover. Refuse inherited old
+	// and new forms before config loading, return-to-old-build or lock adoption.
+	// Manual daemon/start lifetimes remain outside service-entry enforcement.
+	if p.Mode == "service" && legacyBudgetEvidence(localServiceHost(), p.StateDir) {
+		e.errf("adopt build: armed or unavailable service budget refuses inherited continuation; no build returned")
+		return exitFailed
+	}
+
 	if p.Mode == "background" {
 		// As in the daemon start --background launched: its output goes
 		// nowhere once it has started.

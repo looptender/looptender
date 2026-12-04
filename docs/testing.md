@@ -1583,6 +1583,35 @@ Record local Python/OS and exact executed checks separately from unrun Linux,
 Windows, installed/live handoffs and external pilot results. No supervision,
 provider, native-memory configuration or roadmap acceptance changes.
 
+## Service entry budget (unreleased)
+
+`internal/servicebudget` tests exercise exact reservation/window/latch policy,
+failed-publication aging versus durable latch semantics, strict records, checked
+clock conversion and sampling-thread namespace correspondence with fictional
+callbacks. `TestServiceBudget*` uses private fictional files, fake manager/BB
+fixtures and per-call IO failures. It covers pre-config reservation, same daemon
+handle, actual owner binding, failed config/owner startup consumption, plan/argv
+and journal refusal, stop-only priority, off adoption across reload settings,
+fixed-stage ownership/uncertainty, retained history/removal/migration, and
+lock/digest/person reset with byte-preserved loop controls. Reset/seed source
+fixtures exercise the local Darwin clock reader; no installed manager is called.
+
+macOS selects the whole exact servicebudget package and existing service test
+glob, with omission controls; planner sensitivity includes portable policy and
+namespace changes. Linux's partition discovery includes both packages. Windows
+compilation and portable pure tests do not qualify its unsupported service budget.
+Local native Darwin race fixtures, portable compilation, future native Linux
+clock/procfs and hosted integration, and installed service/suspend/reboot tests
+must be recorded separately. Existing selected legacy service/adoption/stop tests
+remain compatibility evidence, not a claim that every lifecycle case ran.
+The saved-service reference decoder recognizes exact schema-2 writer fields with
+strict type/binding/missing-field controls; schema-1 field recognition stays
+unchanged. This is read-only reference compatibility, not runtime authority or
+enrollment. File/count bounds do not prove filesystem deadlines or power-loss durability.
+Only committed latch knowledge is restart-stable; failed publication may leave a
+valid unlatched record available for later explicit entry after aging. No private
+model or source fixture certifies a manager restart, live loop or provider turn.
+
 ### Sessionpipe pending journal qualification
 
 `internal/report/sessionpipe_pending_test.go` covers strict ACKs, occupied-slot
@@ -1612,3 +1641,56 @@ no-follow reads and single-attempt writer failure. These fictional checks do not
 establish applicability, model consumption or coding benefit. Native reader
 execution is Darwin/Linux only; packet projection itself is pure Go. The existing
 Cortex command test selection includes the added packet test without new CI rules.
+
+## Native Linux service-budget clock qualification
+
+At head `04d222e5`, the Ubuntu race partition explicitly recorded
+`TestServiceBudgetResetLockAndIdentity/positive` passing in
+[Checks47252968623](https://github.com/looptender/looptender/actions/runs/47252968623/job/144773207979).
+That command path calls production `ReadClock` directly and requires its known
+sample to reset/persist a new budget generation. This is existing native Linux
+reader smoke evidence, rather than callback coverage or package-green inference.
+It does not independently prove sampling-task correspondence or cross-process
+comparison.
+
+The Linux-only `TestLinuxNativeClock*` fixtures add those explicit checks. Pinned
+sampling compares the kernel `thread-self` link and status PID-namespace chain to
+Gettid, top-level sampling-TID namespace descriptors to the production handles,
+and zero offsets before/after a production sample. Native BOOTTIME brackets and
+boot-domain binding are checked. Three serial owned children sample non-leader
+threads, report one bounded receipt each and must share the parent's domain and
+fit native clock brackets. No raw boot UUID, account environment or provider
+configuration is copied to children. Child environment carries only a fixed required-positive
+test marker and a two-processor runtime bound.
+
+Each child has an 8-second Go-test timeout, 10-second caller context and 1-second
+WaitDelay; the group context is 35 seconds. Stdout/stderr retain at most 4 KiB each.
+The parent waits/reaps each child; any timeout, failure, output overflow or invalid
+receipt fails qualification. A child-only worker is used only when its sampling
+test occupies the process leader; its lifetime is contained by that owned child.
+These are finite fixture bounds, not a guarantee that an OS can settle a process
+stuck in an uninterruptible kernel/filesystem call.
+
+Native invalid clock ID errors must produce no sample even with nonzero partial
+values. Owned regular-file fixtures exercise missing, oversized and permission-
+denied evidence through the production bounded reader/common sample boundary.
+They do not remove, remount or redirect fixed procfs paths. Privileged DAC bypass
+reports the denied-read subcase explicitly UNAVAILABLE/skipped, never as exercised
+refusal. No namespace/clock change, privilege manipulation, manager or provider
+operation is used. Actual mismatched/nonzero time namespaces remain callback
+coverage unless separately available without prohibited mutation.
+
+The single Ubuntu Other-checks step invokes the exact prefix through
+`ci-go-test-ran.py`, race/verbose/count=1 and a 60-second package timeout. Its
+required-positive test flag makes unavailable positive prerequisites fail, as do
+normal GitHub/CI flags; non-CI unsupported environments explicitly skip with
+UNAVAILABLE/not-qualified wording. There is no positive skip on the supported CI
+host. Workflow controls reject omission, caching, optional-positive or wrong-OS
+selection. Linux race package discovery also retains its ordinary regression run;
+the dedicated narrow step supplies explicit uncached qualification receipts.
+
+Local Darwin cross-compilation/vet and portable helper regression do not execute
+these Linux fixtures. Their native results must be observed on the reviewed CI
+head before claiming the newly added boundaries qualified. Existing smoke is
+retained; hostile procfs/namespace ABA, physical suspend/reboot, installed service
+and live-provider acceptance remain outside these fixtures.

@@ -38,7 +38,7 @@ Usage:
 Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when only that is there):
   tick                     Run one pass and exit (cron, launchd, CI, BB automations)
   start                    Validate, enable, and run (--foreground or --background)
-  service install|remove|status  Manage a macOS/Linux user service
+  service install|remove|status|budget  Manage a macOS/Linux user service
   daemon                   Run passes on an interval; control changes act within seconds
   daemon-shutdown          Shut down only the owned supervisor; preserve loop controls
   legacy-retire prepare|execute|reconcile  Explicit Darwin legacy supervisor retirement; no replacement

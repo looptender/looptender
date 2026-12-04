@@ -82,6 +82,24 @@ class MacOSRaceTests(unittest.TestCase):
                 self.assertFalse(names <= set(macos_race.collect_tests(macos_race.ROOT, omitted)))
                 self.assertTrue(ci_plan.needs_macos_race([source]))
 
+    def test_service_budget_package_and_omission(self):
+        package = './internal/servicebudget'
+        self.assertEqual(macos_race.PLATFORM_PACKAGES.count(package), 1)
+        self.assertGreater(macos_race.verify_coverage(), 0)
+        without = tuple(p for p in macos_race.PLATFORM_PACKAGES if p != package)
+        with patch.object(macos_race, 'PLATFORM_PACKAGES', without):
+            with self.assertRaises(ValueError) as failure:
+                macos_race.verify_coverage()
+        self.assertIn('internal/servicebudget/clock_darwin.go', str(failure.exception))
+        for source in ('clock.go', 'policy.go', 'namespace_guard.go', 'clock_linux.go'):
+            self.assertTrue(ci_plan.needs_macos_race(['internal/servicebudget/' + source]))
+        source = 'cmd/looptender/service_budget_test.go'
+        names = set(macos_race.TEST_FUNC.findall((macos_race.ROOT / source).read_text()))
+        self.assertTrue(names)
+        self.assertLessEqual(names, set(macos_race.collect_tests(macos_race.ROOT, macos_race.CMD_TEST_GLOBS)))
+        omitted = tuple(p for p in macos_race.CMD_TEST_GLOBS if not fnmatch.fnmatch(source, p))
+        self.assertFalse(names <= set(macos_race.collect_tests(macos_race.ROOT, omitted)))
+
     def test_admission_exact_package_and_omission(self):
         package = './internal/lock/admission'
         self.assertEqual(macos_race.PLATFORM_PACKAGES.count(package), 1)

@@ -301,3 +301,79 @@ func TestMemoryInventoryReferencesServiceReadFaults(t *testing.T) {
 		})
 	}
 }
+
+func TestMemoryInventoryReferencesServiceBudgetVersions(t *testing.T) {
+	for _, platform := range []string{"darwin", "linux"} {
+		t.Run(platform, func(t *testing.T) {
+			if runtime.GOOS == "windows" && platform == "linux" {
+				h, dir, cfg := referenceServiceInputs(t, platform)
+				referenceServiceSystemdPathRefusal(t, h, dir, cfg)
+				return
+			}
+			h, p, _ := referenceServiceFixture(t, platform)
+			p.SchemaVersion = 2
+			p.BudgetMax = 5
+			p.BudgetWindow = 1800
+			p.BudgetClock = serviceBudgetClock(platform)
+			p.BudgetEpoch = strings.Repeat("a", 64)
+			raw, e := json.Marshal(p)
+			if e != nil {
+				t.Fatal(e)
+			}
+			got, e := parseMemoryReferenceService(raw, h, p.StateDir)
+			if e != nil || got != p || got.Config != p.Config {
+				t.Fatal("schema2 writer/reader mismatch", e)
+			}
+			var fields map[string]json.RawMessage
+			if json.Unmarshal(raw, &fields) != nil {
+				t.Fatal("fixture")
+			}
+			for key := range fields {
+				t.Run("missing_"+key, func(t *testing.T) {
+					var row map[string]json.RawMessage
+					json.Unmarshal(raw, &row)
+					delete(row, key)
+					b, _ := json.Marshal(row)
+					if _, e := parseMemoryReferenceService(b, h, p.StateDir); e == nil {
+						t.Fatal("missing schema2 writer field accepted", key)
+					}
+				})
+			}
+			cases := map[string][]string{"budgetMax": {"0", "-1", "21", "1.5", `"5"`, "null"}, "budgetWindow": {"0", "59", "86401", "1.5", `"1800"`, "null"}, "budgetClock": {`""`, `"fictional-clock"`, "1", "null"}, "budgetEpoch": {`""`, `"invalid"`, `"` + strings.Repeat("A", 64) + `"`, "1", "null"}}
+			for key, values := range cases {
+				for _, value := range values {
+					var row map[string]json.RawMessage
+					json.Unmarshal(raw, &row)
+					row[key] = json.RawMessage(value)
+					b, _ := json.Marshal(row)
+					if _, e := parseMemoryReferenceService(b, h, p.StateDir); e == nil {
+						t.Fatal("invalid policy field accepted", key, value)
+					}
+				}
+				value := string(fields[key])
+				for _, bad := range []string{strings.TrimSuffix(string(raw), "}") + `,"` + key + `":` + value + `}`, strings.Replace(string(raw), `"`+key+`"`, `"`+strings.ToUpper(key)+`"`, 1)} {
+					if _, e := parseMemoryReferenceService([]byte(bad), h, p.StateDir); e == nil {
+						t.Fatal("duplicate/alias accepted", key)
+					}
+				}
+			}
+			legacy := p
+			legacy.SchemaVersion = 1
+			legacy.BudgetMax = 0
+			legacy.BudgetWindow = 0
+			legacy.BudgetClock = ""
+			legacy.BudgetEpoch = ""
+			base, _ := json.Marshal(legacy)
+			for _, key := range []string{"budgetMax", "budgetWindow", "budgetClock", "budgetEpoch"} {
+				value := "0"
+				if key == "budgetClock" || key == "budgetEpoch" {
+					value = `""`
+				}
+				bad := strings.TrimSuffix(string(base), "}") + `,"` + key + `":` + value + `}`
+				if _, e := parseMemoryReferenceService([]byte(bad), h, p.StateDir); e == nil {
+					t.Fatal("schema1 expanded", key)
+				}
+			}
+		})
+	}
+}
