@@ -408,6 +408,7 @@ type ErrorRules struct {
 
 // Report configures signed webhook reports.
 type Report struct {
+	Delivery   string   `yaml:"delivery,omitempty"` // pending: explicit Sessionpipe replay only
 	UserEnv    string   `yaml:"user_env,omitempty"`
 	URLEnv     string   `yaml:"url_env,omitempty"`
 	SecretEnv  string   `yaml:"secret_env,omitempty"`
@@ -1005,6 +1006,9 @@ func (c *Config) Validate() error {
 		}
 	}
 	if r := l.Report; r != nil {
+		if r.Delivery != "" && (r.Delivery != "pending" || r.Format != "sessionpipe") {
+			add("loop.report.delivery must be pending with sessionpipe format, or absent")
+		}
 		if r.Scheme != "standard-webhooks" && r.Scheme != "bearer" && r.Scheme != "telegram-bot" && r.Scheme != "slack-webhook" && r.Scheme != "discord-webhook" && r.Scheme != "pushover" {
 			add("loop.report.scheme must be standard-webhooks, bearer, telegram-bot, slack-webhook, discord-webhook or pushover")
 		}

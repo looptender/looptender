@@ -2383,3 +2383,14 @@ can still stall, and another writer can modify a regular file during a read.
 Final-component no-follow acquisition for apply does not authenticate ancestors
 or prevent later path replacement. No ownership, permission or provider guard
 is relaxed by this diagnostic change.
+
+### Explicit Sessionpipe report recovery (unreleased)
+
+For an already opted-in Darwin/Linux pending stream, `report flush -c …` performs
+one bounded recovery attempt or settles already accepted local state. It never
+reconstructs a logical report. `report resume -c …` makes no request and clears
+only report authentication restrictions, preserving loop holds and other journal
+blocks. Do not delete state/staging, switch sinks or downgrade to resolve unknown
+delivery. See [pending recovery](sessionpipe.md#pending-report-recovery-source-only)
+for one-slot omissions, conditional retained-store deduplication,24h/16attempt
+bounds and unpersisted-response uncertainty. Best-effort reports remain default.

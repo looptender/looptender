@@ -145,3 +145,15 @@ func TestSessionpipeSendWakeOnly(t *testing.T) {
 		t.Fatalf("the default: %v", err)
 	}
 }
+
+func TestSessionpipePendingReportConfiguration(t *testing.T) {
+	for _, tc := range []struct {
+		format, delivery string
+		valid            bool
+	}{{"sessionpipe", "pending", true}, {"sessionpipe", "", true}, {"sessionpipe", "automatic", false}, {"standard", "pending", false}} {
+		_, e := Parse([]byte(valid + "  report:\n    format: " + tc.format + "\n    scheme: bearer\n    delivery: '" + tc.delivery + "'\n"))
+		if (e == nil) != tc.valid {
+			t.Fatalf("%s/%s: %v", tc.format, tc.delivery, e)
+		}
+	}
+}

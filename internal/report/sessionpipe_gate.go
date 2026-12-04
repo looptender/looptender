@@ -133,6 +133,13 @@ func ResumeSessionpipe(dir string) error {
 		return errPipeGate
 	}
 	defer l.Release()
+	if pendingVersion(dir) == 2 {
+		r, e := loadPipeJournal(dir)
+		if e != nil {
+			return e
+		}
+		return resumePending(dir, r, normalPendingIO())
+	}
 	g, err := LoadSessionpipeGate(dir)
 	if err != nil {
 		return err

@@ -61,6 +61,7 @@ type Webhook struct {
 	now       func() time.Time
 	tg        *telegramSender
 	discordID string
+	pendingIO *pendingIO
 	userKey   string
 }
 
@@ -70,6 +71,12 @@ const MaxBody = 1 << 20
 // New resolves credentials from the environment, then the secret file.
 // Secrets are never logged or included in errors.
 func New(cfg config.Report) (*Webhook, error) {
+	if cfg.Delivery != "" && (cfg.Delivery != "pending" || cfg.Format != "sessionpipe") {
+		return nil, ErrSessionpipePending
+	}
+	if cfg.Delivery == "pending" && !pendingSupported() {
+		return nil, ErrSessionpipePlatform
+	}
 	if (cfg.Format == "pushover") != (cfg.Scheme == "pushover") {
 		return nil, errors.New("report: pushover format requires pushover scheme exclusively")
 	}

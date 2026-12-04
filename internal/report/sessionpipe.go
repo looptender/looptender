@@ -229,6 +229,9 @@ func pipeBody(e Event, s pipeState, now time.Time) ([]byte, error) {
 // Discovery and send share one total timeout, never follow redirects, and
 // never forward a bearer token to an origin selected by the receiver.
 func (w *Webhook) reportPipe(ctx context.Context, e Event, observe func(Delivery)) error {
+	if w.cfg.Delivery == "pending" {
+		return w.pendingReport(ctx, &e, observe)
+	}
 	d := Delivery{Event: eventName(e.Type), StartedAt: w.now().UTC(), Receipt: "unverified", Attempts: []Attempt{}}
 	save := func(outcome string) {
 		d.Outcome = outcome
@@ -253,6 +256,9 @@ func (w *Webhook) reportPipe(ctx context.Context, e Event, observe func(Delivery
 		return fail("body_failed")
 	}
 	defer gateLock.Release()
+	if pendingVersion(w.stateDir) == 2 {
+		return fail("body_failed")
+	}
 	gate, err := LoadSessionpipeGate(w.stateDir)
 	if err != nil {
 		save("body_failed")
