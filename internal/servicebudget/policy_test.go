@@ -1,6 +1,7 @@
 package servicebudget
 
 import (
+	"bytes"
 	"encoding/json"
 	"reflect"
 	"strings"
@@ -96,5 +97,49 @@ func TestBudgetStrictRecordAndReset(t *testing.T) {
 	reset, e := Reset(p, r, b, s)
 	if e != nil || reset.Held || len(reset.Entries) != 0 || reset.Generation != r.Generation+1 || reset.Domain != s.Domain {
 		t.Fatal(reset, e)
+	}
+}
+
+func TestBudgetEntryElementsRejectNullAndMalformed(t *testing.T) {
+	p, r, _, binding := policyFixture(t)
+	raw, _ := json.Marshal(r)
+	for _, entries := range []string{`[null]`, `[null,1]`, `[0,null]`, `[0,null,1]`, `[null,null]`, `["0"]`, `[true]`, `[{}]`, `[[]]`, `[0.0]`, `[1e0]`, `[9223372036854775808]`, `[-9223372036854775809]`, `[NaN]`, `[0,]`, `{"0":0}`} {
+		t.Run(entries, func(t *testing.T) {
+			b := bytes.Replace(raw, []byte(`"entries":[]`), []byte(`"entries":`+entries), 1)
+			var decoded Record
+			if DecodeStrict(b, &decoded, true) == nil {
+				t.Fatalf("invalid timestamp elements accepted: %s; valid=%t entries=%v", entries, decoded.Valid(p, binding), decoded.Entries)
+			}
+		})
+	}
+}
+
+func TestBudgetEntryElementsZeroAndWindowEdges(t *testing.T) {
+	p, r, _, binding := policyFixture(t)
+	p.Max, p.WindowSeconds = 1, 60
+	now := int64(60000000000)
+	r.Last = now
+	for _, tc := range []struct {
+		entries string
+		admit   bool
+	}{{`[]`, true}, {`[0]`, true}, {`[1]`, false}, {`[60000000000]`, false}} {
+		raw, _ := json.Marshal(r)
+		raw = bytes.Replace(raw, []byte(`"entries":[]`), []byte(`"entries":`+tc.entries), 1)
+		var decoded Record
+		if err := DecodeStrict(raw, &decoded, true); err != nil || !decoded.Valid(p, binding) {
+			t.Fatal("valid integer entries refused", tc.entries, err)
+		}
+		next, admit, err := Enter(p, decoded, binding, Sample{Known: true, Domain: r.Domain, NS: now})
+		if err != nil || admit != tc.admit || next.Held == tc.admit {
+			t.Fatal("window boundary changed", tc.entries, next, admit, err)
+		}
+	}
+	// Mixed valid integers retain exact zero; no null-to-zero coercion needed.
+	r.Entries = []int64{0, 1, now}
+	p.Max = 5
+	raw, _ := json.Marshal(r)
+	var decoded Record
+	if DecodeStrict(raw, &decoded, true) != nil || !reflect.DeepEqual(decoded.Entries, r.Entries) || !decoded.Valid(p, binding) {
+		t.Fatal("valid mixed integer entries changed", decoded.Entries)
 	}
 }

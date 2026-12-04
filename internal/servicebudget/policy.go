@@ -159,3 +159,28 @@ func DecodeStrict(b []byte, out any, required bool) error {
 	}
 	return nil
 }
+
+// UnmarshalJSON preserves the distinction between an integer zero timestamp
+// and JSON null. encoding/json otherwise converts null slice elements to zero.
+// This is specific to journal entries; DecodeStrict's other callers are unchanged.
+func (r *Record) UnmarshalJSON(b []byte) error {
+	var elements struct {
+		Entries []json.RawMessage `json:"entries"`
+	}
+	if json.Unmarshal(b, &elements) != nil {
+		return ErrUnavailable
+	}
+	for _, element := range elements.Entries {
+		var n int64
+		if bytes.Equal(bytes.TrimSpace(element), []byte("null")) || json.Unmarshal(element, &n) != nil {
+			return ErrUnavailable
+		}
+	}
+	type wire Record
+	var next wire
+	if json.Unmarshal(b, &next) != nil {
+		return ErrUnavailable
+	}
+	*r = Record(next)
+	return nil
+}

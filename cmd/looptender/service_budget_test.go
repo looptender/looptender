@@ -934,3 +934,26 @@ func TestServiceBudgetManualDaemonNotGoverned(t *testing.T) {
 		t.Fatal("cancelled manual fixture reached provider", string(calls))
 	}
 }
+
+func TestServiceBudgetNullEntryJournalRefuses(t *testing.T) {
+	for _, tc := range []struct{ name, entries string }{{"only_null", `[null]`}, {"first_null", `[null,1]`}, {"last_null", `[0,null]`}, {"middle_null", `[0,null,1]`}} {
+		t.Run(tc.name, func(t *testing.T) {
+			entries := tc.entries
+			b := newBudgetFixture(t)
+			_, raw := b.record(t)
+			raw = bytes.Replace(raw, []byte(`"entries":[]`), []byte(`"entries":`+entries), 1)
+			path := filepath.Join(b.p.StateDir, serviceBudgetName)
+			write(t, path, string(raw), 0600)
+			clocks, saves := 0, 0
+			b.ops.clock = func() (servicebudget.Sample, error) { clocks++; return b.s, nil }
+			b.ops.save = func(string, servicebudget.Record) error { saves++; return nil }
+			if code := b.entry(); code != exitOK || b.loads != 0 || b.starts != 0 || b.stops != 0 || clocks != 0 || saves != 0 {
+				t.Fatal("corrupt journal reached ordinary work", code, b.loads, b.starts, clocks, saves, b.err.String())
+			}
+			after, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(raw, after) || !budgetStageAbsent(b.p.StateDir) {
+				t.Fatal("corrupt journal bytes/state changed", err)
+			}
+		})
+	}
+}
