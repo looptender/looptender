@@ -722,13 +722,14 @@ therefore uses our fixture HTTP endpoint with real core validation, not a claim
 that the upstream receiver accepted events.
 
 The [upstream integration contribution draft](sessionpipe-upstream.md) is ready
-for review with this change. It is not submitted or published. The next
-maintainable OUT work is durable pending batches, restart replay with the same
-identity/seq, bounded worker backoff, proved
-with core delivery scenarios. Those are local implementation gaps, not missing
-upstream protocol capabilities. IN already reads through the ordinary adapter;
-F8 remains an optional early-check direction. BACK remains an explicit owner hold,
-independent of upstream capability growth.
+for review. It is not submitted or published. Unreleased OUT source now provides
+[opt-in one-slot pending recovery](#pending-report-recovery-source-only) and
+explicit restart flush with the same identity, sequences and bytes, subject to
+retained receiver deduplication. The default remains best effort. Automatic
+worker retries, coverage beyond one pending slot and full sender conformance
+remain follow-up work; the partial mode does not close those gaps. IN already
+reads through the ordinary adapter; F8 remains an optional early-check direction.
+BACK remains an explicit owner hold, independent of upstream capability growth.
 
 ## Pending report recovery (source only)
 
