@@ -26,7 +26,12 @@ func stamp(t time.Time) bool {
 	return !t.IsZero() && t.Year() >= 2000 && t.Year() <= 9999 && t.Location() == time.UTC
 }
 func fresh(t, now time.Time, age time.Duration) bool {
-	return stamp(t) && !t.After(now) && now.Sub(t) <= age
+	// Sub saturates beyond the duration range. Compare instants instead, with
+	// equality eligible. Positive durations are at most about 292 years, so
+	// subtracting one from a validated year 2000..9999 cannot overflow Time.
+	// The computed lower bound may precede 2000; only input stamps need to be
+	// within the supported range. Check positivity before negating the duration.
+	return age > 0 && stamp(t) && stamp(now) && !t.After(now) && !t.Before(now.Add(-age))
 }
 func capOK(n int) bool       { return n >= 0 && n <= MaxSlots }
 func percent(n float64) bool { return !math.IsNaN(n) && !math.IsInf(n, 0) && n >= 0 && n <= 100 }
@@ -245,7 +250,7 @@ func validate(in Input) (inventory, string, string) {
 	if !o.Complete || !unique(o.ExpectedMembers, MaxMembers) || o.ScopeRevision != in.ScopeRevision || o.MappingRevision != in.MappingRevision || o.PolicyRevision != in.PolicyRevision {
 		unavailable("occupancy_incomplete")
 	}
-	if !fresh(o.AsOf, in.Now, p.MaxOccupancyAge) || !fresh(o.CapturedAt, in.Now, p.MaxOccupancyAge) || !stamp(o.StartedAt) || o.StartedAt.After(o.CapturedAt) || o.AsOf.After(o.CapturedAt) || o.CapturedAt.Sub(o.StartedAt) > p.MaxCaptureSpan {
+	if !fresh(o.AsOf, in.Now, p.MaxOccupancyAge) || !fresh(o.CapturedAt, in.Now, p.MaxOccupancyAge) || !fresh(o.StartedAt, o.CapturedAt, p.MaxCaptureSpan) || o.AsOf.After(o.CapturedAt) {
 		unavailable("occupancy_time_unavailable")
 	}
 	for _, m := range o.Members {
