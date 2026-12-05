@@ -551,3 +551,25 @@ func TestGoalDuplicatesSelectedDependencyCapture(t *testing.T) {
 		})
 	}
 }
+
+func TestGoalDuplicatesHelpRoutes(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want []string
+		code int
+	}{
+		{[]string{"--help"}, []string{"goal duplicates", "2..16 explicitly selected"}, exitUsage},
+		{[]string{"goal", "duplicates", "--help"}, []string{"registry-directory", "repeat 2..16", "never paths or goal text"}, exitOK},
+	} {
+		var out, errs bytes.Buffer
+		if code := run(context.Background(), tc.args, &out, &errs); code != tc.code {
+			t.Fatalf("%v: exit %d: %s", tc.args, code, errs.String())
+		}
+		text := out.String() + errs.String()
+		for _, want := range tc.want {
+			if !strings.Contains(text, want) {
+				t.Fatalf("%v: missing %q in help: %s", tc.args, want, text)
+			}
+		}
+	}
+}
