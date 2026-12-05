@@ -481,3 +481,50 @@ func TestWholeLaneLogIsReadInOneInspection(t *testing.T) {
 		t.Fatalf("%+v", f)
 	}
 }
+
+// The successor inspector reads a lane's whole log once and keeps its
+// summary apart from the loop's own lane recovery: the next check reads only
+// what the lane logged since, one page for an unchanged lane, and finds the
+// same usage limit.
+func TestSuccessorInspectorKeepsItsProgressBetweenChecks(t *testing.T) {
+	a, w := newLane(t)
+	start := now.Add(-time.Hour)
+	events := []string{at(turnStarted, start)}
+	for i := 0; i < 2*lanePages*pageSize; i++ {
+		events = append(events, at(`{"type":"item/toolCall/completed","data":{}}`, start.Add(time.Second)))
+	}
+	events = append(events, at(providerError("rate-limit", nil, "usageLimitExceeded", false), now.Add(-30*time.Minute)), at(turnFailed, now.Add(-29*time.Minute)))
+	w.log = `[` + strings.Join(events, ",") + `]`
+	dir := t.TempDir()
+	check := func() (decide.LaneFacts, int) {
+		b := NewSuccessorInspector("", laneParent, dir)
+		b.now, b.run = a.now, a.run
+		if b.InspectionPages() != FullLanePages || b.LaneSummaryFile() != filepath.Join(dir, SuccessorLanesName) {
+			t.Fatalf("%d %s", b.InspectionPages(), b.LaneSummaryFile())
+		}
+		w.calls = nil
+		f := b.InspectLane(context.Background(), laneID)
+		pages := 0
+		for _, c := range w.calls {
+			if strings.HasPrefix(c, "thread log") {
+				pages++
+			}
+		}
+		return f, pages
+	}
+	f, pages := check()
+	if !f.ClassKnown || f.Class != decide.ErrRateLimit || pages <= lanePages {
+		t.Fatalf("first check: %d pages, %+v", pages, f)
+	}
+	f, pages = check()
+	if !f.ClassKnown || f.Class != decide.ErrRateLimit || pages != 1 {
+		t.Fatalf("second check: %d pages, %+v", pages, f)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "bb-lanes.json")); !os.IsNotExist(err) {
+		t.Fatalf("the loop's own lane summaries were written: %v", err)
+	}
+	// With no state directory nothing is kept.
+	if NewSuccessorInspector("", laneParent, "").LaneSummaryFile() != "" {
+		t.Fatal("summaries kept without a state directory")
+	}
+}

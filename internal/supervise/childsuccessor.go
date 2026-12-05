@@ -102,8 +102,8 @@ type ReplaceResult struct {
 	Title string `json:"title,omitempty"`
 	// Listed is false when the coordinator's children could not be listed.
 	Listed bool `json:"listed"`
-	// Skipped names each live child on another provider that was not
-	// counted, with the reason, so a person can see what was left out. It
+	// Skipped names each live child on another provider, or whose provider
+	// could not be learned, that was not counted, with the reason, so a person can see what was left out. It
 	// holds thread IDs and is not part of the recorded result.
 	Skipped []SkippedLane `json:"-"`
 }
@@ -528,4 +528,12 @@ func (t *tick) replaceBlockedChildren() (held bool) {
 			map[string]any{"successorsCreated": res.Created, "successorsEligible": res.Eligible})
 	}
 	return false
+}
+
+// defaultSuccessors builds bb for replacing blocked lanes: whole lane logs,
+// with summaries kept in the loop's state directory between checks.
+func defaultSuccessors(stateDir string) func(cli, coordinator string) ChildSuccessorMaker {
+	return func(cli, coordinator string) ChildSuccessorMaker {
+		return bb.NewSuccessorInspector(cli, coordinator, stateDir)
+	}
 }

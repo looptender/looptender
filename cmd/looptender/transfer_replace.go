@@ -24,10 +24,10 @@ import (
 // does, with the same caps and exactly-once rules.
 
 // newSuccessorMaker builds bb for the command; fixtures swap it.
-var newSuccessorMaker = func(cli, coordinator string) supervise.ChildSuccessorMaker {
-	// No progress is kept between runs, so each inspection reads a lane's
-	// whole log: a lane's latest turn is at its end.
-	return bb.New(config.BB{CLI: cli, Thread: coordinator}).WithLanePages(bb.FullLanePages)
+// Each inspection reads a lane's whole log, whose end holds its latest turn;
+// the summaries are kept in the loop's state directory, as a check keeps them.
+var newSuccessorMaker = func(cli, coordinator, stateDir string) supervise.ChildSuccessorMaker {
+	return bb.NewSuccessorInspector(cli, coordinator, stateDir)
 }
 
 // replaceChildrenBudget bounds the time one run spends.
@@ -133,7 +133,7 @@ func transferReplaceChildren(e env, args []string) int {
 		Warn: func(s string) { e.errf("warning: %s", s) },
 	}
 	envm.Save = func() { _ = envm.SaveChecked() }
-	res, err := supervise.ReplaceChildren(e.ctx, newSuccessorMaker(cfg.Loop.BB.CLI, cfg.Loop.BB.Thread), &st.ChildSuccessors, &st.ChildSuccessorsCreated, p, envm)
+	res, err := supervise.ReplaceChildren(e.ctx, newSuccessorMaker(cfg.Loop.BB.CLI, cfg.Loop.BB.Thread, cfg.Loop.StateDir), &st.ChildSuccessors, &st.ChildSuccessorsCreated, p, envm)
 	outcome := "applied"
 	switch {
 	case *dryRun:
@@ -220,7 +220,7 @@ func printReplaceResult(w io.Writer, outcome string, r supervise.ReplaceResult, 
 	}
 	fmt.Fprintf(w, ". %d lane(s) have a successor on record.\n", r.Replaced)
 	if len(r.Skipped) > 0 {
-		fmt.Fprintf(w, "Not counted, %d lane(s) on another provider:\n", len(r.Skipped))
+		fmt.Fprintf(w, "Not counted, %d child lane(s) on another provider or not inspected:\n", len(r.Skipped))
 		for _, g := range groupSkipped(r.Skipped, ids) {
 			fmt.Fprintf(w, "  %d %s", g.Count, g.Reason)
 			if len(g.Threads) > 0 {

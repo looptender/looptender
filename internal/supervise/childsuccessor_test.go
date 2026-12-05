@@ -632,3 +632,13 @@ func TestUncountedOldProviderLanesAreNamedWithTheReason(t *testing.T) {
 		t.Fatalf("skipped %v, want %v", res.Skipped, want)
 	}
 }
+
+// A check's default successor maker reads whole lane logs and keeps their
+// summaries in the loop's state directory.
+func TestDefaultSuccessorsReadWholeLogsAndKeepProgress(t *testing.T) {
+	dir := t.TempDir()
+	a, ok := defaultSuccessors(dir)("bb", "thr_coordinator").(*bb.Adapter)
+	if !ok || a.InspectionPages() != bb.FullLanePages || a.LaneSummaryFile() != dir+"/"+bb.SuccessorLanesName {
+		t.Fatalf("%T %+v", a, a)
+	}
+}

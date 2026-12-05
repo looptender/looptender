@@ -72,7 +72,7 @@ func replaceFixture(t *testing.T, m *fakeMaker) (string, string) {
 	control.Save(dir, control.File{Enabled: true, AwaitingUser: true})
 	state.Save(dir, state.File{ActiveTarget: state.Primary})
 	old := newSuccessorMaker
-	newSuccessorMaker = func(cli, coordinator string) supervise.ChildSuccessorMaker {
+	newSuccessorMaker = func(cli, coordinator, _ string) supervise.ChildSuccessorMaker {
 		if coordinator != "thr_source" {
 			t.Fatalf("built for %s", coordinator)
 		}
@@ -208,7 +208,7 @@ func TestTransferReplaceChildrenNamesWhatItDoesNotCount(t *testing.T) {
 	path, _ := replaceFixture(t, m)
 	code, out, _ := runReplace(t, path, "--dry-run")
 	if code != exitOK || !strings.Contains(out, "Would create 1 successor thread(s): 1 child lane(s) are blocked on a usage limit of another provider; 1 could not be inspected") ||
-		!strings.Contains(out, "Not counted, 2 lane(s) on another provider:\n  1 not in error\n  1 its log could not be read to the end\nPass --show-ids") {
+		!strings.Contains(out, "Not counted, 2 child lane(s) on another provider or not inspected:\n  1 not in error\n  1 its log could not be read to the end\nPass --show-ids") {
 		t.Fatal(code, out)
 	}
 	var buf, errs bytes.Buffer
@@ -219,5 +219,15 @@ func TestTransferReplaceChildrenNamesWhatItDoesNotCount(t *testing.T) {
 	if code != exitOK || json.Unmarshal(buf.Bytes(), &r) != nil || len(r.NotCounted) != 2 ||
 		r.NotCounted[1].Reason != supervise.SkipLogUnread || fmt.Sprint(r.NotCounted[1].Threads) != "[thr_lane_02]" {
 		t.Fatal(code, buf.String(), errs.String())
+	}
+}
+
+// The command's successor maker reads whole lane logs and keeps their
+// summaries in the loop's state directory.
+func TestTransferReplaceChildrenMakerReadsWholeLogs(t *testing.T) {
+	dir := t.TempDir()
+	a, ok := newSuccessorMaker("bb", "thr_source", dir).(*bb.Adapter)
+	if !ok || a.InspectionPages() != bb.FullLanePages || a.LaneSummaryFile() != dir+"/"+bb.SuccessorLanesName {
+		t.Fatalf("%T", a)
 	}
 }

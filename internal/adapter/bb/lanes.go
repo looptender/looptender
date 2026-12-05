@@ -13,6 +13,7 @@ import (
 	"strconv"
 
 	"github.com/looptender/looptender/internal/adapter"
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/snapshot"
 )
@@ -37,8 +38,9 @@ import (
 const lanePages = 4
 
 // FullLanePages bounds one read of a lane's log when the whole log is read in
-// one inspection: replacing lanes blocked on a usage limit, which keeps no
-// progress between runs. It is 50,000 events, about 20 seconds of bb calls.
+// one inspection: replacing lanes blocked on a usage limit, where a lane is
+// judged in one pass. It is 50,000 events, about 20 seconds of bb calls; with
+// WithLaneSummaries a later inspection reads only what was logged since.
 const FullLanePages = 100
 
 // WithLanePages sets how many pages of a lane's log one inspection reads, in
@@ -77,7 +79,44 @@ func (a *Adapter) laneHash(id string) string {
 	return hex.EncodeToString(mac.Sum(nil)[:12])
 }
 
+// SuccessorLanesName is the file in a loop's state directory where replacing
+// blocked lanes keeps its lane summaries.
+const SuccessorLanesName = "bb-successor-lanes.json"
+
+// NewSuccessorInspector is the adapter replacing blocked child lanes of
+// coordinator uses: it reads a lane's whole log, and with a state directory
+// keeps the summaries there so a later check reads only what is new.
+func NewSuccessorInspector(cli, coordinator, stateDir string) *Adapter {
+	a := New(config.BB{CLI: cli, Thread: coordinator}).WithLanePages(FullLanePages)
+	if stateDir != "" {
+		a.WithLaneSummaries(filepath.Join(stateDir, SuccessorLanesName))
+	}
+	return a
+}
+
+// InspectionPages is how many pages of a lane's log one inspection reads.
+func (a *Adapter) InspectionPages() int {
+	if a.lanePages > 0 {
+		return a.lanePages
+	}
+	return lanePages
+}
+
+// LaneSummaryFile is where lane summaries are kept; "" keeps them in memory.
+func (a *Adapter) LaneSummaryFile() string { return a.lanesPath() }
+
+// WithLaneSummaries keeps lane summaries in path, apart from the loop's own
+// lane recovery: replacing blocked lanes then reads only what a lane logged
+// since the last check, and an unchanged lane costs one page read.
+func (a *Adapter) WithLaneSummaries(path string) *Adapter {
+	a.lanesFile = path
+	return a
+}
+
 func (a *Adapter) lanesPath() string {
+	if a.lanesFile != "" {
+		return a.lanesFile
+	}
 	if a.stateDir == "" {
 		return ""
 	}
@@ -130,7 +169,7 @@ func (a *Adapter) saveLanes(lanes map[string]laneSummary) bool {
 	if p == "" {
 		return true
 	}
-	if err := os.MkdirAll(a.stateDir, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return false
 	}
 	b, _ := json.Marshal(lanesFile{Key: hex.EncodeToString(a.laneKey), Lanes: lanes})
@@ -171,11 +210,7 @@ func (a *Adapter) scanLane(ctx context.Context, id string) (Cursor, bool) {
 	c.Thread, c.HashRefs, c.RetrySchema = "", true, summarySchema
 	c.hashRef = a.laneHash
 	seenAt := a.now().UTC()
-	limit := lanePages
-	if a.lanePages > 0 {
-		limit = a.lanePages
-	}
-	for pages := 0; pages < limit; pages++ {
+	for pages := 0; pages < a.InspectionPages(); pages++ {
 		out, err := a.run(ctx, "", "thread", "log", id, "--json", "--after-seq", strconv.FormatInt(c.LastSeq, 10), "--limit", strconv.Itoa(pageSize))
 		if err != nil || ctx.Err() != nil {
 			return c, false
