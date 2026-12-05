@@ -1,0 +1,1 @@
+- Add an explicit BB push report destination for existing needs-person, child-error and completion events, with pinned identity, resolved preference checks and single-attempt delivery evidence. Source fixtures do not establish installed or live notification receipt.

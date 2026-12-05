@@ -177,6 +177,8 @@ Supervision runs on the same machine as the agent tool. None of these adapters a
 | **Remote alerts** | Released in v0.3.0 (`TG5` chat steering: Planned) | Telegram bot pairing/topics/reviewed controls (`TG1`–`TG4`), plus Slack, Discord, ntfy and Pushover presets; local fixtures only. [Telegram](docs/telegram.md). |
 | **Loops across devices** | Planned | Cross-device fleet coordination and remote panel access; design-only and not built. [Roadmap](docs/roadmap.md). |
 
+Source-only opt-in [BB push reporting](docs/configuration.md#bb-push-reporter-unreleased-source) connects existing needs-person, child-error and completion events to a pinned BB conversation. It is not installed/live delivery acceptance; BB preference checks are not atomic with send.
+
 Unreleased: [Grok Build operation ownership](docs/cursor.md#operation-ownership-unreleased)
 serializes observation, session writes and launch-version publication. A sender
 reserves admission before waiting up to one second for an existing observation;

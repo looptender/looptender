@@ -683,7 +683,7 @@ func splitPositional(args []string) ([]string, []string) {
 	return pos, args
 }
 
-// reporter builds the configured webhook reporter. A misconfigured report
+// reporter builds the explicitly configured report transport. A misconfigured report
 // is a warning, never a reason to skip supervision.
 func reporter(e env, cfg *config.Config) report.Reporter {
 	if cfg.Loop.Report == nil {
