@@ -36,6 +36,7 @@ type fallbackEdit struct {
 	comments       []string           // comment lines that go with the entry
 	rateLimitAdded bool               // handoff on: rate_limit joined other classes
 	replacedList   string             // handoff off: a custom list that is not remembered
+	lastFallback   bool               // remove: the loop's only fallback, so its fallback setup goes with it
 	order          []config.Candidate // resulting handoff order
 	removed        []string           // candidate ids removed in fallback_ladder
 	rules          config.Redundancy
@@ -74,17 +75,21 @@ type fallbackEditReport struct {
 	Health         string              `json:"health,omitempty"` // deleted, none_recorded or kept
 	// Cleared lists what remove deletes or archives besides the entry:
 	// health, handoff_count and session, as seen at the preview.
-	Cleared        []string `json:"cleared,omitempty"`
-	RateLimitAdded bool     `json:"rateLimitAdded,omitempty"`
-	Files          []string `json:"files"`
-	Reason         string   `json:"reason,omitempty"`
+	Cleared []string `json:"cleared,omitempty"`
+	// FallbacksFileDeleted: remove took out the loop's only fallback, so the
+	// fallbacks file is deleted and loop.fallbacks is dropped.
+	FallbacksFileDeleted bool     `json:"fallbacksFileDeleted,omitempty"`
+	RateLimitAdded       bool     `json:"rateLimitAdded,omitempty"`
+	Files                []string `json:"files"`
+	Reason               string   `json:"reason,omitempty"`
 }
 
 const fallbackManageUsage = `Change an existing loop's fallbacks without editing YAML.
 
 Usage:
   looptender fallbacks handoff on|off -c looptender.yaml    turn automatic handoff for rate limits on or off
-  looptender fallbacks remove ID -c looptender.yaml         take a fallback out of the loop
+  looptender fallbacks remove ID -c looptender.yaml         take a fallback out of the loop; removing the
+                                                            only one also turns automatic handoff off
   looptender fallbacks move ID --to N -c looptender.yaml    change its place in the handoff order
   looptender fallbacks move ID --to N --loop NAME           the same, naming a registered loop
 
@@ -416,16 +421,82 @@ func planFallbackRemove(cfg *config.Config, id string) (*fallbackEdit, error) {
 	if p.active == id {
 		return nil, fmt.Errorf("The loop is running on %q right now. Move it first with:\n    looptender retarget primary %s\n      -c %s", id, lineContinuation(), commandQuote(p.cfgPath))
 	}
-	if len(p.order) == 1 {
-		return nil, fmt.Errorf("%q is this loop's only fallback, and a fallbacks file cannot be empty.\n  To stop automatic handoff, use: looptender fallbacks handoff off", id)
-	}
 	if p.leftovers, err = findFallbackLeftovers(cfg, id); err != nil {
 		return nil, err
 	}
 	p.subject, p.from = id, at+1
+	if len(p.order) == 1 {
+		return p, p.planRemoveLast()
+	}
 	p.order = append(append([]config.Candidate{}, p.order[:at]...), p.order[at+1:]...)
 	p.confirm, p.done = "Remove this fallback?", fmt.Sprintf("Removed fallback %s.", id)
 	return p, p.rewriteCandidates(at, 0)
+}
+
+// planRemoveLast plans the removal of a loop's only fallback. A fallbacks
+// file cannot be empty, so the whole setup goes: loop.fallbacks is dropped,
+// automatic handoff is turned off, and the fallbacks file is deleted. The
+// loop is left as it was before its first fallback was added.
+func (p *fallbackEdit) planRemoveLast() error {
+	if current := strings.Join(p.failoverOn, ", "); p.wasLive && current != "rate_limit" {
+		p.replacedList = current
+	}
+	p.lastFallback, p.order, p.failoverOn = true, nil, []string{}
+	p.confirm = "Remove this loop's only fallback?"
+	p.done = fmt.Sprintf("Removed fallback %s. The loop has no fallbacks now, and automatic handoff is off.", p.subject)
+	raw, err := os.ReadFile(p.cfgPath)
+	if err != nil {
+		return errors.New("The configuration is unreadable.")
+	}
+	if p.wasLive {
+		if edited, ok := setInlineFailoverOn(raw, p.failoverOn); ok {
+			raw = edited
+		} else if raw, err = editLoopYAML(raw, false, &p.failoverOn); err != nil {
+			return err
+		}
+	}
+	if p.configYAML, err = dropLoopFallbacks(raw); err != nil {
+		return err
+	}
+	next, err := config.Parse(p.configYAML)
+	if err != nil || next.Loop.Fallbacks != "" || len(next.Loop.Errors.FailoverOn) != 0 {
+		return errors.New("Could not update the configuration file safely; edit it by hand.")
+	}
+	return nil
+}
+
+// dropLoopFallbacks removes the loop.fallbacks setting. When it is written
+// as a plain one-line value it deletes only that line, leaving every other
+// byte of the configuration as it was; otherwise it re-emits the document.
+func dropLoopFallbacks(raw []byte) ([]byte, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return nil, errors.New("The configuration is not valid YAML.")
+	}
+	loop := yamlMapValue(yamlRoot(&doc), "loop")
+	if loop == nil || loop.Kind != yaml.MappingNode {
+		return nil, errors.New("The configuration has no editable loop section; edit it by hand.")
+	}
+	at := -1
+	for i := 0; i+1 < len(loop.Content); i += 2 {
+		if loop.Content[i].Value == "fallbacks" {
+			at = i
+		}
+	}
+	if at < 0 {
+		return raw, nil
+	}
+	key, value := loop.Content[at], loop.Content[at+1]
+	lines := strings.SplitAfter(string(raw), "\n")
+	plain := value.Kind == yaml.ScalarNode && value.Style&(yaml.LiteralStyle|yaml.FoldedStyle) == 0 &&
+		key.Line == value.Line && key.Line >= 1 && key.Line <= len(lines) &&
+		key.HeadComment == "" && key.FootComment == "" && value.HeadComment == "" && value.FootComment == "" &&
+		strings.HasPrefix(strings.TrimSpace(lines[key.Line-1]), "fallbacks:")
+	if plain {
+		return []byte(strings.Join(append(append([]string{}, lines[:key.Line-1]...), lines[key.Line:]...), "")), nil
+	}
+	loop.Content = append(loop.Content[:at], loop.Content[at+2:]...)
+	return yaml.Marshal(&doc)
 }
 
 func planFallbackMove(cfg *config.Config, id string, to int) (*fallbackEdit, error) {
@@ -565,10 +636,20 @@ func writeFallbackEdit(p *fallbackEdit) (int, error) {
 			return exitFailed, errors.New("could not update the configuration file; nothing written")
 		}
 	}
+	if p.lastFallback {
+		// The configuration no longer names the file, so the loop is already
+		// without fallbacks; a file left behind would only block adding one.
+		if err := os.Remove(p.cfg.Loop.Fallbacks); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return exitFailed, fmt.Errorf("the fallback was removed and automatic handoff is off, but the fallbacks file could not be deleted. Delete it by hand before adding a fallback again: %s", p.cfg.Loop.Fallbacks)
+		}
+	}
 	if p.kind == "fallback_remove" {
 		if err := clearFallbackLeftovers(p.cfg, p.subject); err != nil {
 			if p.cleanupOnly {
 				return exitFailed, fmt.Errorf("%w. Run the same command again to finish", err)
+			}
+			if p.lastFallback {
+				return exitFailed, fmt.Errorf("the fallback was removed, but %w. The loop has no fallbacks now, so the command cannot be run again; do not reuse the id %s", err, p.subject)
 			}
 			return exitFailed, fmt.Errorf("the fallback was removed, but %w. Run the same command again to finish; do not reuse the id %s until it succeeds", err, p.subject)
 		}
@@ -663,6 +744,9 @@ func fallbackEditReportOf(p *fallbackEdit, outcome string) fallbackEditReport {
 	if p.kind == "fallback_move" {
 		r.Health = "kept"
 	}
+	if p.lastFallback {
+		r.FallbacksFileDeleted, r.Order = true, []fallbackAddTarget{}
+	}
 	for i, o := range p.order {
 		r.Order = append(r.Order, fallbackAddTarget{Position: i + 1, ID: o.ID, Provider: o.Provider, Group: o.Group, Model: o.Model(), Disabled: o.Disabled})
 	}
@@ -674,7 +758,7 @@ func fallbackEditReportOf(p *fallbackEdit, outcome string) fallbackEditReport {
 
 func (p *fallbackEdit) files() []string {
 	var out []string
-	if p.fallbacksYAML != nil {
+	if p.fallbacksYAML != nil || p.lastFallback {
 		out = append(out, p.cfg.Loop.Fallbacks)
 	}
 	if p.configYAML != nil {
@@ -749,7 +833,18 @@ func printFallbackEdit(w io.Writer, p *fallbackEdit) {
 			printHandoffOrder(w, p.cfg, p.order, p.active, nil)
 			fmt.Fprintf(w, "  Removed: %s, which was at place %d.\n", p.subject, p.from)
 			p.printComments(w, "Comment lines directly above it are removed with it:")
-			p.printNeeds(w)
+			if p.lastFallback {
+				fmt.Fprintln(w, "\n  This is the loop's only fallback, and a fallbacks file cannot be empty,")
+				fmt.Fprintln(w, "  so the loop's fallback setup is removed with it: the fallbacks file is")
+				fmt.Fprintln(w, "  deleted with its handoff rule and check settings, loop.fallbacks is")
+				fmt.Fprintln(w, "  dropped, and automatic handoff is turned off. A usage limit on the")
+				fmt.Fprintln(w, "  primary then waits for its reset.")
+				if p.replacedList != "" {
+					fallbackAddWrap(w, "  ", "  ", fmt.Sprintf("The current handoff list (%s) is not remembered.", p.replacedList))
+				}
+			} else {
+				p.printNeeds(w)
+			}
 		}
 		fmt.Fprintf(w, "\nRecords of %s\n", p.subject)
 		row := func(found bool, verb, what string) {
@@ -776,7 +871,11 @@ func printFallbackEdit(w io.Writer, p *fallbackEdit) {
 	if files := p.files(); len(files) > 0 {
 		fmt.Fprintln(w, "\nFiles")
 		for _, f := range files {
-			fmt.Fprintf(w, "  update  %s\n", f)
+			verb := "update"
+			if p.lastFallback && f == p.cfg.Loop.Fallbacks {
+				verb = "delete"
+			}
+			fmt.Fprintf(w, "  %s  %s\n", verb, f)
 		}
 	}
 	fmt.Fprintln(w, "\nNothing is run: no agent, model or check.")
