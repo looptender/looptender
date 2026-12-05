@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -227,7 +228,7 @@ func TestTransferReplaceChildrenNamesWhatItDoesNotCount(t *testing.T) {
 func TestTransferReplaceChildrenMakerReadsWholeLogs(t *testing.T) {
 	dir := t.TempDir()
 	a, ok := newSuccessorMaker("bb", "thr_source", dir).(*bb.Adapter)
-	if !ok || a.InspectionPages() != bb.FullLanePages || a.LaneSummaryFile() != dir+"/"+bb.SuccessorLanesName {
+	if !ok || a.InspectionPages() != bb.FullLanePages || a.LaneSummaryFile() != filepath.Join(dir, bb.SuccessorLanesName) {
 		t.Fatalf("%T", a)
 	}
 }

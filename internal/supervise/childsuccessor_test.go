@@ -3,6 +3,7 @@ package supervise
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -638,7 +639,7 @@ func TestUncountedOldProviderLanesAreNamedWithTheReason(t *testing.T) {
 func TestDefaultSuccessorsReadWholeLogsAndKeepProgress(t *testing.T) {
 	dir := t.TempDir()
 	a, ok := defaultSuccessors(dir)("bb", "thr_coordinator").(*bb.Adapter)
-	if !ok || a.InspectionPages() != bb.FullLanePages || a.LaneSummaryFile() != dir+"/"+bb.SuccessorLanesName {
+	if !ok || a.InspectionPages() != bb.FullLanePages || a.LaneSummaryFile() != filepath.Join(dir, bb.SuccessorLanesName) {
 		t.Fatalf("%T %+v", a, a)
 	}
 }
