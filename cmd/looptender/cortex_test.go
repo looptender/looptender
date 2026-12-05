@@ -110,6 +110,7 @@ func TestForbiddenRootsCaseVariant(t *testing.T) {
 	}
 	cfgHome := isolateTestUserDir(t, root)
 	_ = os.MkdirAll(filepath.Join(cfgHome, "project-memory", "legacy-proj"), 0o700)
+	_ = os.MkdirAll(filepath.Join(cfgHome, "shared", "memory"), 0o700)
 	if r, err := filepath.EvalSymlinks(cfgHome); err == nil {
 		cfgHome = r
 	}
@@ -128,6 +129,9 @@ func TestForbiddenRootsCaseVariant(t *testing.T) {
 		if !pathInForbiddenRoots(bad, roots) {
 			t.Errorf("expected %s to be forbidden", bad)
 		}
+	}
+	if bad := filepath.Join(variant, "Shared", "Memory", "RULES.md"); !pathInForbiddenRootsExcept(bad, roots, true) {
+		t.Errorf("expected case variant %s of the shared/memory exception to be forbidden", bad)
 	}
 	sibling := filepath.Join(filepath.Dir(cfgHome), filepath.Base(cfgHome)+"-notes")
 	if err := os.MkdirAll(sibling, 0o700); err != nil {
