@@ -2450,22 +2450,26 @@ There is no migration command for this format. Generic start, enable, resume and
 
 #### Local claim enrollment (unreleased, macOS and Linux)
 
-A claim is created, advanced, re-enrolled or withdrawn only by a person's approval of a filed request. Anyone, including the coordinator, may file the request; nothing changes until a person approves it.
+A claim is created, advanced, re-enrolled or withdrawn only when a filed request is approved. Anyone, including the coordinator, may file a request; nothing changes until it is approved.
 
 ```sh
 looptender local enroll -c coordinator.yaml --request --principal example-coordinator --enrollment-ref example:decision
 looptender local enroll -c coordinator.yaml --request --advance
 looptender local enroll -c coordinator.yaml --request --reenroll --enrollment-ref example:decision-2
 looptender local enroll -c coordinator.yaml --request --withdraw
+looptender local enroll --local-runtime /example/loops/demo/runtime --request --withdraw
 looptender local enroll -c coordinator.yaml --show
-looptender local enroll -c coordinator.yaml --approve <request id>
+looptender local enroll -c coordinator.yaml --approve <digest shown by --show>
+looptender local enroll -c coordinator.yaml --reject <digest>
 ```
 
 | Action | Precondition | Result |
 | --- | --- | --- |
 | enroll | `adapter: antigravity`, sources unchanged, an existing disabled control record with no BB owner, `bbTarget`, `pendingTransfer` or `supersededBy` | Tagged claim, new incarnation, generation 1 |
 | advance | A claim that still names this configuration exactly | Same incarnation, generation + 1 |
-| re-enroll | A claim for this runtime; the configuration may have changed | New incarnation bound to the current configuration, generation + 1; the old incarnation no longer saves a hold or binds a write |
-| withdraw | A claim for this runtime; the configuration may have changed | The ownerless control object; no goal or assignment write binds until a new enrollment |
+| re-enroll | A claim for this runtime and an antigravity configuration; the configuration may have changed | New incarnation bound to the current configuration, generation + 1; the old incarnation no longer saves a hold or binds a write |
+| withdraw | A claim for this runtime. No configuration binding: it works after an adapter change, and with `--local-runtime` when the configuration no longer loads | The ownerless control object; no goal or assignment write binds until a new enrollment |
 
-The request is one private file, `local-enrollment-request.json`, in the runtime. It records the action, the configuration binding (selected spelling, canonical file, runtime, source digest) and the SHA-256 of the control record when it was filed. A new filing replaces it. `--approve` is accepted only from an ordinary terminal with no `BB_THREAD_ID` and no loop supervisor marker, the same guard as `--accept-predecessor-hold`; every BB thread and supervised session is refused before anything is read. Approval refuses, writing nothing, when the id differs, the configuration or its sources changed, or the control record changed since filing. It holds the tick lock and publishes through the pinned-descriptor saver above, then removes the request. Every gate, note and question is copied unchanged: enrollment never clears a hold. A new incarnation is printed once; it is cooperative evidence for the coordinator's brief, not a credential, and stays out of public text. Pause and stop on the claim keep working after every step. The dock approval control is designed, not built. The existing BB control object and the one-element damaged-control freeze keep their existing formats.
+Each request is its own file in `local-enrollment/` in the runtime, created once and never replaced; at most 16 can be pending. It records the action, the claim incarnation and generation it was filed against, the configuration binding (selected spelling, canonical file, runtime, source digest) and the SHA-256 of the control record when it was filed. `--show` prints each request with its content digest, and approval names that digest, so a file edited after it was shown no longer matches. `--approve` and `--reject` are refused when `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP` is present, even empty, before anything is read. Approval refuses, writing nothing, when the configuration or its sources changed (except for a withdrawal) or the control record changed since filing. It holds the tick lock and publishes through the pinned-descriptor saver above, then removes every pending request, all of which are now stale. Every gate, note and question is copied unchanged: enrollment never clears a hold. Pause and stop on the claim keep working after every step.
+
+**What this does not establish.** The identity check is cooperative, like every other check on this page. An agent the person started outside looptender, for example in an IDE, carries none of these variables and can approve its own request; any process running as the person can also write `control.json` directly. The claim, the request and the printed incarnation are cooperative local evidence, not credentials. The dock approval control is designed, not built. The existing BB control object and the one-element damaged-control freeze keep their existing formats.

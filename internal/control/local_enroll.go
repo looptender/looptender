@@ -12,10 +12,14 @@ import (
 	"unicode"
 )
 
-// LocalEnrollName is the one pending local-enrollment request beside the
-// runtime. Anyone, including the coordinator, may file it; only a person
-// approves it. Filing changes no control state.
-const LocalEnrollName = "local-enrollment-request.json"
+// LocalEnrollDir holds pending local-enrollment requests beside the
+// runtime, one file per request, named by its id and never overwritten.
+// Anyone, including the coordinator, may file one; only a person approves
+// it, by the content digest --show prints. Filing changes no control state.
+const LocalEnrollDir = "local-enrollment"
+
+// LocalEnrollPendingLimit bounds the pending requests in one runtime.
+const LocalEnrollPendingLimit = 16
 
 // Local enrollment actions.
 const (
@@ -53,6 +57,18 @@ func ControlDigest(raw []byte) string {
 
 func validRef(s string) bool {
 	return strings.TrimSpace(s) != "" && len(s) <= 2048 && strings.IndexFunc(s, unicode.IsControl) < 0
+}
+
+// Digest is what a person approves: the SHA-256 of the request's whole
+// canonical content (operation, principal, claim incarnation and
+// generation, loop binding, reference, control digest and id). Any edit to
+// the file after it was shown changes it.
+func (q LocalEnrollRequest) Digest() string {
+	raw, err := json.Marshal(q)
+	if err != nil {
+		return ""
+	}
+	return ControlDigest(raw)
 }
 
 // Valid checks the request's own shape. It does not say the request is

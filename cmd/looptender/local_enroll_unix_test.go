@@ -3,6 +3,9 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,13 +15,22 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
+// asPerson removes every caller identity, as an ordinary terminal has none.
+// Setting a variable to "" is not removing it: present-but-empty counts.
+func asPerson(t *testing.T) {
+	t.Helper()
+	for _, name := range completionMarkers {
+		t.Setenv(name, "unset-by-test")
+		os.Unsetenv(name)
+	}
+}
+
 // unenrolledCoordinator is the fictional Antigravity coordinator of
 // assignment_local_test.go before any claim exists: a disabled loop with an
 // ownerless control record that already carries a person's pause and note.
 func unenrolledCoordinator(t *testing.T) localCoordinator {
 	t.Helper()
-	t.Setenv("BB_THREAD_ID", "")
-	t.Setenv(control.SupervisedLoopVar, "")
+	asPerson(t)
 	c := localCoordinatorFixture(t)
 	c.inc = ""
 	write(t, filepath.Join(c.runtime, control.FileName), `{"enabled":false,"paused":true,"stop":false,"awaitingUser":false,"note":"fictional person hold","updatedAt":"2026-01-02T03:04:05Z"}`+"\n", 0600)
@@ -34,17 +46,17 @@ func (c localCoordinator) control(t *testing.T) []byte {
 	return raw
 }
 
-var requestID = regexp.MustCompile(`request ([0-9a-f]{32})`)
+var requestDigest = regexp.MustCompile(`digest:  ([0-9a-f]{64})`)
 var printedInc = regexp.MustCompile(`Incarnation .*: ([0-9a-f]{32})`)
 
 // file files a request as the coordinator agent would (from a BB thread) and
-// returns its id.
+// returns the digest a person approves.
 func (c localCoordinator) file(t *testing.T, args ...string) string {
 	t.Helper()
 	t.Setenv("BB_THREAD_ID", "thr_example_coordinator")
-	defer t.Setenv("BB_THREAD_ID", "")
+	defer os.Unsetenv("BB_THREAD_ID")
 	code, out, e := c.run(t, append([]string{"local", "enroll", "--request"}, args...)...)
-	m := requestID.FindStringSubmatch(out)
+	m := requestDigest.FindStringSubmatch(out)
 	if code != exitOK || m == nil {
 		t.Fatalf("file %v: code=%d out=%s err=%s", args, code, out, e)
 	}
@@ -52,9 +64,9 @@ func (c localCoordinator) file(t *testing.T, args ...string) string {
 }
 
 // approve approves as a person at an ordinary terminal.
-func (c localCoordinator) approve(t *testing.T, id string, want int) string {
+func (c localCoordinator) approve(t *testing.T, digest string, want int) string {
 	t.Helper()
-	code, out, e := c.run(t, "local", "enroll", "--approve", id)
+	code, out, e := c.run(t, "local", "enroll", "--approve", digest)
 	if code != want {
 		t.Fatalf("approve: code=%d want=%d out=%s err=%s", code, want, out, e)
 	}
@@ -70,6 +82,21 @@ func (c localCoordinator) owner(t *testing.T) control.LocalOwner {
 	return r.Owner
 }
 
+func (c localCoordinator) pending() int { return len(pendingEnrollRequests(c.runtime)) }
+
+func (c localCoordinator) enroll(t *testing.T) control.LocalOwner {
+	t.Helper()
+	c.approve(t, c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision"), exitOK)
+	return c.owner(t)
+}
+
+func runtimeEnroll(t *testing.T, args ...string) (int, string, string) {
+	t.Helper()
+	var out, errs bytes.Buffer
+	code := run(context.Background(), append([]string{"local", "enroll"}, args...), &out, &errs)
+	return code, out.String(), errs.String()
+}
+
 func (c localCoordinator) stopWorks(t *testing.T, inc string) {
 	t.Helper()
 	var out, errs strings.Builder
@@ -80,21 +107,28 @@ func (c localCoordinator) stopWorks(t *testing.T, inc string) {
 
 func TestLocalEnrollAgentCannotApprove(t *testing.T) {
 	c := unenrolledCoordinator(t)
-	id := c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
+	digest := c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
 	before := c.control(t)
-	for name, v := range map[string]string{"BB_THREAD_ID": "thr_example_coordinator", control.SupervisedLoopVar: "example-coordinator"} {
-		t.Setenv(name, v)
-		code, _, e := c.run(t, "local", "enroll", "--approve", id)
-		t.Setenv(name, "")
-		if code != exitUsage || !strings.Contains(e, "a person's") {
-			t.Fatalf("%s set: approval accepted or wrong refusal: %d %s", name, code, e)
+	// Present counts, even empty, and the legacy marker counts too.
+	for _, kv := range [][2]string{
+		{"BB_THREAD_ID", "thr_example_coordinator"}, {"BB_THREAD_ID", ""},
+		{control.SupervisedLoopVar, "example-coordinator"}, {control.SupervisedLoopVar, ""},
+		{"KEEPGOING_SUPERVISED_LOOP", "/example/runtime"},
+	} {
+		t.Setenv(kv[0], kv[1])
+		for _, op := range []string{"--approve", "--reject"} {
+			code, _, e := c.run(t, "local", "enroll", op, digest)
+			if code != exitUsage || !strings.Contains(e, "a person's") {
+				t.Fatalf("%s=%q: %s accepted or wrong refusal: %d %s", kv[0], kv[1], op, code, e)
+			}
 		}
-		if string(c.control(t)) != string(before) {
-			t.Fatalf("%s set: refused approval changed control", name)
+		os.Unsetenv(kv[0])
+		if string(c.control(t)) != string(before) || c.pending() != 1 {
+			t.Fatalf("%s=%q: refused approval changed state", kv[0], kv[1])
 		}
 	}
 	// The request is still there for the person.
-	out := c.approve(t, id, exitOK)
+	out := c.approve(t, digest, exitOK)
 	m := printedInc.FindStringSubmatch(out)
 	o := c.owner(t)
 	if m == nil || o.Incarnation != m[1] || o.Generation != 1 || o.Principal != "example-coordinator" || o.EnrollmentRef != "example:decision" {
@@ -103,49 +137,111 @@ func TestLocalEnrollAgentCannotApprove(t *testing.T) {
 	if !strings.Contains(string(c.control(t)), `"note":"fictional person hold"`) || !strings.Contains(string(c.control(t)), `"paused":true`) {
 		t.Fatalf("holds not copied: %s", c.control(t))
 	}
-	if _, err := os.Stat(filepath.Join(c.runtime, control.LocalEnrollName)); !os.IsNotExist(err) {
+	if c.pending() != 0 {
 		t.Fatal("approved request not consumed")
 	}
 	// Replay of a consumed request is refused.
-	c.approve(t, id, exitFailed)
+	c.approve(t, digest, exitFailed)
 	c.stopWorks(t, o.Incarnation)
+}
+
+// The reviewer's rewrite probe: the person is shown an advance; the agent
+// rewrites the file under the same id; the shown digest no longer approves.
+func TestLocalEnrollApprovalBindsShownContent(t *testing.T) {
+	c := unenrolledCoordinator(t)
+	first := c.enroll(t)
+	digest := c.file(t, "--advance")
+	_, shown, _ := c.run(t, "local", "enroll", "--show")
+	if !strings.Contains(shown, digest) || !strings.Contains(shown, first.Incarnation) || !strings.Contains(shown, "generation 1") || !strings.Contains(shown, "advance") {
+		t.Fatalf("--show omits what is approved: %s", shown)
+	}
+	p := pendingEnrollRequests(c.runtime)[0].path
+	raw, _ := os.ReadFile(p)
+	var q map[string]any
+	if err := json.Unmarshal(raw, &q); err != nil {
+		t.Fatal(err)
+	}
+	q["action"], q["principal"], q["enrollmentRef"] = "reenroll", "example-intruder", "example:forged"
+	b, _ := json.Marshal(q)
+	write(t, p, string(b), 0600)
+	before := c.control(t)
+	c.approve(t, digest, exitFailed)
+	if string(c.control(t)) != string(before) {
+		t.Fatal("swapped request was applied")
+	}
+	// The swapped content has its own digest, which the person never saw.
+	_, shown, _ = c.run(t, "local", "enroll", "--show")
+	if strings.Contains(shown, digest) || !strings.Contains(shown, "example-intruder") {
+		t.Fatalf("show after swap: %s", shown)
+	}
 }
 
 func TestLocalEnrollStaleRequest(t *testing.T) {
 	c := unenrolledCoordinator(t)
 
 	// A configuration edit after filing.
-	id := c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
+	digest := c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
 	raw, _ := os.ReadFile(c.cfg)
 	write(t, c.cfg, string(raw)+"# fictional edit\n", 0600)
 	before := c.control(t)
-	c.approve(t, id, exitFailed)
+	c.approve(t, digest, exitFailed)
 	if string(c.control(t)) != string(before) {
 		t.Fatal("stale request changed control")
 	}
 
 	// A control write after filing.
-	id = c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
+	digest = c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
 	write(t, filepath.Join(c.runtime, control.FileName), strings.Replace(string(before), `"stop":false`, `"stop":true`, 1), 0600)
-	c.approve(t, id, exitFailed)
-
-	// A request replaced by another filing: the old id no longer approves.
-	old := c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
-	current := c.file(t, "--principal", "example-other", "--enrollment-ref", "example:decision")
-	c.approve(t, old, exitFailed)
+	c.approve(t, digest, exitFailed)
 	if _, err := control.DecodeLocalControl(c.control(t)); err == nil {
 		t.Fatal("stale approval enrolled")
 	}
-	c.approve(t, current, exitOK)
-	if !strings.Contains(string(c.control(t)), `"stop":true`) || c.owner(t).Principal != "example-other" {
-		t.Fatal("approval lost the stop or bound another principal")
+
+	// Approving one request makes every other pending one stale.
+	a := c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
+	b := c.file(t, "--principal", "example-other", "--enrollment-ref", "example:decision")
+	c.approve(t, b, exitOK)
+	if !strings.Contains(string(c.control(t)), `"stop":true`) || c.owner(t).Principal != "example-other" || c.pending() != 0 {
+		t.Fatal("approval lost the stop, bound another principal or left stale requests")
+	}
+	c.approve(t, a, exitFailed)
+}
+
+// A later filing never replaces a pending request a person is looking at.
+func TestLocalEnrollRequestsAreImmutable(t *testing.T) {
+	c := unenrolledCoordinator(t)
+	c.enroll(t)
+	mine := c.file(t, "--withdraw")
+	c.file(t, "--advance")
+	if c.pending() != 2 {
+		t.Fatal("a filing displaced another request", c.pending())
+	}
+	c.approve(t, mine, exitOK)
+	if _, err := control.DecodeLocalControl(c.control(t)); err == nil {
+		t.Fatal("withdrawal not applied")
+	}
+	// Bounded: at the limit, filing is refused and nothing is replaced.
+	for i := 0; i < control.LocalEnrollPendingLimit; i++ {
+		c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
+	}
+	t.Setenv("BB_THREAD_ID", "thr_example_coordinator")
+	if code, _, _ := c.run(t, "local", "enroll", "--request", "--principal", "example-coordinator", "--enrollment-ref", "example:decision"); code == exitOK {
+		t.Fatal("filed past the pending limit")
+	}
+	os.Unsetenv("BB_THREAD_ID")
+	// A person frees a slot by rejecting one.
+	first := pendingEnrollRequests(c.runtime)[0]
+	if code, _, e := c.run(t, "local", "enroll", "--reject", first.Digest()); code != exitOK {
+		t.Fatal("person reject", e)
+	}
+	if c.pending() != control.LocalEnrollPendingLimit-1 {
+		t.Fatal("reject did not remove exactly one request")
 	}
 }
 
 func TestLocalEnrollWithdrawThenWriteRefused(t *testing.T) {
 	c := unenrolledCoordinator(t)
-	c.approve(t, c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision"), exitOK)
-	inc := c.owner(t).Incarnation
+	inc := c.enroll(t).Incarnation
 	goal := filepath.Join(t.TempDir(), "goal.json")
 	write(t, goal, `{"title":"Fictional objective","objectiveRefs":["example:objective"],"acceptanceRefs":["example:acceptance"]}`, 0600)
 
@@ -167,10 +263,62 @@ func TestLocalEnrollWithdrawThenWriteRefused(t *testing.T) {
 	}
 }
 
+// Withdrawal only removes authority, so a person can always do it: after
+// the adapter changed, and with no loadable configuration at all.
+func TestLocalEnrollWithdrawNeedsNoBinding(t *testing.T) {
+	c := unenrolledCoordinator(t)
+	c.enroll(t)
+	raw, _ := os.ReadFile(c.cfg)
+	s := strings.Replace(string(raw), "adapter: antigravity\n  antigravity:\n    workdir:", "adapter: process\n  process:\n    status_command: [\"/bin/true\"]\n    resume_command: [\"/bin/true\"]\n  x_workdir:", 1)
+	var keep []string
+	for _, l := range strings.Split(s, "\n") {
+		if !strings.Contains(l, "x_workdir") && !strings.Contains(l, "assignment_lifecycle") {
+			keep = append(keep, l)
+		}
+	}
+	write(t, c.cfg, strings.Join(keep, "\n"), 0600)
+	// An advance needs the binding and is refused; a withdrawal is not.
+	t.Setenv("BB_THREAD_ID", "thr_example_coordinator")
+	if code, _, _ := c.run(t, "local", "enroll", "--request", "--advance"); code == exitOK {
+		t.Fatal("advance filed for a non-antigravity loop")
+	}
+	os.Unsetenv("BB_THREAD_ID")
+	c.approve(t, c.file(t, "--withdraw"), exitOK)
+	if _, err := control.DecodeLocalControl(c.control(t)); err == nil {
+		t.Fatal("withdrawal after an adapter change not applied")
+	}
+
+	// No configuration at all: the runtime alone.
+	d := unenrolledCoordinator(t)
+	d.enroll(t)
+	if err := os.Remove(d.cfg); err != nil {
+		t.Fatal(err)
+	}
+	code, out, e := runtimeEnroll(t, "--local-runtime", d.runtime, "--request", "--withdraw")
+	m := requestDigest.FindStringSubmatch(out)
+	if code != exitOK || m == nil {
+		t.Fatalf("runtime-only withdraw request: %d %s %s", code, out, e)
+	}
+	if code, _, _ := runtimeEnroll(t, "--local-runtime", d.runtime, "--request", "--advance"); code != exitUsage {
+		t.Fatal("runtime-only advance accepted")
+	}
+	t.Setenv("BB_THREAD_ID", "thr_example_coordinator")
+	if code, _, _ := runtimeEnroll(t, "--local-runtime", d.runtime, "--approve", m[1]); code != exitUsage {
+		t.Fatal("agent approved a runtime-only withdrawal")
+	}
+	os.Unsetenv("BB_THREAD_ID")
+	if code, out, e := runtimeEnroll(t, "--local-runtime", d.runtime, "--approve", m[1]); code != exitOK {
+		t.Fatalf("person runtime-only withdraw: %d %s %s", code, out, e)
+	}
+	ctl, err := control.Load(d.runtime)
+	if err != nil || ctl.Ownership != nil || !ctl.Paused {
+		t.Fatalf("runtime-only withdrawn control: %+v %v", ctl, err)
+	}
+}
+
 func TestLocalEnrollAdvanceAndReenrollRaiseGeneration(t *testing.T) {
 	c := unenrolledCoordinator(t)
-	c.approve(t, c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision"), exitOK)
-	first := c.owner(t)
+	first := c.enroll(t)
 
 	out := c.approve(t, c.file(t, "--advance"), exitOK)
 	adv := c.owner(t)
@@ -216,17 +364,34 @@ func TestLocalEnrollPreconditions(t *testing.T) {
 			if code, _, _ := c.run(t, "local", "enroll", "--request", "--principal", "example-coordinator", "--enrollment-ref", "example:decision"); code == exitOK {
 				t.Fatal("request filed")
 			}
-			if _, err := os.Stat(filepath.Join(c.runtime, control.LocalEnrollName)); !os.IsNotExist(err) {
+			if c.pending() != 0 {
 				t.Fatal("refused request saved")
 			}
 		})
 	}
+	// Only an antigravity loop can be enrolled.
+	t.Run("process adapter", func(t *testing.T) {
+		c := unenrolledCoordinator(t)
+		raw, _ := os.ReadFile(c.cfg)
+		s := strings.Replace(string(raw), "adapter: antigravity\n  antigravity:\n    workdir:", "adapter: process\n  process:\n    status_command: [\"/bin/true\"]\n    resume_command: [\"/bin/true\"]\n  x_workdir:", 1)
+		var keep []string
+		for _, l := range strings.Split(s, "\n") {
+			if !strings.Contains(l, "x_workdir") && !strings.Contains(l, "assignment_lifecycle") {
+				keep = append(keep, l)
+			}
+		}
+		write(t, c.cfg, strings.Join(keep, "\n"), 0600)
+		code, _, e := c.run(t, "local", "enroll", "--request", "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
+		if code != exitFailed || !strings.Contains(e, "antigravity") || c.pending() != 0 {
+			t.Fatalf("process-adapter enrollment: %d %s", code, e)
+		}
+	})
 	// A loop that becomes enabled between filing and approval is refused under the lock.
 	c := unenrolledCoordinator(t)
-	id := c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
+	digest := c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
 	raw := strings.Replace(string(c.control(t)), `"enabled":false`, `"enabled":true`, 1)
 	write(t, filepath.Join(c.runtime, control.FileName), raw, 0600)
-	c.approve(t, id, exitFailed)
+	c.approve(t, digest, exitFailed)
 	if string(c.control(t)) != raw {
 		t.Fatal("refused approval changed control")
 	}
@@ -238,7 +403,7 @@ func TestEnrollLocalCopiesGatesVerbatim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.approve(t, c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision"), exitOK)
+	c.enroll(t)
 	c.approve(t, c.file(t, "--withdraw"), exitOK)
 	after, err := control.Load(c.runtime)
 	if err != nil {
@@ -247,7 +412,6 @@ func TestEnrollLocalCopiesGatesVerbatim(t *testing.T) {
 	if !after.UpdatedAt.After(before.UpdatedAt) {
 		t.Fatal("updatedAt did not advance")
 	}
-	after.UpdatedAt = before.UpdatedAt
 	if after.Paused != before.Paused || after.Note != before.Note || after.Enabled || after.Stop != before.Stop || after.AwaitingUser != before.AwaitingUser {
 		t.Fatalf("gates changed: %+v -> %+v", before, after)
 	}

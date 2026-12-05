@@ -9,31 +9,49 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
-	"github.com/looptender/looptender/internal/snapshot"
+	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/textfile"
 )
 
-var errEnrollNotPerson = errors.New("local enrollment approval is a person's: it is accepted only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker; nothing written")
+var errEnrollNotPerson = errors.New("local enrollment approval is a person's: it is accepted only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker (a variable that is present counts, even empty); nothing written")
+
+const localEnrollUsage = "usage: looptender local enroll (-c FILE | --local-runtime DIR) (--request [--advance|--reenroll|--withdraw] | --show | --approve DIGEST | --reject DIGEST)"
+
+// enrollByPerson is the approval guard. It is stricter than
+// overrideByPerson: any BB thread identity or supervisor marker that is
+// present, even empty, and the legacy marker, refuse, as for --via and
+// completion delegation. It is cooperative evidence, not authentication.
+func enrollByPerson() bool {
+	for _, name := range completionMarkers {
+		if _, ok := os.LookupEnv(name); ok {
+			return false
+		}
+	}
+	return true
+}
 
 // localCommand dispatches `looptender local enroll`. Filing a request is open
-// to the coordinator; approving one is a person's.
+// to the coordinator; approving or rejecting one is a person's.
 func localCommand(e env, args []string) int {
 	if len(args) == 0 || args[0] != "enroll" {
-		e.errf("usage: looptender local enroll -c FILE (--request [--advance|--reenroll|--withdraw] | --show | --approve ID)")
+		e.errf(localEnrollUsage)
 		return exitUsage
 	}
 	fs := flag.NewFlagSet("local enroll", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
 	cfgPath := fs.String("c", "", configFlagHelp("loop configuration path"))
-	request := fs.Bool("request", false, "file a pending request (any caller)")
-	show := fs.Bool("show", false, "show the pending request")
-	approve := fs.String("approve", "", "approve the pending request with this id (a person only)")
+	runtimeDir := fs.String("local-runtime", "", "canonical runtime directory (withdrawal only; reads no configuration)")
+	request := fs.Bool("request", false, "file a new pending request (any caller)")
+	show := fs.Bool("show", false, "show the pending requests and their digests")
+	approve := fs.String("approve", "", "approve the request with this content digest (a person only)")
+	reject := fs.String("reject", "", "discard the request with this content digest (a person only)")
 	advance := fs.Bool("advance", false, "request: same incarnation, next generation")
 	reenroll := fs.Bool("reenroll", false, "request: new incarnation, next generation")
 	withdraw := fs.Bool("withdraw", false, "request: return to ownerless control, keeping holds")
@@ -46,7 +64,7 @@ func localCommand(e env, args []string) int {
 		return exitUsage
 	}
 	modes, actions := 0, 0
-	for _, b := range []bool{*request, *show, *approve != ""} {
+	for _, b := range []bool{*request, *show, *approve != "", *reject != ""} {
 		if b {
 			modes++
 		}
@@ -58,44 +76,76 @@ func localCommand(e env, args []string) int {
 			action = a
 		}
 	}
-	if fs.NArg() != 0 || modes != 1 || actions > 1 || (!*request && (actions > 0 || *principal != "" || *ref != "")) {
-		e.errf("usage: looptender local enroll -c FILE (--request [--advance|--reenroll|--withdraw] | --show | --approve ID)")
+	runtimeOnly := *runtimeDir != ""
+	if fs.NArg() != 0 || modes != 1 || actions > 1 || (!*request && (actions > 0 || *principal != "" || *ref != "")) ||
+		(runtimeOnly && (*cfgPath != "" || (*request && action != control.LocalWithdraw))) {
+		e.errf(localEnrollUsage)
 		return exitUsage
 	}
-	if *approve != "" {
+	if (*approve != "" || *reject != "") && !enrollByPerson() {
 		// Checked before anything is read: an agent learns nothing and
 		// changes nothing by trying.
-		if overrideByPerson() != nil {
-			e.errf("%v", errEnrollNotPerson)
+		e.errf("%v", errEnrollNotPerson)
+		return exitUsage
+	}
+	var cfg *config.Config
+	runtime := *runtimeDir
+	if runtimeOnly {
+		canonical, err := filepath.EvalSymlinks(runtime)
+		if !state.CleanPath(runtime) || runtime == filepath.Dir(runtime) || err != nil || canonical != runtime {
+			e.errf("--local-runtime must be the existing canonical runtime directory")
 			return exitUsage
 		}
-	}
-	if !configDefault(e, "local enroll", fs, cfgPath) {
-		return exitUsage
-	}
-	cfg, err := config.Load(*cfgPath)
-	if err != nil {
-		e.errf("%v", err)
-		return exitUsage
+	} else {
+		if !configDefault(e, "local enroll", fs, cfgPath) {
+			return exitUsage
+		}
+		c, err := config.Load(*cfgPath)
+		if err != nil {
+			e.errf("%v (a person can still withdraw with --local-runtime)", err)
+			return exitUsage
+		}
+		cfg = c
+		if runtime, err = filepath.EvalSymlinks(cfg.Loop.StateDir); err != nil {
+			e.errf("runtime directory unavailable: %v", err)
+			return exitFailed
+		}
 	}
 	switch {
 	case *request:
-		return localEnrollRequest(e, cfg, action, *principal, *ref)
+		return localEnrollRequest(e, cfg, runtime, action, *principal, *ref)
 	case *show:
-		q, err := loadEnrollRequest(cfg)
-		if err != nil {
-			e.errf("no valid pending local enrollment request")
+		qs := pendingEnrollRequests(runtime)
+		if len(qs) == 0 {
+			fmt.Fprintln(e.stdout, "No pending local enrollment request.")
+			return exitOK
+		}
+		for _, q := range qs {
+			describeEnrollRequest(e, q.LocalEnrollRequest)
+		}
+		return exitOK
+	case *reject != "":
+		q, ok := findEnrollRequest(runtime, *reject)
+		if !ok {
+			e.errf("no pending local enrollment request with that digest; nothing changed")
 			return exitFailed
 		}
-		describeEnrollRequest(e, q)
+		if err := os.Remove(q.path); err != nil {
+			e.errf("request not removed: %v", err)
+			return exitFailed
+		}
+		fmt.Fprintln(e.stdout, "Request discarded.")
 		return exitOK
 	}
-	return localEnrollApprove(e, cfg, *approve)
+	return localEnrollApprove(e, cfg, runtime, *approve)
 }
 
 // enrollBinding derives the coordinator binding from the configuration as it
 // is now on disk.
 func enrollBinding(cfg *config.Config) (control.LocalCoordinator, bool) {
+	if cfg == nil {
+		return control.LocalCoordinator{}, false
+	}
 	runtime, e := filepath.EvalSymlinks(cfg.Loop.StateDir)
 	canonical, ce := filepath.EvalSymlinks(cfg.Path())
 	if e != nil || ce != nil || cfg.Loop.Adapter != "antigravity" || cfg.CheckSources() != nil {
@@ -120,13 +170,13 @@ func enrollTransform(q control.LocalEnrollRequest, cfg *config.Config, incarnati
 		}
 		switch q.Action {
 		case control.LocalWithdraw:
-			// Allowed even when the configuration has changed since
-			// enrollment: a person is never locked out of withdrawing.
+			// Needs no configuration binding: withdrawal only removes
+			// authority, so a person is never locked out of it.
 			return r.Withdraw(now)
 		case control.LocalAdvance:
 			// An advance keeps the claim as it is, so it must still name
 			// this configuration exactly.
-			if !localClaimMatches(cfg, q.Coordinator.Runtime, r.Owner) {
+			if cfg == nil || !localClaimMatches(cfg, q.Coordinator.Runtime, r.Owner) {
 				return nil, control.ErrLocalEnroll
 			}
 			next := r.Owner
@@ -154,17 +204,12 @@ func randomIncarnation() (string, error) {
 	return hex.EncodeToString(b[:]), nil
 }
 
-func readControlRaw(cfg *config.Config) ([]byte, os.FileInfo, error) {
-	return textfile.ReadRegularNoFollow(filepath.Join(cfg.Loop.StateDir, control.FileName), control.LocalControlLimit)
+func readControlRaw(runtime string) ([]byte, os.FileInfo, error) {
+	return textfile.ReadRegularNoFollow(filepath.Join(runtime, control.FileName), control.LocalControlLimit)
 }
 
-func localEnrollRequest(e env, cfg *config.Config, action, principal, ref string) int {
-	binding, ok := enrollBinding(cfg)
-	if !ok {
-		e.errf("local enrollment needs an antigravity loop whose configuration and sources are readable and unchanged; nothing written")
-		return exitFailed
-	}
-	raw, _, err := readControlRaw(cfg)
+func localEnrollRequest(e env, cfg *config.Config, runtime, action, principal, ref string) int {
+	raw, _, err := readControlRaw(runtime)
 	if err != nil {
 		e.errf("local enrollment needs an existing control record (disable the loop first); nothing written")
 		return exitFailed
@@ -174,7 +219,24 @@ func localEnrollRequest(e env, cfg *config.Config, action, principal, ref string
 		e.errf("%v", err)
 		return exitFailed
 	}
-	q := control.LocalEnrollRequest{Version: 1, ID: id, Action: action, Principal: principal, EnrollmentRef: ref, Coordinator: binding, Control: control.ControlDigest(raw), RequestedAt: time.Now().UTC()}
+	q := control.LocalEnrollRequest{Version: 1, ID: id, Action: action, Principal: principal, EnrollmentRef: ref, Control: control.ControlDigest(raw), RequestedAt: time.Now().UTC()}
+	if action == control.LocalWithdraw {
+		// Bound to the claim itself, not to the configuration, which may
+		// have changed or gone.
+		r, err := control.DecodeLocalControl(raw)
+		if err != nil || r.Owner.Coordinator.Runtime != runtime {
+			e.errf("no local claim for this runtime to withdraw; nothing written")
+			return exitFailed
+		}
+		q.Coordinator = r.Owner.Coordinator
+	} else {
+		binding, ok := enrollBinding(cfg)
+		if !ok {
+			e.errf("local enrollment needs an antigravity loop whose configuration and sources are readable and unchanged; nothing written")
+			return exitFailed
+		}
+		q.Coordinator = binding
+	}
 	if action != control.LocalEnroll {
 		r, err := control.DecodeLocalControl(raw)
 		if err != nil {
@@ -194,64 +256,131 @@ func localEnrollRequest(e env, cfg *config.Config, action, principal, ref string
 		e.errf("this loop cannot be %sed now (a local claim needs a disabled loop with no BB owner, target, transfer or successor); nothing written", action)
 		return exitFailed
 	}
-	out, err := json.MarshalIndent(q, "", "  ")
-	if err != nil {
-		return exitFailed
-	}
-	if err := snapshot.WriteFileAtomic(filepath.Join(cfg.Loop.StateDir, control.LocalEnrollName), append(out, '\n'), 0o600, true); err != nil {
+	if err := saveEnrollRequest(runtime, q); err != nil {
 		e.errf("request not saved: %v", err)
 		return exitFailed
 	}
 	describeEnrollRequest(e, q)
-	fmt.Fprintf(e.stdout, "Filed. A person approves it in the dock, or from an ordinary terminal:\n  looptender local enroll -c %s --approve %s\n", cfg.Path(), q.ID)
+	flagFor := "-c " + q.Coordinator.SelectedConfig
+	if cfg == nil {
+		flagFor = "--local-runtime " + runtime
+	}
+	fmt.Fprintf(e.stdout, "Filed. A person checks it with --show and approves that digest, in the dock or from an ordinary terminal:\n  looptender local enroll %s --approve %s\n", flagFor, q.Digest())
 	return exitOK
 }
 
-func loadEnrollRequest(cfg *config.Config) (control.LocalEnrollRequest, error) {
-	raw, _, err := textfile.ReadRegularNoFollow(filepath.Join(cfg.Loop.StateDir, control.LocalEnrollName), 64<<10)
-	if err != nil {
-		return control.LocalEnrollRequest{}, err
+// saveEnrollRequest creates a new request file. It never replaces one: a
+// pending request is immutable, so what a person was shown stays what they
+// approve, and filing cannot displace another request.
+func saveEnrollRequest(runtime string, q control.LocalEnrollRequest) error {
+	dir := filepath.Join(runtime, control.LocalEnrollDir)
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
 	}
-	return control.DecodeLocalEnrollRequest(raw)
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		return control.ErrLocalEnroll
+	}
+	if len(pendingEnrollRequests(runtime)) >= control.LocalEnrollPendingLimit {
+		return fmt.Errorf("%d requests are pending; a person approves or rejects one first", control.LocalEnrollPendingLimit)
+	}
+	out, err := json.MarshalIndent(q, "", "  ")
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, q.ID+".json"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, werr := f.Write(append(out, '\n'))
+	serr := f.Sync()
+	return errors.Join(werr, serr, f.Close())
+}
+
+type pendingEnroll struct {
+	control.LocalEnrollRequest
+	path string
+}
+
+// pendingEnrollRequests returns the valid pending requests, oldest first. A
+// file whose name is not its own id is ignored.
+func pendingEnrollRequests(runtime string) []pendingEnroll {
+	dir := filepath.Join(runtime, control.LocalEnrollDir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []pendingEnroll
+	for _, ent := range entries {
+		path := filepath.Join(dir, ent.Name())
+		raw, _, err := textfile.ReadRegularNoFollow(path, 64<<10)
+		if err != nil {
+			continue
+		}
+		q, err := control.DecodeLocalEnrollRequest(raw)
+		if err != nil || ent.Name() != q.ID+".json" {
+			continue
+		}
+		out = append(out, pendingEnroll{q, path})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].RequestedAt.Before(out[j].RequestedAt) })
+	return out
+}
+
+func findEnrollRequest(runtime, digest string) (pendingEnroll, bool) {
+	for _, q := range pendingEnrollRequests(runtime) {
+		if q.Digest() == digest {
+			return q, true
+		}
+	}
+	return pendingEnroll{}, false
 }
 
 func describeEnrollRequest(e env, q control.LocalEnrollRequest) {
-	fmt.Fprintf(e.stdout, "Local enrollment request %s: %s", q.ID, q.Action)
+	fmt.Fprintf(e.stdout, "Local enrollment request: %s", q.Action)
 	if q.Principal != "" {
 		fmt.Fprintf(e.stdout, " %s", q.Principal)
 	}
+	fmt.Fprintln(e.stdout)
 	if q.Generation > 0 {
-		fmt.Fprintf(e.stdout, " (claim generation %d)", q.Generation)
+		fmt.Fprintf(e.stdout, "  claim:   incarnation %s, generation %d\n", q.Incarnation, q.Generation)
 	}
-	fmt.Fprintf(e.stdout, "\n  config:  %s\n  runtime: %s\n", q.Coordinator.SelectedConfig, q.Coordinator.Runtime)
+	fmt.Fprintf(e.stdout, "  config:  %s\n  runtime: %s\n  filed:   %s\n  digest:  %s\n", q.Coordinator.SelectedConfig, q.Coordinator.Runtime, q.RequestedAt.Format(time.RFC3339), q.Digest())
 }
 
-func localEnrollApprove(e env, cfg *config.Config, id string) int {
-	q, err := loadEnrollRequest(cfg)
-	if err != nil || q.ID != id {
-		e.errf("no pending local enrollment request with that id; nothing written")
+func localEnrollApprove(e env, cfg *config.Config, runtime, digest string) int {
+	q, ok := findEnrollRequest(runtime, digest)
+	if !ok {
+		e.errf("no pending local enrollment request with that digest (a request edited after it was shown has another digest); nothing written")
 		return exitFailed
 	}
-	binding, ok := enrollBinding(cfg)
-	if !ok || binding != q.Coordinator {
-		e.errf("stale request: the configuration, its sources or the runtime changed since it was filed; nothing written")
+	if q.Coordinator.Runtime != runtime {
+		e.errf("the request names another runtime; nothing written")
 		return exitFailed
+	}
+	recheck := func() bool { return true }
+	if q.Action != control.LocalWithdraw {
+		binding, ok := enrollBinding(cfg)
+		if !ok || binding != q.Coordinator {
+			e.errf("stale request: the configuration, its sources or the runtime changed since it was filed; nothing written")
+			return exitFailed
+		}
+		recheck = func() bool { b, ok := enrollBinding(cfg); return ok && b == q.Coordinator }
 	}
 	// Create the control lock file if this runtime never had one, then hold
 	// the tick lock so no check runs between the read and the publication.
-	if l, err := lock.AcquireNamed(cfg.Loop.StateDir, lock.Control); err == nil {
+	if l, err := lock.AcquireNamed(runtime, lock.Control); err == nil {
 		l.Release()
 	} else {
 		e.errf("local control lock busy; nothing written")
 		return exitSkipped
 	}
-	tick, err := lock.Acquire(cfg.Loop.StateDir)
+	tick, err := lock.Acquire(runtime)
 	if err != nil {
 		e.errf("the loop is being checked; nothing written, try again")
 		return exitSkipped
 	}
 	defer tick.Release()
-	raw, file, err := readControlRaw(cfg)
+	raw, file, err := readControlRaw(runtime)
 	if err != nil || control.ControlDigest(raw) != q.Control {
 		e.errf("stale request: the control record changed since it was filed; nothing written")
 		return exitFailed
@@ -264,14 +393,14 @@ func localEnrollApprove(e env, cfg *config.Config, id string) int {
 		}
 	}
 	var published []byte
-	transform := enrollTransform(q, cfg, inc)
-	req := localHoldRequest{runtime: q.Coordinator.Runtime, snapshot: raw, file: file,
+	transform := enrollTransform(q.LocalEnrollRequest, cfg, inc)
+	req := localHoldRequest{runtime: runtime, snapshot: raw, file: file,
 		next: func(b []byte) ([]byte, error) {
 			out, err := transform(b)
 			published = out
 			return out, err
 		},
-		recheck: func() bool { b, ok := enrollBinding(cfg); return ok && b == q.Coordinator },
+		recheck: recheck,
 	}
 	err = saveLocalHold(e.ctx, req, nil)
 	switch {
@@ -285,22 +414,25 @@ func localEnrollApprove(e env, cfg *config.Config, id string) int {
 		e.errf("local enrollment not saved; inspect the record")
 		return exitFailed
 	}
-	// The request is consumed. If removal fails it is stale anyway: its
-	// control digest no longer matches.
-	if err := os.Remove(filepath.Join(cfg.Loop.StateDir, control.LocalEnrollName)); err != nil {
-		e.errf("approved, but the request file was not removed: %v", err)
+	// Every pending request was bound to the old control bytes, so all are
+	// now stale. Remove them; any left behind can no longer be approved.
+	for _, p := range pendingEnrollRequests(runtime) {
+		if err := os.Remove(p.path); err != nil {
+			e.errf("approved, but a stale request file was not removed: %v", err)
+		}
 	}
+	describeEnrollRequest(e, q.LocalEnrollRequest)
 	if q.Action == control.LocalWithdraw {
-		fmt.Fprintln(e.stdout, "Local claim withdrawn. Holds kept; no goal or assignment write binds until a new enrollment.")
+		fmt.Fprintln(e.stdout, "Approved: local claim withdrawn. Holds kept; no goal or assignment write binds until a new enrollment.")
 		return exitOK
 	}
 	r, err := control.DecodeLocalControl(published)
 	if err != nil {
 		return exitFailed
 	}
-	fmt.Fprintf(e.stdout, "Local claim %s: principal %s, generation %d. Holds kept.\n", q.Action, r.Owner.Principal, r.Owner.Generation)
+	fmt.Fprintf(e.stdout, "Approved: local claim %s, principal %s, generation %d. Holds kept.\n", q.Action, r.Owner.Principal, r.Owner.Generation)
 	if inc != "" {
-		fmt.Fprintf(e.stdout, "Incarnation (shown once; give it to the coordinator's brief, keep it out of public text): %s\n", inc)
+		fmt.Fprintf(e.stdout, "Incarnation (shown once; pass it to the coordinator's brief; cooperative evidence, not a credential): %s\n", inc)
 	}
 	return exitOK
 }
