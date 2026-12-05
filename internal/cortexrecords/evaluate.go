@@ -12,6 +12,14 @@ import (
 
 func failure(code RefusalCode) error { return refuse(code, "record input refused", "") }
 
+// recordFailure is failure naming the validated record at fault, so a reader
+// with several files does not have to bisect them. The ID is private.
+func recordFailure(code RefusalCode, id string) error {
+	e := refuse(code, "record input refused", "")
+	e.RecordID = id
+	return e
+}
+
 // Evaluate reads only supplied bytes. Input order determines presentation order;
 // timestamps never select winners. No result is returned for invalid input.
 func Evaluate(files []MarkdownFile) (Result, error) {
@@ -68,7 +76,7 @@ func evaluate(files []MarkdownFile) (Result, error) {
 			return r, err
 		}
 		if _, ok := byID[rec.ID]; ok {
-			return r, failure(RefusalDuplicateID)
+			return r, recordFailure(RefusalDuplicateID, rec.ID)
 		}
 		byID[rec.ID] = i
 	}
@@ -79,21 +87,21 @@ func evaluate(files []MarkdownFile) (Result, error) {
 			seen := map[string]bool{}
 			for _, id := range refs {
 				if id == rec.ID {
-					return r, failure(RefusalSelfReference)
+					return r, recordFailure(RefusalSelfReference, rec.ID)
 				}
 				if seen[id] {
-					return r, failure(RefusalDuplicateReference)
+					return r, recordFailure(RefusalDuplicateReference, rec.ID)
 				}
 				seen[id] = true
 				j, ok := byID[id]
 				if !ok {
-					return r, failure(RefusalDanglingReference)
+					return r, recordFailure(RefusalDanglingReference, rec.ID)
 				}
 				peer := &r.Records[j]
 				// Relations have exact scope boundaries. A caller must explicitly rewrite
 				// a cross-scope claim into the relevant scope, not imply authority across it.
 				if rec.Scope != peer.Scope {
-					return r, failure(RefusalInvalidScope)
+					return r, recordFailure(RefusalInvalidScope, rec.ID)
 				}
 				if k == 0 {
 					peer.AssertedSupersededBy = append(peer.AssertedSupersededBy, rec.ID)
@@ -127,11 +135,11 @@ func evaluate(files []MarkdownFile) (Result, error) {
 	}
 	for i := range r.Records {
 		if !visit(i) {
-			return r, failure(RefusalSupersessionCycle)
+			return r, recordFailure(RefusalSupersessionCycle, r.Records[i].ID)
 		}
 		rec := &r.Records[i]
 		if rec.Status == StatusSuperseded && len(rec.AssertedSupersededBy) == 0 {
-			return r, failure(RefusalDanglingReference)
+			return r, recordFailure(RefusalDanglingReference, rec.ID)
 		}
 		// Multiple asserted successors are allowed only when explicitly conflicting.
 		for a := 0; a < len(rec.AssertedSupersededBy); a++ {
@@ -141,7 +149,7 @@ func evaluate(files []MarkdownFile) (Result, error) {
 					x, y = y, x
 				}
 				if !pairs[[2]int{x, y}] {
-					return r, failure(RefusalAmbiguousSupersession)
+					return r, recordFailure(RefusalAmbiguousSupersession, rec.ID)
 				}
 			}
 		}

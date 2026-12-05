@@ -213,7 +213,11 @@ class QueueRoutingTests(unittest.TestCase):
         for sentence in ('append one `observation` record in the same turn',
                          'with their words verbatim',
                          "a loop's task file is live configuration and needs the owner's word",
-                         'never create a new feedback file for it',
+                         'never create a new feedback file on your own',
+                         'When an owner correction, a review finding or your own check shows a memory, continuity or process failure',
+                         'whoever found it',
+                         '`looptender feedback-records show --private`',
+                         'never create a file in its place',
                          'only that exact item the owner\'s existing direction already authorizes'):
             self.assertIn(sentence, flat)
         for source in (SKILL / 'SKILL.md', SKILL / 'references/continuation-handoff.md',

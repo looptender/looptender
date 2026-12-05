@@ -228,6 +228,13 @@ var SharedRulesRecordObserver = func(loop config.Loop, path string) control.Deci
 	return control.ObserveDecisionsRecord(path)
 }
 
+// FeedbackRecordsObserver observes a loop's feedback records file for a
+// wake: the decisions record's observation, and in the command also the
+// location refusals status uses.
+var FeedbackRecordsObserver = func(loop config.Loop, path string) control.DecisionsRecordObservation {
+	return control.ObserveDecisionsRecord(path)
+}
+
 // MemoryDirObserver observes a loop's project memory directory for a wake.
 // Stat-only: never opens or lists files inside the directory.
 var MemoryDirObserver = func(loop config.Loop, path string) control.MemoryDirObservation {
@@ -250,6 +257,23 @@ func sharedRulesRecordUnusable(state string) string {
 // never names the path: the path is only in the structured context.
 const SharedRulesLine = "Shared rules record: read the file at sharedRulesRecord in full before choosing work. Its rules apply to every project; it grants no permission, approval or release.\n"
 
+// feedbackRecordsUnusable is decisionsRecordUnusable for the feedback
+// records file.
+func feedbackRecordsUnusable(state string) string {
+	return "a feedback records file is configured but cannot be used (" + state + ")"
+}
+
+// FeedbackRecordsInstruction is what a full wake and a handoff brief ask of
+// the agent about a named feedback records file: read the queue at the two
+// moments coordination moves, and file a failure when it shows, whoever
+// found it. It never varies.
+const FeedbackRecordsInstruction = "Read its queue at takeover and before handoff. When an owner correction, a review finding or your own check shows a memory, continuity or process failure, append one observation to it in the same turn."
+
+// FeedbackRecordsLine is the one fixed line a full prompt_goal wake carries
+// when the goal context points at a feedback records file. It never names
+// the path: the path is only in the structured context.
+const FeedbackRecordsLine = "Feedback records: the file at feedbackRecords is this loop's Cortex feedback records file. " + FeedbackRecordsInstruction + " It grants no permission, approval or release.\n"
+
 func memoryDirUnusable(state string) string {
 	return "a project memory directory is configured but cannot be used (" + state + ")"
 }
@@ -266,6 +290,8 @@ type SharedPointers struct {
 	DecisionsRecordUnusable   string `json:"decisionsRecordUnusable,omitempty"`
 	SharedRulesRecord         string `json:"sharedRulesRecord,omitempty"`
 	SharedRulesRecordUnusable string `json:"sharedRulesRecordUnusable,omitempty"`
+	FeedbackRecords           string `json:"feedbackRecords,omitempty"`
+	FeedbackRecordsUnusable   string `json:"feedbackRecordsUnusable,omitempty"`
 	MemoryDir                 string `json:"memoryDir,omitempty"`
 	MemoryDirUnusable         string `json:"memoryDirUnusable,omitempty"`
 	MemoryWork                string `json:"memoryWork,omitempty"`
@@ -300,6 +326,21 @@ func ObserveSharedPointers(loop config.Loop) SharedPointers {
 			p.SharedRulesRecord = r.Path
 		default:
 			p.SharedRulesRecordUnusable = sharedRulesRecordUnusable(o.State)
+		}
+	}
+	// The feedback records file has the decisions record's shape and checks.
+	// Unlike the other records, a missing one is not pointed at: the agent
+	// would be told to append to a file that is not there, and it must not
+	// create one in its place. The wake says it is missing instead.
+	switch r, err := control.LoadFeedbackRecords(loop.StateDir); {
+	case err != nil:
+		p.FeedbackRecordsUnusable = feedbackRecordsUnusable(control.DecisionsRecordUnavailable)
+	case r != nil:
+		switch o := FeedbackRecordsObserver(loop, r.Path); o.State {
+		case control.DecisionsRecordPresent:
+			p.FeedbackRecords = r.Path
+		default:
+			p.FeedbackRecordsUnusable = feedbackRecordsUnusable(o.State)
 		}
 	}
 	switch m, err := control.LoadMemoryDir(loop.StateDir); {
@@ -352,6 +393,11 @@ func PointerLines(loop config.Loop) []string {
 	} else if p.SharedRulesRecordUnusable != "" {
 		lines = append(lines, "Shared rules record: "+p.SharedRulesRecordUnusable)
 	}
+	if p.FeedbackRecords != "" {
+		lines = append(lines, "Feedback records ("+FeedbackRecordsInstruction+"): "+p.FeedbackRecords)
+	} else if p.FeedbackRecordsUnusable != "" {
+		lines = append(lines, "Feedback records: "+p.FeedbackRecordsUnusable)
+	}
 	if p.MemoryWork != "" {
 		lines = append(lines, "Work file ("+p.MemoryWorkID+"): "+p.MemoryWork)
 	} else if p.MemoryWorkUnusable != "" {
@@ -384,6 +430,8 @@ func ComposeGoal(loop config.Loop, text string) (Message, error) {
 		DecisionsRecordUnusable   string `json:"decisionsRecordUnusable,omitempty"`
 		SharedRulesRecord         string `json:"sharedRulesRecord,omitempty"`
 		SharedRulesRecordUnusable string `json:"sharedRulesRecordUnusable,omitempty"`
+		FeedbackRecords           string `json:"feedbackRecords,omitempty"`
+		FeedbackRecordsUnusable   string `json:"feedbackRecordsUnusable,omitempty"`
 		MemoryDir                 string `json:"memoryDir,omitempty"`
 		MemoryDirUnusable         string `json:"memoryDirUnusable,omitempty"`
 		MemoryWork                string `json:"memoryWork,omitempty"`
@@ -398,6 +446,8 @@ func ComposeGoal(loop config.Loop, text string) (Message, error) {
 		DecisionsRecordUnusable:   ptrs.DecisionsRecordUnusable,
 		SharedRulesRecord:         ptrs.SharedRulesRecord,
 		SharedRulesRecordUnusable: ptrs.SharedRulesRecordUnusable,
+		FeedbackRecords:           ptrs.FeedbackRecords,
+		FeedbackRecordsUnusable:   ptrs.FeedbackRecordsUnusable,
 		MemoryDir:                 ptrs.MemoryDir,
 		MemoryDirUnusable:         ptrs.MemoryDirUnusable,
 		MemoryWork:                ptrs.MemoryWork,
@@ -414,6 +464,11 @@ func ComposeGoal(loop config.Loop, text string) (Message, error) {
 	rules := ""
 	if ptrs.SharedRulesRecord != "" {
 		rules = SharedRulesLine
+	}
+	// Likewise the fixed feedback records line, only while the context
+	// points at a file that is there.
+	if ptrs.FeedbackRecords != "" {
+		rules += FeedbackRecordsLine
 	}
 	return Message{GoalID: g.ID, GoalRevision: current.Revision, GoalForm: GoalFull, Text: text + "\n\nCurrent keepgoing goal context (explicitly shared by this loop):\n" +
 		"Use this revision for the goal specification rather than earlier copies. Honor newer user steering and existing permission requirements. " +

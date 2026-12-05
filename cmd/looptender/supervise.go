@@ -769,6 +769,9 @@ type statusOut struct {
 	// SharedRulesRecord is what lstat says about the loop's shared rules
 	// record (shared_rules_record.go): never its path or content.
 	SharedRulesRecord *decisionsRecordView `json:"sharedRulesRecord,omitempty"`
+	// FeedbackRecords is what lstat says about the loop's feedback records
+	// file (feedback_records.go): never its path or content.
+	FeedbackRecords *decisionsRecordView `json:"feedbackRecords,omitempty"`
 	// MemoryDir is what lstat says about the loop's project memory directory
 	// (memory_dir.go): never its path or content.
 	MemoryDir *memoryDirView `json:"memoryDir,omitempty"`
@@ -1271,6 +1274,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if r := out.SharedRulesRecord; r != nil {
 		fmt.Fprintln(w, sharedRulesRecordLine(r))
 	}
+	if r := out.FeedbackRecords; r != nil {
+		fmt.Fprintln(w, feedbackRecordsLine(r))
+	}
 	if m := out.MemoryDir; m != nil {
 		fmt.Fprintln(w, memoryDirLine(m))
 	}
@@ -1772,6 +1778,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.SuccessorThread = successorThreadOf(l.StateDir, ctl, out.Archived, out.PrimaryAgent.BBThread, out.TargetAgent.BBThread)
 	out.DecisionsRecord = decisionsRecordOf(cfg)
 	out.SharedRulesRecord = sharedRulesRecordOf(cfg)
+	out.FeedbackRecords = feedbackRecordsOf(cfg)
 	out.MemoryDir = memoryDirOf(cfg)
 	out.NewThreads = newThreadStatus{Created: st.NewThreadsCreated, Max: l.Limits.MaxNewThreads, Pending: st.NewThreadIntent != nil}
 	out.SuccessorPlans = successorPlans(cfg)

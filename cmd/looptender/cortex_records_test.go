@@ -243,10 +243,52 @@ func TestCortexRecordsFeedbackStaleAllModes(t *testing.T) {
 			if format == "packet" {
 				args = append(args, "--scope", "example/project")
 			}
+			// The evaluation whose binding went stale is named, and only
+			// under --private: record IDs are supplied text.
+			want := `{"code":"stale_feedback_binding"}`
+			if private {
+				want = `{"code":"stale_feedback_binding","recordId":"evaluation-1"}`
+			}
 			code, out, stderr := recordsRun(args...)
-			if code != 1 || strings.TrimSpace(out) != `{"code":"stale_feedback_binding"}` || stderr != "" {
-				t.Fatalf("%s: %d %s %s", format, code, out, stderr)
+			if code != 1 || strings.TrimSpace(out) != want || stderr != "" {
+				t.Fatalf("%s private=%v: %d %s %s", format, private, code, out, stderr)
 			}
 		}
+	}
+	// Text output names the record the same way, only under --private.
+	if code, _, stderr := recordsRun("--file", p, "--format", "feedback", "--private"); code != 1 || strings.TrimSpace(stderr) != "cortex records: stale_feedback_binding (record evaluation-1)" {
+		t.Fatalf("text private: %d %q", code, stderr)
+	}
+	if code, _, stderr := recordsRun("--file", p); code != 1 || strings.Contains(stderr, "evaluation-1") || !strings.Contains(stderr, "stale_feedback_binding") {
+		t.Fatalf("text default leaked the record ID: %d %q", code, stderr)
+	}
+}
+
+// A refusal about one relation names the record that holds it under
+// --private; a file-level refusal names none.
+func TestCortexRecordsRefusalNamesRecordPrivately(t *testing.T) {
+	raw, err := os.ReadFile("../../internal/cortexrecords/testdata/feedback.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The disposition points at an evaluation that does not exist.
+	dangling := strings.Replace(string(raw), `"evaluationId": "evaluation-1"`, `"evaluationId": "evaluation-absent"`, 1)
+	if dangling == string(raw) {
+		t.Fatal("fixture changed: no evaluationId to retarget")
+	}
+	p := recordsInput(t, dangling)
+	code, out, _ := recordsRun("--file", p, "--private", "--json", "--format", "feedback")
+	if code != 1 || strings.TrimSpace(out) != `{"code":"dangling_reference","recordId":"review-1"}` {
+		t.Fatalf("dangling: %d %s", code, out)
+	}
+	code, out, _ = recordsRun("--file", p, "--json")
+	if code != 1 || strings.TrimSpace(out) != `{"code":"dangling_reference"}` {
+		t.Fatalf("dangling default: %d %s", code, out)
+	}
+	// Malformed JSON is not about one validated record: no ID, even private.
+	p = recordsInput(t, "```cortex-record\n{not json\n```\n")
+	code, out, _ = recordsRun("--file", p, "--private", "--json")
+	if code != 1 || strings.Contains(out, "recordId") {
+		t.Fatalf("malformed: %d %s", code, out)
 	}
 }

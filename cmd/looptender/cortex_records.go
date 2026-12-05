@@ -66,17 +66,26 @@ func cortexRecordsCommand(e env, args []string) int {
 		e.errf("cortex records: private_required")
 		return exitUsage
 	}
-	fail := func(code string) int {
+	// failRecord names the supplied record at fault, only under --private:
+	// record IDs are supplied text and stay out of default output.
+	failRecord := func(code, recordID string) int {
+		if !*private {
+			recordID = ""
+		}
 		if *asJSON {
 			b, _ := json.Marshal(struct {
-				Code string `json:"code"`
-			}{code})
+				Code     string `json:"code"`
+				RecordID string `json:"recordId,omitempty"`
+			}{code, recordID})
 			fmt.Fprintln(e.stdout, string(b))
+		} else if recordID != "" {
+			e.errf("cortex records: %s (record %s)", code, recordID)
 		} else {
 			e.errf("cortex records: %s", code)
 		}
 		return 1
 	}
+	fail := func(code string) int { return failRecord(code, "") }
 	var inputs []cortexrecords.MarkdownFile
 	total := 0
 	seen := map[string]bool{}
@@ -102,7 +111,7 @@ func cortexRecordsCommand(e env, args []string) int {
 		if err != nil {
 			var refusal *cortexrecords.RefusalError
 			if errors.As(err, &refusal) {
-				return fail(string(refusal.Code))
+				return failRecord(string(refusal.Code), refusal.RecordID)
 			}
 			return fail("record_input_refused")
 		}
@@ -116,7 +125,7 @@ func cortexRecordsCommand(e env, args []string) int {
 	if err != nil {
 		var refusal *cortexrecords.RefusalError
 		if errors.As(err, &refusal) {
-			return fail(string(refusal.Code))
+			return failRecord(string(refusal.Code), refusal.RecordID)
 		}
 		return fail("record_input_refused")
 	}
