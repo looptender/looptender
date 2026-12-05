@@ -254,15 +254,21 @@ func decisionsRecordOf(cfg *config.Config) *decisionsRecordView {
 
 // decisionsRecordLine is the status line, never with the path.
 func decisionsRecordLine(v *decisionsRecordView) string {
+	return namedRecordLine("decisions record", v)
+}
+
+// namedRecordLine is the status line for a named record (the decisions
+// record or the shared rules record), never with the path.
+func namedRecordLine(label string, v *decisionsRecordView) string {
 	switch {
 	case v.State == control.DecisionsRecordPresent && v.UnchangedSinceNamed:
-		return fmt.Sprintf("decisions record: present, unchanged since it was named %s", when(v.NamedAt))
+		return fmt.Sprintf("%s: present, unchanged since it was named %s", label, when(v.NamedAt))
 	case v.State == control.DecisionsRecordPresent:
-		return fmt.Sprintf("decisions record: present, changed %s", when(v.ChangedAt))
+		return fmt.Sprintf("%s: present, changed %s", label, when(v.ChangedAt))
 	case v.State == control.DecisionsRecordMissing:
-		return "decisions record: missing; the named file is not there (looptender never recreates it)"
+		return label + ": missing; the named file is not there (looptender never recreates it)"
 	}
-	return fmt.Sprintf("decisions record: %s: %s", v.State, v.Reason)
+	return fmt.Sprintf("%s: %s: %s", label, v.State, v.Reason)
 }
 
 func decisionsShow(e env, cfg *config.Config, private, asJSON bool) int {

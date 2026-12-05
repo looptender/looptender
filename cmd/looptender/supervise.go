@@ -763,6 +763,9 @@ type statusOut struct {
 	// DecisionsRecord is what lstat says about the loop's decisions record
 	// (decisions_record.go): never its path or content.
 	DecisionsRecord *decisionsRecordView `json:"decisionsRecord,omitempty"`
+	// SharedRulesRecord is what lstat says about the loop's shared rules
+	// record (shared_rules_record.go): never its path or content.
+	SharedRulesRecord *decisionsRecordView `json:"sharedRulesRecord,omitempty"`
 	// MemoryDir is what lstat says about the loop's project memory directory
 	// (memory_dir.go): never its path or content.
 	MemoryDir *memoryDirView `json:"memoryDir,omitempty"`
@@ -1189,6 +1192,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 			fmt.Fprintf(w, " (%s)", s.ID)
 		}
 		fmt.Fprintf(w, "; %s\n", s.Message)
+		if message := permissionHistoryText(s.PermissionHistory); message != "" {
+			fmt.Fprintln(w, message)
+		}
 	}
 	if out.stateUnreadable {
 		fmt.Fprintln(w, "state:     unavailable; state.json could not be read, so the active target, the last check and send, the counts and the network it records are not shown")
@@ -1249,6 +1255,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if d := out.DecisionsRecord; d != nil {
 		fmt.Fprintln(w, decisionsRecordLine(d))
+	}
+	if r := out.SharedRulesRecord; r != nil {
+		fmt.Fprintln(w, sharedRulesRecordLine(r))
 	}
 	if m := out.MemoryDir; m != nil {
 		fmt.Fprintln(w, memoryDirLine(m))
@@ -1746,6 +1755,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.Lineage, out.ContinuedFrom = lineageOf(l.StateDir)
 	out.SuccessorThread = successorThreadOf(l.StateDir, ctl, out.Archived, out.PrimaryAgent.BBThread, out.TargetAgent.BBThread)
 	out.DecisionsRecord = decisionsRecordOf(cfg)
+	out.SharedRulesRecord = sharedRulesRecordOf(cfg)
 	out.MemoryDir = memoryDirOf(cfg)
 	out.NewThreads = newThreadStatus{Created: st.NewThreadsCreated, Max: l.Limits.MaxNewThreads, Pending: st.NewThreadIntent != nil}
 	out.SuccessorPlans = successorPlans(cfg)
@@ -1810,6 +1820,9 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	}
 	if out.TargetConfigured {
 		out.TargetSession = savedSession(l.StateDir, st.Target(), out.TargetAgent.Adapter)
+		if !out.stateUnreadable && st.Target() == state.Primary && out.TargetAgent.Adapter == "antigravity" {
+			out.TargetSession.PermissionHistory = historicalPermission(cfg, out.TargetSession.ID)
+		}
 	}
 	out.Usage = []usageView{}
 	out.Timing = cfg.TimingSummary()
@@ -2446,6 +2459,7 @@ func (r unreadableRecord) damaged() bool {
 // describe is the reason in words, for the text output.
 func (r unreadableRecord) describe() string {
 	what := map[string]string{
+		"local_control":       "it contains a local claim with save-only controls",
 		"frozen_control":      "it contains a restrictive freeze with preserved evidence",
 		"unsupported_control": "it contains an unsupported or unverifiable control envelope",
 		"not_json":            "its content is not JSON",

@@ -21,7 +21,10 @@ handoff. Recovery does not authorize new scope, comparisons or replay.
 Recover pending canonical publication through
 [selective memory reconciliation](memory-reconciliation.md), reading saved files
 and relevant history before any remaining authorized write. A predecessor receipt
-does not establish your own read or application of a decision.
+does not establish your own read or application of a decision. Recover the
+standing purpose, current task/goal revision, verified latest outcome and remaining
+gates using [purpose and current outcomes](memory-reconciliation.md#purpose-and-current-outcomes);
+name missing sources and stale-task obligations before choosing the next candidate.
 
 ## Recover and pin the source
 

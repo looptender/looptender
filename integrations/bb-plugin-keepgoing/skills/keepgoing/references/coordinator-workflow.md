@@ -17,7 +17,10 @@ review. This routing does not authorize delegation or add grant fields.
 
 At phase checkpoints and before handing coordination onward, use
 [selective memory reconciliation](memory-reconciliation.md) for lasting decisions
-and canonical navigation. Delegation does not transfer canonical write ownership.
+and canonical navigation. Before selecting next work, connect the candidate to
+the standing purpose and reconcile stale task/outcome summaries using its
+[purpose and current-outcome guidance](memory-reconciliation.md#purpose-and-current-outcomes).
+Delegation does not transfer canonical write ownership.
 
 ## Use under an existing grant
 

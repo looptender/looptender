@@ -44,3 +44,8 @@ test('Cortex coordinator procedure uses real CLI with prose and typed WORK', {
 test('Selective memory reconciliation fictional file lifecycle', { skip: process.platform === 'win32' }, () => {
   runFixture('MemoryReconciliationTests', undefined, 'test_memory_reconciliation.py');
 });
+
+// Real local WORK CLI; finite manual-review declarations, no model invocation.
+test('Objective retention saved-file successor and omission controls', { skip: process.platform === 'win32' }, () => {
+  runFixture('ObjectiveRetentionTests', undefined, 'test_objective_retention.py');
+});

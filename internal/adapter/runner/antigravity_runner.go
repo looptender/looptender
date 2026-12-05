@@ -134,6 +134,12 @@ func (d Dir) readAntigravityObjectOpened(name string, n int, afterOpen func()) (
 	if err != nil || len(b) > antigravityACPHoldLimit {
 		return nil, errAntigravityRecords
 	}
+	return parseAntigravityObject(b, n)
+}
+
+type acpObjects func(string, int) (map[string]json.RawMessage, error)
+
+func parseAntigravityObject(b []byte, n int) (map[string]json.RawMessage, error) {
 	fields, err := cursorObject(b)
 	if err != nil || len(fields) != n || string(fields["version"]) != "1" {
 		return nil, errAntigravityRecords
@@ -144,7 +150,11 @@ func (d Dir) readAntigravityObjectOpened(name string, n int, afterOpen func()) (
 // antigravityTurn reads which turn is current. Turn identities are the
 // runner's own random values, so anything else is refused.
 func (d Dir) antigravityTurn() (string, bool, error) {
-	fields, err := d.readAntigravityObject(antigravityTurnName, 2)
+	return acpObjects(d.readAntigravityObject).antigravityTurn()
+}
+
+func (read acpObjects) antigravityTurn() (string, bool, error) {
+	fields, err := read(antigravityTurnName, 2)
 	if err != nil || fields == nil {
 		return "", false, err
 	}
@@ -182,7 +192,11 @@ func (d Dir) saveAntigravityTurn(turn string) error {
 // antigravitySession reads the conversation this target resumes. Empty means
 // none is saved. The identity is opaque and kept exactly.
 func (d Dir) antigravitySession() (string, error) {
-	fields, err := d.readAntigravityObject(antigravitySessionName, 2)
+	return acpObjects(d.readAntigravityObject).antigravitySession()
+}
+
+func (read acpObjects) antigravitySession() (string, error) {
+	fields, err := read(antigravitySessionName, 2)
 	if err != nil || fields == nil {
 		return "", err
 	}
@@ -219,7 +233,11 @@ func (d Dir) rememberAntigravitySession(session string) error {
 }
 
 func (d Dir) antigravityOutcome() (antigravityOutcome, bool, error) {
-	fields, err := d.readAntigravityObject(antigravityOutcomeName, 6)
+	return acpObjects(d.readAntigravityObject).antigravityOutcome()
+}
+
+func (read acpObjects) antigravityOutcome() (antigravityOutcome, bool, error) {
+	fields, err := read(antigravityOutcomeName, 6)
 	if err != nil || fields == nil {
 		return antigravityOutcome{}, false, err
 	}
@@ -267,7 +285,11 @@ func (d Dir) saveAntigravityOutcome(out antigravityOutcome) error {
 // have created a process, explicitly cleared after verifying no worker is
 // running, or none of the terminal states.
 func (d Dir) antigravityStart(turn string) (key, pendingKey string, started, notStarted, cleared bool, err error) {
-	fields, err := d.readAntigravityObject(antigravityPendingName, 3)
+	return acpObjects(d.readAntigravityObject).antigravityStart(turn)
+}
+
+func (read acpObjects) antigravityStart(turn string) (key, pendingKey string, started, notStarted, cleared bool, err error) {
+	fields, err := read(antigravityPendingName, 3)
 	if err != nil {
 		return "", "", false, false, false, err
 	}
@@ -277,7 +299,7 @@ func (d Dir) antigravityStart(turn string) (key, pendingKey string, started, not
 			return "", "", false, false, false, errAntigravityRecords
 		}
 	}
-	fields, err = d.readAntigravityObject(antigravityStartedName, 3)
+	fields, err = read(antigravityStartedName, 3)
 	if err != nil {
 		return "", "", false, false, false, err
 	}
@@ -288,7 +310,7 @@ func (d Dir) antigravityStart(turn string) (key, pendingKey string, started, not
 		}
 		started = true
 	}
-	fields, err = d.readAntigravityObject(antigravityNotStartedName, 2)
+	fields, err = read(antigravityNotStartedName, 2)
 	if err != nil {
 		return "", "", false, false, false, err
 	}
@@ -299,7 +321,7 @@ func (d Dir) antigravityStart(turn string) (key, pendingKey string, started, not
 		}
 		notStarted = true
 	}
-	fields, err = d.readAntigravityObject(antigravityClearedName, 2)
+	fields, err = read(antigravityClearedName, 2)
 	if err != nil {
 		return "", "", false, false, false, err
 	}

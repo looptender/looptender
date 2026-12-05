@@ -52,6 +52,7 @@
  "observed",
  "observedWakes",
  "observedNote",
+ "permissionHistory",
  "sessionpipeWake",
  "sessionpipeWake.since",
  "sessionpipeWake.forSeconds",
