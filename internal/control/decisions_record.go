@@ -145,6 +145,12 @@ var (
 	// decisionsResolve resolves symbolic links in the record's folder
 	// path. It reads link targets, never the record.
 	decisionsResolve = filepath.EvalSymlinks
+	// decisionsStat and decisionsSame compare folders by file identity
+	// (device and inode, or the volume's file ID on Windows), so a path
+	// spelled in another letter case, or reached through a symbolic link,
+	// still matches the directory it names. Metadata only; nothing is opened.
+	decisionsStat = os.Stat
+	decisionsSame = os.SameFile
 )
 
 // ObserveDecisionsRecord lstats the record and its parent directories. It
@@ -222,8 +228,12 @@ func forbiddenFolder(dir string) string {
 // DecisionsRecordUnder says whether path lies in one of roots or below:
 // a loop's state or configuration directory, or looptender's own. Roots
 // are resolved when they exist; a root that cannot be resolved is compared
-// as written.
+// as written. An existing root also matches by file identity: path or any
+// existing folder above it that is the same directory as the root, so a
+// case-insensitive volume's other spellings and symbolic links to the root
+// are inside it too.
 func DecisionsRecordUnder(path string, roots []string) bool {
+	var ids []fs.FileInfo
 	for _, root := range roots {
 		if root == "" {
 			continue
@@ -235,8 +245,35 @@ func DecisionsRecordUnder(path string, roots []string) bool {
 		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
 			return true
 		}
+		if fi, err := decisionsStat(root); err == nil {
+			ids = append(ids, fi)
+		}
 	}
-	return false
+	if len(ids) == 0 {
+		return false
+	}
+	return decisionsSameUnder(path, ids)
+}
+
+// decisionsSameUnder says whether path, or an existing folder above it, is
+// the same file as one of roots. A path too deep to walk counts as inside.
+func decisionsSameUnder(path string, roots []fs.FileInfo) bool {
+	dir := filepath.Clean(path)
+	for i := 0; i < 256; i++ {
+		if fi, err := decisionsStat(dir); err == nil {
+			for _, r := range roots {
+				if decisionsSame(fi, r) {
+					return true
+				}
+			}
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
+		}
+		dir = parent
+	}
+	return true
 }
 
 // DecisionsRecordFolderProblem is why a record may not be created in dir,

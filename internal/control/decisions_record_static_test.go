@@ -62,7 +62,7 @@ func init() {
 		"encoding/json.Marshal", "encoding/json.MarshalIndent", "encoding/json.Unmarshal", "encoding/json.NewEncoder",
 		"errors.New", "errors.Is", "fmt.Errorf", "fmt.Fprintf", "fmt.Fprintln", "fmt.Sprintf",
 		"flag.NewFlagSet", "flag.ContinueOnError", "flag.ErrHelp", "io.Discard",
-		"io/fs.ErrNotExist", "io/fs.ModeSymlink",
+		"io/fs.ErrNotExist", "io/fs.ModeSymlink", "io/fs.FileInfo",
 		"os.Lstat", "os.MkdirAll", "os.Remove", "os.ErrNotExist", "os.Getenv",
 		"path/filepath.Join", "path/filepath.Dir", "path/filepath.Base", "path/filepath.Clean", "path/filepath.IsAbs", "path/filepath.Rel", "path/filepath.Separator",
 		"strconv.QuoteToGraphic", "strings.HasPrefix", "strings.TrimPrefix", "io.Writer",
@@ -85,7 +85,9 @@ var decisionsScopedRefs = map[string]map[string]bool{
 	"LoadMemoryDir":         {"github.com/looptender/looptender/internal/snapshot.OpenRecord": true, "io.ReadAll": true, "io.LimitReader": true},
 	"LoadSharedRulesRecord": {"github.com/looptender/looptender/internal/snapshot.OpenRecord": true, "io.ReadAll": true, "io.LimitReader": true},
 	"sharedRulesCommand":    {"strings.Replace": true},
-	"":                      {"path/filepath.EvalSymlinks": true},
+	// Package level: EvalSymlinks, and Stat/SameFile for the identity
+	// comparison with looptender's own directories (metadata, never an open).
+	"": {"path/filepath.EvalSymlinks": true, "os.Stat": true, "os.SameFile": true},
 	"ComposeBrief": {
 		"bytes.Buffer": true, "strings.TrimRight": true, "strings.TrimSpace": true, "strings.Join": true,
 		"github.com/looptender/looptender/internal/prompt.Message":      true,
@@ -105,7 +107,7 @@ var decisionsScopedRefs = map[string]map[string]bool{
 
 // decisionsSamePackage are the same-package functions each file may call.
 var decisionsSamePackage = map[string][]string{
-	"decisions_record.go":    {"writeAtomic", "decisionsLstat", "decisionsResolve"},
+	"decisions_record.go":    {"writeAtomic", "decisionsLstat", "decisionsResolve", "decisionsStat", "decisionsSame", "decisionsSameUnder"},
 	"shared_rules_record.go": {"writeAtomic", "validDecisionsRecordPath"},
 	"memory_dir.go":          {"writeAtomic", "memoryDirLstat", "memoryDirResolve", "validDecisionsRecordPath", "DecisionsRecordPathText", "DecisionsRecordUnder"},
 	"cmd": {
