@@ -1,0 +1,1 @@
+- macOS and Linux can save a restrictive pause or stop for an existing tagged local claim. An exact-runtime stop also works when the configuration is missing. Local enrollment and supervision remain pending.

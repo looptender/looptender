@@ -181,7 +181,7 @@ func renewalDecode(raw []byte, dst any, maps bool) error {
 	if maps {
 		ok = renewalShape(d, typ, 0)
 	} else {
-		ok = freezeExactJSON(d, typ, 0)
+		ok = control.ExactJSONShape(d, typ)
 	}
 	if !ok || d.Decode(new(any)) != io.EOF {
 		return errRenewal

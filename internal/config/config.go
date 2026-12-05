@@ -408,16 +408,17 @@ type ErrorRules struct {
 
 // Report configures signed webhook reports.
 type Report struct {
-	Delivery   string   `yaml:"delivery,omitempty"` // pending: explicit Sessionpipe replay only
-	UserEnv    string   `yaml:"user_env,omitempty"`
-	URLEnv     string   `yaml:"url_env,omitempty"`
-	SecretEnv  string   `yaml:"secret_env,omitempty"`
-	SecretFile string   `yaml:"secret_file,omitempty"`
-	Source     string   `yaml:"source,omitempty"`
-	Scheme     string   `yaml:"scheme,omitempty"` // standard-webhooks or bearer
-	Format     string   `yaml:"format,omitempty"` // standard, text, sessionpipe, telegram or ntfy
-	Events     []string `yaml:"events,omitempty"`
-	Timeout    Duration `yaml:"timeout,omitempty"`
+	BBPush     *BBPushReport `yaml:"bb_push,omitempty"`
+	Delivery   string        `yaml:"delivery,omitempty"` // pending: explicit Sessionpipe replay only
+	UserEnv    string        `yaml:"user_env,omitempty"`
+	URLEnv     string        `yaml:"url_env,omitempty"`
+	SecretEnv  string        `yaml:"secret_env,omitempty"`
+	SecretFile string        `yaml:"secret_file,omitempty"`
+	Source     string        `yaml:"source,omitempty"`
+	Scheme     string        `yaml:"scheme,omitempty"` // standard-webhooks or bearer
+	Format     string        `yaml:"format,omitempty"` // selected transport; bb-push uses BBPush identity pins
+	Events     []string      `yaml:"events,omitempty"`
+	Timeout    Duration      `yaml:"timeout,omitempty"`
 }
 
 // Yield lets a tick step aside for other work. When BusyCommand exits 0 the
@@ -767,7 +768,11 @@ func (c *Config) applyDefaults() {
 		if r.Format == "" {
 			r.Format = "standard"
 		}
-		if r.Format == "pushover" {
+		if r.Format == "bb-push" {
+			if r.Scheme == "" {
+				r.Scheme = "bb-push"
+			}
+		} else if r.Format == "pushover" {
 			if r.URLEnv == "" {
 				r.URLEnv = "LOOPTENDER_PUSHOVER_API_URL"
 			}
@@ -829,7 +834,11 @@ func (c *Config) applyDefaults() {
 			r.Source = l.Name
 		}
 		if len(r.Events) == 0 {
-			r.Events = DefaultReportEvents
+			if r.Format == "bb-push" {
+				r.Events = []string{"await_user", "child_error", "complete"}
+			} else {
+				r.Events = DefaultReportEvents
+			}
 		}
 		setDur(&r.Timeout, DefaultReportTimeout)
 	}
@@ -1006,14 +1015,23 @@ func (c *Config) Validate() error {
 		}
 	}
 	if r := l.Report; r != nil {
+		if err := r.ValidateBBPush(); err != nil {
+			add("%s", err)
+		}
+		if r.Format == "bb-push" && (l.Adapter != "bb" || l.BB == nil || l.BB.Thread != r.BBPushThread()) {
+			add("loop.report.bb_push requires the configured BB primary thread")
+		}
+		if r.Format == "bb-push" && r.BBPush != nil && l.BB != nil && ((l.BB.Project != "" && l.BB.Project != r.BBPush.Project) || (l.BB.Environment != "" && l.BB.Environment != r.BBPush.Environment)) {
+			add("loop.report.bb_push conflicts with configured BB project/environment")
+		}
 		if r.Delivery != "" && (r.Delivery != "pending" || r.Format != "sessionpipe") {
 			add("loop.report.delivery must be pending with sessionpipe format, or absent")
 		}
-		if r.Scheme != "standard-webhooks" && r.Scheme != "bearer" && r.Scheme != "telegram-bot" && r.Scheme != "slack-webhook" && r.Scheme != "discord-webhook" && r.Scheme != "pushover" {
-			add("loop.report.scheme must be standard-webhooks, bearer, telegram-bot, slack-webhook, discord-webhook or pushover")
+		if r.Scheme != "standard-webhooks" && r.Scheme != "bearer" && r.Scheme != "telegram-bot" && r.Scheme != "slack-webhook" && r.Scheme != "discord-webhook" && r.Scheme != "pushover" && r.Scheme != "bb-push" {
+			add("loop.report.scheme must be standard-webhooks, bearer, telegram-bot, slack-webhook, discord-webhook, pushover or bb-push")
 		}
-		if r.Format != "standard" && r.Format != "text" && r.Format != "sessionpipe" && r.Format != "telegram" && r.Format != "ntfy" && r.Format != "slack" && r.Format != "discord" && r.Format != "pushover" {
-			add("loop.report.format must be standard, text, sessionpipe, telegram, ntfy, slack, discord or pushover")
+		if r.Format != "standard" && r.Format != "text" && r.Format != "sessionpipe" && r.Format != "telegram" && r.Format != "ntfy" && r.Format != "slack" && r.Format != "discord" && r.Format != "pushover" && r.Format != "bb-push" {
+			add("loop.report.format must be standard, text, sessionpipe, telegram, ntfy, slack, discord, pushover or bb-push")
 		}
 		if (r.Format == "pushover") != (r.Scheme == "pushover") {
 			add("loop.report: pushover format requires pushover scheme exclusively")

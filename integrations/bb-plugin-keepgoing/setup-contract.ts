@@ -10,6 +10,13 @@ export const targetSchema = z.object({
   threadId: text, environmentId: text, projectId: text, hostId: text, project: text, provider: text,
 });
 export type SetupTarget = z.infer<typeof targetSchema>;
+/** Local SDK preflight only, never reconstructed from a remote exception. */
+export class SetupProjectRequiredError extends Error {
+  constructor() {
+    super("This form uses the thread's workspace, which BB reports is not a Git repository. Choose a thread in an existing Git checkout with readable worktree metadata and an initial commit, then preview again. This check does not determine whether a commit is missing. No setup command was run.");
+  }
+}
+
 // `startJson` and `startJsonBin` record that the preview this setup was created
 // from, run by that binary, advertised `start --json`. Absent on older records.
 // `followsStandard` records that the loop was set up to follow the person's

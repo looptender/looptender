@@ -151,6 +151,8 @@ looptender runs your installed agent tool with the logins and permissions you al
 
 **Stop and pause always win.** Once configuration is verified, a stop is handled before anything else on every check, even while a loop is paused, disabled, completed or awaiting a person.
 
+For an existing tagged local claim, macOS and Linux can save a restrictive hold even when the configuration is missing. Local enrollment and supervision are pending. See [restrictive local controls](docs/operations.md#restrictive-local-controls).
+
 ## How this differs from built-in loops
 
 Agent tools have their own loops, retries and background agents, and each knows only its own tool. looptender runs on your machine outside any one tool and watches sessions in several of them. You do not do your development through it, and it is not another chat interface: each session stays where it lives, and looptender only watches, wakes, bounds and holds it.
@@ -176,6 +178,8 @@ Supervision runs on the same machine as the agent tool. None of these adapters a
 | **Agents defined in configuration** | Released in v0.2.0 | Describe another command-line agent (`adapter: custom`) by its status and resume commands; tested with stand-ins only. |
 | **Remote alerts** | Released in v0.3.0 (`TG5` chat steering: Planned) | Telegram bot pairing/topics/reviewed controls (`TG1`–`TG4`), plus Slack, Discord, ntfy and Pushover presets; local fixtures only. [Telegram](docs/telegram.md). |
 | **Loops across devices** | Planned | Cross-device fleet coordination and remote panel access; design-only and not built. [Roadmap](docs/roadmap.md). |
+
+Source-only opt-in [BB push reporting](docs/configuration.md#bb-push-reporter-unreleased-source) connects existing needs-person, child-error and completion events to a pinned BB conversation. It is not installed/live delivery acceptance; BB preference checks are not atomic with send.
 
 Unreleased: [Grok Build operation ownership](docs/cursor.md#operation-ownership-unreleased)
 serializes observation, session writes and launch-version publication. A sender
@@ -215,7 +219,7 @@ That installs source from `main` as `looptender`. Release archives, including v0
 
 ## Quick start
 
-Sign in to a supported agent CLI first, or use an existing BB thread. From a Git project with at least one commit:
+Sign in to a supported agent CLI first, or use an existing BB thread. From a Git project with at least one commit. The BB setup form uses the thread workspace; [workspace refusals](integrations/bb-plugin-keepgoing/README.md#add-to-looptender) distinguish confirmed non-Git metadata from the CLI’s commit/readability checks:
 
 ```sh
 looptender init
@@ -241,6 +245,8 @@ looptender complete -c /private/example-loop/looptender.yaml --note "Task verifi
 In v0.4.0, `looptender runs --state-dir /private/example/state --cooperative-daemon-sample` explicitly queries a [cooperating daemon acquisition sample](docs/run-discovery.md#cooperating-daemon-acquisition-sample). Ordinary `runs` remains file-only. The optional sample is not a kernel holder, actor permission or blocking run; run references remain unavailable. Unsupported platforms/filesystems and older or adopted daemons return unavailable. No control changes follow from it.
 
 Unreleased `looptender runs -c example.yaml --delivery` shows the selected loop's [cached PR observation](docs/pr-delivery.md) beside recorded runs. It performs no capture and attributes the observation to no run. The flag requires one configuration-bound loop; panel, per-lane and live delivery acceptance remain open.
+
+Unreleased source lets a BB coordinator bind an assignment to an explicitly selected Antigravity runner. The private review uses existing local records and keeps aggregate coverage partial. Status and panel loop detail can also explain a recorded permission interruption for the selected Antigravity primary turn. See [saved interaction hold](docs/antigravity.md#saved-interaction-hold) and [selected runner assignment review](docs/assignments.md#review-a-selected-antigravity-runner-unreleased).
 
 v0.4.0 includes an explicit [Markdown project work register and reconciliation command](docs/project-work.md) (source-only helper). Its canonical Python core lives in `tools/continuity/core`, outside BB. The manual [standalone filesystem inspector](docs/project-work.md#standalone-filesystem-inspection-source-only), `python3 -B tools/continuity/inspect_work.py --work /private/example/WORK.md`, requires Python 3.9+ on macOS/Linux and no BB installation or identity; Windows is unsupported. Existing skill commands use a generated archive of that same core. A separate manual [offline projection](docs/project-work.md#manual-offline-projection-source-only) compares explicitly supplied declarations, preserves finding history and exposes conditional independent work; its output never grants continuation authority. A coordinator keeps stable work IDs, owners, acceptance and concrete waits in private `WORK.md`, then runs `init`, `read`, `check` or `checkpoint`. Local findings remain useful without runtime captures; supplied captures reuse the existing coverage/assignment bindings. Generated handoffs preserve full private text and prior snapshots. Local work has no item-count or per-item reference-count ceiling within the documented byte bound; an unsupported runtime coverage bridge stays explicitly unavailable without omitting work. The guide includes one-time recovery from available context and handoffs. This agent-operated helper adds no automatic turn-end hook, dispatch, runtime hold clearing or completion proof. BB plugin v0.5.0 adds [explicit continuity enrollment](docs/project-work.md#explicit-bb-enrollment-source-only): exact-tuple next-session pointers and packaged read-only host checks at startup and matched lifecycle events. It discovers no registers and never changes controls. Unknown transport outcomes quarantine automatic checks across reload while preserving session pointers and manual reconciliation. Correlated physical settlement releases only its exact token even if the observation is superseded; stale summaries remain rejected. Prospective host receipts allow explicit exact-attempt reconciliation after a lost reply, with atomic consumed-identity readback and no automatic redispatch. Legacy or unreceipted attempts remain quarantined; bounded metadata storage refuses without eviction. Automatic reconnect, orphan recovery and installed acceptance remain open.
 

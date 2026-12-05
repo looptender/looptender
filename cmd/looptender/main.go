@@ -36,6 +36,7 @@ Usage:
   looptender <command> [flags]
 
 Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when only that is there):
+  control stop --local-runtime DIR --incarnation ID  Save a restrictive stop for tagged local control
   tick                     Run one pass and exit (cron, launchd, CI, BB automations)
   start                    Validate, enable, and run (--foreground or --background)
   service install|remove|status|budget  Manage a macOS/Linux user service
@@ -244,6 +245,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	cmd, rest := args[0], args[1:]
 	switch cmd {
+	case "control":
+		return localRuntimeCommand(e, rest)
 	case "legacy-retire":
 		return legacyRetireCommand(e, rest)
 	case "client":
@@ -521,6 +524,18 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return exitUsage
 		}
 	}
+	if cmd == "pause" || cmd == "stop" {
+		gate := "paused"
+		if cmd == "stop" {
+			gate = "stop"
+		}
+		if req, ok := configuredLocalHold(cfg, gate); ok {
+			if *f.note != "" || *f.dryRun || *f.lanes || *f.dropQueued || *f.immediately || len(positional) != 0 {
+				return exitUsage
+			}
+			return localHoldResult(e, req)
+		}
+	}
 	switch cmd {
 	case "validate":
 		return validate(e, cfg, *f.cfgPath, *f.takeOver)
@@ -684,7 +699,7 @@ func splitPositional(args []string) ([]string, []string) {
 	return pos, args
 }
 
-// reporter builds the configured webhook reporter. A misconfigured report
+// reporter builds the explicitly configured report transport. A misconfigured report
 // is a warning, never a reason to skip supervision.
 func reporter(e env, cfg *config.Config) report.Reporter {
 	if cfg.Loop.Report == nil {

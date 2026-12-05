@@ -67,6 +67,7 @@ func assignmentCommand(e env, args []string, run doctorRun) int {
 	file := fs.String("file", "", "bounded private JSON declaration")
 	id := fs.String("id", "", "expected assignment record identity")
 	rev := fs.Uint64("revision", 0, "expected current record revision")
+	runnerPath := fs.String("runner-config", "", "inspect the named Antigravity primary for a private assignment")
 	private := fs.Bool("private", false, "show complete private record")
 	draft := fs.Bool("draft", false, "validate and emit a lane handoff document; no runtime access")
 	asJSON := fs.Bool("json", false, "machine readable counts or private inventory")
@@ -74,6 +75,9 @@ func assignmentCommand(e env, args []string, run doctorRun) int {
 		if errors.Is(err, flag.ErrHelp) {
 			return exitOK
 		}
+		return exitUsage
+	}
+	if *runnerPath != "" && (*draft || (cmd != "inventory" && cmd != "review" && cmd != "handoff" && cmd != "acknowledge")) {
 		return exitUsage
 	}
 	if fs.NArg() != 0 || (*private && cmd != "show") || (*draft && cmd != "handoff") || ((cmd == "review" || cmd == "handoff" || cmd == "acknowledge" || cmd == "ready" || cmd == "reconcile-wake") != (*file != "")) || ((cmd == "show" || cmd == "inventory" || *draft) && (*id != "" || *rev != 0)) || ((*id == "") != (*rev == 0)) {
@@ -156,9 +160,20 @@ func assignmentCommand(e env, args []string, run doctorRun) int {
 		e.errf("record a goal and establish BB ownership before assignment review")
 		return exitFailed
 	}
+	var selected *control.AssignmentSelection
+	if *runnerPath != "" {
+		selected = assignmentRunner(*runnerPath)
+		if selected == nil {
+			return exitUsage
+		}
+	}
 	var inv control.AssignmentInventory
 	if cmd == "inventory" || cmd == "review" {
 		inv = assignmentInventory(e.ctx, cfg.Loop.BB.CLI, b.Coordinator, run)
+		if selected != nil {
+			inv.Domains = &control.AssignmentDomains{BB: inv.Coverage, Selected: selected}
+			inv.Coverage = "partial"
+		}
 		if cmd == "inventory" {
 			_ = assignmentJSON(e, inv)
 			if inv.Coverage == "partial" {
@@ -178,8 +193,9 @@ func assignmentCommand(e env, args []string, run doctorRun) int {
 		Reviewed bool   `json:"reviewed"`
 	}
 	var ack struct {
-		Assignment      string `json:"assignment"`
-		HandoffRevision uint64 `json:"handoffRevision"`
+		Assignment         string `json:"assignment"`
+		HandoffRevision    uint64 `json:"handoffRevision"`
+		AssignmentRevision uint64 `json:"assignmentRevision,omitempty"`
 	}
 	switch cmd {
 	case "ready":
@@ -230,6 +246,9 @@ func assignmentCommand(e env, args []string, run doctorRun) int {
 		return exitSkipped
 	}
 	_, err = control.WriteAssignments(cfg.Loop.StateDir, os.Getenv("BB_THREAD_ID"), b, *id, *rev, func(next *control.AssignmentRevision) error {
+		if selected != nil && !reflect.DeepEqual(selected, assignmentRunner(*runnerPath)) {
+			return control.ErrAssignment
+		}
 		if cmd != "review" {
 			prior, err := control.LoadAssignments(cfg.Loop.StateDir)
 			if err != nil || prior == nil || prior.Revisions[len(prior.Revisions)-1].Binding != b {
@@ -258,6 +277,10 @@ func assignmentCommand(e env, args []string, run doctorRun) int {
 			next.Rows = []control.AssignmentRow{}
 			for _, s := range specs {
 				row, exists := old[s.ID]
+				if s.Session != nil && inv.Domains == nil {
+					inv.Domains = &control.AssignmentDomains{BB: inv.Coverage}
+					inv.Coverage = "partial"
+				}
 				if !exists {
 					row = control.AssignmentRow{Spec: s, Revision: 1}
 				} else if rebind || !reflect.DeepEqual(row.Spec, s) {
@@ -271,7 +294,7 @@ func assignmentCommand(e env, args []string, run doctorRun) int {
 			for i := range next.Rows {
 				r := &next.Rows[i]
 				if r.Spec.ID == h.Assignment {
-					if r.Revision != h.AssignmentRevision || r.Spec.Lane != h.DeclaredBy {
+					if r.Revision != h.AssignmentRevision || !matchAssignmentSession(*r, h.DeclaredBy, selected) {
 						return control.ErrAssignment
 					}
 					r.Handoff = &h
@@ -288,7 +311,7 @@ func assignmentCommand(e env, args []string, run doctorRun) int {
 			for i := range next.Rows {
 				r := &next.Rows[i]
 				if r.Spec.ID == ack.Assignment {
-					if r.Handoff == nil || r.HandoffRevision != ack.HandoffRevision {
+					if r.Handoff == nil || r.HandoffRevision != ack.HandoffRevision || !matchAssignmentSession(*r, r.Handoff.DeclaredBy, selected) || ((r.Spec.Session != nil || ack.AssignmentRevision != 0) && ack.AssignmentRevision != r.Revision) {
 						return control.ErrAssignment
 					}
 					r.Acknowledged = ack.HandoffRevision
@@ -327,7 +350,11 @@ func printAssignmentSummary(e env, s control.AssignmentSummary) {
 	if w := s.Coordination; w != nil {
 		fmt.Fprintf(e.stdout, "Coordination: %s. Next: %s\n", w.State, w.NextAction)
 	}
-	fmt.Fprintf(e.stdout, "Assignments: %s; outcomes and availability are explicit declarations, separate from BB execution.\n", s.Availability)
+	if s.RunnerReview {
+		fmt.Fprintf(e.stdout, "Assignments: %s. Historical review includes a selected runner or a retained runner assignment.\n", s.Availability)
+	} else {
+		fmt.Fprintf(e.stdout, "Assignments: %s; outcomes and availability are explicit declarations, separate from BB execution.\n", s.Availability)
+	}
 	if s.Counts == nil {
 		fmt.Fprintln(e.stdout, "Assignment outcomes unknown. Next: looptender assignment inventory --json; then assignment review --file plan.json after reconciling existing direct lanes.")
 		return
@@ -336,7 +363,11 @@ func printAssignmentSummary(e env, s control.AssignmentSummary) {
 		fmt.Fprintln(e.stdout, "Coverage is partial; additional assignments and work are unknown.")
 	}
 	c := s.Counts
-	fmt.Fprintf(e.stdout, "Historical direct-child evidence (%s), read %s: %d assignments, %d unknown, %d unacknowledged, %d unfinished; %d person-blocked, %d dependency-waiting. No work dispatched.\n", s.Coverage, s.ObservedAt.Format(time.RFC3339), c.Assignments, c.Unknown, c.Unacknowledged, c.Unfinished, c.PersonBlocked, c.DependencyWaiting)
+	label := "Historical direct-child evidence"
+	if s.RunnerReview {
+		label = "Historical assignment evidence"
+	}
+	fmt.Fprintf(e.stdout, "%s (%s), read %s: %d assignments, %d unknown, %d unacknowledged, %d unfinished; %d person-blocked, %d dependency-waiting. No work dispatched.\n", label, s.Coverage, s.ObservedAt.Format(time.RFC3339), c.Assignments, c.Unknown, c.Unacknowledged, c.Unfinished, c.PersonBlocked, c.DependencyWaiting)
 }
 
 // assignmentCallNanos bounds each bb call an assignment inventory makes. Too

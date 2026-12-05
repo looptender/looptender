@@ -166,6 +166,17 @@ const text = (w, sel) => [...w.document.querySelectorAll(sel)].map((n) => n.text
 const outsideDetails = (w, re) => [...w.document.querySelectorAll("#pane p, #pane div")].some((n) => re.test(n.textContent) && !n.closest("details"));
 const target = (d, fn) => { const l = d.loops[0]; fn(track(l)); return l; };
 const expectations = [
+  ...[
+    ["permission_observed", "The runner saw a permission request during this turn. No request is saved for a reply. Cancellation delivery and the turn result are unknown."],
+    ["unavailable", "Permission history for this turn is unavailable."],
+    ["private-permission-canary", ""],
+    [undefined, ""],
+  ].map(([history, expected]) => ["historical permission " + history, (d) => target(d, (l) => { l.permissionHistory = history; }),
+    [{ hash: "loop", fn: (w, h) => {
+      if (!h.endsWith(fixture.dock.loops[0].key)) return null;
+      const line = w.document.querySelector("#pane .permission-history");
+      return (line?.textContent || "") === expected && !line?.querySelector("button,a") && !text(w, "#pane").includes("private-permission-canary") ? null : "incorrect historical permission detail";
+    } }]]),
   ["a paused loop's long limit wait, with the deadline and hold notes, is shown outside the folds", (d) => target(d, (l) => {
     l.state = "paused"; l.phrase = "Paused";
     l.limitWait = { passed: false, text: [{ t: "Provider limit resets in 5 days" }], note: [{ t: "The reset falls after this loop's deadline: the loop will be held by the deadline on its first check after it, before this wait can end. The loop is held (paused), so it observes and sends nothing." }] };

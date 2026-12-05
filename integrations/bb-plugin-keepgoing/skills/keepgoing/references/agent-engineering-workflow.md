@@ -15,6 +15,18 @@ There is no new ledger, mandatory form or automatic execution service.
 
 ## Prepare: establish intent and the consumed boundary
 
+Before choosing next work or briefing a successor, read the current goal/task and
+its named canonical purpose and decisions. State the standing outcome being
+advanced and why this candidate addresses an evidenced gap in it; patch size or
+activity alone is not the objective. A useful small or generic fix is valid when
+its benefit is clear; no quota, extra lane or evaluation is required. Keep purpose
+separate from permission. Missing purpose sources stay explicitly unknown, not
+an invitation to invent a new mission. If task and newer owner direction differ,
+name the mismatch and route correction to the existing owner; unambiguous
+already-authorized local work can continue. Use
+[memory reconciliation](memory-reconciliation.md#purpose-and-current-outcomes)
+for stale summaries and outcome precedence, not an automatic task/goal rewrite.
+
 State the intended observable behavior, a legitimate exception and the actual
 caller/API or state transition being changed. Find the existing typed boundary
 and its consumers before proposing a helper. Prefer making invalid operations

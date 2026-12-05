@@ -96,7 +96,7 @@ func Load(stateDir string) (File, error) {
 	if err != nil {
 		return f, err
 	}
-	if err := json.Unmarshal(b, &f); err != nil {
+	if err := decodeLegacyControl(b, &f); err != nil {
 		return File{}, fmt.Errorf("%s: %w", FileName, err)
 	}
 	return f, nil
@@ -249,7 +249,7 @@ func loadValidatedControl(dir string, maxBytes int64, validate func([]byte) erro
 	if err := validate(raw); err != nil {
 		return f, err
 	}
-	if err := json.Unmarshal(raw, &f); err != nil {
+	if err := decodeLegacyControl(raw, &f); err != nil {
 		return File{}, fmt.Errorf("%s: %w", FileName, err)
 	}
 	return f, nil

@@ -1192,6 +1192,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 			fmt.Fprintf(w, " (%s)", s.ID)
 		}
 		fmt.Fprintf(w, "; %s\n", s.Message)
+		if message := permissionHistoryText(s.PermissionHistory); message != "" {
+			fmt.Fprintln(w, message)
+		}
 	}
 	if out.stateUnreadable {
 		fmt.Fprintln(w, "state:     unavailable; state.json could not be read, so the active target, the last check and send, the counts and the network it records are not shown")
@@ -1814,6 +1817,9 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	}
 	if out.TargetConfigured {
 		out.TargetSession = savedSession(l.StateDir, st.Target(), out.TargetAgent.Adapter)
+		if !out.stateUnreadable && st.Target() == state.Primary && out.TargetAgent.Adapter == "antigravity" {
+			out.TargetSession.PermissionHistory = historicalPermission(cfg, out.TargetSession.ID)
+		}
 	}
 	out.Usage = []usageView{}
 	out.Timing = cfg.TimingSummary()
@@ -2070,12 +2076,14 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		},
 		"await-user": func(f *control.File) { f.AwaitingUser = true },
 	}[cmd]
+	bbPushAwaitTransition := false
 	newEpisode, openQuestion := false, false
 	var settledBriefs []control.Brief
 	endedQuestion := ""
 	var before control.File // the record before an await-user, for noteOwnQuestion
 	f, err := updateControlAnnotated(cfg.Loop.StateDir, cmd, func(f *control.File) error {
 		newEpisode, openQuestion, settledBriefs, endedQuestion = false, false, nil, ""
+		bbPushAwaitTransition = false
 		before = *f
 		if cmd == "resume" && f.Question != nil {
 			endedQuestion = f.Question.ID
@@ -2162,6 +2170,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		if !transfer {
 			fn(f)
 		} // Transferring ownership preserves disabled too.
+		bbPushAwaitTransition = cmd == "await-user" && !wasAwaiting
 		openQuestion = cmd == "complete" && wasAwaiting
 		if note != "" {
 			f.Note = note
@@ -2203,7 +2212,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			e.errf("warning: completion hold saved; report delivery unconfirmed (no automatic retry): %v", err)
 		}
 	}
-	if cmd == "await-user" {
+	if cmd == "await-user" && (cfg.Loop.Report == nil || cfg.Loop.Report.Format != "bb-push" || bbPushAwaitTransition) {
 		text := cfg.Loop.Name + ": needs a person"
 		if f.Note != "" {
 			text += ": " + f.Note
@@ -2447,6 +2456,7 @@ func (r unreadableRecord) damaged() bool {
 // describe is the reason in words, for the text output.
 func (r unreadableRecord) describe() string {
 	what := map[string]string{
+		"local_control":       "it contains a local claim with save-only controls",
 		"frozen_control":      "it contains a restrictive freeze with preserved evidence",
 		"unsupported_control": "it contains an unsupported or unverifiable control envelope",
 		"not_json":            "its content is not JSON",

@@ -4,7 +4,7 @@ import { publicationMessage, type Publication } from "./registry-contract.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { goalDetails } from "./status-details.ts";
-import { cleanDisplayName, conversationTask, checkSchema, failureMessage, refusalMessage, refusedReportSchema, setupInput, targetOf, statusFollowsStandard, type ContinuationCandidate, type HandoffRequestSummary, type Refusal, type SetupFailure, type SetupTarget, type SetupPlan, type SetupRecord, type SetupResult, type ThreadSetupMeta, type DecisionsChoice } from "./setup-contract.ts";
+import { SetupProjectRequiredError, cleanDisplayName, conversationTask, checkSchema, failureMessage, refusalMessage, refusedReportSchema, setupInput, targetOf, statusFollowsStandard, type ContinuationCandidate, type HandoffRequestSummary, type Refusal, type SetupFailure, type SetupTarget, type SetupPlan, type SetupRecord, type SetupResult, type ThreadSetupMeta, type DecisionsChoice } from "./setup-contract.ts";
 import { planBounds, sameBounds, type Bounds } from "./new-thread-contract.ts";
 import type { TakeoverChoice } from "./setup-host.ts";
 import { lineageOf, pickPredecessor, type Predecessor, type ThreadLinks } from "./predecessor.ts";
@@ -474,7 +474,7 @@ export function createSetupController(d: SetupDependencies) {
           // input, so only the error's name is used (see unexpectedMessage). A
           // failed looptender command is not an error here: it comes back as a
           // `failed` result carrying its status and one masked line of its output.
-          return { ok: false, message: error instanceof SetupPolicyError ? error.message : unexpectedMessage(error, input.action) };
+          return { ok: false, message: error instanceof SetupPolicyError || error instanceof SetupProjectRequiredError ? error.message : unexpectedMessage(error, input.action) };
         }
       });
       // A thread with no setup yet: ask whether the standard route list can

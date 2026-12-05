@@ -216,6 +216,9 @@ type recorded struct {
 // NewRecorded returns a reporter even when setup fails: subscribed events can
 // then record setup_failed with no request. The error is for immediate diagnostics.
 func NewRecorded(cfg config.Report, dir string) (Reporter, error) {
+	if cfg.Format == "bb-push" {
+		return newBBPush(cfg, dir)
+	}
 	if cfg.Delivery == "pending" && !pendingSupported() {
 		return unsupportedPending{}, ErrSessionpipePlatform
 	}

@@ -484,6 +484,17 @@ class SourceContractTests(unittest.TestCase):
         for target in re.findall(r'\]\(([^)]+)\)', reference.read_text()):
             self.assertTrue((reference.parent / target.split('#')[0]).is_file(), target)
 
+    def test_objective_retention_routes_resolve_section(self):
+        base = ROOT / 'integrations/bb-plugin-keepgoing/skills/keepgoing/references'
+        for name in ('agent-engineering-workflow.md', 'coordinator-workflow.md',
+                     'continuation-handoff.md'):
+            targets = re.findall(r'\]\(([^)]+)\)', (base / name).read_text())
+            target = 'memory-reconciliation.md#purpose-and-current-outcomes'
+            self.assertIn(target, targets, name)
+            path, anchor = target.split('#')
+            headings = re.findall(r'^## (.+)$', (base / path).read_text(), re.M)
+            self.assertIn(anchor, [h.lower().replace(' ', '-') for h in headings])
+
     def test_shared_engineering_routing_is_packaged_and_connected(self):
         package = ROOT / 'integrations/bb-plugin-keepgoing'
         skill = package / 'skills/keepgoing/SKILL.md'
