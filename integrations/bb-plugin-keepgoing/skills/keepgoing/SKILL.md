@@ -1,6 +1,6 @@
 ---
 name: keepgoing
-description: Show or control the looptender (formerly keepgoing) loops that supervise BB threads, with bb looptender status, pause and stop; coordinate explicitly authorized BB child-lane delegation, or review a named Cortex feedback obligation in the current coordinator. Resume is a person's.
+description: Show or control the looptender (formerly keepgoing) loops that supervise BB threads, with bb looptender status, pause and stop; coordinate already-authorized coding work or BB child-lane delegation, or review a named Cortex feedback obligation in the current coordinator. Resume is a person's.
 ---
 
 # looptender in BB
@@ -42,6 +42,18 @@ The banner/card diagnostics show recorded goal ID/revision (not private title/re
 
 
 Plugin v0.4.0+: **Find registered loops → Preview attachment → Attach existing loop** imports an existing single-primary BB loop from the current target host's CLI registry. It verifies the exact current target/provider and ownership and BB host/project/environment/path, and changes only the plugin reference. It can reconcile a stale plugin reference after an external provider transfer to an already-owned successor, without a transfer command or a new loop. Fallback/standard-route loops, pending transfers and unverifiable/conflicting identities are refused. A server-local configured path must first be removed from that list before import; attachment never edits settings. After an uncertain response use **Check attachment status**; this is read-only and resolves the existing identity without replaying a save. Imported setup offers no Start or plugin Move action; use the host CLI, then reconcile its reference explicitly. Holds, services and budgets remain unchanged. An enabled imported loop with failed checks remains labelled **checks failing** despite a responsive daemon; no check recorded means operational supervision is unverified. Startup acknowledgement and first-check success are separate evidence. This is fixture-tested only; no live installation/transfer/startup acceptance is claimed.
+
+## Shared coding workflow (source guidance)
+
+When preparing, executing or reviewing already-authorized coding work, read the
+[shared engineering workflow](references/agent-engineering-workflow.md). Use it
+also when planning a coding task during setup or recovering its handoff. It
+connects clear APIs, fast feedback, recurring corrections, behavioral verification,
+process evidence and source review. Routine fixes and checks proceed within the
+existing task; explicit memory/process evaluations use the separate Cortex path.
+Setup grants no coding authority. Status/pause/stop alone need no engineering
+workflow. Skill discovery, loading and correct use are separate; generic wakes
+and CLI-only setup do not guarantee this reference reaches the agent.
 
 ## Explicit Cortex feedback review (unreleased source)
 

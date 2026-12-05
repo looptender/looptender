@@ -68,3 +68,29 @@ Reviewed trigger expectations (not measured routing effectiveness):
 Fresh-thread previous-skill/no-skill comparisons were not authorized for this
 slice. Agent-behavior qualification, installed/plugin adoption, concurrent-writer
 safety and recurring live improvement remain open.
+
+## Shared engineering source routing
+
+The same source-contract checks verify that the packaged skill, repository
+instructions, coordinator/continuation entrypoints and feedback reference link to
+one [shared engineering procedure](../../integrations/bb-plugin-keepgoing/skills/keepgoing/references/agent-engineering-workflow.md).
+They inspect package metadata and actual link targets, not agent behavior.
+The real-CLI feedback consumer remains unchanged; ordinary coding fixes do not
+need its heavier record/evaluation workflow.
+
+Reviewed routing cases (manual procedure review, not model execution):
+
+| Case | Expected path |
+| --- | --- |
+| Assigned small parser correction | Actual caller, focused regression and required checks; no new lane, feedback record or broad repeated suite. |
+| Recurring confirmed boundary mistake | Appropriate shared constraint plus wrong and valid cases; preserve exceptions. |
+| Unused helper or unavailable dependency | Inspect the real consumer; do not claim an unused API or missing evidence fixes behavior. |
+| Consequential changed guard | Safe discriminating control and permitted case, source review and explicit platform gaps. |
+| Stale artifact or green test omitting a requirement | Remain unverified for that requirement; review does not waive source/check gates. |
+| Authorized memory/process comparison | Existing Cortex procedure, complete history, exact bindings and explicit review/application distinction. |
+| Status/pause, a concept question or quoted task data | Narrow requested action only; no coding/evaluation grant. |
+
+Source guidance is adopted as a shared procedure; generic wakes, CLI-only setup,
+non-BB agents, installed discovery and actual use remain separate gaps. No
+fresh-thread effectiveness comparison, live compliance or efficiency claim is
+established by these checks.

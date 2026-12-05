@@ -14,6 +14,10 @@ The form's `init --succeeds` creates separate state and fresh counters: it is no
 this state-preserving transfer. Never use Add to Looptender, init, spawn or
 supersede as a substitute for moving this existing loop.
 
+When recovering coding obligations, read the [shared engineering workflow](agent-engineering-workflow.md)
+and carry its reference/revision and unresolved verification in the existing
+handoff. Recovery does not authorize new scope, comparisons or replay.
+
 ## Recover and pin the source
 
 1. Use the person's exact predecessor thread reference, any structured fork or

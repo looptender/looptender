@@ -469,6 +469,30 @@ class SourceContractTests(unittest.TestCase):
                                 f'broken resource link in {file.name}: {target}')
         self.assertIn('references/cortex-feedback-workflow.md', text)
 
+    def test_shared_engineering_routing_is_packaged_and_connected(self):
+        package = ROOT / 'integrations/bb-plugin-keepgoing'
+        skill = package / 'skills/keepgoing/SKILL.md'
+        reference = skill.parent / 'references/agent-engineering-workflow.md'
+        metadata = json.loads((package / 'package.json').read_text())
+        self.assertIn('skills', metadata['bb']['skills'])
+        # Inspect actual Markdown targets, not merely a mention of the filename.
+        routes = [skill, ROOT / 'AGENTS.md', ROOT / 'README.md',
+                  ROOT / 'docs/coordinating-lanes.md']
+        routes += [skill.parent / 'references' / name for name in
+                   ('coordinator-workflow.md', 'continuation-handoff.md',
+                    'cortex-feedback-workflow.md')]
+        for source in routes:
+            targets = [target.split('#')[0] for target in
+                       re.findall(r'\]\(([^)]+)\)', source.read_text())
+                       if '://' not in target and not target.startswith('#')]
+            resolved = [(source.parent / target).resolve() for target in targets]
+            self.assertIn(reference.resolve(), resolved, source.name)
+        for target in re.findall(r'\]\(([^)]+)\)', reference.read_text()):
+            if '://' not in target and not target.startswith('#'):
+                self.assertTrue((reference.parent / target.split('#')[0]).is_file())
+        self.assertIn('already-authorized coding work', skill.read_text())
+
+
 
 if __name__ == '__main__':
     unittest.main()

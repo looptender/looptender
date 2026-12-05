@@ -13,6 +13,12 @@ WORK is an optional already-enrolled format, not a prerequisite or a migration.
 Do not truncate a large register, create a second register, or turn a failed
 parse/missing typed enrollment into “no feedback”.
 
+Routine authorized implementation and focused regressions follow the
+[shared engineering workflow](agent-engineering-workflow.md); they do not require
+feedback records or a new approval for each correction. Use this heavier workflow
+when the named memory/process change actually needs an explicit evaluation under
+its existing authority. All history, binding and no-replay gates below still apply.
+
 ## Recover one complete obligation
 
 1. Recover the exact memory/WORK pointers and owner from the current authorized
