@@ -126,8 +126,8 @@ func TestSharedPathsNativeIndexSentinel(t *testing.T) {
 	for _, kind := range []string{"stat-only", "committed-cancel", "staged-cancel", "changed", "racy"} {
 		t.Run(kind, func(t *testing.T) {
 			root, base := fixtureRepo(t)
-			if fixtureGit(t, root, "--version") != "git version 2.50.1 (Apple Git-155)" {
-				t.Fatal("unqualified Git build")
+			if version := fixtureGit(t, root, "--version"); version != "git version 2.50.1 (Apple Git-155)" {
+				t.Fatalf("unqualified Git build: /usr/bin/git --version=%.128q (at most 128 runes)", version)
 			}
 			file := filepath.Join(root, "alpha")
 			write := func(raw string) {
@@ -256,8 +256,8 @@ func TestSharedPathsScratchNeverDeletesReplacement(t *testing.T) {
 // It must demonstrate publication; otherwise the sentinel positive is weak.
 func TestSharedPathsNativeSentinelPublicationControl(t *testing.T) {
 	root, base := fixtureRepo(t)
-	if fixtureGit(t, root, "--version") != "git version 2.50.1 (Apple Git-155)" {
-		t.Fatal("unqualified Git build")
+	if version := fixtureGit(t, root, "--version"); version != "git version 2.50.1 (Apple Git-155)" {
+		t.Fatalf("unqualified Git build: /usr/bin/git --version=%.128q (at most 128 runes)", version)
 	}
 	file := filepath.Join(root, "alpha")
 	ts := time.Now().Add(-10 * time.Second)
