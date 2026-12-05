@@ -54,6 +54,9 @@ var adoptSchemaFingerprints = map[int]string{
 	7: "f6695f821d46c75967e144d4215846fc0817c7beac95700af1f546efbbfdad71",
 	// 8: combined goal completion and incident schema 15 lifecycle/admission evidence.
 	8: "dc0fdbf1d2be4518c6c9f86fe07451868b39170ec166b04d7af4077c5824a16d",
+	// 9: state.json's context gained handoffProposed (the handoff proposal
+	// made once per crossing of propose_handoff_at_tokens).
+	9: "7ea74df984c63d4344fe013debc024999d0fc5ae27a492d80e6f10cc777d5c92",
 }
 
 // schemaFingerprint lists every JSON field reachable from t, by path, with

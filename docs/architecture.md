@@ -71,7 +71,7 @@ internal/telegram           outbound-only Telegram Bot API client, one-time pair
 internal/incident           bounded typed tick/control/retarget history; diagnostic only
 internal/evidence           pure, allowlisted diagnostic source/code metadata
 internal/registry           explicit private local loop references; independent of loop controls
-internal/inbox              user-level deduplicated cross-loop notice log (`inbox.jsonl`, `inbox.lock`) under `userdir.State()`, bounded and independent of loop state format 8
+internal/inbox              user-level deduplicated cross-loop notice log (`inbox.jsonl`, `inbox.lock`) under `userdir.State()`, bounded and independent of loop state format 9
 internal/rundiscovery       pure run identity/boundary contract; no IO
 internal/rungraph           graph.json: persisted run references, attempts and links; diagnostic only
 internal/control            control.json, goal.json and migration-review.json: holds, BB ownership/transfer fences, private goal revisions, serialized updates
