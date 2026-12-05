@@ -1,9 +1,11 @@
 package supervise
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -129,12 +131,20 @@ func (t *tick) hungTurn(obs decide.Observation, progressed bool, in decide.Input
 			if !askAt.IsZero() {
 				data["askAt"] = askAt
 			}
-			t.report(hungTurnEvent, fmt.Sprintf("%s: the turn on %s has logged nothing since %s, before an outage or the computer sleeping, and may be hung. keepgoing holds back the nudges the stall rule would send it, and has not stopped it; %s.",
-				t.loop.Name, t.res.Target, last.UTC().Format(time.RFC3339), ask), data)
+			t.report(hungTurnEvent, fmt.Sprintf("%s: the turn on %s has logged nothing since %s, before an outage or the computer sleeping, and may be hung. %s; %s.",
+				t.loop.Name, t.res.Target, last.UTC().Format(time.RFC3339), hungTurnPlan(t.loop.Progress.StopHungTurn), ask), data)
 		}
 	}
 	keep(w)
 	return true
+}
+
+// hungTurnPlan says what the wait does about the turn.
+func hungTurnPlan(stop bool) string {
+	if stop {
+		return "keepgoing holds back the nudges the stall rule would send it, and stops it once in place of the first one (progress.stop_hung_turn)"
+	}
+	return "keepgoing holds back the nudges the stall rule would send it, and has not stopped it"
 }
 
 func withoutWatch(in decide.Input) decide.Input {
@@ -147,4 +157,52 @@ func withoutWatch(in decide.Input) decide.Input {
 func stallRuleActs(in decide.Input) bool {
 	d := decide.Decide(withoutWatch(in))
 	return d.Action == decide.Nudge || d.StallHold
+}
+
+// hungStop says whether the opt-in stop of a hung turn is off, due or
+// already made for this turn. A record that cannot be read counts as made:
+// a stop that may have been made is never made again.
+func (t *tick) hungStop(obs decide.Observation, hung bool) decide.HungStop {
+	if !t.loop.Progress.StopHungTurn || !hung || obs.Turn == nil || obs.Turn.ID == "" {
+		return decide.HungStopOff
+	}
+	rec, err := state.LoadHungStop(t.loop.StateDir)
+	if err != nil {
+		t.warn("the record of a stopped hung turn cannot be read, so the turn is not stopped: %v", err)
+		return decide.HungStopMade
+	}
+	if rec != nil && rec.Turn == obs.Turn.ID {
+		return decide.HungStopMade
+	}
+	return decide.HungStopDue
+}
+
+// stopHungTurn makes the one stop of a hung turn, in place of a held-back
+// nudge. The record is saved first; if it cannot be, nothing is stopped. A
+// stop that fails, or whose outcome is not known, is not made again: the
+// turn is then held as without the stop, at the stall rule's hold. A turn
+// that ends is recovered by the ordinary rules at the next check: an idle
+// thread is woken, an errored one recovered as a failed turn.
+func (t *tick) stopHungTurn(a adapter.Adapter) {
+	obs := t.decisionInput.Obs
+	if a == nil || obs.Turn == nil || obs.Turn.ID == "" {
+		return
+	}
+	if err := state.SaveHungStop(t.loop.StateDir, obs.Turn.ID, t.now); err != nil {
+		t.warn("the stop of a hung turn could not be recorded before it was made, so it was not made: %v", err)
+		return
+	}
+	err := a.Stop(t.ctx)
+	var unsupported adapter.ErrUnsupported
+	switch {
+	case errors.As(err, &unsupported):
+		t.warn("%s adapter cannot stop a running turn; the hung turn is waited on as before", a.Name())
+	case err != nil:
+		t.warn("the stop of a hung turn on %s failed, and is not made again: %v", t.res.Target, err)
+	default:
+		if t.reserveReport(hungTurnEvent) {
+			t.report(hungTurnEvent, fmt.Sprintf("%s: keepgoing stopped the turn on %s once, after it stayed silent since before an outage or the computer sleeping. The ordinary rules recover it when it has ended; it is not stopped again.",
+				t.loop.Name, t.res.Target), map[string]any{"target": t.res.Target, "stopped": true})
+		}
+	}
 }

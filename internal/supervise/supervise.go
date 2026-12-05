@@ -1188,6 +1188,7 @@ func (t *tick) run() error {
 		in.SinceRefusal = refusals.Since(t.now)
 	}
 	in.HungTurn = t.hungTurn(obs, progressed, in)
+	in.HungStop = t.hungStop(obs, in.HungTurn)
 	if failover.Eligible && obs.State == decide.Error && t.fb != nil && !summary.Meets {
 		t.warn("handoff refused: %d of the required %d distinct healthy fallbacks", summary.Distinct, summary.Min)
 	}
@@ -2163,6 +2164,9 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		t.st.LastHeldNudgeAt, t.heldNudge = t.now, true
 		if t.st.HungTurn != nil {
 			t.st.HungTurn.HeldNudges++
+		}
+		if d.StopHungTurn {
+			t.stopHungTurn(a)
 		}
 		return nil
 	}
