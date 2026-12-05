@@ -329,6 +329,12 @@ func TestObserveCountsCompletedLaneNotices(t *testing.T) {
 		return fmt.Sprintf(`{"seq":%d,"type":"client/turn/requested","data":%s}`, seq, outcomeData(status))
 	}
 	start := func(seq int) string { return fmt.Sprintf(`{"seq":%d,"type":"turn/started","data":{}}`, seq) }
+	retried := func(seq int) string {
+		return fmt.Sprintf(`{"seq":%d,"type":"client/turn/requested","data":{"initiator":"system","retryOfRequestId":"req_fictional"}}`, seq)
+	}
+	person := func(seq int) string {
+		return fmt.Sprintf(`{"seq":%d,"type":"client/turn/requested","data":{"initiator":"user"}}`, seq)
+	}
 	for _, tc := range []struct {
 		name    string
 		log     string
@@ -339,6 +345,10 @@ func TestObserveCountsCompletedLaneNotices(t *testing.T) {
 		{"failed", "[" + notice(1, "failed") + "," + start(2) + "]", decide.TurnCounts{Requests: 1, Starts: 1}, 1},
 		{"failed then completed", "[" + notice(1, "failed") + "," + start(2) + "," + notice(3, "completed") + "," + start(4) + "]", decide.TurnCounts{Requests: 2, Starts: 2, CompletedNotices: 1}, 1},
 		{"completed then interrupted", "[" + notice(1, "completed") + "," + start(2) + "," + notice(3, "interrupted") + "]", decide.TurnCounts{Requests: 2, Starts: 1, CompletedNotices: 1}, 3},
+		{"completed, not yet started", "[" + notice(1, "completed") + "]", decide.TurnCounts{Requests: 1}, 1},
+		{"completed, then a retried request", "[" + notice(1, "completed") + "," + retried(2) + "," + start(3) + "]", decide.TurnCounts{Requests: 1, Starts: 1}, 1},
+		{"completed, then a person", "[" + notice(1, "completed") + "," + person(2) + "," + start(3) + "]", decide.TurnCounts{Requests: 2, Starts: 1}, 1},
+		{"person, then completed", "[" + person(1) + "," + notice(2, "completed") + "," + start(3) + "]", decide.TurnCounts{Requests: 2, Starts: 1, CompletedNotices: 1}, 0},
 	} {
 		a, _ := newFake(`{"thread":{"status":"idle"}}`, tc.log, false)
 		obs, _ := a.Observe(context.Background())

@@ -60,8 +60,9 @@ type Observation struct {
 	// ChildOutcome is the position, in the session's own log, of the latest
 	// child outcome notice its provider delivered; 0 when there is none or
 	// the adapter has no such notices. Once Turns counts a notice in which
-	// every lane completed, it is the latest notice that is not one of those. Decide never reads it: the supervisor
-	// compares it between checks as one of the idle spacing rule's facts.
+	// every lane completed, it is the latest notice in which a lane failed
+	// or was interrupted. Decide never reads it: the supervisor compares it
+	// between checks as one of the idle spacing rule's facts.
 	ChildOutcome int64
 	// Turns counts the turn requests and turn starts in the session's own
 	// log, from typed events only; nil when the adapter cannot count them.
@@ -302,7 +303,8 @@ type IdleSpacing struct {
 // are turn requests from any sender, a provider's retry of an earlier request
 // excluded; Starts are turns that started. CompletedNotices are the requests
 // that were a provider's typed child outcome notice in which every lane
-// completed. None is ever read from message text.
+// completed, each counted once the next request or start after it is a turn
+// start of its own. None is ever read from message text.
 type TurnCounts struct {
 	Requests         int64
 	Starts           int64
