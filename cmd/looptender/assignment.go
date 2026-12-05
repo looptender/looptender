@@ -20,10 +20,10 @@ import (
 )
 
 // assignmentBinding reads only local records. Failure never returns usable counts.
-// An Antigravity coordinator binds to its tagged local claim instead of a BB
+// A loop with a tagged local claim binds to that claim instead of a BB
 // thread; ctl is unused for it.
 func assignmentBinding(cfg *config.Config, ctl control.File) (control.AssignmentBinding, error) {
-	if cfg.Loop.Adapter == "antigravity" {
+	if localClaimed(cfg) {
 		o, err := localAssignmentOwner(cfg)
 		if err != nil {
 			return control.AssignmentBinding{}, control.ErrAssignment
@@ -131,7 +131,7 @@ func assignmentCommand(e env, args []string, run doctorRun) int {
 			}
 		}
 	}
-	local := cfg.Loop.Adapter == "antigravity"
+	local := localClaimed(cfg)
 	if (*incarnation != "") != (local && cmd != "show") {
 		e.errf("--owner-incarnation is required for, and only for, a loop owned by a local claim")
 		return exitUsage

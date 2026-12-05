@@ -54,7 +54,7 @@ func goalCommand(e env, args []string) int {
 		e.errf("goal: configuration unavailable or invalid; check the configuration privately")
 		return exitUsage
 	}
-	local := cfg.Loop.Adapter == "antigravity"
+	local := localClaimed(cfg)
 	if (*incarnation != "") != (local && cmd != "show") {
 		e.errf("goal: --owner-incarnation is required for, and only for, create/revise on a loop owned by a local claim")
 		return exitUsage

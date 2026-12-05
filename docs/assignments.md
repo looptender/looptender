@@ -70,6 +70,8 @@ looptender assignment review -c coordinator.yaml --file /private/example/plan.js
 
 No BB children are read: `domains.bbDirectChildren` is `partial` with no lanes, so coverage is always partial and assignment wake, completion review and the await-user precondition keep refusing. The record is version 4 and holds only local bindings; BB-owned records keep versions 1–3 and never mix with it. Readers that know only versions 1–3 refuse a version 4 record rather than rewrite it. Nothing creates a local claim yet: enrollment is separately reviewed, so this works only where a claim already exists.
 
+The local path is chosen by the claim, not by the adapter. An Antigravity loop without a tagged claim records goals exactly as before and refuses `--owner-incarnation`; its assignment writes stay unavailable, as they were. Because coverage is always partial, an explicit `await-user` on an Antigravity loop with `assignment_lifecycle` is refused by the precondition above, for a person too. A person can still `pause` or `stop` it, and those need no incarnation.
+
 ## Lane document, coordinator import, acknowledgement
 
 A lane prepares this bounded private document from explicit facts and references:
