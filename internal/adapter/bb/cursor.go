@@ -48,7 +48,12 @@ type Cursor struct {
 	ChildOutcomeSeq int64  `json:"childOutcomeSeq,omitempty"`
 	Thread          string `json:"thread"`
 	LastSeq         int64  `json:"lastSeq"`
-	TurnSeq         int64  `json:"turnSeq,omitempty"` // latest turn start
+	// LastMark is a lane summary's keyed hash of the event at LastSeq (its
+	// ID, seq, type and time). The next read starts one event earlier and
+	// must find the same event there, or the summary is read again from the
+	// start: a log that shrank or was renumbered never passes as unchanged.
+	LastMark string `json:"lastMark,omitempty"`
+	TurnSeq  int64  `json:"turnSeq,omitempty"` // latest turn start
 	// TurnRequests counts client/turn/requested events that are not a
 	// retry of an earlier request, and TurnStarts counts turn/started
 	// events, since the scan began. Only the type and the retry field are
@@ -196,6 +201,9 @@ type errorSignal struct {
 }
 
 type event struct {
+	// ID is BB's event ID. Only a lane summary's identity mark uses it,
+	// hashed with the seq, type and time.
+	ID   json.RawMessage `json:"id"`
 	Seq  int64           `json:"seq"`
 	Type string          `json:"type"`
 	Data json.RawMessage `json:"data"`

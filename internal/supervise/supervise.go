@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
-	"github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/adapter/factory"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
@@ -533,9 +532,7 @@ func Tick(ctx context.Context, cfg *config.Config, opts Options) (Result, error)
 		opts.Online = Connectivity(cfg)
 	}
 	if opts.Successors == nil {
-		opts.Successors = func(cli, coordinator string) ChildSuccessorMaker {
-			return bb.New(config.BB{CLI: cli, Thread: coordinator})
-		}
+		opts.Successors = defaultSuccessors(cfg.Loop.StateDir)
 	}
 	if opts.Threads == nil {
 		opts.Threads = bbThreads

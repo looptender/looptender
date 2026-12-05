@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/looptender/looptender/internal/adapter/bb"
 	"io"
 	"os"
 	"path/filepath"
@@ -413,6 +414,7 @@ func resetTransferState(dir string, providerChange bool) error {
 	if state.Save(dir, st) != nil {
 		return errors.New("could not reset primary observations")
 	}
+	bb.ForgetSuccessorLanes(dir) // lane summaries are read again after a move
 	target := filepath.Join(dir, "targets", "primary")
 	for _, path := range []string{filepath.Join(dir, "targets"), target} {
 		info, err := os.Lstat(path)
