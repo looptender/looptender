@@ -598,3 +598,37 @@ func TestLaneSuccessorCarriesSourceTitleOnce(t *testing.T) {
 		t.Fatal("repeated naming or creation")
 	}
 }
+
+// A lane in error whose log could not be read to its end, or whose pending
+// input could not be checked, may be blocked on a limit: it is counted as
+// not inspected, never silently left out, and every lane on another provider
+// that is not counted is named with the reason.
+func TestUncountedOldProviderLanesAreNamedWithTheReason(t *testing.T) {
+	_, _, s := successorWorld(t, 7, 7)
+	unread, noInput, idle, waiting, auth, reset := limitedLane, limitedLane, decide.LaneFacts{Verified: true, InputKnown: true}, limitedLane, limitedLane, limitedLane
+	unread.ClassKnown, unread.Class = false, ""
+	noInput.InputKnown, noInput.ClassKnown, noInput.Class = false, false, ""
+	waiting.WaitingOnPerson = true
+	auth.Class = decide.ErrAuth
+	reset.ResetsAt = t0.Add(-time.Hour)
+	s.facts["thr_child_01"], s.facts["thr_child_02"], s.facts["thr_child_03"] = unread, noInput, idle
+	s.facts["thr_child_04"], s.facts["thr_child_05"], s.facts["thr_child_06"] = waiting, auth, reset
+	var rec *state.ChildSuccessors
+	lifetime := 0
+	res, err := ReplaceChildren(context.Background(), s, &rec, &lifetime,
+		ReplacePlan{Loop: "example", Coordinator: "thr_primary", Provider: "codex", DryRun: true, Now: t0},
+		ChildMoveEnv{Left: func() time.Duration { return time.Hour }, Held: func() bool { return false }, Save: func() {}, Warn: func(string) {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Eligible != 1 || res.Unknown != 2 {
+		t.Fatalf("%+v", res)
+	}
+	want := []SkippedLane{
+		{"thr_child_01", SkipLogUnread}, {"thr_child_02", SkipInputUnknown}, {"thr_child_03", SkipNotErrored},
+		{"thr_child_04", SkipWaiting}, {"thr_child_05", SkipNotLimit(decide.ErrAuth)}, {"thr_child_06", SkipReset},
+	}
+	if fmt.Sprint(res.Skipped) != fmt.Sprint(want) {
+		t.Fatalf("skipped %v, want %v", res.Skipped, want)
+	}
+}

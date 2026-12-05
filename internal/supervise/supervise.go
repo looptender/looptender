@@ -534,7 +534,7 @@ func Tick(ctx context.Context, cfg *config.Config, opts Options) (Result, error)
 	}
 	if opts.Successors == nil {
 		opts.Successors = func(cli, coordinator string) ChildSuccessorMaker {
-			return bb.New(config.BB{CLI: cli, Thread: coordinator})
+			return bb.New(config.BB{CLI: cli, Thread: coordinator}).WithLanePages(bb.FullLanePages)
 		}
 	}
 	if opts.Threads == nil {

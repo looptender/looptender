@@ -36,6 +36,18 @@ import (
 // failure is unknown and it is not retried.
 const lanePages = 4
 
+// FullLanePages bounds one read of a lane's log when the whole log is read in
+// one inspection: replacing lanes blocked on a usage limit, which keeps no
+// progress between runs. It is 50,000 events, about 20 seconds of bb calls.
+const FullLanePages = 100
+
+// WithLanePages sets how many pages of a lane's log one inspection reads, in
+// place of lanePages.
+func (a *Adapter) WithLanePages(n int) *Adapter {
+	a.lanePages = n
+	return a
+}
+
 // maxLaneSummaries bounds the stored summaries. It matches the limit on
 // children inspected in one listing.
 const maxLaneSummaries = 200
@@ -140,7 +152,7 @@ func (a *Adapter) ForgetLanes() {
 }
 
 // scanLane reads the lane's log events after its summary, at most lanePages
-// pages, and saves the progress. ok is true only when the log was read to its
+// pages (or the adapter's WithLanePages), and saves the progress. ok is true only when the log was read to its
 // end, so the summary describes the lane's latest turn.
 func (a *Adapter) scanLane(ctx context.Context, id string) (Cursor, bool) {
 	lanes := a.loadLanes()
@@ -159,7 +171,11 @@ func (a *Adapter) scanLane(ctx context.Context, id string) (Cursor, bool) {
 	c.Thread, c.HashRefs, c.RetrySchema = "", true, summarySchema
 	c.hashRef = a.laneHash
 	seenAt := a.now().UTC()
-	for pages := 0; pages < lanePages; pages++ {
+	limit := lanePages
+	if a.lanePages > 0 {
+		limit = a.lanePages
+	}
+	for pages := 0; pages < limit; pages++ {
 		out, err := a.run(ctx, "", "thread", "log", id, "--json", "--after-seq", strconv.FormatInt(c.LastSeq, 10), "--limit", strconv.Itoa(pageSize))
 		if err != nil || ctx.Err() != nil {
 			return c, false

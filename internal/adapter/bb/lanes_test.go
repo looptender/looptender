@@ -462,3 +462,22 @@ func TestLaneHashesAreKeyedPerLoopAndForgotten(t *testing.T) {
 		t.Fatalf("lane summaries were kept: %v", err)
 	}
 }
+
+// Replacing blocked lanes keeps no progress between runs, so its inspection
+// reads a long log to the end in one go and finds the usage limit there.
+func TestWholeLaneLogIsReadInOneInspection(t *testing.T) {
+	a, w := newLane(t)
+	a.WithStateDir("")
+	a.WithLanePages(FullLanePages)
+	start := now.Add(-time.Hour)
+	events := []string{at(turnStarted, start)}
+	for i := 0; i < 2*lanePages*pageSize; i++ {
+		events = append(events, at(`{"type":"item/toolCall/completed","data":{}}`, start.Add(time.Second)))
+	}
+	events = append(events, at(providerError("rate-limit", nil, "usageLimitExceeded", false), now.Add(-30*time.Minute)), at(turnFailed, now.Add(-29*time.Minute)))
+	w.log = `[` + strings.Join(events, ",") + `]`
+	f := a.InspectLane(context.Background(), laneID)
+	if !f.ClassKnown || f.Class != decide.ErrRateLimit {
+		t.Fatalf("%+v", f)
+	}
+}

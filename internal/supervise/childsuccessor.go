@@ -102,6 +102,35 @@ type ReplaceResult struct {
 	Title string `json:"title,omitempty"`
 	// Listed is false when the coordinator's children could not be listed.
 	Listed bool `json:"listed"`
+	// Skipped names each live child on another provider that was not
+	// counted, with the reason, so a person can see what was left out. It
+	// holds thread IDs and is not part of the recorded result.
+	Skipped []SkippedLane `json:"-"`
+}
+
+// SkippedLane is a child on another provider that a run did not count.
+type SkippedLane struct {
+	Thread string `json:"thread"`
+	Reason string `json:"reason"`
+}
+
+// Reasons a child on another provider is not counted.
+const (
+	SkipNotInspected = "could not be inspected"
+	SkipOutOfTime    = "not inspected: the run ran out of time"
+	SkipGaveUp       = "skipped after repeated failed inspections"
+	SkipLogUnread    = "its log could not be read to the end"
+	SkipInputUnknown = "its pending input could not be checked"
+	SkipNotErrored   = "not in error"
+	SkipWaiting      = "waiting on a person"
+	SkipQueued       = "has queued input"
+	SkipRetrying     = "a provider retry is on the way"
+	SkipReset        = "its usage limit has reset"
+)
+
+// SkipNotLimit is the reason for a lane whose error is not a usage limit.
+func SkipNotLimit(class decide.ErrorClass) string {
+	return "its error is not a usage limit (" + string(class) + ")"
 }
 
 // childSuccessorAction is a successor's record in the send ledger. Like
@@ -114,8 +143,11 @@ var ErrSuccessorUnsettled = errors.New("a successor thread may have been created
 
 const (
 	successorInspectTime = 10 * time.Second
-	successorSpawnTime   = 30 * time.Second
-	successorFindTime    = 20 * time.Second
+	// successorScanTime bounds one lane's inspection, which reads its whole
+	// log: bb.FullLanePages pages.
+	successorScanTime  = 30 * time.Second
+	successorSpawnTime = 30 * time.Second
+	successorFindTime  = 20 * time.Second
 )
 
 func successorTitle(loop string) (string, error) {
@@ -223,9 +255,13 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 		}
 	}
 	sort.Strings(ids)
-	unknown := func(id string) {
+	skip := func(id, reason string) {
+		res.Skipped = append(res.Skipped, SkippedLane{Thread: id, Reason: reason})
+	}
+	unknown := func(id, reason string) {
 		// A child that cannot be inspected keeps the pass open, but only
 		// for a few passes: then it is skipped for good and counted.
+		skip(id, reason)
 		if p.DryRun {
 			res.Unknown++
 			return
@@ -246,39 +282,64 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 		}
 		if r.InspectFailures[id] >= state.MaxSuccessorInspectFailures {
 			res.Uninspectable++
+			skip(id, SkipGaveUp)
 			continue
 		}
-		if env.Left() < successorInspectTime {
+		if env.Left() < successorInspectTime+successorScanTime {
 			res.Unknown++ // out of time, not a failed inspection
+			skip(id, SkipOutOfTime)
 			continue
 		}
 		ictx, cancel := context.WithTimeout(ctx, successorInspectTime)
 		info, err := maker.InfoOf(ictx, id)
 		cancel()
 		if err != nil {
-			unknown(id)
+			unknown(id, SkipNotInspected)
 			continue
 		}
 		if info.Provider == p.Provider {
 			continue // it can run under the coordinator's provider
 		}
-		ictx, cancel = context.WithTimeout(ctx, successorInspectTime)
+		ictx, cancel = context.WithTimeout(ctx, successorScanTime)
 		f := maker.InspectLane(ictx, id)
 		cancel()
 		if !f.Verified {
-			unknown(id)
+			unknown(id, SkipNotInspected)
 			continue
 		}
 		// Never a lane that waits for a person, has queued input or a
 		// provider retry on the way.
-		if f.WaitingOnPerson || f.Queued > 0 || f.Retrying {
+		switch {
+		case f.WaitingOnPerson:
+			skip(id, SkipWaiting)
+			continue
+		case f.Queued > 0:
+			skip(id, SkipQueued)
+			continue
+		case f.Retrying:
+			skip(id, SkipRetrying)
 			continue
 		}
-		if !p.AllOldProvider && !(f.Errored && f.ClassKnown && f.Class == decide.ErrRateLimit) {
-			continue
-		}
-		if !p.AllOldProvider && !f.ResetsAt.IsZero() && !f.ResetsAt.After(now) {
-			continue // its limit has reset: a retry, not a duplicate
+		if !p.AllOldProvider {
+			// An errored lane whose input or log could not be read may be
+			// blocked on a limit: it is not known, never silently left out.
+			switch {
+			case !f.Errored:
+				skip(id, SkipNotErrored)
+				continue
+			case !f.InputKnown:
+				unknown(id, SkipInputUnknown)
+				continue
+			case !f.ClassKnown:
+				unknown(id, SkipLogUnread)
+				continue
+			case f.Class != decide.ErrRateLimit:
+				skip(id, SkipNotLimit(f.Class))
+				continue
+			case !f.ResetsAt.IsZero() && !f.ResetsAt.After(now):
+				skip(id, SkipReset) // a retry, not a duplicate
+				continue
+			}
 		}
 		perm := p.Permission
 		limit := info.Permission
