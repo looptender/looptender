@@ -588,3 +588,35 @@ func TestSuccessorLaneSummariesArePrunedAndForgotten(t *testing.T) {
 		t.Fatalf("left behind: %v", left)
 	}
 }
+
+func TestLaneSummarySaveRemovesTempsACrashedWriterLeft(t *testing.T) {
+	a, _ := newLane(t)
+	dir := t.TempDir()
+	b := NewSuccessorInspector("", laneParent, dir)
+	b.now, b.run = a.now, a.run
+	p := filepath.Join(dir, SuccessorLanesName)
+	crashed := p + ".111111.tmp"
+	inUse := p + ".222222.tmp"
+	for _, f := range []string{crashed, inUse} {
+		if err := os.WriteFile(f, []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-2 * staleTempAge)
+	if err := os.Chtimes(crashed, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if f := b.InspectLane(context.Background(), laneID); !f.ClassKnown {
+		t.Fatalf("%+v", f)
+	}
+	if _, err := os.Stat(crashed); !os.IsNotExist(err) {
+		t.Fatalf("a crashed writer's temp file is still there: %v", err)
+	}
+	if _, err := os.Stat(inUse); err != nil {
+		t.Fatalf("a concurrent writer's fresh temp file was removed: %v", err)
+	}
+	left, _ := filepath.Glob(p + ".*.tmp")
+	if len(left) != 1 {
+		t.Fatalf("temp files after a save: %v", left)
+	}
+}

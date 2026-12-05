@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/config"
@@ -141,6 +142,25 @@ func removeTemps(p string) {
 	}
 }
 
+// staleTempAge is how old a writer's temporary file must be before another
+// writer removes it: a save takes well under a second, so an older one was
+// left by a writer that stopped between creating and renaming it.
+const staleTempAge = 10 * time.Minute
+
+// removeStaleTemps removes temporary files of p that a stopped writer left
+// behind, keeping any a concurrent writer may still be using.
+func removeStaleTemps(p string, now time.Time) {
+	left, err := filepath.Glob(p + ".*.tmp")
+	if err != nil {
+		return
+	}
+	for _, f := range left {
+		if info, err := os.Lstat(f); err == nil && info.Mode().IsRegular() && now.Sub(info.ModTime()) > staleTempAge {
+			os.Remove(f)
+		}
+	}
+}
+
 // InspectionPages is how many pages of a lane's log one inspection reads.
 func (a *Adapter) InspectionPages() int {
 	if a.lanePages > 0 {
@@ -220,6 +240,7 @@ func (a *Adapter) saveLanes(lanes map[string]laneSummary) bool {
 		return false
 	}
 	b, _ := json.Marshal(lanesFile{Key: hex.EncodeToString(a.laneKey), Lanes: lanes})
+	removeStaleTemps(p, time.Now())
 	// A temporary file of this writer's own: a check and a person's run may
 	// save the same file.
 	f, err := os.CreateTemp(filepath.Dir(p), filepath.Base(p)+".*.tmp")
