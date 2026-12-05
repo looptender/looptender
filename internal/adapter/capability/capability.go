@@ -154,6 +154,7 @@ func merge(maps ...map[string]Cell) map[string]Cell {
 
 const (
 	bbTest        = "internal/adapter/bb/bb_test.go"
+	agConformance = "internal/adapter/conformance/antigravity_test.go"
 	runnerTest    = "internal/adapter/runner/runner_test.go"
 	cursorTest    = "internal/adapter/runner/cursor_test.go"
 	processTest   = "internal/adapter/process/process_test.go"
@@ -181,11 +182,12 @@ var Matrix = []Behaviour{
 	})},
 	{ID: "observe", Title: "Observe state", What: "Report idle, active, error or unknown from structured status, never from transcript text.",
 		Cells: merge(map[string]Cell{
-			"bb":      {Yes, Live, "Thread status, log events and the interaction list.", []Ref{d(providers), t(bbTest, "TestObserveIdle")}},
-			"claude":  {Yes, Fixture, "The turn's process state, exit code and result object.", []Ref{t(runnerTest, "TestClaudeTurnLifecycle")}},
-			"codex":   {Yes, Fixture, "The turn's process state, exit code and event stream.", []Ref{t(runnerTest, "TestCodexTurn")}},
-			"cursor":  {Yes, Live, "The turn's process state, exit code and bounded event stream. Live once, on one CLI version on macOS.", []Ref{d("docs/cursor.md"), t(cursorTest, "TestCursorLifecycleOnThisPlatform")}},
-			"process": {Yes, Fixture, "The JSON the status command prints.", []Ref{t(processTest, "TestObserveJSON")}},
+			"bb":          {Yes, Live, "Thread status, log events and the interaction list.", []Ref{d(providers), t(bbTest, "TestObserveIdle")}},
+			"claude":      {Yes, Fixture, "The turn's process state, exit code and result object.", []Ref{t(runnerTest, "TestClaudeTurnLifecycle")}},
+			"codex":       {Yes, Fixture, "The turn's process state, exit code and event stream.", []Ref{t(runnerTest, "TestCodexTurn")}},
+			"cursor":      {Yes, Live, "The turn's process state, exit code and bounded event stream. Live once, on one CLI version on macOS.", []Ref{d("docs/cursor.md"), t(cursorTest, "TestCursorLifecycleOnThisPlatform")}},
+			"process":     {Yes, Fixture, "The JSON the status command prints.", []Ref{t(processTest, "TestObserveJSON")}},
+			"antigravity": {Yes, Fixture, "The owned worker's phase, exit and the session/prompt reply's stopReason; the adapter conformance suite runs it against a stand-in ACP agent.", []Ref{d("docs/antigravity.md#detached-runner"), t(agConformance, "TestAntigravityRunnerKeepsTheContract")}},
 		})},
 	{ID: "error_classes", Title: "Structured error classes", What: "Classify a failure as rate_limit, auth, restricted, refused, overloaded or network from structured fields. Anything else is unknown, and unknown never fails over.",
 		Cells: merge(map[string]Cell{
@@ -218,11 +220,12 @@ var Matrix = []Behaviour{
 		})},
 	{ID: "session_resume", Title: "Recover a failed turn: exact session resume", What: "Continue the same conversation by its saved identifier, never \"the most recent\".",
 		Cells: merge(map[string]Cell{
-			"bb":      {NA, None, "The configured thread is the conversation; every message goes to that thread ID.", nil},
-			"claude":  {Yes, Fixture, "--resume with the saved session ID. Holds a finished or crashed attempt with no usable identity (v0.3.0); explicit session reset permits one fresh attempt and preserves supervision holds.", []Ref{t(runnerTest, "TestClaudeTurnLifecycle"), t(offlineTest, "TestScenarioHeadlessOutage")}},
-			"codex":   {Yes, Fixture, "exec resume with the saved thread ID. Holds a finished or crashed attempt with no usable identity (v0.3.0); explicit session reset permits one fresh attempt and preserves supervision holds.", []Ref{t(runnerTest, "TestCodexResumeArgs"), t(offlineTest, "TestScenarioHeadlessOutage")}},
-			"cursor":  {Yes, Live, "--resume with the saved session ID, live once across three turns; verified end to end across stand-in outages too. A new conversation is refused when the previous turn's identity is unverified, unless that turn exited 1 having written nothing on a CLI version whose start order is verified.", []Ref{d("docs/cursor.md"), t(cursorTest, "TestCursorSessionSafety"), t(cursorTest, "TestCursorFreshStartNeedsExactShapeAndVerifiedVersion"), t(offlineTest, "TestScenarioHeadlessOutage")}},
-			"process": {NA, None, "The resume command owns session identity.", nil},
+			"bb":          {NA, None, "The configured thread is the conversation; every message goes to that thread ID.", nil},
+			"claude":      {Yes, Fixture, "--resume with the saved session ID. Holds a finished or crashed attempt with no usable identity (v0.3.0); explicit session reset permits one fresh attempt and preserves supervision holds.", []Ref{t(runnerTest, "TestClaudeTurnLifecycle"), t(offlineTest, "TestScenarioHeadlessOutage")}},
+			"codex":       {Yes, Fixture, "exec resume with the saved thread ID. Holds a finished or crashed attempt with no usable identity (v0.3.0); explicit session reset permits one fresh attempt and preserves supervision holds.", []Ref{t(runnerTest, "TestCodexResumeArgs"), t(offlineTest, "TestScenarioHeadlessOutage")}},
+			"cursor":      {Yes, Live, "--resume with the saved session ID, live once across three turns; verified end to end across stand-in outages too. A new conversation is refused when the previous turn's identity is unverified, unless that turn exited 1 having written nothing on a CLI version whose start order is verified.", []Ref{d("docs/cursor.md"), t(cursorTest, "TestCursorSessionSafety"), t(cursorTest, "TestCursorFreshStartNeedsExactShapeAndVerifiedVersion"), t(offlineTest, "TestScenarioHeadlessOutage")}},
+			"process":     {NA, None, "The resume command owns session identity.", nil},
+			"antigravity": {Yes, Fixture, "session/resume with the saved ACP session ID; never session/new in its place. The adapter conformance suite checks resume after a restart against a stand-in.", []Ref{d("docs/antigravity.md#detached-runner"), t(agConformance, "TestAntigravityRunnerKeepsTheContract")}},
 		})},
 	{ID: "turn_retry", Title: "Recover a failed turn: retry the turn", What: "Ask the provider to retry the failed turn itself, instead of sending a new prompt.",
 		Cells: merge(map[string]Cell{
@@ -332,11 +335,12 @@ var Matrix = []Behaviour{
 			map[string]Cell{"process": {Partial, Fixture, "Runs and sends are recorded. No conversation reference exists to record.", []Ref{t(graphTest, "TestHeadlessTargetRecordsNoChildListing")}}})},
 	{ID: "stop", Title: "Stop and owned cancellation", What: "Stop a running turn on request, signalling only a process looptender itself started and still owns.",
 		Cells: merge(map[string]Cell{
-			"bb":      {Yes, Live, "bb thread stop on the configured thread.", []Ref{d(providers), t(bbTest, "TestSendStopActivate")}},
-			"claude":  {Yes, Fixture, "The live turn wrapper stops its own process group on a private per-turn request. A saved PID never authorizes a signal.", []Ref{t(runnerTest, "TestStopKillsTurnAndCrashIsUnknown"), d("docs/testing.md#lifecycle-and-platform-review")}},
-			"codex":   {Yes, Fixture, "The same wrapper as Claude Code.", []Ref{t(runnerTest, "TestStopKillsTurnAndCrashIsUnknown")}},
-			"cursor":  {Yes, Live, "The same wrapper. Live once on macOS; a helper process Cursor leaves running per project is not managed.", []Ref{d("docs/cursor.md"), t(cursorTest, "TestCursorOwnedStopOnThisPlatform")}},
-			"process": {Partial, Fixture, "Only if a stop command is configured; looptender owns no process to cancel.", []Ref{t(processTest, "TestStopUnsupported")}},
+			"bb":          {Yes, Live, "bb thread stop on the configured thread.", []Ref{d(providers), t(bbTest, "TestSendStopActivate")}},
+			"claude":      {Yes, Fixture, "The live turn wrapper stops its own process group on a private per-turn request. A saved PID never authorizes a signal.", []Ref{t(runnerTest, "TestStopKillsTurnAndCrashIsUnknown"), d("docs/testing.md#lifecycle-and-platform-review")}},
+			"codex":       {Yes, Fixture, "The same wrapper as Claude Code.", []Ref{t(runnerTest, "TestStopKillsTurnAndCrashIsUnknown")}},
+			"cursor":      {Yes, Live, "The same wrapper. Live once on macOS; a helper process Cursor leaves running per project is not managed.", []Ref{d("docs/cursor.md"), t(cursorTest, "TestCursorOwnedStopOnThisPlatform")}},
+			"process":     {Partial, Fixture, "Only if a stop command is configured; looptender owns no process to cancel.", []Ref{t(processTest, "TestStopUnsupported")}},
+			"antigravity": {Yes, Fixture, "The owned worker stops its own process group; a saved PID never authorizes a signal. The adapter conformance suite checks it against a stand-in.", []Ref{d("docs/antigravity.md#detached-runner"), t(agConformance, "TestAntigravityRunnerKeepsTheContract")}},
 		})},
 	{ID: "stop_lanes", Title: "Stop the lanes too", What: "On a person's request (`keepgoing stop --lanes`), stop the conversations the supervised one started, and theirs, along with it.",
 		Cells: merge(map[string]Cell{

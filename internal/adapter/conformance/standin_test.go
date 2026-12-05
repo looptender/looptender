@@ -102,6 +102,8 @@ func standIn(part, dir string, args []string) int {
 		return 0
 	case "process":
 		return standInProcess(dir, situation, args)
+	case "bb":
+		return standInBB(dir, situation, args)
 	case "claude", "codex", "antigravity", "cursor":
 		// Version inspection is not a turn: it must work without a generation
 		// and never record stdin, an agent identity or begin/finish markers.
