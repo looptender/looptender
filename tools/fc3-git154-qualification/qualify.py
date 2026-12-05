@@ -86,14 +86,20 @@ REQUIRED_SUBTESTS = {
     'refusals': {'TestQualificationHelpers/' + s for s in ['clean', 'process', 'external', 'textconv', 'fsmonitor', 'hooks']},
 }
 
-def check_go_events(raw, names, required=(), failure=None, marker=None):
+def check_go_events(raw, names, required=(), failure=None, marker=None,
+                    package='github.com/looptender/looptender/internal/sharedpaths'):
     if len(raw) > 16 * 1024 * 1024:
         raise ValueError('receipt limit')
     events = [json.loads(line) for line in raw.splitlines() if line]
     starts, ends, failures = {}, {}, set()
-    package_pass = 0
+    package_ends = []
+    assertion_output = []
     for e in events:
         action, name = e.get('Action'), e.get('Test')
+        if e.get('Package') != package:
+            raise ValueError('package identity mismatch')
+        if action == 'output' and name == failure:
+            assertion_output.append(e.get('Output', ''))
         if action == 'skip':
             raise ValueError('skip is not qualification')
         if name and action == 'run':
@@ -101,7 +107,8 @@ def check_go_events(raw, names, required=(), failure=None, marker=None):
         if name and action in ('pass', 'fail'):
             ends[name] = ends.get(name, 0) + 1
             if action == 'fail': failures.add(name)
-        if not name and action == 'pass': package_pass += 1
+        if not name and action in ('pass', 'fail'):
+            package_ends.append(action)
         if not name and action == 'fail' and failure is None:
             raise ValueError('package failure')
     if set(n.split('/')[0] for n in starts) != set(names) or starts != ends or any(n != 1 for n in starts.values()):
@@ -109,10 +116,11 @@ def check_go_events(raw, names, required=(), failure=None, marker=None):
     if not set(required).issubset(starts):
         raise ValueError('required cases absent')
     if failure is None:
-        if failures or package_pass != 1: raise ValueError('no complete pass')
-    elif failure not in failures or marker is None or marker not in ''.join(e.get('Output', '') for e in events):
+        if failures or package_ends != ['pass']: raise ValueError('no complete pass')
+    elif package_ends != ['fail'] or failure not in failures or marker is None or marker not in ''.join(assertion_output):
         raise ValueError('control missed intended assertion')
-    return {'started': sorted(starts), 'failed': sorted(failures)}
+    return {'started': sorted(starts), 'failed': sorted(failures),
+            'intended_failure': failure, 'other_failures': sorted(failures - {failure})}
 
 # Retained, narrowly scoped omission controls; test emergency cleanup is never edited.
 CONTROLS = [

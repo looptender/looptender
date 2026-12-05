@@ -9,12 +9,14 @@ spec = importlib.util.spec_from_file_location('qualify', Path(__file__).with_nam
 q = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(q)
 
+PACKAGE = 'github.com/looptender/looptender/internal/sharedpaths'
+
 def events(names=('TestOne',), outcome='pass'):
     rows=[]
     for name in names:
         rows += [{'Action':'run','Test':name}, {'Action':outcome,'Test':name}]
     rows.append({'Action':outcome,'Package':'fiction'})
-    return '\n'.join(json.dumps(r) for r in rows).encode()
+    return '\n'.join(json.dumps(dict(r, Package=PACKAGE)) for r in rows).encode()
 
 class Harness(unittest.TestCase):
     def test_exact_three_locations(self):
@@ -30,10 +32,30 @@ class Harness(unittest.TestCase):
         for raw,names,required in [(events(),['TestAbsent'],()),(events(),['TestOne'],['TestOne/case']), (events(outcome='skip'),['TestOne'],()),(events(outcome='fail'),['TestOne'],()),(events(('TestOne','TestOne')),['TestOne'],()),(b'',[],()),(b'not JSON', ['TestOne'],())]:
             with self.assertRaises((ValueError,json.JSONDecodeError)):q.check_go_events(raw,names,required)
     def test_control_needs_actual_assertion(self):
-        raw=events(outcome='fail')+b'\n'+json.dumps({'Action':'output','Output':'specific assertion'}).encode()
+        raw=events(outcome='fail')+b'\n'+json.dumps({'Action':'output','Test':'TestOne','Package':PACKAGE,'Output':'specific assertion'}).encode()
         q.check_go_events(raw,['TestOne'],failure='TestOne',marker='specific assertion')
         for data in [events(outcome='fail'),events(),b'build failed']:
             with self.assertRaises(ValueError):q.check_go_events(data,['TestOne'],failure='TestOne',marker='specific assertion')
+    def test_assertion_is_bound_to_exact_failed_test_and_package(self):
+        def receipt(marker_test='TestOne/intended', marker_package=PACKAGE, text='specific assertion', terminal=True):
+            rows=[{'Action':'run','Test':'TestOne'},
+                  {'Action':'run','Test':'TestOne/intended'},
+                  {'Action':'output','Test':'TestOne/intended','Output':'unrelated acquisition failure'},
+                  {'Action':'fail','Test':'TestOne/intended'},
+                  {'Action':'run','Test':'TestOne/sibling'},
+                  {'Action':'fail','Test':'TestOne/sibling'},
+                  {'Action':'output','Test':marker_test,'Package':marker_package,'Output':text},
+                  {'Action':'fail','Test':'TestOne'}]
+            if terminal: rows.append({'Action':'fail'})
+            return '\n'.join(json.dumps({'Package':PACKAGE,**r}) for r in rows).encode()
+        def check(raw):
+            return q.check_go_events(raw,['TestOne'],failure='TestOne/intended',marker='specific assertion')
+        result=check(receipt())
+        self.assertEqual(result['other_failures'],['TestOne','TestOne/sibling'])
+        for raw in [receipt(marker_test='TestOne/sibling'),receipt(marker_test=None),
+                    receipt(marker_package='fiction/other'),receipt(text='unrelated failure'),
+                    receipt(terminal=False)]:
+            with self.assertRaises(ValueError):check(raw)
     def test_incomplete_and_duplicate_terminal(self):
         for raw in [b'{"Action":"run","Test":"TestOne"}',events()+b'\n{"Action":"pass","Test":"TestOne"}']:
             with self.assertRaises(ValueError):q.check_go_events(raw,['TestOne'])
