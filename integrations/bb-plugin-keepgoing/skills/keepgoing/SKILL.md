@@ -75,7 +75,8 @@ accepted feedback never automatically applies guidance. This is an agent-operate
 single-writer convention, not an automatic dispatcher or deduplication service.
 At takeover, before handoff and when the owner corrects you, [read the feedback
 queue](references/cortex-feedback-workflow.md#read-the-queue-at-takeover-handoff-and-correction)
-and record the correction as an observation; the read admits no evaluation.
+and record a correction that shows a memory, continuity or process failure as
+an observation; the read admits no evaluation.
 
 ## Coordinator delegation under existing owner authorization
 

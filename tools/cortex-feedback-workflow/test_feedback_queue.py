@@ -56,35 +56,48 @@ def disposition(id, evaluation_id, binding, outcome):
         'outcome': outcome})
 
 
+# Test-only transcription of the reference's queue table; QueueRoutingTests
+# checks it against the table rows in the reference itself.
+TABLE = {
+    'CLI refusal, missing file or truncated output': 'refused: reconcile',
+    'Exit 0, no feedback rows': 'no rows in the named files',
+    'Observation `untested`': 'open observation',
+    'Observation `inconclusive`': 'reconcile',
+    'Proposal `proposed`, no evaluation record bound to it': 'awaiting evaluation',
+    'Proposal `proposed` with an evaluation record': 'awaiting review',
+    'Proposal `inconclusive`': 'reconcile',
+    'Proposal `accepted`': 'accepted, application separate',
+    'Proposal `rejected`': 'closed',
+}
+
+
 def queue_lines(named_files, run):
-    """Test-only transcription of the queue table in the feedback reference."""
+    """Apply TABLE to the real CLI's output; not a production reader."""
     if not named_files:
         return ['no feedback files named']
     code, report = run(named_files)
     if code != 0:
-        return [f'refused: reconcile ({report.get("code", "unknown")})']
+        return [f'{TABLE["CLI refusal, missing file or truncated output"]} '
+                f'({report.get("code", "unknown")})']
     rows = report.get('feedback') or []
     if not rows:
-        return ['no rows in the named files']
+        return [TABLE['Exit 0, no feedback rows']]
     evaluated = {r['feedback']['proposalId'] for r in report['records']
                  if (r.get('feedback') or {}).get('stage') == 'evaluation'}
     lines = []
     for row in rows:
-        if row['stage'] == 'observation' and row['status'] == 'untested':
-            lines.append(f'{row["id"]}: open observation')
+        if row['stage'] == 'observation' and row['status'] in ('untested', 'inconclusive'):
+            lines.append(f'{row["id"]}: {TABLE["Observation `" + row["status"] + "`"]}')
         elif row['stage'] != 'proposal':
             continue
         elif row['status'] == 'proposed':
-            waiting = 'awaiting review' if row['id'] in evaluated else 'awaiting evaluation'
-            lines.append(f'{row["id"]}: {waiting}')
-        elif row['status'] == 'inconclusive':
-            lines.append(f'{row["id"]}: reconcile')
-        elif row['status'] == 'accepted':
-            lines.append(f'{row["id"]}: accepted, application separate')
-        elif row['status'] == 'rejected':
-            lines.append(f'{row["id"]}: closed')
+            key = ('Proposal `proposed` with an evaluation record' if row['id'] in evaluated
+                   else 'Proposal `proposed`, no evaluation record bound to it')
+            lines.append(f'{row["id"]}: {TABLE[key]}')
+        elif row['status'] in ('inconclusive', 'accepted', 'rejected'):
+            lines.append(f'{row["id"]}: {TABLE["Proposal `" + row["status"] + "`"]}')
         else:
-            lines.append(f'{row["id"]}: reconcile')
+            lines.append(f'{row["id"]}: {TABLE["Proposal `inconclusive`"]}')
     return lines
 
 
@@ -143,6 +156,13 @@ class QueueReadTests(unittest.TestCase):
         self.assertEqual(queue_lines([path], self.run_cli), ['obs-pointer: open observation'])
         self.assertEqual(path.read_text().count('```cortex-record'), 1)
 
+    def test_conflicting_observations_reconcile(self):
+        first = correction('obs-a', 'The task file names the old coordinator.', 'example words')
+        second = correction('obs-b', 'The task file names the new coordinator.', 'other words')
+        first['status'] = 'conflict'; first['conflictsWith'] = ['obs-b']
+        path = self.save('feedback.md', [first, second])
+        self.assertIn('obs-a: reconcile', queue_lines([path], self.run_cli))
+
     def test_proposed_is_split_by_evaluation_records(self):
         base = [record('source', 'Example source.'),
                 correction('obs', 'Example correction.', 'example words'),
@@ -184,10 +204,18 @@ class QueueRoutingTests(unittest.TestCase):
                     for h in re.findall(r'^## (.+)$', text, re.M)]
         self.assertIn(ANCHOR, headings)
         section = text.split('## Read the queue', 1)[1].split('\n## ', 1)[0]
-        for phrase in ('admits nothing', 'no feedback files named', 'refused: reconcile',
-                       'awaiting review', 'never apply', 'recorded_person_statement',
-                       'cross_scope_reference', 'transfer receipt'):
+        for phrase in ('admits nothing', 'no feedback files named', 'never apply',
+                       'recorded_person_statement', 'cross_scope_reference'):
             self.assertIn(phrase, section)
+        rows = dict(re.findall(r'^\| (.+?) \| \*\*(.+?)\*\*', section, re.M))
+        self.assertEqual(rows, TABLE)
+        flat = ' '.join(section.split())
+        for sentence in ('append one `observation` record in the same turn',
+                         'with their words verbatim',
+                         "a loop's task file is live configuration and needs the owner's word",
+                         'never create a new feedback file for it',
+                         'only that exact item the owner\'s existing direction already authorizes'):
+            self.assertIn(sentence, flat)
         for source in (SKILL / 'SKILL.md', SKILL / 'references/continuation-handoff.md',
                        SKILL / 'references/memory-reconciliation.md'):
             targets = re.findall(r'\]\(([^)]+)\)', source.read_text())

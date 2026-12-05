@@ -23,8 +23,8 @@ Do not copy every recent event: temporary operational results, one-off grants an
 ordinary implementation details stay in the existing working records unless
 project instructions say otherwise. Recording never broadens a grant.
 
-When the owner corrects a claim or result, also append one observation record
-as described in [reading the feedback queue](cortex-feedback-workflow.md#read-the-queue-at-takeover-handoff-and-correction).
+When an owner correction shows a memory, continuity or process failure, also
+append one observation record as described in [reading the feedback queue](cortex-feedback-workflow.md#read-the-queue-at-takeover-handoff-and-correction).
 Before handoff, include that queue read in the checkpoint review.
 
 If no durable destination is named or write ownership is unavailable, retain the

@@ -26,7 +26,7 @@ unnamed items are seen at all. Reading the queue admits nothing: it never runs a
 comparison, writes a proposal or applies a result.
 
 **Where the files are.** Keep the private feedback file paths in one line of the
-existing WORK register or the decisions record, for example
+existing WORK register, not the owner's decisions record, for example
 `Feedback records: /private/example/feedback.md`. Do not scan directories for
 them and do not create a second register. If no line names a file, report
 **no feedback files named**, not an empty queue.
@@ -39,6 +39,7 @@ them and do not create a second register. If no line names a file, report
 | CLI refusal, missing file or truncated output | **refused: reconcile**, with the refusal code |
 | Exit 0, no feedback rows | **no rows in the named files** (not complete coverage) |
 | Observation `untested` | **open observation**: draft a proposal only under existing authority |
+| Observation `inconclusive` | **reconcile** |
 | Proposal `proposed`, no evaluation record bound to it | **awaiting evaluation** |
 | Proposal `proposed` with an evaluation record | **awaiting review**: never evaluate again |
 | Proposal `inconclusive` | **reconcile** |
@@ -47,24 +48,30 @@ them and do not create a second register. If no line names a file, report
 
 `proposed` alone does not tell the two waiting states apart; read the evaluation
 records. Put the queue lines, with the files and CLI result, in the takeover or
-handoff report and in WORK. Then pick at most one item and only under authority
-the owner already gave, using the steps below.
+handoff report and in WORK. Then pick at most one item, and only that exact item
+the owner's existing direction already authorizes, using the steps below.
 
 **After a provider, model or coordinator move**, read the lines in the loop's
 task file and the memory index that name a provider, model or coordinator thread
-and compare each with the transfer receipt or `status`. The CLI does not detect
+and compare each with the target that `status` reports after the move
+(provider, model and thread). The CLI does not detect
 this: two active identity records that disagree pass without a flag. Report each
 line that differs. Repair memory navigation you own (see
 [memory reconciliation](memory-reconciliation.md)); a loop's task file is live
 configuration and needs the owner's word. Record what you found as an observation.
 
 **When the owner corrects you** (a wrong claim, a measurement redone, a question
-they had to ask), append one `observation` record in the same turn: provenance
+they had to ask) and the correction shows a memory, continuity or process
+failure, append one `observation` record in the same turn: provenance
 `recorded_person_statement` with their words verbatim and the message as
 `sourceRef`, scope the project the correction is about. Validate with the CLI and
 note the record ID in WORK. A lasting decision still goes to the decisions record
 as usual; the observation is in addition. An observation is not a proposal and
-authorizes no comparison.
+authorizes no comparison. The simple-correction rule in
+[purpose and current outcomes](memory-reconciliation.md#purpose-and-current-outcomes)
+still applies; the observation is the only addition. If no feedback file is
+named, keep the correction in the existing WORK register or ledger and report the
+missing feedback file to the owner; never create a new feedback file for it.
 
 Feedback sources must share the proposal's scope (`cross_scope_reference`
 otherwise). For a rule kept in a shared record, cite a same-scope record that
