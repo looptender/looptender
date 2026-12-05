@@ -28,6 +28,7 @@ var transferThreadID = regexp.MustCompile(`^thr_[A-Za-z0-9_-]{1,128}$`)
 // flags that are not common to them.
 var transferOnlyFlags = map[string][]string{
 	"from":                     {"apply"},
+	"thread":                   {"preview", "apply"},
 	"id":                       {"recover"},
 	"take-over":                {"apply", "recover"},
 	"leave-children":           {"apply", "recover"},
@@ -37,27 +38,57 @@ var transferOnlyFlags = map[string][]string{
 	"accept-workspace-outside": {"preview"},
 }
 
-// transferFlagProblem words a flag parse error of transfer sub, naming the
-// flag and never echoing a value: a flag of another transfer subcommand is
-// said to apply only there, as fallbacks does.
-func transferFlagProblem(err error, sub string) string {
-	msg := err.Error()
-	m := transferFlagName.FindStringSubmatch(msg)
-	if m == nil {
-		return "invalid arguments"
-	}
-	name := m[1]
-	if strings.HasPrefix(msg, "flag provided but not defined") {
-		if subs := transferOnlyFlags[name]; len(subs) > 0 && !slices.Contains(subs, sub) {
-			return "--" + name + " applies only to transfer " + strings.Join(subs, " and ")
+// transferFlagProblem words a failed fs.Parse(args) of transfer sub, naming
+// the flag and never echoing a value. The flag is found by replaying args
+// against fs as the flag package reads them, never from the error text, which
+// quotes the value. A flag of another transfer subcommand is said to apply
+// only there, as fallbacks does.
+func transferFlagProblem(fs *flag.FlagSet, args []string, sub string) string {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if len(a) < 2 || a[0] != '-' || a == "--" {
+			break // the flag package stops here too
 		}
-		return "unknown flag --" + name
+		name := strings.TrimPrefix(strings.TrimPrefix(a, "-"), "-")
+		value, hasValue := "", false
+		if j := strings.IndexByte(name, '='); j >= 0 {
+			name, value, hasValue = name[:j], name[j+1:], true
+		}
+		if !transferFlagName.MatchString(name) {
+			return "invalid arguments"
+		}
+		f := fs.Lookup(name)
+		if f == nil {
+			if subs := transferOnlyFlags[name]; len(subs) > 0 && !slices.Contains(subs, sub) {
+				return transferOnlyMessage(name)
+			}
+			return "unknown flag --" + name
+		}
+		if b, ok := f.Value.(interface{ IsBoolFlag() bool }); ok && b.IsBoolFlag() && !hasValue {
+			value, hasValue = "true", true
+		}
+		if !hasValue {
+			if i+1 >= len(args) {
+				return "missing argument for --" + name
+			}
+			i++
+			value = args[i]
+		}
+		if f.Value.Set(value) != nil {
+			return "invalid value for --" + name
+		}
 	}
-	return "invalid value or missing argument for --" + name
+	return "invalid arguments"
 }
 
-// transferFlagName finds the flag in the flag package's error text.
-var transferFlagName = regexp.MustCompile(`(?:defined: |argument: |flag |for )-{1,2}([a-z][a-z-]{0,40})(?::|$)`)
+// transferOnlyMessage says where a flag of another transfer subcommand
+// applies.
+func transferOnlyMessage(name string) string {
+	return "--" + name + " applies only to transfer " + strings.Join(transferOnlyFlags[name], " and ")
+}
+
+// transferFlagName is the shape of a flag name; anything else is not named.
+var transferFlagName = regexp.MustCompile(`^[a-z][a-z-]{0,40}$`)
 var transferProjectID = regexp.MustCompile(`^proj_[A-Za-z0-9_-]{1,128}$`)
 var transferEnvironmentID = regexp.MustCompile(`^env_[A-Za-z0-9_-]{1,128}$`)
 var transferHostID = regexp.MustCompile(`^host_[A-Za-z0-9_-]{1,128}$`)
@@ -166,7 +197,7 @@ func transferCommand(e env, args []string, run doctorRun) int {
 			fs.PrintDefaults()
 			return exitOK
 		}
-		e.errf("transfer preview: %s; see transfer preview --help", transferFlagProblem(err, "preview"))
+		e.errf("transfer preview: %s; see transfer preview --help", transferFlagProblem(fs, args[1:], "preview"))
 		return exitUsage
 	}
 	if fs.NArg() != 0 || !transferThreadID.MatchString(*thread) || *timeout <= 0 || *timeout > 30*time.Second {

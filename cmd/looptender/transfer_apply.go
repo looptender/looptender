@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -99,8 +100,18 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 			fs.PrintDefaults()
 			return exitOK
 		}
-		e.errf("transfer %s: %s; see transfer %s --help", cmd, transferFlagProblem(err, cmd), cmd)
+		e.errf("transfer %s: %s; see transfer %s --help", cmd, transferFlagProblem(fs, args[1:], cmd), cmd)
 		return exitUsage
+	}
+	// apply and recover share one flag set: name a flag of the other.
+	for _, f := range []struct {
+		name  string
+		given bool
+	}{{"from", *from != ""}, {"thread", *to != ""}, {"id", *id != ""}} {
+		if f.given && !slices.Contains(transferOnlyFlags[f.name], cmd) {
+			e.errf("transfer %s: %s; see transfer %s --help", cmd, transferOnlyMessage(f.name), cmd)
+			return exitUsage
+		}
 	}
 	if fs.NArg() != 0 || *timeout <= 0 || *timeout > 30*time.Second || (cmd == "apply" && (!transferThreadID.MatchString(*from) || !transferThreadID.MatchString(*to) || *from == *to || *id != "")) || (cmd == "recover" && (*id == "" || *from != "" || *to != "")) {
 		e.errf("transfer: apply requires distinct --from and --thread; recover requires --id; timeout must be greater than zero and at most 30s")
