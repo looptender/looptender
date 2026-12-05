@@ -202,6 +202,63 @@ func TestHistoricalPermissionChangeDuringRead(t *testing.T) {
 	}
 }
 
+// A turn with no confirmed start, and a directory with no current turn, read
+// as a valid absence only if the second pass finds the same records. Each
+// change publishes a confirmed start and a recorded permission interruption
+// after the first pass; read again once settled, the records are observed.
+func TestHistoricalPermissionRecheckWithoutConfirmedStart(t *testing.T) {
+	for _, state := range []string{"no_current_turn", "start_unconfirmed", "never_started"} {
+		t.Run(state, func(t *testing.T) {
+			d, td, turn, key := inspectionFixture(t)
+			start := `{"version":1,"turn":"` + turn + `","stopKey":"` + key + `"}`
+			id := `{"version":1,"turn":"` + turn + `","sessionId":"example-session"}`
+			switch state {
+			case "no_current_turn":
+				if err := os.Remove(d.path(antigravityTurnName)); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.RemoveAll(string(td)); err != nil {
+					t.Fatal(err)
+				}
+			case "never_started":
+				acpHoldWrite(t, string(td), map[string]string{antigravityNotStartedName: `{"version":1,"turn":"` + turn + `"}`})
+				fallthrough
+			case "start_unconfirmed":
+				removeStarted(t, td)
+			}
+			if observed, err := d.InspectAntigravityPermission(""); err != nil || observed {
+				t.Fatalf("before the change: observed=%t err=%v, want a valid absence", observed, err)
+			}
+			original := inspectionBeforeRecheck
+			t.Cleanup(func() { inspectionBeforeRecheck = original })
+			inspectionBeforeRecheck = func() {
+				if state == "no_current_turn" {
+					if err := os.MkdirAll(string(td), 0700); err != nil {
+						t.Fatal(err)
+					}
+					acpHoldWrite(t, string(td), map[string]string{antigravityPendingName: start})
+					if err := d.saveAntigravityTurn(turn); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if state == "never_started" {
+					if err := os.Remove(td.path(antigravityNotStartedName)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				acpHoldWrite(t, string(td), map[string]string{antigravityStartedName: start, antigravityACPReservedName: id, antigravityACPNeedsUserName: id})
+			}
+			if observed, err := d.InspectAntigravityPermission(""); err == nil || observed {
+				t.Fatalf("change during read accepted: observed=%t err=%v", observed, err)
+			}
+			inspectionBeforeRecheck = original
+			if observed, err := d.InspectAntigravityPermission(""); err != nil || !observed {
+				t.Fatal("settled records not observed", err)
+			}
+		})
+	}
+}
+
 // A turn recorded as never started, and one whose start is not yet confirmed,
 // have no permission history while no exchange record exists: the field is
 // omitted, and assignment review still finds no session. Anything beside an
