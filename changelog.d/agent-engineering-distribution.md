@@ -1,0 +1,1 @@
+- Route authorized coding work through shared engineering guidance in new setup prompts and recorded policy-following wakes/generated handoffs. Custom prompts and handoffs retain their existing behavior; saved prompts are not rewritten. This source guidance does not establish agent application or installed rollout.

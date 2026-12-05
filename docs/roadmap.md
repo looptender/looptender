@@ -11,6 +11,29 @@ and scheduling are planned capabilities within that broader direction.
 
 For current installation and command names, see the [README](../README.md#install). Release **v0.4.0** and BB plugin **v0.5.0** are published from the same tag ([notes](releases/v0.4.0.md)); the [release record](release-verification.md#v040-release-and-package-evidence) says what was verified and what was not. The previous release, **v0.3.0** with BB plugin v0.4.0, has [published package evidence](release-verification.md#v030-release-and-package-evidence). Tagged plugin installation, live walkthroughs and other unverified acceptance gates remain open. Earlier milestone and verification records retain their original package labels, and no checkbox changes without closed acceptance evidence. Documentation and packaging changes do not close live acceptance gaps.
 
+## Shared agent engineering direction
+
+Adopt one shared coding workflow across Looptender-coordinated work: clear APIs
+and boundaries, fast repeatable feedback, recurring lessons expressed as
+appropriate constraints, behavioral verification, evidence-based process
+improvement, and review of intent, source and results. The
+[shared workflow](../integrations/bb-plugin-keepgoing/skills/keepgoing/references/agent-engineering-workflow.md)
+connects these principles through preparation, execution, verification, review
+and learning. Routine authorized changes remain proportionate; this does not
+create per-project policies or new supervisor authority.
+
+- [ ] Qualify the common skill and coordinator/handoff routes with realistic
+  coding and noncoding cases. Source routing checks establish packaging and
+  links; observed agent reading and correct application remain separate.
+- [ ] Qualify bounded versioned guidance delivery through setup, recorded
+  policy-following wakes and generated handoffs, preserving historical policy,
+  task text, custom instructions and controls. Installed distribution remains
+  separate from source fixtures; no saved prompt rewrite is implied.
+- [ ] Demonstrate useful repeated application with accepted code quality and
+  measured recurrence, preparation, review, rework and maintenance effort.
+  Reuse existing work/Cortex records and bounded authorized evaluations; output
+  volume, saved notes or delivered pointers alone do not establish improvement.
+
 ## HIGH PRIORITY: conserve subscription usage
 
 Track this independently of account freshness or route availability. The

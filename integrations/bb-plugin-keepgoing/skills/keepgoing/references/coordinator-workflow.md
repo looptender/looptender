@@ -10,6 +10,11 @@ commands and delegation remain in this adapter. If unavailable,
 report the concrete tooling gap and continue other authorized work; do not
 install an interpreter, change hosts or bypass a refused read.
 
+For coding deliverables, read the [shared engineering workflow](agent-engineering-workflow.md)
+before briefing or reviewing work. Pass its pointer and source revision in the
+existing task handoff; preserve the task's actual authority and required source
+review. This routing does not authorize delegation or add grant fields.
+
 ## Use under an existing grant
 
 The coordinator first reviews the current owner instruction and task scope. A

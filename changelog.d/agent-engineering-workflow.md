@@ -1,0 +1,1 @@
+Connect shared agent engineering guidance to the source skill and coordinator coding handoffs, preserving existing execution authority and required source/check gates. Installed adoption and behavioral effectiveness remain unverified.
