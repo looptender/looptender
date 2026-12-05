@@ -122,7 +122,7 @@ That is all looptender keeps.
   - runs one `lstat` on the file;
   - resolves the folder path again;
   - runs `lstat` for `.git`, `control.json` and `state.json` in each folder above;
-  - compares the path with the state and configuration directories of this loop and every registered loop, and with looptender's own directories.
+  - compares the path with the state and configuration directories of this loop and every registered loop, and with looptender's own directories, first as written and then by file identity: the path and each existing folder above it are compared with each existing directory by `stat` (device and inode, or file ID on Windows). Another spelling of the same folder on a case-insensitive volume, such as the default on macOS, or a symbolic link to it, is inside it.
 
   A path whose folders are, or become, symbolic links between the two resolutions is unsupported: it is refused, not followed. Each observation repeats every check, so a swap between two observations is seen by the next one. The checks cannot bind what the agent opens later; looptender itself never opens the file. A record no one may open still shows as present.
 
@@ -137,6 +137,8 @@ That is all looptender keeps.
 - The only allowed read is of the reference `decisions-record.json`.
 - It does not look at method calls on values (a file handle can come only from an open, which it covers), reflection, cgo, or what the agent does with the path.
  The table tests of the observation run on Linux, macOS and Windows. The symbolic-link and unreadable-file cases run on Unix only; a junction or other reparse point on Windows is resolved by the same folder check, but no test covers it.
+
+**Hard links.** A hard link is treated as a regular file: the record's own `lstat` cannot tell which directory the file's other names are in, so a hard link in an allowed folder to a file inside looptender's own directories, or a loop's, is accepted and pointed at like any other record. Do not name a hard link as the record.
 
 **The limit of never reading it.** "Unchanged" means the same modification time and size. An edit that keeps both is not detected. A changed file says nothing about whether the right decision was written. Only the agent and the person can make the record true.
 

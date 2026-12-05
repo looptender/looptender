@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix: `decisions set`, `memory-dir set` and setup no longer accept a path that names looptender's own directories, or a loop's state or configuration directory, by another letter case (for example `.../LOOPTENDER/routes.yaml` on a default macOS volume) or through a symbolic link to one. The check now compares each existing folder on the path with those directories by file identity, not only as text. A hard link is still treated as a regular file; see docs/decisions-record.md.
+
 ## 0.4.0 (2026-12-01)
 
 - Saved quota no longer shows floating-point tails: remaining is 100 minus used without the binary rounding error (95.4% used is 4.6% remaining, not 4.599999999999994%), and the quota row text that `accounts usage`, the panel and the menu read says percentages with at most one decimal, never rounding a non-zero amount to 0% or anything short of full to 100% ("<0.1%", "99.9%").
