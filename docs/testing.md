@@ -1742,6 +1742,66 @@ HTTP tests do not establish installed-session or live-GitHub behavior.
 `tools/panel-pr-delivery-browser-fixture` prepares fictional rendered QA only;
 its presence is not an executed browser, native-platform or installed/live pass.
 
+### Manual Cortex feedback records (unreleased)
+
+`go test -race ./internal/cortexrecords` covers v1/v2 separation, the sequential
+observation/proposal/evaluation/disposition lifecycle, exact normalized binding
+vectors, stale proposal/source/evaluation refusal, strict stage/edge/outcome
+validation, duplicate identity, deterministic repeated inspection and conservative
+conflict/partial-evidence status. The fictional fixture is also the sequential
+[CLI walkthrough](cortex-records.md#fictional-sequential-walkthrough).
+`go test -race ./cmd/looptender -run '^TestCortexRecords'` covers private gating,
+no writes, repeat output and stale-binding refusal in every output mode. New
+command cases stay in the already selected `cortex_records_test.go`; Ubuntu's
+package discovery includes the pure tests. Selection is not hosted execution.
+
+Compiler-overlay negative controls can bypass proposal binding comparison, permit
+partial/pass or ignore pass/fail disagreement; the respective stale, malformed
+outcome and conflicting-evidence tests must fail on assertions. Record exact
+source/test hashes and results with the change. These local fixtures do not
+authenticate evidence, discover omitted receipts, demonstrate coordinator adoption
+or establish memory improvement. No lifecycle, installation, provider, control,
+transcript, UI or daemon behavior changes. Native Linux/Windows and installed/live
+acceptance must be reported separately from local macOS execution.
+
+### Explicit Cortex coordinator consumer (unreleased source)
+
+The plugin's `cortex-feedback-workflow.test.ts` wrapper selects
+`tools/cortex-feedback-workflow/test_workflow.py` with the existing explicit
+`KEEPGOING_TEST_BINARY`. Real CLI cases skip when that binary is absent or on
+Windows; frontmatter/local-resource checks are separate. The fixture exercises
+a bounded actual packet comparison, record/evaluation/disposition validation,
+prose WORK larger than the typed parser limit and optional valid typed WORK.
+Reviewed prose-history facts are a deterministic agent stand-in, not a production
+parser or evidence of agent compliance. Reentry, unknown ownership/history, stale
+revisions, partial/conflicting results, no application and memory-as-data cases
+retain their exact limits. No source/tool installs or provider calls are needed.
+
+Test-only guard mutations must make named assertions fail for replay, partial
+coverage, automatic application and lost mandatory records. These prove the
+fixture can detect those deviations; they do not measure whether a live agent
+follows skill prose. Trigger/near-miss expectations and invocation commands are
+in the [fixture guide](../tools/cortex-feedback-workflow/README.md). Fresh-thread
+previous-skill/no-skill comparisons were not admitted for this source slice.
+Skill effectiveness, installed adoption, native Linux/Windows execution and
+recurring live improvement remain separate unverified acceptance.
+
+## Sessionpipe start hooks preserve unresolved input (unreleased)
+
+`TestAttentionSurvivesSessionStart` reads fictional tier-0 JSONL through the
+actual adapter and persisted cursor. Permission, question and elicitation cases
+cover all six documented start sources, a fresh adapter before the start is read,
+another reader restart afterward, private ID/text omission and an explicit matching
+clear control. Against main `65a89238`, all 18 cases fail because the start changes
+waiting to idle. The focused fix retains the existing attention digests; no cursor
+schema, privacy tier, authority or uncertainty recovery changes.
+
+The complete Sessionpipe adapter fixtures also exercise initial-start idle,
+turn settlement, stale unknown, replay, attention capacity/overflow and unavailable
+continuity. This is native fixture evidence, not current-core execution, live
+harness/GUI acceptance, a wake or a BACK control. Current core `98c4f398` already
+specifies this attention rule; no core fix or spec proposal is required.
+
 ## Shared-paths guardian parent lifecycle
 
 The focused Darwin parent fixtures run with:

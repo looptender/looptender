@@ -43,7 +43,7 @@ func cortexRecordsCommand(e env, args []string) int {
 	fl.Var(&files, "file", "absolute Markdown file; repeat for the complete relation set")
 	private := fl.Bool("private", false, "include supplied record text and sources")
 	asJSON := fl.Bool("json", false, "JSON output with the same privacy boundary")
-	format := fl.String("format", "summary", "summary, handoff or packet (latter two require --private)")
+	format := fl.String("format", "summary", "summary, handoff, packet or feedback (last three require --private)")
 	var scopes cortexRecordScopes
 	fl.Var(&scopes, "scope", "exact supplied scope for packet; repeatable")
 	maxBytes := fl.Int("max-bytes", cortexrecords.DefaultPacketBytes, "packet final UTF-8 byte limit (maximum 4194304)")
@@ -55,14 +55,14 @@ func cortexRecordsCommand(e env, args []string) int {
 		}
 	})
 	if errors.Is(err, flag.ErrHelp) {
-		fmt.Fprintln(e.stdout, "usage: looptender cortex records --file /absolute/memory.md [--file /absolute/other.md] [--private] [--json] [--format summary|handoff|packet] [--scope SCOPE ...] [--max-bytes N]")
+		fmt.Fprintln(e.stdout, "usage: looptender cortex records --file /absolute/memory.md [--file /absolute/other.md] [--private] [--json] [--format summary|handoff|packet|feedback] [--scope SCOPE ...] [--max-bytes N]")
 		return 0
 	}
-	if err != nil || fl.NArg() != 0 || len(files) == 0 || (*format != "summary" && *format != "handoff" && *format != "packet") || (packetFlags && *format != "packet") {
+	if err != nil || fl.NArg() != 0 || len(files) == 0 || (*format != "summary" && *format != "handoff" && *format != "packet" && *format != "feedback") || (packetFlags && *format != "packet") {
 		e.errf("cortex records: invalid_arguments")
 		return exitUsage
 	}
-	if (*format == "handoff" || *format == "packet") && !*private {
+	if (*format == "handoff" || *format == "packet" || *format == "feedback") && !*private {
 		e.errf("cortex records: private_required")
 		return exitUsage
 	}

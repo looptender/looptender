@@ -70,11 +70,19 @@ func decodeStrictRecord(raw []byte, relPath string, blockIndex int) (Record, err
 		)
 	}
 
-	if err := checkExactKeys(obj, allowedRecordKeys, "record", relPath, blockIndex); err != nil {
+	allowed := allowedRecordKeys
+	if sv, ok := parseStrictInt(obj["schemaVersion"]); ok && sv == FeedbackSchemaVersion {
+		allowed = make(map[string]struct{}, len(allowedRecordKeys)+1)
+		for k := range allowedRecordKeys {
+			allowed[k] = struct{}{}
+		}
+		allowed["feedback"] = struct{}{}
+	}
+	if err := checkExactKeys(obj, allowed, "record", relPath, blockIndex); err != nil {
 		return Record{}, err
 	}
 
-	// schemaVersion (required, exact integer == 1)
+	// schemaVersion (required exact integer; v2 additionally requires feedback)
 	svRaw, hasSV := obj["schemaVersion"]
 	if !hasSV {
 		return Record{}, refuse(
@@ -91,7 +99,7 @@ func decodeStrictRecord(raw []byte, relPath string, blockIndex int) (Record, err
 			fmt.Sprintf("%s block %d has non-integer schemaVersion", relPath, blockIndex),
 		)
 	}
-	if sv != SchemaVersion {
+	if sv != SchemaVersion && (sv != FeedbackSchemaVersion || obj["feedback"] == nil) {
 		return Record{}, refuse(
 			RefusalUnsupportedSchema,
 			"unsupported record schemaVersion",
@@ -206,6 +214,12 @@ func decodeStrictRecord(raw []byte, relPath string, blockIndex int) (Record, err
 		rec.Verification = ver
 	}
 
+	if sv == FeedbackSchemaVersion {
+		rec.Feedback, rerr = decodeFeedback(obj["feedback"], relPath, blockIndex)
+		if rerr != nil {
+			return Record{}, rerr
+		}
+	}
 	return rec, nil
 }
 

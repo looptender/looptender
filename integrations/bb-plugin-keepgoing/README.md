@@ -336,3 +336,13 @@ Codex token events (at most 32), with no log/timeline fallback, model request or
 subscription-cost conversion. It returns pseudonymous cumulative samples, never
 transcripts. Unsupported providers fail closed. The supervisor owns persistence,
 spacing and configured target scope; the bridge starts no background work.
+
+**Explicit Cortex feedback review (unreleased source).** The packaged skill routes
+a named, already-authorized feedback obligation to the
+[coordinator procedure](skills/keepgoing/references/cortex-feedback-workflow.md).
+The current agent consumes the private CLI report and chooses execute, review,
+reconcile or missing gate, using existing prose WORK or optionally enrolled typed
+WORK. Unknown attempts and existing receipts never authorize replay; acceptance
+does not automatically apply guidance. This adds no production parser, scheduler,
+model call or store. Fictional real-CLI tests are not installed adoption or
+measured skill effectiveness.

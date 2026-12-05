@@ -706,7 +706,12 @@ canonical WORK resources and continuity tools remain separate and unchanged.
 The pure opt-in scope packet validates the complete set before retaining every
 record in explicitly requested exact scopes, with complete membership inventory
 and a versioned source/request binding. It does not infer applicability or resolve
-exceptions. See [record semantics and file limits](cortex-records.md).
+exceptions. Version 2 feedback annotations reuse that pure validator and command
+boundary for explicit observation/proposal/evaluation/disposition records. Typed
+edges and normalized selected-record digests validate before every projection;
+all receipts remain supplied claims and recorded acceptance has no authority.
+No new storage, writer, execution trigger or package boundary is introduced.
+See [record semantics and file limits](cortex-records.md).
 
 ### Sessionpipe report recovery journal (unreleased)
 
