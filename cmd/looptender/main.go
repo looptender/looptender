@@ -94,6 +94,7 @@ Local client discovery:
 Goal metadata:
   assignment inventory|review|handoff|acknowledge|ready|reconcile-wake|show  Explicit BB assignment evidence (opt-in; no dispatch)
   goal create|revise|show   Record private, revisioned goal metadata
+  goal duplicates          Compare current goal revisions of 2..16 explicitly selected registrations
   prompt-policy show|apply  Show whether the standing wake policy comes from this build; apply makes the prompt file follow it
 
 Control:

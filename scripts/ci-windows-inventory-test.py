@@ -53,6 +53,21 @@ def validate_telegram_refresh_selection(workflow):
 
 
 class InventoryTests(unittest.TestCase):
+    def test_goal_duplicates_portable_selection_and_omissions(self):
+        workflow = inv.WORKFLOW.read_text()
+        names = ('TestGoalDuplicatesUsageAndUnsupported', 'TestGoalDuplicatesPairBound',
+                 'TestGoalDuplicatesStrictUnicode', 'TestGoalDuplicatesHelpRoutes')
+        actual = inv.TEST_FUNC.findall((inv.ROOT / 'cmd/looptender/goal_duplicates_test.go').read_text())
+        self.assertTrue(set(names) <= set(actual))
+        tests = [('./cmd/looptender', name, 'goal comparison portable fixtures') for name in names]
+        self.assertFalse(inv.uncovered(tests, inv.steps(workflow)))
+        pattern = '^TestGoalDuplicates(UsageAndUnsupported|PairBound|StrictUnicode|HelpRoutes)$'
+        for replacement in ('^TestMissingDuplicates$', '^TestGoalDuplicatesPairBound$'):
+            with self.subTest(replacement=replacement):
+                changed = workflow.replace(pattern, replacement)
+                self.assertNotEqual(changed, workflow)
+                self.assertTrue(inv.uncovered(tests, inv.steps(changed)))
+
     def test_telegram_refresh_selection_and_omission_controls(self):
         workflow = inv.WORKFLOW.read_text()
         validate_telegram_refresh_selection(workflow)
