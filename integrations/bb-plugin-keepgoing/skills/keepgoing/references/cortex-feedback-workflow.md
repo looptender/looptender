@@ -171,3 +171,8 @@ comparison completed**, **review recorded**, **revision separately applied** and
 is not skill effectiveness, installed adoption, live agent compliance or improved
 outcomes. Fresh-thread model comparisons, autonomous learning, `.ctx` adoption
 and whole continual-improvement acceptance remain open.
+
+For separately authorized canonical publication after review, use
+[selective memory reconciliation](memory-reconciliation.md). Ordinary same-turn
+decision recording does not require feedback records or a comparison; accepted
+feedback alone does not grant publication authority.
