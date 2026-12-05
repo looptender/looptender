@@ -785,4 +785,8 @@ results and retain scratch. Known worker exit status remains distinct from the
 guardian's expected termination. This supports the cooperative pinned Git profile,
 not universal descendant extinction or hostile-process containment. Package
 fixtures and hidden-entry source support are not installed, SDK or live project
-acceptance; the external descriptor/operation delivery integration remains separate.
+acceptance. The explicit BB command now connects typed host describe/validate/collect
+to bounded configuration/control admission and this collector; see
+[shared-path observation](shared-paths.md). The command compares complete source
+bindings before dispatch and again before returning, without creating state or
+clearing holds. Frozen request fields remain supplied data, not authentication.

@@ -15,6 +15,11 @@ Latest release: **v0.4.0** (1 December 2026; [release notes](docs/releases/v0.4.
 
 > **Status: alpha.** looptender is alpha software, and every 0.x release, including v0.4.0, is alpha; it stays alpha until version 1.0. In practice: most behaviour is verified by fixtures, stand-in agents and CI rather than on real machines, commands, interfaces and saved-state formats can change between releases (the [release notes](docs/releases/v0.4.0.md) and [changelog](CHANGELOG.md) say what changed), and you should expect rough edges. What is and is not verified is in [Where it stands](#where-it-stands), [availability](docs/availability.md) and [testing](docs/testing.md). Report bugs on the [issue tracker](https://github.com/looptender/looptender/issues); report security problems as described in [SECURITY.md](SECURITY.md).
 
+Unreleased source includes an explicit BB [shared-path observation](docs/shared-paths.md)
+for saved references: bounded tracked-path intersection counts on a selected device,
+with anonymous defaults and opt-in identifiers. The initial native profile is
+Darwin-only; counts are not semantic conflicts, ownership or merge readiness.
+
 ## How it works
 
 *Released in v0.2.0*

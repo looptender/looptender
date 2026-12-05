@@ -151,8 +151,9 @@ bb looptender shared-paths --record record-example --host host_example --describ
 This requires an existing saved reference and a compatible configured looptender
 binary; settings-only config paths do not qualify. There is no binary fallback,
 automatic describe/adopt, retry, background capture or cache. The first native
-collector profile is Darwin-only; other systems refuse. Plugin source tests use
-fictional SDK and process responses, not installed/native or live acceptance.
+collector profile is Darwin-only; other systems refuse. Source tests include fictional SDK/process responses and an opt-in Darwin
+fixture through the actual host adapter and built CLI. Neither establishes
+installed SDK RPC or live project acceptance.
 
 Default collect output is anonymous labels and complete pair counts. Explicit
 `--identifiers` adds only label/thread ID/primary-or-child role from the same

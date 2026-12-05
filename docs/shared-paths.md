@@ -12,7 +12,7 @@ The observation has no scheduling, messaging, control or merge effect.
 
 ## Make an explicit observation
 
-The proposed command uses one saved loop reference and its explicitly selected
+The source command uses one saved loop reference and its explicitly selected
 enrolled device. It includes the primary conversation and its open direct lanes.
 It does not discover other projects, enroll a device or create a loop reference.
 
@@ -80,7 +80,7 @@ checked before and after collection. The result is `bracketed_best_effort`, not
 an atomic filesystem or BB snapshot. Matching observations cannot detect every
 change-and-reversion or prevent another process from changing files afterward.
 
-The proposed total admission budget is 20 seconds, including validation and
+The total admission budget is 20 seconds, including validation and
 serialization, with smaller per-query and Git-command limits. Expired budgets,
 output limits and uncertain cleanup withhold success. These are result-admission
 bounds, not guarantees that every operating-system operation can be interrupted
@@ -109,7 +109,10 @@ The detailed grammar and acquisition limits are in the implementation contract.
 
 The design permits writes only to exclusively owned scratch storage outside the
 original worktrees and Git metadata. It copies the member index with its original
-timestamp before Git can refresh it. Repository-write prevention, resource
-cleanup and the useful connected command still require exact-source and native
-fixture acceptance. Do not treat this guide or a successful prototype as that
-acceptance.
+timestamp before Git can refresh it. The connected fictional fixture drives
+the registered plugin CLI, mocked SDK observations, real host process adapter
+and built command/guardian, checking original file inventories and refusal
+boundaries. It does not perform an actual SDK RPC, establish installed/live
+acceptance or prove universal descendant extinction. Unknown cleanup refuses
+output and can retain owned scratch. See the
+[connected test invocation and limits](testing.md#connected-shared-paths-command).

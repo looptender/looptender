@@ -1829,3 +1829,34 @@ checks actual main-source dispatch placement/argument guard; it is not an
 installed-command or SDK test. Portable compilation is not native execution.
 Retain failed development runs and distinguish these fixtures from full external
 operation binding, installed/live acceptance and hosted checks.
+
+## Connected shared-paths command
+
+Build the checkout with the local supported Go toolchain, then use existing pinned
+plugin development dependencies (no installed looptender or actual SDK RPC):
+
+```sh
+go build -o /tmp/looptender-fictional-test ./cmd/looptender
+cd integrations/bb-plugin-keepgoing
+KEEPGOING_TEST_BINARY=/tmp/looptender-fictional-test node --import tsx --test shared-paths-connected.test.ts
+npm run typecheck
+```
+
+The native fixture requires Darwin and the collector's pinned Git version. It
+creates only temporary fictional repositories/configuration/control, then drives
+the registered plugin CLI with the public SDK fake harness through the actual
+host process adapter and built command/guardian. It asserts exact device/program/
+argv and invocation counts, overlap and same-worktree results, private-map and
+anonymous output, wrong-token refusal before collection, closing-roster refusal
+after real collection, and unchanged original file modes/bytes/mtime/inventory.
+It is opt-in via `KEEPGOING_TEST_BINARY`; absent binary or non-Darwin means an
+explicit skip, not native acceptance. Existing Linux plugin CI selects the file
+through `*.test.ts` but skips its native test. Existing macOS Go selection covers
+`internal/sharedpaths` and `shared_paths*_test.go`; it does not run this JS fixture.
+
+Guard controls that omit caller-token comparison must violate the expected
+preflight-only invocation inventory even if the command's own token check still
+refuses. Omitting closing roster comparison must fail the refusal assertion,
+not merely change JSON formatting. Keep these distinct from installed SDK RPC,
+actual device enrollment, live project acceptance, Linux/Windows native support
+and hosted execution. No roadmap acceptance is closed by this finite fixture.

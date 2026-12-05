@@ -346,3 +346,13 @@ WORK. Unknown attempts and existing receipts never authorize replay; acceptance
 does not automatically apply guidance. This adds no production parser, scheduler,
 model call or store. Fictional real-CLI tests are not installed adoption or
 measured skill effectiveness.
+
+## Explicit shared-path observation (unreleased source)
+
+The [shared-path command](../../docs/shared-paths.md) connects a saved reference
+and explicit enrolled device to bounded tracked-path counts. Describe supplies
+private preparation bindings; collect requires those exact bindings and explicit
+common-base commits. Anonymous output is default; `--identifiers` reveals the
+matching roster IDs. This requires the matching configured executable and the
+Darwin pinned Git profile. Fictional SDK-to-built-CLI tests are not installed RPC
+or live project acceptance; no automatic capture, retries or control changes occur.
