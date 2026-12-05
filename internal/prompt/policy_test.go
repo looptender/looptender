@@ -342,6 +342,9 @@ func TestEveryEarlierWordingIsStillRecognised(t *testing.T) {
 		}
 	}
 	head := PolicyHead(unixPrefix, quotedCfg)
+	// The pinned source locator retains the actual legacy package identifier.
+	// Exempt only that exact URL; ordinary policy prose still uses looptender.
+	head = strings.Replace(head, "https://github.com/looptender/looptender/blob/e92db322ad7b2d2e1b0b3be901a2dd38b7c57ba9/integrations/bb-plugin-keepgoing/skills/keepgoing/references/agent-engineering-workflow.md", "", 1)
 	if !strings.Contains(head, "looptender owns this loop.") || strings.Contains(strings.ToLower(head), "keep"+"going") {
 		t.Fatalf("current wording:\n%s", head)
 	}
