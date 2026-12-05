@@ -18,6 +18,11 @@ When recovering coding obligations, read the [shared engineering workflow](agent
 and carry its reference/revision and unresolved verification in the existing
 handoff. Recovery does not authorize new scope, comparisons or replay.
 
+Recover pending canonical publication through
+[selective memory reconciliation](memory-reconciliation.md), reading saved files
+and relevant history before any remaining authorized write. A predecessor receipt
+does not establish your own read or application of a decision.
+
 ## Recover and pin the source
 
 1. Use the person's exact predecessor thread reference, any structured fork or

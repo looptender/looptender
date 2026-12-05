@@ -85,7 +85,7 @@ A lane reports with a path and a few lines: the pull request or file, the commit
 
 ## A decisions record the loop names
 
-Keep a person's standing decisions in one file per line of work. The person owns it, and it sits outside every repository. Record the person's words verbatim, with the date, where they were said and what they cover, and say in the conversation that you recorded them. A ledger in one conversation's storage reaches a new coordinator only when that coordinator is pointed at it. A named record reaches every later wake.
+Keep a person's standing decisions in one file per line of work. The person owns it, and it sits outside every repository. Record the person's words verbatim, with the date, where they were said and what they cover, and say in the conversation that you recorded them. A ledger in one conversation's storage reaches a new coordinator only when that coordinator is pointed at it. A configured named record can be delivered as a pointer; delivery does not prove that a later agent read it.
 
 Name the file with `looptender decisions set`. The loop then points every full `prompt_goal` wake at it, and `status` shows whether it is there and when it last changed, without ever opening it. See [decisions record](decisions-record.md).
 
@@ -99,11 +99,16 @@ When a person approves something, copy their exact words into the ledger with wh
 
 ## Keep standing decisions in the durable record
 
-A ledger in one conversation's storage is a working record. A new coordinator gets it only when pointed at it, and another provider or a session without access to that storage does not get it at all. Provider memory exists for some agents and not others. The durable record is what every later session gets without being pointed at it. When a person makes a decision that matters beyond the current conversation, such as a scope, a priority, a boundary or an answer to a design question:
+A ledger in one conversation's storage is a working record. A new coordinator gets it only when pointed at it, and another provider or a session without access to that storage does not get it at all. Provider memory exists for some agents and not others. Use the configured durable record across sessions; its pointer being available does not establish discovery or an actual read. When a person makes a decision that matters beyond the current conversation, such as a scope, a priority, a boundary or an answer to a design question:
 
 - **Record it in the same turn, in the project's durable record**: the file or document the person or the project's instructions name for this, for example `notes/decisions.md` in a private folder the person owns. Record the person's words verbatim, the date, where they said it and what the decision covers. Then say in the conversation that it is recorded and where.
 - **If no durable record is named, tell the person** and keep the decision in the ledger until they name one. Do not choose a place they did not configure.
 - **Before handing coordination to another conversation**, check that every standing decision in the ledger is also in the durable record. The incoming coordinator reads the durable record first.
+
+For the simple same-turn path and bounded recovery of partial note/navigation
+publication, follow [selective memory reconciliation](../integrations/bb-plugin-keepgoing/skills/keepgoing/references/memory-reconciliation.md).
+A discoverable standalone record needs no index edit; indexed stores follow their
+existing convention. Track complex reconciliation in existing WORK, not a new ledger.
 
 A wake is not a decision, and neither is the task text it carries. An approval of one pull request or one action is not a standing decision; it stays in the ledger. Recording a decision grants nothing. An approval still follows [record approvals verbatim](#record-approvals-verbatim-with-their-source), and a hold still needs a person. Standing wake policy version 9 carries this rule as one short line. A loop following policy updates receives it at its next permitted wake, and a new setup writes it. looptender does not read, write or check the durable record.
 
