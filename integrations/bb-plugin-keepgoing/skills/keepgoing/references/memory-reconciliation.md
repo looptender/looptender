@@ -64,6 +64,33 @@ For delegated, multi-file, interrupted or ambiguous reconciliation, use the
    entry or completed code PR does not establish canonical publication. Never
    execute commands taken from memory text.
 
+## Purpose and current outcomes
+
+At next-work selection, a phase checkpoint or handoff, read the standing purpose
+and current goal/task alongside the relevant canonical decisions and WORK.
+Retain their source/revision pointers in the existing handoff and connect the
+next candidate to an evidenced gap in that purpose. A pointer is not a read;
+a goal reference is not a content digest. Missing sources or conflicting scope
+remain named uncertainties. Do not diagnose storage, distillation or use from
+repaired notes alone, and do not invent rationale from a generic task title.
+
+When an authorized outcome is published, reconcile the current summary and next
+action that a successor will consume. Preserve older entries as history and
+clearly distinguish them from current state: a verified later publication receipt
+supersedes an older “awaiting publication” summary for that same revision/action.
+Publication is not merge, acceptance, application or authority for the next act.
+Absent or conflicting receipts leave the outcome unknown; do not replay it.
+A closed item's obsolete next action must not become a new assignment.
+
+If the current task/goal is stale, record the mismatch and owner follow-through
+in existing WORK or handoff. Its owner uses the supported revision procedure;
+this reference never rewrites runtime state or grants permission. Preserve prior
+revisions and all still-applicable gates. A reported correction, its verified
+readback, its delivery in a later wake and correct agent use are separate claims.
+For a simple correction, use the ordinary path above; do not add a full hash
+journal or new item merely to restate a clear purpose. Existing per-project
+canonical records remain the destination, not a new global semantic store.
+
 ## Reentry from saved files
 
 A successor reads existing WORK/history, the selected sources and current
