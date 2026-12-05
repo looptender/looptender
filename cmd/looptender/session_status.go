@@ -90,6 +90,12 @@ func permissionSource(cfg *config.Config) ([]string, bool) {
 	return binding, true
 }
 
+// inspectPermission is the runner read between the two source captures.
+// Tests replace it to change a source in between.
+var inspectPermission = func(target, displayedSession string) (bool, error) {
+	return runner.Dir(target).InspectAntigravityPermission(displayedSession)
+}
+
 func historicalPermission(cfg *config.Config, displayedSession string) string {
 	before, ok := permissionSource(cfg)
 	if !ok {
@@ -102,7 +108,7 @@ func historicalPermission(cfg *config.Config, displayedSession string) string {
 		if err != nil {
 			return "unavailable"
 		}
-		observed, err = runner.Dir(path).InspectAntigravityPermission(displayedSession)
+		observed, err = inspectPermission(path, displayedSession)
 		if err != nil {
 			return "unavailable"
 		}
