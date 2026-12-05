@@ -57,7 +57,7 @@ PLATFORM_PACKAGES = (
 # tests and explicitly selected portable OS-sensitive regressions.
 UNIX_TEST_GLOBS = {
     './internal/prompt': ('internal/prompt/policy_create_test.go',),
-    './internal/control': ('internal/control/goal_create_test.go',),
+    './internal/control': ('internal/control/goal_create_test.go', 'internal/control/goal_record_parse_test.go'),
     './internal/adapter/runner': (
         'internal/adapter/runner/cursor_version_capture_test.go',
         'internal/adapter/runner/cursor_admission_test.go',
@@ -80,6 +80,7 @@ UNIX_TEST_GLOBS = {
 
 # cmd/looptender test files exercising macOS launchd/service/daemon/socket/freeze/darwin behavior.
 CMD_TEST_GLOBS = (
+    'cmd/looptender/goal_duplicates_test.go',
     'cmd/looptender/dock_delivery_read_test.go',
     'cmd/looptender/dock_pr_delivery_test.go',
     'cmd/looptender/pr_delivery*test.go',

@@ -16,6 +16,19 @@ NEVER = lambda: None
 
 
 class PlanTests(unittest.TestCase):
+    def test_goal_duplicates_changes_select_native_subset(self):
+        for source in ('cmd/looptender/goal.go', 'cmd/looptender/goal_duplicates.go',
+                       'cmd/looptender/goal_duplicates_test.go', 'internal/control/goal_record_parse_test.go'):
+            with self.subTest(source=source):
+                ready = plan.plan('pull_request', 'false', NEVER, lambda: [source])
+                self.assertTrue(ready[4]['run_macos_race'])
+                self.assertTrue(ready[4]['run_race'])
+                self.assertTrue(ready[4]['run_windows'])
+                draft = plan.plan('pull_request', 'true', NEVER, lambda: [source])
+                self.assertFalse(draft[4]['run_macos_race'])
+                self.assertTrue(draft[4]['run_race'])
+                self.assertTrue(draft[4]['run_windows'])
+
     def test_admission_portable_changes_select_native_platform_jobs(self):
         for source in ('internal/lock/admission/admission.go',
                        'internal/lock/admission/admission_test.go',
