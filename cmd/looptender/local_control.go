@@ -16,6 +16,8 @@ import (
 	"github.com/looptender/looptender/internal/textfile"
 )
 
+var errLocalStageCleanup = errors.New("local staging cleanup unconfirmed")
+
 // A verified config binds both the spelling used to resolve relative inputs
 // and the canonical file. Runtime-only stop uses neither config nor provider.
 type localHoldRequest struct {
@@ -62,6 +64,9 @@ func localHoldResult(e env, req localHoldRequest) int {
 	if errors.Is(err, lock.ErrHeld) {
 		e.errf("local control lock busy")
 		return exitSkipped
+	}
+	if errors.Is(err, errLocalStageCleanup) {
+		e.errf("%v", errLocalStageCleanup)
 	}
 	if err != nil {
 		e.errf("local control hold save unconfirmed; inspect the record")

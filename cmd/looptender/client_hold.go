@@ -245,6 +245,9 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 			r.Issues = append(r.Issues, "busy")
 			return r, exitSkipped
 		}
+		if errors.Is(err, errLocalStageCleanup) {
+			r.Issues = append(r.Issues, "local_staging_cleanup_unconfirmed")
+		}
 		if !errors.Is(err, reject) {
 			r.Issues = append(r.Issues, "control_or_registration_unavailable")
 		}

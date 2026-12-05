@@ -183,7 +183,7 @@ func TestLocalControlPublicationEvidence(t *testing.T) {
 	for _, stage := range []string{"write", "close", "rename", "uncertain_rename", "directory_sync"} {
 		t.Run(stage, func(t *testing.T) {
 			f := localFixtureAt(t)
-			ops := localPublication{(*os.File).Write, (*os.File).Close, unix.Renameat, (*os.File).Sync}
+			ops := localPublicationOps()
 			fault := errors.New("fixture error")
 			switch stage {
 			case "write":
@@ -307,5 +307,66 @@ func TestLocalControlInvalidRuntimeRecord(t *testing.T) {
 		if err != nil || string(got) != raw {
 			t.Fatal("invalid wire changed")
 		}
+	}
+}
+
+func TestLocalControlStageAcquisition(t *testing.T) {
+	for _, step := range []string{"reopen", "reader_stat", "creator_stat", "replaced"} {
+		t.Run(step, func(t *testing.T) {
+			f := localFixtureAt(t)
+			ops := localPublicationOps()
+			fault := errors.New("injected staging acquisition failure")
+			var calls int
+			ops.stat = func(fd int, info *unix.Stat_t) error {
+				calls++
+				if (step == "creator_stat" && calls == 1) || (step == "reader_stat" && calls == 2) {
+					return fault
+				}
+				return unix.Fstat(fd, info)
+			}
+			ops.reopen = func(dir int, name string, flags int) (*os.File, error) {
+				switch step {
+				case "reopen":
+					return nil, fault
+				case "replaced":
+					path := filepath.Join(f.runtime, name)
+					if err := os.Remove(path); err != nil {
+						t.Fatal(err)
+					}
+					write(t, path, "replacement", 0600)
+				}
+				return localOpenAt(dir, name, flags)
+			}
+			err := saveLocalHoldWith(context.Background(), localHoldRequest{runtime: f.runtime, incarnation: f.inc, gate: "stop"}, nil, ops)
+			want := fault
+			if step == "replaced" {
+				want = control.ErrLocalControl
+			}
+			if !errors.Is(err, want) {
+				t.Fatalf("failure source: got %v, want %v", err, want)
+			}
+			retained := step == "creator_stat" || step == "replaced"
+			if errors.Is(err, errLocalStageCleanup) != retained {
+				t.Fatalf("cleanup evidence: %v", err)
+			}
+			raw, e := os.ReadFile(filepath.Join(f.runtime, control.FileName))
+			if e != nil || !bytes.Equal(raw, f.wire) {
+				t.Fatal("original control or claim changed")
+			}
+			names, e := filepath.Glob(filepath.Join(f.runtime, ".local-control-*"))
+			if e != nil || (!retained && len(names) != 0) || (retained && len(names) != 1) {
+				t.Fatalf("unexpected staging entries: %v (%v)", names, e)
+			}
+			if retained {
+				wantBytes := ""
+				if step == "replaced" {
+					wantBytes = "replacement"
+				}
+				data, e := os.ReadFile(names[0])
+				if e != nil || string(data) != wantBytes {
+					t.Fatal("retained entry changed")
+				}
+			}
+		})
 	}
 }

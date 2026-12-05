@@ -59,17 +59,40 @@ func localEntryMatches(dir int, name string, held *os.File) bool {
 // publication. Rechecking names fences cooperating writers and detects observed
 // replacements; arbitrary concurrent filesystem edits are not transactional.
 func saveLocalHold(ctx context.Context, r localHoldRequest, beforePublish func()) error {
-	return saveLocalHoldWith(ctx, r, beforePublish, localPublication{(*os.File).Write, (*os.File).Close, unix.Renameat, (*os.File).Sync})
+	return saveLocalHoldWith(ctx, r, beforePublish, localPublicationOps())
 }
 
 type localPublication struct {
+	reopen  func(int, string, int) (*os.File, error)
+	stat    func(int, *unix.Stat_t) error
 	write   func(*os.File, []byte) (int, error)
 	close   func(*os.File) error
 	replace func(int, string, int, string) error
 	syncDir func(*os.File) error
 }
 
-func saveLocalHoldWith(ctx context.Context, r localHoldRequest, beforePublish func(), ops localPublication) error {
+func localPublicationOps() localPublication {
+	return localPublication{localOpenAt, unix.Fstat, (*os.File).Write, (*os.File).Close, unix.Renameat, (*os.File).Sync}
+}
+
+// Inspect the entry without opening another descriptor: cleanup can still run
+// when reopening the staging file failed because the descriptor table was full.
+func removeLocalStage(dir int, name string, owned *unix.Stat_t) error {
+	var entry unix.Stat_t
+	err := unix.Fstatat(dir, name, &entry, unix.AT_SYMLINK_NOFOLLOW)
+	if errors.Is(err, unix.ENOENT) {
+		return nil
+	}
+	if err != nil || owned == nil || entry.Dev != owned.Dev || entry.Ino != owned.Ino || entry.Nlink != 1 {
+		return errLocalStageCleanup
+	}
+	if err := unix.Unlinkat(dir, name, 0); err != nil {
+		return errors.Join(errLocalStageCleanup, err)
+	}
+	return nil
+}
+
+func saveLocalHoldWith(ctx context.Context, r localHoldRequest, beforePublish func(), ops localPublication) (result error) {
 	if !state.CleanPath(r.runtime) || !control.ValidLocalIncarnation(r.incarnation) || (r.gate != "paused" && r.gate != "stop") {
 		return control.ErrLocalControl
 	}
@@ -144,36 +167,53 @@ func saveLocalHoldWith(ctx context.Context, r localHoldRequest, beforePublish fu
 		return err
 	}
 	name := ".local-control-" + hex.EncodeToString(random[:])
-	tmp, err := localOpenAt(fd, name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL)
+	stageFD, err := unix.Openat(fd, name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
 	if err != nil {
 		return err
 	}
-	// Retain a separate descriptor for the staging inode through rename and
-	// confirmation. Close the writer before publication to detect delayed errors.
-	staged, err := localOpenAt(fd, name, unix.O_RDONLY)
-	if err != nil {
-		tmp.Close()
-		return err
-	}
-	defer staged.Close()
-
-	a, e := staged.Stat()
-	b, se := tmp.Stat()
-	if e != nil || se != nil || !os.SameFile(a, b) {
-		tmp.Close()
-		return control.ErrLocalControl
-	}
+	tmp := os.NewFile(uintptr(stageFD), name)
+	var staged *os.File
+	var owned *unix.Stat_t
+	// Install cleanup before the first Stat or reopen. Keep the creating
+	// descriptor, or its verified reader, alive until cleanup finishes.
+	writerClosed := false
 	defer func() {
-		if localEntryMatches(fd, name, staged) {
-			_ = unix.Unlinkat(fd, name, 0)
+		if err := removeLocalStage(fd, name, owned); err != nil {
+			result = errors.Join(result, err)
+		}
+		if staged != nil {
+			staged.Close()
+		}
+		if !writerClosed {
+			tmp.Close()
 		}
 	}()
+	var identity unix.Stat_t
+	if err := ops.stat(stageFD, &identity); err != nil {
+		return err
+	}
+	owned = &identity
+	if identity.Mode&unix.S_IFMT != unix.S_IFREG || identity.Nlink != 1 {
+		return control.ErrLocalControl
+	}
+	staged, err = ops.reopen(fd, name, unix.O_RDONLY)
+	if err != nil {
+		return err
+	}
+	var reader unix.Stat_t
+	if err := ops.stat(int(staged.Fd()), &reader); err != nil {
+		return err
+	}
+	if reader.Dev != identity.Dev || reader.Ino != identity.Ino {
+		return control.ErrLocalControl
+	}
 	n, writeErr := ops.write(tmp, next)
 	if n != len(next) && writeErr == nil {
 		writeErr = io.ErrShortWrite
 	}
 	syncErr := tmp.Sync()
 	closeErr := ops.close(tmp)
+	writerClosed = true
 	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
 		return err
 	}
