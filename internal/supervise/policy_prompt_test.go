@@ -15,7 +15,7 @@ import (
 // Wording only in the current standing wake policy, and wording only in the
 // first one setup wrote.
 const (
-	currentOnlyPolicy = "For a coordinator, reconcile existing direct children"
+	currentOnlyPolicy = "For authorized coding work, apply the shared agent engineering workflow:"
 	fictionalTaskText = "Finish the fictional-private-task and keep its tests green."
 )
 
