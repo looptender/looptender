@@ -3,6 +3,7 @@ package sharedpaths
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"io"
 	"os"
@@ -18,7 +19,8 @@ type scratch struct {
 	name        string
 	files       map[string]fileStamp
 	dirs        map[string]fileStamp
-	mutable     map[string]bool
+	held        map[string]*os.File
+	hashes      map[string][32]byte
 }
 
 func newScratch(a *acquisition, roots []string) (s *scratch, err error) {
@@ -42,7 +44,7 @@ func newScratch(a *acquisition, roots []string) (s *scratch, err error) {
 		_ = p.Close()
 		return nil, errUnavailable
 	}
-	s = &scratch{path: filepath.Join(parentPath, name), parent: p, name: name, files: map[string]fileStamp{}, dirs: map[string]fileStamp{}, mutable: map[string]bool{}}
+	s = &scratch{path: filepath.Join(parentPath, name), parent: p, name: name, files: map[string]fileStamp{}, dirs: map[string]fileStamp{}, held: map[string]*os.File{}, hashes: map[string][32]byte{}}
 	fd, e := unix.Openat(int(p.Fd()), name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if e != nil { // No acquired identity: retain the directory, never delete by name.
 		_ = p.Close()
@@ -82,7 +84,7 @@ func (s *scratch) check() error {
 	return nil
 }
 func (s *scratch) create(name string, raw []byte, mtime *fileStamp) (err error) {
-	if s.check() != nil || !validPath(name) || filepath.Base(name) != name {
+	if len(s.files) >= 97 || len(raw) > maxIndex || s.check() != nil || !validPath(name) || filepath.Base(name) != name {
 		return errUnavailable
 	}
 	fd, e := unix.Openat(int(s.dir.Fd()), name, unix.O_RDWR|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
@@ -90,16 +92,15 @@ func (s *scratch) create(name string, raw []byte, mtime *fileStamp) (err error) 
 		return errUnavailable
 	}
 	f := os.NewFile(uintptr(fd), name)
-	defer func() {
-		if f.Close() != nil {
-			err = errUnavailable
-		}
-	}()
+	// Keep creation descriptors until settlement/cleanup; an unlinked original
+	// cannot have its inode reused while its name is checked for substitution.
+	s.held[name] = f
 	id, e := fdStat(f)
 	if e != nil {
 		return errUnavailable
 	}
 	s.files[name] = id
+	s.hashes[name] = sha256.Sum256(raw)
 	if writeComplete(f, raw) != nil {
 		return errUnavailable
 	}
@@ -128,34 +129,69 @@ func (s *scratch) create(name string, raw []byte, mtime *fileStamp) (err error) 
 	}
 	return s.verify(name, raw)
 }
-func (s *scratch) verify(name string, raw []byte) (err error) {
-	if s.check() != nil {
+func (s *scratch) verify(name string, raw []byte) error {
+	want, ok := s.hashes[name]
+	if !ok || want != sha256.Sum256(raw) {
 		return errUnavailable
 	}
-	fd, e := unix.Openat(int(s.dir.Fd()), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
-	if e != nil {
+	return s.verifyOwned(name)
+}
+
+// Both the held creation descriptor and its name must retain the full stamp.
+// This is a cooperative bracket, not atomic unlink against a hostile actor.
+func (s *scratch) fileIdentity(name string) error {
+	f, ok := s.held[name]
+	want, known := s.files[name]
+	if !ok || !known || f == nil || s.check() != nil {
 		return errUnavailable
 	}
-	f := os.NewFile(uintptr(fd), name)
-	defer func() {
-		if f.Close() != nil {
-			err = errUnavailable
-		}
-	}()
-	before, e := fdStat(f)
-	if e != nil || before != s.files[name] || before.mode&unix.S_IFMT != unix.S_IFREG {
+	var held, named unix.Stat_t
+	if unix.Fstat(int(f.Fd()), &held) != nil || unix.Fstatat(int(s.dir.Fd()), name, &named, unix.AT_SYMLINK_NOFOLLOW) != nil {
 		return errUnavailable
 	}
-	b, e := io.ReadAll(io.LimitReader(f, int64(len(raw))+1))
-	after, ae := fdStat(f)
-	if e != nil || ae != nil || before != after || !bytes.Equal(b, raw) {
-		return errUnavailable
-	}
-	var st unix.Stat_t
-	if unix.Fstatat(int(s.dir.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW) != nil || stamp(st) != before {
+	if stamp(held) != want || stamp(named) != want || held.Mode&unix.S_IFMT != unix.S_IFREG || held.Mode&0777 != 0600 || held.Uid != uint32(os.Getuid()) || named.Uid != held.Uid || held.Nlink != 1 || named.Nlink != 1 {
 		return errUnavailable
 	}
 	return nil
+}
+func (s *scratch) verifyOwned(name string) error {
+	if s.fileIdentity(name) != nil {
+		return errUnavailable
+	}
+	want, ok := s.hashes[name]
+	size := s.files[name].size
+	if !ok || size < 0 || size > maxIndex {
+		return errUnavailable
+	}
+	h := sha256.New()
+	n, e := io.Copy(h, io.NewSectionReader(s.held[name], 0, size+1))
+	if e != nil || n != size || !bytes.Equal(h.Sum(nil), want[:]) || s.fileIdentity(name) != nil {
+		return errUnavailable
+	}
+	return nil
+}
+func (s *scratch) verifyIndex(index string) error {
+	name := filepath.Base(index)
+	if index != filepath.Join(s.path, name) || s.verifyOwned(name) != nil || s.verifyOwned(name+".lock") != nil {
+		return errUnavailable
+	}
+	return nil
+}
+
+// Used on uncertain worker settlement as well: close descriptors, retain names.
+func (s *scratch) close() (err error) {
+	for _, f := range s.held {
+		if f.Close() != nil {
+			err = errUnavailable
+		}
+	}
+	if s.dir.Close() != nil {
+		err = errUnavailable
+	}
+	if s.parent.Close() != nil {
+		err = errUnavailable
+	}
+	return err
 }
 func (s *scratch) mkdir(name string) error {
 	if s.check() != nil || unix.Mkdirat(int(s.dir.Fd()), name, 0700) != nil {
@@ -195,13 +231,10 @@ func (s *scratch) empty(name string) (err error) {
 
 // cleanup only removes the bounded known inventory after directory ownership
 // and every entry's type/identity are verified. Unexpected entries (including a
-// leaked Git index lock), substitution or inspection errors retain scratch.
+// unowned Git index lock), substitution or inspection errors retain scratch.
 func (s *scratch) cleanup() (err error) {
 	defer func() {
-		if s.dir.Close() != nil {
-			err = errUnavailable
-		}
-		if s.parent.Close() != nil {
+		if s.close() != nil {
 			err = errUnavailable
 		}
 	}()
@@ -224,8 +257,8 @@ func (s *scratch) cleanup() (err error) {
 			if unix.Fstatat(int(s.dir.Fd()), n, &st, unix.AT_SYMLINK_NOFOLLOW) != nil {
 				return errUnavailable
 			}
-			if want, ok := s.files[n]; ok {
-				if st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 || st.Uid != uint32(os.Getuid()) || (!s.mutable[n] && !sameIdentity(want, stamp(st))) {
+			if _, ok := s.files[n]; ok {
+				if s.verifyOwned(n) != nil {
 					return errUnavailable
 				}
 			} else if want, ok := s.dirs[n]; ok {
@@ -247,11 +280,17 @@ func (s *scratch) cleanup() (err error) {
 		return errUnavailable
 	}
 	for n := range s.files {
+		if s.fileIdentity(n) != nil {
+			return errUnavailable
+		}
 		if unix.Unlinkat(int(s.dir.Fd()), n, 0) != nil {
 			return errUnavailable
 		}
 	}
 	for n := range s.dirs {
+		if s.empty(n) != nil {
+			return errUnavailable
+		}
 		if unix.Unlinkat(int(s.dir.Fd()), n, unix.AT_REMOVEDIR) != nil {
 			return errUnavailable
 		}

@@ -81,8 +81,7 @@ func collectRepositories(ctx context.Context, b budget, repos []repositoryInput,
 				err = errUnavailable
 			}
 		} else {
-			_ = s.dir.Close()
-			_ = s.parent.Close()
+			_ = s.close()
 			err = errUnavailable
 		}
 		if err == nil && (a.closeBracket() != nil || b.check() != nil || ctx.Err() != nil) {
@@ -136,7 +135,11 @@ func collectRepositories(ctx context.Context, b budget, repos []repositoryInput,
 		if s.create(name, raw, &source) != nil {
 			return nil, errUnavailable
 		}
-		s.mutable[name] = true
+		// Keep the copied index immutable. Git's post-result refresh cannot
+		// publish a replacement while this exclusively owned sentinel exists.
+		if s.create(name+".lock", nil, nil) != nil {
+			return nil, errUnavailable
+		}
 		m.index = filepath.Join(s.path, name)
 	}
 	// All configuration, index and association gates precede repository Git.

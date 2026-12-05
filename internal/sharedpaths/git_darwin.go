@@ -284,9 +284,17 @@ func (g *gitSession) run(r *repository, index string, args ...string) (commandRe
 	if !g.settled || g.b.check() != nil || g.s.empty("hooks") != nil || g.s.empty("parser") != nil || g.s.verify("empty", nil) != nil {
 		return commandResult{}, errUnavailable
 	}
+	if index != "" && g.s.verifyIndex(index) != nil {
+		return commandResult{}, errUnavailable
+	}
 	res, e := runOwned(g.ctx, g.b, "/usr/bin/git", g.s.path, gitArgs(g.s, r, args...), protectedEnv(g.s, index))
 	g.settled = res.settled
+	if index != "" && g.s.verifyIndex(index) != nil {
+		res.out = nil
+		return res, errUnavailable
+	}
 	if g.s.empty("hooks") != nil || g.s.empty("parser") != nil || g.s.verify("empty", nil) != nil {
+		res.out = nil
 		return res, errUnavailable
 	}
 	return res, e
