@@ -261,7 +261,9 @@ func TestHistoricalPermissionRecheckWithoutConfirmedStart(t *testing.T) {
 
 // A turn recorded as never started, and one whose start is not yet confirmed,
 // have no permission history while no exchange record exists: the field is
-// omitted, and assignment review still finds no session. Anything beside an
+// omitted. Once the same turn's start is confirmed and an interruption is
+// recorded, the interruption is observed and assignment review finds its
+// session, so the omission comes from the start state. Anything beside an
 // unconfirmed start, a cleared start, and run records that cannot be bound
 // (an older build's record without liveness, an abandoned run) stay
 // unavailable.
@@ -309,8 +311,23 @@ func TestHistoricalPermissionStartStates(t *testing.T) {
 			if observed || (err == nil) != c.valid {
 				t.Fatalf("observed=%t err=%v, want valid absence %t", observed, err, c.valid)
 			}
-			if _, err := d.InspectAntigravityAssignment(); err == nil {
-				t.Fatal("assignment found a session without a confirmed start")
+			if !c.valid {
+				return
+			}
+			if err := os.Remove(td.path(antigravityNotStartedName)); err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			id := `{"version":1,"turn":"` + turn + `","sessionId":"example-session"}`
+			acpHoldWrite(t, string(td), map[string]string{
+				antigravityStartedName:      `{"version":1,"turn":"` + turn + `","stopKey":"` + key + `"}`,
+				antigravityACPReservedName:  id,
+				antigravityACPNeedsUserName: id,
+			})
+			if observed, err := d.InspectAntigravityPermission("example-session"); err != nil || !observed {
+				t.Fatal("confirmed start's interruption not observed", err)
+			}
+			if got, err := d.InspectAntigravityAssignment(); err != nil || got.Session != "example-session" {
+				t.Fatalf("confirmed start's assignment = %+v, %v", got, err)
 			}
 		})
 	}
