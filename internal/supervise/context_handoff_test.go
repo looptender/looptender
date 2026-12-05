@@ -19,7 +19,8 @@ func proposeAt(n int64) *config.ContextWindow {
 
 // loop.context_window.propose_handoff_at_tokens is shown by status only. A
 // check decides, sends and reads exactly the same with it set or unset, on
-// a reported reading above the threshold; the only difference in what it
+// an estimated reading above the threshold, as BB marks a Claude thread's
+// readings; the only difference in what it
 // saves is the proposal on the context record.
 func TestHandoffThresholdChangesNoCheck(t *testing.T) {
 	steps := []decide.Observation{
@@ -35,7 +36,7 @@ func TestHandoffThresholdChangesNoCheck(t *testing.T) {
 		w.cfg.Loop.Progress.Repositories = []string{"/fictional/repo"}
 		w.cfg.Loop.ContextWindow = cw
 		p := w.primary(decide.Observation{})
-		a := &contextFake{fakeAdapter: p, reading: adapter.ContextReading{UsedTokens: 360_000, WindowTokens: 1_000_000, Estimated: false}}
+		a := &contextFake{fakeAdapter: p, reading: adapter.ContextReading{UsedTokens: 360_000, WindowTokens: 1_000_000, Estimated: true}}
 		var results []Result
 		for i, obs := range steps {
 			p.obs = obs

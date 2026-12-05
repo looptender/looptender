@@ -33,6 +33,8 @@ func TestContextHandoffStatus(t *testing.T) {
 	proposed.Context.HandoffProposed = &state.ContextHandoff{Threshold: 350_000, UsedTokens: 352_000, At: cwNow.Add(-2 * time.Hour)}
 	headless := handoffState(380_000, false)
 	headless.ActiveTarget = "example-headless"
+	staleState := state.File{}
+	staleState.NoteContext(state.Primary, state.ContextReading{UsedTokens: 380_000, WindowTokens: 1_000_000, Estimated: true, At: cwNow.Add(-25 * time.Hour)})
 	otherTarget := handoffState(380_000, false)
 	otherTarget.Context.Target = "example-fallback"
 	cases := []struct {
@@ -54,8 +56,11 @@ func TestContextHandoffStatus(t *testing.T) {
 			"context handoff: already proposed: 380,000 of 1,000,000 tokens used (reported by BB, 10m ago), at or above the 350,000-token threshold since 2026-11-09T10:00:00Z; not again until a reading at or below 315,000; status only: looptender starts, sends, moves and holds nothing because of it\n",
 			`{"version":1,"statusOnly":true,"configured":true,"propose":false,"rule":"once","reason":"already_proposed","thresholdTokens":350000,"rearmAtTokens":315000,"usedTokens":380000,"windowTokens":1000000,"estimated":false,"readingAt":"2026-11-09T11:50:00Z","proposedAt":"2026-11-09T10:00:00Z","text":"context handoff: already proposed: 380,000 of 1,000,000 tokens used (reported by BB, 10m ago), at or above the 350,000-token threshold since 2026-11-09T10:00:00Z; not again until a reading at or below 315,000; status only: looptender starts, sends, moves and holds nothing because of it"}`},
 		{"estimated", 350_000, handoffState(380_000, true),
-			"context handoff: no proposal: 380,000 of 1,000,000 tokens used (estimated by BB, 10m ago), at or above the 350,000-token threshold, but an estimate proposes nothing; status only: looptender starts, sends, moves and holds nothing because of it\n",
-			`{"version":1,"statusOnly":true,"configured":true,"propose":false,"rule":"estimate","reason":"estimated_reading","thresholdTokens":350000,"rearmAtTokens":315000,"usedTokens":380000,"windowTokens":1000000,"estimated":true,"readingAt":"2026-11-09T11:50:00Z","text":"context handoff: no proposal: 380,000 of 1,000,000 tokens used (estimated by BB, 10m ago), at or above the 350,000-token threshold, but an estimate proposes nothing; status only: looptender starts, sends, moves and holds nothing because of it"}`},
+			"context handoff: propose a handoff: about 380,000 of 1,000,000 tokens used (estimated by BB, 10m ago), at or above the 350,000-token threshold; status only: looptender starts, sends, moves and holds nothing because of it\n",
+			`{"version":1,"statusOnly":true,"configured":true,"propose":true,"rule":"propose","reason":"propose_handoff","thresholdTokens":350000,"rearmAtTokens":315000,"usedTokens":380000,"windowTokens":1000000,"estimated":true,"readingAt":"2026-11-09T11:50:00Z","proposedAt":"2026-11-09T11:50:00Z","text":"context handoff: propose a handoff: about 380,000 of 1,000,000 tokens used (estimated by BB, 10m ago), at or above the 350,000-token threshold; status only: looptender starts, sends, moves and holds nothing because of it"}`},
+		{"stale", 350_000, staleState,
+			"context handoff: no proposal: the latest reading is 25h 0m old, over the 24h 0m limit, so it says nothing about the conversation now; status only: looptender starts, sends, moves and holds nothing because of it\n",
+			`{"version":1,"statusOnly":true,"configured":true,"propose":false,"rule":"reading","reason":"past_safety_limit","thresholdTokens":350000,"rearmAtTokens":315000,"usedTokens":380000,"windowTokens":1000000,"estimated":true,"readingAt":"2026-11-08T11:00:00Z","text":"context handoff: no proposal: the latest reading is 25h 0m old, over the 24h 0m limit, so it says nothing about the conversation now; status only: looptender starts, sends, moves and holds nothing because of it"}`},
 		{"no reading", 350_000, state.File{},
 			"context handoff: no proposal: no context window reading is recorded for this thread; status only: looptender starts, sends, moves and holds nothing because of it\n",
 			`{"version":1,"statusOnly":true,"configured":true,"propose":false,"rule":"reading","reason":"no_reading","thresholdTokens":350000,"rearmAtTokens":315000,"text":"context handoff: no proposal: no context window reading is recorded for this thread; status only: looptender starts, sends, moves and holds nothing because of it"}`},

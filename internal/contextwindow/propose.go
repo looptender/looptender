@@ -27,19 +27,17 @@ const RearmShare = 0.9
 // stable.
 const (
 	ProposeRuleConfiguration = "configuration" // no threshold is set
-	ProposeRuleReading       = "reading"       // the reading must be there and sound
+	ProposeRuleReading       = "reading"       // the reading must be there, sound and not stale
 	ProposeRuleThreshold     = "threshold"     // below the threshold
-	ProposeRuleEstimate      = "estimate"      // an estimated reading proposes nothing
 	ProposeRuleOnce          = "once"          // one proposal per crossing
 	ProposeRulePropose       = "propose"       // every rule above passed
 )
 
 // Reason codes of the proposal, besides NotConfigured, NotSupported,
-// NoReading, MalformedReading, EstimateFlagMissing and BelowThreshold,
-// which mean what they mean for Decide. These are stable.
+// NoReading, MalformedReading, EstimateFlagMissing, PastSafetyLimit and
+// BelowThreshold, which mean what they mean for Decide. These are stable.
+// An estimated reading proposes like a reported one; the words say which.
 const (
-	// ProposeRuleEstimate: BB marked the reading as an estimate.
-	EstimatedReading = "estimated_reading"
 	// ProposeRuleOnce: a crossing was already proposed and no reading has
 	// fallen to the re-arm level since.
 	AlreadyProposed = "already_proposed"
@@ -121,15 +119,16 @@ func Propose(in ProposeInput) Proposal {
 		return no(ProposeRuleReading, EstimateFlagMissing)
 	}
 	p.UsedTokens, p.Window, p.Estimated, p.ReadingAt = r.UsedTokens, r.WindowTokens, r.Estimated, r.At
+	// A stale reading says nothing about the conversation now.
+	if in.Now.Sub(r.At) > SafetyLimit {
+		return no(ProposeRuleReading, PastSafetyLimit)
+	}
 	p.BeyondWindow = t > r.WindowTokens
 	if r.UsedTokens < t {
 		if p.Crossing != nil && r.UsedTokens <= p.RearmBelow {
 			p.Crossing = nil
 		}
 		return no(ProposeRuleThreshold, BelowThreshold)
-	}
-	if *r.Estimated {
-		return no(ProposeRuleEstimate, EstimatedReading)
 	}
 	switch {
 	case p.Crossing == nil:
@@ -145,10 +144,15 @@ func Propose(in ProposeInput) Proposal {
 
 // Text is the proposal in words. duration words a duration ("12m"). It
 // names no route, account, model or successor, and keeps BB's word on
-// whether the figure is an estimate.
+// whether the figure is an estimate: an estimate reads "about N tokens,
+// estimated by BB", never as a measurement.
 func (p Proposal) Text(duration func(time.Duration) string, now time.Time) string {
 	figures := func() string {
-		return fmt.Sprintf("%s of %s tokens used (%s, %s ago)", digits(p.UsedTokens), digits(p.Window), p.source(), duration(now.Sub(p.ReadingAt)))
+		about := ""
+		if p.Estimated != nil && *p.Estimated {
+			about = "about "
+		}
+		return fmt.Sprintf("%s%s of %s tokens used (%s, %s ago)", about, digits(p.UsedTokens), digits(p.Window), p.source(), duration(now.Sub(p.ReadingAt)))
 	}
 	threshold := func() string { return digits(p.Threshold) + "-token" }
 	switch p.Reason {
@@ -171,8 +175,8 @@ func (p Proposal) Text(duration func(time.Duration) string, now time.Time) strin
 			s += "; the threshold is above this conversation's window, so it will never be reached"
 		}
 		return s
-	case EstimatedReading:
-		return fmt.Sprintf("no proposal: %s, at or above the %s threshold, but an estimate proposes nothing", figures(), threshold())
+	case PastSafetyLimit:
+		return fmt.Sprintf("no proposal: the latest reading is %s old, over the %s limit, so it says nothing about the conversation now", duration(now.Sub(p.ReadingAt)), duration(SafetyLimit))
 	case AlreadyProposed:
 		return fmt.Sprintf("already proposed: %s, at or above the %s threshold since %s; not again until a reading at or below %s", figures(), threshold(), p.Crossing.At.UTC().Format(time.RFC3339), digits(p.RearmBelow))
 	case ProposeHandoff:
