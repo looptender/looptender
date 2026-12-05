@@ -1,0 +1,61 @@
+# INERT REVIEW CANDIDATE: outside .github/workflows; no event can execute this file.
+# Root must separately admit publication/placement and one exact-revision run.
+name: FC3 Git-154 candidate qualification
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_sha:
+        description: Exact independently reviewed qualification commit
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  qualification:
+    name: FC3 candidate evidence (not ordinary acceptance)
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.reviewed_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exact reviewed revision
+        env:
+          EXPECTED_SHA: ${{ inputs.reviewed_sha }}
+        run: |
+          python3 - <<'PY'
+          import os,re,subprocess
+          expected=os.environ['EXPECTED_SHA']
+          assert re.fullmatch('[0-9a-f]{40}',expected)
+          assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==expected
+          assert not subprocess.check_output(['git','status','--porcelain'],text=True)
+          PY
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version: '1.26.11'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: integrations/bb-plugin-keepgoing/package-lock.json
+      # Proposed hosted-only bootstrap, NOT executed/admitted by local preparation.
+      - name: Provision checked-in dependency locks
+        run: |
+          go mod download
+          # Same locked bootstrap as existing plugin CI; native better-sqlite3
+          # installation/build is required by the SDK fake harness. This proposed
+          # hosted step executes pinned dependency install scripts, never locally.
+          npm ci --no-audit --no-fund --prefix integrations/bb-plugin-keepgoing
+          cd integrations/bb-plugin-keepgoing
+          node --input-type=module -e 'import Database from "better-sqlite3"; const db=new Database(":memory:"); db.close()'
+      - name: Run once, sequentially, no qualification fallback
+        run: python3 -B tools/fc3-git154-qualification/qualify.py --output "$RUNNER_TEMP/fc3-git154-evidence" --execute
+      - name: Retain all available evidence even on refusal
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fc3-git154-candidate-evidence
+          path: ${{ runner.temp }}/fc3-git154-evidence
+          if-no-files-found: warn
