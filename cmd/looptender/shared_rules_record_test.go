@@ -11,7 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -177,5 +179,84 @@ func TestSharedRulesRecordSurvivesRetargetAndTransfer(t *testing.T) {
 	}
 	if after, _ := os.ReadFile(filepath.Join(tdir, control.SharedRulesRecordFileName)); len(before) == 0 || !bytes.Equal(before, after) {
 		t.Fatal("transfer changed the reference")
+	}
+}
+
+// The one exception under looptender's own config directory: a file inside
+// <config>/shared/memory may be named as a shared rules record, and is
+// pointed at in a wake. A sibling folder, a file elsewhere in the config
+// directory, and a shared/memory that is a symbolic link into a loop's state
+// directory are still refused; the decisions record does not get the
+// exception.
+func TestSharedRulesRecordSharedMemoryFolderIsTheOnlyException(t *testing.T) {
+	f := newFixture(t)
+	archiveFixtureDir(t, f)
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	cfgHome := isolateTestUserDir(t, root)
+	if r, err := filepath.EvalSymlinks(cfgHome); err == nil {
+		cfgHome = r
+	}
+	shared := filepath.Join(cfgHome, "shared", "memory")
+	os.MkdirAll(shared, 0o700)
+	rules := filepath.Join(shared, "RULES.md")
+	os.WriteFile(rules, []byte("SECRET_RULES_NEVER_READ\n"), 0o600)
+	sibling := filepath.Join(cfgHome, "shared", "other")
+	os.MkdirAll(sibling, 0o700)
+	os.WriteFile(filepath.Join(sibling, "RULES.md"), nil, 0o600)
+	os.WriteFile(filepath.Join(cfgHome, "shared", "RULES.md"), nil, 0o600)
+	os.WriteFile(filepath.Join(cfgHome, "RULES.md"), nil, 0o600)
+
+	for _, c := range []struct{ path, want string }{
+		{filepath.Join(sibling, "RULES.md"), "looptender's own"},
+		{filepath.Join(cfgHome, "shared", "RULES.md"), "looptender's own"},
+		{filepath.Join(cfgHome, "RULES.md"), "looptender's own"},
+	} {
+		if code, _, errs := f.run("shared-rules", "set", "--path", c.path); code != exitFailed || !strings.Contains(errs, c.want) {
+			t.Fatalf("set %q: %d %s", c.path, code, errs)
+		}
+	}
+	// The decisions record keeps its own rules: no shared/memory exception.
+	if code, _, errs := f.run("decisions", "set", "--path", rules); code != exitFailed || !strings.Contains(errs, "looptender's own") {
+		t.Fatalf("decisions set in shared/memory: %d %s", code, errs)
+	}
+
+	if code, out, errs := f.run("shared-rules", "set", "--path", rules); code != exitOK {
+		t.Fatalf("set in shared/memory: %d %s %s", code, out, errs)
+	}
+	if _, text, _ := f.run("status"); !strings.Contains(text, "shared rules record: present") {
+		t.Fatalf("status: %s", text)
+	}
+	// The wake observer the command installs points at it.
+	wakeState := filepath.Join(root, "wake-loop-state")
+	o := control.ObserveDecisionsRecord(rules)
+	if err := control.SaveSharedRulesRecord(wakeState, control.DecisionsRecord{Path: rules, By: "person", NamedAt: time.Now().UTC(), Baseline: o.Stamp}); err != nil {
+		t.Fatal(err)
+	}
+	if p := prompt.ObserveSharedPointers(config.Loop{Name: "wake-loop", StateDir: wakeState}); p.SharedRulesRecord != rules {
+		t.Fatalf("wake pointers: %+v", p)
+	}
+
+	// shared/memory swapped for a link into a loop's state directory: the
+	// next observation refuses it, and set refuses it too.
+	loopState := filepath.Join(root, "other-loop", "state")
+	os.MkdirAll(loopState, 0o700)
+	os.WriteFile(filepath.Join(loopState, control.FileName), []byte("{}"), 0o600)
+	os.WriteFile(filepath.Join(loopState, "RULES.md"), nil, 0o600)
+	os.RemoveAll(shared)
+	if err := os.Symlink(loopState, shared); err != nil {
+		t.Fatal(err)
+	}
+	if _, text, _ := f.run("status"); !strings.Contains(text, "shared rules record: unsupported") {
+		t.Fatalf("status after the swap: %s", text)
+	}
+	if p := prompt.ObserveSharedPointers(config.Loop{Name: "wake-loop", StateDir: wakeState}); p.SharedRulesRecord != "" || p.SharedRulesRecordUnusable == "" {
+		t.Fatalf("wake pointed through the link: %+v", p)
+	}
+	if code, _, errs := f.run("shared-rules", "set", "--path", rules); code != exitFailed {
+		t.Fatalf("set through the link: %d %s", code, errs)
+	}
+	// Named by its resolved path, the file is in a loop's state directory.
+	if code, _, errs := f.run("shared-rules", "set", "--path", filepath.Join(loopState, "RULES.md")); code != exitFailed || !strings.Contains(errs, "state") {
+		t.Fatalf("set in a loop's state directory: %d %s", code, errs)
 	}
 }

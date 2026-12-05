@@ -6,13 +6,17 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	iofs "io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/prompt"
+	"github.com/looptender/looptender/internal/userdir"
 )
 
 // A loop's shared rules record is a file the person owns, outside every
@@ -114,7 +118,7 @@ func sharedRulesCommand(e env, args []string) int {
 			return exitFailed
 		}
 	} else {
-		o, err := checkDecisionsRecordPath(*path, decisionsForbiddenRoots(cfg))
+		o, err := checkSharedRulesRecordPath(*path, decisionsForbiddenRoots(cfg))
 		if err != nil {
 			e.errf("shared-rules set refused, nothing written: %v", err)
 			return exitFailed
@@ -156,7 +160,7 @@ func sharedRulesRecordOf(cfg *config.Config) *decisionsRecordView {
 	if r == nil {
 		return nil
 	}
-	o := observeDecisionsRecord(r.Path, decisionsForbiddenRoots(cfg))
+	o := observeSharedRulesRecord(r.Path, decisionsForbiddenRoots(cfg))
 	v := &decisionsRecordView{State: o.State, Reason: o.Reason, NamedAt: r.NamedAt, UnchangedSinceNamed: r.Unchanged(o)}
 	if o.State == control.DecisionsRecordPresent {
 		v.ChangedAt = o.Stamp.ModTime
@@ -194,4 +198,63 @@ func sharedRulesShow(e env, cfg *config.Config, private, asJSON bool) int {
 		fmt.Fprintf(e.stdout, "path: %s\n", control.DecisionsRecordPathText(v.Path))
 	}
 	return exitOK
+}
+
+// sharedMemoryBaseDir is the one folder under looptender's own config
+// directory where a shared rules record may live: <config>/shared/memory,
+// the sibling of projects/<slug>/memory.
+func sharedMemoryBaseDir() (string, error) {
+	return userdir.Config("shared", "memory")
+}
+
+// underSharedMemory reports whether path lies strictly inside
+// <config>/shared/memory. As with projects/<slug>/memory, neither shared nor
+// shared/memory may be a symbolic link or anything but a folder; nothing
+// else under looptender's config directory is allowed. Never opens anything.
+func underSharedMemory(path string) bool {
+	base, err := sharedMemoryBaseDir()
+	if err != nil {
+		return false
+	}
+	for _, dir := range []string{filepath.Dir(base), base} {
+		info, lerr := os.Lstat(dir)
+		if lerr != nil || info.Mode()&iofs.ModeSymlink != 0 || !info.IsDir() {
+			return false
+		}
+	}
+	return control.MemoryDirStrictUnder(path, base)
+}
+
+// observeSharedRulesRecord is observeDecisionsRecord with the shared rules
+// folder allowed. Every other refusal is the decisions record's, at every
+// observation.
+func observeSharedRulesRecord(path string, roots []string) control.DecisionsRecordObservation {
+	o := control.ObserveDecisionsRecord(path)
+	if o.State == control.DecisionsRecordPresent && pathInForbiddenRootsExcept(path, roots, true) {
+		return control.DecisionsRecordObservation{State: control.DecisionsRecordUnsupported, Reason: decisionsRecordLocation}
+	}
+	return o
+}
+
+// checkSharedRulesRecordPath is checkDecisionsRecordPath with the shared
+// rules folder allowed.
+func checkSharedRulesRecordPath(path string, roots []string) (control.DecisionsRecordObservation, error) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return control.DecisionsRecordObservation{}, errors.New("the path must be absolute, with no . or .. parts")
+	}
+	o := observeSharedRulesRecord(path, roots)
+	switch o.State {
+	case control.DecisionsRecordPresent:
+		return o, nil
+	case control.DecisionsRecordMissing:
+		return o, errors.New("no file is there; create it first (an empty file is fine), outside any repository")
+	}
+	return o, errors.New("the file is unsupported: " + o.Reason)
+}
+
+// The wake observes the record as status does.
+func init() {
+	prompt.SharedRulesRecordObserver = func(loop config.Loop, path string) control.DecisionsRecordObservation {
+		return observeSharedRulesRecord(path, decisionsForbiddenRootsFor(loop.StateDir, ""))
+	}
 }

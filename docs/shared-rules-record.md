@@ -4,12 +4,13 @@ Some of a person's rules apply to every project: how agents should use their sub
 
 A loop can **name** that file as its **shared rules record**. With [`loop.prompt_goal: true`](goals.md), every full wake then points at it and asks the agent to read it in full before choosing work. looptender never opens it.
 
-The shared rules record is the [decisions record](decisions-record.md)'s twin. It differs in two ways:
+The shared rules record is the [decisions record](decisions-record.md)'s twin. It differs in three ways:
 
 - **What it holds.** Rules for every project that the person keeps, not decisions for one line of work that the agent writes down.
 - **What the wake says.** A full wake that points at it also carries one fixed line asking the agent to read it.
+- **Where it may live.** One more folder is allowed: `shared/memory/` directly under looptender's own config directory. See [the shared folder](#the-shared-folder).
 
-Everything else is the decisions record's: the same path checks, the same callers, the same lstat-only observation, the same status line and the same pointer rules.
+Everything else is the decisions record's: the same path checks apart from that folder, the same callers, the same lstat-only observation, the same status line and the same pointer rules.
 
 ## Name the record
 
@@ -24,11 +25,23 @@ looptender shared-rules clear -c /private/example/release-prep/looptender.yaml  
 
 Each loop names its own record. Several loops may name the same file.
 
-`set` is refused, and writes nothing, for every reason the [decisions record](decisions-record.md#name-the-record) gives: a path that is not absolute, clean and printable; nothing there; a symbolic link, a non-regular file or a folder on the path that is a symbolic link; a path inside a Git worktree, a loop's state directory, this loop's or any registered loop's state or configuration directory, or looptender's own per-user directories. Each observation repeats every check.
+`set` is refused, and writes nothing, for every reason the [decisions record](decisions-record.md#name-the-record) gives: a path that is not absolute, clean and printable; nothing there; a symbolic link, a non-regular file or a folder on the path that is a symbolic link; a path inside a Git worktree, a loop's state directory, this loop's or any registered loop's state or configuration directory, or looptender's own per-user directories (apart from the folders below). Each observation repeats every check.
+
+### The shared folder
+
+A file strictly inside `<looptender config>/shared/memory/` may be named. On Linux that folder is `~/.config/looptender/shared/memory/`. It is the sibling of the `projects/<name>/memory/` folders, and it is allowed in exactly the same way:
+
+- Neither `shared` nor `shared/memory` may be a symbolic link or anything but a folder.
+- The file must be a regular file, with no symbolic link on its path.
+- Only looptender's own config and state directories stop refusing it. A loop's state or configuration directory, a Git worktree and a registered loop's directories are still refused, so a `shared/memory` that is a link into a loop's state directory is unsupported at the next observation.
+- Nothing else under looptender's config directory is allowed: `shared/` itself, a sibling such as `shared/other/`, and every other file there are still refused.
+- The exception is the shared rules record's alone. A decisions record or a project memory directory in `shared/memory/` is still refused.
+
+The project memory folders the decisions record may use (`project-memory/<name>/` and `projects/<name>/memory/`) are allowed for this record too.
 
 Who may name or clear it is the same as for the decisions record: the loop's owner thread, the loop's own thread when it has no owner, the loop's own headless session, or a person from an ordinary terminal outside BB. `show` says nothing about who named it; the reference records it.
 
-There is no `init` option for it, and `init --succeeds` does not carry it over. Name it again on the new loop.
+**Succession does not carry it.** There is no `init` option for it, and `init --succeeds` does not carry it over, unlike the decisions record. Name it again on the new loop.
 
 ## What a wake carries
 
@@ -73,5 +86,6 @@ The static test that guards the decisions record covers this record's code too: 
 
 - **A pointer is not a reading.** That a wake carried the pointer does not show that the agent opened the file or followed it. Only the agent's behaviour, and the person, can show that.
 - **No content check.** "Unchanged" means the same modification time and size. looptender cannot tell whether the file holds the right rules.
-- **Location.** The record may not sit inside looptender's own per-user directories, the same rule the decisions record follows.
+- **Location.** Apart from `shared/memory/` and the project memory folders, the record may not sit inside looptender's own per-user directories.
+- **Succession.** `init --succeeds` does not carry the reference to the new loop.
 - **Older builds** neither read nor rewrite `shared-rules-record.json`. They send no pointer and show no line, and the file stays in place for a newer build.

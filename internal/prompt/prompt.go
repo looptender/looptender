@@ -221,6 +221,13 @@ var DecisionsRecordObserver = func(loop config.Loop, path string) control.Decisi
 	return control.ObserveDecisionsRecord(path)
 }
 
+// SharedRulesRecordObserver observes a loop's shared rules record for a
+// wake: the decisions record's observation, and in the command also the
+// location refusals status uses, with the shared rules folder allowed.
+var SharedRulesRecordObserver = func(loop config.Loop, path string) control.DecisionsRecordObservation {
+	return control.ObserveDecisionsRecord(path)
+}
+
 // MemoryDirObserver observes a loop's project memory directory for a wake.
 // Stat-only: never opens or lists files inside the directory.
 var MemoryDirObserver = func(loop config.Loop, path string) control.MemoryDirObservation {
@@ -288,7 +295,7 @@ func ObserveSharedPointers(loop config.Loop) SharedPointers {
 	case err != nil:
 		p.SharedRulesRecordUnusable = sharedRulesRecordUnusable(control.DecisionsRecordUnavailable)
 	case r != nil:
-		switch o := DecisionsRecordObserver(loop, r.Path); o.State {
+		switch o := SharedRulesRecordObserver(loop, r.Path); o.State {
 		case control.DecisionsRecordPresent, control.DecisionsRecordMissing:
 			p.SharedRulesRecord = r.Path
 		default:

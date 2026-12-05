@@ -69,7 +69,7 @@ func init() {
 		"time.Time", "time.Now", "unicode.IsGraphic", "unicode/utf8.ValidString",
 		"github.com/looptender/looptender/internal/config.Config", "github.com/looptender/looptender/internal/config.Load", "github.com/looptender/looptender/internal/config.Loop", "github.com/looptender/looptender/internal/config.DefaultPath", "github.com/looptender/looptender/internal/config.FileName",
 		"github.com/looptender/looptender/internal/lock.AcquireNamed", "github.com/looptender/looptender/internal/lock.Control", "github.com/looptender/looptender/internal/lock.ErrHeld",
-		"github.com/looptender/looptender/internal/registry.Load", "github.com/looptender/looptender/internal/prompt.DecisionsRecordObserver", "github.com/looptender/looptender/internal/prompt.MemoryDirObserver",
+		"github.com/looptender/looptender/internal/registry.Load", "github.com/looptender/looptender/internal/prompt.DecisionsRecordObserver", "github.com/looptender/looptender/internal/prompt.MemoryDirObserver", "github.com/looptender/looptender/internal/prompt.SharedRulesRecordObserver",
 		"github.com/looptender/looptender/internal/userdir.Config", "github.com/looptender/looptender/internal/userdir.State",
 	} {
 		decisionsAllowedRefs[r] = true
@@ -112,10 +112,11 @@ var decisionsSamePackage = map[string][]string{
 		"bbThreadOf", "configDefault", "configFlagHelp", "registryDirectory", "supervisedBy", "when",
 		"checkDecisionsRecordPath", "observeDecisionsRecord", "namedRecordLine", "decisionsForbiddenRoots", "decisionsForbiddenRootsFor", "createDecisionsRecordEmpty", "decideDecisionsCaller",
 		"projectMemoryBaseDir", "underProjectMemory", "pathInForbiddenRoots", "checkMemoryDirPath", "memoryDirForbiddenRoots", "memoryDirForbiddenRootsFor", "observeMemoryDir",
+		"pathInForbiddenRootsExcept", "observeSharedRulesRecord", "checkSharedRulesRecordPath", "sharedMemoryBaseDir", "underSharedMemory",
 		// Read-only Cortex projects/registry.json lookup and safe error formatting during explicit `looptender init` (never opens files inside memory directories).
 		"lookupCortexForRepos", "formatCortexErr",
 	},
-	"prompt.go":  {"ComposeGoal", "ObserveSharedPointers", "PointerLines", "DecisionsRecordObserver", "MemoryDirObserver", "decisionsRecordUnusable", "sharedRulesRecordUnusable", "memoryDirUnusable", "memoryWorkUnusable"},
+	"prompt.go":  {"ComposeGoal", "ObserveSharedPointers", "PointerLines", "DecisionsRecordObserver", "SharedRulesRecordObserver", "MemoryDirObserver", "decisionsRecordUnusable", "sharedRulesRecordUnusable", "memoryDirUnusable", "memoryWorkUnusable"},
 	"handoff.go": {},
 }
 
