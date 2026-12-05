@@ -704,7 +704,8 @@ type statusOut struct {
 	// ContextWindowReset previews the context-threshold reset.
 	ContextWindowReset contextWindowWould `json:"contextWindowReset"`
 	// ContextHandoff says whether the latest reading proposes a handoff.
-	ContextHandoff contextHandoff `json:"contextHandoff"`
+	// Nil, and left out, when the loop does not set the key.
+	ContextHandoff *contextHandoff `json:"contextHandoff,omitempty"`
 	// TurnUsage is the token counts the active target's agent reported for
 	// its finished turns.
 	TurnUsage        turnUsageStatus  `json:"turnUsage"`
@@ -1147,7 +1148,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		printTurnRetry(w, out.TurnRetry)
 		printContext(w, out.ContextWindow)
 		printContextWindowWould(w, out.ContextWindowReset)
-		printContextHandoff(w, out.ContextHandoff)
+		if out.ContextHandoff != nil {
+			printContextHandoff(w, *out.ContextHandoff)
+		}
 		printTurnUsage(w, out.TurnUsage)
 		printSavings(w, out.Savings)
 	}
@@ -1668,7 +1671,10 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.TurnRetry = describeTurnRetry(st.LastTurnRetry)
 	out.ContextWindow = describeContext(st.Context, st.Target(), activeBB(cfg, st.Target()) != nil, now)
 	out.ContextWindowReset = contextWindowWouldOf(cfg, st, ctl, out.controlUnreadable, graph, now)
-	out.ContextHandoff = contextHandoffOf(cfg, st, now)
+	if cfg.Loop.ContextWindowProposeAt() != nil {
+		h := contextHandoffOf(cfg, st, now)
+		out.ContextHandoff = &h
+	}
 	out.TurnUsage = describeTurnUsage(st.TurnUsage, st.Target(), targetReportsTurnUsage(cfg, st), now)
 	if l.UsageCollection {
 		out.UsageMeasurement = automaticUsageMeasurement(cfg, now)

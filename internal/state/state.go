@@ -717,20 +717,6 @@ type ContextRecord struct {
 	// show whether a turn has run since the latest reading.
 	TurnEndsTracked bool      `json:"turnEndsTracked,omitempty"`
 	TurnEndSeenAt   time.Time `json:"turnEndSeenAt,omitzero"`
-	// HandoffProposed is the handoff proposal already made for this
-	// conversation: the propose_handoff_at_tokens threshold and the reading
-	// that first reached it. Nil when none is outstanding. It is cleared
-	// when a reading falls to the re-arm level, and goes with the record
-	// when the target changes. Diagnostic only, like the readings.
-	HandoffProposed *ContextHandoff `json:"handoffProposed,omitempty"`
-}
-
-// ContextHandoff is one handoff proposal: the threshold it was made for and
-// the reading that crossed it.
-type ContextHandoff struct {
-	Threshold  int64     `json:"threshold"`
-	UsedTokens int64     `json:"usedTokens"`
-	At         time.Time `json:"at"`
 }
 
 // ContextReading is one reading. Estimated says the provider marked the

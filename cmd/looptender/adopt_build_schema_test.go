@@ -56,9 +56,6 @@ var adoptSchemaFingerprints = map[int]string{
 	8: "dc0fdbf1d2be4518c6c9f86fe07451868b39170ec166b04d7af4077c5824a16d",
 	// 9: tagged local ownership is preserved only by its restrictive writers.
 	9: "ef515a2aa8c900903127b17740f67b6676cbd89098963868b7d3d10814e006d0",
-	// 10: state.json's context gained handoffProposed (the handoff proposal
-	// made once per crossing of propose_handoff_at_tokens).
-	10: "02f54c20f887d348ca78de3b8adef322f9899b6fedefd4fa11001c08fac249f8",
 }
 
 // schemaFingerprint lists every JSON field reachable from t, by path, with
