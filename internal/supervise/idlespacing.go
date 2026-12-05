@@ -87,9 +87,10 @@ func (t *tick) idleFactsVerified(obs decide.Observation, ctl control.File) (now,
 	// The one request that is not a change is a provider's typed notice that
 	// lanes completed, once it has had its own turn: the session has already
 	// been told, by that turn, and waking it again only repeats the news.
-	// Each such notice is taken off both counts, so it matches only when it
-	// started a turn of its own; one queued into another turn, a lane that
-	// failed or was interrupted, and any message still differ.
+	// Each such notice is taken off both counts, and the adapter counts one
+	// only when it started a turn of its own; one queued into another turn
+	// or followed by a retried request, a lane that failed or was
+	// interrupted, and any message still differ.
 	c := obs.Turns
 	if c == nil {
 		return digest("unknown"), digest("unknown"), false

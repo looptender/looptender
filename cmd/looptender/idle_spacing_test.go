@@ -471,6 +471,7 @@ func TestIdleSpacingAbsorbsADeliveredLaneCompletion(t *testing.T) {
 		failed    = `{"initiator":"system","systemMessageKind":"child-failed","systemMessageSubject":{"kind":"thread","threadId":"thr_lane_one","outcomes":[{"threadId":"thr_lane_one","status":"failed"}]}}`
 		batchDone = `{"initiator":"system","systemMessageKind":"child-outcome-batch","systemMessageSubject":{"kind":"thread-batch","count":2,"outcomes":[{"threadId":"thr_lane_one","status":"completed"},{"threadId":"thr_lane_two","status":"completed"}]}}`
 		batchMix  = `{"initiator":"system","systemMessageKind":"child-outcome-batch","systemMessageSubject":{"kind":"thread-batch","count":2,"outcomes":[{"threadId":"thr_lane_one","status":"completed"},{"threadId":"thr_lane_two","status":"interrupted"}]}}`
+		retried   = `{"initiator":"system","retryOfRequestId":"req_fictional"}`
 	)
 	tick := func(at, want string) map[string]any {
 		t.Helper()
@@ -512,6 +513,10 @@ func TestIdleSpacingAbsorbsADeliveredLaneCompletion(t *testing.T) {
 	mustWake("a batch with an interrupted lane", batchMix, "start", "end")
 	mustWake("a person's message", person, "start", "end")
 	mustWake("another agent's message", agent, "start", "end")
+	// A retried request counts as a start but not a request. Its start is
+	// not the completion's own turn, so it must not stand in for one.
+	mustWake("a completion followed by a retried request", completed, retried, "start", "end")
+	mustWake("a batch followed by a retried request", batchDone, retried, "start", "end")
 	// A completion queued into the wake's own turn had no turn of its own.
 	tick(fmt.Sprintf("2026-11-16T12:%02d:00Z", minute+10), "wake")
 	add(wake, completed, "start", "end")
@@ -524,7 +529,7 @@ func TestIdleSpacingAbsorbsADeliveredLaneCompletion(t *testing.T) {
 	if r := f.tickAt("2026-11-16T12:59:00Z"); r["action"] != "none" || r["reason"] != "waiting on a person (pending interaction)" {
 		t.Fatalf("pending interaction: %v", r)
 	}
-	if n := strings.Count(f.read("thr_primary.told"), "Continue the fictional loop."); n != 8 {
+	if n := strings.Count(f.read("thr_primary.told"), "Continue the fictional loop."); n != 10 {
 		t.Fatalf("told %d times", n)
 	}
 }
