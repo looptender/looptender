@@ -1785,3 +1785,19 @@ in the [fixture guide](../tools/cortex-feedback-workflow/README.md). Fresh-threa
 previous-skill/no-skill comparisons were not admitted for this source slice.
 Skill effectiveness, installed adoption, native Linux/Windows execution and
 recurring live improvement remain separate unverified acceptance.
+
+## Sessionpipe start hooks preserve unresolved input (unreleased)
+
+`TestAttentionSurvivesSessionStart` reads fictional tier-0 JSONL through the
+actual adapter and persisted cursor. Permission, question and elicitation cases
+cover all six documented start sources, a fresh adapter before the start is read,
+another reader restart afterward, private ID/text omission and an explicit matching
+clear control. Against main `65a89238`, all 18 cases fail because the start changes
+waiting to idle. The focused fix retains the existing attention digests; no cursor
+schema, privacy tier, authority or uncertainty recovery changes.
+
+The complete Sessionpipe adapter fixtures also exercise initial-start idle,
+turn settlement, stale unknown, replay, attention capacity/overflow and unavailable
+continuity. This is native fixture evidence, not current-core execution, live
+harness/GUI acceptance, a wake or a BACK control. Current core `98c4f398` already
+specifies this attention rule; no core fix or spec proposal is required.
