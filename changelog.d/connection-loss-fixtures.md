@@ -1,0 +1,1 @@
+- Pin R9 connection-loss recovery for BB threads with offline fixtures and failing controls: one turn retry once the network is back, no duplicated task text when an outage catches a send, and re-prompt attempts made before an outage still counting after it. No behaviour or state change; no live outage observed.
