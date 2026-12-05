@@ -1,0 +1,1 @@
+- A BB coordinator can review an explicitly selected Antigravity primary alongside its existing direct-child inventory and import and acknowledge revision-bound handoffs. Mixed coverage remains partial. Runner evidence comes from local turn records; the review sends no provider commands.
