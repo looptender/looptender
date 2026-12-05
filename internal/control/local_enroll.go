@@ -199,7 +199,9 @@ func tagged(fields map[string]json.RawMessage) ([]byte, error) {
 	return out, nil
 }
 
-// Reown replaces the claim's owner for an advance or re-enrollment. The new
+// Reown replaces the claim's owner for an advance or re-enrollment. It is
+// the only owner rewrite, and it never keeps both incarnation and generation:
+// the control-lock owner check compares only those two. The new
 // generation must be above the current one, so an acknowledgement bound to
 // any earlier generation or incarnation stops counting. Gates are unchanged.
 func (r *LocalControl) Reown(owner LocalOwner, now time.Time) ([]byte, error) {
