@@ -15,8 +15,11 @@ import (
 )
 
 const (
-	// SchemaVersion is the only supported Cortex record schema version.
+	// SchemaVersion is the original record and summary schema version.
 	SchemaVersion = 1
+
+	// FeedbackSchemaVersion adds typed feedback; v1 remains unchanged.
+	FeedbackSchemaVersion = 2
 
 	// TrustBoundary is emitted on every summary and private report to make
 	// explicit that offline records are unverified supplied claims.
@@ -219,6 +222,7 @@ type Record struct {
 	Supersedes    []string      `json:"supersedes,omitempty"`
 	ConflictsWith []string      `json:"conflictsWith,omitempty"`
 	Verification  *Verification `json:"verification,omitempty"`
+	Feedback      *Feedback     `json:"feedback,omitempty"`
 }
 
 // EvaluatedRecord is one validated record annotated with offline presentation,
@@ -288,6 +292,7 @@ type Summary struct {
 // unless --private is explicitly enabled.
 type Result struct {
 	Summary       Summary           `json:"summary"`
+	Feedback      []FeedbackItem    `json:"feedback,omitempty"`
 	Records       []EvaluatedRecord `json:"records"`
 	Conflicts     []ConflictPair    `json:"conflicts"`
 	UnknownIDs    []string          `json:"unknownIds"`

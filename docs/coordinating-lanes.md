@@ -4,6 +4,12 @@ A convention for a [coordinator](glossary.md): a conversation that hands out lan
 
 **looptender enforces none of this.** It does not read a ledger, check a report's length, record approvals, choose a lane's model or limit nesting. Each rule below is something a coordinator does by itself. What looptender does for lanes today is listed [at the end](#what-looptender-does-for-lanes-today).
 
+For authorized coding work, use the [shared engineering workflow](../integrations/bb-plugin-keepgoing/skills/keepgoing/references/agent-engineering-workflow.md)
+through preparation, execution, verification, review and confirmed lessons. The
+packaged BB skill routes coordinators and coding handoffs to the same reference;
+repository instructions alone do not distribute it to every supervised agent.
+This procedure preserves existing authority and all required source/check gates.
+
 ## Create a lane when its work is assigned
 
 Do not start a lane ahead of the work. Creating a conversation runs a turn, and every later wake of that conversation reads its whole history again, so a lane created early costs a turn now and context later, even if it never does anything.

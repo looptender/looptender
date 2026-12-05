@@ -9,6 +9,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/prompt"
 )
 
 func TestGeneratedBrief(t *testing.T) {
@@ -73,5 +74,37 @@ func TestCurrentGoalIncludedInGeneratedAndCustomBrief(t *testing.T) {
 	}
 	if text, err := Brief(loop, Facts{}); err == nil || text != "" {
 		t.Fatalf("missing goal: %q %v", text, err)
+	}
+}
+
+func TestEngineeringGuidanceGeneratedHandoffOnly(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "prompt.md")
+	old := prompt.GeneratedPromptVersion(9, "looptender", "'fictional.yaml'", "Fictional coding task.")
+	if err := os.WriteFile(file, []byte(old), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := prompt.RecordPolicy(file, []byte(old)); err != nil {
+		t.Fatal(err)
+	}
+	loop := config.Loop{PromptFile: file}
+	marker := "For authorized coding work, apply the shared agent engineering workflow:"
+	got, err := Brief(loop, Facts{})
+	if err != nil || strings.Count(got, marker) != 1 || !strings.Contains(got, "Task:\nFictional coding task.") {
+		t.Fatal("generated handoff omitted engineering guidance/task", err)
+	}
+	custom := filepath.Join(dir, "handoff.md")
+	raw := []byte("Custom handoff; existing authority only.\n")
+	if err := os.WriteFile(custom, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	loop.HandoffFile = custom
+	got, err = Brief(loop, Facts{})
+	if err != nil || got != strings.TrimSpace(string(raw)) {
+		t.Fatal("custom handoff changed", err)
+	}
+	saved, _ := os.ReadFile(file)
+	if string(saved) != old {
+		t.Fatal("handoff rewrote prompt")
 	}
 }

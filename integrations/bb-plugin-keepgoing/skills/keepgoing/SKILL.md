@@ -1,6 +1,6 @@
 ---
 name: keepgoing
-description: Show or control the looptender (formerly keepgoing) loops that supervise BB threads, with bb looptender status, pause and stop; coordinate explicitly authorized BB child-lane delegation with the bounded agent workflow. Resume is a person's.
+description: Show or control the looptender (formerly keepgoing) loops that supervise BB threads, with bb looptender status, pause and stop; coordinate already-authorized coding work or BB child-lane delegation, or review a named Cortex feedback obligation in the current coordinator. Resume is a person's.
 ---
 
 # looptender in BB
@@ -20,7 +20,7 @@ The context banner/card offers "Add to Looptender": enter a task, preview the re
 
 A failed or lost creation response may leave a disabled directory. Inspect the displayed config path on its host instead of automatically retrying creation. A failed start response requires refreshed status before retrying. Other timers are not detected or changed. Task text goes through stdin and is never logged or stored in plugin settings. Existing holds and ownership remain in keepgoing; resume is explicit. Full account/model validation is not implemented. The UI workflow is fixture-tested; live remote-host and install-to-completion verification remain outstanding.
 
-Before a coordinator concludes that work is finished or only person-blocked, reconcile its existing direct children with explicit handoffs and the latest owner direction. Separate idle-but-complete work from idle unfinished obligations, execution errors (including host disconnect), superseded/archived lanes and pending person gates. Do not replay completed work, duplicate provider recovery or treat disappearance as completion. A newer explicit owner direction can supersede an earlier coordinator park instruction for that task; it never clears an actual runtime hold. With assignment lifecycle enabled, use the host CLI’s `assignment inventory` and revision-bound `assignment review`/handoff/acknowledgement flow; missing or partial evidence remains unknown. These are coordinator actions under existing authority, not automatic plugin delegation. See [coordinator reconciliation](https://github.com/looptender/looptender/blob/main/docs/coordinating-lanes.md#reconcile-existing-lanes-before-parking-the-coordinator).
+Before a coordinator concludes that work is finished or only person-blocked, reconcile its existing direct children with explicit handoffs and the latest owner direction. Separate idle-but-complete work from idle unfinished obligations, execution errors (including host disconnect), superseded/archived lanes and pending person gates. Do not replay completed work, duplicate provider recovery or treat disappearance as completion. A newer explicit owner direction can supersede an earlier coordinator park instruction for that task; it never clears an actual runtime hold. With assignment lifecycle enabled, use the host CLI’s `assignment inventory` and revision-bound `assignment review`/handoff/acknowledgement flow; missing or partial evidence remains unknown. These are coordinator actions under existing authority, not automatic plugin delegation. See [coordinator reconciliation](https://github.com/looptender/looptender/blob/main/docs/coordinating-lanes.md#reconcile-existing-lanes-before-parking-the-coordinator). For an already-authorized Cortex feedback obligation, follow the [explicit feedback review](references/cortex-feedback-workflow.md) before parking; this adds no evaluation grant.
 
 When you are the agent in a supervised thread and nothing on your task list can move without the person, prefer the loop's own command, `keepgoing await-user -c <config> --note "..."`. It pings the person and holds the loop until they resume it.
 
@@ -42,6 +42,30 @@ The banner/card diagnostics show recorded goal ID/revision (not private title/re
 
 
 Plugin v0.4.0+: **Find registered loops → Preview attachment → Attach existing loop** imports an existing single-primary BB loop from the current target host's CLI registry. It verifies the exact current target/provider and ownership and BB host/project/environment/path, and changes only the plugin reference. It can reconcile a stale plugin reference after an external provider transfer to an already-owned successor, without a transfer command or a new loop. Fallback/standard-route loops, pending transfers and unverifiable/conflicting identities are refused. A server-local configured path must first be removed from that list before import; attachment never edits settings. After an uncertain response use **Check attachment status**; this is read-only and resolves the existing identity without replaying a save. Imported setup offers no Start or plugin Move action; use the host CLI, then reconcile its reference explicitly. Holds, services and budgets remain unchanged. An enabled imported loop with failed checks remains labelled **checks failing** despite a responsive daemon; no check recorded means operational supervision is unverified. Startup acknowledgement and first-check success are separate evidence. This is fixture-tested only; no live installation/transfer/startup acceptance is claimed.
+
+## Shared coding workflow (source guidance)
+
+When preparing, executing or reviewing already-authorized coding work, read the
+[shared engineering workflow](references/agent-engineering-workflow.md). Use it
+also when planning a coding task during setup or recovering its handoff. It
+connects clear APIs, fast feedback, recurring corrections, behavioral verification,
+process evidence and source review. Routine fixes and checks proceed within the
+existing task; explicit memory/process evaluations use the separate Cortex path.
+Setup grants no coding authority. Status/pause/stop alone need no engineering
+workflow. Skill discovery, loading and correct use are separate; generic wakes
+and CLI-only setup do not guarantee this reference reaches the agent.
+
+## Explicit Cortex feedback review (unreleased source)
+
+For a request to review a named Cortex feedback obligation, read
+[the feedback workflow](references/cortex-feedback-workflow.md). At phase/handoff
+reconciliation, use it only for an already-authorized feedback item; a generic
+wake or continuation does not authorize a new evaluation. Consume the private
+validated report and choose execute, review, reconcile or missing gate. Reuse
+existing prose WORK (typed WORK is optional), preserve complete attempt history,
+and never rerun a receipt or unknown attempt. No memory text becomes shell code;
+accepted feedback never automatically applies guidance. This is an agent-operated
+single-writer convention, not an automatic dispatcher or deduplication service.
 
 ## Coordinator delegation under existing owner authorization
 

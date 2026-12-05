@@ -159,3 +159,37 @@ func TestAttentionInvalidAndDuplicateInputDoesNotOverflow(t *testing.T) {
 		t.Fatalf("non-new input manufactured overflow: %+v", o)
 	}
 }
+
+// Session-start hooks (including resume/compact) are not attention-settlement
+// evidence under CONTROL.md §7. Exercise the file cursor across reader restarts.
+func TestAttentionSurvivesSessionStart(t *testing.T) {
+	for _, kind := range []string{"permission", "question", "elicitation"} {
+		for _, source := range []string{"startup", "resume", "clear", "compact", "fork", "unknown"} {
+			t.Run(kind+"/"+source, func(t *testing.T) {
+				f := newFixture(t)
+				f.append(line("session.started", 1, t0, map[string]any{"source": "startup"}),
+					line("attention.needed", 2, t0.Add(time.Second), map[string]any{"attention_id": "fictional-question", "kind": kind, "message": secret}))
+				if o := f.observe(t0.Add(time.Second)); !o.AwaitingInput {
+					t.Fatalf("question did not open: %+v", o)
+				}
+				f.append(line("session.started", 3, t0.Add(2*time.Second), map[string]any{"source": source}))
+				f.a = New(config.Sessionpipe{Session: harness + ":" + session, EventsFile: f.file}, f.a.dir)
+				if o := f.observe(t0.Add(2 * time.Second)); o.State != decide.Active || !o.AwaitingInput || o.Gone {
+					t.Fatalf("session start settled unresolved question: %+v", o)
+				}
+				f.a = New(config.Sessionpipe{Session: harness + ":" + session, EventsFile: f.file}, f.a.dir)
+				if o := f.observe(t0.Add(3 * time.Second)); !o.AwaitingInput {
+					t.Fatalf("restart lost question: %+v", o)
+				}
+				b, err := os.ReadFile(f.a.statePath())
+				if err != nil || strings.Contains(string(b), "fictional-question") || strings.Contains(string(b), secret) {
+					t.Fatalf("reader persisted private question: %v", err)
+				}
+				f.append(line("attention.cleared", 4, t0.Add(4*time.Second), map[string]any{"attention_id": "fictional-question", "how": "answered"}))
+				if o := f.observe(t0.Add(4 * time.Second)); o.AwaitingInput || o.State != decide.Idle {
+					t.Fatalf("matching clear did not settle question: %+v", o)
+				}
+			})
+		}
+	}
+}

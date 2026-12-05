@@ -468,7 +468,10 @@ func (a *Adapter) applyType(e event, s *readState) bool {
 	d := e.Data
 	switch e.Type {
 	case "session.started":
-		s.Phase, s.Background, s.Attention, s.TurnID = "idle", 0, nil, ""
+		// A start/resume hook proves no answer to an open question. Tier-0
+		// settlement is a matching clear, a turn event or a session end
+		// (upstream CONTROL.md §7), not another session start.
+		s.Phase, s.Background, s.TurnID = "idle", 0, ""
 	case "session.heartbeat":
 		if s.Phase != "ended" && s.Phase != "error" {
 			s.Phase = "active"
