@@ -762,3 +762,17 @@ No request is made by render or aggregate refresh, and freshness-at-read is neve
 recomputed in JavaScript. An older binary without this endpoint reports
 unsupported. Browser, installed and live acceptance require separate evidence.
 See [explicit panel reads](pr-delivery.md#explicit-selected-loop-panel-read-unreleased).
+
+### Explicit duplicate-goal projection (source only)
+
+`goal duplicates` compares current typed goal revisions from 2..16 explicitly
+selected registry references. Registry and captured config bindings, private goal
+records and physical config/runtime aliases are checked in two passes. Only the
+same identity/revision and UTC-normalized full typed contents produce a match;
+conflicting contents stay identity_conflict and partial evidence remains visible.
+Normal labels are generated L1/L2 aliases; registry IDs require --private. No paths,
+text or digests are emitted. The command neither follows goal refs nor reads prompt,
+task, control or provider state; no durable ledger, locks or runtime mutations are
+added. The consumed control parser preserves ordinary LoadGoal semantics while the
+new path prevalidates strictly. Final-component/cooperative acquisition is not
+ancestor fencing or an atomic fleet snapshot. See [contract and limits](goal-duplicates.md).

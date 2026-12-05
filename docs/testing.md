@@ -1741,3 +1741,24 @@ Selection and cross-compilation are not native execution evidence. In-process
 HTTP tests do not establish installed-session or live-GitHub behavior.
 `tools/panel-pr-delivery-browser-fixture` prepares fictional rendered QA only;
 its presence is not an executed browser, native-platform or installed/live pass.
+
+## Explicit duplicate-goal fixtures (source only)
+
+`go test -race ./cmd/looptender ./internal/control -run 'TestGoalDuplicates|TestGoalRecordParser|TestGoalCLI' -count=1`
+exercises fictional selected registries/configs/goals, exact revision identity,
+UTC-normalized timestamps, ordered fields, nil/empty metadata, current-only history,
+conflicting identity contents, physical aliases/shared runtimes, wrong bindings,
+partial/missing/invalid/unsupported sources, duplicate/case-alias keys, Unicode
+refusal and source replacement/change between passes. Privacy fixtures compare
+file/directory inventories and modes, keep corrupt controls unread and show raw
+registration IDs only with --private. No goal refs or unselected configs are opened.
+The canonical parser parity fixture preserves existing ordinary-reader key semantics;
+strict prevalidation belongs only to the new comparison. Windows refusal is tested
+through the platform seam before source resolution; this is not Windows native IO.
+
+External source overlays omit closing comparison, compare revision numbers alone
+or omit typed-content equality; each must fail its intended stale/identity control.
+Retained results distinguish these intentional failures from the unchanged-source
+positive run. These fixtures and vet do not establish installed, live or fleet-wide
+acceptance. No roadmap item is checked off. The command adds no OS lifecycle,
+service, installer, provider, control or automatic scheduling behavior.
