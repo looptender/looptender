@@ -22,7 +22,7 @@ import (
 // any field changing, and records an older build only reads or appends to
 // (runs.jsonl, the run graph, build-adoption.json).
 var adoptSchemaRoots = []reflect.Type{
-	reflect.TypeOf(state.File{}), reflect.TypeOf(control.File{}), reflect.TypeOf(incident.Journal{}),
+	reflect.TypeOf(control.LocalOwner{}), reflect.TypeOf(state.File{}), reflect.TypeOf(control.File{}), reflect.TypeOf(incident.Journal{}),
 	reflect.TypeOf(state.Ledger{}), reflect.TypeOf(health.Registry{}), reflect.TypeOf(report.DeliveryHistory{}), reflect.TypeOf(control.Goal{}),
 }
 
@@ -54,6 +54,8 @@ var adoptSchemaFingerprints = map[int]string{
 	7: "f6695f821d46c75967e144d4215846fc0817c7beac95700af1f546efbbfdad71",
 	// 8: combined goal completion and incident schema 15 lifecycle/admission evidence.
 	8: "dc0fdbf1d2be4518c6c9f86fe07451868b39170ec166b04d7af4077c5824a16d",
+	// 9: tagged local ownership is preserved only by its restrictive writers.
+	9: "ef515a2aa8c900903127b17740f67b6676cbd89098963868b7d3d10814e006d0",
 }
 
 // schemaFingerprint lists every JSON field reachable from t, by path, with

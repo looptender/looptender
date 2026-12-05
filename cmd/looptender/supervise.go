@@ -2443,6 +2443,7 @@ func (r unreadableRecord) damaged() bool {
 // describe is the reason in words, for the text output.
 func (r unreadableRecord) describe() string {
 	what := map[string]string{
+		"local_control":       "it contains a local claim with save-only controls",
 		"frozen_control":      "it contains a restrictive freeze with preserved evidence",
 		"unsupported_control": "it contains an unsupported or unverifiable control envelope",
 		"not_json":            "its content is not JSON",

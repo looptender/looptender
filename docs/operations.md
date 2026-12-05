@@ -2394,3 +2394,34 @@ blocks. Do not delete state/staging, switch sinks or downgrade to resolve unknow
 delivery. See [pending recovery](sessionpipe.md#pending-report-recovery-source-only)
 for one-slot omissions, conditional retained-store deduplication,24h/16attempt
 bounds and unpersisted-response uncertainty. Best-effort reports remain default.
+
+### Restrictive local controls
+
+An existing tagged local claim supports plain `pause -c FILE` and `stop -c FILE` on macOS and Linux. An existing matching registration also supports `client pause --id ID` and `client stop --id ID`. A confirmed stop through the client reports `carriedOut: saved_only`. These operations set one gate and advance the control timestamp. They preserve existing holds, questions, completion, lane-stop metadata and ownership. Archive evidence lives in its separate record.
+
+If the configuration is unavailable, an operator who knows the **canonical runtime directory and expected claim incarnation** can use:
+
+```sh
+looptender control stop --local-runtime /example/loops/demo/runtime --incarnation 0123456789abcdef0123456789abcdef
+```
+
+This command reads the existing control record and acquires its existing short control lock. It works while a check holds the tick lock. Success confirms local persistence only. A busy lock yields exit 75. An unconfirmed save can include a successful replacement followed by a durability or identity-check failure. Inspect the record before deciding what to do next. Provider execution and lane actions are outside this operation.
+
+**Wire format.** The discriminator is the first element of a two-element JSON array, `"looptender-control-local-v1"`. The second element is an object with required `enabled`, `paused`, `stop`, `awaitingUser`, `updatedAt` and `ownership`. The four gates are booleans and the timestamp must be a nonzero Go JSON timestamp. Optional keys use their existing control record schemas: `completed`, `completion`, `note`, `episodeHold`, `briefHold`, `openQuestion`, `question`, `stopLanesAt` and `stopLanesDropQueued`. The local schema excludes BB ownership, `bbTarget`, `pendingTransfer` and `supersededBy`. The decoder checks exact key spelling, including nested records, and refuses duplicates, unknown fields, scalar nulls and trailing data. Both input and output must fit within 1 MiB.
+
+All ownership fields are required:
+
+| Field | Accepted value |
+| --- | --- |
+| `kind` | `local` |
+| `principal` | 1–128 ASCII letters, digits, underscores or hyphens, beginning with a letter or digit |
+| `incarnation` | 32 lowercase hexadecimal characters |
+| `generation` | Positive unsigned 64-bit integer |
+| `enrollmentRef` | Nonblank text, up to 2048 bytes, without control characters |
+| `coordinator` | Object with exactly `selectedConfig`, `canonicalConfig`, `runtime`, `target` and `sources` |
+
+The three paths must be clean absolute non-root paths of at most 4096 bytes, without control characters. Configured saves compare the selected config spelling (which governs relative inputs), its resolved canonical file, the resolved runtime, the Antigravity primary target and the configuration's full source digest. `target` is `primary`. `sources` is the 64-character lowercase SHA-256 digest of the configuration source snapshots, including fallback and route-list inputs. The runtime-only stop accepts the canonical directory itself, reads no configuration and compares the supplied incarnation to the stored claim. Filesystem access and the claim are cooperative local evidence. They do not authenticate a caller or grant permission over a provider session.
+
+The saver pins the existing directory, control file and lock with open descriptors. It checks the same lock inode and original control bytes under the lock, then stages, syncs and replaces the record relative to the directory descriptor. Missing runtime, control or lock files cannot be created by this command. Final symlinks and linked control or lock files are refused. Rechecks detect observed replacements. An identical filesystem restore is outside the evidence available here.
+
+There is no enrollment or migration command for this format. Generic start, enable, resume, transfer, goal and assignment writes remain unavailable. Enrolling a disabled loop in a future release would still require separately reviewed daemon start and owner-generation handling before it could supervise work. The existing BB control object and the one-element damaged-control freeze keep their existing formats.

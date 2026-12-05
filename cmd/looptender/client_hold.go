@@ -158,6 +158,31 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 		if !ok {
 			return fail("binding_unavailable")
 		}
+		// The tagged format currently admits only an explicit, save-only hold.
+		// Prepared panel actions retain their own legacy observation contract.
+		gate := "stop"
+		if operation == "pause" {
+			gate = "paused"
+		}
+		if req, local := configuredLocalHold(cfg, gate); local {
+			if opts.Now || opts.Lanes || opts.DropQueued || origin != "" || expect != "" || req.check == nil {
+				return fail("local_hold_unavailable")
+			}
+			check := req.check
+			req.check = func(o control.LocalOwner) bool {
+				current, ok := clientEntry(dir, id)
+				return ok && current == entry && entry.StateDir == req.runtime && check(o)
+			}
+			r.ControlSave = "unconfirmed"
+			if err := saveLocalHold(ctx, req, nil); err != nil {
+				return err
+			}
+			r.ControlSave = "confirmed"
+			if operation == "stop" {
+				r.CarriedOut = "saved_only"
+			}
+			return nil
+		}
 		// Reject corrupt/oversized/non-object records before UpdateChecked's load.
 		var initial control.File
 		if readTransferRecord(entry.StateDir, control.FileName, &initial) != nil {
@@ -225,7 +250,7 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 		}
 		return r, exitFailed
 	}
-	if operation == "stop" {
+	if operation == "stop" && r.CarriedOut == "" {
 		r.CarriedOut = "left_to_check"
 		if opts.Lanes {
 			r.Lanes = &clientLanes{Requested: true}

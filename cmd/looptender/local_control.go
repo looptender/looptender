@@ -1,0 +1,92 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/textfile"
+)
+
+// A verified config binds both the spelling used to resolve relative inputs
+// and the canonical file. Runtime-only stop uses neither config nor provider.
+type localHoldRequest struct {
+	runtime, incarnation, gate string
+	snapshot                   []byte
+	file                       os.FileInfo
+	check                      func(control.LocalOwner) bool
+}
+
+func configuredLocalHold(cfg *config.Config, gate string) (localHoldRequest, bool) {
+	raw, file, err := textfile.ReadRegularNoFollow(filepath.Join(cfg.Loop.StateDir, control.FileName), control.LocalControlLimit)
+	if err != nil {
+		return localHoldRequest{}, false
+	}
+	// Only route the distinct tagged array. The one-object legacy freeze keeps
+	// its existing classifier, including after a failed or interrupted freeze.
+	d := json.NewDecoder(bytes.NewReader(raw))
+	if tok, _ := d.Token(); tok != json.Delim('[') {
+		return localHoldRequest{}, false
+	}
+	tag, _ := d.Token()
+	if tag != control.LocalControlTag {
+		return localHoldRequest{}, false
+	}
+	r, err := control.DecodeLocalControl(raw)
+	if err != nil {
+		return localHoldRequest{}, true
+	}
+	req := localHoldRequest{runtime: r.Owner.Coordinator.Runtime, incarnation: r.Owner.Incarnation, gate: gate, snapshot: raw, file: file}
+	req.check = func(o control.LocalOwner) bool {
+		actual, e := filepath.EvalSymlinks(cfg.Loop.StateDir)
+		canonical, ce := filepath.EvalSymlinks(cfg.Path())
+		c := o.Coordinator
+		return e == nil && ce == nil && cfg.Loop.Adapter == "antigravity" && actual == req.runtime && c.SelectedConfig == cfg.Path() && c.CanonicalConfig == canonical && c.Sources == cfg.SourcesDigest() && cfg.CheckSources() == nil
+	}
+	if !req.check(r.Owner) {
+		return localHoldRequest{}, true
+	}
+	return req, true
+}
+
+func localHoldResult(e env, req localHoldRequest) int {
+	err := saveLocalHold(e.ctx, req, nil)
+	if errors.Is(err, lock.ErrHeld) {
+		e.errf("local control lock busy")
+		return exitSkipped
+	}
+	if err != nil {
+		e.errf("local control hold save unconfirmed; inspect the record")
+		return exitFailed
+	}
+	fmt.Fprintln(e.stdout, "Restrictive hold saved. Provider action unconfirmed.")
+	return exitOK
+}
+
+func localRuntimeCommand(e env, args []string) int {
+	if len(args) == 0 || args[0] != "stop" {
+		return exitUsage
+	}
+	fs := flag.NewFlagSet("control stop", flag.ContinueOnError)
+	fs.SetOutput(e.stderr)
+	dir := fs.String("local-runtime", "", "existing canonical runtime directory")
+	inc := fs.String("incarnation", "", "expected local claim incarnation")
+	if err := fs.Parse(args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return exitOK
+		}
+		return exitUsage
+	}
+	if fs.NArg() != 0 || !state.CleanPath(*dir) || *dir == filepath.Dir(*dir) || !control.ValidLocalIncarnation(*inc) {
+		return exitUsage
+	}
+	return localHoldResult(e, localHoldRequest{runtime: *dir, incarnation: *inc, gate: "stop"})
+}
