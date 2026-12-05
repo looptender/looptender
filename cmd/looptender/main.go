@@ -118,6 +118,8 @@ Control:
                            (show [--private], clear); looptender only stats it, never opens it
   memory-dir set --path DIR Name the loop's project memory directory, a private folder outside any repository
                            (show [--private], clear); looptender only stats it, never opens files inside it
+  shared-rules set --path FILE Name the loop's shared rules record, rules for every project, outside any
+                           repository (show [--private], clear); prompt_goal wakes point at it, never opened
   display-name [NAME]      Show, or set, the one name every list shows for this line of work
                            (one line up to 80 characters; the slug and the BB thread keep theirs)
   session reset            Forget a headless target's saved session, so its next turn starts
@@ -273,6 +275,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return decisionsCommand(e, rest)
 	case "memory-dir":
 		return memoryDirCommand(e, rest)
+	case "shared-rules":
+		return sharedRulesCommand(e, rest)
 	case "transfer":
 		if len(rest) > 0 && rest[0] == "reconcile" {
 			return transferReconcileCommand(e, rest, doctorExec, doctorExecLimit(inventoryListLimit))

@@ -65,10 +65,19 @@ func underProjectMemory(path string) bool {
 // that do not also fall inside any loop stateDir, configDir, extra forbidden
 // root, or registry directory.
 func pathInForbiddenRoots(path string, roots []string) bool {
+	return pathInForbiddenRootsExcept(path, roots, false)
+}
+
+// pathInForbiddenRootsExcept is pathInForbiddenRoots, with the shared
+// rules folder (<config>/shared/memory) also allowed when sharedRules is
+// set: only a shared rules record passes it. Only looptender's own config and state homes are dropped for such a
+// path; every loop's state and configuration directory, and every other
+// root, still refuses it.
+func pathInForbiddenRootsExcept(path string, roots []string, sharedRules bool) bool {
 	if !control.DecisionsRecordUnder(path, roots) {
 		return false
 	}
-	if !underProjectMemory(path) {
+	if !underProjectMemory(path) && !(sharedRules && underSharedMemory(path)) {
 		return true
 	}
 	cfgHome, cfgErr := userdir.Config()

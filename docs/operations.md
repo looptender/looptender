@@ -247,6 +247,10 @@ How the time is spent:
 
 `keepgoing status --json` prints the control file, state, window, and redundancy summary. Check the exit code, or `unreadable`, before reading them: when `control.json` or `state.json` cannot be read, `status` exits 1 and leaves out what it could not read, rather than printing an empty record as the loop's ([when a record cannot be read](#when-a-record-cannot-be-read)). It also prints `primaryAgent` and `targetAgent`, which describe the loop's own agent and the one it is supervising right now. Each has its `adapter`, `provider`, and `model`, plus `bbThread` for a BB thread or `workdir` for a headless runner, and `account`: the [accounts catalog entry the route states](accounts.md#say-which-account-a-route-uses), or the derived account context of a route that states none. An agent workspace can use these to show looptender's state beside the right thread.
 
+### Named records in status
+
+A loop that names a [decisions record](decisions-record.md) or a [shared rules record](shared-rules-record.md) gets one `status` line for each (`decisionsRecord` and `sharedRulesRecord` in `status --json`): whether the file is present, missing, unsupported or unavailable, and whether it changed since it was named. Neither carries the path; `decisions show --private` and `shared-rules show --private` print it. A loop that names neither shows neither.
+
 ## Supervision context
 
 `keepgoing context -c <config>` prints what a supervised session may know about the loop that supervises it, built only from the loop's configuration, `control.json` and `state.json` (plus `sends.json` and `progress.json` when those limits are set). It writes nothing, takes no lock, and queries neither a provider nor the daemon. `--json` prints the same with `schemaVersion: 1`; fields may be added within a version, and a field's meaning does not change within one.

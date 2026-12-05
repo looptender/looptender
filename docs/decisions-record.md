@@ -10,6 +10,8 @@ The **decisions record** is a file the person owns, outside every repository, wh
 
 A loop can **name** its record. looptender then keeps a reference to it and tells the agent and the person where it is. It never opens it.
 
+Rules that apply to every project, rather than decisions for one line of work, go in a [shared rules record](shared-rules-record.md), which a loop names the same way with `looptender shared-rules set`.
+
 ## Name the record
 
 Create the file yourself. An empty file is fine. Keep it in a private folder of its own, outside any repository and outside the loop's setup directory: for example `/private/example/decisions/` for a loop set up in `/private/example/release-prep/`. Name it by its resolved path: on macOS that means `/private/tmp/…` rather than `/tmp/…`, because `/tmp` is a symbolic link. Then:

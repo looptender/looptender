@@ -40,7 +40,9 @@ func decisionsRecordFiles() []decisionsSource {
 	return []decisionsSource{
 		{path: "decisions_record.go"},
 		{path: "memory_dir.go"},
+		{path: "shared_rules_record.go"},
 		{path: filepath.Join(cmd, "decisions_record.go")},
+		{path: filepath.Join(cmd, "shared_rules_record.go")},
 		{path: filepath.Join(cmd, "init_decisions.go")},
 		{path: filepath.Join(cmd, "init_decisions_create_unix.go")},
 		{path: filepath.Join(cmd, "init_decisions_create_windows.go")},
@@ -67,7 +69,7 @@ func init() {
 		"time.Time", "time.Now", "unicode.IsGraphic", "unicode/utf8.ValidString",
 		"github.com/looptender/looptender/internal/config.Config", "github.com/looptender/looptender/internal/config.Load", "github.com/looptender/looptender/internal/config.Loop", "github.com/looptender/looptender/internal/config.DefaultPath", "github.com/looptender/looptender/internal/config.FileName",
 		"github.com/looptender/looptender/internal/lock.AcquireNamed", "github.com/looptender/looptender/internal/lock.Control", "github.com/looptender/looptender/internal/lock.ErrHeld",
-		"github.com/looptender/looptender/internal/registry.Load", "github.com/looptender/looptender/internal/prompt.DecisionsRecordObserver", "github.com/looptender/looptender/internal/prompt.MemoryDirObserver",
+		"github.com/looptender/looptender/internal/registry.Load", "github.com/looptender/looptender/internal/prompt.DecisionsRecordObserver", "github.com/looptender/looptender/internal/prompt.MemoryDirObserver", "github.com/looptender/looptender/internal/prompt.SharedRulesRecordObserver",
 		"github.com/looptender/looptender/internal/userdir.Config", "github.com/looptender/looptender/internal/userdir.State",
 	} {
 		decisionsAllowedRefs[r] = true
@@ -79,9 +81,11 @@ func init() {
 // memory files), the one place filepath.EvalSymlinks is named (package-level),
 // ComposeBrief's text composition, and createDecisionsRecordEmpty.
 var decisionsScopedRefs = map[string]map[string]bool{
-	"LoadDecisionsRecord": {"github.com/looptender/looptender/internal/snapshot.OpenRecord": true, "io.ReadAll": true, "io.LimitReader": true},
-	"LoadMemoryDir":       {"github.com/looptender/looptender/internal/snapshot.OpenRecord": true, "io.ReadAll": true, "io.LimitReader": true},
-	"":                    {"path/filepath.EvalSymlinks": true},
+	"LoadDecisionsRecord":   {"github.com/looptender/looptender/internal/snapshot.OpenRecord": true, "io.ReadAll": true, "io.LimitReader": true},
+	"LoadMemoryDir":         {"github.com/looptender/looptender/internal/snapshot.OpenRecord": true, "io.ReadAll": true, "io.LimitReader": true},
+	"LoadSharedRulesRecord": {"github.com/looptender/looptender/internal/snapshot.OpenRecord": true, "io.ReadAll": true, "io.LimitReader": true},
+	"sharedRulesCommand":    {"strings.Replace": true},
+	"":                      {"path/filepath.EvalSymlinks": true},
 	"ComposeBrief": {
 		"bytes.Buffer": true, "strings.TrimRight": true, "strings.TrimSpace": true, "strings.Join": true,
 		"github.com/looptender/looptender/internal/prompt.Message":      true,
@@ -101,16 +105,18 @@ var decisionsScopedRefs = map[string]map[string]bool{
 
 // decisionsSamePackage are the same-package functions each file may call.
 var decisionsSamePackage = map[string][]string{
-	"decisions_record.go": {"writeAtomic", "decisionsLstat", "decisionsResolve"},
-	"memory_dir.go":       {"writeAtomic", "memoryDirLstat", "memoryDirResolve", "validDecisionsRecordPath", "DecisionsRecordPathText", "DecisionsRecordUnder"},
+	"decisions_record.go":    {"writeAtomic", "decisionsLstat", "decisionsResolve"},
+	"shared_rules_record.go": {"writeAtomic", "validDecisionsRecordPath"},
+	"memory_dir.go":          {"writeAtomic", "memoryDirLstat", "memoryDirResolve", "validDecisionsRecordPath", "DecisionsRecordPathText", "DecisionsRecordUnder"},
 	"cmd": {
 		"bbThreadOf", "configDefault", "configFlagHelp", "registryDirectory", "supervisedBy", "when",
-		"checkDecisionsRecordPath", "decisionsForbiddenRoots", "decisionsForbiddenRootsFor", "createDecisionsRecordEmpty", "decideDecisionsCaller",
+		"checkDecisionsRecordPath", "observeDecisionsRecord", "namedRecordLine", "decisionsForbiddenRoots", "decisionsForbiddenRootsFor", "createDecisionsRecordEmpty", "decideDecisionsCaller",
 		"projectMemoryBaseDir", "underProjectMemory", "pathInForbiddenRoots", "checkMemoryDirPath", "memoryDirForbiddenRoots", "memoryDirForbiddenRootsFor", "observeMemoryDir",
+		"pathInForbiddenRootsExcept", "observeSharedRulesRecord", "checkSharedRulesRecordPath", "sharedMemoryBaseDir", "underSharedMemory",
 		// Read-only Cortex projects/registry.json lookup and safe error formatting during explicit `looptender init` (never opens files inside memory directories).
 		"lookupCortexForRepos", "formatCortexErr",
 	},
-	"prompt.go":  {"ComposeGoal", "ObserveSharedPointers", "PointerLines", "DecisionsRecordObserver", "MemoryDirObserver", "decisionsRecordUnusable", "memoryDirUnusable", "memoryWorkUnusable"},
+	"prompt.go":  {"ComposeGoal", "ObserveSharedPointers", "PointerLines", "DecisionsRecordObserver", "SharedRulesRecordObserver", "MemoryDirObserver", "decisionsRecordUnusable", "sharedRulesRecordUnusable", "memoryDirUnusable", "memoryWorkUnusable"},
 	"handoff.go": {},
 }
 
@@ -124,7 +130,7 @@ var decisionsControlOthers = map[string]bool{
 func decisionsControlOwn(t *testing.T) map[string]bool {
 	t.Helper()
 	own := map[string]bool{}
-	for _, name := range []string{"decisions_record.go", "memory_dir.go"} {
+	for _, name := range []string{"decisions_record.go", "memory_dir.go", "shared_rules_record.go"} {
 		f, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
 		if err != nil {
 			t.Fatal(err)
@@ -297,4 +303,10 @@ func assertLoaderOnlyInCheckedFiles(t *testing.T, needle string) {
 	if len(found) != 0 {
 		t.Fatalf("%s called outside the checked files: %v", needle, found)
 	}
+}
+
+// LoadSharedRulesRecord, which yields the path, is called only from the
+// files the static check covers.
+func TestSharedRulesRecordLoadedOnlyInCheckedFiles(t *testing.T) {
+	assertLoaderOnlyInCheckedFiles(t, "LoadSharedRulesRecord(")
 }
