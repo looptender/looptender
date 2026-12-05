@@ -10,7 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -21,6 +23,41 @@ import (
 )
 
 var transferThreadID = regexp.MustCompile(`^thr_[A-Za-z0-9_-]{1,128}$`)
+
+// transferOnlyFlags names the transfer subcommands a flag belongs to, for
+// flags that are not common to them.
+var transferOnlyFlags = map[string][]string{
+	"from":                     {"apply"},
+	"id":                       {"recover"},
+	"take-over":                {"apply", "recover"},
+	"leave-children":           {"apply", "recover"},
+	"via":                      {"apply", "recover"},
+	"offline":                  {"preview"},
+	"across-environment":       {"preview"},
+	"accept-workspace-outside": {"preview"},
+}
+
+// transferFlagProblem words a flag parse error of transfer sub, naming the
+// flag and never echoing a value: a flag of another transfer subcommand is
+// said to apply only there, as fallbacks does.
+func transferFlagProblem(err error, sub string) string {
+	msg := err.Error()
+	m := transferFlagName.FindStringSubmatch(msg)
+	if m == nil {
+		return "invalid arguments"
+	}
+	name := m[1]
+	if strings.HasPrefix(msg, "flag provided but not defined") {
+		if subs := transferOnlyFlags[name]; len(subs) > 0 && !slices.Contains(subs, sub) {
+			return "--" + name + " applies only to transfer " + strings.Join(subs, " and ")
+		}
+		return "unknown flag --" + name
+	}
+	return "invalid value or missing argument for --" + name
+}
+
+// transferFlagName finds the flag in the flag package's error text.
+var transferFlagName = regexp.MustCompile(`(?:defined: |argument: |flag |for )-{1,2}([a-z][a-z-]{0,40})(?::|$)`)
 var transferProjectID = regexp.MustCompile(`^proj_[A-Za-z0-9_-]{1,128}$`)
 var transferEnvironmentID = regexp.MustCompile(`^env_[A-Za-z0-9_-]{1,128}$`)
 var transferHostID = regexp.MustCompile(`^host_[A-Za-z0-9_-]{1,128}$`)
@@ -129,7 +166,7 @@ func transferCommand(e env, args []string, run doctorRun) int {
 			fs.PrintDefaults()
 			return exitOK
 		}
-		e.errf("transfer: invalid arguments; see transfer preview --help")
+		e.errf("transfer preview: %s; see transfer preview --help", transferFlagProblem(err, "preview"))
 		return exitUsage
 	}
 	if fs.NArg() != 0 || !transferThreadID.MatchString(*thread) || *timeout <= 0 || *timeout > 30*time.Second {

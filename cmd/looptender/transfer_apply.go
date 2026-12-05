@@ -99,7 +99,7 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 			fs.PrintDefaults()
 			return exitOK
 		}
-		e.errf("transfer: invalid arguments")
+		e.errf("transfer %s: %s; see transfer %s --help", cmd, transferFlagProblem(err, cmd), cmd)
 		return exitUsage
 	}
 	if fs.NArg() != 0 || *timeout <= 0 || *timeout > 30*time.Second || (cmd == "apply" && (!transferThreadID.MatchString(*from) || !transferThreadID.MatchString(*to) || *from == *to || *id != "")) || (cmd == "recover" && (*id == "" || *from != "" || *to != "")) {
