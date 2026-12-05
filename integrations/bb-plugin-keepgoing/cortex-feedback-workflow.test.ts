@@ -44,3 +44,14 @@ test('Cortex coordinator procedure uses real CLI with prose and typed WORK', {
 test('Selective memory reconciliation fictional file lifecycle', { skip: process.platform === 'win32' }, () => {
   runFixture('MemoryReconciliationTests', undefined, 'test_memory_reconciliation.py');
 });
+
+test('Cortex feedback queue read routing', { skip: process.platform === 'win32' }, () => {
+  runFixture('QueueRoutingTests', undefined, 'test_feedback_queue.py');
+});
+
+test('Cortex feedback queue read uses real CLI on fictional files', {
+  skip: process.platform === 'win32' || !process.env.KEEPGOING_TEST_BINARY,
+  timeout: 45_000,
+}, () => {
+  runFixture('QueueReadTests', process.env.KEEPGOING_TEST_BINARY, 'test_feedback_queue.py');
+});
