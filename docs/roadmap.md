@@ -189,6 +189,21 @@ Cortex's local behavior has fictional regression coverage for [binding and stat-
 
 - [ ] Implement the planned HOME, configurable Accounts and shared-intensity journeys against the [bounded acceptance contract](design/orchestration-policy.md#acceptance-and-build-order). Source code, fixture execution, released packages, installed opt-ins and live acceptance must remain separate in every report. This documentation adds no implementation check-off.
 
+### Cortex continual improvement (partial source foundation)
+
+- [ ] **Connected memory feedback and revision.** Unreleased source provides an
+  explicitly invoked [manual feedback record workflow](cortex-records.md#manual-feedback-workflow-unreleased-source):
+  observed failure, bounded proposal, normalized selected-record revision binding,
+  full/partial evaluation receipt and explicit accepted/rejected disposition.
+  Stale bindings refuse; conflicting/incomplete evidence remains inconclusive.
+  This read-only foundation does not promote guidance, authenticate evidence or
+  establish a recurring learning system. An unreleased explicit [coordinator workflow](../integrations/bb-plugin-keepgoing/skills/keepgoing/references/cortex-feedback-workflow.md)
+  now connects agent review to a bounded local comparison, with prose/optional
+  typed WORK and fictional real-CLI tests. Next: skill behavior qualification
+  and installed/live repeated-use evidence
+  of preparation/selection/delivery improvement. Keep those acceptance gaps open;
+  `.ctx` is one possible candidate, not a prerequisite or adopted format.
+
 ### Cortex dual-format evaluation (planned)
 
 Keep Cortex in Looptender while evaluating a bounded semantic contract, derived
