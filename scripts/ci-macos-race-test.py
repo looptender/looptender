@@ -67,6 +67,18 @@ class MacOSRaceTests(unittest.TestCase):
             self.assertEqual(omitted, {'TestSharedPathsNative'})
             self.assertNotEqual(omitted, expected)
 
+    def test_goal_duplicates_selection_and_omission(self):
+        for source, patterns in (
+                ('cmd/looptender/goal_duplicates_test.go', macos_race.CMD_TEST_GLOBS),
+                ('internal/control/goal_record_parse_test.go', macos_race.UNIX_TEST_GLOBS['./internal/control'])):
+            with self.subTest(source=source):
+                names = set(macos_race.TEST_FUNC.findall((macos_race.ROOT / source).read_text()))
+                self.assertTrue(names)
+                self.assertLessEqual(names, set(macos_race.collect_tests(macos_race.ROOT, patterns)))
+                omitted = tuple(p for p in patterns if not fnmatch.fnmatch(source, p))
+                self.assertFalse(names <= set(macos_race.collect_tests(macos_race.ROOT, omitted)))
+                self.assertTrue(ci_plan.needs_macos_race([source]))
+
     def test_sessionpipe_pending_selection_and_omission(self):
         for source, patterns in (
                 ('internal/report/sessionpipe_pending_test.go', macos_race.UNIX_TEST_GLOBS['./internal/report']),

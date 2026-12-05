@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/looptender/looptender/internal/adapter/bb"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -60,6 +61,7 @@ func transferApplyFixture(t *testing.T) (string, string) {
 	target := filepath.Join(dir, "targets", "primary")
 	os.MkdirAll(target, 0700)
 	os.WriteFile(filepath.Join(target, "bb-cursor.json"), []byte(`{"thread":"thr_source","lastSeq":999,"blocked":true}`), 0600)
+	os.WriteFile(filepath.Join(dir, bb.SuccessorLanesName), []byte("{}\n"), 0600)
 	return path, dir
 }
 
@@ -170,6 +172,9 @@ func TestTransferApplyAndRecoveryBoundaries(t *testing.T) {
 			}
 			if _, err := os.Stat(filepath.Join(dir, "targets", "primary", "bb-cursor.json")); !os.IsNotExist(err) {
 				t.Fatal("cursor survived")
+			}
+			if _, err := os.Stat(filepath.Join(dir, bb.SuccessorLanesName)); !os.IsNotExist(err) {
+				t.Fatal("successor lane summaries survived the move")
 			}
 		})
 	}

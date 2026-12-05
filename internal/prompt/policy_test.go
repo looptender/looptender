@@ -24,6 +24,8 @@ var frozenPolicyHeads = []string{
 	"01e4c6f1e93bbc9e5886d05b88bd9a663d8034fd1ebf497c1c1fdd98ef99ddc0",
 	"f4acc22185c6c809d92c6a31a5a2084bfde23b2f7054515df23ee2ad6489dd6a",
 	"d4ff6f4b0d60e2f17b5947a6f916e53053ceea47c7cf8096afa0e9b5d857d38e",
+	"bded152c6a807f40df1c8f3c1498ec57f7bc9f70763636d0bf2c06ba9618fdc7",
+	"0c43d81dcd83ef934a718dc5397ad547349047034ca1efa7720bb1665eabc80e",
 }
 
 func TestDecisionRecordGuidanceReachesOnlyFollowingPrompts(t *testing.T) {
@@ -344,7 +346,7 @@ func TestEveryEarlierWordingIsStillRecognised(t *testing.T) {
 	head := PolicyHead(unixPrefix, quotedCfg)
 	// The pinned source locator retains the actual legacy package identifier.
 	// Exempt only that exact URL; ordinary policy prose still uses looptender.
-	head = strings.Replace(head, "https://github.com/looptender/looptender/blob/e92db322ad7b2d2e1b0b3be901a2dd38b7c57ba9/integrations/bb-plugin-keepgoing/skills/keepgoing/references/agent-engineering-workflow.md", "", 1)
+	head = strings.Replace(head, mergedWorkflow, "", 1)
 	if !strings.Contains(head, "looptender owns this loop.") || strings.Contains(strings.ToLower(head), "keep"+"going") {
 		t.Fatalf("current wording:\n%s", head)
 	}
@@ -352,8 +354,8 @@ func TestEveryEarlierWordingIsStillRecognised(t *testing.T) {
 
 // The canonical reference commit is pinned; delivery does not prove it was read.
 func TestEngineeringGuidanceVersionAndBound(t *testing.T) {
-	if CurrentPolicyVersion() != 10 {
-		t.Fatal("expected engineering policy version 10")
+	if CurrentPolicyVersion() < 10 {
+		t.Fatal("expected engineering policy version 10 or later")
 	}
 	marker := "For authorized coding work, apply the shared agent engineering workflow:"
 	old, current := policyHeads[8], policyHeads[9]
@@ -404,7 +406,7 @@ func TestEngineeringGuidancePreservesFollowingAndCustom(t *testing.T) {
 				t.Fatal("delivery rewrote saved files")
 			}
 			unrecorded := writePrompt(t, old, false)
-			if got := sent(t, unrecorded); got != strings.TrimSpace(old) || strings.Contains(got, marker) {
+			if got := sent(t, unrecorded); got != strings.TrimSpace(old) || (v < 10 && strings.Contains(got, marker)) {
 				t.Fatal("unrecorded prompt upgraded")
 			}
 		}
@@ -417,6 +419,83 @@ func TestEngineeringGuidancePreservesFollowingAndCustom(t *testing.T) {
 	}
 	if got := sent(t, loop); got != strings.TrimSpace(edited) || strings.Contains(got, marker) {
 		t.Fatal("edited prompt upgraded")
+	}
+	if got := sent(t, config.Loop{Prompt: "Report fictional status only."}); got != "Report fictional status only." {
+		t.Fatal("inline prompt changed")
+	}
+}
+
+const (
+	objectiveClause = "before choosing next work, read the current goal and its named purpose and tie the step to an evidenced gap in it (purpose is not permission); "
+	usageMarker     = "Keep each lane to one pull request or bounded task."
+	mergedWorkflow  = "https://github.com/looptender/looptender/blob/c88e9f6bb1d6f0bc096d219be9acd9fe9296db4b/integrations/bb-plugin-keepgoing/skills/keepgoing/references/agent-engineering-workflow.md"
+)
+
+// Version 11 is version 10 plus the objective clause, the reference pinned at
+// the PR 767 merge on main, and one short usage paragraph; nothing else.
+func TestVersion11ObjectiveAndUsageOnly(t *testing.T) {
+	if CurrentPolicyVersion() != 11 {
+		t.Fatal("expected policy version 11")
+	}
+	old, current := policyHeads[9], policyHeads[10]
+	start := strings.Index(current, usageMarker)
+	if start < 0 {
+		t.Fatal("missing usage paragraph")
+	}
+	usage := current[start : start+strings.Index(current[start:], "\n\n")+2]
+	if len(usage) > 520 {
+		t.Fatalf("usage paragraph is %d bytes", len(usage))
+	}
+	for _, want := range []string{"one blocking command", "when a pull request opens, when blocked or when done", "never polls lanes or CI", "no turn only to check status", "Where authorized, through existing handoff controls", "350-400k tokens", "idle gap over an hour", "grant nothing"} {
+		if !strings.Contains(usage, want) {
+			t.Errorf("usage paragraph missing %q", want)
+		}
+	}
+	// Placed with the lane guidance, before the decision record and controls.
+	if !(strings.Index(current, "Do not manufacture parallel work") < start && start < strings.Index(current, "After a phase finishes")) {
+		t.Fatal("usage paragraph out of place")
+	}
+	if strings.Contains(current, "reuse a suitable lane before creating another") || !strings.Contains(current, "reuse a lane only for its own unfinished task, start a fresh lane for new work") {
+		t.Fatal("version 11 lane reuse contradicts one task per lane")
+	}
+	if strings.Count(current, mergedWorkflow) != 1 || strings.Contains(current, "e92db322ad7b2d2e1b0b3be901a2dd38b7c57ba9") {
+		t.Fatal("workflow reference not pinned to the merged commit")
+	}
+	back := strings.Replace(current, usage, "", 1)
+	back = strings.Replace(back, objectiveClause, "", 1)
+	back = strings.Replace(back, "c88e9f6bb1d6f0bc096d219be9acd9fe9296db4b", "e92db322ad7b2d2e1b0b3be901a2dd38b7c57ba9", 1)
+	back = strings.Replace(back, "reuse a lane only for its own unfinished task, start a fresh lane for new work, and never duplicate", "reuse a suitable lane before creating another and never duplicate", 1)
+	if back != old {
+		t.Fatal("version 11 changed more than the objective clause, reference and usage paragraph")
+	}
+}
+
+// Recorded, unchanged prompts of every earlier version receive version 11;
+// edited, custom, inline and unrecorded prompts are sent as written.
+func TestVersion11ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
+	task := "Fictional lane task.\nTask:\nKeep this line."
+	for v := 1; v < CurrentPolicyVersion(); v++ {
+		old := GeneratedPromptVersion(v, unixPrefix, quotedCfg, task)
+		got := sent(t, writePrompt(t, old, true))
+		if strings.Count(got, usageMarker) != 1 || strings.Count(got, objectiveClause) != 1 || !strings.HasSuffix(got, "Task:\n"+task) {
+			t.Fatal("recorded prompt did not follow version 11", v)
+		}
+		if got := sent(t, writePrompt(t, old, false)); got != strings.TrimSpace(old) {
+			t.Fatal("unrecorded prompt upgraded", v)
+		}
+	}
+	old := GeneratedPromptVersion(10, unixPrefix, quotedCfg, task)
+	loop := writePrompt(t, old, true)
+	edited := old + "Extra fictional line.\n"
+	if err := os.WriteFile(loop.PromptFile, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := sent(t, loop); got != strings.TrimSpace(edited) || strings.Contains(got, usageMarker) {
+		t.Fatal("edited prompt upgraded")
+	}
+	custom := "Custom fictional policy.\n\nTask:\n" + task + "\n"
+	if got := sent(t, writePrompt(t, custom, true)); got != strings.TrimSpace(custom) {
+		t.Fatal("custom prompt changed")
 	}
 	if got := sent(t, config.Loop{Prompt: "Report fictional status only."}); got != "Report fictional status only." {
 		t.Fatal("inline prompt changed")

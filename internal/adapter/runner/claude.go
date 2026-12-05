@@ -65,6 +65,9 @@ type ClaudeResult struct {
 	IsError        bool   `json:"is_error"`
 	SessionID      string `json:"session_id"`
 	APIErrorStatus any    `json:"api_error_status"`
+	// APIError names a failure that never reached the API and so has no
+	// status, such as "no_credential" when the CLI is not logged in.
+	APIError       string `json:"api_error"`
 	TerminalReason string `json:"terminal_reason"`
 	// StopReason is "refusal" when the model declined the turn. Claude Code
 	// documents that such a result usually has subtype "success".
@@ -116,7 +119,7 @@ func (r ClaudeResult) Class() decide.ErrorClass {
 		status = v
 	}
 	// A restriction in any field wins; otherwise the first known class.
-	return adapter.Classify(status, r.TerminalReason, r.Subtype)
+	return adapter.Classify(status, r.APIError, r.TerminalReason, r.Subtype)
 }
 
 // claudeSettings reads the loop's claude settings.
@@ -228,6 +231,11 @@ func judgeClaudeProbe(stdout []byte, code int) ProbeVerdict {
 		v.OK, v.Detail = true, "subtype="+r.Subtype
 	default:
 		v.Class, v.Detail = r.Class(), "subtype="+r.Subtype
+	}
+	// A failure that never reached the API has subtype "success"; its code
+	// is what says why the probe failed.
+	if !v.OK && r.APIError != "" {
+		v.Detail += " api_error=" + r.APIError
 	}
 	return v
 }

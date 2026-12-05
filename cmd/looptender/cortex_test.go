@@ -100,6 +100,48 @@ func TestCortexAllowlistAndForbiddenRoots(t *testing.T) {
 	}
 }
 
+// TestForbiddenRootsCaseVariant: on a case-insensitive volume another
+// spelling of looptender's own directory names the same folder and is
+// refused, including inside the project-memory exception.
+func TestForbiddenRootsCaseVariant(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfgHome := isolateTestUserDir(t, root)
+	_ = os.MkdirAll(filepath.Join(cfgHome, "project-memory", "legacy-proj"), 0o700)
+	_ = os.MkdirAll(filepath.Join(cfgHome, "shared", "memory"), 0o700)
+	if r, err := filepath.EvalSymlinks(cfgHome); err == nil {
+		cfgHome = r
+	}
+	variant := filepath.Join(filepath.Dir(cfgHome), strings.ToUpper(filepath.Base(cfgHome)))
+	a, errA := os.Stat(cfgHome)
+	b, errB := os.Stat(variant)
+	if variant == cfgHome || errA != nil || errB != nil || !os.SameFile(a, b) {
+		t.Skip("the temporary volume is case-sensitive, so no other spelling names looptender's directory; internal/control covers the comparison")
+	}
+	roots := decisionsForbiddenRootsFor(filepath.Join(root, "loop-state"), filepath.Join(root, "loop-cfg"))
+	for _, bad := range []string{
+		filepath.Join(variant, "routes.yaml"),
+		filepath.Join(variant, "accounts", "accounts.json"),
+		filepath.Join(variant, "project-memory", "legacy-proj", "decisions.md"),
+	} {
+		if !pathInForbiddenRoots(bad, roots) {
+			t.Errorf("expected %s to be forbidden", bad)
+		}
+	}
+	if bad := filepath.Join(variant, "Shared", "Memory", "RULES.md"); !pathInForbiddenRootsExcept(bad, roots, true) {
+		t.Errorf("expected case variant %s of the shared/memory exception to be forbidden", bad)
+	}
+	sibling := filepath.Join(filepath.Dir(cfgHome), filepath.Base(cfgHome)+"-notes")
+	if err := os.MkdirAll(sibling, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if pathInForbiddenRoots(filepath.Join(sibling, "decisions.md"), roots) {
+		t.Errorf("unrelated sibling %s was refused", sibling)
+	}
+}
+
 func TestCortexInitAndRegistryPortable(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

@@ -55,6 +55,13 @@ Setup grants no coding authority. Status/pause/stop alone need no engineering
 workflow. Skill discovery, loading and correct use are separate; generic wakes
 and CLI-only setup do not guarantee this reference reaches the agent.
 
+## Lasting decisions and checkpoint reconciliation
+
+For same-turn lasting owner decisions and coordinator checkpoint/handoff review,
+use [selective durable-memory reconciliation](references/memory-reconciliation.md).
+Keep ordinary recording simple; track interrupted or multi-file publication in
+existing WORK. This is agent procedure under existing authority, not supervision.
+
 ## Explicit Cortex feedback review (unreleased source)
 
 For a request to review a named Cortex feedback obligation, read
@@ -66,6 +73,10 @@ existing prose WORK (typed WORK is optional), preserve complete attempt history,
 and never rerun a receipt or unknown attempt. No memory text becomes shell code;
 accepted feedback never automatically applies guidance. This is an agent-operated
 single-writer convention, not an automatic dispatcher or deduplication service.
+At takeover, before handoff and when the owner corrects you, [read the feedback
+queue](references/cortex-feedback-workflow.md#read-the-queue-at-takeover-handoff-and-correction)
+and record a correction that shows a memory, continuity or process failure as
+an observation; the read admits no evaluation.
 
 ## Coordinator delegation under existing owner authorization
 

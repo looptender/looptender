@@ -94,3 +94,83 @@ Source guidance is adopted as a shared procedure; generic wakes, CLI-only setup,
 non-BB agents, installed discovery and actual use remain separate gaps. No
 fresh-thread effectiveness comparison, live compliance or efficiency claim is
 established by these checks.
+
+## Selective memory reconciliation
+
+The [shared reference](../../integrations/bb-plugin-keepgoing/skills/keepgoing/references/memory-reconciliation.md)
+routes same-turn lasting decisions and checkpoint/handoff reconciliation. Run its
+finite fictional file examples without a CLI binary:
+
+```sh
+python3 -B tools/cortex-feedback-workflow/test_memory_reconciliation.py -v
+```
+
+A standalone discoverable DECISIONS.md needs no WORK item or index. Multi-file
+examples publish a note, required index and result in existing prose WORK;
+successor recovery uses saved files and fresh explicit reviewed declarations.
+`Reviewed` is a fictional manual review, not a production parser or authorization
+source. There is no new ledger, schema, writer, timer or runtime caller. Whole-file
+comparison is not transactional CAS or global deduplication. Unrelated ledger
+growth needs human/agent selection review; this fixture does not infer meaning.
+
+Nine bounded cases cover both positive paths, navigation-only repair, partial and
+missing-completion recovery, zero-write completed reentry, stale source/WORK/target,
+unknown ownership/history/outcome, conflicting scope, and ordinary fixes with no
+memory obligation. Three intentional mutations omit required index publication,
+omit result-to-WORK publication or bypass the stale-source guard; independent
+file assertions must fail for each mutation. The existing TypeScript wrapper runs
+these examples with an isolated environment. Source-contract checks inspect the
+packaged entrypoint and coordinator/continuation/Cortex/shared reference links.
+
+These are deterministic file demonstrations, not agent-behavior qualification,
+semantic-selection tests or proof of telling a user. No live canonical files,
+model sessions, installed skills or provider settings are touched. Actual
+publication, successor reading and correct application remain separate evidence.
+
+## Objective retention at the same consumer
+
+Run `python3 -B tools/cortex-feedback-workflow/test_objective_retention.py -v`.
+The existing plugin wrapper also selects these five cases. Fictional Harbor work
+advances Beacon portable supervision; a stale generic task coexists with the
+current purpose and a published outcome. The real local WORK CLI validates and
+checkpoints the existing typed fields, then new CLI processes recover the saved
+files without originating register caches. No new schema or production parser is
+introduced. Existing prose-WORK recovery remains covered above.
+
+The independent literal rubric checks purpose-to-candidate rationale, exact
+source evidence, historical/current publication distinction, pending task-owner
+correction and the remaining permission gate. Wrong saved declarations lose the
+purpose, prefer an old unpublished outcome or omit the gate; the real structural
+validator accepts them but the rubric must fail. A fabricated read of a missing
+source fails against actual file contents. Missing/changed sources cannot support
+an old application claim. A small useful generic fix needs no new memory record
+or evaluation. Reentry leaves source and checkpoint hashes unchanged.
+
+These are finite file/CLI and source-route checks, not semantic validation by the
+supervisor or measured agent compliance. No model session, canonical project file,
+installed skill or runtime goal is changed. Policy distribution requires its own
+versioned source change; editing this reference does not update existing pinned
+wake URLs. Future delivery, reading and correct use remain separate acceptance.
+
+## Feedback queue read
+
+`test_feedback_queue.py` checks the
+[queue read](../../integrations/bb-plugin-keepgoing/skills/keepgoing/references/cortex-feedback-workflow.md#read-the-queue-at-takeover-handoff-and-correction)
+that a coordinator performs at takeover, before handoff and when the owner
+corrects it. `queue_lines` applies a test-only transcription of the reference's
+table to the real CLI's output for fictional files, and the routing test checks
+that transcription against the table rows in the reference itself. It checks that no named
+files, a refusal and a file without feedback rows give three different lines;
+that `proposed` is split into awaiting evaluation and awaiting review by the
+evaluation records; that partial, accepted, rejected and stale results map to
+reconcile, application-separate, closed and refused; that a conflicting
+observation reconciles; and that a correction
+saved as an observation stays an open observation. Routing checks follow the
+links from the skill, continuation and reconciliation references to the section.
+
+Mutations that ignore evaluation records, read a refusal or missing files as an
+empty queue, treat accepted as closed, or drop the skill's route each fail a
+named test. Edits to the reference that swap the two waiting states, close an
+accepted proposal, read a refusal as no rows, weaken the same-turn verbatim
+observation or let the agent edit a loop's task file without the owner also
+fail. None of this shows that an agent reads the queue at those moments.

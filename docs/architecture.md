@@ -66,7 +66,7 @@ internal/poolplan           pure supplied-evidence account-allocation preview; n
 internal/timing             usage-aware timing: the step decision (pure) and its input from state and health records
 internal/contextwindow      context-threshold reset: the decision (pure), previewed by status only; nothing acts on it
 internal/handoff            the brief a fallback receives
-internal/report             signed webhook and Telegram Bot API reports plus diagnostic delivery history
+internal/report             selected webhook, Telegram or explicit BB push reports plus diagnostic delivery history
 internal/telegram           outbound-only Telegram Bot API client, one-time pairing primitives, atomic 0600 pairing/token state, redacted alert/status/resume-review formatting, compact Pause/Stop/ticketed-Resume callback codec, and per-loop private-chat topic helpers
 internal/incident           bounded typed tick/control/retarget history; diagnostic only
 internal/evidence           pure, allowlisted diagnostic source/code metadata
@@ -288,7 +288,7 @@ Runtime records live in `state_dir`, outside any repository. Managed service def
 | --- | --- | --- |
 | `control.json` | operator, via control commands | enabled, paused, stop, stopLanesAt, awaitingUser, completed, note, ownership, pendingTransfer, bbTarget |
 | `goal.json` | operator, via goal commands | bounded private specification history, stable goal identity and owning loop; independent of controls/completion |
-| `decisions-record.json`, `memory-dir.json` | operator / setup | pointer-only references (`lstat`-only, no symlinks, outside Git checkouts and loop state directories) to a loop's decisions record and project-scoped memory directory; never opened or read by supervision, surfaced by pointer in `prompt_goal` wakes and handoff briefs |
+| `decisions-record.json`, `shared-rules-record.json`, `memory-dir.json` | operator / setup | pointer-only references (`lstat`-only, no symlinks, outside Git checkouts and loop state directories) to a loop's decisions record, shared rules record and project-scoped memory directory; never opened or read by supervision, surfaced by pointer in `prompt_goal` wakes and handoff briefs |
 | `sends.json` | the tool | versioned total reserved send attempts while `max_sends` is enabled; independent of diagnostic state, saved before adapter sends under the tick lock |
 | `progress.json` | the tool | versioned Git source/fingerprint hashes, last verified change and observation time for the optional no-progress timeout; independent of diagnostic/per-turn counters |
 | `check-executable.json` | the check | private path/build and executable identity, separate from status; written only when changed |
@@ -790,3 +790,17 @@ to bounded configuration/control admission and this collector; see
 [shared-path observation](shared-paths.md). The command compares complete source
 bindings before dispatch and again before returning, without creating state or
 clearing holds. Frozen request fields remain supplied data, not authentication.
+
+### Explicit duplicate-goal projection (source only)
+
+`goal duplicates` compares current typed goal revisions from 2..16 explicitly
+selected registry references. Registry and captured config bindings, private goal
+records and physical config/runtime aliases are checked in two passes. Only the
+same identity/revision and UTC-normalized full typed contents produce a match;
+conflicting contents stay identity_conflict and partial evidence remains visible.
+Normal labels are generated L1/L2 aliases; registry IDs require --private. No paths,
+text or digests are emitted. The command neither follows goal refs nor reads prompt,
+task, control or provider state; no durable ledger, locks or runtime mutations are
+added. The consumed control parser preserves ordinary LoadGoal semantics while the
+new path prevalidates strictly. Final-component/cooperative acquisition is not
+ancestor fencing or an atomic fleet snapshot. See [contract and limits](goal-duplicates.md).

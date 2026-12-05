@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { tmpdir } from 'node:os';
 
-function runFixture(testCase: string, binary?: string) {
+function runFixture(testCase: string, binary?: string, filename = 'test_workflow.py') {
   const root = mkdtempSync(join(realpathSync(tmpdir()), 'cortex-consumer-'));
   try {
     const home = join(root, 'home'); mkdirSync(home, { mode: 0o700 });
@@ -18,7 +18,7 @@ function runFixture(testCase: string, binary?: string) {
       assert.ok(isAbsolute(binary));
       env.KEEPGOING_TEST_BINARY = realpathSync(binary);
     }
-    const script = fileURLToPath(new URL('../../tools/cortex-feedback-workflow/test_workflow.py', import.meta.url));
+    const script = fileURLToPath(new URL(`../../tools/cortex-feedback-workflow/${filename}`, import.meta.url));
     const result = spawnSync('/usr/bin/python3', ['-B', script, testCase, '-v'], {
       env, encoding: 'utf8', timeout: 40_000, maxBuffer: 256 * 1024,
     });
@@ -39,4 +39,24 @@ test('Cortex coordinator procedure uses real CLI with prose and typed WORK', {
   timeout: 45_000,
 }, () => {
   runFixture('ConsumerTests', process.env.KEEPGOING_TEST_BINARY);
+});
+
+test('Selective memory reconciliation fictional file lifecycle', { skip: process.platform === 'win32' }, () => {
+  runFixture('MemoryReconciliationTests', undefined, 'test_memory_reconciliation.py');
+});
+
+// Real local WORK CLI; finite manual-review declarations, no model invocation.
+test('Objective retention saved-file successor and omission controls', { skip: process.platform === 'win32' }, () => {
+  runFixture('ObjectiveRetentionTests', undefined, 'test_objective_retention.py');
+});
+
+test('Cortex feedback queue read routing', { skip: process.platform === 'win32' }, () => {
+  runFixture('QueueRoutingTests', undefined, 'test_feedback_queue.py');
+});
+
+test('Cortex feedback queue read uses real CLI on fictional files', {
+  skip: process.platform === 'win32' || !process.env.KEEPGOING_TEST_BINARY,
+  timeout: 45_000,
+}, () => {
+  runFixture('QueueReadTests', process.env.KEEPGOING_TEST_BINARY, 'test_feedback_queue.py');
 });

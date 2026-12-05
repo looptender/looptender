@@ -54,6 +54,17 @@ A stamped build is a distinct plugin version (`0.5.0-build.<label>`; labels that
 
 ## Add to Looptender
 
+The form uses the thread's workspace as its project; it does not offer a different
+project directory for new setup. Unreleased source reports an actionable refusal
+when validated BB metadata explicitly says that workspace is not a Git repository.
+Unknown metadata remains unavailable. This metadata check does not detect a missing
+initial commit: the CLI still verifies readable Git worktree metadata and an initial
+commit, and its bounded failure message is shown when that check fails. Nothing is
+created by a refused preview. The existing `looptender init --project` CLI option
+can explicitly select an actual checkout; this does not move the BB workspace or
+relax setup, caller identity or continuation guards. No repository is created for
+the person and no automatic fallback directory is selected.
+
 Plugin v0.5.0 preserves the full text pasted into **Task and completion criteria**, including text over the import limit. The field shows its UTF-8 byte count and a recoverable error instead of cutting text to fit. Setup and first-message import accept at most **1048576 UTF-8 bytes (1 MiB)**, matching the CLI stdin task limit; CJK characters and emoji can take multiple bytes. Validation and transport failures leave the draft in the open form. Copy it to a file you control before closing the form or reloading BB: the draft is not persisted. An incomplete Unicode character is refused instead of replaced during encoding.
 
 The same byte rule applies to the UI, RPC schemas, controllers and host entry. Accepted text travels unchanged to CLI stdin, never in command arguments or plugin storage. With the matching v0.4.0 CLI, goal setup saves `task.md` byte-for-byte, including leading/trailing whitespace and newlines; task-only setup preserves the embedded task inside the existing policy prefix and final framing newline. Older CLIs can trim task whitespace, so plugin validation alone does not establish storage fidelity. The subprocess output limit is separate from task input. This plugin has no larger-task upload, chunking or reference-only import flow; **Record a goal** still imports a bounded snapshot, so it does not bypass the limit. A first message that is too large for automatic setup is left unchanged by the plugin, and no setup is created. These are component and SDK fixture guarantees; rebuilt/installed UI and live acceptance require separate verification.

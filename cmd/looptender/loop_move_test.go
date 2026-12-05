@@ -268,3 +268,53 @@ func TestTransferApplyMarksItsOwnHold(t *testing.T) {
 		t.Fatalf("finished move: %+v awaiting=%v note=%q q=%v oq=%v briefs=%d ep=%v stop=%v checked=%v last=%v", m, ctl.AwaitingUser, ctl.Note, ctl.Question, ctl.OpenQuestion, len(ctl.BriefHold), ctl.EpisodeHold, ctl.Stop, st.CheckedAt, st.LastCheck)
 	}
 }
+
+// A hold that was in place before transfer apply, with its note, is the
+// transfer's own afterwards: status says so and keeps the note as earlier
+// context. Only the mark transfer apply leaves makes it so.
+func TestStatusSaysTheHoldCameFromTheTransfer(t *testing.T) {
+	noted := func(f control.File) control.File {
+		return withControl(f, func(f *control.File) { f.Note = "held for the example migration" })
+	}
+	for _, tc := range []struct {
+		name string
+		ctl  control.File
+		st   state.File
+		want bool
+	}{
+		{"marked, held with an earlier note", noted(markedControl(true)), markedState(), true},
+		{"marked, held", markedControl(true), markedState(), true},
+		{"marked, resumed", markedControl(false), markedState(), false},
+		{"marked, then held again", withControl(noted(markedControl(true)), func(f *control.File) { f.UpdatedAt = movedBase.Add(time.Minute) }), markedState(), false},
+		{"unmarked take-over", noted(movedControl(true)), state.File{}, false},
+		// A reason that still applies is shown as for any hold.
+		{"marked, an open question", withControl(noted(markedControl(true)), func(f *control.File) { f.Question = &control.Question{} }), markedState(), false},
+		{"marked, an open question that outlived completion", withControl(noted(markedControl(true)), func(f *control.File) { f.OpenQuestion = &control.OpenQuestion{} }), markedState(), false},
+		{"marked, a brief hold", withControl(noted(markedControl(true)), func(f *control.File) { f.BriefHold = []control.Brief{{}} }), markedState(), false},
+		{"marked, an episode hold", withControl(noted(markedControl(true)), func(f *control.File) { f.EpisodeHold = true }), markedState(), false},
+	} {
+		if m := movedOf(tc.ctl, tc.st); m == nil || m.HoldFromTransfer != tc.want {
+			t.Errorf("%s: %+v", tc.name, m)
+		}
+	}
+	f := newFixture(t)
+	if code, _, errs := f.run("enable"); code != 0 {
+		t.Fatal(errs)
+	}
+	f.tick()
+	dir := filepath.Join(f.dir, "state")
+	if err := control.Save(dir, noted(markedControl(true))); err != nil {
+		t.Fatal(err)
+	}
+	ctl, _ := control.Load(dir)
+	st, _ := state.Load(dir)
+	at := movedBase
+	st.CheckedAt, st.LastCheck, st.LastState, st.MovedAt, st.MovedControlAt = time.Time{}, nil, "", &at, &ctl.UpdatedAt
+	if err := state.Save(dir, st); err != nil {
+		t.Fatal(err)
+	}
+	_, out, _ := f.run("status")
+	if !strings.Contains(out, "(held by the transfer 2030-01-01T00:00:00Z; earlier note: held for the example migration)") {
+		t.Errorf("status:\n%s", out)
+	}
+}

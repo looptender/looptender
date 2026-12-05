@@ -55,6 +55,8 @@ A loop follows policy updates only while its `prompt.md` is, byte for byte, the 
 
 Loops set up before this have no record and are not changed. `status` and `doctor` say which case a loop is in (`wakePolicy` in `status --json`): it follows policy updates; it matches the wording some version of setup wrote (version N) but does not follow them; it was edited after it was recorded; or it is hand-edited and matches no generated wording.
 
+Versions are numbered from 1 and only appended; an earlier wording is never edited, so a file written from it is still recognised. The current wording is version 11: version 10 routes coding work through the shared engineering workflow, and version 11 adds tying the next step to the current goal's evidenced gap, pins that workflow reference to the PR 767 merge, and adds the lane and context habits described in [coordinating lanes](coordinating-lanes.md#use-lanes-to-advance-independent-work).
+
 ```sh
 looptender prompt-policy show -c CONFIG
 looptender prompt-policy apply -c CONFIG

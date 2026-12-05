@@ -1860,3 +1860,58 @@ refuses. Omitting closing roster comparison must fail the refusal assertion,
 not merely change JSON formatting. Keep these distinct from installed SDK RPC,
 actual device enrollment, live project acceptance, Linux/Windows native support
 and hosted execution. No roadmap acceptance is closed by this finite fixture.
+
+## Explicit duplicate-goal fixtures (source only)
+
+`go test -race ./cmd/looptender ./internal/control -run 'TestGoalDuplicates|TestGoalRecordParser|TestGoalCLI' -count=1`
+exercises fictional selected registries/configs/goals, exact revision identity,
+UTC-normalized timestamps, ordered fields, nil/empty metadata, current-only history,
+conflicting identity contents, physical aliases/shared runtimes, wrong bindings,
+partial/missing/invalid/unsupported sources, duplicate/case-alias keys, Unicode
+refusal and source replacement/change between passes. Privacy fixtures compare
+file/directory inventories and modes, keep corrupt controls unread and show raw
+registration IDs only with --private. No goal refs or unselected configs are opened.
+The canonical parser parity fixture preserves existing ordinary-reader key semantics;
+strict prevalidation belongs only to the new comparison. Windows refusal is tested
+through the platform seam before source resolution; this is not Windows native IO.
+
+External source overlays omit closing comparison, compare revision numbers alone
+or omit typed-content equality; each must fail its intended stale/identity control.
+Retained results distinguish these intentional failures from the unchanged-source
+positive run. These fixtures and vet do not establish installed, live or fleet-wide
+acceptance. No roadmap item is checked off. The command adds no OS lifecycle,
+service, installer, provider, control or automatic scheduling behavior.
+
+The macOS race selector explicitly includes all duplicate-goal command fixtures
+and canonical goal-parser parity. Ready changes to their source/dispatch paths
+select that subset; selector tests omit each fixture pattern to prove sensitivity.
+The Windows workflow selects portable usage/unsupported-platform, pair-bound,
+strict-Unicode and real help-dispatch tests under race; selector controls reject
+missing or narrowed selection. Platform selection is not hosted execution.
+
+## BB push existing-event reporter (unreleased source)
+
+`TestBBPush*` exercises the actual NewRecorded transport and command/supervisor
+callers with fictional executables. Strict metadata/preference tests cover exact
+keys, duplicate rejection, full identity pins, resolved levels and fixed payloads.
+Unix subprocess fixtures cover valid/muted/input-only controls, unselected events,
+timeout/malformed/empty replies, history failure before launch, result-publication
+failure, caller identity preservation and one-attempt reentry. An owned test child
+is killed after send intent; fresh completion/await-user commands retain its
+unconfirmed outcome without sending again. Child-error and pending-input fixtures
+reload saved state through fresh reporters. No fixture invokes real BB push.
+
+Lifecycle review: fixed argv, inherited caller/auth environment, one overall
+context timeout, bounded stdout, discarded stderr and two-second pipe drain bound.
+Cancellation addresses the leader, not arbitrary descendant containment; remaining
+delivery is unknown, not retryable. No installer, daemon, delivery-state schema or ledger is added;
+existing delivery v2 process outcomes are reused. BB alone gates send on history
+persistence; legacy webhook semantics remain unchanged. Preference check/send is
+not atomic and panel toggles do not control this transport. Native tests prove
+fictional process behavior only; installed distribution, real BB/phone receipt,
+Linux/Windows native execution and hosted checks must be reported separately.
+
+The existing macOS unix-file selectors discover the new command/report/supervisor
+fixtures; Linux full race partitions discover them normally. Portable config and
+parser tests can compile on Windows, but that is not Windows native delivery
+qualification. No roadmap acceptance checkbox changes follow from these tests.

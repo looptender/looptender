@@ -21,10 +21,14 @@ import (
 
 // Adapter drives one BB thread.
 type Adapter struct {
-	cfg      config.BB
-	stateDir string  // where bb-cursor.json lives; empty keeps it in memory
-	mem      *Cursor // last cursor, for adapters without a state dir
-	Timeout  time.Duration
+	cfg       config.BB
+	stateDir  string // where bb-cursor.json lives; empty keeps it in memory
+	lanePages int    // pages of a lane's log one inspection reads; 0 is lanePages
+	// lanesFile, when set, is where lane summaries are kept in place of
+	// bb-lanes.json in stateDir.
+	lanesFile string
+	mem       *Cursor // last cursor, for adapters without a state dir
+	Timeout   time.Duration
 	// run and now are swapped in tests.
 	run func(ctx context.Context, stdin string, args ...string) ([]byte, error)
 	now func() time.Time

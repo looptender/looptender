@@ -7,12 +7,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 
 	"github.com/looptender/looptender/internal/adapter"
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/snapshot"
 )
@@ -35,6 +37,19 @@ import (
 // read across several checks; until it has been read to the end the lane's
 // failure is unknown and it is not retried.
 const lanePages = 4
+
+// FullLanePages bounds one read of a lane's log when the whole log is read in
+// one inspection: replacing lanes blocked on a usage limit, where a lane is
+// judged in one pass. It is 50,000 events, about 20 seconds of bb calls; with
+// WithLaneSummaries a later inspection reads only what was logged since.
+const FullLanePages = 100
+
+// WithLanePages sets how many pages of a lane's log one inspection reads, in
+// place of lanePages.
+func (a *Adapter) WithLanePages(n int) *Adapter {
+	a.lanePages = n
+	return a
+}
 
 // maxLaneSummaries bounds the stored summaries. It matches the limit on
 // children inspected in one listing.
@@ -65,7 +80,90 @@ func (a *Adapter) laneHash(id string) string {
 	return hex.EncodeToString(mac.Sum(nil)[:12])
 }
 
+// SuccessorLanesName is the file in a loop's state directory where replacing
+// blocked lanes keeps its lane summaries.
+const SuccessorLanesName = "bb-successor-lanes.json"
+
+// NewSuccessorInspector is the adapter replacing blocked child lanes of
+// coordinator uses: it reads a lane's whole log, and with a state directory
+// keeps the summaries there so a later check reads only what is new.
+func NewSuccessorInspector(cli, coordinator, stateDir string) *Adapter {
+	a := New(config.BB{CLI: cli, Thread: coordinator}).WithLanePages(FullLanePages)
+	if stateDir != "" {
+		a.WithLaneSummaries(filepath.Join(stateDir, SuccessorLanesName))
+	}
+	return a
+}
+
+// eventMark is the keyed identity of an event: its ID, seq, type and time.
+func (a *Adapter) eventMark(e event) string {
+	return a.laneHash(fmt.Sprintf("%d\x00%s\x00%s\x00%s", e.Seq, e.ID, e.Type, e.CreatedAt))
+}
+
+// KeepLanes removes every lane summary but those of ids, so a lane that left
+// the loop or was replaced is not kept.
+func (a *Adapter) KeepLanes(ids []string) {
+	lanes := a.loadLanes()
+	keep := map[string]bool{}
+	for _, id := range ids {
+		keep[a.laneHash(id)] = true
+	}
+	changed := false
+	for k := range lanes {
+		if !keep[k] {
+			delete(lanes, k)
+			changed = true
+		}
+	}
+	if changed {
+		a.saveLanes(lanes)
+	}
+}
+
+// ForgetSuccessorLanes removes the summaries replacing blocked lanes keeps in
+// a loop's state directory.
+func ForgetSuccessorLanes(stateDir string) {
+	if stateDir == "" {
+		return
+	}
+	p := filepath.Join(stateDir, SuccessorLanesName)
+	snapshot.Remove(p)
+	removeTemps(p)
+}
+
+// removeTemps removes what a writer of p left behind.
+func removeTemps(p string) {
+	os.Remove(p + ".tmp")
+	if left, err := filepath.Glob(p + ".*.tmp"); err == nil {
+		for _, f := range left {
+			os.Remove(f)
+		}
+	}
+}
+
+// InspectionPages is how many pages of a lane's log one inspection reads.
+func (a *Adapter) InspectionPages() int {
+	if a.lanePages > 0 {
+		return a.lanePages
+	}
+	return lanePages
+}
+
+// LaneSummaryFile is where lane summaries are kept; "" keeps them in memory.
+func (a *Adapter) LaneSummaryFile() string { return a.lanesPath() }
+
+// WithLaneSummaries keeps lane summaries in path, apart from the loop's own
+// lane recovery: replacing blocked lanes then reads only what a lane logged
+// since the last check, and an unchanged lane costs one page read.
+func (a *Adapter) WithLaneSummaries(path string) *Adapter {
+	a.lanesFile = path
+	return a
+}
+
 func (a *Adapter) lanesPath() string {
+	if a.lanesFile != "" {
+		return a.lanesFile
+	}
 	if a.stateDir == "" {
 		return ""
 	}
@@ -118,15 +216,27 @@ func (a *Adapter) saveLanes(lanes map[string]laneSummary) bool {
 	if p == "" {
 		return true
 	}
-	if err := os.MkdirAll(a.stateDir, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return false
 	}
 	b, _ := json.Marshal(lanesFile{Key: hex.EncodeToString(a.laneKey), Lanes: lanes})
-	tmp := p + ".tmp"
-	if os.WriteFile(tmp, append(b, '\n'), 0o600) != nil {
+	// A temporary file of this writer's own: a check and a person's run may
+	// save the same file.
+	f, err := os.CreateTemp(filepath.Dir(p), filepath.Base(p)+".*.tmp")
+	if err != nil {
 		return false
 	}
-	return snapshot.Replace(tmp, p) == nil
+	tmp := f.Name()
+	_, werr := f.Write(append(b, '\n'))
+	if cerr := f.Close(); werr != nil || cerr != nil {
+		os.Remove(tmp)
+		return false
+	}
+	if snapshot.Replace(tmp, p) != nil {
+		os.Remove(tmp)
+		return false
+	}
+	return true
 }
 
 // ForgetLanes implements adapter.LaneRecoverer: the summaries and their key
@@ -135,12 +245,12 @@ func (a *Adapter) ForgetLanes() {
 	a.lanes, a.laneKey = nil, nil
 	if p := a.lanesPath(); p != "" {
 		snapshot.Remove(p)
-		os.Remove(p + ".tmp")
+		removeTemps(p)
 	}
 }
 
 // scanLane reads the lane's log events after its summary, at most lanePages
-// pages, and saves the progress. ok is true only when the log was read to its
+// pages (or the adapter's WithLanePages), and saves the progress. ok is true only when the log was read to its
 // end, so the summary describes the lane's latest turn.
 func (a *Adapter) scanLane(ctx context.Context, id string) (Cursor, bool) {
 	lanes := a.loadLanes()
@@ -159,8 +269,15 @@ func (a *Adapter) scanLane(ctx context.Context, id string) (Cursor, bool) {
 	c.Thread, c.HashRefs, c.RetrySchema = "", true, summarySchema
 	c.hashRef = a.laneHash
 	seenAt := a.now().UTC()
-	for pages := 0; pages < lanePages; pages++ {
-		out, err := a.run(ctx, "", "thread", "log", id, "--json", "--after-seq", strconv.FormatInt(c.LastSeq, 10), "--limit", strconv.Itoa(pageSize))
+	// A summary is trusted only while the log still holds the event it ended
+	// on: the first page starts one event earlier to find it.
+	verify := c.LastSeq > 0
+	for pages := 0; pages < a.InspectionPages(); pages++ {
+		after := c.LastSeq
+		if verify {
+			after--
+		}
+		out, err := a.run(ctx, "", "thread", "log", id, "--json", "--after-seq", strconv.FormatInt(after, 10), "--limit", strconv.Itoa(pageSize))
 		if err != nil || ctx.Err() != nil {
 			return c, false
 		}
@@ -168,10 +285,20 @@ func (a *Adapter) scanLane(ctx context.Context, id string) (Cursor, bool) {
 		if json.Unmarshal(out, &events) != nil {
 			return c, false
 		}
+		if verify {
+			verify = false
+			if len(events) == 0 || events[0].Seq != c.LastSeq || c.LastMark == "" || a.eventMark(events[0]) != c.LastMark {
+				// The log shrank or was renumbered under the summary: read
+				// it again from the start.
+				c = Cursor{HashRefs: true, RetrySchema: summarySchema, hashRef: a.laneHash}
+				continue
+			}
+		}
 		progressed := false
 		for _, e := range events {
 			if e.Seq > c.LastSeq {
 				c.apply(e, seenAt)
+				c.LastMark = a.eventMark(e)
 				progressed = true
 			}
 		}

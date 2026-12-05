@@ -312,7 +312,7 @@ func TestDecodedFieldsAreAnAllowlist(t *testing.T) {
 		rateLimits resetsAt resetsAtMs retries retryOfRequestId retrySchema scannedAt seq status systemMessageKind
 		systemMessageSubject thread threadId turnSeq turnStartedMs type willRetry windows childOutcomeSeq blocked key lanes answeringRequest
 		evidence at class retryKnown activeBackgroundAgentCount turnStartSeq openTools toolsUncertain fallbackSeq turnRequests turnStarts
-		title titleFallback label providerKey reachedReason window execution model providerId reasoningLevel turnEndedAt environment hostId`)
+		title titleFallback label providerKey reachedReason window execution model providerId reasoningLevel turnEndedAt environment hostId lastMark`)
 	want := map[string]bool{}
 	for _, tag := range allowed {
 		want[tag] = true
@@ -414,7 +414,7 @@ func TestLongLaneLogIsReadAcrossChecks(t *testing.T) {
 	if decide.LaneVerdictFor(f) != decide.LaneRetry || f.Class != decide.ErrNetwork {
 		t.Fatalf("second check: %+v", f)
 	}
-	if !strings.Contains(strings.Join(w.calls, "\n"), fmt.Sprintf("--after-seq %d ", lanePages*pageSize)) {
+	if !strings.Contains(strings.Join(w.calls, "\n"), fmt.Sprintf("--after-seq %d ", lanePages*pageSize-1)) {
 		t.Fatalf("did not continue from the saved progress:\n%s", strings.Join(w.calls, "\n"))
 	}
 }
@@ -460,5 +460,131 @@ func TestLaneHashesAreKeyedPerLoopAndForgotten(t *testing.T) {
 	a.ForgetLanes()
 	if _, err := os.Stat(path); !os.IsNotExist(err) || a.lanes != nil || a.laneKey != nil {
 		t.Fatalf("lane summaries were kept: %v", err)
+	}
+}
+
+// Replacing blocked lanes keeps no progress between runs, so its inspection
+// reads a long log to the end in one go and finds the usage limit there.
+func TestWholeLaneLogIsReadInOneInspection(t *testing.T) {
+	a, w := newLane(t)
+	a.WithStateDir("")
+	a.WithLanePages(FullLanePages)
+	start := now.Add(-time.Hour)
+	events := []string{at(turnStarted, start)}
+	for i := 0; i < 2*lanePages*pageSize; i++ {
+		events = append(events, at(`{"type":"item/toolCall/completed","data":{}}`, start.Add(time.Second)))
+	}
+	events = append(events, at(providerError("rate-limit", nil, "usageLimitExceeded", false), now.Add(-30*time.Minute)), at(turnFailed, now.Add(-29*time.Minute)))
+	w.log = `[` + strings.Join(events, ",") + `]`
+	f := a.InspectLane(context.Background(), laneID)
+	if !f.ClassKnown || f.Class != decide.ErrRateLimit {
+		t.Fatalf("%+v", f)
+	}
+}
+
+// The successor inspector reads a lane's whole log once and keeps its
+// summary apart from the loop's own lane recovery: the next check reads only
+// what the lane logged since, one page for an unchanged lane, and finds the
+// same usage limit.
+func TestSuccessorInspectorKeepsItsProgressBetweenChecks(t *testing.T) {
+	a, w := newLane(t)
+	start := now.Add(-time.Hour)
+	events := []string{at(turnStarted, start)}
+	for i := 0; i < 2*lanePages*pageSize; i++ {
+		events = append(events, at(`{"type":"item/toolCall/completed","data":{}}`, start.Add(time.Second)))
+	}
+	events = append(events, at(providerError("rate-limit", nil, "usageLimitExceeded", false), now.Add(-30*time.Minute)), at(turnFailed, now.Add(-29*time.Minute)))
+	w.log = `[` + strings.Join(events, ",") + `]`
+	dir := t.TempDir()
+	check := func() (decide.LaneFacts, int) {
+		b := NewSuccessorInspector("", laneParent, dir)
+		b.now, b.run = a.now, a.run
+		if b.InspectionPages() != FullLanePages || b.LaneSummaryFile() != filepath.Join(dir, SuccessorLanesName) {
+			t.Fatalf("%d %s", b.InspectionPages(), b.LaneSummaryFile())
+		}
+		w.calls = nil
+		f := b.InspectLane(context.Background(), laneID)
+		pages := 0
+		for _, c := range w.calls {
+			if strings.HasPrefix(c, "thread log") {
+				pages++
+			}
+		}
+		return f, pages
+	}
+	f, pages := check()
+	if !f.ClassKnown || f.Class != decide.ErrRateLimit || pages <= lanePages {
+		t.Fatalf("first check: %d pages, %+v", pages, f)
+	}
+	f, pages = check()
+	if !f.ClassKnown || f.Class != decide.ErrRateLimit || pages != 1 {
+		t.Fatalf("second check: %d pages, %+v", pages, f)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "bb-lanes.json")); !os.IsNotExist(err) {
+		t.Fatalf("the loop's own lane summaries were written: %v", err)
+	}
+	// With no state directory nothing is kept.
+	if NewSuccessorInspector("", laneParent, "").LaneSummaryFile() != "" {
+		t.Fatal("summaries kept without a state directory")
+	}
+}
+
+// A saved summary is used only while the log still holds the event it ended
+// on. A log that shrank (here 4,003 events ending in a usage limit replaced by
+// 3 ending in an auth failure), or whose last event changed, is read again
+// from the start; the old usage limit never passes as current.
+func TestSuccessorInspectorRereadsALogThatShrankOrChanged(t *testing.T) {
+	limitLog := func(n int, last string, ended time.Time) string {
+		start := now.Add(-time.Hour)
+		events := []string{at(turnStarted, start)}
+		for i := 0; i < n; i++ {
+			events = append(events, at(`{"type":"item/toolCall/completed","data":{}}`, start.Add(time.Second)))
+		}
+		return `[` + strings.Join(append(events, at(last, ended.Add(-time.Minute)), at(turnFailed, ended)), ",") + `]`
+	}
+	for name, second := range map[string]string{
+		"shrank": `[` + at(turnStarted, now.Add(-10*time.Minute)) + `,` + at(providerError("auth", nil, "unauthorized", false), now.Add(-9*time.Minute)) + `,` + at(turnFailed, now.Add(-8*time.Minute)) + `]`,
+		// As long as before, its last event logged at another time.
+		"changed": limitLog(4000, providerError("auth", nil, "unauthorized", false), now.Add(-5*time.Minute)),
+	} {
+		a, w := newLane(t)
+		w.log = limitLog(4000, providerError("rate-limit", nil, "usageLimitExceeded", false), now.Add(-29*time.Minute))
+		dir := t.TempDir()
+		check := func() decide.LaneFacts {
+			b := NewSuccessorInspector("", laneParent, dir)
+			b.now, b.run = a.now, a.run
+			return b.InspectLane(context.Background(), laneID)
+		}
+		if f := check(); !f.ClassKnown || f.Class != decide.ErrRateLimit {
+			t.Fatalf("%s: first check %+v", name, f)
+		}
+		w.log = second
+		if f := check(); !f.ClassKnown || f.Class != decide.ErrAuth {
+			t.Fatalf("%s: second check %+v", name, f)
+		}
+	}
+}
+
+// KeepLanes keeps only the named lanes' summaries, and the file is removed
+// with no temporary file left behind.
+func TestSuccessorLaneSummariesArePrunedAndForgotten(t *testing.T) {
+	a, _ := newLane(t)
+	dir := t.TempDir()
+	b := NewSuccessorInspector("", laneParent, dir)
+	b.now, b.run = a.now, a.run
+	if f := b.InspectLane(context.Background(), laneID); !f.ClassKnown {
+		t.Fatalf("%+v", f)
+	}
+	if len(b.loadLanes()) != 1 {
+		t.Fatal("no summary kept")
+	}
+	b.KeepLanes([]string{"thr_lane_other"})
+	c := NewSuccessorInspector("", laneParent, dir)
+	if len(c.loadLanes()) != 0 {
+		t.Fatal("a lane no longer kept is still filed")
+	}
+	ForgetSuccessorLanes(dir)
+	if left, _ := os.ReadDir(dir); len(left) != 0 {
+		t.Fatalf("left behind: %v", left)
 	}
 }

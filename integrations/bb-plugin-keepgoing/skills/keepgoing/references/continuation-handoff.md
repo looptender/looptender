@@ -18,6 +18,14 @@ When recovering coding obligations, read the [shared engineering workflow](agent
 and carry its reference/revision and unresolved verification in the existing
 handoff. Recovery does not authorize new scope, comparisons or replay.
 
+Recover pending canonical publication through
+[selective memory reconciliation](memory-reconciliation.md), reading saved files
+and relevant history before any remaining authorized write. A predecessor receipt
+does not establish your own read or application of a decision. Recover the
+standing purpose, current task/goal revision, verified latest outcome and remaining
+gates using [purpose and current outcomes](memory-reconciliation.md#purpose-and-current-outcomes);
+name missing sources and stale-task obligations before choosing the next candidate.
+
 ## Recover and pin the source
 
 1. Use the person's exact predecessor thread reference, any structured fork or
@@ -45,6 +53,10 @@ handoff. Recovery does not authorize new scope, comparisons or replay.
    Existing prose WORK is valid for this agent procedure; do not migrate it to
    typed WORK or treat missing typed enrollment as no feedback. Continuation
    permits recovery, not a new comparison or replay of an unknown attempt.
+   Also [read the feedback queue](cortex-feedback-workflow.md#read-the-queue-at-takeover-handoff-and-correction)
+   from the named feedback files and, after a provider, model or coordinator move,
+   compare identity-bearing task-file and index lines with the target that
+   `status` reports after the move.
 3. Rename the current thread with
    `bb thread update "$BB_THREAD_ID" --title "<project> · <goal> (<provider>)"`.
    A rename is only a label. It establishes no ownership or running supervision.

@@ -19,6 +19,67 @@ feedback records or a new approval for each correction. Use this heavier workflo
 when the named memory/process change actually needs an explicit evaluation under
 its existing authority. All history, binding and no-replay gates below still apply.
 
+## Read the queue at takeover, handoff and correction
+
+The procedure below starts from a named item. These three moments make sure
+unnamed items are seen at all. Reading the queue admits nothing: it never runs a
+comparison, writes a proposal or applies a result.
+
+**Where the files are.** Keep the private feedback file paths in one line of the
+existing WORK register, not the owner's decisions record, for example
+`Feedback records: /private/example/feedback.md`. Do not scan directories for
+them and do not create a second register. If no line names a file, report
+**no feedback files named**, not an empty queue.
+
+**At takeover and before handoff**, run the CLI once with every named file
+(step 3 below) and report one line per observation and proposal:
+
+| Derived rows and records | Queue line |
+| --- | --- |
+| CLI refusal, missing file or truncated output | **refused: reconcile**, with the refusal code |
+| Exit 0, no feedback rows | **no rows in the named files** (not complete coverage) |
+| Observation `untested` | **open observation**: draft a proposal only under existing authority |
+| Observation `inconclusive` | **reconcile** |
+| Proposal `proposed`, no evaluation record bound to it | **awaiting evaluation** |
+| Proposal `proposed` with an evaluation record | **awaiting review**: never evaluate again |
+| Proposal `inconclusive` | **reconcile** |
+| Proposal `accepted` | **accepted, application separate**: check whether it was applied; never apply from this line |
+| Proposal `rejected` | **closed** |
+
+`proposed` alone does not tell the two waiting states apart; read the evaluation
+records. Put the queue lines, with the files and CLI result, in the takeover or
+handoff report and in WORK. Then pick at most one item, and only that exact item
+the owner's existing direction already authorizes, using the steps below.
+
+**After a provider, model or coordinator move**, read the lines in the loop's
+task file and the memory index that name a provider, model or coordinator thread
+and compare each with the target that `status` reports after the move
+(provider, model and thread). The CLI does not detect
+this: two active identity records that disagree pass without a flag. Report each
+line that differs. Repair memory navigation you own (see
+[memory reconciliation](memory-reconciliation.md)); a loop's task file is live
+configuration and needs the owner's word. When a difference shows a memory,
+continuity or process failure, record one observation; if no feedback file is
+named, note it in the WORK register and report the missing file to the owner.
+
+**When the owner corrects you** (a wrong claim, a measurement redone, a question
+they had to ask) and the correction shows a memory, continuity or process
+failure, append one `observation` record in the same turn: provenance
+`recorded_person_statement` with their words verbatim and the message as
+`sourceRef`, scope the project the correction is about. Validate with the CLI and
+note the record ID in WORK. A lasting decision still goes to the decisions record
+as usual; the observation is in addition. An observation is not a proposal and
+authorizes no comparison. The simple-correction rule in
+[purpose and current outcomes](memory-reconciliation.md#purpose-and-current-outcomes)
+still applies; the observation is the only addition. If no feedback file is
+named, keep the correction in the existing WORK register or ledger and report the
+missing feedback file to the owner; never create a new feedback file for it.
+
+Feedback sources must share the proposal's scope (`cross_scope_reference`
+otherwise). For a rule kept in a shared record, cite a same-scope record that
+points to it. A read receipt is an ordinary record; the CLI checks its shape,
+not that anyone read anything.
+
 ## Recover one complete obligation
 
 1. Recover the exact memory/WORK pointers and owner from the current authorized
@@ -171,3 +232,8 @@ comparison completed**, **review recorded**, **revision separately applied** and
 is not skill effectiveness, installed adoption, live agent compliance or improved
 outcomes. Fresh-thread model comparisons, autonomous learning, `.ctx` adoption
 and whole continual-improvement acceptance remain open.
+
+For separately authorized canonical publication after review, use
+[selective memory reconciliation](memory-reconciliation.md). Ordinary same-turn
+decision recording does not require feedback records or a comparison; accepted
+feedback alone does not grant publication authority.

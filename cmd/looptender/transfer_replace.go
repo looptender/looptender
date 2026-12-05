@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/bb"
@@ -23,8 +24,10 @@ import (
 // does, with the same caps and exactly-once rules.
 
 // newSuccessorMaker builds bb for the command; fixtures swap it.
-var newSuccessorMaker = func(cli, coordinator string) supervise.ChildSuccessorMaker {
-	return bb.New(config.BB{CLI: cli, Thread: coordinator})
+// Each inspection reads a lane's whole log, whose end holds its latest turn;
+// the summaries are kept in the loop's state directory, as a check keeps them.
+var newSuccessorMaker = func(cli, coordinator, stateDir string) supervise.ChildSuccessorMaker {
+	return bb.NewSuccessorInspector(cli, coordinator, stateDir)
 }
 
 // replaceChildrenBudget bounds the time one run spends.
@@ -41,6 +44,7 @@ func transferReplaceChildren(e env, args []string) int {
 	dryRun := fs.Bool("dry-run", false, "preview: count what would be created and create nothing")
 	discard := fs.Bool("discard-pending-successor", false, "forget a successor creation that could not be confirmed (find and stop that thread in BB first); creates nothing")
 	asJSON := fs.Bool("json", false, "machine-readable result")
+	showIDs := fs.Bool("show-ids", false, "name the thread of each lane on another provider that is not counted")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fs.SetOutput(e.stdout)
@@ -51,7 +55,7 @@ func transferReplaceChildren(e env, args []string) int {
 		return exitUsage
 	}
 	if *discard {
-		if fs.NArg() != 0 || *dryRun || *model != "" || *all {
+		if fs.NArg() != 0 || *dryRun || *model != "" || *all || *showIDs {
 			e.errf("transfer replace-children: --discard-pending-successor takes only -c and --json")
 			return exitUsage
 		}
@@ -129,7 +133,7 @@ func transferReplaceChildren(e env, args []string) int {
 		Warn: func(s string) { e.errf("warning: %s", s) },
 	}
 	envm.Save = func() { _ = envm.SaveChecked() }
-	res, err := supervise.ReplaceChildren(e.ctx, newSuccessorMaker(cfg.Loop.BB.CLI, cfg.Loop.BB.Thread), &st.ChildSuccessors, &st.ChildSuccessorsCreated, p, envm)
+	res, err := supervise.ReplaceChildren(e.ctx, newSuccessorMaker(cfg.Loop.BB.CLI, cfg.Loop.BB.Thread, cfg.Loop.StateDir), &st.ChildSuccessors, &st.ChildSuccessorsCreated, p, envm)
 	outcome := "applied"
 	switch {
 	case *dryRun:
@@ -141,16 +145,17 @@ func transferReplaceChildren(e env, args []string) int {
 	}
 	if *asJSON {
 		out := struct {
-			Outcome  string                  `json:"outcome"`
-			Result   supervise.ReplaceResult `json:"result"`
-			Lifetime int                     `json:"lifetimeCreated"`
-			Max      int                     `json:"lifetimeMax"`
-		}{outcome, res, st.ChildSuccessorsCreated, cfg.Loop.Limits.MaxChildSuccessors}
+			Outcome    string                  `json:"outcome"`
+			Result     supervise.ReplaceResult `json:"result"`
+			Lifetime   int                     `json:"lifetimeCreated"`
+			Max        int                     `json:"lifetimeMax"`
+			NotCounted []notCounted            `json:"notCounted,omitempty"`
+		}{outcome, res, st.ChildSuccessorsCreated, cfg.Loop.Limits.MaxChildSuccessors, groupSkipped(res.Skipped, *showIDs)}
 		if json.NewEncoder(e.stdout).Encode(out) != nil {
 			return exitFailed
 		}
 	} else {
-		printReplaceResult(e.stdout, outcome, res, st.ChildSuccessorsCreated, cfg.Loop.Limits.MaxChildSuccessors, *all)
+		printReplaceResult(e.stdout, outcome, res, st.ChildSuccessorsCreated, cfg.Loop.Limits.MaxChildSuccessors, *all, *showIDs)
 	}
 	if outcome == "unsettled" {
 		e.errf("transfer replace-children: a successor titled %q may exist and could not be found; nothing else was created. Look for it in BB, then run this again to look again", res.Title)
@@ -159,7 +164,35 @@ func transferReplaceChildren(e env, args []string) int {
 	return exitOK
 }
 
-func printReplaceResult(w io.Writer, outcome string, r supervise.ReplaceResult, created, max int, all bool) {
+// notCounted is one reason lanes on another provider were not counted, and
+// how many; their threads only when a person asked with --show-ids.
+type notCounted struct {
+	Reason  string   `json:"reason"`
+	Count   int      `json:"count"`
+	Threads []string `json:"threads,omitempty"`
+}
+
+// groupSkipped groups the lanes not counted by reason, in the order each
+// reason was first met.
+func groupSkipped(skipped []supervise.SkippedLane, ids bool) []notCounted {
+	var out []notCounted
+	at := map[string]int{}
+	for _, s := range skipped {
+		i, ok := at[s.Reason]
+		if !ok {
+			i = len(out)
+			at[s.Reason] = i
+			out = append(out, notCounted{Reason: s.Reason})
+		}
+		out[i].Count++
+		if ids {
+			out[i].Threads = append(out[i].Threads, s.Thread)
+		}
+	}
+	return out
+}
+
+func printReplaceResult(w io.Writer, outcome string, r supervise.ReplaceResult, created, max int, all, ids bool) {
 	what := "blocked on a usage limit of another provider"
 	if all {
 		what = "on another provider"
@@ -186,6 +219,19 @@ func printReplaceResult(w io.Writer, outcome string, r supervise.ReplaceResult, 
 		fmt.Fprintf(w, "; %d could not be inspected", r.Unknown)
 	}
 	fmt.Fprintf(w, ". %d lane(s) have a successor on record.\n", r.Replaced)
+	if len(r.Skipped) > 0 {
+		fmt.Fprintf(w, "Not counted, %d child lane(s) on another provider or not inspected:\n", len(r.Skipped))
+		for _, g := range groupSkipped(r.Skipped, ids) {
+			fmt.Fprintf(w, "  %d %s", g.Count, g.Reason)
+			if len(g.Threads) > 0 {
+				fmt.Fprintf(w, ": %s", strings.Join(g.Threads, ", "))
+			}
+			fmt.Fprintln(w)
+		}
+		if !ids {
+			fmt.Fprintln(w, "Pass --show-ids to name their threads.")
+		}
+	}
 	fmt.Fprintln(w, "The blocked lanes are left as they were. When their provider's limit resets, BB or a person may run them again; stopping or archiving them is your call.")
 }
 

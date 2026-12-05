@@ -13,13 +13,16 @@ import (
 )
 
 func goalCommand(e env, args []string) int {
+	if len(args) > 0 && args[0] == "duplicates" {
+		return goalDuplicatesCommand(e, args[1:])
+	}
 	if len(args) == 0 {
-		e.errf("usage: looptender goal create|revise|show [-c config] [--file private.json] [--id ID --revision N] [--json] [--private]")
+		e.errf("usage: looptender goal create|revise|show [-c config] [--file private.json] [--id ID --revision N] [--json] [--private]; looptender goal duplicates --help")
 		return exitUsage
 	}
 	cmd := args[0]
 	if cmd != "create" && cmd != "revise" && cmd != "show" {
-		e.errf("goal: expected create, revise, or show")
+		e.errf("goal: expected create, revise, show, or duplicates")
 		return exitUsage
 	}
 	fs := flag.NewFlagSet("goal "+cmd, flag.ContinueOnError)

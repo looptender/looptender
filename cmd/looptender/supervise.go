@@ -703,6 +703,9 @@ type statusOut struct {
 	ContextWindow contextStatus `json:"contextWindow"`
 	// ContextWindowReset previews the context-threshold reset.
 	ContextWindowReset contextWindowWould `json:"contextWindowReset"`
+	// ContextHandoff says whether the latest reading proposes a handoff.
+	// Nil, and left out, when the loop does not set the key.
+	ContextHandoff *contextHandoff `json:"contextHandoff,omitempty"`
 	// TurnUsage is the token counts the active target's agent reported for
 	// its finished turns.
 	TurnUsage        turnUsageStatus  `json:"turnUsage"`
@@ -763,6 +766,9 @@ type statusOut struct {
 	// DecisionsRecord is what lstat says about the loop's decisions record
 	// (decisions_record.go): never its path or content.
 	DecisionsRecord *decisionsRecordView `json:"decisionsRecord,omitempty"`
+	// SharedRulesRecord is what lstat says about the loop's shared rules
+	// record (shared_rules_record.go): never its path or content.
+	SharedRulesRecord *decisionsRecordView `json:"sharedRulesRecord,omitempty"`
 	// MemoryDir is what lstat says about the loop's project memory directory
 	// (memory_dir.go): never its path or content.
 	MemoryDir *memoryDirView `json:"memoryDir,omitempty"`
@@ -846,7 +852,7 @@ type statusOut struct {
 // stateFields are the keys of status --json taken from state.json. They are
 // left out when it cannot be read.
 var stateFields = []string{"state", "targetAgent", "targetSession", "newThreads", "redundancy", "promptSend",
-	"limitWait", "turnRetry", "contextWindow", "contextWindowReset", "turnUsage", "savings", "refusals", "laneRecovery", "childErrorReport", "takeoverBriefs", "moved"}
+	"limitWait", "turnRetry", "contextWindow", "contextWindowReset", "contextHandoff", "turnUsage", "savings", "refusals", "laneRecovery", "childErrorReport", "takeoverBriefs", "moved"}
 
 // MarshalJSON is the ordinary encoding, without what an unreadable record
 // would have filled in: "control" when control.json cannot be read, and the
@@ -1145,6 +1151,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		printTurnRetry(w, out.TurnRetry)
 		printContext(w, out.ContextWindow)
 		printContextWindowWould(w, out.ContextWindowReset)
+		if out.ContextHandoff != nil {
+			printContextHandoff(w, *out.ContextHandoff)
+		}
 		printTurnUsage(w, out.TurnUsage)
 		printSavings(w, out.Savings)
 	}
@@ -1189,6 +1198,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 			fmt.Fprintf(w, " (%s)", s.ID)
 		}
 		fmt.Fprintf(w, "; %s\n", s.Message)
+		if message := permissionHistoryText(s.PermissionHistory); message != "" {
+			fmt.Fprintln(w, message)
+		}
 	}
 	if out.stateUnreadable {
 		fmt.Fprintln(w, "state:     unavailable; state.json could not be read, so the active target, the last check and send, the counts and the network it records are not shown")
@@ -1221,7 +1233,13 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		}
 	}
 	fmt.Fprintf(w, "control:   %s", out.ControlState)
-	if ctl.Note != "" {
+	switch {
+	case out.Moved != nil && out.Moved.HoldFromTransfer && ctl.Note != "":
+		// The note was written before the move; the hold is now the move's.
+		fmt.Fprintf(w, " (held by the transfer %s; earlier note: %s)", when(out.Moved.At), ctl.Note)
+	case out.Moved != nil && out.Moved.HoldFromTransfer:
+		fmt.Fprintf(w, " (held by the transfer %s)", when(out.Moved.At))
+	case ctl.Note != "":
 		fmt.Fprintf(w, " (%s)", ctl.Note)
 	}
 	fmt.Fprintln(w)
@@ -1249,6 +1267,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if d := out.DecisionsRecord; d != nil {
 		fmt.Fprintln(w, decisionsRecordLine(d))
+	}
+	if r := out.SharedRulesRecord; r != nil {
+		fmt.Fprintln(w, sharedRulesRecordLine(r))
 	}
 	if m := out.MemoryDir; m != nil {
 		fmt.Fprintln(w, memoryDirLine(m))
@@ -1662,6 +1683,10 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.TurnRetry = describeTurnRetry(st.LastTurnRetry)
 	out.ContextWindow = describeContext(st.Context, st.Target(), activeBB(cfg, st.Target()) != nil, now)
 	out.ContextWindowReset = contextWindowWouldOf(cfg, st, ctl, out.controlUnreadable, graph, now)
+	if cfg.Loop.ContextWindowProposeAt() != nil {
+		h := contextHandoffOf(cfg, st, now)
+		out.ContextHandoff = &h
+	}
 	out.TurnUsage = describeTurnUsage(st.TurnUsage, st.Target(), targetReportsTurnUsage(cfg, st), now)
 	if l.UsageCollection {
 		out.UsageMeasurement = automaticUsageMeasurement(cfg, now)
@@ -1746,6 +1771,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.Lineage, out.ContinuedFrom = lineageOf(l.StateDir)
 	out.SuccessorThread = successorThreadOf(l.StateDir, ctl, out.Archived, out.PrimaryAgent.BBThread, out.TargetAgent.BBThread)
 	out.DecisionsRecord = decisionsRecordOf(cfg)
+	out.SharedRulesRecord = sharedRulesRecordOf(cfg)
 	out.MemoryDir = memoryDirOf(cfg)
 	out.NewThreads = newThreadStatus{Created: st.NewThreadsCreated, Max: l.Limits.MaxNewThreads, Pending: st.NewThreadIntent != nil}
 	out.SuccessorPlans = successorPlans(cfg)
@@ -1810,6 +1836,9 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	}
 	if out.TargetConfigured {
 		out.TargetSession = savedSession(l.StateDir, st.Target(), out.TargetAgent.Adapter)
+		if !out.stateUnreadable && st.Target() == state.Primary && out.TargetAgent.Adapter == "antigravity" {
+			out.TargetSession.PermissionHistory = historicalPermission(cfg, out.TargetSession.ID)
+		}
 	}
 	out.Usage = []usageView{}
 	out.Timing = cfg.TimingSummary()
@@ -2066,12 +2095,14 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		},
 		"await-user": func(f *control.File) { f.AwaitingUser = true },
 	}[cmd]
+	bbPushAwaitTransition := false
 	newEpisode, openQuestion := false, false
 	var settledBriefs []control.Brief
 	endedQuestion := ""
 	var before control.File // the record before an await-user, for noteOwnQuestion
 	f, err := updateControlAnnotated(cfg.Loop.StateDir, cmd, func(f *control.File) error {
 		newEpisode, openQuestion, settledBriefs, endedQuestion = false, false, nil, ""
+		bbPushAwaitTransition = false
 		before = *f
 		if cmd == "resume" && f.Question != nil {
 			endedQuestion = f.Question.ID
@@ -2158,6 +2189,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		if !transfer {
 			fn(f)
 		} // Transferring ownership preserves disabled too.
+		bbPushAwaitTransition = cmd == "await-user" && !wasAwaiting
 		openQuestion = cmd == "complete" && wasAwaiting
 		if note != "" {
 			f.Note = note
@@ -2199,7 +2231,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			e.errf("warning: completion hold saved; report delivery unconfirmed (no automatic retry): %v", err)
 		}
 	}
-	if cmd == "await-user" {
+	if cmd == "await-user" && (cfg.Loop.Report == nil || cfg.Loop.Report.Format != "bb-push" || bbPushAwaitTransition) {
 		text := cfg.Loop.Name + ": needs a person"
 		if f.Note != "" {
 			text += ": " + f.Note
@@ -2443,6 +2475,7 @@ func (r unreadableRecord) damaged() bool {
 // describe is the reason in words, for the text output.
 func (r unreadableRecord) describe() string {
 	what := map[string]string{
+		"local_control":       "it contains a local claim with save-only controls",
 		"frozen_control":      "it contains a restrictive freeze with preserved evidence",
 		"unsupported_control": "it contains an unsupported or unverifiable control envelope",
 		"not_json":            "its content is not JSON",

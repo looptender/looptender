@@ -314,6 +314,9 @@
           "type": "object",
           "additionalProperties": false,
           "allOf": [
+            {"if": {"properties": {"format": {"const": "bb-push"}}, "required": ["format"]}, "then": {"required": ["bb_push"], "properties": {"scheme": {"const": "bb-push"}, "events": {"items": {"enum": ["await_user", "child_error", "complete"]}}, "url_env": {"const": ""}, "secret_env": {"const": ""}, "secret_file": {"const": ""}, "user_env": {"const": ""}, "delivery": false}}},
+            {"if": {"required": ["bb_push"]}, "then": {"required": ["format"], "properties": {"format": {"const": "bb-push"}}}},
+            {"if": {"properties": {"scheme": {"const": "bb-push"}}, "required": ["scheme"]}, "then": {"required": ["format"], "properties": {"format": {"const": "bb-push"}}}},
             {"if": {"properties": {"format": {"const": "pushover"}}, "required": ["format"]}, "then": {"properties": {"scheme": {"const": "pushover"}}}},
             {"if": {"properties": {"scheme": {"const": "pushover"}}, "required": ["scheme"]}, "then": {"properties": {"format": {"const": "pushover"}}, "required": ["format"]}},
             {"if": {"required": ["user_env"], "properties": {"user_env": {"minLength": 1}}}, "then": {"properties": {"format": {"const": "pushover"}}, "required": ["format"]}},
@@ -327,6 +330,7 @@
             {"if": {"properties": {"scheme": {"const": "telegram-bot"}}, "required": ["scheme"]}, "then": {"properties": {"format": {"const": "telegram"}}, "required": ["format"]}}
           ],
           "properties": {
+            "bb_push": {"type": "object", "additionalProperties": false, "required": ["cli", "thread", "project", "environment", "host"], "properties": {"cli": {"type": "string", "minLength": 1, "description": "Absolute configured BB executable; checked at runtime"}, "thread": {"type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]{0,255}$"}, "project": {"type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]{0,255}$"}, "environment": {"type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]{0,255}$"}, "host": {"type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_-]{0,255}$"}}},
             "user_env": {"type": "string"},
             "url_env": {
               "type": "string",
@@ -350,7 +354,8 @@
                 "telegram-bot",
                 "slack-webhook",
                 "discord-webhook",
-                "pushover"
+                "pushover",
+                "bb-push"
               ]
             },
             "format": {
@@ -362,7 +367,8 @@
                 "ntfy",
                 "slack",
                 "discord",
-                "pushover"
+                "pushover",
+                "bb-push"
               ]
             },
             "events": {
@@ -550,16 +556,22 @@
         "context_window": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["reset_at"],
+          "minProperties": 1,
           "properties": {
             "reset_at": {
               "type": "number",
               "minimum": 0.5,
               "maximum": 0.95,
               "description": "share of the conversation's context window at or above which a reset would be due; no default; BB loops only; this build previews it in status and never resets"
+            },
+            "propose_handoff_at_tokens": {
+              "type": "integer",
+              "minimum": 20000,
+              "maximum": 100000000,
+              "description": "context size in tokens at or above which status proposes a handoff, from the latest reading; no default; BB loops only; status only, nothing sends, starts, moves or holds because of it"
             }
           },
-          "description": "context-threshold reset, previewed only: status says what it would do at the next turn boundary; nothing resets, compacts or sends"
+          "description": "context-threshold reset preview and handoff proposal threshold, shown in status only; needs reset_at or propose_handoff_at_tokens; nothing resets, compacts, sends, starts, moves or holds"
         },
         "probe": {
           "type": "object",

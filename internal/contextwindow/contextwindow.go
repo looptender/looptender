@@ -9,6 +9,10 @@
 // decide: timing moves a loop between routes on one usage allowance, while
 // this is about one conversation's context, and decide must not read a
 // context reading at all.
+//
+// Propose, in propose.go, is the second rule here: whether the latest
+// reading proposes a handoff against propose_handoff_at_tokens. It is shown
+// in status only and is just as pure.
 package contextwindow
 
 import (

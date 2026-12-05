@@ -37,6 +37,7 @@ Usage:
   looptender <command> [flags]
 
 Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when only that is there):
+  control stop --local-runtime DIR --incarnation ID  Save a restrictive stop for tagged local control
   tick                     Run one pass and exit (cron, launchd, CI, BB automations)
   start                    Validate, enable, and run (--foreground or --background)
   service install|remove|status|budget  Manage a macOS/Linux user service
@@ -95,6 +96,7 @@ Local client discovery:
 Goal metadata:
   assignment inventory|review|handoff|acknowledge|ready|reconcile-wake|show  Explicit BB assignment evidence (opt-in; no dispatch)
   goal create|revise|show   Record private, revisioned goal metadata
+  goal duplicates          Compare current goal revisions of 2..16 explicitly selected registrations
   prompt-policy show|apply  Show whether the standing wake policy comes from this build; apply makes the prompt file follow it
 
 Control:
@@ -117,6 +119,8 @@ Control:
                            (show [--private], clear); looptender only stats it, never opens it
   memory-dir set --path DIR Name the loop's project memory directory, a private folder outside any repository
                            (show [--private], clear); looptender only stats it, never opens files inside it
+  shared-rules set --path FILE Name the loop's shared rules record, rules for every project, outside any
+                           repository (show [--private], clear); prompt_goal wakes point at it, never opened
   display-name [NAME]      Show, or set, the one name every list shows for this line of work
                            (one line up to 80 characters; the slug and the BB thread keep theirs)
   session reset            Forget a headless target's saved session, so its next turn starts
@@ -253,6 +257,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	cmd, rest := args[0], args[1:]
 	switch cmd {
+	case "control":
+		return localRuntimeCommand(e, rest)
 	case "legacy-retire":
 		return legacyRetireCommand(e, rest)
 	case "client":
@@ -279,6 +285,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return decisionsCommand(e, rest)
 	case "memory-dir":
 		return memoryDirCommand(e, rest)
+	case "shared-rules":
+		return sharedRulesCommand(e, rest)
 	case "transfer":
 		if len(rest) > 0 && rest[0] == "reconcile" {
 			return transferReconcileCommand(e, rest, doctorExec, doctorExecLimit(inventoryListLimit))
@@ -530,6 +538,18 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return exitUsage
 		}
 	}
+	if cmd == "pause" || cmd == "stop" {
+		gate := "paused"
+		if cmd == "stop" {
+			gate = "stop"
+		}
+		if req, ok := configuredLocalHold(cfg, gate); ok {
+			if *f.note != "" || *f.dryRun || *f.lanes || *f.dropQueued || *f.immediately || len(positional) != 0 {
+				return exitUsage
+			}
+			return localHoldResult(e, req)
+		}
+	}
 	switch cmd {
 	case "validate":
 		return validate(e, cfg, *f.cfgPath, *f.takeOver)
@@ -693,7 +713,7 @@ func splitPositional(args []string) ([]string, []string) {
 	return pos, args
 }
 
-// reporter builds the configured webhook reporter. A misconfigured report
+// reporter builds the explicitly configured report transport. A misconfigured report
 // is a warning, never a reason to skip supervision.
 func reporter(e env, cfg *config.Config) report.Reporter {
 	if cfg.Loop.Report == nil {
