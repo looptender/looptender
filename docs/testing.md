@@ -1741,3 +1741,25 @@ Selection and cross-compilation are not native execution evidence. In-process
 HTTP tests do not establish installed-session or live-GitHub behavior.
 `tools/panel-pr-delivery-browser-fixture` prepares fictional rendered QA only;
 its presence is not an executed browser, native-platform or installed/live pass.
+
+### Manual Cortex feedback records (unreleased)
+
+`go test -race ./internal/cortexrecords` covers v1/v2 separation, the sequential
+observation/proposal/evaluation/disposition lifecycle, exact normalized binding
+vectors, stale proposal/source/evaluation refusal, strict stage/edge/outcome
+validation, duplicate identity, deterministic repeated inspection and conservative
+conflict/partial-evidence status. The fictional fixture is also the sequential
+[CLI walkthrough](cortex-records.md#fictional-sequential-walkthrough).
+`go test -race ./cmd/looptender -run '^TestCortexRecords'` covers private gating,
+no writes, repeat output and stale-binding refusal in every output mode. New
+command cases stay in the already selected `cortex_records_test.go`; Ubuntu's
+package discovery includes the pure tests. Selection is not hosted execution.
+
+Compiler-overlay negative controls can bypass proposal binding comparison, permit
+partial/pass or ignore pass/fail disagreement; the respective stale, malformed
+outcome and conflicting-evidence tests must fail on assertions. Record exact
+source/test hashes and results with the change. These local fixtures do not
+authenticate evidence, discover omitted receipts, demonstrate coordinator adoption
+or establish memory improvement. No lifecycle, installation, provider, control,
+transcript, UI or daemon behavior changes. Native Linux/Windows and installed/live
+acceptance must be reported separately from local macOS execution.

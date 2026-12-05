@@ -59,7 +59,7 @@ CommonMark parser. Put live annotations outside lists, quotes and example fences
 
 Required fields are shown above except `verification`, which is optional.
 `observedAt` is a supplied RFC3339 timestamp, never a freshness or precedence test.
-All field names are case-sensitive; unknown, duplicate and case-aliased keys,
+Version 1 remains unchanged; only the [version 2 feedback extension](#manual-feedback-workflow-unreleased-source) admits `feedback`. All field names are case-sensitive; unknown, duplicate and case-aliased keys,
 wrong types, unsupported schemas and trailing JSON are refused.
 
 | Field | Allowed values / optional fields |
@@ -190,3 +190,184 @@ the existing Darwin/Linux reader and its snapshot/platform limits still apply.
 This is scope-conditioned packet preparation, not autonomous semantic relevance,
 a retrieval engine, authority attestation or demonstrated coding improvement.
 Installed/live consumption and paired task evaluation remain unverified.
+
+## Manual feedback workflow (unreleased source)
+
+`cortex records --format feedback --private` validates and shows a connected
+observation → proposal → evaluation → disposition, using the same selected
+Markdown records and reader. It returns the full private result as JSON, including
+all records and derived `feedback` rows; `--json` is optional in this mode.
+Default summary remains counts-only. There is **no new store or writer**:
+a person or agent explicitly saves the annotations, runs the command, performs
+the bounded comparison separately, and records its evidence and review.
+
+This is a reviewable feedback foundation, not an autonomous learning system or
+an established improvement in memory quality. Nothing changes model weights,
+reads transcripts, calls models, schedules evaluations, selects a winning claim,
+or edits canonical decisions. Accepted means **recorded reviewer acceptance**,
+not authenticated approval, verified effectiveness or permission. A later change
+to canonical guidance remains an explicit separately reviewed action.
+
+Version 1 continues to reject `feedback`. Version 2 requires exactly one typed
+`feedback` object in addition to the existing envelope fields and enum meanings.
+No v1 records are rewritten. Summary `schemaVersion: 1` still identifies the
+unchanged summary shape, not the versions of individual records. Private result
+and packet consumers must inspect each record's version; v2 feedback and derived
+rows are additional private output. Old readers refuse v2 rather than dropping it.
+All modes validate the complete supplied graph and every receipt binding before
+output, including summary, handoff and scope packet. A stale receipt refuses the
+whole input with `stale_feedback_binding`; no partial or accepted result escapes.
+
+The stage determines the **exact required** feedback keys; other keys refuse:
+
+| Stage | Required keys besides `stage` |
+| --- | --- |
+| `observation` | None. Envelope `claim` records the observed failure; `provenance.sourceRef` identifies supplied evidence. |
+| `proposal` | `observationId`, `sourceIds`, `change`, `acceptance`. Name the bounded change and predeclared comparison criteria. |
+| `evaluation` | `proposalId`, `proposalBinding`, `coverage`, `outcome`, `baseline`, `candidate`. Also require envelope `verification.kind: test_run` and a nonempty `verification.ref`. |
+| `disposition` | `evaluationId`, `evaluationBinding`, `outcome`. Envelope claim/provenance record the reviewer's reasoning/source. |
+
+`sourceIds` contains 1–32 distinct IDs of non-feedback records. All typed edges
+must exist in the invocation, have the exact same scope and the expected stage;
+self, duplicate, cross-scope and feedback-as-source references refuse. Source
+records may carry existing conflicts/supersession; neither is silently discarded.
+Text fields use the existing 1024-byte claim bound and graphic/multiline rules;
+IDs retain the 64-byte syntax. The existing file, block, record, nesting and
+reference bounds apply. Unknown/duplicate/case-aliased keys, wrong types, empty
+required text and incomplete outcomes refuse. References are never dereferenced.
+
+Evaluation `coverage` is `full` or `partial`, and `outcome` is `pass`, `fail` or
+`inconclusive`. Partial permits only inconclusive. “Full” is a supplied claim
+about the proposal's predeclared comparison; the validator checks its structure,
+not execution, grading or completeness. Baseline/candidate text and the opaque
+run reference preserve the comparison and its limits without inventing scores.
+A disposition is `accepted` or `rejected`; accepted requires its referenced
+receipt to be full/pass. Rejection can reference any valid evaluation.
+
+### Deterministic feedback status
+
+Every evaluation and disposition remains a separate record. A proposal's status
+uses **all** supplied evaluations and dispositions referencing it, even if one
+is asserted superseded. No timestamp breaks a tie or selects a winner.
+
+| Supplied state | Proposal status |
+| --- | --- |
+| No disposition, including full/pass or full/fail evaluation alone | `proposed` |
+| Consistent accepted dispositions, each bound to full/pass, with no uncertainty below | `accepted` |
+| Consistent rejected dispositions with no uncertainty below | `rejected` |
+| Any partial/inconclusive evaluation; both pass and fail receipts; both accepted and rejected dispositions; or a declared conflict on proposal, observation, selected source, evaluation or disposition | `inconclusive` (takes precedence) |
+
+Declared conflict means `status: conflict` or either direction of `conflictsWith`;
+semantic contradictions in prose are not detected. Evaluation/disposition rows
+show their proposal's aggregate status, while their own outcome remains visible
+in their record. Observation rows are `untested` without a proposal, `proposed`
+with one, or `inconclusive` if themselves declared conflicting; they never imply
+that all proposals from that observation were accepted.
+
+Repeat inspection is deterministic and writes nothing. Duplicate IDs within an
+invocation refuse, even for identical bytes. Use new IDs and retain old snapshots
+for revised sources/proposals and new attempts/reviews. This is a convention:
+the read-only validator provides no cross-invocation immutable identity, durable
+deduplication or proof that the caller supplied all prior receipts. To revise a
+failed proposal, preserve the old source/proposal/receipt and add new IDs; editing
+its dependencies in place invalidates its existing receipts. Do not delete adverse
+receipts to manufacture acceptance.
+
+### Normalized revision binding, not file or corpus assurance
+
+Only explicitly selected **normalized records** are bound. The digest does not
+cover Markdown prose, file location, omitted records, referenced artifact bytes,
+complete corpus coverage, authenticity, freshness, reading or application.
+It cannot prove that `verification.ref` exists or that a test passed. A caller
+could omit a contrary record; the command cannot discover that omission.
+
+Binding is lowercase `sha256:` plus the hexadecimal SHA-256 of Go
+`encoding/json.Marshal` on the ordered struct `{domain,records}`:
+
+- Proposal domain: `cortex-feedback-proposal-v1`; records are the proposal,
+  its observation, then source records in the exact `sourceIds` order.
+- Evaluation domain: `cortex-feedback-evaluation-v1`; records contain the single
+  complete evaluation, including its pinned proposal binding. A disposition must
+  copy this evaluation digest. Observation/disposition rows have no binding.
+
+Each normalized `Record` uses field order `schemaVersion,id,kind,scope,claim,
+status,observedAt,provenance,supersedes,conflictsWith,verification,feedback`.
+Provenance order is `kind,sourceRef,recordedBy,verbatimStatement`; verification
+order is `kind,ref`. Feedback order is `stage,observationId,sourceIds,change,
+acceptance,proposalId,proposalBinding,coverage,outcome,baseline,candidate,
+evaluationId,evaluationBinding`. Optional empty strings/arrays and nil optional
+objects are omitted exactly as declared by the Go types. Required envelope and
+stage fields are never omitted. Times parse as RFC3339 and normalize to UTC with
+Go's `time.Time` JSON encoding. JSON whitespace/key order and equivalent timezone
+spellings therefore do not change the revision; array order and every normalized
+semantic field do. Go JSON string escaping, including HTML escaping, is part of
+this local versioned encoding; this is not JCS or a cross-language codec claim.
+
+The [fictional fixture](../internal/cortexrecords/testdata/feedback.md) freezes
+proposal digest `sha256:7701b5f19d02683847271ba9ed9c127af5ccea72b7c0facc44733c8635d5cafe`
+and evaluation digest `sha256:ea64cc056ea4a225bf37cf14aa4a0e111c4c3bc1266af06b55030ca79732be8d`.
+Tests pin these values; changing the encoding requires a new domain/version.
+Appending a receipt to the same file does not change its dependencies' digests,
+avoiding a whole-file self-reference.
+
+### Fictional sequential walkthrough
+
+From the source checkout, build a temporary CLI without installing it:
+
+```sh
+feedback_demo=$(mktemp -d)
+export FEEDBACK_DEMO="$feedback_demo"
+go build -o "$FEEDBACK_DEMO/looptender" ./cmd/looptender
+```
+
+The following uses Python 3 and the fictional fixture as editable templates.
+It creates a private demonstration file outside the checkout, saves observation,
+proposal, evaluation and disposition sequentially, and obtains both bindings from
+the CLI. In real use, perform the specified comparison before recording a result;
+this demonstration records fictional evidence only.
+
+```python
+import json, os, pathlib, re, subprocess
+
+root = pathlib.Path(os.environ["FEEDBACK_DEMO"]).resolve()
+cli = root / "looptender"
+path = root / "feedback.md"
+fixture = pathlib.Path("internal/cortexrecords/testdata/feedback.md").read_text()
+source, observation, proposal, evaluation, disposition = [
+    json.loads(s) for s in re.findall(r"```cortex-record\n(.*?)\n```", fixture, re.S)
+]
+records = [source, observation]
+
+def inspect():
+    path.write_text("".join("```cortex-record\n" + json.dumps(r, indent=2)
+                            + "\n```\n" for r in records))
+    path.chmod(0o600)
+    result = json.loads(subprocess.check_output([
+        str(cli), "cortex", "records", "--file", str(path),
+        "--format", "feedback", "--private", "--json"
+    ]))
+    rows = {row["id"]: row for row in result["feedback"]}
+    print({key: row["status"] for key, row in rows.items()})
+    return rows
+
+inspect()                                    # observation: untested
+records.append(proposal)
+rows = inspect()                             # proposal: proposed
+evaluation["feedback"]["proposalBinding"] = rows["proposal-v1"]["binding"]
+records.append(evaluation)
+rows = inspect()                             # pass still means proposed
+disposition["feedback"]["evaluationBinding"] = rows["evaluation-1"]["binding"]
+records.append(disposition)
+inspect()                                    # explicit recorded acceptance
+```
+
+Change the source claim afterward while retaining the receipts: every inspection
+mode refuses the stale binding. To record partial results, use `coverage: partial`
+and `outcome: inconclusive`, and do not append an accepted disposition.
+
+The next connected step is an explicitly invoked coordinator review that consumes
+these private statuses, selects an observed failure, defines a bounded comparison
+and records the ensuing revision decision. That trigger/consumption integration,
+installed/live use, repeat-use benefit and full recurring improvement workflow
+remain unimplemented acceptance work. `.ctx` may be a proposed change; it is not
+a prerequisite, adopted format or goal of this workflow.

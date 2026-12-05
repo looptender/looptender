@@ -182,3 +182,71 @@ func TestCortexRecordsScopePacket(t *testing.T) {
 		}
 	}
 }
+
+func TestCortexRecordsFeedbackLifecycleAndPrivacy(t *testing.T) {
+	raw, err := os.ReadFile("../../internal/cortexrecords/testdata/feedback.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := recordsInput(t, string(raw))
+	for _, flags := range [][]string{{}, {"--json"}, {"--private", "--format", "feedback"}, {"--private", "--format", "feedback", "--json"}} {
+		code, out, stderr := recordsRun(append([]string{"--file", p}, flags...)...)
+		if code != 0 || stderr != "" {
+			t.Fatalf("%v: %d %s", flags, code, stderr)
+		}
+		private := len(flags) > 1
+		if !private && (strings.Contains(out, "proposal-v1") || strings.Contains(out, "sha256:") || strings.Contains(out, "accepted")) {
+			t.Fatal("private feedback leaked")
+		}
+		if private {
+			for _, value := range []string{`"status": "accepted"`, `"runtimeAuthority": "none"`, `"proposalBinding"`, `"evaluationBinding"`, `"baseline"`, `"candidate"`} {
+				if !strings.Contains(out, value) {
+					t.Fatalf("lost %s", value)
+				}
+			}
+			if strings.Contains(out, p) {
+				t.Fatal("path leaked")
+			}
+			code2, out2, _ := recordsRun(append([]string{"--file", p}, flags...)...)
+			if code2 != 0 || out2 != out {
+				t.Fatal("inspection not deterministic")
+			}
+		}
+	}
+	code, out, stderr := recordsRun("--file", p, "--format", "feedback")
+	if code != exitUsage || out != "" || !strings.Contains(stderr, "private_required") {
+		t.Fatal("privacy gate missing")
+	}
+	after, err := os.ReadFile(p)
+	if err != nil || !bytes.Equal(raw, after) {
+		t.Fatal("inspection wrote source")
+	}
+}
+
+func TestCortexRecordsFeedbackStaleAllModes(t *testing.T) {
+	raw, err := os.ReadFile("../../internal/cortexrecords/testdata/feedback.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Mutate source bytes inside a normalized record, retaining all old receipts.
+	stale := strings.Replace(string(raw), "Retain the project exception.", "Changed source revision.", 1)
+	p := recordsInput(t, stale)
+	for _, format := range []string{"summary", "handoff", "packet", "feedback"} {
+		for _, private := range []bool{false, true} {
+			if !private && format != "summary" {
+				continue
+			}
+			args := []string{"--file", p, "--format", format, "--json"}
+			if private {
+				args = append(args, "--private")
+			}
+			if format == "packet" {
+				args = append(args, "--scope", "example/project")
+			}
+			code, out, stderr := recordsRun(args...)
+			if code != 1 || strings.TrimSpace(out) != `{"code":"stale_feedback_binding"}` || stderr != "" {
+				t.Fatalf("%s: %d %s %s", format, code, out, stderr)
+			}
+		}
+	}
+}

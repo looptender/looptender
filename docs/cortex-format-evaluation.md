@@ -120,3 +120,13 @@ No outcome automatically changes current memory, enables a global store, syncs
 provider files, extracts a repository or changes the license. Those remain
 separate decisions. Neither this plan nor passing codec fixtures closes existing
 Cortex installed/live, consumption, privacy or outcome acceptance.
+
+## Feedback foundation alongside the experiment
+
+The unreleased [manual record workflow](cortex-records.md#manual-feedback-workflow-unreleased-source)
+can retain an observed failure, bounded proposal, revision-bound comparison
+receipt and explicit recorded disposition using existing Markdown annotations.
+It does not implement the experimental JSON reference or `.ctx` codec, run this
+protocol, authenticate outcomes or promote canonical guidance. Partial evidence
+remains inconclusive. Coordinator consumption and evaluation triggering remain
+next-step integration work; no CXT acceptance is closed by saving a receipt.

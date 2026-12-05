@@ -210,6 +210,11 @@ func evaluate(files []MarkdownFile) (Result, error) {
 		r.Summary.CountsByStatus[rec.Status]++
 		r.Summary.CountsByProvenanceKind[rec.Provenance.Kind]++
 	}
+	var err error
+	r.Feedback, err = evaluateFeedback(r.Records, byID)
+	if err != nil {
+		return r, err
+	}
 	r.Summary.RecordCount = len(r.Records)
 	r.Summary.UnresolvedConflictPairs = len(r.Conflicts)
 	return r, nil
