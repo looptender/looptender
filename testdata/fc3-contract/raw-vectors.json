@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "duplicate",
+      "utf8Hex": "7b2276657273696f6e223a312c2276657273696f6e223a317d",
+      "expected": "reject"
+    },
+    {
+      "name": "case-alias",
+      "utf8Hex": "7b2276657273696f6e223a312c2256657273696f6e223a317d",
+      "expected": "reject"
+    },
+    {
+      "name": "escaped-duplicate",
+      "utf8Hex": "7b2276657273696f6e223a312c225c7530303736657273696f6e223a317d",
+      "expected": "reject"
+    },
+    {
+      "name": "nested-duplicate",
+      "utf8Hex": "7b227265636f7264223a7b226964223a2261222c226964223a2262227d7d",
+      "expected": "reject"
+    },
+    {
+      "name": "trailing",
+      "utf8Hex": "7b7d207b7d",
+      "expected": "reject"
+    },
+    {
+      "name": "null-required",
+      "utf8Hex": "7b2276657273696f6e223a6e756c6c7d",
+      "expected": "reject",
+      "schema": "describeRequest"
+    },
+    {
+      "name": "surrogate",
+      "utf8Hex": "7b2261223a225c7564383030227d",
+      "expected": "reject"
+    },
+    {
+      "name": "fraction",
+      "utf8Hex": "7b226275646765744d73223a312e307d",
+      "expected": "reject"
+    },
+    {
+      "name": "exponent",
+      "utf8Hex": "7b226275646765744d73223a3165337d",
+      "expected": "reject"
+    },
+    {
+      "name": "negative-zero",
+      "utf8Hex": "7b226275646765744d73223a2d307d",
+      "expected": "reject"
+    },
+    {
+      "name": "negative",
+      "utf8Hex": "7b226275646765744d73223a2d317d",
+      "expected": "reject"
+    },
+    {
+      "name": "uint64-overflow",
+      "utf8Hex": "3138343436373434303733373039353531363136",
+      "expected": "reject"
+    },
+    {
+      "name": "leading-zero",
+      "utf8Hex": "3031",
+      "expected": "reject"
+    },
+    {
+      "name": "bom",
+      "utf8Hex": "efbbbf7b7d",
+      "expected": "reject"
+    },
+    {
+      "name": "invalid-utf8",
+      "utf8Hex": "7b2261223a22ff227d",
+      "expected": "reject"
+    },
+    {
+      "name": "valid-uint64-max",
+      "utf8Hex": "3138343436373434303733373039353531363135",
+      "expected": "admit-encoder-only"
+    },
+    {
+      "name": "valid-zero",
+      "utf8Hex": "30",
+      "expected": "admit-encoder-only"
+    },
+    {
+      "name": "depth-16",
+      "utf8Hex": "5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b305d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+      "expected": "admit-encoder-only"
+    },
+    {
+      "name": "depth-17",
+      "utf8Hex": "5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b305d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+      "expected": "reject"
+    }
+  ]
+}

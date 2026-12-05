@@ -10,7 +10,7 @@ summary.
   - Full 3-partition Go race coverage always runs on Ubuntu (`1x` cost). On
     macOS (`10x` cost), native darwin/unix `-race` coverage, `go build ./...`,
     smoke checks, and cached Swift menu checks run inside one `Other checks
-    (macos-15)` runner instead of three redundant full-repo race VMs.
+    (macos-26)` runner instead of three redundant full-repo race VMs.
   - On pull requests (both draft and ready), changed files narrow what runs:
     - Docs/markdown-only PRs skip Go race, Windows, BB plugin, and macOS, while
       `Other checks (ubuntu-24.04)` runs doc table and CI script checks.
@@ -20,7 +20,7 @@ summary.
       (jsdom/TS checks) and targeted panel tests on `ubuntu-24.04`.
     - Swift-only (`integrations/macos/`) PRs run `Other checks` on Ubuntu and
       macOS without Go race or Windows.
-    - Non-macOS cross-platform Go PRs skip `macos-15` until the merge queue;
+    - Non-macOS cross-platform Go PRs skip `macos-26` until the merge queue;
       pure darwin/unix/linux Go PRs skip Windows until the merge queue.
     - Marking a draft PR ready whose required checks already match the green
       PR run on the same SHA skips redundant re-runs (`duplicate=true`).
@@ -35,7 +35,10 @@ import os
 import subprocess
 import sys
 
-FULL = ['ubuntu-24.04', 'macos-15']
+# The macOS leg runs on macos-26: its /usr/bin/git is the Apple Git-155 build
+# that internal/sharedpaths admits. macos-15 ships Apple Git-154, which the
+# collector refuses. The required gate keeps the name "Build and test (macos-15)".
+FULL = ['ubuntu-24.04', 'macos-26']
 UBUNTU_ONLY = ['ubuntu-24.04']
 MACOS_MENU_PREFIX = 'integrations/macos/'
 MACOS_ONLY_PREFIXES = (MACOS_MENU_PREFIX,)
@@ -62,6 +65,7 @@ MACOS_SENSITIVE_FILES = (
 MACOS_SENSITIVE_INTERNAL = (
     'internal/hostcheck/',
     'internal/servicebudget/',
+    'internal/sharedpaths/',
     'internal/lock/',
     'internal/session/',
     'internal/userdir/',
@@ -144,7 +148,7 @@ def needs_macos_race(files):
             continue
         if '_darwin' in f or '_unix' in f or f.startswith(MACOS_SENSITIVE_INTERNAL):
             return True
-        if f.startswith(('cmd/looptender/accounts_quota_provenance', 'cmd/looptender/panel_quota_consumer', 'cmd/looptender/quota_consumer_diagnostics',
+        if f.startswith(('cmd/looptender/shared_paths', 'cmd/looptender/accounts_quota_provenance', 'cmd/looptender/panel_quota_consumer', 'cmd/looptender/quota_consumer_diagnostics',
                          'cmd/looptender/cortex_skills', 'cmd/looptender/cortex_records', 'cmd/looptender/service', 'cmd/looptender/router_service', 'cmd/looptender/control_freeze',
                          'cmd/looptender/legacy_retire', 'cmd/looptender/panel_claude_quota', 'cmd/looptender/panel_account_selection',
                          'cmd/looptender/doctor_ac', 'cmd/looptender/start', 'cmd/looptender/adopt',

@@ -1,3 +1,4 @@
+import { sharedPathsDescribeRequest, sharedPathsValidateRequest, sharedPathsCollectRequest, sharedPathsDescribeResponse, sharedPathsValidateResponse, sharedPathsCollectResponse } from "./shared-paths-contract.ts";
 import { continuityHostInput, continuityHostOutput, continuityHostV2Input, continuityHostV2Output, continuityRequestSchema, continuityAttemptStatusOutput } from "./continuity-registration-contract.ts";
 import { taskTextSchema } from "./task-text.ts";
 import { publicationSchema } from "./registry-contract.ts";
@@ -12,6 +13,9 @@ const text = z.string().min(1).max(4096);
 // Only the server calls the host entry. Browser input never selects a binary,
 // host, project path, config path, provider, or arbitrary command arguments.
 export const hostContract = defineRpcContract({
+  sharedPathsDescribe: { input: sharedPathsDescribeRequest, output: sharedPathsDescribeResponse },
+  sharedPathsValidate: { input: sharedPathsValidateRequest, output: sharedPathsValidateResponse },
+  sharedPathsCollect: { input: sharedPathsCollectRequest, output: sharedPathsCollectResponse },
   continuityCheckV2: { input: continuityHostV2Input, output: continuityHostV2Output },
   continuityAttemptStatus: { input: continuityRequestSchema, output: continuityAttemptStatusOutput },
   continuityCheck: { input: continuityHostInput, output: continuityHostOutput },
