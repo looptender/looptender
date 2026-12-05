@@ -127,3 +127,77 @@ func TestPermissionHistoryDetectsChangedCapture(t *testing.T) {
 		})
 	}
 }
+
+func permissionRecordsFixture(t *testing.T) (Dir, Dir, string) {
+	t.Helper()
+	d, td, turn, _ := inspectionFixture(t)
+	id := `{"version":1,"turn":"` + turn + `","sessionId":"example-session"}`
+	acpHoldWrite(t, string(td), map[string]string{antigravityACPReservedName: id, antigravityACPNeedsUserName: id})
+	return d, td, turn
+}
+
+// A record published or replaced while the inspection reads, after its first
+// pass, makes that read unavailable. Each change except the turn directory
+// leaves records that would read as an observed permission on their own.
+func TestHistoricalPermissionChangeDuringRead(t *testing.T) {
+	for _, change := range []string{"none", "outcome_published", "adoption_published", "session_published", "run_replaced", "turn_dir_replaced"} {
+		t.Run(change, func(t *testing.T) {
+			d, td, turn := permissionRecordsFixture(t)
+			id := `{"version":1,"turn":"` + turn + `","sessionId":"example-session"}`
+			original := inspectionBeforeRecheck
+			t.Cleanup(func() { inspectionBeforeRecheck = original })
+			inspectionBeforeRecheck = func() {
+				switch change {
+				case "outcome_published":
+					acpHoldWrite(t, string(td), map[string]string{antigravityOutcomeName: `{"version":1,"turn":"` + turn + `","sessionId":"example-session","returned":false,"needsUser":true,"failed":false}`})
+				case "adoption_published":
+					acpHoldWrite(t, string(td), map[string]string{antigravityACPAdoptedName: id})
+				case "session_published":
+					acpHoldWrite(t, string(d), map[string]string{antigravitySessionName: `{"version":1,"sessionId":"example-session"}`})
+				case "run_replaced":
+					b, err := os.ReadFile(d.path("run.json"))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Rename(d.path("run.json"), d.path("run.json.old")); err != nil {
+						t.Fatal(err)
+					}
+					acpHoldWrite(t, string(d), map[string]string{"run.json": string(b)})
+				case "turn_dir_replaced":
+					if err := os.Rename(string(td), string(td)+".old"); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Mkdir(string(td), 0700); err != nil {
+						t.Fatal(err)
+					}
+					entries, err := os.ReadDir(string(td) + ".old")
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, e := range entries {
+						b, err := os.ReadFile(filepath.Join(string(td)+".old", e.Name()))
+						if err != nil {
+							t.Fatal(err)
+						}
+						acpHoldWrite(t, string(td), map[string]string{e.Name(): string(b)})
+					}
+				}
+			}
+			observed, err := d.InspectAntigravityPermission("")
+			if change == "none" {
+				if err != nil || !observed {
+					t.Fatal("unchanged records not observed", err)
+				}
+				return
+			}
+			if err == nil || observed {
+				t.Fatalf("change during read accepted: observed=%t", observed)
+			}
+			// The same records, read again without a change, are observed.
+			inspectionBeforeRecheck = original
+			if observed, err := d.InspectAntigravityPermission(""); err != nil || !observed {
+				t.Fatal("settled records not observed", err)
+			}
+		})
+	}
+}
