@@ -53,6 +53,19 @@ class PlanTests(unittest.TestCase):
                                 lambda: ['internal/sharedpaths/collect.go'])
             self.assertFalse(omitted[4]['run_macos_race'])
 
+    def test_shared_paths_command_prefix_is_what_selects_macos_race(self):
+        # Control: without the cmd prefix, no other rule selects these files.
+        without = tuple(p for p in plan.MACOS_RACE_PREFIXES
+                        if p != 'cmd/looptender/shared_paths')
+        self.assertEqual(len(without), len(plan.MACOS_RACE_PREFIXES) - 1)
+        for source in ('cmd/looptender/shared_paths.go', 'cmd/looptender/shared_paths_test.go'):
+            with self.subTest(source=source):
+                selected = plan.plan('pull_request', 'false', NEVER, lambda: [source])
+                self.assertTrue(selected[4]['run_macos_race'])
+                with patch.object(plan, 'MACOS_RACE_PREFIXES', without):
+                    omitted = plan.plan('pull_request', 'false', NEVER, lambda: [source])
+                    self.assertFalse(omitted[4]['run_macos_race'])
+
     def test_admission_portable_changes_select_native_platform_jobs(self):
         for source in ('internal/lock/admission/admission.go',
                        'internal/lock/admission/admission_test.go',

@@ -67,6 +67,15 @@ class MacOSRaceTests(unittest.TestCase):
             self.assertEqual(omitted, {'TestSharedPathsNative'})
             self.assertNotEqual(omitted, expected)
 
+    def test_shared_paths_real_command_tests_are_collected(self):
+        source = 'cmd/looptender/shared_paths_test.go'
+        names = set(macos_race.TEST_FUNC.findall((macos_race.ROOT / source).read_text()))
+        self.assertTrue(names, f'{source} has no tests')
+        self.assertLessEqual(names, set(macos_race.collect_tests(macos_race.ROOT, macos_race.CMD_TEST_GLOBS)))
+        without = tuple(p for p in macos_race.CMD_TEST_GLOBS
+                        if p != 'cmd/looptender/shared_paths*_test.go')
+        self.assertFalse(names & set(macos_race.collect_tests(macos_race.ROOT, without)))
+
     def test_goal_duplicates_selection_and_omission(self):
         for source, patterns in (
                 ('cmd/looptender/goal_duplicates_test.go', macos_race.CMD_TEST_GLOBS),

@@ -92,7 +92,8 @@ No automatic retry or alternate-device execution follows.
 The initial source target is Darwin with the qualified `/usr/bin/git` Apple Git
 155 / Git 2.50.1 build. Linux, Windows and other Git builds are not admitted by
 this profile. Portable schema checks or cross-compilation do not qualify native
-collection.
+collection. Hosted macOS CI therefore runs the native tests on a runner image
+whose `/usr/bin/git` is that build; see `docs/testing.md`.
 
 Supported repositories are ordinary non-bare SHA-1 repositories with standard
 main or linked-worktree layouts, a supported version-2 index and a loose symbolic
