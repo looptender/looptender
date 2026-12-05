@@ -1,0 +1,1 @@
+- A person can enroll, advance, re-enroll or withdraw a non-BB coordinator's local claim with `looptender local enroll`: anyone may file the request, only an ordinary terminal outside BB approves it, a stale request is refused, and every hold is kept.

@@ -38,6 +38,7 @@ Usage:
 
 Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when only that is there):
   control stop --local-runtime DIR --incarnation ID  Save a restrictive stop for tagged local control
+  local enroll --request|--show|--approve ID  Request, show or (a person only) approve a local claim enrollment, advance, re-enrollment or withdrawal
   tick                     Run one pass and exit (cron, launchd, CI, BB automations)
   start                    Validate, enable, and run (--foreground or --background)
   service install|remove|status|budget  Manage a macOS/Linux user service
@@ -261,6 +262,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	switch cmd {
 	case "control":
 		return localRuntimeCommand(e, rest)
+	case "local":
+		return localCommand(e, rest)
 	case "legacy-retire":
 		return legacyRetireCommand(e, rest)
 	case "client":

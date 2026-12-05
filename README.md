@@ -156,7 +156,7 @@ looptender runs your installed agent tool with the logins and permissions you al
 
 **Stop and pause always win.** Once configuration is verified, a stop is handled before anything else on every check, even while a loop is paused, disabled, completed or awaiting a person.
 
-For an existing tagged local claim, macOS and Linux can save a restrictive hold even when the configuration is missing. Unreleased source also records a goal and assignment evidence for a non-BB coordinator under such a claim. Local enrollment and supervision are pending. See [restrictive local controls](docs/operations.md#restrictive-local-controls).
+For an existing tagged local claim, macOS and Linux can save a restrictive hold even when the configuration is missing. Unreleased source also records a goal and assignment evidence for a non-BB coordinator under such a claim. Unreleased source adds person-approved [local claim enrollment](docs/operations.md#local-claim-enrollment-unreleased-macos-and-linux) (request, then approval from an ordinary terminal); supervision of an enrolled loop is pending. See [restrictive local controls](docs/operations.md#restrictive-local-controls).
 
 ## How this differs from built-in loops
 

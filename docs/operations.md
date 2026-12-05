@@ -2446,4 +2446,26 @@ The three paths must be clean absolute non-root paths of at most 4096 bytes, wit
 
 The saver pins the existing directory, control file and lock with open descriptors. It checks the same lock inode and original control bytes under the lock, then stages, syncs and replaces the record relative to the directory descriptor. Missing runtime, control or lock files cannot be created by this command. Final symlinks and linked control or lock files are refused. Rechecks detect observed replacements. An identical filesystem restore is outside the evidence available here.
 
-There is no enrollment or migration command for this format. Generic start, enable, resume and transfer remain unavailable. Unreleased source records a goal and [assignment evidence](assignments.md#non-bb-coordinator-under-a-local-claim-unreleased) under an existing claim when the caller names its incarnation. Enrolling a disabled loop in a future release would still require separately reviewed daemon start and owner-generation handling before it could supervise work. The existing BB control object and the one-element damaged-control freeze keep their existing formats.
+There is no migration command for this format. Generic start, enable, resume and transfer remain unavailable. Unreleased source records a goal and [assignment evidence](assignments.md#non-bb-coordinator-under-a-local-claim-unreleased) under an existing claim when the caller names its incarnation. Supervising an enrolled loop still requires a separately reviewed daemon start.
+
+#### Local claim enrollment (unreleased, macOS and Linux)
+
+A claim is created, advanced, re-enrolled or withdrawn only by a person's approval of a filed request. Anyone, including the coordinator, may file the request; nothing changes until a person approves it.
+
+```sh
+looptender local enroll -c coordinator.yaml --request --principal example-coordinator --enrollment-ref example:decision
+looptender local enroll -c coordinator.yaml --request --advance
+looptender local enroll -c coordinator.yaml --request --reenroll --enrollment-ref example:decision-2
+looptender local enroll -c coordinator.yaml --request --withdraw
+looptender local enroll -c coordinator.yaml --show
+looptender local enroll -c coordinator.yaml --approve <request id>
+```
+
+| Action | Precondition | Result |
+| --- | --- | --- |
+| enroll | `adapter: antigravity`, sources unchanged, an existing disabled control record with no BB owner, `bbTarget`, `pendingTransfer` or `supersededBy` | Tagged claim, new incarnation, generation 1 |
+| advance | A claim that still names this configuration exactly | Same incarnation, generation + 1 |
+| re-enroll | A claim for this runtime; the configuration may have changed | New incarnation bound to the current configuration, generation + 1; the old incarnation no longer saves a hold or binds a write |
+| withdraw | A claim for this runtime; the configuration may have changed | The ownerless control object; no goal or assignment write binds until a new enrollment |
+
+The request is one private file, `local-enrollment-request.json`, in the runtime. It records the action, the configuration binding (selected spelling, canonical file, runtime, source digest) and the SHA-256 of the control record when it was filed. A new filing replaces it. `--approve` is accepted only from an ordinary terminal with no `BB_THREAD_ID` and no loop supervisor marker, the same guard as `--accept-predecessor-hold`; every BB thread and supervised session is refused before anything is read. Approval refuses, writing nothing, when the id differs, the configuration or its sources changed, or the control record changed since filing. It holds the tick lock and publishes through the pinned-descriptor saver above, then removes the request. Every gate, note and question is copied unchanged: enrollment never clears a hold. A new incarnation is printed once; it is cooperative evidence for the coordinator's brief, not a credential, and stays out of public text. Pause and stop on the claim keep working after every step. The dock approval control is designed, not built. The existing BB control object and the one-element damaged-control freeze keep their existing formats.
