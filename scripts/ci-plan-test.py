@@ -30,6 +30,11 @@ class PlanTests(unittest.TestCase):
                 self.assertTrue(draft[4]['run_race'])
                 self.assertTrue(draft[4]['run_windows'])
 
+    def test_full_run_uses_the_macos_image_with_the_admitted_git(self):
+        # internal/sharedpaths admits only Apple Git-155; macos-15 ships Git-154.
+        full = plan.plan('push', '', NEVER, lambda: [])
+        self.assertEqual(full[3], ['ubuntu-24.04', 'macos-26'])
+
     def test_shared_paths_portable_sources_select_native_checks(self):
         sources = ('internal/sharedpaths/collect.go', 'internal/sharedpaths/paths_test.go',
                    'cmd/looptender/shared_paths.go', 'cmd/looptender/shared_paths_test.go')
