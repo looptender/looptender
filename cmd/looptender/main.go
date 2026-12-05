@@ -173,6 +173,9 @@ func main() {
 		}
 		os.Exit(sharedpaths.RunGuardian())
 	}
+	if len(os.Args) > 1 && os.Args[1] == "__shared-paths" {
+		os.Exit(sharedPathsCommand(os.Args[2:], os.Stdin, os.Stdout))
+	}
 	// Headless turns run through a copy of this binary on every platform;
 	// this returns immediately for ordinary CLI invocations.
 	runner.MaybeRunTurn()
