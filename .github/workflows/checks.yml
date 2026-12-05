@@ -296,6 +296,9 @@ jobs:
       - name: Verify explicit assignment lifecycle and coordination records on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -race -v ./internal/control ./internal/config ./cmd/looptender -run '^Test(Assignment|DockAssignment)' -count=1
+      - name: Verify goal comparison refusal and portable projection on Windows
+        if: steps.scope.outputs.scope != 'docs'
+        run: python scripts/ci-go-test-ran.py go test -race -v ./cmd/looptender -run '^TestGoalDuplicates(UsageAndUnsupported|PairBound|StrictUnicode|HelpRoutes)$' -count=1 -timeout=1m
       - name: Verify private goal records on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -v ./internal/control -run '^TestGoal' -count=1
