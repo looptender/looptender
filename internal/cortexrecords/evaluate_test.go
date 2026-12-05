@@ -142,7 +142,7 @@ func TestFencesBoundsAndPlainMarkdown(t *testing.T) {
 	requireCode(t, fence(strings.Repeat(" ", MaxBlockBytes)), RefusalInputBound)
 	requireCode(t, strings.Repeat("x", MaxFileBytes+1), RefusalInputBound)
 	requireCode(t, "\xff", RefusalInvalidUTF8)
-	requireCode(t, strings.Repeat(fence(basic()), MaxRecords+1), RefusalInputBound)
+	requireCode(t, strings.Repeat(fence(basic()), MaxInputRecords+1), RefusalRecordBound)
 	files := make([]MarkdownFile, MaxFiles+1)
 	if _, e := Evaluate(files); e == nil {
 		t.Fatal("file count")

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -58,8 +59,8 @@ func evaluate(files []MarkdownFile) (Result, error) {
 		if err != nil {
 			return r, err
 		}
-		if len(r.Records)+len(records) > MaxRecords {
-			return r, failure(RefusalInputBound)
+		if len(r.Records)+len(records) > MaxInputRecords {
+			return r, failure(RefusalRecordBound)
 		}
 		r.Records = append(r.Records, records...)
 		r.Summary.ScannedFiles++
@@ -154,16 +155,24 @@ func evaluate(files []MarkdownFile) (Result, error) {
 			}
 		}
 	}
-	// Stable input order, without map iteration affecting output.
-	for i := range r.Records {
-		for j := i + 1; j < len(r.Records); j++ {
-			if pairs[[2]int{i, j}] {
-				a, b := &r.Records[i], &r.Records[j]
-				a.ConflictPeers = append(a.ConflictPeers, b.ID)
-				b.ConflictPeers = append(b.ConflictPeers, a.ID)
-				r.Conflicts = append(r.Conflicts, ConflictPair{First: side(*a), Second: side(*b)})
-			}
+	// Stable input order, without map iteration affecting output: pairs are
+	// visited in ascending (first, second) record order. Sorting the declared
+	// pairs keeps this linear in declarations rather than quadratic in records.
+	ordered := make([][2]int, 0, len(pairs))
+	for p := range pairs {
+		ordered = append(ordered, p)
+	}
+	sort.Slice(ordered, func(x, y int) bool {
+		if ordered[x][0] != ordered[y][0] {
+			return ordered[x][0] < ordered[y][0]
 		}
+		return ordered[x][1] < ordered[y][1]
+	})
+	for _, p := range ordered {
+		a, b := &r.Records[p[0]], &r.Records[p[1]]
+		a.ConflictPeers = append(a.ConflictPeers, b.ID)
+		b.ConflictPeers = append(b.ConflictPeers, a.ID)
+		r.Conflicts = append(r.Conflicts, ConflictPair{First: side(*a), Second: side(*b)})
 	}
 	for i := range r.Records {
 		rec := &r.Records[i]
@@ -329,8 +338,8 @@ func extract(f MarkdownFile) ([]EvaluatedRecord, error) {
 					return nil, err
 				}
 				out = append(out, EvaluatedRecord{Record: rec, RelativePath: f.RelativePath, BlockIndex: len(out) + 1})
-				if len(out) > MaxRecords {
-					return nil, failure(RefusalInputBound)
+				if len(out) > MaxInputRecords {
+					return nil, failure(RefusalRecordBound)
 				}
 				block.Reset()
 				record = false
