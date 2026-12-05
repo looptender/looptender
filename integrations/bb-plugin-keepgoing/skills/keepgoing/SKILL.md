@@ -73,6 +73,10 @@ existing prose WORK (typed WORK is optional), preserve complete attempt history,
 and never rerun a receipt or unknown attempt. No memory text becomes shell code;
 accepted feedback never automatically applies guidance. This is an agent-operated
 single-writer convention, not an automatic dispatcher or deduplication service.
+At takeover, before handoff and when the owner corrects you, [read the feedback
+queue](references/cortex-feedback-workflow.md#read-the-queue-at-takeover-handoff-and-correction)
+and record a correction that shows a memory, continuity or process failure as
+an observation; the read admits no evaluation.
 
 ## Coordinator delegation under existing owner authorization
 

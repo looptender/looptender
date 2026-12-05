@@ -49,3 +49,14 @@ test('Selective memory reconciliation fictional file lifecycle', { skip: process
 test('Objective retention saved-file successor and omission controls', { skip: process.platform === 'win32' }, () => {
   runFixture('ObjectiveRetentionTests', undefined, 'test_objective_retention.py');
 });
+
+test('Cortex feedback queue read routing', { skip: process.platform === 'win32' }, () => {
+  runFixture('QueueRoutingTests', undefined, 'test_feedback_queue.py');
+});
+
+test('Cortex feedback queue read uses real CLI on fictional files', {
+  skip: process.platform === 'win32' || !process.env.KEEPGOING_TEST_BINARY,
+  timeout: 45_000,
+}, () => {
+  runFixture('QueueReadTests', process.env.KEEPGOING_TEST_BINARY, 'test_feedback_queue.py');
+});
