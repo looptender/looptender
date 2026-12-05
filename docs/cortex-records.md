@@ -166,8 +166,19 @@ print supplied values. The pure `cortexrecords.ScopePacket` API returns private
 bytes and requires its caller to enforce this privacy boundary.
 
 Text output has fixed framing followed by JSON-quoted fields; `--json` emits the
-packet object alone. Both preserve field values, included/omitted ID inventories,
-requested scopes and unverified provenance. Quoting is formatting, not protection
+packet object alone. Both preserve field values, the included ID inventory,
+requested scopes and unverified provenance.
+
+Instead of a bare list of every omitted ID, a packet carries an `omittedOpen`
+section: one entry per omitted record that is still an open obligation or
+decision, so a reader can see what the packet leaves out. An entry is a
+`lane_obligation` or `person_decision` whose declared status is `active`,
+`unknown` or `needs_review` and that no record asserts it supersedes. Each
+gives `id`, `kind`, `scope`, the claim's first line cut to 120 bytes on a UTF-8
+boundary (`…` marks a cut), and `whyOmitted: scope_not_requested`. Resolved,
+superseded and other kinds are not listed. The section is supplied, unverified
+text in record order, never applicability; it is empty when nothing open is
+omitted. It is private output like the rest of the packet. Quoting is formatting, not protection
 against a model following supplied instructions. No context is delivered to an
 agent by this command.
 
