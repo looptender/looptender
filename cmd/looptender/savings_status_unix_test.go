@@ -26,7 +26,7 @@ func TestSavingsThroughStatus(t *testing.T) {
 	if f.read("calls") != calls {
 		t.Fatal("status called bb")
 	}
-	if !strings.Contains(text, "savings:   last 7 UTC days, measured from looptender's records") || !strings.Contains(text, "  sends: 1 send: 1 wake\n") {
+	if !strings.Contains(text, "counts:    last 7 UTC days, from looptender's records; not measured savings") || !strings.Contains(text, "  sends: 1 send: 1 wake\n") {
 		t.Fatalf("status:\n%s", text)
 	}
 	var v struct {

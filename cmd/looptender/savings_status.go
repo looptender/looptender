@@ -558,7 +558,7 @@ func savingsEstimateOf(w savingsCounts, _ bool, rec *state.ContextRecord, from, 
 func savingsLines(s savingsStatus) []string {
 	period := fmt.Sprintf("last %d UTC days", s.Period.Days)
 	lines := []string{
-		fmt.Sprintf("savings:   %s, measured from looptender's records; diagnostic only, no decision uses it", period),
+		fmt.Sprintf("counts:    %s, from looptender's records; not measured savings; diagnostic only, no decision uses it", period),
 		"  withheld wakes: " + s.WithheldWakes.Text,
 		"  spaced wakes: " + s.SpacedWakes.Text,
 		"  checks that sent nothing: " + s.ChecksSentNothing.Text,
