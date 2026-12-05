@@ -2066,12 +2066,14 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		},
 		"await-user": func(f *control.File) { f.AwaitingUser = true },
 	}[cmd]
+	bbPushAwaitTransition := false
 	newEpisode, openQuestion := false, false
 	var settledBriefs []control.Brief
 	endedQuestion := ""
 	var before control.File // the record before an await-user, for noteOwnQuestion
 	f, err := updateControlAnnotated(cfg.Loop.StateDir, cmd, func(f *control.File) error {
 		newEpisode, openQuestion, settledBriefs, endedQuestion = false, false, nil, ""
+		bbPushAwaitTransition = false
 		before = *f
 		if cmd == "resume" && f.Question != nil {
 			endedQuestion = f.Question.ID
@@ -2158,6 +2160,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		if !transfer {
 			fn(f)
 		} // Transferring ownership preserves disabled too.
+		bbPushAwaitTransition = cmd == "await-user" && !wasAwaiting
 		openQuestion = cmd == "complete" && wasAwaiting
 		if note != "" {
 			f.Note = note
@@ -2199,7 +2202,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			e.errf("warning: completion hold saved; report delivery unconfirmed (no automatic retry): %v", err)
 		}
 	}
-	if cmd == "await-user" {
+	if cmd == "await-user" && (cfg.Loop.Report == nil || cfg.Loop.Report.Format != "bb-push" || bbPushAwaitTransition) {
 		text := cfg.Loop.Name + ": needs a person"
 		if f.Note != "" {
 			text += ": " + f.Note
