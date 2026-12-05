@@ -451,6 +451,8 @@ func (h *panelHandler) served(w http.ResponseWriter) func(session string) {
 			since := h.changes.since
 			out.Changes, out.ChangesSince, out.Form = "on", &since, h.changes.prepareValue(session)
 			out.HandoffApprovals = h.changes.isPersonCaller()
+			out.LocalEnrollApprovals = h.changes.isPersonCaller() && enrollByPerson()
+			out.PresenceCheck = out.LocalEnrollApprovals && localPresence.Available()
 			out.ChangesText = txt("Pause, stop and resume allowed for "+dockSpan(now.Sub(since))+", each after a review: started at ", tm(since, "clock"), ". "+panelControlsExposure+" looptender panel --read-only opens a panel that cannot.")
 		} else {
 			out.RouteChanges = "person"
@@ -460,6 +462,8 @@ func (h *panelHandler) served(w http.ResponseWriter) func(session string) {
 			since := h.changes.since
 			out.Changes, out.ChangesSince, out.Form = "on", &since, h.changes.prepareValue(session)
 			out.HandoffApprovals = h.changes.isPersonCaller()
+			out.LocalEnrollApprovals = h.changes.isPersonCaller() && enrollByPerson()
+			out.PresenceCheck = out.LocalEnrollApprovals && localPresence.Available()
 			out.AccountQuota = true
 			out.AccountQuotaProviders = panelQuotaProvidersFor(runtime.GOOS, runtime.GOARCH)
 			out.AccountSelectionReview = true

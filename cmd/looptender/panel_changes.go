@@ -46,9 +46,9 @@ const (
 	panelPrepareContext = "keepgoing-panel-prepare\x00"
 	// panelControlsExposure is said wherever the default panel's pause,
 	// stop and resume are on.
-	panelControlsExposure = "Anyone using this window can pause, stop or resume loops, as the conversation or person that started this panel could from a terminal; a resume is refused for a loop its own conversation, or anything its supervisor started, asks to clear. When opened outside BB, it can also approve or reject pending handoff requests. Replacing a loop's build, editing routes and account sign-in need looptender panel --allow-changes."
+	panelControlsExposure = "Anyone using this window can pause, stop or resume loops, as the conversation or person that started this panel could from a terminal; a resume is refused for a loop its own conversation, or anything its supervisor started, asks to clear. When opened outside BB, it can also approve or reject pending handoff requests and local claim requests. Replacing a loop's build, editing routes and account sign-in need looptender panel --allow-changes."
 	// panelExposure is said wherever changes are turned on.
-	panelExposure = "While changes are allowed, anyone using this window can pause, stop or resume loops, replace their check builds with this panel's build, edit routes within the startup caller's authority, review send allowances when opened outside a supervised thread, review unchanged account selections in this panel's environment, start isolated provider sign-in for selected account rows, read selected Codex subscription quota or retrieve supported Claude usage (provider freshness unknown), and when opened outside BB approve or reject pending handoff requests."
+	panelExposure = "While changes are allowed, anyone using this window can pause, stop or resume loops, replace their check builds with this panel's build, edit routes within the startup caller's authority, review send allowances when opened outside a supervised thread, review unchanged account selections in this panel's environment, start isolated provider sign-in for selected account rows, read selected Codex subscription quota or retrieve supported Claude usage (provider freshness unknown), and when opened outside BB approve or reject pending handoff requests and local claim requests."
 )
 
 // panelChanges is the change half of a panel server started with changes
@@ -101,6 +101,7 @@ type panelForm struct {
 	remove    *panelAccountRemoveReview
 	allowance *panelSendAllowanceReview
 	handoff   *panelHandoffReview
+	enroll    *panelEnrollReview
 }
 
 func newPanelChanges(ctx context.Context, registryDir string, reader *dockReader, since time.Time, now func() time.Time) (*panelChanges, error) {
@@ -266,6 +267,10 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 				return
 			}
 		}
+	}
+	if strings.HasPrefix(rest, panelLocalEnrollPrefix) {
+		c.serveLocalEnroll(w, r, rest, session)
+		return
 	}
 	if strings.HasPrefix(rest, panelHandoffRequestPrefix) {
 		c.serveHandoffRequests(w, r, rest, session)

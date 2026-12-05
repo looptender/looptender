@@ -25,12 +25,39 @@ func asPerson(t *testing.T) {
 	}
 }
 
+// fakePresence stands in for the OS user-presence check.
+type fakePresence struct {
+	available, ok bool
+	asked         *int
+}
+
+func (f fakePresence) Available() bool { return f.available }
+func (f fakePresence) Confirm(context.Context, string) error {
+	if f.asked != nil {
+		*f.asked++
+	}
+	if f.ok {
+		return nil
+	}
+	return errNoPresence
+}
+
+func withPresence(t *testing.T, p presenceChecker) {
+	t.Helper()
+	old := localPresence
+	localPresence = p
+	t.Cleanup(func() { localPresence = old })
+}
+
 // unenrolledCoordinator is the fictional Antigravity coordinator of
 // assignment_local_test.go before any claim exists: a disabled loop with an
 // ownerless control record that already carries a person's pause and note.
 func unenrolledCoordinator(t *testing.T) localCoordinator {
 	t.Helper()
 	asPerson(t)
+	// The terminal grants only with the OS presence check; these tests
+	// model a machine that has one and a person who confirms.
+	withPresence(t, fakePresence{available: true, ok: true})
 	c := localCoordinatorFixture(t)
 	c.inc = ""
 	write(t, filepath.Join(c.runtime, control.FileName), `{"enabled":false,"paused":true,"stop":false,"awaitingUser":false,"note":"fictional person hold","updatedAt":"2026-01-02T03:04:05Z"}`+"\n", 0600)
@@ -414,5 +441,48 @@ func TestEnrollLocalCopiesGatesVerbatim(t *testing.T) {
 	}
 	if after.Paused != before.Paused || after.Note != before.Note || after.Enabled || after.Stop != before.Stop || after.AwaitingUser != before.AwaitingUser {
 		t.Fatalf("gates changed: %+v -> %+v", before, after)
+	}
+}
+
+// The terminal is only a fallback for granting: without the OS check it
+// refuses and points to the dock; a denied check refuses. Removing authority
+// asks nothing.
+func TestLocalEnrollTerminalGrantNeedsPresence(t *testing.T) {
+	c := unenrolledCoordinator(t)
+	digest := c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
+	before := c.control(t)
+
+	withPresence(t, noPresence{})
+	code, _, e := c.run(t, "local", "enroll", "--approve", digest)
+	if code != exitUsage || !strings.Contains(e, "dock") || string(c.control(t)) != string(before) || c.pending() != 1 {
+		t.Fatalf("terminal grant without a presence check: %d %s", code, e)
+	}
+	asked := 0
+	withPresence(t, fakePresence{available: true, ok: false, asked: &asked})
+	code, _, e = c.run(t, "local", "enroll", "--approve", digest)
+	if code != exitUsage || asked != 1 || string(c.control(t)) != string(before) || c.pending() != 1 {
+		t.Fatalf("terminal grant with a denied presence check: %d asked=%d %s", code, asked, e)
+	}
+	withPresence(t, fakePresence{available: true, ok: true, asked: &asked})
+	c.approve(t, digest, exitOK)
+	if asked != 2 {
+		t.Fatal("grant did not ask the presence check", asked)
+	}
+
+	// Withdraw and reject: no dock, no prompt, even when the check denies.
+	for _, p := range []presenceChecker{noPresence{}, fakePresence{available: true, ok: false, asked: &asked}} {
+		withPresence(t, p)
+		reject := c.file(t, "--advance")
+		if code, _, e := c.run(t, "local", "enroll", "--reject", reject); code != exitOK {
+			t.Fatal("reject needed a prompt", e)
+		}
+	}
+	withPresence(t, fakePresence{available: true, ok: false, asked: &asked})
+	c.approve(t, c.file(t, "--withdraw"), exitOK)
+	if asked != 2 {
+		t.Fatal("withdraw or reject asked the presence check", asked)
+	}
+	if _, err := control.DecodeLocalControl(c.control(t)); err == nil {
+		t.Fatal("withdrawal not applied")
 	}
 }

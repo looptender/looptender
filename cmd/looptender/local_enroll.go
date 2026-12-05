@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -347,22 +348,48 @@ func describeEnrollRequest(e env, q control.LocalEnrollRequest) {
 	fmt.Fprintf(e.stdout, "  config:  %s\n  runtime: %s\n  filed:   %s\n  digest:  %s\n", q.Coordinator.SelectedConfig, q.Coordinator.Runtime, q.RequestedAt.Format(time.RFC3339), q.Digest())
 }
 
-func localEnrollApprove(e env, cfg *config.Config, runtime, digest string) int {
+// enrollRefusal is a refused approval: nothing was written.
+type enrollRefusal struct {
+	code int
+	text string
+}
+
+func (r *enrollRefusal) Error() string { return r.text }
+
+func refuseEnroll(code int, text string) error { return &enrollRefusal{code, text} }
+
+// localEnrollDone is an applied approval.
+type localEnrollDone struct {
+	q           control.LocalEnrollRequest
+	owner       *control.LocalOwner // nil after a withdrawal
+	incarnation string              // a new incarnation, shown once
+	warnings    []string
+}
+
+// grantsAuthority says whether approving q gives a claim authority: enroll,
+// advance and re-enroll do; withdrawal only removes it.
+func grantsAuthority(q control.LocalEnrollRequest) bool { return q.Action != control.LocalWithdraw }
+
+// applyLocalEnroll approves the pending request with this content digest.
+// grant is asked, before any lock is taken, for a request that grants
+// authority; it is how the terminal and the panel each demand a person.
+// Withdrawal never asks it.
+func applyLocalEnroll(ctx context.Context, cfg *config.Config, runtime, digest string, grant func(control.LocalEnrollRequest) error) (localEnrollDone, error) {
 	q, ok := findEnrollRequest(runtime, digest)
 	if !ok {
-		e.errf("no pending local enrollment request with that digest (a request edited after it was shown has another digest); nothing written")
-		return exitFailed
+		return localEnrollDone{}, refuseEnroll(exitFailed, "no pending local enrollment request with that digest (a request edited after it was shown has another digest); nothing written")
 	}
 	if q.Coordinator.Runtime != runtime {
-		e.errf("the request names another runtime; nothing written")
-		return exitFailed
+		return localEnrollDone{}, refuseEnroll(exitFailed, "the request names another runtime; nothing written")
 	}
 	recheck := func() bool { return true }
-	if q.Action != control.LocalWithdraw {
+	if grantsAuthority(q.LocalEnrollRequest) {
 		binding, ok := enrollBinding(cfg)
 		if !ok || binding != q.Coordinator {
-			e.errf("stale request: the configuration, its sources or the runtime changed since it was filed; nothing written")
-			return exitFailed
+			return localEnrollDone{}, refuseEnroll(exitFailed, "stale request: the configuration, its sources or the runtime changed since it was filed; nothing written")
+		}
+		if err := grant(q.LocalEnrollRequest); err != nil {
+			return localEnrollDone{}, err
 		}
 		recheck = func() bool { b, ok := enrollBinding(cfg); return ok && b == q.Coordinator }
 	}
@@ -371,29 +398,25 @@ func localEnrollApprove(e env, cfg *config.Config, runtime, digest string) int {
 	if l, err := lock.AcquireNamed(runtime, lock.Control); err == nil {
 		l.Release()
 	} else {
-		e.errf("local control lock busy; nothing written")
-		return exitSkipped
+		return localEnrollDone{}, refuseEnroll(exitSkipped, "local control lock busy; nothing written")
 	}
 	tick, err := lock.Acquire(runtime)
 	if err != nil {
-		e.errf("the loop is being checked; nothing written, try again")
-		return exitSkipped
+		return localEnrollDone{}, refuseEnroll(exitSkipped, "the loop is being checked; nothing written, try again")
 	}
 	defer tick.Release()
 	raw, file, err := readControlRaw(runtime)
 	if err != nil || control.ControlDigest(raw) != q.Control {
-		e.errf("stale request: the control record changed since it was filed; nothing written")
-		return exitFailed
+		return localEnrollDone{}, refuseEnroll(exitFailed, "stale request: the control record changed since it was filed; nothing written")
 	}
-	inc := ""
+	done := localEnrollDone{q: q.LocalEnrollRequest}
 	if q.Action == control.LocalEnroll || q.Action == control.LocalReenroll {
-		if inc, err = randomIncarnation(); err != nil {
-			e.errf("%v", err)
-			return exitFailed
+		if done.incarnation, err = randomIncarnation(); err != nil {
+			return localEnrollDone{}, refuseEnroll(exitFailed, err.Error())
 		}
 	}
 	var published []byte
-	transform := enrollTransform(q.LocalEnrollRequest, cfg, inc)
+	transform := enrollTransform(q.LocalEnrollRequest, cfg, done.incarnation)
 	req := localHoldRequest{runtime: runtime, snapshot: raw, file: file,
 		next: func(b []byte) ([]byte, error) {
 			out, err := transform(b)
@@ -402,37 +425,77 @@ func localEnrollApprove(e env, cfg *config.Config, runtime, digest string) int {
 		},
 		recheck: recheck,
 	}
-	err = saveLocalHold(e.ctx, req, nil)
+	err = saveLocalHold(ctx, req, nil)
 	switch {
 	case errors.Is(err, lock.ErrHeld):
-		e.errf("local control lock busy; nothing written")
-		return exitSkipped
+		return localEnrollDone{}, refuseEnroll(exitSkipped, "local control lock busy; nothing written")
 	case errors.Is(err, errLocalStageCleanup):
-		e.errf("%v", errLocalStageCleanup)
+		done.warnings = append(done.warnings, errLocalStageCleanup.Error())
 	}
 	if err != nil {
-		e.errf("local enrollment not saved; inspect the record")
-		return exitFailed
+		return localEnrollDone{}, errors.New("local enrollment not saved; inspect the record")
 	}
 	// Every pending request was bound to the old control bytes, so all are
 	// now stale. Remove them; any left behind can no longer be approved.
 	for _, p := range pendingEnrollRequests(runtime) {
 		if err := os.Remove(p.path); err != nil {
-			e.errf("approved, but a stale request file was not removed: %v", err)
+			done.warnings = append(done.warnings, "a stale request file was not removed: "+err.Error())
 		}
 	}
-	describeEnrollRequest(e, q.LocalEnrollRequest)
-	if q.Action == control.LocalWithdraw {
-		fmt.Fprintln(e.stdout, "Approved: local claim withdrawn. Holds kept; no goal or assignment write binds until a new enrollment.")
-		return exitOK
+	if grantsAuthority(q.LocalEnrollRequest) {
+		r, err := control.DecodeLocalControl(published)
+		if err != nil {
+			return localEnrollDone{}, errors.New("local enrollment saved but unreadable; inspect the record")
+		}
+		done.owner = &r.Owner
 	}
-	r, err := control.DecodeLocalControl(published)
+	return done, nil
+}
+
+// lines says what an applied approval did, in the words both the terminal
+// and the panel use.
+func (d localEnrollDone) lines() []string {
+	if d.owner == nil {
+		return []string{"Approved: local claim withdrawn. Holds kept; no goal or assignment write binds until a new enrollment."}
+	}
+	out := []string{fmt.Sprintf("Approved: local claim %s, principal %s, generation %d. Holds kept.", d.q.Action, d.owner.Principal, d.owner.Generation)}
+	if d.incarnation != "" {
+		out = append(out, "Incarnation (shown once; pass it to the coordinator's brief; cooperative evidence, not a credential): "+d.incarnation)
+	}
+	return out
+}
+
+// terminalGrant is the terminal fallback for granting authority: it needs
+// the OS user-presence check. Without one, granting is the dock's.
+func terminalGrant(ctx context.Context) func(control.LocalEnrollRequest) error {
+	return func(q control.LocalEnrollRequest) error {
+		if !localPresence.Available() {
+			return refuseEnroll(exitUsage, "granting authority from a terminal needs the operating system's user-presence check, which is not available here; approve this request in the dock (looptender panel, opened outside BB); nothing written")
+		}
+		if err := localPresence.Confirm(ctx, presenceReason(q)); err != nil {
+			return refuseEnroll(exitUsage, "the operating system's user-presence check did not confirm a person; nothing written")
+		}
+		return nil
+	}
+}
+
+func localEnrollApprove(e env, cfg *config.Config, runtime, digest string) int {
+	done, err := applyLocalEnroll(e.ctx, cfg, runtime, digest, terminalGrant(e.ctx))
+	for _, w := range done.warnings {
+		e.errf("%s", w)
+	}
+	var refused *enrollRefusal
+	if errors.As(err, &refused) {
+		e.errf("%s", refused.text)
+		return refused.code
+	}
 	if err != nil {
+		e.errf("%v", err)
 		return exitFailed
 	}
-	fmt.Fprintf(e.stdout, "Approved: local claim %s, principal %s, generation %d. Holds kept.\n", q.Action, r.Owner.Principal, r.Owner.Generation)
-	if inc != "" {
-		fmt.Fprintf(e.stdout, "Incarnation (shown once; pass it to the coordinator's brief; cooperative evidence, not a credential): %s\n", inc)
+	describeEnrollRequest(e, done.q)
+	for _, l := range done.lines() {
+		fmt.Fprintln(e.stdout, l)
 	}
 	return exitOK
 }
