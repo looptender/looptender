@@ -25,6 +25,10 @@ type movedStatus struct {
 	// then resuming is the one action needed.
 	Held bool   `json:"held"`
 	Text string `json:"text"`
+	// HoldFromTransfer: the awaiting-user hold is the one transfer apply
+	// left, and nothing has written the control record since, even when an
+	// earlier note or question still rides on it.
+	HoldFromTransfer bool `json:"holdFromTransfer,omitempty"`
 	// ChildrenMoved counts the child threads the move brought along.
 	ChildrenMoved int `json:"childrenMoved,omitempty"`
 }
@@ -85,7 +89,7 @@ func movedOf(ctl control.File, st state.File) *movedStatus {
 		at = o.Previous.At
 		untouched = !ctl.UpdatedAt.After(at.Add(handoffSlack))
 	}
-	m := &movedStatus{At: at, Text: movedUnheldText}
+	m := &movedStatus{At: at, Text: movedUnheldText, HoldFromTransfer: marked && untouched && ctl.AwaitingUser}
 	if ctl.AwaitingUser && untouched && ctl.Note == "" && ctl.Question == nil && ctl.OpenQuestion == nil && len(ctl.BriefHold) == 0 && !ctl.EpisodeHold {
 		m.Held, m.Text = true, movedHeldText
 	}
