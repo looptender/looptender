@@ -3,6 +3,7 @@ package supervise
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -114,7 +115,14 @@ func TestBlockedLanesAreReplacedAfterAHandoff(t *testing.T) {
 		t.Fatal("replaced in the handoff check")
 	}
 	w.adapters["claude-other"] = &fakeAdapter{obs: decide.Observation{State: decide.Idle}}
+	summaries := filepath.Join(w.dir, bb.SuccessorLanesName)
+	if err := os.WriteFile(summaries, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	res := successorTick(t, w, f, s, t0.Add(time.Minute))
+	if _, err := os.Stat(summaries); !os.IsNotExist(err) {
+		t.Fatalf("the lane summaries outlived the finished pass: %v", err)
+	}
 	if res.Successors == nil || res.Successors.Created != 2 || res.Successors.Eligible != 2 || len(s.successors) != 2 {
 		t.Fatalf("%+v %d", res.Successors, len(s.successors))
 	}
@@ -152,8 +160,15 @@ func TestBlockedLanesAreNotReplacedWhenOptedOutOrInADryRun(t *testing.T) {
 	}
 	successorTick(t, w, f, s, t0)
 	w.adapters["claude-other"] = &fakeAdapter{obs: decide.Observation{State: decide.Idle}}
+	summaries := filepath.Join(w.dir, bb.SuccessorLanesName)
+	if err := os.WriteFile(summaries, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if res := successorTick(t, w, f, s, t0.Add(time.Minute)); res.Successors != nil || len(s.successors) != 0 {
 		t.Fatalf("%+v", res.Successors)
+	}
+	if _, err := os.Stat(summaries); !os.IsNotExist(err) {
+		t.Fatalf("the lane summaries outlived switching the option off: %v", err)
 	}
 	d, g, z := successorWorld(t, 3, 3)
 	successorTick(t, d, g, z, t0)
@@ -641,5 +656,31 @@ func TestDefaultSuccessorsReadWholeLogsAndKeepProgress(t *testing.T) {
 	a, ok := defaultSuccessors(dir)("bb", "thr_coordinator").(*bb.Adapter)
 	if !ok || a.InspectionPages() != bb.FullLanePages || a.LaneSummaryFile() != filepath.Join(dir, bb.SuccessorLanesName) {
 		t.Fatalf("%T %+v", a, a)
+	}
+}
+
+// keepingSuccessors records the lanes whose summaries a pass keeps.
+type keepingSuccessors struct {
+	*fakeSuccessors
+	kept [][]string
+}
+
+func (k *keepingSuccessors) KeepLanes(ids []string) { k.kept = append(k.kept, ids) }
+
+// A pass keeps lane summaries only for children it may still replace: not
+// for one replaced in it, nor for one that is no longer a child.
+func TestSuccessorPassKeepsOnlyLiveLaneSummaries(t *testing.T) {
+	_, _, s := successorWorld(t, 3, 1)
+	k := &keepingSuccessors{fakeSuccessors: s}
+	var rec *state.ChildSuccessors
+	lifetime := 0
+	_, err := ReplaceChildren(context.Background(), k, &rec, &lifetime,
+		ReplacePlan{Loop: "example", Coordinator: "thr_primary", Provider: "codex", Model: "example-small-model", Now: t0},
+		ChildMoveEnv{Left: func() time.Duration { return time.Hour }, Held: func() bool { return false }, Save: func() {}, SaveChecked: func() error { return nil }, Warn: func(string) {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(k.kept) != 1 || fmt.Sprint(k.kept[0]) != "[thr_child_01 thr_child_02]" {
+		t.Fatalf("%v", k.kept)
 	}
 }

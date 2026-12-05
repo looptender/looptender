@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -94,6 +95,52 @@ func NewSuccessorInspector(cli, coordinator, stateDir string) *Adapter {
 	return a
 }
 
+// eventMark is the keyed identity of an event: its ID, seq, type and time.
+func (a *Adapter) eventMark(e event) string {
+	return a.laneHash(fmt.Sprintf("%d\x00%s\x00%s\x00%s", e.Seq, e.ID, e.Type, e.CreatedAt))
+}
+
+// KeepLanes removes every lane summary but those of ids, so a lane that left
+// the loop or was replaced is not kept.
+func (a *Adapter) KeepLanes(ids []string) {
+	lanes := a.loadLanes()
+	keep := map[string]bool{}
+	for _, id := range ids {
+		keep[a.laneHash(id)] = true
+	}
+	changed := false
+	for k := range lanes {
+		if !keep[k] {
+			delete(lanes, k)
+			changed = true
+		}
+	}
+	if changed {
+		a.saveLanes(lanes)
+	}
+}
+
+// ForgetSuccessorLanes removes the summaries replacing blocked lanes keeps in
+// a loop's state directory.
+func ForgetSuccessorLanes(stateDir string) {
+	if stateDir == "" {
+		return
+	}
+	p := filepath.Join(stateDir, SuccessorLanesName)
+	snapshot.Remove(p)
+	removeTemps(p)
+}
+
+// removeTemps removes what a writer of p left behind.
+func removeTemps(p string) {
+	os.Remove(p + ".tmp")
+	if left, err := filepath.Glob(p + ".*.tmp"); err == nil {
+		for _, f := range left {
+			os.Remove(f)
+		}
+	}
+}
+
 // InspectionPages is how many pages of a lane's log one inspection reads.
 func (a *Adapter) InspectionPages() int {
 	if a.lanePages > 0 {
@@ -173,11 +220,23 @@ func (a *Adapter) saveLanes(lanes map[string]laneSummary) bool {
 		return false
 	}
 	b, _ := json.Marshal(lanesFile{Key: hex.EncodeToString(a.laneKey), Lanes: lanes})
-	tmp := p + ".tmp"
-	if os.WriteFile(tmp, append(b, '\n'), 0o600) != nil {
+	// A temporary file of this writer's own: a check and a person's run may
+	// save the same file.
+	f, err := os.CreateTemp(filepath.Dir(p), filepath.Base(p)+".*.tmp")
+	if err != nil {
 		return false
 	}
-	return snapshot.Replace(tmp, p) == nil
+	tmp := f.Name()
+	_, werr := f.Write(append(b, '\n'))
+	if cerr := f.Close(); werr != nil || cerr != nil {
+		os.Remove(tmp)
+		return false
+	}
+	if snapshot.Replace(tmp, p) != nil {
+		os.Remove(tmp)
+		return false
+	}
+	return true
 }
 
 // ForgetLanes implements adapter.LaneRecoverer: the summaries and their key
@@ -186,7 +245,7 @@ func (a *Adapter) ForgetLanes() {
 	a.lanes, a.laneKey = nil, nil
 	if p := a.lanesPath(); p != "" {
 		snapshot.Remove(p)
-		os.Remove(p + ".tmp")
+		removeTemps(p)
 	}
 }
 
@@ -210,8 +269,15 @@ func (a *Adapter) scanLane(ctx context.Context, id string) (Cursor, bool) {
 	c.Thread, c.HashRefs, c.RetrySchema = "", true, summarySchema
 	c.hashRef = a.laneHash
 	seenAt := a.now().UTC()
+	// A summary is trusted only while the log still holds the event it ended
+	// on: the first page starts one event earlier to find it.
+	verify := c.LastSeq > 0
 	for pages := 0; pages < a.InspectionPages(); pages++ {
-		out, err := a.run(ctx, "", "thread", "log", id, "--json", "--after-seq", strconv.FormatInt(c.LastSeq, 10), "--limit", strconv.Itoa(pageSize))
+		after := c.LastSeq
+		if verify {
+			after--
+		}
+		out, err := a.run(ctx, "", "thread", "log", id, "--json", "--after-seq", strconv.FormatInt(after, 10), "--limit", strconv.Itoa(pageSize))
 		if err != nil || ctx.Err() != nil {
 			return c, false
 		}
@@ -219,10 +285,20 @@ func (a *Adapter) scanLane(ctx context.Context, id string) (Cursor, bool) {
 		if json.Unmarshal(out, &events) != nil {
 			return c, false
 		}
+		if verify {
+			verify = false
+			if len(events) == 0 || events[0].Seq != c.LastSeq || c.LastMark == "" || a.eventMark(events[0]) != c.LastMark {
+				// The log shrank or was renumbered under the summary: read
+				// it again from the start.
+				c = Cursor{HashRefs: true, RetrySchema: summarySchema, hashRef: a.laneHash}
+				continue
+			}
+		}
 		progressed := false
 		for _, e := range events {
 			if e.Seq > c.LastSeq {
 				c.apply(e, seenAt)
+				c.LastMark = a.eventMark(e)
 				progressed = true
 			}
 		}

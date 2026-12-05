@@ -255,6 +255,18 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 		}
 	}
 	sort.Strings(ids)
+	// Lane summaries are kept only for children this pass may still replace.
+	if k, ok := maker.(interface{ KeepLanes([]string) }); ok {
+		defer func() {
+			var live []string
+			for _, id := range ids {
+				if _, done := r.Replaced[id]; !done {
+					live = append(live, id)
+				}
+			}
+			k.KeepLanes(live)
+		}()
+	}
 	skip := func(id, reason string) {
 		res.Skipped = append(res.Skipped, SkippedLane{Thread: id, Reason: reason})
 	}
@@ -470,6 +482,9 @@ func (t *tick) replaceBlockedChildren() (held bool) {
 		return false // creating a conversation waits for admission
 	}
 	c, ok := t.fb.Find(t.st.Target())
+	if ok && isNewThread(c) && !c.BB.ReplacesChildren() && !t.opts.DryRun {
+		bb.ForgetSuccessorLanes(t.loop.StateDir) // switched off: nothing is kept
+	}
 	if !ok || c.Disabled || !isNewThread(c) || !c.BB.ReplacesChildren() {
 		return false
 	}
@@ -510,6 +525,7 @@ func (t *tick) replaceBlockedChildren() (held bool) {
 	if res.Complete && !t.opts.DryRun && t.st.ChildSuccessors != nil {
 		t.st.ChildSuccessors.Done = true
 		save()
+		bb.ForgetSuccessorLanes(t.loop.StateDir) // the pass is over
 	}
 	if errors.Is(err, ErrSuccessorUnsettled) && !t.opts.DryRun {
 		d := decide.Decision{Action: decide.AwaitUser, Reason: fmt.Sprintf("keepgoing asked BB to create a successor thread titled %q for a blocked child lane and cannot tell whether it exists. "+
