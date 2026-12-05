@@ -323,7 +323,7 @@ func (a *Adapter) scanLane(ctx context.Context, id string) (Cursor, bool) {
 				progressed = true
 			}
 		}
-		c.Pending, c.ChildOutcomeSeq = nil, 0
+		c.Pending, c.ChildOutcomeSeq, c.CompletedNotices, c.OpenOutcomeSeq = nil, 0, 0, 0
 		if len(events) < pageSize || !progressed {
 			c.ScannedAt = seenAt
 			lanes[key] = laneSummary{Cursor: c, Complete: true}

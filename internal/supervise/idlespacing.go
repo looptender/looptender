@@ -15,7 +15,9 @@ import (
 
 // idleFacts is a digest of the structured facts the idle spacing rule
 // watches: the Git progress fingerprint (as the time it last changed), the
-// latest child outcome notice, the turn counts, the goal revision, the
+// latest child outcome notice and the turn counts (both leaving out a notice
+// in which every lane completed, once it has had its own turn), the goal
+// revision, the
 // control record (any control change, including resume), and the target with
 // what last set it, the last handoff or switch-back and the last timing step
 // or retarget. It returns the digest as the facts are now, and as they will
@@ -81,12 +83,20 @@ func (t *tick) idleFactsVerified(obs decide.Observation, ctl control.File) (now,
 	// turn started, nobody else asked for a turn, and, since the rule acts
 	// only on an idle session, the turn has ended. Until then, and after
 	// anyone else's message, the facts differ.
+	//
+	// The one request that is not a change is a provider's typed notice that
+	// lanes completed, once it has had its own turn: the session has already
+	// been told, by that turn, and waking it again only repeats the news.
+	// Each such notice is taken off both counts, so it matches only when it
+	// started a turn of its own; one queued into another turn, a lane that
+	// failed or was interrupted, and any message still differ.
 	c := obs.Turns
 	if c == nil {
 		return digest("unknown"), digest("unknown"), false
 	}
+	r, s := c.Requests-c.CompletedNotices, c.Starts-c.CompletedNotices
 	count := func(r, s int64) string { return strconv.FormatInt(r, 10) + "/" + strconv.FormatInt(s, 10) }
-	return digest(count(c.Requests, c.Starts)), digest(count(c.Requests+1, c.Starts+1)), goal != "unavailable" && len(t.loop.Progress.Repositories) > 0
+	return digest(count(r, s)), digest(count(r+1, s+1)), goal != "unavailable" && len(t.loop.Progress.Repositories) > 0
 }
 
 // idleSpacingInput returns the rule's input for this check. With the key off

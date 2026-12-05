@@ -120,3 +120,33 @@ func TestPollWakeFailureDoesNotAuthorizeCheck(t *testing.T) {
 		})
 	}
 }
+
+// childNotice says whether every lane a notice names completed: a single
+// completion or a batch of completions does; a failed or interrupted lane,
+// alone or in a batch, does not, and nothing that is not a notice does.
+func TestChildNoticeCompleted(t *testing.T) {
+	batch := func(a, b string) string {
+		return `{"initiator":"system","systemMessageKind":"child-outcome-batch","systemMessageSubject":{"kind":"thread-batch","count":2,"outcomes":[{"threadId":"thr_first","status":"` + a + `"},{"threadId":"thr_second","status":"` + b + `"}]}}`
+	}
+	for _, tc := range []struct {
+		name, data        string
+		notice, completed bool
+	}{
+		{"completed", outcomeData("completed"), true, true},
+		{"failed", outcomeData("failed"), true, false},
+		{"interrupted", outcomeData("interrupted"), true, false},
+		{"batch_completed", batch("completed", "completed"), true, true},
+		{"batch_failed", batch("completed", "failed"), true, false},
+		{"batch_interrupted", batch("interrupted", "completed"), true, false},
+		{"retry", strings.Replace(outcomeData("completed"), `"initiator":`, `"retryOfRequestId":"request_example","initiator":`, 1), false, false},
+		{"needs_attention", strings.Replace(outcomeData("completed"), "child-completed", "child-needs-attention", 1), false, false},
+		{"person", strings.Replace(outcomeData("completed"), `"system"`, `"user"`, 1), false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n, c := childNotice(event{Type: "client/turn/requested", Data: json.RawMessage(tc.data)}, "thr_parent")
+			if n != tc.notice || c != tc.completed {
+				t.Fatalf("got %v/%v want %v/%v", n, c, tc.notice, tc.completed)
+			}
+		})
+	}
+}

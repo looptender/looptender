@@ -72,7 +72,13 @@ savings.
   many the rule at its defaults would have made wait, in `status`
   ([configuration](configuration.md#spacing-idle-wakes-that-changed-nothing)).
   That is evidence for choosing the opt-in, not an avoided send; installed and
-  live acceptance remain open.
+  live acceptance remain open. Unreleased, fixture-tested only: with the key on,
+  a lane completion BB already delivered with its own turn no longer starts the
+  spacing over, so the coordinator is not woken again at once to repeat it
+  ([configuration](configuration.md#spacing-idle-wakes-that-changed-nothing));
+  a failed or interrupted lane, a queued completion, a lane's or person's
+  message and a pending interaction still wake or hold as before. Live
+  exact-target evidence of the avoided sends remains open.
 - [ ] Attribute redundant retries, duplicate assignments and lane startup/review
   overhead using structured attempt, task/revision and ownership evidence.
   Compare equivalent workloads with useful completions, acceptance quality,
