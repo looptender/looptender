@@ -1,0 +1,42 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { mkdtempSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
+import { tmpdir } from 'node:os';
+
+function runFixture(testCase: string, binary?: string) {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), 'cortex-consumer-'));
+  try {
+    const home = join(root, 'home'); mkdirSync(home, { mode: 0o700 });
+    const env: NodeJS.ProcessEnv = {
+      PATH: '/usr/bin:/bin', HOME: home, TMPDIR: root, LANG: 'C', TZ: 'UTC',
+      PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1',
+    };
+    if (binary) {
+      assert.ok(isAbsolute(binary));
+      env.KEEPGOING_TEST_BINARY = realpathSync(binary);
+    }
+    const script = fileURLToPath(new URL('../../tools/cortex-feedback-workflow/test_workflow.py', import.meta.url));
+    const result = spawnSync('/usr/bin/python3', ['-B', script, testCase, '-v'], {
+      env, encoding: 'utf8', timeout: 40_000, maxBuffer: 256 * 1024,
+    });
+    assert.ifError(result.error);
+    process.stdout.write(result.stdout + result.stderr);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test('Cortex feedback skill frontmatter and linked resources', { skip: process.platform === 'win32' }, () => {
+  runFixture('SourceContractTests');
+});
+
+test('Cortex coordinator procedure uses real CLI with prose and typed WORK', {
+  skip: process.platform === 'win32' || !process.env.KEEPGOING_TEST_BINARY,
+  timeout: 45_000,
+}, () => {
+  runFixture('ConsumerTests', process.env.KEEPGOING_TEST_BINARY);
+});
