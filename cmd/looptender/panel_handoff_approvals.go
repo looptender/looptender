@@ -214,6 +214,12 @@ func (c *panelChanges) serveHandoffRequests(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "refused", http.StatusBadRequest)
 		return
 	}
+	// Approving continues or archives a loop with person authority; a
+	// rejection only removes the request, so any session may make it.
+	if action != panelHandoffReject && !c.personOpened(session) {
+		http.Error(w, panelPersonOnlyRefusal, http.StatusForbidden)
+		return
+	}
 	value := r.Header.Get(panelFormHeader)
 	var reply panelChangeReply
 	if step == "prepare" {
