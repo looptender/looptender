@@ -618,6 +618,11 @@ func (t *tick) claim(a config.Agent) error {
 	return nil
 }
 
+// ReasonClaimUnsafe is a check's reason when the session claim could not be
+// taken safely, so it acted on nothing. Doctor looks for it in the last
+// recorded check of a running daemon.
+const ReasonClaimUnsafe = "session claim unsafe; no action taken"
+
 // claimActive claims the session this check is about to observe.
 //
 //   - Another loop's live claim ends the check: nothing is observed, decided,
@@ -649,12 +654,12 @@ func (t *tick) claimActive(a config.Agent) error {
 		}
 		return err
 	case errors.As(err, &unsafe):
-		t.res.State, t.res.Window, t.res.Reason = "not observed", "not checked", "session claim unsafe; no action taken"
+		t.res.State, t.res.Window, t.res.Reason = "not observed", "not checked", ReasonClaimUnsafe
 		return t.record(fmt.Errorf("session claim: %v; no action taken: %s", unsafe, unsafe.Fix()))
 	case errors.As(err, &undetermined):
 		t.warn("session claim unavailable (%v); this check is not protected against another loop acting on the same session at the same moment", err)
 	case err != nil:
-		t.res.State, t.res.Window, t.res.Reason = "not observed", "not checked", "session claim unsafe; no action taken"
+		t.res.State, t.res.Window, t.res.Reason = "not observed", "not checked", ReasonClaimUnsafe
 		return t.record(fmt.Errorf("session claim: %v; no action taken", err))
 	default:
 		if !t.opts.DryRun && t.cfg.Path() != "" {
