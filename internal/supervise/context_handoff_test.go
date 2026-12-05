@@ -122,3 +122,32 @@ func TestHandoffProposalOnTheContextRecord(t *testing.T) {
 		t.Fatal("the proposal survived a change of target")
 	}
 }
+
+// Unsetting propose_handoff_at_tokens and setting it again to the same
+// value keeps a crossing when no check took a reading in between: no
+// reading has fallen to the re-arm level, so the crossing was already
+// proposed. A check that takes a reading while the key is unset drops it,
+// and the next crossing proposes again.
+func TestHandoffProposalWhenTheKeyIsSetAgain(t *testing.T) {
+	threshold := int64(350_000)
+	st := state.File{}
+	at := func(i int) time.Time { return t0.Add(time.Duration(i) * time.Minute) }
+	note := func(i int, used int64, th *int64) *state.ContextHandoff {
+		st.NoteContext(state.Primary, state.ContextReading{UsedTokens: used, WindowTokens: 1_000_000, At: at(i)})
+		noteHandoffProposal(st.Context, th, at(i))
+		return st.Context.HandoffProposed
+	}
+	note(0, 360_000, &threshold)
+	// Unset, then set again, with no reading taken: the next reading keeps
+	// the crossing of minute 0.
+	if h := note(1, 370_000, &threshold); h == nil || !h.At.Equal(at(0)) {
+		t.Fatalf("the key set again without a reading in between: %+v", h)
+	}
+	// A reading taken while the key is unset drops it.
+	if h := note(2, 370_000, nil); h != nil {
+		t.Fatalf("a reading with the key unset kept the crossing: %+v", h)
+	}
+	if h := note(3, 380_000, &threshold); h == nil || !h.At.Equal(at(3)) {
+		t.Fatalf("the crossing after the key was set again: %+v", h)
+	}
+}

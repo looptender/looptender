@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -224,6 +225,25 @@ func TestReturnedBuildIsNotTriedAgain(t *testing.T) {
 	a.atSafePoint(context.Background(), &config.Config{}, nil)
 	if len(w.runs) != 0 || len(w.execs) != 0 {
 		t.Fatal("the build that returned was tried again")
+	}
+}
+
+// A build at this loop's state format or a newer one is adopted: only an
+// older format is refused.
+func TestAdoptionAcceptsThisOrANewerStateFormat(t *testing.T) {
+	for _, format := range []int{adoptStateFormat, adoptStateFormat + 1} {
+		t.Run(fmt.Sprint(format), func(t *testing.T) {
+			w := newAdoptWorld(t)
+			w.probe = fmt.Sprintf(`{"protocol":1,"stateFormat":%d,"version":"v9.0.0-dev.fictional2"}`, format)
+			w.execErr = errors.New("fictional exec failure")
+			w.a.atSafePoint(context.Background(), &config.Config{}, &ownerLease{thread: "thr_fictional", generation: 4})
+			if len(w.runs) != 2 || len(w.execs) != 1 {
+				t.Fatalf("format %d: runs %v execs %v", format, w.runs, w.execs)
+			}
+			if r := w.record(t); r != nil && strings.Contains(r.Reason, "state format") {
+				t.Fatalf("format %d refused: %+v", format, r)
+			}
+		})
 	}
 }
 
