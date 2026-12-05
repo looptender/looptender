@@ -112,8 +112,11 @@ counts of verified current work. No record changes a route, hold or approval.
 
 ## Bounds and limits
 
-At most 32 explicit files, 2 MiB each, 16 MiB total, 256 records, 32 KiB per block,
-JSON nesting depth 6, and 32 references per list. IDs allow 64 bytes, scopes 128,
+At most 32 explicit files, 2 MiB each, 16 MiB total, 4096 records, 32 KiB per block,
+JSON nesting depth 6, and 32 references per list. The record bound is sized so a
+realistic WORK file written one record per item validates whole; the byte bounds
+cap parse cost. Exceeding it refuses with `record_bound_exceeded`, distinct from
+`input_bound_exceeded` for the byte, block, nesting and reference bounds. IDs allow 64 bytes, scopes 128,
 claims and verbatim statements 1024, source/evidence references 256, and recorder
 names 128. Text must be UTF-8, with graphic characters; claims/statements can also
 contain newline, carriage return and tab. Paths allow 4096 bytes and 64 components.
@@ -151,6 +154,11 @@ conflicts and both directions of asserted supersession survive in original recor
 order, with every evaluated field and source reference. Existing cross-scope
 relation refusal remains. Scope membership is not verified project applicability
 or exception resolution. Plain Markdown outside records is not selected context.
+
+A packet includes at most 256 records. This bounds the packet, not its input:
+the complete supplied set (up to 4096 records) is still validated, and a request
+whose exact scopes match more than 256 records refuses with `record_bound_exceeded`
+after complete input validation, with no packet content.
 
 `--scope` repeats at most 256 times; requests must contain at least one distinct,
 nonempty valid scope (the existing 128-byte identifier syntax), each present in
