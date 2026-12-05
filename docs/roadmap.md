@@ -269,7 +269,7 @@ These priorities are planning decisions, not new verification claims. Maintain s
 
 ### Reconciliation snapshot — 2026-12-05
 
-This status pass inspected main at `65a89238`. Merged source is not a release or an installed-loop update. [PR #755](https://github.com/looptender/looptender/pull/755), preserving unresolved Sessionpipe attention across `session.started`, was open and queued separately; [PR #756](https://github.com/looptender/looptender/pull/756), Cortex feedback, was open separately. Neither is counted as landed here. FC3 connected collection remains local work in progress. Reconcile those dependencies against current main before integrating this documentation; do not infer acceptance from this dated snapshot.
+This status pass is reconciled with main at `f69e12d9`. [PR #755](https://github.com/looptender/looptender/pull/755), preserving unresolved Sessionpipe attention across `session.started`, is merged into that source revision. Merged source is not a release or an installed-loop update. [PR #756](https://github.com/looptender/looptender/pull/756), Cortex feedback, remains open for separate integration and is not counted as landed here. FC3 connected collection remains local work in progress. Recheck dependencies if the integration base advances; do not infer capability acceptance from this dated snapshot.
 
 ### Current release and verification status
 
