@@ -35,10 +35,11 @@ type AssignmentBinding struct {
 	GoalRevision uint64 `json:"goalRevision"`
 }
 type AssignmentSpec struct {
-	ID                string   `json:"id"`
-	Lane              string   `json:"lane"`
-	ScopeRefs         []string `json:"scopeRefs"`
-	AuthorizationRefs []string `json:"authorizationRefs"`
+	ID                string             `json:"id"`
+	Lane              string             `json:"lane"`
+	Session           *AssignmentSession `json:"session,omitempty"`
+	ScopeRefs         []string           `json:"scopeRefs"`
+	AuthorizationRefs []string           `json:"authorizationRefs"`
 }
 type AssignmentLane struct {
 	Thread    string `json:"thread"`
@@ -46,9 +47,10 @@ type AssignmentLane struct {
 	Archived  bool   `json:"archived"`
 }
 type AssignmentInventory struct {
-	ObservedAt time.Time        `json:"observedAt"`
-	Coverage   string           `json:"coverage"` // observed_direct_children or partial; never descendants/atomic snapshot
-	Lanes      []AssignmentLane `json:"lanes"`
+	Domains    *AssignmentDomains `json:"domains,omitempty"`
+	ObservedAt time.Time          `json:"observedAt"`
+	Coverage   string             `json:"coverage"` // observed_direct_children or partial; never descendants/atomic snapshot
+	Lanes      []AssignmentLane   `json:"lanes"`
 }
 type AssignmentHandoff struct {
 	Assignment         string    `json:"assignment"`
@@ -97,6 +99,7 @@ type AssignmentCounts struct {
 	Absent            int `json:"absent"`
 }
 type AssignmentSummary struct {
+	RunnerReview bool                   `json:"runnerReview,omitempty"`
 	Availability string                 `json:"availability"`
 	Revision     uint64                 `json:"revision,omitempty"`
 	Coverage     string                 `json:"coverage,omitempty"`
@@ -118,13 +121,13 @@ func assignmentRefs(v []string, required bool) bool {
 	return true
 }
 func validAssignmentSpec(s AssignmentSpec) bool {
-	return assignmentID.MatchString(s.ID) && ownerID.MatchString(s.Lane) && assignmentRefs(s.ScopeRefs, true) && assignmentRefs(s.AuthorizationRefs, true)
+	return assignmentID.MatchString(s.ID) && s.validSession() && assignmentRefs(s.ScopeRefs, true) && assignmentRefs(s.AuthorizationRefs, true)
 }
 func validAssignmentBinding(b AssignmentBinding) bool {
 	return strings.TrimSpace(b.Loop) != "" && len(b.Loop) <= 256 && filepath.IsAbs(b.Config) && filepath.IsAbs(b.Runtime) && ownerID.MatchString(b.Coordinator) && ownerID.MatchString(b.Owner) && b.Generation > 0 && goalID.MatchString(b.Goal) && b.GoalRevision > 0
 }
 func validAssignmentInventory(i AssignmentInventory) bool {
-	if i.ObservedAt.IsZero() || (i.Coverage != "observed_direct_children" && i.Coverage != "partial") || i.Lanes == nil || len(i.Lanes) > 200 {
+	if !validAssignmentDomains(i) || i.ObservedAt.IsZero() || (i.Coverage != "observed_direct_children" && i.Coverage != "partial") || i.Lanes == nil || len(i.Lanes) > 200 {
 		return false
 	}
 	seen := map[string]bool{}
@@ -145,7 +148,7 @@ func validAssignmentInventory(i AssignmentInventory) bool {
 	return true
 }
 func ValidAssignmentHandoff(h AssignmentHandoff) bool {
-	if !assignmentID.MatchString(h.Assignment) || h.AssignmentRevision == 0 || !ownerID.MatchString(h.DeclaredBy) || h.DeclaredAt.IsZero() || !assignmentRefs(h.EvidenceRefs, true) || !assignmentRefs(h.RemainingRefs, false) || !assignmentRefs(h.DependencyRefs, false) {
+	if !assignmentID.MatchString(h.Assignment) || h.AssignmentRevision == 0 || !validAssignmentLaneID(h.DeclaredBy) || h.DeclaredAt.IsZero() || !assignmentRefs(h.EvidenceRefs, true) || !assignmentRefs(h.RemainingRefs, false) || !assignmentRefs(h.DependencyRefs, false) {
 		return false
 	}
 	switch h.Availability {
@@ -207,6 +210,9 @@ func validAssignmentRevision(r AssignmentRevision) bool {
 			}
 		}
 	}
+	if !validReviewedSessions(r) {
+		return false
+	}
 	// Partial observations still account for every lane that was observed.
 	for _, l := range r.Inventory.Lanes {
 		if !lanes[l.Thread] {
@@ -266,7 +272,7 @@ func LoadAssignments(dir string) (*AssignmentRecord, error) {
 		return nil, ErrAssignment
 	}
 	var r AssignmentRecord
-	if decodeGoalJSON(b, &r) != nil || (r.Version != 1 && r.Version != 2) || !assignmentRecordID.MatchString(r.ID) || len(r.Revisions) == 0 || len(r.Revisions) > assignmentHistoryLimit {
+	if decodeGoalJSON(b, &r) != nil || (r.Version < 1 || r.Version > 3) || !assignmentRecordID.MatchString(r.ID) || len(r.Revisions) == 0 || len(r.Revisions) > assignmentHistoryLimit {
 		return nil, ErrAssignment
 	}
 	canonical, err := filepath.EvalSymlinks(dir)
@@ -277,10 +283,12 @@ func LoadAssignments(dir string) (*AssignmentRecord, error) {
 	if err != nil {
 		return nil, ErrAssignment
 	}
+	hasPortable := false
 	hasWake := false
 	seenGrants := map[string]bool{}
 	priorGrant := ""
 	for n, rev := range r.Revisions {
+		hasPortable = hasPortable || rev.Inventory.Domains != nil
 		hasWake = hasWake || rev.Wake != nil
 		if rev.Wake != nil && rev.Wake.ID != priorGrant {
 			if seenGrants[rev.Wake.ID] {
@@ -289,11 +297,11 @@ func LoadAssignments(dir string) (*AssignmentRecord, error) {
 			seenGrants[rev.Wake.ID] = true
 			priorGrant = rev.Wake.ID
 		}
-		if (r.Version == 1 && rev.Wake != nil) || rev.Revision != uint64(n+1) || !validAssignmentRevision(rev) || rev.Binding.Runtime != canonical || !assignmentWakeDeclarationValid(r.Revisions, n, rev) || (n > 0 && !assignmentTransition(r.Revisions[n-1], rev)) {
+		if (r.Version == 1 && rev.Wake != nil) || rev.Revision != uint64(n+1) || !validAssignmentRevision(rev) || !validSessionTransitions(r.Revisions[:n], rev) || rev.Binding.Runtime != canonical || !assignmentWakeDeclarationValid(r.Revisions, n, rev) || (n > 0 && !assignmentTransition(r.Revisions[n-1], rev)) {
 			return nil, ErrAssignment
 		}
 	}
-	if r.Version == 2 && !hasWake {
+	if (r.Version == 3) != hasPortable || (r.Version == 2 && !hasWake) {
 		return nil, ErrAssignment
 	}
 	return &r, nil
@@ -309,10 +317,13 @@ func AssignmentSummaryOf(r *AssignmentRecord, b AssignmentBinding) AssignmentSum
 	if x.Binding != b {
 		return AssignmentSummary{Availability: "stale_binding"}
 	}
-	s := AssignmentSummary{Availability: "available", Revision: x.Revision, Coverage: x.Inventory.Coverage, ObservedAt: &x.Inventory.ObservedAt, RecordedAt: &x.RecordedAt, Counts: &AssignmentCounts{Assignments: len(x.Rows)}}
+	s := AssignmentSummary{RunnerReview: x.Inventory.Domains != nil, Availability: "available", Revision: x.Revision, Coverage: x.Inventory.Coverage, ObservedAt: &x.Inventory.ObservedAt, RecordedAt: &x.RecordedAt, Counts: &AssignmentCounts{Assignments: len(x.Rows)}}
 	present := map[string]bool{}
 	for _, l := range x.Inventory.Lanes {
 		present[l.Thread] = true
+	}
+	if d := x.Inventory.Domains; d != nil && d.Selected != nil && d.Selected.Session != nil {
+		present[d.Selected.Lane] = true
 	}
 	for _, row := range x.Rows {
 		if !present[row.Spec.Lane] {
@@ -421,10 +432,12 @@ func WriteAssignments(dir, caller string, b AssignmentBinding, expectedID string
 	}
 	next.Revision = uint64(len(r.Revisions) + 1)
 	next.RecordedAt = time.Now().UTC()
-	if !validAssignmentRevision(next) || !assignmentWakeDeclarationValid(r.Revisions, len(r.Revisions), next) || (len(r.Revisions) > 0 && !assignmentTransition(r.Revisions[len(r.Revisions)-1], next)) {
+	if !validAssignmentRevision(next) || !validSessionTransitions(r.Revisions, next) || !assignmentWakeDeclarationValid(r.Revisions, len(r.Revisions), next) || (len(r.Revisions) > 0 && !assignmentTransition(r.Revisions[len(r.Revisions)-1], next)) {
 		return nil, ErrAssignment
 	}
-	if next.Wake != nil {
+	if next.Inventory.Domains != nil {
+		r.Version = 3
+	} else if next.Wake != nil && r.Version < 2 {
 		r.Version = 2
 	}
 	r.Revisions = append(r.Revisions, next)
