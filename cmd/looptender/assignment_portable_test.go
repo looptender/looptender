@@ -3,6 +3,8 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 )
 
@@ -296,4 +299,75 @@ func TestPortableAssignmentRunnerEvidence(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHistoricalPermissionStatus(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	path, target := portableRunnerFixture(t)
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := func(want string) {
+		t.Helper()
+		if got := historicalPermission(cfg, ""); got != want {
+			t.Fatalf("permissionHistory = %q, want %q", got, want)
+		}
+	}
+	history("")
+	turn := strings.Repeat("a", 64)
+	td := filepath.Join(target, "acp-turns", turn)
+	reserved := filepath.Join(td, "acp-prompt-reserved.json")
+	data, err := os.ReadFile(reserved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	needs := filepath.Join(td, "acp-needs-user.json")
+	write(t, needs, string(data), 0600)
+	history("permission_observed")
+	if got := historicalPermission(cfg, "different-session"); got != "unavailable" {
+		t.Fatal("earlier displayed session accepted")
+	}
+	for _, arg := range [][]string{{"status", "-c", path}, {"status", "-c", path, "--json"}} {
+		var out, stderr bytes.Buffer
+		if code := run(context.Background(), arg, &out, &stderr); code != 0 {
+			t.Fatal(code, stderr.String())
+		}
+		if len(arg) == 3 {
+			if !strings.Contains(out.String(), permissionHistoryText("permission_observed")) {
+				t.Fatal("CLI explanation missing")
+			}
+		} else {
+			var j statusOut
+			if json.Unmarshal(out.Bytes(), &j) != nil || j.TargetSession == nil || j.TargetSession.PermissionHistory != "permission_observed" {
+				t.Fatal("CLI JSON history missing")
+			}
+		}
+	}
+	now := time.Now()
+	// Exercise the status acquisition used by both CLI and panel, with a fictional daemon query.
+	st, err := readStatusWithOptions(context.Background(), cfg, now, time.Minute, func(context.Context, string, string, bool) daemonStatus { return daemonStatus{} }, statusReadOptions{skipDelivery: true})
+	if err != nil || st.TargetSession == nil || st.TargetSession.PermissionHistory != "permission_observed" {
+		t.Fatal("missing historical status", err)
+	}
+	st.TargetSession.Message = "private-permission-canary"
+	l, _ := projectDockLoop(dockInput{Status: &st}, now, time.Minute, false)
+	raw, err := json.Marshal(l)
+	if err != nil || l.PermissionHistory != "permission_observed" || strings.Contains(string(raw), "private-permission-canary") {
+		t.Fatal("panel lost history or exposed session detail")
+	}
+	write(t, filepath.Join(td, "acp-hold-adopted.json"), string(data), 0600)
+	history("permission_observed")
+	if err := os.Rename(reserved, reserved+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	history("unavailable")
+	if err := os.Symlink(reserved+".saved", reserved); err != nil {
+		t.Fatal(err)
+	}
+	history("unavailable")
+	portableTurnFixture(t, target, "b") // Same session, different turn; historical permission belongs to the earlier turn.
+	history("")
+	write(t, filepath.Join(cfg.Loop.StateDir, "state.json"), `{"activeTarget":"fallback"}`, 0600)
+	history("unavailable")
 }

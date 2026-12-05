@@ -1189,6 +1189,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 			fmt.Fprintf(w, " (%s)", s.ID)
 		}
 		fmt.Fprintf(w, "; %s\n", s.Message)
+		if message := permissionHistoryText(s.PermissionHistory); message != "" {
+			fmt.Fprintln(w, message)
+		}
 	}
 	if out.stateUnreadable {
 		fmt.Fprintln(w, "state:     unavailable; state.json could not be read, so the active target, the last check and send, the counts and the network it records are not shown")
@@ -1810,6 +1813,9 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	}
 	if out.TargetConfigured {
 		out.TargetSession = savedSession(l.StateDir, st.Target(), out.TargetAgent.Adapter)
+		if !out.stateUnreadable && st.Target() == state.Primary && out.TargetAgent.Adapter == "antigravity" {
+			out.TargetSession.PermissionHistory = historicalPermission(cfg, out.TargetSession.ID)
+		}
 	}
 	out.Usage = []usageView{}
 	out.Timing = cfg.TimingSummary()

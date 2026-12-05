@@ -1,0 +1,1 @@
+- Status and panel loop detail can explain when an Antigravity runner recorded a permission request for the selected turn. The historical checkpoint supplies no reply action or confirmation of cancellation delivery.
