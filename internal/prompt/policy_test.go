@@ -23,11 +23,12 @@ var frozenPolicyHeads = []string{
 	"bd85cf2fbdb683264ff51a67a07502571034766db1b969407c6f1e18fa9dae40",
 	"01e4c6f1e93bbc9e5886d05b88bd9a663d8034fd1ebf497c1c1fdd98ef99ddc0",
 	"f4acc22185c6c809d92c6a31a5a2084bfde23b2f7054515df23ee2ad6489dd6a",
+	"d4ff6f4b0d60e2f17b5947a6f916e53053ceea47c7cf8096afa0e9b5d857d38e",
 }
 
 func TestDecisionRecordGuidanceReachesOnlyFollowingPrompts(t *testing.T) {
-	if CurrentPolicyVersion() != 9 {
-		t.Fatalf("CurrentPolicyVersion() = %d, want 9", CurrentPolicyVersion())
+	if CurrentPolicyVersion() < 9 {
+		t.Fatalf("CurrentPolicyVersion() = %d, want at least 9", CurrentPolicyVersion())
 	}
 	rule := "When a person makes a decision that matters beyond this conversation (a wake is not one), record their words, the date and the scope in the same turn in the durable record the person or project instructions name, and say so; if none is named, tell the person."
 	handoff := "A ledger in this conversation's own storage is a working record, not the durable one; before handing coordination to another conversation, check that every standing decision is in the durable record."
@@ -343,5 +344,78 @@ func TestEveryEarlierWordingIsStillRecognised(t *testing.T) {
 	head := PolicyHead(unixPrefix, quotedCfg)
 	if !strings.Contains(head, "looptender owns this loop.") || strings.Contains(strings.ToLower(head), "keep"+"going") {
 		t.Fatalf("current wording:\n%s", head)
+	}
+}
+
+// The canonical reference commit is pinned; delivery does not prove it was read.
+func TestEngineeringGuidanceVersionAndBound(t *testing.T) {
+	if CurrentPolicyVersion() != 10 {
+		t.Fatal("expected engineering policy version 10")
+	}
+	marker := "For authorized coding work, apply the shared agent engineering workflow:"
+	old, current := policyHeads[8], policyHeads[9]
+	start := strings.Index(current, marker)
+	if start < 0 {
+		t.Fatal("missing engineering guidance")
+	}
+	end := strings.Index(current[start:], "\n\n")
+	if end < 0 {
+		t.Fatal("missing paragraph boundary")
+	}
+	paragraph := current[start : start+end+2]
+	const locator = "https://github.com/looptender/looptender/blob/e92db322ad7b2d2e1b0b3be901a2dd38b7c57ba9/integrations/bb-plugin-keepgoing/skills/keepgoing/references/agent-engineering-workflow.md"
+	if strings.Count(paragraph, locator) != 1 || !strings.Contains(paragraph, "reference agent-engineering-workflow.md") {
+		t.Fatal("missing pinned canonical workflow locator")
+	}
+	if len(paragraph) > 1024 {
+		t.Fatal("engineering paragraph exceeds byte bound")
+	}
+	if strings.Replace(current, paragraph, "", 1) != old {
+		t.Fatal("version 10 changed unrelated standing policy")
+	}
+	for _, want := range []string{"consumed API", "fast repeatable checks", "confirmed recurring mistakes", "verify behavior", "process improvements", "review intent plus exact source", "not a new grant", "noncoding work or controls"} {
+		if !strings.Contains(paragraph, want) {
+			t.Errorf("missing engineering boundary %q", want)
+		}
+	}
+}
+
+func TestEngineeringGuidancePreservesFollowingAndCustom(t *testing.T) {
+	marker := "For authorized coding work, apply the shared agent engineering workflow:"
+	task := "  Fictional task with quoted 'commands' and %s.\nTask:\nKeep internal whitespace."
+	for v := 1; v < CurrentPolicyVersion(); v++ {
+		for _, prefix := range []string{unixPrefix, winPrefix} {
+			old := GeneratedPromptVersion(v, prefix, quotedCfg, task)
+			loop := writePrompt(t, old, true)
+			record, err := os.ReadFile(PolicyRecordPath(loop.PromptFile))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := sent(t, loop)
+			if got != PolicyHead(prefix, quotedCfg)+task || strings.Count(got, marker) != 1 {
+				t.Fatal("following policy/task/quoting mismatch", v)
+			}
+			raw, _ := os.ReadFile(loop.PromptFile)
+			after, _ := os.ReadFile(PolicyRecordPath(loop.PromptFile))
+			if string(raw) != old || string(after) != string(record) {
+				t.Fatal("delivery rewrote saved files")
+			}
+			unrecorded := writePrompt(t, old, false)
+			if got := sent(t, unrecorded); got != strings.TrimSpace(old) || strings.Contains(got, marker) {
+				t.Fatal("unrecorded prompt upgraded")
+			}
+		}
+	}
+	old := GeneratedPromptVersion(9, unixPrefix, quotedCfg, task)
+	loop := writePrompt(t, old, true)
+	edited := strings.Replace(old, "Continue the authorized", "Continue this authorized", 1)
+	if err := os.WriteFile(loop.PromptFile, []byte(edited), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := sent(t, loop); got != strings.TrimSpace(edited) || strings.Contains(got, marker) {
+		t.Fatal("edited prompt upgraded")
+	}
+	if got := sent(t, config.Loop{Prompt: "Report fictional status only."}); got != "Report fictional status only." {
+		t.Fatal("inline prompt changed")
 	}
 }
