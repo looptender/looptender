@@ -113,7 +113,7 @@ lines of the one configured session and, of those, only these:
 
 | Event (tier 0) | Reads as |
 | --- | --- |
-| `session.started` | idle |
+| `session.started` | idle unless an unresolved permission, question or elicitation still waits on a person |
 | `turn.started`, `session.heartbeat` | active (a heartbeat arrives at most once a minute while a turn runs) |
 | `turn.ended` with reason `stop` or `interrupt` | idle, with the `background` count it reports |
 | `turn.ended` with reason `error`, `attention.needed` of kind `error` | error, of class unknown |
@@ -121,6 +121,14 @@ lines of the one configured session and, of those, only these:
 | `attention.needed` of kind `idle` | idle |
 | `session.ended`, `session.forgotten` | gone: the loop holds for a person |
 
+- **A session start does not answer a question (unreleased).** A later
+  `session.started`, including a resume or compact hook, retains unresolved
+  permission/question/elicitation attention across reader restart. The current
+  [upstream attention contract](https://github.com/spacesheep-dev/sessionpipe/blob/98c4f3982235d109add3fc7cd7cd527530be9318/spec/CONTROL.md#7-attention-lifecycle)
+  does not list a start hook as settlement evidence. Matching clears, turn events
+  and session ends retain their existing mappings. This corrects new reads; it
+  cannot reconstruct attention already discarded by an older reader's cursor.
+  The ordering and continuity limits below still apply.
 - **Silence is unknown, never idle.** A session that has said nothing for
   `stale_after` reads unknown, so does one not yet seen, and so does the file
   while a backlog over 4 MiB is being read over several checks. Some harnesses
