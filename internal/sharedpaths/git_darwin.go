@@ -42,14 +42,40 @@ func gitArgs(s *scratch, r *repository, args ...string) []string {
 // Unknown settlement withholds output and prevents scratch deletion. Escaped
 // process groups/hostile helpers are not supported; helper admission is required.
 func runOwned(ctx context.Context, b budget, exe, cwd string, argv, env []string) (res commandResult, err error) {
+	return withCommandBudget(ctx, b, func(local budget) (commandResult, error) {
+		return runOwnedCommand(ctx, local, exe, cwd, argv, env)
+	})
+}
+
+// The callback returns only after its deferred pipe/kqueue closure. Settlement
+// may require effort after expiry, but cannot extend the admitted result's
+// deadline. Keeping this outer fence avoids checking before deferred cleanup.
+func withCommandBudget(ctx context.Context, enclosing budget, run func(budget) (commandResult, error)) (commandResult, error) {
+	if enclosing.check() != nil || ctx.Err() != nil {
+		return commandResult{code: -1}, errUnavailable
+	}
+	end := enclosing.now().Add(5 * time.Second)
+	if enclosing.end.Before(end) {
+		end = enclosing.end
+	}
+	local := budget{end: end, now: enclosing.now}
+	res, err := run(local)
+	if err != nil || local.check() != nil || ctx.Err() != nil {
+		res.out = nil
+		if err == nil {
+			err = errUnavailable
+		}
+		return res, err
+	}
+	return res, nil
+}
+
+func runOwnedCommand(ctx context.Context, b budget, exe, cwd string, argv, env []string) (res commandResult, err error) {
 	res.code = -1
 	if b.check() != nil || ctx.Err() != nil {
 		return res, errUnavailable
 	}
-	end := b.now().Add(5 * time.Second)
-	if b.end.Before(end) {
-		end = b.end
-	}
+	end := b.end
 	outR, outW, e := os.Pipe()
 	if e != nil {
 		return res, errUnavailable
