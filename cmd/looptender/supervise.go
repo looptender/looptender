@@ -703,6 +703,8 @@ type statusOut struct {
 	ContextWindow contextStatus `json:"contextWindow"`
 	// ContextWindowReset previews the context-threshold reset.
 	ContextWindowReset contextWindowWould `json:"contextWindowReset"`
+	// ContextHandoff says whether the latest reading proposes a handoff.
+	ContextHandoff contextHandoff `json:"contextHandoff"`
 	// TurnUsage is the token counts the active target's agent reported for
 	// its finished turns.
 	TurnUsage        turnUsageStatus  `json:"turnUsage"`
@@ -846,7 +848,7 @@ type statusOut struct {
 // stateFields are the keys of status --json taken from state.json. They are
 // left out when it cannot be read.
 var stateFields = []string{"state", "targetAgent", "targetSession", "newThreads", "redundancy", "promptSend",
-	"limitWait", "turnRetry", "contextWindow", "contextWindowReset", "turnUsage", "savings", "refusals", "laneRecovery", "childErrorReport", "takeoverBriefs", "moved"}
+	"limitWait", "turnRetry", "contextWindow", "contextWindowReset", "contextHandoff", "turnUsage", "savings", "refusals", "laneRecovery", "childErrorReport", "takeoverBriefs", "moved"}
 
 // MarshalJSON is the ordinary encoding, without what an unreadable record
 // would have filled in: "control" when control.json cannot be read, and the
@@ -1145,6 +1147,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		printTurnRetry(w, out.TurnRetry)
 		printContext(w, out.ContextWindow)
 		printContextWindowWould(w, out.ContextWindowReset)
+		printContextHandoff(w, out.ContextHandoff)
 		printTurnUsage(w, out.TurnUsage)
 		printSavings(w, out.Savings)
 	}
@@ -1662,6 +1665,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.TurnRetry = describeTurnRetry(st.LastTurnRetry)
 	out.ContextWindow = describeContext(st.Context, st.Target(), activeBB(cfg, st.Target()) != nil, now)
 	out.ContextWindowReset = contextWindowWouldOf(cfg, st, ctl, out.controlUnreadable, graph, now)
+	out.ContextHandoff = contextHandoffOf(cfg, st, now)
 	out.TurnUsage = describeTurnUsage(st.TurnUsage, st.Target(), targetReportsTurnUsage(cfg, st), now)
 	if l.UsageCollection {
 		out.UsageMeasurement = automaticUsageMeasurement(cfg, now)

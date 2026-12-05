@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A BB loop can set `loop.context_window.propose_handoff_at_tokens` (tokens, from 20,000 to 100,000,000, no default) and `status` says whether the conversation's latest context reading has reached it, as a proposal to hand the conversation off: once per crossing, again only after a reading falls to 90% of the threshold, and cleared when the target changes. The reading is BB's, labelled as BB marked it; an estimated reading proposes nothing and says so. `status --json` has a new `contextHandoff` object (version 1) and `state.context` a new `handoffProposed` field. Status only: nothing starts a conversation, sends, moves ownership, holds or spends a send because of it, and checks decide the same with the key set or unset. A `context_window` block may now set this key without `reset_at`. Tested with fixtures and a stand-in bb only. See [context handoff proposal](docs/operations.md#context-handoff-proposal).
+
 ## 0.4.0 (2026-12-01)
 
 - Saved quota no longer shows floating-point tails: remaining is 100 minus used without the binary rounding error (95.4% used is 4.6% remaining, not 4.599999999999994%), and the quota row text that `accounts usage`, the panel and the menu read says percentages with at most one decimal, never rounding a non-zero amount to 0% or anything short of full to 100% ("<0.1%", "99.9%").

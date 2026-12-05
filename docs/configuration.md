@@ -537,20 +537,22 @@ Rules 3 to 5 wait `min_on_step` after the last timing move (`too_soon`). A missi
 
 ## context_window
 
-Previewed only. The [context-threshold reset](roadmap.md) is not built: this build never resets, compacts, sends or asks for a checkpoint because of this key. `status` shows what it would do at the next turn boundary; see [context window reset preview](operations.md#context-window-reset-preview).
+Shown in `status` only. The [context-threshold reset](roadmap.md) is not built: this build never resets, compacts, sends or asks for a checkpoint because of `reset_at`, and never starts a conversation, sends, moves ownership or holds because of `propose_handoff_at_tokens`. `status` shows what each would do; see [context window reset preview](operations.md#context-window-reset-preview) and [context handoff proposal](operations.md#context-handoff-proposal).
 
 ```yaml
 loop:
   adapter: bb
   context_window:
-    reset_at: 0.8   # share of the context window; no default
+    reset_at: 0.8                       # share of the context window; no default
+    propose_handoff_at_tokens: 350000   # tokens; no default
 ```
 
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `reset_at` | none | The share of the conversation's context window at or above which a reset would be due. Between `0.5` and `0.95`. |
+| `propose_handoff_at_tokens` | none | The context size, in tokens, at or above which `status` proposes handing the conversation off. A whole number from `20000` to `100000000`; a fraction, a quoted number or a share is refused. |
 
-It has no default: without `reset_at` the feature is off, and a `context_window` block without it is refused. Below half a reset would give up a conversation with room left in it; above 95% the provider's own compaction or limit is likely to act first. Only a loop on a BB thread may set it, because only BB reports a [context window reading](adapters.md#context-window-reading); any other adapter is refused, naming the rule `context_window_reading`. While the loop is on a fallback that reports none, the preview says `not_supported`. The rule's other limits are fixed, not configured: a reading counts only while no turn is known to have run since it was taken, with a 24-hour safety limit on its age; 6 hours between resets; and at most 2 resets per UTC day.
+Neither key has a default: each is off when absent, either may be set alone, and a `context_window` block with neither is refused. The two are independent and are not compared, since tokens and a share cannot be compared without the window. Below half a reset would give up a conversation with room left in it; above 95% the provider's own compaction or limit is likely to act first. Only a loop on a BB thread may set either key, because only BB reports a [context window reading](adapters.md#context-window-reading); any other adapter is refused, naming the rule `context_window_reading`. While the loop is on a fallback that reports none, the preview and the proposal say `not_supported`. The reset rule's other limits are fixed, not configured: a reading counts only while no turn is known to have run since it was taken, with a 24-hour safety limit on its age; 6 hours between resets; and at most 2 resets per UTC day.
 
 ## errors
 

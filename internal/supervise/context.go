@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
+	"github.com/looptender/looptender/internal/contextwindow"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -79,4 +80,26 @@ func (t *tick) readContext(a adapter.Adapter, target string, d decide.Decision, 
 		return
 	}
 	t.st.NoteContext(target, state.ContextReading{UsedTokens: got.UsedTokens, WindowTokens: got.WindowTokens, Estimated: got.Estimated, At: t.now})
+	noteHandoffProposal(t.st.Context, t.loop.ContextWindowProposeAt(), t.now)
+}
+
+// noteHandoffProposal records on the target's context record whether its
+// latest reading made, keeps or re-arms a handoff proposal, once per
+// crossing. It writes that record only: nothing the check decides, sends or
+// holds reads it. A loop without propose_handoff_at_tokens keeps none.
+func noteHandoffProposal(c *state.ContextRecord, threshold *int64, now time.Time) {
+	if c == nil {
+		return
+	}
+	estimated := c.Latest.Estimated
+	in := contextwindow.ProposeInput{Now: now, Threshold: threshold, Supported: true,
+		Reading: &contextwindow.Reading{UsedTokens: c.Latest.UsedTokens, WindowTokens: c.Latest.WindowTokens, Estimated: &estimated, At: c.Latest.At,
+			Malformed: c.Version != state.ContextVersion}}
+	if h := c.HandoffProposed; h != nil {
+		in.Crossing = &contextwindow.Crossing{Threshold: h.Threshold, UsedTokens: h.UsedTokens, At: h.At}
+	}
+	c.HandoffProposed = nil
+	if x := contextwindow.Propose(in).Crossing; x != nil {
+		c.HandoffProposed = &state.ContextHandoff{Threshold: x.Threshold, UsedTokens: x.UsedTokens, At: x.At}
+	}
 }
