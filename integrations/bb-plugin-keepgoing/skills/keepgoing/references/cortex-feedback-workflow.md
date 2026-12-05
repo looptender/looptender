@@ -58,7 +58,9 @@ and compare each with the target that `status` reports after the move
 this: two active identity records that disagree pass without a flag. Report each
 line that differs. Repair memory navigation you own (see
 [memory reconciliation](memory-reconciliation.md)); a loop's task file is live
-configuration and needs the owner's word. Record what you found as an observation.
+configuration and needs the owner's word. When a difference shows a memory,
+continuity or process failure, record one observation; if no feedback file is
+named, note it in the WORK register and report the missing file to the owner.
 
 **When the owner corrects you** (a wrong claim, a measurement redone, a question
 they had to ask) and the correction shows a memory, continuity or process
