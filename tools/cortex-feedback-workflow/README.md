@@ -151,3 +151,21 @@ supervisor or measured agent compliance. No model session, canonical project fil
 installed skill or runtime goal is changed. Policy distribution requires its own
 versioned source change; editing this reference does not update existing pinned
 wake URLs. Future delivery, reading and correct use remain separate acceptance.
+
+## Feedback queue read
+
+`test_feedback_queue.py` checks the
+[queue read](../../integrations/bb-plugin-keepgoing/skills/keepgoing/references/cortex-feedback-workflow.md#read-the-queue-at-takeover-handoff-and-correction)
+that a coordinator performs at takeover, before handoff and when the owner
+corrects it. `queue_lines` is a test-only transcription of the reference's
+table, run on the real CLI's output for fictional files. It checks that no named
+files, a refusal and a file without feedback rows give three different lines;
+that `proposed` is split into awaiting evaluation and awaiting review by the
+evaluation records; that partial, accepted, rejected and stale results map to
+reconcile, application-separate, closed and refused; and that a correction
+saved as an observation stays an open observation. Routing checks follow the
+links from the skill, continuation and reconciliation references to the section.
+
+Mutations that ignore evaluation records, read a refusal or missing files as an
+empty queue, treat accepted as closed, or drop the skill's route each fail a
+named test. None of this shows that an agent reads the queue at those moments.
