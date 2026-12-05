@@ -768,6 +768,29 @@ recomputed in JavaScript. An older binary without this endpoint reports
 unsupported. Browser, installed and live acceptance require separate evidence.
 See [explicit panel reads](pr-delivery.md#explicit-selected-loop-panel-read-unreleased).
 
+### Source-only shared-paths guardian
+
+The Darwin `internal/sharedpaths` collector runs each fixed Git operation through
+one same-current-executable guardian. The command entry
+`__shared-paths-guardian` is private and precedes ordinary command/runtime setup;
+it requires the bounded inherited-pipe protocol described in
+[the guardian addendum](design/fc3-guardian-protocol.md). A held executable identity
+comes from `os.Executable`, never the supplied host request. No arbitrary command,
+environment or alternative program is delegated to the guardian.
+
+The parent observes READY before sending GO, validates correlated worker status,
+and signals the still-owned guardian group before reaping or waiting for output
+EOF. Signal errors, missing status, stream overflow and unknown closure refuse
+results and retain scratch. Known worker exit status remains distinct from the
+guardian's expected termination. This supports the cooperative pinned Git profile,
+not universal descendant extinction or hostile-process containment. Package
+fixtures and hidden-entry source support are not installed, SDK or live project
+acceptance. The explicit BB command now connects typed host describe/validate/collect
+to bounded configuration/control admission and this collector; see
+[shared-path observation](shared-paths.md). The command compares complete source
+bindings before dispatch and again before returning, without creating state or
+clearing holds. Frozen request fields remain supplied data, not authentication.
+
 ### Explicit duplicate-goal projection (source only)
 
 `goal duplicates` compares current typed goal revisions from 2..16 explicitly

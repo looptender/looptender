@@ -1,0 +1,546 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "token",
+      "schema": "token",
+      "value": {
+        "version": 1,
+        "record": {
+          "id": "record-example",
+          "threadId": "thr_parent",
+          "environmentId": "env_example",
+          "projectId": "project_example",
+          "hostId": "host_example",
+          "project": "/fiction/repo",
+          "provider": "example",
+          "configPath": "/fiction/loop.yaml",
+          "loop": "example"
+        },
+        "executable": "looptender",
+        "host": "host_example",
+        "config": "/fiction/loop.yaml",
+        "sources": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "repositories": [
+          {
+            "index": 1,
+            "root": "/fiction/repo"
+          }
+        ],
+        "selection": [
+          1
+        ]
+      },
+      "expected": "admit"
+    },
+    {
+      "name": "describe",
+      "schema": "describeRequest",
+      "value": {
+        "version": 1,
+        "attempt": "attempt-example-1",
+        "record": {
+          "id": "record-example",
+          "threadId": "thr_parent",
+          "environmentId": "env_example",
+          "projectId": "project_example",
+          "hostId": "host_example",
+          "project": "/fiction/repo",
+          "provider": "example",
+          "configPath": "/fiction/loop.yaml",
+          "loop": "example"
+        },
+        "executable": "looptender",
+        "host": "host_example",
+        "budgetMs": 20000
+      },
+      "expected": "admit"
+    },
+    {
+      "name": "validate",
+      "schema": "validateRequest",
+      "value": {
+        "version": 1,
+        "attempt": "attempt-example-1",
+        "record": {
+          "id": "record-example",
+          "threadId": "thr_parent",
+          "environmentId": "env_example",
+          "projectId": "project_example",
+          "hostId": "host_example",
+          "project": "/fiction/repo",
+          "provider": "example",
+          "configPath": "/fiction/loop.yaml",
+          "loop": "example"
+        },
+        "executable": "looptender",
+        "host": "host_example",
+        "budgetMs": 20000,
+        "selection": [
+          1
+        ]
+      },
+      "expected": "admit"
+    },
+    {
+      "name": "collect",
+      "schema": "collectRequest",
+      "value": {
+        "version": 1,
+        "attempt": "attempt-example-1",
+        "record": {
+          "id": "record-example",
+          "threadId": "thr_parent",
+          "environmentId": "env_example",
+          "projectId": "project_example",
+          "hostId": "host_example",
+          "project": "/fiction/repo",
+          "provider": "example",
+          "configPath": "/fiction/loop.yaml",
+          "loop": "example"
+        },
+        "executable": "looptender",
+        "host": "host_example",
+        "budgetMs": 20000,
+        "selection": [
+          1
+        ],
+        "describeToken": "043d371877cda802ff2275ebac18567c6d2a920809ec7476adb12992e9a5c44b",
+        "sources": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bases": [
+          {
+            "repo": 1,
+            "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ],
+        "membership": {
+          "members": [
+            {
+              "label": "L1",
+              "role": "primary",
+              "threadId": "thr_parent",
+              "parentThreadId": null,
+              "projectId": "project_example",
+              "environmentId": "env_example",
+              "hostId": "host_example",
+              "path": "/fiction/member-01",
+              "status": "open"
+            },
+            {
+              "label": "L2",
+              "role": "child",
+              "threadId": "thr_child_02",
+              "parentThreadId": "thr_parent",
+              "projectId": "project_example",
+              "environmentId": "env_member_02",
+              "hostId": "host_example",
+              "path": "/fiction/member-02",
+              "status": "open"
+            }
+          ],
+          "excluded": []
+        },
+        "membershipDigest": "796ab8aae03e55ec5f7a18659b5bb6815692c4ae2ca1fcac01e914a48367076d"
+      },
+      "expected": "admit"
+    },
+    {
+      "name": "response",
+      "schema": "collectAvailable",
+      "value": {
+        "version": 1,
+        "outcome": "available",
+        "attempt": "attempt-example-1",
+        "requestDigest": "5fc41624e3b7b21c5431e0929c70c9c3d19f5cf6aac7ed2f1ad81ebf410352c2",
+        "describeToken": "043d371877cda802ff2275ebac18567c6d2a920809ec7476adb12992e9a5c44b",
+        "sources": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "membershipDigest": "796ab8aae03e55ec5f7a18659b5bb6815692c4ae2ca1fcac01e914a48367076d",
+        "bases": [
+          {
+            "repo": 1,
+            "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ],
+        "scope": "tracked_net_from_explicit_common_base",
+        "consistency": "bracketed_best_effort",
+        "coverage": "complete",
+        "memberCount": 2,
+        "pairs": [
+          {
+            "a": "L1",
+            "b": "L2",
+            "count": 1,
+            "relationship": "independent"
+          }
+        ],
+        "interval": {
+          "startedUnixMs": 1000,
+          "finishedUnixMs": 1001,
+          "elapsedMs": 1
+        }
+      },
+      "expected": "admit"
+    },
+    {
+      "name": "optional-null",
+      "schema": "token",
+      "value": {
+        "version": 1,
+        "record": {
+          "id": "record-example",
+          "threadId": "thr_parent",
+          "environmentId": "env_example",
+          "projectId": "project_example",
+          "hostId": "host_example",
+          "project": "/fiction/repo",
+          "provider": "example",
+          "configPath": "/fiction/loop.yaml",
+          "loop": "example",
+          "startJson": null
+        },
+        "executable": "looptender",
+        "host": "host_example",
+        "config": "/fiction/loop.yaml",
+        "sources": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "repositories": [
+          {
+            "index": 1,
+            "root": "/fiction/repo"
+          }
+        ],
+        "selection": [
+          1
+        ]
+      },
+      "expected": "reject"
+    },
+    {
+      "name": "optional-false",
+      "schema": "token",
+      "value": {
+        "version": 1,
+        "record": {
+          "id": "record-example",
+          "threadId": "thr_parent",
+          "environmentId": "env_example",
+          "projectId": "project_example",
+          "hostId": "host_example",
+          "project": "/fiction/repo",
+          "provider": "example",
+          "configPath": "/fiction/loop.yaml",
+          "loop": "example",
+          "followsStandard": false
+        },
+        "executable": "looptender",
+        "host": "host_example",
+        "config": "/fiction/loop.yaml",
+        "sources": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "repositories": [
+          {
+            "index": 1,
+            "root": "/fiction/repo"
+          }
+        ],
+        "selection": [
+          1
+        ]
+      },
+      "expected": "reject"
+    },
+    {
+      "name": "extra-field",
+      "schema": "describeRequest",
+      "value": {
+        "version": 1,
+        "attempt": "attempt-example-1",
+        "record": {
+          "id": "record-example",
+          "threadId": "thr_parent",
+          "environmentId": "env_example",
+          "projectId": "project_example",
+          "hostId": "host_example",
+          "project": "/fiction/repo",
+          "provider": "example",
+          "configPath": "/fiction/loop.yaml",
+          "loop": "example"
+        },
+        "executable": "looptender",
+        "host": "host_example",
+        "budgetMs": 20000,
+        "extra": true
+      },
+      "expected": "reject"
+    },
+    {
+      "name": "budget-zero",
+      "schema": "describeRequest",
+      "value": {
+        "version": 1,
+        "attempt": "attempt-example-1",
+        "record": {
+          "id": "record-example",
+          "threadId": "thr_parent",
+          "environmentId": "env_example",
+          "projectId": "project_example",
+          "hostId": "host_example",
+          "project": "/fiction/repo",
+          "provider": "example",
+          "configPath": "/fiction/loop.yaml",
+          "loop": "example"
+        },
+        "executable": "looptender",
+        "host": "host_example",
+        "budgetMs": 0
+      },
+      "expected": "reject"
+    },
+    {
+      "name": "budget-20001",
+      "schema": "describeRequest",
+      "value": {
+        "version": 1,
+        "attempt": "attempt-example-1",
+        "record": {
+          "id": "record-example",
+          "threadId": "thr_parent",
+          "environmentId": "env_example",
+          "projectId": "project_example",
+          "hostId": "host_example",
+          "project": "/fiction/repo",
+          "provider": "example",
+          "configPath": "/fiction/loop.yaml",
+          "loop": "example"
+        },
+        "executable": "looptender",
+        "host": "host_example",
+        "budgetMs": 20001
+      },
+      "expected": "reject"
+    },
+    {
+      "name": "budget-bool",
+      "schema": "describeRequest",
+      "value": {
+        "version": 1,
+        "attempt": "attempt-example-1",
+        "record": {
+          "id": "record-example",
+          "threadId": "thr_parent",
+          "environmentId": "env_example",
+          "projectId": "project_example",
+          "hostId": "host_example",
+          "project": "/fiction/repo",
+          "provider": "example",
+          "configPath": "/fiction/loop.yaml",
+          "loop": "example"
+        },
+        "executable": "looptender",
+        "host": "host_example",
+        "budgetMs": true
+      },
+      "expected": "reject"
+    },
+    {
+      "name": "base-sha256",
+      "schema": "collectRequest",
+      "value": {
+        "version": 1,
+        "attempt": "attempt-example-1",
+        "record": {
+          "id": "record-example",
+          "threadId": "thr_parent",
+          "environmentId": "env_example",
+          "projectId": "project_example",
+          "hostId": "host_example",
+          "project": "/fiction/repo",
+          "provider": "example",
+          "configPath": "/fiction/loop.yaml",
+          "loop": "example"
+        },
+        "executable": "looptender",
+        "host": "host_example",
+        "budgetMs": 20000,
+        "selection": [
+          1
+        ],
+        "describeToken": "043d371877cda802ff2275ebac18567c6d2a920809ec7476adb12992e9a5c44b",
+        "sources": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bases": [
+          {
+            "repo": 1,
+            "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ],
+        "membership": {
+          "members": [
+            {
+              "label": "L1",
+              "role": "primary",
+              "threadId": "thr_parent",
+              "parentThreadId": null,
+              "projectId": "project_example",
+              "environmentId": "env_example",
+              "hostId": "host_example",
+              "path": "/fiction/member-01",
+              "status": "open"
+            },
+            {
+              "label": "L2",
+              "role": "child",
+              "threadId": "thr_child_02",
+              "parentThreadId": "thr_parent",
+              "projectId": "project_example",
+              "environmentId": "env_member_02",
+              "hostId": "host_example",
+              "path": "/fiction/member-02",
+              "status": "open"
+            }
+          ],
+          "excluded": []
+        },
+        "membershipDigest": "796ab8aae03e55ec5f7a18659b5bb6815692c4ae2ca1fcac01e914a48367076d"
+      },
+      "expected": "reject"
+    },
+    {
+      "name": "count-null-independent",
+      "schema": "collectAvailable",
+      "value": {
+        "version": 1,
+        "outcome": "available",
+        "attempt": "attempt-example-1",
+        "requestDigest": "5fc41624e3b7b21c5431e0929c70c9c3d19f5cf6aac7ed2f1ad81ebf410352c2",
+        "describeToken": "043d371877cda802ff2275ebac18567c6d2a920809ec7476adb12992e9a5c44b",
+        "sources": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "membershipDigest": "796ab8aae03e55ec5f7a18659b5bb6815692c4ae2ca1fcac01e914a48367076d",
+        "bases": [
+          {
+            "repo": 1,
+            "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ],
+        "scope": "tracked_net_from_explicit_common_base",
+        "consistency": "bracketed_best_effort",
+        "coverage": "complete",
+        "memberCount": 2,
+        "pairs": [
+          {
+            "a": "L1",
+            "b": "L2",
+            "count": null,
+            "relationship": "independent"
+          }
+        ],
+        "interval": {
+          "startedUnixMs": 1000,
+          "finishedUnixMs": 1001,
+          "elapsedMs": 1
+        }
+      },
+      "expected": "reject"
+    },
+    {
+      "name": "count-4097",
+      "schema": "collectAvailable",
+      "value": {
+        "version": 1,
+        "outcome": "available",
+        "attempt": "attempt-example-1",
+        "requestDigest": "5fc41624e3b7b21c5431e0929c70c9c3d19f5cf6aac7ed2f1ad81ebf410352c2",
+        "describeToken": "043d371877cda802ff2275ebac18567c6d2a920809ec7476adb12992e9a5c44b",
+        "sources": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "membershipDigest": "796ab8aae03e55ec5f7a18659b5bb6815692c4ae2ca1fcac01e914a48367076d",
+        "bases": [
+          {
+            "repo": 1,
+            "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ],
+        "scope": "tracked_net_from_explicit_common_base",
+        "consistency": "bracketed_best_effort",
+        "coverage": "complete",
+        "memberCount": 2,
+        "pairs": [
+          {
+            "a": "L1",
+            "b": "L2",
+            "count": 4097,
+            "relationship": "independent"
+          }
+        ],
+        "interval": {
+          "startedUnixMs": 1000,
+          "finishedUnixMs": 1001,
+          "elapsedMs": 1
+        }
+      },
+      "expected": "reject"
+    },
+    {
+      "name": "utf8-byte-4096",
+      "schema": "token",
+      "value": {
+        "version": 1,
+        "record": {
+          "id": "\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754ca",
+          "threadId": "thr_parent",
+          "environmentId": "env_example",
+          "projectId": "project_example",
+          "hostId": "host_example",
+          "project": "/fiction/repo",
+          "provider": "example",
+          "configPath": "/fiction/loop.yaml",
+          "loop": "example"
+        },
+        "executable": "looptender",
+        "host": "host_example",
+        "config": "/fiction/loop.yaml",
+        "sources": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "repositories": [
+          {
+            "index": 1,
+            "root": "/fiction/repo"
+          }
+        ],
+        "selection": [
+          1
+        ]
+      },
+      "expected": "admit",
+      "layer": "byte-admission"
+    },
+    {
+      "name": "utf8-byte-4097",
+      "schema": "token",
+      "value": {
+        "version": 1,
+        "record": {
+          "id": "\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754caa",
+          "threadId": "thr_parent",
+          "environmentId": "env_example",
+          "projectId": "project_example",
+          "hostId": "host_example",
+          "project": "/fiction/repo",
+          "provider": "example",
+          "configPath": "/fiction/loop.yaml",
+          "loop": "example"
+        },
+        "executable": "looptender",
+        "host": "host_example",
+        "config": "/fiction/loop.yaml",
+        "sources": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "repositories": [
+          {
+            "index": 1,
+            "root": "/fiction/repo"
+          }
+        ],
+        "selection": [
+          1
+        ]
+      },
+      "expected": "reject",
+      "layer": "byte-admission"
+    }
+  ]
+}

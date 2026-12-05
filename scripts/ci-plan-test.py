@@ -2,6 +2,7 @@
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 
 def load(name):
@@ -28,6 +29,29 @@ class PlanTests(unittest.TestCase):
                 self.assertFalse(draft[4]['run_macos_race'])
                 self.assertTrue(draft[4]['run_race'])
                 self.assertTrue(draft[4]['run_windows'])
+
+    def test_full_run_uses_the_macos_image_with_the_admitted_git(self):
+        # internal/sharedpaths admits only Apple Git-155; macos-15 ships Git-154.
+        full = plan.plan('push', '', NEVER, lambda: [])
+        self.assertEqual(full[3], ['ubuntu-24.04', 'macos-26'])
+
+    def test_shared_paths_portable_sources_select_native_checks(self):
+        sources = ('internal/sharedpaths/collect.go', 'internal/sharedpaths/paths_test.go',
+                   'cmd/looptender/shared_paths.go', 'cmd/looptender/shared_paths_test.go')
+        for source in sources:
+            with self.subTest(source=source):
+                ready = plan.plan('pull_request', 'false', NEVER, lambda: [source])
+                self.assertTrue(ready[4]['run_macos_race'])
+                self.assertTrue(ready[4]['run_race'])
+                self.assertTrue(ready[4]['run_windows'])
+                draft = plan.plan('pull_request', 'true', NEVER, lambda: [source])
+                self.assertFalse(draft[4]['run_macos_race'])
+        without = tuple(p for p in plan.MACOS_SENSITIVE_INTERNAL
+                        if p != 'internal/sharedpaths/')
+        with patch.object(plan, 'MACOS_SENSITIVE_INTERNAL', without):
+            omitted = plan.plan('pull_request', 'false', NEVER,
+                                lambda: ['internal/sharedpaths/collect.go'])
+            self.assertFalse(omitted[4]['run_macos_race'])
 
     def test_admission_portable_changes_select_native_platform_jobs(self):
         for source in ('internal/lock/admission/admission.go',

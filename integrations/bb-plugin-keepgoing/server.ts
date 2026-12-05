@@ -1,3 +1,5 @@
+import { sharedPathsCLI } from "./shared-paths-controller.ts";
+import { sharedPathsDescribeRequest, sharedPathsValidateRequest, sharedPathsCollectRequest } from "./shared-paths-contract.ts";
 import { createStatusReads } from "./status-reads.ts";
 import { projectFreshnessCommand } from "./freshness-command";
 import { registerContinuity } from "./continuity-registration.ts";
@@ -1038,6 +1040,7 @@ export default async function plugin(bb: BbPluginApi) {
     name: "looptender",
     summary: "Show and control the looptender loops this plugin is configured for",
     commands: [
+      { name: "shared-paths", summary: "Explicit saved-host bounded tracked-path intersection counts", usage: "bb looptender shared-paths --record <id> --host <id> --json --describe | --describe-token <token> --sources <digest> --base <index:oid> [--identifiers]" },
       { name: "continuity", summary: "Advisory project-work enrollment, checks and exact receipt reconciliation", usage: "bb looptender continuity <attach|status|check|detach|attempt-status|reconcile> …" },
       { name: "usage-events", summary: "Bounded exact-thread structured usage metadata for configured collectors", usage: "bb looptender usage-events <thread> <latest|after-seq>" },
       { name: "status", summary: "List configured loops with their control state and target", usage: "bb looptender status" },
@@ -1047,6 +1050,16 @@ export default async function plugin(bb: BbPluginApi) {
     ],
     async run(argv) {
       const [command, name, ...rest] = argv;
+      if (command === "shared-paths") return sharedPathsCLI({
+        sdk: bb.sdk,
+        records: async () => await bb.storage.kv.get("setups.v1") ?? [],
+        executable: async () => configuredProgram(await settings.get()),
+        call: (mode, request, options) => {
+          if (mode === "describe") return host.call("sharedPathsDescribe", sharedPathsDescribeRequest.parse(request), options);
+          if (mode === "validate") return host.call("sharedPathsValidate", sharedPathsValidateRequest.parse(request), options);
+          return host.call("sharedPathsCollect", sharedPathsCollectRequest.parse(request), options);
+        },
+      }, argv.slice(1));
       if (command === "continuity") return continuity.cli(argv.slice(1));
       if (command === "usage-events") return usageEvents(bb.sdk, argv.slice(1));
       if (command === "status" && name === undefined) {

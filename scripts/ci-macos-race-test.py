@@ -39,6 +39,34 @@ def validate_strict_admission_selection(subsets, cmd_globs):
 
 
 class MacOSRaceTests(unittest.TestCase):
+    def test_shared_paths_native_package_and_portable_command_selection(self):
+        # A portable collector change still needs Darwin execution. A portable
+        # command fixture is not covered by the general *_darwin* glob.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            package = root / 'internal/sharedpaths'
+            command = root / 'cmd/looptender'
+            package.mkdir(parents=True)
+            command.mkdir(parents=True)
+            (package / 'acquire_darwin.go').write_text('package sharedpaths\n')
+            (command / 'shared_paths_test.go').write_text(
+                'package main\nfunc TestSharedPathsBinding(t *testing.T) {}\n')
+            (command / 'shared_paths_darwin_test.go').write_text(
+                'package main\nfunc TestSharedPathsNative(t *testing.T) {}\n')
+            expected = {'TestSharedPathsBinding', 'TestSharedPathsNative'}
+            self.assertEqual(set(macos_race.collect_tests(root, macos_race.CMD_TEST_GLOBS)), expected)
+            self.assertEqual(macos_race.verify_coverage(root), 2)
+            without_package = tuple(p for p in macos_race.PLATFORM_PACKAGES
+                                    if p != './internal/sharedpaths')
+            with patch.object(macos_race, 'PLATFORM_PACKAGES', without_package):
+                with self.assertRaisesRegex(ValueError, 'internal/sharedpaths/acquire_darwin.go'):
+                    macos_race.verify_coverage(root)
+            without_command = tuple(p for p in macos_race.CMD_TEST_GLOBS
+                                    if p != 'cmd/looptender/shared_paths*_test.go')
+            omitted = set(macos_race.collect_tests(root, without_command))
+            self.assertEqual(omitted, {'TestSharedPathsNative'})
+            self.assertNotEqual(omitted, expected)
+
     def test_goal_duplicates_selection_and_omission(self):
         for source, patterns in (
                 ('cmd/looptender/goal_duplicates_test.go', macos_race.CMD_TEST_GLOBS),

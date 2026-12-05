@@ -17,6 +17,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/report"
 	rd "github.com/looptender/looptender/internal/rundiscovery"
+	"github.com/looptender/looptender/internal/sharedpaths"
 )
 
 // version is set at release time with -ldflags "-X main.version=...".
@@ -170,6 +171,15 @@ Exit codes: 0 ok, 1 failed, 2 usage or config error, 75 skipped (lock held, yiel
 `
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "__shared-paths-guardian" {
+		if len(os.Args) != 2 {
+			os.Exit(2)
+		}
+		os.Exit(sharedpaths.RunGuardian())
+	}
+	if len(os.Args) > 1 && os.Args[1] == "__shared-paths" {
+		os.Exit(sharedPathsCommand(os.Args[2:], os.Stdin, os.Stdout))
+	}
 	// Headless turns run through a copy of this binary on every platform;
 	// this returns immediately for ordinary CLI invocations.
 	runner.MaybeRunTurn()

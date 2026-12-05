@@ -1,3 +1,5 @@
+import { sharedPathsDescribeResponse, sharedPathsValidateResponse, sharedPathsCollectResponse } from "./shared-paths-contract.ts";
+import { sharedPathsOnHost } from "./shared-paths-host.ts";
 import { createAttemptStore } from "./continuity-attempt-store.ts";
 import { makeContinuityRequest, makeContinuityReceipt, parseContinuityRequest, type ContinuityReceipt } from "./continuity-registration-contract.ts";
 import { inspectContinuityHost } from "./continuity-host-inspector.ts";
@@ -10,6 +12,9 @@ import { checkWorktreesOnHost } from "./handoff-worktree-host.ts";
 export default experimental_defineHostEntry({
   contract: hostContract,
   handlers: {
+    sharedPathsDescribe: async (input, context) => sharedPathsDescribeResponse.parse(await sharedPathsOnHost("describe", input, context.signal)),
+    sharedPathsValidate: async (input, context) => sharedPathsValidateResponse.parse(await sharedPathsOnHost("validate", input, context.signal)),
+    sharedPathsCollect: async (input, context) => sharedPathsCollectResponse.parse(await sharedPathsOnHost("collect", input, context.signal)),
     continuityAttemptStatus: (input, context) => {
       if (!["darwin", "linux"].includes(process.platform)) return { state: "unsupported" as const };
       return createAttemptStore(context.experimental_paths.dataDir).lookup(parseContinuityRequest(input));
