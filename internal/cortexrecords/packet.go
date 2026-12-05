@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	PacketVersion                         = 1
+	PacketVersion                         = 2
 	DefaultPacketBytes                    = 256 << 10
 	MaxPacketBytes                        = 4 << 20
 	MaxPacketRecords                      = 256
@@ -141,7 +141,7 @@ func ScopePacket(files []MarkdownFile, req PacketRequest) ([]byte, error) {
 		Domain  string         `json:"domain"`
 		Files   []MarkdownFile `json:"files"`
 		Request PacketRequest  `json:"request"`
-	}{"cortex-scope-packet-v1", files, req})
+	}{"cortex-scope-packet-v2", files, req})
 	if err != nil {
 		return nil, failure(RefusalInvalidField)
 	}
