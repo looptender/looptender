@@ -287,6 +287,11 @@ func TestStatusSaysTheHoldCameFromTheTransfer(t *testing.T) {
 		{"marked, resumed", markedControl(false), markedState(), false},
 		{"marked, then held again", withControl(noted(markedControl(true)), func(f *control.File) { f.UpdatedAt = movedBase.Add(time.Minute) }), markedState(), false},
 		{"unmarked take-over", noted(movedControl(true)), state.File{}, false},
+		// A reason that still applies is shown as for any hold.
+		{"marked, an open question", withControl(noted(markedControl(true)), func(f *control.File) { f.Question = &control.Question{} }), markedState(), false},
+		{"marked, an open question that outlived completion", withControl(noted(markedControl(true)), func(f *control.File) { f.OpenQuestion = &control.OpenQuestion{} }), markedState(), false},
+		{"marked, a brief hold", withControl(noted(markedControl(true)), func(f *control.File) { f.BriefHold = []control.Brief{{}} }), markedState(), false},
+		{"marked, an episode hold", withControl(noted(markedControl(true)), func(f *control.File) { f.EpisodeHold = true }), markedState(), false},
 	} {
 		if m := movedOf(tc.ctl, tc.st); m == nil || m.HoldFromTransfer != tc.want {
 			t.Errorf("%s: %+v", tc.name, m)

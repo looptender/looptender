@@ -26,8 +26,9 @@ type movedStatus struct {
 	Held bool   `json:"held"`
 	Text string `json:"text"`
 	// HoldFromTransfer: the awaiting-user hold is the one transfer apply
-	// left, and nothing has written the control record since, even when an
-	// earlier note or question still rides on it.
+	// left, nothing has written the control record since, and nothing but
+	// an earlier note rides on it: a question, a brief or an episode hold
+	// is a reason that still applies, and shows as for any hold.
 	HoldFromTransfer bool `json:"holdFromTransfer,omitempty"`
 	// ChildrenMoved counts the child threads the move brought along.
 	ChildrenMoved int `json:"childrenMoved,omitempty"`
@@ -89,8 +90,10 @@ func movedOf(ctl control.File, st state.File) *movedStatus {
 		at = o.Previous.At
 		untouched = !ctl.UpdatedAt.After(at.Add(handoffSlack))
 	}
-	m := &movedStatus{At: at, Text: movedUnheldText, HoldFromTransfer: marked && untouched && ctl.AwaitingUser}
-	if ctl.AwaitingUser && untouched && ctl.Note == "" && ctl.Question == nil && ctl.OpenQuestion == nil && len(ctl.BriefHold) == 0 && !ctl.EpisodeHold {
+	m := &movedStatus{At: at, Text: movedUnheldText}
+	plain := ctl.AwaitingUser && untouched && ctl.Question == nil && ctl.OpenQuestion == nil && len(ctl.BriefHold) == 0 && !ctl.EpisodeHold
+	m.HoldFromTransfer = plain && marked
+	if plain && ctl.Note == "" {
 		m.Held, m.Text = true, movedHeldText
 	}
 	// The move's own child threads, from its record, while it is the one
