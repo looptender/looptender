@@ -515,6 +515,7 @@ jobs:
     strategy:
       fail-fast: false # each gate reports its own result
       matrix:
+        # Branch protection requires the name "macos-15"; the macOS legs run on macos-26 (scripts/ci-plan.py FULL).
         os: [ubuntu-24.04, macos-15]
     needs: [plan, checks, race, bb-plugin, windows-acl, windows-tasks, windows-processes]
     if: ${{ !cancelled() }}
