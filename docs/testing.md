@@ -1741,3 +1741,31 @@ Selection and cross-compilation are not native execution evidence. In-process
 HTTP tests do not establish installed-session or live-GitHub behavior.
 `tools/panel-pr-delivery-browser-fixture` prepares fictional rendered QA only;
 its presence is not an executed browser, native-platform or installed/live pass.
+
+## Shared-paths guardian parent lifecycle
+
+The focused Darwin parent fixtures run with:
+
+```sh
+go test -race ./internal/sharedpaths -run '^TestGuardian(Parent|Operation)|^TestSharedPathsCommand|^TestSharedPathsGuardianExecutable' -count=1
+go test -race ./internal/sharedpaths -run '^TestSharedPathsNative(NetAndOriginalInventory|AdmissionStages)$' -count=1
+go test ./cmd/looptender -run '^TestGuardianDispatchBeforeRuntimeSetup$' -count=1
+```
+
+The first group separates worker status, guardian termination and protocol
+completion. Fictional peers exercise malformed or premature status, limits,
+cancellation, timeout, signal/close errors and closing executable identity.
+The residual-child fixture registers the known same-group child's exit before
+final signalling and requires that observation before guardian reap. Omission
+controls must fail without leaking the owned child; cleanup in these controls
+occurs while the leader is still unreaped. No numeric group is signalled or
+probed after reap. These finite checks do not establish universal descendant
+extinction. Signal-error injection actually cleans up its owned group but still
+returns the injected error, proving that later exit cannot clear refusal.
+
+The second group uses the real guardian and pinned Git on fictional repositories,
+including cancellation and original-inventory preservation. The command test
+checks actual main-source dispatch placement/argument guard; it is not an
+installed-command or SDK test. Portable compilation is not native execution.
+Retain failed development runs and distinguish these fixtures from full external
+operation binding, installed/live acceptance and hosted checks.

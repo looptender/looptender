@@ -30,6 +30,24 @@ func collectRepositories(ctx context.Context, b budget, repos []repositoryInput,
 	if b.check() != nil || ctx.Err() != nil || len(repos) == 0 || len(repos) > 16 || len(members) == 0 || len(members) > 32 {
 		return nil, errUnavailable
 	}
+	program, e := acquireGuardianExecutable()
+	if e != nil {
+		return nil, e
+	}
+	defer func() {
+		if program.check() != nil {
+			err = errUnavailable
+		}
+		if program.close() != nil {
+			err = errUnavailable
+		}
+		if b.check() != nil || ctx.Err() != nil {
+			err = errUnavailable
+		}
+		if err != nil {
+			out = nil
+		}
+	}()
 	a := newAcquisition(b)
 	configured := make([]repository, len(repos))
 	roots := []string{}
@@ -74,7 +92,7 @@ func collectRepositories(ctx context.Context, b budget, repos []repositoryInput,
 	if e != nil {
 		return nil, e
 	}
-	g := gitSession{s: s, b: b, ctx: ctx, settled: true}
+	g := gitSession{program: program, s: s, b: b, ctx: ctx, settled: true}
 	defer func() {
 		if g.settled {
 			if s.cleanup() != nil {

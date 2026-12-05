@@ -216,7 +216,12 @@ func TestSharedPathsNativeAdmissionStages(t *testing.T) {
 			t.Fatal("empty", e)
 		}
 	}
-	g := gitSession{s: s, b: b, ctx: context.Background(), settled: true}
+	program, e := acquireGuardianExecutable()
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer program.close()
+	g := gitSession{program: program, s: s, b: b, ctx: context.Background(), settled: true}
 	result, e := g.run(nil, "", "--version")
 	if e != nil || result.code != 0 {
 		t.Fatalf("version result=%+v err=%v hooks=%v parser=%v empty=%v", result, e, s.empty("hooks"), s.empty("parser"), s.verify("empty", nil))
@@ -226,10 +231,10 @@ func TestSharedPathsNativeAdmissionStages(t *testing.T) {
 	if e != nil {
 		t.Fatal("config acquisition", e)
 	}
-	if e = s.create("config", raw, nil); e != nil {
+	if e = s.create("config-0", raw, nil); e != nil {
 		t.Fatal("config snapshot", e)
 	}
-	result, e = g.run(nil, "", "config", "--file", filepath.Join(s.path, "config"), "--no-includes", "--null", "--list")
+	result, e = g.run(nil, "", "config", "--file", filepath.Join(s.path, "config-0"), "--no-includes", "--null", "--list")
 	if e != nil || result.code != 0 || configPolicy(result.out) != nil {
 		t.Fatalf("config policy %q err=%v code=%d", result.out, e, result.code)
 	}
