@@ -16,6 +16,7 @@ import (
 	"github.com/looptender/looptender/internal/health"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/state"
+	"gopkg.in/yaml.v3"
 )
 
 // newManageFixture is a codex loop with three hand-commented fallbacks and
@@ -332,10 +333,79 @@ func TestFallbacksRemove(t *testing.T) {
 	if code, _, errOut := f.manage(t, "", "remove", "third", "--yes"); code != exitOK {
 		t.Fatalf("%d %s", code, errOut)
 	}
-	before = f.files(t)
-	code, out, errOut = f.manage(t, "", "remove", "first", "--yes")
-	if code != exitUsage || out != "" || !strings.Contains(errOut, "only fallback") || !strings.Contains(errOut, "looptender fallbacks handoff off") || f.files(t) != before {
-		t.Fatalf("last fallback: %d %s", code, errOut)
+}
+
+// Removing a loop's only fallback takes the fallback setup with it, so that
+// what fallbacks add or arm set up can be undone without editing YAML.
+func TestFallbacksRemoveLastFallback(t *testing.T) {
+	f := newManageFixture(t)
+	for _, id := range []string{"third", "second"} {
+		if code, _, errOut := f.manage(t, "", "remove", id, "--yes"); code != exitOK {
+			t.Fatalf("%s: %d %s", id, code, errOut)
+		}
+	}
+	before := f.records(t)
+	code, out, errOut := f.manage(t, "", "remove", "first", "--dry-run")
+	if code != exitOK || f.records(t) != before {
+		t.Fatalf("dry run: %d %s", code, errOut)
+	}
+	for _, want := range []string{"Removed: first, which was at place 1.", "This is the loop's only fallback", "automatic handoff is turned off", "  delete  " + f.fallbacks, "  update  " + f.cfg, "Dry run: nothing written."} {
+		if !strings.Contains(out, want) {
+			t.Errorf("preview missing %q:\n%s", want, out)
+		}
+	}
+	if code, out, _ := f.manage(t, "\n", "remove", "first"); code != exitOK || !strings.Contains(out, "Remove this loop's only fallback? (yes/no) [no]") || !strings.Contains(out, "Cancelled: nothing written.") || f.records(t) != before {
+		t.Fatalf("cancel: %d %s", code, out)
+	}
+
+	code, out, errOut = f.manage(t, "", "remove", "first", "--yes", "--json")
+	if code != exitOK {
+		t.Fatalf("%d %s", code, errOut)
+	}
+	var r fallbackEditReport
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if r.Outcome != "changed" || !r.FallbacksFileDeleted || r.Order == nil || len(r.Order) != 0 || r.Handoff.Automatic || !r.Handoff.WasAutomatic || !r.Handoff.Changed || len(r.Files) < 2 {
+		t.Errorf("report: %+v", r)
+	}
+	if _, err := os.Stat(f.fallbacks); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the fallbacks file is still there: %v", err)
+	}
+	if got := string(mustRead(t, f.cfg)); !strings.Contains(got, "# config note\n") || strings.Contains(got, "fallbacks:") {
+		t.Errorf("configuration:\n%s", got)
+	}
+	cfg, err := config.Load(f.cfg)
+	if err != nil || cfg.FallbackSet != nil || cfg.Loop.Fallbacks != "" || len(cfg.Loop.Errors.FailoverOn) != 0 {
+		t.Fatalf("loaded configuration: %v %+v", err, cfg)
+	}
+	if code, _, errOut := f.manage(t, "", "remove", "first", "--yes"); code != exitUsage || !strings.Contains(errOut, "This loop has no fallbacks.") {
+		t.Fatalf("second removal: %d %s", code, errOut)
+	}
+}
+
+func TestDropLoopFallbacks(t *testing.T) {
+	for name, tc := range map[string]struct{ in, want string }{
+		"plain line":  {"loop:\n  name: example # kept\n  fallbacks: fallbacks.yaml\n  provider: codex\n", "loop:\n  name: example # kept\n  provider: codex\n"},
+		"absent":      {"loop:\n  name: example\n", "loop:\n  name: example\n"},
+		"with a note": {"loop:\n  name: example\n  # where they live\n  fallbacks: fallbacks.yaml\n", ""},
+	} {
+		got, err := dropLoopFallbacks([]byte(tc.in))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		parsed := struct {
+			Loop map[string]string `yaml:"loop"`
+		}{}
+		if err := yaml.Unmarshal(got, &parsed); err != nil || parsed.Loop["name"] != "example" {
+			t.Fatalf("%s: %v\n%s", name, err, got)
+		}
+		if _, ok := parsed.Loop["fallbacks"]; ok || (tc.want != "" && string(got) != tc.want) {
+			t.Errorf("%s:\n%s", name, got)
+		}
+	}
+	if _, err := dropLoopFallbacks([]byte("version: 1\n")); err == nil {
+		t.Error("a configuration without a loop section was accepted")
 	}
 }
 
