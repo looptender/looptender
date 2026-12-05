@@ -120,6 +120,48 @@ class FictionalConsumer:
         else:
             self.work_path.write_bytes(self.work_path.read_bytes() + ('Pinned proposal binding: ' + binding + '\n').encode())
 
+    @classmethod
+    def successor(cls, root, cli, typed=False):
+        # Existing files only: no __init__, reseeding, parsed record/register
+        # cache or inherited proposal binding. Review declarations come separately.
+        actor = object.__new__(cls)
+        actor.root, actor.cli, actor.typed = root, cli, typed
+        actor.calls = 0
+        actor.feedback_path, actor.work_path = root / 'feedback.md', root / 'WORK.md'
+        actor.guidance = root / 'guidance.md'
+        actor.env = {key: str(root / key.lower()) for key in
+                     ('HOME', 'XDG_CONFIG_HOME', 'XDG_STATE_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME')}
+        actor.env.update(PATH=str(root / 'traps'), LANG='C', TZ='UTC')
+        return actor
+
+    def publish_result_to_work(self, report, expected_work):
+        # Fixture-only publication of documented step 6, not a production writer.
+        assert self.work_path.read_bytes() == expected_work
+        proposal = next(r for r in report['feedback'] if r['id'] == 'proposal-v1')
+        receipt = next(r for r in report['feedback'] if r['id'] == 'evaluation-1')
+        refs = ['cortex-proposal:' + proposal['binding'],
+                'cortex-evaluation:evaluation-1:' + receipt['binding'],
+                'comparison.json:sha256:' + sha((self.root / 'comparison.json').read_bytes())]
+        if self.typed:
+            # Recover current saved register, not the cached pre-attempt copy.
+            current = work.parse_work(expected_work)
+            current['revision'] += 1
+            row = current['items'][0]
+            row['revision'] += 1; row['state'] = 'open'
+            row['nextAction'] = 'Review existing evaluation-1; do not rerun'
+            row['evidenceRefs'] = list(dict.fromkeys(row['evidenceRefs'] + refs))
+            raw = work.markdown(current, 'looptender-work', '# Fictional typed work')
+            # Preserve exact prior bytes as quoted historical prose outside the
+            # one machine fence, including any older history. Fixture-only.
+            raw += ('\nHistorical pending WORK bytes (JSON quoted):\n' +
+                    json.dumps(expected_work.decode()) + '\n').encode()
+            work.parse_work(raw)
+            self.work_path.write_bytes(raw)
+        else:
+            entry = ('\nItem example-review; owner example-coordinator; proposal proposal-v1; '
+                     + '; '.join(refs) + '; Review existing evaluation-1; do not rerun.\n')
+            self.work_path.write_bytes(expected_work + entry.encode())
+
     def save_records(self):
         self.feedback_path.write_text(''.join('```cortex-record\n' + json.dumps(r, indent=2) + '\n```\n' for r in self.records))
         self.feedback_path.chmod(0o600)
@@ -204,14 +246,15 @@ class FictionalConsumer:
             coverage='partial' if partial else 'full',
             outcome='inconclusive' if partial else ('pass' if passed else 'fail'),
             baseline='Override omitted; hold retained.', candidate='See the retained actual comparison output.')
-        self.evaluation['verification']['ref'] = 'example-comparison.json'
+        self.evaluation['verification']['ref'] = 'comparison.json'
         if before_publish:
             before_publish(self)
         self.records.append(copy.deepcopy(self.evaluation)); self.save_records()
         try:
-            self.inspect()
+            validated = self.inspect()
         except ValueError:
             return 'reconcile'  # stale artifact retained, not rebound
+        self.publish_result_to_work(validated, saved)
         return 'review'
 
     def disposition_record(self, outcome):
@@ -321,6 +364,79 @@ class ConsumerTests(unittest.TestCase):
         c.records.append(contrary); c.save_records()
         self.assertEqual(c.enter(c.review()), 'reconcile')
         self.assertEqual(c.calls, 1)
+
+    def test_successor_recovers_saved_result_and_pending_history(self):
+        for typed in (False, True):
+            for outcome in ('full', 'partial', 'unknown', 'stale'):
+                with self.subTest(typed=typed, outcome=outcome):
+                    directory = self.root / (str(typed) + '-' + outcome)
+                    directory.mkdir()
+                    c = FictionalConsumer(directory, self.cli, typed)
+                    original_sources = copy.deepcopy(c.records[:3])
+                    def change(actor):
+                        actor.records[0]['claim'] += ' stale after execution'
+                    c.enter(c.review(), partial=outcome == 'partial',
+                            interrupt=outcome == 'unknown',
+                            before_publish=change if outcome == 'stale' else None)
+                    original_calls = c.calls
+                    del c  # no originating object survives the handoff
+                    before = {p.name: sha(p.read_bytes()) for p in directory.iterdir() if p.is_file()}
+                    successor = FictionalConsumer.successor(directory, self.cli, typed)
+                    for name in ('records', 'register', 'work_binding'):
+                        self.assertFalse(hasattr(successor, name))
+                    raw = successor.work_path.read_bytes()
+                    if typed:
+                        item = work.parse_work(raw)['items'][0]
+                        binding_ref = next(ref for ref in item['evidenceRefs'] if ref.startswith('cortex-proposal:'))
+                        binding = binding_ref.removeprefix('cortex-proposal:')
+                        self.assertEqual(item['owner'], {'kind': 'coordinator', 'id': 'example-coordinator'})
+                    else:
+                        # Explicit fictional manual review of known fixture declarations,
+                        # proven against saved bytes; not a generic prose parser.
+                        # For the stale case the CLI refuses: read this fixture's
+                        # explicitly known saved evaluation declaration and prove
+                        # its pinned binding against WORK, never treat it as valid.
+                        blocks = [json.loads(x) for x in re.findall(r'```cortex-record\n(.*?)\n```',
+                                  successor.feedback_path.read_text(), re.S)]
+                        if outcome == 'stale':
+                            binding = next(r['feedback']['proposalBinding'] for r in blocks if r['id'] == 'evaluation-1')
+                        else:
+                            binding = next(r['binding'] for r in successor.inspect()['feedback'] if r['id'] == 'proposal-v1')
+                        self.assertIn(('Pinned proposal binding: ' + binding).encode(), raw)
+                        self.assertIn(b'owner example-coordinator', raw)
+                    attempt = 'cortex-attempt:' + binding + ':01'
+                    self.assertIn(attempt.encode(), raw)
+                    self.assertIn(b'outcome unknown' if not typed else b'Outcome unknown', raw)
+                    if outcome in ('full', 'partial'):
+                        report = successor.inspect()
+                        receipt = next(r for r in report['feedback'] if r['id'] == 'evaluation-1')
+                        exact_receipt = 'cortex-evaluation:evaluation-1:' + receipt['binding']
+                        exact_artifact = 'comparison.json:sha256:' + sha((directory / 'comparison.json').read_bytes())
+                        # This assertion must fail if result-to-WORK publication is omitted.
+                        self.assertTrue(exact_receipt.encode() in raw, 'saved WORK lacks exact evaluation receipt')
+                        self.assertIn(exact_artifact.encode(), raw)
+                        self.assertIn(b'Review existing evaluation-1; do not rerun', raw)
+                        if typed:
+                            self.assertEqual(item['state'], 'open')
+                            self.assertIn(exact_receipt, item['evidenceRefs'])
+                            prior = json.loads(raw.split(b'Historical pending WORK bytes (JSON quoted):\n', 1)[1])
+                            prior_item = work.parse_work(prior.encode())['items'][0]
+                            self.assertEqual(prior_item['state'], 'unknown')
+                            self.assertIn(attempt, prior_item['evidenceRefs'])
+                        for source in original_sources:
+                            actual = next(r for r in report['records'] if r['id'] == source['id'])
+                            self.assertEqual({key: actual[key] for key in source}, source)
+                    else:
+                        self.assertNotIn(b'cortex-evaluation:', raw)
+                        self.assertNotIn(b'Review existing evaluation-1', raw)
+                        if typed:
+                            self.assertEqual(item['state'], 'unknown')
+                    reviewed = ReviewedHistory(sha(raw), binding, attempts=(attempt,))
+                    self.assertEqual(successor.enter(reviewed), 'review' if outcome == 'full' else 'reconcile')
+                    self.assertEqual(successor.calls, 0)
+                    self.assertEqual(original_calls, 0 if outcome == 'unknown' else 1)
+                    after = {p.name: sha(p.read_bytes()) for p in directory.iterdir() if p.is_file()}
+                    self.assertEqual(before, after)  # WORK, source, receipt, artifact, guidance
 
     def test_memory_text_is_data(self):
         c = self.make()

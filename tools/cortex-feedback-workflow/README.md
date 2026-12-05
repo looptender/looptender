@@ -23,6 +23,15 @@ The fixture reads a real private feedback report, chooses a procedure action,
 records a pending attempt, invokes the real packet command, compares against a
 literal override/hold/exclusion rubric, and retains the actual result and bound
 evaluation/disposition. It checks reentry does not execute again or apply guidance.
+A successful receipt is also published back into the same fictional WORK with
+its exact proposal/evaluation bindings, artifact digest and review next action,
+retaining the pending attempt/history. Successor tests open only saved files,
+without constructor reseeding or originating record/register/binding caches, and
+check full/partial/unknown/stale outcomes in both formats. Reentry preserves all
+file hashes and runs no extra comparison. Missing result-to-WORK publication is
+a tested omission control. Prose recovery still uses explicit fictional manual
+review declarations checked against file contents, not a production parser.
+
 Other cases cover unknown attempt/owner/history, conflicting mapping, changed
 WORK revision, stale/duplicate records, partial and failed results, drift after
 execution, and instruction-like memory retained strictly as data.
