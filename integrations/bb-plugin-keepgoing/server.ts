@@ -11,7 +11,7 @@ import { cutAtWord, listingState, recordsUnreadable, isBuildLabel, pluginBuildLi
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { hostContract } from "./host-contract.ts";
-import { targetOf, statusFollowsStandard, recordSchema, setupInput, setupResult, targetSchema } from "./setup-contract.ts";
+import { SetupProjectRequiredError, targetOf, statusFollowsStandard, recordSchema, setupInput, setupResult, targetSchema } from "./setup-contract.ts";
 import { createTransferController } from "./transfer-controller.ts";
 import { transferInput, transferResult, moveIntentSchema } from "./transfer-contract.ts";
 import { walkLineage } from "./lineage.ts";
@@ -355,11 +355,14 @@ export default async function plugin(bb: BbPluginApi) {
     if (t.id !== threadId || t.archivedAt !== null || t.deletedAt !== null || !t.environmentId) throw new Error("Target unavailable");
     signal.throwIfAborted();
     const e = await bb.sdk.environments.get({ environmentId: t.environmentId, signal });
-    if (e.id !== t.environmentId || e.projectId !== t.projectId || e.status !== "ready" || e.lifecycle.phase !== "active" || e.hostLifecycle !== "active" || !e.isGitRepo || !e.path) throw new Error("Environment unavailable");
+    if (e.id !== t.environmentId || e.projectId !== t.projectId || e.status !== "ready" || e.lifecycle.phase !== "active" || e.hostLifecycle !== "active" || typeof e.path !== "string" || !e.path) throw new Error("Environment unavailable");
     signal.throwIfAborted();
     const h = await bb.sdk.hosts.get({ hostId: e.hostId, signal });
     if (h.id !== e.hostId || h.status !== "connected" || h.lifecycle.phase !== "active") throw new Error("Host unavailable");
-    return targetSchema.parse({ threadId, environmentId: e.id, projectId: t.projectId, hostId: e.hostId, project: e.path, provider: t.providerId });
+    const target = targetSchema.parse({ threadId, environmentId: e.id, projectId: t.projectId, hostId: e.hostId, project: e.path, provider: t.providerId });
+    if (e.isGitRepo === false) throw new SetupProjectRequiredError();
+    if (e.isGitRepo !== true) throw new Error("Environment unavailable");
+    return target;
   };
 
   const status = async (bin: string, configPath: string, signal?: AbortSignal) => {

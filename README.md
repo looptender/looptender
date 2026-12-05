@@ -215,7 +215,7 @@ That installs source from `main` as `looptender`. Release archives, including v0
 
 ## Quick start
 
-Sign in to a supported agent CLI first, or use an existing BB thread. From a Git project with at least one commit:
+Sign in to a supported agent CLI first, or use an existing BB thread. From a Git project with at least one commit. The BB setup form uses the thread workspace; [workspace refusals](integrations/bb-plugin-keepgoing/README.md#add-to-looptender) distinguish confirmed non-Git metadata from the CLI’s commit/readability checks:
 
 ```sh
 looptender init
