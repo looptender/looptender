@@ -1,1 +1,2 @@
 - Status and panel loop detail can explain when an Antigravity runner recorded a permission request for the selected turn. The historical checkpoint supplies no reply action or confirmation of cancellation delivery.
+- Antigravity assignment review now re-reads every runner record after reading it. A record written during the read makes that one read unavailable rather than observed; the next read sees the settled records.
