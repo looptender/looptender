@@ -27,6 +27,18 @@ func acquireGuardianExecutable() (*guardianExecutable, error) {
 // Called only with os.Executable in production; the explicit path seam permits
 // fictional replacement/error tests without mutating the running executable.
 func openGuardianExecutable(path string) (*guardianExecutable, error) {
+	return openGuardianExecutableWith(path, guardianProgramAdmission{(*os.File).Stat, (*guardianExecutable).check, (*os.File).Close})
+}
+
+// Instance-local admission seam; production fixes all three operations above.
+// Tests close actual owned descriptors before injecting a close error.
+type guardianProgramAdmission struct {
+	stat  func(*os.File) (os.FileInfo, error)
+	check func(*guardianExecutable) error
+	close func(*os.File) error
+}
+
+func openGuardianExecutableWith(path string, admission guardianProgramAdmission) (*guardianExecutable, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path || len(path) > maxPathBytes {
 		return nil, errUnavailable
 	}
@@ -35,14 +47,18 @@ func openGuardianExecutable(path string) (*guardianExecutable, error) {
 		return nil, errUnavailable
 	}
 	f := os.NewFile(uintptr(fd), path)
-	info, err := f.Stat()
+	info, err := admission.stat(f)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
-		_ = f.Close()
+		if admission.close(f) != nil {
+			return nil, errCleanupUnknown
+		}
 		return nil, errUnavailable
 	}
 	p := &guardianExecutable{path: path, file: f, info: info}
-	if p.check() != nil {
-		_ = f.Close()
+	if admission.check(p) != nil {
+		if admission.close(f) != nil {
+			return nil, errCleanupUnknown
+		}
 		return nil, errUnavailable
 	}
 	return p, nil
