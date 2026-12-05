@@ -25,7 +25,7 @@ var frozenPolicyHeads = []string{
 	"f4acc22185c6c809d92c6a31a5a2084bfde23b2f7054515df23ee2ad6489dd6a",
 	"d4ff6f4b0d60e2f17b5947a6f916e53053ceea47c7cf8096afa0e9b5d857d38e",
 	"bded152c6a807f40df1c8f3c1498ec57f7bc9f70763636d0bf2c06ba9618fdc7",
-	"d4d2a17cad3d98c8074ca7c22699f888ebe509b002b9b6dddc99fb72641492f2",
+	"0c43d81dcd83ef934a718dc5397ad547349047034ca1efa7720bb1665eabc80e",
 }
 
 func TestDecisionRecordGuidanceReachesOnlyFollowingPrompts(t *testing.T) {
@@ -446,7 +446,7 @@ func TestVersion11ObjectiveAndUsageOnly(t *testing.T) {
 	if len(usage) > 520 {
 		t.Fatalf("usage paragraph is %d bytes", len(usage))
 	}
-	for _, want := range []string{"one blocking command", "when a pull request opens, when blocked or when done", "never polls lanes or CI", "no turn only to check status", "existing handoff controls", "350-400k tokens", "idle gap over an hour", "grant nothing"} {
+	for _, want := range []string{"one blocking command", "when a pull request opens, when blocked or when done", "never polls lanes or CI", "no turn only to check status", "Where authorized, through existing handoff controls", "350-400k tokens", "idle gap over an hour", "grant nothing"} {
 		if !strings.Contains(usage, want) {
 			t.Errorf("usage paragraph missing %q", want)
 		}
@@ -455,12 +455,16 @@ func TestVersion11ObjectiveAndUsageOnly(t *testing.T) {
 	if !(strings.Index(current, "Do not manufacture parallel work") < start && start < strings.Index(current, "After a phase finishes")) {
 		t.Fatal("usage paragraph out of place")
 	}
+	if strings.Contains(current, "reuse a suitable lane before creating another") || !strings.Contains(current, "reuse a lane only for its own unfinished task, start a fresh lane for new work") {
+		t.Fatal("version 11 lane reuse contradicts one task per lane")
+	}
 	if strings.Count(current, mergedWorkflow) != 1 || strings.Contains(current, "e92db322ad7b2d2e1b0b3be901a2dd38b7c57ba9") {
 		t.Fatal("workflow reference not pinned to the merged commit")
 	}
 	back := strings.Replace(current, usage, "", 1)
 	back = strings.Replace(back, objectiveClause, "", 1)
 	back = strings.Replace(back, "c88e9f6bb1d6f0bc096d219be9acd9fe9296db4b", "e92db322ad7b2d2e1b0b3be901a2dd38b7c57ba9", 1)
+	back = strings.Replace(back, "reuse a lane only for its own unfinished task, start a fresh lane for new work, and never duplicate", "reuse a suitable lane before creating another and never duplicate", 1)
 	if back != old {
 		t.Fatal("version 11 changed more than the objective clause, reference and usage paragraph")
 	}

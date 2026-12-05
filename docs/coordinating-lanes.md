@@ -47,14 +47,14 @@ person or project instructions authorize delegation, assign independent work now
 do not keep all implementation, evidence gathering and review in the coordinator.
 Respect configured concurrency and spending bounds. Before starting a new lane or
 a heavy test suite, run `looptender admission check`; exit 75 means wait until
-load drops. Prefer reusing a suitable lane to creating another, and avoid
-delegation overhead for a small or sequential task.
+load drops. Reuse a lane only for its own unfinished task; start a fresh lane
+for new work, and avoid delegation overhead for a small or sequential task.
 
 Keep each lane to one pull request or bounded task. A lane waits for CI or
 review inside one blocking command and reports only when a pull request opens,
 when blocked or when done. A coordinator never polls lanes or CI and takes no
-turn only to check status; context size drives cost, so it hands coordination
-on through the existing handoff controls at about 350–400k tokens of context,
+turn only to check status; context size drives cost, so, where authorized, it
+hands coordination on through the existing handoff controls at about 350–400k tokens of context,
 and before an idle gap longer than an hour on a large context. Standing wake
 policy version 11 carries these habits in one short paragraph, together with a
 clause to tie the next step to an evidenced gap in the current goal. A loop
