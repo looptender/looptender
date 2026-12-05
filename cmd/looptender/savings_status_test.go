@@ -130,7 +130,7 @@ func TestSavingsPhrasesFromTheirRecords(t *testing.T) {
 	ctx := describeContext(f.Context, "primary", true, savingsNow)
 	got := describeSavings(journal, savingsSpaced{}, f.Context, ctx, savingsNow)
 	want := []string{
-		"savings:   last 7 UTC days, measured from looptender's records; diagnostic only, no decision uses it",
+		"counts:    last 7 UTC days, from looptender's records; not measured savings; diagnostic only, no decision uses it",
 		"  withheld wakes: 2 checks (the session idle and the loop not held; compared with a timer that sends at every check): 1 child_busy, 1 idle",
 		"  spaced wakes: unavailable; no record of spaced wakes is kept yet",
 		"  checks that sent nothing: 5 checks (holds included): 1 active, 1 child_busy, 1 idle, 1 nudge_held, 1 paused",

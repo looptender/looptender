@@ -127,7 +127,14 @@ savings.
   creation contract until that dedicated change is reviewed; no blanket archive.
 - [ ] Remove unsupported consumption/savings claims from status and Usage,
   preserving independent counts/context diagnostics. Source regressions are
-  separate from installed-client and live-provider acceptance.
+  separate from installed-client and live-provider acceptance. Unreleased,
+  source-tested only: the `status` block now starts `counts:` and says its
+  figures are not measured savings, the Usage page heads the controlled-pair
+  estimate "Estimated token difference against a stated baseline" and no
+  longer says withholding a wake makes the conversation grow more slowly, and a
+  regression rejects an unhedged saving claim in that wording
+  ([counts](operations.md#withheld-check-and-send-counts)). `doctor` and the
+  menu were reviewed and state no saving. Installed-client acceptance remains open.
 
 
 ## Done
