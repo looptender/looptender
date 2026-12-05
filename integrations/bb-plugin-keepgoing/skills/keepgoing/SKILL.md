@@ -55,6 +55,13 @@ Setup grants no coding authority. Status/pause/stop alone need no engineering
 workflow. Skill discovery, loading and correct use are separate; generic wakes
 and CLI-only setup do not guarantee this reference reaches the agent.
 
+## Lasting decisions and checkpoint reconciliation
+
+For same-turn lasting owner decisions and coordinator checkpoint/handoff review,
+use [selective durable-memory reconciliation](references/memory-reconciliation.md).
+Keep ordinary recording simple; track interrupted or multi-file publication in
+existing WORK. This is agent procedure under existing authority, not supervision.
+
 ## Explicit Cortex feedback review (unreleased source)
 
 For a request to review a named Cortex feedback obligation, read

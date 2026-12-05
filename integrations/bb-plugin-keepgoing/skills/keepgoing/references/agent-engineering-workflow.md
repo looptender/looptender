@@ -83,7 +83,8 @@ and checks against an old base do not establish current merge acceptance.
 For an ordinary confirmed code correction, apply the scoped fix and regression
 under existing task authority. Record the invariant, applied revision, relevant
 evidence and exceptions in the existing handoff/decision mechanism. Follow the
-project's durable decision convention for standing owner decisions; one-off
+project's [selective durable-record procedure](memory-reconciliation.md) for
+standing owner decisions and checkpoint reconciliation; one-off
 grants remain scoped. Existing rules need application, not duplicated paragraphs.
 
 For a proposed memory/preparation or process change that actually needs an
