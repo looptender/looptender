@@ -77,7 +77,10 @@ savings.
   spacing over, so the coordinator is not woken again at once to repeat it
   ([configuration](configuration.md#spacing-idle-wakes-that-changed-nothing));
   a failed or interrupted lane, a queued completion, a lane's or person's
-  message and a pending interaction still wake or hold as before. Live
+  message and a pending interaction still wake or hold as before. Unreleased,
+  fixture-tested only: a direct lane left in error after the session was told
+  about it no longer turns the spacing off; a lane entering or leaving error
+  is a change, and `hold_after` never holds while one is in error. Live
   exact-target evidence of the avoided sends remains open.
 - [ ] Attribute redundant retries, duplicate assignments and lane startup/review
   overhead using structured attempt, task/revision and ownership evidence.
