@@ -1829,3 +1829,30 @@ select that subset; selector tests omit each fixture pattern to prove sensitivit
 The Windows workflow selects portable usage/unsupported-platform, pair-bound,
 strict-Unicode and real help-dispatch tests under race; selector controls reject
 missing or narrowed selection. Platform selection is not hosted execution.
+
+## BB push existing-event reporter (unreleased source)
+
+`TestBBPush*` exercises the actual NewRecorded transport and command/supervisor
+callers with fictional executables. Strict metadata/preference tests cover exact
+keys, duplicate rejection, full identity pins, resolved levels and fixed payloads.
+Unix subprocess fixtures cover valid/muted/input-only controls, unselected events,
+timeout/malformed/empty replies, history failure before launch, result-publication
+failure, caller identity preservation and one-attempt reentry. An owned test child
+is killed after send intent; fresh completion/await-user commands retain its
+unconfirmed outcome without sending again. Child-error and pending-input fixtures
+reload saved state through fresh reporters. No fixture invokes real BB push.
+
+Lifecycle review: fixed argv, inherited caller/auth environment, one overall
+context timeout, bounded stdout, discarded stderr and two-second pipe drain bound.
+Cancellation addresses the leader, not arbitrary descendant containment; remaining
+delivery is unknown, not retryable. No installer, daemon, delivery-state schema or ledger is added;
+existing delivery v2 process outcomes are reused. BB alone gates send on history
+persistence; legacy webhook semantics remain unchanged. Preference check/send is
+not atomic and panel toggles do not control this transport. Native tests prove
+fictional process behavior only; installed distribution, real BB/phone receipt,
+Linux/Windows native execution and hosted checks must be reported separately.
+
+The existing macOS unix-file selectors discover the new command/report/supervisor
+fixtures; Linux full race partitions discover them normally. Portable config and
+parser tests can compile on Windows, but that is not Windows native delivery
+qualification. No roadmap acceptance checkbox changes follow from these tests.

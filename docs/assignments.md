@@ -34,6 +34,28 @@ For parked, errored or stale lanes, follow the [coordinator reconciliation guide
 
 The coordinator explicitly requests a handoff where evidence is missing, using its existing authority to communicate with that lane. **looptender does not send that request**, spawn/restart/archive a lane, or infer permission. An unassigned observed child cannot disappear from review simply because it is idle.
 
+## Review a selected Antigravity runner (unreleased)
+
+A BB coordinator with assignment lifecycle enabled can bind an assignment to one explicitly selected Antigravity primary per review. The private inventory contains the BB direct-child scan and the selected runner observation in separate domains. To inspect a local runner that already has turn records, run:
+
+```sh
+looptender assignment inventory -c coordinator.yaml --runner-config worker.yaml --json
+```
+
+Read `domains.bbDirectChildren` for BB coverage and `domains.selectedRunner` for the selected source. An observed source has a stable `lane` and a `session` object. Copy both into the corresponding row in your private plan alongside its own assignment `id`, `scopeRefs` and `authorizationRefs`. Include each observed BB child and retain unfinished assignments from prior reviews. Aggregate coverage is partial and inventory exits 1, including when both domain reads succeed. The selected source supplies historical prompt-reservation evidence only. Current execution, provider connection capabilities and assignment outcome remain unknown.
+
+Use `--runner-config worker.yaml` on `assignment review`, and on `handoff` and `acknowledge` for that assignment. For an existing record supply its current `--id` and `--revision` on each write. Set the handoff's `declaredBy` to the selected lane key. The runner acknowledgement document also needs the exact assignment revision:
+
+```json
+{"assignment":"docs","assignmentRevision":2,"handoffRevision":1}
+```
+
+The key identifies the absolute spelling of the selected configuration path and its primary target. The session evidence separately binds the configuration sources and resolved paths, runtime, session reference and confirmed worker turn. A changed turn, even with the same session ID, needs a new review. Inspect the new binding, update the same assignment in the plan, then import and acknowledge a handoff for the new revision. To select a different source, explicitly replace the lane and session on that assignment. An unavailable source contributes no session. Keep the previous row while reconciling it; a BB-only review that retains it still has partial coverage. Reopening the same source permits acknowledgement only when the evidence and revisions still match. Read `assignment show --private` for the historical record on reentry.
+
+The reader uses bounded configuration and local runner records from the existing Antigravity ACP v1 implementation. A config that needs an unselected standard routes file yields unavailable evidence. The `executionOwner` value `runner` describes the provenance of the matching worker reservation in that local runtime. The record supplies no provider-wide ownership, authentication of the declarant, live process identity, or evidence that the current configuration created the turn. The operator and the filesystem must be trusted. Bracketed reads cannot establish an atomic snapshot across loops. No provider command or transcript read participates in this observation.
+
+A review with these domains promotes the private ledger to version 3. Coordinate upgrades of every reader before using the option. Older versions reject the promoted ledger. The offline project work register currently accepts assignment captures only from versions 1 and 2. Mixed reviews cannot satisfy assignment-based wake, whole-objective completion review, or the assignment precondition for declaring a person wait. The coordinator and actual execution hosts retain their existing authority. Live interoperability and coordination by a non-BB owner remain open.
+
 ## Lane document, coordinator import, acknowledgement
 
 A lane prepares this bounded private document from explicit facts and references:

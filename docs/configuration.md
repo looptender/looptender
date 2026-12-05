@@ -608,7 +608,7 @@ See [operations.md](operations.md).
 | `report.secret_file` | none |
 | `report.source` | the loop name |
 | `report.scheme` | `standard-webhooks` (or `bearer`, required/default for `ntfy`; `telegram-bot` when `format: telegram`) |
-| `report.format` | `standard` (or `text`; since v0.3.0 `pushover` uses the [phone notification preset](#pushover-notification-preset), `discord` uses the [incoming webhook preset](#discord-notification-preset), `slack` uses the [incoming webhook preset](#slack-notification-preset), `ntfy` uses the [bounded phone notification preset](#ntfy-notification-preset), `sessionpipe` requires `scheme: bearer` — see [Sessionpipe setup and report-only authentication resume](sessionpipe.md), and `telegram` defaults to `scheme: telegram-bot` — see [Telegram remote channel](telegram.md)) |
+| `report.format` | `standard` (or `text`; unreleased `bb-push` selects the [explicit BB reporter](#bb-push-reporter-unreleased-source); since v0.3.0 `pushover` uses the [phone notification preset](#pushover-notification-preset), `discord` uses the [incoming webhook preset](#discord-notification-preset), `slack` uses the [incoming webhook preset](#slack-notification-preset), `ntfy` uses the [bounded phone notification preset](#ntfy-notification-preset), `sessionpipe` requires `scheme: bearer` — see [Sessionpipe setup and report-only authentication resume](sessionpipe.md), and `telegram` defaults to `scheme: telegram-bot` — see [Telegram remote channel](telegram.md)) |
 | `report.events` | `handoff, switch_back, timing, degraded, recovered, await_user, limit_wait, network_wait, child_error, child_recovery, refusal_streak, peer_overdue, complete, stop, error` (the `complete` event requires v0.1.3 or newer; `limit_wait`, `network_wait`, `child_error` and `child_recovery` are v0.2.0; `child_recovery` is sent only by a loop with `bb.children.retry_errored`; `timing` reports applied steps and failures; `refusal_streak` is sent when a streak of refused turns reaches 3, 10 and every 10 after; `peer_overdue` notifies once per overdue episode when a live peer check detects a stopped registered loop via shared `inbox.jsonl`; `check_gap`, also v0.2.0, is not a default and must be named) |
 | `report.timeout` | `20s` |
 | `yield.busy_command`, `yield.timeout` | required, `10s` |
@@ -873,3 +873,78 @@ a qualified retained receiver and the [recovery limits](sessionpipe.md#pending-r
 This setting does not certify receiver retention, start a worker or release a
 loop hold. Only durably published authentication/protocol blocks survive restart;
 a response whose block publication failed can remain an unknown attempt.
+
+## BB push reporter (unreleased source)
+
+An explicit `format: bb-push` selects the existing installed BB push plugin as
+this loop's **single** report destination. It replaces a webhook selection; it
+does not fan out or install/register anything. Existing configurations keep their
+old defaults and behavior. Upgrade the executable before selecting this format;
+older binaries reject its fields rather than silently migrating a route.
+
+```yaml
+loop:
+  adapter: bb
+  bb: {thread: thr_example, cli: /opt/example/bin/bb}
+  report:
+    format: bb-push
+    # scheme defaults to bb-push; HTTP credential fields are forbidden.
+    source: Example device
+    events: [await_user, child_error, complete]
+    timeout: 10s
+    bb_push:
+      cli: /opt/example/bin/bb
+      thread: thr_example
+      project: proj_example
+      environment: env_example
+      host: host_example
+```
+
+Only these three events are supported and defaulted; `all` and generic `error`
+are refused. The recipient must match the configured primary BB thread. A report
+about a fallback still navigates to that explicitly selected recipient. Before
+each send, structured BB metadata must match its thread/project/environment/host
+pins, and the thread must be neither archived nor deleted. An identity or transfer
+change requires explicit configuration reconciliation; no automatic rebinding.
+The pins are configured identity checks, not authentication of the physical host.
+
+The absolute executable is resolved again before each invocation; a conflicting
+inherited `BB_CLI` refuses. Caller identity, connection and credentials remain
+inherited unchanged. One overall report timeout covers read-only thread metadata,
+resolved preference lookup and send. Output is bounded; stderr is discarded.
+No shell or command text from records is executed. The process leader is cancelled
+on timeout and inherited output pipes have a two-second drain bound. This does
+not guarantee termination of arbitrary wrapper descendants; their delivery may
+remain unknown and is never automatically retried.
+
+BB's manual send ignores thread levels, so this reporter first reads the resolved
+level (including ancestor caps): `muted` suppresses all, `input-only` permits
+needs-person and child-error reports, and `all` also permits completion. Missing
+or malformed preferences refuse. **Preference/identity checks and send are not
+atomic**; a concurrent change can race the send. BB's enabled-channel/plugin
+settings still apply. Panel/menu toggles and browser opt-in do not control this
+route. No channel switch, notification level or device registration is changed.
+
+Payloads contain only the fixed event and bounded configured loop/device labels;
+choose public-safe labels. Private notes, prompts, error details and Event.Data
+are not sent. The pinned thread is the navigation target. CLI acknowledgment with
+at least one accepted channel means `process_accepted`, with receipt still
+`unverified`: it proves neither an OS banner, phone receipt nor human reading.
+An empty, malformed, oversized or failed reply remains unconfirmed.
+
+Existing callers own episodes: completion and needs-person holds persist before
+delivery, pending input reserves in the existing send ledger, and child errors
+reserve their existing bounded episode. BB-only manual `await-user` reports on
+the first transition into the hold, not repeated commands. Suppressed/uncertain
+reserved episodes are not replayed after unmute. New episodes can report again;
+there is no global deduplication guarantee for arbitrary direct Reporter calls.
+Before launch, this transport must save an unconfirmed attempt in the existing
+delivery history. Failed persistence prevents send; uncertain subprocess outcomes
+and failed result publication never retry. A crash can lose a notification; it
+cannot justify repeating a reserved attempt. Loop holds/actions are unchanged.
+Legacy HTTP history remains diagnostic-only and is not changed to this policy.
+
+`report test`/webhook preview does not send through BB; this first slice uses only
+existing admitted events. Source tests use fictional executables. Installed
+adoption, Linux/Windows native qualification and real phone/OS receipt require
+separate evidence; no live delivery is established by source fixtures.

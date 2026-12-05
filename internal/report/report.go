@@ -71,6 +71,9 @@ const MaxBody = 1 << 20
 // New resolves credentials from the environment, then the secret file.
 // Secrets are never logged or included in errors.
 func New(cfg config.Report) (*Webhook, error) {
+	if cfg.Format == "bb-push" || cfg.BBPush != nil {
+		return nil, errors.New("report: bb-push requires recorded reporter construction")
+	}
 	if cfg.Delivery != "" && (cfg.Delivery != "pending" || cfg.Format != "sessionpipe") {
 		return nil, ErrSessionpipePending
 	}
