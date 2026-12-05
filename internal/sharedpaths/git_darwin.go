@@ -20,14 +20,14 @@ type commandResult struct {
 }
 
 func protectedEnv(s *scratch, index string) []string {
-	env := []string{"PATH=/usr/bin:/bin", "LC_ALL=C", "TZ=UTC", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_SYSTEM=" + filepath.Join(s.path, "empty"), "GIT_CONFIG_GLOBAL=" + filepath.Join(s.path, "empty"), "GIT_ATTR_NOSYSTEM=1", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_REPLACE_OBJECTS=1", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0", "GIT_CEILING_DIRECTORIES=" + s.path}
+	env := []string{"PATH=/usr/bin:/bin", "LC_ALL=C", "TZ=UTC", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_SYSTEM=/dev/null", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ATTR_NOSYSTEM=1", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_REPLACE_OBJECTS=1", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0"}
 	if index != "" {
 		env = append(env, "GIT_INDEX_FILE="+index)
 	}
 	return env
 }
 func gitArgs(s *scratch, r *repository, args ...string) []string {
-	p := []string{"--no-pager", "--no-optional-locks", "-c", "core.hooksPath=" + filepath.Join(s.path, "hooks"), "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.attributesFile=" + filepath.Join(s.path, "empty"), "-c", "diff.external=", "-c", "protocol.allow=never", "-c", "diff.autoRefreshIndex=true", "-c", "maintenance.auto=false", "-c", "gc.auto=0"}
+	p := []string{"--no-pager", "--no-optional-locks", "-c", "core.hooksPath=" + filepath.Join(s.path, "hooks"), "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.attributesFile=/dev/null", "-c", "diff.external=", "-c", "protocol.allow=never", "-c", "diff.autoRefreshIndex=true", "-c", "maintenance.auto=false", "-c", "gc.auto=0"}
 	if r != nil {
 		p = append(p, "--git-dir="+r.admin, "--work-tree="+r.work)
 	} else {
