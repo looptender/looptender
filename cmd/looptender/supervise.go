@@ -1227,7 +1227,13 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		}
 	}
 	fmt.Fprintf(w, "control:   %s", out.ControlState)
-	if ctl.Note != "" {
+	switch {
+	case out.Moved != nil && out.Moved.HoldFromTransfer && ctl.Note != "":
+		// The note was written before the move; the hold is now the move's.
+		fmt.Fprintf(w, " (held by the transfer %s; earlier note: %s)", when(out.Moved.At), ctl.Note)
+	case out.Moved != nil && out.Moved.HoldFromTransfer:
+		fmt.Fprintf(w, " (held by the transfer %s)", when(out.Moved.At))
+	case ctl.Note != "":
 		fmt.Fprintf(w, " (%s)", ctl.Note)
 	}
 	fmt.Fprintln(w)
