@@ -15,7 +15,7 @@ import (
 // Wording only in the current standing wake policy, and wording only in the
 // first one setup wrote.
 const (
-	currentOnlyPolicy = "For authorized coding work, apply the shared agent engineering workflow:"
+	currentOnlyPolicy = "Keep each lane to one pull request or bounded task."
 	fictionalTaskText = "Finish the fictional-private-task and keep its tests green."
 )
 
@@ -88,5 +88,35 @@ func TestHandEditedPromptIsSentExactlyAsWritten(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(file); string(b) != edited {
 		t.Fatal("prompt file was rewritten")
+	}
+}
+
+// A held loop that follows policy updates sends nothing: a new wording adds
+// no wake, and the prompt file stays as written.
+func TestHeldFollowingLoopSendsNoNewPolicy(t *testing.T) {
+	for _, hold := range []string{"pause", "stop"} {
+		t.Run(hold, func(t *testing.T) {
+			w := newWorld(t, true, false)
+			file := filepath.Join(t.TempDir(), "prompt.md")
+			old := prompt.GeneratedPromptVersion(10, `'/fictional/bin/looptender'`, `'/fictional/loop/looptender.yaml'`, fictionalTaskText)
+			if err := os.WriteFile(file, []byte(old), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := prompt.RecordPolicy(file, []byte(old)); err != nil {
+				t.Fatal(err)
+			}
+			w.cfg.Loop.Prompt, w.cfg.Loop.PromptFile = "", file
+			p := w.primary(decide.Observation{State: decide.Idle})
+			if _, err := control.Update(w.dir, func(f *control.File) { f.Paused, f.Stop = hold == "pause", hold == "stop" }); err != nil {
+				t.Fatal(err)
+			}
+			runTick(t, w, t0)
+			if len(p.sent) != 0 {
+				t.Fatalf("held loop sent %d", len(p.sent))
+			}
+			if b, _ := os.ReadFile(file); string(b) != old {
+				t.Fatal("prompt file was rewritten")
+			}
+		})
 	}
 }

@@ -93,6 +93,9 @@ func TestEngineeringGuidanceGeneratedHandoffOnly(t *testing.T) {
 	if err != nil || strings.Count(got, marker) != 1 || !strings.Contains(got, "Task:\nFictional coding task.") {
 		t.Fatal("generated handoff omitted engineering guidance/task", err)
 	}
+	if strings.Count(got, "Keep each lane to one pull request or bounded task.") != 1 {
+		t.Fatal("generated handoff omitted current usage guidance")
+	}
 	custom := filepath.Join(dir, "handoff.md")
 	raw := []byte("Custom handoff; existing authority only.\n")
 	if err := os.WriteFile(custom, raw, 0600); err != nil {
