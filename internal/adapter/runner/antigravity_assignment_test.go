@@ -201,3 +201,67 @@ func TestHistoricalPermissionChangeDuringRead(t *testing.T) {
 		})
 	}
 }
+
+// A turn recorded as never started, and one whose start is not yet confirmed,
+// have no permission history while no exchange record exists: the field is
+// omitted, and assignment review still finds no session. Anything beside an
+// unconfirmed start, a cleared start, and run records that cannot be bound
+// (an older build's record without liveness, an abandoned run) stay
+// unavailable.
+func TestHistoricalPermissionStartStates(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		setup func(t *testing.T, d, td Dir, turn, key string)
+		valid bool
+	}{
+		{"never_started", func(t *testing.T, d, td Dir, turn, key string) {
+			removeStarted(t, td)
+			acpHoldWrite(t, string(td), map[string]string{antigravityNotStartedName: `{"version":1,"turn":"` + turn + `"}`})
+		}, true},
+		{"start_unconfirmed", func(t *testing.T, d, td Dir, turn, key string) { removeStarted(t, td) }, true},
+		{"start_unconfirmed_with_reservation", func(t *testing.T, d, td Dir, turn, key string) {
+			removeStarted(t, td)
+			acpHoldWrite(t, string(td), map[string]string{antigravityACPReservedName: `{"version":1,"turn":"` + turn + `","sessionId":"example-session"}`})
+		}, false},
+		{"start_unconfirmed_with_outcome", func(t *testing.T, d, td Dir, turn, key string) {
+			removeStarted(t, td)
+			acpHoldWrite(t, string(td), map[string]string{antigravityOutcomeName: `{"version":1,"turn":"` + turn + `","sessionId":"","returned":false,"needsUser":false,"failed":true}`})
+		}, false},
+		{"never_started_with_reservation", func(t *testing.T, d, td Dir, turn, key string) {
+			removeStarted(t, td)
+			acpHoldWrite(t, string(td), map[string]string{
+				antigravityNotStartedName:  `{"version":1,"turn":"` + turn + `"}`,
+				antigravityACPReservedName: `{"version":1,"turn":"` + turn + `","sessionId":"example-session"}`,
+			})
+		}, false},
+		{"cleared", func(t *testing.T, d, td Dir, turn, key string) {
+			removeStarted(t, td)
+			acpHoldWrite(t, string(td), map[string]string{antigravityClearedName: `{"version":1,"turn":"` + turn + `"}`})
+		}, false},
+		{"older_run_record", func(t *testing.T, d, td Dir, turn, key string) {
+			acpHoldWrite(t, string(d), map[string]string{"run.json": `{"pid":42,"startedAt":"2030-01-01T00:00:00Z","argv0":"example","stopKey":"` + key + `"}`})
+		}, false},
+		{"abandoned_run", func(t *testing.T, d, td Dir, turn, key string) {
+			acpHoldWrite(t, string(d), map[string]string{"run.json": `{"pid":42,"startedAt":"2030-01-01T00:00:00Z","argv0":"example","liveness":"lock","abandoned":true,"stopKey":"` + key + `"}`})
+		}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d, td, turn, key := inspectionFixture(t)
+			c.setup(t, d, td, turn, key)
+			observed, err := d.InspectAntigravityPermission("")
+			if observed || (err == nil) != c.valid {
+				t.Fatalf("observed=%t err=%v, want valid absence %t", observed, err, c.valid)
+			}
+			if _, err := d.InspectAntigravityAssignment(); err == nil {
+				t.Fatal("assignment found a session without a confirmed start")
+			}
+		})
+	}
+}
+
+func removeStarted(t *testing.T, td Dir) {
+	t.Helper()
+	if err := os.Remove(td.path(antigravityStartedName)); err != nil {
+		t.Fatal(err)
+	}
+}

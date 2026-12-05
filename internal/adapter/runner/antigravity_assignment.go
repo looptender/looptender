@@ -137,8 +137,38 @@ func (d Dir) inspectAntigravityTurn() (inspectedTurn, error) {
 		return empty, err
 	}
 	row := records.objects(dir)
-	key, pending, started, _, _, err := row.antigravityStart(turn)
-	if err != nil || !started || key != pending {
+	holds := func(name string) (acpHoldID, bool, error) {
+		b, err := records.read(dir.path(name))
+		if err != nil || b == nil {
+			return acpHoldID{}, false, err
+		}
+		return parseAntigravityHoldID(b)
+	}
+	key, pending, started, _, cleared, err := row.antigravityStart(turn)
+	if err != nil {
+		return empty, errAntigravityRecords
+	}
+	if !started && !cleared && pending != "" {
+		// Recorded as never started, or not yet confirmed. The worker is spawned
+		// before its start is confirmed, so this is a valid absence only while
+		// the turn has no exchange record. A record beside an unconfirmed start
+		// cannot be attributed and is unavailable.
+		_, held, err := readAntigravityHold(holds)
+		if err != nil || held {
+			return empty, errAntigravityRecords
+		}
+		if _, ended, err := row.antigravityOutcome(); err != nil || ended {
+			return empty, errAntigravityRecords
+		}
+		inspectionBeforeRecheck()
+		after, err := inspectionDir(string(d))
+		child, childErr := inspectionDir(string(dir))
+		if err != nil || childErr != nil || !os.SameFile(root, after) || !os.SameFile(sub, child) || !records.unchanged() {
+			return empty, errAntigravityRecords
+		}
+		return empty, nil
+	}
+	if !started || key != pending {
 		return empty, errAntigravityRecords
 	}
 	raw, err := records.read(d.path("run.json"))
@@ -150,13 +180,7 @@ func (d Dir) inspectAntigravityTurn() (inspectedTurn, error) {
 	if json.Unmarshal(raw, &rec) != nil || rec.StopKey != key || rec.Abandoned || rec.StartedAt.IsZero() || rec.Liveness != livenessLock {
 		return empty, errAntigravityRecords
 	}
-	hold, found, err := readAntigravityHold(func(name string) (acpHoldID, bool, error) {
-		b, err := records.read(dir.path(name))
-		if err != nil || b == nil {
-			return acpHoldID{}, false, err
-		}
-		return parseAntigravityHoldID(b)
-	})
+	hold, found, err := readAntigravityHold(holds)
 	if err != nil || (found && hold.Turn != turn) {
 		return empty, errAntigravityRecords
 	}
