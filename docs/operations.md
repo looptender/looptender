@@ -1288,6 +1288,14 @@ The probe is the only thing sent during an outage, and it is a real request when
 
 **Recorded outage and status.** The `network:` line reflects the last connectivity check. It is cleared when a check passes, and also when a later check needs no connectivity check and finds the session active or idle, since nothing is waiting for the network then. The check that finds the network back has `"network":"restored"` and `networkDownFor` in its tick line and a `network back` warning with the duration, which `runs.jsonl` keeps. The outage starts at the first check that found it, not at the moment the network dropped. `timeline` shows the waiting checks as one retained entry with its first and last time and a count, whatever its length; it does not tell a portal from no network.
 
+**An outage in the middle of a recovery, and the re-prompt count.** Offline fixtures (`TestConnectionLoss*`) pin three journeys for a BB thread, at outages from 20 minutes to 3 weeks:
+
+- *Recovery happens once.* Nothing is spent while the check fails; the first check after it passes makes one turn retry and no prompt, and the checks after it add nothing while the retried turn waits, runs or finishes.
+- *An outage during a send does not duplicate it.* If the retried turn fails again as the network drops, the next recovery is another retry by reference. If BB's answer to a retry is lost, the attempt is counted and no prompt follows. If BB had no failed turn, so the one prompt was sent, and that turn is lost to the outage, BB now holds the failed turn and the next recovery retries it. In every case the session receives the task text at most once.
+- *Attempts made before an outage still count after it.* They were made while the check passed, so they were failures of this session, and an outage is no evidence that it got better. The error episode ends only on [evidence that the session recovered](#rejected-takeover-briefs) or on `resume`, not when the network returns: a session that used one of two attempts before a three-week outage gets one after it, and then the ordinary `await_user` hold, raised on a check where the network is up. Starting a new count when the network returns would let a network that keeps dropping refill the cap on every return. With `network: {check: "off"}` the checks during the outage spend the attempts and the loop holds, as described above.
+
+No live BB thread has been taken through an outage; the second journey relies on BB storing a told message as a turn it can retry.
+
 **Reports that make one attempt.** `limit_wait` and `child_error` reports are not attempted while the connectivity check is failing, because a failed attempt is not repeated. They are sent by the first check after it passes.
 
 **Limits.**
