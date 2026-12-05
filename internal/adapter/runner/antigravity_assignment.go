@@ -104,6 +104,10 @@ func inspectionDir(path string) (os.FileInfo, error) {
 	return info, nil
 }
 
+// inspectionBeforeRecheck runs after every record is read and before the
+// second pass. Tests replace it to change a source during the read.
+var inspectionBeforeRecheck = func() {}
+
 func (d Dir) inspectAntigravityTurn() (inspectedTurn, error) {
 	var empty inspectedTurn
 	var records inspectionRecords
@@ -120,6 +124,7 @@ func (d Dir) inspectAntigravityTurn() (inspectedTurn, error) {
 		if _, err := top.antigravitySession(); err != nil {
 			return empty, err
 		}
+		inspectionBeforeRecheck()
 		after, err := inspectionDir(string(d))
 		if err != nil || !os.SameFile(root, after) || !records.unchanged() {
 			return empty, errAntigravityRecords
@@ -164,6 +169,7 @@ func (d Dir) inspectAntigravityTurn() (inspectedTurn, error) {
 	if err != nil || (found && (outcome.turn != turn || (hasHold && outcome.session != "" && outcome.session != hold.SessionID) || (outcome.returned && (!hasHold || outcome.session == "" || outcome.failed || outcome.needsUser || hold.NeedsUser)) || (outcome.needsUser && !hold.NeedsUser))) {
 		return empty, errAntigravityRecords
 	}
+	inspectionBeforeRecheck()
 	after, err := inspectionDir(string(d))
 	child, childErr := inspectionDir(string(dir))
 	if err != nil || childErr != nil || !os.SameFile(root, after) || !os.SameFile(sub, child) || !records.unchanged() {
