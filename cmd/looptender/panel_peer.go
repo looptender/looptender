@@ -14,7 +14,11 @@ import (
 // chain that cannot be read. An agent cannot simply omit it: unsetting a
 // variable in a child leaves it in the parent. It stays cooperative evidence:
 // a process that re-parents itself away from its agent (a double fork that
-// lets its parent exit) leaves the chain.
+// lets its parent exit) leaves the chain. So can a same-user agent that
+// redeems a person's 30-second opening code (an address or launch page in
+// the panel's private directory) before the person's browser does: it gets
+// a person session. Neither gets a grant, because the grant also needs the
+// operating system's presence check, which only a person can pass.
 //
 // Today only the local claim grant consults it. Other person-only panel
 // actions still use the client-declared caller.

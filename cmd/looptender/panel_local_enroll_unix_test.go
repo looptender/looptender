@@ -324,7 +324,14 @@ func (f fakeProcs) parent(pid int) (int, int, error) {
 	}
 	return p.ppid, p.uid, nil
 }
-func (f fakeProcs) environ(pid int) ([]string, error) { return f[pid].env, nil }
+
+// environ fails for a process with no environment recorded: unreadable.
+func (f fakeProcs) environ(pid int) ([]string, error) {
+	if f[pid].env == nil {
+		return nil, errNoPresence
+	}
+	return f[pid].env, nil
+}
 
 func TestPeerChainAgent(t *testing.T) {
 	const me, root = 501, 0
@@ -339,9 +346,10 @@ func TestPeerChainAgent(t *testing.T) {
 	}{
 		"person terminal": {fakeProcs{30: proc{20, me, []string{"PATH=/bin"}, false}, 20: proc{10, me, []string{"TERM=x"}, false}, 10: proc{1, root, nil, false}}, false},
 		"agent unset its own variable, parent still carries it": {fakeProcs{30: proc{20, me, []string{"PATH=/bin"}, false}, 20: proc{10, me, []string{"BB_THREAD_ID=thr_example"}, false}, 10: proc{1, root, nil, false}}, true},
-		"empty marker counts":  {fakeProcs{30: proc{1, me, []string{"LOOPTENDER_SUPERVISED_LOOP="}, false}}, true},
-		"legacy marker counts": {fakeProcs{30: proc{1, me, []string{"KEEPGOING_SUPERVISED_LOOP=/x"}, false}}, true},
-		"unreadable is agent":  {fakeProcs{30: proc{20, me, nil, false}, 20: proc{0, 0, nil, true}}, true},
+		"empty marker counts":             {fakeProcs{30: proc{1, me, []string{"LOOPTENDER_SUPERVISED_LOOP="}, false}}, true},
+		"legacy marker counts":            {fakeProcs{30: proc{1, me, []string{"KEEPGOING_SUPERVISED_LOOP=/x"}, false}}, true},
+		"unreadable parent is agent":      {fakeProcs{30: proc{20, me, []string{"PATH=/bin"}, false}, 20: proc{0, 0, nil, true}}, true},
+		"unreadable environment is agent": {fakeProcs{30: proc{20, me, nil, false}, 20: proc{1, me, []string{"PATH=/bin"}, false}}, true},
 	}
 	for name, tc := range cases {
 		if got := peerChainAgent(tc.procs, 30, me); got != tc.agent {
