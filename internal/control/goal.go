@@ -25,7 +25,10 @@ const GoalName = "goal.json"
 // leaves formatting headroom. The separate 1 MiB history cap is unchanged.
 const GoalInputLimit = 3 << 20
 
-const maxGoalBytes = 1 << 20
+// GoalRecordLimit bounds the complete retained goal record.
+const GoalRecordLimit = 1 << 20
+
+const maxGoalBytes = GoalRecordLimit
 const maxGoalRevisions = 128
 
 var ErrGoal = errors.New("goal record unavailable or invalid; restore a valid goal.json before editing")
@@ -140,8 +143,17 @@ func LoadGoal(dir string) (*Goal, error) {
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, maxGoalBytes+1))
+	if err != nil {
+		return nil, ErrGoal
+	}
+	return ParseGoalRecord(b)
+}
+
+// ParseGoalRecord validates captured bytes using LoadGoal's existing schema and
+// decoder semantics. It performs no IO and does not establish source freshness.
+func ParseGoalRecord(b []byte) (*Goal, error) {
 	var g Goal
-	if err != nil || len(b) > maxGoalBytes || decodeGoalJSON(b, &g) != nil || g.Version != 1 || !goalID.MatchString(g.ID) || strings.TrimSpace(g.OwningLoop) == "" || g.State != "recorded" || len(g.Revisions) == 0 || len(g.Revisions) > maxGoalRevisions {
+	if len(b) > maxGoalBytes || decodeGoalJSON(b, &g) != nil || g.Version != 1 || !goalID.MatchString(g.ID) || strings.TrimSpace(g.OwningLoop) == "" || g.State != "recorded" || len(g.Revisions) == 0 || len(g.Revisions) > maxGoalRevisions {
 		return nil, ErrGoal
 	}
 	for i, r := range g.Revisions {

@@ -1801,3 +1801,31 @@ turn settlement, stale unknown, replay, attention capacity/overflow and unavaila
 continuity. This is native fixture evidence, not current-core execution, live
 harness/GUI acceptance, a wake or a BACK control. Current core `98c4f398` already
 specifies this attention rule; no core fix or spec proposal is required.
+
+## Explicit duplicate-goal fixtures (source only)
+
+`go test -race ./cmd/looptender ./internal/control -run 'TestGoalDuplicates|TestGoalRecordParser|TestGoalCLI' -count=1`
+exercises fictional selected registries/configs/goals, exact revision identity,
+UTC-normalized timestamps, ordered fields, nil/empty metadata, current-only history,
+conflicting identity contents, physical aliases/shared runtimes, wrong bindings,
+partial/missing/invalid/unsupported sources, duplicate/case-alias keys, Unicode
+refusal and source replacement/change between passes. Privacy fixtures compare
+file/directory inventories and modes, keep corrupt controls unread and show raw
+registration IDs only with --private. No goal refs or unselected configs are opened.
+The canonical parser parity fixture preserves existing ordinary-reader key semantics;
+strict prevalidation belongs only to the new comparison. Windows refusal is tested
+through the platform seam before source resolution; this is not Windows native IO.
+
+External source overlays omit closing comparison, compare revision numbers alone
+or omit typed-content equality; each must fail its intended stale/identity control.
+Retained results distinguish these intentional failures from the unchanged-source
+positive run. These fixtures and vet do not establish installed, live or fleet-wide
+acceptance. No roadmap item is checked off. The command adds no OS lifecycle,
+service, installer, provider, control or automatic scheduling behavior.
+
+The macOS race selector explicitly includes all duplicate-goal command fixtures
+and canonical goal-parser parity. Ready changes to their source/dispatch paths
+select that subset; selector tests omit each fixture pattern to prove sensitivity.
+The Windows workflow selects portable usage/unsupported-platform, pair-bound,
+strict-Unicode and real help-dispatch tests under race; selector controls reject
+missing or narrowed selection. Platform selection is not hosted execution.
