@@ -14,7 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -269,76 +268,7 @@ func ordinaryPauseRecord(raw []byte) bool {
 		return false
 	}
 	d = json.NewDecoder(bytes.NewReader(raw))
-	return freezeExactJSON(d, reflect.TypeOf(control.File{}), 0)
-}
-
-// Match exact JSON tags recursively rather than approximating encoding/json's
-// Unicode case folding. Null is legitimate only for nullable pointer/slice
-// fields emitted by existing controls; scalar null must not erase a hold.
-func freezeExactJSON(d *json.Decoder, typ reflect.Type, depth int) bool {
-	if depth > 64 {
-		return false
-	}
-	tok, err := d.Token()
-	if err != nil {
-		return false
-	}
-	if tok == nil {
-		return typ.Kind() == reflect.Pointer || typ.Kind() == reflect.Slice
-	}
-	for typ.Kind() == reflect.Pointer {
-		typ = typ.Elem()
-	}
-	delim, container := tok.(json.Delim)
-	if !container {
-		return typ.Kind() != reflect.Struct || typ == reflect.TypeOf(time.Time{})
-	}
-	switch delim {
-	case '{':
-		if typ.Kind() != reflect.Struct || typ == reflect.TypeOf(time.Time{}) {
-			return false
-		}
-		fields := map[string]reflect.Type{}
-		for i := 0; i < typ.NumField(); i++ {
-			field := typ.Field(i)
-			name := strings.Split(field.Tag.Get("json"), ",")[0]
-			if field.PkgPath == "" && name != "" && name != "-" {
-				fields[name] = field.Type
-			}
-		}
-		seen := map[string]bool{}
-		for d.More() {
-			key, err := d.Token()
-			if err != nil {
-				return false
-			}
-			name, ok := key.(string)
-			if !ok || seen[name] {
-				return false
-			}
-			field, ok := fields[name]
-			if !ok {
-				return false
-			}
-			seen[name] = true
-			if !freezeExactJSON(d, field, depth+1) {
-				return false
-			}
-		}
-	case '[':
-		if typ.Kind() != reflect.Slice {
-			return false
-		}
-		for d.More() {
-			if !freezeExactJSON(d, typ.Elem(), depth+1) {
-				return false
-			}
-		}
-	default:
-		return false
-	}
-	_, err = d.Token()
-	return err == nil
+	return control.ExactJSONShape(d, reflect.TypeOf(control.File{}))
 }
 
 // Read-only guidance: reserved arrays are never a normal control.File. A
@@ -347,6 +277,9 @@ func controlFreezeDiagnostic(cfg *config.Config) (string, string) {
 	s, err := readFreezeSnapshot(cfg.Loop.StateDir)
 	if err != nil || !bytes.HasPrefix(bytes.TrimSpace(s.raw), []byte("[")) {
 		return "", ""
+	}
+	if local, err := control.DecodeLocalControl(s.raw); err == nil && local.Owner.Coordinator.Runtime == s.directory {
+		return "local_control", "Supervision is unavailable for this local claim. Preserve the record. On macOS or Linux, control stop with the canonical runtime and expected incarnation can save a restrictive hold."
 	}
 	problem := "unsupported_control"
 	if cfg.CheckSources() == nil && parseControlFreeze(s.raw, s.directory, freezeNativeID(s.dir), cfg.SourcesDigest()) == nil {
