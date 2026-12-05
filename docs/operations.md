@@ -1359,6 +1359,18 @@ Not verified on a real hung turn.
 
 Limit: with a slow scheduler, a short outage may leave no gap long enough to be judged missed and no failed check; the turn's nudges are then sent, as before.
 
+#### Stopping a hung turn once (opt-in)
+
+Built on `main` after v0.4.0; **fixture-tested only**, off by default. With `loop.progress.stop_hung_turn: true`, the first nudge held back for a watched turn is also a stop: one `bb thread stop` for that turn, so the ordinary rules can recover it once it has ended. The check records `nudge held back, not sent: … keepgoing stops it once (progress.stop_hung_turn) so the ordinary rules can recover it`, and its timeline cause stays `nudge_held`.
+
+- **Only a turn that meets every sign above.** A turn that logs after the outage, waits on a tool, has something queued, a lane running, a person asked or a provider retry is never stopped; neither is one while the network is down, outside the operating window, or under a hold. A turn on which the stall rule would not nudge is not stopped either.
+- **Once per turn.** The turn is recorded in `hung-stop.json` in the state directory before the stop is asked for; if the record cannot be saved, nothing is stopped. A turn named there is never stopped again: not when the stop did not end it, not when it failed, and not when its outcome is unknown. A record that cannot be read counts as a stop that may have been made. Only the latest stopped turn is kept.
+- **Then the ordinary rules.** The stop is counted as the held-back nudge it replaces, so the stall rule's spacing and its hold after `max_nudges` come at the same checks as without it. A turn that has ended is no longer watched: an idle thread gets the ordinary wake, an errored one is recovered as a failed turn (a turn retry or re-prompt, as configured). A turn still running after the stop is waited on with `turn silent since before an outage or the computer sleeping; it may be hung; keepgoing stopped it once and it still runs; it is not stopped again`, and the stall rule's hold says the same.
+- **Reported.** The `hung_turn` report at the start of the wait says the turn will be stopped once; a second `hung_turn` report says it was stopped. Both are recorded in `sends.json` first, as `report:hung_turn`, like every one-off report. The stop itself is recorded only in `hung-stop.json`.
+- **No state format change.** `hung-stop.json` is its own file with a `version` (1): a build without this key neither reads nor rewrites it, and a configuration that sets the key is refused by a build from before it.
+- **Not verified live.** What `bb thread stop` does to a turn hung this way (whether the thread goes idle or to error, and whether `bb thread retry` then accepts the stopped turn) has not been observed. The fixtures cover both outcomes and a stop that leaves the turn running; the live observation needs the owner's go-ahead.
+- **Tested by** `TestHungTurnStoppedOnceThenRecovered` (idle and errored after the stop), `TestHungTurnStopLeavesASlowTurnAlone`, `TestHungTurnNeverStoppedTwice` (a stop that did not end the turn, a failed stop, a turn recorded before, an unreadable record), `TestHungTurnNotStoppedWithoutTheOptIn` and the engine table `TestHungTurnStopInTheEngine`.
+
 #### Upgrading and going back
 
 - **Older binaries reject `hung_turn`.** v0.1.5 and earlier, and `main` before this change, refuse a configuration whose `report.events` names `hung_turn` (exit 2, unknown event). Remove it from `report.events` before running an older binary.

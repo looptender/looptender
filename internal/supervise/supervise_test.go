@@ -28,6 +28,8 @@ type fakeAdapter struct {
 	modes       []adapter.Mode
 	stopped     int
 	noStop      bool
+	stopFails   error  // returned by Stop after it is counted
+	onStop      func() // runs when a stop is counted
 	activated   int
 	activateErr error
 	onSend      func() // runs after a send is recorded by the fake
@@ -84,7 +86,10 @@ func (f *fakeAdapter) Stop(context.Context) error {
 		return adapter.ErrUnsupported{Op: "stop"}
 	}
 	f.stopped++
-	return nil
+	if f.onStop != nil {
+		f.onStop()
+	}
+	return f.stopFails
 }
 func (f *fakeAdapter) Activate(context.Context) error {
 	if f.onActivate != nil {
