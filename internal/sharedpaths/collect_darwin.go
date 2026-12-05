@@ -26,22 +26,28 @@ type acquiredMember struct {
 // collectRepositories is the single native acquisition sequence. Only the
 // command's admitted descriptor may supply its roots/members. A return error
 // always discards all partial sets. Wire admission is deliberately separate.
-func collectRepositories(ctx context.Context, b budget, repos []repositoryInput, members []memberInput) (out []memberPaths, err error) {
+func collectRepositories(ctx context.Context, b budget, repos []repositoryInput, members []memberInput) ([]memberPaths, error) {
+	return collectWithProgram(ctx, b, repos, members, acquireGuardianExecutable)
+}
+
+// The production caller fixes acquisition to the held current executable. This
+// private seam permits closure-failure qualification without starting a process.
+func collectWithProgram(ctx context.Context, b budget, repos []repositoryInput, members []memberInput, acquire func() (*guardianExecutable, error)) (out []memberPaths, err error) {
 	if b.check() != nil || ctx.Err() != nil || len(repos) == 0 || len(repos) > 16 || len(members) == 0 || len(members) > 32 {
 		return nil, errUnavailable
 	}
-	program, e := acquireGuardianExecutable()
+	program, e := acquire()
 	if e != nil {
 		return nil, e
 	}
 	defer func() {
-		if program.check() != nil {
+		if program.check() != nil && err != errCleanupUnknown {
 			err = errUnavailable
 		}
 		if program.close() != nil {
-			err = errUnavailable
+			err = errCleanupUnknown
 		}
-		if b.check() != nil || ctx.Err() != nil {
+		if (b.check() != nil || ctx.Err() != nil) && err != errCleanupUnknown {
 			err = errUnavailable
 		}
 		if err != nil {
@@ -49,6 +55,12 @@ func collectRepositories(ctx context.Context, b budget, repos []repositoryInput,
 		}
 	}()
 	a := newAcquisition(b)
+	defer func() {
+		if a.cleanupFailed {
+			err = errCleanupUnknown
+			out = nil
+		}
+	}()
 	configured := make([]repository, len(repos))
 	roots := []string{}
 	for i, input := range repos {
@@ -95,12 +107,12 @@ func collectRepositories(ctx context.Context, b budget, repos []repositoryInput,
 	g := gitSession{program: program, s: s, b: b, ctx: ctx, settled: true}
 	defer func() {
 		if g.settled {
-			if s.cleanup() != nil {
-				err = errUnavailable
+			if s.cleanup() != nil || s.cleanupFailed {
+				err = errCleanupUnknown
 			}
 		} else {
 			_ = s.close()
-			err = errUnavailable
+			err = errCleanupUnknown
 		}
 		if err == nil && (a.closeBracket() != nil || b.check() != nil || ctx.Err() != nil) {
 			err = errUnavailable

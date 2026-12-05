@@ -34,8 +34,8 @@ func (a *acquisition) scanAttributes(r repository, roots []string) (counts scanC
 		counts.opens++
 		defer func() {
 			counts.closes++
-			if f.Close() != nil {
-				err = errUnavailable
+			if a.closeFile(f) != nil {
+				err = errCleanupUnknown
 			}
 		}()
 		before, e := fdStat(f)
@@ -123,8 +123,8 @@ func (a *acquisition) scanPackNames(common string) (err error) {
 		return err
 	}
 	defer func() {
-		if f.Close() != nil {
-			err = errUnavailable
+		if a.closeFile(f) != nil {
+			err = errCleanupUnknown
 		}
 	}()
 	count := 0

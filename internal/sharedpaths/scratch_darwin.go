@@ -13,14 +13,16 @@ import (
 )
 
 type scratch struct {
-	path        string
-	dir, parent *os.File
-	id          fileStamp
-	name        string
-	files       map[string]fileStamp
-	dirs        map[string]fileStamp
-	held        map[string]*os.File
-	hashes      map[string][32]byte
+	cleanupFailed bool
+	closeFileFn   func(*os.File) error
+	path          string
+	dir, parent   *os.File
+	id            fileStamp
+	name          string
+	files         map[string]fileStamp
+	dirs          map[string]fileStamp
+	held          map[string]*os.File
+	hashes        map[string][32]byte
 }
 
 func newScratch(a *acquisition, roots []string) (s *scratch, err error) {
@@ -36,32 +38,32 @@ func newScratch(a *acquisition, roots []string) (s *scratch, err error) {
 	}
 	var nonce [16]byte
 	if _, e = rand.Read(nonce[:]); e != nil {
-		_ = p.Close()
+		_ = a.closeFile(p)
 		return nil, errUnavailable
 	}
 	name := "fc3-" + hex.EncodeToString(nonce[:])
 	if unix.Mkdirat(int(p.Fd()), name, 0700) != nil {
-		_ = p.Close()
+		_ = a.closeFile(p)
 		return nil, errUnavailable
 	}
 	s = &scratch{path: filepath.Join(parentPath, name), parent: p, name: name, files: map[string]fileStamp{}, dirs: map[string]fileStamp{}, held: map[string]*os.File{}, hashes: map[string][32]byte{}}
 	fd, e := unix.Openat(int(p.Fd()), name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if e != nil { // No acquired identity: retain the directory, never delete by name.
-		_ = p.Close()
-		return nil, errUnavailable
+		_ = a.closeFile(p)
+		return nil, errCleanupUnknown
 	}
 	s.dir = os.NewFile(uintptr(fd), s.path)
 	s.id, e = fdStat(s.dir)
 	if e != nil || s.id.mode&0777 != 0700 {
-		_ = s.dir.Close()
-		_ = p.Close()
-		return nil, errUnavailable
+		_ = a.closeFile(s.dir)
+		_ = a.closeFile(p)
+		return nil, errCleanupUnknown
 	}
 	var st unix.Stat_t
 	if unix.Fstat(fd, &st) != nil || st.Uid != uint32(os.Getuid()) {
-		_ = s.dir.Close()
-		_ = p.Close()
-		return nil, errUnavailable
+		_ = a.closeFile(s.dir)
+		_ = a.closeFile(p)
+		return nil, errCleanupUnknown
 	}
 	return s, nil
 }
@@ -181,14 +183,14 @@ func (s *scratch) verifyIndex(index string) error {
 // Used on uncertain worker settlement as well: close descriptors, retain names.
 func (s *scratch) close() (err error) {
 	for _, f := range s.held {
-		if f.Close() != nil {
+		if s.closeFile(f) != nil {
 			err = errUnavailable
 		}
 	}
-	if s.dir.Close() != nil {
+	if s.closeFile(s.dir) != nil {
 		err = errUnavailable
 	}
-	if s.parent.Close() != nil {
+	if s.closeFile(s.parent) != nil {
 		err = errUnavailable
 	}
 	return err
@@ -214,7 +216,7 @@ func (s *scratch) empty(name string) (err error) {
 	}
 	f := os.NewFile(uintptr(fd), name)
 	defer func() {
-		if f.Close() != nil {
+		if s.closeFile(f) != nil {
 			err = errUnavailable
 		}
 	}()
@@ -299,4 +301,17 @@ func (s *scratch) cleanup() (err error) {
 		return errUnavailable
 	}
 	return nil
+}
+
+func (s *scratch) closeFile(f *os.File) error {
+	var e error
+	if s.closeFileFn != nil {
+		e = s.closeFileFn(f)
+	} else {
+		e = f.Close()
+	}
+	if e != nil {
+		s.cleanupFailed = true
+	}
+	return e
 }

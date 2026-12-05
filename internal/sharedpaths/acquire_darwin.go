@@ -33,9 +33,12 @@ type observation struct {
 	limit   int
 }
 type acquisition struct {
-	b            budget
-	observations map[string]observation
-	parents      map[string]fileStamp
+	cleanupFailed bool
+	closeFileFn   func(*os.File) error
+	closeFDFn     func(int) error
+	b             budget
+	observations  map[string]observation
+	parents       map[string]fileStamp
 }
 
 func newAcquisition(b budget) *acquisition {
@@ -56,11 +59,11 @@ func (a *acquisition) openDir(path string) (f *os.File, err error) {
 	}
 	defer func() {
 		if fd >= 0 {
-			if e := unix.Close(fd); e != nil {
-				err = errUnavailable
+			if e := a.closeFD(fd); e != nil {
+				err = errCleanupUnknown
 			}
 			if err != nil && f != nil {
-				_ = f.Close()
+				_ = a.closeFile(f)
 				f = nil
 			}
 		}
@@ -93,7 +96,7 @@ func (a *acquisition) openDir(path string) (f *os.File, err error) {
 		if e != nil {
 			return nil, errUnavailable
 		}
-		e = unix.Close(fd)
+		e = a.closeFD(fd)
 		fd = next
 		if e != nil {
 			return nil, errUnavailable
@@ -120,8 +123,8 @@ func (a *acquisition) observe(path string, limit int, read bool) (data []byte, o
 		return nil, out, e
 	}
 	defer func() {
-		if parent.Close() != nil {
-			err = errUnavailable
+		if a.closeFile(parent) != nil {
+			err = errCleanupUnknown
 			data = nil
 		}
 	}()
@@ -150,8 +153,8 @@ func (a *acquisition) observe(path string, limit int, read bool) (data []byte, o
 	}
 	f := os.NewFile(uintptr(fd), path)
 	defer func() {
-		if f.Close() != nil {
-			err = errUnavailable
+		if a.closeFile(f) != nil {
+			err = errCleanupUnknown
 			data = nil
 		}
 	}()
@@ -217,7 +220,7 @@ func (a *acquisition) closeBracket() error {
 			return e
 		}
 		got, e := fdStat(f)
-		ce := f.Close()
+		ce := a.closeFile(f)
 		if e != nil || ce != nil || !sameIdentity(want, got) {
 			return errUnavailable
 		}
@@ -239,4 +242,31 @@ func resolvePointer(base, p string) string {
 		return filepath.Clean(p)
 	}
 	return filepath.Join(base, p)
+}
+
+// Per-acquisition close seams retain uncertainty even when an intermediate
+// profile/association check returns its existing opaque unavailable error.
+func (a *acquisition) closeFile(f *os.File) error {
+	var e error
+	if a.closeFileFn != nil {
+		e = a.closeFileFn(f)
+	} else {
+		e = f.Close()
+	}
+	if e != nil {
+		a.cleanupFailed = true
+	}
+	return e
+}
+func (a *acquisition) closeFD(fd int) error {
+	var e error
+	if a.closeFDFn != nil {
+		e = a.closeFDFn(fd)
+	} else {
+		e = unix.Close(fd)
+	}
+	if e != nil {
+		a.cleanupFailed = true
+	}
+	return e
 }
