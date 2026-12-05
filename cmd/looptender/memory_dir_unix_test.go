@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/userdir"
 )
 
 func TestMemoryDirCommandSetShowClearAndStatus(t *testing.T) {
@@ -136,5 +137,76 @@ func TestForbiddenUserdirRefusesRoutesAdmissionAndSiblings(t *testing.T) {
 	}
 	if code, errs := runMigrate(filepath.Join(pmRoot, "example-proj-migrated")); code != exitOK {
 		t.Fatalf("memory migrate --to refused valid project-memory/<slug>: code=%d errs=%q", code, errs)
+	}
+}
+
+// A computer that kept the tool's files under the earlier name keeps them
+// there (userdir.NameIn), and Cortex records each project's memory folder
+// as <config>/keepgoing/projects/<slug>/memory. That folder is allowed as a
+// loop's memory directory, by memory-dir set and in status; the rest of the
+// earlier-named home (registry, sessions, a loop's own folders, the Cortex
+// registry file and a project folder outside memory/) stays refused.
+func TestMemoryDirAcceptsCortexMemoryUnderLegacyHome(t *testing.T) {
+	f := newFixture(t)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	isolateTestUserDir(t, root)
+	t.Setenv("LOOPTENDER_REGISTRY_DIR", "")
+	t.Setenv("BB_THREAD_ID", "")
+	base, err := userdir.ConfigHome()
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := filepath.Join(base, userdir.LegacyName)
+	if err := os.MkdirAll(filepath.Join(legacy, "registry"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if cfgHome, err := userdir.Config(); err != nil || cfgHome != legacy {
+		t.Fatalf("userdir.Config() = %q, %v; want the earlier-named home %q", cfgHome, err, legacy)
+	}
+	projects := filepath.Join(legacy, "projects")
+	memDir := filepath.Join(projects, "example-project", "memory")
+	loopState := filepath.Join(legacy, "loops", "example-loop", "state")
+	sessions := filepath.Join(legacy, "sessions")
+	for _, d := range []string{memDir, loopState, sessions} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(projects, "registry.json"), []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Controls: looptender's own folders under the earlier name are refused
+	// as internal, and nothing is written.
+	for _, bad := range []string{
+		legacy,
+		filepath.Join(legacy, "registry"),
+		sessions,
+		loopState,
+		projects,
+		filepath.Join(projects, "example-project"),
+	} {
+		code, _, errs := f.run("memory-dir", "set", "--path", bad)
+		if code != exitFailed || !strings.Contains(errs, memoryDirLocation) {
+			t.Fatalf("memory-dir set accepted or misreported internal %s: code=%d errs=%q", bad, code, errs)
+		}
+	}
+	roots := memoryDirForbiddenRootsFor(filepath.Join(root, "example-state"), filepath.Join(root, "example-config"))
+	if !pathInForbiddenRoots(filepath.Join(projects, "registry.json"), roots) {
+		t.Fatal("the Cortex registry file must stay internal")
+	}
+
+	if code, _, errs := f.run("memory-dir", "set", "--path", memDir); code != exitOK {
+		t.Fatalf("memory-dir set refused the Cortex memory folder under the earlier name: code=%d errs=%q", code, errs)
+	}
+	code, out, _ := f.run("status", "--json")
+	var st struct {
+		MemoryDir *memoryDirView `json:"memoryDir"`
+	}
+	if code != exitOK || json.Unmarshal([]byte(out), &st) != nil || st.MemoryDir == nil || st.MemoryDir.State != control.MemoryDirPresent {
+		t.Fatalf("status did not report the Cortex memory folder as present: code=%d out=%s", code, out)
 	}
 }
