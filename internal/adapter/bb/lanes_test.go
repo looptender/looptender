@@ -543,7 +543,7 @@ func TestSuccessorInspectorRereadsALogThatShrankOrChanged(t *testing.T) {
 		return `[` + strings.Join(append(events, at(last, ended.Add(-time.Minute)), at(turnFailed, ended)), ",") + `]`
 	}
 	for name, second := range map[string]string{
-		"shrank":  `[` + at(turnStarted, now.Add(-10*time.Minute)) + `,` + at(providerError("auth", nil, "unauthorized", false), now.Add(-9*time.Minute)) + `,` + at(turnFailed, now.Add(-8*time.Minute)) + `]`,
+		"shrank": `[` + at(turnStarted, now.Add(-10*time.Minute)) + `,` + at(providerError("auth", nil, "unauthorized", false), now.Add(-9*time.Minute)) + `,` + at(turnFailed, now.Add(-8*time.Minute)) + `]`,
 		// As long as before, its last event logged at another time.
 		"changed": limitLog(4000, providerError("auth", nil, "unauthorized", false), now.Add(-5*time.Minute)),
 	} {
