@@ -11,7 +11,8 @@ const (
 	PacketVersion                         = 1
 	DefaultPacketBytes                    = 256 << 10
 	MaxPacketBytes                        = 4 << 20
-	MaxPacketScopes                       = MaxRecords
+	MaxPacketRecords                      = 256
+	MaxPacketScopes                       = MaxPacketRecords
 	RefusalPacketScope        RefusalCode = "invalid_packet_scope"
 	RefusalUnknownPacketScope RefusalCode = "unknown_packet_scope"
 	RefusalPacketBudget       RefusalCode = "invalid_packet_budget"
@@ -77,6 +78,11 @@ func ScopePacket(files []MarkdownFile, req PacketRequest) ([]byte, error) {
 		if !found[scope] {
 			return nil, failure(RefusalUnknownPacketScope)
 		}
+	}
+	// The packet bounds what it includes, not what it validates: the whole
+	// supplied set is still validated above, up to MaxInputRecords.
+	if len(p.Records) > MaxPacketRecords {
+		return nil, failure(RefusalRecordBound)
 	}
 	// Versioned, unambiguous JSON struct encoding binds ordered aliases and FULL
 	// bytes (including prose and omitted scopes), plus the exact ordered request.

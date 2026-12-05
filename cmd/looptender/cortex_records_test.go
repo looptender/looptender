@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -290,5 +291,35 @@ func TestCortexRecordsRefusalNamesRecordPrivately(t *testing.T) {
 	code, out, _ = recordsRun("--file", p, "--private", "--json")
 	if code != 1 || strings.Contains(out, "recordId") {
 		t.Fatalf("malformed: %d %s", code, out)
+	}
+}
+
+// A fictional WORK file written one record per item exceeds 256 records. The
+// whole set validates and a packet of the few in-scope records succeeds; a
+// packet that would include too many refuses with record_bound_exceeded.
+func TestCortexRecordsPacketLargeWorkFile(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("# Fictional work ledger\n\n")
+	rec := func(id, scope, status string) {
+		fmt.Fprintf(&b, "```cortex-record\n{\"schemaVersion\":1,\"id\":%q,\"kind\":\"work_artifact\",\"scope\":%q,\"claim\":\"Fictional item %s.\",\"status\":%q,\"observedAt\":\"2026-01-01T00:00:00Z\",\"provenance\":{\"kind\":\"agent_claim\",\"sourceRef\":\"example-ledger\"}}\n```\n\n", id, scope, id, status)
+	}
+	for i := 0; i < 300; i++ {
+		rec(fmt.Sprintf("w-%04d", i), "example/history", "resolved")
+	}
+	for i := 0; i < 5; i++ {
+		rec(fmt.Sprintf("w-open-%d", i), "example/shelf-loads", "active")
+	}
+	p := recordsInput(t, b.String())
+	code, out, errOut := recordsRun("--file", p, "--private", "--format", "packet", "--scope", "example/shelf-loads", "--json")
+	var packet struct {
+		IncludedIDs []string `json:"includedIds"`
+		OmittedIDs  []string `json:"omittedIds"`
+	}
+	if code != 0 || errOut != "" || json.Unmarshal([]byte(out), &packet) != nil || len(packet.IncludedIDs) != 5 || len(packet.OmittedIDs) != 300 {
+		t.Fatalf("large work file refused: code %d out %.200q err %q", code, out, errOut)
+	}
+	code, out, errOut = recordsRun("--file", p, "--private", "--format", "packet", "--scope", "example/history", "--json")
+	if code != 1 || strings.TrimSpace(out) != `{"code":"record_bound_exceeded"}` || errOut != "" {
+		t.Fatalf("want record_bound_exceeded: code %d out %q err %q", code, out, errOut)
 	}
 }
