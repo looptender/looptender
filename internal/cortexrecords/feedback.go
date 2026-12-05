@@ -125,21 +125,21 @@ func evaluateFeedback(records []EvaluatedRecord, byID map[string]int) ([]Feedbac
 	// evaluation -> disposition graph, independent of file/record ordering.
 	edge := func(from EvaluatedRecord, id, stage string) (EvaluatedRecord, error) {
 		if !identifier(id, MaxIDBytes) {
-			return EvaluatedRecord{}, failure(RefusalFeedback)
+			return EvaluatedRecord{}, recordFailure(RefusalFeedback, from.ID)
 		}
 		if id == from.ID {
-			return EvaluatedRecord{}, failure(RefusalSelfReference)
+			return EvaluatedRecord{}, recordFailure(RefusalSelfReference, from.ID)
 		}
 		i, ok := byID[id]
 		if !ok {
-			return EvaluatedRecord{}, failure(RefusalDanglingReference)
+			return EvaluatedRecord{}, recordFailure(RefusalDanglingReference, from.ID)
 		}
 		peer := records[i]
 		if peer.Scope != from.Scope {
-			return EvaluatedRecord{}, failure(RefusalInvalidScope)
+			return EvaluatedRecord{}, recordFailure(RefusalInvalidScope, from.ID)
 		}
 		if (stage == "" && peer.Feedback != nil) || (stage != "" && (peer.Feedback == nil || peer.Feedback.Stage != stage)) {
-			return EvaluatedRecord{}, failure(RefusalFeedback)
+			return EvaluatedRecord{}, recordFailure(RefusalFeedback, from.ID)
 		}
 		return peer, nil
 	}
@@ -155,7 +155,7 @@ func evaluateFeedback(records []EvaluatedRecord, byID map[string]int) ([]Feedbac
 			continue
 		}
 		if f.Stage == "evaluation" && (r.Verification == nil || r.Verification.Kind != EvidenceTestRun || r.Verification.Ref == "") {
-			return nil, failure(RefusalFeedback)
+			return nil, recordFailure(RefusalFeedback, r.ID)
 		}
 		if f.Stage != "proposal" {
 			continue
@@ -169,7 +169,7 @@ func evaluateFeedback(records []EvaluatedRecord, byID map[string]int) ([]Feedbac
 		seen := map[string]bool{}
 		for _, id := range f.SourceIDs {
 			if seen[id] {
-				return nil, failure(RefusalDuplicateReference)
+				return nil, recordFailure(RefusalDuplicateReference, r.ID)
 			}
 			seen[id] = true
 			src, err := edge(r, id, "")
@@ -197,7 +197,7 @@ func evaluateFeedback(records []EvaluatedRecord, byID map[string]int) ([]Feedbac
 			return nil, err
 		}
 		if f.ProposalBinding != bindings[p.ID] {
-			return nil, failure(RefusalFeedbackBinding)
+			return nil, recordFailure(RefusalFeedbackBinding, r.ID)
 		}
 		binding, err := feedbackDigest("cortex-feedback-evaluation-v1", []Record{r.Record})
 		if err != nil {
@@ -216,10 +216,10 @@ func evaluateFeedback(records []EvaluatedRecord, byID map[string]int) ([]Feedbac
 			return nil, err
 		}
 		if f.EvaluationBinding != bindings[ev.ID] {
-			return nil, failure(RefusalFeedbackBinding)
+			return nil, recordFailure(RefusalFeedbackBinding, r.ID)
 		}
 		if f.Outcome == "accepted" && (ev.Feedback.Coverage != "full" || ev.Feedback.Outcome != "pass") {
-			return nil, failure(RefusalFeedback)
+			return nil, recordFailure(RefusalFeedback, r.ID)
 		}
 		dispositions[ev.Feedback.ProposalID] = append(dispositions[ev.Feedback.ProposalID], r)
 	}

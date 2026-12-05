@@ -102,6 +102,8 @@ Name the file with `looptender decisions set`. The loop then points every full `
 
 Rules the person keeps for every project belong in one file of their own, outside every repository. Name it with `looptender shared-rules set`; every full `prompt_goal` wake then points at it and asks the agent to read it in full before choosing work. It grants nothing. See [shared rules record](shared-rules-record.md).
 
+Memory, continuity and process failures go in one Cortex feedback records file per line of work. Name it with `looptender feedback-records set`; every full `prompt_goal` wake and handoff brief then points at it and asks the agent to read its queue at takeover and before handoff, and to append one observation in the same turn when an owner correction, a review finding or its own check shows such a failure. See [feedback records file](feedback-records.md).
+
 ## Record approvals verbatim, with their source
 
 When a person approves something, copy their exact words into the ledger with where they said it (the conversation and message, or the pull request comment). A pull request comment counts only when an agent cannot post from the same account; see [taking the approval](decision-prs.md#taking-the-approval). Then:

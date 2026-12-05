@@ -169,6 +169,10 @@ type RefusalError struct {
 	Code          RefusalCode
 	SafeMessage   string
 	PrivateDetail string
+	// RecordID is the supplied ID of the record at fault, when one specific,
+	// already-validated record is. It is private supplied text: callers MUST
+	// NOT emit it unless --private is explicitly set.
+	RecordID string
 }
 
 func (e *RefusalError) Error() string {

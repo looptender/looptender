@@ -48,6 +48,7 @@ type initOptions struct {
 	memoryDirPath                                  string
 	noMemoryDir                                    bool
 	memoryDir                                      *initMemoryDirPlan
+	feedbackRecords                                *initFeedbackRecordsPlan
 	succeedsVia                                    string // --succeeds-via: the declaration was asked through the BB plugin (via.go)
 	acceptPredecessorHold                          bool   // --accept-predecessor-hold: a person continues it despite a succession hold
 	predecessorLocked                              bool   // the --succeeds loop's tick and control locks are held for the record
@@ -228,6 +229,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		e.errf("init: %v", err)
 		return exitUsage
 	}
+	planInitFeedbackRecords(e, &o, cfg)
 	// Setting up a loop on a session another enabled loop supervises is
 	// refused here, in the preview too, rather than at the first start.
 	others := findOtherLoops(cfg)
@@ -272,6 +274,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 			initRecordNames(e, o, filepath.Join(o.directory, config.FileName), e.stderr)
 			initRecordDecisions(e, o, cfg.Loop.StateDir, e.stderr)
 			initRecordMemoryDir(e, o, cfg.Loop.StateDir, e.stderr)
+			initRecordFeedbackRecords(e, o, cfg.Loop.StateDir, e.stderr)
 		}
 		return printInitJSON(e, o, cfg, goal)
 	}
@@ -358,6 +361,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	initRecordNames(e, o, cfgPath, e.stdout)
 	initRecordDecisions(e, o, cfg.Loop.StateDir, e.stdout)
 	initRecordMemoryDir(e, o, cfg.Loop.StateDir, e.stdout)
+	initRecordFeedbackRecords(e, o, cfg.Loop.StateDir, e.stdout)
 	if goal != nil {
 		printGoal(e, goal.Summary(), false)
 	}

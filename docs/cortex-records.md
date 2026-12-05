@@ -25,7 +25,12 @@ scopes, claims, source references, recorder names and timestamps appear only wit
 Private summary is JSON, and private handoff is one JSON-quoted record per line;
 `--json` wraps the handoff in a `preview` string. Invalid arguments produce a fixed
 stderr code (usage exit); validated `--json` requests produce a fixed JSON failure
-code. No raw parser or filesystem error is printed. Exit 0 means structural
+code. When one specific, already-validated record is at fault (a relation, scope,
+supersession or feedback binding refusal), `--private` adds that record's ID:
+`{"code":"stale_feedback_binding","recordId":"evaluation-1"}` with `--json`, or
+`cortex records: stale_feedback_binding (record evaluation-1)` on stderr. Without
+`--private` the ID is never printed; file-level refusals (bounds, fences,
+malformed JSON) carry none. No raw parser or filesystem error is printed. Exit 0 means structural
 validation completed, including zero records; exit 1 means input/output refusal;
 usage errors use the CLI's usage exit code. Success does not establish correctness,
 completeness of the selected corpus, or acceptance of any claim.
