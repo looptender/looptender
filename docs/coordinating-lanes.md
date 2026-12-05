@@ -89,6 +89,8 @@ Keep a person's standing decisions in one file per line of work. The person owns
 
 Name the file with `looptender decisions set`. The loop then points every full `prompt_goal` wake at it, and `status` shows whether it is there and when it last changed, without ever opening it. See [decisions record](decisions-record.md).
 
+Rules the person keeps for every project belong in one file of their own, outside every repository. Name it with `looptender shared-rules set`; every full `prompt_goal` wake then points at it and asks the agent to read it in full before choosing work. It grants nothing. See [shared rules record](shared-rules-record.md).
+
 ## Record approvals verbatim, with their source
 
 When a person approves something, copy their exact words into the ledger with where they said it (the conversation and message, or the pull request comment). A pull request comment counts only when an agent cannot post from the same account; see [taking the approval](decision-prs.md#taking-the-approval). Then:

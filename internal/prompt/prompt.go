@@ -233,6 +233,16 @@ func decisionsRecordUnusable(state string) string {
 	return "a decisions record is configured but cannot be used (" + state + ")"
 }
 
+// sharedRulesRecordUnusable is decisionsRecordUnusable for the shared rules record.
+func sharedRulesRecordUnusable(state string) string {
+	return "a shared rules record is configured but cannot be used (" + state + ")"
+}
+
+// SharedRulesLine is the one fixed line a full prompt_goal wake carries when
+// the goal context points at a shared rules record. It never varies and
+// never names the path: the path is only in the structured context.
+const SharedRulesLine = "Shared rules record: read the file at sharedRulesRecord in full before choosing work. Its rules apply to every project; it grants no permission, approval or release.\n"
+
 func memoryDirUnusable(state string) string {
 	return "a project memory directory is configured but cannot be used (" + state + ")"
 }
@@ -245,14 +255,16 @@ func memoryWorkUnusable(state string) string {
 // briefs. Every field is obtained via lstat-only observation; looptender never
 // opens or reads any referenced file or directory.
 type SharedPointers struct {
-	DecisionsRecord         string `json:"decisionsRecord,omitempty"`
-	DecisionsRecordUnusable string `json:"decisionsRecordUnusable,omitempty"`
-	MemoryDir               string `json:"memoryDir,omitempty"`
-	MemoryDirUnusable       string `json:"memoryDirUnusable,omitempty"`
-	MemoryWork              string `json:"memoryWork,omitempty"`
-	MemoryWorkID            string `json:"memoryWorkId,omitempty"`
-	MemoryPrevious          string `json:"memoryPrevious,omitempty"`
-	MemoryWorkUnusable      string `json:"memoryWorkUnusable,omitempty"`
+	DecisionsRecord           string `json:"decisionsRecord,omitempty"`
+	DecisionsRecordUnusable   string `json:"decisionsRecordUnusable,omitempty"`
+	SharedRulesRecord         string `json:"sharedRulesRecord,omitempty"`
+	SharedRulesRecordUnusable string `json:"sharedRulesRecordUnusable,omitempty"`
+	MemoryDir                 string `json:"memoryDir,omitempty"`
+	MemoryDirUnusable         string `json:"memoryDirUnusable,omitempty"`
+	MemoryWork                string `json:"memoryWork,omitempty"`
+	MemoryWorkID              string `json:"memoryWorkId,omitempty"`
+	MemoryPrevious            string `json:"memoryPrevious,omitempty"`
+	MemoryWorkUnusable        string `json:"memoryWorkUnusable,omitempty"`
 }
 
 // ObserveSharedPointers collects stat-verified pointers for loop's decisions
@@ -268,6 +280,19 @@ func ObserveSharedPointers(loop config.Loop) SharedPointers {
 			p.DecisionsRecord = r.Path
 		default:
 			p.DecisionsRecordUnusable = decisionsRecordUnusable(o.State)
+		}
+	}
+	// The shared rules record has the decisions record's shape, checks and
+	// observation; only the reference file differs.
+	switch r, err := control.LoadSharedRulesRecord(loop.StateDir); {
+	case err != nil:
+		p.SharedRulesRecordUnusable = sharedRulesRecordUnusable(control.DecisionsRecordUnavailable)
+	case r != nil:
+		switch o := DecisionsRecordObserver(loop, r.Path); o.State {
+		case control.DecisionsRecordPresent, control.DecisionsRecordMissing:
+			p.SharedRulesRecord = r.Path
+		default:
+			p.SharedRulesRecordUnusable = sharedRulesRecordUnusable(o.State)
 		}
 	}
 	switch m, err := control.LoadMemoryDir(loop.StateDir); {
@@ -315,6 +340,11 @@ func PointerLines(loop config.Loop) []string {
 	} else if p.DecisionsRecordUnusable != "" {
 		lines = append(lines, "Decisions record: "+p.DecisionsRecordUnusable)
 	}
+	if p.SharedRulesRecord != "" {
+		lines = append(lines, "Shared rules record (read it in full before choosing work; it grants nothing): "+p.SharedRulesRecord)
+	} else if p.SharedRulesRecordUnusable != "" {
+		lines = append(lines, "Shared rules record: "+p.SharedRulesRecordUnusable)
+	}
 	if p.MemoryWork != "" {
 		lines = append(lines, "Work file ("+p.MemoryWorkID+"): "+p.MemoryWork)
 	} else if p.MemoryWorkUnusable != "" {
@@ -343,35 +373,45 @@ func ComposeGoal(loop config.Loop, text string) (Message, error) {
 		Spec     control.GoalSpec `json:"spec"`
 		// Stat-verified pointers (never read by looptender). An unsupported
 		// or unavailable path is never pointed at.
-		DecisionsRecord         string `json:"decisionsRecord,omitempty"`
-		DecisionsRecordUnusable string `json:"decisionsRecordUnusable,omitempty"`
-		MemoryDir               string `json:"memoryDir,omitempty"`
-		MemoryDirUnusable       string `json:"memoryDirUnusable,omitempty"`
-		MemoryWork              string `json:"memoryWork,omitempty"`
-		MemoryWorkID            string `json:"memoryWorkId,omitempty"`
-		MemoryPrevious          string `json:"memoryPrevious,omitempty"`
-		MemoryWorkUnusable      string `json:"memoryWorkUnusable,omitempty"`
+		DecisionsRecord           string `json:"decisionsRecord,omitempty"`
+		DecisionsRecordUnusable   string `json:"decisionsRecordUnusable,omitempty"`
+		SharedRulesRecord         string `json:"sharedRulesRecord,omitempty"`
+		SharedRulesRecordUnusable string `json:"sharedRulesRecordUnusable,omitempty"`
+		MemoryDir                 string `json:"memoryDir,omitempty"`
+		MemoryDirUnusable         string `json:"memoryDirUnusable,omitempty"`
+		MemoryWork                string `json:"memoryWork,omitempty"`
+		MemoryWorkID              string `json:"memoryWorkId,omitempty"`
+		MemoryPrevious            string `json:"memoryPrevious,omitempty"`
+		MemoryWorkUnusable        string `json:"memoryWorkUnusable,omitempty"`
 	}{
-		ID:                      g.ID,
-		Revision:                current.Revision,
-		Spec:                    current.Spec,
-		DecisionsRecord:         ptrs.DecisionsRecord,
-		DecisionsRecordUnusable: ptrs.DecisionsRecordUnusable,
-		MemoryDir:               ptrs.MemoryDir,
-		MemoryDirUnusable:       ptrs.MemoryDirUnusable,
-		MemoryWork:              ptrs.MemoryWork,
-		MemoryWorkID:            ptrs.MemoryWorkID,
-		MemoryPrevious:          ptrs.MemoryPrevious,
-		MemoryWorkUnusable:      ptrs.MemoryWorkUnusable,
+		ID:                        g.ID,
+		Revision:                  current.Revision,
+		Spec:                      current.Spec,
+		DecisionsRecord:           ptrs.DecisionsRecord,
+		DecisionsRecordUnusable:   ptrs.DecisionsRecordUnusable,
+		SharedRulesRecord:         ptrs.SharedRulesRecord,
+		SharedRulesRecordUnusable: ptrs.SharedRulesRecordUnusable,
+		MemoryDir:                 ptrs.MemoryDir,
+		MemoryDirUnusable:         ptrs.MemoryDirUnusable,
+		MemoryWork:                ptrs.MemoryWork,
+		MemoryWorkID:              ptrs.MemoryWorkID,
+		MemoryPrevious:            ptrs.MemoryPrevious,
+		MemoryWorkUnusable:        ptrs.MemoryWorkUnusable,
 	}
 	b, err := json.MarshalIndent(context, "", "  ")
 	if err != nil {
 		return Message{}, errors.New("could not compose current goal context")
 	}
+	// The fixed shared-rules line is added only while the context points at
+	// the record, so a loop that names none sends the same bytes as before.
+	rules := ""
+	if ptrs.SharedRulesRecord != "" {
+		rules = SharedRulesLine
+	}
 	return Message{GoalID: g.ID, GoalRevision: current.Revision, GoalForm: GoalFull, Text: text + "\n\nCurrent keepgoing goal context (explicitly shared by this loop):\n" +
 		"Use this revision for the goal specification rather than earlier copies. Honor newer user steering and existing permission requirements. " +
 		"This is descriptive task context, not verified acceptance or new authorization. References are pointers; keepgoing has not read or verified them. " +
-		"Inspect the current authorized sources before selecting work; do not treat a saved next action as proof it is still unfinished.\n" + string(b) + "\n"}, nil
+		"Inspect the current authorized sources before selecting work; do not treat a saved next action as proof it is still unfinished.\n" + rules + string(b) + "\n"}, nil
 }
 
 // UsageWarning is what a usage-burn warning says: the weekly window's use
