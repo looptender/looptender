@@ -35,6 +35,7 @@ func goalCommand(e env, args []string) int {
 	revision := fs.Uint64("revision", 0, "expected current revision (revise)")
 	asJSON := fs.Bool("json", false, "machine-readable summary")
 	private := fs.Bool("private", false, "show the complete private record and history as JSON")
+	incarnation := fs.String("owner-incarnation", "", "expected incarnation of this loop's local claim (non-BB coordinator; create/revise)")
 	if err := fs.Parse(args[1:]); err != nil {
 		if err == flag.ErrHelp {
 			return exitOK
@@ -51,6 +52,11 @@ func goalCommand(e env, args []string) int {
 	cfg, err := config.Load(*path)
 	if err != nil {
 		e.errf("goal: configuration unavailable or invalid; check the configuration privately")
+		return exitUsage
+	}
+	local := cfg.Loop.Adapter == "antigravity"
+	if (*incarnation != "") != (local && cmd != "show") {
+		e.errf("goal: --owner-incarnation is required for, and only for, create/revise on a loop owned by a local claim")
 		return exitUsage
 	}
 	if cmd == "show" {
@@ -108,7 +114,19 @@ func goalCommand(e env, args []string) int {
 		e.errf("configuration changed or unavailable; no goal saved; reload and retry")
 		return exitSkipped
 	}
-	g, err := control.WriteGoal(cfg.Loop.StateDir, cfg.Loop.Name, os.Getenv("BB_THREAD_ID"), spec, *id, *revision)
+	var g *control.Goal
+	if local {
+		// The claim must match this configuration and the named incarnation;
+		// WriteGoalLocal re-checks it under the control lock.
+		o, oerr := localAssignmentOwner(cfg)
+		if oerr != nil || o.Incarnation != *incarnation {
+			e.errf("goal: this loop's local claim is missing, changed or not the named incarnation; no goal saved")
+			return exitFailed
+		}
+		g, err = control.WriteGoalLocal(cfg.Loop.StateDir, cfg.Loop.Name, os.Getenv("BB_THREAD_ID"), o, spec, *id, *revision)
+	} else {
+		g, err = control.WriteGoal(cfg.Loop.StateDir, cfg.Loop.Name, os.Getenv("BB_THREAD_ID"), spec, *id, *revision)
+	}
 	if err != nil {
 		return goalLockError(e, cmd, err)
 	}

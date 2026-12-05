@@ -112,7 +112,7 @@ func TestGoalCreateAppearedCleanupRelease(t *testing.T) {
 			if which == "release" {
 				release = func(l *lock.Lock) error { _ = l.Release(); return errors.New("private release") }
 			}
-			goal, e := writeGoal(dir, "example-loop", "", spec, "", 0, g, release)
+			goal, e := writeGoal(dir, "example-loop", "", spec, "", 0, g, release, nil)
 			if e == nil || goal != nil {
 				t.Fatal("failure returned successful goal", e)
 			}

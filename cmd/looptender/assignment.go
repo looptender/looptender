@@ -20,7 +20,16 @@ import (
 )
 
 // assignmentBinding reads only local records. Failure never returns usable counts.
+// An Antigravity coordinator binds to its tagged local claim instead of a BB
+// thread; ctl is unused for it.
 func assignmentBinding(cfg *config.Config, ctl control.File) (control.AssignmentBinding, error) {
+	if cfg.Loop.Adapter == "antigravity" {
+		o, err := localAssignmentOwner(cfg)
+		if err != nil {
+			return control.AssignmentBinding{}, control.ErrAssignment
+		}
+		return control.LocalAssignmentBindingFor(cfg.Loop.StateDir, cfg.Path(), cfg.Loop.Name, o)
+	}
 	if cfg.Loop.Adapter != "bb" || cfg.Loop.BB == nil {
 		return control.AssignmentBinding{}, control.ErrAssignment
 	}
@@ -68,6 +77,7 @@ func assignmentCommand(e env, args []string, run doctorRun) int {
 	id := fs.String("id", "", "expected assignment record identity")
 	rev := fs.Uint64("revision", 0, "expected current record revision")
 	runnerPath := fs.String("runner-config", "", "inspect the named Antigravity primary for a private assignment")
+	incarnation := fs.String("owner-incarnation", "", "expected incarnation of this loop's local claim (non-BB coordinator)")
 	private := fs.Bool("private", false, "show complete private record")
 	draft := fs.Bool("draft", false, "validate and emit a lane handoff document; no runtime access")
 	asJSON := fs.Bool("json", false, "machine readable counts or private inventory")
@@ -121,10 +131,17 @@ func assignmentCommand(e env, args []string, run doctorRun) int {
 			}
 		}
 	}
-	ctl, err := control.Load(cfg.Loop.StateDir)
-	if err != nil {
-		e.errf("%v", control.ErrAssignment)
-		return exitFailed
+	local := cfg.Loop.Adapter == "antigravity"
+	if (*incarnation != "") != (local && cmd != "show") {
+		e.errf("--owner-incarnation is required for, and only for, a loop owned by a local claim")
+		return exitUsage
+	}
+	var ctl control.File
+	if !local {
+		if ctl, err = control.Load(cfg.Loop.StateDir); err != nil {
+			e.errf("%v", control.ErrAssignment)
+			return exitFailed
+		}
 	}
 	if cmd == "show" {
 		if *private {
@@ -146,18 +163,30 @@ func assignmentCommand(e env, args []string, run doctorRun) int {
 		e.errf("assignment_lifecycle is not enabled for this loop")
 		return exitUsage
 	}
-	if err = control.CheckOwner(ctl, os.Getenv("BB_THREAD_ID"), false); err != nil {
-		return ownershipError(e, err)
-	}
-	if err = control.CheckTransferReady(ctl); err != nil {
-		return ownershipError(e, err)
-	}
-	if err := checkTransferSources(cfg, false); err != nil {
-		return ownershipError(e, err)
+	if local {
+		// A BB thread never acts for a local claim, and the caller names the
+		// claim it means: a replaced claim is not silently adopted.
+		if os.Getenv("BB_THREAD_ID") != "" {
+			e.errf("a BB thread cannot write assignments for a loop owned by a local claim")
+			return exitUsage
+		}
+		if err = cfg.CheckSources(); err != nil {
+			return ownershipError(e, err)
+		}
+	} else {
+		if err = control.CheckOwner(ctl, os.Getenv("BB_THREAD_ID"), false); err != nil {
+			return ownershipError(e, err)
+		}
+		if err = control.CheckTransferReady(ctl); err != nil {
+			return ownershipError(e, err)
+		}
+		if err := checkTransferSources(cfg, false); err != nil {
+			return ownershipError(e, err)
+		}
 	}
 	b, err := assignmentBinding(cfg, ctl)
-	if err != nil {
-		e.errf("record a goal and establish BB ownership before assignment review")
+	if err != nil || (local && b.LocalIncarnation != *incarnation) {
+		e.errf("record a goal and establish loop ownership (a BB owner, or the named local claim) before assignment review")
 		return exitFailed
 	}
 	var selected *control.AssignmentSelection
@@ -169,8 +198,15 @@ func assignmentCommand(e env, args []string, run doctorRun) int {
 	}
 	var inv control.AssignmentInventory
 	if cmd == "inventory" || cmd == "review" {
-		inv = assignmentInventory(e.ctx, cfg.Loop.BB.CLI, b.Coordinator, run)
-		if selected != nil {
+		if local {
+			// No BB coordinator thread: BB children are not observed at all,
+			// so the review can only ever be partial.
+			inv = control.AssignmentInventory{Coverage: "partial", Lanes: []control.AssignmentLane{}, ObservedAt: time.Now().UTC()}
+			inv.Domains = &control.AssignmentDomains{BB: "partial", Selected: selected}
+		} else {
+			inv = assignmentInventory(e.ctx, cfg.Loop.BB.CLI, b.Coordinator, run)
+		}
+		if selected != nil && !local {
 			inv.Domains = &control.AssignmentDomains{BB: inv.Coverage, Selected: selected}
 			inv.Coverage = "partial"
 		}
@@ -230,15 +266,21 @@ func assignmentCommand(e env, args []string, run doctorRun) int {
 		return ownershipError(e, err)
 	}
 	defer l.Release()
-	if err = checkTransferSources(cfg, false); err != nil {
+	sourcesErr := cfg.CheckSources()
+	if !local {
+		sourcesErr = checkTransferSources(cfg, false)
+	}
+	if sourcesErr != nil {
 		e.errf("configuration changed; no assignment evidence saved")
 		return exitSkipped
 	}
 	// Re-read ownership and goal after inventory, under tick lock. A handoff or
 	// acknowledgement cannot silently reconcile a changed binding.
-	fresh, err := control.Load(cfg.Loop.StateDir)
-	if err != nil {
-		return exitFailed
+	var fresh control.File
+	if !local {
+		if fresh, err = control.Load(cfg.Loop.StateDir); err != nil {
+			return exitFailed
+		}
 	}
 	freshBinding, err := assignmentBinding(cfg, fresh)
 	if err != nil || freshBinding != b {

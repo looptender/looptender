@@ -54,7 +54,21 @@ The key identifies the absolute spelling of the selected configuration path and 
 
 The reader uses bounded configuration and local runner records from the existing Antigravity ACP v1 implementation. A config that needs an unselected standard routes file yields unavailable evidence. The `executionOwner` value `runner` describes the provenance of the matching worker reservation in that local runtime. The record supplies no provider-wide ownership, authentication of the declarant, live process identity, or evidence that the current configuration created the turn. The operator and the filesystem must be trusted. Bracketed reads cannot establish an atomic snapshot across loops. No provider command or transcript read participates in this observation.
 
-A review with these domains promotes the private ledger to version 3. Coordinate upgrades of every reader before using the option. Older versions reject the promoted ledger. The offline project work register currently accepts assignment captures only from versions 1 and 2. Mixed reviews cannot satisfy assignment-based wake, whole-objective completion review, or the assignment precondition for declaring a person wait. The coordinator and actual execution hosts retain their existing authority. Live interoperability and coordination by a non-BB owner remain open.
+A review with these domains promotes the private ledger to version 3. Coordinate upgrades of every reader before using the option. Older versions reject the promoted ledger. The offline project work register currently accepts assignment captures only from versions 1 and 2. Mixed reviews cannot satisfy assignment-based wake, whole-objective completion review, or the assignment precondition for declaring a person wait. The coordinator and actual execution hosts retain their existing authority. Live interoperability remains open; a non-BB owner is described next.
+
+## Non-BB coordinator under a local claim (unreleased)
+
+A coordinator that is not a BB thread, such as an Antigravity loop driven over ACP, gets its owner and generation from the loop's existing [tagged local claim](operations.md#restrictive-local-controls), never from a session ID. Set `loop.assignment_lifecycle: true` on the Antigravity coordinator configuration. Every write names the claim it means with `--owner-incarnation`, and runs with `BB_THREAD_ID` unset; a BB thread never writes for a local claim:
+
+```sh
+looptender goal create -c coordinator.yaml --file /private/example/goal.json --owner-incarnation 0123456789abcdef0123456789abcdef
+looptender assignment inventory -c coordinator.yaml --runner-config worker.yaml --owner-incarnation 0123456789abcdef0123456789abcdef --json
+looptender assignment review -c coordinator.yaml --file /private/example/plan.json --runner-config worker.yaml --owner-incarnation 0123456789abcdef0123456789abcdef
+```
+
+`handoff` and `acknowledge` take the same flag with `--id` and `--revision`. The claim must name this configuration's selected spelling, canonical file, runtime, Antigravity primary and current source digest. Under the control lock the write compares the claim's principal, incarnation and generation with the binding, so a re-enrolled claim or a later generation refuses imports and acknowledgements until an explicit review rebinds each row. A configuration edit stops matching the claim until it is enrolled again.
+
+No BB children are read: `domains.bbDirectChildren` is `partial` with no lanes, so coverage is always partial and assignment wake, completion review and the await-user precondition keep refusing. The record is version 4 and holds only local bindings; BB-owned records keep versions 1–3 and never mix with it. Readers that know only versions 1–3 refuse a version 4 record rather than rewrite it. Nothing creates a local claim yet: enrollment is separately reviewed, so this works only where a claim already exists.
 
 ## Lane document, coordinator import, acknowledgement
 
