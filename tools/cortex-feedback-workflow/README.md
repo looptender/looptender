@@ -126,3 +126,28 @@ These are deterministic file demonstrations, not agent-behavior qualification,
 semantic-selection tests or proof of telling a user. No live canonical files,
 model sessions, installed skills or provider settings are touched. Actual
 publication, successor reading and correct application remain separate evidence.
+
+## Objective retention at the same consumer
+
+Run `python3 -B tools/cortex-feedback-workflow/test_objective_retention.py -v`.
+The existing plugin wrapper also selects these five cases. Fictional Harbor work
+advances Beacon portable supervision; a stale generic task coexists with the
+current purpose and a published outcome. The real local WORK CLI validates and
+checkpoints the existing typed fields, then new CLI processes recover the saved
+files without originating register caches. No new schema or production parser is
+introduced. Existing prose-WORK recovery remains covered above.
+
+The independent literal rubric checks purpose-to-candidate rationale, exact
+source evidence, historical/current publication distinction, pending task-owner
+correction and the remaining permission gate. Wrong saved declarations lose the
+purpose, prefer an old unpublished outcome or omit the gate; the real structural
+validator accepts them but the rubric must fail. A fabricated read of a missing
+source fails against actual file contents. Missing/changed sources cannot support
+an old application claim. A small useful generic fix needs no new memory record
+or evaluation. Reentry leaves source and checkpoint hashes unchanged.
+
+These are finite file/CLI and source-route checks, not semantic validation by the
+supervisor or measured agent compliance. No model session, canonical project file,
+installed skill or runtime goal is changed. Policy distribution requires its own
+versioned source change; editing this reference does not update existing pinned
+wake URLs. Future delivery, reading and correct use remain separate acceptance.
