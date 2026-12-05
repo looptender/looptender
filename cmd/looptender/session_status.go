@@ -1,17 +1,25 @@
 package main
 
 import (
+	"encoding/json"
+	"errors"
+	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/textfile"
 )
 
 type sessionStatus struct {
-	State        string `json:"state"` // saved, missing, unavailable
-	ID           string `json:"id,omitempty"`
-	Source       string `json:"source"`
-	LiveVerified bool   `json:"liveVerified"`
-	Message      string `json:"message"`
+	PermissionHistory string `json:"permissionHistory,omitempty"`
+	State             string `json:"state"` // saved, missing, unavailable
+	ID                string `json:"id,omitempty"`
+	Source            string `json:"source"`
+	LiveVerified      bool   `json:"liveVerified"`
+	Message           string `json:"message"`
 }
 
 func savedSession(stateDir, target, adapter string) *sessionStatus {
@@ -38,4 +46,97 @@ func savedSession(stateDir, target, adapter string) *sessionStatus {
 		}
 	}
 	return s
+}
+
+// Bind the selected config and each resolved source as well as the current
+// target. Only this historical display uses the bounded recapture.
+func permissionSource(cfg *config.Config) ([]string, bool) {
+	var options config.CaptureOptions
+	if cfg.Loop.FollowsStandard() {
+		path, err := config.StandardRoutesPath()
+		if err != nil {
+			return nil, false
+		}
+		options.StandardRoutesPath = path
+	}
+	c, err := config.LoadCaptured(cfg.Path(), options)
+	if err != nil || !c.Complete || c.Config.SourcesDigest() != cfg.SourcesDigest() || c.Config.Loop.Adapter != "antigravity" {
+		return nil, false
+	}
+	runtime, err := canonicalFuturePath(c.Config.Loop.StateDir)
+	if err != nil {
+		return nil, false
+	}
+	target := filepath.Join(runtime, "targets", state.Primary)
+	resolved, err := canonicalFuturePath(target)
+	if err != nil || resolved != target {
+		return nil, false
+	}
+	binding := []string{target}
+	for _, source := range c.Sources {
+		resolved, err := filepath.EvalSymlinks(source.Path)
+		if err != nil {
+			return nil, false
+		}
+		binding = append(binding, resolved, source.SHA256)
+	}
+	raw, _, err := textfile.ReadRegularNoFollow(filepath.Join(runtime, state.FileName), config.CaptureMaxBytes)
+	if !errors.Is(err, textfile.ErrNotExist) {
+		var st state.File
+		if err != nil || json.Unmarshal(raw, &st) != nil || st.Target() != state.Primary {
+			return nil, false
+		}
+	}
+	return binding, true
+}
+
+// inspectPermission is the runner read between the two source captures.
+// Tests replace it to change a source in between.
+var inspectPermission = func(target, displayedSession string) (bool, error) {
+	return runner.Dir(target).InspectAntigravityPermission(displayedSession)
+}
+
+func historicalPermission(cfg *config.Config, displayedSession string) string {
+	before, ok := permissionSource(cfg)
+	if !ok {
+		return "unavailable"
+	}
+	var observed bool
+	path := before[0]
+	initial, err := os.Lstat(path)
+	if !os.IsNotExist(err) {
+		if err != nil {
+			return "unavailable"
+		}
+		observed, err = inspectPermission(path, displayedSession)
+		if err != nil {
+			return "unavailable"
+		}
+	}
+	after, ok := permissionSource(cfg)
+	if !ok || !slices.Equal(before, after) {
+		return "unavailable"
+	}
+	final, err := os.Lstat(path)
+	if initial == nil {
+		if !os.IsNotExist(err) {
+			return "unavailable"
+		}
+	} else if err != nil || !os.SameFile(initial, final) {
+		return "unavailable"
+	}
+	if observed {
+		return "permission_observed"
+	}
+	return ""
+}
+
+func permissionHistoryText(history string) string {
+	switch history {
+	case "permission_observed":
+		return "The runner saw a permission request during this turn. No request is saved for a reply. Cancellation delivery and the turn result are unknown."
+	case "unavailable":
+		return "Permission history for this turn is unavailable."
+	}
+	return ""
 }

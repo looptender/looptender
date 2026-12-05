@@ -319,9 +319,10 @@ type dockLoop struct {
 	// stops it. ObservedWakes is set with Observed when the loop opted in
 	// with sessionpipe.send: wake_only. ObservedNote says so in a sentence
 	// for the page.
-	Observed      bool   `json:"observed,omitempty"`
-	ObservedWakes bool   `json:"observedWakes,omitempty"`
-	ObservedNote  string `json:"observedNote,omitempty"`
+	Observed          bool   `json:"observed,omitempty"`
+	ObservedWakes     bool   `json:"observedWakes,omitempty"`
+	ObservedNote      string `json:"observedNote,omitempty"`
+	PermissionHistory string `json:"permissionHistory,omitempty"`
 	// SessionpipeWake is set while a wake of an observed sessionpipe session
 	// is being answered or is held after a wake that did not get through.
 	SessionpipeWake *sessionpipeWakeStatus `json:"sessionpipeWake,omitempty"`
@@ -1673,6 +1674,9 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 			Provider: clip(a.Provider, dockMaxText), Model: clip(a.Model, dockMaxText)}
 		if a.Observed {
 			l.Observed, l.ObservedWakes, l.ObservedNote = true, a.Wakes, observedNotice(a.Wakes)
+		}
+		if s := st.TargetSession; s != nil && permissionHistoryText(s.PermissionHistory) != "" {
+			l.PermissionHistory = s.PermissionHistory
 		}
 		if st.SessionpipeWake != nil {
 			l.SessionpipeWake = st.SessionpipeWake

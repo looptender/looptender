@@ -27,7 +27,7 @@ var errAntigravityACPHold = errors.New("acp: interaction hold record unavailable
 // details, tool arguments or provider output.
 //
 // PromptAttempted is a reservation made before the prompt write, not proof of
-// delivery. NeedsUser means a permission request was cancelled and deferred to
+// delivery. NeedsUser records a permission request before cancellation writes, deferred to
 // a person; nothing was approved. Adopted means the supervisor recorded that it
 // saved the awaiting-user hold for exactly this turn.
 type AntigravityACPHold struct {
@@ -60,15 +60,19 @@ type acpHoldID struct{ turn, session string }
 // version, or inconsistent between files fails closed with a fixed error that
 // echoes no file content, path or identity.
 func (d Dir) AntigravityACPHold() (AntigravityACPHold, bool, error) {
-	reserved, hasReserved, err := d.readAntigravityACPRecord(antigravityACPReservedName)
+	return readAntigravityHold(d.readAntigravityACPRecord)
+}
+
+func readAntigravityHold(read func(string) (acpHoldID, bool, error)) (AntigravityACPHold, bool, error) {
+	reserved, hasReserved, err := read(antigravityACPReservedName)
 	if err != nil {
 		return AntigravityACPHold{}, false, err
 	}
-	needs, hasNeeds, err := d.readAntigravityACPRecord(antigravityACPNeedsUserName)
+	needs, hasNeeds, err := read(antigravityACPNeedsUserName)
 	if err != nil {
 		return AntigravityACPHold{}, false, err
 	}
-	adopted, hasAdopted, err := d.readAntigravityACPRecord(antigravityACPAdoptedName)
+	adopted, hasAdopted, err := read(antigravityACPAdoptedName)
 	if err != nil {
 		return AntigravityACPHold{}, false, err
 	}
@@ -206,6 +210,10 @@ func (d Dir) readAntigravityACPRecord(name string) (acpHoldID, bool, error) {
 	if err != nil || len(b) > antigravityACPHoldLimit {
 		return acpHoldID{}, false, errAntigravityACPHold
 	}
+	return parseAntigravityHoldID(b)
+}
+
+func parseAntigravityHoldID(b []byte) (acpHoldID, bool, error) {
 	fields, err := cursorObject(b)
 	var id acpHoldID
 	if err != nil || len(fields) != 3 || string(fields["version"]) != "1" ||
