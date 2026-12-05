@@ -76,6 +76,10 @@ type panelOpening struct {
 	expires time.Time
 	key     string // the loop to show, or "" for the overview
 	file    string // the launch page that goes to this opening, if one was written
+	// person: the socket's peer process and its same-user ancestors carry
+	// no agent identity, as the system reports them (panel_peer.go). The
+	// default, false, is fail-closed for the local claim grant.
+	person bool
 }
 
 // panelLaunchPage is the private file handed to the browser launcher. Its
@@ -136,7 +140,9 @@ type panelState struct {
 	mu       sync.Mutex
 	openings map[string]panelOpening
 	sessions []string // newest last
-	last     atomic.Int64
+	// personSessions: sessions opened through a person-verified opening.
+	personSessions map[string]bool
+	last           atomic.Int64
 }
 
 func panelRandom(n int) (string, error) {
@@ -175,6 +181,11 @@ func (s *panelState) pagePath() string { return "/s/" + s.segment + "/" }
 // also writes the launch page and returns that file's name; otherwise it
 // returns the opening address.
 func (s *panelState) mint(key string, asFile bool) (address, file string, err error) {
+	return s.mintFor(key, asFile, false)
+}
+
+// mintFor is mint with what the socket verified about the peer process.
+func (s *panelState) mintFor(key string, asFile, person bool) (address, file string, err error) {
 	if key != "" && !panelKeyPattern.MatchString(key) && !(strings.HasPrefix(key, "a") && panelAccountID.MatchString(strings.TrimPrefix(key, "a"))) {
 		return "", "", errors.New("not a panel page key")
 	}
@@ -189,7 +200,7 @@ func (s *panelState) mint(key string, asFile bool) (address, file string, err er
 		return "", "", errors.New("too many opening addresses are waiting; try again in 30 seconds")
 	}
 	address = s.base() + "/open/" + code
-	opening := panelOpening{expires: s.now().Add(panelOpenTTL), key: key}
+	opening := panelOpening{expires: s.now().Add(panelOpenTTL), key: key, person: person}
 	if asFile {
 		name, err := panelRandom(16)
 		if err != nil || s.dir == "" {
@@ -264,7 +275,11 @@ func (s *panelState) redeem(code string) (panelOpening, bool) {
 	return o, s.now().Before(o.expires)
 }
 
-func (s *panelState) newSession() (string, error) {
+func (s *panelState) newSession() (string, error) { return s.newSessionFor(false) }
+
+// newSessionFor records whether the session came from a person-verified
+// opening.
+func (s *panelState) newSessionFor(person bool) (string, error) {
 	value, err := panelRandom(32)
 	if err != nil {
 		return "", err
@@ -272,10 +287,32 @@ func (s *panelState) newSession() (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.sessions = append(s.sessions, value)
+	if person {
+		if s.personSessions == nil {
+			s.personSessions = map[string]bool{}
+		}
+		s.personSessions[value] = true
+	}
 	if len(s.sessions) > panelMaxSessions {
+		for _, old := range s.sessions[:len(s.sessions)-panelMaxSessions] {
+			delete(s.personSessions, old)
+		}
 		s.sessions = s.sessions[len(s.sessions)-panelMaxSessions:]
 	}
 	return value, nil
+}
+
+// personSession says whether a session was opened through a person-verified
+// opening.
+func (s *panelState) personSession(value string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for v := range s.personSessions {
+		if len(v) == len(value) && subtle.ConstantTimeCompare([]byte(v), []byte(value)) == 1 {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *panelState) validSession(value string) bool {
@@ -451,7 +488,7 @@ func (h *panelHandler) served(w http.ResponseWriter) func(session string) {
 			since := h.changes.since
 			out.Changes, out.ChangesSince, out.Form = "on", &since, h.changes.prepareValue(session)
 			out.HandoffApprovals = h.changes.isPersonCaller()
-			out.LocalEnrollApprovals = h.changes.isPersonCaller() && enrollByPerson()
+			out.LocalEnrollApprovals = h.changes.isPersonCaller() && enrollByPerson() && h.state.personSession(session)
 			out.PresenceCheck = out.LocalEnrollApprovals && localPresence.Available()
 			out.ChangesText = txt("Pause, stop and resume allowed for "+dockSpan(now.Sub(since))+", each after a review: started at ", tm(since, "clock"), ". "+panelControlsExposure+" looptender panel --read-only opens a panel that cannot.")
 		} else {
@@ -462,7 +499,7 @@ func (h *panelHandler) served(w http.ResponseWriter) func(session string) {
 			since := h.changes.since
 			out.Changes, out.ChangesSince, out.Form = "on", &since, h.changes.prepareValue(session)
 			out.HandoffApprovals = h.changes.isPersonCaller()
-			out.LocalEnrollApprovals = h.changes.isPersonCaller() && enrollByPerson()
+			out.LocalEnrollApprovals = h.changes.isPersonCaller() && enrollByPerson() && h.state.personSession(session)
 			out.PresenceCheck = out.LocalEnrollApprovals && localPresence.Available()
 			out.AccountQuota = true
 			out.AccountQuotaProviders = panelQuotaProvidersFor(runtime.GOOS, runtime.GOARCH)
@@ -498,7 +535,7 @@ func (h *panelHandler) open(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.state.touch()
-	session, err := h.state.newSession()
+	session, err := h.state.newSessionFor(opening.person)
 	if err != nil {
 		http.Error(w, "unavailable", http.StatusInternalServerError)
 		return
@@ -546,7 +583,7 @@ func panelControlServe(l net.Listener, state *panelState, record func() panelRec
 				}
 
 				state.touch()
-				if address, file, err := state.mint(req.Key, req.File); err != nil {
+				if address, file, err := state.mintFor(req.Key, req.File, !panelPeerAgent(c)); err != nil {
 					reply.Error = err.Error()
 				} else {
 					reply.OK, reply.Address, reply.File = true, address, file
@@ -730,7 +767,10 @@ func runPanelServer(parent context.Context, c panelServerConfig) int {
 	rec := panelRecord{SchemaVersion: 1, PID: os.Getpid(), Port: port, StartedAt: c.now().UTC().Truncate(time.Second), IdleSeconds: int(c.idle / time.Second),
 		Instance: state.instance, Registry: registryDir, Version: version, Changes: c.changes, Controls: c.controls, BuildAuthority: panelCallerKind(), Caller: panelCallerHash()}
 	if c.changes || c.controls {
-		if handler.changes, err = newPanelChanges(ctx, c.registry, reader, rec.StartedAt, c.now); err != nil {
+		if handler.changes, err = newPanelChanges(ctx, c.registry, reader, rec.StartedAt, c.now); err == nil {
+			handler.changes.personSession = state.personSession
+		}
+		if err != nil {
 			return exitFailed
 		}
 		handler.changes.controlsOnly = !c.changes

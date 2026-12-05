@@ -22,16 +22,20 @@ type presenceChecker interface {
 
 var errNoPresence = errors.New("user-presence check unavailable")
 
+// errNoPresenceGrant refuses every grant, in the dock and at a terminal,
+// while no presence check is installed. Granting fails closed.
+const errNoPresenceGrant = "Granting a local claim needs the operating system's Touch ID or password check, and the helper that asks it is not installed in this build. Nothing was changed. Withdrawing and rejecting still work without it."
+
 // noPresence is every platform today. Release builds use CGO_ENABLED=0, so
 // LocalAuthentication needs a separately signed helper that is designed but
-// not built; until it is, the dock click alone grants and the terminal
-// cannot grant.
+// not built; until it is, every grant is refused (fail closed).
 type noPresence struct{}
 
 func (noPresence) Available() bool                       { return false }
 func (noPresence) Confirm(context.Context, string) error { return errNoPresence }
 
-// localPresence is replaced only by tests, with a fake.
+// localPresence is replaced only by tests, with a fake defined in a _test.go
+// file. No flag, environment variable or configuration selects it.
 var localPresence presenceChecker = noPresence{}
 
 func presenceReason(q control.LocalEnrollRequest) string {

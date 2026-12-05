@@ -5,11 +5,15 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/registry"
@@ -38,9 +42,26 @@ func postEnrollPanel(t *testing.T, w panelChangeWorld, key, digest, step, form, 
 	return resp, reply
 }
 
+// withPeer fixes what the socket's peer check reports. A test process runs
+// under whatever started it (locally a BB thread), so the real check is
+// covered separately by TestPanelPeerSeesAgentProcess and TestPeerChainAgent.
+func withPeer(t *testing.T, agent bool) {
+	t.Helper()
+	old := panelPeerAgent
+	panelPeerAgent = func(net.Conn) bool { return agent }
+	t.Cleanup(func() { panelPeerAgent = old })
+}
+
 // enrollPanel registers the fictional coordinator and starts a panel the
-// way a person does: outside BB, no supervisor marker.
+// way a person does: outside BB, no supervisor marker, opened by a process
+// the peer check shows is a person's.
 func enrollPanel(t *testing.T, c localCoordinator) (panelChangeWorld, string) {
+	t.Helper()
+	withPeer(t, false)
+	return enrollPanelAs(t, c, true)
+}
+
+func enrollPanelAs(t *testing.T, c localCoordinator, wantApprovals bool) (panelChangeWorld, string) {
 	t.Helper()
 	regDir := filepath.Join(t.TempDir(), "registry")
 	e, err := registry.Add(regDir, "example-coordinator", c.cfg, c.runtime)
@@ -63,22 +84,30 @@ func enrollPanel(t *testing.T, c localCoordinator) (panelChangeWorld, string) {
 	if err := json.Unmarshal([]byte(body), &served); err != nil {
 		t.Fatal(err)
 	}
-	if !served.LocalEnrollApprovals {
-		t.Fatalf("person-started panel does not offer local enrollment approvals: %+v", served)
+	if served.LocalEnrollApprovals != wantApprovals {
+		t.Fatalf("local enrollment approvals offered=%v, want %v", served.LocalEnrollApprovals, wantApprovals)
 	}
 	return panelChangeWorld{dir: panelDir, page: page, rec: rec, cookie: cookie, origin: "http://127.0.0.1:" + strconv.Itoa(rec.Port), form: served.Form}, dockKey(e.ID)
 }
 
 func TestPanelLocalEnrollGrantIsAPersonClick(t *testing.T) {
 	c := unenrolledCoordinator(t)
-	withPresence(t, noPresence{}) // a machine without the OS check: the click alone grants
+	withPresence(t, noPresence{}) // every build today: no presence check
 	digest := c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
 	w, key := enrollPanel(t, c)
 
-	// The agent's command line cannot grant: there is no presence check.
+	// Without the presence check nothing grants: not the command line, not
+	// the dock (R1, fail closed).
 	if code, _, _ := c.run(t, "local", "enroll", "--approve", digest); code == exitOK {
-		t.Fatal("command line granted without the dock")
+		t.Fatal("command line granted without a presence check")
 	}
+	if _, r := postEnrollPanel(t, w, key, digest, "prepare", w.form, "approve"); r.Preview != nil || r.Result == nil || !strings.Contains(r.Result.Text, "not installed") {
+		t.Fatalf("dock prepared a grant without a presence check: %+v", r.Result)
+	}
+	if _, err := control.DecodeLocalControl(c.control(t)); err == nil {
+		t.Fatal("claim written without a presence check")
+	}
+	withPresence(t, fakePresence{available: true, ok: true})
 
 	// The dock lists the request without paths or incarnations.
 	_, dockBody := dockRequest(t, http.MethodGet, w.page+dockAPIPath, withCookie(w.cookie))
@@ -148,6 +177,14 @@ func TestPanelLocalEnrollAsksPresenceWhereAvailable(t *testing.T) {
 	if conf.Result == nil || conf.Result.Outcome != "refused" || asked != 1 || string(c.control(t)) != string(before) {
 		t.Fatalf("denied presence check granted: %+v asked=%d", conf.Result, asked)
 	}
+	// The check is asked again at confirm: one that is gone by then refuses.
+	withPresence(t, fakePresence{available: true, ok: true, asked: &asked})
+	_, prep = postEnrollPanel(t, w, key, digest, "prepare", w.form, "approve")
+	withPresence(t, noPresence{})
+	_, conf = postEnrollPanel(t, w, key, digest, "confirm", prep.Preview.Form, "approve")
+	if conf.Result == nil || conf.Result.Outcome != "refused" || !strings.Contains(conf.Result.Text, "not installed") || string(c.control(t)) != string(before) {
+		t.Fatalf("grant confirmed after the presence check went away: %+v", conf.Result)
+	}
 	withPresence(t, fakePresence{available: true, ok: true, asked: &asked})
 	_, prep = postEnrollPanel(t, w, key, digest, "prepare", w.form, "approve")
 	_, conf = postEnrollPanel(t, w, key, digest, "confirm", prep.Preview.Form, "approve")
@@ -200,4 +237,146 @@ func TestPanelLocalEnrollRefusedFromBB(t *testing.T) {
 		t.Fatal("claim written")
 	}
 
+}
+
+// R2: a person-started panel still refuses the grant to a session whose
+// opener the system shows is an agent, whatever the client declared.
+func TestPanelLocalEnrollRefusesAgentPeer(t *testing.T) {
+	c := unenrolledCoordinator(t)
+	digest := c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
+	withPeer(t, true)
+	w, key := enrollPanelAs(t, c, false)
+	if _, r := postEnrollPanel(t, w, key, digest, "prepare", w.form, "approve"); r.Preview != nil {
+		t.Fatal("agent-opened session prepared a grant")
+	}
+	if _, err := control.DecodeLocalControl(c.control(t)); err == nil {
+		t.Fatal("claim written")
+	}
+}
+
+// The real peer check: a child process carrying a BB thread identity
+// connects to a socket; the system's view of the peer marks it an agent,
+// though the child sends nothing about itself.
+func TestPanelPeerSeesAgentProcess(t *testing.T) {
+	if os.Getenv("LOOPTENDER_PEER_HELPER") != "" {
+		c, err := net.Dial("unix", os.Getenv("LOOPTENDER_PEER_HELPER"))
+		if err == nil {
+			var b [1]byte
+			_, _ = c.Read(b[:])
+			c.Close()
+		}
+		return
+	}
+	sock := filepath.Join(panelShortDir(t), "peer.sock")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestPanelPeerSeesAgentProcess$")
+	cmd.Env = append(os.Environ(), "LOOPTENDER_PEER_HELPER="+sock, "BB_THREAD_ID=thr_example_agent")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Wait() }()
+	_ = l.(*net.UnixListener).SetDeadline(time.Now().Add(20 * time.Second))
+	conn, err := l.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	pid, ok := peerPID(conn)
+	if !ok || pid != cmd.Process.Pid {
+		t.Fatalf("peer pid %d ok=%v, want %d", pid, ok, cmd.Process.Pid)
+	}
+	if !panelPeerAgent(conn) {
+		t.Fatal("a peer process with BB_THREAD_ID was not seen as an agent")
+	}
+	env, err := (systemPeerProcess{}).environ(pid)
+	if err != nil || !containsEnv(env, "BB_THREAD_ID=thr_example_agent") {
+		t.Fatalf("peer environment unreadable or wrong: %v", err)
+	}
+	ppid, uid, err := (systemPeerProcess{}).parent(pid)
+	if err != nil || ppid != os.Getpid() || uid != os.Getuid() {
+		t.Fatalf("peer parent %d uid %d: %v", ppid, uid, err)
+	}
+}
+
+func containsEnv(env []string, kv string) bool {
+	for _, e := range env {
+		if e == kv {
+			return true
+		}
+	}
+	return false
+}
+
+type fakeProcs map[int]struct {
+	ppid, uid int
+	env       []string
+	broken    bool
+}
+
+func (f fakeProcs) parent(pid int) (int, int, error) {
+	p, ok := f[pid]
+	if !ok || p.broken {
+		return 0, 0, errNoPresence
+	}
+	return p.ppid, p.uid, nil
+}
+func (f fakeProcs) environ(pid int) ([]string, error) { return f[pid].env, nil }
+
+func TestPeerChainAgent(t *testing.T) {
+	const me, root = 501, 0
+	type proc = struct {
+		ppid, uid int
+		env       []string
+		broken    bool
+	}
+	cases := map[string]struct {
+		procs fakeProcs
+		agent bool
+	}{
+		"person terminal": {fakeProcs{30: proc{20, me, []string{"PATH=/bin"}, false}, 20: proc{10, me, []string{"TERM=x"}, false}, 10: proc{1, root, nil, false}}, false},
+		"agent unset its own variable, parent still carries it": {fakeProcs{30: proc{20, me, []string{"PATH=/bin"}, false}, 20: proc{10, me, []string{"BB_THREAD_ID=thr_example"}, false}, 10: proc{1, root, nil, false}}, true},
+		"empty marker counts":  {fakeProcs{30: proc{1, me, []string{"LOOPTENDER_SUPERVISED_LOOP="}, false}}, true},
+		"legacy marker counts": {fakeProcs{30: proc{1, me, []string{"KEEPGOING_SUPERVISED_LOOP=/x"}, false}}, true},
+		"unreadable is agent":  {fakeProcs{30: proc{20, me, nil, false}, 20: proc{0, 0, nil, true}}, true},
+	}
+	for name, tc := range cases {
+		if got := peerChainAgent(tc.procs, 30, me); got != tc.agent {
+			t.Errorf("%s: agent=%v, want %v", name, got, tc.agent)
+		}
+	}
+}
+
+// N5, N7, N8, N9: the confirmation value is bound to its session, its loop
+// and request, used once, and expires. Each refusal must be the binding's
+// own review_again, not a later check.
+func TestPanelLocalEnrollConfirmationBindings(t *testing.T) {
+	asPerson(t)
+	now := time.Date(2026, 1, 2, 3, 0, 0, 0, time.UTC)
+	c := &panelChanges{registry: t.TempDir(), forms: map[string]panelForm{}, now: func() time.Time { return now }, personSession: func(string) bool { return true }}
+	digestA, digestB := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	prepared := func(value string) {
+		c.keep(value, panelForm{session: "session-a", key: "lexample/" + digestA, action: "reject", expires: now.Add(panelHoldFormTTL), enroll: &panelEnrollReview{digest: digestA}})
+	}
+	reviewAgain := func(name string, r panelChangeReply, want string) {
+		t.Helper()
+		if r.Result == nil || r.Result.Outcome != "review_again" || !strings.Contains(r.Result.Text, want) {
+			t.Fatalf("%s: %+v", name, r.Result)
+		}
+	}
+	prepared("v1")
+	reviewAgain("N5 other session", c.confirmLocalEnroll("session-b", "lexample", digestA, "reject", "v1"), "not this page's")
+	prepared("v2")
+	reviewAgain("N7 other request", c.confirmLocalEnroll("session-a", "lexample", digestB, "reject", "v2"), "not this page's")
+	prepared("v3")
+	reviewAgain("N7 other loop", c.confirmLocalEnroll("session-a", "lother", digestA, "reject", "v3"), "not this page's")
+	prepared("v4")
+	reviewAgain("N8 first use, wrong action", c.confirmLocalEnroll("session-a", "lexample", digestA, "approve", "v4"), "not this page's")
+	reviewAgain("N8 second use", c.confirmLocalEnroll("session-a", "lexample", digestA, "reject", "v4"), "not this page's")
+	prepared("v5")
+	now = now.Add(panelHoldFormTTL + time.Second)
+	reviewAgain("N9 expired", c.confirmLocalEnroll("session-a", "lexample", digestA, "reject", "v5"), "expired")
 }

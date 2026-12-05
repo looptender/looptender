@@ -69,6 +69,9 @@ type panelChanges struct {
 	now          func() time.Time
 	secret       []byte // keys the per-session prepare value; never leaves the process
 	lookPath     func(string) (string, error)
+	// personSession: the session came from an opening whose socket peer
+	// the system showed carries no agent identity (panel_peer.go).
+	personSession func(string) bool
 
 	mu              sync.Mutex
 	forms           map[string]panelForm

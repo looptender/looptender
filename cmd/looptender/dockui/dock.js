@@ -2571,7 +2571,10 @@
       li.appendChild(rev);
     } else {
       var acts = el("div", "task-actions");
-      if (enrollApprovalsOn()) {
+      if (enrollApprovalsOn() && item.grants && !state.server.presenceCheck) {
+        acts.appendChild(el("span", "sub", "Granting needs the system's Touch ID or password check, which this build does not have."));
+        acts.appendChild(button("Reject\u2026", "enroll-reject-" + item.digest, "", function () { prepareEnroll(item, "reject"); }, !!(ec && ec.busy)));
+      } else if (enrollApprovalsOn()) {
         acts.appendChild(button("Review & approve\u2026", "enroll-approve-" + item.digest, "is-primary", function () { prepareEnroll(item, "approve"); }, !!(ec && ec.busy)));
         acts.appendChild(button("Reject\u2026", "enroll-reject-" + item.digest, "", function () { prepareEnroll(item, "reject"); }, !!(ec && ec.busy)));
       } else {

@@ -257,6 +257,17 @@ func localEnrollRequest(e env, cfg *config.Config, runtime, action, principal, r
 		e.errf("this loop cannot be %sed now (a local claim needs a disabled loop with no BB owner, target, transfer or successor); nothing written", action)
 		return exitFailed
 	}
+	if q.Action == control.LocalWithdraw {
+		// The same withdrawal already pending is reused, not filed again.
+		for _, p := range pendingEnrollRequests(runtime) {
+			if p.Action == control.LocalWithdraw && p.Control == q.Control && p.Incarnation == q.Incarnation && p.Generation == q.Generation {
+				q = p.LocalEnrollRequest
+				describeEnrollRequest(e, q)
+				fmt.Fprintf(e.stdout, "Already filed. A person approves it with --approve %s (no dock or prompt needed).\n", q.Digest())
+				return exitOK
+			}
+		}
+	}
 	if err := saveEnrollRequest(runtime, q); err != nil {
 		e.errf("request not saved: %v", err)
 		return exitFailed
@@ -266,7 +277,11 @@ func localEnrollRequest(e env, cfg *config.Config, runtime, action, principal, r
 	if cfg == nil {
 		flagFor = "--local-runtime " + runtime
 	}
-	fmt.Fprintf(e.stdout, "Filed. A person checks it with --show and approves that digest, in the dock or from an ordinary terminal:\n  looptender local enroll %s --approve %s\n", flagFor, q.Digest())
+	if grantsAuthority(q) {
+		fmt.Fprintf(e.stdout, "Filed. A person approves it in the dock, which also asks the system's Touch ID or password check (granting is refused while that check is not installed). Digest: %s\n", q.Digest())
+	} else {
+		fmt.Fprintf(e.stdout, "Filed. A person approves it, no dock or prompt needed:\n  looptender local enroll %s --approve %s\n", flagFor, q.Digest())
+	}
 	return exitOK
 }
 
@@ -281,8 +296,23 @@ func saveEnrollRequest(runtime string, q control.LocalEnrollRequest) error {
 	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
 		return control.ErrLocalEnroll
 	}
-	if len(pendingEnrollRequests(runtime)) >= control.LocalEnrollPendingLimit {
-		return fmt.Errorf("%d requests are pending; a person approves or rejects one first", control.LocalEnrollPendingLimit)
+	grants := 0
+	for _, p := range pendingEnrollRequests(runtime) {
+		switch {
+		case !grantsAuthority(p.LocalEnrollRequest):
+			// At most one withdrawal is pending: one filed against older
+			// control bytes can never be approved, so it is cleared.
+			if q.Action == control.LocalWithdraw && p.Control != q.Control {
+				_ = os.Remove(p.path)
+			}
+		default:
+			grants++
+		}
+	}
+	// The limit counts grant requests only, so requests an agent files can
+	// never block a person's withdrawal.
+	if grantsAuthority(q) && grants >= control.LocalEnrollPendingLimit {
+		return fmt.Errorf("%d grant requests are pending; a person rejects one first (withdrawing is never limited)", control.LocalEnrollPendingLimit)
 	}
 	out, err := json.MarshalIndent(q, "", "  ")
 	if err != nil {
@@ -470,7 +500,7 @@ func (d localEnrollDone) lines() []string {
 func terminalGrant(ctx context.Context) func(control.LocalEnrollRequest) error {
 	return func(q control.LocalEnrollRequest) error {
 		if !localPresence.Available() {
-			return refuseEnroll(exitUsage, "granting authority from a terminal needs the operating system's user-presence check, which is not available here; approve this request in the dock (looptender panel, opened outside BB); nothing written")
+			return refuseEnroll(exitUsage, errNoPresenceGrant)
 		}
 		if err := localPresence.Confirm(ctx, presenceReason(q)); err != nil {
 			return refuseEnroll(exitUsage, "the operating system's user-presence check did not confirm a person; nothing written")

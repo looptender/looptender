@@ -19,15 +19,16 @@ import (
 )
 
 // Local claim approvals in the panel. Granting authority (enroll, advance,
-// re-enroll) is a person's click here: prepare, then confirm, with the
-// session-bound prepare value and a single-use form value that exist only in
-// this process and the page it serves; the CLI never sees either. Where the
-// operating system has a user-presence check, confirming a grant also asks
-// it. Withdrawal and rejection only remove authority and never ask it.
-//
-// Cooperative boundary, as for handoff approvals: this refuses BB callers,
-// supervised agents and command-line agents; it does not isolate against a
-// same-user process that drives a browser or edits control.json directly.
+// re-enroll) needs three things: a session opened through the private socket
+// by a process the system shows carries no agent identity (panel_peer.go),
+// a prepare/confirm click with the session's prepare value and a single-use
+// form value, and the operating system's user-presence check (Touch ID or
+// password), asked inside this panel process. The click and the session
+// checks can be scripted by any same-user process that reaches the socket
+// and loopback: a script can request an opening, fetch it, and post both
+// steps without a browser. Only the presence check needs a person, so a
+// grant is refused while it is unavailable, which is every build today.
+// Withdrawal and rejection only remove authority and need none of this.
 
 const panelLocalEnrollPrefix = "api/v1/local-enrollment/"
 
@@ -61,7 +62,11 @@ func projectDockLocalEnrollRequests(entries []registry.Entry) []dockLocalEnrollR
 	return out
 }
 
-func (c *panelChanges) enrollPerson() bool { return c.isPersonCaller() && enrollByPerson() }
+// enrollPerson: a person-started panel, and a session whose opener the
+// system (not the client's own JSON) showed carries no agent identity.
+func (c *panelChanges) enrollPerson(session string) bool {
+	return c.isPersonCaller() && enrollByPerson() && c.personSession != nil && c.personSession(session)
+}
 
 func (c *panelChanges) serveLocalEnroll(w http.ResponseWriter, r *http.Request, rest, session string) {
 	parts := strings.Split(strings.TrimPrefix(rest, panelLocalEnrollPrefix), "/")
@@ -113,7 +118,7 @@ func (c *panelChanges) panelEnrollTarget(key string) (*config.Config, string, bo
 }
 
 func (c *panelChanges) prepareLocalEnroll(session, key, digest, action string) panelChangeReply {
-	if !c.enrollPerson() {
+	if !c.enrollPerson(session) {
 		return panelChangeReply{Result: errPanelEnrollNotPerson}
 	}
 	_, runtime, ok := c.panelEnrollTarget(key)
@@ -150,7 +155,10 @@ func (c *panelChanges) prepareLocalEnroll(session, key, digest, action string) p
 		case control.LocalWithdraw:
 			add("Removes the local owner. Holds are kept; no goal or assignment write binds until a new enrollment.")
 		}
-		if grantsAuthority(q.LocalEnrollRequest) && localPresence.Available() {
+		if grantsAuthority(q.LocalEnrollRequest) {
+			if !localPresence.Available() {
+				return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: errNoPresenceGrant}}
+			}
 			add("This grants authority, so the system will also ask for your password or Touch ID.")
 		}
 		add("Request digest " + digest[:16] + "…; anything edited since it was shown is refused.")
@@ -164,12 +172,12 @@ func (c *panelChanges) prepareLocalEnroll(session, key, digest, action string) p
 	return panelChangeReply{Preview: &p}
 }
 
-// panelGrant asks the OS check for a grant where there is one; where there
-// is none, the person's confirmed click is the grant.
+// panelGrant asks the OS check for a grant. Without one the grant is
+// refused: the click alone can be scripted.
 func panelGrant(ctx context.Context) func(control.LocalEnrollRequest) error {
 	return func(q control.LocalEnrollRequest) error {
 		if !localPresence.Available() {
-			return nil
+			return refuseEnroll(exitUsage, errNoPresenceGrant)
 		}
 		if err := localPresence.Confirm(ctx, presenceReason(q)); err != nil {
 			return refuseEnroll(exitUsage, "The system's password or Touch ID check did not confirm a person. Nothing was changed.")
@@ -186,7 +194,7 @@ func (c *panelChanges) confirmLocalEnroll(session, key, digest, action, value st
 	case !c.now().Before(f.expires):
 		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This review expired. Nothing was changed. Review it again.", Retry: true}}
 	}
-	if !c.enrollPerson() {
+	if !c.enrollPerson(session) {
 		return panelChangeReply{Result: errPanelEnrollNotPerson}
 	}
 	cfg, runtime, ok := c.panelEnrollTarget(key)

@@ -247,22 +247,39 @@ func TestLocalEnrollRequestsAreImmutable(t *testing.T) {
 	if _, err := control.DecodeLocalControl(c.control(t)); err == nil {
 		t.Fatal("withdrawal not applied")
 	}
-	// Bounded: at the limit, filing is refused and nothing is replaced.
+	// Bounded: at the limit, grant filing is refused and nothing is
+	// replaced, but a withdrawal is never blocked by an agent's filings.
+	c.enroll(t)
 	for i := 0; i < control.LocalEnrollPendingLimit; i++ {
-		c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
+		c.file(t, "--advance")
 	}
 	t.Setenv("BB_THREAD_ID", "thr_example_coordinator")
-	if code, _, _ := c.run(t, "local", "enroll", "--request", "--principal", "example-coordinator", "--enrollment-ref", "example:decision"); code == exitOK {
+	if code, _, _ := c.run(t, "local", "enroll", "--request", "--advance"); code == exitOK {
 		t.Fatal("filed past the pending limit")
 	}
 	os.Unsetenv("BB_THREAD_ID")
-	// A person frees a slot by rejecting one.
-	first := pendingEnrollRequests(c.runtime)[0]
+	wd := c.file(t, "--withdraw")
+	if again := c.file(t, "--withdraw"); again != wd || c.pending() != control.LocalEnrollPendingLimit+1 {
+		t.Fatal("an identical withdrawal was filed twice", c.pending())
+	}
+	// A person frees a grant slot by rejecting one.
+	var first pendingEnroll
+	for _, p := range pendingEnrollRequests(c.runtime) {
+		if p.Action == control.LocalAdvance {
+			first = p
+			break
+		}
+	}
 	if code, _, e := c.run(t, "local", "enroll", "--reject", first.Digest()); code != exitOK {
 		t.Fatal("person reject", e)
 	}
-	if c.pending() != control.LocalEnrollPendingLimit-1 {
+	if c.pending() != control.LocalEnrollPendingLimit {
 		t.Fatal("reject did not remove exactly one request")
+	}
+	withPresence(t, noPresence{})
+	c.approve(t, wd, exitOK)
+	if _, err := control.DecodeLocalControl(c.control(t)); err == nil || c.pending() != 0 {
+		t.Fatal("withdrawal at the limit not applied")
 	}
 }
 
@@ -454,7 +471,7 @@ func TestLocalEnrollTerminalGrantNeedsPresence(t *testing.T) {
 
 	withPresence(t, noPresence{})
 	code, _, e := c.run(t, "local", "enroll", "--approve", digest)
-	if code != exitUsage || !strings.Contains(e, "dock") || string(c.control(t)) != string(before) || c.pending() != 1 {
+	if code != exitUsage || !strings.Contains(e, "Touch ID") || !strings.Contains(e, "not installed") || string(c.control(t)) != string(before) || c.pending() != 1 {
 		t.Fatalf("terminal grant without a presence check: %d %s", code, e)
 	}
 	asked := 0
