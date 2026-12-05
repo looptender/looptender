@@ -78,6 +78,12 @@ The background daemon disconnects from terminal input/output. Tick decisions and
 
 Background mode survives the launching terminal closing. It does not install a user service, restart after crashes or reboots, or guarantee survival across OS logout/session cleanup. It cannot execute while the host sleeps or is off. After wake, the next available check applies current controls; there is no catch-up queue of missed ticks. Network errors retain the normal structured-error policy; in v0.2.0, recovery [waits while the connectivity check fails](#network-outages). macOS and Linux user-service management are available separately through [`service install|status|remove`](services.md); live service lifecycle verification remains roadmap work. Windows service support is still planned; see the [Task Scheduler investigation](windows-services.md). Offline fixtures exercise detached startup, parent exit, duplicate refusal, status, holds, and stop with a local process adapter; no live model call or multi-account handoff is part of these checks.
 
+### A start from a sandboxed agent shell is refused
+
+A daemon keeps writing long after it starts: its state directory on every check, the shared session claim directory before it acts on a session, and the loop registry. A daemon started from an agent's sandboxed shell (Claude Code's Bash sandbox on macOS, for one) inherits that sandbox. It used to start cleanly and then fail every check with "session claim unsafe", waking nobody. Now `start` in both modes, `daemon`, and a service's daemon each create and remove one probe file in each of those directories first (or in a missing directory's nearest existing parent). When one cannot be written, they refuse, change nothing, and name the directory: run the command from a person's terminal, or install the service with `looptender service install`. The panel's directory is not probed: the daemon never writes there. A `--dry-run` daemon is not probed.
+
+For a daemon already running in such a sandbox, `doctor` reports `supervisor.session_claims` as an error when the daemon answers and its last recorded check failed on the session claim. When doctor itself can write the claim directory, it says the daemon most likely runs in an inherited sandbox and should be ended and started again from a person's terminal. Fixtures use a read-only temporary directory and a writable control; no live sandboxed start was run.
+
 ### How a wake reads in a BB thread
 
 Every message looptender sends to an existing BB thread with `bb thread tell` starts with one fixed line:
