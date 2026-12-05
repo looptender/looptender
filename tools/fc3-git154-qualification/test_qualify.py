@@ -57,8 +57,8 @@ class Harness(unittest.TestCase):
                     receipt(terminal=False)]:
             with self.assertRaises(ValueError):check(raw)
     def test_incomplete_and_duplicate_terminal(self):
-        for raw in [b'{"Action":"run","Test":"TestOne"}',events()+b'\n{"Action":"pass","Test":"TestOne"}']:
-            with self.assertRaises(ValueError):q.check_go_events(raw,['TestOne'])
+        for raw in [json.dumps({'Action':'run','Test':'TestOne','Package':PACKAGE}).encode(),events()+b'\n'+json.dumps({'Action':'pass','Test':'TestOne','Package':PACKAGE}).encode()]:
+            with self.assertRaisesRegex(ValueError,'named execution inventory'):q.check_go_events(raw,['TestOne'])
     def test_platform_refuses_before_commands(self):
         with tempfile.TemporaryDirectory() as d, patch.object(q.platform,'system',return_value='Linux'),patch.object(q.subprocess,'run') as run:
             with self.assertRaises(ValueError):q.identity({},Path(d)/'identity.json')
@@ -89,6 +89,18 @@ class Harness(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, patch.object(q,'identity',return_value={}), patch.object(q.subprocess,'check_output',return_value=b'go version go1.26.11 darwin/arm64\n'), patch.object(q,'run_command',side_effect=q.subprocess.TimeoutExpired('fiction',1)) as run:
             with self.assertRaises(q.subprocess.TimeoutExpired):q.execute(q.ROOT,Path(d),Path(d)/'overlay.json')
             self.assertEqual(run.call_count,1)
+    def test_delivery_is_exact_single_branch_creation(self):
+        template=Path(__file__).with_name('qualification.workflow.yml').read_text()
+        active=(q.ROOT/q.WORKFLOW).read_text()
+        self.assertEqual(active,q.delivery_workflow(template))
+        self.assertIn('branches: [cb/fc3-git154-hosted-once]',active)
+        self.assertIn('github.event.created == true && github.run_attempt == 1',active)
+        self.assertIn('ref: ${{ github.sha }}',active)
+        self.assertIn('module.verify_source(path.parents[2])',active)
+        self.assertNotIn('workflow_dispatch:',active)
+        self.assertNotIn('secrets.',active)
+        self.assertNotIn('self-hosted',active)
+        self.assertIn('timeout-minutes: 20',active)
     def test_workflow_is_inert_and_separate(self):
         path=Path(__file__).with_name('qualification.workflow.yml')
         self.assertNotIn('.github/workflows',str(path))

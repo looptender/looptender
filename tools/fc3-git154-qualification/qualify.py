@@ -27,10 +27,30 @@ def write_json(path, value):
 def git(root, *args):
     return subprocess.check_output(['git', '-C', str(root), *args])
 
+def delivery_workflow(template):
+    """Exact activation transform; original manual candidate remains immutable."""
+    start = template.index('on:\n')
+    end = template.index('permissions:\n')
+    template = template[:start] + "on:\n  push:\n    branches: [cb/fc3-git154-hosted-once]\n" + template[end:]
+    template = template.replace('# INERT REVIEW CANDIDATE: outside .github/workflows; no event can execute this file.\n# Root must separately admit publication/placement and one exact-revision run.\n', '# One separately admitted disposable hosted job; no retry or clean reuse.\n')
+    template = template.replace('    name: FC3 candidate evidence (not ordinary acceptance)\n', "    if: github.event.created == true && github.run_attempt == 1 && github.ref == 'refs/heads/cb/fc3-git154-hosted-once'\n    name: FC3 candidate evidence (not ordinary acceptance)\n")
+    template = template.replace('${{ inputs.reviewed_sha }}', '${{ github.sha }}')
+    template = template.replace("          assert not subprocess.check_output(['git','status','--porcelain'],text=True)\n", """          assert not subprocess.check_output(['git','status','--porcelain'],text=True)
+          assert subprocess.check_output(['git','rev-parse','HEAD^'],text=True).strip()=='82cce9662d0eb209a49e84e05357ecfe28806e88'
+          changed=subprocess.check_output(['git','diff','--name-only','HEAD^','HEAD'],text=True).splitlines()
+          assert changed==['.github/workflows/fc3-git154-qualification.yml','tools/fc3-git154-qualification/qualify.py','tools/fc3-git154-qualification/test_qualify.py']
+          import importlib.util,pathlib
+          path=pathlib.Path('tools/fc3-git154-qualification/qualify.py').resolve()
+          spec=importlib.util.spec_from_file_location('qualification',path)
+          module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+          module.verify_source(path.parents[2])
+""")
+    return template
+
 def verify_source(root):
     subprocess.run(['git', '-C', str(root), 'merge-base', '--is-ancestor', BASE, 'HEAD'], check=True)
     changed = git(root, 'diff', '--name-only', BASE).decode().splitlines()
-    if (root / WORKFLOW).exists() and (root / WORKFLOW).read_bytes() != (root / PREFIX / 'qualification.workflow.yml').read_bytes():
+    if (root / WORKFLOW).exists() and (root / WORKFLOW).read_bytes() != delivery_workflow((root / PREFIX / 'qualification.workflow.yml').read_text()).encode():
         raise ValueError('qualification workflow differs from reviewed candidate')
     if any(not p.startswith(PREFIX) and p not in (ADDED_TEST, WORKFLOW) for p in changed):
         raise ValueError('source outside qualification ownership changed')
