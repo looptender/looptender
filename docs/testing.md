@@ -1763,3 +1763,25 @@ authenticate evidence, discover omitted receipts, demonstrate coordinator adopti
 or establish memory improvement. No lifecycle, installation, provider, control,
 transcript, UI or daemon behavior changes. Native Linux/Windows and installed/live
 acceptance must be reported separately from local macOS execution.
+
+### Explicit Cortex coordinator consumer (unreleased source)
+
+The plugin's `cortex-feedback-workflow.test.ts` wrapper selects
+`tools/cortex-feedback-workflow/test_workflow.py` with the existing explicit
+`KEEPGOING_TEST_BINARY`. Real CLI cases skip when that binary is absent or on
+Windows; frontmatter/local-resource checks are separate. The fixture exercises
+a bounded actual packet comparison, record/evaluation/disposition validation,
+prose WORK larger than the typed parser limit and optional valid typed WORK.
+Reviewed prose-history facts are a deterministic agent stand-in, not a production
+parser or evidence of agent compliance. Reentry, unknown ownership/history, stale
+revisions, partial/conflicting results, no application and memory-as-data cases
+retain their exact limits. No source/tool installs or provider calls are needed.
+
+Test-only guard mutations must make named assertions fail for replay, partial
+coverage, automatic application and lost mandatory records. These prove the
+fixture can detect those deviations; they do not measure whether a live agent
+follows skill prose. Trigger/near-miss expectations and invocation commands are
+in the [fixture guide](../tools/cortex-feedback-workflow/README.md). Fresh-thread
+previous-skill/no-skill comparisons were not admitted for this source slice.
+Skill effectiveness, installed adoption, native Linux/Windows execution and
+recurring live improvement remain separate unverified acceptance.

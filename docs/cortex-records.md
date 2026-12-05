@@ -211,9 +211,11 @@ to canonical guidance remains an explicit separately reviewed action.
 Version 1 continues to reject `feedback`. Version 2 requires exactly one typed
 `feedback` object in addition to the existing envelope fields and enum meanings.
 No v1 records are rewritten. Summary `schemaVersion: 1` still identifies the
-unchanged summary shape, not the versions of individual records. Private result
-and packet consumers must inspect each record's version; v2 feedback and derived
-rows are additional private output. Old readers refuse v2 rather than dropping it.
+unchanged summary shape, not the versions of individual records. Full private
+result consumers must inspect each record's version; v2 feedback
+and derived rows are additional private output. Packets and handoff preserve raw
+feedback fields on each record but omit the derived feedback rows. Old readers
+refuse v2 rather than dropping it.
 All modes validate the complete supplied graph and every receipt binding before
 output, including summary, handoff and scope packet. A stale receipt refuses the
 whole input with `stale_feedback_binding`; no partial or accepted result escapes.
@@ -365,9 +367,13 @@ Change the source claim afterward while retaining the receipts: every inspection
 mode refuses the stale binding. To record partial results, use `coverage: partial`
 and `outcome: inconclusive`, and do not append an accepted disposition.
 
-The next connected step is an explicitly invoked coordinator review that consumes
-these private statuses, selects an observed failure, defines a bounded comparison
-and records the ensuing revision decision. That trigger/consumption integration,
-installed/live use, repeat-use benefit and full recurring improvement workflow
-remain unimplemented acceptance work. `.ctx` may be a proposed change; it is not
+The unreleased [coordinator feedback workflow](../integrations/bb-plugin-keepgoing/skills/keepgoing/references/cortex-feedback-workflow.md)
+connects explicit review to an already-authorized bounded local comparison and
+its revision decision. It supports existing prose WORK through agent review;
+typed WORK is optional. Complete relevant history and exclusive ownership are
+required; this convention is not transactional reservation or automatic dedup.
+[Fictional executable checks](../tools/cortex-feedback-workflow/README.md) exercise
+the real CLI procedure, not live agent obedience. Installed adoption, skill
+behavior qualification, repeat-use benefit and full recurring improvement remain
+open acceptance work. `.ctx` may be a proposed change; it is not
 a prerequisite, adopted format or goal of this workflow.

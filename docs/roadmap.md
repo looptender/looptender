@@ -197,8 +197,10 @@ Cortex's local behavior has fictional regression coverage for [binding and stat-
   full/partial evaluation receipt and explicit accepted/rejected disposition.
   Stale bindings refuse; conflicting/incomplete evidence remains inconclusive.
   This read-only foundation does not promote guidance, authenticate evidence or
-  establish a recurring learning system. Next: explicit coordinator consumption
-  and bounded evaluation triggering, then installed/live repeated-use evidence
+  establish a recurring learning system. An unreleased explicit [coordinator workflow](../integrations/bb-plugin-keepgoing/skills/keepgoing/references/cortex-feedback-workflow.md)
+  now connects agent review to a bounded local comparison, with prose/optional
+  typed WORK and fictional real-CLI tests. Next: skill behavior qualification
+  and installed/live repeated-use evidence
   of preparation/selection/delivery improvement. Keep those acceptance gaps open;
   `.ctx` is one possible candidate, not a prerequisite or adopted format.
 

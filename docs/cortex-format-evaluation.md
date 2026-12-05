@@ -128,5 +128,7 @@ can retain an observed failure, bounded proposal, revision-bound comparison
 receipt and explicit recorded disposition using existing Markdown annotations.
 It does not implement the experimental JSON reference or `.ctx` codec, run this
 protocol, authenticate outcomes or promote canonical guidance. Partial evidence
-remains inconclusive. Coordinator consumption and evaluation triggering remain
-next-step integration work; no CXT acceptance is closed by saving a receipt.
+remains inconclusive. An unreleased [explicit coordinator procedure](../integrations/bb-plugin-keepgoing/skills/keepgoing/references/cortex-feedback-workflow.md)
+connects local review and bounded execution through the agent, with deterministic
+CLI fixtures only. Installed consumption, agent behavior and recurring benefit
+remain open; no CXT acceptance is closed by saving a receipt.

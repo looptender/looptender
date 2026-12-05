@@ -35,7 +35,12 @@ supersede as a substitute for moving this existing loop.
    Run `looptender transfer inventory -c CONFIG --json`; `complete: false`
    is incomplete coverage, not zero work. Keep private baseline evidence outside
    the checkout. Read canonical WORK/decisions/memory in place; do not fork them
-   into a second ledger or copy credentials. Retain missing/unknown lane work.
+   into a second ledger or copy credentials. Retain missing/unknown lane work. For a
+   pending Cortex feedback obligation, recover its exact files, owner and complete
+   relevant attempt history using the [feedback workflow](cortex-feedback-workflow.md).
+   Existing prose WORK is valid for this agent procedure; do not migrate it to
+   typed WORK or treat missing typed enrollment as no feedback. Continuation
+   permits recovery, not a new comparison or replay of an unknown attempt.
 3. Rename the current thread with
    `bb thread update "$BB_THREAD_ID" --title "<project> · <goal> (<provider>)"`.
    A rename is only a label. It establishes no ownership or running supervision.
