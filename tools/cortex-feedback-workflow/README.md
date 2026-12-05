@@ -94,3 +94,35 @@ Source guidance is adopted as a shared procedure; generic wakes, CLI-only setup,
 non-BB agents, installed discovery and actual use remain separate gaps. No
 fresh-thread effectiveness comparison, live compliance or efficiency claim is
 established by these checks.
+
+## Selective memory reconciliation
+
+The [shared reference](../../integrations/bb-plugin-keepgoing/skills/keepgoing/references/memory-reconciliation.md)
+routes same-turn lasting decisions and checkpoint/handoff reconciliation. Run its
+finite fictional file examples without a CLI binary:
+
+```sh
+python3 -B tools/cortex-feedback-workflow/test_memory_reconciliation.py -v
+```
+
+A standalone discoverable DECISIONS.md needs no WORK item or index. Multi-file
+examples publish a note, required index and result in existing prose WORK;
+successor recovery uses saved files and fresh explicit reviewed declarations.
+`Reviewed` is a fictional manual review, not a production parser or authorization
+source. There is no new ledger, schema, writer, timer or runtime caller. Whole-file
+comparison is not transactional CAS or global deduplication. Unrelated ledger
+growth needs human/agent selection review; this fixture does not infer meaning.
+
+Nine bounded cases cover both positive paths, navigation-only repair, partial and
+missing-completion recovery, zero-write completed reentry, stale source/WORK/target,
+unknown ownership/history/outcome, conflicting scope, and ordinary fixes with no
+memory obligation. Three intentional mutations omit required index publication,
+omit result-to-WORK publication or bypass the stale-source guard; independent
+file assertions must fail for each mutation. The existing TypeScript wrapper runs
+these examples with an isolated environment. Source-contract checks inspect the
+packaged entrypoint and coordinator/continuation/Cortex/shared reference links.
+
+These are deterministic file demonstrations, not agent-behavior qualification,
+semantic-selection tests or proof of telling a user. No live canonical files,
+model sessions, installed skills or provider settings are touched. Actual
+publication, successor reading and correct application remain separate evidence.
