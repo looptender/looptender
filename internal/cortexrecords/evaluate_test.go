@@ -201,3 +201,29 @@ func TestExplicitConflictSurvivesSupersession(t *testing.T) {
 		}
 	}
 }
+
+// Conflict pairs and peers come out in ascending input order, whatever order
+// the declarations appear in.
+func TestConflictPairOrderFollowsInput(t *testing.T) {
+	rec := func(id, conflicts string) string {
+		raw := strings.Replace(basic(), `"fictional-secret-id"`, `"`+id+`"`, 1)
+		if conflicts != "" {
+			raw = strings.TrimSuffix(raw, "}") + `,"conflictsWith":[` + conflicts + `]}`
+		}
+		return fence(raw)
+	}
+	r, e := evaluateText(rec("a", "") + rec("b", "") + rec("c", `"b"`) + rec("d", `"a"`) + rec("e", `"b","a"`))
+	if e != nil {
+		t.Fatal(e)
+	}
+	var got []string
+	for _, c := range r.Conflicts {
+		got = append(got, c.First.ID+"-"+c.Second.ID)
+	}
+	if strings.Join(got, " ") != "a-d a-e b-c b-e" {
+		t.Fatal("conflict order", got)
+	}
+	if strings.Join(r.Records[0].ConflictPeers, " ") != "d e" || strings.Join(r.Records[1].ConflictPeers, " ") != "c e" || strings.Join(r.Records[4].ConflictPeers, " ") != "a b" {
+		t.Fatal("peer order", r.Records[0].ConflictPeers, r.Records[1].ConflictPeers, r.Records[4].ConflictPeers)
+	}
+}

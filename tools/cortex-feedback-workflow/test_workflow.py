@@ -233,7 +233,7 @@ class FictionalConsumer:
         if mutate_candidate:
             candidate.pop('example-hold-v1')
         # Literal independent rubric, not an expected value computed from output.
-        passed = (candidate == expected and 'example-other' in packet['omittedIds'] and
+        passed = (candidate == expected and 'example-other' not in [r['id'] for r in packet['records']] and
                   'example-other' not in packet['includedIds'] and baseline != expected)
         # Also require complete source-field preservation, not only claims.
         for source in self.records[:2]:

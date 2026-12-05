@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -294,6 +295,38 @@ func TestCortexRecordsRefusalNamesRecordPrivately(t *testing.T) {
 	}
 }
 
+// An out-of-scope open obligation is named in the private packet's omittedOpen
+// section; packet output still requires --private and refusals print no claim.
+func TestCortexRecordsPacketOmittedOpen(t *testing.T) {
+	rec := func(id, kind, scope, status, claim string) string {
+		return "```cortex-record\n{\"schemaVersion\":1,\"id\":\"" + id + "\",\"kind\":\"" + kind + "\",\"scope\":\"" + scope + "\",\"claim\":\"" + claim + "\",\"status\":\"" + status + "\",\"observedAt\":\"2026-01-01T00:00:00Z\",\"provenance\":{\"kind\":\"agent_claim\",\"sourceRef\":\"example-ledger\"}}\n```\n"
+	}
+	p := recordsInput(t, rec("w-0412", "work_artifact", "example/shelf-loads", "active", "Close the estimator item.")+
+		rec("obl-ops-estimator", "lane_obligation", "example/ops", "active", "fictional-secret ack before closing the estimator item")+
+		rec("obl-ops-done", "lane_obligation", "example/ops", "resolved", "fictional-secret finished obligation"))
+	code, out, errOut := recordsRun("--file", p, "--private", "--format", "packet", "--scope", "example/shelf-loads", "--json")
+	var packet struct {
+		OmittedOpen []map[string]string `json:"omittedOpen"`
+	}
+	if code != 0 || errOut != "" || json.Unmarshal([]byte(out), &packet) != nil {
+		t.Fatalf("packet refused: %d %q", code, errOut)
+	}
+	want := []map[string]string{{"id": "obl-ops-estimator", "kind": "lane_obligation", "scope": "example/ops", "claim": "fictional-secret ack before closing the estimator item", "whyOmitted": "scope_not_requested"}}
+	if !reflect.DeepEqual(packet.OmittedOpen, want) || strings.Contains(out, "obl-ops-done") || strings.Contains(out, "omittedIds") {
+		t.Fatalf("omittedOpen = %v", packet.OmittedOpen)
+	}
+	for _, flags := range [][]string{
+		{"--format", "packet", "--scope", "example/shelf-loads"},
+		{"--format", "packet", "--scope", "example/shelf-loads", "--json"},
+		{"--format", "packet", "--private", "--scope", "example/shelf-loads", "--max-bytes", "1"},
+	} {
+		code, out, errOut = recordsRun(append([]string{"--file", p}, flags...)...)
+		if code == 0 || strings.Contains(out+errOut, "fictional-secret") || strings.Contains(out+errOut, "obl-ops") {
+			t.Fatalf("refusal leaked omitted content: %q %q", out, errOut)
+		}
+	}
+}
+
 // A fictional WORK file written one record per item exceeds 256 records. The
 // whole set validates and a packet of the few in-scope records succeeds; a
 // packet that would include too many refuses with record_bound_exceeded.
@@ -312,10 +345,11 @@ func TestCortexRecordsPacketLargeWorkFile(t *testing.T) {
 	p := recordsInput(t, b.String())
 	code, out, errOut := recordsRun("--file", p, "--private", "--format", "packet", "--scope", "example/shelf-loads", "--json")
 	var packet struct {
-		IncludedIDs []string `json:"includedIds"`
-		OmittedIDs  []string `json:"omittedIds"`
+		IncludedIDs []string          `json:"includedIds"`
+		OmittedOpen []json.RawMessage `json:"omittedOpen"`
 	}
-	if code != 0 || errOut != "" || json.Unmarshal([]byte(out), &packet) != nil || len(packet.IncludedIDs) != 5 || len(packet.OmittedIDs) != 300 {
+	// The 300 resolved history items are omitted and not open, so not listed.
+	if code != 0 || errOut != "" || json.Unmarshal([]byte(out), &packet) != nil || len(packet.IncludedIDs) != 5 || packet.OmittedOpen == nil || len(packet.OmittedOpen) != 0 {
 		t.Fatalf("large work file refused: code %d out %.200q err %q", code, out, errOut)
 	}
 	code, out, errOut = recordsRun("--file", p, "--private", "--format", "packet", "--scope", "example/history", "--json")
