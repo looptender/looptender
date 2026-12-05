@@ -205,10 +205,14 @@ func containsEnv(env []string, kv string) bool {
 	return false
 }
 
+// fakeProcs stands in for the system's process table. A nil env reads as
+// an empty environment; hidden makes the environment unreadable, as the
+// kernel does for a process that changed user without exec.
 type fakeProcs map[int]struct {
 	ppid, uid int
 	env       []string
 	broken    bool
+	hidden    bool
 }
 
 func (f fakeProcs) parent(pid int) (int, int, error) {
@@ -218,7 +222,13 @@ func (f fakeProcs) parent(pid int) (int, int, error) {
 	}
 	return p.ppid, p.uid, nil
 }
-func (f fakeProcs) environ(pid int) ([]string, error) { return f[pid].env, nil }
+
+func (f fakeProcs) environ(pid int) ([]string, error) {
+	if f[pid].hidden {
+		return nil, errors.New("permission denied")
+	}
+	return f[pid].env, nil
+}
 
 func TestPeerChainAgent(t *testing.T) {
 	const me, root = 501, 0
@@ -226,20 +236,48 @@ func TestPeerChainAgent(t *testing.T) {
 		ppid, uid int
 		env       []string
 		broken    bool
+		hidden    bool
+	}
+	// A same-user chain with no marker, longer than the walk's limit.
+	loop := fakeProcs{}
+	for pid := 2; pid < 2+peerAncestorLimit+2; pid++ {
+		loop[pid] = proc{ppid: pid + 1, uid: me, env: []string{"PATH=/bin"}}
 	}
 	cases := map[string]struct {
 		procs fakeProcs
 		agent bool
 	}{
-		"person terminal": {fakeProcs{30: proc{20, me, []string{"PATH=/bin"}, false}, 20: proc{10, me, []string{"TERM=x"}, false}, 10: proc{1, root, nil, false}}, false},
-		"agent unset its own variable, parent still carries it": {fakeProcs{30: proc{20, me, []string{"PATH=/bin"}, false}, 20: proc{10, me, []string{"BB_THREAD_ID=thr_example"}, false}, 10: proc{1, root, nil, false}}, true},
-		"empty marker counts":  {fakeProcs{30: proc{1, me, []string{"LOOPTENDER_SUPERVISED_LOOP="}, false}}, true},
-		"legacy marker counts": {fakeProcs{30: proc{1, me, []string{"KEEPGOING_SUPERVISED_LOOP=/x"}, false}}, true},
-		"unreadable is agent":  {fakeProcs{30: proc{20, me, nil, false}, 20: proc{0, 0, nil, true}}, true},
+		"person terminal": {fakeProcs{30: proc{20, me, []string{"PATH=/bin"}, false, false}, 20: proc{10, me, []string{"TERM=x"}, false, false}, 10: proc{1, root, nil, false, false}}, false},
+		"agent unset its own variable, parent still carries it": {fakeProcs{30: proc{20, me, []string{"PATH=/bin"}, false, false}, 20: proc{10, me, []string{"BB_THREAD_ID=thr_example"}, false, false}, 10: proc{1, root, nil, false, false}}, true},
+		"empty marker counts":  {fakeProcs{30: proc{1, me, []string{"LOOPTENDER_SUPERVISED_LOOP="}, false, false}}, true},
+		"legacy marker counts": {fakeProcs{30: proc{1, me, []string{"KEEPGOING_SUPERVISED_LOOP=/x"}, false, false}}, true},
+		"unreadable is agent":  {fakeProcs{30: proc{20, me, nil, false, false}, 20: proc{0, 0, nil, true, false}}, true},
+		// macOS Terminal: -zsh under login, which runs as root.
+		"another user's process ends the chain": {fakeProcs{30: proc{20, me, []string{"TERM=x"}, false, false}, 20: proc{10, root, []string{"BB_THREAD_ID=thr_example"}, false, false}, 10: proc{1, root, nil, false, false}}, false},
+		// Linux SSH: shell under the user's sshd session process, whose
+		// environment the kernel hides, under the root sshd monitor.
+		"ssh session under root sshd":                 {fakeProcs{30: proc{20, me, []string{"TERM=x"}, false, false}, 20: proc{10, me, nil, false, true}, 10: proc{1, root, nil, false, false}}, false},
+		"unreadable environment started by this user": {fakeProcs{30: proc{20, me, []string{"TERM=x"}, false, false}, 20: proc{10, me, nil, false, true}, 10: proc{1, me, []string{"TERM=x"}, false, false}}, true},
+		"unreadable environment, parent unreadable":   {fakeProcs{30: proc{20, me, nil, false, true}, 20: proc{0, 0, nil, true, false}}, true},
+		"chain longer than the limit":                 {loop, true},
 	}
 	for name, tc := range cases {
-		if got := peerChainAgent(tc.procs, 30, me); got != tc.agent {
+		start := 30
+		if name == "chain longer than the limit" {
+			start = 2
+		}
+		if got := peerChainAgent(tc.procs, start, me); got != tc.agent {
 			t.Errorf("%s: agent=%v, want %v", name, got, tc.agent)
 		}
+	}
+}
+
+// A connection whose peer the system cannot name counts as an agent's.
+func TestPanelPeerUnknownIsAgent(t *testing.T) {
+	a, b := net.Pipe()
+	defer a.Close()
+	defer b.Close()
+	if !systemPanelPeerAgent(a) {
+		t.Fatal("a connection with no peer process counted as a person's")
 	}
 }
