@@ -2,10 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
@@ -97,9 +99,9 @@ func goalCommand(e env, args []string) int {
 		e.errf("%v", err)
 		return exitUsage
 	}
-	l, err := lock.Acquire(cfg.Loop.StateDir)
+	l, err := acquireWithin(e.ctx, cfg.Loop.StateDir, goalLockWait)
 	if err != nil {
-		return ownershipError(e, err)
+		return goalLockError(e, cmd, err)
 	}
 	defer l.Release()
 	if err := cfg.CheckSources(); err != nil {
@@ -108,10 +110,27 @@ func goalCommand(e env, args []string) int {
 	}
 	g, err := control.WriteGoal(cfg.Loop.StateDir, cfg.Loop.Name, os.Getenv("BB_THREAD_ID"), spec, *id, *revision)
 	if err != nil {
-		return ownershipError(e, err)
+		return goalLockError(e, cmd, err)
 	}
 	printGoal(e, g.Summary(), *asJSON)
 	return exitOK
+}
+
+// goalLockWait is how long goal create and revise wait for the loop's check
+// lock, which the daemon holds for the length of a check and other commands
+// hold while they change the loop, before giving up.
+var goalLockWait = 5 * time.Second
+
+// goalLockError reports a goal edit that could not take a loop lock. A lock
+// another process holds is brief, so it says who holds it and that running
+// the command again in a few seconds is the fix (exit 75); any other error
+// is reported as before.
+func goalLockError(e env, cmd string, err error) int {
+	if !errors.Is(err, lock.ErrHeld) {
+		return ownershipError(e, err)
+	}
+	e.errf("goal %s: the loop's lock is held by the daemon (during a check) or by another looptender command; it is held only briefly. No goal was saved; run the same command again in a few seconds.", cmd)
+	return exitSkipped
 }
 
 func printGoal(e env, g control.GoalSummary, asJSON bool) {

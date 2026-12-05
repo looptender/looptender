@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
@@ -88,7 +89,10 @@ func TestGoalCLILocksOwnershipAndCorruption(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	oldWait := goalLockWait
+	goalLockWait = 0
 	code, _, _ := f.run("goal", "create", "--file", input)
+	goalLockWait = oldWait
 	held.Release()
 	if code != exitSkipped {
 		t.Fatalf("tick lock: %d", code)
@@ -160,5 +164,70 @@ func TestGoalCLIConfigErrorsAreRedacted(t *testing.T) {
 	}
 	if f.read("calls") != "" || f.read("probes") != "" {
 		t.Fatal("invalid config called provider")
+	}
+}
+
+// A goal edit waits a short while for the loop's check lock, as the daemon
+// holds it only for a check, and, when it is still held, says who holds it
+// and that running the command again in a few seconds is the fix.
+func TestGoalEditWaitsForTheCheckLockAndSaysToRetry(t *testing.T) {
+	f := newFixture(t)
+	t.Setenv("BB_THREAD_ID", "thr_fixture_owner")
+	cfg, _ := config.Load(f.cfg)
+	input := filepath.Join(t.TempDir(), "spec.json")
+	write(t, input, `{"title":"example","objectiveRefs":["example"],"acceptanceRefs":["example"]}`, 0600)
+	if code, _, errs := f.run("enable"); code != 0 {
+		t.Fatal(errs)
+	}
+	old := goalLockWait
+	goalLockWait = 300 * time.Millisecond
+	t.Cleanup(func() { goalLockWait = old; lockRetried = nil })
+
+	// Held for the whole wait: nothing saved, exit 75, and the message names
+	// the daemon or another command and says to retry in a few seconds.
+	held, err := lock.Acquire(cfg.Loop.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	code, _, errs := f.run("goal", "create", "--file", input)
+	held.Release()
+	if code != exitSkipped || time.Since(start) < goalLockWait {
+		t.Fatalf("held check lock: code=%d after %s: %s", code, time.Since(start), errs)
+	}
+	for _, want := range []string{"goal create:", "held by the daemon", "another looptender command", "held only briefly", "No goal was saved", "again in a few seconds"} {
+		if !strings.Contains(errs, want) {
+			t.Fatalf("message missing %q: %q", want, errs)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(cfg.Loop.StateDir, control.GoalName)); !os.IsNotExist(err) {
+		t.Fatal("goal written while the lock was held")
+	}
+
+	// Released during the wait: the edit goes through.
+	held, err = lock.Acquire(cfg.Loop.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lockRetried = func() { held.Release() }
+	if code, _, errs := f.run("goal", "create", "--file", input); code != exitOK {
+		t.Fatalf("create after the lock was released: %d %s", code, errs)
+	}
+	lockRetried = nil
+
+	// The control lock, held by another command, gets the same message.
+	code, out, _ := f.run("goal", "show", "--json")
+	var g control.GoalSummary
+	if code != exitOK || json.Unmarshal([]byte(out), &g) != nil {
+		t.Fatalf("goal show: %d %s", code, out)
+	}
+	ctl, err := lock.AcquireNamed(cfg.Loop.StateDir, lock.Control)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, errs = f.run("goal", "revise", "--id", g.ID, "--revision", "1", "--file", input)
+	ctl.Release()
+	if code != exitSkipped || !strings.Contains(errs, "goal revise:") || !strings.Contains(errs, "again in a few seconds") {
+		t.Fatalf("held control lock: code=%d %q", code, errs)
 	}
 }
