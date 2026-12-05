@@ -124,8 +124,8 @@ type Loop struct {
 	// default. It collects usage readings of the first route's allowance and,
 	// with steps, moves the loop between them at turn boundaries.
 	Timing *Timing `yaml:"timing,omitempty"`
-	// ContextWindow is the context-threshold reset, previewed only. Off
-	// unless reset_at is set.
+	// ContextWindow is the context-threshold reset preview and the handoff
+	// proposal threshold, both shown in status only. Each is off unless set.
 	ContextWindow *ContextWindow `yaml:"context_window,omitempty"`
 }
 

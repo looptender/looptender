@@ -556,16 +556,22 @@
         "context_window": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["reset_at"],
+          "minProperties": 1,
           "properties": {
             "reset_at": {
               "type": "number",
               "minimum": 0.5,
               "maximum": 0.95,
               "description": "share of the conversation's context window at or above which a reset would be due; no default; BB loops only; this build previews it in status and never resets"
+            },
+            "propose_handoff_at_tokens": {
+              "type": "integer",
+              "minimum": 20000,
+              "maximum": 100000000,
+              "description": "context size in tokens at or above which status proposes a handoff, from the latest reading; no default; BB loops only; status only, nothing sends, starts, moves or holds because of it"
             }
           },
-          "description": "context-threshold reset, previewed only: status says what it would do at the next turn boundary; nothing resets, compacts or sends"
+          "description": "context-threshold reset preview and handoff proposal threshold, shown in status only; needs reset_at or propose_handoff_at_tokens; nothing resets, compacts, sends, starts, moves or holds"
         },
         "probe": {
           "type": "object",
