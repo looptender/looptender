@@ -59,7 +59,8 @@ type Observation struct {
 	ModelFallback int64
 	// ChildOutcome is the position, in the session's own log, of the latest
 	// child outcome notice its provider delivered; 0 when there is none or
-	// the adapter has no such notices. Decide never reads it: the supervisor
+	// the adapter has no such notices. Once Turns counts a notice in which
+	// every lane completed, it is the latest notice that is not one of those. Decide never reads it: the supervisor
 	// compares it between checks as one of the idle spacing rule's facts.
 	ChildOutcome int64
 	// Turns counts the turn requests and turn starts in the session's own
@@ -299,11 +300,13 @@ type IdleSpacing struct {
 
 // TurnCounts counts events in a session's own log since it began. Requests
 // are turn requests from any sender, a provider's retry of an earlier request
-// excluded; Starts are turns that started. Neither is ever read from message
-// text.
+// excluded; Starts are turns that started. CompletedNotices are the requests
+// that were a provider's typed child outcome notice in which every lane
+// completed. None is ever read from message text.
 type TurnCounts struct {
-	Requests int64
-	Starts   int64
+	Requests         int64
+	Starts           int64
+	CompletedNotices int64
 }
 
 // IdleWait names why an idle wake is waiting. It is a fixed code: callers

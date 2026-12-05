@@ -428,3 +428,103 @@ func TestIdleSpacingHoldAfterHoldsAndResumeWakes(t *testing.T) {
 		t.Fatalf("after resume: %v", r)
 	}
 }
+
+// A lane's completion that BB has already delivered, with a turn of its own,
+// is not news: the session was told by that turn. Before this rule the
+// notice and its turn started the spacing over and the next check woke the
+// session at once, only to repeat what it had just been told. Now that check
+// is spaced, and the session is still woken when the spacing is due. Each
+// case that must not be lost still wakes at once: a lane that failed or was
+// interrupted, a completion queued into another turn rather than delivered
+// with its own, a person's message, and another agent's message. A pending
+// interaction still holds for a person. Only typed events are read; the
+// notices' fictional text never is.
+func TestIdleSpacingAbsorbsADeliveredLaneCompletion(t *testing.T) {
+	f := newFixture(t)
+	raw, err := os.ReadFile(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, f.cfg, string(raw)+"  progress: {idle_spacing: {first: 10m, max: 2h}}\n", 0o600)
+	if code, _, errs := f.run("enable"); code != exitOK {
+		t.Fatal(errs)
+	}
+	var events []string
+	add := func(data ...string) {
+		for _, d := range data {
+			typ := "client/turn/requested"
+			switch d {
+			case "start":
+				typ, d = "turn/started", `{}`
+			case "end":
+				typ, d = "turn/completed", `{"status":"completed"}`
+			}
+			events = append(events, fmt.Sprintf(`{"seq":%d,"type":%q,"data":%s}`, len(events)+1, typ, d))
+		}
+		write(t, filepath.Join(f.bbDir, "thr_primary.log"), "["+strings.Join(events, ",")+"]", 0o600)
+	}
+	const (
+		wake      = `{"initiator":"user"}`
+		person    = `{"initiator":"user","input":[{"type":"text","text":"fictional private words"}]}`
+		agent     = `{"initiator":"agent","senderThreadId":"thr_lane_one","input":[{"type":"text","text":"fictional lane receipt"}]}`
+		completed = `{"initiator":"system","systemMessageKind":"child-completed","systemMessageSubject":{"kind":"thread","threadId":"thr_lane_one","outcomes":[{"threadId":"thr_lane_one","status":"completed"}]},"input":[{"text":"fictional private output"}]}`
+		failed    = `{"initiator":"system","systemMessageKind":"child-failed","systemMessageSubject":{"kind":"thread","threadId":"thr_lane_one","outcomes":[{"threadId":"thr_lane_one","status":"failed"}]}}`
+		batchDone = `{"initiator":"system","systemMessageKind":"child-outcome-batch","systemMessageSubject":{"kind":"thread-batch","count":2,"outcomes":[{"threadId":"thr_lane_one","status":"completed"},{"threadId":"thr_lane_two","status":"completed"}]}}`
+		batchMix  = `{"initiator":"system","systemMessageKind":"child-outcome-batch","systemMessageSubject":{"kind":"thread-batch","count":2,"outcomes":[{"threadId":"thr_lane_one","status":"completed"},{"threadId":"thr_lane_two","status":"interrupted"}]}}`
+	)
+	tick := func(at, want string) map[string]any {
+		t.Helper()
+		r := f.tickAt(at)
+		if r["action"] != want {
+			t.Fatalf("%s: want %s, got %v", at, want, r)
+		}
+		if want == "none" && !strings.HasPrefix(r["reason"].(string), "idle; previous idle wakes changed nothing") {
+			t.Fatalf("%s: not spaced: %v", at, r)
+		}
+		return r
+	}
+	tick("2026-11-16T12:00:00Z", "wake")
+	add(wake, "start", "end")
+	tick("2026-11-16T12:02:00Z", "none")
+
+	// The avoided send: one completion, then a batch in which every lane
+	// completed, each delivered with its own turn. Neither wakes the session.
+	add(completed, "start", "end")
+	tick("2026-11-16T12:03:00Z", "none")
+	add(batchDone, "start", "end")
+	tick("2026-11-16T12:05:00Z", "none")
+	// The spacing still wakes the session when it is due.
+	tick("2026-11-16T12:10:00Z", "wake")
+	add(wake, "start", "end")
+	tick("2026-11-16T12:11:00Z", "none")
+
+	// Each must-not-lose case wakes at once, and the spacing starts over.
+	minute := 12
+	mustWake := func(name string, data ...string) {
+		t.Helper()
+		add(data...)
+		tick(fmt.Sprintf("2026-11-16T12:%02d:00Z", minute), "wake")
+		add(wake, "start", "end")
+		tick(fmt.Sprintf("2026-11-16T12:%02d:30Z", minute), "none")
+		minute++
+	}
+	mustWake("a lane failed", failed, "start", "end")
+	mustWake("a batch with an interrupted lane", batchMix, "start", "end")
+	mustWake("a person's message", person, "start", "end")
+	mustWake("another agent's message", agent, "start", "end")
+	// A completion queued into the wake's own turn had no turn of its own.
+	tick(fmt.Sprintf("2026-11-16T12:%02d:00Z", minute+10), "wake")
+	add(wake, completed, "start", "end")
+	tick(fmt.Sprintf("2026-11-16T12:%02d:30Z", minute+10), "wake")
+	add(wake, "start", "end")
+
+	// A pending interaction holds for a person whatever the spacing says.
+	add(completed, "start", "end")
+	write(t, filepath.Join(f.bbDir, "thr_primary.interactions"), `[{"threadId":"thr_primary","status":"pending"}]`, 0o600)
+	if r := f.tickAt("2026-11-16T12:59:00Z"); r["action"] != "none" || r["reason"] != "waiting on a person (pending interaction)" {
+		t.Fatalf("pending interaction: %v", r)
+	}
+	if n := strings.Count(f.read("thr_primary.told"), "Continue the fictional loop."); n != 8 {
+		t.Fatalf("told %d times", n)
+	}
+}

@@ -60,6 +60,16 @@ type Cursor struct {
 	// read. They are the idle spacing rule's turn facts.
 	TurnRequests int64 `json:"turnRequests,omitempty"`
 	TurnStarts   int64 `json:"turnStarts,omitempty"`
+	// CompletedNotices counts, among TurnRequests, the child outcome
+	// notices in which every lane completed, and OpenOutcomeSeq is the
+	// sequence of the latest child outcome notice that is not one of them
+	// (a lane failed or was interrupted). The idle spacing rule reads them
+	// so that a completion BB has already delivered with its own turn is
+	// not taken for a change. A summary from before these fields has both
+	// at zero; the first notice it reads sets OpenOutcomeSeq from
+	// ChildOutcomeSeq, so the facts read the same way across the upgrade.
+	CompletedNotices int64 `json:"completedNotices,omitempty"`
+	OpenOutcomeSeq   int64 `json:"openOutcomeSeq,omitempty"`
 	// TurnStartedMs is BB's own createdAt of the latest turn/started event, in
 	// epoch milliseconds, unbounded. It is compared only with other BB times.
 	TurnStartedMs int64        `json:"turnStartedMs,omitempty"`
@@ -255,7 +265,15 @@ func (c *Cursor) apply(e event, seenAt time.Time) {
 	if e.Type == "item/started" || e.Type == "item/completed" || e.Type == "item/backgroundTask/completed" {
 		c.trackItem(e)
 	}
-	if childOutcome(e, c.Thread) {
+	if notice, completed := childNotice(e, c.Thread); notice {
+		if c.CompletedNotices == 0 && c.OpenOutcomeSeq == 0 {
+			c.OpenOutcomeSeq = c.ChildOutcomeSeq
+		}
+		if completed {
+			c.CompletedNotices++
+		} else {
+			c.OpenOutcomeSeq = e.Seq
+		}
 		c.ChildOutcomeSeq = e.Seq
 	}
 	switch {

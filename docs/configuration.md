@@ -331,7 +331,7 @@ loop:
 "Changed" means only these structured facts, compared between the last idle wake and the current check. Any one of them starts the spacing over, and the next check wakes at once:
 
 - the Git progress fingerprint (only with `repositories`);
-- a new child outcome notice in the session's log (BB only);
+- a new child outcome notice in the session's log (BB only), except one in which every lane completed (below);
 - a turn looptender did not ask for (BB only): a person typing in the thread, a message from another agent or a `bb thread tell`, or a notice. Read from the log's typed events only: the count of turn requests (a provider's retry of a request excluded) and of turn starts. After an idle wake the count must have grown by exactly the wake's own request and its one turn; any other request or turn starts the spacing over, including a message queued into the wake's own turn;
 - the goal revision;
 - any change to `control.json`, which includes `resume`, `pause`, `enable` and a person's answer to a hold;
@@ -340,6 +340,8 @@ loop:
 - a direct lane (child) in error, from BB's child listing status (BB only): while one is, idle wakes are not spaced.
 
 A loop with no `repositories` still has every other fact. The rule never reads transcript or message text, and never infers that there is nothing to do: it only notices that none of these facts moved.
+
+**A lane completion BB already delivered is not a change.** Unreleased, fixture-tested only. BB tells a coordinator that a direct lane finished with a typed notice, which starts a turn of its own in the coordinator's thread. Once that turn has ended, the coordinator has been told; waking it again at once only repeats the news. So a notice in which every lane completed (`child-completed`, or a `child-outcome-batch` whose outcomes are all `completed`) and its own turn are left out of the comparison, and the spacing goes on as if they had not happened: the next idle wake is due when it would have been, and the count of unchanged wakes (and so `hold_after`) carries on. Everything else about a lane still starts the spacing over: a notice that names a lane that failed or was interrupted, alone or in a batch; a completion queued into another turn instead of starting its own; a lane's message (`bb thread tell`), whose text looptender does not read; a direct lane in error; and a pending interaction still holds for a person first. Read from the notices' typed fields only, never their text. The BB adapter's own log summary keeps two more counts for this; `state.json` is unchanged, and a summary saved by an earlier build reads the same way until its first such notice. The same comparison feeds the counts kept while the key is off.
 
 An idle wake counts as having changed nothing only once the adapter accepted it and the turn it started has ended. A send that failed is not recorded: the next check wakes again, as it would without the key, and the attempt still counts toward `max_sends` and the other per-attempt caps as before. On BB the turn has ended when the log holds the wake's request and its turn start and the thread is idle again; until then the next idle check is not spaced. An adapter that cannot count turns (every adapter other than BB) treats any later idle check as the turn having ended. If the clock is set back so that the last idle wake appears to be in the future, the wait counts as passed and the session is woken.
 
@@ -378,7 +380,7 @@ The count starts when the key is set. Setting `hold_after`, or changing its valu
 - a CI result or a review: a coordinator idle and waiting on CI is the typical case;
 - work that makes no Git change, or any Git change when the loop has no `repositories`;
 - a person's activity the adapter cannot see: on any adapter other than BB a person's message is not a fact, and on BB a person's work outside the thread (in a lane, in a terminal, on GitHub) is not one either;
-- a lane that ends without a child outcome notice in the parent's log;
+- a lane that ends without a child outcome notice in the parent's log, or one whose completion notice BB delivered with its own turn (above);
 - a lane parked with a pending provider retry, for example on a rate limit: BB lists it as idle, not in error, and seeing the retry would take a further `bb provider-retry status` call per lane, which looptender does not make for this rule (a follow-up);
 - an edit to the configuration file, other than turning the key off, which clears the record;
 - a daemon restart: the record persists in `state.json`, by design.

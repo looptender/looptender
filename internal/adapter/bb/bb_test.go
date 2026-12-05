@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -315,6 +316,61 @@ func TestObserveCountsTurnRequestsAndStarts(t *testing.T) {
 		if obs.Turns == nil || *obs.Turns != tc.want {
 			t.Errorf("%s: %+v", tc.name, obs.Turns)
 		}
+	}
+}
+
+// A notice in which every lane completed is counted apart, among the turn
+// requests, and ChildOutcome then names the latest notice that is not one:
+// a failed or interrupted lane. A summary saved before these counts keeps
+// its ChildOutcome across the first completion it reads, so the idle
+// spacing facts read the same way after an upgrade.
+func TestObserveCountsCompletedLaneNotices(t *testing.T) {
+	notice := func(seq int, status string) string {
+		return fmt.Sprintf(`{"seq":%d,"type":"client/turn/requested","data":%s}`, seq, outcomeData(status))
+	}
+	start := func(seq int) string { return fmt.Sprintf(`{"seq":%d,"type":"turn/started","data":{}}`, seq) }
+	for _, tc := range []struct {
+		name    string
+		log     string
+		turns   decide.TurnCounts
+		outcome int64
+	}{
+		{"completed", "[" + notice(1, "completed") + "," + start(2) + "]", decide.TurnCounts{Requests: 1, Starts: 1, CompletedNotices: 1}, 0},
+		{"failed", "[" + notice(1, "failed") + "," + start(2) + "]", decide.TurnCounts{Requests: 1, Starts: 1}, 1},
+		{"failed then completed", "[" + notice(1, "failed") + "," + start(2) + "," + notice(3, "completed") + "," + start(4) + "]", decide.TurnCounts{Requests: 2, Starts: 2, CompletedNotices: 1}, 1},
+		{"completed then interrupted", "[" + notice(1, "completed") + "," + start(2) + "," + notice(3, "interrupted") + "]", decide.TurnCounts{Requests: 2, Starts: 1, CompletedNotices: 1}, 3},
+	} {
+		a, _ := newFake(`{"thread":{"status":"idle"}}`, tc.log, false)
+		obs, _ := a.Observe(context.Background())
+		if obs.Turns == nil || *obs.Turns != tc.turns || obs.ChildOutcome != tc.outcome {
+			t.Errorf("%s: %+v %d", tc.name, obs.Turns, obs.ChildOutcome)
+		}
+	}
+	// A summary from before the counts, which had read a notice at seq 1.
+	dir := t.TempDir()
+	log := "[" + notice(1, "failed") + "," + start(2) + "]"
+	a, _ := newFake(`{"thread":{"status":"idle"}}`, log, false)
+	a.WithStateDir(dir)
+	before, _ := a.Observe(context.Background())
+	b, err := os.ReadFile(a.cursorPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c map[string]any
+	if err := json.Unmarshal(b, &c); err != nil {
+		t.Fatal(err)
+	}
+	delete(c, "completedNotices")
+	delete(c, "openOutcomeSeq")
+	b, _ = json.Marshal(c)
+	if err := os.WriteFile(a.cursorPath(), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a, _ = newFake(`{"thread":{"status":"idle"}}`, "["+notice(1, "failed")+","+start(2)+","+notice(3, "completed")+","+start(4)+"]", false)
+	a.WithStateDir(dir)
+	after, _ := a.Observe(context.Background())
+	if before.ChildOutcome != 1 || after.ChildOutcome != 1 || after.Turns == nil || after.Turns.CompletedNotices != 1 {
+		t.Fatalf("across the upgrade: %d %d %+v", before.ChildOutcome, after.ChildOutcome, after.Turns)
 	}
 }
 
