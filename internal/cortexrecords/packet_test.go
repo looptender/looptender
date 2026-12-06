@@ -273,7 +273,10 @@ func TestScopePacketBoundsIncludedRecordsNotInput(t *testing.T) {
 // changed in the same review.
 func TestScopePacketPinsVersionAndBindingDomain(t *testing.T) {
 	f := packetFixture(t)
-	r, _ := Evaluate(f)
+	r, e := Evaluate(f)
+	if e != nil || len(r.Records) == 0 {
+		t.Fatalf("fixture: %v, %d records", e, len(r.Records))
+	}
 	req := PacketRequest{[]string{r.Records[0].Scope}, MaxPacketBytes, true}
 	b, e := ScopePacket(f, req)
 	if e != nil {
