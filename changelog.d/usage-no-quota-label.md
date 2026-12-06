@@ -1,0 +1,1 @@
+- Panel: an account whose usage reads work but whose CLI exposes no subscription quota is no longer labelled "Fetch failed · retrying". Its card reads "No quota from the CLI · retrying", and the usage status says the last read worked but the selected CLI context does not expose subscription quota.

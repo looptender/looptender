@@ -1,0 +1,1 @@
+- Panel: archived and stopped loops no longer count under Versions as places on another build (their rows remain, saying they are not counted); readings kept on archived, stopped or finished loops no longer set the header's usage age; and a loop whose succession was cancelled is no longer listed as continuing the earlier loop.

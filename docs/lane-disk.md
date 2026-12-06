@@ -88,6 +88,22 @@ Anything that changed since the request is kept, and the result names each
 kept item and why. Thread history, transcripts, notes and memory are never
 touched. A lane whose worktree is removed can no longer continue in it.
 
+### What a request keeps
+
+A filed request is saved in `handoff-requests.json` in the panel's state
+directory, private mode `0600`, with the other
+[pending handoff requests](operations.md#pending-handoff-requests-approved-in-the-panel-unreleased).
+It holds the loop's name, display name, registry ID, configuration path and
+state directory, a digest of its controls and its hold reason when it is held,
+the BB thread that filed it (when one did), the thread storage directory, and for
+each item its full path, size and the lane threads it belongs to; for a
+worktree also its repository path, branch, commit and pull request number. A
+pending request is dropped after 24 hours, and an approved or rejected one an
+hour after it was decided. The panel's card shows only the size and the number
+of worktrees and caches; the paths appear in the review a person opens. The
+command's own output, with or without `--json`, prints the paths to whoever
+runs it. Nothing is sent off the computer.
+
 ## In the panel
 
 While a lane cleanup request is pending, the overview shows two numbers:

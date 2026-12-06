@@ -16,7 +16,7 @@ These source limits apply to main at `9a1d149ec8c5ac926a5d4ef007ab8452190894df`.
 | Incident and delivery evidence | 256 incident records/512 KiB and 64 delivery records/128 KiB, independently bounded. Diagnostic evidence cannot authorize replay. | [state table](architecture.md#state-directory) |
 | Event log | `runs.jsonl` is append-only; the append path has no rotation/size bound. Long-running loops therefore also need disk-growth measurement. | [append](../internal/state/state.go) |
 
-There is no first-class lane resource admission or account-wide execution ceiling spanning all loops. Per-loop send caps and session locks do not supply one. [P6, P4](roadmap.md#preferred-routes-planned) and [U11](roadmap.md#usage-aware-timing-planned) remain planned. Increasing registry limits alone would not resolve runtime, account or visibility limits.
+Since this baseline, unreleased [load admission](operations.md#load-admission) defers new provider work on all loops while the computer is busy, and `looptender admission check` lets a coordinator ask before starting a lane. It is a load gate, not a ceiling: there is still no limit on the number of lanes and no account-wide execution ceiling spanning all loops. Per-loop send caps and session locks do not supply one. [P6, P4](roadmap.md#preferred-routes-planned) and [U11](roadmap.md#usage-aware-timing-planned) remain planned. Increasing registry limits alone would not resolve runtime, account or visibility limits.
 
 ## Three different loss domains
 
