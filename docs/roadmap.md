@@ -114,8 +114,13 @@ savings.
   `doctor` and read at setup and transfer. Slice 1, unreleased and
   fixture-tested only: [`loop.model_policy`](configuration.md#model_policy)
   with per-role allow-lists, `validate`, and `status`/`doctor` reporting of
-  configured routes and lanes on record; nothing acts on it. Checks at setup,
-  transfer and route changes, the wake pointer and live acceptance remain open. Never silently downgrade to meet a usage target. Evaluate any
+  configured routes and lanes on record. Slice 2, also unreleased and
+  fixture-tested only: `init --model-policy`, provider-change transfers,
+  `replace-children` and `fallbacks add`/`arm` refuse a model outside the
+  policy; a loop already outside it is reported and not moved. Checks on
+  `routes edit`/`on` and standard-list changes, carrying a predecessor's
+  policy into an `init --succeeds` (or panel Continue) setup, a policy
+  question in the wizard, the wake pointer and live acceptance remain open. Never silently downgrade to meet a usage target. Evaluate any
   authorized policy against the same quality/throughput criteria.
 - [ ] Repeat bounded measurements over declared comparable periods, rank
   actionable avoidable work and verify each intervention before expanding it.
@@ -273,8 +278,8 @@ Cortex's local behavior has fictional regression coverage for [binding and stat-
 
 Later merged source, fixture-tested, unreleased; #781 is in the build installed from main at `e4eca0b8`, #785 and #786 are not: `looptender feedback-records set` names a per-loop feedback records file that full wakes and handoff briefs point at (#781); exact-scope packets validate up to 4096 supplied records while including at most 256, with a distinct `record_bound_exceeded` refusal (#785); and packet version 2 replaces the omitted-ID list with a typed `omittedOpen` section of open obligations and decisions outside the requested scopes (#786). See [Cortex records](cortex-records.md). Whether `omittedOpen` changes what a model notices is unmeasured.
 
-- [x] **Pin the packet version in a test.** `TestScopePacketPinsVersionAndBindingDomain` asserts `packetVersion` 2, the `Cortex exact-scope packet v2` text header and a binding digest recomputed with the literal `cortex-scope-packet-v2` domain, so a silent change to the version or the domain fails. Unit test only; nothing about the packet changes.
-- [ ] **Cross-scope `appliesTo` link.** Let a packet include an out-of-scope record that names an included one. This is a records schema change and needs its own reviewed change; #786 left it out.
+- [x] **Pin the packet version in a test.** `TestScopePacketPinsVersionAndBindingDomain` asserts the packet version, its text header and a binding digest recomputed with the literal binding domain (version 2 when added; version 3, `Cortex scope packet v3` and `cortex-scope-packet-v3` since `appliesTo`), so a silent change to the version or the domain fails. Unit test only; nothing about the packet changes.
+- [x] **Cross-scope `appliesTo` link.** A record's optional `appliesTo` names other scopes or `<prefix>/*` patterns it also applies to, and a packet includes it when one matches a requested scope, listing it in `appliedAcross`; packet version 3 and binding domain `cortex-scope-packet-v3`. Merged source with fixture tests, including a control where the same cross-scope obligation is omitted without the field and included with it. Unreleased; whether it changes what a model notices is unmeasured. See [cross-scope records](cortex-records.md#cross-scope-records-appliesto).
 
 ### Cortex dual-format evaluation (planned)
 

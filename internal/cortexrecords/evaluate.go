@@ -294,6 +294,9 @@ func validate(r Record) error {
 	if (r.Kind == KindPersonDecision || r.Provenance.Kind == ProvenanceRecordedPersonStatement) && r.Provenance.VerbatimStatement == "" {
 		return failure(RefusalMissingVerbatim)
 	}
+	if !validAppliesTo(r.AppliesTo, r.Scope) {
+		return failure(RefusalInvalidField)
+	}
 	for _, refs := range [][]string{r.Supersedes, r.ConflictsWith} {
 		for _, s := range refs {
 			if !identifier(s, MaxIDBytes) {

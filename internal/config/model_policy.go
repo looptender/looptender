@@ -212,10 +212,34 @@ func (c *Config) ModelPolicyRoutes() []PolicyRoute {
 		return out
 	}
 	for _, f := range c.FallbackSet.Candidates {
-		out = append(out, check(f.ID, PolicyRoleLoop, f.Disabled, f.Provider, f.Model(), f.Effort()))
-		if f.BB != nil && f.BB.ReplacesChildren() {
-			m, r := f.BB.SuccessorModel()
-			out = append(out, check(f.ID, PolicyRoleLanes, f.Disabled, f.Provider, m, r))
+		out = append(out, p.CandidateRoutes(f)...)
+	}
+	return out
+}
+
+// CandidateRoutes checks one route: the conversation it runs and, for a
+// new-conversation route that replaces blocked lanes, the successor lanes
+// it starts.
+func (p *ModelPolicy) CandidateRoutes(f Candidate) []PolicyRoute {
+	check := func(role, model, effort string) PolicyRoute {
+		return PolicyRoute{ID: f.ID, Role: role, Provider: f.Provider, Model: model, Effort: effort, Disabled: f.Disabled, Verdict: p.Check(role, f.Provider, model, effort)}
+	}
+	out := []PolicyRoute{check(PolicyRoleLoop, f.Model(), f.Effort())}
+	if f.BB != nil && f.BB.ReplacesChildren() {
+		m, r := f.BB.SuccessorModel()
+		out = append(out, check(PolicyRoleLanes, m, r))
+	}
+	return out
+}
+
+// Outside keeps the routes the policy does not allow. A route whose model
+// or effort is not stated cannot be compared and is not kept: status and
+// doctor report it.
+func Outside(routes []PolicyRoute) []PolicyRoute {
+	var out []PolicyRoute
+	for _, r := range routes {
+		if r.Verdict == PolicyOutside {
+			out = append(out, r)
 		}
 	}
 	return out

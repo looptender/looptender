@@ -222,6 +222,7 @@ type Record struct {
 	ID            string        `json:"id"`
 	Kind          RecordKind    `json:"kind"`
 	Scope         string        `json:"scope"`
+	AppliesTo     []string      `json:"appliesTo,omitempty"`
 	Claim         string        `json:"claim"`
 	Status        RecordStatus  `json:"status"`
 	ObservedAt    time.Time     `json:"observedAt"`

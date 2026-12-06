@@ -232,7 +232,7 @@ an invocation. These are routing expectations, not measured model behavior.
 For a fictional local regression, baseline preparation omitted a project
 exception while retaining its hold. Predeclare an independent literal rubric
 requiring both complete records and excluding another scope. After recording the
-attempt, invoke the real exact-scope packet CLI and check its full records and
+attempt, invoke the real scope packet CLI and check its full records and
 membership against that rubric. Record the actual comparison artifact, then its
 bound evaluation and explicit reviewer disposition. Reentry must produce no
 second comparison. This diagnoses one reproduced preparation defect; it is not
