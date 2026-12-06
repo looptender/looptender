@@ -43,8 +43,8 @@ To change the matrix, edit the table and run `KEEPGOING_UPDATE_ADAPTERS_DOC=1 go
 
 ## Matrix
 
-The generated `Cursor` column names the existing `cursor` adapter for Grok Build
-(formerly Cursor), not the unverified Grok Build TUI. See [compatibility](cursor.md).
+The generated "Grok Build (formerly Cursor) headless" column is the existing
+`cursor` adapter, not the unverified Grok Build TUI. See [compatibility](cursor.md).
 
 <!-- capability-matrix:begin -->
 | Behaviour | BB thread | Claude Code headless | Codex headless | Grok Build (formerly Cursor) headless | Antigravity ACP | Generic process | Sessionpipe (observed) | Agent defined in configuration |
