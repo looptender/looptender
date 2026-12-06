@@ -15,7 +15,7 @@ const { default: plugin } = await import("./server.ts");
 const { ARCHIVE_UNREADABLE } = await import("./status-details.ts");
 const app = await loadPluginApp(() => import("./app.tsx"));
 const base = { readAt: "2026-01-01T00:00:00Z", completed: false, targetThread: "thr_example", targetAdapter: "bb", targetConfigured: true, lastCheck: null, runtime: null, daemon: null };
-const loop = (over: object = {}, d: object = {}) => ({ loop: "example-loop", configPath: "/private/example/looptender.yaml", controlState: "awaiting user", note: "Needs a decision.", target: "primary", supervising: true, lastState: null, lastWakeAt: "0001-01-01T00:00:00Z", checkedAt: null, handoffs: 0, fallbacks: null, referenceSource: "plugin_setting", details: { ...base, ...d }, ...over });
+const loop = (over: object = {}, d: object = {}) => ({ loop: "example-loop", configPath: "/private/example/looptender.yaml", controlState: "awaiting user", note: "Needs a decision.", target: "primary", supervising: true, lastState: null, lastSendAttemptAt: "0001-01-01T00:00:00Z", checkedAt: null, handoffs: 0, fallbacks: null, referenceSource: "plugin_setting", details: { ...base, ...d }, ...over });
 let n = 0;
 const card = (loops: object[]) => renderSlot(app.threadContextCardRows[0]!, { threadId: `thr_an_${++n}`, projectId: "proj_example", environment: null }, { rpc: { forThread: () => ({ loops, errors: [] }) } });
 

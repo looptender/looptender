@@ -262,7 +262,7 @@ func fallbacksAdd(e env, args []string, input io.Reader, lookPath func(string) (
 		return exitUsage
 	}
 	if cfg.Loop.Adapter == "cursor" {
-		return refuse(errors.New("A Cursor primary supports standalone loops only; fallbacks are unverified."))
+		return refuse(errors.New("A Grok Build (formerly Cursor) primary supports standalone loops only; fallbacks are unverified."))
 	}
 	if cfg.Loop.Adapter == "antigravity" {
 		return refuse(errors.New("An Antigravity primary supports standalone loops only; fallbacks are unavailable."))
@@ -785,7 +785,7 @@ func fallbackAddAgentSupported(agent string) error {
 	case "claude", "codex", "bb":
 		return nil
 	case "cursor":
-		return errors.New("Cursor cannot be a fallback yet: its account and model probes are unverified.")
+		return errors.New("Grok Build (formerly Cursor) cannot be a fallback yet: its account and model probes are unverified.")
 	case "antigravity":
 		return errors.New("Antigravity cannot be a fallback yet: only standalone primary loops are supported.")
 	case "process":

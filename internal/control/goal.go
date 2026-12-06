@@ -169,7 +169,14 @@ func ParseGoalRecord(b []byte) (*Goal, error) {
 // are never saved here, so metadata changes cannot clear or enable supervision.
 // Empty expectedID means create; revisions require both identity and generation.
 func WriteGoal(dir, loop, caller string, spec GoalSpec, expectedID string, expectedRevision uint64) (*Goal, error) {
-	return writeGoal(dir, loop, caller, spec, expectedID, expectedRevision, nil, (*lock.Lock).Release)
+	return writeGoal(dir, loop, caller, spec, expectedID, expectedRevision, nil, (*lock.Lock).Release, nil)
+}
+
+// WriteGoalLocal records a goal for a loop owned by a tagged local claim. The
+// claim on disk must still equal owner under the control lock; no BB caller
+// acts for a local claim.
+func WriteGoalLocal(dir, loop, caller string, owner LocalOwner, spec GoalSpec, expectedID string, expectedRevision uint64) (*Goal, error) {
+	return writeGoal(dir, loop, caller, spec, expectedID, expectedRevision, nil, (*lock.Lock).Release, &owner)
 }
 
 // WriteGoalWithCreation supports only a newly created setup; canonical goal
@@ -178,10 +185,10 @@ func WriteGoalWithCreation(dir, loop, caller string, spec GoalSpec, g snapshot.C
 	if g == nil {
 		return nil, snapshot.ErrCreation
 	}
-	return writeGoal(dir, loop, caller, spec, "", 0, g, (*lock.Lock).Release)
+	return writeGoal(dir, loop, caller, spec, "", 0, g, (*lock.Lock).Release, nil)
 }
 
-func writeGoal(dir, loop, caller string, spec GoalSpec, expectedID string, expectedRevision uint64, scope snapshot.CreationGuard, release func(*lock.Lock) error) (result *Goal, retErr error) {
+func writeGoal(dir, loop, caller string, spec GoalSpec, expectedID string, expectedRevision uint64, scope snapshot.CreationGuard, release func(*lock.Lock) error, local *LocalOwner) (result *Goal, retErr error) {
 	if !validGoalSpec(spec) || strings.TrimSpace(loop) == "" {
 		return nil, errors.New("invalid goal specification or owning loop")
 	}
@@ -215,15 +222,22 @@ func writeGoal(dir, loop, caller string, spec GoalSpec, expectedID string, expec
 	if err := CheckControlPath(dir); err != nil {
 		return nil, err
 	}
-	ctl, err := Load(dir)
-	if err != nil {
-		return nil, errors.New("cannot verify goal ownership: control record unavailable")
-	}
-	if err := CheckTransferReady(ctl); err != nil {
-		return nil, err
-	}
-	if err := CheckOwner(ctl, caller, false); err != nil {
-		return nil, err
+	if local != nil {
+		o, err := LoadLocalOwner(dir)
+		if caller != "" || err != nil || o == nil || *o != *local {
+			return nil, errors.New("cannot verify goal ownership: the local claim changed or is not this caller's")
+		}
+	} else {
+		ctl, err := Load(dir)
+		if err != nil {
+			return nil, errors.New("cannot verify goal ownership: control record unavailable")
+		}
+		if err := CheckTransferReady(ctl); err != nil {
+			return nil, err
+		}
+		if err := CheckOwner(ctl, caller, false); err != nil {
+			return nil, err
+		}
 	}
 	g, err := LoadGoal(dir)
 	if err != nil {

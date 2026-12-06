@@ -167,7 +167,7 @@ func TestStatusDoesNotShowAnEmptyStateRecord(t *testing.T) {
 	b, _ := os.ReadFile(path)
 	os.WriteFile(path, b[:len(b)/2], 0o600)
 	_, text, _ := f.run("status")
-	for _, bad := range []string{"thread:    thr_primary", "last check: never", "last sent: never", "account:   quota group", "target configuration: missing"} {
+	for _, bad := range []string{"thread:    thr_primary", "last check: never", "last send attempt: never", "account:   quota group", "target configuration: missing"} {
 		if strings.Contains(text, bad) {
 			t.Errorf("status shows %q:\n%s", bad, text)
 		}

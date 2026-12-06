@@ -428,7 +428,7 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 	}
 	fmt.Fprintf(e.stdout, "Detected CLIs: %s\n", strings.Join(installed, ", "))
 	if len(installed) == 0 {
-		return errors.New("no supported CLI found on PATH (codex, claude, bb, Cursor CLI agent, or Antigravity CLI agy)")
+		return errors.New("no supported CLI found on PATH (codex, claude, bb, Grok Build (formerly Cursor) CLI agent, or Antigravity CLI agy)")
 	}
 	if err := str("name", "Loop name", &o.name, "my-loop"); err != nil {
 		return err
@@ -484,7 +484,7 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 	} else {
 		switch o.agent {
 		case "cursor":
-			fmt.Fprintln(e.stdout, "Cursor uses the agent CLI and inherits its existing login. Separate account directories and fallbacks are unsupported.")
+			fmt.Fprintln(e.stdout, "Grok Build (formerly Cursor) uses the agent CLI and inherits its existing login. Separate account directories and fallbacks are unsupported.")
 		case "antigravity":
 			fmt.Fprintln(e.stdout, "Antigravity uses the agy CLI over ACP and inherits its existing login. Separate account directories, per-loop model flags, and fallbacks are unsupported.")
 		default:
@@ -932,7 +932,7 @@ func initAgent(kind, account, group, model, project string, lookPath func(string
 		return a, errors.New("agent must be bb, claude, codex, cursor, or antigravity")
 	}
 	if kind == "cursor" && account != "" {
-		return a, errors.New("cursor does not support --account-dir; existing Cursor CLI login and environment are inherited")
+		return a, errors.New("cursor does not support --account-dir; existing Grok Build (formerly Cursor) CLI login and environment are inherited")
 	}
 	if kind == "antigravity" && account != "" {
 		return a, errors.New("antigravity does not support --account-dir; existing Antigravity CLI login and environment are inherited")
@@ -940,7 +940,7 @@ func initAgent(kind, account, group, model, project string, lookPath func(string
 	cli, err := lookPath(initCLIName(kind))
 	if err != nil {
 		if kind == "cursor" {
-			return a, errors.New("Cursor CLI executable \"agent\" not found on PATH; the desktop cursor launcher is not supported")
+			return a, errors.New("Grok Build (formerly Cursor) CLI executable \"agent\" not found on PATH; the desktop cursor launcher is not supported")
 		}
 		if kind == "antigravity" {
 			return a, errors.New("Antigravity CLI executable \"agy\" not found on PATH")

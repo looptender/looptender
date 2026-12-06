@@ -32,7 +32,7 @@ func TestResumeStartsANewErrorEpisodeAndRefundsNoLoopWideLimit(t *testing.T) {
 	dir := cfg.Loop.StateDir
 	earlier := time.Now().Add(-2 * time.Hour).UTC().Truncate(time.Second)
 	spent := state.File{
-		Reprompts: 3, LastRepromptAt: earlier, Nudges: 3, LastWakeAt: earlier,
+		Reprompts: 3, LastRepromptAt: earlier, Nudges: 3, LastSendAttemptAt: earlier,
 		SilentRetry:              &state.SilentRetry{Target: state.Primary, Since: earlier},
 		HandoffBriefs:            map[string]state.BriefRecord{"fallback-example": {Failed: 3, LastAt: earlier}},
 		SwitchBackRejected:       2,
@@ -82,8 +82,8 @@ func TestResumeStartsANewErrorEpisodeAndRefundsNoLoopWideLimit(t *testing.T) {
 	if st.NewThreadsCreated != 2 || !st.LastNewThreadAt.Equal(earlier) {
 		t.Fatalf("the new-thread cap was refunded: %d at %v", st.NewThreadsCreated, st.LastNewThreadAt)
 	}
-	if !st.LastWakeAt.Equal(earlier) {
-		t.Fatalf("the time of the last send was lost: %v", st.LastWakeAt)
+	if !st.LastSendAttemptAt.Equal(earlier) {
+		t.Fatalf("the time of the last send was lost: %v", st.LastSendAttemptAt)
 	}
 	if used, err := state.LoadSends(dir); err != nil || used != 4 {
 		t.Fatalf("sends used %d after resume, want 4 (%v)", used, err)

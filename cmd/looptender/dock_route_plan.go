@@ -583,7 +583,7 @@ func routePlanHostLabel(adapter string) string {
 	case "claude", "codex":
 		return "Headless"
 	case "cursor":
-		return "Cursor"
+		return grokBuildName
 	case "process":
 		return "Process"
 	case "sessionpipe":

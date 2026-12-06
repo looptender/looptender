@@ -38,6 +38,7 @@ Usage:
 
 Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when only that is there):
   control stop --local-runtime DIR --incarnation ID  Save a restrictive stop for tagged local control
+  local enroll --request|--show|--approve DIGEST|--reject DIGEST  File, show, or (a person only) approve or reject a local claim enrollment, advance, re-enrollment or withdrawal
   tick                     Run one pass and exit (cron, launchd, CI, BB automations)
   start                    Validate, enable, and run (--foreground or --background)
   service install|remove|status|budget  Manage a macOS/Linux user service
@@ -66,6 +67,7 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
   model-step               Step the loop's conversation down a model at one model's weekly limit, and back after it resets (--models A,B, --off)
   route-account note       Record which Claude directory this BB thread runs with, for a loop (display only)
   usage-watch              Warn a loop's agent once before its account's weekly window runs out (--account ID, --off)
+  timing preview           What usage-aware timing would have done, from recorded readings only; no probe, no write (unreleased)
   timeline                 Explain retained incident history offline; filter with --kind, --target, --since, --until (text or --json)
 
 Transfer planning:
@@ -78,6 +80,7 @@ Transfer planning:
 
 Local client discovery:
   usage-rank               Rank explicit local usage evidence as JSON (unreleased; usage-rank --help)
+  usage-overhead           Attribute lane overhead in an explicit lane work export as JSON (unreleased; usage-overhead --help)
   client status            Read a registered loop snapshot without controlling it
   client pause|stop        Save a restrictive hold for a registered loop
   client prepare-resume    Prepare a short-lived snapshot/ticket for review
@@ -261,6 +264,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	switch cmd {
 	case "control":
 		return localRuntimeCommand(e, rest)
+	case "local":
+		return localCommand(e, rest)
 	case "legacy-retire":
 		return legacyRetireCommand(e, rest)
 	case "client":
@@ -339,8 +344,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return routeAccountCommand(e, rest)
 	case "usage-rank":
 		return usageRankCommand(e, rest)
+	case "usage-overhead":
+		return usageOverheadCommand(e, rest)
 	case "usage-watch":
 		return usageWatchCommand(e, rest)
+	case "timing":
+		return timingCommand(e, rest)
 	case "timeline":
 		return timelineCommand(e, rest)
 	case "runs":

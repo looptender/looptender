@@ -208,3 +208,69 @@ projection, not a recommendation to change routes or proof of avoided consumptio
 Fictional CLI/pure-function tests establish source behavior only. Wider provider
 normalization, automatic lane discovery, installed/native acceptance and live
 ranking/quality validation remain open; no roadmap live criterion is closed.
+
+## Lane overhead attribution
+
+`looptender usage-overhead --evidence lane-work.json` attributes recorded lane
+tokens in one explicit lane work export; `--baseline a.json --candidate b.json`
+compares two. It prints JSON and reads nothing else: no configuration, registry,
+provider, assignment record, transcript or collector. The file boundary is the
+one `usage-rank` uses (128 KiB, nonblocking, no-follow regular file); repeated
+keys, case-insensitive aliases, unknown fields and trailing values are refused,
+and errors never contain a path. Fictional examples are in
+[`cmd/looptender/testdata/laneoverhead`](../../cmd/looptender/testdata/laneoverhead).
+
+The export is written by the coordinator, version 1, with a workload label, a
+declared period and at most 500 attempts. Each attempt names its assignment and
+assignment revision, the lane that ran it, the lane the assignment record names
+as owner of that revision (empty when none was recorded; every attempt of one
+revision must carry the same value), an optional explicit
+parallel declaration, a kind (`work`, `startup`, `review`, `handoff`), an
+optional `retryOf` link to an earlier work attempt of the same revision, an outcome
+(`accepted`, `rejected`, `failed`, `unknown`), start and end times, and input and
+output token counters of at most 10^15 each. Missing counters are unknown, not zero; cached input and
+reasoning are not accepted, so no subset is added twice. An invalid export is
+refused whole.
+
+Each attempt gets one category from those fields alone:
+
+| Category | Structured evidence |
+| --- | --- |
+| lane startup, review, handoff | the attempt's kind |
+| retry after a rejected, failed or reopened attempt | `retryOf` an attempt that failed or was rejected, or whose acceptance a later review rejected |
+| redundant retry of accepted work | `retryOf` an attempt whose revision was accepted, and not reopened, before the retry started |
+| repeated work after acceptance | work on a revision already accepted, and not reopened, when it started |
+| duplicate assignment | work by a lane other than the recorded owner, without a parallel declaration |
+| declared parallel work | work the coordinator declared parallel |
+| unresolved: retry after an unknown outcome | `retryOf` an attempt whose outcome is unknown |
+| unresolved: ownership not recorded | no recorded owner and another lane worked the same revision |
+| work | everything else |
+
+The three repeated-or-misassigned categories are flagged; that marks evidence
+for a coordinator, not work proven avoidable at a lower cost. Unresolved
+categories are where the structured fields cannot tell duplication from useful
+work, and stay unresolved.
+
+Quality and rework sit next to the tokens for each assignment: whether its latest
+revision was accepted (by its last review when that revision was reviewed,
+otherwise by its earliest accepted work; the report says which decided it), rejected or failed outcomes, unknown outcomes, rework
+attempts and their recorded tokens (retries of rejected or failed work, and work
+on a revision after an earlier one was rejected or failed), and latency from
+the assignment's first attempt to the attempt that decided it.
+
+A comparison reports a recorded token difference only when both exports are
+valid, carry the same workload label and the same assignments, every
+assignment accepted in the baseline is accepted in the candidate, and accepted
+by review there when the baseline's acceptance was by review, the candidate
+has no more rework and no more rejected, failed or unknown outcomes (an unknown
+outcome is not a pass), and every attempt on both sides has counters. Latency
+is reported beside the result but does not gate it. Otherwise its status is
+`not comparable`, `useful work lost`, `quality regressed` or `incomplete token
+coverage`, and no difference is given: fewer tokens with lost work is not an
+improvement. A recorded difference is one supplied pair, not a measured
+subscription saving.
+
+Fictional pure-function and CLI tests establish source behaviour only. No
+collector writes these exports yet: building one from assignment records and
+per-lane usage, installed use and live comparisons of equivalent workloads remain
+open.

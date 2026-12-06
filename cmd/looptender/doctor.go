@@ -731,10 +731,10 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 		workdir, extraArgs = a.Codex.Workdir, a.Codex.ExtraArgs
 	case a.Cursor != nil:
 		cli, workdir, env = a.Cursor.CLI, a.Cursor.Workdir, a.Cursor.Env
-		r.add(prefix+".account", "unavailable", "Cursor quota, usage windows and reset times have no structured interface and are not checked. Account identity is never displayed; existing CLI configuration and environment are inherited.", "")
-		r.add(prefix+".models", "unavailable", doctorCursorModels(a.Cursor.Model), "Check the model with Cursor's own model listing; doctor does not parse it.")
-		r.add(prefix+".workspace", "unavailable", "Whether Cursor trusts the configured project directory cannot be checked. In a directory it does not trust, every turn exits with an error before it starts; keepgoing never passes a trust or approval flag.", "Open the project once with Cursor's own CLI and answer its trust question before starting supervision.")
-		r.add(prefix+".capabilities", "unavailable", initCursorNotice, "Review the Cursor integration limits before starting supervision.")
+		r.add(prefix+".account", "unavailable", "Grok Build (formerly Cursor) quota, usage windows and reset times have no structured interface and are not checked. Account identity is never displayed; existing CLI configuration and environment are inherited.", "")
+		r.add(prefix+".models", "unavailable", doctorCursorModels(a.Cursor.Model), "Check the model with Grok Build's own model listing; doctor does not parse it.")
+		r.add(prefix+".workspace", "unavailable", "Whether Grok Build trusts the configured project directory cannot be checked. In a directory it does not trust, every turn exits with an error before it starts; keepgoing never passes a trust or approval flag.", "Open the project once with Grok Build's own CLI and answer its trust question before starting supervision.")
+		r.add(prefix+".capabilities", "unavailable", initCursorNotice, "Review the Grok Build integration limits before starting supervision.")
 	case a.Antigravity != nil:
 		cli, workdir, env = a.Antigravity.CLI, a.Antigravity.Workdir, a.Antigravity.Env
 		r.add(prefix+".account", "unavailable", "Antigravity login is inherited from the environment; doctor does not verify account identity or query /usage. Use `looptender accounts usage` for model-free quota reads.", "")
@@ -877,7 +877,7 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 		doctorClaudeLogin(r, prefix+".login", out, err)
 	} else if a.Cursor != nil {
 		if doctorCursorEnvCredential(env) {
-			r.add(prefix+".login", "unavailable", "A Cursor API key or token is supplied through the environment. The status command describes the stored login, which may not be the credential a turn uses, so it was not queried.", "Verify the key with Cursor; doctor does not read or test it.")
+			r.add(prefix+".login", "unavailable", "A Grok Build API key or token is supplied through the environment. The status command describes the stored login, which may not be the credential a turn uses, so it was not queried.", "Verify the key with Grok Build; doctor does not read or test it.")
 		} else {
 			out, err := call("status", "--format", "json")
 			doctorCursorLogin(r, prefix+".login", out, err)

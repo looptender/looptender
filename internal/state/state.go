@@ -114,7 +114,11 @@ type File struct {
 	// no-progress flag counts from it.
 	ProgressChangedAt time.Time `json:"progressChangedAt,omitzero"`
 	ProgressBaseline  bool      `json:"progressBaseline,omitempty"`
-	LastWakeAt        time.Time `json:"lastWakeAt,omitempty"`
+	// LastSendAttemptAt is the latest send attempt to the agent, made or
+	// not: failed and unsupported sends count, as does a held-back nudge, so
+	// the spacing and per-episode rules see every attempt. The JSON name is
+	// the original lastWakeAt. LastSentAt excludes held-back nudges.
+	LastSendAttemptAt time.Time `json:"lastWakeAt,omitempty"`
 	CheckedAt         time.Time `json:"checkedAt,omitempty"`
 	LastState         string    `json:"lastState,omitempty"`
 	LastCheck         *Check    `json:"lastCheck,omitempty"`
@@ -122,8 +126,9 @@ type File struct {
 	Nudges            int       `json:"nudges,omitempty"` // since progress or the most recent turn end
 	// HeldNudges is how many of Nudges were held back, not sent, because the
 	// turn looked hung, and LastHeldNudgeAt when the latest was. A held-back
-	// nudge sets LastWakeAt as a sent one does, to keep the stall rule's
-	// spacing; LastSentAt is when something was last actually sent.
+	// nudge sets LastSendAttemptAt as a sent one does, to keep the stall
+	// rule's spacing; LastSentAt is the latest attempt that was not a
+	// held-back nudge (a failed or unsupported send still counts).
 	HeldNudges        int       `json:"heldNudges,omitempty"`
 	LastHeldNudgeAt   time.Time `json:"lastHeldNudgeAt,omitempty"`
 	LastSentAt        time.Time `json:"lastSentAt,omitempty"`
