@@ -1,13 +1,12 @@
 # Model and effort policy
 
 Status: decided on 2026-12-06. The owner took option (a) for each of D1–D6
-(relayed by the project coordinator), so the recommended path below is the
-plan. Slice 1 (configuration, `validate`, `status`, `doctor`) is implemented,
+(relayed by the project coordinator), so the shape below is the plan. Slice 1 (configuration, `validate`, `status`, `doctor`) is implemented,
 unreleased and fixture-tested only: see [`model_policy`](../configuration.md#model_policy).
 It answers the [roadmap item](../roadmap.md#high-priority-conserve-subscription-usage)
 "Make model/effort policy explicit and user-selected, with recorded scope and
-revisions". Each implementation slice below lands only after the decisions are
-taken, as its own pull request with fictional fixtures and failing controls.
+revisions". Each implementation slice lands as its own pull request with
+fictional fixtures and failing controls.
 
 ## Where the policy lives today
 
@@ -35,7 +34,7 @@ The gap: the person's choice exists only where an agent happens to read it,
 so status and doctor cannot say whether a loop is inside it, and nothing at
 the change points above can notice a choice outside it.
 
-## Proposed shape
+## Shape
 
 A per-loop section in the loop's configuration, written by the person:
 
@@ -62,12 +61,14 @@ loop:
 - **Scope is the loop.** Each loop names its own policy; several loops may
   carry the same text. A shared per-user default (in the way the standard
   route list is shared) is a later, separate step.
-- **Revision.** The section's revision is a digest of its normalized content,
+- **Revision.** The section's revision is a digest of its normalized content
+  (entries sorted by provider and model, efforts sorted, an empty effort list
+  read as none, the label included),
   shown with the person's `label`. It is computed when read and stored nowhere.
 
 ## What reads it
 
-| Point | Proposed behavior |
+| Point | Behavior |
 | --- | --- |
 | `validate` | Checks the section's form only. A build from before the key refuses a configuration that sets it, as with every new key. |
 | `status`, `status --json` | One line and a `modelPolicy` object: label, digest, and whether the current route and each configured route fall inside `loop`. With `record_models`, lanes on record outside `lanes` are counted, by model, without IDs. Historical; no provider call. |
@@ -93,40 +94,41 @@ loop:
 - **No new state.** The section is configuration; no runtime file changes
   format. A recorded revision history would be state and is deferred (D5).
 
-## Decisions for the owner
+## Decisions
 
-Each has a recommendation; the first slice needs D1–D3.
+The owner took option (a) for each, on 2026-12-06. The alternatives are kept
+for the record.
 
-1. **D1 Storage.** (a) Per-loop configuration section, as above — recommended:
+1. **D1 Storage.** (a) Per-loop configuration section, as above — chosen:
    no state-format change, reviewable, already how routes are chosen.
    (b) A runtime record set by `looptender model-policy set`, like the
    decisions record — a state-format change that would join the held one-way
    bundle. (c) A person-owned file the loop names and looptender parses —
    looptender does not parse named records today.
 2. **D2 Shape.** (a) Per-role allow-lists of provider, model and efforts —
-   recommended. (b) A tier mapping by kind of work (code, docs, lookups) —
+   chosen. (b) A tier mapping by kind of work (code, docs, lookups) —
    looptender cannot observe the kind of work, so this would stay prompt text.
    (c) A person-supplied ranking enabling "never above the coordinator" checks
    — possible later on top of (a).
 3. **D3 At change points.** (a) Refuse a person- or agent-initiated change that
    would put the loop or a started lane outside the policy; the person edits
-   the policy first — recommended. (b) Warn and proceed. In both, a running
+   the policy first — chosen. (b) Warn and proceed. In both, a running
    loop is never moved because of the policy.
 4. **D4 Telling the coordinator.** (a) The optional wake pointer above —
-   recommended, because looptender does not start ordinary lanes, so the
+   chosen, because looptender does not start ordinary lanes, so the
    `lanes` role only reaches them through the coordinator. (b) No prompt
    change; status and doctor only.
 5. **D5 Revisions.** (a) Computed digest plus the person's label now; a
    recorded history (who changed it, when) only inside a later state-format
-   bundle — recommended. (b) Record history now, which joins the held bundle.
-6. **D6 Shared default.** (a) Per-loop only for now — recommended. (b) A
+   bundle — chosen. (b) Record history now, which joins the held bundle.
+6. **D6 Shared default.** (a) Per-loop only for now — chosen. (b) A
    per-user default that loops follow, like the standard route list.
 
-## Slices after the decisions
+## Slices
 
 1. Configuration section, `validate`, `status` and `doctor` (report only).
 2. Checks at `init`, transfer, `replace-children`, fallbacks and routes changes.
-3. Wake pointer, if D4(a), with a byte-for-byte test that a loop without a
+3. Wake pointer (D4), with a byte-for-byte test that a loop without a
    policy sends the same wake.
 
 Each slice is fixture-tested with fictional loops, including a control where a

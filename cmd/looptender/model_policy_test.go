@@ -87,7 +87,7 @@ func TestModelPolicyStatusAndDoctor(t *testing.T) {
 	for _, line := range []string{
 		"model policy: example-policy-2030-01, revision " + p.Revision + "; the loop is on primary, model or effort not stated, so not compared; " +
 			"outside the policy: claude-other-account; model or effort not stated, so not compared: primary, codex-main\n",
-		"lanes vs policy: at the check of 2030-01-02T11:00:00Z, 2 inside, 1 outside, 1 not reported (outside: 1 on example-provider, model example-model-large, effort xhigh)\n",
+		"lanes vs policy: at the check of 2030-01-02T11:00:00Z, 2 inside, 1 outside, 1 not compared (outside: 1 on example-provider, model example-model-large, effort xhigh)\n",
 	} {
 		if !strings.Contains(text, line) {
 			t.Errorf("status text lacks %q:\n%s", line, text)
@@ -144,4 +144,28 @@ func snapshotDir(t *testing.T, dir string) string {
 		t.Fatal(err)
 	}
 	return b.String()
+}
+
+// A loop on a route that is no longer in its list has no route marked
+// current; status says so instead of dropping the clause.
+func TestModelPolicyCurrentRouteNotInList(t *testing.T) {
+	cfg, err := config.Parse([]byte("version: 1\nloop:\n  name: example-loop\n  state_dir: state\n  adapter: bb\n  provider: example-provider\n  bb: {thread: thr_example123}\n  prompt: Continue.\n" + fixturePolicy))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := describeModelPolicy(cfg, "removed-route", nil)
+	if s.CurrentNotInList != "removed-route" || s.Routes[0].Current {
+		t.Fatalf("status: %+v", s)
+	}
+	var b strings.Builder
+	printModelPolicy(&b, s)
+	if !strings.Contains(b.String(), "; the loop is on removed-route, a route no longer in its list, so not compared;") {
+		t.Fatalf("line: %s", b.String())
+	}
+	if s := describeModelPolicy(cfg, "primary", nil); s.CurrentNotInList != "" || !s.Routes[0].Current {
+		t.Fatalf("on primary: %+v", s)
+	}
+	if s := describeModelPolicy(cfg, "", nil); s.CurrentNotInList != "" { // state unreadable: not known
+		t.Fatalf("unknown route: %+v", s)
+	}
 }

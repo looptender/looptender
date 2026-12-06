@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,6 +19,9 @@ type modelPolicyStatus struct {
 	// Revision is a short hash of the policy's content, stored nowhere.
 	Revision string            `json:"revision"`
 	Routes   []policyRouteView `json:"routes"`
+	// CurrentNotInList names the route the loop is on when it is not in the
+	// loop's list any more (status marks such a route), so not compared.
+	CurrentNotInList string `json:"currentNotInList,omitempty"`
 	// LanesOnRecord is absent when the policy lists no lanes entries or
 	// there is no readable lane record.
 	LanesOnRecord *policyLanesView `json:"lanesOnRecord,omitempty"`
@@ -55,6 +59,9 @@ func describeModelPolicy(cfg *config.Config, target string, lanes *laneModelsSta
 	out := &modelPolicyStatus{Label: p.Label, Revision: p.Digest(), Routes: []policyRouteView{}}
 	for _, r := range cfg.ModelPolicyRoutes() {
 		out.Routes = append(out.Routes, policyRouteView{ID: r.ID, Role: r.Role, Provider: r.Provider, Model: r.Model, Effort: r.Effort, Disabled: r.Disabled, Current: r.Role == config.PolicyRoleLoop && r.ID == target, Verdict: string(r.Verdict)})
+	}
+	if target != "" && !slices.ContainsFunc(out.Routes, func(r policyRouteView) bool { return r.Current }) {
+		out.CurrentNotInList = target
 	}
 	if len(p.Lanes) > 0 && lanes != nil && lanes.Availability == "recorded" {
 		v := &policyLanesView{CheckedAt: *lanes.CheckedAt}
@@ -102,6 +109,9 @@ func printModelPolicy(w io.Writer, s *modelPolicyStatus) {
 		}
 		byVerdict[r.Verdict] = append(byVerdict[r.Verdict], policyRouteName(r))
 	}
+	if s.CurrentNotInList != "" {
+		current = fmt.Sprintf("; the loop is on %s, a route no longer in its list, so not compared", s.CurrentNotInList)
+	}
 	parts := []string{}
 	for _, v := range []string{"outside", "not_stated"} {
 		if n := byVerdict[v]; len(n) > 0 {
@@ -113,7 +123,7 @@ func printModelPolicy(w io.Writer, s *modelPolicyStatus) {
 	}
 	fmt.Fprintf(w, "model policy: %s%s; %s\n", name, current, strings.Join(parts, "; "))
 	if l := s.LanesOnRecord; l != nil {
-		line := fmt.Sprintf("lanes vs policy: at the check of %s, %d inside, %d outside, %d not reported", when(l.CheckedAt), l.Inside, l.Outside, l.NotStated)
+		line := fmt.Sprintf("lanes vs policy: at the check of %s, %d inside, %d outside, %d not compared", when(l.CheckedAt), l.Inside, l.Outside, l.NotStated)
 		if len(l.ByOutside) > 0 {
 			rows := make([]string, 0, len(l.ByOutside))
 			for _, c := range l.ByOutside {

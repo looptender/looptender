@@ -137,3 +137,26 @@ func TestModelPolicyRoutes(t *testing.T) {
 		}
 	}
 }
+
+// Two sections that allow the same things have the same revision: entry
+// order, effort order and an empty effort list do not count.
+func TestModelPolicyDigestIsNormalized(t *testing.T) {
+	a := ModelPolicy{Label: "a",
+		Loop:  []ModelAllow{{Provider: "p", Model: "m-large", Effort: []string{"high", "xhigh"}}, {Provider: "p", Model: "m-small", Effort: []string{}}},
+		Lanes: []ModelAllow{{Provider: "q", Model: "m"}, {Provider: "p", Model: "m"}},
+	}
+	b := ModelPolicy{Label: "a",
+		Loop:  []ModelAllow{{Provider: "p", Model: "m-small"}, {Provider: "p", Model: "m-large", Effort: []string{"xhigh", "high"}}},
+		Lanes: []ModelAllow{{Provider: "p", Model: "m"}, {Provider: "q", Model: "m"}},
+	}
+	if a.Digest() != b.Digest() {
+		t.Fatalf("equivalent sections differ: %s %s", a.Digest(), b.Digest())
+	}
+	if a.Loop[0].Effort[0] != "high" || b.Loop[1].Effort[0] != "xhigh" || b.Loop[0].Model != "m-small" {
+		t.Fatal("Digest changed the section it was given")
+	}
+	moved := ModelPolicy{Label: "a", Loop: a.Lanes, Lanes: a.Loop} // the same entries under the other role
+	if moved.Digest() == a.Digest() {
+		t.Fatal("moving entries between roles kept the revision")
+	}
+}

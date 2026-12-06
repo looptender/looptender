@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 // ModelPolicy is the person's model and effort policy for one loop: which
@@ -103,11 +104,31 @@ func (p *ModelPolicy) validate(add func(string, ...any)) {
 	}
 }
 
-// Digest is the policy's revision: a short hash of its content, computed
-// when read and stored nowhere. Entry order and effort order count, as the
-// person wrote them; the label does too.
+// Digest is the policy's revision: a short hash of its normalized content,
+// computed when read and stored nowhere. Entries are sorted by provider and
+// model and efforts sorted, and an empty effort list counts as none, so two
+// sections that allow the same things have the same revision. The label
+// counts.
 func (p *ModelPolicy) Digest() string {
-	b, _ := json.Marshal(p)
+	norm := func(in []ModelAllow) []ModelAllow {
+		out := make([]ModelAllow, 0, len(in))
+		for _, e := range in {
+			var eff []string
+			if len(e.Effort) > 0 {
+				eff = slices.Clone(e.Effort)
+				slices.Sort(eff)
+			}
+			out = append(out, ModelAllow{Provider: e.Provider, Model: e.Model, Effort: eff})
+		}
+		slices.SortFunc(out, func(a, b ModelAllow) int {
+			if c := strings.Compare(a.Provider, b.Provider); c != 0 {
+				return c
+			}
+			return strings.Compare(a.Model, b.Model)
+		})
+		return out
+	}
+	b, _ := json.Marshal(ModelPolicy{Label: p.Label, Loop: norm(p.Loop), Lanes: norm(p.Lanes)})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:6])
 }
