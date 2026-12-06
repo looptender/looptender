@@ -131,6 +131,8 @@ Control:
   timing on|off            Turn usage-aware timing on or off for every loop on this device (show);
                            each loop's own loop.timing setting is kept. on only from a person's terminal
   timing set --reserve P   Set a loop's timing reserve, the share of each named window kept for you (-c or --loop)
+  effort-ceiling set LEVEL Set the owner's effort ceiling for every loop on this device (show, clear); validate
+                           refuses a loop above it. Lowering is open to any caller; raising or clearing is a person's
   display-name [NAME]      Show, or set, the one name every list shows for this line of work
                            (one line up to 80 characters; the slug and the BB thread keep theirs)
   session reset            Forget a headless target's saved session, so its next turn starts
@@ -357,6 +359,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return usageWatchCommand(e, rest)
 	case "timing":
 		return timingCommand(e, rest)
+	case "effort-ceiling":
+		return ceilingCommand(e, rest)
 	case "timeline":
 		return timelineCommand(e, rest)
 	case "runs":
