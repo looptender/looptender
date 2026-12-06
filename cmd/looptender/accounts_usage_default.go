@@ -80,7 +80,7 @@ type usageDefaultCandidate struct {
 	DefaultGrant   bool   // that entry was issued by default
 	GrantMatches   bool   // that entry still matches the selection
 	Stopped        bool   // default updates stopped for that entry after failures
-	RetryDue       bool   // that stop was for a failure waiting can change, and its wait is over
+	RetryDue       bool   // that stop was for a failure waiting can change, its wait is over, and the grant still matches
 	Reader         string // why Supported is false: usageDefaultNoReader or usageDefaultPaidOnly
 }
 
@@ -276,7 +276,9 @@ func accountUsageDefaultCandidates(dir string, env []string, at time.Time) (ids 
 			c.GrantMatches = err == nil && accountUsageMatches(p, s)
 			var stop accounts.UsageStopped
 			stop, c.Stopped = refresh.StoppedFor(p.ID, p.Grant)
-			c.RetryDue = c.Stopped && usageDefaultRetryDue(stop.Reason, stop.At, at)
+			// Only a grant that still matches is retried: a changed selection
+			// gets a fresh grant with the full failure budget, wait or not.
+			c.RetryDue = c.Stopped && c.GrantMatches && usageDefaultRetryDue(stop.Reason, stop.At, at)
 		}
 		ids = append(ids, card.ID)
 		cands[card.ID] = c

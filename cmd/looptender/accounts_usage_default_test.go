@@ -68,6 +68,9 @@ func TestUsageDefaultGrantTable(t *testing.T) {
 		{"a stopped default grant whose wait is over: granted again", false, with(func(c *usageDefaultCandidate) {
 			c.HasGrant, c.DefaultGrant, c.GrantMatches, c.Stopped, c.RetryDue = true, true, true, true, true
 		}), true, "", false},
+		{"a stopped default grant whose selection changed after the wait: a fresh grant, not the retry", false, with(func(c *usageDefaultCandidate) {
+			c.HasGrant, c.DefaultGrant, c.Stopped = true, true, true
+		}), true, "", false},
 		{"a stopped default grant whose wait is over, device off: not granted", true, with(func(c *usageDefaultCandidate) {
 			c.HasGrant, c.DefaultGrant, c.GrantMatches, c.Stopped, c.RetryDue = true, true, true, true, true
 		}), false, "device_off", false},
@@ -1501,5 +1504,37 @@ func TestUsageDefaultRetryDueIsPendingWork(t *testing.T) {
 	if len(p2.Entries) != 1 || p2.Entries[0].Grant == p.Entries[0].Grant || !r.DefaultGrant(e.ID, p2.Entries[0].Grant) || len(r.Stopped) != 1 ||
 		!usageDefaultRetrying(r, e.ID, p2.Entries[0].Grant) {
 		t.Fatalf("retry grant: %+v %+v", p2.Entries, r)
+	}
+}
+
+// A stopped default grant whose program changed after the wait gets a fresh
+// grant with the full failure budget, the same as one changed before it:
+// the stop is cleared, not kept for a one-read retry.
+func TestUsageDefaultChangedSelectionAfterTheWaitIsNotARetry(t *testing.T) {
+	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
+	dir, e := signedInFixture(t, "codex")
+	s, err := accountQuotaCapture(dir, e.ID, os.Environ())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := grantAccountUsageDefault(dir, s, at); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := usageRecords(t, dir)
+	if err := accounts.UpdateUsageRefresh(dir, func(f *accounts.UsageRefresh) error {
+		f.Stopped = append(f.Stopped, accounts.UsageStopped{ID: e.ID, Grant: p.Entries[0].Grant, Reason: "timeout", At: at})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(e.CLI, []byte("updated binary v2 with longer content"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	later := at.Add(accountUsageDefaultRetryAfter + time.Hour)
+	accountUsageDefaultReviewGrants(dir, os.Environ(), func() time.Time { return later })
+	p2, r := usageRecords(t, dir)
+	if len(p2.Entries) != 1 || p2.Entries[0].Grant == p.Entries[0].Grant || !r.DefaultGrant(e.ID, p2.Entries[0].Grant) ||
+		len(r.Stopped) != 0 || usageDefaultRetrying(r, e.ID, p2.Entries[0].Grant) {
+		t.Fatalf("a changed selection after the wait was treated as a retry: %+v %+v", p2.Entries, r)
 	}
 }

@@ -1226,7 +1226,7 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
     if(state==="stopped"){const page=w.document.body.textContent;if(!page.includes("Updates stopped after failed reads")||page.includes("selection changed"))errs.push("a stop after failed reads is labelled as a changed selection");if(!button("Pause usage updates…")||!button("Review and enable again…"))errs.push("no way to turn a stopped account off or on again");}}
   // Off or paused says why; a provider with no reader offers no switch.
   for(const [u,want,offer] of [[{state:"off",reason:"no_usage_reader",text:"Fixture none"},"No usage reading \u00B7 provider has none",false],
-    [{state:"off",reason:"paid_probe_only",text:"Fixture paid"},"Updates off \u00B7 only a paid probe here",false],
+    [{state:"off",reason:"paid_probe_only",text:"Fixture paid"},"Not read \u00B7 only a paid probe here",false],
     [{state:"off",reason:"not_signed_in",text:"Fixture signed out"},"Updates not running \u00B7 not signed in",true],
     [{state:"paused",reason:"needs_review",text:"Fixture review"},"Updates paused \u00B7 needs review",true]]){
     card.usageUpdating=u;ref=(++revision).toString(16).padStart(32,"0");w.document.getElementById("refresh").click();await settle();

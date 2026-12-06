@@ -1402,7 +1402,7 @@ account); anything else reads "Updates not running" with what is missing, for ex
 | Provider | Usage reader | By default |
 | --- | --- | --- |
 | Codex | `codex app-server` `account/rateLimits/read`, model-free, every platform | On once a sign-in check says **Signed in** |
-| Claude Code | isolated native usage exchange, model-free, macOS arm64 only | On once **Signed in** on macOS arm64; elsewhere off, labelled "Updates off · only a paid probe here": the only reading there is a fallback or timing probe, a small paid request, never made by this |
+| Claude Code | isolated native usage exchange, model-free, macOS arm64 only | On once **Signed in** on macOS arm64; elsewhere not read, labelled "Not read · only a paid probe here": the only reading there is a fallback or timing probe, a small paid request, never made by this |
 | Antigravity | read-only `agy --print /usage --mode plan`, model-free, after `--version` and `--help` pre-flight | On once bound and verified |
 | Grok Build (formerly Cursor) | none: the CLI exposes no structured usage or quota reading, free or paid ([what it exposes](cursor.md#what-the-inspected-cli-exposes)) | Never; labelled "No usage reading · provider has none", with no switch offered |
 | BB, other | none | Never; labelled the same way |
