@@ -839,7 +839,7 @@ func TestMemoryInventorySetupReferencesConstructionRefusal(t *testing.T) {
 // does: the same last path accepted, the same next one refused, and a list
 // filled to the byte still accepted. Paths carry characters JSON escapes, so
 // a size taken from the raw string instead of its encoding fails here.
-func TestMemorySetupPathsBoundMatchesWholeListEncoding(t *testing.T) {
+func TestMemoryInventorySetupReferencesPathBoundMatchesWholeListEncoding(t *testing.T) {
 	root := "/fictional"
 	if runtime.GOOS == "windows" {
 		root = `C:\fictional`
