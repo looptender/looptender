@@ -27,7 +27,8 @@ import (
 // checks can be scripted by any same-user process that reaches the socket
 // and loopback: a script can request an opening, fetch it, and post both
 // steps without a browser. Only the presence check needs a person, so a
-// grant is refused while it is unavailable, which is every build today.
+// grant is refused while it is unavailable: on any build that pins no
+// presence helper (presence_helper_darwin.go, docs/presence-helper.md).
 // Withdrawal and rejection only remove authority: they need the person
 // session and the click, not the presence check. A same-user agent that
 // redeems a person's 30-second opening code (an address or launch page in
@@ -160,8 +161,8 @@ func (c *panelChanges) prepareLocalEnroll(session, key, digest, action string) p
 			add("Removes the local owner. Holds are kept; no goal or assignment write binds until a new enrollment.")
 		}
 		if grantsAuthority(q.LocalEnrollRequest) {
-			if !localPresence.Available() {
-				return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: errNoPresenceGrant}}
+			if err := localPresence.Available(); err != nil {
+				return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: errNoPresenceGrant(err)}}
 			}
 			add("This grants authority, so the system will also ask for your password or Touch ID.")
 		}
@@ -176,15 +177,21 @@ func (c *panelChanges) prepareLocalEnroll(session, key, digest, action string) p
 	return panelChangeReply{Preview: &p}
 }
 
-// panelGrant asks the OS check for a grant. Without one the grant is
-// refused: the click alone can be scripted.
-func panelGrant(ctx context.Context) func(control.LocalEnrollRequest) error {
-	return func(q control.LocalEnrollRequest) error {
-		if !localPresence.Available() {
-			return refuseEnroll(exitUsage, errNoPresenceGrant)
+// panelGrant asks the OS check for a grant of the request the person
+// clicked. It refuses a grant of any other digest, and without a fresh,
+// verified confirmation of that digest: the click alone can be scripted.
+func (c *panelChanges) panelGrant(ctx context.Context, clicked string) func(string, control.LocalEnrollRequest) error {
+	return func(digest string, q control.LocalEnrollRequest) error {
+		if digest != clicked {
+			return refuseEnroll(exitUsage, "This request is not the one reviewed. Nothing was changed.")
 		}
-		if err := localPresence.Confirm(ctx, presenceReason(q)); err != nil {
-			return refuseEnroll(exitUsage, "The system's password or Touch ID check did not confirm a person. Nothing was changed.")
+		err := confirmPresence(ctx, localPresence, digest, q, c.now)
+		var none *presenceUnavailable
+		switch {
+		case errors.As(err, &none):
+			return refuseEnroll(exitUsage, errNoPresenceGrant(err))
+		case err != nil:
+			return refuseEnroll(exitUsage, "The system's password or Touch ID check did not confirm a person for this request. Nothing was changed.")
 		}
 		return nil
 	}
@@ -213,9 +220,9 @@ func (c *panelChanges) confirmLocalEnroll(session, key, digest, action, value st
 		}
 		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Request rejected. The loop's control record was not touched."}}
 	}
-	ctx, cancel := context.WithTimeout(c.ctx, 2*time.Minute) // room for the system prompt
+	ctx, cancel := context.WithTimeout(c.ctx, presenceTTL) // room for the system prompt
 	defer cancel()
-	done, err := applyLocalEnroll(ctx, cfg, runtime, digest, panelGrant(ctx))
+	done, err := applyLocalEnroll(ctx, cfg, runtime, digest, c.panelGrant(ctx, f.enroll.digest))
 	var refused *enrollRefusal
 	switch {
 	case errors.As(err, &refused):

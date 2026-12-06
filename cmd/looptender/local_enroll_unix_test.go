@@ -11,7 +11,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 )
 
@@ -25,21 +27,29 @@ func asPerson(t *testing.T) {
 	}
 }
 
-// fakePresence stands in for the OS user-presence check.
+// fakePresence stands in for the OS user-presence check: a person who
+// confirms (ok) or cancels, answering the challenge it is given.
 type fakePresence struct {
 	available, ok bool
 	asked         *int
 }
 
-func (f fakePresence) Available() bool { return f.available }
-func (f fakePresence) Confirm(context.Context, string) error {
-	if f.asked != nil {
-		*f.asked++
-	}
-	if f.ok {
+func (f fakePresence) Available() error {
+	if f.available {
 		return nil
 	}
 	return errNoPresence
+}
+
+func (f fakePresence) Ask(_ context.Context, req presenceRequest) (presenceReply, error) {
+	if f.asked != nil {
+		*f.asked++
+	}
+	outcome := "cancelled"
+	if f.ok {
+		outcome = presenceConfirmed
+	}
+	return signedPresenceReply(req, req.Digest, outcome), nil
 }
 
 func withPresence(t *testing.T, p presenceChecker) {
@@ -55,8 +65,8 @@ func withPresence(t *testing.T, p presenceChecker) {
 func unenrolledCoordinator(t *testing.T) localCoordinator {
 	t.Helper()
 	asPerson(t)
-	// The terminal grants only with the OS presence check; these tests
-	// model a machine that has one and a person who confirms.
+	// A grant (through the dock, see approve) needs the OS presence check;
+	// these tests model a machine that has one and a person who confirms.
 	withPresence(t, fakePresence{available: true, ok: true})
 	c := localCoordinatorFixture(t)
 	c.inc = ""
@@ -90,10 +100,18 @@ func (c localCoordinator) file(t *testing.T, args ...string) string {
 	return m[1]
 }
 
-// approve approves as a person at an ordinary terminal.
+// approve approves as a person: a withdrawal at an ordinary terminal, and
+// a grant the way the dock applies it after a person's click on this
+// digest (panelGrant), since a terminal never grants.
 func (c localCoordinator) approve(t *testing.T, digest string, want int) string {
 	t.Helper()
-	code, out, e := c.run(t, "local", "enroll", "--approve", digest)
+	var code int
+	var out, e string
+	if q, ok := findEnrollRequest(c.runtime, digest); ok && grantsAuthority(q.LocalEnrollRequest) {
+		code, out, e = c.dockGrant(t, digest)
+	} else {
+		code, out, e = c.run(t, "local", "enroll", "--approve", digest)
+	}
 	if code != want {
 		t.Fatalf("approve: code=%d want=%d out=%s err=%s", code, want, out, e)
 	}
@@ -461,45 +479,121 @@ func TestEnrollLocalCopiesGatesVerbatim(t *testing.T) {
 	}
 }
 
-// The terminal is only a fallback for granting: without the OS check it
-// refuses and points to the dock; a denied check refuses. Removing authority
-// asks nothing.
-func TestLocalEnrollTerminalGrantNeedsPresence(t *testing.T) {
+// A terminal never grants (owner, 2026-12-06: dock plus Touch ID): enroll,
+// advance and re-enroll are refused with a pointer to the dock, without
+// asking the presence check even where one would confirm, and change
+// nothing. Withdraw and reject still work there and ask nothing.
+func TestLocalEnrollTerminalNeverGrants(t *testing.T) {
 	c := unenrolledCoordinator(t)
-	digest := c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
-	before := c.control(t)
-
-	withPresence(t, noPresence{})
-	code, _, e := c.run(t, "local", "enroll", "--approve", digest)
-	if code != exitUsage || !strings.Contains(e, "Touch ID") || !strings.Contains(e, "not installed") || string(c.control(t)) != string(before) || c.pending() != 1 {
-		t.Fatalf("terminal grant without a presence check: %d %s", code, e)
-	}
 	asked := 0
-	withPresence(t, fakePresence{available: true, ok: false, asked: &asked})
-	code, _, e = c.run(t, "local", "enroll", "--approve", digest)
-	if code != exitUsage || asked != 1 || string(c.control(t)) != string(before) || c.pending() != 1 {
-		t.Fatalf("terminal grant with a denied presence check: %d asked=%d %s", code, asked, e)
+	refused := func(digest string) {
+		t.Helper()
+		before := c.control(t)
+		pending := c.pending()
+		code, _, e := c.run(t, "local", "enroll", "--approve", digest)
+		if code != exitUsage || !strings.Contains(e, "done in the dock") || !strings.Contains(e, "A terminal never grants") ||
+			asked != 0 || string(c.control(t)) != string(before) || c.pending() != pending {
+			t.Fatalf("terminal grant: code=%d asked=%d err=%s", code, asked, e)
+		}
 	}
+	for _, p := range []presenceChecker{fakePresence{available: true, ok: true, asked: &asked}, noPresence{}} {
+		withPresence(t, p)
+		refused(c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision"))
+	}
+	// An existing claim: advance and re-enroll are refused at the terminal too.
+	withPresence(t, fakePresence{available: true, ok: true})
+	c.enroll(t)
 	withPresence(t, fakePresence{available: true, ok: true, asked: &asked})
-	c.approve(t, digest, exitOK)
-	if asked != 2 {
-		t.Fatal("grant did not ask the presence check", asked)
+	refused(c.file(t, "--advance"))
+	refused(c.file(t, "--reenroll", "--enrollment-ref", "example:decision-2"))
+	// Even a grant that got past the early refusal is refused.
+	if err := refuseTerminalGrant(exampleDigest, examplePresenceRequest()); err == nil || asked != 0 {
+		t.Fatal("terminal grant function granted", err)
 	}
 
-	// Withdraw and reject: no dock, no prompt, even when the check denies.
+	// Withdraw and reject: at the terminal, no prompt, even when the check denies.
 	for _, p := range []presenceChecker{noPresence{}, fakePresence{available: true, ok: false, asked: &asked}} {
 		withPresence(t, p)
-		reject := c.file(t, "--advance")
-		if code, _, e := c.run(t, "local", "enroll", "--reject", reject); code != exitOK {
+		if code, _, e := c.run(t, "local", "enroll", "--reject", c.file(t, "--advance")); code != exitOK {
 			t.Fatal("reject needed a prompt", e)
 		}
 	}
-	withPresence(t, fakePresence{available: true, ok: false, asked: &asked})
 	c.approve(t, c.file(t, "--withdraw"), exitOK)
-	if asked != 2 {
+	if asked != 0 {
 		t.Fatal("withdraw or reject asked the presence check", asked)
 	}
 	if _, err := control.DecodeLocalControl(c.control(t)); err == nil {
 		t.Fatal("withdrawal not applied")
+	}
+}
+
+// dockGrant applies a grant as the panel does after a person's click.
+func (c localCoordinator) dockGrant(t *testing.T, digest string) (int, string, string) {
+	t.Helper()
+	var o, errs bytes.Buffer
+	ctx := context.Background()
+	cfg, err := config.Load(c.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done, err := applyLocalEnroll(ctx, cfg, c.runtime, digest, (&panelChanges{now: time.Now}).panelGrant(ctx, digest))
+	code := reportLocalEnroll(env{ctx: ctx, stdout: &o, stderr: &errs}, done, err)
+	return code, o.String(), errs.String()
+}
+
+// A grant goes through only on a verified confirmation of the digest being
+// approved: a genuine confirmation of another request, a reply replayed
+// from an earlier challenge, a cancellation or a missing helper each leave
+// the control record and the pending request as they were.
+func TestLocalEnrollGrantNeedsAConfirmationOfThatDigest(t *testing.T) {
+	c := unenrolledCoordinator(t)
+	digest := c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
+	before := c.control(t)
+	var earlier presenceReply
+	setup := &scriptedPresence{reply: func(r presenceRequest) (presenceReply, error) {
+		earlier = signedPresenceReply(r, r.Digest, presenceConfirmed)
+		return earlier, nil
+	}}
+	if err := confirmPresence(context.Background(), setup, digest, examplePresenceRequest(), time.Now); err != nil {
+		t.Fatal(err)
+	}
+	for name, p := range map[string]*scriptedPresence{
+		"other digest": {reply: func(r presenceRequest) (presenceReply, error) {
+			return signedPresenceReply(r, otherExampleDigest, presenceConfirmed), nil
+		}},
+		"replay": {reply: func(presenceRequest) (presenceReply, error) { return earlier, nil }},
+		"cancel": {reply: func(r presenceRequest) (presenceReply, error) {
+			return signedPresenceReply(r, r.Digest, "cancelled"), nil
+		}},
+		"missing helper": {unavailable: &presenceUnavailable{"the presence helper is not installed: example"}},
+	} {
+		withPresence(t, p)
+		code, _, e := c.dockGrant(t, digest)
+		if code != exitUsage || string(c.control(t)) != string(before) || c.pending() != 1 {
+			t.Fatalf("%s: granted or changed: %d %s", name, code, e)
+		}
+		if name == "missing helper" && (p.asked != 0 || !strings.Contains(e, "not installed")) {
+			t.Fatalf("missing helper: asked=%d %s", p.asked, e)
+		}
+		if name != "missing helper" && (p.asked != 1 || p.seen[0].Digest != digest) {
+			t.Fatalf("%s: asked %d about %+v", name, p.asked, p.seen)
+		}
+	}
+	withPresence(t, fakePresence{available: true, ok: true})
+	c.approve(t, digest, exitOK)
+}
+
+// The panel grants only the digest the person clicked, whatever the
+// presence check would say about another.
+func TestPanelGrantRefusesADigestOtherThanTheClickedOne(t *testing.T) {
+	asked := 0
+	withPresence(t, fakePresence{available: true, ok: true, asked: &asked})
+	c := &panelChanges{now: time.Now}
+	grant := c.panelGrant(context.Background(), exampleDigest)
+	if err := grant(otherExampleDigest, examplePresenceRequest()); err == nil || asked != 0 {
+		t.Fatalf("granted another digest: %v asked=%d", err, asked)
+	}
+	if err := grant(exampleDigest, examplePresenceRequest()); err != nil || asked != 1 {
+		t.Fatalf("clicked digest: %v asked=%d", err, asked)
 	}
 }

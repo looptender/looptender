@@ -404,7 +404,7 @@ func grantsAuthority(q control.LocalEnrollRequest) bool { return q.Action != con
 // grant is asked, before any lock is taken, for a request that grants
 // authority; it is how the terminal and the panel each demand a person.
 // Withdrawal never asks it.
-func applyLocalEnroll(ctx context.Context, cfg *config.Config, runtime, digest string, grant func(control.LocalEnrollRequest) error) (localEnrollDone, error) {
+func applyLocalEnroll(ctx context.Context, cfg *config.Config, runtime, digest string, grant func(digest string, q control.LocalEnrollRequest) error) (localEnrollDone, error) {
 	q, ok := findEnrollRequest(runtime, digest)
 	if !ok {
 		return localEnrollDone{}, refuseEnroll(exitFailed, "no pending local enrollment request with that digest (a request edited after it was shown has another digest); nothing written")
@@ -418,7 +418,7 @@ func applyLocalEnroll(ctx context.Context, cfg *config.Config, runtime, digest s
 		if !ok || binding != q.Coordinator {
 			return localEnrollDone{}, refuseEnroll(exitFailed, "stale request: the configuration, its sources or the runtime changed since it was filed; nothing written")
 		}
-		if err := grant(q.LocalEnrollRequest); err != nil {
+		if err := grant(digest, q.LocalEnrollRequest); err != nil {
 			return localEnrollDone{}, err
 		}
 		recheck = func() bool { b, ok := enrollBinding(cfg); return ok && b == q.Coordinator }
@@ -495,22 +495,32 @@ func (d localEnrollDone) lines() []string {
 	return out
 }
 
-// terminalGrant is the terminal fallback for granting authority: it needs
-// the OS user-presence check. Without one, granting is the dock's.
-func terminalGrant(ctx context.Context) func(control.LocalEnrollRequest) error {
-	return func(q control.LocalEnrollRequest) error {
-		if !localPresence.Available() {
-			return refuseEnroll(exitUsage, errNoPresenceGrant)
-		}
-		if err := localPresence.Confirm(ctx, presenceReason(q)); err != nil {
-			return refuseEnroll(exitUsage, "the operating system's user-presence check did not confirm a person; nothing written")
-		}
-		return nil
-	}
+// errTerminalGrant refuses a grant at a terminal. Granting is the dock's
+// alone (owner, 2026-12-06: "dock plus touch id"): a terminal command can be
+// started by an agent, and would put a Touch ID prompt in front of the
+// person for a request they never reviewed in the dock.
+const errTerminalGrant = "Granting a local claim is done in the dock: open the looptender panel, review this request there and confirm with Touch ID or your password. A terminal never grants. Nothing was changed. Withdrawing and rejecting still work here."
+
+// refuseTerminalGrant is the terminal's grant function: it never grants.
+// localEnrollApprove refuses a grant before reading further; this also
+// refuses one that reached applyLocalEnroll.
+func refuseTerminalGrant(string, control.LocalEnrollRequest) error {
+	return refuseEnroll(exitUsage, errTerminalGrant)
 }
 
+// localEnrollApprove approves at a terminal: a withdrawal only. A grant is
+// refused, pointing to the dock, before anything else is checked.
 func localEnrollApprove(e env, cfg *config.Config, runtime, digest string) int {
-	done, err := applyLocalEnroll(e.ctx, cfg, runtime, digest, terminalGrant(e.ctx))
+	if q, ok := findEnrollRequest(runtime, digest); ok && grantsAuthority(q.LocalEnrollRequest) {
+		e.errf("%s", errTerminalGrant)
+		return exitUsage
+	}
+	done, err := applyLocalEnroll(e.ctx, cfg, runtime, digest, refuseTerminalGrant)
+	return reportLocalEnroll(e, done, err)
+}
+
+// reportLocalEnroll prints an approval's result and returns its exit code.
+func reportLocalEnroll(e env, done localEnrollDone, err error) int {
 	for _, w := range done.warnings {
 		e.errf("%s", w)
 	}
