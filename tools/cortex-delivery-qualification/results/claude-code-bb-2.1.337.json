@@ -888,7 +888,7 @@
     {
       "case": "recall-mcp",
       "notes": [
-        "cortex recall --mcp is configured with --mcp-config/--strict-mcp-config only; the prompt starts with the fixed Cortex-first wake line."
+        "cortex recall --mcp comes from the project's .mcp.json, approved by name in .claude/settings.local.json; the prompt starts with the fixed Cortex-first wake line."
       ],
       "placement": "clean",
       "question": "What is the example recall code?",

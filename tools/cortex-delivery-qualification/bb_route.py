@@ -128,6 +128,12 @@ def prepare(opts):
               else qualify.build(name, base, lt, lt_env, opts))
         log = fx.root / ".cxt3-bb.jsonl"
         install_hooks(fx, log, block)
+        if fx.mcp_config is not None:
+            # qualify.py's note describes the CLI flags; on this route the
+            # server comes from the project's .mcp.json.
+            fx.notes = ["cortex recall --mcp comes from the project's .mcp.json, approved by "
+                        "name in .claude/settings.local.json; the prompt starts with the fixed "
+                        "Cortex-first wake line."]
         prompt = (fx.prompt_prefix + TOOL_LINE[fx.mcp_config is not None]
                   + qualify.QUESTION_TEMPLATE.format(question=fx.question))
         pf = base / f"prompt-{name}.txt"
@@ -281,6 +287,7 @@ def score_case(m, thread, raw: Path):
         facts["memoryFiles"] = {"inFixture": sorted(inside, key=lambda r: r["path"]),
                                 "outsideCount": len(mem) - len(inside),
                                 "outsideTokens": outside_tokens}
+    tokens_reported = facts["tokens"] is not None
     del facts["toolUses"], facts["toolResultMarkers"], facts["tokens"]
     run["bb"] = facts
     result = {"case": fx.name, "notes": m["notes"], "placement": m.get("placement", "clean"),
@@ -299,8 +306,12 @@ def score_case(m, thread, raw: Path):
         prompt_seen = any(e.get("hook_event_name") == "UserPromptSubmit" for e in events)
         spent = sum(run["result"][k] for k in ("inputTokens", "cacheCreationTokens",
                                                "cacheReadTokens", "outputTokens"))
-        check("prompt refused by the hook with no model tokens", prompt_seen and spent == 0
-              and not text, f"tokens={spent}")
+        # A missing token event is no evidence of zero tokens: BB's own
+        # token event must be present and report zero.
+        reported = tokens_reported
+        check("prompt refused by the hook with no model tokens",
+              prompt_seen and reported and spent == 0 and not text,
+              f"tokens={spent if reported else 'not reported'}")
     else:
         check("one turn completed", facts["turns"] == 1, f"turns={facts['turns']}")
     loaded = {l["path"] for l in run["loads"]}

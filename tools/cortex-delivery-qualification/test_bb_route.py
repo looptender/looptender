@@ -146,6 +146,13 @@ class DiscoveryOnly(Scorer):
                            str(self.dir / "fx"), "--case", bb_route.DISCOVERY_CASE])
         self.m = json.loads((self.dir / "fx" / "manifest.json").read_text())["cases"][0]
 
+    def zero_tokens(self):
+        log = bb_log()
+        for e in log:
+            if e["type"] == "thread/tokenUsage/updated":
+                e["data"]["tokenUsage"]["last"] = {k: 0 for k in e["data"]["tokenUsage"]["last"]}
+        return log
+
     def loads(self):
         self.hook({"hook_event_name": "SessionStart", "source": "startup"},
                   {"hook_event_name": "UserPromptSubmit"})
@@ -160,9 +167,14 @@ class DiscoveryOnly(Scorer):
         self.assertIn("CXT3_BLOCK=1", settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"])
         self.assertTrue(settings["claudeMdExcludes"][0].endswith("overrides-imports/CLAUDE.md"))
         self.loads()
+        r = self.score(None, self.zero_tokens())
+        self.assertEqual(self.failed(r), [])
+
+    def test_missing_token_event_fails_a_discovery_run(self):
+        self.loads()
         log = [e for e in bb_log() if e["type"] != "thread/tokenUsage/updated"]
         r = self.score(None, log)
-        self.assertEqual(self.failed(r), [])
+        self.assertIn("prompt refused by the hook with no model tokens", self.failed(r))
 
     def test_model_tokens_fail_a_discovery_run(self):
         self.loads()
@@ -174,8 +186,8 @@ class DiscoveryOnly(Scorer):
         self.hook({"hook_event_name": "InstructionsLoaded", "memory_type": "Project",
                    "load_reason": "session_start",
                    "file_path": str(Path(self.m["root"]) / "CLAUDE.md")})
-        r = self.score(None, [e for e in bb_log() if e["type"] != "thread/tokenUsage/updated"])
-        self.assertIn("not discovered CLAUDE.md", self.failed(r))
+        r = self.score(None, self.zero_tokens())
+        self.assertEqual(self.failed(r), ["not discovered CLAUDE.md"])
 
     test_prepare_bakes_log_path_into_project_hooks = None
     test_clean_control_passes_and_keeps_private_values_out = None
