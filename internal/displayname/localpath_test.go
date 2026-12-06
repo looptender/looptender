@@ -23,6 +23,10 @@ func TestMaskLocalPaths(t *testing.T) {
 		{"see https://example.com/a/b and docs/plan.md, route claude/opus at v0.4.0",
 			"see https://example.com/a/b and docs/plan.md, route claude/opus at v0.4.0"},
 		{"no_progress_timeout", "no_progress_timeout"},
+		{"key:/Users/example-user/a/b", "key:[path]"},
+		{"(see:/Users/example-user/a)", "(see:[path])"},
+		{"err:/home/example-user/.config/looptender/looptender.yaml", "err:[path]/looptender.yaml"},
+		{"see https://example.com/a/b at 12:30", "see https://example.com/a/b at 12:30"},
 	}
 	for _, c := range cases {
 		got, changed := MaskLocalPaths(c.in)

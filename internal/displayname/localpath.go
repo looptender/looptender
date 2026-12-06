@@ -14,10 +14,14 @@ const LocalPath = "[path]"
 var localPathShapes = []noteShape{
 	{re: regexp.MustCompile(`(?i)\bfile:/\S+`)},
 	{re: noteUNCPath, lead: true},
-	{re: noteAbsolutePath, lead: true, when: localAbsolutePath},
+	// As in MaskIdentifiers, and also glued to a word by a colon
+	// (key:/Users/a/b); localAbsolutePath keeps a URL's "//" part.
+	{re: localAbsolutePathRe, lead: true, when: localAbsolutePath},
 	{re: noteEncodedPath},
 	{re: noteRelativePath, lead: true, when: noteReachingPath},
 }
+
+var localAbsolutePathRe = absolutePathRegexp(`\s"'` + "`" + `(\[{<=,;:`)
 
 // MaskLocalPaths returns text with each local filesystem path replaced, and
 // whether any was: the home directory, thread storage, configuration and any
@@ -52,9 +56,13 @@ func MaskLocalPaths(text string) (string, bool) {
 }
 
 // localAbsolutePath says an absolute-path match is a path rather than a
-// single-segment word such as a chat command (/status).
+// single-segment word such as a chat command (/status) or the "//host/a"
+// part of a web URL after its scheme's colon.
 func localAbsolutePath(m string) bool {
 	body := strings.TrimRight(m, ".,;:!?")
+	if strings.HasPrefix(body, "//") {
+		return false
+	}
 	if !strings.HasPrefix(body, "/") {
 		return true
 	}

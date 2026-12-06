@@ -160,7 +160,11 @@ func noteIPv6(m string) bool {
 // separator (C:\Program Files\App\x.exe, /home/u/My Documents/x); words of
 // ordinary prose after a path are not taken, so a lower-case word inside a
 // path ("Documents and Settings") ends it. Group 1 is the character before.
-var noteAbsolutePath = func() *regexp.Regexp {
+var noteAbsolutePath = absolutePathRegexp(`\s"'` + "`" + `(\[{<=,;`)
+
+// absolutePathRegexp builds noteAbsolutePath's pattern with the given set of
+// characters that may come before a path (a regexp character-class body).
+func absolutePathRegexp(leads string) *regexp.Regexp {
 	stop := "\\s\"'`)\\]}>"                                                 // characters that end a token
 	tok := "[^" + stop + "]+"                                               // the rest of a path word
 	word := "(?:[A-Z0-9][^" + stop + "/\\\\]*|\\([^" + stop + "/\\\\]*\\))" // a plain word that may continue a path
@@ -168,5 +172,5 @@ var noteAbsolutePath = func() *regexp.Regexp {
 	base := "~?/" + tok + "|[A-Za-z]:[\\\\/]" + tok + "|\\\\[A-Za-z0-9._-]+[\\\\/]" + tok
 	cont := "(?:(?: " + word + "){0,2} " + sepWord + ")*"
 	home := "~[A-Za-z_][A-Za-z0-9._-]*(?:[/\\\\][^" + stop + "]*)?"
-	return regexp.MustCompile("(^|[\\s\"'`(\\[{<=,;])((?:" + base + ")" + cont + "|" + home + ")")
-}()
+	return regexp.MustCompile("(^|[" + leads + "])((?:" + base + ")" + cont + "|" + home + ")")
+}
