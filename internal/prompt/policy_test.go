@@ -27,6 +27,7 @@ var frozenPolicyHeads = []string{
 	"bded152c6a807f40df1c8f3c1498ec57f7bc9f70763636d0bf2c06ba9618fdc7",
 	"0c43d81dcd83ef934a718dc5397ad547349047034ca1efa7720bb1665eabc80e",
 	"f6b8d2895df06b9aebe9329f7a86064c635ff434a16d6c2a29d41b8faedce30d",
+	"c0ea0fa33ad00098f5822baa93b410cfac35146b9e8d14aefb696f5f6f85596e",
 }
 
 func TestDecisionRecordGuidanceReachesOnlyFollowingPrompts(t *testing.T) {
@@ -552,7 +553,7 @@ func TestVersion12ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
 		if raw, _ := os.ReadFile(loop.PromptFile); string(raw) != old {
 			t.Fatal("following wake rewrote the saved prompt", v)
 		}
-		if got := sent(t, writePrompt(t, old, false)); strings.Contains(got, "Documentation upkeep") {
+		if got := sent(t, writePrompt(t, old, false)); v < 12 && strings.Contains(got, "Documentation upkeep") {
 			t.Fatal("unrecorded prompt upgraded", v)
 		}
 	}
@@ -567,5 +568,76 @@ func TestVersion12ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
 	}
 	if got := GeneratedPrompt(unixPrefix, quotedCfg, task); strings.Count(got, docsUpkeep) != 1 {
 		t.Fatal("new setup prompt lacks docs upkeep")
+	}
+}
+
+const (
+	contextHandoffV11 = "Where authorized, through existing handoff controls, hand coordination on at about 350-400k tokens of context, and before an idle gap over an hour on a large context."
+	noContextHandoff  = "Do not hand coordination off because of context size; providers compact automatically. Hand off only for a usage limit, a provider change or a person's request, through existing handoff controls."
+)
+
+// Version 13 is version 12 with the context-size handoff sentence replaced by
+// guidance not to hand off for context size; nothing else changes.
+func TestVersion13DropsContextSizeHandoff(t *testing.T) {
+	if CurrentPolicyVersion() < 13 {
+		t.Fatal("expected policy version 13 or later")
+	}
+	old, current := policyHeads[11], policyHeads[12]
+	if strings.Count(old, contextHandoffV11) != 1 || strings.Contains(old, noContextHandoff) {
+		t.Fatal("version 12 does not carry exactly the old context handoff sentence")
+	}
+	if strings.Count(current, noContextHandoff) != 1 {
+		t.Fatal("version 13 lacks the no-context-handoff sentence")
+	}
+	for _, gone := range []string{"350-400k", "tokens of context", "large context", "idle gap"} {
+		if strings.Contains(current, gone) {
+			t.Errorf("version 13 still says %q", gone)
+		}
+	}
+	// In the usage paragraph, before the habits grant nothing.
+	at := strings.Index(current, noContextHandoff)
+	if !(strings.Index(current, usageMarker) < at && at < strings.Index(current, "These habits grant nothing.") && at < strings.Index(current, "Documentation upkeep")) {
+		t.Fatal("no-context-handoff sentence out of place")
+	}
+	if strings.Replace(current, noContextHandoff, contextHandoffV11, 1) != old {
+		t.Fatal("version 13 changed more than the context handoff sentence")
+	}
+	for _, bad := range []string{"looptender enforces", "approved", "automatically hands", "may merge"} {
+		if strings.Contains(noContextHandoff, bad) {
+			t.Errorf("new sentence says %q", bad)
+		}
+	}
+}
+
+// Recorded, unchanged prompts of every earlier version receive version 13 at
+// their next wake without the saved file changing; edited and unrecorded
+// prompts are sent as written.
+func TestVersion13ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
+	task := "Fictional coordinator task.\nTask:\nKeep this line."
+	for v := 1; v < CurrentPolicyVersion(); v++ {
+		old := GeneratedPromptVersion(v, unixPrefix, quotedCfg, task)
+		loop := writePrompt(t, old, true)
+		got := sent(t, loop)
+		if strings.Count(got, noContextHandoff) != 1 || strings.Contains(got, "350-400k") || !strings.HasSuffix(got, "Task:\n"+task) {
+			t.Fatal("recorded prompt did not follow version 13", v)
+		}
+		if raw, _ := os.ReadFile(loop.PromptFile); string(raw) != old {
+			t.Fatal("following wake rewrote the saved prompt", v)
+		}
+		if got := sent(t, writePrompt(t, old, false)); strings.Contains(got, noContextHandoff) {
+			t.Fatal("unrecorded prompt upgraded", v)
+		}
+	}
+	old := GeneratedPromptVersion(12, unixPrefix, quotedCfg, task)
+	loop := writePrompt(t, old, true)
+	edited := old + "Extra fictional line.\n"
+	if err := os.WriteFile(loop.PromptFile, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := sent(t, loop); got != strings.TrimSpace(edited) || !strings.Contains(got, contextHandoffV11) {
+		t.Fatal("edited prompt upgraded")
+	}
+	if got := GeneratedPrompt(unixPrefix, quotedCfg, task); strings.Count(got, noContextHandoff) != 1 || strings.Contains(got, "350-400k") {
+		t.Fatal("new setup prompt still recommends a context-size handoff")
 	}
 }

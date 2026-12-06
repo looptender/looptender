@@ -53,13 +53,18 @@ for new work, and avoid delegation overhead for a small or sequential task.
 Keep each lane to one pull request or bounded task. A lane waits for CI or
 review inside one blocking command and reports only when a pull request opens,
 when blocked or when done. A coordinator never polls lanes or CI and takes no
-turn only to check status; context size drives cost, so, where authorized, it
-hands coordination on through the existing handoff controls at about 350–400k tokens of context,
-and before an idle gap longer than an hour on a large context. Standing wake
-policy version 11 carries these habits in one short paragraph, together with a
-clause to tie the next step to an evidenced gap in the current goal. A loop
-following policy updates receives it at its next permitted wake. The habits
-grant nothing and do not change when a wake is sent.
+turn only to check status. It does not hand coordination off because of
+context size: providers compact a long conversation automatically, so the same
+conversation and loop carry on. It hands off only for a usage limit, a provider
+change or a person's request, through the existing handoff controls. Standing
+wake policy version 11 carried these habits in one short paragraph, together
+with a clause to tie the next step to an evidenced gap in the current goal;
+version 13 replaces its earlier advice to hand off at about 350–400k tokens of
+context with this rule. A loop following policy updates receives it at its next
+permitted wake. The habits grant nothing and do not change when a wake is sent.
+The [context window readings](operations.md#context-window-reading) in
+`status` stay diagnostic, and a [context handoff proposal](operations.md#context-handoff-proposal)
+appears only when a person configures one.
 
 In BB, a request for child lanes means visible child conversations parented to the
 coordinator. Internal subagents and named research topics are not equivalent to
