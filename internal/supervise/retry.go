@@ -42,6 +42,41 @@ func (t *tick) retrySilentFor(obs decide.Observation, target string) time.Durati
 	return max(time.Duration(0), t.now.Sub(s.Since))
 }
 
+// queuedErrorFor is how long the errored target has had messages queued that
+// it has not dispatched. Like retrySilentFor, time without a check or with the
+// network down is not counted, and unknown evidence clears nothing but counts
+// nothing either. A fresh provider retry restarts the clock: while one is
+// pending, the queue is expected to wait.
+func (t *tick) queuedErrorFor(obs decide.Observation, target string) time.Duration {
+	var q *state.QueuedError
+	if old := t.st.QueuedError; old != nil && old.Target == target {
+		copy := *old
+		q = &copy
+	}
+	waiting := obs.State == decide.Error && obs.Queued > 0 && !obs.Retrying
+	switch {
+	case obs.RetryUnverified || obs.State == decide.Unknown:
+	case waiting:
+		switch {
+		case q == nil || t.networkGated || t.outageKnown():
+			q = &state.QueuedError{Target: target, Since: t.now}
+		default:
+			if q.Since = q.Since.Add(t.missedTime()); q.Since.After(t.now) {
+				q.Since = t.now
+			}
+		}
+	default:
+		q = nil
+	}
+	if !t.opts.DryRun {
+		t.st.QueuedError = q
+	}
+	if q == nil || !waiting {
+		return 0
+	}
+	return max(time.Duration(0), t.now.Sub(q.Since))
+}
+
 // stallAfterRetry grants one ordinary stall interval when a previously observed
 // retry ends while the same target remains active. Git progress, nudges already
 // spent, and hard bounds are unchanged. Unknown evidence is not recovery.

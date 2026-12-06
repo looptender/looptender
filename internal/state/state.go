@@ -54,6 +54,9 @@ type File struct {
 	// SilentRetry records when the active target was first observed with an
 	// expired retry notice, so its continued silence can be bounded.
 	SilentRetry *SilentRetry `json:"silentRetry,omitempty"`
+	// QueuedError records when the errored target was first observed with
+	// messages queued that it had not dispatched, so that wait can be bounded.
+	QueuedError *QueuedError `json:"queuedError,omitempty"`
 	// HandoffDeferrals counts consecutive checks in which a due handoff could
 	// not be confirmed within the check's time budget. ExactCut counts, per
 	// fallback, consecutive exact probes stopped early by that budget.
@@ -900,7 +903,7 @@ func (f *File) RetryRepaired() {
 // answering a turn retry with nothing to do, whoever resumed.
 func (f *File) NewEpisode(at time.Time) {
 	f.Reprompts, f.LastRepromptAt, f.Nudges = 0, time.Time{}, 0
-	f.SilentRetry = nil
+	f.SilentRetry, f.QueuedError = nil, nil
 	f.RetryRepaired()
 	f.ResumeEpisodes++
 	f.LastResumeEpisodeAt = at
@@ -914,6 +917,13 @@ func (f *File) ClearDeferrals() {
 // SilentRetry is target-scoped and cleared as soon as the target is not both
 // active and carrying an expired retry notice.
 type SilentRetry struct {
+	Target string    `json:"target"`
+	Since  time.Time `json:"since"`
+}
+
+// QueuedError is target-scoped and cleared as soon as the target is not both
+// in error and holding queued messages.
+type QueuedError struct {
 	Target string    `json:"target"`
 	Since  time.Time `json:"since"`
 }

@@ -432,8 +432,9 @@ func TestRateLimitRetryNoticeYieldsToLimitRules(t *testing.T) {
 }
 
 // A retry that BB has queued is left alone after its notice expires: no
-// handoff with healthy fallbacks, no re-prompt, no spent allowance. Once the
-// queue is empty the ordinary rules act.
+// handoff with healthy fallbacks, no re-prompt, no spent allowance, until the
+// queued-after-error patience runs out (TestQueuedAfterErrorHoldsAfterPatience).
+// Once the queue is empty the ordinary rules act.
 func TestQueuedRetryOutlivesExpiredNotice(t *testing.T) {
 	w := newWorld(t, true, true)
 	w.cfg.Loop.Errors.FailoverOn = []string{"rate_limit", "network"}
@@ -441,7 +442,7 @@ func TestQueuedRetryOutlivesExpiredNotice(t *testing.T) {
 		w.probeOK[c.ID] = true
 	}
 	p := w.primary(decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit, RetryKnown: true, RetryExpired: true, Queued: 1})
-	for _, minutes := range []int{0, 30, 240} {
+	for _, minutes := range []int{0, 30, 60, 89} {
 		r := runTick(t, w, t0.Add(time.Duration(minutes)*time.Minute))
 		st, _ := state.Load(w.dir)
 		if r.Action != "none" || r.Reason != "messages already queued after error" || r.RetrySignal != "expired" || r.Handoff != nil || len(p.sent) != 0 || st.Reprompts != 0 || st.Target() != state.Primary {
@@ -451,6 +452,49 @@ func TestQueuedRetryOutlivesExpiredNotice(t *testing.T) {
 	p.obs.Queued = 0
 	if r := runTick(t, w, t0.Add(5*time.Hour)); r.Action != "handoff" {
 		t.Fatalf("%+v", r)
+	}
+}
+
+// Queued messages on an errored target that the host never dispatches are
+// waited on for SilentRetryPatience (here 30m + 1 x 1h), then the loop is
+// held for a person: nothing is sent, nothing moves. The clock is target
+// scoped, restarts when the queue empties, and a person's resume starts it
+// over.
+func TestQueuedAfterErrorHoldsAfterPatience(t *testing.T) {
+	w := newWorld(t, true, true)
+	w.cfg.Loop.Errors.FailoverOn = []string{"rate_limit", "network"}
+	for _, c := range w.cfg.FallbackSet.Candidates {
+		w.probeOK[c.ID] = true
+	}
+	p := w.primary(decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, RetryKnown: true, Queued: 1})
+	patience := decide.SilentRetryPatience(30*time.Minute, time.Hour, 0)
+	at := func(d time.Duration) Result { t.Helper(); return runTick(t, w, t0.Add(d)) }
+	// The queue empties once before the patience: the clock starts over.
+	for d := time.Duration(0); d < patience; d += 10 * time.Minute {
+		if r := at(d); r.Action != "none" || r.Reason != "messages already queued after error" {
+			t.Fatalf("+%s: %+v", d, r)
+		}
+	}
+	p.obs.Queued, p.obs.State = 0, decide.Active
+	at(patience)
+	p.obs.Queued, p.obs.State = 1, decide.Error
+	start := patience + 10*time.Minute
+	for d := start; d < start+patience; d += 10 * time.Minute {
+		if r := at(d); r.Action != "none" {
+			t.Fatalf("+%s after the queue emptied once: %+v", d, r)
+		}
+	}
+	r := at(start + patience)
+	st, _ := state.Load(w.dir)
+	if r.Action != "await_user" || !strings.HasPrefix(r.Reason, decide.QueuedErrorHoldReason) || len(p.sent) != 0 || r.Handoff != nil || st.Target() != state.Primary || st.Reprompts != 0 {
+		t.Fatalf("not held after the patience: %+v", r)
+	}
+	if st.QueuedError == nil || st.QueuedError.Target != state.Primary || !st.QueuedError.Since.Equal(t0.Add(start)) {
+		t.Fatalf("queued-error clock not recorded: %+v", st.QueuedError)
+	}
+	st.NewEpisode(t0.Add(start + patience))
+	if st.QueuedError != nil {
+		t.Fatal("a new episode kept the queued-error clock")
 	}
 }
 
