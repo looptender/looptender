@@ -207,6 +207,13 @@ type File struct {
 	// plain list of hashes with no recovery time. It is read once, converted,
 	// and never written again.
 	ChildErrorsAnnouncedV1 []string `json:"childErrorsAnnounced,omitempty"`
+	// ChildHashesKeyed is set once the child hashes in ChildErrorsAnnounced,
+	// ChildErrorNoticeFor and ChildErrorReport are keyed with the loop's
+	// lanes.key (LaneHash). Records written before then hold an unkeyed
+	// SHA-256 of each child ID, which names the same child alike in every
+	// state directory; they are rewritten under the key as the children are
+	// seen again.
+	ChildHashesKeyed bool `json:"childHashesKeyed,omitempty"`
 	// ChildErrorNoticeFor identifies the pending announcement (the hashes not
 	// yet announced) that ChildErrorNoticeAttempts rejected sends belong to.
 	ChildErrorNoticeFor      string `json:"childErrorNoticeFor,omitempty"`
@@ -1176,14 +1183,8 @@ const LaneKeyName = "lanes.key"
 // recorded under a hash keyed with it, never by ID, so the same lane has a
 // different name in every loop. It is written before it is first used.
 func LaneKey(dir string) ([]byte, error) {
-	path := filepath.Join(dir, LaneKeyName)
-	if b, err := snapshot.ReadRecord(path); err == nil {
-		if key, err := hex.DecodeString(strings.TrimSpace(string(b))); err == nil && len(key) == 32 {
-			return key, nil
-		}
-		return nil, fmt.Errorf("%s is not a lane key", LaneKeyName)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+	if key, err := ReadLaneKey(dir); !errors.Is(err, os.ErrNotExist) {
+		return key, err
 	}
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
@@ -1193,6 +1194,19 @@ func LaneKey(dir string) ([]byte, error) {
 		return nil, err
 	}
 	return key, nil
+}
+
+// ReadLaneKey returns the loop's lane key without making one: an error
+// matching os.ErrNotExist when the loop has none yet.
+func ReadLaneKey(dir string) ([]byte, error) {
+	b, err := snapshot.ReadRecord(filepath.Join(dir, LaneKeyName))
+	if err != nil {
+		return nil, err
+	}
+	if key, err := hex.DecodeString(strings.TrimSpace(string(b))); err == nil && len(key) == 32 {
+		return key, nil
+	}
+	return nil, fmt.Errorf("%s is not a lane key", LaneKeyName)
 }
 
 // LaneHash names a lane with the loop's key.

@@ -314,6 +314,9 @@ func TestChildErrorReportIsNotSentWhenItCannotBeRecorded(t *testing.T) {
 	}
 	w, p := childReportWorld(t)
 	p.obs.ErroredChildren = children("thr_child_a")
+	if _, err := state.LaneKey(w.dir); err != nil { // the key exists; only the episode cannot be saved
+		t.Fatal(err)
+	}
 	if err := os.Chmod(w.dir, 0o500); err != nil {
 		t.Fatal(err)
 	}

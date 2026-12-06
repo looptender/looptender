@@ -36,6 +36,7 @@ func (t *tick) reportChildErrors(target string, obs decide.Observation) {
 	if t.opts.DryRun || t.res.Target != target || obs.Gone {
 		return
 	}
+	t.keyChildRecords(obs) // records from before child hashes were keyed
 	complete := !obs.ChildrenUnverified
 	prev := t.st.ChildErrorReport
 	var covered []decide.CoveredChild
@@ -46,7 +47,12 @@ func (t *tick) reportChildErrors(target string, obs decide.Observation) {
 	// A covered child is forgotten only after it has stayed out of error for
 	// min_wake_interval, so a child flapping between error and a provider
 	// retry is one failure, not a report per flap.
-	kept, unreported := decide.CoveredChildren(decide.ChildHashes(obs.ErroredChildren), decide.ChildHashes(obs.HealthyChildren), covered, complete, t.now, t.loop.Progress.MinWakeInterval.Duration)
+	errored, keyedErrored := t.childHashes(obs.ErroredChildren)
+	healthy, keyedHealthy := t.childHashes(obs.HealthyChildren)
+	if !keyedErrored || !keyedHealthy {
+		return // nothing is recorded or reported without the loop's key
+	}
+	kept, unreported := decide.CoveredChildren(errored, healthy, covered, complete, t.now, t.loop.Progress.MinWakeInterval.Duration)
 	if len(kept) == 0 {
 		// Every covered child has been forgotten, so the episode is over,
 		// whether or not a check ran in between to see it. A child failing on

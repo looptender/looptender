@@ -389,6 +389,10 @@ type tick struct {
 	incidentNewThread   bool
 	decisionInput       decide.Input
 	childNoticeKept     []decide.CoveredChild
+	// childKey is the loop's lanes.key, read once per check by childHashes;
+	// nil when it could not be read or made.
+	childKey            []byte
+	childKeyRead        bool
 	childNoticeNew      []string
 	deferredInteraction bool
 	ctx                 context.Context
@@ -1210,8 +1214,13 @@ func (t *tick) run() error {
 		}
 		t.st.ChildErrorsAnnouncedV1 = nil
 	}
-	kept, unannounced := decide.CoveredChildren(decide.ChildHashes(obs.ErroredChildren), decide.ChildHashes(obs.HealthyChildren),
-		t.st.ChildErrorsAnnounced, !obs.ChildrenUnverified, t.now, loop.Progress.MinWakeInterval.Duration)
+	announced := t.keyChildRecords(obs)
+	kept, unannounced := announced, []string(nil)
+	errored, keyedErrored := t.childHashes(obs.ErroredChildren)
+	healthy, keyedHealthy := t.childHashes(obs.HealthyChildren)
+	if keyedErrored && keyedHealthy {
+		kept, unannounced = decide.CoveredChildren(errored, healthy, announced, !obs.ChildrenUnverified, t.now, loop.Progress.MinWakeInterval.Duration)
+	}
 	// Lane recovery runs here, before the decision, so that the decision and
 	// the notice already know which lanes are being recovered. It is gated on
 	// what the engine would decide with every unannounced lane counted, which

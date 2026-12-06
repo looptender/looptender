@@ -1178,8 +1178,10 @@ func ChildErrorNote(in Input, d Decision) int {
 	return len(in.Obs.ErroredChildren)
 }
 
-// ChildHashes returns one short hash per distinct child ID, sorted. Records of
-// what was announced hold these instead of IDs.
+// ChildHashes returns one short unkeyed hash per distinct child ID, sorted.
+// The run graph and lane-model records use it. The records of what was
+// announced and reported use a hash keyed per loop instead (the supervisor's
+// childHashes); this one is how their older entries are recognized.
 func ChildHashes(ids []string) []string {
 	seen := map[string]bool{}
 	for _, id := range ids {
@@ -1208,7 +1210,8 @@ const (
 )
 
 // CoveredChild is one child the parent session or the owner has been told
-// about. Hash is its ChildHashes value, never the ID. RecoveredAt is zero
+// about. Hash is a hash of its ID keyed with the loop's lanes.key, never the
+// ID (records from before that hold the unkeyed ChildHashes value). RecoveredAt is zero
 // while the child was in error when last seen.
 type CoveredChild struct {
 	Hash        string    `json:"hash"`
