@@ -78,6 +78,7 @@ Transfer planning:
 
 Local client discovery:
   usage-rank               Rank explicit local usage evidence as JSON (unreleased; usage-rank --help)
+  usage-overhead           Attribute lane overhead in an explicit lane work export as JSON (unreleased; usage-overhead --help)
   client status            Read a registered loop snapshot without controlling it
   client pause|stop        Save a restrictive hold for a registered loop
   client prepare-resume    Prepare a short-lived snapshot/ticket for review
@@ -339,6 +340,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return routeAccountCommand(e, rest)
 	case "usage-rank":
 		return usageRankCommand(e, rest)
+	case "usage-overhead":
+		return usageOverheadCommand(e, rest)
 	case "usage-watch":
 		return usageWatchCommand(e, rest)
 	case "timeline":

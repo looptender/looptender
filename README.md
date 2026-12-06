@@ -83,6 +83,13 @@ periods with complete metric coverage. Partial counts remain visible and unranke
 account/model attribution and subscription savings remain unavailable. See the
 [ranking contract](docs/design/usage-measurement.md#read-only-consumer-ranking).
 
+**Lane overhead attribution — unreleased (fixture-tested; opt-in CLI).** `looptender usage-overhead --evidence FILE`
+attributes recorded lane tokens in an explicit, coordinator-written lane work export to
+work, retries, duplicate assignments and lane startup, review and handoff overhead, with
+acceptance, rework and latency per assignment; `--baseline FILE --candidate FILE` compares
+two equivalent workloads and withholds any difference when useful work or quality dropped.
+It makes no savings claim. See [lane overhead attribution](docs/design/usage-measurement.md#lane-overhead-attribution).
+
 **Usage evidence — Released in v0.4.0 (fixture-tested; opt-in).** The Panel can read a bounded
 local [measurement export](docs/design/usage-measurement.md) to show provider token
 trends, observed duplicate actions suppressed, and controlled-pair estimates per
