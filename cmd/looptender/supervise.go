@@ -53,6 +53,9 @@ func validate(e env, cfg *config.Config, path string, takeOver ...bool) int {
 			notOwner = true
 		}
 	}
+	if !validateEffortCeiling(e, cfg) {
+		return exitFailed
+	}
 	l := cfg.Loop
 	if len(takeOver) > 0 && takeOver[0] {
 		fmt.Fprintln(e.stdout, "ownership: validation only; use enable --take-over to transfer the claim")

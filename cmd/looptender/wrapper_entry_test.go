@@ -38,6 +38,8 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	config.TimingSwitchPath = func() (string, error) { return filepath.Join(switchDir, config.TimingSwitchFileName), nil }
+	// Nor the person's real effort ceiling: an absent file is no ceiling.
+	config.EffortCeilingPath = func() (string, error) { return filepath.Join(switchDir, config.EffortCeilingFileName), nil }
 	// No test may open a real browser: unless a test names its own stand-in,
 	// the panel's launcher is a program that does nothing.
 	os.Setenv(panelOpenerEnv, "/usr/bin/true")
