@@ -154,6 +154,24 @@ func TestPreviewMarksMovesWhileOldestDropped(t *testing.T) {
 	}
 }
 
+// A full window whose kept readings start after the period does is both not
+// kept before its first reading and marked until its newest.
+func TestPreviewFullWindowStartingLater(t *testing.T) {
+	hist := allowance.Add(allowance.Add(nil, reading(40, win{"seven_day", 0.10, 100})), reading(35, win{"seven_day", 0.11, 100}))
+	for i := 0; i <= allowance.MaxSamples; i++ {
+		hist = allowance.Add(hist, reading(float64(30-i), win{"five_hour", 0.10 + float64(i)*0.001, 4}))
+	}
+	p := Preview(PreviewInput{Timing: cfg(), ProbeTTL: 6 * time.Hour, History: hist, Since: h(-40), Now: h(1)})
+	newest := h(-6)
+	want := []PreviewGap{{Window: "five_hour", Reason: GapNotKept, Until: h(-29)}, {Window: "five_hour", Reason: GapOldestDropped, Until: h(-29), Newest: &newest}}
+	if !reflect.DeepEqual(p.Gaps, want) {
+		t.Fatalf("gaps %+v", p.Gaps)
+	}
+	if u := p.unknownAt(h(-10)); !reflect.DeepEqual(u, []string{"five_hour"}) {
+		t.Fatalf("unknown at a kept reading before the newest: %v", u)
+	}
+}
+
 // A check interval under a minute is replayed every minute.
 func TestPreviewEveryHasAFloor(t *testing.T) {
 	p := Preview(PreviewInput{Timing: cfg(), ProbeTTL: 6 * time.Hour, History: recorded(with(nearWeek)), Since: h(-1), Now: h(1), Every: time.Second})

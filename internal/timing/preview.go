@@ -66,7 +66,7 @@ type PreviewMove struct {
 
 // PreviewGap is a named window whose readings do not cover the period.
 type PreviewGap struct {
-	Window string    `json:"window"`
+	Window string    `json:"window,omitempty"` // empty for GapBeforeFirst
 	Reason string    `json:"reason"`
 	Until  time.Time `json:"until"` // its first kept reading
 	// Newest is the window's newest kept reading, for GapOldestDropped.
@@ -129,11 +129,15 @@ func Preview(in PreviewInput) PreviewResult {
 	}
 	for _, key := range t.Windows {
 		s := in.History.Find(key)
-		switch {
-		case s == nil || len(s.Samples) == 0:
-		case s.Samples[0].At.After(out.From):
+		if s == nil || len(s.Samples) == 0 {
+			continue
+		}
+		if s.Samples[0].At.After(out.From) {
 			out.Gaps = append(out.Gaps, PreviewGap{Window: key, Reason: GapNotKept, Until: s.Samples[0].At})
-		case len(s.Samples) >= allowance.MaxSamples:
+		}
+		// A full window may have dropped older readings even when its first
+		// kept one starts after the period does.
+		if len(s.Samples) >= allowance.MaxSamples {
 			newest := s.Samples[len(s.Samples)-1].At
 			out.Gaps = append(out.Gaps, PreviewGap{Window: key, Reason: GapOldestDropped, Until: s.Samples[0].At, Newest: &newest})
 		}
