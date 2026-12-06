@@ -97,6 +97,7 @@ func TestPanelAccountOrderSavesDisplayOrderOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	c.personSession = func(string) bool { return true } // a session a person opened
 	s, err := newPanelState(54321, 5*time.Minute, time.Now)
 	if err != nil {
 		t.Fatal(err)

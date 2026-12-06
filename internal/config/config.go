@@ -286,6 +286,11 @@ type Progress struct {
 	// MaxNudges is how many nudges a stalled session gets before the loop
 	// asks a person. Progress or ending the turn resets the count.
 	MaxNudges int `yaml:"max_nudges,omitempty"`
+	// StopHungTurn, off by default, stops a turn that shows every sign of
+	// having hung through an outage once, in place of the first nudge held
+	// back for it, so the ordinary rules recover it when it has ended. A
+	// turn is never stopped twice.
+	StopHungTurn bool `yaml:"stop_hung_turn,omitempty"`
 	// FlagAfterSends and FlagAfterErrors raise the panel's no-progress flag:
 	// at that many sends, or that many checks that found an error or retried
 	// the turn, with no recorded change to the repositories. Unset means the

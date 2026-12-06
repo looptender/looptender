@@ -286,6 +286,7 @@ func TestPanelAccountSelectionUnsupportedProviderRefuses(t *testing.T) {
 func TestPanelAccountSelectionHTTPAuthorization(t *testing.T) {
 	dir, e := accountFixture(t, "codex")
 	c, _ := newPanelChanges(context.Background(), "", &dockReader{accountsDir: dir}, time.Now(), time.Now)
+	c.personSession = func(string) bool { return true } // a session a person opened
 	s, _ := newPanelState(54321, time.Hour, time.Now)
 	session, _ := s.newSession()
 	h := &panelHandler{state: s, guard: newDockGuard(54321), page: newDockServer(54321, s, c.reader), changes: c}

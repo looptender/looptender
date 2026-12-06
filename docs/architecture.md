@@ -55,6 +55,7 @@ internal/adapter            the Adapter interface and the code-to-class mapping
 internal/adapter/bb         BB threads over the bb CLI's JSON
 internal/adapter/process    any session described by three commands
 internal/adapter/runner     headless turns, run detached; one Spec per agent (Claude Code, Codex)
+internal/adapter/contract   the runner contract as data: one declaration per registered adapter of start, resume, prompt, completion, waiting, errors, limits, stop, self-supervision and continuity; imports nothing from looptender and grants nothing
 internal/adapter/factory    builds the adapter for an agent definition
 internal/adapter/conformance  the adapter contract as cases that run against any adapter; used by the test suite and by `adapter check`, which runs only the case that reads; see adapters.md
 internal/probe              one tiny real request to confirm a candidate works
@@ -215,6 +216,25 @@ v0.2.0 (roadmap K1). A command-line agent that runs one turn per process is desc
 - each ported agent's real runner is run over a healthy turn, a coded failure, an uncoded failure and unreadable output, with the limit lookup answering "blocked", and the observation fields it set must be exactly the table's inputs.
 
 Retries itself, fails over itself and schedules itself are vocabulary for agents that supervise themselves (K3). Nothing acts on them, and a test refuses a registered agent that declares one.
+
+### One contract for every adapter
+
+`runner.Spec` describes agents that run one turn per process. The runner contract in `internal/adapter/contract` states the same questions for every registered adapter, whatever its transport: how a turn starts and how a later turn continues the conversation, how the prompt is passed, where completion, waiting on a person, error classes and limit resets are read, how a turn is stopped, what the agent does itself, and which continuity and transfer operations it supports. It is data, imports nothing from looptender and is read by no decision.
+
+| Adapter | Transport | Resume | Prompt | Stop | Structured errors · waiting · limit resets |
+| --- | --- | --- | --- | --- | --- |
+| Claude Code | turn per process | exact session | stdin | owned process | yes · no · no |
+| Codex | turn per process | exact session | stdin | owned process | yes · no · yes (app-server lookup) |
+| Grok Build (`cursor`) | turn per process | exact session | stdin | owned process | no · no · no |
+| Antigravity | protocol session (ACP over stdio) | exact session (`session/resume`) | inside `session/prompt` | owned process | no · yes (permission hold) · no |
+| BB | host thread | the configured thread | stdin of `bb thread tell` | `bb thread stop` | yes · yes · yes |
+| Generic process | status commands | the resume command's | stdin | the stop command, if configured | yes · yes · no |
+| Sessionpipe | observed events | none | none (opt-in wake only) | none | no · yes · no |
+| Agent defined in configuration | turn per process | as declared | as declared | as declared | as declared |
+
+Continuity is declared operation by operation, each `supported`, `unsupported` or `not-established`: same-session continuation, attaching to a conversation looptender did not start, explicit transfer (BB only), a structured successor link (BB's handoff into a new thread) and host coordination of lanes (BB only). A declaration grants nothing: controls, holds, budgets, ownership and every rule above still apply, and a refusal or restriction never moves work whatever a contract says. A session identity in a contract is never an owner; a non-BB coordinator's authority comes from its loop's local claim, not from its runner session.
+
+Tests in `internal/adapter/conformance` tie each contract to the code: the set of contracts is the set of registered adapters; Claude Code's and Codex's contracts equal their `runner.Spec`; structured waiting and limit resets agree with the observation fields each adapter is tested to set; structured errors, exact resume, stop, child work and host coordination agree with the capability matrix; and the conformance suite takes every subject's declarations from its contract, so `declared-matches` fails a contract that claims more than the adapter keeps (a failing control checks that). Sessionpipe and agents defined in configuration are not run by the suite; their contracts say why.
 
 **Registry.** `runner.Specs()` lists the built-in specifications; `runner.Resolve` also builds one from a definition. These read from it: the adapter factory, `internal/probe` (argv, verdict, kept output and the limit lookup), the saved-session check in `status`, the run graph's session link, and guided `fallbacks add` (account variable, existing logins, default quota group and the probe for a BB provider).
 

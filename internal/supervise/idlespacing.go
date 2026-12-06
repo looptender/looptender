@@ -17,7 +17,7 @@ import (
 // watches: the Git progress fingerprint (as the time it last changed), the
 // latest child outcome notice and the turn counts (both leaving out a notice
 // in which every lane completed, once it has had its own turn), the goal
-// revision, the
+// revision, which direct lanes BB lists in error, the
 // control record (any control change, including resume), and the target with
 // what last set it, the last handoff or switch-back and the last timing step
 // or retarget. It returns the digest as the facts are now, and as they will
@@ -65,6 +65,9 @@ func (t *tick) idleFactsVerified(obs decide.Observation, ctl control.File) (now,
 	parts := []string{
 		"progress=" + progress,
 		"child_outcome=" + strconv.FormatInt(obs.ChildOutcome, 10),
+		// The adapter sorts the list. A lane entering error or leaving it is
+		// a change; the same lanes still in error are not.
+		"errored_lanes=" + strings.Join(obs.ErroredChildren, ","),
 		"goal=" + goal,
 		"control=" + ts(ctl.UpdatedAt),
 		"target=" + t.st.Target() + "/" + t.st.TargetSetBy,
@@ -103,12 +106,19 @@ func (t *tick) idleFactsVerified(obs decide.Observation, ctl control.File) (now,
 // idleSpacingInput returns the rule's input for this check. With the key off
 // it forgets the record and returns the zero input, which never spaces. A
 // session seen in error ends the run of unchanged wakes: the error and the
-// recovery that follows are changes. So does a direct lane in error, from the
-// child listing's status: while one is, idle wakes are not spaced.
+// recovery that follows are changes.
+//
+// A direct lane in error, from the child listing's status, is a watched fact:
+// a lane entering error or leaving it starts the spacing over, and the wake
+// that tells the session about a new one carries a child-error notice, which
+// is never spaced. The same lanes still in error once the session has been
+// woken with them are not news, so they no longer keep every idle wake
+// unspaced. hold_after never holds while a lane is in error: the spacing
+// delays a wake, a hold would stop them.
 func (t *tick) idleSpacingInput(obs decide.Observation, ctl control.File) decide.IdleSpacing {
 	first, max := t.loop.Progress.IdleSpacingWaits()
 	t.idleFactsAfterWake, t.idleRepeat = "", nil
-	if max <= 0 || obs.State == decide.Error || len(obs.ErroredChildren) > 0 {
+	if max <= 0 || obs.State == decide.Error {
 		t.st.IdleSpacing = nil
 		if max <= 0 {
 			t.idleRepeatInput(obs, ctl)
@@ -121,6 +131,9 @@ func (t *tick) idleSpacingInput(obs decide.Observation, ctl control.File) decide
 	// Equal digests mean the facts read the same way at the last idle wake,
 	// so a comparison verified now was verified then.
 	in := decide.IdleSpacing{First: first, Max: max, HoldAfter: t.loop.Progress.IdleSpacingHoldAfter(), Verified: verified}
+	if len(obs.ErroredChildren) > 0 {
+		in.HoldAfter = 0
+	}
 	if r := t.st.IdleSpacing; r != nil && !r.LastWakeAt.IsZero() && r.Facts == now {
 		in.Unchanged = r.Unchanged + 1
 		in.SinceIdleWake = t.now.Sub(r.LastWakeAt)
@@ -131,9 +144,10 @@ func (t *tick) idleSpacingInput(obs decide.Observation, ctl control.File) decide
 // idleRepeatInput is the same comparison for a loop with the key off, kept
 // in its own record (state.IdleRepeatFileName) for status only: whether the
 // idle wake on record changed none of the facts the rule watches. It returns
-// nothing and feeds no decision. As under the rule, a session or a direct
-// lane in error ends the run of unchanged wakes. A record that cannot be
-// read is left alone and nothing is counted at this check.
+// nothing and feeds no decision. As under the rule, a session in error ends
+// the run of unchanged wakes, and a direct lane entering or leaving error is
+// a change. A record that cannot be read is left alone and nothing is
+// counted at this check.
 func (t *tick) idleRepeatInput(obs decide.Observation, ctl control.File) {
 	if t.opts.DryRun {
 		return
@@ -142,7 +156,7 @@ func (t *tick) idleRepeatInput(obs decide.Observation, ctl control.File) {
 	if err != nil {
 		return
 	}
-	if obs.State == decide.Error || len(obs.ErroredChildren) > 0 {
+	if obs.State == decide.Error {
 		if rec.Last != nil {
 			rec.Last = nil
 			t.saveIdleRepeat(rec)
