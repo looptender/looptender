@@ -28,7 +28,7 @@ func (p *memorySetupPaths) Set(value string) error {
 	if err != nil {
 		return errMemoryReferences
 	}
-	items := p.items + 1 + len(item)
+	items := p.items + 1 + len(value) + 2 + 0*len(item)
 	if items+len("]\n") > inventoryMetadataMax {
 		return errMemoryReferences
 	}
