@@ -645,7 +645,10 @@ func planStandardChange(req routeChangeRequest, path string) (*standardPlan, *ro
 	if o.Outcome == "unchanged" {
 		o.Before = append([]string{}, o.After...)
 	}
-	material := standardLoops(req, cur, after, o)
+	material, ref := standardLoops(req, cur, after, o)
+	if ref != nil && o.Outcome == "preview" {
+		return nil, ref
+	}
 	h := sha256.New()
 	fmt.Fprintf(h, "route_change/1\x00%s\x00%s\x00%d\x00%d\x00", req.op, req.id, req.to, req.at)
 	if req.op == "add" {
@@ -819,8 +822,11 @@ func flowRoute(rt config.Route) (string, error) {
 
 // standardLoops fills in the effect on each registered loop that follows
 // the standard list, and returns what of them an apply must find unchanged.
-func standardLoops(req routeChangeRequest, before, after *config.Routes, o *routeChangeOut) string {
+// It also returns a refusal when the change would switch on, for a loop
+// that follows the list, a route that loop's model policy does not allow.
+func standardLoops(req routeChangeRequest, before, after *config.Routes, o *routeChangeOut) (string, *routeRefusal) {
 	var material strings.Builder
+	var refusals []string
 	dir, err := registryDirectory(req.registry)
 	var reg registry.File
 	if err == nil {
@@ -829,7 +835,7 @@ func standardLoops(req routeChangeRequest, before, after *config.Routes, o *rout
 	if err != nil {
 		o.Warnings = append(o.Warnings, "the loop registry could not be read, so the effect on loops is not shown")
 		material.WriteString("\x00registry unavailable")
-		return material.String()
+		return material.String(), nil
 	}
 	for _, entry := range reg.Entries {
 		cfg, err := config.Load(entry.ConfigPath)
@@ -845,6 +851,11 @@ func standardLoops(req routeChangeRequest, before, after *config.Routes, o *rout
 		v := routeChangeLoop{Loop: cfg.Loop.Name, Current: st.Target(), NewlySkipped: []skippedRoute{}}
 		fbBefore, skippedBefore := before.Resolve(cfg.Loop)
 		fbAfter, skippedAfter := after.Resolve(cfg.Loop)
+		if pol := cfg.Loop.ModelPolicy; pol != nil {
+			if err := modelPolicyRefusalOf("Loop "+cfg.Loop.Name+"'s", pol, policyNewlyOutside(pol, fbBefore, fbAfter)); err != nil {
+				refusals = append(refusals, err.Error())
+			}
+		}
 		v.Before, v.After = candidateIDs(fbBefore), candidateIDs(fbAfter)
 		wasSkipped := map[string]bool{}
 		for _, s := range skippedBefore {
@@ -861,7 +872,10 @@ func standardLoops(req routeChangeRequest, before, after *config.Routes, o *rout
 		o.Loops = append(o.Loops, v)
 		fmt.Fprintf(&material, "\x00%q %s %q", cfg.Loop.Name, cfg.SourcesDigest(), v.Current)
 	}
-	return material.String()
+	if len(refusals) > 0 {
+		return material.String(), refuseRoute("model_policy", "%s\n  A loop can also leave the route out with loop.routes_allow.", strings.Join(refusals, "\n"))
+	}
+	return material.String(), nil
 }
 
 func candidateIDs(fb *config.Fallbacks) []string {
@@ -1307,6 +1321,14 @@ func planOwnChange(req routeChangeRequest, cfg *config.Config) (*fallbackEdit, r
 		out.Before = append([]string{}, out.After...)
 	}
 	after := &config.Fallbacks{Version: 1, Redundancy: cfg.FallbackSet.Redundancy, Probe: cfg.FallbackSet.Probe, Candidates: p.order}
+	// A route switched on (routes on, or a ladder edit) that the loop's
+	// model policy does not allow is refused; routes already on outside it
+	// are left as they are.
+	if out.Outcome != "unchanged" {
+		if err := modelPolicyRefusal(l.ModelPolicy, policyNewlyOutside(l.ModelPolicy, cfg.FallbackSet, after)); err != nil {
+			return nil, out, refuseRoute("model_policy", "%v", err)
+		}
+	}
 	v := routeChangeLoop{Loop: l.Name, Current: p.active, Before: candidateIDs(cfg.FallbackSet), After: candidateIDs(after), NewlySkipped: []skippedRoute{}}
 	v.NoRouteApplies = len(v.After) == 0
 	v.BelowMinHealthy = belowMinHealthy(cfg, after, after.Redundancy.MinHealthy, v.Current, req.now)

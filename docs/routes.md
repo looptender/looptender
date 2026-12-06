@@ -169,6 +169,7 @@ Refusal codes:
 | `no_route_applies` | `own`: no standard route applies to the loop, so there is nothing to copy. |
 | `file_exists` | `own`: the fallbacks file named already exists. |
 | `list_missing` | `follow-standard`: no standard list has been written. |
+| `model_policy` | The change would switch on a route that a loop's [`model_policy`](configuration.md#model_policy) does not allow: `on`, a route editor change, `add` to the standard list, or `follow-standard`. The text names the loop, the route and what the policy allows. |
 | `usage` | The request is malformed. |
 
 The file reason codes above (`not_private`, `not_owned`, `not_regular`, `too_large`, `inside_checkout`, `named_twice`, `unreadable`, `invalid`) are also refusal codes. Refusal texts name no path and carry no raw error.

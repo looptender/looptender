@@ -123,13 +123,14 @@ savings.
   configured routes and lanes on record. Slice 2 (#830), unreleased,
   fixture-tested and not installed: `init --model-policy`, provider-change transfers,
   `replace-children` and `fallbacks add`/`arm` refuse a model outside the
-  policy; a loop already outside it is reported and not moved. Checks on
-  `routes edit`/`on` and standard-list changes, carrying a predecessor's
-  policy into an `init --succeeds` (or panel Continue) setup, a policy
-  question in the wizard and live acceptance remain open. Slice 3, unreleased
-  and fixture-tested: a full `prompt_goal` wake carries the policy's `lanes`
-  entries and one fixed line; a loop without lanes entries sends the same
-  bytes. Never silently downgrade to meet a usage target. Evaluate any
+  policy; a loop already outside it is reported and not moved. Unreleased
+  and fixture-tested: `routes on`, the route editor, standard-list changes
+  and `follow-standard` refuse to switch on a route outside a loop's policy.
+  Unreleased and fixture-tested: `init --succeeds` (and Continue setups)
+  carry the continued loop's policy over, and the wizard asks for a policy
+  file. Slice 3, unreleased and fixture-tested: a full `prompt_goal` wake
+  carries the policy's `lanes` entries and one fixed line; a loop without
+  lanes entries sends the same bytes. Live acceptance remains open. Never silently downgrade to meet a usage target. Evaluate any
   authorized policy against the same quality/throughput criteria.
 - [ ] Repeat bounded measurements over declared comparable periods, rank
   actionable avoidable work and verify each intervention before expanding it.

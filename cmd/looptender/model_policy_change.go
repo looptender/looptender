@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -23,6 +24,12 @@ import (
 // modelPolicyRefusal is the refusal for the routes a change would put
 // outside the policy, or nil when there are none.
 func modelPolicyRefusal(p *config.ModelPolicy, outside []config.PolicyRoute) error {
+	return modelPolicyRefusalOf("The loop's", p, outside)
+}
+
+// modelPolicyRefusalOf is modelPolicyRefusal with the policy's owner named,
+// such as "Loop example-release's" for a change to the standard list.
+func modelPolicyRefusalOf(whose string, p *config.ModelPolicy, outside []config.PolicyRoute) error {
 	if p == nil || len(outside) == 0 {
 		return nil
 	}
@@ -31,7 +38,7 @@ func modelPolicyRefusal(p *config.ModelPolicy, outside []config.PolicyRoute) err
 		name = p.Label + ", " + name
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "The loop's model policy (%s) does not allow this change:", name)
+	fmt.Fprintf(&b, "%s model policy (%s) does not allow this change:", whose, name)
 	for _, r := range outside {
 		fmt.Fprintf(&b, "\n  - %s would run %s, which loop.model_policy.%s does not allow; it allows %s.",
 			policyRouteName(policyRouteView{ID: r.ID, Role: r.Role, Disabled: r.Disabled}), policyRunLabel(r.Provider, r.Model, r.Effort), r.Role, policyAllowedLabel(p.Entries(r.Role)))
@@ -91,4 +98,58 @@ func modelPolicyRefusalFor(p *config.ModelPolicy, id, role, provider, model, eff
 	}
 	r := config.PolicyRoute{ID: id, Role: role, Provider: provider, Model: model, Effort: effort, Verdict: p.Check(role, provider, model, effort)}
 	return modelPolicyRefusal(p, config.Outside([]config.PolicyRoute{r}))
+}
+
+// policyNewlyOutside keeps the routes a change to a route list switches on
+// or brings in that the policy does not allow: outside it and switched on
+// in after, and not both in before. A route already on and outside the
+// policy is left as it is, and a route switched off is not run, so neither
+// blocks the change; status and doctor report them.
+func policyNewlyOutside(p *config.ModelPolicy, before, after *config.Fallbacks) []config.PolicyRoute {
+	if p == nil {
+		return nil
+	}
+	on := func(fb *config.Fallbacks) []config.PolicyRoute {
+		var out []config.PolicyRoute
+		if fb == nil {
+			return out
+		}
+		for _, c := range fb.Candidates {
+			for _, r := range config.Outside(p.CandidateRoutes(c)) {
+				if !r.Disabled {
+					out = append(out, r)
+				}
+			}
+		}
+		return out
+	}
+	was := map[[2]string]bool{}
+	for _, r := range on(before) {
+		was[[2]string{r.ID, r.Role}] = true
+	}
+	var out []config.PolicyRoute
+	for _, r := range on(after) {
+		if !was[[2]string{r.ID, r.Role}] {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// printInitModelPolicy says which policy a setup writes, and where a
+// carried one came from.
+func printInitModelPolicy(w io.Writer, cfg *config.Config, o initOptions) {
+	if cfg == nil || cfg.Loop.ModelPolicy == nil {
+		return
+	}
+	p := cfg.Loop.ModelPolicy
+	name := "revision " + p.Digest()
+	if p.Label != "" {
+		name = p.Label + ", " + name
+	}
+	if o.modelPolicyFrom != "" {
+		fmt.Fprintf(w, "Model policy: %s, carried over from loop %s. Replace it with --model-policy FILE, or decline it with --no-model-policy.\n", name, o.modelPolicyFrom)
+		return
+	}
+	fmt.Fprintf(w, "Model policy: %s.\n", name)
 }

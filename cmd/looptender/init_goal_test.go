@@ -135,7 +135,7 @@ func TestInitGoalWizardAndExplicitOptOut(t *testing.T) {
 			args := append(f.args(), "--non-interactive=false")
 			// All existing wizard inputs are supplied as flags or accept defaults.
 			// Goal choice is first because task/name/project/agent already have flags.
-			input := strings.Join([]string{answer, "", "", "", "", "", "", "", "", "", "", ""}, "\n")
+			input := strings.Join([]string{answer, "", "", "", "", "", "", "", "", "", "", "", ""}, "\n")
 			code, out, stderr := f.run(t, args, input)
 			if code != 0 {
 				t.Fatalf("wizard: %d %s", code, stderr)
