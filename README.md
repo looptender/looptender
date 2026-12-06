@@ -273,6 +273,8 @@ Wake guidance (v0.4.0) instructs coordinators to inventory the whole authorized 
 
 v0.4.0 includes a read-only [`pr-ready` helper](docs/pr-ready.md) beside `ci-wait`. It prints a commit to pin only for its conservative supported evidence subset; queue policy and head-only CI evidence remain unsupported.
 
+Unreleased source adds a read-only [`outcome` command](docs/outcomes.md) that shows one pull request as six separate stages (implemented, reviewed, checked, merged, installed, verified), each from its own evidence and naming the commit it applies to: a green pull request is never shown as merged, nor a merge as installed. Install and verification evidence are read only from an install directory and a verification file you name. No panel view yet.
+
 Unreleased source also provides explicit per-loop [`delivery track/capture/clear`](docs/pr-delivery.md) and cached CLI status or explicit single-loop `runs --delivery` for already initialized loops. Capture is a bounded single acquisition pass (up to six GitHub requests) with independent observations, not readiness or permission; no automatic queries, notices, run attribution or live acceptance is implied. The source panel UI offers an explicit selected-loop “Read saved PR observation” action with identifiers shown, using the separately versioned local endpoint; unsupported versions report unavailable. Ordinary panel aggregate reads skip this optional delivery cache; CLI status continues to read it.
 
 ### Withdraw only a reviewed completion
