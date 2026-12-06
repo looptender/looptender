@@ -90,6 +90,39 @@ completed lane once, and preserve a later person-only gate. Include a dependent
 single-task control where no extra lane is created. Record output and elapsed
 progress; a changed prompt alone does not establish faster completion.
 
+## Share build caches across lanes
+
+Every lane that builds code fills a build cache, and a cache kept per lane is
+paid for again by each lane. Many lanes each holding their own Go build cache
+can fill a disk. Point every lane at one shared cache per language instead, and
+put that rule in each lane's brief:
+
+| Language | Shared location | Variable |
+| --- | --- | --- |
+| Go build cache | `~/.bb/thread-storage/_shared-gocache` | `GOCACHE` |
+| Go module cache | the user default (`go env GOMODCACHE`), already shared | `GOMODCACHE`, left unset |
+| npm | `~/.bb/thread-storage/_shared-npm-cache` | `npm_config_cache` |
+| pip | `~/.bb/thread-storage/_shared-pip-cache` | `PIP_CACHE_DIR` |
+
+Go, npm and pip lock their caches for concurrent use, so lanes can share them.
+A Cargo `target` directory or another per-checkout build output is not a cache
+to share; it stays with its worktree and goes when the worktree goes.
+
+A lane must be able to write the shared directory. On 2026-12-06 a Claude Code
+lane in BB, under its default command sandbox, could write anywhere below
+`~/.bb/thread-storage`, including the shared Go cache; a build there succeeded.
+Other hosts and sandboxes may allow only the lane's own thread storage. When a
+write to the shared location is refused, the lane falls back to a cache in its
+own storage, `$BB_THREAD_STORAGE/gocache` for Go (`npm-cache`, `pip-cache` for
+the others), and says so in its report. Keep to these fallback names, so a
+person can tell a lane's caches from its notes and other files.
+
+A line a coordinator can paste into a brief:
+
+```text
+Go: GOCACHE=~/.bb/thread-storage/_shared-gocache for every go command; if the sandbox refuses writes there, use $BB_THREAD_STORAGE/gocache and say so in your report.
+```
+
 ## Report by pointer
 
 A lane reports with a path and a few lines: the pull request or file, the commit, what was checked, and what is open. Anything longer goes in a file whose path the report names. Do not restate a brief or a diff in a report; the coordinator reads the file if it needs the detail, and every restatement is read again on every later turn of the coordinator.
