@@ -432,8 +432,9 @@ func TestRateLimitRetryNoticeYieldsToLimitRules(t *testing.T) {
 }
 
 // A retry that BB has queued is left alone after its notice expires: no
-// handoff with healthy fallbacks, no re-prompt, no spent allowance, until the
-// queued-after-error patience runs out (TestQueuedAfterErrorHoldsAfterPatience).
+// handoff with healthy fallbacks, no re-prompt, no spent allowance. A rate
+// limit with no reset looptender can see (a pooled route) is never held for
+// its queue (TestQueuedAfterErrorHoldsAfterPatience covers the other errors).
 // Once the queue is empty the ordinary rules act.
 func TestQueuedRetryOutlivesExpiredNotice(t *testing.T) {
 	w := newWorld(t, true, true)
@@ -442,7 +443,7 @@ func TestQueuedRetryOutlivesExpiredNotice(t *testing.T) {
 		w.probeOK[c.ID] = true
 	}
 	p := w.primary(decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit, RetryKnown: true, RetryExpired: true, Queued: 1})
-	for _, minutes := range []int{0, 30, 60, 89} {
+	for _, minutes := range []int{0, 30, 240} {
 		r := runTick(t, w, t0.Add(time.Duration(minutes)*time.Minute))
 		st, _ := state.Load(w.dir)
 		if r.Action != "none" || r.Reason != "messages already queued after error" || r.RetrySignal != "expired" || r.Handoff != nil || len(p.sent) != 0 || st.Reprompts != 0 || st.Target() != state.Primary {
@@ -537,5 +538,56 @@ func TestSilentActiveTargetWithoutGitTrackingIsHeld(t *testing.T) {
 	j, _ := incident.Load(w.dir)
 	if r := j.Records[len(j.Records)-2]; r.Cause != "retry_silent" || r.Observation.Retry != "expired" {
 		t.Fatalf("%+v", r)
+	}
+}
+
+// BB queues its retry of a limited turn for after the reset. While that reset
+// is ahead the queue is not counted; the patience starts once it has passed.
+func TestQueuedRetryForALimitResetIsNotHeldBeforeTheReset(t *testing.T) {
+	w := newWorld(t, true, false)
+	reset := t0.Add(4 * time.Hour)
+	p := w.primary(decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit, RetryKnown: true, Queued: 1, ResetsAt: reset})
+	patience := decide.SilentRetryPatience(30*time.Minute, time.Hour, 0)
+	for d := time.Duration(0); d < 4*time.Hour; d += 10 * time.Minute {
+		if r := runTick(t, w, t0.Add(d)); r.Action != "none" || len(p.sent) != 0 {
+			t.Fatalf("+%s, before the reset: %+v", d, r)
+		}
+	}
+	// The last check that saw the reset ahead (+3h50m) is where the clock
+	// starts; the hold comes one patience later, not before.
+	start := 4*time.Hour - 10*time.Minute
+	for d := 4 * time.Hour; d < start+patience; d += 10 * time.Minute {
+		if r := runTick(t, w, t0.Add(d)); r.Action != "none" {
+			t.Fatalf("+%s, after the reset: %+v", d, r)
+		}
+	}
+	if r := runTick(t, w, t0.Add(start+patience)); r.Action != "await_user" || !strings.HasPrefix(r.Reason, decide.QueuedErrorHoldReason) || len(p.sent) != 0 {
+		t.Fatalf("not held after the reset and the patience: %+v", r)
+	}
+}
+
+// Checks that could not see the target (unknown status) do not count toward
+// the patience, and do not clear what was counted before them.
+func TestQueuedAfterErrorSkipsUnknownTime(t *testing.T) {
+	w := newWorld(t, true, false)
+	p := w.primary(decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, RetryKnown: true, Queued: 1})
+	patience := decide.SilentRetryPatience(30*time.Minute, time.Hour, 0)
+	runTick(t, w, t0)
+	runTick(t, w, t0.Add(30*time.Minute)) // 30m counted
+	p.obs.State = decide.Unknown
+	for d := 40 * time.Minute; d <= 3*time.Hour; d += 10 * time.Minute {
+		runTick(t, w, t0.Add(d))
+	}
+	p.obs.State = decide.Error
+	// Counted: 0-30m, and the gap before the first check that sees the
+	// target again (3h-3h10m). The gaps before unknown checks are not.
+	back, counted := 3*time.Hour+10*time.Minute, 40*time.Minute
+	for d := back; d < back+patience-counted; d += 10 * time.Minute {
+		if r := runTick(t, w, t0.Add(d)); r.Action != "none" {
+			t.Fatalf("+%s: unknown time was counted: %+v", d, r)
+		}
+	}
+	if r := runTick(t, w, t0.Add(back+patience-counted)); r.Action != "await_user" {
+		t.Fatalf("time before the unknown stretch was lost: %+v", r)
 	}
 }

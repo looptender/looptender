@@ -44,9 +44,15 @@ func (t *tick) retrySilentFor(obs decide.Observation, target string) time.Durati
 
 // queuedErrorFor is how long the errored target has had messages queued that
 // it has not dispatched. Like retrySilentFor, time without a check or with the
-// network down is not counted, and unknown evidence clears nothing but counts
-// nothing either. A fresh provider retry restarts the clock: while one is
-// pending, the queue is expected to wait.
+// network down is not counted. Time between checks that could not see the
+// target (unknown status or unverified retry evidence) is not counted either,
+// and such a check clears nothing.
+//
+// The clock stays at zero while the host may be holding the queue on purpose:
+// a fresh provider retry notice, or a rate limit whose structured reset is
+// still ahead or not known. BB queues its retry of a limited turn to be sent
+// after the reset, and a pooled route reports no reset looptender can see, so
+// such a queue is not bounded here.
 func (t *tick) queuedErrorFor(obs decide.Observation, target string) time.Duration {
 	var q *state.QueuedError
 	if old := t.st.QueuedError; old != nil && old.Target == target {
@@ -54,11 +60,17 @@ func (t *tick) queuedErrorFor(obs decide.Observation, target string) time.Durati
 		q = &copy
 	}
 	waiting := obs.State == decide.Error && obs.Queued > 0 && !obs.Retrying
+	scheduled := obs.ErrorClass == decide.ErrRateLimit && (obs.ResetsAt.IsZero() || obs.ResetsAt.After(t.now))
 	switch {
 	case obs.RetryUnverified || obs.State == decide.Unknown:
+		if q != nil && !t.st.CheckedAt.IsZero() && t.now.After(t.st.CheckedAt) {
+			if q.Since = q.Since.Add(t.now.Sub(t.st.CheckedAt)); q.Since.After(t.now) {
+				q.Since = t.now
+			}
+		}
 	case waiting:
 		switch {
-		case q == nil || t.networkGated || t.outageKnown():
+		case q == nil || scheduled || t.networkGated || t.outageKnown():
 			q = &state.QueuedError{Target: target, Since: t.now}
 		default:
 			if q.Since = q.Since.Add(t.missedTime()); q.Since.After(t.now) {
