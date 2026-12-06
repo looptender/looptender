@@ -357,6 +357,9 @@ type dockLoop struct {
 	// this loop (no filesystem paths, no memory contents). Absent when the
 	// loop has neither a memory-dir binding nor a matching Cortex project.
 	Cortex *dockCortexView `json:"cortex,omitempty"`
+	// Timing is the loop's usage-aware timing: switch, reserve, preview
+	// counts and recent changes. Absent without a loop.timing section.
+	Timing *dockTimingView `json:"timing,omitempty"`
 }
 
 // dockCortexView is the stat-only Cortex status surfaced on the loop detail
@@ -1173,6 +1176,8 @@ type dockInput struct {
 	// Cortex is the stat-only Cortex project memory summary for this loop;
 	// nil when neither memory-dir nor a matching Cortex project exists.
 	Cortex *dockCortexView
+	// Timing is the loop's timing view; nil without a loop.timing section.
+	Timing *dockTimingView
 }
 
 // dockHold is the retained history record of an awaiting-user hold starting.
@@ -1668,6 +1673,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	l.MigrationReview = dockMigrationReviewOf(st)
 	l.Assignments = dockAssignmentsOf(st)
 	l.Cortex = in.Cortex
+	l.Timing = in.Timing
 	if snap != nil && st == nil && len(l.Issues) < dockMaxIssues {
 		l.Issues = append(l.Issues, "Its full status could not be read; some details are unknown.")
 	}

@@ -30,7 +30,9 @@ func TestDockOverviewGlossaryAndBoundaryInvariants(t *testing.T) {
 	}
 
 	// No fake Work Intensity slider or policy controls shipped in live panel UI.
-	// Real range inputs are allowed exclusively inside ladderBuildRungMeter (never on Overview/index.html).
+	// Real range inputs are allowed exclusively inside ladderBuildRungMeter
+	// and the timing reserve slider, which saves through a reviewed change
+	// (never on Overview/index.html).
 	for _, fake := range []string{"work-intensity", "intensity-slider", "Unleashed", "Fresh measured quota"} {
 		if strings.Contains(html, fake) || strings.Contains(js, fake) {
 			t.Errorf("panel UI contains unimplemented control or disallowed provider-fresh claim %q", fake)
@@ -40,8 +42,12 @@ func TestDockOverviewGlossaryAndBoundaryInvariants(t *testing.T) {
 		t.Errorf("index.html must not contain range inputs")
 	}
 	meterBody := jsFunction(t, js, "function ladderBuildRungMeter(scopeKey, rungItem, isEditing, isLastRung, basePlan, opts) {")
-	if strings.Count(js, `type = "range"`) != 1 || strings.Count(meterBody, `type = "range"`) != 1 || strings.Contains(js, `type="range"`) {
-		t.Errorf("dock.js range inputs must be owned exclusively by ladderBuildRungMeter")
+	timingBody := jsFunction(t, js, "function timingPanel(l) {")
+	if strings.Count(js, `type = "range"`) != 2 || strings.Count(meterBody, `type = "range"`) != 1 || strings.Count(timingBody, `type = "range"`) != 1 || strings.Contains(js, `type="range"`) {
+		t.Errorf("dock.js range inputs must be owned exclusively by ladderBuildRungMeter and timingPanel")
+	}
+	if !strings.Contains(timingBody, `prepareChange(l.key, "set_timing_reserve", draft.value)`) {
+		t.Errorf("the timing reserve slider must save only through a reviewed change")
 	}
 
 	// Quota provenance v1 parser + raw ingestion boundary + fail-closed invariants.

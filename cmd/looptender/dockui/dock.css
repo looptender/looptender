@@ -471,6 +471,12 @@ html:not(.has-script) .needs-script { visibility: hidden; }
 .now dd { margin: 0.2rem 0 0; font-size: 0.925rem; font-weight: 560; overflow-wrap: anywhere; }
 .now dd .sub { display: block; font-weight: 400; font-size: 0.8125rem; margin-top: 0.1rem; }
 .now-cortex .cortex-hint code { font-size: 0.78rem; }
+.timing-panel .timing-now { margin-top: 0.6rem; }
+.timing-controls { margin-top: 0.8rem; align-items: center; }
+.timing-reserve { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.timing-reserve input[type="range"] { inline-size: 10rem; max-inline-size: 100%; accent-color: var(--ink-2); }
+.timing-reserve output { font-variant-numeric: tabular-nums; min-inline-size: 2.6rem; font-weight: 560; }
+.timing-changes { margin: 0.8rem 0 0; padding-inline-start: 1.1rem; font-size: 0.8125rem; color: var(--ink-2); }
 .lane-list { list-style: none; margin: 0.35rem 0 0; padding: 0; }
 .lane { display: flex; flex-wrap: wrap; gap: 0.1rem 0.6rem; align-items: baseline; padding: 0.35rem 0; font-size: 0.875rem; }
 .lane + .lane { border-top: 1px solid var(--line); }

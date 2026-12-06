@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/looptender/looptender/internal/userdir"
@@ -48,11 +49,34 @@ type TimingSwitch struct {
 	History []TimingSwitchChange `json:"history,omitempty"`
 }
 
-// TimingSwitchChange is one change of the switch.
+// TimingSwitchChange is one change of the switch: from what to what, by
+// whom and how, and when. From, Caller and Via are absent from a change
+// recorded before they were kept.
 type TimingSwitchChange struct {
-	Off bool      `json:"off"`
-	By  string    `json:"by"`
-	At  time.Time `json:"at"`
+	Off  bool      `json:"off"`
+	From string    `json:"from,omitempty"` // on, off or unreadable
+	By   string    `json:"by"`
+	At   time.Time `json:"at"`
+	// Caller is the kind of caller (TimingCallerKinds); Via is how the
+	// change was made: command or panel.
+	Caller string `json:"caller,omitempty"`
+	Via    string `json:"via,omitempty"`
+}
+
+// TimingChanger is who makes a timing change and how: By is the words kept
+// beside the switch ("person", "thread thr_…"), Caller its kind and Via the
+// command or the panel.
+type TimingChanger struct {
+	By, Caller, Via string
+}
+
+// TimingCallerKinds are the kinds of caller a timing change records: a
+// person at an ordinary terminal or a panel a person opened, a BB thread, a
+// supervised session, or a panel session not shown to be a person's.
+var TimingCallerKinds = []string{"person", "bb_thread", "supervised_session", "unverified_session"}
+
+func (w TimingChanger) valid() bool {
+	return w.By != "" && slices.Contains(TimingCallerKinds, w.Caller) && (w.Via == "command" || w.Via == "panel")
 }
 
 // OwnerTiming is the switch as a loaded configuration saw it. It is not read
@@ -97,20 +121,23 @@ func LoadTimingSwitch(path string) (TimingSwitch, error) {
 // SetTimingSwitch records a change of the switch at path, by whom and when,
 // and returns the switch as saved. An unreadable file can always be replaced
 // with off, so a person can always get to off; on never replaces it.
-func SetTimingSwitch(path string, off bool, by string, at time.Time) (TimingSwitch, error) {
-	if by == "" || at.IsZero() {
-		return TimingSwitch{}, errors.New("a timing switch change needs who made it and when")
+func SetTimingSwitch(path string, off bool, who TimingChanger, at time.Time) (TimingSwitch, error) {
+	if !who.valid() || at.IsZero() {
+		return TimingSwitch{}, errors.New("a timing switch change needs who made it, how and when")
 	}
+	from := "on"
 	s, err := LoadTimingSwitch(path)
 	if err != nil {
 		if !off {
 			return TimingSwitch{}, err
 		}
-		s = TimingSwitch{Version: 1}
+		s, from = TimingSwitch{Version: 1}, "unreadable"
+	} else if s.Off {
+		from = "off"
 	}
 	at = at.UTC()
-	s.Version, s.Off, s.By, s.At = 1, off, by, at
-	s.History = append(s.History, TimingSwitchChange{Off: off, By: by, At: at})
+	s.Version, s.Off, s.By, s.At = 1, off, who.By, at
+	s.History = append(s.History, TimingSwitchChange{Off: off, From: from, By: who.By, At: at, Caller: who.Caller, Via: who.Via})
 	if n := len(s.History); n > TimingSwitchHistoryLimit {
 		s.History = append([]TimingSwitchChange(nil), s.History[n-TimingSwitchHistoryLimit:]...)
 	}

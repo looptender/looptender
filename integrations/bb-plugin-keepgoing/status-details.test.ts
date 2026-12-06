@@ -344,3 +344,40 @@ test("status RPC forwards structured gitProgress and failedSince while withholdi
     }
   } finally { await harness.lifecycle.dispose(); }
 });
+
+test("usage-aware timing is one read-only status line: the owner's switch, the reserve and the newest change", async () => {
+  const record = { id: "example-timing", loop: "timing-example", threadId: "thr_source", environmentId: "env_example", projectId: "proj_example", hostId: "host_example", project: "/projects/example", provider: "sessionpipe", configPath: "/private/example/timing.yaml" };
+  let data: unknown = {
+    loop: "timing-example", target: "primary", controlState: "enabled", window: "open", state: {}, targetConfigured: true,
+    primaryAgent: { adapter: "sessionpipe", provider: "sessionpipe", session: "claude-code:example", observed: true },
+    targetAgent: { adapter: "sessionpipe", provider: "sessionpipe", session: "claude-code:example", observed: true },
+    timing: { collecting: "timing: off on this device", cost: "none", warnings: [], probesPerWeek: 0, probeEvery: "", probeModel: "", routeModel: "", windows: ["seven_day"], dailyCap: 0, reserve: 0.15, ownerOff: true },
+    timingChanges: [{ setting: "switch", from: "on", to: "off", caller: "bb_thread", via: "panel", at: "2030-01-02T00:00:00Z" }, { setting: "reserve", from: "0%", to: "15%", caller: "person", via: "command", at: "2030-01-01T00:00:00Z" }],
+  };
+  const { bb, harness } = createFakePluginHost({ pluginId: "keepgoing", settings: { configs: "", keepgoingPath: "keepgoing" },
+    experimental_callHostRpc: async () => ({ code: 0, data }),
+  });
+  try {
+    await plugin(bb);
+    await bb.storage.kv.set("setups.v1", [record]);
+    const read = async () => rpcContract.forThread.output.parse(await harness.behavior.callRpc("forThread", { threadId: record.threadId })).loops[0]!;
+    const lv = await read();
+    assert.deepEqual(lv.details?.timing, { state: "device_off", reserve: 0.15, lastChange: { setting: "switch", from: "on", to: "off", caller: "bb_thread", via: "panel", at: "2030-01-02T00:00:00Z" } });
+    const diag = diagnosticLines(lv.details, lv.target, lv.supervising).join("\n");
+    assert.match(diag, /Timing: off on this device by the owner's switch; this loop's own setting is kept \(reserve 15%\); last change: switch on → off by a BB thread from the panel, /);
+
+    data = { ...data as object, timing: { ...(data as { timing: object }).timing, reserve: 0.2, ownerOff: false } };
+    const on = await read();
+    assert.match(diagnosticLines(on.details, on.target, on.supervising).join("\n"), /Timing: on · reserve 20%; last change: switch on → off/);
+
+    data = { ...data as object, timing: { ...(data as { timing: object }).timing, reserve: "lots" } };
+    const malformed = await read();
+    assert.ok(malformed.details?.unparsed?.includes("timing"));
+    assert.equal(malformed.details?.timing, undefined);
+
+    const { timing: _dropped, timingChanges: _alsoDropped, ...rest } = data as Record<string, unknown>;
+    data = rest;
+    const off = await read();
+    assert.doesNotMatch(diagnosticLines(off.details, off.target, off.supervising).join("\n"), /Timing:/);
+  } finally { await harness.lifecycle.dispose(); }
+});

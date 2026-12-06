@@ -46,6 +46,9 @@ func TestTimingSwitchCommand(t *testing.T) {
 	if err != nil || !s.Off || s.By != "thread thr_example_agent" || s.At.IsZero() || len(s.History) != 1 {
 		t.Fatalf("recorded: %+v %v", s, err)
 	}
+	if h := s.History[0]; h.From != "on" || h.Caller != "bb_thread" || h.Via != "command" {
+		t.Fatalf("change record: %+v", h)
+	}
 	if code, out, _ = runMain("timing", "off"); code != exitOK || !strings.Contains(out, "already off") {
 		t.Fatalf("again: %d %s", code, out)
 	}
@@ -69,8 +72,14 @@ func TestTimingSwitchCommand(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &v); err != nil || v.Switch != "on" || v.By != "person" || v.Outcome != "changed" {
 		t.Fatalf("on json: %v %s", err, out)
 	}
-	if s, _ := config.LoadTimingSwitch(path); s.Off || len(s.History) != 2 {
+	if s, _ := config.LoadTimingSwitch(path); s.Off || len(s.History) != 2 || s.History[1].From != "off" || s.History[1].Caller != "person" {
 		t.Fatalf("after on: %+v", s)
+	}
+	// show lists the changes newest first, by kind of caller, never the thread.
+	code, out, _ = runMain("timing", "show")
+	if code != exitOK || !strings.Contains(out, "timing switch off → on by a person\n") || !strings.Contains(out, "timing switch on → off by a BB thread\n") || strings.Contains(out, "thr_example_agent") ||
+		strings.Index(out, "off → on") > strings.Index(out, "on → off") {
+		t.Fatalf("show: %d %s", code, out)
 	}
 	if code, _, _ = runMain("timing", "sideways"); code != exitUsage {
 		t.Fatalf("unknown subcommand: %d", code)
@@ -85,7 +94,7 @@ func TestTimingSwitchOffIsSaid(t *testing.T) {
 	f := newFixture(t)
 	cfg, _ := os.ReadFile(f.cfg)
 	write(t, f.cfg, string(cfg)+timingYAML, 0o600)
-	if _, err := config.SetTimingSwitch(path, true, "person", time.Date(2030, 3, 4, 12, 0, 0, 0, time.UTC)); err != nil {
+	if _, err := config.SetTimingSwitch(path, true, config.TimingChanger{By: "person", Caller: "person", Via: "command"}, time.Date(2030, 3, 4, 12, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
 	want := "timing: off on this device by the owner's timing switch (looptender timing on turns it back on); this loop's own setting stays on and applies again then"
@@ -134,13 +143,25 @@ func TestTimingSetReserve(t *testing.T) {
 	if code, out, _ = runMain("timing", "set", "-c", f.cfg, "--reserve", "0.15"); code != exitOK || !strings.Contains(out, "already 15%") {
 		t.Fatalf("unchanged: %d %s", code, out)
 	}
+	stateDir := loadFixture(t, f.cfg).Loop.StateDir
+	changes := func() []config.TimingReserveChange {
+		t.Helper()
+		r, err := config.LoadTimingReserveChanges(stateDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Changes
+	}
+	if c := changes(); len(c) != 1 || c[0].From != 0 || c[0].To != 0.15 || c[0].Caller != "person" || c[0].Via != "command" || c[0].At.IsZero() {
+		t.Fatalf("recorded: %+v", c)
+	}
 	// Lowering it is a person's: refused from a BB thread, which may raise it.
 	t.Setenv("BB_THREAD_ID", "thr_example_agent")
 	if code, _, errs = runMain("timing", "set", "-c", f.cfg, "--reserve", "5%"); code != exitUsage || !strings.Contains(errs, "only a person") {
 		t.Fatalf("lowered from a thread: %d %s", code, errs)
 	}
-	if loadFixture(t, f.cfg).Loop.Timing.Reserve != 0.15 {
-		t.Fatal("a refused lowering changed the reserve")
+	if loadFixture(t, f.cfg).Loop.Timing.Reserve != 0.15 || len(changes()) != 1 {
+		t.Fatal("a refused lowering changed the reserve or its record")
 	}
 	t.Setenv("BB_THREAD_ID", "")
 	if code, _, _ = runMain("timing", "set", "-c", f.cfg, "--reserve", "0%"); code != exitOK {
@@ -148,6 +169,12 @@ func TestTimingSetReserve(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(f.cfg); strings.Contains(string(got), "reserve") || loadFixture(t, f.cfg).Loop.Timing.Reserve != 0 {
 		t.Fatalf("0%% kept the key:\n%s", got)
+	}
+	if c := changes(); len(c) != 2 || c[1].From != 0.15 || c[1].To != 0 {
+		t.Fatalf("second change: %+v", c)
+	}
+	if code, out, _ = runMain("timing", "show", "-c", f.cfg); code != exitOK || !strings.Contains(out, "reserve 15% → 0% by a person\n") || !strings.Contains(out, "reserve 0% → 15% by a person\n") {
+		t.Fatalf("show: %d %s", code, out)
 	}
 	for _, bad := range []string{"15", "100%", "-5%", "lots", ""} {
 		if code, _, _ = runMain("timing", "set", "-c", f.cfg, "--reserve", bad); code != exitUsage {
@@ -173,5 +200,33 @@ func TestParseReserve(t *testing.T) {
 		if _, err := parseReserve(in); err == nil {
 			t.Errorf("%q accepted", in)
 		}
+	}
+}
+
+// The direction of a reserve change, and so who may make it, is judged
+// against the bytes apply writes over. A reserve saved by someone else after
+// the configuration was loaded makes the review refuse, so a non-person
+// "raise" from 10% to 20% cannot write 20% over a person's 30%. A raise on
+// the bytes as loaded still passes.
+func TestTimingReserveReviewRefusesAChangedFile(t *testing.T) {
+	f := newFixture(t)
+	base, _ := os.ReadFile(f.cfg)
+	write(t, f.cfg, string(base)+timingYAML+"    reserve: 0.1\n", 0o600)
+	cfg := loadFixture(t, f.cfg)
+	if r, ref := reviewTimingReserve(cfg, 0.2, false); ref != nil || r.out.Outcome != "preview" {
+		t.Fatalf("a permitted raise was refused: %+v %+v", r, ref)
+	}
+	write(t, f.cfg, string(base)+timingYAML+"    reserve: 0.3\n", 0o600)
+	for _, person := range []bool{false, true} {
+		if r, ref := reviewTimingReserve(cfg, 0.2, person); ref == nil || ref.code != exitSkipped || !strings.Contains(ref.text, "changed since it was read") {
+			t.Fatalf("person %v: a stale review was offered: %+v %+v", person, r, ref)
+		}
+	}
+	if got := loadFixture(t, f.cfg).Loop.Timing.Reserve; got != 0.3 {
+		t.Fatalf("reserve %v", got)
+	}
+	// Read again, the same request is a lowering and a person's.
+	if _, ref := reviewTimingReserve(loadFixture(t, f.cfg), 0.2, false); ref == nil || !strings.Contains(ref.text, "only a person") {
+		t.Fatalf("a non-person lowering: %+v", ref)
 	}
 }

@@ -813,6 +813,10 @@ type statusOut struct {
 	// Timing and TimingWould describe collection and the next-boundary preview; absent when off.
 	Timing      *config.TimingSummary `json:"timing,omitempty"`
 	TimingWould *timingWould          `json:"timingWould,omitempty"`
+	// TimingChanges are the recent recorded changes of the owner's switch
+	// and this loop's reserve, newest first; only with Timing, and absent
+	// when none is recorded.
+	TimingChanges []timingChangeView `json:"timingChanges,omitempty"`
 	// Routes is set for a loop that follows the standard route list.
 	Routes   *supervise.RouteNote `json:"routes,omitempty"`
 	StateDir string               `json:"stateDir"`
@@ -1876,6 +1880,9 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	}
 	out.Usage = []usageView{}
 	out.Timing = cfg.TimingSummary()
+	if out.Timing != nil {
+		out.TimingChanges = recentTimingChanges(l.StateDir)
+	}
 	fb, outsideList := supervise.EffectiveRoutes(cfg, st)
 	if cfg.RouteList.Source == config.RoutesStandard {
 		out.Routes = &supervise.RouteNote{Source: cfg.RouteList.Source, Unreadable: cfg.RouteList.Unreadable, CurrentNotInList: outsideList}
