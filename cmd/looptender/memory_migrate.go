@@ -31,19 +31,84 @@ import (
 //     are flagged explicitly; default `--conflict-policy fail` writes nothing
 //     when any conflict exists.
 //   - No symlinks followed on source or destination paths.
-//   - Bounded file count (256), per-file size (2 MiB), total size (16 MiB),
-//     and directory depth (4).
+//   - Bounded file count (default 4096), per-file size (8 MiB), total size
+//     (256 MiB) and directory depth (12). memory migrate can raise each with a
+//     flag, never past a fixed ceiling; a refusal names the limit and its flag.
 //   - Atomic private writes: 0700 directories, 0600 files, plus a metadata-only
 //     migration-manifest.json (hashes, sizes, timestamps — never file prose).
 
 const (
 	memoryMigrateManifestFile  = "migration-manifest.json"
 	memoryMigrateSchema        = 1
-	memoryMigrateMaxFiles      = 256
-	memoryMigrateMaxFileBytes  = 2 << 20
-	memoryMigrateMaxTotalBytes = 16 << 20
-	memoryMigrateMaxDepth      = 4
+	memoryMigrateMaxFiles      = 4096
+	memoryMigrateMaxFileBytes  = 8 << 20
+	memoryMigrateMaxTotalBytes = 256 << 20
+	memoryMigrateMaxDepth      = 12
+
+	// Ceilings: no flag raises a limit past these.
+	memoryMigrateCeilFiles    = 65536
+	memoryMigrateCeilDepth    = 32
+	memoryMigrateCeilFileMiB  = 64
+	memoryMigrateCeilTotalMiB = 1024
 )
+
+// migrateBounds are the limits one scan runs under. Cortex commands use the
+// defaults; memory migrate can raise them with flags.
+type migrateBounds struct {
+	Files      int
+	Depth      int
+	FileBytes  int64
+	TotalBytes int64
+}
+
+var defaultMigrateBounds = migrateBounds{
+	Files:      memoryMigrateMaxFiles,
+	Depth:      memoryMigrateMaxDepth,
+	FileBytes:  memoryMigrateMaxFileBytes,
+	TotalBytes: memoryMigrateMaxTotalBytes,
+}
+
+const (
+	migrateBoundFiles      = "files"
+	migrateBoundDepth      = "depth"
+	migrateBoundFileBytes  = "file-bytes"
+	migrateBoundTotalBytes = "total-bytes"
+)
+
+// migrateBoundError is a scan refused at one of its limits. Its message
+// carries no path, so cortex commands can show it without --private.
+type migrateBoundError struct {
+	Kind  string
+	Limit int64
+}
+
+func (e *migrateBoundError) Error() string {
+	switch e.Kind {
+	case migrateBoundFiles:
+		return fmt.Sprintf("more than %d files, the file limit", e.Limit)
+	case migrateBoundDepth:
+		return fmt.Sprintf("directory nesting exceeds %d levels, the depth limit", e.Limit)
+	case migrateBoundFileBytes:
+		return fmt.Sprintf("a file exceeds %d bytes, the per-file byte bound", e.Limit)
+	default:
+		return fmt.Sprintf("more than %d bytes in total, the total byte bound", e.Limit)
+	}
+}
+
+// Override names the memory migrate flag that raises this limit, with its
+// default and ceiling.
+func (e *migrateBoundError) Override() string {
+	switch e.Kind {
+	case migrateBoundFiles:
+		return fmt.Sprintf("--max-files N (default %d, at most %d)", memoryMigrateMaxFiles, memoryMigrateCeilFiles)
+	case migrateBoundDepth:
+		return fmt.Sprintf("--max-depth N (default %d, at most %d)", memoryMigrateMaxDepth, memoryMigrateCeilDepth)
+	case migrateBoundFileBytes:
+		return fmt.Sprintf("--max-file-mib N (default %d, at most %d)", memoryMigrateMaxFileBytes>>20, memoryMigrateCeilFileMiB)
+	default:
+		return fmt.Sprintf("--max-total-mib N (default %d, at most %d)", memoryMigrateMaxTotalBytes>>20, memoryMigrateCeilTotalMiB)
+	}
+}
 
 type memoryMigrateFileEntry struct {
 	RelativePath  string    `json:"relativePath"`
@@ -85,6 +150,9 @@ type memoryMigrateReport struct {
 	Conflicts      []memoryMigrateConflict  `json:"conflicts"`
 	ManifestPath   string                   `json:"manifestPath,omitempty"`
 	NextFlags      memoryMigrateNextFlags   `json:"nextFlags"`
+	// EarlierDefault is project-memory/<slug>, the default destination
+	// before the Cortex root, when it exists. It is not written to.
+	EarlierDefault string `json:"earlierDefault,omitempty"`
 }
 
 type memoryMigrateManifest struct {
@@ -145,15 +213,47 @@ func defaultProjectMemoryDir(projectFlag string) (string, string, error) {
 	if resolved, rerr := filepath.EvalSymlinks(abs); rerr == nil {
 		abs = resolved
 	}
-	slug := slugifyProjectName(filepath.Base(abs))
-	dest, err := userdir.Config("project-memory", slug)
+	// The default is the project's folder in the Cortex root in effect, the
+	// same root every cortex command uses: its registered slug when it is
+	// registered there, otherwise one derived from the folder name.
+	root, err := cortexProjectsRoot()
 	if err != nil {
 		return "", "", err
 	}
+	reg, err := loadCortexRegistry(root)
+	if err != nil {
+		return "", "", err
+	}
+	slug := slugifyProjectName(filepath.Base(abs))
+	if ent, ok := reg.Projects[abs]; ok {
+		slug = ent.Slug
+	} else {
+		for repo, ent := range reg.Projects {
+			if ent.Slug == slug && repo != abs {
+				return "", "", fmt.Errorf("the Cortex slug %q is registered to another project; pass --to, or register this project first with looptender cortex init --slug NAME", slug)
+			}
+		}
+	}
+	dest := filepath.Join(root, slug, "memory")
 	if resolved, rerr := canonicalFuturePath(dest); rerr == nil {
 		dest = resolved
 	}
 	return dest, slug, nil
+}
+
+// legacyProjectMemoryDir is the default destination before the Cortex root:
+// project-memory/<slug> in the user configuration directory. memory migrate
+// only mentions it when it is there; it never writes to it unless named
+// with --to.
+func legacyProjectMemoryDir(slug string) string {
+	p, err := userdir.Config("project-memory", slug)
+	if err != nil {
+		return ""
+	}
+	if _, err := os.Lstat(p); err != nil {
+		return ""
+	}
+	return p
 }
 
 func validateMigrateDestination(dest string, sources []string) (string, error) {
@@ -235,7 +335,10 @@ func validateMigrateSource(raw string) (string, error) {
 	return raw, nil
 }
 
-func readBoundedRegularFile(path string) ([]byte, string, os.FileInfo, error) {
+func readBoundedRegularFile(path string, maxBytes int64) ([]byte, string, os.FileInfo, error) {
+	tooBig := func() error {
+		return fmt.Errorf("%s: %w", path, &migrateBoundError{Kind: migrateBoundFileBytes, Limit: maxBytes})
+	}
 	linfo, err := os.Lstat(path)
 	if err != nil {
 		return nil, "", nil, err
@@ -246,8 +349,8 @@ func readBoundedRegularFile(path string) ([]byte, string, os.FileInfo, error) {
 	if !linfo.Mode().IsRegular() {
 		return nil, "", nil, fmt.Errorf("refusing non-regular file: %s", path)
 	}
-	if linfo.Size() > memoryMigrateMaxFileBytes {
-		return nil, "", nil, fmt.Errorf("file exceeds %d byte bound: %s", memoryMigrateMaxFileBytes, path)
+	if linfo.Size() > maxBytes {
+		return nil, "", nil, tooBig()
 	}
 	f, err := openMigrateNoFollow(path)
 	if err != nil {
@@ -261,15 +364,15 @@ func readBoundedRegularFile(path string) ([]byte, string, os.FileInfo, error) {
 	if !finfo.Mode().IsRegular() || !os.SameFile(linfo, finfo) {
 		return nil, "", nil, fmt.Errorf("refusing path changed during open: %s", path)
 	}
-	if finfo.Size() > memoryMigrateMaxFileBytes {
-		return nil, "", nil, fmt.Errorf("file exceeds %d byte bound: %s", memoryMigrateMaxFileBytes, path)
+	if finfo.Size() > maxBytes {
+		return nil, "", nil, tooBig()
 	}
-	data, err := io.ReadAll(io.LimitReader(f, memoryMigrateMaxFileBytes+1))
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
 	if err != nil {
 		return nil, "", nil, err
 	}
-	if int64(len(data)) > memoryMigrateMaxFileBytes {
-		return nil, "", nil, fmt.Errorf("file exceeds %d byte bound: %s", memoryMigrateMaxFileBytes, path)
+	if int64(len(data)) > maxBytes {
+		return nil, "", nil, tooBig()
 	}
 	sum := sha256.Sum256(data)
 	return data, hex.EncodeToString(sum[:]), finfo, nil
@@ -411,7 +514,7 @@ func ensureNoSymlinkParentDir(root, rel string) error {
 // scanExistingDestEntries indexes existing regular files in dest by
 // case-folded relative path so case-insensitive collisions (e.g. WORK.md vs
 // work.md) are detected on all filesystems, and refuses any symlink inside dest.
-func scanExistingDestEntries(dest string) (map[string][]string, error) {
+func scanExistingDestEntries(dest string, maxDepth int) (map[string][]string, error) {
 	out := map[string][]string{}
 	if _, err := os.Lstat(dest); errors.Is(err, fs.ErrNotExist) {
 		return out, nil
@@ -421,7 +524,7 @@ func scanExistingDestEntries(dest string) (map[string][]string, error) {
 	}
 	var walk func(cur string, depth int) error
 	walk = func(cur string, depth int) error {
-		if depth > memoryMigrateMaxDepth {
+		if depth > maxDepth {
 			return nil
 		}
 		entries, err := readDirNoFollow(cur)
@@ -468,12 +571,12 @@ func scanExistingDestEntries(dest string) (map[string][]string, error) {
 	return out, nil
 }
 
-func scanMigrateTree(root string, readData bool, fileCount *int, totalBytes *int64) ([]scannedMigrateFile, error) {
+func scanMigrateTree(root string, readData bool, fileCount *int, totalBytes *int64, b migrateBounds) ([]scannedMigrateFile, error) {
 	var out []scannedMigrateFile
 	var walk func(cur string, depth int) error
 	walk = func(cur string, depth int) error {
-		if depth > memoryMigrateMaxDepth {
-			return fmt.Errorf("directory nesting exceeds %d levels under %s", memoryMigrateMaxDepth, root)
+		if depth > b.Depth {
+			return fmt.Errorf("under %s: %w", root, &migrateBoundError{Kind: migrateBoundDepth, Limit: int64(b.Depth)})
 		}
 		entries, err := readDirNoFollow(cur)
 		if err != nil {
@@ -502,16 +605,16 @@ func scanMigrateTree(root string, readData bool, fileCount *int, totalBytes *int
 				return fmt.Errorf("refusing non-regular entry inside %s: %s", root, name)
 			}
 			*fileCount++
-			if *fileCount > memoryMigrateMaxFiles {
-				return fmt.Errorf("migration exceeds %d file bound", memoryMigrateMaxFiles)
+			if *fileCount > b.Files {
+				return &migrateBoundError{Kind: migrateBoundFiles, Limit: int64(b.Files)}
 			}
-			data, hash, finfo, rerr := readBoundedRegularFile(full)
+			data, hash, finfo, rerr := readBoundedRegularFile(full, b.FileBytes)
 			if rerr != nil {
 				return rerr
 			}
 			*totalBytes += int64(len(data))
-			if *totalBytes > memoryMigrateMaxTotalBytes {
-				return fmt.Errorf("migration exceeds %d byte total bound", memoryMigrateMaxTotalBytes)
+			if *totalBytes > b.TotalBytes {
+				return &migrateBoundError{Kind: migrateBoundTotalBytes, Limit: b.TotalBytes}
 			}
 			rel, err := filepath.Rel(root, full)
 			if err != nil {
@@ -553,11 +656,15 @@ func memoryMigrateCommand(e env, args []string, nowFn func() time.Time) int {
 	fl.SetOutput(e.stderr)
 	var fromDirs migrateFromListFlag
 	fl.Var(&fromDirs, "from", "existing private source directory to migrate from (repeatable)")
-	toDir := fl.String("to", "", "private destination directory outside any Git checkout (defaults to user config project-memory/<project-slug>)")
+	toDir := fl.String("to", "", "private destination directory outside any Git checkout (defaults to <Cortex root>/<project-slug>/memory)")
 	projectDir := fl.String("project", "", "project directory used to derive <project-slug> when --to is omitted")
 	dryRun := fl.Bool("dry-run", false, "preview files, hashes, sizes, and conflicts without writing anything")
 	asJSON := fl.Bool("json", false, "machine-readable JSON report")
 	conflictPolicy := fl.String("conflict-policy", "fail", "how to handle differing files with the same name: fail (default) or skip")
+	maxFiles := fl.Int("max-files", memoryMigrateMaxFiles, fmt.Sprintf("refuse when the sources hold more files than this (at most %d)", memoryMigrateCeilFiles))
+	maxDepth := fl.Int("max-depth", memoryMigrateMaxDepth, fmt.Sprintf("refuse when folders nest deeper than this (at most %d)", memoryMigrateCeilDepth))
+	maxFileMiB := fl.Int("max-file-mib", memoryMigrateMaxFileBytes>>20, fmt.Sprintf("refuse when one file is larger than this many MiB (at most %d)", memoryMigrateCeilFileMiB))
+	maxTotalMiB := fl.Int("max-total-mib", memoryMigrateMaxTotalBytes>>20, fmt.Sprintf("refuse when the files total more than this many MiB (at most %d)", memoryMigrateCeilTotalMiB))
 	if err := fl.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return exitOK
@@ -565,13 +672,28 @@ func memoryMigrateCommand(e env, args []string, nowFn func() time.Time) int {
 		return exitUsage
 	}
 	if fl.NArg() != 0 || len(fromDirs) == 0 {
-		e.errf("usage: looptender memory migrate --from DIR [--from DIR...] [--to DIR] [--project DIR] [--dry-run] [--conflict-policy fail|skip] [--json]")
+		e.errf("usage: looptender memory migrate --from DIR [--from DIR...] [--to DIR] [--project DIR] [--dry-run] [--conflict-policy fail|skip] [--max-files N] [--max-depth N] [--max-file-mib N] [--max-total-mib N] [--json]")
 		return exitUsage
 	}
 	if *conflictPolicy != "fail" && *conflictPolicy != "skip" {
 		e.errf("memory migrate: --conflict-policy must be fail or skip")
 		return exitUsage
 	}
+	for _, lim := range []struct {
+		name     string
+		val, max int
+	}{
+		{"--max-files", *maxFiles, memoryMigrateCeilFiles},
+		{"--max-depth", *maxDepth, memoryMigrateCeilDepth},
+		{"--max-file-mib", *maxFileMiB, memoryMigrateCeilFileMiB},
+		{"--max-total-mib", *maxTotalMiB, memoryMigrateCeilTotalMiB},
+	} {
+		if lim.val < 1 || lim.val > lim.max {
+			e.errf("memory migrate: %s must be between 1 and %d", lim.name, lim.max)
+			return exitUsage
+		}
+	}
+	bounds := migrateBounds{Files: *maxFiles, Depth: *maxDepth, FileBytes: int64(*maxFileMiB) << 20, TotalBytes: int64(*maxTotalMiB) << 20}
 
 	sources := make([]string, 0, len(fromDirs))
 	seenSrc := map[string]bool{}
@@ -590,6 +712,7 @@ func memoryMigrateCommand(e env, args []string, nowFn func() time.Time) int {
 
 	dest := strings.TrimSpace(*toDir)
 	projectSlug := ""
+	earlierDefault := ""
 	if dest == "" {
 		var err error
 		dest, projectSlug, err = defaultProjectMemoryDir(*projectDir)
@@ -597,6 +720,7 @@ func memoryMigrateCommand(e env, args []string, nowFn func() time.Time) int {
 			e.errf("memory migrate: cannot determine default destination: %v", err)
 			return exitFailed
 		}
+		earlierDefault = legacyProjectMemoryDir(projectSlug)
 	} else {
 		projectSlug = slugifyProjectName(filepath.Base(dest))
 	}
@@ -615,8 +739,13 @@ func memoryMigrateCommand(e env, args []string, nowFn func() time.Time) int {
 	var conflicts []memoryMigrateConflict
 	conflictFolds := map[string]bool{}
 	for _, src := range sources {
-		items, serr := scanMigrateTree(src, !*dryRun, &fileCount, &totalBytes)
+		items, serr := scanMigrateTree(src, !*dryRun, &fileCount, &totalBytes, bounds)
 		if serr != nil {
+			var be *migrateBoundError
+			if errors.As(serr, &be) {
+				e.errf("memory migrate: refused, nothing was written: %v. Raise the limit with %s.", serr, be.Override())
+				return exitFailed
+			}
 			e.errf("memory migrate: %v", serr)
 			return exitFailed
 		}
@@ -646,7 +775,7 @@ func memoryMigrateCommand(e env, args []string, nowFn func() time.Time) int {
 	}
 
 	// Scan existing destination (if present) for symlinks and case-folded collisions.
-	destByFold, derr := scanExistingDestEntries(dest)
+	destByFold, derr := scanExistingDestEntries(dest, bounds.Depth)
 	if derr != nil {
 		e.errf("memory migrate: %v", derr)
 		return exitFailed
@@ -697,7 +826,7 @@ func memoryMigrateCommand(e env, args []string, nowFn func() time.Time) int {
 					return exitFailed
 				}
 				dstPath := filepath.Join(dest, filepath.FromSlash(exRel))
-				_, dstHash, dstInfo, rerr := readBoundedRegularFile(dstPath)
+				_, dstHash, dstInfo, rerr := readBoundedRegularFile(dstPath, bounds.FileBytes)
 				if rerr != nil {
 					e.errf("memory migrate: destination entry %s: %v", exRel, rerr)
 					return exitFailed
@@ -761,6 +890,7 @@ func memoryMigrateCommand(e env, args []string, nowFn func() time.Time) int {
 		Entries:        entries,
 		Conflicts:      conflicts,
 		NextFlags:      next,
+		EarlierDefault: earlierDefault,
 	}
 
 	if len(conflicts) > 0 && *conflictPolicy == "fail" {
@@ -899,6 +1029,9 @@ func writeMemoryMigrateOutput(e env, r memoryMigrateReport, asJSON bool) {
 		mode = "Refused due to conflicts (no files written)"
 	}
 	fmt.Fprintf(e.stdout, "%s\nDestination: %s\nFiles considered: %d; conflicts: %d\n", mode, r.Destination, len(r.Entries), len(r.Conflicts))
+	if r.EarlierDefault != "" {
+		fmt.Fprintf(e.stdout, "Note: %s, the earlier default destination, exists and is not used; pass --to to migrate there instead.\n", r.EarlierDefault)
+	}
 	for _, ent := range r.Entries {
 		fmt.Fprintf(e.stdout, "  [%s] %s (%d bytes, sha256=%s)\n", ent.Action, ent.RelativePath, ent.Bytes, ent.SHA256[:12])
 	}

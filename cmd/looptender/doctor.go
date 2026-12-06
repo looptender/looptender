@@ -126,6 +126,7 @@ func doctor(e env, args []string, run doctorRun) int {
 		r.add("config", "error", "-c was given an empty path, so no configuration was read.", "Name the configuration file, or leave -c out to use the one in this directory.")
 		doctorVariables(&r)
 		doctorUserDirectory(&r, userdir.Look())
+		doctorCortexRoot(&r, lookCortexRoot())
 		return printDoctor(e, r, *asJSON)
 	}
 	if err == nil {
@@ -135,6 +136,7 @@ func doctor(e env, args []string, run doctorRun) int {
 		r.add("config", "error", "No -c was given, and both "+config.FileName+" and "+config.LegacyFileName+" are in this directory, so which loop is meant cannot be told.", "Pass -c with the one you mean.")
 		doctorVariables(&r)
 		doctorUserDirectory(&r, userdir.Look())
+		doctorCortexRoot(&r, lookCortexRoot())
 		return printDoctor(e, r, *asJSON)
 	}
 	if err != nil {
@@ -142,6 +144,7 @@ func doctor(e env, args []string, run doctorRun) int {
 		// What belongs to the user and to no loop is reported all the same.
 		doctorVariables(&r)
 		doctorUserDirectory(&r, userdir.Look())
+		doctorCortexRoot(&r, lookCortexRoot())
 		return printDoctor(e, r, *asJSON)
 	}
 	r.Loop = cfg.Loop.Name
@@ -172,6 +175,7 @@ func doctor(e env, args []string, run doctorRun) int {
 	}
 	doctorVariables(&r)
 	doctorUserDirectory(&r, userdir.Look())
+	doctorCortexRoot(&r, lookCortexRoot())
 	// A check claims its session before acting on it. Doctor says what is
 	// wrong with the claim directory, in terms of its real cause.
 	if status, message, fix := sessionDirectoryCheck(); status != "" {

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -774,11 +775,15 @@ func TestCortexErrorAndReasonRedactionUnix(t *testing.T) {
 		t.Fatalf("oversized file error leaked host path: code=%d err=%q", code, errOut)
 	}
 
-	// 4. Excessive nesting (> depth 4) must not leak host path without --private.
+	// 4. Excessive nesting (past the depth limit) must not leak host path without --private.
 	repoDeep := filepath.Join(root, "workspace", "err-deep")
 	_ = os.MkdirAll(repoDeep, 0o700)
 	deepMem := filepath.Join(home, ".claude", "projects", encodeClaudeProjectPath(repoDeep), "memory")
-	deepSub := filepath.Join(deepMem, "d1", "d2", "d3", "d4", "d5")
+	deepParts := []string{deepMem}
+	for i := 0; i <= memoryMigrateMaxDepth; i++ {
+		deepParts = append(deepParts, fmt.Sprintf("d%d", i+1))
+	}
+	deepSub := filepath.Join(deepParts...)
 	_ = os.MkdirAll(deepSub, 0o700)
 	_ = os.WriteFile(filepath.Join(deepSub, "note.md"), []byte("deep\n"), 0o600)
 	code, _, errOut = runCortex("link", "--project", repoDeep)

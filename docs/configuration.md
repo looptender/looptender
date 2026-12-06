@@ -676,6 +676,7 @@ Variables you set:
 | `LOOPTENDER_SESSION_DIR` | `KEEPGOING_SESSION_DIR` | The directory for [session claims](operations.md#one-loop-per-session), in place of the default. |
 | `LOOPTENDER_REGISTRY_DIR` | `KEEPGOING_REGISTRY_DIR` | The [loop registry](local-clients.md) to use when no `--directory` is given. |
 | `LOOPTENDER_ROUTES_FILE` | `KEEPGOING_ROUTES_FILE` | The [standard route list](routes.md), in place of the default. |
+| `LOOPTENDER_CORTEX_ROOT` | `KEEPGOING_CORTEX_ROOT` | The [Cortex root](project-work.md#where-cortex-lives) (an absolute path), in place of the one the resolution order picks. |
 | `LOOPTENDER_PANEL_OPENER` | `KEEPGOING_PANEL_OPENER` | A program that opens the [panel](dock.md)'s page, in place of the default browser. |
 | `LOOPTENDER_NET_PROBE` | `KEEPGOING_NET_PROBE` | A shell command line whose exit 0 means [online](operations.md#network-outages). |
 | `LOOPTENDER_NET_PROBE_URL` | `KEEPGOING_NET_PROBE_URL` | An address that must answer for the network to count as up. |
@@ -684,7 +685,7 @@ Variables you set:
 
 When only one name is set, it is read. When both are set:
 
-- **The three that name a place** (`SESSION_DIR`, `REGISTRY_DIR`, `ROUTES_FILE`) must agree. Set to different places, they are refused, and the message names both variables: a command that honoured one and a command that honoured the other would work in different places without saying so. Until one is unset, a check acts on nothing (a requested stop still goes ahead), registry commands refuse, and the standard route list reads as unusable (`named_twice`). Two spellings of the same path are the same place.
+- **The four that name a place** (`SESSION_DIR`, `REGISTRY_DIR`, `ROUTES_FILE`, `CORTEX_ROOT`) must agree. Set to different places, they are refused, and the message names both variables: a command that honoured one and a command that honoured the other would work in different places without saying so. Until one is unset, a check acts on nothing (a requested stop still goes ahead), registry commands refuse, and the standard route list reads as unusable (`named_twice`). Two spellings of the same path are the same place.
 - **The others**: the `LOOPTENDER_` name is used, and `doctor` warns that the two differ.
 
 `doctor` also lists the earlier names in use (`environment.earlier_names`). It never prints a variable's value.
