@@ -12,6 +12,7 @@ bb looptender status           # every configured loop: control state, target, l
 bb looptender pause <loop>     # stop waking the thread until resumed
 bb looptender resume <loop>    # refused: a person resumes from the looptender panel or `keepgoing resume -c <config>` in a terminal
 bb looptender stop <loop>      # stop the running turn, then send nothing more
+bb looptender free-slots [<loop>]  # free setup slots whose loop directory is gone from its host; deletes nothing
 ```
 
 Loops listed in the plugin's "Loop configs" setting and UI-created setups and explicitly imported registry references (plugin v0.4.0+) are shown or controlled. UI-created setups retain their host identity; existing configured paths remain server-local.

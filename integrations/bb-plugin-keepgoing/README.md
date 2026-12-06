@@ -336,7 +336,7 @@ bb looptender stop <loop>
 bb looptender free-slots [<loop>]   # frees setup slots whose loop directory is gone; deletes nothing
 ```
 
-`free-slots` (unreleased; fixture-tested only) checks each saved setup (all of them, or those for the named loop) on the setup's own host. It frees a setup's slot only when that host reports that the loop directory, the one that held its configuration, no longer exists. It drops only the reference in the plugin's storage. No file, loop, registry entry, thread, setting or pending move is touched. A setup is kept when its directory exists, when its host cannot be reached or cannot tell, or when it has a move pending. The output names each setup with what happened to it and the count of slots in use, and never shows configuration paths. A missing configuration file inside a directory that still exists does not count as gone.
+`free-slots` (unreleased; fixture-tested only) checks each saved setup (all of them, or those for the named loop) on the setup's own host. It frees a setup's slot only when that host reports that the loop directory, the one that held its configuration, no longer exists while the directory above it does. A missing parent, such as a volume that is not mounted, counts as unknown. It drops only the reference in the plugin's storage. No file, loop, registry entry, thread, setting or pending move is touched. A setup is kept when its directory exists, when its host cannot be reached or cannot tell, or when it has a move pending. The output names each setup with what happened to it and the count of slots in use, and never shows configuration paths. A missing configuration file inside a directory that still exists does not count as gone.
 
 ## License
 

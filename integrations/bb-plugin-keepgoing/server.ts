@@ -1063,7 +1063,7 @@ export default async function plugin(bb: BbPluginApi) {
       const now = await records();
       const kept = now.filter(r => gone.get(r.id) !== JSON.stringify(r));
       for (const r of results) if (r.outcome === "freed" && !now.some(n => n.id === r.record.id && gone.get(n.id) === JSON.stringify(n))) r.outcome = "kept: it changed while being checked";
-      if (kept.length !== now.length) await bb.storage.kv.set("setups.v1", kept);
+      if (kept.length !== now.length) { await bb.storage.kv.set("setups.v1", kept); publishChanged(); }
       left = kept.length;
     }
     const freed = results.filter(r => r.outcome === "freed").length;

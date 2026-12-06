@@ -75,6 +75,8 @@ test("the host check says absent only when the loop directory does not exist, an
     // The configuration file alone missing is not a gone loop: its directory is still there.
     assert.deepEqual(await setupDirectoryOnHost(join(loop, "renamed.yaml")), { directory: "present" });
     assert.deepEqual(await setupDirectoryOnHost(join(root, "gone-loop", "looptender.yaml")), { directory: "absent" });
+    // A missing parent (say, a volume not mounted now) is not a gone loop.
+    assert.deepEqual(await setupDirectoryOnHost(join(root, "unmounted-volume", "gone-loop", "looptender.yaml")), { directory: "unknown" });
     assert.deepEqual(await setupDirectoryOnHost("relative/looptender.yaml"), { directory: "unknown" });
     assert.deepEqual(await setupDirectoryOnHost("/looptender.yaml"), { directory: "unknown" });
     const denied = Object.assign(new Error("denied"), { code: "EACCES" });

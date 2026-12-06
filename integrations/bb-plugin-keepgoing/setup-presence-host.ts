@@ -6,7 +6,7 @@ export type SetupDirectory = "present" | "absent" | "unknown";
 /**
  * Whether a saved setup's loop directory (the directory holding its
  * configuration file) still exists on this host. "absent" only when lstat
- * says the directory does not exist; any other failure, a relative path or a
+ * says the directory does not exist while its parent does; any other failure, a relative path or a
  * path that is not a directory is "unknown" or "present", never "absent".
  * Reads metadata only; changes nothing.
  */
@@ -18,6 +18,14 @@ export async function setupDirectoryOnHost(configPath: string, stat: (path: stri
     await stat(dir);
     return { directory: "present" };
   } catch (err) {
-    return { directory: (err as NodeJS.ErrnoException | undefined)?.code === "ENOENT" ? "absent" : "unknown" };
+    if ((err as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") return { directory: "unknown" };
+  }
+  // Absent only when the directory that would hold it is there: a missing
+  // parent can be a volume that is not mounted now, not a loop that is gone.
+  try {
+    await stat(dirname(dir));
+    return { directory: "absent" };
+  } catch {
+    return { directory: "unknown" };
   }
 }
