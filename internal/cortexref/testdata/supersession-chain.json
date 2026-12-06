@@ -1,0 +1,37 @@
+{
+  "referenceVersion": 1,
+  "revision": "example-rev-1",
+  "asOf": "2026-03-01T00:00:00Z",
+  "coverage": "complete",
+  "records": [
+    {
+      "id": "coordinator-v1",
+      "kind": "coordinator_identity",
+      "scope": "example/project",
+      "claim": "The example coordinator is thread thr_example_one.",
+      "status": "superseded",
+      "observedAt": "2026-01-01T00:00:00Z",
+      "provenance": {"kind": "control_reference", "sourceRef": "example-registry-1"}
+    },
+    {
+      "id": "coordinator-v2",
+      "kind": "coordinator_identity",
+      "scope": "example/project",
+      "claim": "The example coordinator is thread thr_example_two.",
+      "status": "superseded",
+      "observedAt": "2026-01-15T00:00:00Z",
+      "provenance": {"kind": "control_reference", "sourceRef": "example-registry-2"},
+      "supersedes": ["coordinator-v1"]
+    },
+    {
+      "id": "coordinator-v3",
+      "kind": "coordinator_identity",
+      "scope": "example/project",
+      "claim": "The example coordinator is thread thr_example_three.",
+      "status": "active",
+      "observedAt": "2026-02-01T00:00:00Z",
+      "provenance": {"kind": "control_reference", "sourceRef": "example-registry-3"},
+      "supersedes": ["coordinator-v2"]
+    }
+  ]
+}

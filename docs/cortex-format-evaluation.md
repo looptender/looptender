@@ -35,7 +35,8 @@ claims, revocation versus expiry, source attribution, and how incomplete coverag
 or mandatory omissions are represented. Unknown authority stays unknown. Use
 fictional fixtures over a common supported domain; do not compare two encodings
 that silently discard different information. Independent review of this contract
-precedes CXT2 implementation.
+precedes CXT2 implementation. The proposed contract is
+[cortex-reference-contract.md](design/cortex-reference-contract.md).
 
 CXT2 must demonstrate all of the following within that domain:
 

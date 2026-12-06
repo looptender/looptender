@@ -1,0 +1,32 @@
+{
+  "referenceVersion": 1,
+  "revision": "example-rev-5",
+  "asOf": "2026-03-01T00:00:00Z",
+  "coverage": "partial",
+  "records": [
+    {
+      "id": "obligation-new",
+      "kind": "lane_obligation",
+      "scope": "example/project",
+      "claim": "The example docs lane owes the glossary page.",
+      "status": "active",
+      "observedAt": "2026-02-01T00:00:00Z",
+      "provenance": {"kind": "agent_claim", "sourceRef": "example-brief-2"},
+      "supersedes": ["obligation-old"]
+    },
+    {
+      "id": "schedule-note",
+      "kind": "control_note",
+      "scope": "example/project",
+      "claim": "The example nightly run stays paused.",
+      "status": "conflict",
+      "provenance": {"kind": "control_reference", "sourceRef": "example-control-1"},
+      "conflictsWith": ["decision-private"],
+      "incomplete": ["observedAt"]
+    }
+  ],
+  "omissions": [
+    {"id": "obligation-old", "scope": "example/project", "kind": "lane_obligation", "reason": "not_collected"},
+    {"id": "decision-private", "scope": "example/project", "kind": "person_decision", "reason": "withheld_private"}
+  ]
+}

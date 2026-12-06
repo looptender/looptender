@@ -1,0 +1,46 @@
+{
+  "referenceVersion": 1,
+  "revision": "example-rev-2",
+  "asOf": "2026-03-01T00:00:00Z",
+  "coverage": "complete",
+  "records": [
+    {
+      "id": "docs-freeze",
+      "kind": "person_decision",
+      "scope": "example/project",
+      "claim": "Freeze the example docs until the release ships.",
+      "status": "revoked",
+      "observedAt": "2026-01-10T00:00:00Z",
+      "provenance": {"kind": "recorded_person_statement", "sourceRef": "example-chat-1", "verbatimStatement": "Freeze the docs until release."}
+    },
+    {
+      "id": "docs-freeze-withdrawn",
+      "kind": "person_decision",
+      "scope": "example/project",
+      "claim": "The docs freeze is withdrawn; nothing replaces it.",
+      "status": "active",
+      "observedAt": "2026-02-10T00:00:00Z",
+      "provenance": {"kind": "recorded_person_statement", "sourceRef": "example-chat-2", "verbatimStatement": "Drop the docs freeze."},
+      "revokes": ["docs-freeze"]
+    },
+    {
+      "id": "draft-artifact",
+      "kind": "work_artifact",
+      "scope": "example/project",
+      "claim": "Example draft PR 42 carries the docs change.",
+      "status": "active",
+      "observedAt": "2026-01-12T00:00:00Z",
+      "provenance": {"kind": "agent_claim", "sourceRef": "example-handoff-1"}
+    },
+    {
+      "id": "draft-artifact-closed",
+      "kind": "control_note",
+      "scope": "example/project",
+      "claim": "Example PR 42 was closed unmerged; its artifact claim no longer stands.",
+      "status": "active",
+      "observedAt": "2026-02-12T00:00:00Z",
+      "provenance": {"kind": "artifact_receipt", "sourceRef": "example-pr-42"},
+      "revokes": ["draft-artifact"]
+    }
+  ]
+}

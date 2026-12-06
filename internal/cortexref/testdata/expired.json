@@ -1,0 +1,38 @@
+{
+  "referenceVersion": 1,
+  "revision": "example-rev-3",
+  "asOf": "2026-03-01T00:00:00Z",
+  "coverage": "complete",
+  "records": [
+    {
+      "id": "review-window",
+      "kind": "lane_obligation",
+      "scope": "example/project",
+      "claim": "The example review lane owes a report by the end of January.",
+      "status": "active",
+      "observedAt": "2026-01-05T00:00:00Z",
+      "validUntil": "2026-02-01T00:00:00Z",
+      "provenance": {"kind": "agent_claim", "sourceRef": "example-brief-1"}
+    },
+    {
+      "id": "quota-note",
+      "kind": "fact",
+      "scope": "example/project",
+      "claim": "The example route has spare quota this week.",
+      "status": "active",
+      "observedAt": "2026-02-25T00:00:00Z",
+      "validUntil": "2026-03-04T00:00:00Z",
+      "provenance": {"kind": "agent_claim", "sourceRef": "example-usage-1"}
+    },
+    {
+      "id": "host-note",
+      "kind": "fact",
+      "scope": "example/project",
+      "claim": "The example host runs the nightly check.",
+      "status": "active",
+      "observedAt": "2026-02-20T00:00:00Z",
+      "provenance": {"kind": "agent_claim", "sourceRef": "example-host-1"},
+      "incomplete": ["validUntil"]
+    }
+  ]
+}

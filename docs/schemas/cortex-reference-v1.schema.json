@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/looptender/looptender/docs/schemas/cortex-reference-v1.schema.json",
+  "title": "Cortex reference document, version 1 (CXT1, experimental)",
+  "description": "Structural shape of the CXT1 JSON reference. Graph rules (references, supersession, revocation, conflict, omissions, expiry) cannot be expressed here and are defined in docs/design/cortex-reference-contract.md and enforced by internal/cortexref. Passing this schema alone does not make a document valid. Every record is an unverified supplied claim and grants no permission.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["referenceVersion", "revision", "asOf", "coverage", "records"],
+  "properties": {
+    "referenceVersion": {"const": 1},
+    "revision": {"$ref": "#/$defs/identifier64"},
+    "asOf": {"$ref": "#/$defs/timestamp"},
+    "coverage": {"enum": ["complete", "partial"]},
+    "records": {
+      "type": "array",
+      "maxItems": 4096,
+      "items": {"$ref": "#/$defs/record"}
+    },
+    "omissions": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4096,
+      "items": {"$ref": "#/$defs/omission"}
+    }
+  },
+  "$defs": {
+    "identifier64": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9._:/-]+$"},
+    "scope": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:/-]+$"},
+    "scopeOrPattern": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:/-]+(/\\*)?$"},
+    "timestamp": {"type": "string", "format": "date-time"},
+    "idList": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/identifier64"}
+    },
+    "kind": {"enum": ["coordinator_identity", "lane_obligation", "work_artifact", "control_note", "person_decision", "fact"]},
+    "record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "scope", "claim", "status"],
+      "properties": {
+        "id": {"$ref": "#/$defs/identifier64"},
+        "kind": {"$ref": "#/$defs/kind"},
+        "scope": {"$ref": "#/$defs/scope"},
+        "appliesTo": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/scopeOrPattern"}
+        },
+        "claim": {"type": "string", "minLength": 1, "maxLength": 1024},
+        "status": {"enum": ["active", "superseded", "revoked", "resolved", "unknown", "conflict", "needs_review"]},
+        "observedAt": {"$ref": "#/$defs/timestamp"},
+        "validUntil": {"$ref": "#/$defs/timestamp"},
+        "provenance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "sourceRef"],
+          "properties": {
+            "kind": {"enum": ["agent_claim", "recorded_person_statement", "control_reference", "artifact_receipt"]},
+            "sourceRef": {"type": "string", "minLength": 1, "maxLength": 256},
+            "recordedBy": {"type": "string", "minLength": 1, "maxLength": 128},
+            "verbatimStatement": {"type": "string", "minLength": 1, "maxLength": 1024}
+          }
+        },
+        "verification": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": {
+            "kind": {"enum": ["none", "supervisor_idle", "supervisor_completed", "lane_completed", "transfer_receipt", "merged_pr", "control_snapshot", "test_run", "person_confirmation"]},
+            "ref": {"type": "string", "minLength": 1, "maxLength": 256}
+          }
+        },
+        "supersedes": {"$ref": "#/$defs/idList"},
+        "conflictsWith": {"$ref": "#/$defs/idList"},
+        "revokes": {"$ref": "#/$defs/idList"},
+        "incomplete": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {"enum": ["observedAt", "provenance", "validUntil"]}
+        }
+      }
+    },
+    "omission": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "scope", "kind", "reason"],
+      "properties": {
+        "id": {"$ref": "#/$defs/identifier64"},
+        "scope": {"$ref": "#/$defs/scope"},
+        "kind": {"$ref": "#/$defs/kind"},
+        "reason": {"enum": ["withheld_private", "out_of_scope", "not_collected", "bound_exceeded"]}
+      }
+    }
+  }
+}
