@@ -219,6 +219,7 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 		if sig.ok && sig.turnStartSeq > 0 {
 			// The log sequence number is per thread: the thread is part of it.
 			obs.ErrorTurn = fmt.Sprintf("%s/bb-turn-%d", a.cfg.Thread, sig.turnStartSeq)
+			obs.ErrorTurnOutput = sig.turnOutput
 		}
 	}
 	// A blocked subscription window on an idle thread means the next turn
@@ -314,11 +315,13 @@ type signals struct {
 	// "" when unknown.
 	turnRequestKey string
 	turnStartSeq   int64
-	toolsRunning   bool
-	fallbackSeq    int64
-	childOutcome   int64
-	turnRequests   int64
-	turnStarts     int64
+	// turnOutput: the turn named by turnStartSeq produced agent output.
+	turnOutput   bool
+	toolsRunning bool
+	fallbackSeq  int64
+	childOutcome int64
+	turnRequests int64
+	turnStarts   int64
 	// completedNotices counts the child outcome notices in which every lane
 	// completed; childOutcome is then the latest notice that is not one.
 	completedNotices int64
@@ -330,7 +333,7 @@ type signals struct {
 func (a *Adapter) signals(ctx context.Context) signals {
 	c, ok := a.scan(ctx)
 	s := signals{class: decide.ErrUnknown, ok: ok, blocked: c.Blocked, resetsAt: c.ResetsAt, window: c.Window, model: c.Model, pending: len(c.Pending) > 0, lastEventAt: c.LastEventAt, turnEndedAt: c.TurnEndedAt, turnStartedMs: c.TurnStartedMs, turnRequestKey: c.TurnRequestKey,
-		turnStartSeq: c.TurnStartSeq, toolsRunning: c.ToolsUncertain || len(c.OpenTools) > 0, fallbackSeq: c.FallbackSeq, childOutcome: c.ChildOutcomeSeq,
+		turnStartSeq: c.TurnStartSeq, turnOutput: c.TurnStartSeq > 0 && c.OutputTurnSeq == c.TurnStartSeq, toolsRunning: c.ToolsUncertain || len(c.OpenTools) > 0, fallbackSeq: c.FallbackSeq, childOutcome: c.ChildOutcomeSeq,
 		turnRequests: c.TurnRequests, turnStarts: c.TurnStarts, completedNotices: c.CompletedNotices}
 	if c.CompletedNotices > 0 {
 		s.childOutcome = c.OpenOutcomeSeq

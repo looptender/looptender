@@ -452,3 +452,26 @@ func TestResumeOfABriefHoldNeverCapsTheRoute(t *testing.T) {
 		t.Fatalf("cap 3: %+v", st.HandoffBriefs)
 	}
 }
+
+// status counts the episodes started because the session worked and failed
+// again between two checks, and says nothing when there were none.
+func TestStatusCountsWorkedAgainEpisodes(t *testing.T) {
+	f := newFixture(t)
+	if code, _, errs := f.run("enable"); code != 0 {
+		t.Fatal(errs)
+	}
+	cfg, err := config.Load(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, out, _ := f.run("status"); strings.Contains(out, "worked-again episodes") {
+		t.Fatalf("no episode yet:\n%s", out)
+	}
+	at := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	if err := state.Save(cfg.Loop.StateDir, state.File{TurnEpisodes: 2, LastTurnEpisodeAt: at}); err != nil {
+		t.Fatal(err)
+	}
+	if _, out, _ := f.run("status"); !strings.Contains(out, "worked-again episodes: 2 (last ") {
+		t.Fatalf("status:\n%s", out)
+	}
+}

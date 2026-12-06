@@ -194,6 +194,9 @@ type Result struct {
 	Window       string     `json:"window"`
 	UnchangedFor string     `json:"unchangedFor,omitempty"`
 	Reprompts    int        `json:"reprompts,omitempty"`
+	// NewEpisode is turn_worked when this check started a new error episode
+	// because the session worked and failed again since the last check.
+	NewEpisode string `json:"newEpisode,omitempty"`
 	// Recovery says how a re-prompt was carried out: turn_retry re-ran the
 	// failed turn by reference with no new text, prompt sent the wake text.
 	Recovery string `json:"recovery,omitempty"`
@@ -1131,8 +1134,9 @@ func (t *tick) run() error {
 	// that change. The fingerprint covers every worktree, so lanes, other
 	// loops and people change it; counting it here would re-prompt a session
 	// that never leaves error at every check for as long as anyone commits,
-	// past the backoff, the hold and the brief caps. Only evidence about this
-	// session's own turns could tell the two apart, and Git has none.
+	// past the backoff, the hold and the brief caps. Evidence about this
+	// session's own turns, from the adapter, can tell the two apart: see
+	// turnWorked.
 	if obs.State == decide.Idle || (obs.State == decide.Active && progressed) {
 		t.st.Reprompts, t.st.LastRepromptAt = 0, time.Time{}
 		t.st.HandoffBriefs = nil
@@ -1140,6 +1144,10 @@ func (t *tick) run() error {
 		// check that merely sees the session active must not clear them, or a
 		// session alternating between error and active is put off forever.
 		t.st.ClearDeferrals()
+		t.st.ErrorTurnSeen, t.st.TurnRestarted = "", false
+	}
+	if obs.State == decide.Error {
+		t.turnWorked(obs)
 	}
 	if obs.State != decide.Active {
 		t.st.Nudges = 0 // the turn ended; a new one starts a fresh count
@@ -1165,7 +1173,7 @@ func (t *tick) run() error {
 		StallAfter:     loop.Progress.StallAfter.Duration, MinWakeInterval: loop.Progress.MinWakeInterval.Duration,
 		Failover: failover,
 		Nudges:   t.st.Nudges, HeldNudges: t.st.HeldNudges, MaxNudges: loop.Progress.MaxNudges,
-		Reprompts: t.st.Reprompts, MaxReprompts: loop.Errors.MaxReprompts,
+		Reprompts: t.st.Reprompts, MaxReprompts: loop.Errors.MaxReprompts, BackoffKept: t.st.Reprompts == 0 && !t.st.LastRepromptAt.IsZero(),
 		SinceLastReprompt: sinceReprompt, Backoff: loop.Errors.Backoff.Duration,
 		SwitchBackReady: t.switchBackReady(target),
 		QuotaSwitch:     qsInput,

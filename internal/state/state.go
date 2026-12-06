@@ -270,6 +270,19 @@ type File struct {
 	// or by the owning agent, so the count is shown in status.
 	ResumeEpisodes      int       `json:"resumeEpisodes,omitempty"`
 	LastResumeEpisodeAt time.Time `json:"lastResumeEpisodeAt,omitempty"`
+	// ErrorTurnSeen is a hash of the turn the latest errored check saw an
+	// error end, "" when that check could not name it or no errored check
+	// has been seen since the episode ended; ErrorTurnTarget is the target
+	// that check observed. TurnRestarted: the current
+	// episode has already been started over once because the session worked
+	// and failed again between two checks; it is cleared only when the
+	// episode ends on recovery evidence. TurnEpisodes counts those restarts
+	// and LastTurnEpisodeAt is when the latest was, for status.
+	ErrorTurnSeen     string    `json:"errorTurnSeen,omitempty"`
+	ErrorTurnTarget   string    `json:"errorTurnTarget,omitempty"`
+	TurnRestarted     bool      `json:"turnRestarted,omitempty"`
+	TurnEpisodes      int       `json:"turnEpisodes,omitempty"`
+	LastTurnEpisodeAt time.Time `json:"lastTurnEpisodeAt,omitzero"`
 	// HungTurn watches an active turn through a network outage for signs
 	// that it hung. See the supervisor's hungTurn.
 	HungTurn *HungTurn `json:"hungTurn,omitempty"`
