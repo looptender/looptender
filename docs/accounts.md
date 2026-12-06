@@ -1392,7 +1392,23 @@ immediately.
 
 An account that needs review, is not signed in, whose check failed, whose provider has
 not passed a required sign-in check, or whose context changed gets nothing: no grant is
-issued, and a default grant it had is revoked. Each card says which of these applies.
+issued, and a default grant it had is revoked. Each card says which of these applies,
+and its short label keeps "Updates off" for an off a person chose (this device or this
+account); anything else reads "Updates not running" with what is missing, for example
+"Updates not running · not signed in". Every such card carries the fixed reason code.
+
+**Which selections are on by default, by provider.** From the readers in this build:
+
+| Provider | Usage reader | By default |
+| --- | --- | --- |
+| Codex | `codex app-server` `account/rateLimits/read`, model-free, every platform | On once a sign-in check says **Signed in** |
+| Claude Code | isolated native usage exchange, model-free, macOS arm64 only | On once **Signed in** on macOS arm64; elsewhere off, labelled "Updates off · only a paid probe here": the only reading there is a fallback or timing probe, a small paid request, never made by this |
+| Antigravity | read-only `agy --print /usage --mode plan`, model-free, after `--version` and `--help` pre-flight | On once bound and verified |
+| Grok Build (formerly Cursor) | none: the CLI exposes no structured usage or quota reading, free or paid ([what it exposes](cursor.md#what-the-inspected-cli-exposes)) | Never; labelled "No usage reading · provider has none", with no switch offered |
+| BB, other | none | Never; labelled the same way |
+
+A missing or stale reading stays unknown, with its reason and the age of what was saved;
+no reading is ever invented for a provider without a reader.
 When the selected program is updated in place and everything else still holds, a default
 grant is issued again for the new program—including when an earlier manual grant no
 longer matches after the in-place upgrade, so accounts are not stranded in "updates
@@ -1411,11 +1427,20 @@ failure with its reason; a failed read is never shown as zero. The next try wait
 minutes, then an hour. After six failures in a row, or at once for a failure that
 waiting cannot change (the selected program is not one the reader accepts, its reply is
 not understood, the account has no subscription windows), default updates **stop** for
-that account and the card says so with the reason. They start again when a person
-chooses **Keep usage updated…** (or `--enable`), or when the selection changes. Provider
-text is discarded by the readers, so a provider's refusal cannot be told from another
-failed status read; that is why the rule is a budget, and why no failure of any kind is
-retried without end.
+that account and the card says so with the reason (label "Updates stopped after failed
+reads", never "selection changed"). They start again when a person chooses
+**Keep usage updated…** (or `--enable`), or when the selection or its program changes.
+After a failure that waiting can change (a timeout, a status the provider did not give,
+too many failures in a row), they also start again on their own: six hours after the
+stop, one more read is tried by default. That read is the retry's whole budget: if it
+fails, updates stop again at once for another six hours; if it works, the stop is
+cleared and reads go on every 15 minutes. So an account stopped by a night without
+network recovers by itself, at no more than four reads a day while the failures last.
+A failure that waiting cannot change (the program is not one the reader accepts, its
+reply is not understood, the account has no subscription windows) is not retried by
+waiting. Provider text is discarded by the readers, so a provider's refusal cannot be
+told from another failed status read; that is why the rule is a budget, and why no
+failure of any kind is retried without a bound.
 
 **Who runs it, and when it stops.** The same owners as below: the macOS menu's leased
 child, and a non-offline panel or dock process. Nothing is installed or left running for
@@ -1461,7 +1486,12 @@ eligible account you paused before is read again, so pause it again first
   updated program while everything else holds—including when a grant a person made
   earlier no longer matches after the update—so accounts do not stay stranded in "updates
   paused" (unless the device default is off or that account was paused). A matching
-  person grant stays untouched at its 5-minute cadence.
+  person grant stays untouched at its 5-minute cadence. When a person's grant no longer
+  matches and the default cannot take over yet, the card says why, for example "Usage
+  updates paused: the selection changed, and it is not signed in", and whether it starts
+  again on its own once that clears (needs review, not verified, not signed in, sign-in
+  not checked or failed) or needs **Review and enable again…** (the device default is
+  off).
 - *Downgrading to v0.4.0 or earlier.* The earlier build does not read
   `usage-refresh.json`. It treats every grant in `usage-polling.json` as one a person
   made: default grants keep running, at the 5-minute cadence, without the stop after

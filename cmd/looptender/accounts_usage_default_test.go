@@ -60,6 +60,20 @@ func TestUsageDefaultGrantTable(t *testing.T) {
 		{"Antigravity (SignInOptional) explicitly not signed in: refused", false, with(func(c *usageDefaultCandidate) { c.SignInOptional, c.Status = true, accounts.StatusNotSignedIn }), false, "not_signed_in", false},
 		{"Antigravity (SignInOptional) with failed check: refused", false, with(func(c *usageDefaultCandidate) { c.SignInOptional, c.Status = true, accounts.StatusCheckFailed }), false, "check_failed", false},
 		{"no sign-in check and no usage read", false, with(func(c *usageDefaultCandidate) { c.Status, c.Supported = accounts.StatusUnsupported, false }), false, "unsupported_provider", false},
+		{"Grok Build, BB or another agent: no usage reading at all", false, with(func(c *usageDefaultCandidate) { c.Supported, c.Reader = false, usageDefaultNoReader }), false, "no_usage_reader", false},
+		{"Claude Code where only a paid probe reads usage: stays off", false, with(func(c *usageDefaultCandidate) { c.Supported, c.Reader = false, usageDefaultPaidOnly }), false, "paid_probe_only", false},
+		{"no reader outranks a missing sign-in check", false, with(func(c *usageDefaultCandidate) {
+			c.Supported, c.Reader, c.Status = false, usageDefaultNoReader, accounts.StatusUnsupported
+		}), false, "no_usage_reader", false},
+		{"a stopped default grant whose wait is over: granted again", false, with(func(c *usageDefaultCandidate) {
+			c.HasGrant, c.DefaultGrant, c.GrantMatches, c.Stopped, c.RetryDue = true, true, true, true, true
+		}), true, "", false},
+		{"a stopped default grant whose wait is over, device off: not granted", true, with(func(c *usageDefaultCandidate) {
+			c.HasGrant, c.DefaultGrant, c.GrantMatches, c.Stopped, c.RetryDue = true, true, true, true, true
+		}), false, "device_off", false},
+		{"a stopped default grant whose wait is over, now needing review: revoked", false, with(func(c *usageDefaultCandidate) {
+			c.HasGrant, c.DefaultGrant, c.GrantMatches, c.Stopped, c.RetryDue, c.Bound = true, true, true, true, true, false
+		}), false, "needs_review", false},
 		{"the program or a directory could not be verified", false, with(func(c *usageDefaultCandidate) { c.Stamped = false }), false, "selection_unverifiable", false},
 		{"a grant a person made, matching", false, with(func(c *usageDefaultCandidate) { c.HasGrant, c.GrantMatches = true, true }), false, "granted_by_person", false},
 		{"a grant a person made, no longer matching while eligible: re-issued by default", false, with(func(c *usageDefaultCandidate) { c.HasGrant = true }), true, "", false},
@@ -414,7 +428,8 @@ func TestUsageDefaultFailuresBackOffStopAndAreNeverZero(t *testing.T) {
 		view := accounts.Project(f, w.now())
 		accounts.AttachQuota(&view, accounts.QuotaViews(dir, f, os.Environ(), w.now()))
 		attachAccountUsageUpdating(&view, dir, os.Environ(), w.now())
-		if u := view.Cards[0].UsageUpdating; u.State != "paused" || !strings.HasPrefix(u.Text, "Usage updates stopped after failed reads (") {
+		if u := view.Cards[0].UsageUpdating; u.State != "stopped" || u.Reason != stopped.Reason || !strings.HasPrefix(u.Text, "Usage updates stopped after failed reads (") ||
+			!strings.Contains(u.Text, "six hours") || u.NextAt == nil || !u.NextAt.Equal(stopped.At.Add(accountUsageDefaultRetryAfter)) {
 			t.Fatalf("card %+v", u)
 		}
 		// A person turning it on again clears the stop and reads resume.
@@ -934,8 +949,8 @@ func TestUsageDefaultReissuesStaleManualGrant(t *testing.T) {
 		f, _ := accounts.Load(dir)
 		view := accounts.Project(f, at)
 		attachAccountUsageUpdating(&view, dir, os.Environ(), at)
-		if u := view.Cards[0].UsageUpdating; u.State != "paused" {
-			t.Fatalf("with device off, expected paused stale grant, got %+v", u)
+		if u := view.Cards[0].UsageUpdating; u.State != "paused" || u.Reason != usageDefaultDeviceOff || u.Text != "Usage updates paused: the selection changed, and default updates are off for this device; review and enable again" {
+			t.Fatalf("with device off, expected paused stale grant with its reason, got %+v", u)
 		}
 	})
 
@@ -1171,7 +1186,7 @@ func TestPanelListSendsOnlyUsageStatesTheMenuAccepts(t *testing.T) {
 		accepted[s] = true
 	}
 	// Every state the cards can carry, and one no build knows.
-	for _, state := range []string{"off", "unavailable", "paused", "waiting", "enabled", "backoff", "default_pending", "example_future_state"} {
+	for _, state := range []string{"off", "unavailable", "paused", "waiting", "enabled", "backoff", "default_pending", "stopped", "example_future_state"} {
 		view := accounts.View{State: "available", Cards: []accounts.Card{{Provider: "codex", Label: "Example", UsageUpdating: &accounts.UsageUpdating{State: state, Text: "Fixture " + state}}}}
 		raw, err := json.Marshal(panelQuotaSummary(dockReport{Accounts: &view}))
 		if err != nil {
@@ -1192,6 +1207,8 @@ func TestPanelListSendsOnlyUsageStatesTheMenuAccepts(t *testing.T) {
 			t.Fatalf("%s sent to the menu as %q: %s", state, u.State, raw)
 		case state == "default_pending" && (u == nil || u.State != "waiting" || u.Text != "Fixture default_pending" || !got.WorkerEligible):
 			t.Fatalf("default_pending: %s", raw)
+		case state == "stopped" && (u == nil || u.State != "backoff" || u.Text != "Fixture stopped" || !got.WorkerEligible):
+			t.Fatalf("stopped: %s", raw)
 		case state == "example_future_state" && u != nil:
 			t.Fatalf("an unknown state was sent: %s", raw)
 		case accepted[state] && (u == nil || u.State != state):
@@ -1313,5 +1330,176 @@ func TestUsageEnableOverADefaultGrantIsThePersonsWithoutTheTidying(t *testing.T)
 	}
 	if _, r := usageRecords(t, dir); len(r.Granted) != 0 || len(r.Stopped) != 0 {
 		t.Fatalf("%+v", r)
+	}
+}
+
+// Default updates that stopped after failures waiting can change are tried
+// again on their own: one read after six hours, which stops them again at
+// once if it fails and clears the stop if it works. A stop for a failure
+// waiting cannot change is never retried by waiting.
+func TestUsageDefaultStopRetriesOnItsOwn(t *testing.T) {
+	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
+	dir, e := signedInFixture(t, "codex")
+	w := startUsageWorker(t, dir, at)
+	w.fail.Store(true)
+	waitUsage(t, func() bool { p, _ := accounts.LoadUsagePolling(dir); return len(p.Entries) == 1 })
+	for i := 1; i <= accountUsageDefaultStopAfter; i++ {
+		w.advance(time.Hour + accountUsageDefaultJitter + time.Second)
+		waitUsage(t, func() bool { return w.calls.Load() == int32(i) })
+	}
+	waitUsage(t, func() bool { _, r := usageRecords(t, dir); return len(r.Stopped) == 1 })
+	_, r := usageRecords(t, dir)
+	first := r.Stopped[0]
+	if usageReadCannotHeal(first.Reason) {
+		t.Fatalf("fixture failure should be one waiting can change: %+v", first)
+	}
+	// Nothing is read before the wait is over.
+	for w.now().Before(first.At.Add(accountUsageDefaultRetryAfter - time.Hour)) {
+		w.advance(time.Hour)
+	}
+	if n := w.calls.Load(); n != accountUsageDefaultStopAfter {
+		t.Fatalf("read during the wait: %d", n)
+	}
+	// After it, exactly one read; it fails, so they stop again at once.
+	w.advance(2*time.Hour + accountUsageDefaultJitter)
+	w.advance(accountUsageDefaultJitter + time.Second)
+	waitUsage(t, func() bool { return w.calls.Load() == accountUsageDefaultStopAfter+1 })
+	waitUsage(t, func() bool {
+		p, r := usageRecords(t, dir)
+		_, ok := r.StoppedFor(e.ID, p.Entries[0].Grant)
+		return len(p.Entries) == 1 && ok
+	})
+	_, r = usageRecords(t, dir)
+	again := r.Stopped[0]
+	if again.Grant == first.Grant || !again.At.After(first.At) {
+		t.Fatalf("the retry did not stop again on its one failure: %+v then %+v", first, again)
+	}
+	for range 4 {
+		w.advance(time.Hour)
+	}
+	if n := w.calls.Load(); n != accountUsageDefaultStopAfter+1 {
+		t.Fatalf("a failed retry read again within its wait: %d", n)
+	}
+	// The provider answers again: the next retry works, the stop is
+	// cleared and reads go on at the default cadence.
+	w.fail.Store(false)
+	w.advance(2*time.Hour + accountUsageDefaultJitter)
+	w.advance(accountUsageDefaultJitter + time.Second)
+	waitUsage(t, func() bool { return w.calls.Load() == accountUsageDefaultStopAfter+2 })
+	waitUsage(t, func() bool { _, r := usageRecords(t, dir); return len(r.Stopped) == 0 })
+	w.advance(accountUsageDefaultCadence + accountUsageDefaultJitter + time.Second)
+	waitUsage(t, func() bool { return w.calls.Load() == accountUsageDefaultStopAfter+3 })
+	p, r := usageRecords(t, dir)
+	if len(p.Entries) != 1 || !r.DefaultGrant(e.ID, p.Entries[0].Grant) || r.Reads[len(r.Reads)-1].Outcome != accounts.UsageReadReported {
+		t.Fatalf("after recovery: %+v %+v", p.Entries, r)
+	}
+
+	t.Run("a stop waiting cannot change is not retried", func(t *testing.T) {
+		dir, _ := signedInFixture(t, "codex")
+		w := startUsageWorker(t, dir, at)
+		w.reply.Store(`not a reply the reader understands`)
+		waitUsage(t, func() bool { p, _ := accounts.LoadUsagePolling(dir); return len(p.Entries) == 1 })
+		w.advance(accountUsageDefaultJitter + time.Second)
+		waitUsage(t, func() bool { _, r := usageRecords(t, dir); return len(r.Stopped) == 1 })
+		for range 12 {
+			w.advance(time.Hour)
+		}
+		if n := w.calls.Load(); n != 1 {
+			t.Fatalf("retried a stop waiting cannot change: %d reads", n)
+		}
+		f, _ := accounts.Load(dir)
+		view := accounts.Project(f, w.now())
+		attachAccountUsageUpdating(&view, dir, os.Environ(), w.now())
+		if u := view.Cards[0].UsageUpdating; u.State != "stopped" || u.NextAt != nil || !strings.Contains(u.Text, "waiting will not change this") {
+			t.Fatalf("card %+v", u)
+		}
+	})
+}
+
+// A card for a provider with no free usage reader says why, by provider, and
+// is never "Updates off" as though a person turned it off: Grok Build
+// (formerly Cursor) has no usage reading at all; Claude Code off macOS arm64
+// has only a paid probe.
+func TestUsageDefaultCardsSayWhyThereIsNoReader(t *testing.T) {
+	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
+	if usageDefaultReader("cursor") != usageDefaultNoReader || usageDefaultReader("bb") != usageDefaultNoReader ||
+		usageDefaultReader("other") != usageDefaultNoReader || usageDefaultReader("claude-code") != usageDefaultPaidOnly {
+		t.Fatal("reader kinds by provider")
+	}
+	dir := filepath.Join(t.TempDir(), "catalog")
+	if err := accounts.Update(dir, func(f *accounts.File) error {
+		f.Entries = append(f.Entries, accounts.NewEntry(*f, accounts.Entry{Label: "Example builder", Provider: "cursor", Mode: "externally_managed"}, "thr_example_actual", at, os.Environ()))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f, err := accounts.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := accounts.Project(f, at)
+	attachAccountUsageUpdating(&view, dir, os.Environ(), at)
+	u := view.Cards[0].UsageUpdating
+	if u.State != "off" || u.Reason != usageDefaultNoReader || !strings.Contains(u.Text, "Grok Build (formerly Cursor) offers no structured usage or quota reading") {
+		t.Fatalf("Grok Build card %+v", u)
+	}
+	if accountUsageDefaultWork(dir, os.Environ(), at) {
+		t.Fatal("a provider with no reader is work for a worker")
+	}
+	// Every card that is not running says why.
+	for _, c := range view.Cards {
+		if c.UsageUpdating.State == "off" && c.UsageUpdating.Reason == "" {
+			t.Fatalf("off without a reason: %+v", c.UsageUpdating)
+		}
+	}
+	if usageDefaultIdleText[usageDefaultPaidOnly] == "" || !strings.Contains(usageDefaultIdleText[usageDefaultPaidOnly], "paid request") {
+		t.Fatal("no words for a paid-probe-only provider")
+	}
+}
+
+// A retry whose wait is over is shown as on by default and pending, and is
+// work for the menu's worker, so a stopped account does not wait for a person.
+func TestUsageDefaultRetryDueIsPendingWork(t *testing.T) {
+	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
+	dir, e := signedInFixture(t, "codex")
+	s, err := accountQuotaCapture(dir, e.ID, os.Environ())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := grantAccountUsageDefault(dir, s, at); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := usageRecords(t, dir)
+	if err := accounts.UpdateUsageRefresh(dir, func(f *accounts.UsageRefresh) error {
+		f.Stopped = append(f.Stopped, accounts.UsageStopped{ID: e.ID, Grant: p.Entries[0].Grant, Reason: "timeout", At: at})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	card := func(now time.Time) (*accounts.UsageUpdating, bool) {
+		f, _ := accounts.Load(dir)
+		view := accounts.Project(f, now)
+		attachAccountUsageUpdating(&view, dir, os.Environ(), now)
+		return view.Cards[0].UsageUpdating, panelQuotaSummary(dockReport{Accounts: &view, ReadAt: now}).WorkerEligible
+	}
+	if u, _ := card(at.Add(time.Hour)); u.State != "stopped" || u.Reason != "timeout" {
+		t.Fatalf("during the wait: %+v", u)
+	}
+	if accountUsageDefaultWork(dir, os.Environ(), at.Add(time.Hour)) {
+		t.Fatal("work during the wait")
+	}
+	later := at.Add(accountUsageDefaultRetryAfter)
+	if u, eligible := card(later); u.State != "default_pending" || !eligible || !strings.Contains(u.Text, "one more read after an earlier stop (timeout)") {
+		t.Fatalf("after the wait: %+v eligible=%v", u, eligible)
+	}
+	if !accountUsageDefaultWork(dir, os.Environ(), later) {
+		t.Fatal("a due retry is not work")
+	}
+	// The review issues the retry, keeping the stop on record until a read works.
+	accountUsageDefaultReviewGrants(dir, os.Environ(), func() time.Time { return later })
+	p2, r := usageRecords(t, dir)
+	if len(p2.Entries) != 1 || p2.Entries[0].Grant == p.Entries[0].Grant || !r.DefaultGrant(e.ID, p2.Entries[0].Grant) || len(r.Stopped) != 1 ||
+		!usageDefaultRetrying(r, e.ID, p2.Entries[0].Grant) {
+		t.Fatalf("retry grant: %+v %+v", p2.Entries, r)
 	}
 }

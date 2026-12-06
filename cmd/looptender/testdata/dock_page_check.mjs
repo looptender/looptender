@@ -1221,8 +1221,17 @@ if (unlisted.size) failures.push(`the variants set loop fields that dock_page_va
   if(!quotaBox.querySelector(".account-usage-updating").textContent.includes("enabled"))errs.push("clock tick hid enabled status");
   await click("Pause usage updates…");await click("Pause usage updates");await click("Close");
   if(card.usageUpdating.state!=="off"||posts.filter(p=>p.step==="confirm").length!==2)errs.push("revocation missing");
-  for(const state of ["waiting","backoff","paused","default_pending"]){card.usageUpdating={state,text:"Fixture "+state};ref=(++revision).toString(16).padStart(32,"0");w.document.getElementById("refresh").click();await settle();if(!w.document.querySelector(".account-usage-updating").textContent.includes("Fixture "+state))errs.push(state+" not displayed");
-    if(state==="default_pending"){const page=w.document.body.textContent;if(!page.includes("Updates on by default \u00B7 not started yet")||page.includes("Updates paused \u00B7 scheduler not running"))errs.push("an account not yet granted by default is labelled paused");if(!button("Pause usage updates…"))errs.push("no way to turn a default-pending account off");}}
+  for(const state of ["waiting","backoff","paused","default_pending","stopped"]){card.usageUpdating={state,text:"Fixture "+state};ref=(++revision).toString(16).padStart(32,"0");w.document.getElementById("refresh").click();await settle();if(!w.document.querySelector(".account-usage-updating").textContent.includes("Fixture "+state))errs.push(state+" not displayed");
+    if(state==="default_pending"){const page=w.document.body.textContent;if(!page.includes("Updates on by default \u00B7 not started yet")||page.includes("Updates paused \u00B7 scheduler not running"))errs.push("an account not yet granted by default is labelled paused");if(!button("Pause usage updates…"))errs.push("no way to turn a default-pending account off");}
+    if(state==="stopped"){const page=w.document.body.textContent;if(!page.includes("Updates stopped after failed reads")||page.includes("selection changed"))errs.push("a stop after failed reads is labelled as a changed selection");if(!button("Pause usage updates…")||!button("Review and enable again…"))errs.push("no way to turn a stopped account off or on again");}}
+  // Off or paused says why; a provider with no reader offers no switch.
+  for(const [u,want,offer] of [[{state:"off",reason:"no_usage_reader",text:"Fixture none"},"No usage reading \u00B7 provider has none",false],
+    [{state:"off",reason:"paid_probe_only",text:"Fixture paid"},"Updates off \u00B7 only a paid probe here",false],
+    [{state:"off",reason:"not_signed_in",text:"Fixture signed out"},"Updates not running \u00B7 not signed in",true],
+    [{state:"paused",reason:"needs_review",text:"Fixture review"},"Updates paused \u00B7 needs review",true]]){
+    card.usageUpdating=u;ref=(++revision).toString(16).padStart(32,"0");w.document.getElementById("refresh").click();await settle();
+    if(!w.document.body.textContent.includes(want))errs.push(u.reason+" not labelled "+want);
+    if(!!(button("Keep usage updated…")||button("Pause usage updates…"))!==offer)errs.push(u.reason+(offer?" offers no switch":" offers a switch for a reader that does not exist"));}
   server.changes="off";w.document.getElementById("refresh").click();await settle();if(button("Pause usage updates…")||button("Keep usage updated…"))errs.push("read-only setting action offered");
   if(w.__renderError)errs.push(String(w.__renderError));dom.window.close();for(const e of errs)failures.push("usage updates: "+e);
 }

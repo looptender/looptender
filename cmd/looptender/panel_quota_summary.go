@@ -29,7 +29,9 @@ var menuUsageStates = []string{"off", "unavailable", "paused", "waiting", "enabl
 
 // menuUsageUpdating is u as panel list sends it. The dock's default_pending
 // (eligible by default, no grant yet) goes out as waiting, the nearest state
-// a menu knows, with its own text unchanged. A state that is not on the list
+// a menu knows, and stopped (default updates stopped after failed reads)
+// as backoff, which a menu shows as a failed fetch rather than as paused;
+// each keeps its own text. A state that is not on the list
 // is left out rather than sent: the menu then shows no update line for that
 // account, and everything else in the reply.
 func menuUsageUpdating(u *accounts.UsageUpdating) *accounts.UsageUpdating {
@@ -37,8 +39,11 @@ func menuUsageUpdating(u *accounts.UsageUpdating) *accounts.UsageUpdating {
 		return nil
 	}
 	out := *u
-	if out.State == "default_pending" {
+	switch out.State {
+	case "default_pending":
 		out.State = "waiting"
+	case "stopped":
+		out.State = "backoff"
 	}
 	for _, s := range menuUsageStates {
 		if out.State == s {
@@ -61,7 +66,7 @@ func panelQuotaSummary(r dockReport) *panelQuotaList {
 		}
 		if c.UsageUpdating != nil {
 			switch c.UsageUpdating.State {
-			case "enabled", "waiting", "backoff", "default_pending":
+			case "enabled", "waiting", "backoff", "default_pending", "stopped":
 				out.WorkerEligible = true
 			}
 		}
