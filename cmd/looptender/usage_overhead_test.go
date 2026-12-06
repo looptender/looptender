@@ -84,7 +84,7 @@ func TestUsageOverheadRefusesAmbiguousInput(t *testing.T) {
 		}
 	}
 	var out, errout bytes.Buffer
-	if code := run(context.Background(), []string{"usage-overhead", "--evidence", missing}, &out, &errout); code != 0 || !strings.Contains(out.String(), `"status":"invalid: unsupported version"`) {
+	if code := run(context.Background(), []string{"usage-overhead", "--evidence", missing}, &out, &errout); code != 0 || !strings.Contains(out.String(), `"status":"invalid: missing or unreadable export"`) {
 		t.Fatalf("missing file: %d %s", code, &out)
 	}
 	if code := run(context.Background(), []string{"usage-overhead"}, &out, &errout); code != exitUsage {

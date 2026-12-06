@@ -123,7 +123,16 @@ func tokens(a Attempt) (int64, bool) {
 	return *a.Tokens.Input + *a.Tokens.Output, true
 }
 
+// MaxCounter bounds one attempt's counter so that sums over MaxAttempts
+// attempts cannot overflow.
+const MaxCounter = int64(1e15)
+
+func counter(v *int64) bool { return v == nil || (*v >= 0 && *v <= MaxCounter) }
+
 func validate(x Export) error {
+	if x.Version == 0 {
+		return fmt.Errorf("missing or unreadable export")
+	}
 	if x.Version != 1 {
 		return fmt.Errorf("unsupported version")
 	}
@@ -160,14 +169,14 @@ func validate(x Export) error {
 		if a.Started.Before(x.From) || a.Ended.Before(a.Started) || a.Ended.After(x.To) {
 			return fmt.Errorf("attempt outside period")
 		}
-		if (a.Tokens.Input != nil && *a.Tokens.Input < 0) || (a.Tokens.Output != nil && *a.Tokens.Output < 0) {
-			return fmt.Errorf("negative counter")
+		if !counter(a.Tokens.Input) || !counter(a.Tokens.Output) {
+			return fmt.Errorf("counter out of range")
 		}
 		if a.RetryOf != "" {
 			// A retry names an earlier attempt of the same assignment
 			// revision; anything else is not structured retry evidence.
 			p, ok := seen[a.RetryOf]
-			if !ok || p.Assignment != a.Assignment || p.Revision != a.Revision || a.Kind != "work" {
+			if !ok || p.Assignment != a.Assignment || p.Revision != a.Revision || a.Kind != "work" || p.Kind != "work" {
 				return fmt.Errorf("invalid retry reference")
 			}
 		}
@@ -176,14 +185,14 @@ func validate(x Export) error {
 	return nil
 }
 
-// settled reports whether the assignment revision had been accepted by the
-// time given: an accepted review, or accepted work, ended by then with no
+// settled reports whether the attempt's assignment revision had been
+// accepted, by another attempt, when this one started: an accepted review, or accepted work, ended by then with no
 // rejected or failed review ended after it and by then. A review that
 // rejects accepted work reopens the revision.
-func settled(x Export, assignment string, revision int, by time.Time) bool {
+func settled(x Export, self Attempt) bool {
 	var accepted, reopened time.Time
 	for _, b := range x.Attempts {
-		if b.Assignment != assignment || b.Revision != revision || b.Ended.After(by) {
+		if b.ID == self.ID || b.Assignment != self.Assignment || b.Revision != self.Revision || b.Ended.After(self.Started) {
 			continue
 		}
 		switch {
@@ -218,7 +227,7 @@ func classify(x Export) map[string]string {
 			out[a.ID] = Handoff
 			continue
 		}
-		done := settled(x, a.Assignment, a.Revision, a.Started)
+		done := settled(x, a)
 		if a.RetryOf != "" {
 			switch byID[a.RetryOf].Outcome {
 			case "unknown":
@@ -330,25 +339,30 @@ func Attribute(x Export) Report {
 		}
 	}
 	// Acceptance counts only on the assignment's latest revision. When that
-	// revision was reviewed, the review decides; otherwise the work outcome
-	// does. The earliest deciding acceptance sets latency from the
-	// assignment's first attempt.
-	reviewed := map[string]bool{}
-	for _, a := range sorted {
-		if a.Kind == "review" && a.Revision == assignments[a.Assignment].LatestRevision {
-			reviewed[a.Assignment] = true
-		}
-	}
+	// revision was reviewed, its last review decides; otherwise its earliest
+	// accepted work does. Latency runs from the assignment's first attempt to
+	// the deciding attempt's end.
+	decider := map[string]Attempt{}
 	for _, a := range sorted {
 		s := assignments[a.Assignment]
-		decides := a.Kind == "review" || (a.Kind == "work" && !reviewed[a.Assignment])
-		if a.Outcome != "accepted" || a.Revision != s.LatestRevision || !decides {
+		if a.Revision != s.LatestRevision {
 			continue
 		}
-		secs := a.Ended.Sub(first[a.Assignment]).Seconds()
-		if s.LatencySeconds == nil || secs < *s.LatencySeconds {
-			s.LatencySeconds = &secs
+		d, seen := decider[a.Assignment]
+		switch {
+		case a.Kind == "review" && (!seen || d.Kind != "review" || !a.Ended.Before(d.Ended)):
+			decider[a.Assignment] = a
+		case a.Kind == "work" && a.Outcome == "accepted" && (!seen || (d.Kind == "work" && a.Ended.Before(d.Ended))):
+			decider[a.Assignment] = a
 		}
+	}
+	for id, d := range decider {
+		if d.Outcome != "accepted" {
+			continue
+		}
+		s := assignments[id]
+		secs := d.Ended.Sub(first[id]).Seconds()
+		s.LatencySeconds = &secs
 		s.Accepted = true
 	}
 	for _, name := range categoryOrder {
@@ -387,7 +401,7 @@ type Comparison struct {
 	RejectedOrFailedDelta int      `json:"rejectedOrFailedDifference"`
 }
 
-func totals(r Report) (tokens int64, complete bool, latency float64, latencyComplete bool, rework, rejected int) {
+func totals(r Report) (tokens int64, complete bool, latency float64, latencyComplete bool, rework, rejected, unknown int) {
 	complete, latencyComplete = true, true
 	for _, s := range r.Assignments {
 		tokens += s.RecordedTokens
@@ -401,6 +415,7 @@ func totals(r Report) (tokens int64, complete bool, latency float64, latencyComp
 		}
 		rework += s.ReworkAttempts
 		rejected += s.Rejected
+		unknown += s.Unknown
 	}
 	return
 }
@@ -425,8 +440,14 @@ func Compare(baseline, candidate Export) Comparison {
 		c.Status = "not comparable"
 		return c
 	}
-	bt, bc, bl, blc, brw, brj := totals(c.Baseline)
-	ct, cc, cl, clc, crw, crj := totals(c.Candidate)
+	bt, bc, bl, blc, brw, brj, bun := totals(c.Baseline)
+	ct, cc, cl, clc, crw, crj, cun := totals(c.Candidate)
+	lost := false
+	for i, b := range c.Baseline.Assignments {
+		if b.Accepted && !c.Candidate.Assignments[i].Accepted {
+			lost = true
+		}
+	}
 	c.AcceptedDelta = c.Candidate.Accepted - c.Baseline.Accepted
 	c.ReworkAttemptDelta = crw - brw
 	c.RejectedOrFailedDelta = crj - brj
@@ -435,12 +456,14 @@ func Compare(baseline, candidate Export) Comparison {
 		c.LatencyDeltaSeconds = &d
 	}
 	switch {
-	case c.AcceptedDelta < 0:
+	case lost:
 		c.Status = "useful work lost"
-		c.Reasons = append(c.Reasons, "fewer accepted assignments in the candidate")
-	case c.ReworkAttemptDelta > 0 || c.RejectedOrFailedDelta > 0:
+		c.Reasons = append(c.Reasons, "an assignment accepted in the baseline is not accepted in the candidate")
+	case c.ReworkAttemptDelta > 0 || c.RejectedOrFailedDelta > 0 || cun > bun:
+		// An unknown outcome is not a pass: relabelling a failure as unknown
+		// must not hide it.
 		c.Status = "quality regressed"
-		c.Reasons = append(c.Reasons, "more rework or rejected/failed attempts in the candidate")
+		c.Reasons = append(c.Reasons, "more rework, rejected/failed or unknown outcomes in the candidate")
 	case !bc || !cc:
 		c.Status = "incomplete token coverage"
 		c.Reasons = append(c.Reasons, "an attempt has no recorded counters")

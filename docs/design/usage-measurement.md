@@ -225,9 +225,9 @@ declared period and at most 500 attempts. Each attempt names its assignment and
 assignment revision, the lane that ran it, the lane the assignment record names
 as owner of that revision (empty when none was recorded), an optional explicit
 parallel declaration, a kind (`work`, `startup`, `review`, `handoff`), an
-optional `retryOf` link to an earlier attempt of the same revision, an outcome
+optional `retryOf` link to an earlier work attempt of the same revision, an outcome
 (`accepted`, `rejected`, `failed`, `unknown`), start and end times, and input and
-output token counters. Missing counters are unknown, not zero; cached input and
+output token counters of at most 10^15 each. Missing counters are unknown, not zero; cached input and
 reasoning are not accepted, so no subset is added twice. An invalid export is
 refused whole.
 
@@ -251,16 +251,18 @@ categories are where the structured fields cannot tell duplication from useful
 work, and stay unresolved.
 
 Quality and rework sit next to the tokens for each assignment: whether its latest
-revision was accepted (by review when that revision was reviewed, otherwise by
-its work outcome), rejected or failed outcomes, unknown outcomes, rework
+revision was accepted (by its last review when that revision was reviewed,
+otherwise by its earliest accepted work), rejected or failed outcomes, unknown outcomes, rework
 attempts and their recorded tokens (retries of rejected or failed work, and work
 on a revision after an earlier one was rejected or failed), and latency from
-the assignment's first attempt to that acceptance.
+the assignment's first attempt to the attempt that decided it.
 
 A comparison reports a recorded token difference only when both exports are
-valid, carry the same workload label and the same assignments, the candidate
-keeps every acceptance, has no more rework or rejected or failed outcomes, and
-every attempt on both sides has counters. Otherwise its status is
+valid, carry the same workload label and the same assignments, every
+assignment accepted in the baseline is accepted in the candidate, the candidate
+has no more rework and no more rejected, failed or unknown outcomes (an unknown
+outcome is not a pass), and every attempt on both sides has counters. Latency
+is reported beside the result but does not gate it. Otherwise its status is
 `not comparable`, `useful work lost`, `quality regressed` or `incomplete token
 coverage`, and no difference is given: fewer tokens with lost work is not an
 improvement. A recorded difference is one supplied pair, not a measured

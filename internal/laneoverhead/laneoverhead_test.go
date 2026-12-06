@@ -192,6 +192,9 @@ func TestAttributeRefusesInvalidExports(t *testing.T) {
 		"outside period":  func(x *Export) { x.Attempts[1].Ended = x.To.Add(time.Minute) },
 		"reversed":        func(x *Export) { x.Attempts[1].Ended = x.Attempts[1].Started.Add(-time.Minute) },
 		"negative":        func(x *Export) { x.Attempts[1].Tokens.Input = n(-1) },
+		"overflow":        func(x *Export) { x.Attempts[1].Tokens.Input = n(MaxCounter + 1) },
+		"missing":         func(x *Export) { x.Version = 0 },
+		"retry startup":   func(x *Export) { x.Attempts[7].RetryOf = "s-preview" },
 		"retry missing":   func(x *Export) { x.Attempts[7].RetryOf = "nope" },
 		"retry other rev": func(x *Export) { x.Attempts[3].RetryOf = "w-docs-1" },
 		"retry forward":   func(x *Export) { x.Attempts[6].RetryOf = "w-preview-3" },
@@ -278,5 +281,54 @@ func TestCompare(t *testing.T) {
 	partial.Attempts[1].Tokens.Input = nil
 	if c := Compare(fixture(), partial); c.Status != "incomplete token coverage" || c.RecordedTokenDelta != nil {
 		t.Fatalf("partial %+v", c)
+	}
+}
+
+func TestReviewDecidesAcceptance(t *testing.T) {
+	// A later rejecting review overrides an earlier accepting one.
+	x := fixture()
+	x.Attempts = append(x.Attempts, att("r-docs-3", "docs", 2, "lane-review", "lane-docs", "review", "rejected", 46, 47, 1, 1))
+	if d := assignment(Attribute(x), "docs"); d.Accepted || d.LatencySeconds != nil {
+		t.Fatalf("rejected last review: %+v", d)
+	}
+	// And a later accepting review settles it again, timed from its end.
+	x.Attempts = append(x.Attempts, att("r-docs-4", "docs", 2, "lane-review", "lane-docs", "review", "accepted", 48, 50, 1, 1))
+	if d := assignment(Attribute(x), "docs"); !d.Accepted || d.LatencySeconds == nil || *d.LatencySeconds != 50*60 {
+		t.Fatalf("accepted last review: %+v", d)
+	}
+}
+
+func TestZeroLengthWorkIsNotItsOwnRepeat(t *testing.T) {
+	x := Export{Version: 1, Workload: "example sprint", From: t0, To: t0.Add(time.Hour), Attempts: []Attempt{
+		att("w-1", "docs", 1, "lane-docs", "lane-docs", "work", "accepted", 5, 5, 1, 1),
+	}}
+	if got := Attribute(x).CategoryOf("w-1"); got != Work {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestCompareGatesEachAssignmentAndUnknowns(t *testing.T) {
+	// The baseline accepts preview only; the candidate accepts docs only.
+	// The count of acceptances matches, but preview's work was lost.
+	base := without("r-docs-2")
+	base.Attempts = append(base.Attempts, att("r-docs-2", "docs", 2, "lane-review", "lane-docs", "review", "rejected", 41, 45, 400, 40))
+	cand := fixture()
+	for i := range cand.Attempts {
+		if cand.Attempts[i].Assignment == "preview" && cand.Attempts[i].Kind == "work" {
+			cand.Attempts[i].Outcome = "unknown"
+			cand.Attempts[i].RetryOf = ""
+		}
+	}
+	if c := Compare(base, cand); c.Status != "useful work lost" || c.RecordedTokenDelta != nil {
+		t.Fatalf("moved acceptance: %+v", c.Status)
+	}
+
+	// A failure relabelled unknown is not a pass.
+	b := fixture()
+	b.Attempts = append(b.Attempts, att("w-extra", "docs", 1, "lane-docs", "lane-docs", "work", "failed", 3, 4, 1, 1))
+	u := fixture()
+	u.Attempts = append(u.Attempts, att("w-extra", "docs", 1, "lane-docs", "lane-docs", "work", "unknown", 3, 4, 1, 1))
+	if c := Compare(b, u); c.Status != "quality regressed" || c.RecordedTokenDelta != nil {
+		t.Fatalf("unknown relabel: %+v", c.Status)
 	}
 }
