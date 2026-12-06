@@ -100,7 +100,7 @@ func TestTimingPreviewCommand(t *testing.T) {
 	before = treeOf(t, f.dir)
 	code, out, errs = f.run("timing", "preview")
 	if code != exitOK || !strings.Contains(out, "as if timing had been on from ") ||
-		!strings.Contains(out, ": step up to example-large: the seven_day allowance resets in 2h 30m with 40% unused (reading 0m old); still on it now\n") {
+		!strings.Contains(out, ": step up to example-large: the seven_day allowance resets in 2h 29m with 40% unused (reading 1m old); still on it now\n") {
 		t.Fatalf("preview: %d %q %q", code, out, errs)
 	}
 	code, out, errs = f.run("timing", "preview", "--json")
