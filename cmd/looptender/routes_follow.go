@@ -397,6 +397,11 @@ func planRouteSource(req routeChangeRequest, cfg *config.Config, file string) (*
 		return nil, refuseRoute("usage", "unknown change %q", req.op)
 	}
 	if o.Outcome == "preview" {
+		// Following the standard list may switch on routes the loop's model
+		// policy does not allow; its own routes outside it do not block.
+		if err := modelPolicyRefusal(l.ModelPolicy, policyNewlyOutside(l.ModelPolicy, cfg.FallbackSet, after)); err != nil {
+			return nil, refuseRoute("model_policy", "%v", err)
+		}
 		o.After = candidateIDs(after)
 		if after != nil {
 			for _, c := range after.Candidates {
