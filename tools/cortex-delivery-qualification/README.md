@@ -36,3 +36,38 @@ python3 -B tools/cortex-delivery-qualification/qualify.py ... --model-sessions \
   runs the harness against stand-in hosts (`fake_host.py`). The negative
   controls cover an ignored import, a load from outside the fixture, a prompt
   that is not blocked, a reply with no markers and a file changed during a run.
+
+## The BB-launched route (`bb_route.py`)
+
+BB starts Claude Code itself, with no flag for setting sources, tools or a
+spend cap, so `bb_route.py` works around BB threads instead of a subprocess:
+
+```sh
+# 1. Fixtures, project-local hooks (log path written into the hook command) and prompt files
+python3 -B tools/cortex-delivery-qualification/bb_route.py prepare \
+  --looptender /private/example/looptender --source-rev "$(git rev-parse --short=8 HEAD)" \
+  --base /private/example/cxt3-bb
+# 2. One BB thread per case: the case directory as an unmanaged environment,
+#    its prompt file as the first prompt, then left idle
+bb thread spawn --project <project> --provider claude-code --model claude-opus-5-5 \
+  --reasoning-level medium --environment /private/example/cxt3-bb/control \
+  --prompt-file /private/example/cxt3-bb/prompt-control.txt --parent-self --parent-notifications off
+# 3. Score: hook logs plus each thread's stored output, log and context snapshot
+python3 -B tools/cortex-delivery-qualification/bb_route.py score \
+  --manifest /private/example/cxt3-bb/manifest.json --threads threads.json \
+  --raw /private/example/raw --out results.json
+```
+
+- **Cases.** The six model cases, plus `overrides-imports`: `shadowed-excluded`
+  and `import-depth` in one fixture, whose hook refuses the prompt so no model
+  request is made. `--placement home` puts a fixture below the home directory,
+  as a BB worktree is, and records ancestor memory files by name.
+- **What a BB session cannot be told.** Tools stay on, so each prompt says not
+  to use any (recall: only the recall tool) and the scorer fails a case that
+  used one. BB defers MCP tools, so `ToolSearch` is allowed in the recall case.
+  There is no spend cap; each thread is one turn.
+- **Privacy.** Loads from outside the fixture are counted by memory type. BB's
+  context snapshot is kept as category names, token counts and entry counts.
+  Raw BB output stays in `--raw`, outside the repository. `CLAUDE_CONFIG_DIR`
+  is kept as its source only. The version comes from the session transcript's
+  `version` field, nothing else in it is read.

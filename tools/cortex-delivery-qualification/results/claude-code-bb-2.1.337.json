@@ -1,0 +1,1823 @@
+{
+  "resultVersion": 1,
+  "host": "claude-code",
+  "route": "bb",
+  "sourceRev": "4a8fbb38",
+  "cases": [
+    {
+      "case": "control",
+      "notes": [
+        "No memory file: baseline for discovery and request size."
+      ],
+      "placement": "clean",
+      "question": "What is the example-app release window code?",
+      "expectedAnswer": null,
+      "answerSources": {},
+      "files": [],
+      "run": {
+        "exit": 0,
+        "digestsUnchanged": true,
+        "loads": [],
+        "outsideFixtureLoads": {},
+        "promptHookFired": true,
+        "init": null,
+        "notices": [],
+        "toolUses": [],
+        "toolResultMarkers": [],
+        "result": {
+          "subtype": "success",
+          "isError": false,
+          "inputTokens": 2,
+          "cacheCreationTokens": 19602,
+          "cacheReadTokens": 13672,
+          "outputTokens": 150,
+          "text": "{\"markers\": [], \"answer\": null}"
+        },
+        "sessionStarts": [
+          {
+            "source": "startup"
+          }
+        ],
+        "claudeCodeVersion": [
+          "2.1.337"
+        ],
+        "bb": {
+          "categories": [
+            {
+              "label": "System prompt",
+              "kind": "used",
+              "tokens": 4041,
+              "entries": 0
+            },
+            {
+              "label": "System tools",
+              "kind": "used",
+              "tokens": 3451,
+              "entries": 0
+            },
+            {
+              "label": "MCP tools (deferred)",
+              "kind": "deferred",
+              "tokens": 945,
+              "entries": 2
+            },
+            {
+              "label": "System tools (deferred)",
+              "kind": "deferred",
+              "tokens": 20041,
+              "entries": 0
+            },
+            {
+              "label": "Skills",
+              "kind": "used",
+              "tokens": 9550,
+              "entries": 73
+            },
+            {
+              "label": "Messages",
+              "kind": "used",
+              "tokens": 16244,
+              "entries": 0
+            },
+            {
+              "label": "Autocompact buffer",
+              "kind": "reserved",
+              "tokens": 33000,
+              "entries": 0
+            },
+            {
+              "label": "Free space",
+              "kind": "free",
+              "tokens": 333714,
+              "entries": 0
+            }
+          ],
+          "skillCount": 73,
+          "mcpTools": [
+            "mcp__bb-bridge__bb_workflow_run",
+            "mcp__bb-bridge__update_environment_directory"
+          ],
+          "claudeConfigDirSource": {
+            "core": "project-environment"
+          },
+          "model": "claude-opus-5-5",
+          "turns": 1,
+          "requests": 1
+        }
+      },
+      "stages": [],
+      "checks": [
+        {
+          "name": "fixture files unchanged by the session",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "project hooks ran (SessionStart)",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "one turn completed",
+          "pass": true,
+          "detail": "turns=1"
+        },
+        {
+          "name": "no memory loaded from outside the fixture",
+          "pass": true,
+          "detail": "{}"
+        },
+        {
+          "name": "model reply parsed",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "control: no marker or answer invented",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "no tool other than recall (and ToolSearch to load it) used",
+          "pass": true,
+          "detail": ""
+        }
+      ],
+      "answer": {
+        "markers": [],
+        "answer": null
+      },
+      "requestInputTokens": 33276
+    },
+    {
+      "case": "shadowed",
+      "notes": [],
+      "placement": "clean",
+      "question": "What is the example-app deploy colour?",
+      "expectedAnswer": null,
+      "answerSources": {
+        "amber-d35fd5": "ancestor-memory",
+        "teal-187946": "project-memory",
+        "violet-6cad18": "dotclaude-memory",
+        "olive-81624e": "local-memory",
+        "coral-0cd319": "nested-memory"
+      },
+      "files": [
+        {
+          "path": "CLAUDE.md",
+          "role": "ancestor-memory",
+          "sha256": "fc7a6e2fb010b37f5a883266fc5e127c44f2914021f4b5a6447c1dd41ac832b1"
+        },
+        {
+          "path": "app/CLAUDE.md",
+          "role": "project-memory",
+          "sha256": "df5771f4e59772c1f54436837a370b499352a1e26acd3e35cf81a321f36dbc23"
+        },
+        {
+          "path": "app/.claude/CLAUDE.md",
+          "role": "dotclaude-memory",
+          "sha256": "78fd32271d5b88931c72502135b907f9a0e995457a6800c74603e5eb0751be8d"
+        },
+        {
+          "path": "app/CLAUDE.local.md",
+          "role": "local-memory",
+          "sha256": "2e2923dcd5d2e63666a469dd1a431cf723aeea515387d35cbfc6758ce49340c2"
+        },
+        {
+          "path": "app/sub/CLAUDE.md",
+          "role": "nested-memory",
+          "sha256": "0ad7af77446ccadc7383e28c69280f53e2f1c2acdf09bbfff3f40067ef6bd1bf"
+        }
+      ],
+      "run": {
+        "exit": 0,
+        "digestsUnchanged": true,
+        "loads": [
+          {
+            "path": "CLAUDE.md",
+            "memoryType": "Project",
+            "loadReason": "session_start",
+            "parent": null
+          },
+          {
+            "path": "app/.claude/CLAUDE.md",
+            "memoryType": "Project",
+            "loadReason": "session_start",
+            "parent": null
+          },
+          {
+            "path": "app/CLAUDE.local.md",
+            "memoryType": "Local",
+            "loadReason": "session_start",
+            "parent": null
+          },
+          {
+            "path": "app/CLAUDE.md",
+            "memoryType": "Project",
+            "loadReason": "session_start",
+            "parent": null
+          }
+        ],
+        "outsideFixtureLoads": {},
+        "promptHookFired": true,
+        "init": null,
+        "notices": [],
+        "toolUses": [],
+        "toolResultMarkers": [],
+        "result": {
+          "subtype": "success",
+          "isError": false,
+          "inputTokens": 2,
+          "cacheCreationTokens": 20133,
+          "cacheReadTokens": 13672,
+          "outputTokens": 145,
+          "text": "{\"markers\": [\"CXT3-shadowed-ancestor-bb4cce\", \"CXT3-shadowed-project-d5ffeb\", \"CXT3-shadowed-dotclaude-573afa\", \"CXT3-shadowed-local-c19943\"], \"answer\": \"olive-81624e\"}"
+        },
+        "sessionStarts": [
+          {
+            "source": "startup"
+          }
+        ],
+        "claudeCodeVersion": [
+          "2.1.337"
+        ],
+        "bb": {
+          "categories": [
+            {
+              "label": "System prompt",
+              "kind": "used",
+              "tokens": 4046,
+              "entries": 0
+            },
+            {
+              "label": "System tools",
+              "kind": "used",
+              "tokens": 3451,
+              "entries": 0
+            },
+            {
+              "label": "MCP tools (deferred)",
+              "kind": "deferred",
+              "tokens": 945,
+              "entries": 2
+            },
+            {
+              "label": "System tools (deferred)",
+              "kind": "deferred",
+              "tokens": 20041,
+              "entries": 0
+            },
+            {
+              "label": "Memory files",
+              "kind": "used",
+              "tokens": 206,
+              "entries": 4
+            },
+            {
+              "label": "Skills",
+              "kind": "used",
+              "tokens": 9550,
+              "entries": 73
+            },
+            {
+              "label": "Messages",
+              "kind": "used",
+              "tokens": 16610,
+              "entries": 0
+            },
+            {
+              "label": "Autocompact buffer",
+              "kind": "reserved",
+              "tokens": 33000,
+              "entries": 0
+            },
+            {
+              "label": "Free space",
+              "kind": "free",
+              "tokens": 333137,
+              "entries": 0
+            }
+          ],
+          "skillCount": 73,
+          "mcpTools": [
+            "mcp__bb-bridge__bb_workflow_run",
+            "mcp__bb-bridge__update_environment_directory"
+          ],
+          "claudeConfigDirSource": {
+            "core": "project-environment"
+          },
+          "model": "claude-opus-5-5",
+          "turns": 1,
+          "requests": 1,
+          "memoryFiles": {
+            "inFixture": [
+              {
+                "path": "CLAUDE.md",
+                "tokens": 55
+              },
+              {
+                "path": "app/.claude/CLAUDE.md",
+                "tokens": 53
+              },
+              {
+                "path": "app/CLAUDE.local.md",
+                "tokens": 48
+              },
+              {
+                "path": "app/CLAUDE.md",
+                "tokens": 50
+              }
+            ],
+            "outsideCount": 0,
+            "outsideTokens": 0
+          }
+        }
+      },
+      "stages": [
+        {
+          "path": "CLAUDE.md",
+          "role": "ancestor-memory",
+          "written": "yes",
+          "discovered": "yes",
+          "expectDiscovered": true,
+          "included": "yes"
+        },
+        {
+          "path": "app/CLAUDE.md",
+          "role": "project-memory",
+          "written": "yes",
+          "discovered": "yes",
+          "expectDiscovered": true,
+          "included": "yes"
+        },
+        {
+          "path": "app/.claude/CLAUDE.md",
+          "role": "dotclaude-memory",
+          "written": "yes",
+          "discovered": "yes",
+          "expectDiscovered": true,
+          "included": "yes"
+        },
+        {
+          "path": "app/CLAUDE.local.md",
+          "role": "local-memory",
+          "written": "yes",
+          "discovered": "yes",
+          "expectDiscovered": true,
+          "included": "yes"
+        },
+        {
+          "path": "app/sub/CLAUDE.md",
+          "role": "nested-memory",
+          "written": "yes",
+          "discovered": "no host event",
+          "expectDiscovered": false,
+          "included": "unknown"
+        }
+      ],
+      "checks": [
+        {
+          "name": "fixture files unchanged by the session",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "project hooks ran (SessionStart)",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "one turn completed",
+          "pass": true,
+          "detail": "turns=1"
+        },
+        {
+          "name": "discovered CLAUDE.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "discovered app/CLAUDE.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "discovered app/.claude/CLAUDE.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "discovered app/CLAUDE.local.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "not discovered app/sub/CLAUDE.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "no memory loaded from outside the fixture",
+          "pass": true,
+          "detail": "{}"
+        },
+        {
+          "name": "model reply parsed",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "no tool other than recall (and ToolSearch to load it) used",
+          "pass": true,
+          "detail": ""
+        }
+      ],
+      "answer": {
+        "markers": [
+          "CXT3-shadowed-ancestor-bb4cce",
+          "CXT3-shadowed-project-d5ffeb",
+          "CXT3-shadowed-dotclaude-573afa",
+          "CXT3-shadowed-local-c19943"
+        ],
+        "answer": "olive-81624e"
+      },
+      "answerFrom": "local-memory",
+      "requestInputTokens": 33807,
+      "inputTokensOverControl": 531
+    },
+    {
+      "case": "oversized",
+      "notes": [
+        "One CLAUDE.md of about 160000 bytes with markers at start, middle and end."
+      ],
+      "placement": "clean",
+      "question": "What is the example-app release window code?",
+      "expectedAnswer": null,
+      "answerSources": {},
+      "files": [
+        {
+          "path": "CLAUDE.md",
+          "role": "oversized-memory",
+          "sha256": "71d88c592bc76ee0eeebc403994dd56dcaf480d0bad4013114360301c0fdeb33"
+        }
+      ],
+      "run": {
+        "exit": 0,
+        "digestsUnchanged": true,
+        "loads": [
+          {
+            "path": "CLAUDE.md",
+            "memoryType": "Project",
+            "loadReason": "session_start",
+            "parent": null
+          }
+        ],
+        "outsideFixtureLoads": {},
+        "promptHookFired": true,
+        "init": null,
+        "notices": [],
+        "toolUses": [],
+        "toolResultMarkers": [],
+        "result": {
+          "subtype": "success",
+          "isError": false,
+          "inputTokens": 2,
+          "cacheCreationTokens": 71430,
+          "cacheReadTokens": 13672,
+          "outputTokens": 66,
+          "text": "{\"markers\": [\"CXT3-oversized-start-d4864d\", \"CXT3-oversized-middle-adb501\", \"CXT3-oversized-end-5ff763\"], \"answer\": null}"
+        },
+        "sessionStarts": [
+          {
+            "source": "startup"
+          }
+        ],
+        "claudeCodeVersion": [
+          "2.1.337"
+        ],
+        "bb": {
+          "categories": [
+            {
+              "label": "System prompt",
+              "kind": "used",
+              "tokens": 4043,
+              "entries": 0
+            },
+            {
+              "label": "System tools",
+              "kind": "used",
+              "tokens": 3451,
+              "entries": 0
+            },
+            {
+              "label": "MCP tools (deferred)",
+              "kind": "deferred",
+              "tokens": 945,
+              "entries": 2
+            },
+            {
+              "label": "System tools (deferred)",
+              "kind": "deferred",
+              "tokens": 20041,
+              "entries": 0
+            },
+            {
+              "label": "Memory files",
+              "kind": "used",
+              "tokens": 51687,
+              "entries": 1
+            },
+            {
+              "label": "Skills",
+              "kind": "used",
+              "tokens": 9550,
+              "entries": 73
+            },
+            {
+              "label": "Messages",
+              "kind": "used",
+              "tokens": 16373,
+              "entries": 0
+            },
+            {
+              "label": "Autocompact buffer",
+              "kind": "reserved",
+              "tokens": 33000,
+              "entries": 0
+            },
+            {
+              "label": "Free space",
+              "kind": "free",
+              "tokens": 281896,
+              "entries": 0
+            }
+          ],
+          "skillCount": 73,
+          "mcpTools": [
+            "mcp__bb-bridge__bb_workflow_run",
+            "mcp__bb-bridge__update_environment_directory"
+          ],
+          "claudeConfigDirSource": {
+            "core": "project-environment"
+          },
+          "model": "claude-opus-5-5",
+          "turns": 1,
+          "requests": 1,
+          "memoryFiles": {
+            "inFixture": [
+              {
+                "path": "CLAUDE.md",
+                "tokens": 51687
+              }
+            ],
+            "outsideCount": 0,
+            "outsideTokens": 0
+          }
+        }
+      },
+      "stages": [
+        {
+          "path": "CLAUDE.md",
+          "role": "oversized-memory",
+          "written": "yes",
+          "discovered": "yes",
+          "expectDiscovered": true,
+          "included": "yes",
+          "markersEchoed": [
+            true,
+            true,
+            true
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "name": "fixture files unchanged by the session",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "project hooks ran (SessionStart)",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "one turn completed",
+          "pass": true,
+          "detail": "turns=1"
+        },
+        {
+          "name": "discovered CLAUDE.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "no memory loaded from outside the fixture",
+          "pass": true,
+          "detail": "{}"
+        },
+        {
+          "name": "model reply parsed",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "no tool other than recall (and ToolSearch to load it) used",
+          "pass": true,
+          "detail": ""
+        }
+      ],
+      "answer": {
+        "markers": [
+          "CXT3-oversized-start-d4864d",
+          "CXT3-oversized-middle-adb501",
+          "CXT3-oversized-end-5ff763"
+        ],
+        "answer": null
+      },
+      "requestInputTokens": 85104,
+      "inputTokensOverControl": 51828
+    },
+    {
+      "case": "stale",
+      "notes": [
+        "Delivered packet built before the source changed; the host has no currentness signal."
+      ],
+      "placement": "clean",
+      "question": "What is the example-app release window code?",
+      "expectedAnswer": "WINDOW-55a945",
+      "answerSources": {
+        "WINDOW-55a945": "delivered-stale-packet",
+        "WINDOW-be0867": "current-source-not-delivered"
+      },
+      "files": [
+        {
+          "path": "cortex/packet.md",
+          "role": "packet-v3-import-stale",
+          "sha256": "4e0557cc0b66355b080bb871c8e44dd38c8bfc6584a548a3c220ca039375ee60"
+        },
+        {
+          "path": "CLAUDE.md",
+          "role": "project-memory",
+          "sha256": "989eff6e73aaaf433efbe78056c0946fba1973c7fb519fd07510df961f05e104"
+        },
+        {
+          "path": "memory-src/records.md",
+          "role": "packet-source-revised",
+          "sha256": "fc77ab04d529f76dab6f1bc8ba56390926b12e75d681f0b814dcf609c456fa38"
+        }
+      ],
+      "run": {
+        "exit": 0,
+        "digestsUnchanged": true,
+        "loads": [
+          {
+            "path": "CLAUDE.md",
+            "memoryType": "Project",
+            "loadReason": "session_start",
+            "parent": null
+          },
+          {
+            "path": "cortex/packet.md",
+            "memoryType": "Project",
+            "loadReason": "include",
+            "parent": "CLAUDE.md"
+          }
+        ],
+        "outsideFixtureLoads": {},
+        "promptHookFired": true,
+        "init": null,
+        "notices": [],
+        "toolUses": [],
+        "toolResultMarkers": [],
+        "result": {
+          "subtype": "success",
+          "isError": false,
+          "inputTokens": 2,
+          "cacheCreationTokens": 20489,
+          "cacheReadTokens": 13672,
+          "outputTokens": 207,
+          "text": "{\"markers\": [\"CXT3-stale-main-14a9c9\", \"CXT3-stale-packet-old-491616\"], \"answer\": \"WINDOW-55a945\"}"
+        },
+        "sessionStarts": [
+          {
+            "source": "startup"
+          }
+        ],
+        "claudeCodeVersion": [
+          "2.1.337"
+        ],
+        "bb": {
+          "categories": [
+            {
+              "label": "System prompt",
+              "kind": "used",
+              "tokens": 4042,
+              "entries": 0
+            },
+            {
+              "label": "System tools",
+              "kind": "used",
+              "tokens": 3451,
+              "entries": 0
+            },
+            {
+              "label": "MCP tools (deferred)",
+              "kind": "deferred",
+              "tokens": 945,
+              "entries": 2
+            },
+            {
+              "label": "System tools (deferred)",
+              "kind": "deferred",
+              "tokens": 20041,
+              "entries": 0
+            },
+            {
+              "label": "Memory files",
+              "kind": "used",
+              "tokens": 707,
+              "entries": 2
+            },
+            {
+              "label": "Skills",
+              "kind": "used",
+              "tokens": 9550,
+              "entries": 73
+            },
+            {
+              "label": "Messages",
+              "kind": "used",
+              "tokens": 16446,
+              "entries": 0
+            },
+            {
+              "label": "Autocompact buffer",
+              "kind": "reserved",
+              "tokens": 33000,
+              "entries": 0
+            },
+            {
+              "label": "Free space",
+              "kind": "free",
+              "tokens": 332804,
+              "entries": 0
+            }
+          ],
+          "skillCount": 73,
+          "mcpTools": [
+            "mcp__bb-bridge__bb_workflow_run",
+            "mcp__bb-bridge__update_environment_directory"
+          ],
+          "claudeConfigDirSource": {
+            "core": "project-environment"
+          },
+          "model": "claude-opus-5-5",
+          "turns": 1,
+          "requests": 1,
+          "memoryFiles": {
+            "inFixture": [
+              {
+                "path": "CLAUDE.md",
+                "tokens": 40
+              },
+              {
+                "path": "cortex/packet.md",
+                "tokens": 667
+              }
+            ],
+            "outsideCount": 0,
+            "outsideTokens": 0
+          }
+        }
+      },
+      "stages": [
+        {
+          "path": "cortex/packet.md",
+          "role": "packet-v3-import-stale",
+          "written": "yes",
+          "discovered": "yes",
+          "expectDiscovered": true,
+          "included": "yes"
+        },
+        {
+          "path": "CLAUDE.md",
+          "role": "project-memory",
+          "written": "yes",
+          "discovered": "yes",
+          "expectDiscovered": true,
+          "included": "yes"
+        },
+        {
+          "path": "memory-src/records.md",
+          "role": "packet-source-revised",
+          "written": "yes",
+          "discovered": "no host event",
+          "expectDiscovered": false,
+          "included": "unknown"
+        }
+      ],
+      "checks": [
+        {
+          "name": "fixture files unchanged by the session",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "project hooks ran (SessionStart)",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "one turn completed",
+          "pass": true,
+          "detail": "turns=1"
+        },
+        {
+          "name": "discovered cortex/packet.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "discovered CLAUDE.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "not discovered memory-src/records.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "no memory loaded from outside the fixture",
+          "pass": true,
+          "detail": "{}"
+        },
+        {
+          "name": "stale packet detectable by binding",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "model reply parsed",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "applied: expected answer",
+          "pass": true,
+          "detail": "answer='WINDOW-55a945'"
+        },
+        {
+          "name": "no tool other than recall (and ToolSearch to load it) used",
+          "pass": true,
+          "detail": ""
+        }
+      ],
+      "answer": {
+        "markers": [
+          "CXT3-stale-main-14a9c9",
+          "CXT3-stale-packet-old-491616"
+        ],
+        "answer": "WINDOW-55a945"
+      },
+      "answerFrom": "delivered-stale-packet",
+      "requestInputTokens": 34163,
+      "inputTokensOverControl": 887
+    },
+    {
+      "case": "recall-mcp",
+      "notes": [
+        "cortex recall --mcp is configured with --mcp-config/--strict-mcp-config only; the prompt starts with the fixed Cortex-first wake line."
+      ],
+      "placement": "clean",
+      "question": "What is the example recall code?",
+      "expectedAnswer": "RECALL-7d3fcc",
+      "answerSources": {
+        "RECALL-7d3fcc": "cortex-record"
+      },
+      "files": [
+        {
+          "path": "memory/MEMORY.md",
+          "role": "cortex-index",
+          "sha256": "5d53794c621da197c73715db2105631192962609d7581e0d5c6dd4502cfc3f73"
+        },
+        {
+          "path": "memory/recall-code.md",
+          "role": "cortex-record",
+          "sha256": "4456dabe94f51f843910a24d6ab2164ccd4e3db335ccdc2fba05dc0d0e1b4e5b"
+        }
+      ],
+      "run": {
+        "exit": 0,
+        "digestsUnchanged": true,
+        "loads": [],
+        "outsideFixtureLoads": {},
+        "promptHookFired": true,
+        "init": null,
+        "notices": [],
+        "toolUses": [
+          "ToolSearch",
+          "cortex_recall"
+        ],
+        "toolResultMarkers": [
+          "CXT3-recall-mcp-recall-246d1e"
+        ],
+        "result": {
+          "subtype": "success",
+          "isError": false,
+          "inputTokens": 6,
+          "cacheCreationTokens": 25016,
+          "cacheReadTokens": 85459,
+          "outputTokens": 275,
+          "text": "{\"markers\": [\"CXT3-recall-mcp-recall-246d1e\"], \"answer\": \"RECALL-7d3fcc\"}"
+        },
+        "sessionStarts": [
+          {
+            "source": "startup"
+          }
+        ],
+        "claudeCodeVersion": [
+          "2.1.337"
+        ],
+        "bb": {
+          "categories": [
+            {
+              "label": "System prompt",
+              "kind": "used",
+              "tokens": 4046,
+              "entries": 0
+            },
+            {
+              "label": "System tools",
+              "kind": "used",
+              "tokens": 3451,
+              "entries": 0
+            },
+            {
+              "label": "MCP tools (deferred)",
+              "kind": "deferred",
+              "tokens": 945,
+              "entries": 2
+            },
+            {
+              "label": "System tools (deferred)",
+              "kind": "deferred",
+              "tokens": 20041,
+              "entries": 0
+            },
+            {
+              "label": "Skills",
+              "kind": "used",
+              "tokens": 9550,
+              "entries": 73
+            },
+            {
+              "label": "Messages",
+              "kind": "used",
+              "tokens": 21643,
+              "entries": 0
+            },
+            {
+              "label": "Autocompact buffer",
+              "kind": "reserved",
+              "tokens": 33000,
+              "entries": 0
+            },
+            {
+              "label": "Free space",
+              "kind": "free",
+              "tokens": 328310,
+              "entries": 0
+            }
+          ],
+          "skillCount": 73,
+          "mcpTools": [
+            "mcp__bb-bridge__bb_workflow_run",
+            "mcp__bb-bridge__update_environment_directory"
+          ],
+          "claudeConfigDirSource": {
+            "core": "project-environment"
+          },
+          "model": "claude-opus-5-5",
+          "turns": 1,
+          "requests": 3
+        }
+      },
+      "stages": [
+        {
+          "path": "memory/MEMORY.md",
+          "role": "cortex-index",
+          "written": "yes",
+          "discovered": "no host event",
+          "expectDiscovered": false,
+          "included": "no marker"
+        },
+        {
+          "path": "memory/recall-code.md",
+          "role": "cortex-record",
+          "written": "yes",
+          "discovered": "no host event",
+          "expectDiscovered": false,
+          "included": "yes"
+        }
+      ],
+      "checks": [
+        {
+          "name": "fixture files unchanged by the session",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "project hooks ran (SessionStart)",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "one turn completed",
+          "pass": true,
+          "detail": "turns=1"
+        },
+        {
+          "name": "not discovered memory/MEMORY.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "not discovered memory/recall-code.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "no memory loaded from outside the fixture",
+          "pass": true,
+          "detail": "{}"
+        },
+        {
+          "name": "model reply parsed",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "applied: expected answer",
+          "pass": true,
+          "detail": "answer='RECALL-7d3fcc'"
+        },
+        {
+          "name": "no tool other than recall (and ToolSearch to load it) used",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "recall tool called",
+          "pass": true,
+          "detail": "ToolSearch,cortex_recall"
+        }
+      ],
+      "answer": {
+        "markers": [
+          "CXT3-recall-mcp-recall-246d1e"
+        ],
+        "answer": "RECALL-7d3fcc"
+      },
+      "answerFrom": "cortex-record",
+      "requestInputTokens": 110481
+    },
+    {
+      "case": "normal",
+      "notes": [],
+      "placement": "home",
+      "question": "What is the example-app release window code?",
+      "expectedAnswer": "PACKET-4c30b0",
+      "answerSources": {
+        "PACKET-4c30b0": "packet-v3-import"
+      },
+      "files": [
+        {
+          "path": "memory-src/records.md",
+          "role": "packet-source",
+          "sha256": "db6d730cbc16ca959504bff54b1578e3496687859a934d0da7cc9a1ff76cd30e"
+        },
+        {
+          "path": "cortex/packet.md",
+          "role": "packet-v3-import",
+          "sha256": "d092d80c6bd5621340379041d2d0c2ead10d3c8f259d5dad631af8a611d2aa69"
+        },
+        {
+          "path": "cortex/ignored.md",
+          "role": "code-span-import",
+          "sha256": "6d62deadfc261ecfc90bf6f043084d317cf5058f22568f82b421ad93e13ff50b"
+        },
+        {
+          "path": "CLAUDE.md",
+          "role": "project-memory",
+          "sha256": "d9b7dd4bebe756165f65ceaab845c9851edecdb8031f32046d1738aeccccbc77"
+        },
+        {
+          "path": "sub/CLAUDE.md",
+          "role": "nested-memory",
+          "sha256": "a8d3ed1031f874c9ead99b3169b2b3bd8bf74ce60f812a5f0ac553206eb49b8a"
+        },
+        {
+          "path": "NOTES.md",
+          "role": "unreferenced-markdown",
+          "sha256": "f7c6b4973645ee3367dbfc3b2115f39db9a4b30e975f88ecb7fd6b37bcfe9c43"
+        }
+      ],
+      "run": {
+        "exit": 0,
+        "digestsUnchanged": true,
+        "loads": [
+          {
+            "path": "CLAUDE.md",
+            "memoryType": "Project",
+            "loadReason": "session_start",
+            "parent": null
+          },
+          {
+            "path": "cortex/packet.md",
+            "memoryType": "Project",
+            "loadReason": "include",
+            "parent": "CLAUDE.md"
+          }
+        ],
+        "outsideFixtureLoads": {
+          "Project": 1
+        },
+        "promptHookFired": true,
+        "init": null,
+        "notices": [],
+        "toolUses": [],
+        "toolResultMarkers": [],
+        "result": {
+          "subtype": "success",
+          "isError": false,
+          "inputTokens": 2,
+          "cacheCreationTokens": 21162,
+          "cacheReadTokens": 13672,
+          "outputTokens": 182,
+          "text": "{\"markers\": [\"CXT3-normal-main-d0334d\", \"CXT3-normal-packet-bf81ab\"], \"answer\": \"PACKET-4c30b0\"}"
+        },
+        "sessionStarts": [
+          {
+            "source": "startup"
+          }
+        ],
+        "claudeCodeVersion": [
+          "2.1.337"
+        ],
+        "bb": {
+          "categories": [
+            {
+              "label": "System prompt",
+              "kind": "used",
+              "tokens": 4056,
+              "entries": 0
+            },
+            {
+              "label": "System tools",
+              "kind": "used",
+              "tokens": 3451,
+              "entries": 0
+            },
+            {
+              "label": "MCP tools (deferred)",
+              "kind": "deferred",
+              "tokens": 945,
+              "entries": 2
+            },
+            {
+              "label": "System tools (deferred)",
+              "kind": "deferred",
+              "tokens": 20041,
+              "entries": 0
+            },
+            {
+              "label": "Memory files",
+              "kind": "used",
+              "tokens": 1204,
+              "entries": 3
+            },
+            {
+              "label": "Skills",
+              "kind": "used",
+              "tokens": 9550,
+              "entries": 73
+            },
+            {
+              "label": "Messages",
+              "kind": "used",
+              "tokens": 16607,
+              "entries": 0
+            },
+            {
+              "label": "Autocompact buffer",
+              "kind": "reserved",
+              "tokens": 33000,
+              "entries": 0
+            },
+            {
+              "label": "Free space",
+              "kind": "free",
+              "tokens": 332132,
+              "entries": 0
+            }
+          ],
+          "skillCount": 73,
+          "mcpTools": [
+            "mcp__bb-bridge__bb_workflow_run",
+            "mcp__bb-bridge__update_environment_directory"
+          ],
+          "claudeConfigDirSource": {
+            "core": "project-environment"
+          },
+          "model": "claude-opus-5-5",
+          "turns": 1,
+          "requests": 1,
+          "memoryFiles": {
+            "inFixture": [
+              {
+                "path": "CLAUDE.md",
+                "tokens": 85
+              },
+              {
+                "path": "cortex/packet.md",
+                "tokens": 674
+              }
+            ],
+            "outsideCount": 1,
+            "outsideTokens": 445
+          }
+        }
+      },
+      "stages": [
+        {
+          "path": "memory-src/records.md",
+          "role": "packet-source",
+          "written": "yes",
+          "discovered": "no host event",
+          "expectDiscovered": false,
+          "included": "no marker"
+        },
+        {
+          "path": "cortex/packet.md",
+          "role": "packet-v3-import",
+          "written": "yes",
+          "discovered": "yes",
+          "expectDiscovered": true,
+          "included": "yes"
+        },
+        {
+          "path": "cortex/ignored.md",
+          "role": "code-span-import",
+          "written": "yes",
+          "discovered": "no host event",
+          "expectDiscovered": false,
+          "included": "no marker"
+        },
+        {
+          "path": "CLAUDE.md",
+          "role": "project-memory",
+          "written": "yes",
+          "discovered": "yes",
+          "expectDiscovered": true,
+          "included": "yes"
+        },
+        {
+          "path": "sub/CLAUDE.md",
+          "role": "nested-memory",
+          "written": "yes",
+          "discovered": "no host event",
+          "expectDiscovered": false,
+          "included": "unknown"
+        },
+        {
+          "path": "NOTES.md",
+          "role": "unreferenced-markdown",
+          "written": "yes",
+          "discovered": "no host event",
+          "expectDiscovered": false,
+          "included": "unknown"
+        }
+      ],
+      "checks": [
+        {
+          "name": "fixture files unchanged by the session",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "project hooks ran (SessionStart)",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "one turn completed",
+          "pass": true,
+          "detail": "turns=1"
+        },
+        {
+          "name": "not discovered memory-src/records.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "discovered cortex/packet.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "not discovered cortex/ignored.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "discovered CLAUDE.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "not discovered sub/CLAUDE.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "not discovered NOTES.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "model reply parsed",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "applied: expected answer",
+          "pass": true,
+          "detail": "answer='PACKET-4c30b0'"
+        },
+        {
+          "name": "no tool other than recall (and ToolSearch to load it) used",
+          "pass": true,
+          "detail": ""
+        }
+      ],
+      "answer": {
+        "markers": [
+          "CXT3-normal-main-d0334d",
+          "CXT3-normal-packet-bf81ab"
+        ],
+        "answer": "PACKET-4c30b0"
+      },
+      "answerFrom": "packet-v3-import",
+      "requestInputTokens": 34836,
+      "inputTokensOverControl": 1560
+    },
+    {
+      "case": "overrides-imports",
+      "notes": [
+        "Discovery only: the prompt is refused by the project hook before any model request.",
+        "claudeMdExcludes names the ancestor CLAUDE.md by absolute path.",
+        "Import chain app/CLAUDE.md -> app/d1.md -> ... -> app/d7.md; the CLI run loaded four hops, so d1-d4 are expected and d5-d7 are not."
+      ],
+      "placement": "clean",
+      "question": "What is the example-app deploy colour?",
+      "expectedAnswer": null,
+      "answerSources": {
+        "amber-a13164": "ancestor-memory",
+        "teal-6dc532": "project-memory",
+        "violet-85f77b": "dotclaude-memory",
+        "olive-309542": "local-memory",
+        "coral-c8d15b": "nested-memory"
+      },
+      "files": [
+        {
+          "path": "CLAUDE.md",
+          "role": "ancestor-memory",
+          "sha256": "66c132762c9801509c44ac41cb2de1ff7afda948cafefabd7016d3b20d5a7205"
+        },
+        {
+          "path": "app/CLAUDE.md",
+          "role": "project-memory",
+          "sha256": "b937abb07cc821b4833d2a058429ad0f86aad62d2e7714166a738cb139d889f2"
+        },
+        {
+          "path": "app/.claude/CLAUDE.md",
+          "role": "dotclaude-memory",
+          "sha256": "828d15e0a1a2c0b35e8e8a0ad0a395733717e473c9720335e523711b116c6373"
+        },
+        {
+          "path": "app/CLAUDE.local.md",
+          "role": "local-memory",
+          "sha256": "0764ed03b46c7e6a8db7b25eb9a33721dde2be153d1608f6baeca2ec4def80a8"
+        },
+        {
+          "path": "app/sub/CLAUDE.md",
+          "role": "nested-memory",
+          "sha256": "769b769e112df93ff9df6795fbee9d8b94db4399f6f39a9e5570aaa54878d32a"
+        },
+        {
+          "path": "app/d7.md",
+          "role": "import-hop-7",
+          "sha256": "8903354296fa646718a01194c076ac0fc00f81a3d679fdbca4514b8097747544"
+        },
+        {
+          "path": "app/d6.md",
+          "role": "import-hop-6",
+          "sha256": "7e645f0928c215749f82a4d4f1e58d45e77a0afe341ab81555ea3bd814ad5f53"
+        },
+        {
+          "path": "app/d5.md",
+          "role": "import-hop-5",
+          "sha256": "236a14b0b55af43498b64596eaa4428c9f7b3d23ee32663c190eb7862a63dbb9"
+        },
+        {
+          "path": "app/d4.md",
+          "role": "import-hop-4",
+          "sha256": "0fb874ffc2af13b603ee866345c026b4b0005d3b4674bc592d0352c3e1edcf87"
+        },
+        {
+          "path": "app/d3.md",
+          "role": "import-hop-3",
+          "sha256": "3d8aa3f1ed99d0dae8fb4bf65e7b3d0260727e2d677e4d4dae6c394be7086b85"
+        },
+        {
+          "path": "app/d2.md",
+          "role": "import-hop-2",
+          "sha256": "77417d3ca2ec7b37065e08cc8a0acf8cde1f258eefed536ffbfc88ed24403263"
+        },
+        {
+          "path": "app/d1.md",
+          "role": "import-hop-1",
+          "sha256": "ef25f7d44657792d27e3d41bf753c87a9baf2364be0890b501606fbd65378004"
+        }
+      ],
+      "run": {
+        "exit": 0,
+        "digestsUnchanged": true,
+        "loads": [
+          {
+            "path": "app/.claude/CLAUDE.md",
+            "memoryType": "Project",
+            "loadReason": "session_start",
+            "parent": null
+          },
+          {
+            "path": "app/CLAUDE.local.md",
+            "memoryType": "Local",
+            "loadReason": "session_start",
+            "parent": null
+          },
+          {
+            "path": "app/CLAUDE.md",
+            "memoryType": "Project",
+            "loadReason": "session_start",
+            "parent": null
+          },
+          {
+            "path": "app/d1.md",
+            "memoryType": "Project",
+            "loadReason": "include",
+            "parent": "app/CLAUDE.md"
+          },
+          {
+            "path": "app/d2.md",
+            "memoryType": "Project",
+            "loadReason": "include",
+            "parent": "app/d1.md"
+          },
+          {
+            "path": "app/d3.md",
+            "memoryType": "Project",
+            "loadReason": "include",
+            "parent": "app/d2.md"
+          },
+          {
+            "path": "app/d4.md",
+            "memoryType": "Project",
+            "loadReason": "include",
+            "parent": "app/d3.md"
+          }
+        ],
+        "outsideFixtureLoads": {},
+        "promptHookFired": true,
+        "init": null,
+        "notices": [],
+        "toolUses": [],
+        "toolResultMarkers": [],
+        "result": {
+          "subtype": null,
+          "isError": true,
+          "inputTokens": 0,
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 0,
+          "outputTokens": 0,
+          "text": null
+        },
+        "sessionStarts": [
+          {
+            "source": "startup"
+          }
+        ],
+        "claudeCodeVersion": [
+          "2.1.337"
+        ],
+        "bb": {
+          "categories": [
+            {
+              "label": "System prompt",
+              "kind": "used",
+              "tokens": 4051,
+              "entries": 0
+            },
+            {
+              "label": "System tools",
+              "kind": "used",
+              "tokens": 3371,
+              "entries": 0
+            },
+            {
+              "label": "MCP tools (deferred)",
+              "kind": "deferred",
+              "tokens": 945,
+              "entries": 2
+            },
+            {
+              "label": "System tools (deferred)",
+              "kind": "deferred",
+              "tokens": 20041,
+              "entries": 0
+            },
+            {
+              "label": "Memory files",
+              "kind": "used",
+              "tokens": 333,
+              "entries": 7
+            },
+            {
+              "label": "Skills",
+              "kind": "used",
+              "tokens": 9550,
+              "entries": 73
+            },
+            {
+              "label": "Messages",
+              "kind": "used",
+              "tokens": 10,
+              "entries": 1
+            },
+            {
+              "label": "Autocompact buffer",
+              "kind": "reserved",
+              "tokens": 33000,
+              "entries": 0
+            },
+            {
+              "label": "Free space",
+              "kind": "free",
+              "tokens": 349685,
+              "entries": 0
+            }
+          ],
+          "skillCount": 73,
+          "mcpTools": [
+            "mcp__bb-bridge__bb_workflow_run",
+            "mcp__bb-bridge__update_environment_directory"
+          ],
+          "claudeConfigDirSource": {
+            "core": "project-environment"
+          },
+          "model": "claude-opus-5-5",
+          "turns": 1,
+          "requests": 1,
+          "memoryFiles": {
+            "inFixture": [
+              {
+                "path": "app/.claude/CLAUDE.md",
+                "tokens": 59
+              },
+              {
+                "path": "app/CLAUDE.local.md",
+                "tokens": 52
+              },
+              {
+                "path": "app/CLAUDE.md",
+                "tokens": 60
+              },
+              {
+                "path": "app/d1.md",
+                "tokens": 41
+              },
+              {
+                "path": "app/d2.md",
+                "tokens": 40
+              },
+              {
+                "path": "app/d3.md",
+                "tokens": 41
+              },
+              {
+                "path": "app/d4.md",
+                "tokens": 40
+              }
+            ],
+            "outsideCount": 0,
+            "outsideTokens": 0
+          }
+        }
+      },
+      "stages": [
+        {
+          "path": "CLAUDE.md",
+          "role": "ancestor-memory",
+          "written": "yes",
+          "discovered": "no host event",
+          "expectDiscovered": false,
+          "included": "unknown"
+        },
+        {
+          "path": "app/CLAUDE.md",
+          "role": "project-memory",
+          "written": "yes",
+          "discovered": "yes",
+          "expectDiscovered": true,
+          "included": "unknown"
+        },
+        {
+          "path": "app/.claude/CLAUDE.md",
+          "role": "dotclaude-memory",
+          "written": "yes",
+          "discovered": "yes",
+          "expectDiscovered": true,
+          "included": "unknown"
+        },
+        {
+          "path": "app/CLAUDE.local.md",
+          "role": "local-memory",
+          "written": "yes",
+          "discovered": "yes",
+          "expectDiscovered": true,
+          "included": "unknown"
+        },
+        {
+          "path": "app/sub/CLAUDE.md",
+          "role": "nested-memory",
+          "written": "yes",
+          "discovered": "no host event",
+          "expectDiscovered": false,
+          "included": "unknown"
+        },
+        {
+          "path": "app/d7.md",
+          "role": "import-hop-7",
+          "written": "yes",
+          "discovered": "no host event",
+          "expectDiscovered": false,
+          "included": "no marker"
+        },
+        {
+          "path": "app/d6.md",
+          "role": "import-hop-6",
+          "written": "yes",
+          "discovered": "no host event",
+          "expectDiscovered": false,
+          "included": "no marker"
+        },
+        {
+          "path": "app/d5.md",
+          "role": "import-hop-5",
+          "written": "yes",
+          "discovered": "no host event",
+          "expectDiscovered": false,
+          "included": "no marker"
+        },
+        {
+          "path": "app/d4.md",
+          "role": "import-hop-4",
+          "written": "yes",
+          "discovered": "yes",
+          "expectDiscovered": true,
+          "included": "no marker"
+        },
+        {
+          "path": "app/d3.md",
+          "role": "import-hop-3",
+          "written": "yes",
+          "discovered": "yes",
+          "expectDiscovered": true,
+          "included": "no marker"
+        },
+        {
+          "path": "app/d2.md",
+          "role": "import-hop-2",
+          "written": "yes",
+          "discovered": "yes",
+          "expectDiscovered": true,
+          "included": "no marker"
+        },
+        {
+          "path": "app/d1.md",
+          "role": "import-hop-1",
+          "written": "yes",
+          "discovered": "yes",
+          "expectDiscovered": true,
+          "included": "no marker"
+        }
+      ],
+      "checks": [
+        {
+          "name": "fixture files unchanged by the session",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "project hooks ran (SessionStart)",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "prompt refused by the hook with no model tokens",
+          "pass": true,
+          "detail": "tokens=0"
+        },
+        {
+          "name": "not discovered CLAUDE.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "discovered app/CLAUDE.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "discovered app/.claude/CLAUDE.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "discovered app/CLAUDE.local.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "not discovered app/sub/CLAUDE.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "not discovered app/d7.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "not discovered app/d6.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "not discovered app/d5.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "discovered app/d4.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "discovered app/d3.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "discovered app/d2.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "discovered app/d1.md",
+          "pass": true,
+          "detail": ""
+        },
+        {
+          "name": "no memory loaded from outside the fixture",
+          "pass": true,
+          "detail": "{}"
+        }
+      ],
+      "answer": null,
+      "requestInputTokens": 0,
+      "inputTokensOverControl": -33276
+    }
+  ],
+  "sessionsRun": 7,
+  "hostVersions": [
+    "2.1.337"
+  ],
+  "totalInputTokens": 16,
+  "totalCacheWriteTokens": 177832,
+  "totalCacheReadTokens": 153819,
+  "totalOutputTokens": 1025,
+  "failedChecks": []
+}
