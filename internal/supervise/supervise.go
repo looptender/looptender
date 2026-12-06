@@ -1341,6 +1341,9 @@ func (t *tick) run() error {
 			if left == state.Primary {
 				t.st.PrimaryResetsAt = resets
 			}
+			// Records of the destination and every route below it no
+			// longer apply: they are written afresh when the loop leaves.
+			t.dropReturnsFrom(t.st.Target())
 			t.st.NoteLeftRoute(left, t.now, resets)
 		}
 		if err != nil {
@@ -1915,6 +1918,12 @@ func (t *tick) rejectHandoffBrief(id string) {
 // rejectSwitchBack counts a switch-back the route to did not accept after
 // passing its probe, and reports once when that ends further attempts.
 func (t *tick) rejectSwitchBack(from, to string) {
+	if to != state.Primary {
+		// Counted against that fallback alone: routesAbove skips it at
+		// errors.max_reprompts, and the other routes above are unaffected.
+		t.st.NoteReturnRejected(to, false)
+		return
+	}
 	t.st.SwitchBackRejected++
 	if t.st.SwitchBackRejected == t.loop.Errors.MaxReprompts && t.reserveReport("switch_back_stopped") {
 		what := "the primary"
@@ -2090,6 +2099,10 @@ func (t *tick) routesAbove(target string) []decide.ReturnRoute {
 			r.Skip = "starts a new conversation"
 		case decide.BriefGate(t.handoffBriefs(c.ID), t.now, t.loop.Errors.MaxReprompts, t.loop.Errors.Backoff.Duration) != decide.BriefAllowed:
 			r.Skip = "its briefs were rejected"
+		case t.st.Returns[c.ID].Declined:
+			r.Skip = "the provider refused or restricted its probe"
+		case t.st.Returns[c.ID].Rejected >= max(t.loop.Errors.MaxReprompts, 1):
+			r.Skip = "it rejected switch-back briefs"
 		}
 		routes = append(routes, r)
 	}
@@ -2160,7 +2173,14 @@ func (t *tick) switchBack(from string) (bool, error) {
 	t.incidentProbes.Add(to, string(r.Tier), r.OK, r.ErrorClass)
 	if !r.OK {
 		t.report("probe_failed", fmt.Sprintf("%s: switch-back probe of %s failed (%s); staying on %s", t.loop.Name, to, r.ErrorClass, from), map[string]any{"candidate": to, "probe": r})
-		if decide.Declined(decide.ErrorClass(r.ErrorClass)) && t.st.SwitchBackRejected < t.loop.Errors.MaxReprompts {
+		if decide.Declined(decide.ErrorClass(r.ErrorClass)) && to != state.Primary {
+			// A fallback the provider refused or restricted is not returned
+			// to again until a person resumes or the loop leaves it; the other
+			// routes above, the primary among them, are unaffected.
+			t.st.NoteReturnRejected(to, true)
+			t.report("switch_back", fmt.Sprintf("%s: switch-back to %s stopped: the provider refused or restricted its probe (%s); staying on %s", t.loop.Name, to, r.ErrorClass, from),
+				map[string]any{"from": from, "to": to, "stopped": true, "declined": r.ErrorClass})
+		} else if decide.Declined(decide.ErrorClass(r.ErrorClass)) && t.st.SwitchBackRejected < t.loop.Errors.MaxReprompts {
 			// The provider refused or restricted the route. Asking again
 			// on a backoff would press it without end: stop here, as after
 			// the last rejected brief, until a person acts.
@@ -2205,9 +2225,8 @@ func (t *tick) switchBack(from string) (bool, error) {
 	// brief leaves it on record: once a person settles the brief by
 	// retargeting the loop to the route, the next check completes it. It
 	// is put back as it was if the brief is not sent.
-	// A return to a fallback moves neither ownership nor lanes, like a
-	// handoff to an existing conversation; only the return to the primary
-	// does, as before.
+	// A return to a fallback does not move ownership, like a handoff to an
+	// existing conversation; only the return to the primary does, as before.
 	_, fromAgent := t.resolve(from)
 	bbMove := to == state.Primary && fromAgent.Adapter == "bb" && fromAgent.BB != nil && toAgent.Adapter == "bb" && toAgent.BB != nil
 	ownerBefore, afterBefore := t.st.PendingOwnerMove, len(t.afterSave)
@@ -2232,7 +2251,9 @@ func (t *tick) switchBack(from string) (bool, error) {
 		return false, nil
 	}
 	t.res.Handoff = &HandoffNote{From: from, To: to, Reason: "switch_back"}
-	if bbMove {
+	// Lanes follow as configured on the route left, as on a return to the
+	// primary: planChildMove checks the candidate's own setting.
+	if fromAgent.Adapter == "bb" && fromAgent.BB != nil && toAgent.Adapter == "bb" && toAgent.BB != nil {
 		t.planChildMove(from, fromAgent.BB.Thread, toAgent.BB.Thread)
 	}
 	t.res.Target = to
@@ -2259,6 +2280,15 @@ func (t *tick) clearReturnsFrom(to string) {
 	if to == state.Primary {
 		t.st.Returns = nil
 		t.st.PrimaryResetsAt, t.st.LastSwitchBackTry = time.Time{}, time.Time{}
+		return
+	}
+	t.dropReturnsFrom(to)
+}
+
+// dropReturnsFrom drops the switch-back records of fallback to and of every
+// route below it.
+func (t *tick) dropReturnsFrom(to string) {
+	if to == state.Primary {
 		return
 	}
 	keep := map[string]bool{state.Primary: true}

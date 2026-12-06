@@ -435,7 +435,7 @@ func TestResumeOfABriefHoldNeverCapsTheRoute(t *testing.T) {
 	}
 	st, _ := state.Load(dir)
 	r := st.HandoffBriefs["fallback-example"]
-	if r.Failed != 0 || !r.LastAt.Equal(at) || st.SwitchBackRejected != 0 || !st.LastSwitchBackTry.Equal(at) || st.Returns["fallback-example-2"].Failed != 1 || !st.Returns["fallback-example-2"].LastTry.Equal(at) || len(st.ReturnProbes) != 0 || !st.SkipHandoffOnce || len(st.ResumedBriefs) != 2 {
+	if r.Failed != 0 || !r.LastAt.Equal(at) || st.SwitchBackRejected != 0 || !st.LastSwitchBackTry.IsZero() || st.Returns["fallback-example-2"].Failed != 1 || !st.Returns["fallback-example-2"].LastTry.Equal(at) || len(st.ReturnProbes) != 0 || !st.SkipHandoffOnce || len(st.ResumedBriefs) != 2 {
 		t.Fatalf("cap 1: %+v", st)
 	}
 	// With a larger cap the fallback is spaced like a rejected brief. Every

@@ -1988,7 +1988,9 @@ func resumeEpisode(stateDir string, episodeHold bool, at time.Time, maxBriefs in
 			// Spaced like a failed return probe of that route; not counted
 			// toward the rejection cap or the daily probe cap, so the
 			// person's resume cannot by itself end switch-back.
-			st.LastSwitchBackTry = at
+			if b.Target == state.Primary {
+				st.LastSwitchBackTry = at
+			}
 			st.SpaceReturn(b.Target, at)
 			continue
 		}

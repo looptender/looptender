@@ -888,6 +888,12 @@ type ReturnRecord struct {
 	ResetsAt time.Time `json:"resetsAt,omitempty"`
 	Failed   int       `json:"failed,omitempty"`
 	LastTry  time.Time `json:"lastTry,omitempty"`
+	// Rejected counts switch-back briefs this route did not accept, and
+	// Declined is set when the provider refused or restricted its return
+	// probe. Either can stop returns to this route alone; a person's
+	// resume or the next time the loop leaves the route clears them.
+	Rejected int  `json:"rejected,omitempty"`
+	Declined bool `json:"declined,omitempty"`
 }
 
 // NoteLeftRoute records that a handoff moved the loop off id at at, with the
@@ -926,6 +932,21 @@ func (f *File) SpaceReturn(id string, at time.Time) {
 	f.Returns[id] = r
 }
 
+// NoteReturnRejected counts a switch-back brief id did not accept, or,
+// with declined, records that the provider refused or restricted its probe.
+func (f *File) NoteReturnRejected(id string, declined bool) {
+	if f.Returns == nil {
+		f.Returns = map[string]ReturnRecord{}
+	}
+	r := f.Returns[id]
+	if declined {
+		r.Declined = true
+	} else {
+		r.Rejected++
+	}
+	f.Returns[id] = r
+}
+
 // ReturnProbesInDay counts return probes in the 24 hours before at.
 func (f *File) ReturnProbesInDay(at time.Time) int {
 	return len(f.returnProbesSince(at.Add(-24 * time.Hour)))
@@ -953,6 +974,10 @@ func (f *File) ClearBriefs() {
 func (f *File) RetryRepaired() {
 	f.ChildErrorNoticeAttempts = 0
 	f.ClearBriefs()
+	for id, r := range f.Returns {
+		r.Rejected, r.Declined = 0, false
+		f.Returns[id] = r
+	}
 }
 
 // NewEpisode starts a new error episode because a person resumed a loop that

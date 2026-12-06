@@ -57,7 +57,7 @@ var adoptSchemaFingerprints = map[int]string{
 	// 9: tagged local ownership is preserved only by its restrictive writers.
 	9: "ef515a2aa8c900903127b17740f67b6676cbd89098963868b7d3d10814e006d0",
 	// 10: state.json gained per-route switch-back records and return probes.
-	10: "82c90f784d97d8c40fc058df2d68c78195d5debaf621733e38c11ecfed953e03",
+	10: "85c1e270c4a91dc26a6c9a2b32c20896546b7001bb14ee9a12f15b926011c4a8",
 }
 
 // schemaFingerprint lists every JSON field reachable from t, by path, with

@@ -30,7 +30,9 @@ func probeCount(probes []string, what string) int {
 // The loop lands on its third route; the second becomes available before
 // the primary's reset, so the loop returns to the second, and later to the
 // primary, each at a turn boundary.
-func TestReturnToTheMostPreferredAvailableRoute(t *testing.T) {
+// thirdRouteWorld hands the loop off from the primary (reset in five hours)
+// past claude-other, whose probe fails, to codex-main.
+func thirdRouteWorld(t *testing.T) (*world, *fakeAdapter) {
 	w := newWorld(t, true, true)
 	w.cfg.Loop.SwitchBack = returnPolicy()
 	w.cfg.Loop.Probe = config.Probe{Kind: "command", Command: []string{"x"}}
@@ -47,6 +49,11 @@ func TestReturnToTheMostPreferredAvailableRoute(t *testing.T) {
 		t.Fatalf("setup handoff: %+v", res)
 	}
 	w.adapters["codex-main"].obs = decide.Observation{State: decide.Idle}
+	return w, p
+}
+
+func TestReturnToTheMostPreferredAvailableRoute(t *testing.T) {
+	w, p := thirdRouteWorld(t)
 
 	// Within min_on_route nothing above is probed.
 	before := probeCount(w.probes, "claude-other:exact")
@@ -190,5 +197,71 @@ func TestEarlyReturnProbeBeforeTheReportedReset(t *testing.T) {
 		if moved := res.Action == "switch_back" && res.Target == state.Primary; moved != early {
 			t.Errorf("early=%v: %+v", early, res)
 		}
+	}
+}
+
+// A fallback the provider refuses is not returned to, but that stops
+// neither the return to the primary nor anything else.
+func TestADeclinedFallbackProbeStopsOnlyThatRoute(t *testing.T) {
+	w, p := thirdRouteWorld(t)
+	w.probeClass = map[string]string{"claude-other": "restricted", "same-account": "rate_limit"}
+	before := probeCount(w.probes, "claude-other:exact")
+	for at := t0.Add(time.Hour); at.Before(t0.Add(4 * time.Hour)); at = at.Add(10 * time.Minute) {
+		if res := runTick(t, w, at); res.Action == "switch_back" || res.Target != "codex-main" {
+			t.Fatalf("%v: %+v", at, res)
+		}
+	}
+	if n := probeCount(w.probes, "claude-other:exact") - before; n != 1 {
+		t.Fatalf("declined fallback probed %d times, want once", n)
+	}
+	st, _ := state.Load(w.dir)
+	if st.SwitchBackRejected != 0 {
+		t.Fatalf("a fallback's refusal stopped switch-back for every route: %+v", st)
+	}
+	w.probeOK[state.Primary] = true
+	p.obs = decide.Observation{State: decide.Idle}
+	if res := runTick(t, w, t0.Add(5*time.Hour)); res.Action != "switch_back" || res.Target != state.Primary {
+		t.Fatalf("return to the primary after a fallback's refusal: %+v", res)
+	}
+}
+
+// A disabled fallback above the current route is never probed for a return.
+func TestADisabledFallbackIsNotReturnedTo(t *testing.T) {
+	w, _ := thirdRouteWorld(t)
+	for i := range w.cfg.FallbackSet.Candidates {
+		if c := &w.cfg.FallbackSet.Candidates[i]; c.ID == "claude-other" || c.ID == "same-account" {
+			c.Disabled = true
+		}
+	}
+	w.probeOK["claude-other"] = true
+	before := probeCount(w.probes, "claude-other:exact")
+	for at := t0.Add(time.Hour); at.Before(t0.Add(4 * time.Hour)); at = at.Add(10 * time.Minute) {
+		if res := runTick(t, w, at); res.Action == "switch_back" {
+			t.Fatalf("%v: %+v", at, res)
+		}
+	}
+	if probeCount(w.probes, "claude-other:exact") != before {
+		t.Fatalf("disabled fallback probed: %v", w.probes)
+	}
+}
+
+// State written before per-route records: the primary's saved reset and
+// last attempt still govern the return.
+func TestReturnReadsStateFromBeforePerRouteRecords(t *testing.T) {
+	w, p, _ := switchBackWorld(t)
+	w.cfg.Loop.SwitchBack = returnPolicy()
+	st, _ := state.Load(w.dir)
+	st.Returns, st.ReturnProbes = nil, nil
+	st.LastSwitchBackTry = t0.Add(2*time.Hour + 10*time.Minute) // a failed attempt
+	if err := state.Save(w.dir, st); err != nil {
+		t.Fatal(err)
+	}
+	w.probeOK[state.Primary] = true
+	p.obs = decide.Observation{State: decide.Idle}
+	if res := runTick(t, w, t0.Add(2*time.Hour+30*time.Minute)); res.Action == "switch_back" {
+		t.Fatalf("within retry_every of the saved attempt: %+v", res)
+	}
+	if res := runTick(t, w, t0.Add(2*time.Hour+40*time.Minute)); res.Action != "switch_back" || res.Target != state.Primary {
+		t.Fatalf("after retry_every: %+v", res)
 	}
 }
