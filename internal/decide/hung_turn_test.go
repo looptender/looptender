@@ -54,6 +54,48 @@ func TestHungTurnInTheEngine(t *testing.T) {
 	}
 }
 
+// The opt-in stop of a hung turn (progress.stop_hung_turn), in the engine:
+// due, it replaces the first held-back nudge; made, it is never asked for
+// again and the wait and hold say so. Everything that comes before the watch
+// still comes first, and a turn that is not hung is never stopped.
+func TestHungTurnStopInTheEngine(t *testing.T) {
+	hung := func(stop HungStop) Input {
+		in := base()
+		in.Obs = Observation{State: Active}
+		in.ProgressTracked, in.StallAfter, in.UnchangedFor = true, 30*time.Minute, 3*time.Hour
+		in.MinWakeInterval, in.SinceWake, in.MaxNudges = time.Hour, 3*time.Hour, 3
+		in.HungTurn, in.HungStop = true, stop
+		return in
+	}
+	for name, tc := range map[string]struct {
+		stop   HungStop
+		change func(*Input)
+		action Action
+		reason string
+		held   bool
+		stops  bool
+	}{
+		"due: stopped in place of the nudge": {HungStopDue, func(*Input) {}, None, HungTurnStopReason, true, true},
+		"due, no nudge due: waits":           {HungStopDue, func(in *Input) { in.SinceWake = 10 * time.Minute }, None, HungTurnReason, false, false},
+		"due at the hold: not stopped":       {HungStopDue, func(in *Input) { in.Nudges = 3 }, AwaitUser, "no progress after 3 nudges; " + HungTurnHoldReason, false, false},
+		"made: nudge held back only":         {HungStopMade, func(*Input) {}, None, HungTurnNudgeReason, true, false},
+		"made: waits, saying so":             {HungStopMade, func(in *Input) { in.SinceWake = 10 * time.Minute }, None, HungTurnStoppedReason, false, false},
+		"made: the hold says so":             {HungStopMade, func(in *Input) { in.Nudges = 3 }, AwaitUser, "no progress after 3 nudges; " + HungTurnStoppedHoldReason, false, false},
+		"due, not hung: nudged, not stopped": {HungStopDue, func(in *Input) { in.HungTurn = false }, Nudge, "no progress for 3h0m0s", false, false},
+		"due, network down":                  {HungStopDue, func(in *Input) { in.NetworkDown = true }, None, NetworkDownReason, false, false},
+		"due, paused":                        {HungStopDue, func(in *Input) { in.Control.Paused = true }, None, "paused", false, false},
+		"due, a person is asked":             {HungStopDue, func(in *Input) { in.Obs.AwaitingInput = true }, None, "waiting on a person (pending interaction)", false, false},
+		"off: as before":                     {HungStopOff, func(*Input) {}, None, HungTurnNudgeReason, true, false},
+	} {
+		in := hung(tc.stop)
+		tc.change(&in)
+		d := Decide(in)
+		if d.Action != tc.action || d.Reason != tc.reason || d.HeldNudge != tc.held || d.StopHungTurn != tc.stops {
+			t.Errorf("%s: %+v", name, d)
+		}
+	}
+}
+
 // When the stall rule would hold, if every check comes on time: the nudges
 // it has left at the first moment each may be sent, then one more interval.
 // Never within a year is no time.

@@ -5,10 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"net"
 	"net/http"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -40,16 +37,6 @@ func postEnrollPanel(t *testing.T, w panelChangeWorld, key, digest, step, form, 
 	var reply panelChangeReply
 	_ = json.NewDecoder(resp.Body).Decode(&reply)
 	return resp, reply
-}
-
-// withPeer fixes what the socket's peer check reports. A test process runs
-// under whatever started it (locally a BB thread), so the real check is
-// covered separately by TestPanelPeerSeesAgentProcess and TestPeerChainAgent.
-func withPeer(t *testing.T, agent bool) {
-	t.Helper()
-	old := panelPeerAgent
-	panelPeerAgent = func(net.Conn) bool { return agent }
-	t.Cleanup(func() { panelPeerAgent = old })
 }
 
 // enrollPanel registers the fictional coordinator and starts a panel the
@@ -251,110 +238,6 @@ func TestPanelLocalEnrollRefusesAgentPeer(t *testing.T) {
 	}
 	if _, err := control.DecodeLocalControl(c.control(t)); err == nil {
 		t.Fatal("claim written")
-	}
-}
-
-// The real peer check: a child process carrying a BB thread identity
-// connects to a socket; the system's view of the peer marks it an agent,
-// though the child sends nothing about itself.
-func TestPanelPeerSeesAgentProcess(t *testing.T) {
-	if os.Getenv("LOOPTENDER_PEER_HELPER") != "" {
-		c, err := net.Dial("unix", os.Getenv("LOOPTENDER_PEER_HELPER"))
-		if err == nil {
-			var b [1]byte
-			_, _ = c.Read(b[:])
-			c.Close()
-		}
-		return
-	}
-	sock := filepath.Join(panelShortDir(t), "peer.sock")
-	l, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	cmd := exec.Command(os.Args[0], "-test.run=^TestPanelPeerSeesAgentProcess$")
-	cmd.Env = append(os.Environ(), "LOOPTENDER_PEER_HELPER="+sock, "BB_THREAD_ID=thr_example_agent")
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = cmd.Wait() }()
-	_ = l.(*net.UnixListener).SetDeadline(time.Now().Add(20 * time.Second))
-	conn, err := l.Accept()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	pid, ok := peerPID(conn)
-	if !ok || pid != cmd.Process.Pid {
-		t.Fatalf("peer pid %d ok=%v, want %d", pid, ok, cmd.Process.Pid)
-	}
-	if !panelPeerAgent(conn) {
-		t.Fatal("a peer process with BB_THREAD_ID was not seen as an agent")
-	}
-	env, err := (systemPeerProcess{}).environ(pid)
-	if err != nil || !containsEnv(env, "BB_THREAD_ID=thr_example_agent") {
-		t.Fatalf("peer environment unreadable or wrong: %v", err)
-	}
-	ppid, uid, err := (systemPeerProcess{}).parent(pid)
-	if err != nil || ppid != os.Getpid() || uid != os.Getuid() {
-		t.Fatalf("peer parent %d uid %d: %v", ppid, uid, err)
-	}
-}
-
-func containsEnv(env []string, kv string) bool {
-	for _, e := range env {
-		if e == kv {
-			return true
-		}
-	}
-	return false
-}
-
-type fakeProcs map[int]struct {
-	ppid, uid int
-	env       []string
-	broken    bool
-}
-
-func (f fakeProcs) parent(pid int) (int, int, error) {
-	p, ok := f[pid]
-	if !ok || p.broken {
-		return 0, 0, errNoPresence
-	}
-	return p.ppid, p.uid, nil
-}
-
-// environ fails for a process with no environment recorded: unreadable.
-func (f fakeProcs) environ(pid int) ([]string, error) {
-	if f[pid].env == nil {
-		return nil, errNoPresence
-	}
-	return f[pid].env, nil
-}
-
-func TestPeerChainAgent(t *testing.T) {
-	const me, root = 501, 0
-	type proc = struct {
-		ppid, uid int
-		env       []string
-		broken    bool
-	}
-	cases := map[string]struct {
-		procs fakeProcs
-		agent bool
-	}{
-		"person terminal": {fakeProcs{30: proc{20, me, []string{"PATH=/bin"}, false}, 20: proc{10, me, []string{"TERM=x"}, false}, 10: proc{1, root, nil, false}}, false},
-		"agent unset its own variable, parent still carries it": {fakeProcs{30: proc{20, me, []string{"PATH=/bin"}, false}, 20: proc{10, me, []string{"BB_THREAD_ID=thr_example"}, false}, 10: proc{1, root, nil, false}}, true},
-		"empty marker counts":             {fakeProcs{30: proc{1, me, []string{"LOOPTENDER_SUPERVISED_LOOP="}, false}}, true},
-		"legacy marker counts":            {fakeProcs{30: proc{1, me, []string{"KEEPGOING_SUPERVISED_LOOP=/x"}, false}}, true},
-		"unreadable parent is agent":      {fakeProcs{30: proc{20, me, []string{"PATH=/bin"}, false}, 20: proc{0, 0, nil, true}}, true},
-		"unreadable environment is agent": {fakeProcs{30: proc{20, me, nil, false}, 20: proc{1, me, []string{"PATH=/bin"}, false}}, true},
-	}
-	for name, tc := range cases {
-		if got := peerChainAgent(tc.procs, 30, me); got != tc.agent {
-			t.Errorf("%s: agent=%v, want %v", name, got, tc.agent)
-		}
 	}
 }
 

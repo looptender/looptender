@@ -139,6 +139,13 @@ func startResolved(e env, path string, background, allowShare bool, ready startR
 		return code
 	}
 	if background {
+		// Checked here as well as in the daemon it starts: a launched job
+		// may not inherit this shell's sandbox, and the warning that it
+		// could not be launched is easy to miss.
+		if err := checkDaemonWritable(cfg); err != nil {
+			e.errf("start refused, nothing changed: %v.", err)
+			return exitFailed
+		}
 		// Checked here as well as in the daemon it starts, so the refusal
 		// can be reported in the caller's own words and as JSON.
 		if !checkSecondLoop(e, cfg, "start", allowShare, asJSON) {
@@ -159,6 +166,12 @@ func startResolved(e env, path string, background, allowShare bool, ready startR
 }
 
 func startForeground(e env, cfg *config.Config, path string, ready startReady, allowShare bool) int {
+	// Before anything is written: a daemon that cannot write where it must
+	// would start cleanly and fail every later check (see start_writable.go).
+	if err := checkDaemonWritable(cfg); err != nil {
+		e.errf("start refused, nothing changed: %v.", err)
+		return exitFailed
+	}
 	l, err := lock.AcquireNamed(cfg.Loop.StateDir, lock.Daemon)
 	if errors.Is(err, lock.ErrHeld) {
 		e.errf("start: another daemon is running for %s; use status to inspect it", cfg.Loop.Name)

@@ -3694,7 +3694,7 @@
       p.appendChild(sentences(m.trend));
       p.appendChild(el("h3", "usage-sub", "Observed avoided actions"));
       p.appendChild(el("p", "detail", m.avoided || "Unavailable; no identity-based evidence."));
-      p.appendChild(el("h3", "usage-sub", "Estimated savings against a baseline"));
+      p.appendChild(el("h3", "usage-sub", "Estimated token difference against a stated baseline"));
       p.appendChild(sentences(list(m.estimate).length ? m.estimate : ["Unavailable; no accepted comparable baseline. Subscription quota savings are unknown."]));
       p.appendChild(el("h3", "usage-sub", "Context window"));
       p.appendChild(sentences(x.window));

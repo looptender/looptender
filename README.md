@@ -60,7 +60,7 @@ Supervision runs on the same machine as the agents from a single binary (macOS, 
 **When the right move is not clear, looptender holds and asks you.**
 
 The panel's [Usage page](docs/dock.md#what-the-page-shows) and
-[status diagnostics](docs/operations.md#savings-figures) distinguish withheld-check
+[status diagnostics](docs/operations.md#withheld-check-and-send-counts) distinguish withheld-check
 counts from current context occupancy. These records do not measure subscription
 savings; cache reuse and provider accounting remain unknown. A separate
 [explicit compact workflow](integrations/bb-plugin-keepgoing/skills/keepgoing/references/compaction-workflow.md)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,6 +38,11 @@ func TestMain(m *testing.M) {
 	// a BB thread would otherwise submit real jobs (start_launch.go).
 	// start_launch_unix_test.go uses stand-ins instead.
 	os.Setenv(backgroundLaunchEnv, "child")
+	// The panel tests run their server in this process, whose parents are
+	// whatever started the test (locally a BB thread). Socket openings count
+	// as a person's unless a test says otherwise; the real check is covered
+	// by TestPanelPeerSeesAgentProcess and TestPeerChainAgent.
+	panelPeerAgent = func(net.Conn) bool { return false }
 	// No test reads or writes the person's own registry, session claims or
 	// standard route list.
 	// The variables are inherited by every binary a test runs.

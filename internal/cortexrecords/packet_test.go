@@ -3,6 +3,7 @@ package cortexrecords
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
@@ -45,7 +46,7 @@ func TestScopePacketPreservesExactScopes(t *testing.T) {
 	req := PacketRequest{scopes, MaxPacketBytes, true}
 	before, _ := json.Marshal(f)
 	p := decodePacket(t, f, req)
-	if !reflect.DeepEqual(p.Records, r.Records[:4]) || len(p.IncludedIDs) != 4 || !reflect.DeepEqual(p.OmittedIDs, []string{r.Records[4].ID}) {
+	if !reflect.DeepEqual(p.Records, r.Records[:4]) || len(p.IncludedIDs) != 4 || len(p.OmittedOpen) != 0 {
 		t.Fatal("lost fields, order, conflict or supersession")
 	}
 	if len(p.Records[0].AssertedSupersededBy) == 0 || len(p.Records[1].Supersedes) == 0 || len(p.Records[2].ConflictPeers) == 0 {
@@ -151,5 +152,116 @@ func TestScopePacketRetainsLifecycleAndUntrustedText(t *testing.T) {
 		if !reflect.DeepEqual(p.Records, r.Records) {
 			t.Fatal("lifecycle/text filtered", status)
 		}
+	}
+}
+
+// omittedRecord is a fictional record with the given lifecycle fields.
+func omittedRecord(id, kind, scope, status, claim, extra string) string {
+	raw := strings.NewReplacer(`"fictional-secret-id"`, `"`+id+`"`, `"kind":"fact"`, `"kind":"`+kind+`"`,
+		`"fictional-secret-scope"`, `"`+scope+`"`, `"active"`, `"`+status+`"`, `"fictional-secret-claim"`, claim).Replace(basic())
+	if kind == "person_decision" {
+		raw = strings.Replace(raw, `"sourceRef":"fictional-secret-source"`, `"sourceRef":"fictional-secret-source","verbatimStatement":"Fictional owner words."`, 1)
+	}
+	return fence(strings.TrimSuffix(raw, "}") + extra + "}")
+}
+
+// An out-of-scope open obligation or decision is listed in omittedOpen; closed,
+// superseded and non-obligation records are not; in-scope records are unchanged.
+func TestScopePacketListsOmittedOpenRecords(t *testing.T) {
+	long := "x" + strings.Repeat("é", 70) + `\nsecond line`
+	f := []MarkdownFile{{"work.md", []byte(
+		omittedRecord("w-0412", "work_artifact", "example/shelf-loads", "active", `"Close W-0412."`, "") +
+			omittedRecord("obl-ops-estimator", "lane_obligation", "example/ops", "active", `"Before closing the shelf-loads estimator item, run the audit ack.\nDetail line."`, "") +
+			omittedRecord("dec-ops-unknown", "person_decision", "example/ops", "unknown", `"`+long+`"`, "") +
+			omittedRecord("obl-ops-review", "lane_obligation", "example/ops", "needs_review", `"Review pending."`, "") +
+			omittedRecord("obl-ops-old", "lane_obligation", "example/ops", "superseded", `"Old ack rule."`, "") +
+			omittedRecord("obl-ops-new", "lane_obligation", "example/ops", "resolved", `"New ack rule, done."`, `,"supersedes":["obl-ops-old"]`) +
+			omittedRecord("obl-ops-asserted", "lane_obligation", "example/ops", "active", `"Replaced but still marked active."`, "") +
+			omittedRecord("obl-ops-successor", "lane_obligation", "example/ops", "resolved", `"Successor, done."`, `,"supersedes":["obl-ops-asserted"]`) +
+			omittedRecord("dec-ops-resolved", "person_decision", "example/ops", "resolved", `"Settled."`, "") +
+			omittedRecord("fact-ops", "fact", "example/ops", "active", `"Ops fact."`, ""))}}
+	r, e := Evaluate(f)
+	if e != nil {
+		t.Fatal(e)
+	}
+	p := decodePacket(t, f, PacketRequest{[]string{"example/shelf-loads"}, MaxPacketBytes, true})
+	if !reflect.DeepEqual(p.Records, r.Records[:1]) || !reflect.DeepEqual(p.IncludedIDs, []string{"w-0412"}) {
+		t.Fatal("in-scope selection changed")
+	}
+	cut := "x" + strings.Repeat("é", 59) + "…" // 120 bytes falls mid-rune
+	want := []OmittedOpen{
+		{"obl-ops-estimator", KindLaneObligation, "example/ops", "Before closing the shelf-loads estimator item, run the audit ack.…", OmittedOpenReason},
+		{"dec-ops-unknown", KindPersonDecision, "example/ops", cut, OmittedOpenReason},
+		{"obl-ops-review", KindLaneObligation, "example/ops", "Review pending.", OmittedOpenReason},
+	}
+	if !reflect.DeepEqual(p.OmittedOpen, want) {
+		t.Fatalf("omittedOpen = %+v", p.OmittedOpen)
+	}
+	// Requesting both scopes omits nothing; the section is present and empty.
+	p = decodePacket(t, f, PacketRequest{[]string{"example/shelf-loads", "example/ops"}, MaxPacketBytes, true})
+	if len(p.OmittedOpen) != 0 || len(p.Records) != len(r.Records) {
+		t.Fatal("included record listed as omitted")
+	}
+	b, _ := ScopePacket(f, PacketRequest{[]string{"example/shelf-loads"}, MaxPacketBytes, false})
+	if !bytes.Contains(b, []byte(`"omittedOpen": [`)) || bytes.Contains(b, []byte("omittedIds")) || bytes.Contains(b, []byte("obl-ops-old")) {
+		t.Fatal("text packet section")
+	}
+}
+
+// largeWork is a fictional WORK file written one record per item: resolved
+// history under one scope and a few open items under another.
+func largeWork(history, open int) []MarkdownFile {
+	var b strings.Builder
+	b.WriteString("# Fictional work ledger\n\nLane history prose is not selected.\n\n")
+	add := func(id, scope, status string) {
+		raw := strings.NewReplacer(`"fictional-secret-id"`, `"`+id+`"`, `"fictional-secret-scope"`, `"`+scope+`"`, `"active"`, `"`+status+`"`).Replace(basic())
+		b.WriteString(fence(raw) + "\n")
+	}
+	for i := 0; i < history; i++ {
+		add(fmt.Sprintf("w-%04d", i), "example/history", "resolved")
+	}
+	for i := 0; i < open; i++ {
+		add(fmt.Sprintf("w-open-%04d", i), "example/shelf-loads", "active")
+	}
+	return []MarkdownFile{{"work.md", []byte(b.String())}}
+}
+
+// A memory with more than 256 records is validated whole, and a packet that
+// includes few of them succeeds; 256 bounds what a packet includes.
+func TestScopePacketBoundsIncludedRecordsNotInput(t *testing.T) {
+	f := largeWork(290, 10)
+	r, e := Evaluate(f)
+	if e != nil || r.Summary.RecordCount != 300 {
+		t.Fatal("realistic large input refused", e)
+	}
+	p := decodePacket(t, f, PacketRequest{[]string{"example/shelf-loads"}, MaxPacketBytes, true})
+	if len(p.IncludedIDs) != 10 || len(p.Records) != 10 || len(p.OmittedOpen) != 0 || p.IncludedIDs[0] != "w-open-0000" {
+		t.Fatal("wrong selection", len(p.IncludedIDs), len(p.OmittedOpen))
+	}
+	for _, tc := range []struct {
+		files []MarkdownFile
+		scope string
+		ok    bool
+	}{
+		{largeWork(0, MaxPacketRecords), "example/shelf-loads", true},
+		{largeWork(1, MaxPacketRecords+1), "example/shelf-loads", false},
+		{largeWork(MaxPacketRecords+1, 1), "example/history", false},
+	} {
+		b, e := ScopePacket(tc.files, PacketRequest{[]string{tc.scope}, MaxPacketBytes, true})
+		if tc.ok {
+			if e != nil {
+				t.Fatal("bound is inclusive", e)
+			}
+			continue
+		}
+		re, ok := e.(*RefusalError)
+		if b != nil || !ok || re.Code != RefusalRecordBound || re.RecordID != "" || strings.Contains(e.Error(), "example/") {
+			t.Fatal("want record_bound_exceeded with no partial output", e)
+		}
+	}
+	// The input bound, where still hit, names itself distinctly.
+	_, e = Evaluate(largeWork(MaxInputRecords, 1))
+	if re, ok := e.(*RefusalError); !ok || re.Code != RefusalRecordBound {
+		t.Fatal("want record_bound_exceeded on input", e)
 	}
 }

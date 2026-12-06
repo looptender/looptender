@@ -5,13 +5,16 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
+	"unicode/utf8"
 )
 
 const (
-	PacketVersion                         = 1
+	PacketVersion                         = 2
 	DefaultPacketBytes                    = 256 << 10
 	MaxPacketBytes                        = 4 << 20
-	MaxPacketScopes                       = MaxRecords
+	MaxPacketRecords                      = 256
+	MaxPacketScopes                       = MaxPacketRecords
 	RefusalPacketScope        RefusalCode = "invalid_packet_scope"
 	RefusalUnknownPacketScope RefusalCode = "unknown_packet_scope"
 	RefusalPacketBudget       RefusalCode = "invalid_packet_budget"
@@ -34,8 +37,57 @@ type scopePacket struct {
 	Limitations      string            `json:"limitations"`
 	Request          PacketRequest     `json:"request"`
 	IncludedIDs      []string          `json:"includedIds"`
-	OmittedIDs       []string          `json:"omittedIds"`
+	OmittedOpen      []OmittedOpen     `json:"omittedOpen"`
 	Records          []EvaluatedRecord `json:"records"`
+}
+
+// OmittedOpenReason says why an open record is not in the packet. Exact-scope
+// selection has one reason: its supplied scope was not requested.
+const OmittedOpenReason = "scope_not_requested"
+
+// MaxOmittedClaimBytes bounds the one-line claim shown for an omitted record.
+const MaxOmittedClaimBytes = 120
+
+// OmittedOpen is one omitted record that is still an open obligation or
+// decision, so a reader can see what the packet leaves out. It is supplied,
+// unverified text, never applicability.
+type OmittedOpen struct {
+	ID         string     `json:"id"`
+	Kind       RecordKind `json:"kind"`
+	Scope      string     `json:"scope"`
+	Claim      string     `json:"claim"`
+	WhyOmitted string     `json:"whyOmitted"`
+}
+
+// openOmission reports whether an omitted record is still an open obligation
+// or decision: a lane obligation or person decision whose declared status is
+// active, unknown or needs_review, with no asserted successor.
+func openOmission(rec EvaluatedRecord) bool {
+	if rec.Kind != KindLaneObligation && rec.Kind != KindPersonDecision {
+		return false
+	}
+	if rec.Status != StatusActive && rec.Status != StatusUnknown && rec.Status != StatusNeedsReview {
+		return false
+	}
+	return len(rec.AssertedSupersededBy) == 0
+}
+
+// oneLine returns the claim's first line, cut to MaxOmittedClaimBytes on a
+// UTF-8 boundary, with an ellipsis when anything was dropped.
+func oneLine(claim string) string {
+	line, _, more := strings.Cut(claim, "\n")
+	line = strings.TrimSuffix(line, "\r")
+	if len(line) > MaxOmittedClaimBytes {
+		cut := MaxOmittedClaimBytes
+		for cut > 0 && !utf8.RuneStart(line[cut]) {
+			cut--
+		}
+		line, more = line[:cut], true
+	}
+	if more {
+		line += "…"
+	}
+	return line
 }
 
 // ScopePacket validates the complete supplied set before projecting all records
@@ -63,14 +115,14 @@ func ScopePacket(files []MarkdownFile, req PacketRequest) ([]byte, error) {
 	found := map[string]bool{}
 	p := scopePacket{Version: PacketVersion, TrustBoundary: TrustBoundary, RuntimeAuthority: RuntimeAuthority,
 		Limitations: "Scope membership is supplied, not verified applicability. Supersession is asserted only. No authority, freshness or consumption proof. Plain Markdown outside records is not selected context. Quoting does not prevent model instruction-following.",
-		Request:     req, IncludedIDs: []string{}, OmittedIDs: []string{}, Records: []EvaluatedRecord{}}
+		Request:     req, IncludedIDs: []string{}, OmittedOpen: []OmittedOpen{}, Records: []EvaluatedRecord{}}
 	for _, rec := range result.Records {
 		if selected[rec.Scope] {
 			found[rec.Scope] = true
 			p.IncludedIDs = append(p.IncludedIDs, rec.ID)
 			p.Records = append(p.Records, rec)
-		} else {
-			p.OmittedIDs = append(p.OmittedIDs, rec.ID)
+		} else if openOmission(rec) {
+			p.OmittedOpen = append(p.OmittedOpen, OmittedOpen{rec.ID, rec.Kind, rec.Scope, oneLine(rec.Claim), OmittedOpenReason})
 		}
 	}
 	for _, scope := range req.Scopes {
@@ -78,13 +130,18 @@ func ScopePacket(files []MarkdownFile, req PacketRequest) ([]byte, error) {
 			return nil, failure(RefusalUnknownPacketScope)
 		}
 	}
+	// The packet bounds what it includes, not what it validates: the whole
+	// supplied set is still validated above, up to MaxInputRecords.
+	if len(p.Records) > MaxPacketRecords {
+		return nil, failure(RefusalRecordBound)
+	}
 	// Versioned, unambiguous JSON struct encoding binds ordered aliases and FULL
 	// bytes (including prose and omitted scopes), plus the exact ordered request.
 	binding, err := json.Marshal(struct {
 		Domain  string         `json:"domain"`
 		Files   []MarkdownFile `json:"files"`
 		Request PacketRequest  `json:"request"`
-	}{"cortex-scope-packet-v1", files, req})
+	}{"cortex-scope-packet-v2", files, req})
 	if err != nil {
 		return nil, failure(RefusalInvalidField)
 	}
