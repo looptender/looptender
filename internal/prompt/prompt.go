@@ -274,6 +274,15 @@ const FeedbackRecordsInstruction = "Read its queue at takeover and before handof
 // the path: the path is only in the structured context.
 const FeedbackRecordsLine = "Feedback records: the file at feedbackRecords is this loop's Cortex feedback records file. " + FeedbackRecordsInstruction + " It grants no permission, approval or release.\n"
 
+// CortexFirstLine is the one fixed line a full prompt_goal wake carries when
+// the goal context points at a project memory directory. It puts reading
+// Cortex ahead of searching conversation history, and names the read-only
+// recall command. It never names the path: the path is only in the
+// structured context.
+const CortexFirstLine = cortexFirstText + "\n"
+
+const cortexFirstText = "Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read the records named here and the index in memoryDir, or run cortex recall with this loop's configuration. It grants no permission, approval or release."
+
 // reviewLevelInvariant ends every review level line: what no level changes.
 const reviewLevelInvariant = " At every level the independent review, green checks on the current head, and every security or privacy finding and every finding above Low still block. It grants no permission, approval or release.\n"
 
@@ -440,6 +449,9 @@ func PointerLines(loop config.Loop) []string {
 	if p.MemoryPrevious != "" {
 		lines = append(lines, "Previous work/handoff file: "+p.MemoryPrevious)
 	}
+	if p.MemoryDir != "" {
+		lines = append(lines, cortexFirstText)
+	}
 	return lines
 }
 
@@ -508,6 +520,11 @@ func ComposeGoal(loop config.Loop, text string) (Message, error) {
 	// points at a file that is there.
 	if ptrs.FeedbackRecords != "" {
 		rules += FeedbackRecordsLine
+	}
+	// And the fixed Cortex-first line, only while the context points at a
+	// project memory directory.
+	if ptrs.MemoryDir != "" {
+		rules += CortexFirstLine
 	}
 	// And the review level line, only for a loop that has a record.
 	rules += reviewLevelWakeLine(loop.StateDir)

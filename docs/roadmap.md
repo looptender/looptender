@@ -35,7 +35,8 @@ create per-project policies or new supervisor authority.
   `prompt_goal` wakes (and, for feedback records, handoff briefs). Delivery of a
   pointer is not evidence that an agent read or applied it. Wake policy version
   12 (#800, documentation upkeep) is in source and fixture-tested, not installed;
-  so is version 13 (no handoff for context size).
+  so is version 13 (no handoff for context size), and version 14 (Cortex
+  first, with the read-only [`cortex recall`](cortex-recall.md) command).
 - [ ] Demonstrate useful repeated application with accepted code quality and
   measured recurrence, preparation, review, rework and maintenance effort.
   Reuse existing work/Cortex records and bounded authorized evaluations; output

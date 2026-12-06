@@ -77,6 +77,7 @@ internal/rundiscovery       pure run identity/boundary contract; no IO
 internal/rungraph           graph.json: persisted run references, attempts and links; diagnostic only
 internal/control            control.json, goal.json and migration-review.json: holds, BB ownership/transfer fences, private goal revisions, serialized updates
 internal/cortexskills       pure untrusted skill-header projection and observed-file/content comparisons; explicit offline command only, no IO or discovery authority
+internal/cortexrecall       pure term selection and byte bounding of supplied memory files for the agent-invoked `cortex recall`; no IO or authority
 internal/cortexrecords      pure optional Markdown record validation and conflict-preserving private preview; explicit command only, no IO or authority
 internal/cortexsync         pure metadata-only Cortex sync manifest builder and case-collision-aware diff (`BuildManifest`, `Diff`); no IO, no network, no credentials, no prose
 internal/state              state.json, sends.json, progress.json, runs.jsonl, the progress fingerprint, and read-only worktree listings

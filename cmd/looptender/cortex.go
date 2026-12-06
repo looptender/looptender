@@ -304,7 +304,7 @@ func cortexCommand(e env, args []string) int {
 
 func cortexCommandWithClock(e env, args []string, nowFn func() time.Time) int {
 	if len(args) == 0 {
-		e.errf("usage: looptender cortex init|status|link|unlink|manifest [--project DIR] [--slug NAME] [--private] [--json]\n       looptender cortex records --file FILE [--private] [--json] [--format summary|handoff|packet] [--scope SCOPE ...] [--max-bytes N]\n       looptender cortex skills inventory [--user=false] [--project DIR] [--private] [--json]")
+		e.errf("usage: looptender cortex init|status|link|unlink|manifest [--project DIR] [--slug NAME] [--private] [--json]\n       looptender cortex records --file FILE [--private] [--json] [--format summary|handoff|packet] [--scope SCOPE ...] [--max-bytes N]\n       looptender cortex skills inventory [--user=false] [--project DIR] [--private] [--json]\n       looptender cortex recall [-c looptender.yaml] [--query TEXT] [--max-bytes N] [--mcp]")
 		return exitUsage
 	}
 	sub, rest := args[0], args[1:]
@@ -313,6 +313,8 @@ func cortexCommandWithClock(e env, args []string, nowFn func() time.Time) int {
 		return cortexSkillsCommand(e, rest)
 	case "records":
 		return cortexRecordsCommand(e, rest)
+	case "recall":
+		return cortexRecallCommand(e, rest)
 	case "init":
 		return cortexInitCommand(e, rest, nowFn)
 	case "status":
@@ -324,10 +326,10 @@ func cortexCommandWithClock(e env, args []string, nowFn func() time.Time) int {
 	case "manifest":
 		return cortexManifestCommand(e, rest, nowFn)
 	case "-h", "--help", "help":
-		fmt.Fprintln(e.stdout, "usage: looptender cortex init|status|link|unlink|manifest [--project DIR] [--slug NAME] [--private] [--json]\n       looptender cortex records --file FILE [--private] [--json] [--format summary|handoff|packet] [--scope SCOPE ...] [--max-bytes N]\n       looptender cortex skills inventory [--user=false] [--project DIR] [--private] [--json]")
+		fmt.Fprintln(e.stdout, "usage: looptender cortex init|status|link|unlink|manifest [--project DIR] [--slug NAME] [--private] [--json]\n       looptender cortex records --file FILE [--private] [--json] [--format summary|handoff|packet] [--scope SCOPE ...] [--max-bytes N]\n       looptender cortex skills inventory [--user=false] [--project DIR] [--private] [--json]\n       looptender cortex recall [-c looptender.yaml] [--query TEXT] [--max-bytes N] [--mcp]")
 		return exitOK
 	default:
-		e.errf("cortex: unknown subcommand %q; use init, status, link, unlink, manifest, records, or skills", sub)
+		e.errf("cortex: unknown subcommand %q; use init, status, link, unlink, manifest, records, recall, or skills", sub)
 		return exitUsage
 	}
 }
