@@ -69,6 +69,9 @@ supported observation boundary. The existing [continuity audit](cortex-continuit
 also separates supplied, discovered, read and applied evidence; its offline
 controls do not qualify a new host or release.
 
+The first one-host run, Claude Code 2.1.337 as a CLI, is recorded in
+[Cortex delivery qualification](cortex-delivery-qualification.md).
+
 Qualification does not assume interception proxies, credential changes, settings
 changes or global provider-file writes. Any needed installation or live action
 retains its existing approval boundary. Unsupported observation is a limit to
