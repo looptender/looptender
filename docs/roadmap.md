@@ -256,7 +256,7 @@ Cortex's local behavior has fictional regression coverage for [binding and stat-
 
 Later merged source, fixture-tested, unreleased; #781 is in the build installed from main at `e4eca0b8`, #785 and #786 are not: `looptender feedback-records set` names a per-loop feedback records file that full wakes and handoff briefs point at (#781); exact-scope packets validate up to 4096 supplied records while including at most 256, with a distinct `record_bound_exceeded` refusal (#785); and packet version 2 replaces the omitted-ID list with a typed `omittedOpen` section of open obligations and decisions outside the requested scopes (#786). See [Cortex records](cortex-records.md). Whether `omittedOpen` changes what a model notices is unmeasured.
 
-- [ ] **Pin the packet version in a test.** No test currently asserts packet version 2 or its `cortex-scope-packet-v2` binding domain, so a silent version change would pass.
+- [x] **Pin the packet version in a test.** `TestScopePacketPinsVersionAndBindingDomain` asserts `packetVersion` 2, the `Cortex exact-scope packet v2` text header and a binding digest recomputed with the literal `cortex-scope-packet-v2` domain, so a silent change to the version or the domain fails. Unit test only; nothing about the packet changes.
 - [ ] **Cross-scope `appliesTo` link.** Let a packet include an out-of-scope record that names an included one. This is a records schema change and needs its own reviewed change; #786 left it out.
 
 ### Cortex dual-format evaluation (planned)
