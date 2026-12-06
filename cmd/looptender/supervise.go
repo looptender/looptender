@@ -299,8 +299,7 @@ func daemonAs(e env, cfg *config.Config, cfgPath string, dryRun, takeOver bool, 
 	// service that took the lock itself).
 	if !dryRun {
 		if err := checkDaemonWritable(cfg); err != nil {
-			e.errf("%s refused, nothing changed: %v.", mode, err)
-			return exitFailed
+			return unwritableRefused(e, cfg.Loop.StateDir, cfg.Loop.Name, mode, err)
 		}
 	}
 	l, err := lock.AcquireNamed(cfg.Loop.StateDir, lock.Daemon)
@@ -318,18 +317,21 @@ func daemonAs(e env, cfg *config.Config, cfgPath string, dryRun, takeOver bool, 
 
 // daemonOwned retains the caller's daemon handle through all supervision.
 func daemonOwned(e env, cfg *config.Config, cfgPath string, dryRun, takeOver bool, mode, expectedStateDir string, l *lock.Lock, budgetArmed bool) int {
+	refusing := mode
+	if budgetArmed {
+		refusing = modeArmedService // its budget bounds restarts itself
+	}
 	// As at start: a daemon that cannot write where it must would fail every
 	// later check without waking anyone (see start_writable.go).
 	if !dryRun {
 		if err := checkDaemonWritable(cfg); err != nil {
-			e.errf("%s refused, nothing changed: %v.", mode, err)
-			return exitFailed
+			return unwritableRefused(e, cfg.Loop.StateDir, cfg.Loop.Name, refusing, err)
 		}
 	}
 	defer markSupervised(cfg.Loop.StateDir)()
 	lease, err := bindDaemonOwner(cfg.Loop.StateDir, takeOver)
 	if err != nil {
-		return refusedStart(e, cfg.Loop.StateDir, cfg.Loop.Name, mode, err)
+		return refusedStart(e, cfg.Loop.StateDir, cfg.Loop.Name, refusing, err)
 	}
 	monitor, monitorErr := daemoninfo.StartWithLease(cfg.Loop.StateDir, version, dryRun, l.DiagnosticLease())
 	if monitorErr != nil {
@@ -1497,7 +1499,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if d := out.DiskSpace; d.Level == "low" || d.Level == "critical" {
 		fmt.Fprintf(w, "disk:      %s\n", d.Message)
 	}
-	if r := out.SupervisorStartRefused; r.ownershipStop() {
+	if r := out.SupervisorStartRefused; r.ownershipStop() || r != nil && r.ServiceStopped {
 		fmt.Fprintf(w, "supervisor: %s\n", r.sentence())
 	} else if r != nil {
 		fmt.Fprintf(w, "supervisor start: %s\n", r.sentence())

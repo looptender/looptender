@@ -58,6 +58,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	os.Setenv(registryDirEnv, filepath.Join(private, "registry"))
+	refusalFallbackDir = func() (string, error) { return filepath.Join(private, "refused-service-starts"), nil }
 	os.Setenv(session.DirEnv, filepath.Join(private, "sessions"))
 	// Nor the person's standard route list: a test that needs one writes it
 	// here or names its own.

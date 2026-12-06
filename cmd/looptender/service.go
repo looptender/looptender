@@ -599,9 +599,15 @@ func serviceDaemon(e env, args []string) int {
 		return exitFailed
 	}
 	actual, err := canonicalFuturePath(cfg.Loop.StateDir)
-	if err != nil || actual != *expected {
-		e.errf("service: state directory changed; remove and reinstall the service explicitly")
+	if err != nil {
+		e.errf("service: state directory unavailable")
 		return exitFailed
+	}
+	if actual != *expected {
+		// No restart changes the configuration back: stop, and say so
+		// where status for the configured loop looks.
+		e.errf("service: state directory changed; remove and reinstall the service explicitly")
+		return stopRefusedService(e, actual, cfg.Loop.Name, startRefusal{Mode: "service", Reason: refusedStateDirChanged})
 	}
 	return daemonAs(e, cfg, *path, false, false, "service", *expected)
 }

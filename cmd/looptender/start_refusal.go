@@ -13,6 +13,7 @@ import (
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/userdir"
 )
 
 // A supervisor start refused because the caller may not supervise the loop
@@ -42,17 +43,24 @@ const (
 	// to. It is kept in the same record, so it is shown, and cleared, the
 	// same way: until a supervisor starts or a check is recorded.
 	stoppedOwnerMoved = "ownership_moved"
+	// Refused only as a service (service_refusal.go): a directory the
+	// daemon must write cannot be written, or the configuration names
+	// another state directory than the service was installed for.
+	refusedUnwritable      = "not_writable"
+	refusedStateDirChanged = "state_dir_changed"
 )
 
 // modeStopped is startRefusal.Mode for a running daemon that stopped.
 const modeStopped = "running"
 
 var refusalText = map[string]string{
-	refusedOwner:      "another BB thread owns the loop",
-	refusedTransfer:   "a BB transfer of the loop is pending",
-	refusedSuperseded: "the loop is superseded by another",
-	refusedOther:      "the loop's ownership or transfer record did not permit it",
-	stoppedOwnerMoved: "the loop's ownership moved to a BB thread this supervisor was not started for",
+	refusedOwner:           "another BB thread owns the loop",
+	refusedTransfer:        "a BB transfer of the loop is pending",
+	refusedSuperseded:      "the loop is superseded by another",
+	refusedOther:           "the loop's ownership or transfer record did not permit it",
+	stoppedOwnerMoved:      "the loop's ownership moved to a BB thread this supervisor was not started for",
+	refusedUnwritable:      "it cannot write a directory the daemon must write",
+	refusedStateDirChanged: "the configuration names another state directory than the service was installed for",
 }
 
 type startRefusal struct {
@@ -71,6 +79,13 @@ type startRefusal struct {
 	// CallerThread says whether the refused start had a BB_THREAD_ID: set
 	// or unset. The value itself is not recorded.
 	CallerThread string `json:"callerThread"`
+	// Place is, for not_writable, what the daemon keeps in the directory
+	// it could not write, in fixed words (start_writable.go); never a path.
+	Place string `json:"place,omitempty"`
+	// ServiceStopped says the service exited without asking its manager
+	// to restart it, because a restart would be refused the same way
+	// (service_refusal.go). Nothing restarts it until a person does.
+	ServiceStopped bool `json:"serviceStopped,omitempty"`
 }
 
 func refusalReason(err error) string {
@@ -88,19 +103,37 @@ func refusalReason(err error) string {
 // refusedStart records a refused supervisor start, then reports it as
 // ownershipError does. A held lock (a check or a daemon running) and a
 // cancelled start are not refusals and are not recorded.
+//
+// A service refused for a reason a restart cannot change stops instead of
+// failing, so its manager does not restart it into the same refusal
+// (service_refusal.go).
 func refusedStart(e env, stateDir, loop, mode string, err error) int {
 	if !errors.Is(err, lock.ErrHeld) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+		if reason := refusalReason(err); mode == "service" && serviceRefusalLasts(reason) {
+			e.errf("ownership: %v", err)
+			return stopRefusedService(e, stateDir, loop, startRefusal{Mode: mode, Reason: reason})
+		}
 		noteStartRefused(stateDir, loop, mode, err, time.Now())
 	}
 	return ownershipError(e, err)
 }
 
 func noteStartRefused(stateDir, loop, mode string, cause error, now time.Time) {
-	if info, err := os.Stat(stateDir); err != nil || !info.IsDir() {
+	noteRefusal(stateDir, loop, startRefusal{Mode: mode, Reason: refusalReason(cause)}, now)
+}
+
+// noteRefusal records r (its mode, reason, place and whether the service
+// stopped), counting it on from an earlier record with the same reason.
+// A service that stopped also records it outside the state directory when
+// it cannot be written there, since status must still show it.
+func noteRefusal(stateDir, loop string, r startRefusal, now time.Time) {
+	info, err := os.Stat(stateDir)
+	present := err == nil && info.IsDir()
+	if !present && !r.ServiceStopped {
 		return // never create a loop's state directory for a refusal
 	}
 	now = now.UTC()
-	r := startRefusal{Version: 1, At: now, Last: now, Count: 1, Mode: mode, Reason: refusalReason(cause), CallerThread: callerThreadSet()}
+	r.Version, r.At, r.Last, r.Count, r.CallerThread = 1, now, now, 1, callerThreadSet()
 	if old := loadStartRefusal(stateDir); old != nil && old.Reason == r.Reason && old.Mode != modeStopped {
 		r.At, r.Count, r.Logged = old.At, old.Count+1, old.Logged
 	}
@@ -108,9 +141,16 @@ func noteStartRefused(stateDir, loop, mode string, cause error, now time.Time) {
 	if log {
 		r.Logged = now
 	}
-	saveStartRefusal(stateDir, r)
-	if log {
-		_ = state.Append(stateDir, state.Event{At: now, Loop: loop, Event: "daemon", Reason: "start_refused", Error: r.Reason, Extra: map[string]any{"mode": mode, "callerThread": r.CallerThread, "count": r.Count}})
+	saved := present && saveStartRefusal(stateDir, r) == nil
+	if r.ServiceStopped {
+		if saved {
+			removeRefusalFallback(stateDir)
+		} else {
+			saveRefusalFallback(stateDir, r)
+		}
+	}
+	if log && present {
+		_ = state.Append(stateDir, state.Event{At: now, Loop: loop, Event: "daemon", Reason: "start_refused", Error: r.Reason, Extra: map[string]any{"mode": r.Mode, "callerThread": r.CallerThread, "count": r.Count, "serviceStopped": r.ServiceStopped}})
 	}
 }
 
@@ -133,25 +173,75 @@ func callerThreadSet() string {
 	return "unset"
 }
 
-func saveStartRefusal(stateDir string, r startRefusal) {
-	if b, err := json.Marshal(r); err == nil {
-		if f, err := os.CreateTemp(stateDir, ".start-refused-*"); err == nil {
-			_, werr := f.Write(b)
-			if cerr := f.Close(); werr == nil && cerr == nil {
-				_ = snapshot.Replace(f.Name(), filepath.Join(stateDir, startRefusalName))
-			}
-			os.Remove(f.Name())
-		}
+func saveStartRefusal(stateDir string, r startRefusal) error {
+	return writeRefusal(stateDir, filepath.Join(stateDir, startRefusalName), r)
+}
+
+func writeRefusal(dir, path string, r startRefusal) error {
+	b, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".start-refused-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, werr := f.Write(b)
+	if cerr := f.Close(); werr != nil || cerr != nil {
+		return errors.Join(werr, cerr)
+	}
+	return snapshot.Replace(f.Name(), path)
+}
+
+// refusalFallbackDir is where a stopped service's refusal is recorded when
+// the loop's state directory cannot hold it: the user's own state
+// directory, one file per loop state directory. Tests replace it.
+var refusalFallbackDir = func() (string, error) { return userdir.State("refused-service-starts") }
+
+func refusalFallbackPath(stateDir string) string {
+	dir, err := refusalFallbackDir()
+	if err != nil || dir == "" {
+		return ""
+	}
+	if c, err := canonicalFuturePath(stateDir); err == nil {
+		stateDir = c
+	}
+	return filepath.Join(dir, serviceIdentity(stateDir)+".json")
+}
+
+func saveRefusalFallback(stateDir string, r startRefusal) {
+	if path := refusalFallbackPath(stateDir); path != "" && os.MkdirAll(filepath.Dir(path), 0o700) == nil {
+		_ = writeRefusal(filepath.Dir(path), path, r)
+	}
+}
+
+func removeRefusalFallback(stateDir string) {
+	if path := refusalFallbackPath(stateDir); path != "" {
+		_ = snapshot.Remove(path)
 	}
 }
 
 // clearStartRefused removes the record once a supervisor has started.
 func clearStartRefused(stateDir string) {
 	_ = snapshot.Remove(filepath.Join(stateDir, startRefusalName))
+	removeRefusalFallback(stateDir)
 }
 
+// loadStartRefusal reads the record in the state directory or, failing
+// that, a stopped service's record kept outside it.
 func loadStartRefusal(stateDir string) *startRefusal {
-	b, err := os.ReadFile(filepath.Join(stateDir, startRefusalName))
+	r := readRefusal(filepath.Join(stateDir, startRefusalName))
+	if path := refusalFallbackPath(stateDir); path != "" {
+		if f := readRefusal(path); f != nil && f.ServiceStopped && (r == nil || f.Last.After(r.Last)) {
+			return f
+		}
+	}
+	return r
+}
+
+func readRefusal(path string) *startRefusal {
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil
 	}
@@ -192,6 +282,9 @@ func (r *startRefusal) ownershipStop() bool {
 const ownershipStopFix = "No supervisor has started since. Start one from the owning BB thread: looptender start --background"
 
 func (r *startRefusal) sentence() string {
+	if r.ServiceStopped {
+		return r.serviceSentence()
+	}
 	if r.ownershipStop() {
 		return fmt.Sprintf("the supervisor stopped at %s: %s. %s", r.Last.Format(time.RFC3339), refusalText[r.Reason], ownershipStopFix)
 	}

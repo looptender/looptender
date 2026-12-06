@@ -410,7 +410,8 @@ func TestServiceDaemonRefusesStateDirectoryChange(t *testing.T) {
 	f := newServiceFixture(t)
 	var out, errs bytes.Buffer
 	c := serviceDaemon(env{context.Background(), &out, &errs}, []string{"-c", f.f.cfg, "--state-dir", filepath.Join(f.f.dir, "other-state")})
-	if c != 1 || f.f.read("calls") != "" || f.f.read("probes") != "" {
+	// Exit 0: no restart changes the configuration back (service_refusal.go).
+	if c != exitOK || f.f.read("calls") != "" || f.f.read("probes") != "" {
 		t.Fatalf("state binding: %d %s %s", c, &out, &errs)
 	}
 	if _, err := os.Stat(f.cfg.Loop.StateDir); !os.IsNotExist(err) {

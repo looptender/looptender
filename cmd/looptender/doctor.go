@@ -458,7 +458,9 @@ func doctor(e env, args []string, run doctorRun) int {
 	} else {
 		r.add("supervisor.send_record", "ok", "The send record sends.json is readable.", "")
 	}
-	if refusal := currentStartRefusal(cfg.Loop.StateDir, st.CheckedAt, d); refusal.ownershipStop() {
+	if refusal := currentStartRefusal(cfg.Loop.StateDir, st.CheckedAt, d); refusal != nil && refusal.ServiceStopped {
+		r.add("supervisor.service_stopped", "error", "Nothing supervises this loop: "+refusal.serviceSummary()+".", refusal.serviceFix())
+	} else if refusal.ownershipStop() {
 		r.add("supervisor.stopped", "error", "Nothing supervises this loop: "+refusal.sentence()+".", "Start supervision from the BB thread that owns the loop (looptender start --background from it), or with no BB_THREAD_ID from a terminal.")
 	} else if refusal != nil {
 		r.add("supervisor.start_refused", "warning", "Supervisor start refused: "+refusal.sentence()+".", "Start supervision from the BB thread that owns the loop, or transfer ownership deliberately first (enable --take-over from the new owning thread). A start from a terminal inherits that terminal's BB_THREAD_ID.")

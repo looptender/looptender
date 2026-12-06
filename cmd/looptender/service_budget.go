@@ -280,7 +280,7 @@ func armedServiceEntry(e env, h serviceHost, path, dir, binding string, ops serv
 		return exitFailed
 	}
 	if err = checkTransferSources(cfg, false); err != nil {
-		return refusedStart(e, dir, cfg.Loop.Name, "service", err)
+		return refusedStart(e, dir, cfg.Loop.Name, modeArmedService, err)
 	}
 	return ops.start(e, cfg, path, l)
 }

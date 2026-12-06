@@ -80,7 +80,7 @@ func probeWritable(dir string) (string, error) {
 		info, err := os.Stat(p)
 		if err == nil {
 			if !info.IsDir() {
-				return p, errors.New("not a directory")
+				return p, errors.New(errNotADirectory)
 			}
 			break
 		}
