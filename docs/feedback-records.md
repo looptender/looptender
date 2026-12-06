@@ -67,5 +67,5 @@ The static test that guards the decisions record covers this file's code too: `i
 ## Limits
 
 - **A pointer is not a reading or a filing.** That a wake carried the line does not show that the agent read the queue or filed a failure. Only the file's history, and the person, can show that.
-- **No content check.** "Unchanged" means the same modification time and size. Validate the records with `looptender cortex records --file <path> --private --format feedback`.
+- **No content check.** "Unchanged" means the same modification time and size. Validate the records with `looptender cortex records --file <path> --private --format feedback`, list what each open item needs next with `--format queue`, and add a record with [`looptender cortex records append`](cortex-records.md#append-a-feedback-record).
 - **Older builds** neither read nor rewrite `feedback-records.json`. They send no pointer and show no line, and the file stays in place for a newer build.

@@ -35,6 +35,9 @@ func (s *cortexRecordScopes) Set(v string) error {
 }
 
 func cortexRecordsCommand(e env, args []string) int {
+	if len(args) > 0 && args[0] == "append" {
+		return cortexRecordsAppendCommand(e, args[1:])
+	}
 	fl := flag.NewFlagSet("cortex records", flag.ContinueOnError)
 	// flag errors echo supplied names and values. Never expose them, even when
 	// --private occurs later in an invalid argument list.
@@ -43,7 +46,7 @@ func cortexRecordsCommand(e env, args []string) int {
 	fl.Var(&files, "file", "absolute Markdown file; repeat for the complete relation set")
 	private := fl.Bool("private", false, "include supplied record text and sources")
 	asJSON := fl.Bool("json", false, "JSON output with the same privacy boundary")
-	format := fl.String("format", "summary", "summary, handoff, packet or feedback (last three require --private)")
+	format := fl.String("format", "summary", "summary, handoff, packet, feedback or queue (handoff, packet and feedback require --private; queue without it prints counts)")
 	var scopes cortexRecordScopes
 	fl.Var(&scopes, "scope", "exact supplied scope for packet; repeatable")
 	maxBytes := fl.Int("max-bytes", cortexrecords.DefaultPacketBytes, "packet final UTF-8 byte limit (maximum 4194304)")
@@ -55,10 +58,10 @@ func cortexRecordsCommand(e env, args []string) int {
 		}
 	})
 	if errors.Is(err, flag.ErrHelp) {
-		fmt.Fprintln(e.stdout, "usage: looptender cortex records --file /absolute/memory.md [--file /absolute/other.md] [--private] [--json] [--format summary|handoff|packet|feedback] [--scope SCOPE ...] [--max-bytes N]")
+		fmt.Fprintln(e.stdout, "usage: looptender cortex records --file /absolute/memory.md [--file /absolute/other.md] [--private] [--json] [--format summary|handoff|packet|feedback|queue] [--scope SCOPE ...] [--max-bytes N]\n       "+cortexAppendUsage)
 		return 0
 	}
-	if err != nil || fl.NArg() != 0 || len(files) == 0 || (*format != "summary" && *format != "handoff" && *format != "packet" && *format != "feedback") || (packetFlags && *format != "packet") {
+	if err != nil || fl.NArg() != 0 || len(files) == 0 || (*format != "summary" && *format != "handoff" && *format != "packet" && *format != "feedback" && *format != "queue") || (packetFlags && *format != "packet") {
 		e.errf("cortex records: invalid_arguments")
 		return exitUsage
 	}
@@ -129,6 +132,9 @@ func cortexRecordsCommand(e env, args []string) int {
 		}
 		return fail("record_input_refused")
 	}
+	if *format == "queue" {
+		return cortexRecordsQueueOutput(e, result, *private, *asJSON)
+	}
 	var output any = result.Summary
 	if *private {
 		result.Summary.Redacted = false
@@ -164,6 +170,42 @@ func cortexRecordsCommand(e env, args []string) int {
 	summary := fmt.Sprintf("%s; runtime_authority=none\nfiles=%d plain_markdown_files=%d records=%d asserted_superseded=%d conflict_pairs=%d unknown=%d review_needed=%d\n", s.TrustBoundary, s.ScannedFiles, s.PlainMarkdownFiles, s.RecordCount, s.AssertedSupersededCount, s.UnresolvedConflictPairs, s.UnknownCount, s.ReviewNeededCount)
 	n, err := io.WriteString(e.stdout, summary)
 	if err != nil || n != len(summary) {
+		return 1
+	}
+	return 0
+}
+
+// cortexRecordsQueueOutput prints what each open feedback item needs next.
+// Without --private it prints counts only; with it, one JSON row per item.
+func cortexRecordsQueueOutput(e env, result cortexrecords.Result, private, asJSON bool) int {
+	items, counts := cortexrecords.FeedbackQueue(result)
+	var text string
+	switch {
+	case private:
+		if items == nil {
+			items = []cortexrecords.QueueItem{}
+		}
+		b, err := json.MarshalIndent(struct {
+			TrustBoundary    string                    `json:"trustBoundary"`
+			RuntimeAuthority string                    `json:"runtimeAuthority"`
+			Counts           cortexrecords.QueueCounts `json:"counts"`
+			Queue            []cortexrecords.QueueItem `json:"queue"`
+		}{cortexrecords.TrustBoundary, cortexrecords.RuntimeAuthority, counts, items}, "", "  ")
+		if err != nil {
+			return 1
+		}
+		text = string(b) + "\n"
+	case asJSON:
+		b, err := json.Marshal(counts)
+		if err != nil {
+			return 1
+		}
+		text = string(b) + "\n"
+	default:
+		text = fmt.Sprintf("%s; runtime_authority=none\nfeedback_queue open=%d needs_proposal=%d needs_evaluation=%d needs_disposition=%d needs_reconcile=%d\n", cortexrecords.TrustBoundary, counts.Open, counts.NeedsProposal, counts.NeedsEvaluation, counts.NeedsDisposition, counts.NeedsReconcile)
+	}
+	n, err := io.WriteString(e.stdout, text)
+	if err != nil || n != len(text) {
 		return 1
 	}
 	return 0

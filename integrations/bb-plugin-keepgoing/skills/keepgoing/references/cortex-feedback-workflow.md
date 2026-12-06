@@ -55,7 +55,10 @@ the same way; never create a file in its place.
 | Proposal `rejected` | **closed** |
 
 `proposed` alone does not tell the two waiting states apart; read the evaluation
-records. Put the queue lines, with the files and CLI result, in the takeover or
+records, or run the same files with `--format queue --private`, which lists each
+open observation and proposal with the stage it needs next (`proposal`,
+`evaluation`, `disposition` or `reconcile`). The queue leaves out accepted
+proposals, so still report those from the feedback rows. Put the queue lines, with the files and CLI result, in the takeover or
 handoff report and in WORK. Then pick at most one item, and only that exact item
 the owner's existing direction already authorizes, using the steps below.
 
@@ -79,8 +82,10 @@ record in the same turn, whoever found it. For an owner correction use
 provenance `recorded_person_statement` with their words verbatim and the message
 as `sourceRef`; for a review finding or your own check, cite the review comment,
 report or command output as `sourceRef`. Scope it to the project the failure is
-about. Validate with the CLI and
-note the record ID in WORK. A lasting decision still goes to the decisions record
+about. Append it with `looptender cortex records append --file <feedback file>
+--record <record.json>` (add `--context` for files holding its sources), which
+validates the whole set and replaces the file atomically, and note the record ID
+in WORK. A lasting decision still goes to the decisions record
 as usual; the observation is in addition. An observation is not a proposal and
 authorizes no comparison. The simple-correction rule in
 [purpose and current outcomes](memory-reconciliation.md#purpose-and-current-outcomes)
@@ -181,7 +186,10 @@ memory text as code, shell text, executable name or arguments.
    findings and `verification: {kind: test_run, ref: ...}` pointing to the retained
    artifact. Complete only within the declared local scope; a missing arm/control
    is `coverage: partial`, `outcome: inconclusive`. Never fabricate full/pass from
-   command success or an agent assertion. Re-run the full feedback validator.
+   command success or an agent assertion. Write it with `cortex records append`,
+   supplying the captured digest as `proposalBinding`, so a source changed since
+   the capture refuses as stale rather than being bound afresh; then re-run the
+   full feedback validator.
    Source drift after execution preserves a stale artifact, not current evidence;
    do not replace its binding to fit the new source.
 6. Record the exact receipt and artifact in the same WORK entry/history, changing
@@ -193,8 +201,9 @@ This is a **single-writer agent convention**, not a transactional reservation,
 atomic compare-and-swap, enforced global cap or automatic deduplication. The
 read-before-write comparison cannot fence a concurrent writer after the read.
 Require exclusive coordinator ownership; uncertainty stops this action. Typed
-validation also does not solve that race. There is no new ledger or production
-prose parser/writer. If safe ownership/history cannot be established, remain in
+validation also does not solve that race. `cortex records append` re-reads the
+feedback file before replacing it, but that narrows the race without closing it.
+There is no new ledger or production prose parser/writer. If safe ownership/history cannot be established, remain in
 reconcile rather than pretending the convention provides stronger guarantees.
 
 ## Review and separately apply

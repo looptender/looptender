@@ -3,7 +3,8 @@
 `looptender cortex records` inspects optional JSON annotations in explicitly
 selected Markdown files. It prints counts by default; `--private` reveals supplied
 claims and sources, and `--format handoff --private` prints a read-only preview
-retaining every record. Nothing writes or migrates memory. Plain Markdown remains
+retaining every record. Only [`cortex records append`](#append-a-feedback-record)
+writes, one feedback record to one named file; nothing migrates memory. Plain Markdown remains
 valid and is reported honestly as zero annotated records.
 
 ```sh
@@ -267,9 +268,10 @@ Installed/live consumption and paired task evaluation remain unverified.
 observation → proposal → evaluation → disposition, using the same selected
 Markdown records and reader. It returns the full private result as JSON, including
 all records and derived `feedback` rows; `--json` is optional in this mode.
-Default summary remains counts-only. There is **no new store or writer**:
-a person or agent explicitly saves the annotations, runs the command, performs
-the bounded comparison separately, and records its evidence and review.
+Default summary remains counts-only. There is **no new store**: a person or
+agent writes the records, with [`cortex records append`](#append-a-feedback-record)
+or by hand, runs the command, performs the bounded comparison separately, and
+records its evidence and review.
 
 This is a reviewable feedback foundation, not an autonomous learning system or
 an established improvement in memory quality. Nothing changes model weights,
@@ -382,9 +384,84 @@ Tests pin these values; changing the encoding requires a new domain/version.
 Appending a receipt to the same file does not change its dependencies' digests,
 avoiding a whole-file self-reference.
 
+### Append a feedback record
+
+`cortex records append` adds the next feedback record to one named file, so a
+caller does not compute bindings or concatenate blocks by hand:
+
+```sh
+looptender cortex records append --file /private/example/feedback.md \
+  --context /private/example/memory.md --record /private/example/next.json
+```
+
+- `--file` is the file the record goes into. `--context` (repeatable) names other
+  files whose records the set needs, such as the sources of a proposal; they are
+  read and validated, never written. The same path rules and native no-follow
+  reader as the read command apply, and `--record` is an absolute `.json` path of
+  at most 32 KiB holding one record object.
+- The record must be schema version 2 with a feedback stage. An evaluation may
+  leave out `feedback.proposalBinding` and a disposition `feedback.evaluationBinding`:
+  the command fills each from the current revision of the record it names. A
+  binding the caller supplies is kept, so a stale one refuses.
+- **Order.** The record it follows must already be in the set: an observation
+  for a proposal, a proposal for an evaluation, an evaluation for a disposition,
+  and each `sourceIds` entry as a non-feedback record. A missing one refuses with
+  `dangling_reference`; one of the wrong stage, or a feedback record named as a
+  source, refuses with `feedback_stage_out_of_order`. A reused ID refuses with
+  `duplicate_record_id`, and a plain (version 1) record with `invalid_feedback`.
+- **Whole-set validation, before and after.** The existing set must validate
+  first; a stale receipt already in it refuses the append. The new block is the
+  normalized record (field order as above), appended after the file's existing
+  bytes, and the whole set is validated again with it. A block the reader would
+  not see, for example after an unclosed example fence, refuses with
+  `append_not_recognized`. Every refusal leaves the file unchanged.
+- **Atomic replacement.** The target is re-read and compared with the bytes that
+  were validated (`file_changed` if they differ), the new content is written to a
+  new file in the same folder, synced, given the target's permissions and renamed
+  over it, then the folder is synced (`file_sync_unconfirmed` if that last sync
+  fails; the new file is then in place). A reader sees the old file or the new
+  one, never a prefix. This is not a lock. If another writer, such as a second
+  append, changes the file between the comparison and the rename, both commands
+  exit 0 and the earlier write is lost without an error: a later read shows only
+  one of the two records. One writer per file therefore remains the
+  [workflow's convention](../integrations/bb-plugin-keepgoing/skills/keepgoing/references/cortex-feedback-workflow.md).
+  Other platforms than macOS and Linux refuse.
+- Default output is `appended feedback record stage=<stage>`; `--private` adds the
+  record ID, its derived status and its binding, and `--json` prints the same as
+  one object. Refusals follow the read command's privacy rules.
+
+The command checks structure and bindings only. It does not run a comparison,
+check that `verification.ref` exists, choose a disposition or apply anything.
+
+### Feedback queue
+
+`--format queue` lists what each open item needs next. Without `--private` it
+prints counts only; with it, one JSON row per item (`id`, `stage`,
+`observationId` for proposals, derived `status` and `next`):
+
+| Item | `next` |
+| --- | --- |
+| Observation with no open or accepted proposal (none yet, or all rejected) | `proposal` |
+| Proposal with no evaluation | `evaluation` |
+| Proposal with consistent evaluations and no disposition | `disposition` |
+| Proposal or observation whose derived status is `inconclusive` | `reconcile` |
+
+An accepted or rejected proposal, an observation with an accepted proposal, and
+any record declared `resolved` or `superseded` or asserted superseded are not
+listed. An observation with an open proposal is represented by that proposal's
+row. Observations come first, then proposals, each in input order. The queue
+reads the same validated set as `--format feedback`, and the same refusals apply.
+Accepted proposals still need the separate application check in the workflow;
+read them from `--format feedback`.
+
 ### Fictional sequential walkthrough
 
-From the source checkout, build a temporary CLI without installing it:
+From the source checkout, build a temporary CLI without installing it, then
+append the fictional fixture's records one stage at a time. The fixture's
+evaluation and disposition already carry their bindings; the script leaves them
+out so the command fills them, and they come back equal to the frozen digests.
+In real use, perform the specified comparison before recording a result; this
+demonstration records fictional evidence only.
 
 ```sh
 feedback_demo=$(mktemp -d)
@@ -392,46 +469,30 @@ export FEEDBACK_DEMO="$feedback_demo"
 go build -o "$FEEDBACK_DEMO/looptender" ./cmd/looptender
 ```
 
-The following uses Python 3 and the fictional fixture as editable templates.
-It creates a private demonstration file outside the checkout, saves observation,
-proposal, evaluation and disposition sequentially, and obtains both bindings from
-the CLI. In real use, perform the specified comparison before recording a result;
-this demonstration records fictional evidence only.
-
 ```python
 import json, os, pathlib, re, subprocess
 
 root = pathlib.Path(os.environ["FEEDBACK_DEMO"]).resolve()
-cli = root / "looptender"
+cli = str(root / "looptender")
 path = root / "feedback.md"
 fixture = pathlib.Path("internal/cortexrecords/testdata/feedback.md").read_text()
-source, observation, proposal, evaluation, disposition = [
+source, *stages = [
     json.loads(s) for s in re.findall(r"```cortex-record\n(.*?)\n```", fixture, re.S)
 ]
-records = [source, observation]
-
-def inspect():
-    path.write_text("".join("```cortex-record\n" + json.dumps(r, indent=2)
-                            + "\n```\n" for r in records))
-    path.chmod(0o600)
-    result = json.loads(subprocess.check_output([
-        str(cli), "cortex", "records", "--file", str(path),
-        "--format", "feedback", "--private", "--json"
-    ]))
-    rows = {row["id"]: row for row in result["feedback"]}
-    print({key: row["status"] for key, row in rows.items()})
-    return rows
-
-inspect()                                    # observation: untested
-records.append(proposal)
-rows = inspect()                             # proposal: proposed
-evaluation["feedback"]["proposalBinding"] = rows["proposal-v1"]["binding"]
-records.append(evaluation)
-rows = inspect()                             # pass still means proposed
-disposition["feedback"]["evaluationBinding"] = rows["evaluation-1"]["binding"]
-records.append(disposition)
-inspect()                                    # explicit recorded acceptance
+path.write_text("```cortex-record\n" + json.dumps(source) + "\n```\n")
+path.chmod(0o600)
+for record in stages:
+    record["feedback"].pop("proposalBinding", None)
+    record["feedback"].pop("evaluationBinding", None)
+    (root / "next.json").write_text(json.dumps(record))
+    print(subprocess.check_output([cli, "cortex", "records", "append", "--file", str(path),
+                                   "--record", str(root / "next.json"), "--private"], text=True), end="")
+print(subprocess.check_output([cli, "cortex", "records", "--file", str(path),
+                               "--format", "queue"], text=True), end="")
 ```
+
+The four appends report `untested`, `proposed`, `proposed` and `accepted`, and
+the queue is empty.
 
 Change the source claim afterward while retaining the receipts: every inspection
 mode refuses the stale binding. To record partial results, use `coverage: partial`
