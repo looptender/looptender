@@ -83,7 +83,8 @@ document with a fixed code; no partial result is returned.
 ## Relations
 
 All three relations point from the record that declares them to a target that
-must be a carried record or a declared omission **in the same scope**.
+must be a carried record or a declared omission **in the same scope**;
+any other target refuses with `cross_scope_reference`.
 `appliesTo` never widens a relation. Self references and duplicate targets
 within one list refuse.
 
@@ -223,6 +224,7 @@ not built here.
 | `observedAt` required | Required unless declared `incomplete`. |
 | `provenance`, `verification` | Same shape and enumerations; provenance may be declared `incomplete` except on a person decision. |
 | `supersedes`, `conflictsWith` | Same meaning and same-scope rule; competing successors still need a declared conflict. A target may now be a declared omission. |
+| Cross-scope relation refuses `cross_scope_reference` (Go constant `RefusalInvalidScope`) | Same code, `cross_scope_reference`; now also applies to a declared omission in another scope. |
 | Empty `supersedes`/`conflictsWith` lists (`[]`) accepted | Refused; the same value is spelled by leaving the key out. |
 | `status: superseded` without successor refuses `dangling_reference` | Refuses `superseded_without_successor`. |
 | No revocation | `revokes` and `status: revoked`: new, no records equivalent. |
