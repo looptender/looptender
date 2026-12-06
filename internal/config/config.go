@@ -127,6 +127,9 @@ type Loop struct {
 	// ContextWindow is the context-threshold reset preview and the handoff
 	// proposal threshold, both shown in status only. Each is off unless set.
 	ContextWindow *ContextWindow `yaml:"context_window,omitempty"`
+	// OwnerTiming is the owner's device-wide timing switch as Load read it;
+	// see TimingActive. It is not part of the configuration file.
+	OwnerTiming OwnerTiming `yaml:"-"`
 }
 
 // Timing collects usage readings of the first route's allowance by probing
@@ -156,6 +159,11 @@ type Timing struct {
 	// MinOnStep is the least time between timing moves, except the return
 	// at a reset.
 	MinOnStep Duration `yaml:"min_on_step,omitempty"`
+	// Reserve is the share of each named window kept for the person's own
+	// use, which timing never plans to spend: it steps up only while more
+	// than the reserve would remain, and steps back or down as soon as the
+	// projection reaches into it. 0, the default, keeps none.
+	Reserve float64 `yaml:"reserve,omitempty"`
 }
 
 // TimingOn reports whether usage-aware timing is turned on for the loop.
@@ -592,6 +600,7 @@ func Load(path string) (*Config, error) {
 	} else if l.FollowsStandard() {
 		cfg.loadStandardRoutes()
 	}
+	l.OwnerTiming = ownerTiming()
 	if err := cfg.checkTimingSteps(); err != nil {
 		if !l.FollowsStandard() {
 			return nil, fmt.Errorf("%s: %w", path, err)
@@ -1095,7 +1104,7 @@ func (c *Config) Validate() error {
 		add("loop.routes_allow applies only with loop.routes: %s", RoutesStandard)
 	}
 	if l.Adapter == "cursor" && (l.HasRouteList() || l.SwitchBack.Enabled) {
-		add("Cursor currently supports standalone primary loops only; fallbacks and switch-back are unverified")
+		add("Grok Build (formerly Cursor) currently supports standalone primary loops only; fallbacks and switch-back are unverified")
 	}
 	if l.Adapter == "antigravity" && (l.HasRouteList() || l.SwitchBack.Enabled) {
 		add("Antigravity currently supports standalone primary loops only; fallbacks and switch-back are unverified")
@@ -1139,7 +1148,7 @@ func (c *Config) Validate() error {
 	if l.TimingOn() {
 		tm := l.Timing
 		if l.Adapter == "cursor" {
-			add("loop.timing is not supported for Cursor loops")
+			add("loop.timing is not supported for Grok Build (formerly Cursor) loops")
 		}
 		if l.Adapter == "antigravity" {
 			add("loop.timing is not supported for Antigravity loops")
@@ -1184,6 +1193,9 @@ func (c *Config) Validate() error {
 		}
 		if d := tm.MinOnStep.Duration; d < time.Minute || d > 7*24*time.Hour {
 			add("loop.timing.min_on_step must be between 1m and 168h")
+		}
+		if err := ValidTimingReserve(tm.Reserve); err != nil {
+			add("loop.timing.reserve %v", err)
 		}
 		if len(tm.Steps) > 0 {
 			seen := map[string]bool{}

@@ -366,9 +366,10 @@ func lineageOf(stateDir string) ([]lineageStep, *continuedFromView) {
 }
 
 // listLineageOf is the lineage as lists carry it; nil for a loop that
-// continues none.
+// continues none, including one whose succession was cancelled: that loop
+// continues no earlier loop, and status says the succession was cancelled.
 func listLineageOf(steps []lineageStep, from *continuedFromView) *listLineage {
-	if from == nil {
+	if from == nil || from.CancelledAt != nil {
 		return nil
 	}
 	return &listLineage{Count: len(steps), From: from.Key}

@@ -246,6 +246,7 @@ func TestDecideTable(t *testing.T) {
 		if d.Action != c.action || d.To != c.to || d.Rule != c.rule || d.Reason != c.reason {
 			t.Errorf("%s: got %s %q by %s/%s, want %s %q by %s/%s", c.name, d.Action, d.To, d.Rule, d.Reason, c.action, c.to, c.rule, c.reason)
 		}
+		checkMoveReason(t, c.name, d)
 		if d.Action == Stay && d.To != "" || d.Action != Stay && d.To == "" {
 			t.Errorf("%s: action %s with target %q", c.name, d.Action, d.To)
 		}

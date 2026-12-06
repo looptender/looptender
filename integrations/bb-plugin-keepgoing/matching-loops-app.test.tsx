@@ -7,7 +7,7 @@ Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, co
 const { fireEvent, cleanup, within, waitFor } = await import("@testing-library/react");
 const { loadPluginApp, renderSlot } = await import("@get-bb/plugin-sdk/testing/app");
 const app = await loadPluginApp(() => import("./app.tsx"));
-const base = { note: null, target: "primary", supervising: true, lastState: null, lastWakeAt: "0001-01-01T00:00:00Z", checkedAt: null, handoffs: 0, fallbacks: null };
+const base = { note: null, target: "primary", supervising: true, lastState: null, lastSendAttemptAt: "0001-01-01T00:00:00Z", checkedAt: null, handoffs: 0, fallbacks: null };
 function fixture(name: string, state = "enabled") { return { ...base, loop: name, configPath: `/example/${name}/looptender.yaml`, managedId: `record-${name}`, controlState: state }; }
 const retired = fixture("retired-example", "stopped");
 const active = fixture("active-example");

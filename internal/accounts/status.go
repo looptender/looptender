@@ -38,7 +38,7 @@ var checkFailedText = map[string]string{
 // that predates the Cursor check still reads the record.
 var cursorCheckFailedText = map[string]string{
 	"command_unavailable": "the agent command was not found on PATH",
-	"status_unavailable":  "Cursor did not confirm an account (stored credentials without an account, or the status command failed)",
+	"status_unavailable":  "Grok Build (formerly Cursor) did not confirm an account (stored credentials without an account, or the status command failed)",
 	"not_checked":         "CURSOR_API_KEY or CURSOR_AUTH_TOKEN is set, so the stored login was not checked",
 }
 

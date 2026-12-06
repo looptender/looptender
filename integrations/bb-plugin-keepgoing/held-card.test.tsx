@@ -13,7 +13,7 @@ const app = await loadPluginApp(() => import("./app.tsx"));
 const seg = app.threadContextSegments[0]!;
 const base = { readAt: "2026-01-01T00:00:00Z", completed: false, targetThread: "thr_example", targetAdapter: "bb", targetConfigured: true, lastCheck: null,
   runtime: { state: "recent", source: "state", freshness: "recent", recordedBuild: "v0.2.0-dev.aaaaaaa", installedBuild: "v0.2.0-dev.aaaaaaa", binaryComparison: "match" }, daemon: { state: "responsive", binaryComparison: "match" } };
-const loop = (over: object = {}, d: object = {}) => ({ loop: "example-loop", configPath: "/private/example/looptender.yaml", controlState: "enabled", note: null, target: "primary", supervising: true, lastState: "ok", lastWakeAt: "0001-01-01T00:00:00Z", checkedAt: null, handoffs: 0, fallbacks: null, referenceSource: "plugin_setting", details: { ...base, ...d }, ...over });
+const loop = (over: object = {}, d: object = {}) => ({ loop: "example-loop", configPath: "/private/example/looptender.yaml", controlState: "enabled", note: null, target: "primary", supervising: true, lastState: "ok", lastSendAttemptAt: "0001-01-01T00:00:00Z", checkedAt: null, handoffs: 0, fallbacks: null, referenceSource: "plugin_setting", details: { ...base, ...d }, ...over });
 let n = 0;
 const details = (loops: object[]) => renderSlot({ component: seg.details! }, { threadId: `thr_held_${++n}`, projectId: "proj_example", environment: null, segments: [], isExpanded: true, onToggle() {} }, { rpc: { forThread: () => ({ loops, errors: [] }) } });
 const WHERE = "from the looptender panel (looptender panel), or from a terminal outside BB with looptender resume";
@@ -99,7 +99,7 @@ test("jargon lines are under Technical details, in plain words where they stay i
     for (const re of [/^Reference: /, /^Status read: /, /^Check evidence: /, /^Daemon answered: /, /^Last check state: /]) { assert.ok(tech.getByText(re), String(re)); }
     assert.equal(ui.container.textContent?.includes("the listing's last= field"), false);
     assert.equal(plain.queryByText(/^Check evidence: /), null); assert.equal(plain.queryByText(/^Daemon answered: /), null);
-    assert.ok(plain.getByText(/^Current target: /)); assert.ok(plain.getByText(/^Last sent/));
+    assert.ok(plain.getByText(/^Current target: /)); assert.ok(plain.getByText(/^Last send attempt/));
   } finally { ui.lifecycle.unmount(); cleanup(); }
 });
 

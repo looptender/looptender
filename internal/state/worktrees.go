@@ -82,6 +82,20 @@ func DirtyCount(ctx context.Context, tree string) (int, error) {
 	return len(strings.Split(out, "\n")), nil
 }
 
+// ChangedCount is how many tracked and untracked files differ from HEAD in
+// tree. Unlike DirtyCount it counts untracked files, which `git worktree
+// remove` would refuse to delete; ignored files are not counted.
+func ChangedCount(ctx context.Context, tree string) (int, error) {
+	out, err := git(ctx, tree, "status", "--porcelain", "--untracked-files=normal")
+	if err != nil {
+		return 0, err
+	}
+	if out == "" {
+		return 0, nil
+	}
+	return len(strings.Split(out, "\n")), nil
+}
+
 // BaseRef is the reference a repository's worktrees are compared with: the
 // name given, or the remote's default branch when name is "".
 type BaseRef struct {

@@ -239,7 +239,7 @@ func (t *tick) moveToCreated(in *state.NewThreadIntent, thread string, note *Han
 	t.st.ClearBriefs() // a new target, a new episode
 	t.st.ClearChildErrors()
 	note.To, note.NewThread, note.Continues = in.Candidate, thread, in.Continues
-	t.st.ActiveTarget, t.st.LastHandoffAt, t.st.LastWakeAt = in.Candidate, t.now, t.now
+	t.st.ActiveTarget, t.st.LastHandoffAt, t.st.LastSendAttemptAt = in.Candidate, t.now, t.now
 	t.st.TargetSetBy = state.SetByNewThread
 	t.routeApplied()
 	t.st.Handoffs++

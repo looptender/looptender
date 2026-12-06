@@ -48,7 +48,9 @@ type timingPreviewMove struct {
 	Text     string     `json:"text"`
 }
 
-func timingCommand(e env, args []string) int {
+// timingPreviewCommand is looptender timing preview; timingCommand sends it
+// here with args starting at "preview".
+func timingPreviewCommand(e env, args []string) int {
 	if len(args) == 0 || args[0] != "preview" {
 		if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 			fmt.Fprint(e.stdout, timingHelp)

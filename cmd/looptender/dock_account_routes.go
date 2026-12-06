@@ -280,15 +280,5 @@ func dockAccountAddCommand(f dockAccountFacts, identifiers bool) string {
 
 // dockAccountTitle describes routes without asserting an account identity.
 func dockAccountTitle(provider string) string {
-	switch provider {
-	case "claude-code":
-		provider = "Claude Code"
-	case "codex":
-		provider = "Codex"
-	case "cursor":
-		provider = "Cursor"
-	case "antigravity":
-		provider = "Antigravity"
-	}
-	return strings.TrimSpace(provider + " routes (account unknown)")
+	return strings.TrimSpace(accountProviderLabel(provider) + " routes (account unknown)")
 }

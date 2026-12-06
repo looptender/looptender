@@ -47,7 +47,7 @@ test("in BB's composer the switch opens the banner and its send carries the requ
   } finally { action.lifecycle.unmount(); cleanup(); resetDrafts(); }
 });
 
-const loop = { loop: "release-notes-for-2-4", configPath: "/private/release-notes/keepgoing.yaml", managedId: "record-example", managedThreadId: "thr_created", controlState: "disabled", note: null, target: "primary", supervising: true, lastState: null, lastWakeAt: null, checkedAt: null, handoffs: 0, fallbacks: null };
+const loop = { loop: "release-notes-for-2-4", configPath: "/private/release-notes/keepgoing.yaml", managedId: "record-example", managedThreadId: "thr_created", controlState: "disabled", note: null, target: "primary", supervising: true, lastState: null, lastSendAttemptAt: null, checkedAt: null, handoffs: 0, fallbacks: null };
 const ready = { state: "ready", message: "Created from this thread's first message. It is switched off until you start it.", loop: loop.loop, bounds: DEFAULT_BOUNDS, cadence: "Checks every 5m0s.", startedAutomatically: false };
 
 test("the created thread's card shows the bounded, switched-off loop and one button that starts it", async () => {

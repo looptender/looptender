@@ -367,3 +367,21 @@ func TestAutoInheritanceStripsQualifiersBeforeDisplayBound(t *testing.T) {
 		}
 	}
 }
+
+// A loop whose succession was cancelled continues no earlier loop. Lists and
+// the panel said "Continues earlier loop (0 prior)" with a link to it, while
+// status said the succession was cancelled and nothing was archived.
+func TestListLineageLeavesOutACancelledSuccession(t *testing.T) {
+	at := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	from := &continuedFromView{lineageStep: lineageStep{Loop: "example-earlier", Key: "l0123456789ab"}}
+	if got := listLineageOf(nil, from); got == nil || got.From != "l0123456789ab" {
+		t.Fatalf("live succession: %+v", got)
+	}
+	from.CancelledAt = &at
+	if got := listLineageOf(nil, from); got != nil {
+		t.Fatalf("cancelled succession listed: %+v", got)
+	}
+	if got := listLineageOf(nil, nil); got != nil {
+		t.Fatalf("no succession: %+v", got)
+	}
+}

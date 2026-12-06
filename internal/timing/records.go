@@ -1,6 +1,7 @@
 package timing
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/looptender/looptender/internal/allowance"
@@ -85,9 +86,19 @@ func RetargetReset(in Input) *time.Time {
 }
 
 // LeftConfiguration: the loop is on a step timing chose that is no longer a
-// step, because timing was turned off or the step was dropped from steps. The
-// next turn boundary returns it to the first route.
+// step, because timing was turned off (in the loop's own setting or by the
+// owner's device-wide switch) or the step was dropped from steps. The next
+// turn boundary returns it to the first route.
 func LeftConfiguration(l config.Loop, st state.File) bool {
 	target := st.Target()
-	return st.TargetSetBy == state.SetByTiming && target != First && (!l.TimingOn() || l.Timing.StepIndex(target) < 0)
+	return st.TargetSetBy == state.SetByTiming && target != First && (!l.TimingActive() || l.Timing.StepIndex(target) < 0)
+}
+
+// LeftText says why a loop on a step timing chose returns to the first route
+// when that step left the configuration.
+func LeftText(l config.Loop, from string) string {
+	if l.TimingOwnerOff() {
+		return fmt.Sprintf("return to %s: timing is off on this device by the owner's switch", First)
+	}
+	return fmt.Sprintf("return to %s: %s is no longer a timing step", First, from)
 }

@@ -109,12 +109,8 @@ func (c *panelChanges) prepareAccountSelection(session, id string) panelChangeRe
 	c.keep(value, panelForm{session: session, key: id, action: panelAccountSelectionAction, expires: expires, selection: &panelAccountSelectionReview{selection: s, caller: c.caller}})
 	provider := "Codex"
 	switch s.Entry.Provider {
-	case "claude-code":
-		provider = "Claude Code"
-	case "antigravity":
-		provider = "Antigravity"
-	case "cursor":
-		provider = "Cursor"
+	case "claude-code", "antigravity", "cursor":
+		provider = accountProviderLabel(s.Entry.Provider)
 	}
 	lines := []dockText{txt("Rebinds this unchanged selection to this panel's startup environment. That environment may authenticate differently from another terminal; account identity is not verified."),
 		txt("Provider and label stay: " + provider + " · " + s.Entry.Label)}
