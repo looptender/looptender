@@ -67,13 +67,20 @@ Only a person approves it, in the same way as other person-only actions: in
 a panel started outside BB (no BB thread or supervisor marker), from a window a
 person opened, through a review and then a confirmation. A panel that a
 conversation started, or a window opened by one, cannot approve it; anyone may
-reject it. On approval the panel reads the lanes again, without sizes, and frees
+reject it. The review shows the thread storage directory and each worktree's full path.
+The loop the request names must be registered with that configuration and
+state directory, or the panel refuses it; the request's sizes must add up to
+its total. On approval the panel reads the lanes again, without sizes, and frees
 only the listed items that are still reclaimable, with the same commit and
 branch:
 
 - a worktree with `git worktree remove`, never with `--force`, so Git itself
-  also refuses one with changed or untracked files or one that is locked. The
-  branch and its commits stay in the repository;
+  also refuses one with changed or untracked files or one that is locked. Git
+  does remove the worktree's **ignored** files with it, such as a local `.env`
+  or git-ignored build output; neither the inventory nor Git counts them as
+  changes. The branch and its commits stay in the repository. The worktree is
+  removed through the loop's configured progress repository, not a path the
+  request names;
 - a cache directory, after checking again that it is a real directory named
   `gocache`, `npm-cache` or `pip-cache` in a lane's thread storage.
 
