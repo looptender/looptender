@@ -246,7 +246,8 @@ is declared.
 ## Limits
 
 - Offline fixtures only. No installed build, CLI command, host delivery or
-  model has read a reference document; CXT3 and CXT4 remain open.
+  model has read a reference document. CXT3 qualified host delivery of packet
+  v3 files on Claude Code, not of reference documents; CXT4 remains open.
 - The validator is Go and uses Go's RFC3339 parser and JSON decoder; another
   implementation must match the fixtures, not this code's quirks.
 - Recording rules (who may revoke a decision, verbatim statements) are
