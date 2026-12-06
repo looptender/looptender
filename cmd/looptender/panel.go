@@ -822,7 +822,10 @@ func panelCommand(e env, args []string) int {
 		}
 	}
 	opts := panelOptions{dir: dir, registry: *directory, idle: *idle, refresh: *refresh, staleAfter: *staleAfter, offline: *offline, changes: want == panelFullMode, controls: want == panelControlsMode}
-	rec, started, restarted, err := panelOpenMode(e, opts, want)
+	rec, started, restarted, takeover, err := panelOpenMode(e, opts, want)
+	if takeover != nil {
+		fmt.Fprintf(e.stdout, "Took over from the panel an agent started at %s: nothing was in flight, so it stopped and this one replaces it; a page open on it ends. Recorded in %s.\n", takeover.Replaced.StartedAt.Local().Format("15:04"), filepath.Join(dir, panelTakeoverName))
+	}
 	if err != nil {
 		e.errf("panel: %v", err)
 		return exitFailed
@@ -1378,16 +1381,43 @@ func panelReuseAllowed(rec panelRecord) bool {
 // and this caller may use it. A panel that changes loops for another caller
 // is refused, as before; so is a read-only panel asked for while one that
 // changes loops runs: weakening, like taking over, is a deliberate stop.
-func panelOpenMode(e env, o panelOptions, want int) (panelRecord, bool, bool, error) {
+//
+// A person's opener takes over a panel an agent started, when that panel
+// agrees (panel_takeover.go): it stops, and this caller's own panel starts
+// in its place. The takeover is returned so the caller can say so.
+func panelOpenMode(e env, o panelOptions, want int) (panelRecord, bool, bool, *panelTakeoverRecord, error) {
 	lk, err := acquirePanelOpenLock(e.ctx, o.dir)
 	if err != nil {
-		return panelRecord{}, false, false, err
+		return panelRecord{}, false, false, nil, err
 	}
 	rec, started, err := panelEnsure(e.ctx, o)
 	_ = lk.Release()
 	if err != nil || started {
-		return rec, started, false, err
+		return rec, started, false, nil, err
 	}
+	if reg, _ := registryDirectory(o.registry); panelMayTakeOver(rec, panelCallerKind()) && (rec.Registry == reg || panelSameDefaultRegistry(rec.Registry, reg)) {
+		t, err := panelTakeOverAt(e, o.dir)
+		if err != nil {
+			return rec, false, false, nil, fmt.Errorf("caller authority differs: a panel an agent started is running and was not taken over: %v", err)
+		}
+		if lk, err = acquirePanelOpenLock(e.ctx, o.dir); err != nil {
+			return panelRecord{}, false, false, &t, err
+		}
+		defer lk.Release()
+		rec, started, err = panelEnsure(e.ctx, o)
+		if err == nil && !started && rec.mode() > panelReadOnly && !panelReuseAllowed(rec) {
+			err = errors.New("caller authority differs: another panel started in the meantime; run looptender panel stop first")
+		}
+		return rec, started, false, &t, err
+	}
+	rec2, started, restarted, err := panelOpenModeAfter(e, o, want, rec)
+	return rec2, started, restarted, nil, err
+}
+
+// panelOpenModeAfter is panelOpenMode for a panel that was already running
+// and is not taken over.
+func panelOpenModeAfter(e env, o panelOptions, want int, rec panelRecord) (panelRecord, bool, bool, error) {
+	var started bool
 	// A server started before the name in use changed (see userdir) serves
 	// the default registry under the other name: it is the running panel
 	// all the same, not one for another registry.
@@ -1411,7 +1441,7 @@ func panelOpenMode(e env, o panelOptions, want int) (panelRecord, bool, bool, er
 	if _, err := panelStopAt(e, o.dir); err != nil {
 		return panelRecord{}, false, false, err
 	}
-	lk, err = acquirePanelOpenLock(e.ctx, o.dir)
+	lk, err := acquirePanelOpenLock(e.ctx, o.dir)
 	if err != nil {
 		return panelRecord{}, false, false, err
 	}

@@ -143,6 +143,10 @@ type panelState struct {
 	// personSessions: sessions opened through a person-verified opening.
 	personSessions map[string]bool
 	last           atomic.Int64
+	// inFlight counts change requests being answered; closing, once a
+	// takeover is accepted, refuses new ones (panel_takeover.go).
+	inFlight atomic.Int64
+	closing  atomic.Bool
 }
 
 func panelRandom(n int) (string, error) {
@@ -436,6 +440,11 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.state.touch()
+		if !h.state.beginChange() {
+			http.Error(w, "refused: this panel is closing because a person's panel is taking over", http.StatusServiceUnavailable)
+			return
+		}
+		defer h.state.inFlight.Add(-1)
 		h.changes.serve(w, r, rest, h.state.sessionOf(r))
 		return
 	}
@@ -562,6 +571,13 @@ func (h *panelHandler) open(w http.ResponseWriter, r *http.Request) {
 // panelControlServe answers the private socket: one request per connection,
 // bounded in size and time, served one at a time.
 func panelControlServe(l net.Listener, state *panelState, record func() panelRecord, stop func()) {
+	panelControlServeWith(l, state, record, stop, nil, "")
+}
+
+// panelControlServeWith also answers a takeover: busy reports work in flight
+// outside a request (a provider sign-in), and dir is where the takeover is
+// recorded.
+func panelControlServeWith(l net.Listener, state *panelState, record func() panelRecord, stop func(), busy func() bool, dir string) {
 	for {
 		c, err := l.Accept()
 		if err != nil {
@@ -603,6 +619,11 @@ func panelControlServe(l net.Listener, state *panelState, record func() panelRec
 				reply.SinceUseSeconds = max(0, int(state.sinceUse()/time.Second))
 			case "stop":
 				reply.OK = true
+			case "takeover":
+				reply.OK, reply.Error = panelYield(state, record(), panelPeerAgent(c), busy, dir)
+				if reply.OK {
+					req.Op = "stop"
+				}
 			default:
 				reply.Error = "unknown request"
 			}
@@ -789,12 +810,16 @@ func runPanelServer(parent context.Context, c panelServerConfig) int {
 	}
 	// The record is for people; the server keeps it true. Asked for its
 	// status, it writes the file again if it is missing or names another.
-	go panelControlServe(control, state, func() panelRecord {
+	var busy func() bool
+	if handler.changes != nil {
+		busy = handler.changes.connecting
+	}
+	go panelControlServeWith(control, state, func() panelRecord {
 		if cur, ok := readPanelRecord(dir); !ok || cur != rec {
 			_ = writePanelRecord(dir, rec)
 		}
 		return rec
-	}, cancel)
+	}, cancel, busy, dir)
 	defer func() {
 		// Leave a record another server has since written.
 		if cur, ok := readPanelRecord(dir); ok && cur.Instance == state.instance {
