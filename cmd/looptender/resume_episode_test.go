@@ -420,8 +420,9 @@ func TestResumeKeepStopSettlesABriefHoldAndKeepsTheStop(t *testing.T) {
 // With max_reprompts 1, a resume of a brief hold must not cap the briefed
 // fallback: a cap of one would leave the loop with no fallback, waiting out
 // a limit with no hold. The fallback is not spaced either; the next check
-// briefs no route. A switch-back brief is spaced by retry_every and never
-// counted toward its cap, so the resume cannot end switch-back by itself.
+// briefs no route. A switch-back brief is spaced like one failed return
+// probe of its route and counted toward neither the rejection cap nor the
+// daily probe cap, so the resume cannot end switch-back by itself.
 func TestResumeOfABriefHoldNeverCapsTheRoute(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
@@ -434,7 +435,7 @@ func TestResumeOfABriefHoldNeverCapsTheRoute(t *testing.T) {
 	}
 	st, _ := state.Load(dir)
 	r := st.HandoffBriefs["fallback-example"]
-	if r.Failed != 0 || !r.LastAt.Equal(at) || st.SwitchBackRejected != 0 || !st.LastSwitchBackTry.Equal(at) || !st.SkipHandoffOnce || len(st.ResumedBriefs) != 2 {
+	if r.Failed != 0 || !r.LastAt.Equal(at) || st.SwitchBackRejected != 0 || !st.LastSwitchBackTry.Equal(at) || st.Returns["fallback-example-2"].Failed != 1 || !st.Returns["fallback-example-2"].LastTry.Equal(at) || len(st.ReturnProbes) != 0 || !st.SkipHandoffOnce || len(st.ResumedBriefs) != 2 {
 		t.Fatalf("cap 1: %+v", st)
 	}
 	// With a larger cap the fallback is spaced like a rejected brief. Every

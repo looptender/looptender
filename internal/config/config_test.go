@@ -183,6 +183,38 @@ func TestSwitchBackValidation(t *testing.T) {
 	}
 }
 
+func TestSwitchBackReturnDefaultsAndValidation(t *testing.T) {
+	base := strings.Replace(valid, "  adapter: bb\n", "  adapter: bb\n  provider: claude-code\n", 1) + "  fallbacks: fallbacks.yaml\n"
+	cfg, err := Parse([]byte(base + "  switch_back: {enabled: true}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sb := cfg.Loop.SwitchBack
+	if sb.RetryMax.Duration != 4*time.Hour || sb.MinOnRoute.Duration != 30*time.Minute || sb.MaxProbesPerDay != 12 || sb.Early {
+		t.Errorf("defaults: %+v", sb)
+	}
+	// An unset cap is never below a longer first wait.
+	cfg, err = Parse([]byte(base + "  switch_back: {enabled: true, retry_every: 6h}\n"))
+	if err != nil || cfg.Loop.SwitchBack.RetryMax.Duration != 6*time.Hour {
+		t.Errorf("retry_max follows retry_every: %v %+v", err, cfg)
+	}
+	cfg, err = Parse([]byte(base + "  switch_back: {enabled: true, retry_max: 2h, min_on_route: 1h, max_probes_per_day: 3, early: true}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sb := cfg.Loop.SwitchBack; sb.RetryMax.Duration != 2*time.Hour || sb.MinOnRoute.Duration != time.Hour || sb.MaxProbesPerDay != 3 || !sb.Early {
+		t.Errorf("explicit: %+v", sb)
+	}
+	for _, bad := range []string{
+		"  switch_back: {enabled: true, retry_every: 2h, retry_max: 1h}\n",
+		"  switch_back: {enabled: true, max_probes_per_day: -1}\n",
+	} {
+		if _, err := Parse([]byte(base + bad)); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}
+
 func TestLimitWaitReportDefaultsAndSubscription(t *testing.T) {
 	cfg, err := Parse([]byte(valid))
 	if err != nil {

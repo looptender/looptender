@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Switch-back returns to the most preferred available route, not only the primary. With `switch_back` on, a loop on its third route can return to its second when that recovers first, and later to the primary. At most one exact probe per check, only at a turn boundary with no lane working; a route's probe spacing doubles from `retry_every` to `retry_max` (default 4h); `max_probes_per_day` (default 12) caps switch-back probes across routes; `min_on_route` (default 30m) keeps the loop on a route that long before it moves again; opt-in `early` probes before a reported reset so a limit lifted early is noticed. Fallbacks that would start a new conversation are never returned to. Raises the build-adoption state format to 10, so an earlier build does not adopt a state directory this one wrote. Fictional fixtures only; not observed live. See [switching back](docs/fallbacks.md#switching-back).
+
 ## 0.4.0 (2026-12-01)
 
 - Saved quota no longer shows floating-point tails: remaining is 100 minus used without the binary rounding error (95.4% used is 4.6% remaining, not 4.599999999999994%), and the quota row text that `accounts usage`, the panel and the menu read says percentages with at most one decimal, never rounding a non-zero amount to 0% or anything short of full to 100% ("<0.1%", "99.9%").

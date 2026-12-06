@@ -540,18 +540,26 @@ loop:
   switch_back:
     enabled: true
     min_after: 1h             # when the provider reported no reset time
-    retry_every: 30m          # after the primary fails its probe
+    retry_every: 30m          # wait after a route's first failed probe; doubles with each failure
+    retry_max: 4h             # the longest that wait grows to
+    min_on_route: 30m         # no return until the loop has been on its current route this long
+    max_probes_per_day: 12    # switch-back probes over any 24 hours, across routes
+    early: false              # true: probe before the reported reset, to notice a limit lifted early
   probe: {model: claude-haiku-5-5}   # optional; the switch-back probe uses the primary's own model
 ```
 
-Switch-back only happens when all of these hold:
+Switch-back returns the loop to the **most preferred route available**: the primary, or a fallback listed before the one the loop is on. On a check it probes at most one route, the most preferred one that is due, and moves only when all of these hold:
 
-1. A fallback a handoff chose is active and has just finished a turn, so the fallback is never interrupted mid-turn. A route [usage-aware timing](configuration.md#timing) chose is not a fallback in this sense: timing returns from its own steps.
-2. The primary's limit has had time to lift. That means the reset time the provider reported at the handoff, or `min_after` since the handoff when none was reported.
-3. The last failed attempt was at least `retry_every` ago.
-4. The primary passes an exact probe right now.
+1. A route a handoff chose (or a switch-back to an intermediate route) is active and has just finished a turn, with no lane working, so it is never interrupted mid-turn. A route [usage-aware timing](configuration.md#timing) chose is not a fallback in this sense: timing returns from its own steps.
+2. The loop has been on its current route for `min_on_route`.
+3. The route's limit has had time to lift: the reset time the provider reported when the loop left it, or `min_after` since then when none was reported. With `early: true` the first probe comes at `min_after` even when the reported reset is later, and a reported reset that passes is always probed.
+4. After a failed probe of that route, `retry_every` has passed, doubled for each further failure up to `retry_max`. A scheduled probe of a fallback that failed since the loop arrived counts as such a failure, so it is not probed again at once.
+5. Fewer than `max_probes_per_day` switch-back probes ran in the last 24 hours.
+6. The route passes an exact probe right now.
 
-The primary then gets a short brief saying its limit has reset and the loop is back with it, and a `switch_back` report is sent. If the probe fails, the fallback keeps working and switch-back tries again later.
+A fallback that is disabled, that would start a new conversation (`bb.new_thread`), or whose takeover briefs are spent is never returned to. The route gets a short brief saying it is available again and the loop is back with it, and a `switch_back` report is sent. If the probe fails, the current route keeps working and switch-back tries again later. From an intermediate route the loop can return again, to the primary, once that is due.
+
+Defaults: `min_after` 1h, `retry_every` 30m, `retry_max` 4h (never below `retry_every`), `min_on_route` 30m, `max_probes_per_day` 12, `early` off. Before these settings a failed primary probe was retried every `retry_every` with no growth or cap, and only the primary was returned to. A binary from before them refuses the new keys.
 
 `loop.probe` takes the same fields as a candidate's `probe`. Its kind defaults from `loop.provider`. Switch-back needs `loop.fallbacks`, and it needs a way to probe the primary.
 
