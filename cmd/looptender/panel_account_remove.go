@@ -47,19 +47,6 @@ func (c *panelChanges) serveAccountRemove(w http.ResponseWriter, r *http.Request
 	_ = json.NewEncoder(w).Encode(reply)
 }
 
-func accountProviderLabel(provider string) string {
-	switch provider {
-	case "claude-code":
-		return "Claude Code"
-	case "codex":
-		return "Codex"
-	case "antigravity":
-		return "Antigravity"
-	default:
-		return provider
-	}
-}
-
 func (c *panelChanges) prepareAccountRemove(session, id string) panelChangeReply {
 	refused := func(msg string) panelChangeReply {
 		return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: msg}}

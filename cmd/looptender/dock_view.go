@@ -2173,7 +2173,7 @@ func dockTool(adapter string) string {
 	case "codex":
 		return "Codex CLI"
 	case "cursor":
-		return "Cursor"
+		return grokBuildName
 	case "antigravity":
 		return "Antigravity"
 	case "sessionpipe":
