@@ -33,8 +33,12 @@ const (
 	GitWorktreeCommandFailed = "worktree_git_failed"
 	// A file Git reports as changed could not be inspected.
 	GitFileMetadataUnavailable = "file_metadata_unavailable"
-	// Git or the filesystem did not answer in time.
+	// Git or the filesystem did not answer in time for one worktree: its
+	// own git command ran out of time while the check's bound was still open.
 	GitTimedOut = "timed_out"
+	// The one bound for every worktree of every repository ran out before
+	// all were read; the worktree named is where reading had got to.
+	GitReadingUnfinished = "reading_unfinished"
 )
 
 // GitProgressError is why a progress fingerprint could not be taken.
@@ -69,7 +73,7 @@ func (e *GitProgressError) where() string {
 
 // Sentence is the reason, in fixed words.
 func (e *GitProgressError) Sentence() string {
-	if e.Code == GitTimedOut {
+	if e.Code == GitReadingUnfinished {
 		// One bound covers every worktree of every repository, so the place
 		// named is where reading stopped, not necessarily a slow worktree.
 		return "Git did not finish reading " + e.repositoryWords() + " in time" + e.reached()
@@ -80,6 +84,7 @@ func (e *GitProgressError) Sentence() string {
 		GitRepositoryUnreadable:    "could not list its worktrees",
 		GitWorktreeCommandFailed:   "could not be read by git log, status or diff",
 		GitFileMetadataUnavailable: "has a changed file whose size and time could not be read",
+		GitTimedOut:                "did not answer Git in time",
 	}[e.Code]
 	if what == "" {
 		what = "could not be read"
@@ -121,6 +126,8 @@ func (e *GitProgressError) Fix() string {
 	case GitFileMetadataUnavailable:
 		return "Check the permissions of the changed files in that worktree"
 	case GitTimedOut:
+		return fmt.Sprintf("Check that the repository's volume answers; a check gives each git command at most %d seconds", int(gitTimeout/time.Second))
+	case GitReadingUnfinished:
 		return "Check that the repository's volume answers, and remove worktrees that are no longer used; a check gives Git at most a minute to read every worktree"
 	}
 	return "Run `git worktree list` in the repository to see which worktree cannot be read"
@@ -210,4 +217,4 @@ func LoadProgressUnavailable(dir string, checkedAt time.Time) *ProgressUnavailab
 }
 
 var knownGitProgressCode = map[string]bool{GitWorktreePrunablePresent: true, GitWorktreeUnreadable: true, GitRepositoryUnreadable: true,
-	GitWorktreeCommandFailed: true, GitFileMetadataUnavailable: true, GitTimedOut: true}
+	GitWorktreeCommandFailed: true, GitFileMetadataUnavailable: true, GitTimedOut: true, GitReadingUnfinished: true}

@@ -26,6 +26,12 @@ func TestProgressUnavailableIsRebuiltFromItsCode(t *testing.T) {
 		!strings.Contains(u.Fix, "git worktree repair <the worktree's path>` in the repository") {
 		t.Fatalf("%+v", u)
 	}
+	// Reading that did not finish is kept as its own code and read back
+	// with its own words.
+	write(`{"at":"2030-01-02T03:04:05Z","code":"reading_unfinished","repository":1,"repositories":1,"worktree":298,"text":"INJECTED","fix":"INJECTED"}`)
+	if u := LoadProgressUnavailable(dir, at); u == nil || u.Text != "Git did not finish reading the repository's worktrees in time (it had reached worktree 298 of `git worktree list`)" {
+		t.Fatalf("reading_unfinished: %+v", u)
+	}
 	for name, body := range map[string]string{
 		"unknown code":     `{"at":"2030-01-02T03:04:05Z","code":"made_up","text":"x","fix":"y"}`,
 		"repository range": `{"at":"2030-01-02T03:04:05Z","code":"timed_out","repository":3,"repositories":2}`,

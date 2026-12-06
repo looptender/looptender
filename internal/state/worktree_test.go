@@ -461,13 +461,38 @@ func TestFingerprintTimeoutSaysReadingDidNotFinish(t *testing.T) {
 	})
 	_, err := FingerprintContext(ctx, []string{repo})
 	place := placeIn(t, repo, stuck)
-	assertGitProgressError(t, err, GitTimedOut, place, stuck)
+	assertGitProgressError(t, err, GitReadingUnfinished, place, stuck)
 	u := ProgressUnavailableOf(err)
 	wantText := fmt.Sprintf("Git did not finish reading the repository's worktrees in time (it had reached worktree %d of `git worktree list`)", place)
 	if u.Text != wantText {
 		t.Errorf("text %q, want %q", u.Text, wantText)
 	}
 	if !strings.Contains(u.Fix, "at most a minute to read every worktree") {
+		t.Errorf("fix %q", u.Fix)
+	}
+}
+
+// One worktree whose own git command runs out of time, while the bound for
+// the whole fingerprint is still open, is the worktree at fault: the reason
+// names it as the one that did not answer, not as where reading had got to.
+func TestFingerprintNamesAWorktreeWhoseOwnGitTimedOut(t *testing.T) {
+	repo := worktreesRepo(t, 3)
+	hung := filepath.Join(filepath.Dir(repo), "lane-1")
+	swapTreeDigest(t, 4, func(ctx context.Context, tree string) (string, error) {
+		if filepath.Base(tree) == filepath.Base(hung) {
+			return "", fmt.Errorf("git log: %w", context.DeadlineExceeded)
+		}
+		return treeDigest(ctx, tree)
+	})
+	_, err := Fingerprint([]string{repo})
+	place := placeIn(t, repo, hung)
+	assertGitProgressError(t, err, GitTimedOut, place, hung)
+	u := ProgressUnavailableOf(err)
+	wantText := fmt.Sprintf("worktree %d of `git worktree list` in the repository did not answer Git in time", place)
+	if u.Text != wantText {
+		t.Errorf("text %q, want %q", u.Text, wantText)
+	}
+	if !strings.Contains(u.Fix, "each git command at most 30 seconds") {
 		t.Errorf("fix %q", u.Fix)
 	}
 }

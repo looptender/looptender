@@ -60,6 +60,12 @@ func FingerprintContext(ctx context.Context, repositories []string) (string, err
 		// worktree by position only.
 		placed := func(g *GitProgressError) error {
 			g.Repository, g.Repositories = i+1, len(repositories)
+			// A timeout while the bound for the whole fingerprint is still
+			// open is that worktree's own git command; once the bound has
+			// ended, it is where reading had got to.
+			if g.Code == GitTimedOut && ctx.Err() != nil {
+				g.Code = GitReadingUnfinished
+			}
 			return g
 		}
 		trees, gone, err := listWorktrees(ctx, repo)
