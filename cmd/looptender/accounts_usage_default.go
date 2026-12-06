@@ -33,6 +33,14 @@ const (
 	// accountUsageDefaultReview is how often the worker looks for accounts
 	// to grant or revoke. It reads local files only.
 	accountUsageDefaultReview = time.Minute
+	// accountUsageDefaultRetryAfter is how long default updates that stopped
+	// after failures that waiting can change (a timeout, a status the
+	// provider did not give) stay stopped before one more read is tried by
+	// default. That read is the whole budget of the retry: if it fails too,
+	// they stop again for as long. So an account left stopped by a night
+	// without network starts again on its own, at no more than four reads
+	// a day while the failures last.
+	accountUsageDefaultRetryAfter = 6 * time.Hour
 )
 
 // Fixed reasons a default grant is not issued. They are shown, never matched
@@ -47,6 +55,13 @@ const (
 	usageDefaultByPerson      = "granted_by_person"
 	usageDefaultAlready       = "already_granted"
 	usageDefaultStoppedReason = "stopped_after_failures"
+	// usageDefaultNoReader: the provider offers no structured usage or
+	// quota reading at all, free or paid (Grok Build, BB, other).
+	usageDefaultNoReader = "no_usage_reader"
+	// usageDefaultPaidOnly: on this platform the only usage reading for
+	// the provider is a probe, a small paid request, which is never made by
+	// default.
+	usageDefaultPaidOnly = "paid_probe_only"
 )
 
 // usageDefaultCandidate is what is known of one account, from local records
@@ -65,6 +80,8 @@ type usageDefaultCandidate struct {
 	DefaultGrant   bool   // that entry was issued by default
 	GrantMatches   bool   // that entry still matches the selection
 	Stopped        bool   // default updates stopped for that entry after failures
+	RetryDue       bool   // that stop was for a failure waiting can change, its wait is over, and the grant still matches
+	Reader         string // why Supported is false: usageDefaultNoReader or usageDefaultPaidOnly
 }
 
 // usageDefaultGrant says whether a default grant is issued for c now, and
@@ -77,7 +94,8 @@ type usageDefaultCandidate struct {
 // (default or manual) no longer matches because the executable updated in
 // place and everything else holds, a default grant is issued again; one that
 // stopped after failures stays stopped until its selection changes or a person
-// turns updates on.
+// turns updates on, except that a stop for a failure waiting can change is
+// retried by default once its wait is over (RetryDue).
 func usageDefaultGrant(deviceOff bool, c usageDefaultCandidate) (bool, string) {
 	switch {
 	case deviceOff:
@@ -85,6 +103,9 @@ func usageDefaultGrant(deviceOff bool, c usageDefaultCandidate) (bool, string) {
 	case c.AccountOff:
 		return false, usageDefaultAccountOff
 	case !c.Supported:
+		if c.Reader != "" {
+			return false, c.Reader
+		}
 		return false, usageDefaultUnsupported
 	case !c.ByDefault:
 		return false, usageDefaultOptIn
@@ -101,9 +122,9 @@ func usageDefaultGrant(deviceOff bool, c usageDefaultCandidate) (bool, string) {
 		return false, usageDefaultUnverifiable
 	case c.HasGrant && !c.DefaultGrant && c.GrantMatches:
 		return false, usageDefaultByPerson
-	case c.HasGrant && c.GrantMatches && c.Stopped:
+	case c.HasGrant && c.GrantMatches && c.Stopped && !c.RetryDue:
 		return false, usageDefaultStoppedReason
-	case c.HasGrant && c.GrantMatches:
+	case c.HasGrant && c.GrantMatches && !c.Stopped:
 		return false, usageDefaultAlready
 	}
 	return true, ""
@@ -121,6 +142,37 @@ func usageDefaultProvider(provider string) bool {
 
 func usageDefaultSignInOptional(provider string) bool {
 	return provider == "antigravity"
+}
+
+// usageDefaultReader says, for a provider with no model-free reader on this
+// platform, why: Claude Code has one only on macOS arm64, and elsewhere its
+// only reading is a paid probe; Grok Build, BB and other agents offer no
+// structured usage reading at all.
+func usageDefaultReader(provider string) string {
+	if provider == "claude-code" {
+		return usageDefaultPaidOnly
+	}
+	return usageDefaultNoReader
+}
+
+// usageDefaultRetryDue says whether default updates that stopped with
+// reason at stoppedAt are tried once more at at: only for a failure that
+// waiting can change, and only after accountUsageDefaultRetryAfter.
+func usageDefaultRetryDue(reason string, stoppedAt, at time.Time) bool {
+	return !usageReadCannotHeal(reason) && !at.Before(stoppedAt.Add(accountUsageDefaultRetryAfter))
+}
+
+// usageDefaultRetrying says whether the default grant id/grant is the retry
+// after an earlier stop: the stop is kept on record, under the grant that
+// stopped, until a read of the new grant works. A failed read of a retry
+// stops it again at once.
+func usageDefaultRetrying(f accounts.UsageRefresh, id, grant string) bool {
+	for _, s := range f.Stopped {
+		if s.ID == id && s.Grant != grant {
+			return true
+		}
+	}
+	return false
 }
 
 // usageDefaultKeeps says whether an existing default grant stays in place
@@ -204,6 +256,9 @@ func accountUsageDefaultCandidates(dir string, env []string, at time.Time) (ids 
 	cands, selections = map[string]usageDefaultCandidate{}, map[string]accountQuotaSelection{}
 	for _, card := range view.Cards {
 		c := usageDefaultCandidate{Status: card.Status.State, Supported: panelQuotaProviderSupported(card.Provider), ByDefault: usageDefaultProvider(card.Provider), SignInOptional: usageDefaultSignInOptional(card.Provider), AccountOff: refresh.AccountOff(card.ID)}
+		if !c.Supported {
+			c.Reader = usageDefaultReader(card.Provider)
+		}
 		s, err := accountQuotaCapture(dir, card.ID, env)
 		if err == nil {
 			c.Bound = true
@@ -219,7 +274,11 @@ func accountUsageDefaultCandidates(dir string, env []string, at time.Time) (ids 
 			c.HasGrant = true
 			c.DefaultGrant = refresh.DefaultGrant(p.ID, p.Grant)
 			c.GrantMatches = err == nil && accountUsageMatches(p, s)
-			_, c.Stopped = refresh.StoppedFor(p.ID, p.Grant)
+			var stop accounts.UsageStopped
+			stop, c.Stopped = refresh.StoppedFor(p.ID, p.Grant)
+			// Only a grant that still matches is retried: a changed selection
+			// gets a fresh grant with the full failure budget, wait or not.
+			c.RetryDue = c.Stopped && c.GrantMatches && usageDefaultRetryDue(stop.Reason, stop.At, at)
 		}
 		ids = append(ids, card.ID)
 		cands[card.ID] = c
@@ -266,7 +325,11 @@ func accountUsageDefaultReviewGrants(dir string, env []string, now func() time.T
 		switch {
 		case grant:
 			s := selections[id]
-			_ = grantAccountUsageDefault(dir, s, at)
+			if c.RetryDue {
+				_ = retryAccountUsageDefault(dir, s, at)
+			} else {
+				_ = grantAccountUsageDefault(dir, s, at)
+			}
 		case c.HasGrant && c.DefaultGrant && !usageDefaultKeeps(reason):
 			_ = revokeAccountUsageDefault(dir, id)
 		}
@@ -301,6 +364,18 @@ var usageDefaultGrantStep func()
 // cannot be saved after the entry was written, the entry is taken out again:
 // an entry without its note would read as a person's grant.
 func grantAccountUsageDefault(dir string, s accountQuotaSelection, at time.Time) error {
+	return grantAccountUsageDefaultAs(dir, s, at, false)
+}
+
+// retryAccountUsageDefault is grantAccountUsageDefault for an account whose
+// default updates stopped and whose wait is over: the stop stays on record,
+// under the grant that stopped, so that the new grant's first failed read
+// stops it again (usageDefaultRetrying), and a working read clears it.
+func retryAccountUsageDefault(dir string, s accountQuotaSelection, at time.Time) error {
+	return grantAccountUsageDefaultAs(dir, s, at, true)
+}
+
+func grantAccountUsageDefaultAs(dir string, s accountQuotaSelection, at time.Time, retry bool) error {
 	stamp := accountUsageStamp(s)
 	if stamp == "" {
 		return accounts.ErrChanged
@@ -334,7 +409,9 @@ func grantAccountUsageDefault(dir string, s accountQuotaSelection, at time.Time)
 		}
 		wrote = true
 		f.Granted = append(withoutGrant(f.Granted, id), accounts.UsageDefaultGrant{ID: id, Grant: grant})
-		f.Stopped = withoutStopped(f.Stopped, id)
+		if !retry {
+			f.Stopped = withoutStopped(f.Stopped, id)
+		}
 		return nil
 	})
 	if err != nil && wrote {

@@ -259,10 +259,20 @@ func accountUsagePollDue(ctx context.Context, dir string, env []string, now func
 			read.Outcome, read.Reason = accounts.UsageReadFailed, accountUsageFailureReason(v, err)
 		}
 		noteAccountUsageRead(dir, read)
-		if byDefault && failed && usageDefaultStops(p.Failures+1, read.Reason) {
+		// A retry after an earlier stop has a budget of one read: it stops
+		// again at once if that fails, and clears the stop if it works.
+		retrying := byDefault && usageDefaultRetrying(refresh, p.ID, p.Grant)
+		if byDefault && failed && (retrying || usageDefaultStops(p.Failures+1, read.Reason)) {
 			_ = accounts.UpdateUsageRefresh(dir, func(f *accounts.UsageRefresh) error {
 				if f.DefaultGrant(p.ID, p.Grant) {
 					f.Stopped = append(withoutStopped(f.Stopped, p.ID), accounts.UsageStopped{ID: p.ID, Grant: p.Grant, Reason: read.Reason, At: at})
+				}
+				return nil
+			})
+		} else if retrying && !failed {
+			_ = accounts.UpdateUsageRefresh(dir, func(f *accounts.UsageRefresh) error {
+				if f.DefaultGrant(p.ID, p.Grant) && usageDefaultRetrying(*f, p.ID, p.Grant) {
+					f.Stopped = withoutStopped(f.Stopped, p.ID)
 				}
 				return nil
 			})

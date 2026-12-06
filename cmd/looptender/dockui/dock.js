@@ -2094,12 +2094,26 @@
     }).filter(Boolean).slice(0, 3).join(" \u00B7 ");
   }
   var USAGE_UPDATE_SHORT = { enabled: "Updates on", off: "Updates off", backoff: "Fetch failed \u00B7 retrying", waiting: "Updates paused \u00B7 scheduler not running",
-    default_pending: "Updates on by default \u00B7 not started yet", paused: "Updates paused \u00B7 selection changed", unavailable: "Update settings unavailable" };
+    default_pending: "Updates on by default \u00B7 not started yet", paused: "Updates paused \u00B7 selection changed", unavailable: "Update settings unavailable",
+    stopped: "Updates stopped after failed reads" };
+  // Why updates are off or not running, in a few words. "Updates off" is
+  // kept for an off a person chose; anything else says what is missing.
+  var USAGE_UPDATE_WHY = { device_off: "Updates off \u00B7 this device", account_off: "Updates off \u00B7 turned off here",
+    no_usage_reader: "No usage reading \u00B7 provider has none", paid_probe_only: "Not read \u00B7 only a paid probe here",
+    unsupported_provider: "No free usage reading here", opt_in_provider: "Not read \u00B7 not on by default",
+    unsupported: "Not read \u00B7 sign-in not checked", needs_review: "Updates not running \u00B7 needs review",
+    selection_unverifiable: "Updates not running \u00B7 program not verified", not_signed_in: "Updates not running \u00B7 not signed in",
+    not_checked: "Updates not running \u00B7 check sign-in once", check_failed: "Updates not running \u00B7 sign-in check failed" };
+  // Readers that do not exist here: no button offers to turn them on.
+  var USAGE_NO_FREE_READER = ["no_usage_reader", "paid_probe_only", "unsupported_provider"];
   // usageUpdateShort is the short label for a card's usage updates. A read
   // that worked but got no quota from the provider is not a failed fetch.
   function usageUpdateShort(u) {
     if (!u) return "";
     if (u.state === "backoff" && u.reason === "quota_unavailable") return "No quota from the CLI \u00B7 retrying";
+    if (u.state === "off" && USAGE_UPDATE_WHY[u.reason]) return USAGE_UPDATE_WHY[u.reason];
+    if (u.state === "paused" && USAGE_UPDATE_WHY[u.reason]) return "Updates paused \u00B7 " + USAGE_UPDATE_WHY[u.reason].split(" \u00B7 ").pop();
+    if (u.state === "stopped" && u.nextAttemptAt) return "Updates stopped \u00B7 retries on their own";
     return USAGE_UPDATE_SHORT[u.state] || "";
   }
   function setupMapPanel(d, cats) {
@@ -5043,9 +5057,10 @@
         box.appendChild(button("Close", "usage-update-close-" + c.id, "", function () { accountUsageChange = null; render(false, true); }));
       } else box.appendChild(el("p", "sub", "Preparing usage update review…"));
     } else if (changesOn() && state.server.accountUsageUpdating) {
-      var authorized = u && ["enabled", "waiting", "backoff", "paused", "default_pending"].indexOf(u.state) >= 0;
-      box.appendChild(button(authorized ? "Pause usage updates…" : "Keep usage updated…", "usage-update-" + c.id, "", function () { accountUsageRequest(c, !authorized, false); }));
-      if (u && u.state === "paused") box.appendChild(button("Review and enable again…", "usage-update-review-" + c.id, "", function () { accountUsageRequest(c, true, false); }));
+      var authorized = u && ["enabled", "waiting", "backoff", "paused", "default_pending", "stopped"].indexOf(u.state) >= 0;
+      var noReader = u && u.state === "off" && USAGE_NO_FREE_READER.indexOf(u.reason) >= 0;
+      if (!noReader) box.appendChild(button(authorized ? "Pause usage updates…" : "Keep usage updated…", "usage-update-" + c.id, "", function () { accountUsageRequest(c, !authorized, false); }));
+      if (u && (u.state === "paused" || u.state === "stopped")) box.appendChild(button("Review and enable again…", "usage-update-review-" + c.id, "", function () { accountUsageRequest(c, true, false); }));
     }
     return box;
   }
