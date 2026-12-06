@@ -37,7 +37,10 @@ in the lane's thread storage, the fallback names lanes are told to use. Thread
 history, transcripts, notes and memory are never counted and never removed.
 
 When pull request state cannot be read, nothing in that repository is
-reclaimable and the inventory says it is incomplete (exit status 1). A size
+reclaimable and the inventory says it is incomplete (exit status 1). Sizes are
+allocated space, each file counted once even when hard-linked into several
+trees. The reclaimable total leaves out files with another hard link, which
+removing a worktree or cache would not free, so it is a lower bound. A size
 that could not be read in full is shown as "at least". The thread storage
 directory defaults to the parent of `$BB_THREAD_STORAGE`, else
 `~/.bb/thread-storage`; `--thread-storage` names another.
@@ -64,13 +67,20 @@ Only a person approves it, in the same way as other person-only actions: in
 a panel started outside BB (no BB thread or supervisor marker), from a window a
 person opened, through a review and then a confirmation. A panel that a
 conversation started, or a window opened by one, cannot approve it; anyone may
-reject it. On approval the panel reads the lanes again, without sizes, and frees
+reject it. The review shows the thread storage directory and each worktree's full path.
+The loop the request names must be registered with that configuration and
+state directory, or the panel refuses it; the request's sizes must add up to
+its total. On approval the panel reads the lanes again, without sizes, and frees
 only the listed items that are still reclaimable, with the same commit and
 branch:
 
 - a worktree with `git worktree remove`, never with `--force`, so Git itself
-  also refuses one with changed or untracked files or one that is locked. The
-  branch and its commits stay in the repository;
+  also refuses one with changed or untracked files or one that is locked. Git
+  does remove the worktree's **ignored** files with it, such as a local `.env`
+  or git-ignored build output; neither the inventory nor Git counts them as
+  changes. The branch and its commits stay in the repository. The worktree is
+  removed through the loop's configured progress repository, not a path the
+  request names;
 - a cache directory, after checking again that it is a real directory named
   `gocache`, `npm-cache` or `pip-cache` in a lane's thread storage.
 
@@ -82,7 +92,9 @@ touched. A lane whose worktree is removed can no longer continue in it.
 
 While a lane cleanup request is pending, the overview shows two numbers:
 **lane disk**, what the lanes used, and **reclaimable**, what the request
-would free, summed over the latest pending request of each loop. Hovering
+would free. Reclaimable is added up from the worktrees and caches the pending
+requests list, each path once, never from a request's own total; lane disk is
+the latest request of each loop. Hovering
 either one shows when they were measured. They are the request's measurement,
 not a live reading: the panel never runs `gh` or measures a disk to show them.
 With no request pending, neither number is shown; run

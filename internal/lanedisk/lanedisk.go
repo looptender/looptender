@@ -24,17 +24,37 @@ const MaxEntries = 2_000_000
 
 var threadID = regexp.MustCompile(`^thr_[A-Za-z0-9_-]{1,128}$`)
 
-// Size is the apparent size, in bytes, of the regular files below dir. It
-// never follows a symbolic link, so a link out of the tree is not counted,
-// and it stops at MaxEntries or when ctx ends. Complete is false when it
-// stopped early or could not read part of the tree.
-func Size(ctx context.Context, dir string) (bytes int64, complete bool) {
-	complete = true
+// Usage is what a tree takes on disk. Bytes is allocated space, each file
+// counted once however many links it has; Freeable leaves out files with
+// another link, which removing this tree would not free, so it is a lower
+// bound of what removal frees. Complete is false when the walk stopped early
+// or could not read part of the tree.
+type Usage struct {
+	Bytes    int64
+	Freeable int64
+	Complete bool
+}
+
+// Measurer measures trees, counting each file (device and inode) once
+// across every tree it measures. It is not safe for concurrent use.
+type Measurer struct {
+	seen map[fileID]bool
+}
+
+type fileID struct{ dev, ino uint64 }
+
+// Measure walks dir without following symbolic links and stops at
+// MaxEntries or when ctx ends.
+func (m *Measurer) Measure(ctx context.Context, dir string) Usage {
+	if m.seen == nil {
+		m.seen = map[fileID]bool{}
+	}
+	u := Usage{Complete: true}
 	entries := 0
 	stop := errors.New("stop")
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			complete = false
+			u.Complete = false
 			if d != nil && d.IsDir() {
 				return fs.SkipDir
 			}
@@ -42,7 +62,7 @@ func Size(ctx context.Context, dir string) (bytes int64, complete bool) {
 		}
 		entries++
 		if entries > MaxEntries || ctx.Err() != nil {
-			complete = false
+			u.Complete = false
 			return stop
 		}
 		if !d.Type().IsRegular() {
@@ -50,16 +70,34 @@ func Size(ctx context.Context, dir string) (bytes int64, complete bool) {
 		}
 		info, err := d.Info()
 		if err != nil {
-			complete = false
+			u.Complete = false
 			return nil
 		}
-		bytes += info.Size()
+		f := fileUsage(info)
+		if f.known {
+			id := fileID{f.dev, f.ino}
+			if m.seen[id] {
+				return nil
+			}
+			m.seen[id] = true
+		}
+		u.Bytes += f.bytes
+		if f.links <= 1 {
+			u.Freeable += f.bytes
+		}
 		return nil
 	})
 	if err != nil && !errors.Is(err, stop) {
-		complete = false
+		u.Complete = false
 	}
-	return bytes, complete
+	return u
+}
+
+// Size is Measure with a measurer of its own: the allocated bytes of dir.
+func Size(ctx context.Context, dir string) (bytes int64, complete bool) {
+	var m Measurer
+	u := m.Measure(ctx, dir)
+	return u.Bytes, u.Complete
 }
 
 // Cache is one cache directory found in a lane's thread storage.

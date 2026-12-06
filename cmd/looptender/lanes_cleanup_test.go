@@ -5,14 +5,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/registry"
 )
 
 func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
@@ -69,8 +74,20 @@ func fileCleanup(t *testing.T, f *lanesFixture, panelDir string) string {
 	return r.Request
 }
 
+// cleanupPanel is a person's panel whose registry holds the fixture loop.
 func cleanupPanel(f *lanesFixture, t *testing.T, panelDir string) *panelChanges {
-	return &panelChanges{ctx: context.Background(), reader: &dockReader{panelDir: panelDir}, now: time.Now, forms: map[string]panelForm{}, laneRun: f.runner(t, f.prs(), nil)}
+	t.Helper()
+	regDir := filepath.Join(filepath.Dir(panelDir), "registry")
+	if _, err := os.Stat(regDir); err != nil {
+		cfg, err := config.Load(f.config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := registry.Add(regDir, "example-loop", f.config, cfg.Loop.StateDir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return &panelChanges{ctx: context.Background(), registry: regDir, reader: &dockReader{panelDir: panelDir}, now: time.Now, forms: map[string]panelForm{}, laneRun: f.runner(t, f.prs(), nil)}
 }
 
 func approve(t *testing.T, c *panelChanges, id string) panelChangeReply {
@@ -158,17 +175,21 @@ func TestRunLaneCleanupChecksEachItemAgain(t *testing.T) {
 	if err := os.MkdirAll(cache, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// The request names a forged repository; removal uses the configured one.
 	spec := laneCleanupSpec{ThreadStorage: root, Worktrees: []laneCleanupWorktree{
-		{Repository: "/example/repo", Path: "/example/moved", Branch: "b1", Head: head},
-		{Repository: "/example/repo", Path: "/example/refused", Branch: "b2", Head: head},
-		{Repository: "/example/repo", Path: "/example/gone", Branch: "b3", Head: head},
+		{Repository: "/example/forged", Path: "/example/moved", Branch: "b1", Head: head},
+		{Repository: "/example/forged", Path: "/example/refused", Branch: "b2", Head: head},
+		{Repository: "/example/forged", Path: "/example/gone", Branch: "b3", Head: head},
 	}, Caches: []laneCleanupCache{{Thread: "thr_lane", Path: cache, Bytes: 7}}}
 	fresh := laneDiskInventory{Complete: true, StorageRoot: root, Worktrees: []laneDiskWorktree{
-		{Path: "/example/moved", Branch: "b1", Head: strings.Repeat("b", 40), Reclaimable: true},
-		{Path: "/example/refused", Branch: "b2", Head: head, Reclaimable: true},
+		{Repository: 1, Path: "/example/moved", Branch: "b1", Head: strings.Repeat("b", 40), Reclaimable: true},
+		{Repository: 1, Path: "/example/refused", Branch: "b2", Head: head, Reclaimable: true},
 	}, Caches: []laneDiskCache{{Thread: "thr_lane", Path: cache, Reclaimable: true}}}
 	var removed []string
-	o := runLaneCleanup(context.Background(), spec, fresh, func(_ context.Context, _, p string) error {
+	o := runLaneCleanup(context.Background(), spec, fresh, map[int]string{1: "/example/repo"}, func(_ context.Context, repo, p string) error {
+		if repo != "/example/repo" {
+			t.Fatalf("removed through %s", repo)
+		}
 		removed = append(removed, p)
 		return errors.New("example refusal")
 	})
@@ -184,7 +205,7 @@ func TestRunLaneCleanupChecksEachItemAgain(t *testing.T) {
 
 func TestLaneCleanupSpecRefusesPathsOutsideItsBounds(t *testing.T) {
 	head := strings.Repeat("a", 40)
-	good := laneCleanupSpec{ReadAt: time.Now(), ThreadStorage: "/example/storage", Worktrees: []laneCleanupWorktree{{Repository: "/example/repo", Path: "/example/tree", Branch: "b", Head: head}}, Caches: []laneCleanupCache{{Thread: "thr_lane", Path: "/example/storage/thr_lane/gocache"}}}
+	good := laneCleanupSpec{ReadAt: time.Now(), ThreadStorage: "/example/storage", UsedBytes: 100, ReclaimableBytes: 30, Worktrees: []laneCleanupWorktree{{Repository: "/example/repo", Path: "/example/tree", Branch: "b", Head: head, Bytes: 20}}, Caches: []laneCleanupCache{{Thread: "thr_lane", Path: "/example/storage/thr_lane/gocache", Bytes: 10}}}
 	if !good.valid() {
 		t.Fatal("a valid spec is refused")
 	}
@@ -195,6 +216,10 @@ func TestLaneCleanupSpecRefusesPathsOutsideItsBounds(t *testing.T) {
 		"the repository itself":  func(s *laneCleanupSpec) { s.Worktrees[0].Path = "/example/repo" },
 		"relative worktree path": func(s *laneCleanupSpec) { s.Worktrees[0].Path = "tree" },
 		"empty":                  func(s *laneCleanupSpec) { s.Worktrees, s.Caches = nil, nil },
+		"inflated total":         func(s *laneCleanupSpec) { s.ReclaimableBytes, s.UsedBytes = 900<<30, 1000<<30 },
+		"negative item":          func(s *laneCleanupSpec) { s.Caches[0].Bytes, s.Worktrees[0].Bytes = -10, 40 },
+		"negative total":         func(s *laneCleanupSpec) { s.UsedBytes = -1 },
+		"frees more than used":   func(s *laneCleanupSpec) { s.UsedBytes = 29 },
 	} {
 		s := good
 		s.Worktrees = append([]laneCleanupWorktree(nil), good.Worktrees...)
@@ -211,20 +236,140 @@ func execGit(dir string, args ...string) (string, error) {
 	return string(out), err
 }
 
-func TestProjectDockLaneDiskSumsTheLatestPendingRequestPerLoop(t *testing.T) {
+func TestProjectDockLaneDiskCountsEachListedPathOnce(t *testing.T) {
 	at := time.Date(2030, 3, 4, 11, 0, 0, 0, time.UTC)
-	req := func(loop string, readAt time.Time, used, free int64) handoffRequest {
-		return handoffRequest{Kind: handoffKindLaneCleanup, Predecessor: handoffPredecessor{Loop: loop, ConfigPath: "/example/" + loop + ".yaml"}, LaneCleanup: &laneCleanupSpec{ReadAt: readAt, UsedBytes: used, ReclaimableBytes: free}}
+	req := func(loop string, readAt time.Time, used int64, trees map[string]int64, caches map[string]int64) handoffRequest {
+		s := &laneCleanupSpec{ReadAt: readAt, UsedBytes: used}
+		for p, n := range trees {
+			s.Worktrees = append(s.Worktrees, laneCleanupWorktree{Path: p, Bytes: n})
+			s.ReclaimableBytes += n
+		}
+		for p, n := range caches {
+			s.Caches = append(s.Caches, laneCleanupCache{Path: p, Bytes: n})
+			s.ReclaimableBytes += n
+		}
+		return handoffRequest{Kind: handoffKindLaneCleanup, Predecessor: handoffPredecessor{Loop: loop, ConfigPath: "/example/" + loop + ".yaml"}, LaneCleanup: s}
 	}
 	if projectDockLaneDisk(nil) != nil || projectDockLaneDisk([]handoffRequest{{Kind: handoffKindArchive}}) != nil {
 		t.Fatal("numbers without a cleanup request")
 	}
 	d := projectDockLaneDisk([]handoffRequest{
-		req("example-a", at, 10<<30, 8<<30),
-		req("example-a", at.Add(time.Hour), 12<<30, 9<<30), // newer: replaces the first
-		req("example-b", at.Add(-time.Hour), 3<<30, 1<<30),
+		req("example-a", at, 10<<30, map[string]int64{"/example/tree-1": 4 << 30}, map[string]int64{"/example/storage/thr_a/gocache": 1 << 30}),
+		// A newer request of the same loop listing the same tree: counted once, at its newer size.
+		req("example-a", at.Add(time.Hour), 12<<30, map[string]int64{"/example/tree-1": 5 << 30, "/example/tree-2": 3 << 30}, nil),
+		// Another loop listing the same cache path: counted once.
+		req("example-b", at.Add(-time.Hour), 3<<30, nil, map[string]int64{"/example/storage/thr_a/gocache": 1 << 30}),
 	})
-	if d == nil || d.UsedBytes != 15<<30 || d.ReclaimableBytes != 10<<30 || d.Used != "15 GiB" || d.Reclaimable != "10 GiB" || d.Loops != 2 || !d.MeasuredAt.Equal(at.Add(-time.Hour)) {
+	if d == nil || d.ReclaimableBytes != 9<<30 || d.Reclaimable != "9.0 GiB" || d.UsedBytes != 15<<30 || d.Loops != 2 || !d.MeasuredAt.Equal(at.Add(-time.Hour)) {
 		t.Fatalf("%+v", d)
+	}
+	// A request whose header claims more than its items shows only the items.
+	forged := req("example-c", at, 1<<40, map[string]int64{"/example/tree-9": 1 << 20}, nil)
+	forged.LaneCleanup.ReclaimableBytes = 900 << 30
+	if d := projectDockLaneDisk([]handoffRequest{forged}); d.ReclaimableBytes != 1<<20 {
+		t.Fatalf("%+v", d)
+	}
+}
+
+func TestLaneCleanupRefusesAnUnregisteredLoop(t *testing.T) {
+	f, panelDir := newCleanupFixture(t)
+	id := fileCleanup(t, f, panelDir)
+	c := cleanupPanel(f, t, panelDir)
+	c.registry = filepath.Join(t.TempDir(), "other-registry") // the loop is not in it
+	if got := approve(t, c, id); got.Result == nil || got.Result.Outcome != "refused" || !strings.Contains(got.Result.Text, "not registered") {
+		t.Fatalf("%+v", got)
+	}
+	if !exists(f.laneB) || !exists(filepath.Join(f.storage, "thr_lane_b", "gocache")) {
+		t.Fatal("removed for an unregistered loop")
+	}
+}
+
+// An agent may rewrite the request, digest included, between a person's
+// review and confirmation: the confirmation then refuses.
+func TestLaneCleanupEditedAfterReviewIsRefused(t *testing.T) {
+	f, panelDir := newCleanupFixture(t)
+	id := fileCleanup(t, f, panelDir)
+	c := cleanupPanel(f, t, panelDir)
+	prep := c.prepareHandoffRequest("example-session", id, panelHandoffApprove)
+	if prep.Preview == nil {
+		t.Fatalf("%+v", prep.Result)
+	}
+	if err := mutateHandoffRequests(panelDir, time.Now(), func(reqs []handoffRequest) ([]handoffRequest, error) {
+		for i := range reqs {
+			if reqs[i].ID == id {
+				reqs[i].LaneCleanup.Caches = reqs[i].LaneCleanup.Caches[:1]
+				reqs[i].LaneCleanup.ReclaimableBytes = reqs[i].LaneCleanup.Worktrees[0].Bytes + reqs[i].LaneCleanup.Caches[0].Bytes
+				reqs[i].Digest = reqs[i].ComputeDigest()
+			}
+		}
+		return reqs, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := c.confirmHandoffRequest("example-session", id, panelHandoffApprove, prep.Preview.Form)
+	if got.Result == nil || got.Result.Outcome != "review_again" {
+		t.Fatalf("%+v", got.Result)
+	}
+	if !exists(f.laneB) || !exists(filepath.Join(f.storage, "thr_lane_b", "gocache")) || !exists(filepath.Join(f.storage, "thr_lane_b", "npm-cache")) {
+		t.Fatal("removed after the request changed")
+	}
+}
+
+// Through the panel's request handler: a window not opened by a person gets
+// 403 for an approval, and nothing is removed; a rejection is still allowed.
+func TestLaneCleanupApprovalFromAWindowNotOpenedByAPersonIsForbidden(t *testing.T) {
+	f, panelDir := newCleanupFixture(t)
+	id := fileCleanup(t, f, panelDir)
+	c := cleanupPanel(f, t, panelDir)
+	c.personSession = func(string) bool { return false }
+	for _, step := range []string{"prepare", "confirm"} {
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"action":"approve"}`))
+		req.Header.Set(panelFormHeader, c.prepareValue("example-session"))
+		w := httptest.NewRecorder()
+		c.serve(w, req, panelHandoffRequestPrefix+id+"/"+step, "example-session")
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("%s: %d %s", step, w.Code, w.Body.String())
+		}
+	}
+	if !exists(f.laneB) || !exists(filepath.Join(f.storage, "thr_lane_b", "gocache")) {
+		t.Fatal("removed without a person")
+	}
+	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"action":"reject"}`))
+	req.Header.Set(panelFormHeader, c.prepareValue("example-session"))
+	w := httptest.NewRecorder()
+	c.serve(w, req, panelHandoffRequestPrefix+id+"/prepare", "example-session")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Reject lane cleanup") {
+		t.Fatalf("reject: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestRealDirectoryUnderRefusesALinkAbove(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symbolic links")
+	}
+	root := t.TempDir()
+	elsewhere := filepath.Join(root, "elsewhere", "gocache")
+	if err := os.MkdirAll(elsewhere, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	storage := filepath.Join(root, "storage")
+	if err := os.MkdirAll(storage, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "elsewhere"), filepath.Join(storage, "thr_lane")); err != nil {
+		t.Fatal(err)
+	}
+	cache := filepath.Join(storage, "thr_lane", "gocache")
+	if realDirectoryUnder(storage, cache) {
+		t.Fatal("a cache reached through a link counts as real")
+	}
+	spec := laneCleanupSpec{ThreadStorage: storage, Caches: []laneCleanupCache{{Thread: "thr_lane", Path: cache}}}
+	fresh := laneDiskInventory{StorageRoot: storage, Caches: []laneDiskCache{{Thread: "thr_lane", Path: cache, Reclaimable: true}}}
+	o := runLaneCleanup(context.Background(), spec, fresh, nil, nil)
+	if o.Caches != 0 || !exists(elsewhere) {
+		t.Fatalf("removed through a link: %+v", o)
+	}
+	if !realDirectoryUnder(filepath.Join(root, "elsewhere"), elsewhere) {
+		t.Fatal("a real directory refused")
 	}
 }
