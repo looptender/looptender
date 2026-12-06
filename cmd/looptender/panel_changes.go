@@ -83,6 +83,10 @@ type panelChanges struct {
 	connectAdmit    accountConnectAdmit // fictional admission fixtures only
 	connectClosing  bool
 	connectAttempts map[string]*panelAccountConnectAttempt
+	// laneRun and laneRemove: fictional fixtures for an approved lane
+	// cleanup; nil runs BB, GitHub and git worktree remove.
+	laneRun    doctorRun
+	laneRemove func(ctx context.Context, repo, path string) error
 }
 
 // panelForm is one prepared change waiting for its confirmation. The value

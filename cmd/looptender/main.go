@@ -78,6 +78,7 @@ Transfer planning:
   transfer replace-children Replace child lanes blocked on another provider with successors
   transfer supersede       Permanently hold an obsolete BB loop after a manual move
   lanes inventory          List the disk a loop's lanes use and what could be freed, read-only
+  lanes cleanup            Dry-run what could be freed, or --request it for a person to approve in the panel
 
 Local client discovery:
   usage-rank               Rank explicit local usage evidence as JSON (unreleased; usage-rank --help)

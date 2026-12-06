@@ -47,3 +47,43 @@ directory defaults to the parent of `$BB_THREAD_STORAGE`, else
 
 The inventory removes, fetches and writes nothing. looptender never fetches,
 so "in the base" is only as fresh as the last fetch or push a person made.
+
+## Cleanup: a person frees what the inventory lists
+
+```sh
+looptender lanes cleanup -c /private/example-loop/looptender.yaml            # dry run
+looptender lanes cleanup -c /private/example-loop/looptender.yaml --request  # ask a person
+```
+
+Without `--request` the command is a dry run: it lists the reclaimable
+worktrees and caches, with sizes and the total, and changes nothing.
+
+`--request` files those exact items as a pending request in looptender's
+panel, beside the [handoff requests](operations.md#pending-handoff-requests-approved-in-the-panel-unreleased). Filing removes nothing,
+and any caller may file one, an agent included. The request is bound by a
+digest to the items it lists and expires after 24 hours.
+
+Only a person approves it, in the same way as other person-only actions: in
+a panel started outside BB (no BB thread or supervisor marker), from a window a
+person opened, through a review and then a confirmation. A panel that a
+conversation started, or a window opened by one, cannot approve it; anyone may
+reject it. The review shows the thread storage directory and each worktree's full path.
+The loop the request names must be registered with that configuration and
+state directory, or the panel refuses it; the request's sizes must add up to
+its total. On approval the panel reads the lanes again, without sizes, and frees
+only the listed items that are still reclaimable, with the same commit and
+branch:
+
+- a worktree with `git worktree remove`, never with `--force`, so Git itself
+  also refuses one with changed or untracked files or one that is locked. Git
+  does remove the worktree's **ignored** files with it, such as a local `.env`
+  or git-ignored build output; neither the inventory nor Git counts them as
+  changes. The branch and its commits stay in the repository. The worktree is
+  removed through the loop's configured progress repository, not a path the
+  request names;
+- a cache directory, after checking again that it is a real directory named
+  `gocache`, `npm-cache` or `pip-cache` in a lane's thread storage.
+
+Anything that changed since the request is kept, and the result names each
+kept item and why. Thread history, transcripts, notes and memory are never
+touched. A lane whose worktree is removed can no longer continue in it.
