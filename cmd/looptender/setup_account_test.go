@@ -267,7 +267,7 @@ func TestInitWizardOffersNamedAccountsForAThread(t *testing.T) {
 	)
 	args := []string{"--name", "example-loop", "--agent", "bb", "--thread", "thr_example", "--provider", "claude-code", "--project", f.project, "--directory", f.destination, "--task", "Complete and verify the fictional example task.", "--with-goal=false", "--routes", "own"}
 	// the account (second offered), then defaults for group and limits
-	input := "2\n\n\n\n\n\n\n\n\n"
+	input := "2\n\n\n\n\n\n\n\n\n\n"
 	code, out, errOut := f.run(t, args, input)
 	if code != exitOK {
 		t.Fatalf("%d %s\n%s", code, errOut, out)
@@ -389,7 +389,7 @@ func TestInitWizardOffersNamedAccountsForAFallback(t *testing.T) {
 	args := []string{"--name", "example-loop", "--agent", "codex", "--account-dir", "", "--project", f.project, "--directory", f.destination, "--task", "Complete and verify the fictional example task.", "--with-goal=false", "--routes", "own", "--group", "codex-main"}
 	// model (default), a fallback on claude, the first named account, its group (default),
 	// no more fallbacks, then defaults for the limits
-	input := "\nclaude\n1\n\n\n\n\n\n\n\n\n\n\n"
+	input := "\n\nclaude\n1\n\n\n\n\n\n\n\n\n\n\n"
 	code, out, errOut := f.run(t, args, input)
 	if code != exitOK {
 		t.Fatalf("%d %s\n%s", code, errOut, out)

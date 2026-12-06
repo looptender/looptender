@@ -126,9 +126,9 @@ savings.
   policy; a loop already outside it is reported and not moved. Unreleased
   and fixture-tested: `routes on`, the route editor, standard-list changes
   and `follow-standard` refuse to switch on a route outside a loop's policy.
-  Carrying a predecessor's
-  policy into an `init --succeeds` (or panel Continue) setup, a policy
-  question in the wizard, the wake pointer and live acceptance remain open. Never silently downgrade to meet a usage target. Evaluate any
+  Unreleased and fixture-tested: `init --succeeds` (and Continue setups)
+  carry the continued loop's policy over, and the wizard asks for a policy
+  file. The wake pointer and live acceptance remain open. Never silently downgrade to meet a usage target. Evaluate any
   authorized policy against the same quality/throughput criteria.
 - [ ] Repeat bounded measurements over declared comparable periods, rank
   actionable avoidable work and verify each intervention before expanding it.

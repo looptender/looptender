@@ -271,3 +271,125 @@ func TestModelPolicyLoopOutsideIsNotMoved(t *testing.T) {
 		t.Fatalf("status has no primary route: %+v", status.ModelPolicy.Routes)
 	}
 }
+
+// init --succeeds carries the continued loop's policy over unchanged, says
+// so in the preview, and refuses a new loop outside it, naming the way out.
+// --model-policy replaces it and --no-model-policy declines it. A
+// predecessor without a policy carries none.
+func TestInitSucceedsCarriesModelPolicy(t *testing.T) {
+	f := newSetupFixture(t)
+	t.Setenv(registryDirEnv, filepath.Join(f.root, "registry"))
+	policy := filepath.Join(f.root, "policy.yaml")
+	write(t, policy, "label: example-policy-2030-04\nloop:\n  - {provider: codex, model: example-model-large}\nlanes:\n  - {provider: codex, model: example-model-small, effort: [low]}\n", 0o600)
+	if code, _, errs := f.run(t, append(f.args(), "--model-policy", policy, "--model", "example-model-large"), ""); code != exitOK {
+		t.Fatalf("predecessor: %d %s", code, errs)
+	}
+	a := filepath.Join(f.destination, config.FileName)
+	pred, err := config.Load(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := func(dir string, extra ...string) []string {
+		return append([]string{"--non-interactive", "--name", "example-next", "--agent", "codex", "--project", f.project, "--directory", filepath.Join(f.root, "private", dir),
+			"--task", "Continue the fictional example task.", "--succeeds", a}, extra...)
+	}
+
+	// Carried: the preview names it, and the written section is the same.
+	code, out, errs := f.run(t, next("b", "--model", "example-model-large", "--dry-run"), "")
+	if code != exitOK || !strings.Contains(out, "Model policy: example-policy-2030-04, revision "+pred.Loop.ModelPolicy.Digest()+", carried over from loop example-loop.") {
+		t.Fatalf("preview: %d %s %s", code, out, errs)
+	}
+	code, out, errs = f.run(t, next("b", "--model", "example-model-large", "--json"), "")
+	var rep struct {
+		ModelPolicy *initModelPolicyReport `json:"modelPolicy"`
+	}
+	if code != exitOK || json.Unmarshal([]byte(out), &rep) != nil || rep.ModelPolicy == nil ||
+		*rep.ModelPolicy != (initModelPolicyReport{Label: "example-policy-2030-04", Revision: pred.Loop.ModelPolicy.Digest(), Source: "inherited", From: "example-loop"}) {
+		t.Fatalf("carried: %d %s %s", code, out, errs)
+	}
+	b, err := config.Load(filepath.Join(f.root, "private", "b", config.FileName))
+	if err != nil || b.Loop.ModelPolicy == nil || b.Loop.ModelPolicy.Digest() != pred.Loop.ModelPolicy.Digest() || !reflect.DeepEqual(b.Loop.ModelPolicy, pred.Loop.ModelPolicy) {
+		t.Fatalf("carried policy: %v %+v", err, b)
+	}
+
+	// Outside the carried policy: refused, nothing written, the way out named.
+	code, _, errs = f.run(t, next("c", "--model", "example-model-other"), "")
+	if code == exitOK || !strings.Contains(errs, "primary would run codex, model example-model-other") || !strings.Contains(errs, "carried over from loop example-loop; name another with --model-policy FILE, or decline it with --no-model-policy.") {
+		t.Fatalf("outside carried: %d %s", code, errs)
+	}
+	if _, err := os.Lstat(filepath.Join(f.root, "private", "c")); !os.IsNotExist(err) {
+		t.Fatal("a refused setup wrote its directory")
+	}
+
+	// Declined: no policy, and the model is accepted.
+	if code, _, errs := f.run(t, next("d", "--model", "example-model-other", "--no-model-policy"), ""); code != exitOK {
+		t.Fatalf("declined: %d %s", code, errs)
+	}
+	if d, err := config.Load(filepath.Join(f.root, "private", "d", config.FileName)); err != nil || d.Loop.ModelPolicy != nil {
+		t.Fatalf("declined policy: %v %+v", err, d)
+	}
+
+	// Replaced by --model-policy.
+	other := filepath.Join(f.root, "other.yaml")
+	write(t, other, "loop:\n  - {provider: codex, model: example-model-other}\n", 0o600)
+	code, out, errs = f.run(t, next("e", "--model", "example-model-other", "--model-policy", other), "")
+	if code != exitOK || strings.Contains(out, "carried over") {
+		t.Fatalf("replaced: %d %s %s", code, out, errs)
+	}
+	if e, err := config.Load(filepath.Join(f.root, "private", "e", config.FileName)); err != nil || e.Loop.ModelPolicy == nil || e.Loop.ModelPolicy.Loop[0].Model != "example-model-other" {
+		t.Fatalf("replaced policy: %v %+v", err, e)
+	}
+
+	// Usage: --no-model-policy only with --succeeds and without --model-policy.
+	if code, _, errs := f.run(t, append(f.args(), "--no-model-policy"), ""); code != exitUsage || !strings.Contains(errs, "--no-model-policy applies only with --succeeds") {
+		t.Fatalf("no-model-policy alone: %d %s", code, errs)
+	}
+	if code, _, _ := f.run(t, next("f", "--no-model-policy", "--model-policy", other), ""); code != exitUsage {
+		t.Fatalf("both: %d", code)
+	}
+
+	// A predecessor with no policy carries none.
+	if code, out, errs := f.run(t, append([]string{"--non-interactive", "--name", "example-after", "--agent", "codex", "--project", f.project, "--directory", filepath.Join(f.root, "private", "g"),
+		"--task", "Continue the fictional example task.", "--succeeds", filepath.Join(f.root, "private", "d", config.FileName)}, "--dry-run"), ""); code != exitOK || strings.Contains(out, "Model policy:") {
+		t.Fatalf("no policy to carry: %d %s %s", code, out, errs)
+	}
+}
+
+// The wizard asks for a policy file: blank writes none, a file is written
+// as the section and checked like --model-policy, and an unreadable or
+// invalid file stops the wizard before anything is written.
+func TestInitWizardAsksForModelPolicy(t *testing.T) {
+	f := newSetupFixture(t)
+	policy := filepath.Join(f.root, "policy.yaml")
+	write(t, policy, "label: example-policy-2030-05\nloop:\n  - {provider: codex, model: example-model-large}\n", 0o600)
+	// The flags answer everything but the policy and the tuning questions.
+	args := append(f.args(), "--non-interactive=false", "--with-goal=false", "--group", "codex", "--account-dir", f.root, "--routes", "own",
+		"--wake-every", "1h", "--stall-after", "30m", "--backoff", "10m", "--interval", "5m", "--max-nudges", "3", "--max-reprompts", "3")
+	run := func(answer string, extra ...string) (int, string, string) {
+		return f.run(t, append(append([]string{}, args...), extra...), answer+"\n\n")
+	}
+	code, out, errs := run(policy, "--model", "example-model-other", "--dry-run")
+	if code == exitOK || !strings.Contains(out, "Model and effort policy file") || !strings.Contains(errs, "primary would run codex, model example-model-other") {
+		t.Fatalf("outside: %d %s %s", code, out, errs)
+	}
+	if code, _, errs := run(filepath.Join(f.root, "missing.yaml"), "--model", "example-model-large"); code == exitOK || !strings.Contains(errs, "--model-policy: the file cannot be read") {
+		t.Fatalf("missing file: %d %s", code, errs)
+	}
+	if _, err := os.Lstat(f.destination); !os.IsNotExist(err) {
+		t.Fatal("a refused wizard wrote its directory")
+	}
+	if code, out, errs := run(policy, "--model", "example-model-large"); code != exitOK || !strings.Contains(out, "Model policy: example-policy-2030-05, revision ") {
+		t.Fatalf("inside: %d %s %s", code, out, errs)
+	}
+	cfg, err := config.Load(filepath.Join(f.destination, config.FileName))
+	if err != nil || cfg.Loop.ModelPolicy == nil || cfg.Loop.ModelPolicy.Label != "example-policy-2030-05" {
+		t.Fatalf("written: %v %+v", err, cfg)
+	}
+	// A policy given as a flag is not asked for.
+	f2 := newSetupFixture(t)
+	args2 := append(f2.args(), "--non-interactive=false", "--with-goal=false", "--group", "codex", "--account-dir", f2.root, "--routes", "own", "--model", "example-model-large", "--model-policy", policy,
+		"--wake-every", "1h", "--stall-after", "30m", "--backoff", "10m", "--interval", "5m", "--max-nudges", "3", "--max-reprompts", "3")
+	if code, out, errs := f2.run(t, args2, "\n"); code != exitOK || strings.Contains(out, "Model and effort policy file") {
+		t.Fatalf("flag given: %d %s %s", code, out, errs)
+	}
+}
