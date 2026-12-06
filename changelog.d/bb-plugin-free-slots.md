@@ -1,0 +1,1 @@
+- BB plugin: `bb looptender free-slots [<loop>]` frees the setup slot of a saved setup whose loop directory is gone from its host, checked on that host. It drops only the plugin's reference and deletes nothing; a setup is kept when its directory exists, its host cannot be asked or cannot tell, or a move is pending.

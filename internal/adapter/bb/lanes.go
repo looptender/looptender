@@ -385,7 +385,7 @@ func (a *Adapter) InspectLane(ctx context.Context, id string) decide.LaneFacts {
 		return f
 	}
 	f.ClassKnown, f.Class, f.ResetsAt, f.Window = true, decide.ErrUnknown, c.ResetsAt, c.Window
-	sig := signals{class: decide.ErrUnknown, ok: true, blocked: c.Blocked, resetsAt: c.ResetsAt, lastEventAt: c.LastEventAt, turnStartedMs: c.TurnStartedMs}
+	sig := signals{class: decide.ErrUnknown, ok: true, blocked: c.Blocked, resetsAt: c.ResetsAt, lastEventAt: c.LastEventAt, turnStartedMs: c.TurnStartedMs, turnRequestKey: c.TurnRequestKey}
 	if c.Error != nil {
 		sig.hasError, sig.class, sig.willRetry, sig.retryAt = true, c.Error.Class, c.Error.WillRetry, c.Error.At
 		f.Class = c.Error.Class
@@ -396,7 +396,7 @@ func (a *Adapter) InspectLane(ctx context.Context, id string) decide.LaneFacts {
 	}
 	// The same rules as for the supervised thread: a notice counts while it
 	// is fresh and BB's retry plugin has not declined the failure.
-	f.Retrying = sig.willRetry && !a.retryExpired(decide.Error, sig) && !decide.RetryNoticeDead(a.retryService(ctx, id, sig.turnStartedMs))
+	f.Retrying = sig.willRetry && !a.retryExpired(decide.Error, sig) && !decide.RetryNoticeDead(a.retryService(ctx, id, sig.turnStartedMs, sig.turnRequestKey))
 	return f
 }
 

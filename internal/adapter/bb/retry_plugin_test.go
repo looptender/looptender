@@ -17,7 +17,19 @@ import (
 // plugin answers; an empty string makes that command fail.
 func pluginFake(t *testing.T, status string, start time.Time, last time.Duration, explain, pending string) (*Adapter, func() []string) {
 	t.Helper()
-	a, _ := newFake(fmt.Sprintf(`{"thread":{"status":%q}}`, status), outageLog(start, last), false)
+	return pluginFakeLog(t, status, `[`+requested(start.Add(-time.Second), "creq_example1")+`,`+outageLog(start, last)[1:], explain, pending)
+}
+
+// requested is a turn request as BB logs it, with the requestId its retry
+// plugin names when that turn fails.
+func requested(t time.Time, id string) string {
+	return at(`{"type":"client/turn/requested","data":{"requestId":"`+id+`"}}`, t)
+}
+
+// pluginFakeLog is pluginFake for a given event log.
+func pluginFakeLog(t *testing.T, status, log, explain, pending string) (*Adapter, func() []string) {
+	t.Helper()
+	a, _ := newFake(fmt.Sprintf(`{"thread":{"status":%q}}`, status), log, false)
 	a.WithStateDir(t.TempDir())
 	inner := a.run
 	var plugin []string
@@ -111,6 +123,9 @@ func TestRetryNoticeIsKeptUnlessTheDeclineIsCertain(t *testing.T) {
 		"declined in the far future":       {decision("decline", now.Add(1000*time.Hour)), nothingPending, 1},
 		"explain output is too large":      {strings.Replace(decision("decline", failed), `"PRIVATE_REASON"`, `"`+strings.Repeat("x", maxRetryPluginOutput)+`"`, 1), nothingPending, 1},
 		"status output is too large":       {decision("decline", failed), `{"retries":[],"padding":"` + strings.Repeat("x", maxRetryPluginOutput) + `"}`, 2},
+		"declined for another request":     {strings.Replace(decision("decline", failed), "creq_example1", "creq_example2", 1), nothingPending, 1},
+		"declined with no requestId":       {strings.Replace(decision("decline", failed), `"requestId":"creq_example1",`, "", 1), nothingPending, 1},
+		"declined with an empty requestId": {strings.Replace(decision("decline", failed), `"creq_example1"`, `""`, 1), nothingPending, 1},
 		"another thread's answer":          {strings.Replace(decision("decline", failed), "thr_example123", "thr_example999", 1), nothingPending, 1},
 		"an unknown decision kind":         {strings.Replace(decision("decline", failed), `"decline"`, `"PRIVATE_KIND"`, 1), nothingPending, 1},
 		"no decision time":                 {`{"threadId":"thr_example123","diagnostic":{"decision":{"kind":"decline","reason":"x"}}}`, nothingPending, 1},
@@ -151,6 +166,51 @@ func TestRetryNoticeIsKeptUnlessTheDeclineIsCertain(t *testing.T) {
 	a.CheckAt(now)
 	if o, err := a.Observe(context.Background()); err != nil || !o.Retrying || o.RetryDeclined {
 		t.Fatalf("%+v %v", o, err)
+	}
+}
+
+// The decision is matched to the failure by the request BB's plugin names,
+// the latest turn request in the log. A decline whose time falls inside the
+// current turn is still kept when the request is not that one: a matching
+// time alone is not enough.
+func TestDeclineIsMatchedToTheLatestTurnRequest(t *testing.T) {
+	start := now.Add(-10 * time.Minute)
+	failed := start.Add(2 * time.Minute)
+	body := outageLog(start, 6*time.Minute)
+	body = body[1 : len(body)-1]
+	for name, tc := range map[string]struct {
+		log      string
+		declined bool
+	}{
+		"the failed request is the latest": {`[` + requested(start.Add(-time.Second), "creq_example1") + `,` + body + `]`, true},
+		"a retried request failed again": {`[` + requested(start.Add(-time.Hour), "creq_example0") + `,` +
+			at(`{"type":"client/turn/requested","data":{"requestId":"creq_example1","retryOfRequestId":"creq_example0","retryAttempt":2}}`, start.Add(-time.Second)) + `,` + body + `]`, true},
+		"an earlier request failed": {`[` + requested(start.Add(-time.Hour), "creq_example1") + `,` +
+			requested(start.Add(-time.Second), "creq_example2") + `,` + body + `]`, false},
+		"a request logged after the failure": {`[` + requested(start.Add(-time.Second), "creq_example1") + `,` + body + `,` +
+			requested(now.Add(-time.Minute), "creq_example2") + `]`, false},
+		"the latest request has no requestId": {`[` + requested(start.Add(-time.Hour), "creq_example1") + `,` +
+			at(`{"type":"client/turn/requested","data":{}}`, start.Add(-time.Second)) + `,` + body + `]`, false},
+		"an older request kind followed": {`[` + requested(start.Add(-time.Hour), "creq_example1") + `,` +
+			at(`{"type":"client/turn/start","data":{"input":[]}}`, start.Add(-time.Second)) + `,` + body + `]`, false},
+		"no request in the log": {outageLog(start, 6*time.Minute), false},
+	} {
+		a, _ := pluginFakeLog(t, "error", tc.log, decision("decline", failed), nothingPending)
+		a.CheckAt(now)
+		o, err := a.Observe(context.Background())
+		if err != nil || o.RetryDeclined != tc.declined || o.Retrying == tc.declined {
+			t.Errorf("%s: %+v %v", name, o, err)
+		}
+	}
+}
+
+// Only a hash of the requestId is kept between checks.
+func TestCursorKeepsNoRequestID(t *testing.T) {
+	var c Cursor
+	c.apply(event{Seq: 1, Type: "client/turn/requested", Data: json.RawMessage(`{"requestId":"creq_private1"}`)}, now)
+	b, err := json.Marshal(c)
+	if err != nil || c.TurnRequestKey == "" || strings.Contains(string(b), "creq_private1") || c.TurnRequestKey != requestIDKey("creq_private1") {
+		t.Fatalf("%s %v", b, err)
 	}
 }
 
@@ -232,7 +292,7 @@ func TestRetryPluginReasonIsNotRead(t *testing.T) {
 // plugin's decision nothing to be compared with.
 func TestCursorWithoutTurnStartTimeLoads(t *testing.T) {
 	var c Cursor
-	if err := json.Unmarshal([]byte(`{"retrySchema":1,"thread":"thr_example123","lastSeq":9,"turnSeq":4}`), &c); err != nil || c.TurnStartedMs != 0 || c.TurnSeq != 4 {
+	if err := json.Unmarshal([]byte(`{"retrySchema":1,"thread":"thr_example123","lastSeq":9,"turnSeq":4}`), &c); err != nil || c.TurnStartedMs != 0 || c.TurnSeq != 4 || c.TurnRequestKey != "" {
 		t.Fatalf("%+v %v", c, err)
 	}
 	c.apply(event{Seq: 10, Type: "turn/started", CreatedAt: json.RawMessage(fmt.Sprint(now.UnixMilli()))}, now)
