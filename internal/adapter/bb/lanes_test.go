@@ -142,6 +142,10 @@ func TestInspectLaneEstablishesEachFact(t *testing.T) {
 			w.log = notice
 			w.explain = fmt.Sprintf(`{"threadId":%q,"diagnostic":{"requestId":"creq_example1","observedAt":%d,"availability":{"kind":"not-routed"},"decision":{"kind":"decline","reason":"not-retryable"}}}`, laneID, start.Add(2*time.Minute).UnixMilli())
 		}, decide.LaneRetry},
+		"a retry notice BB declined for another request": {func(w *laneWorld) {
+			w.log = notice
+			w.explain = fmt.Sprintf(`{"threadId":%q,"diagnostic":{"requestId":"creq_example2","observedAt":%d,"availability":{"kind":"not-routed"},"decision":{"kind":"decline","reason":"not-retryable"}}}`, laneID, start.Add(2*time.Minute).UnixMilli())
+		}, decide.LaneRetrying},
 		"a retry notice that aged out": {func(w *laneWorld) {
 			w.log = `[` + at(turnStarted, start.Add(-time.Hour)) + `,` + at(turnFailed, start.Add(-58*time.Minute)) + `,` + at(retryNotice, now.Add(-20*time.Minute)) + `]`
 		}, decide.LaneRetry},
