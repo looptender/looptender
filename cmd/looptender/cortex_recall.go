@@ -179,6 +179,12 @@ func acquireCortexRecall(root string) ([]cortexrecall.File, cortexrecall.Acquisi
 
 const cortexRecallMCPMaxLine = 1 << 20
 
+// MCP protocol versions this server speaks. initialize answers with the
+// client's version when it is one of these, and otherwise with the latest.
+const cortexRecallMCPLatest = "2025-06-18"
+
+var cortexRecallMCPVersions = map[string]bool{"2025-06-18": true, "2025-03-26": true, "2024-11-05": true}
+
 type mcpRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
 	ID      json.RawMessage `json:"id,omitempty"`
@@ -244,8 +250,8 @@ func cortexRecallServe(e env, cfgPath string, in io.Reader) int {
 				ProtocolVersion string `json:"protocolVersion"`
 			}
 			_ = json.Unmarshal(req.Params, &p)
-			if p.ProtocolVersion == "" {
-				p.ProtocolVersion = "2025-06-18"
+			if !cortexRecallMCPVersions[p.ProtocolVersion] {
+				p.ProtocolVersion = cortexRecallMCPLatest
 			}
 			resp.Result = map[string]any{
 				"protocolVersion": p.ProtocolVersion,

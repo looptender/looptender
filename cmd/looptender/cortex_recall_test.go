@@ -161,3 +161,31 @@ func recallTreeStamp(t *testing.T, root string) string {
 	}
 	return b.String()
 }
+
+// initialize answers with the client's protocol version only when the server
+// supports it, and otherwise with the server's latest.
+func TestCortexRecallMCPNegotiatesProtocolVersion(t *testing.T) {
+	f, memDir, _ := recallFixture(t)
+	if code, _, errs := f.run("memory-dir", "set", "--path", memDir); code != exitOK {
+		t.Fatalf("set: %s", errs)
+	}
+	for _, c := range []struct{ asked, want string }{
+		{"2024-11-05", "2024-11-05"},
+		{"2025-03-26", "2025-03-26"},
+		{"2099-01-01", cortexRecallMCPLatest},
+		{"", cortexRecallMCPLatest},
+	} {
+		previous := cortexRecallStdin
+		cortexRecallStdin = strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"` + c.asked + `"}}` + "\n")
+		code, out, _ := f.run("cortex", "recall", "--mcp")
+		cortexRecallStdin = previous
+		var r struct {
+			Result struct {
+				ProtocolVersion string `json:"protocolVersion"`
+			} `json:"result"`
+		}
+		if code != exitOK || json.Unmarshal([]byte(out), &r) != nil || r.Result.ProtocolVersion != c.want {
+			t.Errorf("asked %q: got %q (%d)", c.asked, out, code)
+		}
+	}
+}
