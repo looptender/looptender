@@ -93,8 +93,9 @@ touched. A lane whose worktree is removed can no longer continue in it.
 A filed request is saved in `handoff-requests.json` in the panel's state
 directory, private mode `0600`, with the other
 [pending handoff requests](operations.md#pending-handoff-requests-approved-in-the-panel-unreleased).
-It holds the loop's name, configuration path and state directory, the BB
-thread that filed it (when one did), the thread storage directory, and for
+It holds the loop's name, display name, registry ID, configuration path and
+state directory, a digest of its controls and its hold reason when it is held,
+the BB thread that filed it (when one did), the thread storage directory, and for
 each item its full path, size and the lane threads it belongs to; for a
 worktree also its repository path, branch, commit and pull request number. A
 pending request is dropped after 24 hours, and an approved or rejected one an
