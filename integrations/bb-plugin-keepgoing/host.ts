@@ -9,6 +9,7 @@ import { setupOnHost, commandOnHost, startServiceOnHost, standardRoutesOnHost, c
 import { transferOnHost } from "./transfer-host.ts";
 import { attachmentOnHost } from "./attach-host.ts";
 import { checkWorktreesOnHost } from "./handoff-worktree-host.ts";
+import { setupDirectoryOnHost } from "./setup-presence-host.ts";
 export default experimental_defineHostEntry({
   contract: hostContract,
   handlers: {
@@ -49,5 +50,6 @@ export default experimental_defineHostEntry({
           : commandOnHost({ ...input, operation: input.operation }, context.signal),
     standardRoutes: (input, context) => standardRoutesOnHost(input, context.signal),
     checkWorktrees: (input, context) => checkWorktreesOnHost(input, context.signal),
+    setupDirectory: input => setupDirectoryOnHost(input.record.configPath),
   },
 });
