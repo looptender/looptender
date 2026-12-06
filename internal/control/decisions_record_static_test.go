@@ -275,14 +275,49 @@ func TestDecisionsRecordLoadedOnlyInCheckedFiles(t *testing.T) {
 
 // LoadMemoryDir, which yields the path, is called only from the files
 // the static check covers.
+//
+// One named exception: cortex_recall.go, the agent-invoked read-only
+// `cortex recall` command, opens Markdown files inside the memory directory
+// by design. No check, tick or supervision path calls it; see
+// TestCortexRecallReaderIsOnlyTheCommand.
 func TestMemoryDirLoadedOnlyInCheckedFiles(t *testing.T) {
-	assertLoaderOnlyInCheckedFiles(t, "LoadMemoryDir(")
+	assertLoaderOnlyInCheckedFiles(t, "LoadMemoryDir(", filepath.Join("..", "..", "cmd", "looptender", "cortex_recall.go"))
 }
 
-func assertLoaderOnlyInCheckedFiles(t *testing.T, needle string) {
+// The recall reader is reached only from the cortex command's dispatch.
+func TestCortexRecallReaderIsOnlyTheCommand(t *testing.T) {
+	root := filepath.Join("..", "..")
+	var found []string
+	filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+		for _, needle := range []string{"cortexRecallCommand(", "cortexRecallRun(", "acquireCortexRecall("} {
+			if strings.Contains(string(b), needle) {
+				found = append(found, filepath.Base(path)+":"+needle)
+			}
+		}
+		return nil
+	})
+	sort.Strings(found)
+	want := []string{"cortex.go:cortexRecallCommand(", "cortex_recall.go:acquireCortexRecall(", "cortex_recall.go:cortexRecallCommand(", "cortex_recall.go:cortexRecallRun("}
+	if strings.Join(found, " ") != strings.Join(want, " ") {
+		t.Fatalf("recall reader referenced from %v, want only %v", found, want)
+	}
+}
+
+func assertLoaderOnlyInCheckedFiles(t *testing.T, needle string, readers ...string) {
 	t.Helper()
 	root := filepath.Join("..", "..")
 	allowed := map[string]bool{}
+	for _, r := range readers {
+		p, _ := filepath.Abs(r)
+		allowed[p] = true
+	}
 	for _, src := range decisionsRecordFiles() {
 		p, _ := filepath.Abs(src.path)
 		allowed[p] = true

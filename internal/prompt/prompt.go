@@ -279,7 +279,9 @@ const FeedbackRecordsLine = "Feedback records: the file at feedbackRecords is th
 // Cortex ahead of searching conversation history, and names the read-only
 // recall command. It never names the path: the path is only in the
 // structured context.
-const CortexFirstLine = "Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read the records named here and the index in memoryDir, or run cortex recall with this loop's configuration. It grants no permission, approval or release.\n"
+const CortexFirstLine = cortexFirstText + "\n"
+
+const cortexFirstText = "Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read the records named here and the index in memoryDir, or run cortex recall with this loop's configuration. It grants no permission, approval or release."
 
 func memoryDirUnusable(state string) string {
 	return "a project memory directory is configured but cannot be used (" + state + ")"
@@ -414,7 +416,7 @@ func PointerLines(loop config.Loop) []string {
 		lines = append(lines, "Previous work/handoff file: "+p.MemoryPrevious)
 	}
 	if p.MemoryDir != "" {
-		lines = append(lines, strings.TrimSuffix(CortexFirstLine, "\n"))
+		lines = append(lines, cortexFirstText)
 	}
 	return lines
 }
