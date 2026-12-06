@@ -37,6 +37,11 @@ create per-project policies or new supervisor authority.
   12 (#800, documentation upkeep) is in source and fixture-tested, not installed;
   so is version 13 (no handoff for context size), and version 14 (Cortex
   first, with the read-only [`cortex recall`](cortex-recall.md) command).
+  The [Cortex-first line](cortex-recall.md#cortex-first-in-wakes) on wakes
+  without `prompt_goal` and on short goal wakes, in replaced child lanes'
+  first prompts and after briefs dispatched by the coordinator workflow is in
+  source and fixture-tested, not installed; it adds no tick and no read of
+  memory files.
 - [ ] Demonstrate useful repeated application with accepted code quality and
   measured recurrence, preparation, review, rework and maintenance effort.
   Reuse existing work/Cortex records and bounded authorized evaluations; output

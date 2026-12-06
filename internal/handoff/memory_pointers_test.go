@@ -60,4 +60,9 @@ func TestComposeBriefIncludesMemoryPointersWithoutPromptGoal(t *testing.T) {
 	if strings.Contains(msg.Text, "PRIVATE_PROSE_NEVER_OPENED") {
 		t.Fatal("ComposeBrief leaked file contents")
 	}
+	// The wake's own Cortex-first pointer goes only with supervised wakes:
+	// a brief carries the line once, after its pointer lines.
+	if n := strings.Count(msg.Text, "Cortex first:"); n != 1 {
+		t.Fatalf("brief carries the Cortex-first line %d times, want 1\n%s", n, msg.Text)
+	}
 }

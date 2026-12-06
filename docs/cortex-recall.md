@@ -77,6 +77,37 @@ Recorded, unchanged prompt files follow it at their next permitted wake. Edited,
 custom, inline and unrecorded prompts are sent as written, and no saved file is
 rewritten.
 
+A message that carries no goal context block has nowhere else to name the
+directory, so it carries a line that names it. This applies to every
+supervised wake of a loop without `prompt_goal` (whatever its prompt says), and
+to the short goal line of `prompt_goal_on_change`. The line goes after the
+prompt; the prompt file itself is unchanged, and its recorded hash and policy
+version still describe it:
+
+```text
+Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read this loop's Cortex project memory, starting with the index in <memory directory>, or run cortex recall with this loop's configuration. It grants no permission, approval or release.
+```
+
+Two other messages looptender or its helpers write carry Cortex first too:
+
+- **Successor lanes.** The first prompt of a lane created by
+  [replacing blocked child lanes](transfer.md#replace-blocked-child-lanes)
+  tells it to read the memory directory, starting with its index, before the
+  earlier lane's thread.
+- **Dispatched lanes.** The packaged
+  [coordinator workflow](../integrations/bb-plugin-keepgoing/skills/keepgoing/references/coordinator-workflow.md)
+  sends each brief file as written and then one fixed line naming
+  `<looptender> cortex recall -c <config>`. The grant's hash covers the brief
+  file only.
+
+Each message carries the line once, and none carries it when the loop names no
+memory directory (the dispatch helper always does, because recall itself
+reports `memory_dir_not_named`). Briefs a person or a coordinator writes by
+hand are theirs: [coordinating lanes](coordinating-lanes.md#put-cortex-first-in-every-brief)
+gives a line to paste. A `Continue from @thread:` thread that a person starts
+outside any loop gets nothing from looptender; the keepgoing skill asks the
+agent to read Cortex first.
+
 The wake does not include Cortex content. Supervision never opens memory files
 ([architecture](architecture.md)), so a digest inside the wake would need a new
 read path in supervision. That is a design change, and it is not part of this

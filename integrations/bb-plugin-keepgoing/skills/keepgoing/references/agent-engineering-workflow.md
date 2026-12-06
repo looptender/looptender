@@ -38,7 +38,9 @@ where a requirement cannot be expressed as a crisp constraint.
 Choose the smallest relevant repeatable check and its expected result before
 editing. Use existing commands, fixtures and realistic fictional inputs. Pin the
 source revision and retain command/result pointers in the ordinary task handoff.
-Give already-authorized lanes bounded outputs, ownership and verification;
+Give already-authorized lanes bounded outputs, ownership and verification,
+and a Cortex-first line (memory directory or `cortex recall`) so they read
+Cortex before thread history;
 include a pointer to this shared reference and its source revision instead of
 copying it into each brief. Small or dependent tasks do not need extra lanes.
 

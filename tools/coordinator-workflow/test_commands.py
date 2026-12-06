@@ -118,6 +118,16 @@ class CommandTests(unittest.TestCase):
             self.assertNotIn("--permission-mode", args); self.assertGreater(event["stdinLength"], 0)
         self.assertFalse(any(e["args"][:2] in (["thread", "tell"], ["thread", "retry"], ["thread", "archive"]) for e in self.read_world()["events"]))
 
+    def test_dispatched_brief_ends_with_cortex_first_line(self):
+        sys.path.insert(0, str(SCRIPTS)); from coordinator import cortex_first
+        self.assertEqual(self.run_flow()["action"], "dispatched_new_child")
+        event = self.spawn_events()[0]
+        line = cortex_first(self.executables["keepgoing"]["path"], self.binding["config"])
+        self.assertTrue(line.decode().startswith("\n\nCortex first: ")); self.assertIn(b" cortex recall -c ", line); self.assertLess(len(line), 600)
+        briefs = [(self.directory / (n + ".txt")).read_bytes() for n in ("docs", "tests", "next")]
+        self.assertIn(event["stdinDigest"], {hashlib.sha256(b + line).hexdigest() for b in briefs})
+        self.assertIn(event["stdinLength"], {len(b) + len(line) for b in briefs})
+
     def test_existing_environment_selects_host_and_rejects_conflicting_selectors(self):
         sys.path.insert(0, str(SCRIPTS)); from coordinator import Commands
         from coordinator_state import Refused

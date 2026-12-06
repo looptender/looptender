@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/control"
@@ -133,6 +135,34 @@ func TestTransferReplaceChildrenPreviewAndApply(t *testing.T) {
 	// --all-old-provider widens it to the remaining lane on the old provider.
 	if code, out, _ := runReplace(t, path, "--model", "example-small-model", "--all-old-provider"); code != exitOK || len(m.spawned) != 3 {
 		t.Fatal(code, out)
+	}
+}
+
+// A loop that names a project memory directory points each successor at
+// Cortex before the earlier thread; one that names none does not.
+func TestTransferReplaceChildrenPointsSuccessorsAtCortexFirst(t *testing.T) {
+	m := newFakeMaker(2, 2)
+	path, dir := replaceFixture(t, m)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	memDir := filepath.Join(root, "project-memory")
+	if err := os.MkdirAll(memDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if err := control.SaveMemoryDir(dir, control.MemoryDir{Path: memDir, By: "person", NamedAt: now, Baseline: control.MemoryDirStamp{ModTime: now}}); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := runReplace(t, path, "--model", "example-small-model"); code != exitOK || len(m.spawned) != 2 {
+		t.Fatal(code, out)
+	}
+	for _, s := range m.spawned {
+		cortex, earlier := strings.Index(s.Prompt, "Cortex first: before reading the earlier thread"), strings.Index(s.Prompt, "Read the earlier thread")
+		if cortex < 0 || earlier < cortex || !strings.Contains(s.Prompt, "index in "+memDir+";") {
+			t.Fatalf("successor prompt does not put Cortex first:\n%s", s.Prompt)
+		}
 	}
 }
 

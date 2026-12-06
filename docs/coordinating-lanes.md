@@ -131,6 +131,25 @@ A line a coordinator can paste into a brief:
 Go: GOCACHE=~/.bb/thread-storage/_shared-gocache for every go command; if the sandbox refuses writes there, use $BB_THREAD_STORAGE/gocache and say so in your report.
 ```
 
+## Put Cortex first in every brief
+
+An agent reads what its first message points at. Given only a thread to
+continue, it reads that thread's history, and a decision recorded since in
+Cortex is missed. Every brief a coordinator writes (a lane brief, a handoff or
+transfer brief, a successor's first message, a short wake written by hand)
+names the project's Cortex memory and asks for it first. Paste one of these,
+with the real path or configuration:
+
+```text
+Cortex first: before searching BB threads, transcripts or session logs for context, decisions or history, read the project's Cortex memory, starting with /private/example/memory/MEMORY.md, its decisions record and the shared rules. Thread history supplements Cortex; it does not replace it.
+Cortex first: before searching conversation history, run `looptender cortex recall -c /private/example/looptender.yaml` (read-only) and read the records it names.
+```
+
+Use the first when you know the memory directory, the second when the lane
+works for a loop that names one but you do not have the path. Messages that
+looptender writes itself carry an equivalent line: see
+[Cortex first in wakes](cortex-recall.md#cortex-first-in-wakes).
+
 ## Keep the docs current
 
 Documentation upkeep is standing coordinator work for every coordinator whose loop follows the standing wake policy, not a one-off cleanup. After every few merged pull requests, where delegation is authorized, the coordinator gives one docs lane a bounded upkeep pass:
@@ -346,8 +365,9 @@ one result pointer after verification to repeated status relays. Automatic compa
 policy and expanded successor creation still need dedicated contract review.
 
 When an agent starts a continuation thread via `"Continue from @thread:<id>"`
-(or a manual continuation), read the predecessor's title and handoff first and
-immediately rename the new BB thread with
+(or a manual continuation), read the project's Cortex memory first
+([Cortex first](#put-cortex-first-in-every-brief)), then the predecessor's title
+and handoff, and immediately rename the new BB thread with
 `bb thread update "$BB_THREAD_ID" --title "<project> · <goal> (<provider>)"`
 (see [names](glossary.md#names)). Keeping the title specific to the work prevents
 BB and looptender display names from staying on `"Continue from ..."` or generic
