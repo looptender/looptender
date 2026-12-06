@@ -8,10 +8,10 @@ import (
 )
 
 // State format 10 is one step for the state.json fields of #788 (the
-// context's handoffProposed), #807 (per-route returns and returnProbes) and
-// #799 (queuedError). A format-9 state.json, which has none of them, loads
-// with each absent and its other fields kept; once a format-10 build sets
-// them, they survive a save and a load together.
+// context's handoffProposed), #807 (per-route returns and returnProbes),
+// #799 (queuedError) and #805 (childHashesKeyed). A format-9 state.json,
+// which has none of them, loads with each absent and its other fields kept;
+// once a format-10 build sets them, they survive a save and a load together.
 func TestFormat9StateGainsTheFormat10Fields(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Date(2030, 1, 1, 9, 0, 0, 0, time.UTC)
@@ -23,7 +23,7 @@ func TestFormat9StateGainsTheFormat10Fields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.QueuedError != nil || f.Returns != nil || f.ReturnProbes != nil || (f.Context != nil && f.Context.HandoffProposed != nil) {
+	if f.QueuedError != nil || f.ChildHashesKeyed || f.Returns != nil || f.ReturnProbes != nil || (f.Context != nil && f.Context.HandoffProposed != nil) {
 		t.Fatalf("a format-9 file loaded format-10 fields: %+v", f)
 	}
 	if f.ActiveTarget != "fallback-example" || f.Reprompts != 2 || !f.LastSendAttemptAt.Equal(at.Add(-time.Hour)) {
@@ -36,6 +36,7 @@ func TestFormat9StateGainsTheFormat10Fields(t *testing.T) {
 	f.Returns = map[string]ReturnRecord{"primary": {LeftAt: at, ResetsAt: at.Add(time.Hour)}}
 	f.ReturnProbes = []time.Time{at}
 	f.QueuedError = &QueuedError{Target: "fallback-example", Since: at}
+	f.ChildHashesKeyed = true
 	if err := Save(dir, f); err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +46,7 @@ func TestFormat9StateGainsTheFormat10Fields(t *testing.T) {
 	}
 	if g.Context == nil || g.Context.HandoffProposed == nil || g.Context.HandoffProposed.Threshold != 150000 ||
 		!g.Returns["primary"].LeftAt.Equal(at) || len(g.ReturnProbes) != 1 ||
-		g.QueuedError == nil || g.QueuedError.Target != "fallback-example" || !g.QueuedError.Since.Equal(at) ||
+		g.QueuedError == nil || !g.ChildHashesKeyed || g.QueuedError.Target != "fallback-example" || !g.QueuedError.Since.Equal(at) ||
 		g.ActiveTarget != "fallback-example" || g.Reprompts != 2 {
 		t.Fatalf("format-10 fields did not survive a save and load: %+v", g)
 	}

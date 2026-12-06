@@ -94,7 +94,7 @@ func TestErroredChildrenAreAnnouncedOnlyWhenOneNewlyFails(t *testing.T) {
 		}
 		announced = append(announced, c.Hash)
 	}
-	if !reflect.DeepEqual(announced, decide.ChildHashes(all)) || st.LastCheck.ErroredChildren != 5 {
+	if !reflect.DeepEqual(announced, keyedChildHashes(t, w.dir, all)) || st.LastCheck.ErroredChildren != 5 {
 		t.Fatalf("state: announced=%v last=%+v", st.ChildErrorsAnnounced, st.LastCheck)
 	}
 	raw, _ := os.ReadFile(filepath.Join(w.dir, state.FileName))

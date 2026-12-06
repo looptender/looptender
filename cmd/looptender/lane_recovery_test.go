@@ -142,7 +142,8 @@ func TestEndToEndFailedLaneIsRetriedByReferenceWhenOptedIn(t *testing.T) {
 		t.Fatalf("%+v %v", saved.Lanes, err)
 	}
 	// The lane record is keyed: it does not use the unkeyed hash that the
-	// child-error records and the run graph already hold for the same child.
+	// run graph holds for the same child, and status, which prints the
+	// child-error records, never shows the names the lane record uses.
 	unkeyed := map[string]bool{}
 	for _, id := range lanes {
 		unkeyed[decide.ChildHashes([]string{id})[0]] = true

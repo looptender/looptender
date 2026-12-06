@@ -143,7 +143,9 @@ func (t *tick) recoverLanes(a adapter.Adapter, agent config.Agent, obs decide.Ob
 			r := rec.Retries[h]
 			_, seen := rec.SeenActive[h]
 			if rec.Blocked == "" && (seen || r.Attempts > 0) && !r.GivenUp && !laneWontAct[r.Outcome] {
-				t.lanesInRecovery[decide.ChildHashes([]string{id})[0]] = true
+				if k, ok := t.childHashes([]string{id}); ok {
+					t.lanesInRecovery[k[0]] = true
+				}
 			}
 		}
 		t.lanesRetried = len(t.lanesInRecovery)
