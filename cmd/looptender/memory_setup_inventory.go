@@ -74,9 +74,9 @@ func memorySetupCommand(e env, args []string, deps memorySetupDeps) int {
 	if homeErr != nil {
 		home = ""
 	}
-	selected := memorySetupReferenceSelection{ConfigHome: home, Roots: roots, Services: services}
+	selected := memorySetupReferenceSelection{ConfigHome: home, Roots: roots.paths, Services: services.paths}
 	dirs, selectionErr := deps.locations(*directory, home, homeErr)
-	if len(services) != 0 {
+	if len(services.paths) != 0 {
 		var err error
 		selected.Home, err = deps.home()
 		uid, known := deps.uid()

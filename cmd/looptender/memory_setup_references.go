@@ -8,18 +8,31 @@ import (
 	"fmt"
 )
 
-type memorySetupPaths []string
+// memorySetupPaths collects a repeated path flag. Its encoded size is kept as
+// it grows, so each flag costs one string's encoding, not the whole list's
+// again: with thousands of flags the re-encoding was quadratic.
+type memorySetupPaths struct {
+	paths []string
+	// items is the encoded length of every path so far, each with the one
+	// byte before it ("[" for the first, "," for the rest). The list then
+	// encodes, as referenceFits writes it, in items + len("]\n") bytes.
+	items int
+}
 
 func (p *memorySetupPaths) String() string { return "selected private sources" }
 func (p *memorySetupPaths) Set(value string) error {
 	if !inventoryPath(value) {
 		return errMemoryReferences
 	}
-	next := append(*p, value)
-	if !referenceFits(next, inventoryMetadataMax) {
+	item, err := json.Marshal(value)
+	if err != nil {
 		return errMemoryReferences
 	}
-	*p = next
+	items := p.items + 1 + len(item)
+	if items+len("]\n") > inventoryMetadataMax {
+		return errMemoryReferences
+	}
+	p.paths, p.items = append(p.paths, value), items
 	return nil
 }
 

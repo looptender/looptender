@@ -834,3 +834,56 @@ func TestMemoryInventorySetupReferencesConstructionRefusal(t *testing.T) {
 		t.Fatal("invalid captured selection became display")
 	}
 }
+
+// The running size Set keeps must decide exactly as encoding the whole list
+// does: the same last path accepted, the same next one refused, and a list
+// filled to the byte still accepted. Paths carry characters JSON escapes, so
+// a size taken from the raw string instead of its encoding fails here.
+func TestMemoryInventorySetupReferencesPathBoundMatchesWholeListEncoding(t *testing.T) {
+	root := "/fictional"
+	if runtime.GOOS == "windows" {
+		root = `C:\fictional`
+	}
+	var p memorySetupPaths
+	for i := 0; ; i++ {
+		v := filepath.Join(root, fmt.Sprintf("r%05d-<&>-é-\u2028-%s", i, strings.Repeat("q", i%97)))
+		if p.Set(v) != nil {
+			if !referenceFits(p.paths, inventoryMetadataMax) || referenceFits(append(append([]string(nil), p.paths...), v), inventoryMetadataMax) {
+				t.Fatal("refused where the whole list decides otherwise", i)
+			}
+			break
+		}
+	}
+	// Fill to exactly the limit with one ASCII path, which encodes as its
+	// length plus two quotes, after a one-byte separator. Drop paths first
+	// until there is room for one.
+	prefix := root + string(filepath.Separator)
+	room := 0
+	for {
+		whole, _ := json.Marshal(p.paths)
+		room = inventoryMetadataMax - (len(whole) + 1) - strings.Count(prefix, `\`) // a backslash encodes as two bytes
+		if room >= 64 {
+			break
+		}
+		kept := p.paths[:len(p.paths)-1]
+		p = memorySetupPaths{}
+		for _, v := range kept {
+			if p.Set(v) != nil {
+				t.Fatal("a shorter list was refused")
+			}
+		}
+	}
+	fill := prefix + strings.Repeat("f", room-1-2-len(prefix))
+	if !inventoryPath(fill) {
+		t.Fatal("fill fixture is not a valid path", len(fill))
+	}
+	if p.Set(fill) != nil {
+		t.Fatal("a list that fills the bound to the byte was refused")
+	}
+	if b, _ := json.Marshal(p.paths); len(b)+1 != inventoryMetadataMax || !referenceFits(p.paths, inventoryMetadataMax) {
+		t.Fatal("fixture did not fill the bound exactly", len(b)+1)
+	}
+	if p.Set(filepath.Join(root, "g")) == nil {
+		t.Fatal("one more path past an exactly full bound was accepted")
+	}
+}
