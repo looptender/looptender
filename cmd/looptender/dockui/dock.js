@@ -33,7 +33,7 @@
   // for its size, and read only for the Usage page and a loop's page.
   var USAGE = "api/v1/usage";
   var ROUTE_PLAN = "api/routes/plan";
-  var state = { data: null, identifiers: false, paused: false, timer: 0, busy: false, again: false, missed: false, lastOk: null, failed: false, failedSince: 0, failedLong: false, notice: "", pending: false, said: "", server: null, treeOpen: Object.create(null), accountOpen: Object.create(null), accountDetailsOpen: Object.create(null), ruleOpen: Object.create(null), advRoutesOpen: Object.create(null), routesAdvOpen: false, routeSim: Object.create(null), routeLoopPlan: Object.create(null), routeLadderInfo: Object.create(null), routeLadderDetail: Object.create(null), usage: null, usageText: "", usageFailed: false, usageBusy: false, accountRemove: null, acctMgmt: null, acctHelpOpen: false, acctCliHelpOpen: false, mapMode: "map", mapQuery: "", mapFilter: "all", mapShowRetired: false, mapSelected: null, activeDrawer: null, issueStaleNotice: "", changeSerial: 0, supersededChangeResult: null, retainedNeeds: [], retainedLoops: Object.create(null), acctFilter: "all", acctDensity: "compact", handoffChange: null, handoffChangeSerial: 0 };
+  var state = { data: null, identifiers: false, paused: false, timer: 0, busy: false, again: false, missed: false, lastOk: null, failed: false, failedSince: 0, failedLong: false, notice: "", pending: false, said: "", server: null, treeOpen: Object.create(null), accountOpen: Object.create(null), accountDetailsOpen: Object.create(null), ruleOpen: Object.create(null), advRoutesOpen: Object.create(null), routesAdvOpen: false, routeSim: Object.create(null), routeLoopPlan: Object.create(null), routeLadderInfo: Object.create(null), routeLadderDetail: Object.create(null), usage: null, usageText: "", usageFailed: false, usageBusy: false, accountRemove: null, acctMgmt: null, acctHelpOpen: false, acctCliHelpOpen: false, mapMode: "map", mapQuery: "", mapFilter: "all", mapShowRetired: false, mapSelected: null, activeDrawer: null, issueStaleNotice: "", changeSerial: 0, supersededChangeResult: null, retainedNeeds: [], retainedLoops: Object.create(null), acctFilter: "all", acctDensity: "compact", handoffChange: null, handoffChangeSerial: 0, enrollChange: null, enrollChangeSerial: 0 };
   var ladderEdit = {
     active: false,
     scope: "standard",
@@ -1097,9 +1097,9 @@
     var fixed = el("div", "pick-fixed");
     var cats = categorizeNeeds(d);
     var decCount = cats.decisions.length, chkCount = cats.checks.length, unrCount = cats.unreadable.length;
-    var handoffCount = list(d.handoffRequests).length;
-    var urgentNeeds = decCount + unrCount + handoffCount;
-    var totalNeeds = list(d.needsYou).length + handoffCount;
+    var handoffCount = list(d.handoffRequests).length, enrollCount = list(d.localEnrollRequests).length;
+    var urgentNeeds = decCount + unrCount + handoffCount + enrollCount;
+    var totalNeeds = list(d.needsYou).length + handoffCount + enrollCount;
     var top = el("a", "pick pick-needs" + (urgentNeeds ? "" : " is-clear"));
     top.href = "#/";
     if (r.view === "home") top.setAttribute("aria-current", "page");
@@ -1109,6 +1109,7 @@
     var line = d.needsLine || "Overview status unknown";
     var topTitle = "Overview";
     var subParts = [];
+    if (enrollCount) subParts.push(enrollCount + (enrollCount === 1 ? " local claim request" : " local claim requests"));
     if (handoffCount) subParts.push(handoffCount + (handoffCount === 1 ? " handoff approval" : " handoff approvals"));
     if (decCount) subParts.push(decCount + (decCount === 1 ? " decision" : " decisions"));
     if (chkCount) subParts.push(chkCount + " checks stopped");
@@ -1405,7 +1406,7 @@
   }
 
   function updateTitle() {
-    var needs = state.data ? list(state.data.needsYou).length + list(state.data.handoffRequests).length : 0, unread = state.notices.unread;
+    var needs = state.data ? list(state.data.needsYou).length + list(state.data.handoffRequests).length + list(state.data.localEnrollRequests).length : 0, unread = state.notices.unread;
     document.title = (needs ? "(" + needs + ") " : "") + "looptender" + (unread ? " · " + unread + " new" : "");
   }
 
@@ -2473,6 +2474,118 @@
     return li;
   }
 
+  // Local claim requests. Granting authority is a person's click here
+  // (prepare, then confirm with a single-use value only this page holds);
+  // where the system has a password or Touch ID check, the panel asks it too.
+  function enrollApprovalsOn() {
+    return !!(changesOn() && state.server && state.server.localEnrollApprovals);
+  }
+  function enrollPath(item, step) {
+    return "api/v1/local-enrollment/" + encodeURIComponent(item.key) + "/" + encodeURIComponent(item.digest) + "/" + step;
+  }
+  function prepareEnroll(item, action) {
+    if (!enrollApprovalsOn()) return;
+    var seq = state.enrollChangeSerial = (state.enrollChangeSerial || 0) + 1;
+    state.enrollChange = { digest: item.digest, item: item, action: action, busy: true };
+    render(false, true);
+    post(enrollPath(item, "prepare"), state.server.form, { action: action })
+      .then(function (reply) {
+        if (seq !== state.enrollChangeSerial) return;
+        state.enrollChange = reply.preview
+          ? { digest: item.digest, item: item, action: action, preview: reply.preview }
+          : { digest: item.digest, item: item, action: action, result: reply.result };
+      })
+      .catch(function () {
+        if (seq !== state.enrollChangeSerial) return;
+        state.enrollChange = { digest: item.digest, item: item, action: action, result: { outcome: "refused", retry: true, text: "The review could not be prepared: the panel did not answer. Nothing was changed." } };
+      })
+      .then(function () {
+        if (seq !== state.enrollChangeSerial) return;
+        render(false, true);
+        if (state.enrollChange && state.enrollChange.preview) focusOn("enroll-cancel-" + item.digest);
+        else if (state.enrollChange && state.enrollChange.result) { focusOn("enroll-result-" + item.digest); announce(state.enrollChange.result.text); }
+      });
+  }
+  function confirmEnroll() {
+    var ec = state.enrollChange, ep = ec && ec.preview;
+    if (!ep || ec.busy) return;
+    var seq = state.enrollChangeSerial = (state.enrollChangeSerial || 0) + 1;
+    state.enrollChange = { digest: ec.digest, item: ec.item, action: ec.action, preview: ep, busy: true };
+    render(false, true);
+    post(enrollPath(ec.item, "confirm"), ep.form, { action: ec.action })
+      .then(function (reply) {
+        if (seq !== state.enrollChangeSerial) return;
+        state.enrollChange = { digest: ec.digest, item: ec.item, action: ec.action, result: reply.result };
+      })
+      .catch(function (err) {
+        if (seq !== state.enrollChangeSerial) return;
+        var refused = err && err.status >= 400 && err.status < 500;
+        state.enrollChange = { digest: ec.digest, item: ec.item, action: ec.action, result: refused ? { outcome: "refused", retry: true, text: ep.refused } : { outcome: "uncertain", text: ep.lost } };
+      })
+      .then(function () {
+        if (seq !== state.enrollChangeSerial) return;
+        render(false, true);
+        if (state.enrollChange && state.enrollChange.result) {
+          focusOn("enroll-result-" + ec.digest);
+          announce(state.enrollChange.result.text);
+        }
+        clearTimeout(state.timer);
+        load(true);
+      });
+  }
+  function cancelEnroll(digest) {
+    state.enrollChangeSerial = (state.enrollChangeSerial || 0) + 1;
+    state.enrollChange = null;
+    render(false, true);
+    if (digest) focusOn("enroll-approve-" + digest);
+  }
+  function enrollResult(ec) {
+    var p = el("p", "change-result is-" + ec.result.outcome, ec.result.text);
+    p.setAttribute("data-focus", "enroll-result-" + ec.digest);
+    p.tabIndex = -1;
+    return p;
+  }
+  function localEnrollCard(item) {
+    var li = el("li", "need task-card is-person");
+    var topRow = el("div", "task-top");
+    var verb = { enroll: "Enroll", advance: "Advance", reenroll: "Re-enroll", withdraw: "Withdraw" }[item.action] || item.action;
+    topRow.appendChild(link("#/loop/" + item.key, verb + (item.principal ? " " + item.principal : "") + " \u00B7 " + item.loop, "task-name"));
+    topRow.appendChild(uiBadge("attn", item.grants ? "Grants authority" : "Removes authority"));
+    li.appendChild(topRow);
+    var meta = [];
+    if (item.generation) meta.push("Claim generation " + item.generation);
+    meta.push("Digest " + item.digest.slice(0, 12) + "\u2026");
+    meta.push("Filed " + when({ at: item.requestedAt }));
+    li.appendChild(el("p", "sub", meta.join(" \u00B7 ")));
+    var ec = state.enrollChange && state.enrollChange.digest === item.digest ? state.enrollChange : null;
+    if (ec && ec.preview) {
+      var rev = el("div", "change is-review");
+      rev.setAttribute("role", "region");
+      rev.setAttribute("aria-label", ec.preview.title);
+      rev.appendChild(el("h4", null, ec.preview.title));
+      list(ec.preview.lines).forEach(function (line) { rev.appendChild(el("p", "change-line", say(line))); });
+      var btns = el("div", "change-buttons");
+      btns.appendChild(button("Cancel", "enroll-cancel-" + item.digest, "", function () { cancelEnroll(item.digest); }, ec.busy));
+      btns.appendChild(button(ec.busy ? "Applying\u2026" : ec.preview.confirm, "enroll-confirm-" + item.digest, "is-primary", confirmEnroll, ec.busy));
+      rev.appendChild(btns);
+      li.appendChild(rev);
+    } else {
+      var acts = el("div", "task-actions");
+      if (enrollApprovalsOn() && item.grants && !state.server.presenceCheck) {
+        acts.appendChild(el("span", "sub", "Granting needs the system's Touch ID or password check, which this build does not have."));
+        acts.appendChild(button("Reject\u2026", "enroll-reject-" + item.digest, "", function () { prepareEnroll(item, "reject"); }, !!(ec && ec.busy)));
+      } else if (enrollApprovalsOn()) {
+        acts.appendChild(button("Review & approve\u2026", "enroll-approve-" + item.digest, "is-primary", function () { prepareEnroll(item, "approve"); }, !!(ec && ec.busy)));
+        acts.appendChild(button("Reject\u2026", "enroll-reject-" + item.digest, "", function () { prepareEnroll(item, "reject"); }, !!(ec && ec.busy)));
+      } else {
+        acts.appendChild(el("span", "sub", "Open looptender panel from a terminal outside BB to approve or reject this request."));
+      }
+      li.appendChild(acts);
+    }
+    if (ec && ec.result) li.appendChild(enrollResult(ec));
+    return li;
+  }
+
   function attentionPanel(d, cats) {
     var sec = el("section", "panel attn-section");
     sec.id = "attention-section";
@@ -2503,7 +2616,10 @@
       doneP.tabIndex = -1;
       sec.appendChild(doneP);
     }
-    var hasAny = handoffItems.length || cats.decisions.length || cats.checks.length || cats.unreadable.length || cats.driftCards.length || cats.sharedAccounts.length;
+    var enrollItems = list(d.localEnrollRequests);
+    var resolvedEnroll = state.enrollChange && state.enrollChange.result && !enrollItems.some(function (x) { return x.digest === state.enrollChange.digest; }) ? state.enrollChange : null;
+    if (resolvedEnroll) sec.appendChild(enrollResult(resolvedEnroll));
+    var hasAny = enrollItems.length || handoffItems.length || cats.decisions.length || cats.checks.length || cats.unreadable.length || cats.driftCards.length || cats.sharedAccounts.length;
     if (!hasAny) {
       if (!d.allClear) {
         sec.appendChild(emptyBox("Not every loop was read.", "So this cannot confirm every loop is clear. It reads again shortly."));
@@ -2516,6 +2632,14 @@
       return sec;
     }
 
+    if (enrollItems.length) {
+      var eBox = el("div");
+      eBox.appendChild(el("h3", "attn-group-title", "Local claim requests waiting for you (" + enrollItems.length + ")"));
+      var eList = el("ul", "attn-grid need-list");
+      enrollItems.forEach(function (item) { eList.appendChild(localEnrollCard(item)); });
+      eBox.appendChild(eList);
+      sec.appendChild(eBox);
+    }
     if (handoffItems.length) {
       var hBox = el("div");
       hBox.appendChild(el("h3", "attn-group-title", "Handoff approvals waiting for you (" + handoffItems.length + ")"));

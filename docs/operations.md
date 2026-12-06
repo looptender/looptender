@@ -2475,4 +2475,32 @@ The three paths must be clean absolute non-root paths of at most 4096 bytes, wit
 
 The saver pins the existing directory, control file and lock with open descriptors. It checks the same lock inode and original control bytes under the lock, then stages, syncs and replaces the record relative to the directory descriptor. Missing runtime, control or lock files cannot be created by this command. Final symlinks and linked control or lock files are refused. Rechecks detect observed replacements. An identical filesystem restore is outside the evidence available here.
 
-There is no enrollment or migration command for this format. Generic start, enable, resume and transfer remain unavailable. Unreleased source records a goal and [assignment evidence](assignments.md#non-bb-coordinator-under-a-local-claim-unreleased) under an existing claim when the caller names its incarnation. Enrolling a disabled loop in a future release would still require separately reviewed daemon start and owner-generation handling before it could supervise work. The existing BB control object and the one-element damaged-control freeze keep their existing formats.
+There is no migration command for this format. Generic start, enable, resume and transfer remain unavailable. Unreleased source records a goal and [assignment evidence](assignments.md#non-bb-coordinator-under-a-local-claim-unreleased) under an existing claim when the caller names its incarnation. Supervising an enrolled loop still requires a separately reviewed daemon start.
+
+#### Local claim enrollment (unreleased, macOS and Linux)
+
+A claim is created, advanced, re-enrolled or withdrawn only when a filed request is approved. Anyone, including the coordinator, may file a request; nothing changes until it is approved.
+
+**Granting authority** (enroll, advance, re-enroll) needs three things in the dock. First, a session that the panel opened for a process the system shows carries no agent identity: the panel reads the peer process of its private socket, then that process's environment and the environments of its same-user ancestors, and any `BB_THREAD_ID` or supervisor marker refuses. Second, a click through **Review & approve**. The prepare and single-use confirmation values exist only in the panel process and its page. They are bound to the session, the loop, the request digest and the action, and they expire after two minutes. Third, the operating system's user-presence check (on macOS, Touch ID or the login password), asked by the panel process at confirmation. A script can produce the first two, so **a grant is refused while no presence check is installed, and today none is** (release builds are CGO-free; the macOS helper is designed, not built). Terminal `--approve` grants only with the same check. **Removing authority** (withdraw, reject, pause, stop) never needs the dock, a prompt or a token, and a withdrawal is never blocked by pending grant requests.
+
+```sh
+looptender local enroll -c coordinator.yaml --request --principal example-coordinator --enrollment-ref example:decision
+looptender local enroll -c coordinator.yaml --request --advance
+looptender local enroll -c coordinator.yaml --request --reenroll --enrollment-ref example:decision-2
+looptender local enroll -c coordinator.yaml --request --withdraw
+looptender local enroll --local-runtime /example/loops/demo/runtime --request --withdraw
+looptender local enroll -c coordinator.yaml --show
+looptender local enroll -c coordinator.yaml --approve <digest shown by --show>   # withdraw; grants need the OS check
+looptender local enroll -c coordinator.yaml --reject <digest>
+```
+
+| Action | Precondition | Result |
+| --- | --- | --- |
+| enroll | `adapter: antigravity`, sources unchanged, an existing disabled control record with no BB owner, `bbTarget`, `pendingTransfer` or `supersededBy` | Tagged claim, new incarnation, generation 1 |
+| advance | A claim that still names this configuration exactly | Same incarnation, generation + 1 |
+| re-enroll | A claim for this runtime and an antigravity configuration; the configuration may have changed | New incarnation bound to the current configuration, generation + 1; the old incarnation no longer saves a hold or binds a write |
+| withdraw | A claim for this runtime. No configuration binding: it works after an adapter change, and with `--local-runtime` when the configuration no longer loads | The ownerless control object; no goal or assignment write binds until a new enrollment |
+
+Each request is its own file in `local-enrollment/` in the runtime, created once and never replaced. At most 16 grant requests can be pending; withdrawal requests do not count, and filing the same withdrawal again returns the pending one. It records the action, the claim incarnation and generation it was filed against, the configuration binding (selected spelling, canonical file, runtime, source digest) and the SHA-256 of the control record when it was filed. `--show` prints each request with its content digest, and approval names that digest, so a file edited after it was shown no longer matches. Terminal `--approve` and `--reject` are refused when `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP` is present, even empty, before anything is read. Approval refuses, writing nothing, when the configuration or its sources changed (except for a withdrawal) or the control record changed since filing. It holds the tick lock and publishes through the pinned-descriptor saver above, then removes every pending request, all of which are now stale. Every gate, note and question is copied unchanged: enrollment never clears a hold. Pause and stop on the claim keep working after every step.
+
+**What this does not establish.** The caller and peer checks are cooperative: a process that detaches from its agent's process tree leaves the chain the panel reads. Only the presence check needs a person, which is why grants wait for it. Any process running as the person can still write `control.json` directly. The claim, the request and the printed incarnation are cooperative local evidence, not credentials. The existing BB control object and the one-element damaged-control freeze keep their existing formats.
