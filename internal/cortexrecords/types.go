@@ -33,12 +33,14 @@ const (
 	// its self-declared provenance kind.
 	TrustStateUnverified = "unverified_supplied_claim"
 
-	// Input and structure bounds.
+	// Input and structure bounds. MaxInputRecords bounds the complete validated
+	// set, sized so a realistic one-record-per-item WORK file fits; the byte
+	// bounds cap parse cost. Packets bound what they include (MaxPacketRecords).
 	MaxFiles             = 32
 	MaxTotalBytes        = 16 << 20
 	MaxFileBytes         = 2 << 20 // 2 MiB
 	MaxBlockBytes        = 32 * 1024
-	MaxRecords           = 256
+	MaxInputRecords      = 4096
 	MaxJSONDepth         = 6
 	MaxIDBytes           = 64
 	MaxScopeBytes        = 128
@@ -142,6 +144,7 @@ type RefusalCode string
 
 const (
 	RefusalInputBound            RefusalCode = "input_bound_exceeded"
+	RefusalRecordBound           RefusalCode = "record_bound_exceeded"
 	RefusalInvalidUTF8           RefusalCode = "invalid_utf8"
 	RefusalInvalidPath           RefusalCode = "invalid_relative_path"
 	RefusalMalformedFence        RefusalCode = "malformed_fence"

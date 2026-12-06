@@ -83,7 +83,7 @@ const (
 
 // dockUsageContext is what looptender does about context today, and no more.
 var dockUsageContext = []string{
-	"Withholding a wake keeps a turn out of the conversation, so the conversation grows more slowly.",
+	"Withholding a wake starts no turn at that check. Whether the conversation then grows more slowly is not measured.",
 	"With prompt_goal_on_change set, a goal that has not changed is sent as one line instead of in full.",
 	"A session reset is something a person runs, from the thread or a terminal.",
 	"The automatic reset at a threshold (context_window.reset_at) is a preview only: this build never resets or compacts a conversation by itself.",

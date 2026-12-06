@@ -55,7 +55,7 @@ func TestIdleSpacingInputFacts(t *testing.T) {
 		{"Git progress: reset", func(_ *testing.T, w *world) { w.tk.st.ProgressChangedAt = t0.Add(m) }, 0, false, false},
 		{"a control change, such as resume: reset", func(_ *testing.T, w *world) { w.ctl.UpdatedAt = t0.Add(m) }, 0, false, false},
 		{"the session in error: record cleared", func(_ *testing.T, w *world) { w.obs.State = decide.Error }, 0, true, false},
-		{"a direct lane in error: record cleared", func(_ *testing.T, w *world) { w.obs.ErroredChildren = []string{"thr_example_lane"} }, 0, true, false},
+		{"a direct lane entering error: reset", func(_ *testing.T, w *world) { w.obs.ErroredChildren = []string{"thr_example_lane"} }, 0, false, false},
 		{"the key turned off: record cleared", func(_ *testing.T, w *world) { w.tk.loop.Progress.IdleSpacing = nil }, 0, true, false},
 	}
 	for _, c := range cases {
@@ -229,19 +229,34 @@ func TestIdleRepeatRecordBoundaries(t *testing.T) {
 			t.Fatalf("%+v", got)
 		}
 	})
-	for name, mut := range map[string]func(*decide.Observation){
-		"the session in error ends the run":   func(o *decide.Observation) { o.State = decide.Error },
-		"a direct lane in error ends the run": func(o *decide.Observation) { o.ErroredChildren = []string{"thr_example_lane"} },
-	} {
-		t.Run(name, func(t *testing.T) {
-			tk, obs, ctl := newTick(t)
-			mut(&obs)
-			tk.idleSpacingInput(obs, ctl)
-			if rec := idleRepeatRecord(t, tk.loop.StateDir); rec.Last != nil || len(rec.Days) != 1 {
-				t.Fatalf("record %+v", rec)
-			}
-		})
-	}
+	t.Run("the session in error ends the run", func(t *testing.T) {
+		tk, obs, ctl := newTick(t)
+		obs.State = decide.Error
+		tk.idleSpacingInput(obs, ctl)
+		if rec := idleRepeatRecord(t, tk.loop.StateDir); rec.Last != nil || len(rec.Days) != 1 {
+			t.Fatalf("record %+v", rec)
+		}
+	})
+	t.Run("a direct lane entering error is a change", func(t *testing.T) {
+		tk, obs, ctl := newTick(t)
+		obs.ErroredChildren = []string{"thr_example_lane"}
+		tk.recordIdleWake(decide.Input{IdleSpacing: tk.idleSpacingInput(obs, ctl)}, false)
+		if got := day(t, tk); got != (state.IdleRepeatDay{Day: "2026-11-09", Wakes: 2}) {
+			t.Fatalf("%+v", got)
+		}
+	})
+	t.Run("the same lane still in error is not a change", func(t *testing.T) {
+		loop := config.Loop{Name: "example-loop", StateDir: t.TempDir()}
+		tk := &tick{loop: loop, now: t0}
+		obs := decide.Observation{State: decide.Idle, Turns: &decide.TurnCounts{}, ErroredChildren: []string{"thr_example_lane"}}
+		ctl := control.File{UpdatedAt: t0.Add(-time.Hour)}
+		tk.recordIdleWake(decide.Input{IdleSpacing: tk.idleSpacingInput(obs, ctl)}, false)
+		tk.now, obs.Turns = t0.Add(5*m), ended
+		tk.recordIdleWake(decide.Input{IdleSpacing: tk.idleSpacingInput(obs, ctl)}, false)
+		if got := day(t, tk); got != (state.IdleRepeatDay{Day: "2026-11-09", Wakes: 2, Unchanged: 1, WouldWait: 1}) {
+			t.Fatalf("%+v", got)
+		}
+	})
 	t.Run("the rule turned on: nothing counted, history kept, input the rule's own", func(t *testing.T) {
 		tk, obs, ctl := newTick(t)
 		tk.loop.Progress.IdleSpacing = &config.IdleSpacing{First: config.Duration{Duration: 10 * m}, Max: config.Duration{Duration: 2 * time.Hour}}
@@ -455,5 +470,117 @@ func TestIdleHoldAfterDryRunHoldsNothing(t *testing.T) {
 	}
 	if ctl, err := control.Load(w.cfg.Loop.StateDir); err != nil || ctl.AwaitingUser {
 		t.Fatalf("held by a dry run: %+v %v", ctl, err)
+	}
+}
+
+// Which direct lanes are in error is a watched fact. An idle wake is recorded
+// at t0 with the lanes in at, and the check 5 minutes later sees after. The
+// same lanes still in error are not news once the session has been woken
+// with them; any lane entering or leaving error is.
+func TestIdleSpacingErroredLanesAreAWatchedFact(t *testing.T) {
+	m := time.Minute
+	a, b := "thr_example_lane_a", "thr_example_lane_b"
+	cases := []struct {
+		name      string
+		at, after []string
+		want      int
+	}{
+		{"the same lane still in error: unchanged", []string{a}, []string{a}, 1},
+		{"the same two still in error: unchanged", []string{a, b}, []string{a, b}, 1},
+		{"no lane in error at either: unchanged", nil, nil, 1},
+		{"a lane entering error: reset", nil, []string{a}, 0},
+		{"another lane entering error: reset", []string{a}, []string{a, b}, 0},
+		{"a lane leaving error: reset", []string{a, b}, []string{a}, 0},
+		{"the last lane leaving error: reset", []string{a}, nil, 0},
+		{"one lane recovered as another failed: reset", []string{a}, []string{b}, 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			loop := config.Loop{Name: "example-loop", StateDir: t.TempDir()}
+			loop.Progress.Repositories = []string{"/example/repo"}
+			loop.Progress.IdleSpacing = &config.IdleSpacing{First: config.Duration{Duration: 10 * m}, Max: config.Duration{Duration: 2 * time.Hour}, HoldAfter: 1}
+			tk := &tick{loop: loop, now: t0}
+			ctl := control.File{UpdatedAt: t0.Add(-time.Hour)}
+			obs := decide.Observation{State: decide.Idle, Turns: &decide.TurnCounts{Requests: 3, Starts: 3}, ErroredChildren: c.at}
+			tk.recordIdleWake(decide.Input{IdleSpacing: tk.idleSpacingInput(obs, ctl)}, false)
+			if tk.st.IdleSpacing == nil {
+				t.Fatal("no record after the wake")
+			}
+			tk.now, obs.Turns, obs.ErroredChildren = t0.Add(5*m), &decide.TurnCounts{Requests: 4, Starts: 4}, c.after
+			got := tk.idleSpacingInput(obs, ctl)
+			if got.Unchanged != c.want || tk.st.IdleSpacing == nil {
+				t.Fatalf("Unchanged %d, want %d; record %+v", got.Unchanged, c.want, tk.st.IdleSpacing)
+			}
+			// hold_after never holds while a lane is in error.
+			if wantHold := map[bool]int{true: 0, false: 1}[len(c.after) > 0]; got.HoldAfter != wantHold {
+				t.Fatalf("HoldAfter %d, want %d", got.HoldAfter, wantHold)
+			}
+		})
+	}
+}
+
+// Before: a direct lane left in error after the session was told about it
+// turned the spacing off, so an idle coordinator was woken at every check
+// for as long as that lane stayed in error. After: the session is told once,
+// with the child-error notice, and later idle wakes are spaced as for any
+// session whose wakes changed nothing. A lane newly entering error still
+// wakes at once with the notice, a lane recovering is a change, and a
+// person's message still starts the spacing over.
+func TestIdleSpacingSpacesWakesWhileAnAnnouncedLaneStaysInError(t *testing.T) {
+	w := holdAfterWorld(t, 0)
+	p, turns := w.countingPrimary()
+	a, b := "thr_example_lane_a", "thr_example_lane_b"
+	p.obs.ErroredChildren = []string{a}
+	steps := []struct {
+		min     int
+		errored []string
+		message bool // a person's message started and ended a turn before this check
+		want    decide.Action
+		notice  bool
+	}{
+		{0, []string{a}, false, decide.Wake, true},
+		{5, []string{a}, false, decide.None, false},
+		{10, []string{a}, false, decide.Wake, false},
+		{15, []string{a}, false, decide.None, false},
+		{25, []string{a}, false, decide.None, false},
+		{30, []string{a}, false, decide.Wake, false},
+		{35, []string{a}, false, decide.None, false},
+		{40, []string{a, b}, false, decide.Wake, true}, // a lane newly in error: told at once
+		{45, []string{a, b}, false, decide.None, false},
+		{47, []string{a}, false, decide.Wake, false}, // a lane recovered: a change, before the wait is up
+		{52, []string{a}, false, decide.None, false},
+		{60, []string{a}, true, decide.Wake, false}, // a person's message: a change
+		{65, []string{a}, false, decide.None, false},
+	}
+	for _, s := range steps {
+		p.obs.ErroredChildren = s.errored
+		if s.message {
+			turns.Requests++
+			turns.Starts++
+		}
+		before := len(p.sent)
+		res := w.tick(t, t0.Add(time.Duration(s.min)*time.Minute))
+		if res.Action != string(s.want) || res.ChildErrorNote != s.notice {
+			t.Fatalf("minute %d: %+v, want %s notice %v", s.min, res, s.want, s.notice)
+		}
+		if sent := len(p.sent) - before; sent != map[bool]int{true: 1, false: 0}[s.want == decide.Wake] {
+			t.Fatalf("minute %d: sent %d", s.min, sent)
+		}
+	}
+	if len(p.sent) != 6 {
+		t.Fatalf("sent %d, want 6 (13 checks)", len(p.sent))
+	}
+}
+
+// hold_after never holds a loop while a direct lane is in error: the spacing
+// goes on as without the key. Without the lane in error the same wakes hold
+// at minute 30 (TestIdleHoldAfterHoldsInPlaceOfTheNextWake).
+func TestIdleHoldAfterNeverHoldsWhileALaneIsInError(t *testing.T) {
+	w := holdAfterWorld(t, 2)
+	p, _ := w.countingPrimary()
+	p.obs.ErroredChildren = []string{"thr_example_lane"}
+	w.run(t, []holdStep{{0, decide.Wake}, {5, decide.None}, {10, decide.Wake}, {25, decide.None}, {30, decide.Wake}, {65, decide.None}, {70, decide.Wake}})
+	if ctl, err := control.Load(w.cfg.Loop.StateDir); err != nil || ctl.AwaitingUser {
+		t.Fatalf("held: %+v %v", ctl, err)
 	}
 }
