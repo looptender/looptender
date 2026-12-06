@@ -49,7 +49,7 @@ func TestOwnershipReportAlreadyAdoptedFirstClaim(t *testing.T) {
 		t.Fatalf("adoption not published: %+v %v", snap.Owner, err)
 	}
 	var out, errs bytes.Buffer
-	reportRunningDaemon(env{ctx: ctx, stdout: &out, stderr: &errs}, dir, "example-loop", nil, f)
+	reportRunningDaemon(env{ctx: ctx, stdout: &out, stderr: &errs}, dir, "example-loop", nil, f, nil)
 	if !strings.Contains(out.String(), "keeps supervising") || errs.Len() != 0 {
 		t.Fatalf("already-adopted claim reported incorrectly: stdout=%q stderr=%q", out.String(), errs.String())
 	}
@@ -107,7 +107,7 @@ func TestOwnershipReportSnapshotBoundaries(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
 			var out, errs bytes.Buffer
-			reportRunningDaemon(env{ctx: ctx, stdout: &out, stderr: &errs}, dir, "example-loop", nil, tc.file)
+			reportRunningDaemon(env{ctx: ctx, stdout: &out, stderr: &errs}, dir, "example-loop", nil, tc.file, nil)
 			text := out.String() + errs.String()
 			if !strings.Contains(text, tc.want) {
 				t.Fatalf("want %q: stdout=%q stderr=%q", tc.want, out.String(), errs.String())
@@ -130,5 +130,39 @@ func TestOwnershipReportSnapshotBoundaries(t *testing.T) {
 				t.Fatal("report changed control state", err)
 			}
 		})
+	}
+}
+
+// A daemon bound to the earlier owner may see a take-over at its next control
+// poll and stop before the command asks it anything. The warning is judged
+// from its answer before the write, so that stop is still announced; with no
+// earlier answer and nobody answering now, nothing is said (the control).
+func TestOwnershipReportWarnsWhenTheDaemonStoppedBeforeTheQuery(t *testing.T) {
+	t.Setenv("BB_THREAD_ID", "")
+	dir := t.TempDir() // no daemon endpoint: the daemon has already stopped
+	f := control.File{Enabled: true, Completed: true}
+	if err := control.ClaimOwner(&f, "thr_example_first", false); err != nil {
+		t.Fatal(err)
+	}
+	earlierOwner := *f.Ownership
+	if err := control.ClaimOwner(&f, "thr_example_second", true); err != nil {
+		t.Fatal(err)
+	}
+	if f.Ownership.Generation != earlierOwner.Generation+1 {
+		t.Fatalf("take-over not recorded: %+v", f.Ownership)
+	}
+	earlier := daemoninfo.Snapshot{Owner: &daemoninfo.Owner{Bound: true, Generation: earlierOwner.Generation, Identity: identityHash("thr_example_first")}}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	var out, errs bytes.Buffer
+	reportRunningDaemon(env{ctx: ctx, stdout: &out, stderr: &errs}, dir, "example-loop", &earlierOwner, f, &earlier)
+	if !strings.Contains(errs.String(), "will stop") || !strings.Contains(errs.String(), "looptender start --background") || strings.Contains(out.String(), "keeps supervising") {
+		t.Fatalf("a daemon that stopped before the query went unannounced: stdout=%q stderr=%q", out.String(), errs.String())
+	}
+	out.Reset()
+	errs.Reset()
+	reportRunningDaemon(env{ctx: ctx, stdout: &out, stderr: &errs}, dir, "example-loop", &earlierOwner, f, nil)
+	if out.Len() != 0 || errs.Len() != 0 {
+		t.Fatalf("with no earlier answer and no daemon, nothing is said: stdout=%q stderr=%q", out.String(), errs.String())
 	}
 }

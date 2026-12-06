@@ -2155,6 +2155,14 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 	var settledBriefs []control.Brief
 	endedQuestion := ""
 	var before control.File // the record before an await-user, for noteOwnQuestion
+	// The running daemon, asked before enable can move ownership away from
+	// it: once moved, it may stop before a later query reaches it.
+	var daemonBefore *daemoninfo.Snapshot
+	if cmd == "enable" {
+		if snap, err := daemoninfo.Query(e.ctx, cfg.Loop.StateDir); err == nil {
+			daemonBefore = &snap
+		}
+	}
 	f, err := updateControlAnnotated(cfg.Loop.StateDir, cmd, func(f *control.File) error {
 		newEpisode, openQuestion, settledBriefs, endedQuestion = false, false, nil, ""
 		bbPushAwaitTransition = false
@@ -2319,7 +2327,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 	}
 	if cmd == "enable" && f.Ownership != nil {
 		fmt.Fprintf(e.stdout, "owner: %s (generation %d)\n", f.Ownership.ThreadID, f.Ownership.Generation)
-		reportRunningDaemon(e, cfg.Loop.StateDir, cfg.Loop.Name, before.Ownership, f)
+		reportRunningDaemon(e, cfg.Loop.StateDir, cfg.Loop.Name, before.Ownership, f, daemonBefore)
 	}
 	if historyFailed {
 		return exitFailed

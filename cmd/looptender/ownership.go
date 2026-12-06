@@ -228,14 +228,25 @@ func publishLease(monitor *daemoninfo.Server, lease *ownerLease) {
 // it stops at its next control poll and nothing supervises the loop until
 // one is started. A loop never goes from supervised to unsupervised without
 // the command that caused it saying so.
-func reportRunningDaemon(e env, stateDir, loop string, before *control.Ownership, f control.File) {
+//
+// earlier is the daemon's answer from before the command wrote the new
+// owner, when one answered. It is the one to judge by: a daemon that sees
+// the new owner at its next control poll may stop before a query made now
+// reaches it, and a query that finds nobody must not make the stop silent.
+// Without it, the daemon is asked now.
+func reportRunningDaemon(e env, stateDir, loop string, before *control.Ownership, f control.File, earlier *daemoninfo.Snapshot) {
 	after := f.Ownership
 	if after == nil || (before != nil && before.ThreadID == after.ThreadID && before.Generation == after.Generation) {
 		return // ownership did not move: a running daemon is unaffected
 	}
-	snap, err := daemoninfo.Query(e.ctx, stateDir)
-	if err != nil {
-		return // no daemon answers: none is stopped by this
+	var snap daemoninfo.Snapshot
+	if earlier != nil {
+		snap = *earlier
+	} else {
+		var err error
+		if snap, err = daemoninfo.Query(e.ctx, stateDir); err != nil {
+			return // no daemon answers: none is stopped by this
+		}
 	}
 	fix := fmt.Sprintf("Nothing supervises %s until one starts: run looptender start --background from this BB thread (or from a terminal with no BB_THREAD_ID).", loop)
 	if snap.Owner == nil {
