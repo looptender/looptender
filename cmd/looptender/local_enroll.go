@@ -496,7 +496,8 @@ func (d localEnrollDone) lines() []string {
 }
 
 // errTerminalGrant refuses a grant at a terminal. Granting is the dock's
-// alone (owner, 2026-12-06: "dock plus touch id"): a terminal command can be
+// alone (the coordinator's decision of 2026-12-06, from the owner's words
+// "dock plus touch id"; see docs/presence-helper.md): a terminal command can be
 // started by an agent, and would put a Touch ID prompt in front of the
 // person for a request they never reviewed in the dock.
 const errTerminalGrant = "Granting a local claim is done in the dock: open the looptender panel, review this request there and confirm with Touch ID or your password. A terminal never grants. Nothing was changed. Withdrawing and rejecting still work here."
