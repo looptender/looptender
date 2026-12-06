@@ -346,7 +346,7 @@ function describe(loop: LoopView): string[] {
     freshnessToShow(loop.details)?.action ? `Build note: ${freshnessToShow(loop.details)!.action}` : null,
     loop.note ? `Note: ${loop.note}` : null,
     loop.details?.schedule?.overdue ? `Needs you: ${loop.details.schedule.message ?? "no check has run for longer than usual"}` : null,
-    dateLabel(loop.lastWakeAt) !== "unavailable" ? `Last sent ${dateLabel(loop.lastWakeAt)}` : "Last sent: unavailable",
+    dateLabel(loop.lastSendAttemptAt) !== "unavailable" ? `Last send attempt ${dateLabel(loop.lastSendAttemptAt)}` : "Last send attempt: unavailable",
     loop.handoffs > 0 ? `${loop.handoffs} handoffs` : null,
     loop.fallbacks ? `Fallbacks: ${loop.fallbacks}` : null,
   ].filter((line): line is string => line !== null);
