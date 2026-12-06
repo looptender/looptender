@@ -2078,6 +2078,13 @@
   }
   var USAGE_UPDATE_SHORT = { enabled: "Updates on", off: "Updates off", backoff: "Fetch failed \u00B7 retrying", waiting: "Updates paused \u00B7 scheduler not running",
     default_pending: "Updates on by default \u00B7 not started yet", paused: "Updates paused \u00B7 selection changed", unavailable: "Update settings unavailable" };
+  // usageUpdateShort is the short label for a card's usage updates. A read
+  // that worked but got no quota from the provider is not a failed fetch.
+  function usageUpdateShort(u) {
+    if (!u) return "";
+    if (u.state === "backoff" && u.reason === "quota_unavailable") return "No quota from the CLI \u00B7 retrying";
+    return USAGE_UPDATE_SHORT[u.state] || "";
+  }
   function setupMapPanel(d, cats) {
     var topo = buildSetupTopology(d, cats);
     var sec = el("section", "panel setup-map-panel");
@@ -2306,7 +2313,7 @@
         } else {
           cardBtn.appendChild(el("div", "map-card-meta", "No saved quota reading"));
         }
-        cardBtn.appendChild(uUpd ? metaLine(USAGE_UPDATE_SHORT[uUpd.state] || uUpd.text || "Updates: unknown", uUpd.text) : metaLine("Updates: not reported", "Automatic updates are not reported by this panel build."));
+        cardBtn.appendChild(uUpd ? metaLine(usageUpdateShort(uUpd) || uUpd.text || "Updates: unknown", uUpd.text) : metaLine("Updates: not reported", "Automatic updates are not reported by this panel build."));
       } else {
         var useSub = ac.uses && list(ac.uses.reading).length ? say(ac.uses.reading) : "Selected account (snapshot loading or read-only summary)";
         cardBtn.appendChild(el("div", "map-card-meta", useSub));
@@ -5489,7 +5496,7 @@
       // stays, with the check that clears the mismatch after it.
       if ((fix === "check" || fix === "update") && !fixWithholdsQuota(c, fix)) compact.appendChild(accountFixAction(c, fix, "summary"));
       if (c.usageUpdating) {
-        var updatingLabel = ({ enabled: "Updates on", off: "Updates off", backoff: "Fetch failed \u00B7 retrying", waiting: "Updates paused \u00B7 scheduler not running", default_pending: "Updates on by default \u00B7 not started yet", paused: "Updates paused \u00B7 selection changed", unavailable: "Update settings unavailable" })[c.usageUpdating.state];
+        var updatingLabel = usageUpdateShort(c.usageUpdating);
         // States a person may act on stay on the compact card itself;
         // default_pending only waits for the scheduler, so it is in the body.
         var updatingNeedsLook = c.usageUpdating.state === "backoff" || c.usageUpdating.state === "waiting" || c.usageUpdating.state === "paused";
