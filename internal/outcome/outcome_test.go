@@ -119,6 +119,22 @@ func TestAssessKeepsEveryStageOnItsOwnEvidence(t *testing.T) {
 			want: "yes yes yes yes yes no",
 		},
 		{
+			name: "a pass and a fail at the same time is a fail (pass first)",
+			ev: Evidence{PR: mergedPR(), Install: installed, VerificationGiven: true, Verifications: []Verification{
+				{Commit: build, Result: "pass", At: at, Scope: "smoke"},
+				{Commit: build, Result: "fail", At: at, Scope: "smoke"},
+			}},
+			want: "yes yes yes yes yes no",
+		},
+		{
+			name: "a pass and a fail at the same time is a fail (fail first)",
+			ev: Evidence{PR: mergedPR(), Install: installed, VerificationGiven: true, Verifications: []Verification{
+				{Commit: build, Result: "fail", At: at, Scope: "smoke"},
+				{Commit: build, Result: "pass", At: at, Scope: "smoke"},
+			}},
+			want: "yes yes yes yes yes no",
+		},
+		{
 			name: "approval on an older head is not review of this head",
 			ev: func() Evidence {
 				p := greenOpen()

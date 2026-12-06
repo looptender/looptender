@@ -34,7 +34,7 @@ show.
 | checked | Every check reported on this head passed. Per check name: any failed attempt fails it; a cancelled attempt is excused only by a passed attempt of the same check on the same commit (a superseded run). | GitHub checks and statuses | The merge result, any install. |
 | merged | GitHub reports the pull request merged, with its merge commit. | GitHub pull request | Merging installs nothing. |
 | installed | The install pointer names a build whose commit contains the merge commit, by `git merge-base --is-ancestor` in `--git-dir`. | Install directory, local git | That running supervisors, the panel or the plugin restarted onto that build. |
-| verified | The latest record in the verification file for the installed build's commit passed. | Verification file | looptender did not run the check; it is only as good as the record. |
+| verified | The latest record in the verification file for the installed build's commit passed. When records share the latest time, a fail wins. | Verification file | looptender did not run the check; it is only as good as the record. |
 
 Each stage is **yes**, **no** or **unknown**. Unknown means the evidence was
 missing, partial or unreadable; it is never counted as yes or as no. In

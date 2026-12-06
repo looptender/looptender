@@ -85,6 +85,11 @@ func TestParseInstall(t *testing.T) {
 	if in.Commit != "444444444444" {
 		t.Fatalf("mismatched log commit used: %+v", in)
 	}
+	// A longer build name that starts with the pointer's is another build.
+	in = ParseInstall("builds/444444444444", []byte("x -> builds/4444444444445 commit 4444444444445555555555555555555555555555"))
+	if in.Commit != "444444444444" || !in.Since.IsZero() {
+		t.Fatalf("another build's line used: %+v", in)
+	}
 	for _, bad := range []string{"", "builds/notacommit", "builds/abc", "builds/444444444444\nbuilds/555555555555"} {
 		if ParseInstall(bad, nil).Problem == "" {
 			t.Errorf("pointer %q accepted", bad)

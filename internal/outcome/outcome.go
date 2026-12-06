@@ -392,7 +392,8 @@ func verified(e Evidence, inst Stage) Stage {
 			other = true
 			continue
 		}
-		if latest == nil || v.At.After(latest.At) {
+		// On a tie, a fail wins, so file order never changes the answer.
+		if latest == nil || v.At.After(latest.At) || (v.At.Equal(latest.At) && v.Result != "pass") {
 			latest = v
 		}
 	}

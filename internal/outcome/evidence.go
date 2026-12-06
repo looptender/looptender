@@ -183,6 +183,9 @@ func ParseInstall(pointer string, switchLog []byte) Install {
 		return Install{Problem: "install pointer unreadable"}
 	}
 	in := Install{Pointer: "builds/" + base, Commit: base, ContainsMerge: NotChecked}
+	// The build name must end where the pointer's does, so builds/<base>5
+	// is another build.
+	pointed := regexp.MustCompile(`builds/` + base + `(?:[^0-9a-f]|$)`)
 	if len(switchLog) > MaxBytes || !utf8.Valid(switchLog) {
 		return in
 	}
@@ -191,7 +194,7 @@ func ParseInstall(pointer string, switchLog []byte) Install {
 	for sc.Scan() {
 		line := sc.Text()
 		i := strings.LastIndex(line, "->")
-		if i < 0 || !strings.Contains(line[i:], "builds/"+base) {
+		if i < 0 || !pointed.MatchString(line[i:]) {
 			continue
 		}
 		m := logCommitRE.FindStringSubmatch(line[i:])
