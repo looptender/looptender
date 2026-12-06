@@ -7,7 +7,7 @@ import (
 )
 
 // The documented interface of a fictional agent.
-// customDefinitionYAML in builtin_test.go is written from it alone, and
+// customDefinitionYAML in custom_test.go is written from it alone, and
 // standInExampleAgent plays it:
 //
 //	example-agent run --json [--session ID]
