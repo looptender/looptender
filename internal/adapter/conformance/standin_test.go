@@ -104,7 +104,7 @@ func standIn(part, dir string, args []string) int {
 		return standInProcess(dir, situation, args)
 	case "bb":
 		return standInBB(dir, situation, args)
-	case "claude", "codex", "antigravity", "cursor":
+	case "claude", "codex", "antigravity", "cursor", "example-agent":
 		// Version inspection is not a turn: it must work without a generation
 		// and never record stdin, an agent identity or begin/finish markers.
 		if part == "cursor" && len(args) == 1 && args[0] == "--version" {
@@ -113,6 +113,9 @@ func standIn(part, dir string, args []string) int {
 		}
 		if part == "codex" && len(args) > 0 && args[0] == "app-server" {
 			return codexAppServer(situation)
+		}
+		if part == "example-agent" && len(args) > 0 && args[0] == "limits" {
+			return standInExampleLimits()
 		}
 		generation, err := os.ReadFile(filepath.Join(dir, "stage-generation"))
 		if err != nil {
@@ -130,6 +133,8 @@ func standIn(part, dir string, args []string) int {
 			play = standInCursor
 		case "antigravity":
 			play = standInAntigravity
+		case "example-agent":
+			play = standInExampleAgent
 		}
 		code := play(dir, situation, args, string(generation))
 		mark(dir, "finish")

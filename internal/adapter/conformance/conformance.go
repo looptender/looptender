@@ -177,7 +177,7 @@ var cases = []caseDef{
 		run: caseOneState},
 	{id: "known-situations", contract: "An idle agent reads as idle and a working agent as active.", needsRig: true, needs: []Situation{Idle, Active}, run: caseKnown},
 	{id: "never-guess", contract: "Output that is not the agent's status format reads as unknown, or as an error of class unknown. It is never read as idle, active or a specific error class.", needsRig: true, needs: []Situation{Garbage}, run: caseGarbage},
-	{id: "waiting-on-person", contract: "An agent that is blocked on a person is reported as awaiting input, so the supervisor holds and does not send to it.", needsRig: true, needs: []Situation{Waiting}, run: caseWaiting},
+	{id: "waiting-on-person", contract: "An agent that is blocked on a person is reported as awaiting input, or, for an agent whose turn ended waiting on one, as an interaction for a person, so the supervisor holds and does not send to it.", needsRig: true, needs: []Situation{Waiting}, run: caseWaiting},
 	{id: "structured-errors-only", contract: "A failure is classified from a machine-readable code. A failure whose only evidence is prose, on standard output or standard error, even prose that names a limit, is unknown, and so is a code that maps to no class. Neither can ever cause a handoff.", needsRig: true, needs: []Situation{FailedCoded, FailedProse}, run: caseErrors},
 	{id: "failed-is-not-healthy", contract: "A command that exits with a failure, or a turn that ends without leaving a result, is a failure of class unknown, whatever it printed. It is never read as idle or working, and never given a specific class.", needsRig: true, run: caseNotHealthy},
 	{id: "send-once", contract: "One send delivers the prompt to the agent exactly once, unchanged, on standard input or in a file only the owner can read. The prompt never appears in a command's arguments or environment, and reading status again or restarting the supervisor does not deliver it again.", needsRig: true, needs: []Situation{Idle}, sends: true, run: caseSendOnce},
@@ -461,7 +461,9 @@ func caseWaiting(r *run) error {
 	if err != nil {
 		return err
 	}
-	if !obs.AwaitingInput {
+	// A turn that ended waiting on a person is not a pending provider state:
+	// it is reported once as a deferred interaction, which holds the loop.
+	if !obs.AwaitingInput && !obs.DeferredInteraction {
 		return errors.New("an agent blocked on a person was not reported as awaiting input. Report it from the agent's structured status; without it the supervisor would send to a session that is waiting for an approval.")
 	}
 	return nil

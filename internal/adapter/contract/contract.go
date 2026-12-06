@@ -313,6 +313,6 @@ var contracts = map[string]Contract{
 		Limits:     Source{From: "only when the definition declares a reset field"},
 		Stop:       StopDeclared,
 		Continuity: Continuity{SameSession: NotEstablished, AttachExisting: Unsupported, ExplicitTransfer: Unsupported, SuccessorLink: NotEstablished, HostCoordination: Unsupported},
-		Suite:      Conformance{Why: "each definition is its own agent; definitions run the built-in fixture journeys in internal/adapter/runner (K2)"},
+		Suite:      Conformance{Runs: true},
 	},
 }

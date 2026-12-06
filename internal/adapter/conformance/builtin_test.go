@@ -331,6 +331,13 @@ func subject(t *testing.T, kind string) Subject {
 	case "codex":
 		r.turns = true
 		agent = config.Agent{Adapter: "codex", Codex: &config.Codex{CLI: os.Args[0], Workdir: project, Env: env}}
+	case "custom":
+		r.turns = true
+		agent = customAgent(t, project, env)
+		// A definition declares its own capabilities; the contract only says
+		// that it does.
+		s.Rig = turnRig{r}
+		all[Waiting], all[Crashed], all[MissingTerminal] = true, true, true
 	case "cursor":
 		r.turns = true
 		agent = config.Agent{Adapter: "cursor", Cursor: &config.Cursor{CLI: os.Args[0], Workdir: project, Env: env}}
@@ -347,6 +354,9 @@ func subject(t *testing.T, kind string) Subject {
 	// What a subject declares is its runner contract; contract_test.go ties
 	// the contract to runner.Spec and the capability matrix.
 	s.Declared = declaredBy(t, kind)
+	if kind == "custom" {
+		s.Declared = declaredByDefinition(*agent.Custom)
+	}
 	r.supports = all
 	s.New = func() (adapter.Adapter, error) {
 		a, err := factory.New(agent, r.stateDir, "primary")
