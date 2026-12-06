@@ -67,7 +67,9 @@ Only a person approves it, in the same way as other person-only actions: in
 a panel started outside BB (no BB thread or supervisor marker), from a window a
 person opened, through a review and then a confirmation. A panel that a
 conversation started, or a window opened by one, cannot approve it; anyone may
-reject it. The review shows the thread storage directory and each worktree's full path.
+reject it. The review shows the thread storage directory, the number of
+worktrees and caches, and the full path, branch, pull request and size of up
+to eight worktrees (then how many more); it does not show cache paths.
 The loop the request names must be registered with that configuration and
 state directory, or the panel refuses it; the request's sizes must add up to
 its total. On approval the panel reads the lanes again, without sizes, and frees
@@ -93,16 +95,20 @@ touched. A lane whose worktree is removed can no longer continue in it.
 A filed request is saved in `handoff-requests.json` in the panel's state
 directory, private mode `0600`, with the other
 [pending handoff requests](operations.md#pending-handoff-requests-approved-in-the-panel-unreleased).
-It holds the loop's name, display name, registry ID, configuration path and
-state directory, a digest of its controls and its hold reason when it is held,
-the BB thread that filed it (when one did), the thread storage directory, and for
-each item its full path, size and the lane threads it belongs to; for a
-worktree also its repository path, branch, commit and pull request number. A
+It holds the loop's name, display name, configuration path and state
+directory, a digest of its controls, the BB thread that filed it (when one
+did), when the lanes were measured, the used and reclaimable totals, the
+thread storage directory, and for each item its full path and size; for a
+worktree also the lane threads working in it, its repository path, branch,
+commit and pull request number, and for a cache the lane thread it belongs to. A
 pending request is dropped after 24 hours, and an approved or rejected one an
-hour after it was decided. The panel's card shows only the size and the number
-of worktrees and caches; the paths appear in the review a person opens. The
-command's own output, with or without `--json`, prints the paths to whoever
-runs it. Nothing is sent off the computer.
+hour after it was decided. The panel's card shows the loop, the size and the number of worktrees and
+caches, and the thread that filed the request only when identifiers are
+shown; the paths appear in the review a person opens. The command's own
+output, with or without `--json`, prints the paths to whoever runs it. The
+request is never sent anywhere. The only network use is the read-only
+`gh pr list` in each progress repository, run when the lanes are measured
+(inventory, dry run, `--request`) and again on approval.
 
 ## In the panel
 

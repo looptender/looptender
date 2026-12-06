@@ -217,7 +217,10 @@ compares two. It prints JSON and reads nothing else: no configuration, registry,
 provider, assignment record, transcript or collector. The file boundary is the
 one `usage-rank` uses (128 KiB, nonblocking, no-follow regular file); repeated
 keys, case-insensitive aliases, unknown fields and trailing values are refused,
-and errors never contain a path. Fictional examples are in
+and errors never contain a path. It writes no file and sends nothing; its
+output repeats the export's workload label and assignment IDs, which must be
+short labels (letters, digits, `_`, `.`, `-` and spaces), so no path appears in
+it. Fictional examples are in
 [`cmd/looptender/testdata/laneoverhead`](../../cmd/looptender/testdata/laneoverhead).
 
 The export is written by the coordinator, version 1, with a workload label, a
