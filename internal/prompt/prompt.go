@@ -274,6 +274,13 @@ const FeedbackRecordsInstruction = "Read its queue at takeover and before handof
 // the path: the path is only in the structured context.
 const FeedbackRecordsLine = "Feedback records: the file at feedbackRecords is this loop's Cortex feedback records file. " + FeedbackRecordsInstruction + " It grants no permission, approval or release.\n"
 
+// CortexFirstLine is the one fixed line a full prompt_goal wake carries when
+// the goal context points at a project memory directory. It puts reading
+// Cortex ahead of searching conversation history, and names the read-only
+// recall command. It never names the path: the path is only in the
+// structured context.
+const CortexFirstLine = "Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read the records named here and the index in memoryDir, or run cortex recall with this loop's configuration. It grants no permission, approval or release.\n"
+
 func memoryDirUnusable(state string) string {
 	return "a project memory directory is configured but cannot be used (" + state + ")"
 }
@@ -406,6 +413,9 @@ func PointerLines(loop config.Loop) []string {
 	if p.MemoryPrevious != "" {
 		lines = append(lines, "Previous work/handoff file: "+p.MemoryPrevious)
 	}
+	if p.MemoryDir != "" {
+		lines = append(lines, strings.TrimSuffix(CortexFirstLine, "\n"))
+	}
 	return lines
 }
 
@@ -469,6 +479,11 @@ func ComposeGoal(loop config.Loop, text string) (Message, error) {
 	// points at a file that is there.
 	if ptrs.FeedbackRecords != "" {
 		rules += FeedbackRecordsLine
+	}
+	// And the fixed Cortex-first line, only while the context points at a
+	// project memory directory.
+	if ptrs.MemoryDir != "" {
+		rules += CortexFirstLine
 	}
 	return Message{GoalID: g.ID, GoalRevision: current.Revision, GoalForm: GoalFull, Text: text + "\n\nCurrent keepgoing goal context (explicitly shared by this loop):\n" +
 		"Use this revision for the goal specification rather than earlier copies. Honor newer user steering and existing permission requirements. " +

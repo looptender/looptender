@@ -28,6 +28,7 @@ var frozenPolicyHeads = []string{
 	"0c43d81dcd83ef934a718dc5397ad547349047034ca1efa7720bb1665eabc80e",
 	"f6b8d2895df06b9aebe9329f7a86064c635ff434a16d6c2a29d41b8faedce30d",
 	"c0ea0fa33ad00098f5822baa93b410cfac35146b9e8d14aefb696f5f6f85596e",
+	"f6915787e82dfd4e2de5f396f30cdaeab7789371e6376cac1fbf543e25a5c35f",
 }
 
 func TestDecisionRecordGuidanceReachesOnlyFollowingPrompts(t *testing.T) {
@@ -624,7 +625,7 @@ func TestVersion13ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
 		if raw, _ := os.ReadFile(loop.PromptFile); string(raw) != old {
 			t.Fatal("following wake rewrote the saved prompt", v)
 		}
-		if got := sent(t, writePrompt(t, old, false)); strings.Contains(got, noContextHandoff) {
+		if got := sent(t, writePrompt(t, old, false)); v < 13 && strings.Contains(got, noContextHandoff) {
 			t.Fatal("unrecorded prompt upgraded", v)
 		}
 	}
@@ -639,5 +640,67 @@ func TestVersion13ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
 	}
 	if got := GeneratedPrompt(unixPrefix, quotedCfg, task); strings.Count(got, noContextHandoff) != 1 || strings.Contains(got, "350-400k") {
 		t.Fatal("new setup prompt still recommends a context-size handoff")
+	}
+}
+
+const cortexFirst = "Cortex first: when you need project context, decisions or history, read this loop's Cortex before searching conversation history such as BB threads, transcripts or session logs. Start with the shared rules, decisions record, feedback records, work file and project memory directory the goal context names, or run cortex recall with the command prefix and configuration below. Conversation history supplements Cortex; it does not replace it. This grants nothing.\n\n"
+
+// Version 14 is version 13 with one Cortex-first paragraph before the
+// delegation paragraph; nothing else changes.
+func TestVersion14AddsCortexFirst(t *testing.T) {
+	if CurrentPolicyVersion() < 14 {
+		t.Fatal("expected policy version 14 or later")
+	}
+	old, current := policyHeads[12], policyHeads[13]
+	if strings.Contains(old, "Cortex first") || strings.Count(current, cortexFirst) != 1 {
+		t.Fatal("version 14 does not add exactly one Cortex-first paragraph")
+	}
+	if strings.Replace(current, cortexFirst, "", 1) != old {
+		t.Fatal("version 14 changed more than the Cortex-first paragraph")
+	}
+	at := strings.Index(current, cortexFirst)
+	if !(strings.Index(current, "shared agent engineering workflow") < at && at < strings.Index(current, "At the start of substantial work")) {
+		t.Fatal("Cortex-first paragraph out of place")
+	}
+	if strings.Count(current, "%s") != 4 {
+		t.Fatal("version 14 changed the command verbs")
+	}
+	for _, bad := range []string{"looptender enforces", "approved", "may merge", "must not read"} {
+		if strings.Contains(cortexFirst, bad) {
+			t.Errorf("new paragraph says %q", bad)
+		}
+	}
+}
+
+// Recorded, unchanged prompts of every earlier version receive version 14 at
+// their next wake without the saved file changing; edited and unrecorded
+// prompts are sent as written.
+func TestVersion14ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
+	task := "Fictional coordinator task.\nTask:\nKeep this line."
+	for v := 1; v < CurrentPolicyVersion(); v++ {
+		old := GeneratedPromptVersion(v, unixPrefix, quotedCfg, task)
+		loop := writePrompt(t, old, true)
+		got := sent(t, loop)
+		if strings.Count(got, cortexFirst) != 1 || !strings.HasSuffix(got, "Task:\n"+task) {
+			t.Fatal("recorded prompt did not follow version 14", v)
+		}
+		if raw, _ := os.ReadFile(loop.PromptFile); string(raw) != old {
+			t.Fatal("following wake rewrote the saved prompt", v)
+		}
+		if got := sent(t, writePrompt(t, old, false)); strings.Contains(got, "Cortex first") {
+			t.Fatal("unrecorded prompt upgraded", v)
+		}
+	}
+	old := GeneratedPromptVersion(13, unixPrefix, quotedCfg, task)
+	loop := writePrompt(t, old, true)
+	edited := old + "Extra fictional line.\n"
+	if err := os.WriteFile(loop.PromptFile, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := sent(t, loop); got != strings.TrimSpace(edited) || strings.Contains(got, "Cortex first") {
+		t.Fatal("edited prompt upgraded")
+	}
+	if got := GeneratedPrompt(unixPrefix, quotedCfg, task); strings.Count(got, cortexFirst) != 1 {
+		t.Fatal("new setup prompt lacks Cortex first")
 	}
 }

@@ -66,6 +66,12 @@ func TestComposeGoalCarriesMemoryDirAndLoopMemoryPointers(t *testing.T) {
 			t.Errorf("ComposeGoal missing %s\nfull:\n%s", want, msg.Text)
 		}
 	}
+	if strings.Count(msg.Text, CortexFirstLine) != 1 || strings.Index(msg.Text, CortexFirstLine) > strings.Index(msg.Text, `"memoryDir"`) {
+		t.Fatal("ComposeGoal lacks the Cortex-first line before the context")
+	}
+	if strings.Contains(CortexFirstLine, memDir) {
+		t.Fatal("Cortex-first line names the path")
+	}
 	if strings.Contains(msg.Text, "SECRET_NEVER_READ_BY_LOOPTENDER") {
 		t.Fatal("ComposeGoal leaked file contents")
 	}
@@ -118,5 +124,22 @@ func TestPromptPointerObservationNeverOpensFiles(t *testing.T) {
 			}
 			return true
 		})
+	}
+}
+
+// Without a project memory directory the Cortex-first line is not sent, so a
+// loop that names none sends the same bytes as before.
+func TestComposeGoalCortexFirstOnlyWithMemoryDir(t *testing.T) {
+	stateDir := filepath.Join(t.TempDir(), "loop-state")
+	spec := control.GoalSpec{Title: "Fictional goal", ObjectiveRefs: []string{"o.md"}, AcceptanceRefs: []string{"a.md"}}
+	if _, err := control.WriteGoal(stateDir, "example-loop", "", spec, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	msg, err := ComposeGoal(config.Loop{Name: "example-loop", StateDir: stateDir, PromptGoal: true}, "Continue work.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(msg.Text, "Cortex first") {
+		t.Fatal("Cortex-first line sent without a memory directory")
 	}
 }
