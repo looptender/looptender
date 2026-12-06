@@ -223,7 +223,8 @@ and errors never contain a path. Fictional examples are in
 The export is written by the coordinator, version 1, with a workload label, a
 declared period and at most 500 attempts. Each attempt names its assignment and
 assignment revision, the lane that ran it, the lane the assignment record names
-as owner of that revision (empty when none was recorded), an optional explicit
+as owner of that revision (empty when none was recorded; every attempt of one
+revision must carry the same value), an optional explicit
 parallel declaration, a kind (`work`, `startup`, `review`, `handoff`), an
 optional `retryOf` link to an earlier work attempt of the same revision, an outcome
 (`accepted`, `rejected`, `failed`, `unknown`), start and end times, and input and
@@ -252,14 +253,15 @@ work, and stay unresolved.
 
 Quality and rework sit next to the tokens for each assignment: whether its latest
 revision was accepted (by its last review when that revision was reviewed,
-otherwise by its earliest accepted work), rejected or failed outcomes, unknown outcomes, rework
+otherwise by its earliest accepted work; the report says which decided it), rejected or failed outcomes, unknown outcomes, rework
 attempts and their recorded tokens (retries of rejected or failed work, and work
 on a revision after an earlier one was rejected or failed), and latency from
 the assignment's first attempt to the attempt that decided it.
 
 A comparison reports a recorded token difference only when both exports are
 valid, carry the same workload label and the same assignments, every
-assignment accepted in the baseline is accepted in the candidate, the candidate
+assignment accepted in the baseline is accepted in the candidate, and accepted
+by review there when the baseline's acceptance was by review, the candidate
 has no more rework and no more rejected, failed or unknown outcomes (an unknown
 outcome is not a pass), and every attempt on both sides has counters. Latency
 is reported beside the result but does not gate it. Otherwise its status is

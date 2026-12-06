@@ -89,9 +89,11 @@ type Category struct {
 
 // Assignment records quality and rework next to the assignment's tokens.
 type Assignment struct {
-	ID                 string   `json:"assignment"`
-	LatestRevision     int      `json:"latestRevision"`
-	Accepted           bool     `json:"accepted"`
+	ID             string `json:"assignment"`
+	LatestRevision int    `json:"latestRevision"`
+	Accepted       bool   `json:"accepted"`
+	// AcceptedBy is "review" or "work": what decided the acceptance.
+	AcceptedBy         string   `json:"acceptedBy,omitempty"`
 	Rejected           int      `json:"rejectedOrFailed"`
 	Unknown            int      `json:"unknownOutcomes"`
 	ReworkAttempts     int      `json:"reworkAttempts"`
@@ -146,7 +148,14 @@ func validate(x Export) error {
 		return fmt.Errorf("attempt count out of range")
 	}
 	seen := map[string]Attempt{}
+	owners := map[string]string{}
 	for _, a := range x.Attempts {
+		// One revision has one recorded owner, or none at all.
+		key := fmt.Sprintf("%s\x00%d", a.Assignment, a.Revision)
+		if o, ok := owners[key]; ok && o != a.AssignedLane {
+			return fmt.Errorf("inconsistent ownership")
+		}
+		owners[key] = a.AssignedLane
 		if !label.MatchString(a.ID) || !label.MatchString(a.Assignment) || !label.MatchString(a.Lane) || (a.AssignedLane != "" && !label.MatchString(a.AssignedLane)) {
 			return fmt.Errorf("invalid label")
 		}
@@ -364,6 +373,7 @@ func Attribute(x Export) Report {
 		secs := d.Ended.Sub(first[id]).Seconds()
 		s.LatencySeconds = &secs
 		s.Accepted = true
+		s.AcceptedBy = d.Kind
 	}
 	for _, name := range categoryOrder {
 		r.Categories = append(r.Categories, *cats[name])
@@ -442,10 +452,16 @@ func Compare(baseline, candidate Export) Comparison {
 	}
 	bt, bc, bl, blc, brw, brj, bun := totals(c.Baseline)
 	ct, cc, cl, clc, crw, crj, cun := totals(c.Candidate)
-	lost := false
+	lost, unreviewed := false, false
 	for i, b := range c.Baseline.Assignments {
-		if b.Accepted && !c.Candidate.Assignments[i].Accepted {
+		cand := c.Candidate.Assignments[i]
+		if b.Accepted && !cand.Accepted {
 			lost = true
+		}
+		// Acceptance by a lane's own work outcome is weaker evidence than
+		// a review's: dropping the review is not a quality hold.
+		if b.AcceptedBy == "review" && cand.Accepted && cand.AcceptedBy != "review" {
+			unreviewed = true
 		}
 	}
 	c.AcceptedDelta = c.Candidate.Accepted - c.Baseline.Accepted
@@ -459,6 +475,9 @@ func Compare(baseline, candidate Export) Comparison {
 	case lost:
 		c.Status = "useful work lost"
 		c.Reasons = append(c.Reasons, "an assignment accepted in the baseline is not accepted in the candidate")
+	case unreviewed:
+		c.Status = "quality regressed"
+		c.Reasons = append(c.Reasons, "an assignment accepted by review in the baseline is accepted without review in the candidate")
 	case c.ReworkAttemptDelta > 0 || c.RejectedOrFailedDelta > 0 || cun > bun:
 		// An unknown outcome is not a pass: relabelling a failure as unknown
 		// must not hide it.

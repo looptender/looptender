@@ -181,23 +181,25 @@ func TestAttributeMissingCountersAreUnknown(t *testing.T) {
 
 func TestAttributeRefusesInvalidExports(t *testing.T) {
 	for name, mutate := range map[string]func(*Export){
-		"version":         func(x *Export) { x.Version = 2 },
-		"workload":        func(x *Export) { x.Workload = "/private/path" },
-		"period":          func(x *Export) { x.To = x.From },
-		"empty":           func(x *Export) { x.Attempts = nil },
-		"repeated id":     func(x *Export) { x.Attempts[1].ID = "s-docs" },
-		"kind":            func(x *Export) { x.Attempts[1].Kind = "chat" },
-		"outcome":         func(x *Export) { x.Attempts[1].Outcome = "done" },
-		"revision":        func(x *Export) { x.Attempts[1].Revision = 0 },
-		"outside period":  func(x *Export) { x.Attempts[1].Ended = x.To.Add(time.Minute) },
-		"reversed":        func(x *Export) { x.Attempts[1].Ended = x.Attempts[1].Started.Add(-time.Minute) },
-		"negative":        func(x *Export) { x.Attempts[1].Tokens.Input = n(-1) },
-		"overflow":        func(x *Export) { x.Attempts[1].Tokens.Input = n(MaxCounter + 1) },
-		"missing":         func(x *Export) { x.Version = 0 },
-		"retry startup":   func(x *Export) { x.Attempts[7].RetryOf = "s-preview" },
-		"retry missing":   func(x *Export) { x.Attempts[7].RetryOf = "nope" },
-		"retry other rev": func(x *Export) { x.Attempts[3].RetryOf = "w-docs-1" },
-		"retry forward":   func(x *Export) { x.Attempts[6].RetryOf = "w-preview-3" },
+		"version":            func(x *Export) { x.Version = 2 },
+		"workload":           func(x *Export) { x.Workload = "/private/path" },
+		"period":             func(x *Export) { x.To = x.From },
+		"empty":              func(x *Export) { x.Attempts = nil },
+		"repeated id":        func(x *Export) { x.Attempts[1].ID = "s-docs" },
+		"kind":               func(x *Export) { x.Attempts[1].Kind = "chat" },
+		"outcome":            func(x *Export) { x.Attempts[1].Outcome = "done" },
+		"revision":           func(x *Export) { x.Attempts[1].Revision = 0 },
+		"outside period":     func(x *Export) { x.Attempts[1].Ended = x.To.Add(time.Minute) },
+		"reversed":           func(x *Export) { x.Attempts[1].Ended = x.Attempts[1].Started.Add(-time.Minute) },
+		"negative":           func(x *Export) { x.Attempts[1].Tokens.Input = n(-1) },
+		"overflow":           func(x *Export) { x.Attempts[1].Tokens.Input = n(MaxCounter + 1) },
+		"missing":            func(x *Export) { x.Version = 0 },
+		"ownership conflict": func(x *Export) { x.Attempts[3].AssignedLane = "lane-review" },
+		"ownership missing":  func(x *Export) { x.Attempts[3].AssignedLane = "" },
+		"retry startup":      func(x *Export) { x.Attempts[7].RetryOf = "s-preview" },
+		"retry missing":      func(x *Export) { x.Attempts[7].RetryOf = "nope" },
+		"retry other rev":    func(x *Export) { x.Attempts[3].RetryOf = "w-docs-1" },
+		"retry forward":      func(x *Export) { x.Attempts[6].RetryOf = "w-preview-3" },
 		"too many": func(x *Export) {
 			for len(x.Attempts) <= MaxAttempts {
 				a := x.Attempts[0]
@@ -330,5 +332,23 @@ func TestCompareGatesEachAssignmentAndUnknowns(t *testing.T) {
 	u.Attempts = append(u.Attempts, att("w-extra", "docs", 1, "lane-docs", "lane-docs", "work", "unknown", 3, 4, 1, 1))
 	if c := Compare(b, u); c.Status != "quality regressed" || c.RecordedTokenDelta != nil {
 		t.Fatalf("unknown relabel: %+v", c.Status)
+	}
+}
+
+func TestCompareWithholdsWhenReviewIsDropped(t *testing.T) {
+	cand := without("r-docs-1", "r-docs-2")
+	c := Compare(fixture(), cand)
+	if c.Status != "quality regressed" || c.RecordedTokenDelta != nil {
+		t.Fatalf("dropped review: %s %v", c.Status, c.Reasons)
+	}
+	if a := assignment(c.Baseline, "docs"); a.AcceptedBy != "review" {
+		t.Fatalf("baseline %+v", a)
+	}
+	if a := assignment(c.Candidate, "docs"); !a.Accepted || a.AcceptedBy != "work" {
+		t.Fatalf("candidate %+v", a)
+	}
+	// Unreviewed in both is comparable.
+	if c := Compare(cand, cand); c.Status != "difference recorded" {
+		t.Fatalf("unreviewed both: %s", c.Status)
 	}
 }
