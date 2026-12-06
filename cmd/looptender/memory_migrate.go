@@ -172,7 +172,6 @@ type scannedMigrateFile struct {
 	sha256  string
 	bytes   int64
 	modTime time.Time
-	data    []byte
 }
 
 func slugifyProjectName(raw string) string {
@@ -335,47 +334,121 @@ func validateMigrateSource(raw string) (string, error) {
 	return raw, nil
 }
 
-func readBoundedRegularFile(path string, maxBytes int64) ([]byte, string, os.FileInfo, error) {
-	tooBig := func() error {
-		return fmt.Errorf("%s: %w", path, &migrateBoundError{Kind: migrateBoundFileBytes, Limit: maxBytes})
-	}
+// migrateCopyBufferBytes is the one buffer a hash or a copy streams through,
+// so memory stays flat however large the files or their total are.
+const migrateCopyBufferBytes = 32 << 10
+
+// openBoundedRegularFile opens a regular file without following a symbolic
+// link, refusing one that changed between the check and the open or is
+// larger than maxBytes.
+func openBoundedRegularFile(path string, maxBytes int64) (*os.File, os.FileInfo, error) {
 	linfo, err := os.Lstat(path)
 	if err != nil {
-		return nil, "", nil, err
+		return nil, nil, err
 	}
 	if linfo.Mode()&fs.ModeSymlink != 0 {
-		return nil, "", nil, fmt.Errorf("refusing symbolic link: %s", path)
+		return nil, nil, fmt.Errorf("refusing symbolic link: %s", path)
 	}
 	if !linfo.Mode().IsRegular() {
-		return nil, "", nil, fmt.Errorf("refusing non-regular file: %s", path)
+		return nil, nil, fmt.Errorf("refusing non-regular file: %s", path)
 	}
 	if linfo.Size() > maxBytes {
-		return nil, "", nil, tooBig()
+		return nil, nil, migrateFileTooBig(path, maxBytes)
 	}
 	f, err := openMigrateNoFollow(path)
 	if err != nil {
-		return nil, "", nil, err
+		return nil, nil, err
 	}
-	defer f.Close()
 	finfo, err := f.Stat()
 	if err != nil {
-		return nil, "", nil, err
+		f.Close()
+		return nil, nil, err
 	}
 	if !finfo.Mode().IsRegular() || !os.SameFile(linfo, finfo) {
-		return nil, "", nil, fmt.Errorf("refusing path changed during open: %s", path)
+		f.Close()
+		return nil, nil, fmt.Errorf("refusing path changed during open: %s", path)
 	}
 	if finfo.Size() > maxBytes {
-		return nil, "", nil, tooBig()
+		f.Close()
+		return nil, nil, migrateFileTooBig(path, maxBytes)
 	}
-	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	return f, finfo, nil
+}
+
+func migrateFileTooBig(path string, maxBytes int64) error {
+	return fmt.Errorf("%s: %w", path, &migrateBoundError{Kind: migrateBoundFileBytes, Limit: maxBytes})
+}
+
+// streamBounded copies at most maxBytes from f to w through one fixed
+// buffer and returns the SHA-256 and length of what it copied. A file that
+// grows past maxBytes while it is read is refused.
+func streamBounded(w io.Writer, f *os.File, path string, maxBytes int64) (string, int64, error) {
+	h := sha256.New()
+	if w != nil {
+		w = io.MultiWriter(w, h)
+	} else {
+		w = h
+	}
+	// Neither a LimitReader nor a MultiWriter or hash takes the shortcut
+	// that would bypass the buffer.
+	n, err := io.CopyBuffer(w, io.LimitReader(f, maxBytes+1), make([]byte, migrateCopyBufferBytes))
 	if err != nil {
-		return nil, "", nil, err
+		return "", 0, err
 	}
-	if int64(len(data)) > maxBytes {
-		return nil, "", nil, tooBig()
+	if n > maxBytes {
+		return "", 0, migrateFileTooBig(path, maxBytes)
 	}
-	sum := sha256.Sum256(data)
-	return data, hex.EncodeToString(sum[:]), finfo, nil
+	return hex.EncodeToString(h.Sum(nil)), n, nil
+}
+
+// hashBoundedRegularFile returns the SHA-256 and length of a regular file
+// of at most maxBytes, streamed rather than held in memory.
+func hashBoundedRegularFile(path string, maxBytes int64) (string, int64, os.FileInfo, error) {
+	f, finfo, err := openBoundedRegularFile(path, maxBytes)
+	if err != nil {
+		return "", 0, nil, err
+	}
+	defer f.Close()
+	sum, n, err := streamBounded(nil, f, path, maxBytes)
+	if err != nil {
+		return "", 0, nil, err
+	}
+	return sum, n, finfo, nil
+}
+
+// copyMigratedFile streams a scanned source file to a new private file next
+// to dstPath and renames it into place, so no file is ever held in memory
+// whole. The copy must have the scanned length and SHA-256: a source that
+// changed after the scan is refused and nothing is put at dstPath.
+func copyMigratedFile(item scannedMigrateFile, dstPath string, maxBytes int64) error {
+	f, _, err := openBoundedRegularFile(item.absPath, maxBytes)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	tmp, err := os.CreateTemp(filepath.Dir(dstPath), "."+filepath.Base(dstPath)+"-*")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	defer os.Remove(name)
+	sum, n, err := streamBounded(tmp, f, item.absPath, maxBytes)
+	if err == nil && (n != item.bytes || sum != item.sha256) {
+		err = fmt.Errorf("source %s changed after it was scanned; refusing to copy it", item.rel)
+	}
+	if err == nil {
+		err = tmp.Chmod(0o600)
+	}
+	if err == nil {
+		err = snapshot.Sync(tmp)
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return snapshot.ReplaceAtomic(name, dstPath)
 }
 
 func readDirNoFollow(dir string) ([]fs.DirEntry, error) {
@@ -571,7 +644,7 @@ func scanExistingDestEntries(dest string, maxDepth int) (map[string][]string, er
 	return out, nil
 }
 
-func scanMigrateTree(root string, readData bool, fileCount *int, totalBytes *int64, b migrateBounds) ([]scannedMigrateFile, error) {
+func scanMigrateTree(root string, fileCount *int, totalBytes *int64, b migrateBounds) ([]scannedMigrateFile, error) {
 	var out []scannedMigrateFile
 	var walk func(cur string, depth int) error
 	walk = func(cur string, depth int) error {
@@ -608,11 +681,11 @@ func scanMigrateTree(root string, readData bool, fileCount *int, totalBytes *int
 			if *fileCount > b.Files {
 				return &migrateBoundError{Kind: migrateBoundFiles, Limit: int64(b.Files)}
 			}
-			data, hash, finfo, rerr := readBoundedRegularFile(full, b.FileBytes)
+			hash, size, finfo, rerr := hashBoundedRegularFile(full, b.FileBytes)
 			if rerr != nil {
 				return rerr
 			}
-			*totalBytes += int64(len(data))
+			*totalBytes += size
 			if *totalBytes > b.TotalBytes {
 				return &migrateBoundError{Kind: migrateBoundTotalBytes, Limit: b.TotalBytes}
 			}
@@ -626,11 +699,8 @@ func scanMigrateTree(root string, readData bool, fileCount *int, totalBytes *int
 				source:  root,
 				absPath: full,
 				sha256:  hash,
-				bytes:   int64(len(data)),
+				bytes:   size,
 				modTime: finfo.ModTime().UTC(),
-			}
-			if readData {
-				item.data = data
 			}
 			out = append(out, item)
 		}
@@ -739,7 +809,7 @@ func memoryMigrateCommand(e env, args []string, nowFn func() time.Time) int {
 	var conflicts []memoryMigrateConflict
 	conflictFolds := map[string]bool{}
 	for _, src := range sources {
-		items, serr := scanMigrateTree(src, !*dryRun, &fileCount, &totalBytes, bounds)
+		items, serr := scanMigrateTree(src, &fileCount, &totalBytes, bounds)
 		if serr != nil {
 			var be *migrateBoundError
 			if errors.As(serr, &be) {
@@ -826,7 +896,7 @@ func memoryMigrateCommand(e env, args []string, nowFn func() time.Time) int {
 					return exitFailed
 				}
 				dstPath := filepath.Join(dest, filepath.FromSlash(exRel))
-				_, dstHash, dstInfo, rerr := readBoundedRegularFile(dstPath, bounds.FileBytes)
+				dstHash, _, dstInfo, rerr := hashBoundedRegularFile(dstPath, bounds.FileBytes)
 				if rerr != nil {
 					e.errf("memory migrate: destination entry %s: %v", exRel, rerr)
 					return exitFailed
@@ -959,7 +1029,7 @@ func memoryMigrateCommand(e env, args []string, nowFn func() time.Time) int {
 			e.errf("memory migrate: cannot examine destination %s: %v", item.rel, lerr)
 			return exitFailed
 		}
-		if err := snapshot.WriteFileAtomic(dstPath, item.data, 0o600, true); err != nil {
+		if err := copyMigratedFile(item, dstPath, bounds.FileBytes); err != nil {
 			e.errf("memory migrate: write %s: %v", item.rel, err)
 			return exitFailed
 		}

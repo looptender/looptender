@@ -14,14 +14,30 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// Test seams, left at their defaults outside tests. cortexRecordLock and
+// cortexRecordSameFile are turned off only by the controls that show what
+// each prevents; cortexRecordBeforeLock runs after the target is opened and
+// before it is locked, cortexRecordAfterCompare between the comparison and
+// the rename; cortexRecordDirSync stands in for the final directory sync.
+var (
+	cortexRecordLock         = true
+	cortexRecordSameFile     = true
+	cortexRecordBeforeLock   func()
+	cortexRecordAfterCompare func()
+	cortexRecordDirSync      = unix.Fsync
+)
+
 // replaceCortexRecordFile replaces path with data when its content is still
 // before. The parent directory is acquired component by component without
-// following symlinks, the target is re-read and compared, and data goes to a
+// following symlinks. The opened target is locked with an exclusive advisory
+// flock without waiting (file_locked if another writer holds it), checked to
+// still be the file at that name, re-read and compared; data then goes to a
 // new private file in the same directory that is synced and renamed over the
-// target, so a reader sees the old file or the new one, never a prefix.
-// Errors are fixed codes. This is not a lock: a writer that changes the file
-// between the comparison and the rename is overwritten, so one writer at a
-// time remains the caller's convention.
+// target, so a reader sees the old file or the new one, never a prefix. The
+// lock is held until after the rename, so a second writer that follows the
+// lock is refused rather than overwriting the first. Errors are fixed codes.
+// The lock is advisory: an editor that ignores flock is caught only by the
+// comparison, as before.
 func replaceCortexRecordFile(path string, before, data []byte) error {
 	refused := errors.New("file_write_refused")
 	if !strings.HasPrefix(path, "/") {
@@ -56,15 +72,40 @@ func replaceCortexRecordFile(path string, before, data []byte) error {
 		return refused
 	}
 	f := os.NewFile(uintptr(fd), "cortex-record-target")
+	// Closing f releases the lock; it stays open until after the rename.
+	defer f.Close()
 	info, e := f.Stat()
 	if e != nil || !info.Mode().IsRegular() {
-		f.Close()
 		return refused
 	}
+	if cortexRecordBeforeLock != nil {
+		cortexRecordBeforeLock()
+	}
+	if cortexRecordLock {
+		if e := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); e != nil {
+			if errors.Is(e, unix.EWOULDBLOCK) {
+				return errors.New("file_locked")
+			}
+			return errors.New("file_lock_unavailable")
+		}
+	}
+	if cortexRecordSameFile {
+		// A writer that renamed its replacement and released the lock leaves
+		// this descriptor on the old file; its name now names another one.
+		var opened, named unix.Stat_t
+		if unix.Fstat(fd, &opened) != nil {
+			return refused
+		}
+		if e := unix.Fstatat(dir, name, &named, unix.AT_SYMLINK_NOFOLLOW); e != nil || opened.Dev != named.Dev || opened.Ino != named.Ino {
+			return errors.New("file_changed")
+		}
+	}
 	current, e := io.ReadAll(io.LimitReader(f, int64(len(before))+1))
-	f.Close()
 	if e != nil || !bytes.Equal(current, before) {
 		return errors.New("file_changed")
+	}
+	if cortexRecordAfterCompare != nil {
+		cortexRecordAfterCompare()
 	}
 	var suffix [8]byte
 	if _, e := rand.Read(suffix[:]); e != nil {
@@ -97,7 +138,7 @@ func replaceCortexRecordFile(path string, before, data []byte) error {
 	written = true
 	// The rename has happened; a failed directory sync leaves it in place but
 	// not yet durable, which is reported rather than hidden.
-	if unix.Fsync(dir) != nil {
+	if cortexRecordDirSync(dir) != nil {
 		return errors.New("file_sync_unconfirmed")
 	}
 	return nil

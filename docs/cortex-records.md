@@ -415,16 +415,22 @@ looptender cortex records append --file /private/example/feedback.md \
   bytes, and the whole set is validated again with it. A block the reader would
   not see, for example after an unclosed example fence, refuses with
   `append_not_recognized`. Every refusal leaves the file unchanged.
-- **Atomic replacement.** The target is re-read and compared with the bytes that
-  were validated (`file_changed` if they differ), the new content is written to a
-  new file in the same folder, synced, given the target's permissions and renamed
-  over it, then the folder is synced (`file_sync_unconfirmed` if that last sync
-  fails; the new file is then in place). A reader sees the old file or the new
-  one, never a prefix. This is not a lock. If another writer, such as a second
-  append, changes the file between the comparison and the rename, both commands
-  exit 0 and the earlier write is lost without an error: a later read shows only
-  one of the two records. One writer per file therefore remains the
-  [workflow's convention](../integrations/bb-plugin-keepgoing/skills/keepgoing/references/cortex-feedback-workflow.md).
+- **Atomic replacement under a lock.** The opened target is locked with an
+  exclusive advisory lock (`flock`) without waiting: if another writer holds it,
+  the command refuses with `file_locked`, writes nothing and can simply be run
+  again, since it reads the file afresh. A file system that cannot lock refuses
+  with `file_lock_unavailable`. Holding the lock, the command checks that the
+  name still refers to the file it opened, re-reads it and compares it with the
+  bytes that were validated (`file_changed` if either differs), writes the new
+  content to a new file in the same folder, syncs it, gives it the target's
+  permissions and renames it over the target, then syncs the folder
+  (`file_sync_unconfirmed` if that last sync fails; the new file is then in
+  place). The lock is released after the rename. A reader sees the old file or
+  the new one, never a prefix. Two appends racing on one file therefore both
+  land, or one is refused; neither exits 0 with its record lost. The lock is
+  advisory: an editor or script that does not take it is caught only if it
+  changes the file before the comparison, so other writers should still go
+  through this command.
   Other platforms than macOS and Linux refuse.
 - Default output is `appended feedback record stage=<stage>`; `--private` adds the
   record ID, its derived status and its binding, and `--json` prints the same as
@@ -519,10 +525,26 @@ looptender cortex records revise --file /private/example/feedback.md \
   each revised note's path and the SHA-256 of its whole current content, and
   the diff. The plan is rebuilt and must have the same digest (`plan_changed`
   otherwise), so a note changed anywhere since the reviewed dry run, not only
-  near the proposed lines, is refused, and only the reviewed diff is written. Each note is replaced like an [append](#append-a-feedback-record): re-read
-  and compared, written to a synced temporary file and renamed. It is not a
-  lock, and notes are written one at a time: if a later note fails, the error
-  says how many were already revised.
+  near the proposed lines, is refused, and only the reviewed diff is written.
+  Each note is replaced as an [append](#append-a-feedback-record) replaces its
+  file: under the same exclusive advisory lock taken without waiting, then
+  re-read and compared, written to a synced temporary file and renamed. The
+  lock covers one note at a time, not the whole plan, and an editor that does
+  not take it is caught only if it changes the note before the comparison.
+  Notes are written in order; if one fails, the error says how many were
+  already revised, as `<code> after notes=<n>`. Running the dry run again then
+  shows those notes as already noted.
+- **Refusals.** Each is a fixed code on standard error (or a `code` field with
+  `--json`, except the apply errors): `invalid_arguments` (exit 2);
+  `invalid_file_selection`, `file_read_refused`, `input_bound_exceeded`,
+  `record_input_refused` and the record reader's codes, such as
+  `stale_feedback_binding`, for the `--file` records; `memory_dir_unavailable`
+  and `note_read_refused` for the notes; `plan_changed` when `--plan` does not
+  match. While writing: `file_locked` (another writer holds the note; nothing
+  is written to it, and the command can be run again), `file_lock_unavailable`
+  (the file system cannot lock), `file_changed`, `file_write_refused` and
+  `file_sync_unconfirmed` (the note was renamed into place but the folder sync
+  failed).
 
 The command reads only the supplied records and notes. It does not decide that
 a fact is stale, find a note that states it in other words, run a comparison or
