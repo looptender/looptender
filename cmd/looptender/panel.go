@@ -1398,7 +1398,7 @@ func panelOpenMode(e env, o panelOptions, want int) (panelRecord, bool, bool, *p
 	if reg, _ := registryDirectory(o.registry); panelMayTakeOver(rec, panelCallerKind()) && (rec.Registry == reg || panelSameDefaultRegistry(rec.Registry, reg)) {
 		t, err := panelTakeOverAt(e, o.dir)
 		if err != nil {
-			return rec, false, false, nil, fmt.Errorf("a panel an agent started is running and was not taken over: %v", err)
+			return rec, false, false, nil, fmt.Errorf("caller authority differs: a panel an agent started is running and was not taken over: %v", err)
 		}
 		if lk, err = acquirePanelOpenLock(e.ctx, o.dir); err != nil {
 			return panelRecord{}, false, false, &t, err
