@@ -186,3 +186,50 @@ func TestNoRestartWithoutASavedMark(t *testing.T) {
 		t.Fatalf("%s (%s) reprompts=%d newEpisode=%q", r.Action, r.Reason, st.Reprompts, r.NewEpisode)
 	}
 }
+
+// An unreadable record must not refund the one-restart bound: it is replaced
+// by one that counts the episode as already started over. Recovery ends the
+// episode and replaces it too, so the next episode gets its own restart.
+func TestUnreadableRecordKeepsTheOneRestartBound(t *testing.T) {
+	corrupt := func(t *testing.T, dir string) {
+		if err := os.WriteFile(filepath.Join(dir, state.TurnEpisodeFileName), []byte(`{"version":2}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name      string
+		recover   bool
+		restarted bool
+	}{
+		{"same episode: no second restart", false, false},
+		{"after recovery: the next episode restarts", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t, true, false)
+			p := w.primary(failedTurn("thr_example/bb-turn-1", false))
+			runTick(t, w, t0)                                 // re-prompt
+			p.obs = failedTurn("thr_example/bb-turn-4", true) // worked: the one restart
+			if r := runTick(t, w, t0.Add(5*time.Minute)); r.NewEpisode != NewEpisodeTurnWorked {
+				t.Fatalf("no first restart: %+v", r)
+			}
+			runTick(t, w, t0.Add(10*time.Minute)) // re-prompt again
+			corrupt(t, w.dir)
+			at := 20 * time.Minute
+			if tc.recover {
+				p.obs = decide.Observation{State: decide.Idle}
+				runTick(t, w, t0.Add(at))
+				at += 10 * time.Minute
+				p.obs = failedTurn("thr_example/bb-turn-9", false)
+				runTick(t, w, t0.Add(at)) // a new episode's first re-prompt
+			} else {
+				p.obs = failedTurn("thr_example/bb-turn-9", false)
+				runTick(t, w, t0.Add(at)) // names turn 9 in the replacement record
+			}
+			p.obs = failedTurn("thr_example/bb-turn-12", true)
+			r := runTick(t, w, t0.Add(at+5*time.Minute))
+			if got := r.NewEpisode == NewEpisodeTurnWorked; got != tc.restarted {
+				t.Fatalf("restarted=%v want %v: %s (%s)", got, tc.restarted, r.Action, r.Reason)
+			}
+		})
+	}
+}

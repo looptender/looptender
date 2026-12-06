@@ -26,7 +26,9 @@ const NewEpisodeTurnWorked = "turn_worked"
 // Anything ambiguous keeps the current episode: an unnamed turn on either
 // check, the same turn, a turn whose output is not known, another target, a
 // declined turn, which has its own rules, or a record
-// (state.TurnEpisodeFileName) that cannot be read or saved. The backoff
+// (state.TurnEpisodeFileName) that cannot be read or saved. A record that
+// cannot be read is replaced by one that counts the episode as already
+// started over, so it cannot refund the one-restart bound. The backoff
 // after the latest re-prompt is kept (decide.Input.BackoffKept), and at most
 // one such restart is made until the episode ends on recovery evidence
 // (idle, or active with Git progress). Merely active does not count, because
@@ -40,8 +42,11 @@ const NewEpisodeTurnWorked = "turn_worked"
 func (t *tick) turnWorked(obs decide.Observation) {
 	rec, err := state.LoadTurnEpisode(t.loop.StateDir)
 	if err != nil {
+		// Whether this episode was already started over is not known, so
+		// the replacement says it was: no restart until the episode ends on
+		// recovery evidence (endTurnEpisode). Its count of restarts is lost.
 		t.warn("the record of worked turns could not be read: %v", err)
-		rec = state.TurnEpisode{Version: state.TurnEpisodeVersion}
+		rec = state.TurnEpisode{Version: state.TurnEpisodeVersion, Restarted: true}
 	}
 	prev, prevTarget := rec.ErrorTurnSeen, rec.ErrorTurnTarget
 	turn := errorTurnKey(obs.ErrorTurn)
@@ -84,8 +89,13 @@ func (t *tick) endTurnEpisode() {
 		return
 	}
 	rec, err := state.LoadTurnEpisode(t.loop.StateDir)
-	if err != nil || rec.ErrorTurnSeen == "" && rec.ErrorTurnTarget == "" && !rec.Restarted {
-		return // an unreadable record is replaced by the next errored check
+	switch {
+	case err != nil:
+		// Recovery ends the episode whatever the record said, so an
+		// unreadable one is replaced here; its count of restarts is lost.
+		rec = state.TurnEpisode{Version: state.TurnEpisodeVersion}
+	case rec.ErrorTurnSeen == "" && rec.ErrorTurnTarget == "" && !rec.Restarted:
+		return
 	}
 	rec.ErrorTurnSeen, rec.ErrorTurnTarget, rec.Restarted = "", "", false
 	if err := saveTurnEpisode(t.loop.StateDir, rec); err != nil {
