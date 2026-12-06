@@ -6,9 +6,51 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 	"regexp"
 	"sort"
+	"time"
 )
 
 var childIDPattern = regexp.MustCompile(`^thr_[A-Za-z0-9_-]{1,128}$`)
+
+// BackgroundWorkWindow bounds how long a lane between turns counts as working
+// because of its own background work. A lane can end a turn while a command,
+// agent or workflow it started keeps running; the lane's next turn starts
+// when that work ends. The listing's updatedAt is when the lane last changed,
+// which for an idle lane is when its last turn ended. Past this window the
+// background work alone no longer withholds the parent's wake: a lane that
+// finished and left a server running must still let its parent be woken.
+const BackgroundWorkWindow = time.Hour
+
+// childListing is one row of the parent-filtered listing. Only identity, the
+// activity counts and updatedAt are read. The last two are kept raw and
+// decoded on their own, so a change in their shape is no evidence of
+// background work and never makes the listing unreadable.
+type childListing struct {
+	ID        string          `json:"id"`
+	UpdatedAt json.RawMessage `json:"updatedAt"`
+	Activity  json.RawMessage `json:"activity"`
+}
+
+// backgroundWork reports whether the listing shows the lane's own background
+// work still running, with its last change less than BackgroundWorkWindow
+// before now. Missing, malformed or negative counts, a missing time, or a
+// time ahead of now are no evidence: the lane is then treated as BB's status
+// alone says.
+func (c childListing) backgroundWork(now time.Time) bool {
+	var activity struct {
+		Commands  int64 `json:"activeBackgroundCommandCount"`
+		Agents    int64 `json:"activeBackgroundAgentCount"`
+		Workflows int64 `json:"activeWorkflowCount"`
+	}
+	var updated int64
+	if json.Unmarshal(c.Activity, &activity) != nil || json.Unmarshal(c.UpdatedAt, &updated) != nil || updated <= 0 {
+		return false
+	}
+	if activity.Commands <= 0 && activity.Agents <= 0 && activity.Workflows <= 0 {
+		return false
+	}
+	since := now.Sub(time.UnixMilli(updated))
+	return since >= 0 && since < BackgroundWorkWindow
+}
 
 // childWork observes direct children only. Listing discovers IDs; show verifies
 // the current relationship and status. No child is sent a message, stopped,
@@ -22,6 +64,11 @@ var childIDPattern = regexp.MustCompile(`^thr_[A-Za-z0-9_-]{1,128}$`)
 // healthy lists verified direct children with a known status other than error.
 // It lets a caller tell a child that is verifiably no longer in error from one
 // an incomplete listing simply did not show.
+//
+// active also counts a lane that is idle between turns while background work
+// it started still runs (childListing.backgroundWork): it is still working,
+// and its next turn starts when that work ends. A lane in error, or waiting on
+// a person, is classified as before whatever the listing's counts say.
 func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, awaiting, errored, healthy []string) {
 	a.activeChildIDs, a.childTitles, a.childProviders = nil, map[string]string{}, map[string]string{}
 	a.directChildren = &decide.DirectChildren{States: map[string]decide.ChildState{}}
@@ -33,9 +80,7 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 	if err != nil || ctx.Err() != nil {
 		return 0, true, nil, nil, nil
 	}
-	var children []struct {
-		ID string `json:"id"`
-	}
+	var children []childListing
 	// A bare array is required: null, envelopes, and missing data are not an
 	// empty inventory. Bound the number of show calls in addition to time.
 	if json.Unmarshal(out, &children) != nil || children == nil || len(children) > 200 {
@@ -110,7 +155,13 @@ func (a *Adapter) childWork(ctx context.Context) (active int, unverified bool, a
 			a.activeChildIDs = append(a.activeChildIDs, child.ID)
 		case "error":
 			errored = append(errored, child.ID)
-		case "idle", "pending", "starting", "stopping":
+		case "idle":
+			healthy = append(healthy, child.ID)
+			if child.backgroundWork(a.now()) {
+				active++
+				a.activeChildIDs = append(a.activeChildIDs, child.ID)
+			}
+		case "pending", "starting", "stopping":
 			healthy = append(healthy, child.ID)
 			// Known non-active state; it may still be waiting on a person.
 		default:

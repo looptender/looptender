@@ -284,3 +284,75 @@ func TestChildWorkListsHealthyChildren(t *testing.T) {
 		t.Fatalf("%+v %v", obs, err)
 	}
 }
+
+// A lane can end a turn while a command, agent or workflow it started keeps
+// running; its next turn starts when that work ends. The listing's activity
+// counts are the evidence. A lane BB lists idle with such work, and last
+// changed less than BackgroundWorkWindow ago, withholds the idle parent's
+// wake like a running lane. Every other case wakes the parent as before: a
+// finished lane, background work older than the window, plan mode alone,
+// missing or malformed evidence, a time ahead of the clock, and a lane in
+// error. A lane waiting on a person holds the loop whatever its activity.
+func TestIdleLaneWithBackgroundWorkWithholdsParentWake(t *testing.T) {
+	at := func(d time.Duration) int64 { return now.Add(-d).UnixMilli() }
+	row := func(activity string, updated int64) string {
+		return fmt.Sprintf(`[{"id":"thr_child","status":"idle","updatedAt":%d,"activity":%s}]`, updated, activity)
+	}
+	counts := func(cmd, agent, plan, wf int) string {
+		return fmt.Sprintf(`{"activeBackgroundAgentCount":%d,"activeBackgroundCommandCount":%d,"activePlanModeCount":%d,"activeWorkflowCount":%d}`, agent, cmd, plan, wf)
+	}
+	pending := `[{"threadId":"thr_child","status":"pending"}]`
+	for _, tc := range []struct {
+		name, status, list, interactions string
+		want                             decide.Action
+		reason                           string
+	}{
+		{"background command", "idle", row(counts(1, 0, 0, 0), at(5*time.Minute)), `[]`, decide.None, "child work running"},
+		{"background agent", "idle", row(counts(0, 1, 0, 0), at(5*time.Minute)), `[]`, decide.None, "child work running"},
+		{"workflow", "idle", row(counts(0, 0, 0, 1), at(5*time.Minute)), `[]`, decide.None, "child work running"},
+		{"just inside the window", "idle", row(counts(1, 0, 0, 0), at(BackgroundWorkWindow-time.Second)), `[]`, decide.None, "child work running"},
+		// Controls: each must still wake the parent.
+		{"finished lane", "idle", row(counts(0, 0, 0, 0), at(5*time.Minute)), `[]`, decide.Wake, decide.IdleWakeReason},
+		{"window passed", "idle", row(counts(1, 0, 0, 0), at(BackgroundWorkWindow)), `[]`, decide.Wake, decide.IdleWakeReason},
+		{"plan mode only", "idle", row(counts(0, 0, 1, 0), at(5*time.Minute)), `[]`, decide.Wake, decide.IdleWakeReason},
+		{"no activity", "idle", fmt.Sprintf(`[{"id":"thr_child","updatedAt":%d}]`, at(5*time.Minute)), `[]`, decide.Wake, decide.IdleWakeReason},
+		{"malformed activity", "idle", row(`{"activeBackgroundCommandCount":"1"}`, at(5*time.Minute)), `[]`, decide.Wake, decide.IdleWakeReason},
+		{"negative count", "idle", row(counts(-1, 0, 0, 0), at(5*time.Minute)), `[]`, decide.Wake, decide.IdleWakeReason},
+		{"malformed time", "idle", `[{"id":"thr_child","updatedAt":"recent","activity":` + counts(1, 0, 0, 0) + `}]`, `[]`, decide.Wake, decide.IdleWakeReason},
+		{"no time", "idle", `[{"id":"thr_child","activity":` + counts(1, 0, 0, 0) + `}]`, `[]`, decide.Wake, decide.IdleWakeReason},
+		{"time ahead of the clock", "idle", row(counts(1, 0, 0, 0), at(-time.Minute)), `[]`, decide.Wake, decide.IdleWakeReason},
+		{"lane in error", "error", row(counts(1, 0, 0, 0), at(5*time.Minute)), `[]`, decide.Wake, decide.IdleWakeReason},
+		{"lane waiting on a person", "idle", row(counts(1, 0, 0, 0), at(5*time.Minute)), pending, decide.AwaitUser, "children waiting on a person (pending interaction): thr_child"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _ := newFakeWithInteractions(`{"thread":{"status":"idle"}}`, `[]`, tc.interactions, false)
+			base := a.run
+			a.run = func(ctx context.Context, stdin string, args ...string) ([]byte, error) {
+				switch {
+				case args[1] == "list":
+					return []byte(tc.list), nil
+				case args[1] == "show" && args[2] == "thr_child":
+					return []byte(childShow(tc.status)), nil
+				}
+				return base(ctx, stdin, args...)
+			}
+			obs, err := a.Observe(context.Background())
+			if err != nil || obs.ChildrenUnverified {
+				t.Fatalf("%+v %v", obs, err)
+			}
+			// A lane waiting on a person counts as working too; the hold for
+			// the person comes first.
+			withheld := tc.want == decide.None || tc.want == decide.AwaitUser
+			if (obs.ActiveChildren == 1) != withheld || (len(obs.ActiveChildIDs) == 1) != withheld {
+				t.Fatalf("active lanes %d %v", obs.ActiveChildren, obs.ActiveChildIDs)
+			}
+			if tc.status == "error" && (len(obs.ErroredChildren) != 1 || obs.ActiveChildren != 0) {
+				t.Fatalf("a lane in error with background work: %+v", obs)
+			}
+			in := decide.Input{Obs: obs, Control: decide.Control{Enabled: true}, InWindow: true, StallAfter: time.Minute, MinWakeInterval: time.Minute, MaxNudges: 2, MaxReprompts: 2, SinceWake: time.Hour, UnchangedFor: time.Hour}
+			if d := decide.Decide(in); d.Action != tc.want || d.Reason != tc.reason {
+				t.Fatalf("%+v", d)
+			}
+		})
+	}
+}

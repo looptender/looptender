@@ -309,6 +309,10 @@ func TestDecodedFieldsAreAnAllowlist(t *testing.T) {
 	// "requestId" of a turn request and of the retry plugin's decision is an
 	// opaque ID, compared only through its hash, which the summary keeps as
 	// "turnRequestKey" (retry_plugin.go, cursor.go).
+	// "activity" with its "activeBackgroundCommandCount" and
+	// "activeWorkflowCount", and "updatedAt", are a direct child's listing
+	// row (children.go): counts and a time, read to tell a lane between
+	// turns with its own background work still running.
 	// Creation naming reads only explicit source display metadata in titles.go.
 	// Those fields are copied into the saved creation title, never decisions.
 	displayOnly := map[string][]string{"title": {"bb.go", "children.go", "titles.go"}, "titleFallback": {"titles.go"}, "label": {"bb.go"}}
@@ -319,7 +323,8 @@ func TestDecodedFieldsAreAnAllowlist(t *testing.T) {
 		rateLimits resetsAt resetsAtMs retries retryOfRequestId retrySchema scannedAt seq status systemMessageKind
 		systemMessageSubject thread threadId turnSeq turnStartedMs type willRetry windows childOutcomeSeq blocked key lanes answeringRequest
 		evidence at class retryKnown activeBackgroundAgentCount turnStartSeq openTools toolsUncertain fallbackSeq turnRequests turnStarts completedNotices openOutcomeSeq
-		title titleFallback label providerKey reachedReason window execution model providerId reasoningLevel turnEndedAt environment hostId lastMark requestId turnRequestKey`)
+		title titleFallback label providerKey reachedReason window execution model providerId reasoningLevel turnEndedAt environment hostId lastMark requestId turnRequestKey
+		activity activeBackgroundCommandCount activeWorkflowCount updatedAt`)
 	want := map[string]bool{}
 	for _, tag := range allowed {
 		want[tag] = true
