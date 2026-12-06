@@ -497,7 +497,9 @@ looptender cortex records revise --file /private/example/feedback.md \
   that leaves the directory or has any component starting with `.` is ignored. A match in such
   a named note is reported `via: source_ref`, any other `via: scan`. Hidden
   entries, symbolic links, non-`.md` files and the `--file` records files are
-  skipped; a named note that does not exist is left out. More than 512 notes or
+  skipped; a named note that does not exist is left out. A named note behind a
+  symbolic link (the note itself or a directory on its path) is refused by the
+  no-follow reader and so refuses the run. More than 512 notes or
   32 MiB, or a note the no-follow reader refuses, refuses the run rather than
   planning for part of the directory.
 - **What is proposed.** An addition only: after the matching paragraph, a
@@ -513,9 +515,11 @@ looptender cortex records revise --file /private/example/feedback.md \
   superseded records. `--private` adds the plan digest, unmatched and skipped
   IDs, review flags and the unified diff; `--json` prints the same as one object.
 - **Writing.** Nothing is written unless `--apply` is given together with
-  `--plan <digest>` from a private dry run. The plan is rebuilt and must have
-  the same digest (`plan_changed` otherwise), so only the reviewed diff is
-  written. Each note is replaced like an [append](#append-a-feedback-record): re-read
+  `--plan <digest>` from a private dry run. The digest covers a version line,
+  each revised note's path and the SHA-256 of its whole current content, and
+  the diff. The plan is rebuilt and must have the same digest (`plan_changed`
+  otherwise), so a note changed anywhere since the reviewed dry run, not only
+  near the proposed lines, is refused, and only the reviewed diff is written. Each note is replaced like an [append](#append-a-feedback-record): re-read
   and compared, written to a synced temporary file and renamed. It is not a
   lock, and notes are written one at a time: if a later note fails, the error
   says how many were already revised.
