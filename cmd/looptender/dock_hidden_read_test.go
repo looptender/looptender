@@ -53,7 +53,7 @@ func TestDockReadsTimeOutG2(t *testing.T) {
 	// increment. Each bounded read must retain its own deadline, signal, cleanup
 	// and failure path; generic reviewed changes deliberately keep unknown-save
 	// semantics without automatic timeout/replay.
-	owners := []string{"function prRead(key) {", "function accountUsageRequest(c, enable, confirm) {", "function getJSON(url) {", "function postRoutePlan(planBody, extCtl) {", "function loadUsage() {", "function loadSavedAccounts(retry) {", "function accountQuotaPost(id, step, form, recovery) {", "function accountCheckPost(id, form) {", "function post(path, form, body) {", "function accountConnectPost(c, step, form, attempt) {", "function allowancePost(key, step, form, amount) {", "function saveNotify(body) {"}
+	owners := []string{"function prRead(key) {", "function accountUsageRequest(c, enable, confirm) {", "function getJSON(url) {", "function postRoutePlan(planBody, extCtl) {", "function loadUsage() {", "function loadSavedAccounts(retry) {", "function accountQuotaPost(id, step, form, recovery) {", "function accountCheckPost(id, form) {", "function post(path, form, body) {", "function accountConnectPost(c, step, form, attempt) {", "function allowancePost(key, step, form, amount) {", "function timingPost(key, action, step, form, percent) {", "function saveNotify(body) {"}
 	ownedFetches := 0
 	for _, head := range owners {
 		source := jsFunction(t, js, head)

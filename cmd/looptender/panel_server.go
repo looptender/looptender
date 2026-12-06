@@ -490,6 +490,7 @@ func (h *panelHandler) served(w http.ResponseWriter) func(session string) {
 			out.HandoffApprovals = h.changes.isPersonCaller()
 			out.LocalEnrollApprovals = h.changes.isPersonCaller() && enrollByPerson() && h.state.personSession(session)
 			out.PresenceCheck = out.LocalEnrollApprovals && localPresence.Available() == nil
+			out.Timing = "off"
 			out.ChangesText = txt("Pause, stop and resume allowed for "+dockSpan(now.Sub(since))+", each after a review: started at ", tm(since, "clock"), ". "+panelControlsExposure+" looptender panel --read-only opens a panel that cannot.")
 		} else {
 			out.RouteChanges = "person"
@@ -509,6 +510,10 @@ func (h *panelHandler) served(w http.ResponseWriter) func(session string) {
 			out.AccountRemove = true
 			out.AccountOrder = true
 			out.SendAllowanceEdit = h.changes.caller == ""
+			out.Timing = "raise"
+			if h.changes.timingWho(session).Caller == "person" {
+				out.Timing = "person"
+			}
 			out.AccountConnectProviders = panelConnectProvidersFor(runtime.GOOS, runtime.GOARCH)
 			out.ChangesText = txt("Changes allowed for "+dockSpan(now.Sub(since))+": started with looptender panel --allow-changes at ", tm(since, "clock"), ". "+panelExposure+" looptender panel stop turns them off.")
 		}

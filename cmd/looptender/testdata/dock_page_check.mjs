@@ -77,6 +77,14 @@ variants.push(["cortex drifted", (l) => { l.cortex = { slug: "example-app", stat
 variants.push(["cortex unlinked", (l) => { l.cortex = { slug: "example-app", state: "unlinked" }; }]);
 variants.push(["cortex missing", (l) => { l.cortex = { slug: "example-app", state: "missing" }; }]);
 variants.push(["cortex absent", (l) => { delete l.cortex; }]);
+const timingView = (over) => ({ switch: "on", own: "on", active: true, reservePercent: 15, reserve: "15%",
+  preview: { hours: 168, up: 2, down: 1, back: 2, stepHours: 9, now: "stay", caveats: ["From recorded readings only, as if timing had been on, on the first route, with nothing holding the loop."] },
+  changes: [{ setting: "reserve", from: "10%", to: "15%", caller: "person", via: "panel", at: "2030-01-01T00:00:00Z" }, { setting: "switch", from: "off", to: "on", caller: "bb_thread", via: "command", at: "2029-12-31T00:00:00Z" }], ...over });
+variants.push(["timing on", (l) => { l.timing = timingView({}); }]);
+variants.push(["timing off by the switch", (l) => { l.timing = timingView({ switch: "off", active: false }); }]);
+variants.push(["timing switch unreadable, can't tell", (l) => { l.timing = timingView({ switch: "unreadable", active: false, preview: { cantTell: "no_reading", hours: 0, up: 0, down: 0, back: 0, stepHours: 0, caveats: ["No reading of a named window is recorded yet."] }, changes: [], changesUnreadable: true }); }]);
+variants.push(["timing without readings", (l) => { l.timing = timingView({ own: "off", active: false, preview: undefined, changes: [] }); }]);
+variants.push(["timing absent", (l) => { delete l.timing; }]);
 
 function scenario(mutateData) {
   const d = clone(fixture.dock);
@@ -341,6 +349,47 @@ const expectations = [
        }
        return null;
      } }]],
+  ["timing reads as numbers with caveats in tooltips, and a read-only page offers no timing control", (d) => target(d, (l) => { l.timing = timingView({}); }),
+    [{ hash: "loop", fn: (w, h) => {
+      if (!h.endsWith(fixture.dock.loops[0].key)) return null;
+      const box = w.document.querySelector("#pane .timing-panel");
+      if (!box) return "loop page missing the timing panel";
+      const t = box.textContent;
+      if (!/Device/.test(t) || !/15%/.test(t) || !/\u2191 2 \u00B7 \u2193 1 \u00B7 \u21A9 2/.test(t) || !/9 h off first route/.test(t)) return "timing numbers missing: " + t;
+      const tips = [...box.querySelectorAll(".timing-now > div")].map((x) => x.title).join(" ");
+      if (!/as if timing had been on/.test(tips)) return "preview caveat not in a tooltip: " + tips;
+      if (!/Reserve 10% \u2192 15% \u00B7 person \u00B7 panel/.test(t) || !/Switch off \u2192 on \u00B7 BB thread/.test(t)) return "changes not listed: " + t;
+      if (box.querySelector("button, input")) return "a read-only page offers a timing control";
+      return null;
+    } }]],
+  ["an agent's panel turns timing off and raises the reserve; on and lowering are a person's", (d) => target(d, (l) => { l.timing = timingView({ switch: "off", active: false }); }),
+    [{ hash: "loop", fn: (w, h) => {
+      if (!h.endsWith(fixture.dock.loops[0].key)) return null;
+      const box = w.document.querySelector("#pane .timing-panel");
+      const on = box && [...box.querySelectorAll("button")].find((b) => /Turn timing on/.test(b.textContent));
+      if (!on || !on.disabled || !/Only a person/.test(on.title)) return "timing on is not held for a person";
+      const range = box.querySelector('input[type="range"]');
+      const review = [...box.querySelectorAll("button")].find((b) => /Review reserve/.test(b.textContent));
+      if (!range || range.value !== "15" || !review || !review.disabled) return "reserve slider missing or not at the current value";
+      range.value = "10"; range.dispatchEvent(new w.Event("input"));
+      if (!review.disabled || !/Only a person can lower/.test(review.title)) return "lowering not held for a person";
+      range.value = "25"; range.dispatchEvent(new w.Event("input"));
+      if (review.disabled || !/25%/.test(box.querySelector(".timing-reserve output").textContent)) return "raising not offered";
+      return null;
+    } }], { ...fixture.server, changes: "on", form: "form-value", timing: "raise" }],
+  ["a person's panel turns timing on; a controls-only panel offers off alone", (d) => target(d, (l) => { l.timing = timingView({ switch: "off", active: false }); }),
+    [{ hash: "loop", fn: (w, h) => {
+      if (!h.endsWith(fixture.dock.loops[0].key)) return null;
+      const on = [...w.document.querySelectorAll("#pane .timing-panel button")].find((b) => /Turn timing on/.test(b.textContent));
+      return on && !on.disabled ? null : "a person's panel holds timing on";
+    } }], { ...fixture.server, changes: "on", form: "form-value", timing: "person" }],
+  ["a controls-only panel offers timing off alone", (d) => target(d, (l) => { l.timing = timingView({}); }),
+    [{ hash: "loop", fn: (w, h) => {
+      if (!h.endsWith(fixture.dock.loops[0].key)) return null;
+      const box = w.document.querySelector("#pane .timing-panel");
+      const btns = [...box.querySelectorAll("button")].map((b) => b.textContent);
+      return JSON.stringify(btns) === JSON.stringify(["Turn timing off\u2026"]) && !box.querySelector("input") ? null : "controls-only timing controls: " + JSON.stringify(btns);
+    } }], { ...fixture.server, changes: "on", form: "form-value", timing: "off" }],
 ];
 for (const [name, mutate, checks, server] of expectations) await render(name, scenario(mutate), checks, server || fixture.server);
 

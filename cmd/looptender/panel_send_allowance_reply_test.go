@@ -20,11 +20,11 @@ func TestPanelSendAllowanceClientUnknownOutcome(t *testing.T) {
 	}
 	js := strings.ReplaceAll(string(b), "\r\n", "\n")
 	source := "const assert=require('node:assert/strict');\n"
-	for _, head := range []string{"function allowanceReply(d, key, step) {", "function allowancePost(key, step, form, amount) {", "function confirmChange(option) {"} {
+	for _, head := range []string{"function allowanceReply(d, key, step) {", "function allowancePost(key, step, form, amount) {", "function changePost(key, action, step, form, body, amount) {", "function confirmChange(option) {"} {
 		source += jsFunction(t, js, head) + "\n}\n"
 	}
 	source += `
-let raw,posts,focus,loads;
+let raw,posts,focus,loads;const TIMING_ACTIONS={};
 const key='example',p={action:'set_send_allowance',key,title:'Allowance?',confirm:'Save',form:'a'.repeat(64),expiresAt:'2030-01-01T00:00:00Z',lines:[[{t:'Counted attempts: 40.'}]],lost:'Outcome unknown; read first.',refused:'Nothing changed.'};
 const state={};function render(){}function focusOn(x){focus=x;}function announce(){}function load(){loads++;}
 global.fetch=async(url,options)=>{posts++;assert.equal(url,'api/v1/send-allowance/example/confirm');assert.deepEqual(JSON.parse(options.body),{action:'set_send_allowance'});assert.ok(options.signal instanceof AbortSignal);return {ok:true,json:async()=>raw};};

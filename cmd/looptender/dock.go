@@ -237,6 +237,11 @@ type dockServed struct {
 	// claim requests; PresenceCheck: granting also asks the OS check.
 	LocalEnrollApprovals bool `json:"localEnrollApprovals,omitempty"`
 	PresenceCheck        bool `json:"presenceCheck,omitempty"`
+	// Timing is what this session may change of usage-aware timing: off
+	// (turn the switch off only, on a controls-only panel), raise (also
+	// raise a reserve) or person (also turn the switch on and lower a
+	// reserve). Absent when the page cannot change loops.
+	Timing string `json:"timing,omitempty"`
 }
 
 func newDockServer(port int, auth dockAuth, reader *dockReader) *dockServer {
@@ -713,6 +718,18 @@ func (d *dockReader) readLoop(ctx context.Context, dir string, entry registry.En
 			in.Status = &out
 		}
 		in.Cortex = dockCortexOf(cfg, d.accountsDir)
+		if cfg.Loop.Timing != nil {
+			reg := in.Chain.Health
+			if reg == nil {
+				reg, _ = health.Load(cfg.Loop.StateDir)
+			}
+			var sw config.TimingSwitch
+			swErr := error(config.ErrTimingSwitchUnreadable)
+			if path, err := config.TimingSwitchPath(); err == nil {
+				sw, swErr = config.LoadTimingSwitch(path)
+			}
+			in.Timing = dockTimingOf(cfg, reg, sw, swErr, now)
+		}
 	}
 	// The retained history, read as timeline reads it: recent entries, when
 	// and why a hold began, and how long the last result has repeated.

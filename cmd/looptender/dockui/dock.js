@@ -3427,6 +3427,8 @@
     if (bgOutcome) pane.appendChild(bgOutcome);
     var change = changeBox(l);
     if (change) pane.appendChild(change);
+    var timingBox = timingPanel(l);
+    if (timingBox) pane.appendChild(timingBox);
     if (l.migrationReview && l.migrationReview.availability === "available" && l.migrationReview.counts && l.migrationReview.counts.unfinished > 0) {
       pane.appendChild(migrationReviewPanel(l.migrationReview));
     }
@@ -3899,6 +3901,44 @@
     }).then(function (d) { return allowanceReply(d, key, step); })
       .finally(function () { clearTimeout(timer); });
   }
+  // Usage-aware timing: the owner's switch and the loop's reserve, through
+  // the same review and confirmation as every other change.
+  var TIMING_ACTIONS = { timing_off: true, timing_on: true, set_timing_reserve: true };
+  function timingReply(d, key, action, step) {
+    function text(v) { return typeof v === "string" && v.trim().length > 0 && v.length <= 16384; }
+    if (!d || d.schemaVersion !== 1 || (!!d.preview === !!d.result)) throw new Error("timing reply");
+    if (d.result) {
+      var outcomes = step === "prepare" ? ["refused", "unchanged"] : ["done", "refused", "review_again"];
+      if (outcomes.indexOf(d.result.outcome) < 0 || !text(d.result.text)) throw new Error("timing outcome");
+      return d;
+    }
+    var p = d.preview;
+    if (step !== "prepare" || p.action !== action || p.key !== key ||
+        !text(p.title) || !text(p.confirm) || !text(p.lost) || !text(p.refused) ||
+        typeof p.form !== "string" || !/^[a-f0-9]{64}$/.test(p.form) ||
+        !isFinite(Date.parse(p.expiresAt)) || !Array.isArray(p.lines) || !p.lines.length || p.lines.length > 32 ||
+        !p.lines.every(function (line) { return Array.isArray(line) && line.length > 0 && line.length <= 32 && line.every(function (part) { return part && text(part.t) && !part.at; }); })) throw new Error("timing review");
+    return d;
+  }
+  function timingPost(key, action, step, form, percent) {
+    var abort = new AbortController(), timer = setTimeout(function () { abort.abort(); }, 15000);
+    var body = { action: action };
+    if (step === "prepare" && action === "set_timing_reserve") body.reserve = percent;
+    return fetch("api/v1/timing/" + key + "/" + step, {
+      method: "POST", cache: "no-store", credentials: "same-origin", signal: abort.signal,
+      headers: { "Content-Type": "application/json", Accept: "application/json", "X-Keepgoing-Form": form }, body: JSON.stringify(body)
+    }).then(function (r) {
+      if (!r.ok) { var e = new Error("status " + r.status); e.status = r.status; throw e; }
+      return r.json();
+    }).then(function (d) { return timingReply(d, key, action, step); })
+      .finally(function () { clearTimeout(timer); });
+  }
+  // changePost sends a prepare or confirm to the endpoint the action uses.
+  function changePost(key, action, step, form, body, amount) {
+    if (action === "set_send_allowance") return allowancePost(key, step, form, amount);
+    if (TIMING_ACTIONS[action]) return timingPost(key, action, step, form, amount);
+    return post("api/v1/loops/" + key + "/" + step, form, body);
+  }
   function editAllowance(key, issueFp, issueBaseFp, issueIdsMode) {
     state.changeSerial = (state.changeSerial || 0) + 1;
     state.change = { key: key, action: "set_send_allowance", editing: true, draft: "", issueFp: issueFp || "", issueBaseFp: issueBaseFp || "", issueIdsMode: issueIdsMode !== undefined ? !!issueIdsMode : !!(state.data && state.data.identifiers) };
@@ -3913,14 +3953,14 @@
     var seq = state.changeSerial = (state.changeSerial || 0) + 1;
     state.change = { key: key, action: action, busy: true, issueFp: curFp, issueBaseFp: curBaseFp, issueIdsMode: curIdsMode };
     render(false, true);
-    (action === "set_send_allowance" ? allowancePost(key, "prepare", state.server.form, amount) : post("api/v1/loops/" + key + "/prepare", state.server.form, { action: action }))
+    changePost(key, action, "prepare", state.server.form, { action: action }, amount)
       .then(function (d) {
         if (seq !== state.changeSerial) return;
         state.change = d.preview ? { key: key, action: action, preview: d.preview, issueFp: curFp, issueBaseFp: curBaseFp, issueIdsMode: curIdsMode } : { key: key, action: action, result: d.result, issueFp: curFp, issueBaseFp: curBaseFp, issueIdsMode: curIdsMode };
       })
       .catch(function () {
         if (seq !== state.changeSerial) return;
-        state.change = { key: key, action: action, issueFp: curFp, issueBaseFp: curBaseFp, issueIdsMode: curIdsMode, result: { outcome: "refused", retry: action !== "set_send_allowance", text: "The review could not be prepared: the panel did not answer. Nothing was changed." } };
+        state.change = { key: key, action: action, issueFp: curFp, issueBaseFp: curBaseFp, issueIdsMode: curIdsMode, result: { outcome: "refused", retry: action !== "set_send_allowance" && action !== "set_timing_reserve", text: "The review could not be prepared: the panel did not answer. Nothing was changed." } };
       })
       .then(function () {
         if (seq !== state.changeSerial) return;
@@ -3964,7 +4004,7 @@
       if (option.lanes && option.dropQueued) body.dropQueued = true;
       if (p.stop.immediately) body.immediately = true;
     }
-    (c.action === "set_send_allowance" ? allowancePost(c.key, "confirm", p.form) : post("api/v1/loops/" + c.key + "/confirm", p.form, body))
+    changePost(c.key, c.action, "confirm", p.form, body)
       .then(function (d) {
         if (seq !== state.changeSerial) {
           state.supersededChangeResult = { key: c.key, action: c.action, result: d.result };
@@ -3976,7 +4016,7 @@
       // reply: whether it was saved is not known, and it is not sent again.
       .catch(function (err) {
         var refused = err && err.status >= 400 && err.status < 500;
-        var res = refused ? { outcome: "refused", retry: c.action !== "set_send_allowance", text: p.refused } : { outcome: "uncertain", text: p.lost };
+        var res = refused ? { outcome: "refused", retry: c.action !== "set_send_allowance" && c.action !== "set_timing_reserve", text: p.refused } : { outcome: "uncertain", text: p.lost };
         if (seq !== state.changeSerial) {
           state.supersededChangeResult = { key: c.key, action: c.action, result: res };
           return;
@@ -4103,6 +4143,106 @@
     if (allowance) actions.appendChild(button("Change send allowance…", "act-set_send_allowance", "", function () { editAllowance(l.key); }));
     if (bc) actions.appendChild(button(bc.label + "…", "act-" + bc.action, "", function () { prepareChange(l.key, bc.action); }));
     box.appendChild(actions);
+    return box;
+  }
+
+  // The loop's usage-aware timing: numbers and short labels, with what they
+  // rest on in tooltips. Changes go through changeBox's review.
+  var TIMING_CALLER = { person: "person", bb_thread: "BB thread", supervised_session: "supervised session", unverified_session: "unverified session", unknown: "not recorded" };
+  function timingCell(dl, label, value, tip, sub) {
+    var d = el("div");
+    var dt = el("dt", null, label);
+    d.appendChild(dt);
+    var dd = el("dd");
+    if (typeof value === "string") dd.textContent = value; else dd.appendChild(value);
+    if (sub) dd.appendChild(el("span", "sub", sub));
+    d.appendChild(dd);
+    if (tip) d.title = tip;
+    dl.appendChild(d);
+  }
+  function timingPanel(l) {
+    var t = l.timing;
+    if (!t) return null;
+    var box = el("section", "panel timing-panel");
+    var h = el("h2", null, "Timing");
+    h.id = "timing-title-" + l.key;
+    box.setAttribute("aria-labelledby", h.id);
+    box.appendChild(h);
+    var dl = el("dl", "now timing-now");
+    var sw = t.switch === "on" ? ["good", "On"] : t.switch === "off" ? ["plain", "Off"] : ["attn", "Unreadable"];
+    timingCell(dl, "Device", uiBadge(sw[0], sw[1]),
+      t.switch === "unreadable" ? "The switch file cannot be read, so timing is treated as off. Turning timing off replaces the file." : "The owner's switch for every loop on this device. Off keeps each loop's own setting.",
+      t.active ? "Acting for this loop" : "Not acting for this loop");
+    timingCell(dl, "This loop", uiBadge(t.own === "on" ? "good" : "plain", t.own === "on" ? "On" : "Off"), "loop.timing.enabled in this loop's configuration, kept as written while the device switch is off.");
+    timingCell(dl, "Reserve", t.reserve, "Share of each named window timing leaves for you: it steps up only while more than this would remain, and steps back or down as soon as the readings project it reaching into it.");
+    var p = t.preview;
+    if (!p) timingCell(dl, "Last 7 days, if on", unknown("Can't tell"), "The usage readings could not be read.");
+    else if (p.cantTell) timingCell(dl, "Last 7 days, if on", unknown("Can't tell"), list(p.caveats).join(" "));
+    else {
+      var counts = "\u2191 " + p.up + " \u00B7 \u2193 " + p.down + " \u00B7 \u21A9 " + p.back;
+      timingCell(dl, "Last " + span(p.hours * 3600) + ", if on", counts + (p.partial ? " ?" : ""),
+        "Steps up \u2191, down \u2193 and back \u21A9 timing would have made. " + list(p.caveats).join(" "),
+        p.stepHours + " h off first route" + (p.now && p.now !== "stay" ? " \u00B7 next: " + p.now : ""));
+    }
+    box.appendChild(dl);
+    var who = changesOn() && state.server ? state.server.timing : "";
+    if (who) {
+      var row = el("div", "change-buttons timing-controls");
+      row.setAttribute("role", "group");
+      row.setAttribute("aria-label", "Change timing");
+      if (t.switch !== "off") {
+        row.appendChild(button("Turn timing off\u2026", "act-timing_off", "", function () { prepareChange(l.key, "timing_off"); }));
+      } else {
+        var on = button("Turn timing on\u2026", "act-timing_on", "", function () { prepareChange(l.key, "timing_on"); }, who !== "person");
+        if (who !== "person") on.title = "Only a person can turn timing back on: open the panel from an ordinary terminal outside BB.";
+        row.appendChild(on);
+      }
+      if (who !== "off") {
+        var current = Math.round(t.reservePercent);
+        state.timingDraft = state.timingDraft || {};
+        var draft = state.timingDraft[l.key];
+        if (!draft || draft.from !== current) draft = state.timingDraft[l.key] = { from: current, value: current };
+        var field = el("div", "timing-reserve");
+        var id = "timing-reserve-" + l.key;
+        var lab = el("label", null, "Reserve");
+        lab.htmlFor = id;
+        var input = el("input");
+        input.type = "range"; input.id = id; input.min = "0"; input.max = "95"; input.step = "5";
+        input.value = String(draft.value);
+        input.dataset.focus = "timing-reserve";
+        var out = el("output", null, draft.value + "%");
+        out.htmlFor = id;
+        var review = button("Review reserve\u2026", "act-set_timing_reserve", "", function () {
+          prepareChange(l.key, "set_timing_reserve", draft.value);
+        });
+        function sync() {
+          var lowering = draft.value < current, blocked = lowering && who !== "person";
+          out.textContent = draft.value + "%";
+          review.disabled = draft.value === current || blocked;
+          review.title = blocked ? "Only a person can lower a reserve: open the panel from an ordinary terminal outside BB." : "";
+        }
+        input.addEventListener("input", function () { draft.value = Number(input.value); sync(); });
+        sync();
+        field.appendChild(lab); field.appendChild(input); field.appendChild(out); field.appendChild(review);
+        row.appendChild(field);
+      }
+      box.appendChild(row);
+    }
+    var changes = list(t.changes);
+    if (changes.length || t.changesUnreadable) {
+      var ul = el("ul", "timing-changes");
+      ul.setAttribute("aria-label", "Recent timing changes");
+      changes.forEach(function (c) {
+        var at = Date.parse(c.at);
+        var li = el("li", null, (c.setting === "reserve" ? "Reserve " : "Switch ") + c.from + " \u2192 " + c.to +
+          " \u00B7 " + (TIMING_CALLER[c.caller] || c.caller) + (c.via === "panel" ? " \u00B7 panel" : "") +
+          (isNaN(at) ? "" : " \u00B7 " + span((readTime() - at) / 1000) + " ago"));
+        if (!isNaN(at)) li.title = dayTimeFmt.format(new Date(at));
+        ul.appendChild(li);
+      });
+      if (t.changesUnreadable) ul.appendChild(el("li", "sub", "This loop's reserve record cannot be read."));
+      box.appendChild(ul);
+    }
     return box;
   }
 
