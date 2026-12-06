@@ -75,6 +75,7 @@ Transfer planning:
   transfer apply|recover   Move a BB primary with an explicit recovery hold
   transfer replace-children Replace child lanes blocked on another provider with successors
   transfer supersede       Permanently hold an obsolete BB loop after a manual move
+  lanes inventory          List the disk a loop's lanes use and what could be freed, read-only
 
 Local client discovery:
   usage-rank               Rank explicit local usage evidence as JSON (unreleased; usage-rank --help)
@@ -309,6 +310,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			}
 		}
 		return code
+	case "lanes":
+		return lanesCommand(e, rest, doctorExec, doctorExecLimit(inventoryListLimit))
 	case "assignment":
 		return assignmentCommand(e, rest, doctorExecLimit(inventoryListLimit))
 	case "goal":
