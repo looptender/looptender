@@ -983,7 +983,7 @@ The URL and secret come from `LOOPTENDER_WEBHOOK_URL` and `LOOPTENDER_WEBHOOK_SE
 - **`scheme: bearer`** sends the secret as a bearer token instead.
 - **`format: standard`** is the default. It sends `{"type": "keepgoing.<event>", "timestamp": ..., "data": {...}}`.
 - **`format: text`** sends `{"source", "sent_at", "text"}` for receivers that expect a plain message.
-- Local filesystem paths in the text, and in the string values of `data` (a hold's note, a local error), are masked as `[path]` before either format is sent, keeping a file's base name (`[path]/looptender.yaml`); reason codes and other values are unchanged. The ntfy, Pushover, Slack, Discord, Sessionpipe and BB push presets send no free text.
+- Local filesystem paths in the text, and in the top-level string values of `data` (a hold's note, a local error), are masked as `[path]` before either format is sent, keeping a file's base name when it sits at least two directories deep and ends in a short extension of letters or digits (`[path]/looptender.yaml`); a string nested deeper in `data` is not masked; reason codes and other values are unchanged. The ntfy, Pushover, Slack, Discord, Sessionpipe and BB push presets send no free text.
 - **`format: telegram`** *(v0.3.0; offline HTTP stand-ins only)* defaults to `scheme: telegram-bot` and delivers redacted plain-text alerts to a personal bot paired with `looptender telegram setup`, using a single attempt without following redirects and recording delivery evidence in `deliveries.json`. See [Telegram remote channel](telegram.md).
 
 A failed delivery is retried once on a network error or a 5xx response. A report that cannot be delivered is a warning on the tick, never a failure. Check delivery with:
