@@ -63,3 +63,22 @@ func TestDeviceLabelPrivacyAndSanitization(t *testing.T) {
 		t.Fatalf("configured EffectiveDeviceLabel = %q, want %q", got, "homebox")
 	}
 }
+
+// A hold note and a local error name fictional local paths; the alert keeps
+// the loop, reason code and file base name and drops the directories.
+func TestFormatAlertMasksLocalPaths(t *testing.T) {
+	got := FormatAlert(AlertSummary{
+		Loop:       "example-loop",
+		Event:      "error",
+		Summary:    "open /Users/example-user/.config/looptender/example-loop/looptender.yaml: permission denied",
+		Route:      "primary-claude",
+		HoldReason: "handed off; notes in /home/example-user/.bb/thread-storage/thr_example/handoff.md",
+	})
+	want := "[error] example-loop\nopen [path]/looptender.yaml: permission denied\nroute: primary-claude | hold: handed off; notes in [path]/handoff.md"
+	if got != want {
+		t.Fatalf("FormatAlert:\ngot:  %q\nwant: %q", got, want)
+	}
+	if strings.Contains(got, "example-user") || strings.Contains(got, "thread-storage") {
+		t.Fatalf("local path sent: %q", got)
+	}
+}
