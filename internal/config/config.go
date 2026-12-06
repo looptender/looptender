@@ -127,6 +127,9 @@ type Loop struct {
 	// ContextWindow is the context-threshold reset preview and the handoff
 	// proposal threshold, both shown in status only. Each is off unless set.
 	ContextWindow *ContextWindow `yaml:"context_window,omitempty"`
+	// ModelPolicy is the person's model and effort policy, reported by
+	// status and doctor. Nothing acts on it.
+	ModelPolicy *ModelPolicy `yaml:"model_policy,omitempty"`
 	// OwnerTiming is the owner's device-wide timing switch as Load read it;
 	// see TimingActive. It is not part of the configuration file.
 	OwnerTiming OwnerTiming `yaml:"-"`
@@ -942,6 +945,9 @@ func (c *Config) Validate() error {
 		if !l.AssignmentLifecycle || l.Adapter != "bb" || l.BB == nil || p.MaxEvidenceAge.Duration < time.Minute || p.MaxEvidenceAge.Duration > 24*time.Hour {
 			add("loop.assignment_coordination requires assignment_lifecycle, a BB primary, and max_evidence_age between 1m and 24h")
 		}
+	}
+	if l.ModelPolicy != nil {
+		l.ModelPolicy.validate(add)
 	}
 	if l.PRBacklog != nil {
 		if err := l.PRBacklog.Policy().Validate(); err != nil {

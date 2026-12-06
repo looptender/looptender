@@ -584,6 +584,20 @@
           },
           "description": "context-threshold reset preview and handoff proposal threshold, shown in status only; needs reset_at or propose_handoff_at_tokens; nothing resets, compacts, sends, starts, moves or holds"
         },
+        "model_policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+              "description": "your own name for this revision of the policy"
+            },
+            "loop": {"description": "allowed provider, model and effort for the loop's own conversation", "type": "array", "maxItems": 32, "items": {"type": "object", "additionalProperties": false, "required": ["provider", "model"], "properties": {"provider": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,39}$"}, "model": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$"}, "effort": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,23}$"}, "description": "allowed effort levels; omit to allow every level"}}}},
+            "lanes": {"description": "allowed provider, model and effort for lanes", "type": "array", "maxItems": 32, "items": {"type": "object", "additionalProperties": false, "required": ["provider", "model"], "properties": {"provider": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,39}$"}, "model": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$"}, "effort": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,23}$"}, "description": "allowed effort levels; omit to allow every level"}}}}
+          },
+          "description": "model and effort policy by role (loop: the loop's own conversation; lanes: conversations started under it), reported by status and doctor; nothing acts on it"
+        },
         "probe": {
           "type": "object",
           "additionalProperties": false,

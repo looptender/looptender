@@ -59,6 +59,7 @@ loop:
 | `probe` | for switch-back and timing | How to probe the primary, with the same fields as a candidate's `probe`. The kind defaults from `provider`. |
 | `timing` | no | Usage-aware timing. Off by default. It probes the first route on a schedule to collect usage readings of its allowance and, with `steps`, moves a BB loop between routes on its own thread at turn boundaries. See [timing](#timing). |
 | `refusal` | no | `ask_after`: how many refused turns in a row ask a person (default 10, `0` never). See [refusal](#refusal). |
+| `model_policy` | no | Unreleased. Your model and effort policy for this loop's own conversation and the lanes under it, reported by `status` and `doctor`. Nothing acts on it. See [model_policy](#model_policy). |
 
 ## Memory resources
 
@@ -562,6 +563,34 @@ loop:
 | `propose_handoff_at_tokens` | none | The context size, in tokens, at or above which `status` proposes handing the conversation off, once per crossing; it proposes again only after a reading falls to 90% of it. A whole number from `20000` to `100000000`; a fraction, a quoted number or a share is refused. |
 
 Neither key has a default: each is off when absent, either may be set alone, and a `context_window` block with neither is refused. The two are independent and are not compared, since tokens and a share cannot be compared without the window. Below half a reset would give up a conversation with room left in it; above 95% the provider's own compaction or limit is likely to act first. Only a loop on a BB thread may set either key, because only BB reports a [context window reading](adapters.md#context-window-reading); any other adapter is refused, naming the rule `context_window_reading`. While the loop is on a fallback that reports none, the preview and the proposal say `not_supported`. The reset rule's other limits are fixed, not configured: a reading counts only while no turn is known to have run since it was taken, with a 24-hour safety limit on its age; 6 hours between resets; and at most 2 resets per UTC day.
+
+## model_policy
+
+Unreleased, fixture-tested only. Which providers, models and effort levels you allow for this loop, by role. `status` and `doctor` report against it; this build changes no route, thread, lane or wake because of it, and never moves the loop. See the [design](design/model-effort-policy.md).
+
+```yaml
+loop:
+  model_policy:
+    label: example-policy-2030-01     # your own name for this revision; optional
+    loop:                             # the loop's own conversation, on any route
+      - {provider: example-provider, model: example-model-large, effort: [high, xhigh]}
+    lanes:                            # conversations started under the loop
+      - {provider: example-provider, model: example-model-large, effort: [medium, high]}
+      - {provider: example-provider, model: example-model-small}   # any effort
+```
+
+| Field | Meaning |
+| --- | --- |
+| `label` | Optional. Letters, digits, `.`, `_`, `:` or `-`, at most 64. |
+| `loop` | Entries for the loop's own conversation: the first route and every route in its list, switched on or not. |
+| `lanes` | Entries for lanes. Compared with the successor lanes a new-conversation route starts (`bb.child_model`, or the route's model), and with the lanes on record when `bb.children.record_models` is on. |
+| entry | `provider` and `model` as the routes name them; `effort` lists the allowed levels, and leaving it out allows every level. At most 32 entries a role, none repeated. |
+
+A role you leave out is not constrained; a section with neither is refused. Nothing ranks models: "a lane is never stronger than its coordinator" is what you list. A route that states no model, or no effort where an entry restricts effort (a BB route that inherits its thread's choice, say), is reported as not compared rather than guessed. The revision is a short hash of the section, computed when read and stored nowhere, so this adds no runtime file.
+
+- `status` prints a `model policy:` line naming the label and revision, the route the loop is on with its verdict, and every route outside the policy or not compared; with lanes on record, a `lanes vs policy:` line counts them inside, outside and not compared (no model reported, or no effort where an entry restricts effort). While the loop is on a route that is no longer in its list, the line says so and `currentNotInList` names it. `status --json` has `modelPolicy`: `label`, `revision`, `currentNotInList`, `routes` (`id`, `role`, `provider`, `model`, `effort`, `disabled`, `current`, `verdict`: `inside`, `outside`, `not_stated` or `unconstrained`) and `lanesOnRecord` (`checkedAt`, `inside`, `outside`, `notStated`, `byOutside`).
+- `doctor` adds `model_policy` (ok), a `model_policy.outside.<route>` warning for each route outside it (`<route>.lanes` for successor lanes), and `model_policy.unstated.<route>` (unavailable) for each route it cannot compare.
+- A loop already on a route outside the policy stays there; change the route or the policy yourself. Configured values are not proof of the model that served a turn. A build from before this key refuses a configuration that sets it.
 
 ## errors
 

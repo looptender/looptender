@@ -738,6 +738,10 @@ type statusOut struct {
 	// LaneModels is what the loop's direct lanes were started with, by
 	// provider, model and effort; absent when there is no record.
 	LaneModels *laneModelsStatus `json:"laneModels,omitempty"`
+	// ModelPolicy is the configured model and effort policy and how the
+	// configured routes and the lanes on record stand against it; absent
+	// when the loop has none.
+	ModelPolicy *modelPolicyStatus `json:"modelPolicy,omitempty"`
 	// Refusals is the refusal gauge in words and counts.
 	Refusals                 refusalStatus            `json:"refusals"`
 	Lanes                    lanesStatus              `json:"laneRecovery"`
@@ -1191,6 +1195,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		printLaneModels(w, out.LaneModels)
 		printChildReport(w, out.ChildErrorReport, loopHeld(out.Control, out.controlUnreadable))
 	}
+	printModelPolicy(w, out.ModelPolicy)
 	fmt.Fprintf(w, "task:      %s", out.TaskSource)
 	if out.TaskFile != "" {
 		fmt.Fprintf(w, " (%s)", out.TaskFile)
@@ -1703,6 +1708,11 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	wakeCache, wakeCacheErr := state.LoadWakeCache(l.StateDir)
 	out.WakeCache = describeWakeCache(wakeCache, wakeCacheErr, l.Progress)
 	out.LaneModels = loadLaneModelsStatus(l.StateDir)
+	policyTarget := st.Target()
+	if out.stateUnreadable {
+		policyTarget = "" // the route the loop is on is not known
+	}
+	out.ModelPolicy = describeModelPolicy(cfg, policyTarget, out.LaneModels)
 	out.TurnRetry = describeTurnRetry(st.LastTurnRetry)
 	out.ContextWindow = describeContext(st.Context, st.Target(), activeBB(cfg, st.Target()) != nil, now)
 	out.ContextWindowReset = contextWindowWouldOf(cfg, st, ctl, out.controlUnreadable, graph, now)

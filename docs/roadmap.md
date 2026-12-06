@@ -109,7 +109,11 @@ savings.
   direct lanes by the provider, model and effort each was started with ([operations](operations.md#what-lanes-were-started-with)).
   Decided 2026-12-06 (D1–D6, option (a) each): a per-loop [model and effort policy](design/model-effort-policy.md)
   for the loop's own conversation and its lanes, reported by `status` and
-  `doctor` and read at setup and transfer; not implemented. Never silently downgrade to meet a usage target. Evaluate any
+  `doctor` and read at setup and transfer. Slice 1, unreleased and
+  fixture-tested only: [`loop.model_policy`](configuration.md#model_policy)
+  with per-role allow-lists, `validate`, and `status`/`doctor` reporting of
+  configured routes and lanes on record; nothing acts on it. Checks at setup,
+  transfer and route changes, the wake pointer and live acceptance remain open. Never silently downgrade to meet a usage target. Evaluate any
   authorized policy against the same quality/throughput criteria.
 - [ ] Repeat bounded measurements over declared comparable periods, rank
   actionable avoidable work and verify each intervention before expanding it.
