@@ -64,7 +64,7 @@ CommonMark parser. Put live annotations outside lists, quotes and example fences
 
 Required fields are shown above except `verification`, which is optional.
 `observedAt` is a supplied RFC3339 timestamp, never a freshness or precedence test.
-Version 1 remains unchanged; only the [version 2 feedback extension](#manual-feedback-workflow-unreleased-source) admits `feedback`. All field names are case-sensitive; unknown, duplicate and case-aliased keys,
+Version 1 remains unchanged apart from the optional `appliesTo`; only the [version 2 feedback extension](#manual-feedback-workflow-unreleased-source) admits `feedback`. All field names are case-sensitive; unknown, duplicate and case-aliased keys,
 wrong types, unsupported schemas and trailing JSON are refused.
 
 | Field | Allowed values / optional fields |
@@ -76,6 +76,7 @@ wrong types, unsupported schemas and trailing JSON are refused.
 | `verification.kind` | `none`, `supervisor_idle`, `supervisor_completed`, `lane_completed`, `transfer_receipt`, `merged_pr`, `control_snapshot`, `test_run`, `person_confirmation` |
 | `verification` | Optional opaque `ref`; no hash field or comparison |
 | `supersedes`, `conflictsWith` | Optional arrays of exact record IDs from this invocation |
+| `appliesTo` | Optional nonempty array of other scopes the record also applies to: an exact scope, or a prefix pattern ending in `/*` ([packets](#cross-scope-records-appliesto)) |
 
 `person_decision` and `recorded_person_statement` require a nonempty
 `verbatimStatement`. This is a recording convention, not authentication: any file
@@ -139,7 +140,7 @@ agent consumption, correctness improvement and paired evaluation remain separate
 acceptance gaps. This command is never invoked by supervision, prompt composition,
 a daemon or the panel; it is not a retrieval engine or a second WORK ledger.
 
-## Exact-scope packets (unreleased source)
+## Scope packets (unreleased source)
 
 ```sh
 looptender cortex records --file /private/example/decisions.md --private \
@@ -147,9 +148,10 @@ looptender cortex records --file /private/example/decisions.md --private \
 ```
 
 This opt-in mode automatically retains **all** records whose supplied scope
-exactly matches any requested scope. It validates the complete supplied file set
-with `Evaluate` first, including omitted records. No path-prefix inheritance,
-ranking, kind/status/timestamp filtering or winner selection occurs. All in-scope
+exactly matches any requested scope, and every record whose
+[`appliesTo`](#cross-scope-records-appliesto) matches a requested scope. It
+validates the complete supplied file set with `Evaluate` first, including
+omitted records. No implicit path-prefix inheritance, ranking, kind/status/timestamp filtering or winner selection occurs. All in-scope
 conflicts and both directions of asserted supersession survive in original record
 order, with every evaluated field and source reference. Existing cross-scope
 relation refusal remains. Scope membership is not verified project applicability
@@ -157,12 +159,13 @@ or exception resolution. Plain Markdown outside records is not selected context.
 
 A packet includes at most 256 records. This bounds the packet, not its input:
 the complete supplied set (up to 4096 records) is still validated, and a request
-whose exact scopes match more than 256 records refuses with `record_bound_exceeded`
+that selects more than 256 records, counting those included through `appliesTo`, refuses with `record_bound_exceeded`
 after complete input validation, with no packet content.
 
 `--scope` repeats at most 256 times; requests must contain at least one distinct,
 nonempty valid scope (the existing 128-byte identifier syntax), each present in
-the validated set. CLI flag syntax and acquisition bounds (a 257th scope,
+the validated set as a record's scope or as an exact `appliesTo` entry; a
+pattern entry does not make an otherwise unknown scope known. CLI flag syntax and acquisition bounds (a 257th scope,
 a scope over 128 bytes, or malformed integer syntax) return privacy-safe
 `invalid_arguments`. After valid flag acquisition and complete input validation,
 invalid/duplicate scope requests return `invalid_packet_scope`; unknown scopes
@@ -179,11 +182,12 @@ requested scopes and unverified provenance.
 
 Instead of a bare list of every omitted ID, a packet carries an `omittedOpen`
 section: one entry per omitted record that is still an open obligation or
-decision, so a reader can see what the packet leaves out. An entry is a
+decision, so a reader can see what the packet leaves out. A record included
+through `appliesTo` is not omitted. An entry is a
 `lane_obligation` or `person_decision` whose declared status is `active`,
 `unknown` or `needs_review` and that no record asserts it supersedes. Each
 gives `id`, `kind`, `scope`, the claim's first line cut to 120 bytes on a UTF-8
-boundary (`…` marks a cut), and `whyOmitted: scope_not_requested`. Resolved,
+boundary (`…` marks a cut), and `whyOmitted: scope_not_requested` (neither its scope nor its `appliesTo` matched). Resolved,
 superseded and other kinds are not listed. The section is supplied, unverified
 text in record order, never applicability; it is empty when nothing open is
 omitted. It is private output like the rest of the packet.
@@ -192,10 +196,10 @@ binding domain changed with it. Version 1 was never released. Quoting is formatt
 against a model following supplied instructions. No context is delivered to an
 agent by this command.
 
-Packet version 2 binds the exact ordered files (aliases and full original bytes,
+Packet version 3 binds the exact ordered files (aliases and full original bytes,
 including omitted records and prose) and ordered request (scopes, byte budget and
 JSON choice). Binding is SHA-256 of Go `encoding/json.Marshal` on the ordered
-struct `{domain,files,request}` with domain `cortex-scope-packet-v2`; files use
+struct `{domain,files,request}` with domain `cortex-scope-packet-v3`; files use
 `MarkdownFile` fields `RelativePath` and `Content` (base64 bytes), and request uses
 `scopes`, `maxBytes`, `json`. This is a versioned local encoding, not JCS. CLI
 aliases remain `file-001.md` etc.; actual filenames are not emitted or bound by
@@ -212,6 +216,46 @@ budgets return `invalid_packet_budget` after complete input validation; overflow
 result occurs. An output-writer failure may still expose a prefix; it returns
 failure and is never retried. No new filesystem/discovery dependencies are added;
 the existing Darwin/Linux reader and its snapshot/platform limits still apply.
+
+### Cross-scope records: `appliesTo`
+
+An exact-scope packet trusted by a reader can leave out a record kept under a
+sibling scope that governs the requested work, for example an operations
+obligation about closing items in another scope. `omittedOpen` names such a
+record; `appliesTo` brings it in. A record declares the other scopes it also
+applies to:
+
+```json
+"scope": "example/ops",
+"appliesTo": ["example/shelf-loads", "example/teams/*"]
+```
+
+Each entry is either an exact scope, in the scope identifier syntax, or a
+prefix pattern ending in `/*`: `example/teams/*` matches `example/teams/a` and
+`example/teams/a/b`, not `example/teams` or `example/teamsx`. A packet includes
+the record when any entry matches any requested scope; the record keeps its own
+scope and every field. The packet's `appliedAcross` section lists each record
+included this way, in record order, with `id`, its own `scope` and the
+`matchedScopes` it matched, in request order. A record whose own scope is
+requested is not listed there. Records included through `appliesTo` count toward
+the 256-record packet bound.
+
+Validation refuses the whole input with `invalid_field` when `appliesTo` is
+present but not an array of strings, empty, has a duplicate entry, names the
+record's own scope, or has an entry that is neither a valid scope nor
+`<prefix>/*` with a nonempty valid prefix (so `*`, `/*`, `example*`,
+`example/**` and `example/*/x` refuse); an entry over 128 bytes refuses too.
+More than 32 entries refuse with `input_bound_exceeded`, like other lists.
+The field is accepted on version 1 and version 2 records without a record
+schema change: every record valid before stays valid with the same meaning and
+encoding, and an older build refuses the new key with `unknown_field` rather
+than ignoring it. Relations (`supersedes`, `conflictsWith`) keep their exact
+same-scope rule; `appliesTo` does not widen them.
+
+Version 3 added `appliedAcross` and `appliesTo` selection; because the same
+files and request can select different records than in version 2, the binding
+domain changed with it. Version 2 was never released. Like scope, `appliesTo` is
+a supplied claim: it is not verified applicability and grants no authority.
 
 This is scope-conditioned packet preparation, not autonomous semantic relevance,
 a retrieval engine, authority attestation or demonstrated coding improvement.
@@ -318,7 +362,7 @@ Binding is lowercase `sha256:` plus the hexadecimal SHA-256 of Go
   complete evaluation, including its pinned proposal binding. A disposition must
   copy this evaluation digest. Observation/disposition rows have no binding.
 
-Each normalized `Record` uses field order `schemaVersion,id,kind,scope,claim,
+Each normalized `Record` uses field order `schemaVersion,id,kind,scope,appliesTo,claim,
 status,observedAt,provenance,supersedes,conflictsWith,verification,feedback`.
 Provenance order is `kind,sourceRef,recordedBy,verbatimStatement`; verification
 order is `kind,ref`. Feedback order is `stage,observationId,sourceIds,change,
