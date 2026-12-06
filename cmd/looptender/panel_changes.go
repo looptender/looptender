@@ -278,7 +278,7 @@ var panelAnyCallerActions = map[string]bool{"pause": true, "stop": true}
 // credentials in this panel's environment.
 var panelPersonOnlyPrefixes = []string{panelSendAllowancePrefix, panelAccountConnectPrefix, panelAccountRemovePrefix, panelRoutesPrefix, panelAccountSelectionPrefix, panelAccountUsagePrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountOrderPrefix}
 
-const panelPersonOnlyRefusal = "refused: this window was not opened by a person. The process that asked for it, or one of its parents, carries a BB thread or supervisor marker, or could not be read. Pause, stop and reject still work here; open the panel from an ordinary terminal outside BB for the rest."
+const panelPersonOnlyRefusal = "refused: this window was not opened by a person. The process that asked for it, or one of its parents, carries a BB thread or supervisor marker, or could not be read. Pause, stop and rejecting a handoff request still work here; open the panel from an ordinary terminal outside BB for the rest."
 
 // personOpened says whether this session may take a person-only action. A
 // panel an agent started acts with that agent's own authority and opens only

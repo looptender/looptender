@@ -28,7 +28,11 @@ import (
 // and loopback: a script can request an opening, fetch it, and post both
 // steps without a browser. Only the presence check needs a person, so a
 // grant is refused while it is unavailable, which is every build today.
-// Withdrawal and rejection only remove authority and need none of this.
+// Withdrawal and rejection only remove authority: they need the person
+// session and the click, not the presence check. A same-user agent that
+// redeems a person's 30-second opening code (an address or launch page in
+// the panel's private directory) before the person's browser does gets a
+// person session, so it could withdraw or reject here, never grant.
 
 const panelLocalEnrollPrefix = "api/v1/local-enrollment/"
 
