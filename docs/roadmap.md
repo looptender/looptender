@@ -117,8 +117,9 @@ savings.
   fixture-tested only: `init --model-policy`, provider-change transfers,
   `replace-children` and `fallbacks add`/`arm` refuse a model outside the
   policy; a loop already outside it is reported and not moved. Checks on
-  `routes edit`/`on` and standard-list changes, the wake pointer and live
-  acceptance remain open. Never silently downgrade to meet a usage target. Evaluate any
+  `routes edit`/`on` and standard-list changes, carrying a predecessor's
+  policy into an `init --succeeds` (or panel Continue) setup, a policy
+  question in the wizard, the wake pointer and live acceptance remain open. Never silently downgrade to meet a usage target. Evaluate any
   authorized policy against the same quality/throughput criteria.
 - [ ] Repeat bounded measurements over declared comparable periods, rank
   actionable avoidable work and verify each intervention before expanding it.

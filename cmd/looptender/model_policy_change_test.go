@@ -258,9 +258,16 @@ func TestModelPolicyLoopOutsideIsNotMoved(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &status); err != nil || status.ModelPolicy == nil {
 		t.Fatalf("status: %v %s", err, out)
 	}
+	found := false
 	for _, r := range status.ModelPolicy.Routes {
-		if r.ID == "primary" && (!r.Current || r.Verdict != "outside") {
-			t.Fatalf("primary: %+v", r)
+		if r.ID == "primary" && r.Role == config.PolicyRoleLoop {
+			found = true
+			if !r.Current || r.Verdict != "outside" {
+				t.Fatalf("primary: %+v", r)
+			}
 		}
+	}
+	if !found {
+		t.Fatalf("status has no primary route: %+v", status.ModelPolicy.Routes)
 	}
 }

@@ -596,7 +596,7 @@ A role you leave out is not constrained; a section with neither is refused. Noth
   - `transfer replace-children --model` checks the successor lanes, on the loop's provider, against `lanes`, also with `--dry-run`.
   - `fallbacks add` checks the new route against `loop`, and its successor lanes against `lanes`; `fallbacks arm` uses it. `routes add --loop` already points to `fallbacks add`.
   - A model or effort that is not stated is not compared, so it is not refused; `status` and `doctor` report it. Routes already outside the policy that the change does not touch do not block it.
-  - Not checked yet: `routes edit`, `routes on` and the other changes to a loop's own list or the standard list, and a hand-edited configuration. `doctor` reports these.
+  - Not checked yet: `routes edit`, `routes on` and the other changes to a loop's own list or the standard list, and a hand-edited configuration. `doctor` reports these. `init --succeeds`, and the panel's Continue setups, do not carry over the earlier loop's policy, so the new loop starts with none unless `--model-policy` is given.
 - A loop already on a route outside the policy stays there; change the route or the policy yourself. Configured values are not proof of the model that served a turn. A build from before this key refuses a configuration that sets it.
 
 ## errors
