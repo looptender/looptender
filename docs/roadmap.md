@@ -123,12 +123,12 @@ savings.
   configured routes and lanes on record. Slice 2 (#830), unreleased,
   fixture-tested and not installed: `init --model-policy`, provider-change transfers,
   `replace-children` and `fallbacks add`/`arm` refuse a model outside the
-  policy; a loop already outside it is reported and not moved. Unreleased
-  and fixture-tested: `routes on`, the route editor, standard-list changes
+  policy; a loop already outside it is reported and not moved. Unreleased,
+  fixture-tested and not installed (#850): `routes on`, the route editor, standard-list changes
   and `follow-standard` refuse to switch on a route outside a loop's policy.
-  Unreleased and fixture-tested: `init --succeeds` (and Continue setups)
+  Unreleased, fixture-tested and not installed (#851): `init --succeeds` (and Continue setups)
   carry the continued loop's policy over, and the wizard asks for a policy
-  file. Slice 3, unreleased and fixture-tested: a full `prompt_goal` wake
+  file. Slice 3 (#852), unreleased, fixture-tested and not installed: a full `prompt_goal` wake
   carries the policy's `lanes` entries and one fixed line; a loop without
   lanes entries sends the same bytes. Live acceptance remains open. Never silently downgrade to meet a usage target. Evaluate any
   authorized policy against the same quality/throughput criteria.
@@ -370,9 +370,9 @@ Independent items may proceed in parallel when they touch separate packages; mer
 
 These priorities are planning decisions, not new verification claims. Maintain separate evidence for **implemented**, **released**, **fixture-tested**, and **live-verified**; a checked implementation item does not certify the other three. External research that could not inspect the repository is architecture input, not a source-code audit. Verify suspected defects locally before treating them as findings.
 
-### Reconciliation snapshot — 2026-12-06 (third upkeep pass)
+### Reconciliation snapshot — 2026-12-06 (fourth upkeep pass)
 
-This status pass is reconciled with main at `610c18ac` (the #842 merge), which adds the pull requests merged since the previous snapshot at `0d77add4` (#784 and #787–#842). Merged source is not a release: no release has been tagged since v0.4.0. The installed builds are from main at `89dc46d7` (the #828 merge, state format 10), live since 10:49Z on 2026-12-06; they carry everything merged up to #828, including #784, #787 and #788 (the state-format change) and the presence helper source (#820). #829–#841 merged after it and are not installed, among them #840 (one Cortex root), which merged on 2026-12-06 just before this pass's own pull request. An item marked installed below is in that build; that is not live verification. Recheck dependencies if the integration base advances; do not infer capability acceptance from this dated snapshot.
+This status pass is reconciled with main at `f388f1cd` (the #852 merge), which adds the pull requests merged since the previous snapshot at `610c18ac` (#843–#852). Merged source is not a release: no release has been tagged since v0.4.0. The installed builds are from main at `89dc46d7` (the #828 merge, state format 10), live since 10:49Z on 2026-12-06; they carry everything merged up to #828, including #784, #787 and #788 (the state-format change) and the presence helper source (#820). #829 onward merged after it and are not installed, among them the Cortex delivery qualification (#843, #846), the feedback-records lock (#847), streamed `memory migrate` (#848), `cortex records revise` (#849) and the model-policy route checks, setup carry-over and wake pointer (#850–#852); #844 changed CI only. An item marked installed below is in that build; that is not live verification. Recheck dependencies if the integration base advances; do not infer capability acceptance from this dated snapshot.
 
 ### Current release and verification status
 
