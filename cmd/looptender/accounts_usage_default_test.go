@@ -805,11 +805,16 @@ func TestUsageDefaultAntigravity(t *testing.T) {
 			}
 
 			// A context change puts it into needs_review and revokes the default grant.
+			// The worker may still hold the polling lock for its post-read
+			// save, and a review that finds it held changes nothing until it
+			// runs again, as the scheduler's next review does. So review until
+			// the grant goes; one that never goes still fails.
 			other := append(os.Environ(), "AGY_EXAMPLE=changed")
-			accountUsageDefaultReviewGrants(dir, other, w.now)
-			if p, r := usageRecords(t, dir); len(p.Entries) != 0 || len(r.Granted) != 0 {
-				t.Fatalf("changed Antigravity context kept default grant: %+v %+v", p.Entries, r)
-			}
+			waitUsage(t, func() bool {
+				accountUsageDefaultReviewGrants(dir, other, w.now)
+				p, r := usageRecords(t, dir)
+				return len(p.Entries) == 0 && len(r.Granted) == 0
+			})
 		})
 	}
 
