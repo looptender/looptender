@@ -99,6 +99,13 @@ func cortexRecordsAppendCommand(e env, args []string) int {
 		return fail("input_bound_exceeded")
 	}
 	if err := replaceCortexRecordFile(*target, inputs[0].Content, result.Content); err != nil {
+		if err.Error() == "file_locked" && !*asJSON {
+			// Nothing was written and nothing waits: the command reads the
+			// file afresh, so running it again once the other writer is done
+			// is safe.
+			e.errf("cortex records append: file_locked (another append holds this file; nothing was written; run the command again)")
+			return 1
+		}
 		return fail(err.Error())
 	}
 	out := struct {
