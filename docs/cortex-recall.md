@@ -1,0 +1,90 @@
+# Cortex recall (unreleased)
+
+Agents in supervised loops sometimes search conversation history, such as BB
+threads, for a decision that is already written in the loop's Cortex memory.
+Their wakes only point at Cortex, and nothing said which source comes first.
+Two changes address this. Wakes and briefs now say to read Cortex first. A
+read-only command returns Cortex content directly.
+
+## `looptender cortex recall`
+
+```sh
+looptender cortex recall -c /private/example-loop/looptender.yaml
+looptender cortex recall -c /private/example-loop/looptender.yaml --query "release hold"
+looptender cortex recall -c /private/example-loop/looptender.yaml --mcp
+```
+
+- **Scope.** The command reads only the loop's named
+  [project memory directory](project-work.md#project-scoped-memory-directory-and-migration)
+  (`memory-dir set`). It resolves that directory each time it runs, refuses one
+  that `status` would show as missing or unsupported, and reads `.md` files
+  inside it up to four levels deep. It skips hidden entries, symbolic links,
+  anything that is not a regular file, and files over 256 KiB. The scan stops
+  at 512 files or 8 MiB and records why in `incomplete`. Files are opened with
+  the no-follow reader that `cortex records` uses, so the command runs on
+  macOS and Linux and refuses elsewhere.
+- **Without a query** it returns a digest. The index `MEMORY.md` comes first,
+  then each other file's path with the `name`, `description` and `type` from
+  its front matter.
+- **With a query** it splits the query into at most 16 terms. It returns the
+  files that match any term, ranked by matches in the path and front matter
+  and then in the body, with the matching lines.
+- **Bounds.** The JSON result is at most `--max-bytes`: the default is 16 KiB,
+  and the value must be between 2,048 and 65,536. A record that does not fit
+  is counted in `omittedCount`, and up to 64 such paths are listed in
+  `omittedPaths`. Paths are relative to the memory directory, and the
+  directory's own path is never printed. A failure prints one fixed code, such
+  as `{"code":"memory_dir_not_named"}`, and exits 1.
+- **Read-only.** The command writes nothing, records no receipt, and is never
+  run by a check, a tick or supervision. Supervision still only runs `lstat` on
+  the directory. The result is supplied memory text. It is not verified,
+  current or complete, and it grants no permission, approval or release.
+
+### As an MCP tool
+
+`--mcp` serves one tool, `cortex_recall`, over the MCP stdio transport
+(newline-delimited JSON-RPC 2.0). Any MCP-capable host can start it as a local
+server: Claude Code, Codex, Grok Build (formerly Cursor), ACP clients and BB.
+The tool's arguments are `query` and `maxBytes`, and it is annotated
+`readOnlyHint`. The server answers `initialize`, `ping`, `tools/list` and
+`tools/call`. It refuses unknown methods, unknown tools and unknown arguments.
+The configuration is fixed when the server starts. Each call resolves the
+memory directory again, so a call cannot reach another loop's memory or a
+path outside the directory.
+
+Host configuration is the person's choice; looptender registers the server
+with no host. A fictional Claude Code example:
+
+```json
+{"mcpServers": {"cortex": {"command": "looptender", "args": ["cortex", "recall", "--mcp", "-c", "/private/example-loop/looptender.yaml"]}}}
+```
+
+A BB plugin tool, if one is added, would be a thin adapter over this same
+command.
+
+## Cortex first in wakes
+
+When a loop names a project memory directory, every full `prompt_goal` wake
+carries one fixed line before the goal context. A handoff brief without
+`prompt_goal` carries the same line after its pointer lines:
+
+```text
+Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read the records named here and the index in memoryDir, or run cortex recall with this loop's configuration. It grants no permission, approval or release.
+```
+
+Standing wake policy version 14 adds the same ordering as one paragraph.
+Recorded, unchanged prompt files follow it at their next permitted wake. Edited,
+custom, inline and unrecorded prompts are sent as written, and no saved file is
+rewritten.
+
+The wake does not include Cortex content. Supervision never opens memory files
+([architecture](architecture.md)), so a digest inside the wake would need a new
+read path in supervision. That is a design change, and it is not part of this
+change. The wake points at the command instead, and the agent runs it.
+
+## What this does not establish
+
+Delivering a line or a tool does not show that an agent used it or read
+Cortex before conversation history. That needs observed sessions. The command
+records no read receipt. Measuring the order of reads from session transcripts
+is evaluation work outside looptender.

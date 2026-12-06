@@ -51,6 +51,7 @@ func TestComposeBriefIncludesMemoryPointersWithoutPromptGoal(t *testing.T) {
 		"Project memory directory: " + memDir,
 		"Decisions record: " + decFile,
 		"Work file (example_work): " + workFile,
+		"Cortex first: before searching conversation history",
 	} {
 		if !strings.Contains(msg.Text, want) {
 			t.Errorf("ComposeBrief missing %q\nfull:\n%s", want, msg.Text)
