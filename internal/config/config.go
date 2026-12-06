@@ -926,8 +926,8 @@ func (c *Config) Validate() error {
 	if l.AssignmentCompletion && (!l.AssignmentLifecycle || l.Adapter != "bb" || l.BB == nil) {
 		add("loop.assignment_completion requires assignment_lifecycle and a BB primary")
 	}
-	if l.AssignmentLifecycle && (l.Adapter != "bb" || l.BB == nil) {
-		add("loop.assignment_lifecycle requires a BB primary")
+	if l.AssignmentLifecycle && (l.Adapter != "bb" || l.BB == nil) && (l.Adapter != "antigravity" || l.Antigravity == nil) {
+		add("loop.assignment_lifecycle requires a BB or Antigravity primary")
 	}
 	if p := l.AssignmentCoordination; p != nil {
 		if !l.AssignmentLifecycle || l.Adapter != "bb" || l.BB == nil || p.MaxEvidenceAge.Duration < time.Minute || p.MaxEvidenceAge.Duration > 24*time.Hour {
@@ -1095,7 +1095,7 @@ func (c *Config) Validate() error {
 		add("loop.routes_allow applies only with loop.routes: %s", RoutesStandard)
 	}
 	if l.Adapter == "cursor" && (l.HasRouteList() || l.SwitchBack.Enabled) {
-		add("Cursor currently supports standalone primary loops only; fallbacks and switch-back are unverified")
+		add("Grok Build (formerly Cursor) currently supports standalone primary loops only; fallbacks and switch-back are unverified")
 	}
 	if l.Adapter == "antigravity" && (l.HasRouteList() || l.SwitchBack.Enabled) {
 		add("Antigravity currently supports standalone primary loops only; fallbacks and switch-back are unverified")
@@ -1139,7 +1139,7 @@ func (c *Config) Validate() error {
 	if l.TimingOn() {
 		tm := l.Timing
 		if l.Adapter == "cursor" {
-			add("loop.timing is not supported for Cursor loops")
+			add("loop.timing is not supported for Grok Build (formerly Cursor) loops")
 		}
 		if l.Adapter == "antigravity" {
 			add("loop.timing is not supported for Antigravity loops")

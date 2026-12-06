@@ -379,3 +379,45 @@ func TestVersionsSummary(t *testing.T) {
 		})
 	}
 }
+
+// An archived or stopped loop runs no checks, so the build its last check
+// ran stays whatever it was. Its rows are shown with that said, and are not
+// counted: after an install, every archived loop on an earlier dev build
+// otherwise counted as a place "on another build" that nothing could update.
+func TestVersionsLeaveRetiredLoopsUncounted(t *testing.T) {
+	previous := version
+	version = "v0.2.1-dev.abc1234"
+	t.Cleanup(func() { version = previous })
+	now := time.Date(2030, 1, 10, 12, 0, 0, 0, time.UTC)
+	earlier := "v0.2.1-dev.def5678"
+	archivedAt := now.Add(-48 * time.Hour)
+	loops := []dockLoop{
+		{Key: "l1", Name: "example-live", State: "supervising", Build: dockBuildOf(version, version), Versions: dockLoopVersions{Daemon: version}},
+		{Key: "l2", Name: "example-archived", Archived: &archiveView{At: archivedAt}, Build: dockBuildOf(earlier, version), Versions: dockLoopVersions{Daemon: earlier, Service: "different_file"}},
+		{Key: "l3", Name: "example-stopped", State: "stopped", Build: dockBuildOf(earlier, version)},
+	}
+	v := dockVersionsOf(loops, nil, nil, now)
+	if v.Behind != 0 || v.different != 0 || strings.Contains(v.Summary, "another build") || strings.Contains(v.Summary, "a look") {
+		t.Fatalf("retired loops counted: behind %d different %d %q", v.Behind, v.different, v.Summary)
+	}
+	shown := map[string]dockVersionRow{}
+	for _, r := range v.Rows {
+		shown[r.Title] = r
+	}
+	for title, as := range map[string]string{"example-archived: last check": "archived", "example-archived: daemon": "archived", "example-archived: service": "archived", "example-stopped: last check": "stopped"} {
+		r, ok := shown[title]
+		if !ok {
+			t.Errorf("%s not shown", title)
+			continue
+		}
+		if r.Update != "" || !strings.HasSuffix(r.Text, " The loop is "+as+" and runs no checks, so this is not counted.") {
+			t.Errorf("%s: %+v", title, r)
+		}
+	}
+
+	// The same loops while still supervised are counted as before.
+	loops[1].Archived, loops[1].State, loops[2].State = nil, "supervising", "supervising"
+	if v := dockVersionsOf(loops, nil, nil, now); v.different+v.Behind == 0 {
+		t.Errorf("live loops on another build not counted: %+v", v)
+	}
+}

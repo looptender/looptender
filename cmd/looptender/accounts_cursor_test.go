@@ -94,10 +94,10 @@ func TestAccountsCheckCursor(t *testing.T) {
 	}{
 		{"signed in", cursorSignedIn, nil, plainEnv, nil, accounts.StatusSignedIn, "reported_present", "Signed in.", true},
 		{"signed out", cursorSignedOut, nil, plainEnv, nil, accounts.StatusNotSignedIn, "reported_absent", "Not signed in.", true},
-		{"no account identity", cursorNoAccount, nil, plainEnv, nil, accounts.StatusCheckFailed, "", "Cursor did not confirm an account", true},
-		{"partial login", cursorPartial, nil, plainEnv, nil, accounts.StatusCheckFailed, "", "Cursor did not confirm an account", true},
+		{"no account identity", cursorNoAccount, nil, plainEnv, nil, accounts.StatusCheckFailed, "", "Grok Build (formerly Cursor) did not confirm an account", true},
+		{"partial login", cursorPartial, nil, plainEnv, nil, accounts.StatusCheckFailed, "", "Grok Build (formerly Cursor) did not confirm an account", true},
 		{"unrecognised output", `{}`, nil, plainEnv, nil, accounts.StatusCheckFailed, "", "the status output was not recognized", true},
-		{"status command failed", "", errors.New("exit status 1"), plainEnv, nil, accounts.StatusCheckFailed, "", "Cursor did not confirm an account", true},
+		{"status command failed", "", errors.New("exit status 1"), plainEnv, nil, accounts.StatusCheckFailed, "", "Grok Build (formerly Cursor) did not confirm an account", true},
 		{"api key set", cursorSignedIn, nil, func() []string { return append(plainEnv(), "CURSOR_API_KEY=example") }, nil, accounts.StatusCheckFailed, "", "CURSOR_API_KEY or CURSOR_AUTH_TOKEN is set", false},
 		{"no agent on PATH", cursorSignedIn, nil, plainEnv, errors.New("not found"), accounts.StatusCheckFailed, "", "not found on PATH", false},
 	} {

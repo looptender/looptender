@@ -22,8 +22,12 @@ const dockNearLimitPercent = 70
 // when it was used up and when it resets; a place at a limit already says so.
 // Those readings keep their age in neutral words only.
 //
-// It also records the age of the oldest old reading the report shows, so the
-// page can say how old its data is and not only when it read its records.
+// It also records the age of the oldest old reading the report shows on a
+// loop that is still in use, so the page can say how old its data is and not
+// only when it read its records. A reading shown only on an archived, stopped
+// or finished loop, or on a route that only such loops name, is still marked
+// old where it is shown, but does not set the header's age: nothing reads it
+// again, so it would keep the header old for as long as the loop is kept.
 // It runs after usage is shared across loops, routes and accounts, so each
 // copy of a reading is marked the same way, with the limit taken from where
 // that copy is shown.
@@ -35,7 +39,17 @@ func dockMarkOldUsage(r *dockReport, staleAfter time.Duration) {
 			atLimit[x.Key] = true
 		}
 	}
-	mark := func(u *dockUsageTarget, limited bool) {
+	// Routes that a loop still in use names.
+	live := map[string]bool{}
+	for _, l := range r.Loops {
+		if dockLoopInactive(l) {
+			continue
+		}
+		for _, e := range l.Chain.Entries {
+			live[e.Route] = true
+		}
+	}
+	mark := func(u *dockUsageTarget, limited, counts bool) {
 		if u.Availability == "unavailable" || u.AgeSeconds == nil || *u.AgeSeconds <= limit {
 			return
 		}
@@ -44,19 +58,20 @@ func dockMarkOldUsage(r *dockReport, staleAfter time.Duration) {
 			u.NeedsPerson = true
 			u.AgeNote = "This reading is " + dockSpan(time.Duration(*u.AgeSeconds)*time.Second) + " old and was near its limit; it may have changed."
 		}
-		if r.OldestUsageAgeSeconds == nil || *u.AgeSeconds > *r.OldestUsageAgeSeconds {
+		if counts && (r.OldestUsageAgeSeconds == nil || *u.AgeSeconds > *r.OldestUsageAgeSeconds) {
 			age := *u.AgeSeconds
 			r.OldestUsageAgeSeconds = &age
 		}
 	}
 	for i := range r.Loops {
+		counts := !dockLoopInactive(r.Loops[i])
 		for j := range r.Loops[i].Chain.Entries {
 			e := &r.Loops[i].Chain.Entries[j]
-			mark(&e.Usage, atLimit[e.Route] || dockNotesAtLimit(e.Notes))
+			mark(&e.Usage, atLimit[e.Route] || dockNotesAtLimit(e.Notes), counts)
 		}
 	}
 	for i := range r.Routes {
-		mark(&r.Routes[i].Usage, atLimit[r.Routes[i].Key])
+		mark(&r.Routes[i].Usage, atLimit[r.Routes[i].Key], live[r.Routes[i].Key])
 	}
 }
 

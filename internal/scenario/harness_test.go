@@ -1139,10 +1139,21 @@ func (th *Thread) NetworkError(willRetry bool) {
 }
 
 // RetryDeclined records, as BB's retry plugin does when a turn fails with an
-// error it does not retry, a decision to decline made now.
+// error it does not retry, a decision to decline made now. Like BB it names
+// the thread's latest logged turn request; a thread that logged none gets a
+// request ID no event carries.
 func (th *Thread) RetryDeclined() {
+	request := "creq_unlogged"
+	for i := len(th.events) - 1; i >= 0; i-- {
+		if th.events[i]["type"] == "client/turn/requested" {
+			if d, ok := th.events[i]["data"].(map[string]any); ok {
+				request, _ = d["requestId"].(string)
+			}
+			break
+		}
+	}
 	th.w.writeJSON(th.ID+".retry-decision", map[string]any{"threadId": th.ID, "diagnostic": map[string]any{
-		"requestId": "creq_example1", "observedAt": th.w.Now.UnixMilli(), "availability": map[string]any{"kind": "not-routed"},
+		"requestId": request, "observedAt": th.w.Now.UnixMilli(), "availability": map[string]any{"kind": "not-routed"},
 		"decision": map[string]any{"kind": "decline", "reason": "not-retryable"},
 	}})
 }

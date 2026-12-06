@@ -1,0 +1,1 @@
+Call the Cursor provider Grok Build in panel, CLI and error text: "Grok Build (formerly Cursor)" at its first mention and "Grok Build" after. The `cursor` adapter and provider IDs, configuration keys, flags and environment variables are unchanged.

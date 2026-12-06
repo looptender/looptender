@@ -1,0 +1,1 @@
+- A non-BB (Antigravity) coordinator owned by a tagged local claim can record its goal and assignment evidence with `--owner-incarnation`; the claim's generation binds every write, and the record is version 4. Enrollment remains pending.

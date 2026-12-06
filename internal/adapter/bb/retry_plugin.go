@@ -30,24 +30,27 @@ const maxRetryPluginOutput = 256 << 10
 //	  {"retries":[...]}
 //
 // The plugin keeps one decision per thread, the one for its latest failed
-// turn. It is tied to the current failure by time: observedAt, the plugin's
-// time when the turn failed, must not be earlier than BB's createdAt of the
-// latest turn/started event, and must not be later than this check. Both
-// times are stamped by BB. Whether one process stamps both has not been
-// verified; if a remote host stamps events from a clock behind the server's,
-// a decline for an earlier turn could look current. The thread is in error
-// either way, so the cost is recovering it before its notice aged out. Only
-// kinds and numbers are read; the reason text is not.
+// turn. It is tied to the current failure by request and by time. BB's
+// plugin records the requestId of the thread's latest turn request, the one
+// that failed; it must equal the requestId of the latest client/turn/requested
+// event this summary read (requestKey), so a decision for an earlier request,
+// or one made before a later request was logged, never matches. And
+// observedAt, the plugin's time when the turn failed, must not be earlier
+// than BB's createdAt of the latest turn/started event, nor later than this
+// check. A request with no requestId, or a summary from before requestKey was
+// kept, matches nothing. Only kinds, numbers and the requestId's hash are
+// read; the reason text is not, and the requestId itself is not kept.
 //
 // The plugin is optional. A missing command, a failed call, another thread's
 // answer or an unrecognised shape leaves the facts false, which keeps the
 // notice until it ages out. The status call is made only when the decision
 // alone would drop the notice.
-func (a *Adapter) retryService(ctx context.Context, thread string, turnStartedMs int64) decide.RetryService {
+func (a *Adapter) retryService(ctx context.Context, thread string, turnStartedMs int64, requestKey string) decide.RetryService {
 	var s decide.RetryService
 	var explain struct {
 		Thread     string `json:"threadId"`
 		Diagnostic *struct {
+			RequestID  string `json:"requestId"`
 			ObservedAt *int64 `json:"observedAt"`
 			Decision   *struct {
 				Kind string `json:"kind"`
@@ -64,8 +67,10 @@ func (a *Adapter) retryService(ctx context.Context, thread string, turnStartedMs
 	}
 	s.DecisionKnown = true
 	s.Declined = d.Decision.Kind == "decline"
-	// A decision stamped after this check cannot be about what it observed.
-	s.ForCurrentTurn = turnStartedMs > 0 && *d.ObservedAt >= turnStartedMs && *d.ObservedAt <= a.now().UnixMilli()
+	// A decision for another request, or stamped before this turn started or
+	// after this check, is not about the failure this check observed.
+	sameRequest := requestKey != "" && d.RequestID != "" && requestIDKey(d.RequestID) == requestKey
+	s.ForCurrentTurn = sameRequest && turnStartedMs > 0 && *d.ObservedAt >= turnStartedMs && *d.ObservedAt <= a.now().UnixMilli()
 	if !s.Declined || !s.ForCurrentTurn {
 		return s
 	}
