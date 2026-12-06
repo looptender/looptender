@@ -158,6 +158,7 @@ func doctor(e env, args []string, run doctorRun) int {
 			r.add(fmt.Sprintf("timing.warning.%d", i+1), "warning", w+".", fix)
 		}
 	}
+	doctorModelPolicy(&r, cfg)
 	// The variables move what every command reads, so doctor says where.
 	// (Two names that disagree are reported by doctorVariables instead: no
 	// registry is used then.)
