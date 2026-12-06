@@ -393,6 +393,11 @@ func (c *panelChanges) prepareHandoffRequest(session, id, action string) panelCh
 				add("Decisions record: carries over the earlier loop's named record if present.")
 			}
 		}
+		if predCfg != nil {
+			if p := reviewLevelCarryFrom(predCfg.Loop.Name, predCfg.Loop.StateDir); p != nil {
+				add(p.Text)
+			}
+		}
 		if len(req.Continue.Repositories) > 0 {
 			add(fmt.Sprintf("Repositories: primary project plus %d extra repository path(s).", len(req.Continue.Repositories)))
 		} else {
@@ -649,6 +654,11 @@ func (c *panelChanges) executeHandoffContinue(ctx context.Context, dir string, r
 	}
 	if derr := recordInitDecisions(o, cfg.Loop.StateDir); derr != nil {
 		warnings = append(warnings, "decisions record could not be created or named")
+	}
+	if predCfg != nil {
+		if rerr := recordReviewLevelCarry(reviewLevelCarryFrom(predCfg.Loop.Name, predCfg.Loop.StateDir), cfg.Loop.StateDir); rerr != nil {
+			warnings = append(warnings, "review level could not be carried over")
+		}
 	}
 
 	createdRegID := ""

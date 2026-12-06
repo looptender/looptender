@@ -263,6 +263,13 @@ func transferCommand(e env, args []string, run doctorRun) int {
 		if route != nil {
 			r.DestinationRoute = route
 			add("provider_settings", "warning", "Explicit provider change replaces provider/model/reasoning/quota-group labels and clears account annotation, probe and timing settings. Account identity remains unverified.")
+			if cfg.Loop.ModelPolicy != nil {
+				if err := modelPolicyRefusalFor(cfg.Loop.ModelPolicy, "the loop after the move", config.PolicyRoleLoop, route.Provider, route.Model, route.Reasoning); err != nil {
+					add("model_policy", "error", err.Error())
+				} else {
+					add("model_policy", "ok", "The destination model and effort are inside the loop's model policy, or not stated so not compared.")
+				}
+			}
 		}
 	}
 	if *thread == a.BB.Thread {

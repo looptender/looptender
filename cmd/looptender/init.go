@@ -37,8 +37,9 @@ type initOptions struct {
 	noProgressTimeout                                    time.Duration
 	maxSends                                             int64
 	name, project, directory, task, taskFile             string
-	displayName                                          string // --display-name: the line of work's name every list shows
-	succeeds                                             string // --succeeds: the configuration of the loop this one continues
+	displayName                                          string                // --display-name: the line of work's name every list shows
+	succeeds                                             string                // --succeeds: the configuration of the loop this one continues
+	reviewCarry                                          *reviewLevelCarryPlan // the earlier loop's review level, as carried (init_review_level.go)
 	// The decisions record (init_decisions.go): --decisions-record names
 	// a file, --create-decisions-record creates it empty, and
 	// --no-decisions-record declines one inherited through --succeeds.
@@ -54,6 +55,7 @@ type initOptions struct {
 	predecessorLocked                              bool   // the --succeeds loop's tick and control locks are held for the record
 	deadline                                       string
 	agent, thread, provider, account, group, model string
+	modelPolicyPath                                string          // --model-policy: a file holding the loop.model_policy section
 	routes                                         string          // standard or own; "" is own
 	accountID                                      string          // --account: a catalog entry the person names for the first route
 	accountEntry                                   *accounts.Entry // the entry named or picked; nil for none
@@ -129,6 +131,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.StringVar(&o.accountID, "account", "", "accounts catalog ID of the account you name for the first route (looptender accounts list); fills --account-dir from it and writes account: ID")
 	fs.StringVar(&o.group, "group", "", "primary quota pool label (default: the named account's label, else provider)")
 	fs.StringVar(&o.model, "model", "", "headless model (default: CLI configuration)")
+	fs.StringVar(&o.modelPolicyPath, "model-policy", "", "a file holding the loop's model and effort policy (label, loop, lanes, as loop.model_policy); a route or new-conversation model outside it is refused")
 	fs.StringVar(&o.routes, "routes", "", "standard: follow your standard route list for handoffs; own (the default without asking): only --fallback")
 	fs.Func("fallback", "ordered headless fallback: ADAPTER[:GROUP][=ACCOUNT_DIR]; repeatable", func(s string) error {
 		kindGroup, account, _ := strings.Cut(s, "=")
@@ -225,6 +228,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		e.errf("init: %v", err)
 		return exitUsage
 	}
+	o.reviewCarry = planReviewLevelCarry(o.succeeds)
 	if err := planInitMemoryDir(e, &o, cfg); err != nil {
 		e.errf("init: %v", err)
 		return exitUsage
@@ -273,6 +277,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 			// stdout carries the one JSON object.
 			initRecordNames(e, o, filepath.Join(o.directory, config.FileName), e.stderr)
 			initRecordDecisions(e, o, cfg.Loop.StateDir, e.stderr)
+			initRecordReviewLevel(e, o, cfg.Loop.StateDir)
 			initRecordMemoryDir(e, o, cfg.Loop.StateDir, e.stderr)
 			initRecordFeedbackRecords(e, o, cfg.Loop.StateDir, e.stderr)
 		}
@@ -344,6 +349,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		fmt.Fprintln(e.stdout, successionFreshText)
 	}
 	printInitDecisions(e.stdout, o)
+	printReviewLevelCarry(e.stdout, o.reviewCarry)
 	printInitMemoryDir(e.stdout, o)
 	if o.dryRun {
 		fmt.Fprintln(e.stdout, "Dry run: no files written.")
@@ -360,6 +366,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	cfgPath := filepath.Join(o.directory, config.FileName)
 	initRecordNames(e, o, cfgPath, e.stdout)
 	initRecordDecisions(e, o, cfg.Loop.StateDir, e.stdout)
+	initRecordReviewLevel(e, o, cfg.Loop.StateDir)
 	initRecordMemoryDir(e, o, cfg.Loop.StateDir, e.stdout)
 	initRecordFeedbackRecords(e, o, cfg.Loop.StateDir, e.stdout)
 	if goal != nil {
@@ -890,6 +897,13 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	if o.memory != nil {
 		loop["memory"] = o.memory
 	}
+	var policy *config.ModelPolicy
+	if o.modelPolicyPath != "" {
+		if policy, err = readModelPolicyFile(o.modelPolicyPath); err != nil {
+			return fail(err)
+		}
+		loop["model_policy"] = policy
+	}
 	b, err := yaml.Marshal(map[string]any{"version": 1, "loop": loop})
 	if err != nil {
 		return fail(err)
@@ -907,6 +921,9 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	if standard != nil {
 		cfg.FallbackSet, cfg.RouteList.Skipped = standard.Resolve(cfg.Loop)
 		cfg.RouteList.Source = config.RoutesStandard
+	}
+	if err := modelPolicyRefusal(cfg.Loop.ModelPolicy, config.Outside(cfg.ModelPolicyRoutes())); err != nil {
+		return fail(err)
 	}
 	files[config.FileName] = b
 	files["prompt.md"] = []byte(initPrompt(o.task, filepath.Join(o.directory, config.FileName)))

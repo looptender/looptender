@@ -16,6 +16,7 @@ var (
 		"id":            {},
 		"kind":          {},
 		"scope":         {},
+		"appliesTo":     {},
 		"claim":         {},
 		"status":        {},
 		"observedAt":    {},
@@ -120,6 +121,9 @@ func decodeStrictRecord(raw []byte, relPath string, blockIndex int) (Record, err
 	rec.Kind = RecordKind(kindStr)
 
 	if rec.Scope, rerr = requireStringField(obj, "scope", relPath, blockIndex); rerr != nil {
+		return Record{}, rerr
+	}
+	if rec.AppliesTo, rerr = optionalStringSliceField(obj, "appliesTo", relPath, blockIndex); rerr != nil {
 		return Record{}, rerr
 	}
 	if rec.Claim, rerr = requireStringField(obj, "claim", relPath, blockIndex); rerr != nil {

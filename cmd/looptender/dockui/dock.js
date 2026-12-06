@@ -737,6 +737,7 @@
       currentChainRouteKey(loopObj),
       loopObj ? (loopObj.provider || "") : "",
       loopObj ? (loopObj.model || "") : "",
+      loopObj ? (loopObj.reviewLevel || "") : "",
       loopObj && loopObj.moved ? String(!!loopObj.moved.held) : "",
       loopObj && loopObj.archived ? (loopObj.archived.at || "") : "",
       loopObj && loopObj.lineage ? [loopObj.lineage.count || 0, loopObj.lineage.from || ""].join(":") : "",
@@ -2789,6 +2790,12 @@
     pane.appendChild(recentAcrossLoops(d));
   }
 
+  // What a review level means, for a label's tooltip.
+  function reviewLevelTitle(level) {
+    var low = level === "light" ? "Low and nit findings are listed for follow-up" : level === "thorough" ? "Low and nit findings block until fixed" : "Low findings block until fixed or answered; nits are listed";
+    return "Review level " + level + ": " + low + ". Independent review, green checks and security or privacy findings always block.";
+  }
+
   // The existing feed verifies direct lanes at a check, not an entire live
   // descendant tree. Keep each registered loop visible independently, even
   // when a lane links to it: its own control state may differ from the
@@ -2806,6 +2813,8 @@
     // The glossary's role: its last verified listing has lanes.
     if (l.lanes && l.lanes.role === "coordinator") name.appendChild(el("span", "work-role", "coordinator"));
     if (l.provider) { var chip = el("span", "work-role", l.provider + (l.model ? " \u00B7 " + l.model : "")); chip.title = "Configured provider and model"; name.appendChild(chip); }
+    // The review level, only when it is not the default.
+    if (l.reviewLevel && l.reviewLevel !== "standard") { var rvChip = el("span", "work-role", "review: " + l.reviewLevel); rvChip.title = reviewLevelTitle(l.reviewLevel); name.appendChild(rvChip); }
     if (l.observed) name.appendChild(el("span", "work-role work-observed", observedLabel(l)));
     if (l.inactive) name.appendChild(el("span", "work-role work-inactive", "inactive 3d+"));
     if (isLoopSuperseded(l)) name.appendChild(el("span", "work-role", "superseded"));
@@ -3359,6 +3368,8 @@
     // The provider and model the loop now targets, from its configuration, so
     // its name is not the only cue. Nothing when an older server sends none.
     if (l.provider) pane.appendChild(el("p", "sub build-line", "Configured provider: " + l.provider + " \u00B7 " + (l.model ? "model " + l.model : "model not configured")));
+    // The review level when the loop has one; standard otherwise, unsaid.
+    if (l.reviewLevel) { var rvLine = el("p", "sub build-line", "Review: " + l.reviewLevel); rvLine.title = reviewLevelTitle(l.reviewLevel); pane.appendChild(rvLine); }
     // How the loop is checked (daemon, service, ticks, nothing), whatever its
     // holds; nothing from an older server that sends none.
     if (l.checkedBy && l.checkedBy.text) { var cbLine = el("p", "sub build-line checked-by", checkedByShort(l.checkedBy)); cbLine.title = l.checkedBy.text; pane.appendChild(cbLine); }

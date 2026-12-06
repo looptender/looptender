@@ -53,6 +53,9 @@ func validate(e env, cfg *config.Config, path string, takeOver ...bool) int {
 			notOwner = true
 		}
 	}
+	if !validateEffortCeiling(e, cfg) {
+		return exitFailed
+	}
 	l := cfg.Loop
 	if len(takeOver) > 0 && takeOver[0] {
 		fmt.Fprintln(e.stdout, "ownership: validation only; use enable --take-over to transfer the claim")
@@ -792,6 +795,9 @@ type statusOut struct {
 	// SharedRulesRecord is what lstat says about the loop's shared rules
 	// record (shared_rules_record.go): never its path or content.
 	SharedRulesRecord *decisionsRecordView `json:"sharedRulesRecord,omitempty"`
+	// ReviewLevel is how the loop's review lanes treat Low and nit findings
+	// (review_level.go); standard when no record exists.
+	ReviewLevel *reviewLevelView `json:"reviewLevel,omitempty"`
 	// FeedbackRecords is what lstat says about the loop's feedback records
 	// file (feedback_records.go): never its path or content.
 	FeedbackRecords *decisionsRecordView `json:"feedbackRecords,omitempty"`
@@ -1305,6 +1311,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if r := out.FeedbackRecords; r != nil {
 		fmt.Fprintln(w, feedbackRecordsLine(r))
 	}
+	if r := out.ReviewLevel; r != nil && (r.Set || r.Unreadable) {
+		fmt.Fprintln(w, reviewLevelLine(*r))
+	}
 	if m := out.MemoryDir; m != nil {
 		fmt.Fprintln(w, memoryDirLine(m))
 	}
@@ -1815,6 +1824,8 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.DecisionsRecord = decisionsRecordOf(cfg)
 	out.SharedRulesRecord = sharedRulesRecordOf(cfg)
 	out.FeedbackRecords = feedbackRecordsOf(cfg)
+	rl := reviewLevelOf(l.StateDir)
+	out.ReviewLevel = &rl
 	out.MemoryDir = memoryDirOf(cfg)
 	out.NewThreads = newThreadStatus{Created: st.NewThreadsCreated, Max: l.Limits.MaxNewThreads, Pending: st.NewThreadIntent != nil}
 	out.SuccessorPlans = successorPlans(cfg)

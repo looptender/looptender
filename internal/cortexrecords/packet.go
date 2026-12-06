@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	PacketVersion                         = 2
+	PacketVersion                         = 3
 	DefaultPacketBytes                    = 256 << 10
 	MaxPacketBytes                        = 4 << 20
 	MaxPacketRecords                      = 256
@@ -21,7 +21,9 @@ const (
 	RefusalPacketOverflow     RefusalCode = "packet_output_bound_exceeded"
 )
 
-// PacketRequest is explicit exact-scope selection, never verified applicability.
+// PacketRequest is explicit scope selection, never verified applicability. A
+// record is selected when its scope is requested or one of its supplied
+// appliesTo entries matches a requested scope.
 // Order, budget and encoding are part of the binding. MaxBytes must be explicit.
 type PacketRequest struct {
 	Scopes   []string `json:"scopes"`
@@ -37,12 +39,22 @@ type scopePacket struct {
 	Limitations      string            `json:"limitations"`
 	Request          PacketRequest     `json:"request"`
 	IncludedIDs      []string          `json:"includedIds"`
+	AppliedAcross    []AppliedAcross   `json:"appliedAcross"`
 	OmittedOpen      []OmittedOpen     `json:"omittedOpen"`
 	Records          []EvaluatedRecord `json:"records"`
 }
 
-// OmittedOpenReason says why an open record is not in the packet. Exact-scope
-// selection has one reason: its supplied scope was not requested.
+// AppliedAcross is one included record whose own scope was not requested: it
+// is in the packet because its supplied appliesTo matched requested scopes,
+// listed in request order. It is supplied, unverified applicability.
+type AppliedAcross struct {
+	ID            string   `json:"id"`
+	Scope         string   `json:"scope"`
+	MatchedScopes []string `json:"matchedScopes"`
+}
+
+// OmittedOpenReason says why an open record is not in the packet. Selection
+// has one reason: neither its scope nor any appliesTo entry matched a request.
 const OmittedOpenReason = "scope_not_requested"
 
 // MaxOmittedClaimBytes bounds the one-line claim shown for an omitted record.
@@ -91,7 +103,7 @@ func oneLine(claim string) string {
 }
 
 // ScopePacket validates the complete supplied set before projecting all records
-// in exact requested scopes. Returned bytes are PRIVATE, including inventories
+// in requested scopes and all records whose appliesTo matches one. Returned bytes are PRIVATE, including inventories
 // and binding. The caller must enforce opt-in private output. No partial bytes
 // are returned on refusal; an eventual I/O writer can still fail after a prefix.
 func ScopePacket(files []MarkdownFile, req PacketRequest) ([]byte, error) {
@@ -114,13 +126,33 @@ func ScopePacket(files []MarkdownFile, req PacketRequest) ([]byte, error) {
 	}
 	found := map[string]bool{}
 	p := scopePacket{Version: PacketVersion, TrustBoundary: TrustBoundary, RuntimeAuthority: RuntimeAuthority,
-		Limitations: "Scope membership is supplied, not verified applicability. Supersession is asserted only. No authority, freshness or consumption proof. Plain Markdown outside records is not selected context. Quoting does not prevent model instruction-following.",
-		Request:     req, IncludedIDs: []string{}, OmittedOpen: []OmittedOpen{}, Records: []EvaluatedRecord{}}
+		Limitations: "Scope membership and appliesTo are supplied, not verified applicability. Supersession is asserted only. No authority, freshness or consumption proof. Plain Markdown outside records is not selected context. Quoting does not prevent model instruction-following.",
+		Request:     req, IncludedIDs: []string{}, AppliedAcross: []AppliedAcross{}, OmittedOpen: []OmittedOpen{}, Records: []EvaluatedRecord{}}
 	for _, rec := range result.Records {
-		if selected[rec.Scope] {
-			found[rec.Scope] = true
+		// A requested scope is known when a record has it as its scope or
+		// names it exactly in appliesTo; a pattern alone never makes an
+		// unknown (perhaps mistyped) scope known.
+		found[rec.Scope] = found[rec.Scope] || selected[rec.Scope]
+		for _, entry := range rec.AppliesTo {
+			found[entry] = found[entry] || selected[entry]
+		}
+		var matched []string
+		if !selected[rec.Scope] {
+			for _, scope := range req.Scopes {
+				for _, entry := range rec.AppliesTo {
+					if appliesMatch(entry, scope) {
+						matched = append(matched, scope)
+						break
+					}
+				}
+			}
+		}
+		if selected[rec.Scope] || len(matched) > 0 {
 			p.IncludedIDs = append(p.IncludedIDs, rec.ID)
 			p.Records = append(p.Records, rec)
+			if len(matched) > 0 {
+				p.AppliedAcross = append(p.AppliedAcross, AppliedAcross{rec.ID, rec.Scope, matched})
+			}
 		} else if openOmission(rec) {
 			p.OmittedOpen = append(p.OmittedOpen, OmittedOpen{rec.ID, rec.Kind, rec.Scope, oneLine(rec.Claim), OmittedOpenReason})
 		}
@@ -141,7 +173,7 @@ func ScopePacket(files []MarkdownFile, req PacketRequest) ([]byte, error) {
 		Domain  string         `json:"domain"`
 		Files   []MarkdownFile `json:"files"`
 		Request PacketRequest  `json:"request"`
-	}{"cortex-scope-packet-v2", files, req})
+	}{"cortex-scope-packet-v3", files, req})
 	if err != nil {
 		return nil, failure(RefusalInvalidField)
 	}
@@ -152,7 +184,7 @@ func ScopePacket(files []MarkdownFile, req PacketRequest) ([]byte, error) {
 		return nil, failure(RefusalInvalidField)
 	}
 	if !req.JSON {
-		body = append([]byte(fmt.Sprintf("Cortex exact-scope packet v%d\nSupplied claims and complete selection inventory (JSON-quoted fields):\n", PacketVersion)), body...)
+		body = append([]byte(fmt.Sprintf("Cortex scope packet v%d\nSupplied claims and complete selection inventory (JSON-quoted fields):\n", PacketVersion)), body...)
 	}
 	body = append(body, '\n')
 	if len(body) > req.MaxBytes {

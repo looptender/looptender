@@ -128,9 +128,13 @@ Control:
                            repository (show [--private], clear); prompt_goal wakes point at it, never opened
   feedback-records set --path FILE Name the loop's Cortex feedback records file, outside any repository
                            (show [--private], clear); prompt_goal wakes point at it, never opened
+  review-level set LEVEL   Set how review lanes treat Low and nit findings: light, standard or thorough
+                           (show, clear); lowering it only from a person's terminal; no level skips review
   timing on|off            Turn usage-aware timing on or off for every loop on this device (show);
                            each loop's own loop.timing setting is kept. on only from a person's terminal
   timing set --reserve P   Set a loop's timing reserve, the share of each named window kept for you (-c or --loop)
+  effort-ceiling set LEVEL Set the owner's effort ceiling for every loop on this device (show, clear); validate
+                           refuses a loop above it. Lowering is open to any caller; raising or clearing is a person's
   display-name [NAME]      Show, or set, the one name every list shows for this line of work
                            (one line up to 80 characters; the slug and the BB thread keep theirs)
   session reset            Forget a headless target's saved session, so its next turn starts
@@ -172,6 +176,7 @@ Tools (no config needed):
   init                     Guide setup of a disabled loop outside the checkout
   pr-backlog               Check configured GitHub PR WIP policy (read-only)
   pr-ready                 Check exact head/base readiness (read-only)
+  outcome                  Which delivery stages a PR's evidence supports, merge to verified (read-only)
   ci-wait                  Wait for every CI workflow on a PR head or exact commit
   admission check          Whether this computer's load admits new work (exit 75: wait)
   net-retry -- cmd...      Rerun a network command only while the network is down
@@ -299,6 +304,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return memoryDirCommand(e, rest)
 	case "shared-rules":
 		return sharedRulesCommand(e, rest)
+	case "review-level":
+		return reviewLevelCommand(e, rest)
 	case "feedback-records":
 		return feedbackRecordsCommand(e, rest)
 	case "transfer":
@@ -357,6 +364,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return usageWatchCommand(e, rest)
 	case "timing":
 		return timingCommand(e, rest)
+	case "effort-ceiling":
+		return ceilingCommand(e, rest)
 	case "timeline":
 		return timelineCommand(e, rest)
 	case "runs":
@@ -384,6 +393,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return deliveryCommand(e, rest, nil)
 	case "pr-ready":
 		return prReady(e, rest, nil)
+	case "outcome":
+		return outcomeCommand(e, rest, outcomeDeps{})
 	case "ci-wait":
 		return ciWait(e, rest)
 	case "admission":
