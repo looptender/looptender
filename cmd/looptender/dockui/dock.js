@@ -2423,13 +2423,15 @@
     var topRow = el("div", "task-top");
     var heading = hItem.kind === "archive"
       ? "Archive " + hItem.predecessor
-      : "Continue " + hItem.predecessor + (hItem.targetLoop ? " \u2192 " + hItem.targetLoop : "");
+      : hItem.kind === "lane-cleanup"
+        ? "Free lane disk \u00B7 " + hItem.predecessor
+        : "Continue " + hItem.predecessor + (hItem.targetLoop ? " \u2192 " + hItem.targetLoop : "");
     if (hItem.predecessorKey) {
       topRow.appendChild(link("#/loop/" + hItem.predecessorKey, heading, "task-name"));
     } else {
       topRow.appendChild(el("span", "task-name", heading));
     }
-    topRow.appendChild(uiBadge("attn", hItem.kind === "archive" ? "Archive approval" : "Predecessor held"));
+    topRow.appendChild(uiBadge("attn", ({ archive: "Archive approval", "lane-cleanup": "Cleanup approval" })[hItem.kind] || "Predecessor held"));
     li.appendChild(topRow);
     if (hItem.summary) li.appendChild(el("p", "reason", hItem.summary));
     var meta = [];

@@ -86,7 +86,10 @@ func lanesCommand(e env, args []string, run, listRun doctorRun) int {
 	if len(args) > 0 && args[0] == "inventory" {
 		return lanesInventoryCommand(e, args, run, listRun)
 	}
-	e.errf("usage: looptender lanes inventory; see lanes inventory --help")
+	if len(args) > 0 && args[0] == "cleanup" {
+		return lanesCleanupCommand(e, args, run, listRun, time.Now)
+	}
+	e.errf("usage: looptender lanes inventory|cleanup; see lanes <command> --help")
 	return exitUsage
 }
 
@@ -138,17 +141,7 @@ func lanesInventoryCommand(e env, args []string, run, listRun doctorRun) int {
 	}
 	ctx, cancel := context.WithTimeout(e.ctx, inventoryDeadline)
 	defer cancel()
-	inv := collectTransferInventory(ctx, cfg, *base, *timeout, run, listRun)
-	prs := map[int]map[string][]lanePR{}
-	for _, repo := range inv.Repositories {
-		if !repo.Available {
-			continue
-		}
-		if list, ok := lanePullRequests(ctx, *gh, repo.Path, *timeout, listRun); ok {
-			prs[repo.Index] = list
-		}
-	}
-	r := buildLaneDiskInventory(ctx, inv, prs, root)
+	_, r := readLaneDisk(ctx, cfg, *base, *gh, root, *timeout, run, listRun, true)
 	if *asJSON {
 		enc := json.NewEncoder(e.stdout)
 		enc.SetIndent("", "  ")
@@ -269,8 +262,9 @@ func laneWorktreeVerdict(w inventoryWorktree, main bool, changed *int, idle map[
 
 // buildLaneDiskInventory turns a transfer inventory and pull request
 // listings into the lane disk inventory, counting changed files and
-// measuring sizes. prs is keyed by 1-based repository index.
-func buildLaneDiskInventory(ctx context.Context, inv transferInventory, prs map[int]map[string][]lanePR, root string) laneDiskInventory {
+// measuring sizes unless measure is false. prs is keyed by 1-based
+// repository index.
+func buildLaneDiskInventory(ctx context.Context, inv transferInventory, prs map[int]map[string][]lanePR, root string, measure bool) laneDiskInventory {
 	r := laneDiskInventory{SchemaVersion: 1, Outcome: "lanes_inventory", ReadAt: inv.ReadAt, Complete: inv.Complete, Loop: inv.Loop, StorageRoot: root, Lanes: []laneDiskThread{}, Worktrees: []laneDiskWorktree{}, Caches: []laneDiskCache{}, Notes: []string{}}
 	r.Notes = append(r.Notes, inv.Notes...)
 	incomplete := func(note string) {
@@ -306,7 +300,7 @@ func buildLaneDiskInventory(ctx context.Context, inv transferInventory, prs map[
 				cancel()
 			}
 			lw.Reclaimable, lw.Reason, lw.PullRequest = laneWorktreeVerdict(w, j == 0, changed, idle, list)
-			if !w.Prunable {
+			if !w.Prunable && measure {
 				lw.Bytes, lw.SizeComplete = lanedisk.Size(ctx, w.Path)
 				if !lw.SizeComplete {
 					incomplete("At least one size is a lower bound: part of a tree could not be read in time.")
@@ -340,8 +334,10 @@ func buildLaneDiskInventory(ctx context.Context, inv transferInventory, prs map[
 		r.Lanes = append(r.Lanes, t)
 		for _, c := range lanedisk.Caches(root, l.Thread) {
 			lc := laneDiskCache{Thread: l.Thread, Name: c.Name, Path: c.Path, Reclaimable: t.Reclaimable}
-			lc.Bytes, lc.SizeComplete = lanedisk.Size(ctx, c.Path)
-			if !lc.SizeComplete {
+			if measure {
+				lc.Bytes, lc.SizeComplete = lanedisk.Size(ctx, c.Path)
+			}
+			if measure && !lc.SizeComplete {
 				incomplete("At least one size is a lower bound: part of a tree could not be read in time.")
 			}
 			r.Caches = append(r.Caches, lc)
