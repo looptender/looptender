@@ -284,6 +284,9 @@ type dockLoop struct {
 	// name need not be the only cue. Absent when not configured or unplain.
 	Provider string `json:"provider,omitempty"`
 	Model    string `json:"model,omitempty"`
+	// ReviewLevel is the loop's review level (light, standard or thorough)
+	// when it has a record, from status; absent at the default, standard.
+	ReviewLevel string `json:"reviewLevel,omitempty"`
 	// Moved is set while the loop has been moved to a new thread and its
 	// first check there has not run. Held says the awaiting-user hold the
 	// move left is still in place, so resuming is the one action needed.
@@ -1725,6 +1728,9 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	}
 	if snap != nil {
 		l.UsageLimit = snap.UsageLimit.compact()
+	}
+	if st != nil && st.ReviewLevel != nil && (st.ReviewLevel.Set || st.ReviewLevel.Unreadable) {
+		l.ReviewLevel = st.ReviewLevel.Level
 	}
 	l.LastCheck = dockLastCheck(st, now, staleAfter)
 	l.NextCheck = dockNextCheck(snap, st, now)

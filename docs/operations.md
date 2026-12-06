@@ -255,7 +255,7 @@ How the time is spent:
 
 ### Named records in status
 
-A loop that names a [decisions record](decisions-record.md), a [shared rules record](shared-rules-record.md) or a [feedback records file](feedback-records.md) gets one `status` line for each (`decisionsRecord`, `sharedRulesRecord` and `feedbackRecords` in `status --json`): whether the file is present, missing, unsupported or unavailable, and whether it changed since it was named. None carries the path; `decisions show --private`, `shared-rules show --private` and `feedback-records show --private` print it. A loop that names none shows none.
+A loop that names a [decisions record](decisions-record.md), a [shared rules record](shared-rules-record.md) or a [feedback records file](feedback-records.md) gets one `status` line for each (`decisionsRecord`, `sharedRulesRecord` and `feedbackRecords` in `status --json`): whether the file is present, missing, unsupported or unavailable, and whether it changed since it was named. None carries the path; `decisions show --private`, `shared-rules show --private` and `feedback-records show --private` print it. A loop that names none shows none. Once a [review level](review-level.md) is set, `status` also says it in one line (`reviewLevel` in `status --json`, there always, `standard` by default).
 
 ## Supervision context
 

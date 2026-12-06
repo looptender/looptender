@@ -145,6 +145,19 @@ The pass is one ordinary pull request with the usual review and merge rules. It 
 
 A lane reports with a path and a few lines: the pull request or file, the commit, what was checked, and what is open. Anything longer goes in a file whose path the report names. Do not restate a brief or a diff in a report; the coordinator reads the file if it needs the detail, and every restatement is read again on every later turn of the coordinator.
 
+## Review level
+
+A loop's [review level](review-level.md) (`light`, `standard` or `thorough`) says which Low and nit findings a review lane blocks on. Read it from the wake's `Review level:` line, or from `looptender review-level show`; a loop with neither is at `standard`. Put the matching line in every review or merge brief:
+
+```text
+light:    List Low and nit findings in the PR for follow-up; do not block on them.
+standard: Block on Low findings until each is fixed or answered with a reason; list nits for follow-up.
+thorough: Block on every Low and nit finding until it is fixed.
+Always:   Independent review, green checks on the current head and base, and every security, privacy or above-Low finding block.
+```
+
+The last line goes in at every level. Only Low and nit findings move between blocking and listed for follow-up; a level never skips the independent review or the green-checks rule, never lets a security or privacy finding through, and approves nothing. A finding listed for follow-up is still named in the reply, in its own words, with what happens to it. Lowering the level is a person's action from their own terminal; a coordinator or lane never lowers it, and may raise it when a change warrants more care.
+
 ## A decisions record the loop names
 
 Keep a person's standing decisions in one file per line of work. The person owns it, and it sits outside every repository. Record the person's words verbatim, with the date, where they were said and what they cover, and say in the conversation that you recorded them. A ledger in one conversation's storage reaches a new coordinator only when that coordinator is pointed at it. A configured named record can be delivered as a pointer; delivery does not prove that a later agent read it.
