@@ -110,7 +110,10 @@ to share; it stays with its worktree and goes when the worktree goes.
 
 A lane must be able to write the shared directory. On 2026-12-06 a Claude Code
 lane in BB, under its default command sandbox, could write anywhere below
-`~/.bb/thread-storage`, including the shared Go cache; a build there succeeded.
+`~/.bb/thread-storage`, including the shared Go cache; a build there succeeded. The same sandbox
+refused writes to the user's default Go build cache and module cache outside
+that directory: modules already downloaded were read, but a build that needs a
+new module cannot download it from inside the sandbox.
 Other hosts and sandboxes may allow only the lane's own thread storage. When a
 write to the shared location is refused, the lane falls back to a cache in its
 own storage, `$BB_THREAD_STORAGE/gocache` for Go (`npm-cache`, `pip-cache` for
