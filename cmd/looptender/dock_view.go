@@ -74,6 +74,9 @@ type dockReport struct {
 	Unread          int                  `json:"unread"`
 	NeedsYou        []dockNeed           `json:"needsYou"`
 	HandoffRequests []dockHandoffRequest `json:"handoffRequests,omitempty"`
+	// LaneDisk is the disk lanes use and could free, from pending lane
+	// cleanup requests; absent when none is pending.
+	LaneDisk *dockLaneDisk `json:"laneDisk,omitempty"`
 	// NeedsLine is the picker's first line: what needs you, or that nothing
 	// does, or that this cannot be said.
 	NeedsLine string `json:"needsLine"`

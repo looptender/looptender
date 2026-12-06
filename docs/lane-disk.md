@@ -77,3 +77,14 @@ branch:
 Anything that changed since the request is kept, and the result names each
 kept item and why. Thread history, transcripts, notes and memory are never
 touched. A lane whose worktree is removed can no longer continue in it.
+
+## In the panel
+
+While a lane cleanup request is pending, the overview shows two numbers:
+**lane disk**, what the lanes used, and **reclaimable**, what the request
+would free, summed over the latest pending request of each loop. Hovering
+either one shows when they were measured. They are the request's measurement,
+not a live reading: the panel never runs `gh` or measures a disk to show them.
+With no request pending, neither number is shown; run
+`looptender lanes cleanup --request` to measure again. The request's card
+below them is where a person approves or rejects it.

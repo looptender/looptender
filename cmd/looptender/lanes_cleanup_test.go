@@ -210,3 +210,21 @@ func execGit(dir string, args ...string) (string, error) {
 	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
 	return string(out), err
 }
+
+func TestProjectDockLaneDiskSumsTheLatestPendingRequestPerLoop(t *testing.T) {
+	at := time.Date(2030, 3, 4, 11, 0, 0, 0, time.UTC)
+	req := func(loop string, readAt time.Time, used, free int64) handoffRequest {
+		return handoffRequest{Kind: handoffKindLaneCleanup, Predecessor: handoffPredecessor{Loop: loop, ConfigPath: "/example/" + loop + ".yaml"}, LaneCleanup: &laneCleanupSpec{ReadAt: readAt, UsedBytes: used, ReclaimableBytes: free}}
+	}
+	if projectDockLaneDisk(nil) != nil || projectDockLaneDisk([]handoffRequest{{Kind: handoffKindArchive}}) != nil {
+		t.Fatal("numbers without a cleanup request")
+	}
+	d := projectDockLaneDisk([]handoffRequest{
+		req("example-a", at, 10<<30, 8<<30),
+		req("example-a", at.Add(time.Hour), 12<<30, 9<<30), // newer: replaces the first
+		req("example-b", at.Add(-time.Hour), 3<<30, 1<<30),
+	})
+	if d == nil || d.UsedBytes != 15<<30 || d.ReclaimableBytes != 10<<30 || d.Used != "15 GiB" || d.Reclaimable != "10 GiB" || d.Loops != 2 || !d.MeasuredAt.Equal(at.Add(-time.Hour)) {
+		t.Fatalf("%+v", d)
+	}
+}

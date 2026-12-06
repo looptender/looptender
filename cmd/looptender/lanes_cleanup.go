@@ -411,3 +411,42 @@ func (c *panelChanges) executeLaneCleanup(dir string, req handoffRequest, now ti
 	}
 	return panelResult{Outcome: outcome, Text: text}
 }
+
+// dockLaneDisk is the overview's lane disk numbers. They come only from
+// pending lane cleanup requests, the latest per loop, so the panel never
+// runs GitHub queries or walks a disk to show them; MeasuredAt is the oldest
+// of those measurements.
+type dockLaneDisk struct {
+	UsedBytes        int64     `json:"usedBytes"`
+	ReclaimableBytes int64     `json:"reclaimableBytes"`
+	Used             string    `json:"used"`
+	Reclaimable      string    `json:"reclaimable"`
+	Loops            int       `json:"loops"`
+	MeasuredAt       time.Time `json:"measuredAt"`
+}
+
+func projectDockLaneDisk(reqs []handoffRequest) *dockLaneDisk {
+	latest := map[string]*laneCleanupSpec{}
+	for _, r := range reqs {
+		if r.Kind != handoffKindLaneCleanup || r.LaneCleanup == nil {
+			continue
+		}
+		key := r.Predecessor.Loop + "\x00" + r.Predecessor.ConfigPath
+		if cur := latest[key]; cur == nil || r.LaneCleanup.ReadAt.After(cur.ReadAt) {
+			latest[key] = r.LaneCleanup
+		}
+	}
+	if len(latest) == 0 {
+		return nil
+	}
+	d := &dockLaneDisk{Loops: len(latest)}
+	for _, s := range latest {
+		d.UsedBytes += s.UsedBytes
+		d.ReclaimableBytes += s.ReclaimableBytes
+		if d.MeasuredAt.IsZero() || s.ReadAt.Before(d.MeasuredAt) {
+			d.MeasuredAt = s.ReadAt
+		}
+	}
+	d.Used, d.Reclaimable = diskspace.Size(uint64(d.UsedBytes)), diskspace.Size(uint64(d.ReclaimableBytes))
+	return d
+}

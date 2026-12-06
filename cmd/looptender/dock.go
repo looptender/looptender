@@ -613,6 +613,7 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 		}
 	}
 	r := buildDockReport(inputs, now, d.refresh, d.staleAfter, identifiers, true, omitted, ctx.Err() == nil)
+	r.LaneDisk = projectDockLaneDisk(loadPendingHandoffRequests(panelClientsDir(d.panelDir), now))
 	if hreqs := projectDockHandoffRequests(panelClientsDir(d.panelDir), f.Entries, identifiers, now); len(hreqs) > 0 {
 		r.HandoffRequests = hreqs
 		r.AllClear = false

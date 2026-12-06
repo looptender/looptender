@@ -1501,6 +1501,20 @@
       });
       row.appendChild(b);
     });
+    if (d.laneDisk) {
+      // From pending lane cleanup requests: a measurement, not a live reading.
+      var ld = d.laneDisk, measured = "Measured " + when({ at: ld.measuredAt }) + " by looptender lanes cleanup --request" + (ld.loops > 1 ? ", across " + ld.loops + " loops" : "") + ". Approve or reject the request below.";
+      var used = el("span", "stat-tile is-static");
+      used.title = measured;
+      used.appendChild(el("span", "stat-num", ld.used));
+      used.appendChild(el("span", "stat-label", "lane disk"));
+      row.appendChild(used);
+      var free = el("span", "stat-tile is-static" + (ld.reclaimableBytes > 0 ? " is-attn" : ""));
+      free.title = measured;
+      free.appendChild(el("span", "stat-num", ld.reclaimable));
+      free.appendChild(el("span", "stat-label", "reclaimable"));
+      row.appendChild(free);
+    }
     if (cats.unreadable.length) {
       var u = el("span", "stat-tile is-warn is-static");
       u.appendChild(el("span", "stat-num", String(cats.unreadable.length)));
