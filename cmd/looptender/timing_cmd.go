@@ -34,7 +34,8 @@ import (
 // configuration file, under the loop's check lock and the same ownership
 // guards as a change to its routes, and previews it with --dry-run. Lowering
 // it, which lets timing spend more, is a person's, as turning timing on is.
-const timingUsage = "usage: looptender timing show [-c looptender.yaml | --loop NAME] [--json]\n" +
+const timingUsage = "usage: looptender timing preview [-c looptender.yaml] [--since 168h] [--json]\n" +
+	"       looptender timing show [-c looptender.yaml | --loop NAME] [--json]\n" +
 	"       looptender timing on|off [--dry-run] [--json]\n" +
 	"       looptender timing set (-c looptender.yaml | --loop NAME) --reserve PERCENT [--dry-run] [--json]"
 
@@ -47,6 +48,14 @@ func timingCommand(e env, args []string) int {
 		return exitUsage
 	}
 	sub, rest := args[0], args[1:]
+	switch sub {
+	case "preview":
+		return timingPreviewCommand(e, args)
+	case "-h", "--help", "help":
+		fmt.Fprintln(e.stdout, timingUsage)
+		fmt.Fprint(e.stdout, timingHelp)
+		return exitOK
+	}
 	fs := flag.NewFlagSet("timing "+sub, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	asJSON := fs.Bool("json", false, "machine-readable result")
@@ -64,7 +73,7 @@ func timingCommand(e env, args []string) int {
 		reserve = fs.String("reserve", "", "share of each named window timing leaves for you, for example 15% (0% keeps none)")
 		dryRun = fs.Bool("dry-run", false, "preview only; write nothing")
 	default:
-		e.errf("timing: unknown subcommand; use show, on, off or set\n%s", timingUsage)
+		e.errf("timing: unknown subcommand; use preview, show, on, off or set\n%s", timingUsage)
 		return exitUsage
 	}
 	if err := fs.Parse(rest); err != nil || fs.NArg() != 0 {

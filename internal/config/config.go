@@ -935,8 +935,8 @@ func (c *Config) Validate() error {
 	if l.AssignmentCompletion && (!l.AssignmentLifecycle || l.Adapter != "bb" || l.BB == nil) {
 		add("loop.assignment_completion requires assignment_lifecycle and a BB primary")
 	}
-	if l.AssignmentLifecycle && (l.Adapter != "bb" || l.BB == nil) {
-		add("loop.assignment_lifecycle requires a BB primary")
+	if l.AssignmentLifecycle && (l.Adapter != "bb" || l.BB == nil) && (l.Adapter != "antigravity" || l.Antigravity == nil) {
+		add("loop.assignment_lifecycle requires a BB or Antigravity primary")
 	}
 	if p := l.AssignmentCoordination; p != nil {
 		if !l.AssignmentLifecycle || l.Adapter != "bb" || l.BB == nil || p.MaxEvidenceAge.Duration < time.Minute || p.MaxEvidenceAge.Duration > 24*time.Hour {
