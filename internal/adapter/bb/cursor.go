@@ -74,10 +74,16 @@ type Cursor struct {
 	OpenOutcomeSeq   int64 `json:"openOutcomeSeq,omitempty"`
 	// TurnStartedMs is BB's own createdAt of the latest turn/started event, in
 	// epoch milliseconds, unbounded. It is compared only with other BB times.
-	TurnStartedMs int64        `json:"turnStartedMs,omitempty"`
-	Error         *errorSignal `json:"error,omitempty"`   // latest error since that turn started
-	Blocked       bool         `json:"blocked,omitempty"` // latest rate-limit window blocked
-	ResetsAt      time.Time    `json:"resetsAt,omitempty"`
+	TurnStartedMs int64 `json:"turnStartedMs,omitempty"`
+	// TurnRequestKey is a hash (requestKey) of the requestId of the latest
+	// turn request, the request BB's retry plugin names when that turn
+	// fails. Empty when that request carried no requestId, when the latest
+	// request was of an older kind without one, and for a summary made before
+	// this field: then no plugin decision can be matched to the failure.
+	TurnRequestKey string       `json:"turnRequestKey,omitempty"`
+	Error          *errorSignal `json:"error,omitempty"`   // latest error since that turn started
+	Blocked        bool         `json:"blocked,omitempty"` // latest rate-limit window blocked
+	ResetsAt       time.Time    `json:"resetsAt,omitempty"`
 	// Window is the blocked window that resets at ResetsAt.
 	Window decide.LimitWindow `json:"window,omitempty"`
 	// Model is the model of the latest turn request (client/turn/requested
@@ -286,6 +292,14 @@ func (c *Cursor) apply(e event, seenAt time.Time) {
 		if !retriedRequest(e) {
 			c.TurnRequests++
 		}
+		c.TurnRequestKey = requestKey(e)
+	case e.Type == "client/thread/start" || e.Type == "client/turn/start":
+		// BB still counts these older request kinds as a turn request when
+		// they carry input. They name no requestId this code reads, so a
+		// decision after one cannot be matched to it. Their input is message
+		// text and is not read, so one without input clears the key too:
+		// that only makes the decision unknown.
+		c.TurnRequestKey = ""
 	case e.Type == "turn/started":
 		// A completed notice counts only once it has a turn of its own: this
 		// start follows it with no other request in between, retried or not.
@@ -537,6 +551,24 @@ func requestModel(e event) string {
 		return ""
 	}
 	return d.Execution.Model
+}
+
+// requestKey is a hash of a turn request's requestId, or "" when it has
+// none. Only the hash is kept between checks.
+func requestKey(e event) string {
+	var d struct {
+		RequestID string `json:"requestId"`
+	}
+	if json.Unmarshal(e.Data, &d) != nil || d.RequestID == "" {
+		return ""
+	}
+	return requestIDKey(d.RequestID)
+}
+
+// requestIDKey hashes a request ID the way the summary keeps it.
+func requestIDKey(id string) string {
+	sum := sha256.Sum256([]byte("request\x00" + id))
+	return hex.EncodeToString(sum[:12])
 }
 
 func retriedRequest(e event) bool {

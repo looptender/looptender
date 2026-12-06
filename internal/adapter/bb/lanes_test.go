@@ -96,7 +96,7 @@ func TestInspectLaneEstablishesEachFact(t *testing.T) {
 	}
 
 	start := now.Add(-10 * time.Minute)
-	notice := `[` + at(turnStarted, start) + `,` + at(turnFailed, start.Add(2*time.Minute)) + `,` + at(retryNotice, now.Add(-2*time.Minute)) + `]`
+	notice := `[` + at(`{"type":"client/turn/requested","data":{"requestId":"creq_example1"}}`, start.Add(-time.Second)) + `,` + at(turnStarted, start) + `,` + at(turnFailed, start.Add(2*time.Minute)) + `,` + at(retryNotice, now.Add(-2*time.Minute)) + `]`
 	for name, tc := range map[string]struct {
 		change  func(w *laneWorld)
 		verdict decide.LaneVerdict
@@ -302,6 +302,9 @@ func TestDecodedFieldsAreAnAllowlist(t *testing.T) {
 	// "reasoningLevel" beside "model" in a turn request's execution object
 	// (lanemodel.go). Each is kept only when it is a short plain name; no
 	// decision reads them.
+	// "requestId" of a turn request and of the retry plugin's decision is an
+	// opaque ID, compared only through its hash, which the summary keeps as
+	// "turnRequestKey" (retry_plugin.go, cursor.go).
 	// Creation naming reads only explicit source display metadata in titles.go.
 	// Those fields are copied into the saved creation title, never decisions.
 	displayOnly := map[string][]string{"title": {"bb.go", "children.go", "titles.go"}, "titleFallback": {"titles.go"}, "label": {"bb.go"}}
@@ -312,7 +315,7 @@ func TestDecodedFieldsAreAnAllowlist(t *testing.T) {
 		rateLimits resetsAt resetsAtMs retries retryOfRequestId retrySchema scannedAt seq status systemMessageKind
 		systemMessageSubject thread threadId turnSeq turnStartedMs type willRetry windows childOutcomeSeq blocked key lanes answeringRequest
 		evidence at class retryKnown activeBackgroundAgentCount turnStartSeq openTools toolsUncertain fallbackSeq turnRequests turnStarts completedNotices openOutcomeSeq
-		title titleFallback label providerKey reachedReason window execution model providerId reasoningLevel turnEndedAt environment hostId lastMark`)
+		title titleFallback label providerKey reachedReason window execution model providerId reasoningLevel turnEndedAt environment hostId lastMark requestId turnRequestKey`)
 	want := map[string]bool{}
 	for _, tag := range allowed {
 		want[tag] = true
