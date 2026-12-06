@@ -446,7 +446,7 @@ func TestDoctorCursorLoginVersionAndUnavailableCapabilities(t *testing.T) {
 		})
 		version := doctorCheckByID(t, r, "agent.primary.version")
 		models := doctorCheckByID(t, r, "agent.primary.models")
-		if code != 0 || version.Status != "warning" || !strings.Contains(version.Message, "unverified") || models.Status != "unavailable" || !strings.Contains(models.Message, "Cursor's own default") {
+		if code != 0 || version.Status != "warning" || !strings.Contains(version.Message, "unverified") || models.Status != "unavailable" || !strings.Contains(models.Message, "Grok Build's own default") {
 			t.Fatalf("%d %+v %+v", code, version, models)
 		}
 	})

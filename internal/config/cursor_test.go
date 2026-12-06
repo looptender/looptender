@@ -57,7 +57,7 @@ candidates:
     probe: {kind: command, command: [fictional-probe]}
 `
 	for _, src := range []string{raw, raw + "    disabled: true\n"} {
-		if _, err := ParseFallbacks([]byte(src)); err == nil || !strings.Contains(err.Error(), "Cursor fallback candidates are not supported") {
+		if _, err := ParseFallbacks([]byte(src)); err == nil || !strings.Contains(err.Error(), "Grok Build (formerly Cursor) fallback candidates are not supported") {
 			t.Fatalf("unexpected result: %v", err)
 		}
 	}

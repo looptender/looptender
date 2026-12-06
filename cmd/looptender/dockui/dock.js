@@ -4486,10 +4486,13 @@
     }
     return wrap;
   }
+  // Display names for provider IDs. The provider ID cursor stays as it is;
+  // the product it names is now Grok Build, and prose says so.
   function accountProviderLabel(provider) {
     if (provider === "claude-code") return "Claude Code";
     if (provider === "codex") return "Codex";
     if (provider === "antigravity") return "Antigravity";
+    if (provider === "cursor") return "Grok Build (formerly Cursor)";
     return provider || "Unknown";
   }
   function accountConnectUnsupportedNote(c) {
@@ -5226,7 +5229,7 @@
         ["drift", "Needs a step (" + fixCount + ")"],
         ["limit", "At saved limit (" + acctCounts.atLimit + ")"]
       ].concat(Object.keys(provCounts).map(function (pName) {
-        return ["prov:" + pName, (pName === "claude-code" ? "Claude Code" : pName === "codex" ? "Codex" : pName === "antigravity" ? "Antigravity" : pName) + " (" + provCounts[pName] + ")"];
+        return ["prov:" + pName, accountProviderLabel(pName) + " (" + provCounts[pName] + ")"];
       })).forEach(function (fPair) {
         var fBtn = el("button", "chip-btn", fPair[1]);
         fBtn.type = "button"; fBtn.dataset.focus = "acct-filter-" + fPair[0];
@@ -5668,7 +5671,7 @@
         "looptender accounts add --label ACCOUNT_LABEL --provider PROVIDER --selection explicit_directory --account-dir FOLDER",
         "Put a name you choose in place of ACCOUNT_LABEL (in quotes if it has a space), claude-code or codex for PROVIDER, and the folder you signed in to for FOLDER."],
       ["managed", "A provider that manages its own login",
-        "Cursor and BB keep their own login. Name the account here; looptender does not check it.",
+        "Grok Build (formerly Cursor) and BB keep their own login. Name the account here; looptender does not check it.",
         "looptender accounts add --label ACCOUNT_LABEL --provider PROVIDER --selection externally_managed",
         "Put a name you choose in place of ACCOUNT_LABEL, and cursor or bb for PROVIDER."],
       ["key", "An API key",
@@ -5831,7 +5834,9 @@
     input.addEventListener("change", function () { routeEdit.draft[name] = input.checked; });
     wrap.appendChild(input); wrap.appendChild(el("span", null, label)); parent.appendChild(wrap); return input;
   }
-  function routeProvider(provider) { return provider === "claude-code" ? "Claude Code" : provider === "codex" ? "Codex" : provider || "Configured provider"; }
+  function routeProvider(provider) {
+    return provider ? accountProviderLabel(provider) : "Configured provider";
+  }
   function routeTitle(row) { var label = routeEdit.data && routeEdit.data.accountLabels && routeEdit.data.accountLabels[row.id]; if (!label && routeEdit.reply && routeEdit.reply.accountLabels) label = routeEdit.reply.accountLabels[row.id]; return (row.model || "Configured default model") + (row.effort ? " · " + row.effort : "") + " · " + routeProvider(row.provider) + " · " + (label || "Account unknown") + (row.disabled ? " · Off" : ""); }
   function routeEffects(parent, r) {
     var labels = {}, beforeLabels = {};
