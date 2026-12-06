@@ -75,6 +75,8 @@ func TestExpiredRetrySignalUsesOrdinaryErrorHandling(t *testing.T) {
 		{"first re-prompt", func(*Input) {}, Reprompt, "error: unknown"},
 		{"backing off", func(i *Input) { i.Reprompts, i.SinceLastReprompt = 1, 9*m }, None, "backing off after error"},
 		{"re-prompt after backoff", func(i *Input) { i.Reprompts, i.SinceLastReprompt = 2, 10*m }, Reprompt, "error: unknown"},
+		{"backoff kept when the count started over", func(i *Input) { i.BackoffKept, i.SinceLastReprompt = true, 9*m }, None, "backing off after error"},
+		{"re-prompt once the kept backoff passes", func(i *Input) { i.BackoffKept, i.SinceLastReprompt = true, 10*m }, Reprompt, "error: unknown"},
 		{"cap reached holds for a person", func(i *Input) { i.Reprompts, i.SinceLastReprompt = 3, 60*m }, AwaitUser, "error persisted after re-prompts"},
 		{"unknown never fails over", func(i *Input) { i.Failover = Failover{Eligible: true, Available: true} }, Reprompt, "error: unknown"},
 		{"unclassified never fails over", func(i *Input) { i.Obs.ErrorClass, i.Failover = ErrNone, Failover{Eligible: true, Available: true} }, Reprompt, "error: unknown"},

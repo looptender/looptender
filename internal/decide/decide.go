@@ -75,9 +75,15 @@ type Observation struct {
 	// ErrorTurn names the turn an error ended, when the adapter can tell; a
 	// new turn has a new name. It counts a refused turn once however many
 	// checks see it, and never changes any other rule.
-	ErrorTurn  string
-	State      State
-	ErrorClass ErrorClass
+	ErrorTurn string
+	// ErrorTurnOutput: the turn named by ErrorTurn produced agent output
+	// before it ended in error, from typed events. False when it did not or
+	// when that is not known. Decide never reads it: the supervisor uses it,
+	// with ErrorTurn, to tell that the session worked and failed again
+	// between two checks, which starts a new error episode.
+	ErrorTurnOutput bool
+	State           State
+	ErrorClass      ErrorClass
 	// Turn is what the adapter knows of the running turn, from structured
 	// events. Nil means nothing is known. TurnUnknown: the session is
 	// active but its turn could not be read this time (the log read
@@ -253,6 +259,10 @@ type Input struct {
 	MaxReprompts      int
 	SinceLastReprompt time.Duration
 	Backoff           time.Duration
+	// BackoffKept: the re-prompt count started over because the session
+	// worked and failed again between two checks, and the backoff after the
+	// latest re-prompt still applies to the next one.
+	BackoffKept bool
 
 	// NetworkDown: a structured connectivity check just failed and is still
 	// believed. Nothing that needs the network is sent: no re-prompt, handoff,
@@ -1036,7 +1046,7 @@ func decideError(in Input) Decision {
 	if in.Reprompts >= in.MaxReprompts {
 		return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: "error persisted after re-prompts"}
 	}
-	if in.Reprompts > 0 && in.SinceLastReprompt < in.Backoff {
+	if (in.Reprompts > 0 || in.BackoffKept) && in.SinceLastReprompt < in.Backoff {
 		return none("backing off after error")
 	}
 	return Decision{Action: Reprompt, Reason: "error: " + string(classOrUnknown(o.ErrorClass))}

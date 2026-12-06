@@ -112,6 +112,12 @@ type Cursor struct {
 	// type not recognised, or more open items than are kept. A turn with an
 	// open or uncertain tool item is waiting on a tool, not on the model.
 	TurnStartSeq int64 `json:"turnStartSeq,omitempty"`
+	// OutputTurnSeq is TurnStartSeq when that turn has produced agent
+	// output: an agentMessage delta, or an item the model started other than
+	// a userMessage, on the turn's own provider thread. Any other value,
+	// including zero in a summary made before this field, says nothing about
+	// the current turn's output. Only event types and IDs are read.
+	OutputTurnSeq int64 `json:"outputTurnSeq,omitempty"`
 	// FallbackSeq is the sequence of the latest provider/modelFallback event
 	// whose reason is refusal: the provider answered with another model after
 	// the requested one declined. Only the sequence is kept.
@@ -368,7 +374,14 @@ func (c *Cursor) apply(e event, seenAt time.Time) {
 				Type string `json:"type"`
 			} `json:"item"`
 		}
-		if json.Unmarshal(e.Data, &d) != nil || c.ProviderThread == "" || c.ref(d.ProviderThread) != c.ProviderThread || c.Error == nil {
+		if json.Unmarshal(e.Data, &d) != nil || c.ProviderThread == "" || c.ref(d.ProviderThread) != c.ProviderThread {
+			return
+		}
+		if c.TurnStartSeq > 0 && (e.Type == "item/agentMessage/delta" && d.ItemID != "" ||
+			e.Type == "item/started" && d.Item.ID != "" && d.Item.Type != "" && d.Item.Type != "userMessage") {
+			c.OutputTurnSeq = c.TurnStartSeq
+		}
+		if c.Error == nil {
 			return
 		}
 		switch {
