@@ -30,7 +30,7 @@ const ceilingUsage = "usage: looptender effort-ceiling show [--json]\n" +
 
 // ceilingPersonOnly is why raising or clearing is refused from an agent or a
 // supervised process.
-const ceilingPersonOnly = "only a person from an ordinary terminal outside BB can raise or clear the effort ceiling; lowering it is allowed for any caller"
+const ceilingPersonOnly = "only a person from an ordinary terminal outside BB, with no BB thread or supervised loop among its parent processes, can raise or clear the effort ceiling; lowering it is allowed for any caller"
 
 // ceilingRule names the rule in every refusal and report.
 const ceilingRule = "owner effort ceiling (" + config.EffortCeilingFileName + ")"
@@ -54,6 +54,15 @@ type ceilingChangeView struct {
 	Via    string    `json:"via"`
 	At     time.Time `json:"at"`
 }
+
+// ceilingChainAgent says whether this process or a same-user ancestor carries
+// a BB thread identity or a loop supervisor marker, as the panel's person
+// check does (#796); true too when the chain cannot be read, including on
+// platforms where it is not supported. Unsetting a variable in a child leaves
+// it in the parent, so env -u does not pass. It stays cooperative evidence: a
+// double-forked process that leaves its agent's chain is not caught. Tests
+// replace it.
+var ceilingChainAgent = func() bool { return peerChainAgent(systemPeerProcess{}, os.Getpid(), os.Getuid()) }
 
 func ceilingCommand(e env, args []string) int {
 	return ceilingRun(e, args, os.LookupEnv, time.Now())
@@ -123,6 +132,11 @@ func ceilingRun(e env, args []string, lookup func(string) (string, bool), now ti
 		return ceilingPrint(e, out, *asJSON, "The effort ceiling is already "+ceilingLevelWord(level)+"; nothing changed.")
 	}
 	who, person := timingCaller(lookup)
+	if person && ceilingChainAgent() {
+		// The environment says person, the process chain does not: a lowering
+		// is recorded as an unverified session, and a raise is refused.
+		who, person = config.TimingChanger{By: "unverified session", Caller: "unverified_session", Via: "command"}, false
+	}
 	if dir == config.CeilingRaise && !person {
 		e.errf("effort-ceiling %s: refused, nothing changed: %s", sub, ceilingPersonOnly)
 		return exitUsage

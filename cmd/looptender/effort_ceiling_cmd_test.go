@@ -20,8 +20,51 @@ func useCeiling(t *testing.T) string {
 	path := filepath.Join(t.TempDir(), config.EffortCeilingFileName)
 	old := config.EffortCeilingPath
 	config.EffortCeilingPath = func() (string, error) { return path, nil }
-	t.Cleanup(func() { config.EffortCeilingPath = old })
+	oldChain := ceilingChainAgent
+	ceilingChainAgent = func() bool { return false }
+	t.Cleanup(func() { config.EffortCeilingPath, ceilingChainAgent = old, oldChain })
 	return path
+}
+
+// A clean environment is not enough: when this process's parent chain
+// carries an agent identity (an agent that ran env -u BB_THREAD_ID), a
+// raise, clear or replacement of an unreadable file is refused and nothing
+// is written, and a lowering is recorded as an unverified session. With a
+// person's chain the same commands are allowed.
+func TestCeilingCommandChecksTheProcessChain(t *testing.T) {
+	path := useCeiling(t)
+	ceilingChainAgent = func() bool { return true }
+	if code, _, errs := ceilingAs(t, true, "set", "high"); code != exitOK {
+		t.Fatalf("lowering from a chain agent: %d %s", code, errs)
+	}
+	before, _ := os.ReadFile(path)
+	for _, args := range [][]string{{"set", "max"}, {"clear"}} {
+		code, _, errs := ceilingAs(t, true, args...)
+		if code != exitUsage || !strings.Contains(errs, ceilingPersonOnly) {
+			t.Fatalf("chain agent %v: %d %s", args, code, errs)
+		}
+		if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
+			t.Fatalf("chain agent %v wrote the file", args)
+		}
+	}
+	c, err := config.LoadEffortCeiling(path)
+	if err != nil || len(c.History) != 1 || c.History[0].Caller != "unverified_session" || c.By != "unverified session" {
+		t.Fatalf("lowering recorded as: %+v %v", c, err)
+	}
+	write(t, path, "{", 0o600)
+	if code, _, _ := ceilingAs(t, true, "set", "minimal"); code != exitUsage {
+		t.Fatal("chain agent replaced an unreadable file")
+	}
+	ceilingChainAgent = func() bool { return false }
+	if code, _, errs := ceilingAs(t, true, "clear"); code != exitOK {
+		t.Fatalf("person chain clears: %d %s", code, errs)
+	}
+	if code, _, errs := ceilingAs(t, true, "set", "max"); code != exitOK {
+		t.Fatalf("person chain sets: %d %s", code, errs)
+	}
+	if c, _ := config.LoadEffortCeiling(path); c.History[len(c.History)-1].Caller != "person" {
+		t.Fatalf("person not recorded: %+v", c.History)
+	}
 }
 
 // ceilingAs runs the command as a person (no BB thread, no supervision
