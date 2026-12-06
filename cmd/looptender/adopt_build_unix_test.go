@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -44,7 +45,7 @@ func newAdoptWorld(t *testing.T) *adoptWorld {
 		t.Skip("running image unidentified")
 	}
 	volume(t, 50<<30, 500<<30) // room, whatever this machine's disk has
-	w := &adoptWorld{dir: t.TempDir(), probe: `{"protocol":1,"stateFormat":9,"version":"v9.0.0-dev.fictional2"}`}
+	w := &adoptWorld{dir: t.TempDir(), probe: `{"protocol":1,"stateFormat":10,"version":"v9.0.0-dev.fictional2"}`}
 	w.installed = filepath.Join(w.dir, "builds", "new", "looptender")
 	if err := os.MkdirAll(filepath.Dir(w.installed), 0o700); err != nil {
 		t.Fatal(err)
@@ -185,7 +186,7 @@ func TestAdoptionSwitchesToTheValidatedInstalledBuild(t *testing.T) {
 // start and last pass go with the payload.
 func TestAdoptionNamesTheConfigurationForABuildThatAcceptsIt(t *testing.T) {
 	w := newAdoptWorld(t)
-	w.probe = `{"protocol":1,"stateFormat":9,"version":"v9.0.0-dev.fictional2","configArg":true}`
+	w.probe = `{"protocol":1,"stateFormat":10,"version":"v9.0.0-dev.fictional2","configArg":true}`
 	w.execErr = errors.New("fictional exec failure")
 	monitor, err := daemoninfo.Start(w.dir, version, false)
 	if err != nil {
@@ -227,6 +228,25 @@ func TestReturnedBuildIsNotTriedAgain(t *testing.T) {
 	}
 }
 
+// A build at this loop's state format or a newer one is adopted: only an
+// older format is refused.
+func TestAdoptionAcceptsThisOrANewerStateFormat(t *testing.T) {
+	for _, format := range []int{adoptStateFormat, adoptStateFormat + 1} {
+		t.Run(fmt.Sprint(format), func(t *testing.T) {
+			w := newAdoptWorld(t)
+			w.probe = fmt.Sprintf(`{"protocol":1,"stateFormat":%d,"version":"v9.0.0-dev.fictional2"}`, format)
+			w.execErr = errors.New("fictional exec failure")
+			w.a.atSafePoint(context.Background(), &config.Config{}, &ownerLease{thread: "thr_fictional", generation: 4})
+			if len(w.runs) != 2 || len(w.execs) != 1 {
+				t.Fatalf("format %d: runs %v execs %v", format, w.runs, w.execs)
+			}
+			if r := w.record(t); r != nil && strings.Contains(r.Reason, "state format") {
+				t.Fatalf("format %d refused: %+v", format, r)
+			}
+		})
+	}
+}
+
 func TestAdoptionRefusals(t *testing.T) {
 	uid := os.Getuid()
 	for name, c := range map[string]struct {
@@ -234,10 +254,11 @@ func TestAdoptionRefusals(t *testing.T) {
 		reason string
 		runs   int
 	}{
-		"no handover":        {func(_ *testing.T, w *adoptWorld) { w.probe = "" }, "cannot take over a running daemon", 1},
-		"other protocol":     {func(_ *testing.T, w *adoptWorld) { w.probe = `{"protocol":2,"stateFormat":9}` }, "cannot take over a running daemon", 1},
-		"older state format": {func(_ *testing.T, w *adoptWorld) { w.probe = `{"protocol":1,"stateFormat":6}` }, "older than this loop's state format", 1},
-		"goal-only format 7": {func(_ *testing.T, w *adoptWorld) { w.probe = `{"protocol":1,"stateFormat":7}` }, "older than this loop's state format", 1},
+		"no handover":                      {func(_ *testing.T, w *adoptWorld) { w.probe = "" }, "cannot take over a running daemon", 1},
+		"other protocol":                   {func(_ *testing.T, w *adoptWorld) { w.probe = `{"protocol":2,"stateFormat":10}` }, "cannot take over a running daemon", 1},
+		"older state format":               {func(_ *testing.T, w *adoptWorld) { w.probe = `{"protocol":1,"stateFormat":6}` }, "older than this loop's state format", 1},
+		"goal-only format 7":               {func(_ *testing.T, w *adoptWorld) { w.probe = `{"protocol":1,"stateFormat":7}` }, "older than this loop's state format", 1},
+		"format 9, before handoffProposed": {func(_ *testing.T, w *adoptWorld) { w.probe = `{"protocol":1,"stateFormat":9}` }, "older than this loop's state format", 1},
 		"incident-only format 7": {func(_ *testing.T, w *adoptWorld) {
 			w.probe = `{"protocol":1,"stateFormat":7,"version":"v9.0.0-dev.incident-only"}`
 		}, "older than this loop's state format", 1},

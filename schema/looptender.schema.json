@@ -579,7 +579,7 @@
               "type": "integer",
               "minimum": 20000,
               "maximum": 100000000,
-              "description": "context size in tokens at or above which status proposes a handoff, from the latest reading; no default; BB loops only; status only, nothing sends, starts, moves or holds because of it"
+              "description": "context size in tokens at or above which status proposes a handoff, once per crossing; no default; BB loops only; status only, nothing sends, starts, moves or holds because of it"
             }
           },
           "description": "context-threshold reset preview and handoff proposal threshold, shown in status only; needs reset_at or propose_handoff_at_tokens; nothing resets, compacts, sends, starts, moves or holds"
