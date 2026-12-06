@@ -1678,7 +1678,7 @@ func (t *tick) scheduledProbes(active, activeGroup string) (ran int) {
 // probe records a reading; timing decides from recorded readings at a turn
 // boundary, not from this probe's result.
 func (t *tick) timingProbe() bool {
-	if !t.loop.TimingOn() || t.fb == nil || t.reg == nil {
+	if !t.loop.TimingActive() || t.fb == nil || t.reg == nil {
 		return false
 	}
 	c := t.loop.PrimaryCandidate()

@@ -1892,7 +1892,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		timingRegistry = reg
 	}
 	if !out.stateUnreadable && !out.controlUnreadable {
-		if fb == nil && l.TimingOn() {
+		if fb == nil && l.TimingActive() {
 			timingRegistry, _ = health.Load(l.StateDir)
 		}
 		out.TimingWould = timingWouldOf(cfg, st, ctl, timingRegistry, now)

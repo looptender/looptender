@@ -127,6 +127,9 @@ Control:
                            repository (show [--private], clear); prompt_goal wakes point at it, never opened
   feedback-records set --path FILE Name the loop's Cortex feedback records file, outside any repository
                            (show [--private], clear); prompt_goal wakes point at it, never opened
+  timing on|off            Turn usage-aware timing on or off for every loop on this device (show);
+                           each loop's own loop.timing setting is kept. on only from a person's terminal
+  timing set --reserve P   Set a loop's timing reserve, the share of each named window kept for you (-c or --loop)
   display-name [NAME]      Show, or set, the one name every list shows for this line of work
                            (one line up to 80 characters; the slug and the BB thread keep theirs)
   session reset            Forget a headless target's saved session, so its next turn starts

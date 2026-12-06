@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -26,6 +27,12 @@ type TimingSummary struct {
 	RouteModel    string   `json:"routeModel"`
 	Windows       []string `json:"windows"`
 	DailyCap      int      `json:"dailyCap"`
+	// Reserve is loop.timing.reserve, the share of each named window timing
+	// leaves for the person; 0 keeps none.
+	Reserve float64 `json:"reserve"`
+	// OwnerOff: the loop's own timing is on, and the owner's device-wide
+	// switch is off (or unreadable), so timing neither probes nor moves.
+	OwnerOff bool `json:"ownerOff,omitempty"`
 }
 
 // TimingSummary is nil when timing is off.
@@ -35,6 +42,20 @@ func (c *Config) TimingSummary() *TimingSummary {
 		return nil
 	}
 	t := l.Timing
+	if l.TimingOwnerOff() {
+		why := "off on this device by the owner's timing switch (looptender timing on turns it back on)"
+		if l.OwnerTiming.Unreadable {
+			why = "treated as off on this device: the owner's timing switch file cannot be read (looptender timing off replaces it)"
+		}
+		return &TimingSummary{
+			Collecting: "timing: " + why + "; this loop's own setting stays on and applies again then",
+			Cost:       "timing: no timing probes and no timing moves while the switch is off; a loop timing left on a step returns to primary at its next turn boundary",
+			Warnings:   []string{},
+			Windows:    append([]string{}, t.Windows...),
+			Reserve:    t.Reserve,
+			OwnerOff:   true,
+		}
+	}
 	first := l.PrimaryCandidate()
 	route := "the first route"
 	if m := first.Model(); m != "" {
@@ -44,7 +65,11 @@ func (c *Config) TimingSummary() *TimingSummary {
 	if len(t.Steps) > 0 {
 		collecting = "timing: collecting usage readings for " + route + " and moving between its steps (" + strings.Join(t.Steps, ", ") + ") up to " + t.Ceiling + " at turn boundaries"
 	}
+	if t.Reserve > 0 && len(t.Steps) > 0 {
+		collecting += fmt.Sprintf(", keeping %s of each named window in reserve", ReservePercent(t.Reserve))
+	}
 	s := &TimingSummary{
+		Reserve:    t.Reserve,
 		Collecting: collecting,
 		Warnings:   []string{},
 		ProbeEvery: t.ProbeEvery.Duration.String(),
@@ -96,4 +121,9 @@ func shortDuration(d time.Duration) string {
 	s = strings.TrimSuffix(s, "0s")
 	s = strings.TrimSuffix(s, "0m")
 	return s
+}
+
+// ReservePercent writes a reserve share as a percentage, for example 15%.
+func ReservePercent(v float64) string {
+	return strconv.FormatFloat(math.Round(v*1000)/10, 'f', -1, 64) + "%"
 }
