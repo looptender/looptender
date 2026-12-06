@@ -37,7 +37,10 @@ in the lane's thread storage, the fallback names lanes are told to use. Thread
 history, transcripts, notes and memory are never counted and never removed.
 
 When pull request state cannot be read, nothing in that repository is
-reclaimable and the inventory says it is incomplete (exit status 1). A size
+reclaimable and the inventory says it is incomplete (exit status 1). Sizes are
+allocated space, each file counted once even when hard-linked into several
+trees. The reclaimable total leaves out files with another hard link, which
+removing a worktree or cache would not free, so it is a lower bound. A size
 that could not be read in full is shown as "at least". The thread storage
 directory defaults to the parent of `$BB_THREAD_STORAGE`, else
 `~/.bb/thread-storage`; `--thread-storage` names another.
