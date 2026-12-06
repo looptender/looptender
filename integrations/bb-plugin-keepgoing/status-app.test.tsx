@@ -7,7 +7,7 @@ Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, co
 const { fireEvent, cleanup, waitFor, within } = await import("@testing-library/react");
 const { loadPluginApp, renderSlot } = await import("@get-bb/plugin-sdk/testing/app");
 const app = await loadPluginApp(() => import("./app.tsx"));
-const loop = { loop: "example", configPath: "/private/example/keepgoing.yaml", controlState: "completed", note: null, target: "primary", supervising: true, lastState: null, lastWakeAt: "0001-01-01T00:00:00Z", checkedAt: null, handoffs: 0, fallbacks: null,
+const loop = { loop: "example", configPath: "/private/example/keepgoing.yaml", controlState: "completed", note: null, target: "primary", supervising: true, lastState: null, lastSendAttemptAt: "0001-01-01T00:00:00Z", checkedAt: null, handoffs: 0, fallbacks: null,
   details: { goalState: "recorded", goal: { id: "goal_0123456789abcdef0123456789abcdef", revision: 2, state: "recorded" }, readAt: "2026-01-01T00:00:00Z", completed: true, targetThread: "thr_example", targetAdapter: "bb", targetConfigured: true, runtime: { state: "completed", source: "control", freshness: "stale" }, daemon: { state: "not_recorded" }, lastCheck: { at: "2025-12-31T23:00:00Z", target: "primary", action: "wake", outcome: "failed" } },
 };
 
@@ -22,7 +22,7 @@ test("card shows completion and evidence; failed refresh labels retained data an
     assert.match(title, /Goal: goal_0123456789abcdef0123456789abcdef.*revision 2/);
     assert.match(title, /Loop completion: declared for this loop; project and current thread work are not independently verified/);
     assert.match(title, /Current target: thr_example/); assert.match(title, /Last recorded action: wake · failed/);
-    assert.match(title, /running supervisor not confirmed/); assert.match(title, /Last sent: unavailable/);
+    assert.match(title, /running supervisor not confirmed/); assert.match(title, /Last send attempt: unavailable/);
     // A held loop says where a person resumes it; the plugin offers no Resume.
     assert.ok(ui.getByText(/^Completion declared for this loop\. Project and current thread work are not verified; new messages do not clear this hold\./)); assert.equal(ui.queryByRole("button", { name: "Resume" }), null);
     assert.ok(ui.getByText('looptender resume -c "/private/example/keepgoing.yaml"'));

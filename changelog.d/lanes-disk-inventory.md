@@ -1,0 +1,1 @@
+- `looptender lanes inventory` lists, read-only, the disk a loop's lanes use: their worktrees and the build caches in their thread storage, with sizes and totals, and marks reclaimable the worktree and caches of an idle lane whose pull request is merged or closed with nothing uncommitted, untracked or unpushed. See [lane disk](docs/lane-disk.md).

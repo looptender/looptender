@@ -33,7 +33,16 @@ type AssignmentBinding struct {
 	Generation   uint64 `json:"generation"`
 	Goal         string `json:"goal"`
 	GoalRevision uint64 `json:"goalRevision"`
+	// LocalPrincipal and LocalIncarnation name a tagged local claim's owner
+	// instead of a BB thread (record version 4). Coordinator and Owner are
+	// then empty and Generation is the claim's generation.
+	LocalPrincipal   string `json:"localPrincipal,omitempty"`
+	LocalIncarnation string `json:"localIncarnation,omitempty"`
 }
+
+// Local reports whether a local claim, not a BB thread, owns the binding.
+func (b AssignmentBinding) Local() bool { return b.LocalPrincipal != "" || b.LocalIncarnation != "" }
+
 type AssignmentSpec struct {
 	ID                string             `json:"id"`
 	Lane              string             `json:"lane"`
@@ -124,7 +133,11 @@ func validAssignmentSpec(s AssignmentSpec) bool {
 	return assignmentID.MatchString(s.ID) && s.validSession() && assignmentRefs(s.ScopeRefs, true) && assignmentRefs(s.AuthorizationRefs, true)
 }
 func validAssignmentBinding(b AssignmentBinding) bool {
-	return strings.TrimSpace(b.Loop) != "" && len(b.Loop) <= 256 && filepath.IsAbs(b.Config) && filepath.IsAbs(b.Runtime) && ownerID.MatchString(b.Coordinator) && ownerID.MatchString(b.Owner) && b.Generation > 0 && goalID.MatchString(b.Goal) && b.GoalRevision > 0
+	owner := ownerID.MatchString(b.Coordinator) && ownerID.MatchString(b.Owner)
+	if b.Local() {
+		owner = b.Coordinator == "" && b.Owner == "" && localPrincipal.MatchString(b.LocalPrincipal) && ValidLocalIncarnation(b.LocalIncarnation)
+	}
+	return strings.TrimSpace(b.Loop) != "" && len(b.Loop) <= 256 && filepath.IsAbs(b.Config) && filepath.IsAbs(b.Runtime) && owner && b.Generation > 0 && goalID.MatchString(b.Goal) && b.GoalRevision > 0
 }
 func validAssignmentInventory(i AssignmentInventory) bool {
 	if !validAssignmentDomains(i) || i.ObservedAt.IsZero() || (i.Coverage != "observed_direct_children" && i.Coverage != "partial") || i.Lanes == nil || len(i.Lanes) > 200 {
@@ -272,7 +285,7 @@ func LoadAssignments(dir string) (*AssignmentRecord, error) {
 		return nil, ErrAssignment
 	}
 	var r AssignmentRecord
-	if decodeGoalJSON(b, &r) != nil || (r.Version < 1 || r.Version > 3) || !assignmentRecordID.MatchString(r.ID) || len(r.Revisions) == 0 || len(r.Revisions) > assignmentHistoryLimit {
+	if decodeGoalJSON(b, &r) != nil || (r.Version < 1 || r.Version > 4) || !assignmentRecordID.MatchString(r.ID) || len(r.Revisions) == 0 || len(r.Revisions) > assignmentHistoryLimit {
 		return nil, ErrAssignment
 	}
 	canonical, err := filepath.EvalSymlinks(dir)
@@ -285,11 +298,16 @@ func LoadAssignments(dir string) (*AssignmentRecord, error) {
 	}
 	hasPortable := false
 	hasWake := false
+	local := r.Version == 4
 	seenGrants := map[string]bool{}
 	priorGrant := ""
 	for n, rev := range r.Revisions {
 		hasPortable = hasPortable || rev.Inventory.Domains != nil
 		hasWake = hasWake || rev.Wake != nil
+		// A record is owned by BB threads or by a local claim, never both.
+		if rev.Binding.Local() != local || (local && (rev.Inventory.Domains == nil || rev.Wake != nil)) {
+			return nil, ErrAssignment
+		}
 		if rev.Wake != nil && rev.Wake.ID != priorGrant {
 			if seenGrants[rev.Wake.ID] {
 				return nil, ErrAssignment
@@ -301,7 +319,7 @@ func LoadAssignments(dir string) (*AssignmentRecord, error) {
 			return nil, ErrAssignment
 		}
 	}
-	if (r.Version == 3) != hasPortable || (r.Version == 2 && !hasWake) {
+	if (!local && (r.Version == 3) != hasPortable) || (r.Version == 2 && !hasWake) {
 		return nil, ErrAssignment
 	}
 	return &r, nil
@@ -381,21 +399,28 @@ func WriteAssignments(dir, caller string, b AssignmentBinding, expectedID string
 	if CheckControlPath(dir) != nil {
 		return nil, ErrAssignment
 	}
-	ctl, err := Load(dir)
-	if err != nil {
-		return nil, ErrAssignment
-	}
-	if err = CheckTransferReady(ctl); err != nil {
-		return nil, err
-	}
-	if err = CheckOwner(ctl, caller, false); err != nil {
-		return nil, err
-	}
-	if ctl.BBTarget != "" && ctl.BBTarget != b.Coordinator {
-		return nil, ErrAssignment
-	}
-	if ctl.Ownership == nil || b.Owner != ctl.Ownership.ThreadID || b.Generation != ctl.Ownership.Generation {
-		return nil, ErrAssignment
+	if b.Local() {
+		// A local claim is owned by no BB thread; a BB caller never acts for it.
+		if caller != "" || CheckLocalOwner(dir, b) != nil {
+			return nil, ErrAssignment
+		}
+	} else {
+		ctl, err := Load(dir)
+		if err != nil {
+			return nil, ErrAssignment
+		}
+		if err = CheckTransferReady(ctl); err != nil {
+			return nil, err
+		}
+		if err = CheckOwner(ctl, caller, false); err != nil {
+			return nil, err
+		}
+		if ctl.BBTarget != "" && ctl.BBTarget != b.Coordinator {
+			return nil, ErrAssignment
+		}
+		if ctl.Ownership == nil || b.Owner != ctl.Ownership.ThreadID || b.Generation != ctl.Ownership.Generation {
+			return nil, ErrAssignment
+		}
 	}
 	goal, err := LoadGoal(dir)
 	if err != nil || goal == nil || goal.ID != b.Goal || goal.Summary().Revision != b.GoalRevision || goal.OwningLoop != b.Loop {
@@ -435,7 +460,15 @@ func WriteAssignments(dir, caller string, b AssignmentBinding, expectedID string
 	if !validAssignmentRevision(next) || !validSessionTransitions(r.Revisions, next) || !assignmentWakeDeclarationValid(r.Revisions, len(r.Revisions), next) || (len(r.Revisions) > 0 && !assignmentTransition(r.Revisions[len(r.Revisions)-1], next)) {
 		return nil, ErrAssignment
 	}
-	if next.Inventory.Domains != nil {
+	if len(r.Revisions) > 0 && r.Revisions[0].Binding.Local() != b.Local() {
+		return nil, ErrAssignment
+	}
+	if b.Local() {
+		if next.Inventory.Domains == nil || next.Wake != nil {
+			return nil, ErrAssignment
+		}
+		r.Version = 4
+	} else if next.Inventory.Domains != nil {
 		r.Version = 3
 	} else if next.Wake != nil && r.Version < 2 {
 		r.Version = 2

@@ -9,7 +9,7 @@ const { loadPluginApp, renderSlot } = await import("@get-bb/plugin-sdk/testing/a
 const app = await loadPluginApp(() => import("./app.tsx"));
 const base = { readAt: "2026-01-01T00:00:00Z", completed: false, targetThread: "thr_example", targetAdapter: "bb", targetConfigured: true, lastCheck: null };
 const dets = (over: object = {}, comparison = "match", running = "v0.2.0-dev.aaaaaaa", installed = "v0.2.0-dev.aaaaaaa") => ({ ...base, runtime: { state: "recent", source: "state", freshness: "recent", recordedBuild: running, installedBuild: installed, binaryComparison: comparison }, daemon: { state: "responsive", binaryComparison: comparison }, ...over });
-const loop = (over: object = {}, d: object = {}) => ({ loop: "example-loop", configPath: "/private/example/looptender.yaml", controlState: "enabled", note: null, target: "primary", supervising: true, lastState: "ok", lastWakeAt: "0001-01-01T00:00:00Z", checkedAt: null, handoffs: 0, fallbacks: null, referenceSource: "plugin_setting", details: dets(d), ...over });
+const loop = (over: object = {}, d: object = {}) => ({ loop: "example-loop", configPath: "/private/example/looptender.yaml", controlState: "enabled", note: null, target: "primary", supervising: true, lastState: "ok", lastSendAttemptAt: "0001-01-01T00:00:00Z", checkedAt: null, handoffs: 0, fallbacks: null, referenceSource: "plugin_setting", details: dets(d), ...over });
 let n = 0;
 const card = (loops: object[]) => renderSlot(app.threadContextCardRows[0]!, { threadId: `thr_build_${++n}`, projectId: "proj_example", environment: null }, { rpc: { forThread: () => ({ loops, errors: [] }) } });
 

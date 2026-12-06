@@ -174,8 +174,8 @@ func TestFailedWakeRecordsLastSendAndSpacesTheNextNudge(t *testing.T) {
 		t.Fatalf("%+v %v", res, err)
 	}
 	st, err := state.Load(w.dir)
-	if err != nil || !st.LastWakeAt.Equal(t0) || st.Nudges != 0 || st.Reprompts != 0 {
-		t.Fatalf("lastWakeAt=%v nudges=%d reprompts=%d err=%v", st.LastWakeAt, st.Nudges, st.Reprompts, err)
+	if err != nil || !st.LastSendAttemptAt.Equal(t0) || st.Nudges != 0 || st.Reprompts != 0 {
+		t.Fatalf("lastWakeAt=%v nudges=%d reprompts=%d err=%v", st.LastSendAttemptAt, st.Nudges, st.Reprompts, err)
 	}
 	if st.LastCheck == nil || st.LastCheck.Outcome != "failed" || st.LastPromptSend == nil || st.LastPromptSend.Outcome != "adapter_error" {
 		t.Fatalf("check=%+v send=%+v", st.LastCheck, st.LastPromptSend)
@@ -198,8 +198,8 @@ func TestUnsupportedSendIsRecordedOnASucceededCheck(t *testing.T) {
 	p.sendErr = adapter.ErrUnsupported{Op: "send"}
 	res := runTick(t, w, t0)
 	st, err := state.Load(w.dir)
-	if err != nil || res.Action != "reprompt" || len(res.Warnings) != 1 || st.Reprompts != 1 || !st.LastWakeAt.Equal(t0) {
-		t.Fatalf("%+v reprompts=%d lastWakeAt=%v err=%v", res, st.Reprompts, st.LastWakeAt, err)
+	if err != nil || res.Action != "reprompt" || len(res.Warnings) != 1 || st.Reprompts != 1 || !st.LastSendAttemptAt.Equal(t0) {
+		t.Fatalf("%+v reprompts=%d lastWakeAt=%v err=%v", res, st.Reprompts, st.LastSendAttemptAt, err)
 	}
 	if st.LastCheck.Outcome != "succeeded" || st.LastPromptSend.Outcome != "adapter_error" {
 		t.Fatalf("check=%+v send=%+v", st.LastCheck, st.LastPromptSend)

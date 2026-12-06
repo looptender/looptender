@@ -30,7 +30,7 @@ test("status RPC projects diagnostic metadata, preserves completion under other 
     assert.match(lines, /stale/); assert.match(lines, /dry run/); assert.match(lines, /build comparison different/);
     assert.match(lines, /Last recorded action: wake · failed · target primary/);
     assert.match(lines, /External scheduler health: not inspected/);
-    assert.equal(dateLabel(loop.lastWakeAt), "unavailable");
+    assert.equal(dateLabel(loop.lastSendAttemptAt), "unavailable");
     for (const state of ["not_recorded", "unavailable", "skipped"]) {
       data = { ...base, daemon: { state } };
       assert.match(diagnosticLines((await read()).loops[0]?.details, "fallback", false).join("\n"), /running supervisor not confirmed/);

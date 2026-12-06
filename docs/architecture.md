@@ -21,7 +21,7 @@ dedicated reviewed contract before implementation.
 ## Rules that do not bend
 
 - **Never edit repositories.** The tool reads Git metadata to detect progress. It never writes to a checkout, commits, pushes, or merges.
-- **Structured signals only.** Session state and error class come from exit codes, JSON fields, HTTP status, or provider events. Transcript and message text is never read for a decision. Stderr from agent commands is never parsed.
+- **Structured signals only.** Session state and error class come from exit codes, JSON fields, HTTP status, or provider events. Transcript and message text is never read for a decision. Stderr from agent commands is never parsed for session state or error class, with one exception: the Sessionpipe wake reads at most the first 4 KiB of `sessionpipe ask` stderr only to map its refusal line to a code from a fixed set, and keeps nothing else. Separately, the Antigravity quota read checks the agent CLI's `--help` output, stderr included, only to decide whether that CLI is supported.
 - **Unknown is conservative.** An unknown state means no action. An unknown error class means bounded re-prompts and then a person, never a handoff.
 - **Confirmed before relied on.** A fallback receives the loop only after passing an exact-target probe in the same tick, and only while the redundancy rule is met. One exception: a [usage-aware timing](configuration.md#timing) step on the first route's own account and thread is not probed before a step; timing judges that account's windows from recorded readings, and a limit on the step is handled by the failover rules as on the first route.
 - **Stop and pause win.** Once the loaded configuration is verified, a stop is handled before anything else on every tick, even while the loop is paused, disabled, completed, or awaiting a person, and even when the fingerprint or health files cannot be read. Paused, disabled, completed, or awaiting-user without a stop means the provider is not even queried and no probe runs.
@@ -72,7 +72,7 @@ internal/telegram           outbound-only Telegram Bot API client, one-time pair
 internal/incident           bounded typed tick/control/retarget history; diagnostic only
 internal/evidence           pure, allowlisted diagnostic source/code metadata
 internal/registry           explicit private local loop references; independent of loop controls
-internal/inbox              user-level deduplicated cross-loop notice log (`inbox.jsonl`, `inbox.lock`) under `userdir.State()`, bounded and independent of loop state format 8
+internal/inbox              user-level deduplicated cross-loop notice log (`inbox.jsonl`, `inbox.lock`) under `userdir.State()`, bounded and independent of loop state format 10
 internal/rundiscovery       pure run identity/boundary contract; no IO
 internal/rungraph           graph.json: persisted run references, attempts and links; diagnostic only
 internal/control            control.json, goal.json and migration-review.json: holds, BB ownership/transfer fences, private goal revisions, serialized updates
@@ -442,6 +442,8 @@ The command layer implements `transfer preview` as an advisory read-only view. I
 ## Transfer inventory
 
 The command layer implements `transfer inventory` as a read-only listing for a person planning a move: the configured BB primary, its direct child threads through the adapter's listing and `thread show`, and the progress repositories' worktrees through read-only Git commands in `internal/state` (`ListWorktrees`, `DirtyCount`, `ResolveBase`, `Ahead`). A thread is attributed to a worktree only when BB reports its working directory inside it. It reads no events, interactions, titles or message text. It takes no lock, never fetches and writes nothing. It prints paths, unlike preview, and nothing it reads is retained. See [inventory](transfer.md#inventory-what-a-move-involves).
+
+`lanes inventory` reuses that reading to show the disk a loop's lanes use. It adds one read-only `gh pr list` per progress repository, counts untracked as well as tracked changes (`ChangedCount`), and measures sizes in `internal/lanedisk`, which never follows a symbolic link and counts only the cache directories named there. It marks reclaimable an idle lane's worktree whose branch has no open pull request and a merged or closed one, with no changed files and nothing unpushed, and that lane's caches. It removes and writes nothing. See [lane disk](lane-disk.md).
 
 ## Applying a BB transfer
 

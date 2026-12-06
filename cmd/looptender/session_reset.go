@@ -80,7 +80,7 @@ func sessionReset(e env, cfg *config.Config, target, note string, asJSON bool) i
 	h, ok := runner.New(agent, filepath.Join(cfg.Loop.StateDir, "targets", target))
 	switch {
 	case agent.Adapter == "cursor":
-		e.errf("session reset is not available for a Cursor target yet: its runner keeps its own session rule")
+		e.errf("session reset is not available for a Grok Build (formerly Cursor) target yet: its runner keeps its own session rule")
 		return exitUsage
 	case !ok:
 		e.errf("session reset applies to a headless agent that keeps a saved session (claude, codex, or an agent defined in configuration); target %s is %s, whose conversation looptender does not own", target, agent.Adapter)

@@ -15,7 +15,7 @@ func TestLoopActivityUsesSavedWorkNotPolling(t *testing.T) {
 		st   state.File
 		want time.Time
 	}{
-		{"polling is not activity", state.File{CheckedAt: now, CheckFinishedAt: now, LastWakeAt: now, LastHeldNudgeAt: now, LastProgressAt: now}, time.Time{}},
+		{"polling is not activity", state.File{CheckedAt: now, CheckFinishedAt: now, LastSendAttemptAt: now, LastHeldNudgeAt: now, LastProgressAt: now}, time.Time{}},
 		{"actual send", state.File{LastSentAt: old, CheckedAt: now}, old},
 		{"handoff", state.File{LastSentAt: old, LastHandoffAt: now.Add(-time.Hour)}, now.Add(-time.Hour)},
 		{"explicit move", state.File{LastSentAt: old, MovedAt: &now}, now},

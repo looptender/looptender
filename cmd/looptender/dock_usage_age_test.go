@@ -163,3 +163,47 @@ func TestDockOldUsageNeedsPersonOnlyNearLimit(t *testing.T) {
 		})
 	}
 }
+
+// The header's usage age comes only from loops still in use. A reading shown
+// on an archived or stopped loop, or on a route only such loops name, is
+// marked old where it is shown but leaves the header alone: nothing reads it
+// again, so it would keep the header weeks old for as long as the loop is kept.
+func TestDockOldUsageHeaderIgnoresInactiveLoops(t *testing.T) {
+	age := func(d time.Duration) *int64 { s := int64(d / time.Second); return &s }
+	reading := func(d time.Duration) dockUsageTarget {
+		return dockUsageTarget{Availability: "stale", AgeSeconds: age(d), Windows: []dockUsageWindow{{Name: "7 days", UsedPercent: 20, Stale: true}}}
+	}
+	weeks, hours := 21*24*time.Hour, 3*time.Hour
+	archivedAt := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	r := dockReport{
+		Loops: []dockLoop{
+			{Name: "example-archived", Archived: &archiveView{At: archivedAt}, Chain: dockChain{Entries: []dockChainEntry{{Route: "route-retired", Usage: reading(weeks)}}}},
+			{Name: "example-stopped", State: "stopped", Chain: dockChain{Entries: []dockChainEntry{{Route: "route-stopped", Usage: reading(weeks)}}}},
+			{Name: "example-live", State: "supervising", Chain: dockChain{Entries: []dockChainEntry{{Route: "route-live", Usage: reading(hours)}}}},
+		},
+		Routes: []dockRoute{
+			{Key: "route-retired", Usage: reading(weeks)},
+			{Key: "route-stopped", Usage: reading(weeks)},
+			{Key: "route-live", Usage: reading(hours)},
+		},
+	}
+	dockMarkOldUsage(&r, defaultStaleAfter)
+	if r.OldestUsageAgeSeconds == nil || *r.OldestUsageAgeSeconds != *age(hours) {
+		got := int64(-1)
+		if r.OldestUsageAgeSeconds != nil {
+			got = *r.OldestUsageAgeSeconds
+		}
+		t.Fatalf("header age %d s, want the live loop's %d s", got, *age(hours))
+	}
+	// Each copy is still marked old where it is shown.
+	if !r.Loops[0].Chain.Entries[0].Usage.Old || !r.Routes[0].Usage.Old || !r.Routes[1].Usage.Old {
+		t.Errorf("inactive readings not marked old where shown")
+	}
+
+	// With only inactive loops, the header says nothing about usage age.
+	r.Loops, r.Routes, r.OldestUsageAgeSeconds = r.Loops[:2], r.Routes[:2], nil
+	dockMarkOldUsage(&r, defaultStaleAfter)
+	if r.OldestUsageAgeSeconds != nil {
+		t.Errorf("header age %d from inactive loops only", *r.OldestUsageAgeSeconds)
+	}
+}

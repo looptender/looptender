@@ -20,8 +20,8 @@ func TestSettleIntoEpisodeDoesNotCountLaneStops(t *testing.T) {
 	if err := SettleIntoEpisode(dir, &f); err != nil {
 		t.Fatal(err)
 	}
-	if !f.LastWakeAt.IsZero() || f.SendsRecorded != 3 {
-		t.Fatalf("%v %d", f.LastWakeAt, f.SendsRecorded)
+	if !f.LastSendAttemptAt.IsZero() || f.SendsRecorded != 3 {
+		t.Fatalf("%v %d", f.LastSendAttemptAt, f.SendsRecorded)
 	}
 }
 
@@ -90,14 +90,14 @@ func TestSettleIntoEpisodeCountsALaneRetryForItsLane(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := f.Lanes.Retries["lanehash"]
-	if !f.LastWakeAt.IsZero() || f.SendsRecorded != 1 || r.Attempts != 2 || r.DayRetries != 1 || !r.LastAt.Equal(at) || f.Lanes.EpisodeRetries != 1 {
-		t.Fatalf("%v %d %+v %d", f.LastWakeAt, f.SendsRecorded, r, f.Lanes.EpisodeRetries)
+	if !f.LastSendAttemptAt.IsZero() || f.SendsRecorded != 1 || r.Attempts != 2 || r.DayRetries != 1 || !r.LastAt.Equal(at) || f.Lanes.EpisodeRetries != 1 {
+		t.Fatalf("%v %d %+v %d", f.LastSendAttemptAt, f.SendsRecorded, r, f.Lanes.EpisodeRetries)
 	}
 	// With lane recovery off (no record), it is settled and counts for nothing.
 	dir = t.TempDir()
 	Reserve(dir, 0, 0, SendIntent{At: at, Action: LaneRetryAction, Target: Primary, Key: "lanehash"})
 	var g File
-	if err := SettleIntoEpisode(dir, &g); err != nil || !g.LastWakeAt.IsZero() || g.SendsRecorded != 1 || g.Lanes != nil {
+	if err := SettleIntoEpisode(dir, &g); err != nil || !g.LastSendAttemptAt.IsZero() || g.SendsRecorded != 1 || g.Lanes != nil {
 		t.Fatalf("%v %+v", err, g)
 	}
 }

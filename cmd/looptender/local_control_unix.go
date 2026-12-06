@@ -93,7 +93,7 @@ func removeLocalStage(dir int, name string, owned *unix.Stat_t) error {
 }
 
 func saveLocalHoldWith(ctx context.Context, r localHoldRequest, beforePublish func(), ops localPublication) (result error) {
-	if !state.CleanPath(r.runtime) || !control.ValidLocalIncarnation(r.incarnation) || (r.gate != "paused" && r.gate != "stop") {
+	if !state.CleanPath(r.runtime) || (r.next == nil && (!control.ValidLocalIncarnation(r.incarnation) || (r.gate != "paused" && r.gate != "stop"))) || (r.next != nil && r.snapshot == nil) {
 		return control.ErrLocalControl
 	}
 	canonical, err := filepath.EvalSymlinks(r.runtime)
@@ -124,9 +124,12 @@ func saveLocalHoldWith(ctx context.Context, r localHoldRequest, beforePublish fu
 	if r.snapshot != nil && !bytes.Equal(r.snapshot, raw) {
 		return control.ErrLocalControl
 	}
-	record, err := control.DecodeLocalControl(raw)
-	if err != nil || record.Owner.Incarnation != r.incarnation || record.Owner.Coordinator.Runtime != canonical {
-		return control.ErrLocalControl
+	var record *control.LocalControl
+	if r.next == nil {
+		record, err = control.DecodeLocalControl(raw)
+		if err != nil || record.Owner.Incarnation != r.incarnation || record.Owner.Coordinator.Runtime != canonical {
+			return control.ErrLocalControl
+		}
 	}
 	lk, err := localOpenAt(fd, "control.lock", unix.O_RDWR)
 	if err != nil {
@@ -153,12 +156,17 @@ func saveLocalHoldWith(ctx context.Context, r localHoldRequest, beforePublish fu
 			return false
 		}
 		current, e := localRead(original)
-		return e == nil && bytes.Equal(current, raw) && (r.check == nil || r.check(record.Owner))
+		return e == nil && bytes.Equal(current, raw) && (r.check == nil || record == nil || r.check(record.Owner)) && (r.recheck == nil || r.recheck())
 	}
 	if !verify() {
 		return control.ErrLocalControl
 	}
-	next, err := record.Restrict(r.gate, time.Now())
+	var next []byte
+	if r.next != nil {
+		next, err = r.next(raw)
+	} else {
+		next, err = record.Restrict(r.gate, time.Now())
+	}
 	if err != nil {
 		return err
 	}

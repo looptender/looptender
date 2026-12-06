@@ -12,6 +12,7 @@ bb looptender status           # every configured loop: control state, target, l
 bb looptender pause <loop>     # stop waking the thread until resumed
 bb looptender resume <loop>    # refused: a person resumes from the looptender panel or `keepgoing resume -c <config>` in a terminal
 bb looptender stop <loop>      # stop the running turn, then send nothing more
+bb looptender free-slots [<loop>]  # free setup slots whose loop directory is gone from its host; deletes nothing
 ```
 
 Loops listed in the plugin's "Loop configs" setting and UI-created setups and explicitly imported registry references (plugin v0.4.0+) are shown or controlled. UI-created setups retain their host identity; existing configured paths remain server-local.
@@ -88,6 +89,11 @@ an automatic supervisor creation rule. Do not infer completion from idle/error,
 archive, a superseded lane or repeated receipts. Preserve unfinished obligations,
 person gates, runtime holds, spend bounds and exclusive resources. A newer owner
 instruction can supersede an old coordinator park, but cannot clear a hold.
+
+Each lane brief names one shared build cache per language (for Go,
+`GOCACHE=~/.bb/thread-storage/_shared-gocache`) and the fallback to the lane's
+own `$BB_THREAD_STORAGE/gocache` when its sandbox refuses that write; a cache
+per lane fills the disk. See [shared build caches](https://github.com/looptender/looptender/blob/main/docs/coordinating-lanes.md#share-build-caches-across-lanes).
 
 The packaged `scripts/coordinator.py` provides a bounded **spawn-only** path using
 current assignment lifecycle records. Python 3 and Unix locks are required. Read

@@ -31,7 +31,7 @@ func TestActiveChildAcrossStallIntervalsDoesNotSpendBudgets(t *testing.T) {
 			for i := 0; i < 6; i++ {
 				res := run(t0.Add(time.Duration(i) * time.Hour))
 				st, err := state.Load(w.dir)
-				if err != nil || res.Action != "none" || res.Reason != "child work running" || st.Nudges != 0 || st.Reprompts != 0 || !st.LastWakeAt.IsZero() || len(p.sent) != 0 {
+				if err != nil || res.Action != "none" || res.Reason != "child work running" || st.Nudges != 0 || st.Reprompts != 0 || !st.LastSendAttemptAt.IsZero() || len(p.sent) != 0 {
 					t.Fatalf("interval %d: %+v %+v %v", i, res, st, err)
 				}
 				ctl, err := control.Load(w.dir)

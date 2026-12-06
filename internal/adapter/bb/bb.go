@@ -199,7 +199,7 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 		// A fresh notice on an errored thread is still dropped at once when
 		// BB's retry plugin says it will not retry this failure. Nothing is
 		// running on an errored thread, so no later notice can revive it.
-		if obs.Retrying && obs.State == decide.Error && decide.RetryNoticeDead(a.retryService(ctx, a.cfg.Thread, sig.turnStartedMs)) {
+		if obs.Retrying && obs.State == decide.Error && decide.RetryNoticeDead(a.retryService(ctx, a.cfg.Thread, sig.turnStartedMs, sig.turnRequestKey)) {
 			obs.Retrying, obs.RetryExpired, obs.RetryDeclined = false, true, true
 		}
 		if sig.ok && sig.hasError {
@@ -310,12 +310,15 @@ type signals struct {
 	ok           bool
 	// turnStartedMs is BB's time of the latest turn start, or 0 when unknown.
 	turnStartedMs int64
-	turnStartSeq  int64
-	toolsRunning  bool
-	fallbackSeq   int64
-	childOutcome  int64
-	turnRequests  int64
-	turnStarts    int64
+	// turnRequestKey is the hash of the latest turn request's requestId, or
+	// "" when unknown.
+	turnRequestKey string
+	turnStartSeq   int64
+	toolsRunning   bool
+	fallbackSeq    int64
+	childOutcome   int64
+	turnRequests   int64
+	turnStarts     int64
 	// completedNotices counts the child outcome notices in which every lane
 	// completed; childOutcome is then the latest notice that is not one.
 	completedNotices int64
@@ -326,7 +329,7 @@ type signals struct {
 // started count, so a stale error from an earlier turn is ignored.
 func (a *Adapter) signals(ctx context.Context) signals {
 	c, ok := a.scan(ctx)
-	s := signals{class: decide.ErrUnknown, ok: ok, blocked: c.Blocked, resetsAt: c.ResetsAt, window: c.Window, model: c.Model, pending: len(c.Pending) > 0, lastEventAt: c.LastEventAt, turnEndedAt: c.TurnEndedAt, turnStartedMs: c.TurnStartedMs,
+	s := signals{class: decide.ErrUnknown, ok: ok, blocked: c.Blocked, resetsAt: c.ResetsAt, window: c.Window, model: c.Model, pending: len(c.Pending) > 0, lastEventAt: c.LastEventAt, turnEndedAt: c.TurnEndedAt, turnStartedMs: c.TurnStartedMs, turnRequestKey: c.TurnRequestKey,
 		turnStartSeq: c.TurnStartSeq, toolsRunning: c.ToolsUncertain || len(c.OpenTools) > 0, fallbackSeq: c.FallbackSeq, childOutcome: c.ChildOutcomeSeq,
 		turnRequests: c.TurnRequests, turnStarts: c.TurnStarts, completedNotices: c.CompletedNotices}
 	if c.CompletedNotices > 0 {
