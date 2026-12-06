@@ -50,7 +50,8 @@ session discovered or read its contents.
   `--max-file-mib` and `--max-total-mib` raise a limit, never past 65536
   files, 32 levels, 64 MiB and 1024 MiB. A source over a limit is refused
   before anything is written, and the message names the limit and the flag
-  that raises it. `cortex link`, `unlink` and `manifest` use the defaults.
+  that raises it. A migration holds the files it copies in memory, so at the
+  `--max-total-mib` ceiling it can use about 1 GiB. `cortex link`, `unlink` and `manifest` use the defaults.
   When `project-memory/<slug>` in the user configuration directory, the
   default before the Cortex root, exists, the output says so; it is written
   only when named with `--to`.
@@ -146,7 +147,10 @@ in this order:
 
 1. **`LOOPTENDER_CORTEX_ROOT`** (or its earlier name `KEEPGOING_CORTEX_ROOT`),
    when set. It must be an absolute, clean path; any other value is refused,
-   never skipped, and the two names must not name different places.
+   never skipped, and the two names must not name different places. A folder
+   inside looptender's own configuration or state directories, the loop
+   registry or a registered loop's folders is refused before anything is
+   created; the platform root below is the one such folder allowed.
 2. **The canonical root, when it holds `registry.json`:**
    `$XDG_CONFIG_HOME/looptender/projects`, or `~/.config/looptender/projects`
    when `XDG_CONFIG_HOME` is not set. This is the documented home of Cortex

@@ -363,3 +363,71 @@ func TestMemoryMigrateBoundsFitRealStoresAndNameOverride(t *testing.T) {
 		t.Fatalf("cortex message %q", msg)
 	}
 }
+
+// A root named by the variable inside the tool's own folders is refused
+// before cortex init or memory migrate creates a lock or folder there; the
+// platform root itself is still accepted.
+func TestCortexRootVariableRefusedInsideToolFolders(t *testing.T) {
+	root, _, platform := cortexRootFixture(t)
+	cfg, err := userdir.Config()
+	if err != nil {
+		t.Fatal(err)
+	}
+	loopRegistry := filepath.Join(root, "registry") // LOOPTENDER_REGISTRY_DIR in isolateTestUserDir
+	repo := filepath.Join(root, "work", "example-app")
+	src := filepath.Join(root, "src")
+	for _, d := range []string{repo, src, cfg} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(src, "WORK.md"), []byte("example\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	listing := func(dir string) []string {
+		var names []string
+		_ = filepath.WalkDir(dir, func(p string, _ os.DirEntry, _ error) error {
+			names = append(names, p)
+			return nil
+		})
+		return names
+	}
+	for _, bad := range []struct{ root, slug string }{
+		{loopRegistry, "example-app"},
+		{cfg, "sessions"},
+		{filepath.Join(cfg, "loops"), "example-app"},
+	} {
+		t.Setenv("LOOPTENDER_CORTEX_ROOT", bad.root)
+		watch := filepath.Dir(bad.root)
+		before := listing(watch)
+		var out, errBuf bytes.Buffer
+		code := cortexCommand(env{ctx: context.Background(), stdout: &out, stderr: &errBuf}, []string{"init", "--project", repo, "--slug", bad.slug})
+		if code == exitOK || !strings.Contains(errBuf.String(), "LOOPTENDER_CORTEX_ROOT names a folder inside") {
+			t.Fatalf("cortex init under %s: %d %q", bad.root, code, errBuf.String())
+		}
+		out.Reset()
+		errBuf.Reset()
+		code = memoryMigrateCommand(env{ctx: context.Background(), stdout: &out, stderr: &errBuf}, []string{"--from", src, "--project", repo}, time.Now)
+		if code == exitOK || !strings.Contains(errBuf.String(), "LOOPTENDER_CORTEX_ROOT names a folder inside") {
+			t.Fatalf("memory migrate under %s: %d %q", bad.root, code, errBuf.String())
+		}
+		if after := listing(watch); strings.Join(after, "\n") != strings.Join(before, "\n") {
+			t.Fatalf("files created under %s:\nbefore %v\nafter  %v", watch, before, after)
+		}
+		var r doctorReport
+		doctorCortexRoot(&r, lookCortexRoot())
+		if len(r.Checks) != 1 || r.Checks[0].Status != "error" {
+			t.Fatalf("doctor: %+v", r.Checks)
+		}
+	}
+
+	// The platform root itself is accepted.
+	t.Setenv("LOOPTENDER_CORTEX_ROOT", platform)
+	var out, errBuf bytes.Buffer
+	if code := cortexCommand(env{ctx: context.Background(), stdout: &out, stderr: &errBuf}, []string{"init", "--project", repo, "--slug", "example-app"}); code != exitOK {
+		t.Fatalf("platform root refused: %d %s", code, errBuf.String())
+	}
+	if _, err := os.Lstat(filepath.Join(platform, "example-app", "memory")); err != nil {
+		t.Fatal(err)
+	}
+}

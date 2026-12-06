@@ -86,6 +86,9 @@ func chooseCortexRoot() (cortexRootChoice, error) {
 		if !filepath.IsAbs(raw) || filepath.Clean(raw) != raw {
 			return c, safeErr("%s must be an absolute, clean path", name)
 		}
+		if cortexRootInsideToolFolders(raw, c.Platform) {
+			return c, safeErr("%s names a folder inside looptender's own configuration or state directories, the loop registry or a registered loop's folders; name a folder outside them (the platform projects folder itself is allowed)", name)
+		}
 		c.Path, c.Source, c.EnvName = raw, cortexRootFromEnv, name
 		return c, nil
 	}
@@ -102,6 +105,29 @@ func chooseCortexRoot() (cortexRootChoice, error) {
 		return c, safeErr("user configuration directory is unavailable")
 	}
 	return c, nil
+}
+
+// cortexRootInsideToolFolders reports whether a root named by the variable
+// lies in, or is, one of the folders memory may never go in: the tool's
+// configuration and state directories, the loop registry, and registered
+// loops' state and configuration folders. The platform root itself is
+// allowed, since builds before the canonical root kept Cortex there. It is
+// decided before any command creates a lock or folder under the root.
+func cortexRootInsideToolFolders(raw, platform string) bool {
+	check := raw
+	if r, err := canonicalFuturePath(raw); err == nil {
+		check = r
+	}
+	if platform != "" {
+		p := platform
+		if r, err := canonicalFuturePath(platform); err == nil {
+			p = r
+		}
+		if filepath.Clean(check) == filepath.Clean(p) {
+			return false
+		}
+	}
+	return control.DecisionsRecordUnder(check, memoryDirForbiddenRootsFor("", ""))
 }
 
 // cortexRootHasRegistry reports whether root/registry.json is there in any
