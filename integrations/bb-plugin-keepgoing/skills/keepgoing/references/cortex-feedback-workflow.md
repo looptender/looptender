@@ -218,7 +218,12 @@ Neither supplied person statements nor record acceptance authenticate authority.
 
 Accepted results may support a separately authorized change to guidance or code.
 Verify the current destination revision and permission for that exact diff first.
-Do not apply merely because feedback is accepted. Record the before/after
+Do not apply merely because feedback is accepted. When the accepted change
+supersedes a fact (its source record carries `supersedes`), run
+`cortex records revise --private` with the feedback files and the memory
+directory to list the notes that still state the old fact and the proposed
+supersession notes; it writes only with `--apply --plan <digest>` of that
+reviewed dry run. Record the before/after
 revision and relevant verification if the owner authorizes application; otherwise
 leave that obligation pending. Rejection completes only the scoped evaluation and
 review task. Closing a typed WORK item additionally requires its own source/item
