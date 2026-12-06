@@ -59,7 +59,7 @@ loop:
 | `probe` | for switch-back and timing | How to probe the primary, with the same fields as a candidate's `probe`. The kind defaults from `provider`. |
 | `timing` | no | Usage-aware timing. Off by default. It probes the first route on a schedule to collect usage readings of its allowance and, with `steps`, moves a BB loop between routes on its own thread at turn boundaries. See [timing](#timing). |
 | `refusal` | no | `ask_after`: how many refused turns in a row ask a person (default 10, `0` never). See [refusal](#refusal). |
-| `model_policy` | no | Unreleased. Your model and effort policy for this loop's own conversation and the lanes under it, reported by `status` and `doctor`. Nothing acts on it. See [model_policy](#model_policy). |
+| `model_policy` | no | Unreleased. Your model and effort policy for this loop's own conversation and the lanes under it, reported by `status` and `doctor` and checked when setup, a transfer, `replace-children` or `fallbacks add` chooses a model. It never moves a loop. See [model_policy](#model_policy). |
 
 ## Memory resources
 
@@ -566,7 +566,7 @@ Neither key has a default: each is off when absent, either may be set alone, and
 
 ## model_policy
 
-Unreleased, fixture-tested only. Which providers, models and effort levels you allow for this loop, by role. `status` and `doctor` report against it; this build changes no route, thread, lane or wake because of it, and never moves the loop. See the [design](design/model-effort-policy.md).
+Unreleased, fixture-tested only. Which providers, models and effort levels you allow for this loop, by role. `status` and `doctor` report against it, and the commands that choose a model refuse a choice outside it (below). It changes no route, thread, lane or wake by itself, and never moves the loop. See the [design](design/model-effort-policy.md).
 
 ```yaml
 loop:
@@ -590,6 +590,13 @@ A role you leave out is not constrained; a section with neither is refused. Noth
 
 - `status` prints a `model policy:` line naming the label and revision, the route the loop is on with its verdict, and every route outside the policy or not compared; with lanes on record, a `lanes vs policy:` line counts them inside, outside and not compared (no model reported, or no effort where an entry restricts effort). While the loop is on a route that is no longer in its list, the line says so and `currentNotInList` names it. `status --json` has `modelPolicy`: `label`, `revision`, `currentNotInList`, `routes` (`id`, `role`, `provider`, `model`, `effort`, `disabled`, `current`, `verdict`: `inside`, `outside`, `not_stated` or `unconstrained`) and `lanesOnRecord` (`checkedAt`, `inside`, `outside`, `notStated`, `byOutside`).
 - `doctor` adds `model_policy` (ok), a `model_policy.outside.<route>` warning for each route outside it (`<route>.lanes` for successor lanes), and `model_policy.unstated.<route>` (unavailable) for each route it cannot compare.
+- The commands that choose a model refuse, before writing anything, a choice the policy does not allow, and name what it does allow. Edit the policy first if the choice is intended.
+  - `init --model-policy FILE` writes the section from a file holding `label`, `loop` and `lanes` as above, and refuses a first route (`--model`), a `--fallback`, a standard-list route or a new conversation (`--new-thread-model`, `--new-thread-reasoning`) outside it. The wizard takes the same flag; it does not ask for a policy.
+  - `transfer preview` and `transfer apply` with `--allow-provider-change` check the destination provider, model and reasoning against `loop`; the preview reports a `model_policy` check, and apply refuses. A move that keeps the labels is not checked, and `transfer recover` finishes a recorded move without checking.
+  - `transfer replace-children --model` checks the successor lanes, on the loop's provider, against `lanes`, also with `--dry-run`.
+  - `fallbacks add` checks the new route against `loop`, and its successor lanes against `lanes`; `fallbacks arm` uses it. `routes add --loop` already points to `fallbacks add`.
+  - A model or effort that is not stated is not compared, so it is not refused; `status` and `doctor` report it. Routes already outside the policy that the change does not touch do not block it.
+  - Not checked yet: `routes edit`, `routes on` and the other changes to a loop's own list or the standard list, and a hand-edited configuration. `doctor` reports these.
 - A loop already on a route outside the policy stays there; change the route or the policy yourself. Configured values are not proof of the model that served a turn. A build from before this key refuses a configuration that sets it.
 
 ## errors

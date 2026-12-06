@@ -890,6 +890,11 @@ func planFallbackAdd(cfg *config.Config, o fallbackAddOptions, lookPath func(str
 		return nil, fmt.Errorf("The id %q is already in use.", id)
 	}
 	p.candidate = config.Candidate{ID: id, Agent: agent, Probe: probe}
+	if pol := cfg.Loop.ModelPolicy; pol != nil {
+		if err := modelPolicyRefusal(pol, config.Outside(pol.CandidateRoutes(p.candidate))); err != nil {
+			return nil, err
+		}
+	}
 	p.position = o.position
 	if p.position == 0 {
 		p.position = len(existing) + 1
