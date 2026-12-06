@@ -104,6 +104,12 @@ export const detailsSchema = z.object({
   observedWakes: z.boolean().optional(),
   targetSession: z.string().max(160).optional(),
   sessionpipeWake: z.object({ text: z.string().max(400), held: z.boolean().optional(), outcome: z.string().max(32).optional(), code: z.string().max(32).optional() }).optional(),
+  // status --json timing and timingChanges[0], present while the loop's own timing is on: whether the
+  // owner's device-wide switch keeps it off, the reserve (a share) and the newest recorded change. Read only.
+  timing: z.object({
+    state: z.enum(["on", "device_off"]), reserve: z.number().min(0).max(1),
+    lastChange: z.object({ setting: z.enum(["switch", "reserve"]), from: z.string().max(16), to: z.string().max(16), caller: z.string().max(32), via: z.string().max(16), at: z.string().max(40) }).optional(),
+  }).optional(),
 });
 export type StatusDetails = z.infer<typeof detailsSchema>;
 
@@ -249,6 +255,21 @@ export const archiveLapsedLine = (l: NonNullable<StatusDetails["archiveLapsed"]>
 /** What status calls a hold, in the sentence it puts after a no-progress flag recorded before the hold. */
 const HELD_WORD: Record<string, string> = { "stop requested": "stopped", completed: "completed", "awaiting user": "awaiting a person", paused: "paused", disabled: "disabled" };
 /** status's own sentence for a raised no-progress flag, qualified as status qualifies it for a held loop. */
+const TIMING_CALLER: Record<string, string> = { person: "a person", bb_thread: "a BB thread", supervised_session: "a supervised session", unverified_session: "an unverified panel session" };
+
+/** Usage-aware timing in one read-only line: on or off by the owner's switch, the reserve, the newest change. */
+export function timingLine(d: StatusDetails | undefined): string | undefined {
+  const t = d?.timing;
+  if (!t) return undefined;
+  const reserve = `${Math.round(t.reserve * 1000) / 10}%`;
+  let line = t.state === "device_off"
+    ? `Timing: off on this device by the owner's switch; this loop's own setting is kept (reserve ${reserve})`
+    : `Timing: on · reserve ${reserve}`;
+  const c = t.lastChange;
+  if (c) line += `; last change: ${c.setting === "reserve" ? "reserve" : "switch"} ${c.from} → ${c.to} by ${TIMING_CALLER[c.caller] ?? "a caller not recorded"}${c.via === "panel" ? " from the panel" : ""}, ${dateLabel(c.at)}`;
+  return line;
+}
+
 export function noProgressLine(controlState: string, d: StatusDetails | undefined): string | undefined {
   if (!d?.noProgress) return undefined;
   const held = HELD_WORD[controlState];
@@ -392,6 +413,7 @@ export function diagnosticLines(d: StatusDetails | undefined, target: string, su
     `Current target: ${targetName} (${target}); ${targetScope}${d.targetConfigured === false ? "; missing or disabled in config" : ""}`,
     ...(role ? [`Mode: ${role}`] : []),
     ...(d.sessionpipeWake?.text ? [`Wake: ${d.sessionpipeWake.text}`] : []),
+    ...(timingLine(d) ? [timingLine(d)!] : []),
     `Build: ${buildSummary(d.runtime).text}${d.runtime?.installedBuild && !buildSummary(d.runtime).differs ? ` · installed ${d.runtime.installedBuild}` : ""}`,
     ...(d.targetProvider ? [`Provider: ${d.targetProvider}${d.targetModel ? ` · model ${d.targetModel}` : ""} (configured)`] : []),
     ...(d.moved ? [`Moved: ${d.moved.text}`] : []),

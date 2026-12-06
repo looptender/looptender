@@ -78,6 +78,7 @@ const statusSchema = z.object({
   // malformed is named in details.unparsed, never taken for "nothing to say".
   wait: z.unknown().optional(), archived: z.unknown().optional(), archiveLapsed: z.unknown().optional(), naming: z.unknown().optional(), buildFreshness: z.unknown().optional(), noProgress: z.unknown().optional(),
   deadline: z.unknown().optional(), deadlineReached: z.unknown().optional(), sendAllowance: z.unknown().optional(), sendRecord: z.unknown().optional(), diskSpace: z.unknown().optional(), unreadable: z.unknown().optional(), sessionpipeWake: z.unknown().optional(), gitProgress: z.unknown().optional(),
+  timing: z.unknown().optional(), timingChanges: z.unknown().optional(),
 });
 
 const loopSchema = z.object({
@@ -124,6 +125,13 @@ const sessionpipeWakeShape = z.object({
   code: z.string().max(32).optional(),
   until: z.string().optional(),
 });
+// status --json timing (the loop's own timing is on) and timingChanges: the reserve, whether the
+// owner's device-wide switch keeps timing off, and the newest recorded change of either.
+const timingShape = z.object({ reserve: z.number().min(0).max(1), ownerOff: z.boolean().optional() });
+const timingChangeShape = z.object({
+  setting: z.enum(["switch", "reserve"]), from: z.string().max(16), to: z.string().max(16),
+  caller: z.string().max(32), via: z.string().max(16), at: z.string().max(40),
+});
 const gitProgressShape = z.object({
   code: z.string().trim().min(1).max(64),
   text: z.string().trim().min(1).max(400),
@@ -135,7 +143,7 @@ const gitProgressShape = z.object({
  * and named in `unparsed`, so the card says it could not be read; it is never
  * dropped as though there were nothing to say, and never costs the loop.
  */
-function lenient(s: { wait?: unknown; archived?: unknown; archiveLapsed?: unknown; buildFreshness?: unknown; noProgress?: unknown; control?: { supersededBy?: unknown }; deadline?: unknown; deadlineReached?: unknown; sendAllowance?: unknown; sendRecord?: unknown; diskSpace?: unknown; unreadable?: unknown; sessionpipeWake?: unknown; gitProgress?: unknown }) {
+function lenient(s: { wait?: unknown; archived?: unknown; archiveLapsed?: unknown; buildFreshness?: unknown; noProgress?: unknown; control?: { supersededBy?: unknown }; deadline?: unknown; deadlineReached?: unknown; sendAllowance?: unknown; sendRecord?: unknown; diskSpace?: unknown; unreadable?: unknown; sessionpipeWake?: unknown; gitProgress?: unknown; timing?: unknown; timingChanges?: unknown }) {
   const unparsed: string[] = [];
   const pick = <T>(name: string, schema: z.ZodType<T>, raw: unknown): T | undefined => {
     if (raw === undefined) return undefined;
@@ -168,6 +176,8 @@ function lenient(s: { wait?: unknown; archived?: unknown; archiveLapsed?: unknow
   const disk = pick("diskSpace", diskShape, s.diskSpace);
   if (disk && (disk.level === "low" || disk.level === "critical") && !disk.message) unparsed.push("diskSpace");
   const sessionpipeWake = pick("sessionpipeWake", sessionpipeWakeShape, s.sessionpipeWake);
+  const timing = pick("timing", timingShape, s.timing ?? undefined);
+  const timingChanges = pick("timingChanges", z.array(timingChangeShape).max(20), s.timingChanges);
   const gp = pick("gitProgress", gitProgressShape, s.gitProgress);
   const gitProgress = gp ? { code: gp.code, text: gp.text, ...(gp.fix ? { fix: gp.fix } : {}) } : undefined;
   // Entries are kept one by one: the well-formed ones are shown, and a bad one is named.
@@ -179,7 +189,7 @@ function lenient(s: { wait?: unknown; archived?: unknown; archiveLapsed?: unknow
       if (unreadable.length !== s.unreadable.length) unparsed.push("unreadable");
     }
   }
-  return { wait, archived, archiveLapsed, freshness, noProgress, supersededBy, deadline, deadlineReached, sends, sendRecord, disk, sessionpipeWake, gitProgress, unreadable, unparsed };
+  return { wait, archived, archiveLapsed, freshness, noProgress, supersededBy, deadline, deadlineReached, sends, sendRecord, disk, sessionpipeWake, gitProgress, timing, timingChanges, unreadable, unparsed };
 }
 
 // The time looptender status prints as "last send attempt": lastSentAt, or,
@@ -457,6 +467,8 @@ export default async function plugin(bb: BbPluginApi) {
       ...(f.freshness ? { buildFreshness: { state: f.freshness.state.slice(0, 24), text: cutAtWord(f.freshness.text, 200), ...(f.freshness.detail ? { detail: cutAtWord(f.freshness.detail, 600) } : {}), ...projectFreshnessCommand(f.freshness.command), ...(f.freshness.action ? { action: cutAtWord(f.freshness.action, 600) } : {}) } } : {}),
       ...(target.observed || target.adapter === "sessionpipe" ? { observed: true, ...(target.wakes ? { observedWakes: true } : {}) } : {}),
       ...(target.session ? { targetSession: target.session.slice(0, 160) } : {}),
+      ...(f.timing ? { timing: { state: f.timing.ownerOff ? "device_off" as const : "on" as const, reserve: f.timing.reserve,
+        ...(f.timingChanges?.[0] ? { lastChange: f.timingChanges[0] } : {}) } } : {}),
       ...(f.sessionpipeWake ? { sessionpipeWake: { text: cutAtWord(f.sessionpipeWake.text, 400), ...(f.sessionpipeWake.held ? { held: true } : {}), ...(f.sessionpipeWake.outcome ? { outcome: f.sessionpipeWake.outcome.slice(0, 32) } : {}), ...(f.sessionpipeWake.code ? { code: f.sessionpipeWake.code.slice(0, 32) } : {}) } } : {}),
     },
     ...(BUILD_LABEL && isBuildLabel(BUILD_LABEL) ? { pluginBuild: BUILD_LABEL } : {}),
