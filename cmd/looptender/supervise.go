@@ -294,6 +294,15 @@ func daemonAs(e env, cfg *config.Config, cfgPath string, dryRun, takeOver bool, 
 	if err := checkTransferSources(cfg, false); err != nil {
 		return refusedStart(e, cfg.Loop.StateDir, cfg.Loop.Name, mode, err)
 	}
+	// Also before the daemon lock, whose file is in the state directory, so
+	// an unwritable one is named as such (daemonOwned checks again for a
+	// service that took the lock itself).
+	if !dryRun {
+		if err := checkDaemonWritable(cfg); err != nil {
+			e.errf("%s refused, nothing changed: %v.", mode, err)
+			return exitFailed
+		}
+	}
 	l, err := lock.AcquireNamed(cfg.Loop.StateDir, lock.Daemon)
 	if errors.Is(err, lock.ErrHeld) {
 		e.errf("another daemon is running for %s", cfg.Loop.Name)
@@ -309,6 +318,14 @@ func daemonAs(e env, cfg *config.Config, cfgPath string, dryRun, takeOver bool, 
 
 // daemonOwned retains the caller's daemon handle through all supervision.
 func daemonOwned(e env, cfg *config.Config, cfgPath string, dryRun, takeOver bool, mode, expectedStateDir string, l *lock.Lock, budgetArmed bool) int {
+	// As at start: a daemon that cannot write where it must would fail every
+	// later check without waking anyone (see start_writable.go).
+	if !dryRun {
+		if err := checkDaemonWritable(cfg); err != nil {
+			e.errf("%s refused, nothing changed: %v.", mode, err)
+			return exitFailed
+		}
+	}
 	defer markSupervised(cfg.Loop.StateDir)()
 	lease, err := bindDaemonOwner(cfg.Loop.StateDir, takeOver)
 	if err != nil {
