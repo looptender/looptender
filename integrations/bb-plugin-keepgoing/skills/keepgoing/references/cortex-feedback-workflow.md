@@ -201,8 +201,11 @@ This is a **single-writer agent convention**, not a transactional reservation,
 atomic compare-and-swap, enforced global cap or automatic deduplication. The
 read-before-write comparison cannot fence a concurrent writer after the read.
 Require exclusive coordinator ownership; uncertainty stops this action. Typed
-validation also does not solve that race. `cortex records append` re-reads the
-feedback file before replacing it, but that narrows the race without closing it.
+validation also does not solve that race. `cortex records append` locks the
+feedback file around its re-read, comparison and replacement and refuses with
+`file_locked` rather than overwrite another append, so two appends never both
+succeed with one lost; the lock is advisory, and an edit outside the command
+is not fenced.
 There is no new ledger or production prose parser/writer. If safe ownership/history cannot be established, remain in
 reconcile rather than pretending the convention provides stronger guarantees.
 
