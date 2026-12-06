@@ -160,6 +160,7 @@ class InventoryTests(unittest.TestCase):
             (root / 'pkg/w_windows_test.go').write_text('package pkg\nimport "testing"\nfunc TestKept(t *testing.T) {}\nfunc TestRenamedAway(t *testing.T) {}\n')
             workflow = ('jobs:\n  windows-acl:\n    steps:\n      - run: go test ./pkg -run \'^TestKept$\' -count=1\n'
                         '  windows-tasks:\n    steps:\n      - run: go test ./third -count=1\n'
+                        '  windows-runs:\n    steps:\n      - run: go test ./fourth -count=1\n'
                         '  windows-processes:\n    steps:\n      - run: go test ./other -count=1\n')
             (root / '.github/workflows/checks.yml').write_text(workflow)
             result = subprocess.run([sys.executable, str(SCRIPT)], capture_output=True, text=True,
