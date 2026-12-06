@@ -21,6 +21,17 @@ In the dock, a grant goes through only when all of these hold. Anything else ref
 
 The prompt names the action, the principal, the loop's runtime and the first 16 characters of the digest the dock showed.
 
+## What it sees and keeps
+
+The helper runs with only `PATH=/usr/bin:/bin` in its environment. It reads one
+request on standard input (the digest, the nonce, the one-time key and the
+prompt's text), writes one reply on standard output and exits; it writes no
+file and no log. LocalAuthentication tells it only whether the check succeeded,
+so no fingerprint data and no password reach the helper or looptender; the
+reply's outcome is `confirmed`, `cancelled`, `failed` or `unavailable`. The
+challenge, its key and the reply stay in the panel's memory and are not saved.
+What a grant saves is the claim record it changes, as without the helper.
+
 ## Without the helper
 
 A build that does not pin a helper, a non-macOS platform, a missing or linked helper file, a helper writable by other users or owned by another user, a sandbox that refuses process tracing, and a signature or code hash that does not match all refuse the grant. The refusal reads "Granting a local claim needs the operating system's Touch ID or password check, and its helper is not installed or not usable here (*reason*). Nothing was changed. Withdrawing and rejecting still work without it." The dock refuses at Review before showing an Approve button.
