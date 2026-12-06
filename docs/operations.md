@@ -1211,6 +1211,10 @@ The payload carries the loop name, the target alias, the reset time, the reason 
 
 v0.4.0: `looptender pr-ready --repo example-org/example-app --pr 42` makes one bounded readiness inspection. It prints the exact head commit only on success; `--json` includes the reason and head/base/merge identities. Exit 1 means nonready or unsupported evidence, exit 2 means usage error. See the [supported evidence contract](pr-ready.md), especially the queue and head-only Actions limitations. It performs no merge, queue submission or PR mutation.
 
+## outcome
+
+Unreleased: `looptender outcome --repo example-org/example-app --pr 42 [--install-dir DIR [--git-dir DIR]] [--verification FILE] [--json]` shows implemented, reviewed, checked, merged, installed and verified as separate stages, each yes, no or unknown with the commit it applies to. It only reads. See [delivery outcomes](outcomes.md) for what each stage requires and does not show.
+
 ## ci-wait
 
 ```sh
