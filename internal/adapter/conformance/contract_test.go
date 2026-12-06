@@ -11,7 +11,7 @@ import (
 
 // builtInSubjects are the registered adapters TestBuiltInAdaptersKeepTheContract
 // runs against stand-ins. Antigravity runs in TestAntigravityRunnerKeepsTheContract.
-var builtInSubjects = []string{"process", "claude", "codex", "cursor", "bb"}
+var builtInSubjects = []string{"process", "claude", "codex", "cursor", "bb", "custom"}
 
 // suiteRuns is every adapter the suite runs against a stand-in.
 var suiteRuns = append([]string{"antigravity"}, builtInSubjects...)

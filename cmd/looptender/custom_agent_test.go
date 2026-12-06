@@ -128,6 +128,20 @@ func TestDoctorOnADefinedAgent(t *testing.T) {
 	if got := c["agent.example-fallback.failover"]; got.Status != "warning" {
 		t.Errorf("fallback failover: %+v", got)
 	}
+	// What the definition lets keepgoing do, and what it does not: the
+	// fixture declares structured errors only.
+	if got := c["agent.primary.capabilities"]; got.Status != "ok" || !strings.Contains(got.Message, "keepgoing can: ") ||
+		!strings.Contains(got.Message, "classify a failed turn from its declared codes") ||
+		strings.Contains(got.Message, "continue the same session") {
+		t.Errorf("capabilities: %+v", got)
+	}
+	if got := c["agent.primary.limits"]; got.Status != "unavailable" || !strings.Contains(got.Message, "With this definition keepgoing cannot: ") ||
+		!strings.Contains(got.Message, "continue a session: every turn starts a new one") ||
+		!strings.Contains(got.Message, "stop a running turn") ||
+		!strings.Contains(got.Message, "tell that a turn is waiting on a person") ||
+		strings.Contains(got.Message, "classify a failed turn") {
+		t.Errorf("cannot: %+v", got)
+	}
 
 	if runtime.GOOS == "windows" {
 		return // the stand-in below is a script
