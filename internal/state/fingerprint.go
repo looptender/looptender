@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -70,9 +71,12 @@ func FingerprintContext(ctx context.Context, repositories []string) (string, err
 			return "", placed(gitFailure(GitRepositoryUnreadable, 0, err))
 		}
 		missing += gone
-		for _, tree := range trees {
-			digest, err := treeDigest(ctx, tree.path)
-			if err != nil {
+		results := digestTrees(ctx, trees)
+		// Every worktree is read, a few at a time; the first in list order
+		// that could not be read is the one named, so the reason does not
+		// depend on which read happened to finish first.
+		for k, tree := range trees {
+			if err := results[k].err; err != nil {
 				var g *GitProgressError
 				if errors.As(err, &g) {
 					g.Worktree = tree.place
@@ -81,10 +85,60 @@ func FingerprintContext(ctx context.Context, repositories []string) (string, err
 				return "", placed(gitFailure(GitWorktreeCommandFailed, tree.place, err))
 			}
 			key := sha256.Sum256([]byte(tree.path))
-			digests[hex.EncodeToString(key[:8])] = digest
+			digests[hex.EncodeToString(key[:8])] = results[k].digest
 		}
 	}
 	return parsed{missing: missing, digests: digests}.String(), nil
+}
+
+// fingerprintWorkers is how many worktrees are read at once. A repository
+// used by many agent lanes can have hundreds of worktrees, and three git
+// commands each, read one after another, can take longer than
+// FingerprintTimeout on a busy computer. A few at a time keeps the whole
+// read within it without starting a git process per worktree at once.
+var fingerprintWorkers = 4
+
+// readTreeDigest reads one worktree's digest; tests replace it.
+var readTreeDigest = treeDigest
+
+type treeResult struct {
+	digest string
+	err    error
+}
+
+// digestTrees reads every tree's digest, fingerprintWorkers at a time, and
+// returns the results in the trees' order. Every tree is read under ctx, so
+// when ctx ends the trees not yet read end with its error.
+func digestTrees(ctx context.Context, trees []listedTree) []treeResult {
+	results := make([]treeResult, len(trees))
+	next := make(chan int)
+	var wg sync.WaitGroup
+	workers := fingerprintWorkers
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > len(trees) {
+		workers = len(trees)
+	}
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for k := range next {
+				if err := ctx.Err(); err != nil {
+					results[k].err = err
+					continue
+				}
+				results[k].digest, results[k].err = readTreeDigest(ctx, trees[k].path)
+			}
+		}()
+	}
+	for k := range trees {
+		next <- k
+	}
+	close(next)
+	wg.Wait()
+	return results
 }
 
 func treeDigest(ctx context.Context, tree string) (string, error) {

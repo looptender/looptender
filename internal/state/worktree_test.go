@@ -3,11 +3,14 @@ package state
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // A worktree registered under a temporary directory disappears on reboot
@@ -361,5 +364,110 @@ func TestFingerprintContext(t *testing.T) {
 	cancel()
 	if _, err := FingerprintContext(ctx, []string{repo}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled context returned %v, want context.Canceled", err)
+	}
+}
+
+// worktreesRepo is a repository with n added worktrees besides itself.
+func worktreesRepo(t *testing.T, n int) string {
+	t.Helper()
+	repo, run := gitRepo(t)
+	for i := 0; i < n; i++ {
+		run(repo, nil, "worktree", "add", "-q", filepath.Join(filepath.Dir(repo), fmt.Sprintf("lane-%d", i)))
+	}
+	return repo
+}
+
+// swapTreeDigest replaces the per-worktree read for one test.
+func swapTreeDigest(t *testing.T, workers int, read func(context.Context, string) (string, error)) {
+	t.Helper()
+	oldRead, oldWorkers := readTreeDigest, fingerprintWorkers
+	readTreeDigest, fingerprintWorkers = read, workers
+	t.Cleanup(func() { readTreeDigest, fingerprintWorkers = oldRead, oldWorkers })
+}
+
+// A repository used by many lanes has hundreds of worktrees. Read one after
+// another under one bound, they ran out of time on a busy computer, so the
+// worktrees are read a few at a time, and the result is the same as reading
+// them in order.
+func TestFingerprintReadsWorktreesAFewAtATime(t *testing.T) {
+	repo := worktreesRepo(t, 5)
+	swapTreeDigest(t, 1, treeDigest)
+	want, err := Fingerprint([]string{repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	inFlight, most := 0, 0
+	swapTreeDigest(t, 3, func(ctx context.Context, tree string) (string, error) {
+		mu.Lock()
+		inFlight++
+		if inFlight > most {
+			most = inFlight
+		}
+		mu.Unlock()
+		time.Sleep(20 * time.Millisecond)
+		mu.Lock()
+		inFlight--
+		mu.Unlock()
+		return treeDigest(ctx, tree)
+	})
+	got, err := Fingerprint([]string{repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Fatalf("concurrent fingerprint %q, in order %q", got, want)
+	}
+	if most < 2 || most > 3 {
+		t.Fatalf("at most %d worktrees read at once, want 2 or 3 with 3 workers", most)
+	}
+}
+
+// When several worktrees cannot be read, the first in `git worktree list`
+// is named, whichever read failed first; and one that cannot be read still
+// fails the whole fingerprint, as an unread worktree is not evidence that
+// nothing changed.
+func TestFingerprintNamesTheFirstUnreadWorktreeInListOrder(t *testing.T) {
+	repo := worktreesRepo(t, 4)
+	slow, fast := filepath.Join(filepath.Dir(repo), "lane-1"), filepath.Join(filepath.Dir(repo), "lane-3")
+	swapTreeDigest(t, 4, func(ctx context.Context, tree string) (string, error) {
+		switch filepath.Base(tree) {
+		case filepath.Base(slow):
+			time.Sleep(50 * time.Millisecond)
+			return "", errors.New("example failure")
+		case filepath.Base(fast):
+			return "", errors.New("example failure")
+		}
+		return treeDigest(ctx, tree)
+	})
+	_, err := Fingerprint([]string{repo})
+	assertGitProgressError(t, err, GitWorktreeCommandFailed, placeIn(t, repo, slow), slow)
+}
+
+// When the one bound for every worktree runs out, the reason says Git did
+// not finish reading the worktrees and where it had got to, not that one
+// worktree failed to answer.
+func TestFingerprintTimeoutSaysReadingDidNotFinish(t *testing.T) {
+	repo := worktreesRepo(t, 3)
+	stuck := filepath.Join(filepath.Dir(repo), "lane-1")
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	swapTreeDigest(t, 1, func(ctx context.Context, tree string) (string, error) {
+		if filepath.Base(tree) == filepath.Base(stuck) {
+			<-ctx.Done()
+			return "", ctx.Err()
+		}
+		return treeDigest(ctx, tree)
+	})
+	_, err := FingerprintContext(ctx, []string{repo})
+	place := placeIn(t, repo, stuck)
+	assertGitProgressError(t, err, GitTimedOut, place, stuck)
+	u := ProgressUnavailableOf(err)
+	wantText := fmt.Sprintf("Git did not finish reading the repository's worktrees in time (it had reached worktree %d of `git worktree list`)", place)
+	if u.Text != wantText {
+		t.Errorf("text %q, want %q", u.Text, wantText)
+	}
+	if !strings.Contains(u.Fix, "at most a minute to read every worktree") {
+		t.Errorf("fix %q", u.Fix)
 	}
 }

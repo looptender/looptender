@@ -69,18 +69,38 @@ func (e *GitProgressError) where() string {
 
 // Sentence is the reason, in fixed words.
 func (e *GitProgressError) Sentence() string {
+	if e.Code == GitTimedOut {
+		// One bound covers every worktree of every repository, so the place
+		// named is where reading stopped, not necessarily a slow worktree.
+		return "Git did not finish reading " + e.repositoryWords() + " in time" + e.reached()
+	}
 	what := map[string]string{
 		GitWorktreePrunablePresent: "is marked prunable by Git but its directory still exists",
 		GitWorktreeUnreadable:      "cannot be read and Git does not mark it prunable",
 		GitRepositoryUnreadable:    "could not list its worktrees",
 		GitWorktreeCommandFailed:   "could not be read by git log, status or diff",
 		GitFileMetadataUnavailable: "has a changed file whose size and time could not be read",
-		GitTimedOut:                "did not answer Git in time",
 	}[e.Code]
 	if what == "" {
 		what = "could not be read"
 	}
 	return e.where() + " " + what
+}
+
+// repositoryWords names whose worktrees were being read.
+func (e *GitProgressError) repositoryWords() string {
+	if e.Repositories > 1 {
+		return fmt.Sprintf("the worktrees of repository %d of %d in progress.repositories", e.Repository, e.Repositories)
+	}
+	return "the repository's worktrees"
+}
+
+// reached says where reading had got to when time ran out.
+func (e *GitProgressError) reached() string {
+	if e.Worktree <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(" (it had reached worktree %d of `git worktree list`)", e.Worktree)
 }
 
 // Fix is what a person can do about it, in fixed words.
@@ -101,7 +121,7 @@ func (e *GitProgressError) Fix() string {
 	case GitFileMetadataUnavailable:
 		return "Check the permissions of the changed files in that worktree"
 	case GitTimedOut:
-		return "Check that the repository's volume answers; a check gives Git at most a minute"
+		return "Check that the repository's volume answers, and remove worktrees that are no longer used; a check gives Git at most a minute to read every worktree"
 	}
 	return "Run `git worktree list` in the repository to see which worktree cannot be read"
 }
