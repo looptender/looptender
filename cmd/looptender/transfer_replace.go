@@ -13,6 +13,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/supervise"
 )
@@ -120,7 +121,7 @@ func transferReplaceChildren(e env, args []string) int {
 	}
 	deadline := time.Now().Add(replaceChildrenBudget)
 	p := supervise.ReplacePlan{Loop: cfg.Loop.Name, Coordinator: cfg.Loop.BB.Thread, Provider: cfg.Loop.Provider, Model: *model, Reasoning: *reasoning,
-		Permission: perm, AllOldProvider: *all, Lifetime: cfg.Loop.Limits.MaxChildSuccessors, DryRun: *dryRun}
+		Permission: perm, AllOldProvider: *all, Lifetime: cfg.Loop.Limits.MaxChildSuccessors, DryRun: *dryRun, MemoryDir: prompt.ObserveSharedPointers(cfg.Loop).MemoryDir}
 	envm := supervise.ChildMoveEnv{
 		Left: func() time.Duration { return time.Until(deadline) },
 		// A person's control write while threads are being created ends it.

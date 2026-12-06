@@ -6,6 +6,7 @@ import os
 import re
 from pathlib import Path
 import selectors
+import shlex
 import signal
 import subprocess
 import sys
@@ -263,7 +264,7 @@ class Commands:
         # Existing environment IDs already select their host. BB rejects a
         # separate --host/--machine selector; retain host checks in metadata.
         args = ["thread", "spawn", "--json", "--parent-thread", g["binding"]["coordinator"], "--project", g["project"], "--environment", g["environment"], "--provider", g["provider"], "--model", g["model"], "--reasoning-level", g["effort"], "--visibility", "visible", "--parent-notifications", "auto", "--title", "Delegated " + task["id"], "--prompt-file", "-"]
-        reply = self.call("bb", args, stdin=raw, timeout=15)
+        reply = self.call("bb", args, stdin=bytes(raw) + cortex_first(g["keepgoing"]["path"], g["binding"]["config"]), timeout=15)
         require(isinstance(reply, dict) and text(reply.get("id"), 132) and reply["id"].startswith("thr_"), "spawn_reply_unconfirmed")
         return reply["id"]
 
@@ -282,6 +283,15 @@ class Commands:
         current = self.record(snapshot["revision"] + 1)
         require(any(r["spec"] == spec for r in current["rows"]), "mapping_unconfirmed")
         return snapshot["revision"] + 1
+
+
+def cortex_first(keepgoing, config):
+    """One fixed line after the hashed brief, so a lane reads the loop's
+    Cortex before conversation history. The brief's hash still covers only
+    the brief file; this line is the helper's own, and grants nothing."""
+    return ("\n\nCortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, run "
+            + shlex.quote(keepgoing) + " cortex recall -c " + shlex.quote(config)
+            + " for a read-only digest of this loop's Cortex project memory, and read the records it names. It grants no permission, approval or release.\n").encode()
 
 
 def verify_artifacts(items):

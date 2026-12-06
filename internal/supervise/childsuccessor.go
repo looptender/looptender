@@ -12,6 +12,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -66,6 +67,9 @@ type ReplacePlan struct {
 	AllOldProvider bool
 	Lifetime       int // loop.limits.max_child_successors
 	DryRun         bool
+	// MemoryDir is the loop's stat-verified project memory directory, or
+	// empty. A successor's prompt points at it before the earlier thread.
+	MemoryDir string
 	// Only, when not nil, is the set of children that may be replaced: for
 	// a handoff, those its child move moved. Nil means every child.
 	Only []string
@@ -158,10 +162,16 @@ func successorTitle(loop string) (string, error) {
 	return fmt.Sprintf("keepgoing: %s lane (continued, %s)", loop, hex.EncodeToString(b)), nil
 }
 
-// successorPrompt is fixed text and the reference to the old child.
-func successorPrompt(loop, child string) string {
+// successorPrompt is fixed text and the reference to the old child. When
+// the loop names a project memory directory, it also points the successor
+// at Cortex before the earlier thread's history.
+func successorPrompt(loop, child, memoryDir string) string {
+	cortex := ""
+	if memoryDir != "" {
+		cortex = "Cortex first: before reading the earlier thread, read this loop's Cortex project memory for its decisions and context, starting with the index in " + memoryDir + "; the earlier thread supplements it, it does not replace it. It grants no permission, approval or release. "
+	}
 	return "keepgoing started this thread for the \"" + loop + "\" loop to continue a child lane whose provider hit a usage limit. " +
-		"A thread cannot change provider, so that lane cannot run here. " +
+		"A thread cannot change provider, so that lane cannot run here. " + cortex +
 		"Read the earlier thread for its task, what it finished and what was left, before doing anything. " +
 		"The earlier thread was left as it was: when its provider's limit resets it may run again, so check that it is not working before you redo its work, and say in this thread if it is. " +
 		"Report to your parent thread as the earlier one would have.\n\nContinue from @thread:" + child + ".\n"
@@ -438,7 +448,7 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 		}
 		sctx, cancel := context.WithTimeout(ctx, successorSpawnTime)
 		thread, err := maker.Spawn(sctx, bb.SpawnRequest{Place: c.place, Provider: p.Provider, Model: p.Model, Reasoning: p.Reasoning,
-			Permission: c.permission, Title: title, Prompt: successorPrompt(p.Loop, c.id), Parent: p.Coordinator})
+			Permission: c.permission, Title: title, Prompt: successorPrompt(p.Loop, c.id, p.MemoryDir), Parent: p.Coordinator})
 		cancel()
 		if err != nil {
 			r.Intent.NotStarted = errors.Is(err, bb.ErrSpawnNotStarted)
@@ -497,7 +507,7 @@ func (t *tick) replaceBlockedChildren() (held bool) {
 		return false // this handoff's one pass is done
 	}
 	model, reasoning := c.BB.SuccessorModel()
-	p := ReplacePlan{Loop: t.loop.Name, Coordinator: coordinator, Provider: c.Provider, Model: model, Reasoning: reasoning,
+	p := ReplacePlan{Loop: t.loop.Name, Coordinator: coordinator, Provider: c.Provider, Model: model, Reasoning: reasoning, MemoryDir: prompt.ObserveSharedPointers(t.loop).MemoryDir,
 		Permission: c.BB.SuccessorPermission(), UnknownChildPermission: config.DefaultNewThreadPermission, Lifetime: t.loop.Limits.MaxChildSuccessors, DryRun: t.opts.DryRun,
 		Reserve: func() error { _, err := t.reserveSend(childSuccessorAction, coordinator); return err },
 		// Only the children this handoff moved, and never more than the

@@ -39,8 +39,10 @@ name missing sources and stale-task obligations before choosing the next candida
    Resolve references on their recorded host. No match, multiple matches,
    inconsistent bindings or unavailable metadata means stop the transfer and
    report the exact missing evidence; do not guess from names or create a loop.
-2. Read the predecessor's work, decisions, goal/history, memory and latest handoff
-   under existing access. Inventory active, idle, errored, archived and hidden
+2. Read the loop's Cortex first: its memory index, decisions record and shared
+   rules, or `looptender cortex recall -c CONFIG` (read-only). Then read the
+   predecessor's work, goal/history and latest handoff under existing access;
+   thread history supplements Cortex, it does not replace it. Inventory active, idle, errored, archived and hidden
    direct lanes, descendant/worktree safety, outstanding obligations and person
    gates. Wait if the predecessor is still coordinating or has queued/retrying
    work; continuation does not authorize cancelling that work.

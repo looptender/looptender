@@ -10,6 +10,11 @@ commands and delegation remain in this adapter. If unavailable,
 report the concrete tooling gap and continue other authorized work; do not
 install an interpreter, change hosts or bypass a refused read.
 
+Dispatch sends each brief file as written, then one fixed Cortex-first line asking the lane
+to run `<keepgoing> cortex recall -c <config>` (the grant's executable and
+configuration) before searching conversation history. The grant's source hash
+covers the brief file only; the line grants nothing.
+
 For coding deliverables, read the [shared engineering workflow](agent-engineering-workflow.md)
 before briefing or reviewing work. Pass its pointer and source revision in the
 existing task handoff; preserve the task's actual authority and required source

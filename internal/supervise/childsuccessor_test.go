@@ -105,6 +105,49 @@ func successorTick(t *testing.T, w *world, f *fakeThreads, s *fakeSuccessors, at
 	return res
 }
 
+// The successor prompt puts Cortex before the earlier thread only when the
+// loop names a memory directory, and is otherwise unchanged.
+func TestSuccessorPromptCortexFirst(t *testing.T) {
+	plain := successorPrompt("example-loop", "thr_child_00", "")
+	if strings.Contains(plain, "Cortex") || !strings.HasSuffix(plain, "Continue from @thread:thr_child_00.\n") {
+		t.Fatalf("%q", plain)
+	}
+	p := successorPrompt("example-loop", "thr_child_00", "/private/example/memory")
+	cortex, earlier := strings.Index(p, "Cortex first: before reading the earlier thread"), strings.Index(p, "Read the earlier thread")
+	if cortex < 0 || earlier < cortex || !strings.Contains(p, "index in /private/example/memory;") || strings.Count(p, "Cortex first:") != 1 ||
+		!strings.HasSuffix(p, "Continue from @thread:thr_child_00.\n") || len(p)-len(plain) > 300 {
+		t.Fatalf("%q", p)
+	}
+}
+
+// The check that replaces lanes after a handoff passes the loop's memory
+// directory to the successors' prompts.
+func TestHandoffSuccessorsPointAtCortexFirst(t *testing.T) {
+	w, f, s := successorWorld(t, 2, 2)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	memDir := filepath.Join(root, "project-memory")
+	if err := os.MkdirAll(memDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := control.SaveMemoryDir(w.dir, control.MemoryDir{Path: memDir, By: "person", NamedAt: t0, Baseline: control.MemoryDirStamp{ModTime: t0}}); err != nil {
+		t.Fatal(err)
+	}
+	successorTick(t, w, f, s, t0)
+	w.adapters["claude-other"] = &fakeAdapter{obs: decide.Observation{State: decide.Idle}}
+	successorTick(t, w, f, s, t0.Add(time.Minute))
+	if len(s.successors) != 2 {
+		t.Fatalf("%d successors", len(s.successors))
+	}
+	for _, r := range s.successors {
+		if !strings.Contains(r.Prompt, "Cortex first: before reading the earlier thread") || !strings.Contains(r.Prompt, "index in "+memDir+";") {
+			t.Fatalf("%q", r.Prompt)
+		}
+	}
+}
+
 // After the handoff and the child move, the next check replaces the lanes
 // blocked on the old provider's limit, and only those: one spawn each on the
 // new provider, parented to the created thread, with the fixed prompt.

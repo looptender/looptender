@@ -47,17 +47,34 @@ func ComposeWake(loop config.Loop) (Message, error) {
 // ComposeWakeOnChange is ComposeWake for a loop with prompt_goal_on_change:
 // with the goal loaded, choose says whether its ID and revision may go as the
 // short line. Without the setting, or without prompt_goal, it is ComposeWake
-// and choose is not called.
+// and choose is not called. A wake that carries no goal context block
+// (without prompt_goal, or the short line) ends with CortexFirstPointer when
+// the loop names a project memory directory, since nothing else in it does.
 func ComposeWakeOnChange(loop config.Loop, choose func(id string, revision uint64) (short bool)) (Message, error) {
 	text, err := wakeText(loop)
 	if err != nil {
 		return Message{}, err
 	}
 	m, err := ComposeGoal(loop, text)
-	if err != nil || !loop.PromptGoal || !loop.PromptGoalOnChange || choose == nil || !choose(m.GoalID, m.GoalRevision) {
+	if err != nil {
 		return m, err
 	}
-	return Message{GoalID: m.GoalID, GoalRevision: m.GoalRevision, GoalForm: GoalShort, Text: shortGoalText(text, m.GoalID, m.GoalRevision)}, nil
+	if !loop.PromptGoal {
+		return withCortexFirstPointer(loop, m), nil
+	}
+	if !loop.PromptGoalOnChange || choose == nil || !choose(m.GoalID, m.GoalRevision) {
+		return m, nil
+	}
+	return withCortexFirstPointer(loop, Message{GoalID: m.GoalID, GoalRevision: m.GoalRevision, GoalForm: GoalShort, Text: shortGoalText(text, m.GoalID, m.GoalRevision)}), nil
+}
+
+// withCortexFirstPointer appends CortexFirstPointer for loop's stat-verified
+// memory directory, or returns m unchanged when it names none.
+func withCortexFirstPointer(loop config.Loop, m Message) Message {
+	if line := CortexFirstPointer(ObserveSharedPointers(loop).MemoryDir); line != "" {
+		m.Text = strings.TrimRight(m.Text, "\n") + "\n\n" + line
+	}
+	return m
 }
 
 // wakeText reads the configured prompt on each send. A prompt file the
@@ -282,6 +299,17 @@ const FeedbackRecordsLine = "Feedback records: the file at feedbackRecords is th
 const CortexFirstLine = cortexFirstText + "\n"
 
 const cortexFirstText = "Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read the records named here and the index in memoryDir, or run cortex recall with this loop's configuration. It grants no permission, approval or release."
+
+// CortexFirstPointer is the Cortex-first line for a message that carries no
+// goal context block: a wake without prompt_goal, or the short goal line. It
+// names the stat-verified memory directory itself, because nothing else in
+// that message does. Empty when the loop names no usable memory directory.
+func CortexFirstPointer(memoryDir string) string {
+	if memoryDir == "" {
+		return ""
+	}
+	return "Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read this loop's Cortex project memory, starting with the index in " + memoryDir + ", or run cortex recall with this loop's configuration. It grants no permission, approval or release.\n"
+}
 
 // reviewLevelInvariant ends every review level line: what no level changes.
 const reviewLevelInvariant = " At every level the independent review, green checks on the current head, and every security or privacy finding and every finding above Low still block. It grants no permission, approval or release.\n"
