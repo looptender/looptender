@@ -39,17 +39,28 @@ session discovered or read its contents.
   `looptender memory migrate --from DIR [--from DIR...] [--to DIR] [--dry-run] [--conflict-policy fail|skip] [--json]`
   to consolidate files from provider-specific login directories or legacy
   per-thread folders into one private folder (defaulting to
-  `<userConfigDir>/looptender/project-memory/<project-slug>/`). Never invoked by
+  `<Cortex root>/<project-slug>/memory`, see [where Cortex lives](#where-cortex-lives);
+  the registered slug when the project is registered there). Never invoked by
   ticks or daemons; never silently overwrites conflicting files; writes a
   metadata-only `migration-manifest.json` (hashes, sizes, timestamps — no prose)
   and prints the exact `--memory-dir`, `--decisions-record`, and `--memory-work`
-  flags to bind on the next loop.
+  flags to bind on the next loop. Each scan is bounded: at most 4096 files,
+  folders 12 deep, 8 MiB per file and 256 MiB in total by default, sized
+  above a real store of about 600 notes. `--max-files`, `--max-depth`,
+  `--max-file-mib` and `--max-total-mib` raise a limit, never past 65536
+  files, 32 levels, 64 MiB and 1024 MiB. A source over a limit is refused
+  before anything is written, and the message names the limit and the flag
+  that raises it. A migration holds the files it copies in memory, so at the
+  `--max-total-mib` ceiling it can use about 1 GiB. `cortex link`, `unlink` and `manifest` use the defaults.
+  When `project-memory/<slug>` in the user configuration directory, the
+  default before the Cortex root, exists, the output says so; it is written
+  only when named with `--to`.
 - **Canonical project memory & Claude Code linking (`looptender cortex`, operator-invoked only):**
   Building on `memory-dir` and `memory migrate`, unreleased source adds
   `looptender cortex` to manage one canonical, provider-independent project
-  memory directory at `<userConfigDir>/looptender/projects/<slug>/memory`
+  memory directory at `<Cortex root>/<slug>/memory`
   (`0700` dirs) backed by a metadata-only project registry at
-  `<userConfigDir>/looptender/projects/registry.json` (`0600`, `schemaVersion: 1`,
+  `<Cortex root>/registry.json` (`0600`, `schemaVersion: 1`,
   mapping canonical project root path to slug and memory directory — never
   written inside any Git repository, never storing memory prose, and never read
   by ticks or daemons). These management subcommands accept `--project DIR` (defaults to the
@@ -57,7 +68,7 @@ session discovered or read its contents.
   (paths are redacted in text and JSON output unless `--private` is passed), and
   `--json`:
   - `looptender cortex init [--project DIR] [--slug NAME] [--private] [--json]`
-    creates `<userConfigDir>/looptender/projects/<slug>/memory` (`0700`) and
+    creates `<Cortex root>/<slug>/memory` (`0700`) and
     registers the project in `projects/registry.json` (idempotent for the same
     project; refuses hijacking an existing slug bound to another project or
     paths inside Looptender config/state directories). Subsequent
@@ -126,6 +137,59 @@ session discovered or read its contents.
     encrypted/remote **Cloud Cortex** sync across devices remain
     [planned](roadmap.md#owner-priorities-and-implementation-boundaries),
     aligned with the open local runtime boundary.
+
+## Where Cortex lives
+
+The Cortex root is the folder that holds `registry.json` and one
+`<slug>/memory` folder per project. Every `cortex` command, `init`'s Cortex
+lookup and `memory migrate`'s default destination use the same root, chosen
+in this order:
+
+1. **`LOOPTENDER_CORTEX_ROOT`** (or its earlier name `KEEPGOING_CORTEX_ROOT`),
+   when set. It must be an absolute, clean path; any other value is refused,
+   never skipped, and the two names must not name different places. A folder
+   inside looptender's own configuration or state directories, the loop
+   registry or a registered loop's folders is refused before anything is
+   created; the platform root below is the one such folder allowed.
+2. **The canonical root, when it holds `registry.json`:**
+   `$XDG_CONFIG_HOME/looptender/projects`, or `~/.config/looptender/projects`
+   when `XDG_CONFIG_HOME` is not set. This is the documented home of Cortex
+   on every platform but Windows, where it is the platform root below.
+3. **The platform root, when it holds `registry.json`:** `projects` in the
+   tool's folder in the user configuration directory (on macOS
+   `~/Library/Application Support/looptender/projects`, or `keepgoing/` on a
+   computer that [already uses that name](configuration.md#per-user-directories)).
+   Builds before this one registered projects there, so such a registry keeps
+   working, and nothing is moved. On Linux this is usually the canonical root.
+4. **Otherwise the canonical root**, which `cortex init` creates.
+
+Neither the root nor its parent may be a symbolic link, and the root must be
+outside every Git checkout. A symbolic link inside a registered project's
+folder, and every `memory-dir` pointer a loop already holds, is unchanged:
+pointers name their folder directly and do not follow the root.
+
+`looptender doctor` reports the root in effect and why (`cortex.root`). It
+warns when another root holds a registry that is not read
+(`cortex.root.unread.N`), and when the canonical root holds project folders
+but no registry while another root is in effect (`cortex.root.canonical`).
+It reads folder names only.
+
+**Moving to the canonical root** is a person's choice, made once per
+computer, and moves no file:
+
+1. Run `looptender doctor` and read the `cortex.root` lines.
+2. For each project, run
+   `LOOPTENDER_CORTEX_ROOT=~/.config/looptender/projects looptender cortex init --project DIR --slug NAME`
+   with the slug of its folder there. `init` adopts an existing `memory`
+   folder with its files as they are, and sets it, its project folder and
+   the root to mode `0700`. The first run writes `registry.json` there.
+3. From then on the canonical root is used without the variable. The
+   earlier registry is left as it was and `doctor` reports it as not read.
+   A loop keeps the `memory-dir` it was bound to until a person names the
+   new folder with `memory-dir set`; `cortex link --bind-loops` binds only
+   loops that have none.
+
+To keep the platform root instead, do nothing, or set the variable to it.
 
 ## Optional Cortex memory records (unreleased)
 

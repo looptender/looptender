@@ -66,6 +66,10 @@ func formatCortexErr(err error, private bool, fallback string) string {
 	if errors.As(err, &se) {
 		return se.msg
 	}
+	var be *migrateBoundError
+	if errors.As(err, &be) {
+		return "refused: " + be.Error() + "; cortex commands use memory migrate's default limits"
+	}
 	if errors.Is(err, errDecisionsNotOwner) {
 		return errDecisionsNotOwner.Error()
 	}
@@ -78,14 +82,6 @@ func formatCortexErr(err error, private bool, fallback string) string {
 		return "refused symbolic link"
 	case strings.Contains(msg, "non-regular"):
 		return "refused non-regular file"
-	case strings.Contains(msg, "nesting exceeds"):
-		return fmt.Sprintf("directory nesting exceeds %d levels", memoryMigrateMaxDepth)
-	case strings.Contains(msg, "file bound"):
-		return fmt.Sprintf("exceeds %d file bound", memoryMigrateMaxFiles)
-	case strings.Contains(msg, "total bound"):
-		return fmt.Sprintf("exceeds %d byte total bound", memoryMigrateMaxTotalBytes)
-	case strings.Contains(msg, "byte bound"):
-		return fmt.Sprintf("file exceeds %d byte bound", memoryMigrateMaxFileBytes)
 	case strings.Contains(msg, "changed during open"):
 		return "entry changed during scan"
 	case errors.Is(err, fs.ErrPermission):
@@ -414,16 +410,19 @@ func resolvePathKeepLeaf(rawPath string) (string, error) {
 	return filepath.Join(resolvedParent, filepath.Base(abs)), nil
 }
 
+// cortexProjectsRoot is the Cortex root in effect (see chooseCortexRoot),
+// validated: neither it nor its parent may be a symbolic link, and it must
+// be outside every Git checkout.
 func cortexProjectsRoot() (string, error) {
-	cfgDir, err := userdir.Config()
+	choice, err := chooseCortexRoot()
 	if err != nil {
-		return "", safeErr("user configuration directory is unavailable")
+		return "", err
 	}
-	resolvedCfg, err := resolveDirNoLeafSymlink(cfgDir)
+	resolvedParent, err := resolveDirNoLeafSymlink(filepath.Dir(choice.Path))
 	if err != nil {
 		return "", safeErr("configuration directory is a symbolic link or not a regular directory")
 	}
-	projectsRaw := filepath.Join(resolvedCfg, "projects")
+	projectsRaw := filepath.Join(resolvedParent, filepath.Base(choice.Path))
 	resolved, err := resolveDirNoLeafSymlink(projectsRaw)
 	if err != nil {
 		return "", safeErr("projects directory is a symbolic link or not a regular directory")
@@ -1429,7 +1428,7 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 			continue
 		}
 		dataSources = append(dataSources, t.ID)
-		items, serr := scanMigrateTree(t.Path, !*dryRun, &fileCount, &totalBytes)
+		items, serr := scanMigrateTree(t.Path, !*dryRun, &fileCount, &totalBytes, defaultMigrateBounds)
 		if serr != nil {
 			e.errf("cortex link: scan %s: %s", t.ID, formatCortexErr(serr, *private, "source directory scan failed"))
 			return exitFailed
@@ -1465,7 +1464,7 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 	}
 
 	// Scan existing canonical directory for symlinks and case-folded collisions.
-	destByFold, derr := scanExistingDestEntries(proj.MemoryDir)
+	destByFold, derr := scanExistingDestEntries(proj.MemoryDir, defaultMigrateBounds.Depth)
 	if derr != nil {
 		e.errf("cortex link: canonical memory directory check failed: %s", formatCortexErr(derr, *private, "canonical memory directory scan failed"))
 		return exitFailed
@@ -1519,7 +1518,7 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 					return exitFailed
 				}
 				dstPath := filepath.Join(proj.MemoryDir, filepath.FromSlash(exRel))
-				_, dstHash, dstInfo, rerr := readBoundedRegularFile(dstPath)
+				_, dstHash, dstInfo, rerr := readBoundedRegularFile(dstPath, defaultMigrateBounds.FileBytes)
 				if rerr != nil {
 					e.errf("cortex link: canonical entry %s: %s", exRel, formatCortexErr(rerr, *private, "canonical file read failed"))
 					return exitFailed
@@ -2039,7 +2038,7 @@ func cortexUnlinkCommand(e env, args []string) int {
 		}
 		fileCount := 0
 		var totalBytes int64
-		items, serr := scanMigrateTree(proj.MemoryDir, !*dryRun, &fileCount, &totalBytes)
+		items, serr := scanMigrateTree(proj.MemoryDir, !*dryRun, &fileCount, &totalBytes, defaultMigrateBounds)
 		if serr != nil {
 			e.errf("cortex unlink: scan canonical memory directory: %s", formatCortexErr(serr, *private, "canonical memory directory scan failed"))
 			return exitFailed
@@ -2253,7 +2252,7 @@ func cortexManifestCommand(e env, args []string, nowFn func() time.Time) int {
 
 	fileCount := 0
 	var totalBytes int64
-	scanned, serr := scanMigrateTree(proj.MemoryDir, false, &fileCount, &totalBytes)
+	scanned, serr := scanMigrateTree(proj.MemoryDir, false, &fileCount, &totalBytes, defaultMigrateBounds)
 	if serr != nil {
 		e.errf("cortex manifest: scan canonical memory directory: %s", formatCortexErr(serr, *private, "canonical memory directory scan failed"))
 		return exitFailed
