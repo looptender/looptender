@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/control"
 )
@@ -25,21 +26,29 @@ func asPerson(t *testing.T) {
 	}
 }
 
-// fakePresence stands in for the OS user-presence check.
+// fakePresence stands in for the OS user-presence check: a person who
+// confirms (ok) or cancels, answering the challenge it is given.
 type fakePresence struct {
 	available, ok bool
 	asked         *int
 }
 
-func (f fakePresence) Available() bool { return f.available }
-func (f fakePresence) Confirm(context.Context, string) error {
-	if f.asked != nil {
-		*f.asked++
-	}
-	if f.ok {
+func (f fakePresence) Available() error {
+	if f.available {
 		return nil
 	}
 	return errNoPresence
+}
+
+func (f fakePresence) Ask(_ context.Context, req presenceRequest) (presenceReply, error) {
+	if f.asked != nil {
+		*f.asked++
+	}
+	outcome := "cancelled"
+	if f.ok {
+		outcome = presenceConfirmed
+	}
+	return signedPresenceReply(req, req.Digest, outcome), nil
 }
 
 func withPresence(t *testing.T, p presenceChecker) {
@@ -501,5 +510,62 @@ func TestLocalEnrollTerminalGrantNeedsPresence(t *testing.T) {
 	}
 	if _, err := control.DecodeLocalControl(c.control(t)); err == nil {
 		t.Fatal("withdrawal not applied")
+	}
+}
+
+// A grant goes through only on a verified confirmation of the digest being
+// approved: a genuine confirmation of another request, a reply replayed
+// from an earlier challenge, a cancellation or a missing helper each leave
+// the control record and the pending request as they were.
+func TestLocalEnrollGrantNeedsAConfirmationOfThatDigest(t *testing.T) {
+	c := unenrolledCoordinator(t)
+	digest := c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
+	before := c.control(t)
+	var earlier presenceReply
+	setup := &scriptedPresence{reply: func(r presenceRequest) (presenceReply, error) {
+		earlier = signedPresenceReply(r, r.Digest, presenceConfirmed)
+		return earlier, nil
+	}}
+	if err := confirmPresence(context.Background(), setup, digest, examplePresenceRequest(), time.Now); err != nil {
+		t.Fatal(err)
+	}
+	for name, p := range map[string]*scriptedPresence{
+		"other digest": {reply: func(r presenceRequest) (presenceReply, error) {
+			return signedPresenceReply(r, otherExampleDigest, presenceConfirmed), nil
+		}},
+		"replay": {reply: func(presenceRequest) (presenceReply, error) { return earlier, nil }},
+		"cancel": {reply: func(r presenceRequest) (presenceReply, error) {
+			return signedPresenceReply(r, r.Digest, "cancelled"), nil
+		}},
+		"missing helper": {unavailable: &presenceUnavailable{"the presence helper is not installed: example"}},
+	} {
+		withPresence(t, p)
+		code, _, e := c.run(t, "local", "enroll", "--approve", digest)
+		if code != exitUsage || string(c.control(t)) != string(before) || c.pending() != 1 {
+			t.Fatalf("%s: granted or changed: %d %s", name, code, e)
+		}
+		if name == "missing helper" && (p.asked != 0 || !strings.Contains(e, "not installed")) {
+			t.Fatalf("missing helper: asked=%d %s", p.asked, e)
+		}
+		if name != "missing helper" && (p.asked != 1 || p.seen[0].Digest != digest) {
+			t.Fatalf("%s: asked %d about %+v", name, p.asked, p.seen)
+		}
+	}
+	withPresence(t, fakePresence{available: true, ok: true})
+	c.approve(t, digest, exitOK)
+}
+
+// The panel grants only the digest the person clicked, whatever the
+// presence check would say about another.
+func TestPanelGrantRefusesADigestOtherThanTheClickedOne(t *testing.T) {
+	asked := 0
+	withPresence(t, fakePresence{available: true, ok: true, asked: &asked})
+	c := &panelChanges{now: time.Now}
+	grant := c.panelGrant(context.Background(), exampleDigest)
+	if err := grant(otherExampleDigest, examplePresenceRequest()); err == nil || asked != 0 {
+		t.Fatalf("granted another digest: %v asked=%d", err, asked)
+	}
+	if err := grant(exampleDigest, examplePresenceRequest()); err != nil || asked != 1 {
+		t.Fatalf("clicked digest: %v asked=%d", err, asked)
 	}
 }

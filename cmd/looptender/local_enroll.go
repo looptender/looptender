@@ -404,7 +404,7 @@ func grantsAuthority(q control.LocalEnrollRequest) bool { return q.Action != con
 // grant is asked, before any lock is taken, for a request that grants
 // authority; it is how the terminal and the panel each demand a person.
 // Withdrawal never asks it.
-func applyLocalEnroll(ctx context.Context, cfg *config.Config, runtime, digest string, grant func(control.LocalEnrollRequest) error) (localEnrollDone, error) {
+func applyLocalEnroll(ctx context.Context, cfg *config.Config, runtime, digest string, grant func(digest string, q control.LocalEnrollRequest) error) (localEnrollDone, error) {
 	q, ok := findEnrollRequest(runtime, digest)
 	if !ok {
 		return localEnrollDone{}, refuseEnroll(exitFailed, "no pending local enrollment request with that digest (a request edited after it was shown has another digest); nothing written")
@@ -418,7 +418,7 @@ func applyLocalEnroll(ctx context.Context, cfg *config.Config, runtime, digest s
 		if !ok || binding != q.Coordinator {
 			return localEnrollDone{}, refuseEnroll(exitFailed, "stale request: the configuration, its sources or the runtime changed since it was filed; nothing written")
 		}
-		if err := grant(q.LocalEnrollRequest); err != nil {
+		if err := grant(digest, q.LocalEnrollRequest); err != nil {
 			return localEnrollDone{}, err
 		}
 		recheck = func() bool { b, ok := enrollBinding(cfg); return ok && b == q.Coordinator }
@@ -496,14 +496,17 @@ func (d localEnrollDone) lines() []string {
 }
 
 // terminalGrant is the terminal fallback for granting authority: it needs
-// the OS user-presence check. Without one, granting is the dock's.
-func terminalGrant(ctx context.Context) func(control.LocalEnrollRequest) error {
-	return func(q control.LocalEnrollRequest) error {
-		if !localPresence.Available() {
-			return refuseEnroll(exitUsage, errNoPresenceGrant)
-		}
-		if err := localPresence.Confirm(ctx, presenceReason(q)); err != nil {
-			return refuseEnroll(exitUsage, "the operating system's user-presence check did not confirm a person; nothing written")
+// a verified OS user-presence confirmation of this request's digest.
+// Without one, granting is refused here and in the dock alike.
+func terminalGrant(ctx context.Context) func(string, control.LocalEnrollRequest) error {
+	return func(digest string, q control.LocalEnrollRequest) error {
+		err := confirmPresence(ctx, localPresence, digest, q, time.Now)
+		var none *presenceUnavailable
+		switch {
+		case errors.As(err, &none):
+			return refuseEnroll(exitUsage, errNoPresenceGrant(err))
+		case err != nil:
+			return refuseEnroll(exitUsage, "the operating system's user-presence check did not confirm a person for this request ("+err.Error()+"); nothing written")
 		}
 		return nil
 	}

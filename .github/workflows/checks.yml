@@ -659,6 +659,20 @@ jobs:
           swift build --package-path integrations/macos
           swift test --package-path integrations/macos
           python3 integrations/macos/scripts/smoke-contract.py "$RUNNER_TEMP/keepgoing-smoke"
+      # Builds and signs the Touch ID or password helper, then checks the
+      # code-signature verification against the real binary: the pinned
+      # helper is accepted, and an unpinned pin, a spoofed script, a link
+      # and a tampered copy are refused before they run. The test never
+      # sends a request the helper acts on, so nothing prompts.
+      - name: Build the presence helper and verify its signature checks
+        if: runner.os == 'macOS' && steps.scope.outputs.scope != 'docs' && needs.plan.outputs.run_swift != 'false'
+        run: |
+          cdhash=$(integrations/macos/scripts/build-presence-helper.sh "$RUNNER_TEMP/presence")
+          echo "presence helper CDHash: $cdhash"
+          export LOOPTENDER_PRESENCE_HELPER="$RUNNER_TEMP/presence/looptender-presence" LOOPTENDER_PRESENCE_HELPER_CDHASH="$cdhash"
+          # The test skips without both variables; require that it passed.
+          python3 scripts/ci-go-test-ran.py go test -v ./cmd/looptender -run '^TestPresenceHelperVerification$' -count=1 | tee "$RUNNER_TEMP/presence-test.log"
+          grep -q -- '--- PASS: TestPresenceHelperVerification' "$RUNNER_TEMP/presence-test.log"
       - name: Verify native Linux ACL metadata fixture
         if: runner.os == 'Linux' && steps.scope.outputs.scope != 'docs' && needs.plan.outputs.scope != 'docs' && needs.plan.outputs.scope != 'dockui' && needs.plan.outputs.scope != 'macos-only'
         run: python3 scripts/ci-go-test-ran.py go test -v ./cmd/looptender -run '^TestLinuxACLMetadataDetectsDefaultACLHiddenByModeBits$' -count=1

@@ -180,7 +180,8 @@ def needs_swift(files):
         if f.startswith(MACOS_ONLY_PREFIXES):
             return True
         if f.startswith(('cmd/looptender/dock', 'cmd/looptender/panel', 'cmd/looptender/client',
-                         'cmd/looptender/main', 'scripts/smoke-', '.github/workflows/checks.yml')) or f in ('go.mod', 'go.sum'):
+                         'cmd/looptender/main', 'cmd/looptender/presence', 'cmd/looptender/local_enroll',
+                         'scripts/smoke-', '.github/workflows/checks.yml')) or f in ('go.mod', 'go.sum'):
             return True
     return False
 

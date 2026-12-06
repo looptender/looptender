@@ -79,7 +79,7 @@ func enrollPanelAs(t *testing.T, c localCoordinator, wantApprovals bool) (panelC
 
 func TestPanelLocalEnrollGrantIsAPersonClick(t *testing.T) {
 	c := unenrolledCoordinator(t)
-	withPresence(t, noPresence{}) // every build today: no presence check
+	withPresence(t, noPresence{}) // a build that pins no presence helper
 	digest := c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
 	w, key := enrollPanel(t, c)
 
