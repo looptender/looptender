@@ -126,7 +126,10 @@ savings.
   policy; a loop already outside it is reported and not moved. Checks on
   `routes edit`/`on` and standard-list changes, carrying a predecessor's
   policy into an `init --succeeds` (or panel Continue) setup, a policy
-  question in the wizard, the wake pointer and live acceptance remain open. Never silently downgrade to meet a usage target. Evaluate any
+  question in the wizard and live acceptance remain open. Slice 3, unreleased
+  and fixture-tested: a full `prompt_goal` wake carries the policy's `lanes`
+  entries and one fixed line; a loop without lanes entries sends the same
+  bytes. Never silently downgrade to meet a usage target. Evaluate any
   authorized policy against the same quality/throughput criteria.
 - [ ] Repeat bounded measurements over declared comparable periods, rank
   actionable avoidable work and verify each intervention before expanding it.
