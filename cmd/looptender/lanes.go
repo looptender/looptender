@@ -40,16 +40,18 @@ type laneDiskThread struct {
 }
 
 type laneDiskWorktree struct {
-	Repository   int      `json:"repository"`
-	Path         string   `json:"path"`
-	Branch       string   `json:"branch,omitempty"`
-	Head         string   `json:"head,omitempty"`
-	Threads      []string `json:"threads"`
-	PullRequest  *lanePR  `json:"pullRequest,omitempty"`
-	Bytes        int64    `json:"bytes"`
-	SizeComplete bool     `json:"sizeComplete"`
-	Reclaimable  bool     `json:"reclaimable"`
-	Reason       string   `json:"reason,omitempty"`
+	Repository  int      `json:"repository"`
+	Path        string   `json:"path"`
+	Branch      string   `json:"branch,omitempty"`
+	Head        string   `json:"head,omitempty"`
+	Threads     []string `json:"threads"`
+	PullRequest *lanePR  `json:"pullRequest,omitempty"`
+	Bytes       int64    `json:"bytes"`
+	// Freeable leaves out files linked elsewhere, which removal keeps.
+	Freeable     int64  `json:"freeableBytes"`
+	SizeComplete bool   `json:"sizeComplete"`
+	Reclaimable  bool   `json:"reclaimable"`
+	Reason       string `json:"reason,omitempty"`
 }
 
 type laneDiskCache struct {
@@ -57,6 +59,7 @@ type laneDiskCache struct {
 	Name         string `json:"name"`
 	Path         string `json:"path"`
 	Bytes        int64  `json:"bytes"`
+	Freeable     int64  `json:"freeableBytes"`
 	SizeComplete bool   `json:"sizeComplete"`
 	Reclaimable  bool   `json:"reclaimable"`
 }
@@ -276,6 +279,8 @@ func buildLaneDiskInventory(ctx context.Context, inv transferInventory, prs map[
 		}
 		r.Notes = append(r.Notes, note)
 	}
+	// One measurer: a file linked into several trees is counted once.
+	var sizes lanedisk.Measurer
 	idle := map[string]bool{}
 	for _, l := range inv.Lanes {
 		idle[l.Thread] = l.Available && l.Status == "idle"
@@ -301,7 +306,8 @@ func buildLaneDiskInventory(ctx context.Context, inv transferInventory, prs map[
 			}
 			lw.Reclaimable, lw.Reason, lw.PullRequest = laneWorktreeVerdict(w, j == 0, changed, idle, list)
 			if !w.Prunable && measure {
-				lw.Bytes, lw.SizeComplete = lanedisk.Size(ctx, w.Path)
+				u := sizes.Measure(ctx, w.Path)
+				lw.Bytes, lw.Freeable, lw.SizeComplete = u.Bytes, u.Freeable, u.Complete
 				if !lw.SizeComplete {
 					incomplete("At least one size is a lower bound: part of a tree could not be read in time.")
 				}
@@ -335,7 +341,8 @@ func buildLaneDiskInventory(ctx context.Context, inv transferInventory, prs map[
 		for _, c := range lanedisk.Caches(root, l.Thread) {
 			lc := laneDiskCache{Thread: l.Thread, Name: c.Name, Path: c.Path, Reclaimable: t.Reclaimable}
 			if measure {
-				lc.Bytes, lc.SizeComplete = lanedisk.Size(ctx, c.Path)
+				u := sizes.Measure(ctx, c.Path)
+				lc.Bytes, lc.Freeable, lc.SizeComplete = u.Bytes, u.Freeable, u.Complete
 			}
 			if measure && !lc.SizeComplete {
 				incomplete("At least one size is a lower bound: part of a tree could not be read in time.")
@@ -347,19 +354,20 @@ func buildLaneDiskInventory(ctx context.Context, inv transferInventory, prs map[
 	for _, w := range r.Worktrees {
 		r.Totals.UsedBytes += w.Bytes
 		if w.Reclaimable {
-			r.Totals.ReclaimableBytes += w.Bytes
+			r.Totals.ReclaimableBytes += w.Freeable
 			r.Totals.ReclaimableWorktrees++
 		}
 	}
 	for _, c := range r.Caches {
 		r.Totals.UsedBytes += c.Bytes
 		if c.Reclaimable {
-			r.Totals.ReclaimableBytes += c.Bytes
+			r.Totals.ReclaimableBytes += c.Freeable
 			r.Totals.ReclaimableCaches++
 		}
 	}
 	r.Notes = append(r.Notes,
 		"Reclaimable: an idle lane's worktree whose branch has no open pull request and a merged or closed one, with no uncommitted or untracked files, whose commit is that pull request's head or already in the base; and that lane's caches.",
+		"Sizes are allocated space, each file counted once. Reclaimable leaves out files with another hard link, which removal would not free, so it is a lower bound.",
 		"Caches are only the directories named gocache, npm-cache and pip-cache directly in a lane's thread storage. Thread history, transcripts, notes and memory are never counted or removed.",
 		"Read-only: nothing was removed, fetched or written.",
 	)
