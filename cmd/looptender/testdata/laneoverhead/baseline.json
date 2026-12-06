@@ -1,0 +1,144 @@
+{
+ "version": 1,
+ "workload": "example sprint",
+ "from": "2026-01-05T09:00:00Z",
+ "to": "2026-01-06T09:00:00Z",
+ "attempts": [
+  {
+   "attempt": "s-docs",
+   "assignment": "docs",
+   "assignmentRevision": 1,
+   "lane": "lane-docs",
+   "assignedLane": "lane-docs",
+   "kind": "startup",
+   "outcome": "accepted",
+   "started": "2026-01-05T09:00:00Z",
+   "ended": "2026-01-05T09:02:00Z",
+   "tokens": {
+    "input": 900,
+    "output": 10
+   }
+  },
+  {
+   "attempt": "w-docs-1",
+   "assignment": "docs",
+   "assignmentRevision": 1,
+   "lane": "lane-docs",
+   "assignedLane": "lane-docs",
+   "kind": "work",
+   "outcome": "accepted",
+   "started": "2026-01-05T09:02:00Z",
+   "ended": "2026-01-05T09:20:00Z",
+   "tokens": {
+    "input": 1000,
+    "output": 100
+   }
+  },
+  {
+   "attempt": "r-docs-1",
+   "assignment": "docs",
+   "assignmentRevision": 1,
+   "lane": "lane-review",
+   "assignedLane": "lane-docs",
+   "kind": "review",
+   "outcome": "rejected",
+   "started": "2026-01-05T09:21:00Z",
+   "ended": "2026-01-05T09:25:00Z",
+   "tokens": {
+    "input": 400,
+    "output": 40
+   }
+  },
+  {
+   "attempt": "w-docs-2",
+   "assignment": "docs",
+   "assignmentRevision": 2,
+   "lane": "lane-docs",
+   "assignedLane": "lane-docs",
+   "kind": "work",
+   "outcome": "accepted",
+   "started": "2026-01-05T09:26:00Z",
+   "ended": "2026-01-05T09:40:00Z",
+   "tokens": {
+    "input": 800,
+    "output": 80
+   }
+  },
+  {
+   "attempt": "r-docs-2",
+   "assignment": "docs",
+   "assignmentRevision": 2,
+   "lane": "lane-review",
+   "assignedLane": "lane-docs",
+   "kind": "review",
+   "outcome": "accepted",
+   "started": "2026-01-05T09:41:00Z",
+   "ended": "2026-01-05T09:45:00Z",
+   "tokens": {
+    "input": 400,
+    "output": 40
+   }
+  },
+  {
+   "attempt": "s-preview",
+   "assignment": "preview",
+   "assignmentRevision": 1,
+   "lane": "lane-preview",
+   "assignedLane": "lane-preview",
+   "kind": "startup",
+   "outcome": "accepted",
+   "started": "2026-01-05T09:00:00Z",
+   "ended": "2026-01-05T09:02:00Z",
+   "tokens": {
+    "input": 900,
+    "output": 10
+   }
+  },
+  {
+   "attempt": "w-preview-1",
+   "assignment": "preview",
+   "assignmentRevision": 1,
+   "lane": "lane-preview",
+   "assignedLane": "lane-preview",
+   "kind": "work",
+   "outcome": "accepted",
+   "started": "2026-01-05T09:02:00Z",
+   "ended": "2026-01-05T09:30:00Z",
+   "tokens": {
+    "input": 1200,
+    "output": 120
+   }
+  },
+  {
+   "attempt": "w-preview-2",
+   "assignment": "preview",
+   "assignmentRevision": 1,
+   "lane": "lane-preview",
+   "assignedLane": "lane-preview",
+   "kind": "work",
+   "outcome": "accepted",
+   "started": "2026-01-05T09:50:00Z",
+   "ended": "2026-01-05T09:55:00Z",
+   "tokens": {
+    "input": 300,
+    "output": 30
+   },
+   "retryOf": "w-preview-1"
+  },
+  {
+   "attempt": "w-preview-x",
+   "assignment": "preview",
+   "assignmentRevision": 1,
+   "lane": "lane-stray",
+   "assignedLane": "lane-preview",
+   "kind": "work",
+   "outcome": "accepted",
+   "started": "2026-01-05T09:03:00Z",
+   "ended": "2026-01-05T09:29:00Z",
+   "tokens": {
+    "input": 1100,
+    "output": 110
+   }
+  }
+ ]
+}

@@ -96,6 +96,13 @@ savings.
   overhead using structured attempt, task/revision and ownership evidence.
   Compare equivalent workloads with useful completions, acceptance quality,
   latency and rework recorded; fewer tokens with lost work is not improvement.
+  Unreleased, fixture-tested only: `usage-overhead` attributes an explicit
+  coordinator-written lane work export by attempt, assignment revision, retry
+  link and recorded owner, records acceptance, rework and latency beside the
+  tokens, leaves ambiguous retries and ownership unresolved, and compares two
+  workloads only when useful work and quality held, without a savings claim
+  ([attribution](design/usage-measurement.md#lane-overhead-attribution)). A
+  collector for these exports, installed use and live comparisons remain open.
 - [ ] Make model/effort policy explicit and user-selected, with recorded scope and
   revisions. In v0.4.0, fixture-tested only, and visibility rather than policy:
   for a BB loop that opts in with `bb.children.record_models`, `status` counts
