@@ -38,6 +38,9 @@ func cortexRecordsCommand(e env, args []string) int {
 	if len(args) > 0 && args[0] == "append" {
 		return cortexRecordsAppendCommand(e, args[1:])
 	}
+	if len(args) > 0 && args[0] == "revise" {
+		return cortexRecordsReviseCommand(e, args[1:])
+	}
 	fl := flag.NewFlagSet("cortex records", flag.ContinueOnError)
 	// flag errors echo supplied names and values. Never expose them, even when
 	// --private occurs later in an invalid argument list.
@@ -58,7 +61,7 @@ func cortexRecordsCommand(e env, args []string) int {
 		}
 	})
 	if errors.Is(err, flag.ErrHelp) {
-		fmt.Fprintln(e.stdout, "usage: looptender cortex records --file /absolute/memory.md [--file /absolute/other.md] [--private] [--json] [--format summary|handoff|packet|feedback|queue] [--scope SCOPE ...] [--max-bytes N]\n       "+cortexAppendUsage)
+		fmt.Fprintln(e.stdout, "usage: looptender cortex records --file /absolute/memory.md [--file /absolute/other.md] [--private] [--json] [--format summary|handoff|packet|feedback|queue] [--scope SCOPE ...] [--max-bytes N]\n       "+cortexAppendUsage+"\n       "+cortexReviseUsage)
 		return 0
 	}
 	if err != nil || fl.NArg() != 0 || len(files) == 0 || (*format != "summary" && *format != "handoff" && *format != "packet" && *format != "feedback" && *format != "queue") || (packetFlags && *format != "packet") {

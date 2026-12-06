@@ -452,7 +452,73 @@ listed. An observation with an open proposal is represented by that proposal's
 row. Observations come first, then proposals, each in input order. The queue
 reads the same validated set as `--format feedback`, and the same refusals apply.
 Accepted proposals still need the separate application check in the workflow;
-read them from `--format feedback`.
+read them from `--format feedback`, and use [`revise`](#revise-notes-after-an-accepted-disposition)
+to find the notes that still state what they superseded.
+
+### Revise notes after an accepted disposition
+
+`cortex records revise` finds memory notes that still state a fact an accepted
+proposal superseded, and proposes a supersession note after each, as a diff:
+
+```sh
+looptender cortex records revise --file /private/example/feedback.md \
+  --file /private/example/memory.md --memory-dir /private/example/memory --private
+```
+
+- **What counts as superseded.** For each proposal whose derived status is
+  `accepted`, each record in its `sourceIds` that carries `supersedes` names the
+  old record it replaces. This is the supersession of the
+  [reference contract](design/cortex-reference-contract.md#supersession):
+  the successor replaces the old claim, and the old one stays as history. So
+  that a coordinator's accepted change reaches the notes, write the new fact as
+  the proposal's source record with `supersedes` naming a record of the old
+  fact. An accepted proposal with no such edge is reported as
+  `no_superseded_record`. A successor that is itself superseded
+  (`successor_superseded`), an old record with more than one successor
+  (`multiple_successors`), or a declared conflict on either
+  (`declared_conflict`) is skipped, not resolved. Superseding a
+  `person_decision` is proposed and flagged
+  `asserted_supersession_of_person_decision` for review.
+- **What is matched.** The wording to look for is each quoted span (`"…"`,
+  `“…”` or a backtick span) of at least six characters in the old record's
+  claim, or the whole claim when it quotes nothing. Quote the stale words as
+  the notes say them. Matching is case-insensitive, collapses whitespace,
+  ignores `*` and backticks and treats dash variants alike; it does not detect
+  paraphrase. Each paragraph, heading or list item is matched as a whole, so a
+  line break inside the phrase still matches. Front matter and fenced blocks,
+  including `cortex-record` blocks, are never matched.
+- **Which notes.** The top-level `.md` files of `--memory-dir`, plus any note
+  the old record's `provenance.sourceRef` names (an absolute path inside the
+  directory or a relative `.md` path; a `#anchor` is ignored). A match in such
+  a named note is reported `via: source_ref`, any other `via: scan`. Hidden
+  entries, symbolic links, non-`.md` files and the `--file` records files are
+  skipped; a named note that does not exist is left out. More than 512 notes or
+  32 MiB, or a note the no-follow reader refuses, refuses the run rather than
+  planning for part of the directory.
+- **What is proposed.** An addition only: after the matching paragraph, a
+  blockquote `Superseded <date> by Cortex record <successor> (disposition
+  <id>): <successor claim>` and a marker comment
+  `<!-- cortex-revision old=<old> new=<successor> -->`, indented under a list
+  item. The date is the disposition's `observedAt` in UTC. The old wording is
+  never deleted or rewritten; an edit of the prose stays a person's change. A
+  paragraph already followed by the marker for the same pair counts as
+  `already_noted`, so a second run after applying proposes nothing.
+- **Output.** Without `--private`, counts only: proposed revisions, notes,
+  already noted, unmatched old records, skips, accepted proposals and
+  superseded records. `--private` adds the plan digest, unmatched and skipped
+  IDs, review flags and the unified diff; `--json` prints the same as one object.
+- **Writing.** Nothing is written unless `--apply` is given together with
+  `--plan <digest>` from a private dry run. The plan is rebuilt and must have
+  the same digest (`plan_changed` otherwise), so only the reviewed diff is
+  written. Each note is replaced like an [append](#append-a-feedback-record): re-read
+  and compared, written to a synced temporary file and renamed. It is not a
+  lock, and notes are written one at a time: if a later note fails, the error
+  says how many were already revised.
+
+The command reads only the supplied records and notes. It does not decide that
+a fact is stale, find a note that states it in other words, run a comparison or
+choose a disposition, and an accepted disposition grants no permission to apply
+the plan; whoever runs `--apply` decides that.
 
 ### Fictional sequential walkthrough
 
