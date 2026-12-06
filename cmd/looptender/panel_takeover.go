@@ -60,6 +60,26 @@ const (
 	panelTakeoverUnrecorded  = "refused: the takeover could not be recorded, so the panel keeps running"
 )
 
+// panelBeginGap, when set by a test, runs between counting a change
+// request and reading closing: the window where a takeover may arrive.
+var panelBeginGap func()
+
+// beginChange counts a change request in flight unless a takeover was
+// accepted; the caller ends it with inFlight.Add(-1). The request is counted
+// before closing is read, and panelYield sets closing before it reads the
+// count, so whichever comes second sees the other.
+func (s *panelState) beginChange() bool {
+	s.inFlight.Add(1)
+	if panelBeginGap != nil {
+		panelBeginGap()
+	}
+	if s.closing.Load() {
+		s.inFlight.Add(-1)
+		return false
+	}
+	return true
+}
+
 // panelMayTakeOver says whether this caller may ask the running panel to
 // yield. The server decides again from what the system shows.
 func panelMayTakeOver(rec panelRecord, callerKind string) bool {

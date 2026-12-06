@@ -440,14 +440,11 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.state.touch()
-		// Counted before closing is read, so a takeover that set closing
-		// either sees this request or this request sees closing.
-		h.state.inFlight.Add(1)
-		defer h.state.inFlight.Add(-1)
-		if h.state.closing.Load() {
+		if !h.state.beginChange() {
 			http.Error(w, "refused: this panel is closing because a person's panel is taking over", http.StatusServiceUnavailable)
 			return
 		}
+		defer h.state.inFlight.Add(-1)
 		h.changes.serve(w, r, rest, h.state.sessionOf(r))
 		return
 	}

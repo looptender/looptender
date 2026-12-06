@@ -4,13 +4,18 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/control"
 )
 
@@ -259,5 +264,200 @@ func TestPanelPersonOpenTakesOverIdleAgentPanel(t *testing.T) {
 	}
 	if proc.record() != personRec {
 		t.Fatal("an agent replaced the person's panel")
+	}
+}
+
+// takeoverHandlerWorld is a person-started change handler on a fixture
+// account catalog, as the account-order tests build it, with one session.
+type takeoverHandlerWorld struct {
+	state   *panelState
+	handler *panelHandler
+	changes *panelChanges
+	session string
+	catalog string
+	ids     []string
+}
+
+func newTakeoverHandlerWorld(t *testing.T) takeoverHandlerWorld {
+	t.Helper()
+	asPerson(t)
+	dir, ids := orderCatalog(t, 3)
+	reader := &dockReader{accountsDir: dir, directory: t.TempDir(), refresh: 15 * time.Second, now: time.Now}
+	c, err := newPanelChanges(context.Background(), "", reader, time.Now(), time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.personSession = func(string) bool { return true }
+	s, err := newPanelState(54321, 5*time.Minute, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := s.newSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &panelHandler{state: s, guard: newDockGuard(54321), page: newDockServer(54321, s, reader), changes: c}
+	return takeoverHandlerWorld{state: s, handler: h, changes: c, session: session, catalog: dir, ids: ids}
+}
+
+func (w takeoverHandlerWorld) orderRequest(body io.Reader) *http.Request {
+	s := w.state
+	req := httptest.NewRequest(http.MethodPost, s.base()+s.pagePath()+panelAccountOrderPrefix, body)
+	req.Header.Set("Origin", s.base())
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("Sec-Fetch-Dest", "empty")
+	req.Header.Set("Sec-Fetch-Mode", "cors")
+	req.Header.Set(panelFormHeader, w.changes.prepareValue(w.session))
+	req.AddCookie(&http.Cookie{Name: panelCookieName, Value: w.session})
+	return req
+}
+
+func (w takeoverHandlerWorld) orderBody() string {
+	return `{"action":"account_order","ids":["` + w.ids[2] + `","` + w.ids[1] + `"]}`
+}
+
+// Once a takeover is accepted the handler itself refuses a valid change,
+// and applies nothing; the same request goes through when it is not.
+func TestPanelClosingRefusesChangeRequests(t *testing.T) {
+	w := newTakeoverHandlerWorld(t)
+	w.state.closing.Store(true)
+	rr := httptest.NewRecorder()
+	w.handler.ServeHTTP(rr, w.orderRequest(strings.NewReader(w.orderBody())))
+	if rr.Code != http.StatusServiceUnavailable || !strings.Contains(rr.Body.String(), "taking over") {
+		t.Fatalf("closing: %d %s", rr.Code, rr.Body.String())
+	}
+	if saved, _ := accounts.LoadOrder(w.catalog); len(saved) != 0 {
+		t.Fatalf("a refused change was applied: %v", saved)
+	}
+	if w.state.inFlight.Load() != 0 {
+		t.Fatal("a refused request stayed counted")
+	}
+	w.state.closing.Store(false)
+	rr = httptest.NewRecorder()
+	w.handler.ServeHTTP(rr, w.orderRequest(strings.NewReader(w.orderBody())))
+	var reply panelChangeReply
+	if rr.Code != http.StatusOK || json.Unmarshal(rr.Body.Bytes(), &reply) != nil || reply.Result == nil || reply.Result.Outcome != "done" {
+		t.Fatalf("control: %d %s", rr.Code, rr.Body.String())
+	}
+	if saved, _ := accounts.LoadOrder(w.catalog); len(saved) == 0 {
+		t.Fatal("the control change was not applied")
+	}
+}
+
+// A change request held in flight (its body not yet sent) makes a takeover
+// over the real socket refuse, and the panel keeps running; once it has
+// finished, the same takeover is accepted and the panel stops.
+func TestPanelTakeoverRefusedWhileRequestInFlight(t *testing.T) {
+	w := newTakeoverHandlerWorld(t)
+	withPeer(t, false)
+	dir := takeoverDir(t)
+	l, err := net.Listen("unix", filepath.Join(dir, "t.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopped := make(chan struct{})
+	served := make(chan struct{})
+	go func() {
+		defer close(served)
+		panelControlServeWith(l, w.state, func() panelRecord { return takeoverRec("agent", panelControlsMode) }, func() { close(stopped) }, w.changes.connecting, dir)
+	}()
+	t.Cleanup(func() { _ = l.Close(); <-served })
+	ask := func() error {
+		_, err := panelControl(context.Background(), dir, panelRequest{Op: "takeover", CallerKind: "person"})
+		return err
+	}
+	// panelControl dials panel.sock in dir.
+	if err := os.Rename(filepath.Join(dir, "t.sock"), filepath.Join(dir, panelSocketName)); err != nil {
+		t.Fatal(err)
+	}
+
+	body, feed := io.Pipe()
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		rr := httptest.NewRecorder()
+		req := w.orderRequest(body)
+		req.ContentLength = int64(len(w.orderBody())) // as a browser declares it
+		w.handler.ServeHTTP(rr, req)
+		done <- rr
+	}()
+	for deadline := time.Now().Add(5 * time.Second); w.state.inFlight.Load() == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the request never started")
+		}
+	}
+	if err := ask(); err == nil || err.Error() != panelTakeoverBusy {
+		t.Fatalf("in flight: %v", err)
+	}
+	select {
+	case <-stopped:
+		t.Fatal("the panel stopped with a request in flight")
+	default:
+	}
+	if _, ok := readPanelTakeover(dir); ok {
+		t.Fatal("a refused takeover was recorded")
+	}
+	_, _ = io.WriteString(feed, w.orderBody())
+	_ = feed.Close()
+	if rr := <-done; rr.Code != http.StatusOK {
+		t.Fatalf("the request in flight was not finished: %d %s", rr.Code, rr.Body.String())
+	}
+	if err := ask(); err != nil {
+		t.Fatalf("after the request: %v", err)
+	}
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("an accepted takeover did not stop the panel")
+	}
+}
+
+func TestPanelChangesConnecting(t *testing.T) {
+	c := &panelChanges{}
+	if c.connecting() {
+		t.Fatal("no attempts: connecting")
+	}
+	open := &panelAccountConnectAttempt{done: make(chan struct{})}
+	finished := &panelAccountConnectAttempt{done: make(chan struct{})}
+	close(finished.done)
+	c.connectAttempts = map[string]*panelAccountConnectAttempt{"finished": finished}
+	if c.connecting() {
+		t.Fatal("only a finished attempt: connecting")
+	}
+	c.connectAttempts["open"] = open
+	if !c.connecting() {
+		t.Fatal("a running attempt: not connecting")
+	}
+	close(open.done)
+	if c.connecting() {
+		t.Fatal("all attempts finished: connecting")
+	}
+}
+
+// A takeover arriving between a change request being counted and closing
+// being read is refused, and the request goes on; counting after the check
+// would let both through.
+func TestPanelTakeoverInTheBeginGap(t *testing.T) {
+	s := takeoverState(t)
+	dir := takeoverDir(t)
+	var accepted bool
+	panelBeginGap = func() {
+		accepted, _ = panelYield(s, takeoverRec("agent", panelControlsMode), false, nil, dir)
+	}
+	t.Cleanup(func() { panelBeginGap = nil })
+	began := s.beginChange()
+	if accepted || !began {
+		t.Fatalf("takeover accepted %v, request began %v", accepted, began)
+	}
+	panelBeginGap = nil
+	s.inFlight.Add(-1)
+	if ok, _ := panelYield(s, takeoverRec("agent", panelControlsMode), false, nil, dir); !ok {
+		t.Fatal("an idle panel did not yield")
+	}
+	if s.beginChange() {
+		t.Fatal("a change began after the takeover")
+	}
+	if s.inFlight.Load() != 0 {
+		t.Fatal("a refused change stayed counted")
 	}
 }
