@@ -254,11 +254,11 @@ func TestAdoptionRefusals(t *testing.T) {
 		reason string
 		runs   int
 	}{
-		"no handover":                      {func(_ *testing.T, w *adoptWorld) { w.probe = "" }, "cannot take over a running daemon", 1},
-		"other protocol":                   {func(_ *testing.T, w *adoptWorld) { w.probe = `{"protocol":2,"stateFormat":10}` }, "cannot take over a running daemon", 1},
-		"older state format":               {func(_ *testing.T, w *adoptWorld) { w.probe = `{"protocol":1,"stateFormat":6}` }, "older than this loop's state format", 1},
-		"goal-only format 7":               {func(_ *testing.T, w *adoptWorld) { w.probe = `{"protocol":1,"stateFormat":7}` }, "older than this loop's state format", 1},
-		"format 9, before handoffProposed": {func(_ *testing.T, w *adoptWorld) { w.probe = `{"protocol":1,"stateFormat":9}` }, "older than this loop's state format", 1},
+		"no handover":                {func(_ *testing.T, w *adoptWorld) { w.probe = "" }, "cannot take over a running daemon", 1},
+		"other protocol":             {func(_ *testing.T, w *adoptWorld) { w.probe = `{"protocol":2,"stateFormat":10}` }, "cannot take over a running daemon", 1},
+		"older state format":         {func(_ *testing.T, w *adoptWorld) { w.probe = `{"protocol":1,"stateFormat":6}` }, "older than this loop's state format", 1},
+		"goal-only format 7":         {func(_ *testing.T, w *adoptWorld) { w.probe = `{"protocol":1,"stateFormat":7}` }, "older than this loop's state format", 1},
+		"format 9, before format 10": {func(_ *testing.T, w *adoptWorld) { w.probe = `{"protocol":1,"stateFormat":9}` }, "older than this loop's state format", 1},
 		"incident-only format 7": {func(_ *testing.T, w *adoptWorld) {
 			w.probe = `{"protocol":1,"stateFormat":7,"version":"v9.0.0-dev.incident-only"}`
 		}, "older than this loop's state format", 1},

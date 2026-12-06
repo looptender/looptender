@@ -285,8 +285,19 @@ type SwitchBack struct {
 	// MinAfter is the earliest a switch-back is tried after a handoff when the
 	// provider reported no reset time.
 	MinAfter Duration `yaml:"min_after,omitempty"`
-	// RetryEvery spaces out attempts after a failed probe of the primary.
+	// RetryEvery is the wait after a route's first failed return probe;
+	// each further failure of that route doubles it, up to RetryMax.
 	RetryEvery Duration `yaml:"retry_every,omitempty"`
+	RetryMax   Duration `yaml:"retry_max,omitempty"`
+	// MinOnRoute: no return until the loop has been on its current route
+	// this long, so it does not move back and forth.
+	MinOnRoute Duration `yaml:"min_on_route,omitempty"`
+	// MaxProbesPerDay caps return probes over any 24 hours, across routes;
+	// probes spend usage. Unset means the default.
+	MaxProbesPerDay int `yaml:"max_probes_per_day,omitempty"`
+	// Early probes a route before its reported reset, from min_after on and
+	// backing off, so a limit lifted early is noticed. Off by default.
+	Early bool `yaml:"early,omitempty"`
 }
 
 // Progress controls stall detection.
@@ -552,6 +563,9 @@ const (
 	DefaultYieldTimeout       = 10 * time.Second
 	DefaultSwitchBackAfter    = time.Hour
 	DefaultSwitchBackRetry    = 30 * time.Minute
+	DefaultSwitchBackRetryMax = 4 * time.Hour
+	DefaultSwitchBackMinOn    = 30 * time.Minute
+	DefaultSwitchBackProbes   = 12
 	DefaultTimingNearReset    = 6 * time.Hour
 	DefaultTimingProbeEvery   = 12 * time.Hour
 	DefaultTimingMinOnStep    = 2 * time.Hour
@@ -749,6 +763,12 @@ func (c *Config) applyDefaults() {
 	}
 	setDur(&l.SwitchBack.MinAfter, DefaultSwitchBackAfter)
 	setDur(&l.SwitchBack.RetryEvery, DefaultSwitchBackRetry)
+	// Unset, the cap is never below the first wait.
+	setDur(&l.SwitchBack.RetryMax, max(DefaultSwitchBackRetryMax, l.SwitchBack.RetryEvery.Duration))
+	setDur(&l.SwitchBack.MinOnRoute, DefaultSwitchBackMinOn)
+	if l.SwitchBack.MaxProbesPerDay == 0 {
+		l.SwitchBack.MaxProbesPerDay = DefaultSwitchBackProbes
+	}
 	if t := l.Timing; t != nil {
 		setDur(&t.NearReset, DefaultTimingNearReset)
 		setDur(&t.ProbeEvery, DefaultTimingProbeEvery)
@@ -1149,6 +1169,12 @@ func (c *Config) Validate() error {
 		}
 		if !l.HasRouteList() {
 			add("loop.switch_back needs loop.fallbacks; without fallbacks the loop never leaves the primary")
+		}
+		if sb := l.SwitchBack; sb.RetryMax.Duration < sb.RetryEvery.Duration {
+			add("loop.switch_back.retry_max must be at least retry_every")
+		}
+		if l.SwitchBack.MaxProbesPerDay < 0 {
+			add("loop.switch_back.max_probes_per_day must be 1 or more")
 		}
 	}
 	if l.TimingOn() {

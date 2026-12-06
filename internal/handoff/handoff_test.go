@@ -45,6 +45,13 @@ func TestSwitchBackBrief(t *testing.T) {
 	}
 }
 
+func TestSwitchBackBriefToAMorePreferredFallback(t *testing.T) {
+	got, err := Brief(config.Loop{Name: "example-loop", Prompt: "Ship it."}, Facts{Loop: "example-loop", At: time.Date(2026, 11, 9, 3, 0, 0, 0, time.UTC), From: "codex-main", To: "claude-other", SwitchBack: true, ToFallback: true})
+	if err != nil || !strings.Contains(got, "prefers you (claude-other) to the route that covered for you (codex-main)") || strings.Contains(got, "primary agent") || strings.Contains(got, "error at") {
+		t.Errorf("%v\n%s", err, got)
+	}
+}
+
 func TestCurrentGoalIncludedInGeneratedAndCustomBrief(t *testing.T) {
 	loop := config.Loop{Name: "example-loop", StateDir: t.TempDir(), Prompt: "Read authorized sources", PromptGoal: true}
 	spec := control.GoalSpec{Title: "Fictional current goal", ObjectiveRefs: []string{"missing-objective"}, AcceptanceRefs: []string{"missing-acceptance"}}

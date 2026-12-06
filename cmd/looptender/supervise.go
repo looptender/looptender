@@ -1995,9 +1995,13 @@ func resumeEpisode(stateDir string, episodeHold bool, at time.Time, maxBriefs in
 			continue
 		}
 		if b.Action == "switch_back" {
-			// Spaced by switch_back.retry_every; not counted toward its cap,
-			// so the person's resume cannot by itself end switch-back.
-			st.LastSwitchBackTry = at
+			// Spaced like a failed return probe of that route; not counted
+			// toward the rejection cap or the daily probe cap, so the
+			// person's resume cannot by itself end switch-back.
+			if b.Target == state.Primary {
+				st.LastSwitchBackTry = at
+			}
+			st.SpaceReturn(b.Target, at)
 			continue
 		}
 		// Spaced like a rejected brief, but never capped by the resume: with

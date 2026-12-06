@@ -195,6 +195,12 @@ type File struct {
 	// briefs while the loop stays on its current fallback.
 	HandoffBriefs      map[string]BriefRecord `json:"handoffBriefs,omitempty"`
 	SwitchBackRejected int                    `json:"switchBackRejected,omitempty"`
+	// Returns keeps, per route a handoff moved the loop down from, what
+	// switch-back needs to return to it: when the loop left, the reset
+	// reported then, and its failed return probes. ReturnProbes holds the
+	// return probes of the last 24 hours, for the daily cap.
+	Returns      map[string]ReturnRecord `json:"returns,omitempty"`
+	ReturnProbes []time.Time             `json:"returnProbes,omitempty"`
 	// DeclineHeldTarget is the target whose restricted turn the loop was
 	// last held for. While that turn is still what the target shows, a check
 	// that runs at all means a person resumed the loop, which is their
@@ -895,6 +901,86 @@ func (f *File) NoteTurnUsage(target string, r TurnUsageReading) bool {
 	return true
 }
 
+// ReturnRecord is one route's switch-back record.
+type ReturnRecord struct {
+	LeftAt   time.Time `json:"leftAt,omitempty"`
+	ResetsAt time.Time `json:"resetsAt,omitempty"`
+	Failed   int       `json:"failed,omitempty"`
+	LastTry  time.Time `json:"lastTry,omitempty"`
+	// Rejected counts switch-back briefs this route did not accept, and
+	// Declined is set when the provider refused or restricted its return
+	// probe. Either can stop returns to this route alone; a person's
+	// resume or the next time the loop leaves the route clears them.
+	Rejected int  `json:"rejected,omitempty"`
+	Declined bool `json:"declined,omitempty"`
+}
+
+// NoteLeftRoute records that a handoff moved the loop off id at at, with the
+// reset its provider reported (zero when none). Earlier failures of id no
+// longer count.
+func (f *File) NoteLeftRoute(id string, at, resetsAt time.Time) {
+	if f.Returns == nil {
+		f.Returns = map[string]ReturnRecord{}
+	}
+	f.Returns[id] = ReturnRecord{LeftAt: at, ResetsAt: resetsAt}
+}
+
+// NoteReturnProbe counts a return probe of id at at against the daily cap
+// and, when it failed, against id's backoff.
+func (f *File) NoteReturnProbe(id string, at time.Time, ok bool) {
+	f.ReturnProbes = append(f.returnProbesSince(at.Add(-24*time.Hour)), at)
+	if f.Returns == nil {
+		f.Returns = map[string]ReturnRecord{}
+	}
+	r := f.Returns[id]
+	r.LastTry = at
+	if !ok {
+		r.Failed++
+	}
+	f.Returns[id] = r
+}
+
+// SpaceReturn spaces the next return to id from at, as one failed probe
+// would, without counting a probe against the daily cap.
+func (f *File) SpaceReturn(id string, at time.Time) {
+	if f.Returns == nil {
+		f.Returns = map[string]ReturnRecord{}
+	}
+	r := f.Returns[id]
+	r.LastTry, r.Failed = at, max(r.Failed, 1)
+	f.Returns[id] = r
+}
+
+// NoteReturnRejected counts a switch-back brief id did not accept, or,
+// with declined, records that the provider refused or restricted its probe.
+func (f *File) NoteReturnRejected(id string, declined bool) {
+	if f.Returns == nil {
+		f.Returns = map[string]ReturnRecord{}
+	}
+	r := f.Returns[id]
+	if declined {
+		r.Declined = true
+	} else {
+		r.Rejected++
+	}
+	f.Returns[id] = r
+}
+
+// ReturnProbesInDay counts return probes in the 24 hours before at.
+func (f *File) ReturnProbesInDay(at time.Time) int {
+	return len(f.returnProbesSince(at.Add(-24 * time.Hour)))
+}
+
+func (f *File) returnProbesSince(from time.Time) []time.Time {
+	var kept []time.Time
+	for _, p := range f.ReturnProbes {
+		if p.After(from) {
+			kept = append(kept, p)
+		}
+	}
+	return kept
+}
+
 // ClearBriefs starts a new episode for handoff and switch-back briefs.
 func (f *File) ClearBriefs() {
 	f.HandoffBriefs, f.SwitchBackRejected = nil, 0
@@ -907,6 +993,10 @@ func (f *File) ClearBriefs() {
 func (f *File) RetryRepaired() {
 	f.ChildErrorNoticeAttempts = 0
 	f.ClearBriefs()
+	for id, r := range f.Returns {
+		r.Rejected, r.Declined = 0, false
+		f.Returns[id] = r
+	}
 }
 
 // NewEpisode starts a new error episode because a person resumed a loop that

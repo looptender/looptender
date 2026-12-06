@@ -15,12 +15,15 @@ import (
 
 // Facts describe the handoff.
 type Facts struct {
-	Loop         string
-	At           time.Time
-	From         string
-	To           string
-	Reason       string
-	SwitchBack   bool // returning to the primary rather than failing over
+	Loop       string
+	At         time.Time
+	From       string
+	To         string
+	Reason     string
+	SwitchBack bool // returning to a more preferred route rather than failing over
+	// ToFallback: the switch-back returns to a fallback that the loop
+	// prefers to the one it leaves, not to the primary.
+	ToFallback   bool
 	Goal         string
 	Repositories []string
 	// Pointers lists stat-verified private memory/decisions/WORK pointers
@@ -72,7 +75,7 @@ func (c ChildrenLeft) Line() string {
 
 var tmpl = template.Must(template.New("brief").Parse(`You are taking over the "{{.Loop}}" loop from another agent.
 
-{{if .SwitchBack}}What happened: you are this loop's primary agent. Your usage limit has reset, so at {{.At.UTC.Format "2006-01-02 15:04 UTC"}} a supervisor moved the loop back to you ({{.To}}) from the fallback that covered for you ({{.From}}). It confirmed you were working moments ago.{{else}}What happened: {{.From}} stopped with a {{.Reason}} error at {{.At.UTC.Format "2006-01-02 15:04 UTC"}}. A supervisor moved the loop to you ({{.To}}). It confirmed you were working moments ago.{{end}}
+{{if and .SwitchBack .ToFallback}}What happened: this loop prefers you ({{.To}}) to the route that covered for you ({{.From}}). You are available again, so at {{.At.UTC.Format "2006-01-02 15:04 UTC"}} a supervisor moved the loop back to you. It confirmed you were working moments ago.{{else if .SwitchBack}}What happened: you are this loop's primary agent. Your usage limit has reset, so at {{.At.UTC.Format "2006-01-02 15:04 UTC"}} a supervisor moved the loop back to you ({{.To}}) from the fallback that covered for you ({{.From}}). It confirmed you were working moments ago.{{else}}What happened: {{.From}} stopped with a {{.Reason}} error at {{.At.UTC.Format "2006-01-02 15:04 UTC"}}. A supervisor moved the loop to you ({{.To}}). It confirmed you were working moments ago.{{end}}
 {{with .Children.Line}}
 {{.}}
 {{end}}{{if .Repositories}}

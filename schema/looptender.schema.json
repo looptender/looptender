@@ -483,9 +483,25 @@
             },
             "retry_every": {
               "$ref": "#/$defs/duration"
+            },
+            "retry_max": {
+              "$ref": "#/$defs/duration"
+            },
+            "min_on_route": {
+              "$ref": "#/$defs/duration"
+            },
+            "max_probes_per_day": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "return probes over any 24 hours, across routes (default 12)"
+            },
+            "early": {
+              "type": "boolean",
+              "default": false,
+              "description": "probe a route before its reported reset, from min_after on and backing off"
             }
           },
-          "description": "return to the primary after a handoff once its limit resets and an exact probe passes"
+          "description": "return to the most preferred available route after a handoff, at a turn boundary, once an exact probe passes"
         },
         "switch_at": {
           "type": "number",
