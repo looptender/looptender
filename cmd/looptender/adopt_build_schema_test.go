@@ -56,11 +56,12 @@ var adoptSchemaFingerprints = map[int]string{
 	8: "dc0fdbf1d2be4518c6c9f86fe07451868b39170ec166b04d7af4077c5824a16d",
 	// 9: tagged local ownership is preserved only by its restrictive writers.
 	9: "ef515a2aa8c900903127b17740f67b6676cbd89098963868b7d3d10814e006d0",
-	// 10: one step for two changes to state.json: the context's
+	// 10: one step for three changes to state.json: the context's
 	// handoffProposed (the handoff proposal made once per crossing of
-	// propose_handoff_at_tokens, #788) and per-route switch-back records
-	// and return probes (#807).
-	10: "a76775876531ed3d298dea0c83ba919ea97e783ed6463b8fc358fdbab1885580",
+	// propose_handoff_at_tokens, #788), per-route switch-back records
+	// and return probes (#807), and queuedError (how long an errored
+	// target's queued messages have gone undispatched, #799).
+	10: "88cbaa5bcff5ad4bbba40ab04c869a8a526ecb37ab20e34e843785033d1fb0c9",
 }
 
 // schemaFingerprint lists every JSON field reachable from t, by path, with
