@@ -92,6 +92,11 @@ func TestTimingSwitchOffIsSaid(t *testing.T) {
 			t.Fatalf("%s: %d %s %s", cmd, code, out, errs)
 		}
 	}
+	// status previews no timing decision while the switch is off.
+	var st statusOut
+	if _, out, _ := f.run("status", "--json"); json.Unmarshal([]byte(out), &st) != nil || st.TimingWould != nil {
+		t.Fatalf("status previews timing with the switch off: %s", out)
+	}
 	code, out, errs := runMain("timing", "show", "-c", f.cfg)
 	if code != exitOK || !strings.Contains(out, "Timing on this device: off, turned off by person") || !strings.Contains(out, "own setting on, so timing does not act for it; reserve 0%") {
 		t.Fatalf("show: %d %s %s", code, out, errs)
@@ -127,6 +132,15 @@ func TestTimingSetReserve(t *testing.T) {
 	if code, out, _ = runMain("timing", "set", "-c", f.cfg, "--reserve", "0.15"); code != exitOK || !strings.Contains(out, "already 15%") {
 		t.Fatalf("unchanged: %d %s", code, out)
 	}
+	// Lowering it is a person's: refused from a BB thread, which may raise it.
+	t.Setenv("BB_THREAD_ID", "thr_example_agent")
+	if code, _, errs = runMain("timing", "set", "-c", f.cfg, "--reserve", "5%"); code != exitUsage || !strings.Contains(errs, "only a person") {
+		t.Fatalf("lowered from a thread: %d %s", code, errs)
+	}
+	if loadFixture(t, f.cfg).Loop.Timing.Reserve != 0.15 {
+		t.Fatal("a refused lowering changed the reserve")
+	}
+	t.Setenv("BB_THREAD_ID", "")
 	if code, _, _ = runMain("timing", "set", "-c", f.cfg, "--reserve", "0%"); code != exitOK {
 		t.Fatalf("to 0%%: %d", code)
 	}
@@ -148,8 +162,8 @@ func TestTimingSetReserve(t *testing.T) {
 }
 
 func TestParseReserve(t *testing.T) {
-	for in, want := range map[string]float64{"15%": 0.15, "0%": 0, "0.15": 0.15, " 12.5% ": 0.125, "0": 0, "99%": 0.99} {
-		if got, err := parseReserve(in); err != nil || got < want-1e-12 || got > want+1e-12 {
+	for in, want := range map[string]float64{"15%": 0.15, "0%": 0, "0.15": 0.15, " 12.5% ": 0.125, "0": 0, "99%": 0.99, "14.3%": 0.143} {
+		if got, err := parseReserve(in); err != nil || got != want {
 			t.Errorf("%q: %v %v", in, got, err)
 		}
 	}

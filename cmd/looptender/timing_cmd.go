@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -24,20 +25,21 @@ import (
 // from each loop's next check, keeping every loop's own loop.timing setting as
 // written; on lets those settings act again. Timing acts only at a turn
 // boundary, so neither moves a loop in the middle of a turn. Each change is
-// recorded in the switch file with who made it and when. Off is allowed from
-// anywhere, as a pause is; on, which lets timing spend allowances again, only
-// from an ordinary terminal outside BB.
+// recorded in the switch file with who made it and when. Off is allowed for
+// any caller, as a pause is; on, which lets timing spend allowances again,
+// only from an ordinary terminal outside BB.
 //
 // set --reserve changes one loop's loop.timing.reserve: the share of each
 // named window timing leaves for the person. It edits that one key of the
 // configuration file, under the loop's check lock and the same ownership
-// guards as a change to its routes, and previews it with --dry-run.
+// guards as a change to its routes, and previews it with --dry-run. Lowering
+// it, which lets timing spend more, is a person's, as turning timing on is.
 const timingUsage = "usage: looptender timing show [-c looptender.yaml | --loop NAME] [--json]\n" +
 	"       looptender timing on|off [--dry-run] [--json]\n" +
 	"       looptender timing set (-c looptender.yaml | --loop NAME) --reserve PERCENT [--dry-run] [--json]"
 
 // timingPersonOnly is why on is refused from an agent or a supervised process.
-const timingPersonOnly = "only a person from an ordinary terminal outside BB can turn timing back on; off works from anywhere"
+const timingPersonOnly = "only a person from an ordinary terminal outside BB can turn timing back on; off is allowed for any caller"
 
 func timingCommand(e env, args []string) int {
 	if len(args) == 0 {
@@ -262,7 +264,7 @@ func parseReserve(s string) (float64, error) {
 	case s == "" || err != nil:
 		return 0, errors.New("give the reserve as a percentage, for example 15%, or a share, for example 0.15")
 	case pct:
-		v /= 100
+		v = math.Round(v*1e4) / 1e6 // 14.3% is 0.143, not 0.14300000000000002
 	case v >= 1:
 		return 0, errors.New("a share must be below 1; for a percentage add %, for example 15%")
 	}
@@ -341,6 +343,12 @@ func timingSetReserve(e env, cfgPath, loopName, reserve string, dryRun, asJSON b
 	if out.Before == v {
 		out.Outcome = "unchanged"
 		return print(fmt.Sprintf("Loop %s: the timing reserve is already %s; nothing changed.", out.Loop, config.ReservePercent(v)))
+	}
+	// A lower reserve lets timing spend more of what the person keeps, so
+	// only a person lowers it; anyone allowed to change the loop may raise it.
+	if _, person := timingCaller(os.LookupEnv); v < out.Before && !person {
+		e.errf("timing set: refused, nothing written: only a person from an ordinary terminal outside BB can lower a timing reserve; raising it works from the loop's owner thread too")
+		return exitUsage
 	}
 	planned, edited, err := timingReservePlan(cfg, v)
 	if err != nil {

@@ -33,9 +33,11 @@ func TestMain(m *testing.M) {
 	os.Setenv(envvar.NetProbe.Name(), "exit 0")
 	// No test reads or writes the person's real timing switch: an absent
 	// file is the switch on. Tests that use it name their own.
-	if dir, err := os.MkdirTemp("", "timing-switch-"); err == nil {
-		config.TimingSwitchPath = func() (string, error) { return filepath.Join(dir, config.TimingSwitchFileName), nil }
+	switchDir, err := os.MkdirTemp("", "timing-switch-")
+	if err != nil {
+		panic(err)
 	}
+	config.TimingSwitchPath = func() (string, error) { return filepath.Join(switchDir, config.TimingSwitchFileName), nil }
 	// No test may open a real browser: unless a test names its own stand-in,
 	// the panel's launcher is a program that does nothing.
 	os.Setenv(panelOpenerEnv, "/usr/bin/true")
@@ -109,6 +111,7 @@ func TestMain(m *testing.M) {
 	}
 	panelTestCleanup() // the binary and launcher the panel tests share
 	os.RemoveAll(private)
+	os.RemoveAll(switchDir)
 	os.Exit(code)
 }
 
