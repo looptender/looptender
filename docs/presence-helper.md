@@ -1,6 +1,6 @@
 # Presence helper (Touch ID or password) for local claim grants
 
-Unreleased, macOS only. Granting a [local claim](operations.md#local-claim-enrollment-unreleased-macos-and-linux) (enroll, advance, re-enroll) needs the operating system's device-owner check: Touch ID where the Mac has it, the account password otherwise. `looptender-presence` is the small native program that asks it. Withdraw, reject, pause and stop never ask it.
+Unreleased, macOS only. Granting a [local claim](operations.md#local-claim-enrollment-unreleased-macos-and-linux) (enroll, advance, re-enroll), which is done only in the dock, needs the operating system's device-owner check: Touch ID where the Mac has it, the account password otherwise. `looptender-presence` is the small native program that asks it. Withdraw, reject, pause and stop never ask it.
 
 ## What a grant needs
 
@@ -17,7 +17,7 @@ In the dock, a grant goes through only when all of these hold. Anything else ref
 
    Any first reply spends the challenge, even a refused one.
 
-At a terminal, `looptender local enroll --approve DIGEST` still refuses inside BB or a supervised loop. Outside them it grants only with step 3 for that digest, per the owner's 2026-12-05 design ("a terminal approval only with that operating-system prompt").
+**A terminal never grants.** `looptender local enroll --approve DIGEST` refuses enroll, advance and re-enroll with a pointer to the dock, before reading anything else and without asking the check. This is the coordinator's decision of 2026-12-06 ("dock only"): a terminal command an agent can start would put a Touch ID prompt in front of the person for a request they never saw in the dock. Withdrawal still works at a terminal, outside BB and supervised loops, and asks nothing.
 
 The prompt names the action, the principal, the loop's runtime and the first 16 characters of the digest the dock showed.
 
@@ -31,16 +31,17 @@ The trust anchor is the helper's **code directory hash (CDHash)**, pinned in the
 
 1. Finds `looptender-presence` beside its own executable, after resolving symlinks to that executable. It must be a regular file, not a link, not group- or world-writable, owned by the user or root.
 2. Asks `/usr/bin/codesign` (SIP-protected, fixed path) whether the signature is intact and its CDHash is pinned. This is a screen that gives a clear message; it is not the trust decision.
-3. Starts the helper **traced** (`PT_TRACE_ME`), so the kernel stops it at its first instruction after exec, before any of its code runs. While it is stopped, `csops` asks the kernel about the code that process is running: the signature must be valid, the hardened runtime on, and the CDHash pinned. Otherwise the process is killed through the trace (`PT_KILL`) without ever running. Then it is released (`PT_DETACH`) and sent the challenge with its key.
+3. Starts the helper **traced** (`PT_TRACE_ME`), so the kernel stops it at its first instruction after exec, before any of its code runs. While it is stopped, `csops` asks the kernel about the code that process is running: the signature must be valid, with the hardened runtime and the hard and kill flags on (so a page that fails validation later kills the helper), and the CDHash pinned. Otherwise the process is killed through the trace (`PT_KILL`) without ever running. Then it is released (`PT_DETACH`) and sent the challenge with its key.
 4. Runs the helper with an empty environment (only `PATH=/usr/bin:/bin`), in `/`, and reads at most 4 KiB of reply.
 
-The helper is signed with the **hardened runtime**, which refuses debugger attachment and injected libraries without an entitlement it does not have. A same-user process therefore cannot alter the check while it runs.
+The helper is signed with the **hardened runtime** (`--options runtime,kill,hard`), which refuses debugger attachment and injected libraries without an entitlement it does not have. A same-user process therefore cannot alter the check while it runs.
 
 ## Threat model: an agent on the same Mac, as the same user
 
 | Attempt | Result |
 | --- | --- |
-| **Self-approval**: script the dock click flow, or run `--approve` from a process detached from BB | Reaches the real prompt at most. A grant needs a person's Touch ID or password at the prompt, which names what is granted. Scripted clicks and terminal calls yield no confirmation on their own. |
+| **Self-approval through the terminal**: run `--approve` from a process detached from BB | Refused for every grant, with no prompt shown (dock only). |
+| **Self-approval through the dock**: script the click flow | Reaches the real prompt at most. A grant needs a person's Touch ID or password at the prompt, which names what is granted. Scripted clicks yield no confirmation on their own. |
 | **Run the helper itself** and present its "confirmed" reply | The reply is MACed under the agent's own key and nonce. The panel's challenge has a key the agent never sees, so the reply does not verify. |
 | **Replay** an earlier confirmed reply | Nonce and MAC belong to the earlier challenge: refused. Re-presenting a reply to the same challenge: refused (single use). Late: refused (two minutes). |
 | **Digest swap**: get a confirmation for request A, apply request B | The MAC covers the digest. A genuine confirmation of A does not verify for B, the panel grants only the clicked digest, and the request file is found by content digest. |

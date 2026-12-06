@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/looptender/looptender/internal/control"
 )
@@ -178,6 +179,30 @@ func TestPresenceChallengeIsSingleUseAndExpires(t *testing.T) {
 	}
 	if _, err := newPresenceChallenge("not-a-digest", "example", now); err == nil {
 		t.Fatal("challenge for a non-digest")
+	}
+}
+
+// A long runtime path does not push the digest out of the prompt, and no
+// cut splits a character.
+func TestPresenceReasonKeepsTheDigestWithALongRuntime(t *testing.T) {
+	q := examplePresenceRequest()
+	q.Coordinator.Runtime = "/example/" + strings.Repeat("é", 400) + "/loops/demo/runtime"
+	q.Principal = strings.Repeat("ü", 300)
+	r := presenceReason(q, exampleDigest)
+	ch, err := newPresenceChallenge(exampleDigest, r, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := ch.req.Reason
+	if len(got) > presenceReasonMax || !utf8.ValidString(got) || !strings.Contains(got, "(request "+exampleDigest[:16]+")") ||
+		!strings.HasSuffix(got, "/loops/demo/runtime") || !strings.HasPrefix(got, "looptender: enroll ") {
+		t.Fatalf("reason %d bytes: %q", len(got), got)
+	}
+	if s := cutRunes("aé", 2); s != "a" {
+		t.Fatalf("cut split a rune: %q", s)
+	}
+	if s := tailRunes(strings.Repeat("é", 10), 8); !utf8.ValidString(s) || len(s) > 8 {
+		t.Fatalf("tail split a rune or overran: %q", s)
 	}
 }
 

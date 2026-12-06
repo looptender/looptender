@@ -19,8 +19,10 @@ bin=$(swift build --package-path "$package" -c release --product looptender-pres
 rm -f "$out/looptender-presence"
 cp "$bin" "$out/looptender-presence"
 chmod 0755 "$out/looptender-presence"
-# --options runtime: the hardened runtime refuses debugger attachment and
-# injected libraries, so a same-user process cannot alter the running check.
-codesign --force --sign "${PRESENCE_SIGN_IDENTITY:--}" --options runtime --timestamp=none "$out/looptender-presence" >&2
+# --options runtime,kill,hard: the hardened runtime refuses debugger
+# attachment and injected libraries, so a same-user process cannot alter the
+# running check; kill and hard end the process on any invalid page.
+# looptender requires all three on the running helper.
+codesign --force --sign "${PRESENCE_SIGN_IDENTITY:--}" --options runtime,kill,hard --timestamp=none "$out/looptender-presence" >&2
 codesign --verify --strict "$out/looptender-presence" >&2
 codesign --display --verbose=3 "$out/looptender-presence" 2>&1 | sed -n 's/^CDHash=//p'

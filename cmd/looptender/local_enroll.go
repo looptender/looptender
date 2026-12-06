@@ -495,25 +495,32 @@ func (d localEnrollDone) lines() []string {
 	return out
 }
 
-// terminalGrant is the terminal fallback for granting authority: it needs
-// a verified OS user-presence confirmation of this request's digest.
-// Without one, granting is refused here and in the dock alike.
-func terminalGrant(ctx context.Context) func(string, control.LocalEnrollRequest) error {
-	return func(digest string, q control.LocalEnrollRequest) error {
-		err := confirmPresence(ctx, localPresence, digest, q, time.Now)
-		var none *presenceUnavailable
-		switch {
-		case errors.As(err, &none):
-			return refuseEnroll(exitUsage, errNoPresenceGrant(err))
-		case err != nil:
-			return refuseEnroll(exitUsage, "the operating system's user-presence check did not confirm a person for this request ("+err.Error()+"); nothing written")
-		}
-		return nil
-	}
+// errTerminalGrant refuses a grant at a terminal. Granting is the dock's
+// alone (owner, 2026-12-06: "dock plus touch id"): a terminal command can be
+// started by an agent, and would put a Touch ID prompt in front of the
+// person for a request they never reviewed in the dock.
+const errTerminalGrant = "Granting a local claim is done in the dock: open the looptender panel, review this request there and confirm with Touch ID or your password. A terminal never grants. Nothing was changed. Withdrawing and rejecting still work here."
+
+// refuseTerminalGrant is the terminal's grant function: it never grants.
+// localEnrollApprove refuses a grant before reading further; this also
+// refuses one that reached applyLocalEnroll.
+func refuseTerminalGrant(string, control.LocalEnrollRequest) error {
+	return refuseEnroll(exitUsage, errTerminalGrant)
 }
 
+// localEnrollApprove approves at a terminal: a withdrawal only. A grant is
+// refused, pointing to the dock, before anything else is checked.
 func localEnrollApprove(e env, cfg *config.Config, runtime, digest string) int {
-	done, err := applyLocalEnroll(e.ctx, cfg, runtime, digest, terminalGrant(e.ctx))
+	if q, ok := findEnrollRequest(runtime, digest); ok && grantsAuthority(q.LocalEnrollRequest) {
+		e.errf("%s", errTerminalGrant)
+		return exitUsage
+	}
+	done, err := applyLocalEnroll(e.ctx, cfg, runtime, digest, refuseTerminalGrant)
+	return reportLocalEnroll(e, done, err)
+}
+
+// reportLocalEnroll prints an approval's result and returns its exit code.
+func reportLocalEnroll(e env, done localEnrollDone, err error) int {
 	for _, w := range done.warnings {
 		e.errf("%s", w)
 	}

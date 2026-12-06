@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/looptender/looptender/internal/control"
 )
@@ -22,8 +23,8 @@ import (
 // presenceChecker is the operating system's user-presence check (on macOS,
 // LocalAuthentication's device-owner check: Touch ID, or the login password
 // where Touch ID is unavailable). Granting a local claim asks it: in the
-// dock in addition to the person's click, and as the only way to grant from
-// a terminal. Removing authority never asks it.
+// dock, in addition to the person's click; a terminal never grants.
+// Removing authority never asks it.
 //
 // The checker only carries a challenge to the check and its reply back.
 // Whether a reply counts is decided by confirmPresence, which issues the
@@ -86,9 +87,7 @@ func newPresenceChallenge(digest, reason string, now time.Time) (*presenceChalle
 	if !presenceHex64.MatchString(digest) {
 		return nil, errors.New("presence check: not a request digest")
 	}
-	if len(reason) > presenceReasonMax {
-		reason = reason[:presenceReasonMax]
-	}
+	reason = cutRunes(reason, presenceReasonMax)
 	var nonce, key [32]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return nil, err
@@ -154,7 +153,7 @@ func (e *presenceUnavailable) Error() string { return e.why }
 
 var errNoPresence error = &presenceUnavailable{"this platform has no presence helper"}
 
-// errNoPresenceGrant refuses every grant, in the dock and at a terminal,
+// errNoPresenceGrant refuses every grant in the dock
 // while no presence check can be asked. Granting fails closed.
 func errNoPresenceGrant(why error) string {
 	return fmt.Sprintf("Granting a local claim needs the operating system's Touch ID or password check, and its helper is not installed or not usable here (%v). Nothing was changed. Withdrawing and rejecting still work without it.", why)
@@ -201,13 +200,39 @@ func (n noPresence) Ask(context.Context, presenceRequest) (presenceReply, error)
 var localPresence presenceChecker = platformPresence()
 
 // presenceReason is shown in the system prompt: what is granted, to whom,
-// for which loop, and the start of the digest the dock showed.
+// the start of the digest the dock showed, and the loop's runtime. The
+// digest comes before the runtime, and a long runtime keeps its end (the
+// loop's own directories), so the prompt always names the request.
 func presenceReason(q control.LocalEnrollRequest, digest string) string {
-	who := q.Principal
+	who := cutRunes(q.Principal, 128)
 	if who == "" {
 		who = "the current owner"
 	}
-	return "looptender: " + q.Action + " " + who + " as local owner of " + q.Coordinator.Runtime + " (request " + digest[:16] + ")"
+	return "looptender: " + q.Action + " " + who + " (request " + digest[:16] + ") as local owner of " + tailRunes(q.Coordinator.Runtime, 200)
+}
+
+// cutRunes keeps at most max bytes of s from its start, on a rune boundary.
+func cutRunes(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	for max > 0 && !utf8.RuneStart(s[max]) {
+		max--
+	}
+	return s[:max]
+}
+
+// tailRunes keeps at most max bytes of s from its end, on a rune boundary,
+// marking the cut with a leading ellipsis.
+func tailRunes(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	i := len(s) - (max - len("…"))
+	for i < len(s) && !utf8.RuneStart(s[i]) {
+		i++
+	}
+	return "…" + s[i:]
 }
 
 // parsePresencePins reads the build's pinned helper code hashes. Anything

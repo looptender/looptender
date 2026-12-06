@@ -109,6 +109,8 @@ const (
 	csopsStatus  = 0
 	csopsCDHash  = 5
 	csValid      = 0x00000001
+	csHard       = 0x00000100 // invalid pages are not loaded
+	csKill       = 0x00000200 // the process is killed if it becomes invalid
 	csRuntime    = 0x00010000
 	cdhashLength = 20
 )
@@ -121,14 +123,16 @@ func csops(pid, op int, buf unsafe.Pointer, size uintptr) error {
 }
 
 // verifyRunningHelper checks the stopped process: a valid signature with
-// the hardened runtime, and a CDHash this build pins.
+// the hardened runtime, hard and kill flags (a page that fails validation
+// after this check kills the helper rather than running unsigned code), and
+// a CDHash this build pins.
 func verifyRunningHelper(pid int, pins []string) error {
 	var status uint32
 	if err := csops(pid, csopsStatus, unsafe.Pointer(&status), unsafe.Sizeof(status)); err != nil {
 		return fmt.Errorf("%w (code signature unreadable: %v)", errPresenceHelperUntrusted, err)
 	}
-	if status&csValid == 0 || status&csRuntime == 0 {
-		return fmt.Errorf("%w (signature not valid or without the hardened runtime)", errPresenceHelperUntrusted)
+	if want := uint32(csValid | csHard | csKill | csRuntime); status&want != want {
+		return fmt.Errorf("%w (signature not valid, or without the hardened runtime and kill-on-invalid)", errPresenceHelperUntrusted)
 	}
 	var cd [cdhashLength]byte
 	if err := csops(pid, csopsCDHash, unsafe.Pointer(&cd[0]), uintptr(len(cd))); err != nil {
