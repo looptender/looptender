@@ -202,3 +202,31 @@ func TestParseReserve(t *testing.T) {
 		}
 	}
 }
+
+// The direction of a reserve change, and so who may make it, is judged
+// against the bytes apply writes over. A reserve saved by someone else after
+// the configuration was loaded makes the review refuse, so a non-person
+// "raise" from 10% to 20% cannot write 20% over a person's 30%. A raise on
+// the bytes as loaded still passes.
+func TestTimingReserveReviewRefusesAChangedFile(t *testing.T) {
+	f := newFixture(t)
+	base, _ := os.ReadFile(f.cfg)
+	write(t, f.cfg, string(base)+timingYAML+"    reserve: 0.1\n", 0o600)
+	cfg := loadFixture(t, f.cfg)
+	if r, ref := reviewTimingReserve(cfg, 0.2, false); ref != nil || r.out.Outcome != "preview" {
+		t.Fatalf("a permitted raise was refused: %+v %+v", r, ref)
+	}
+	write(t, f.cfg, string(base)+timingYAML+"    reserve: 0.3\n", 0o600)
+	for _, person := range []bool{false, true} {
+		if r, ref := reviewTimingReserve(cfg, 0.2, person); ref == nil || ref.code != exitSkipped || !strings.Contains(ref.text, "changed since it was read") {
+			t.Fatalf("person %v: a stale review was offered: %+v %+v", person, r, ref)
+		}
+	}
+	if got := loadFixture(t, f.cfg).Loop.Timing.Reserve; got != 0.3 {
+		t.Fatalf("reserve %v", got)
+	}
+	// Read again, the same request is a lowering and a person's.
+	if _, ref := reviewTimingReserve(loadFixture(t, f.cfg), 0.2, false); ref == nil || !strings.Contains(ref.text, "only a person") {
+		t.Fatalf("a non-person lowering: %+v", ref)
+	}
+}

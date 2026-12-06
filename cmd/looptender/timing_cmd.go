@@ -476,6 +476,9 @@ func reviewTimingReserve(cfg *config.Config, v float64, person bool) (*timingRes
 		return nil, &timingRefusal{exitUsage, "timing set: refused, nothing written: only a person from an ordinary terminal outside BB can lower a timing reserve; raising it works from the loop's owner thread too"}
 	}
 	planned, edited, err := timingReservePlan(cfg, v)
+	if errors.Is(err, errTimingReserveChanged) {
+		return nil, &timingRefusal{exitSkipped, "timing set: the configuration changed since it was read; nothing written. Run the command again"}
+	}
 	if err != nil {
 		return nil, &timingRefusal{exitUsage, fmt.Sprintf("timing set: %v; nothing written", err)}
 	}
@@ -564,12 +567,22 @@ func timingSetReserve(e env, cfgPath, loopName, reserve string, dryRun, asJSON b
 	return print(out, r.text+done)
 }
 
+// errTimingReserveChanged: the file's reserve is no longer the one the
+// change was judged against.
+var errTimingReserveChanged = errors.New("the configuration changed since it was read")
+
 // timingReservePlan reads the configuration file as it is now and returns it
-// with the edit, refusing an edit that would change anything else.
+// with the edit, refusing an edit that would change anything else. The bytes
+// it returns are the ones apply checks under the lock, so their reserve must
+// be the one cfg holds: whether the change raises or lowers the reserve, and
+// so who may make it, was judged against cfg.
 func timingReservePlan(cfg *config.Config, v float64) (raw, edited []byte, err error) {
 	raw, err = os.ReadFile(cfg.Path())
 	if err != nil {
 		return nil, nil, errors.New("the configuration file cannot be read")
+	}
+	if now, err := config.Parse(raw); err != nil || now.Loop.Timing == nil || now.Loop.Timing.Reserve != cfg.Loop.Timing.Reserve {
+		return nil, nil, errTimingReserveChanged
 	}
 	edited, err = setTimingReserveYAML(raw, v)
 	if err != nil {

@@ -182,6 +182,9 @@ func (c *panelChanges) prepareTiming(session, key, action string, percent int64)
 		}
 		r, ref := reviewTimingReserve(cfg, float64(percent)/100, person)
 		if ref != nil {
+			if ref.code == exitSkipped {
+				return panelTimingRefused("The configuration changed since it was read. Nothing was changed; read the loop and review again.")
+			}
 			if strings.Contains(ref.text, "only a person") {
 				return panelTimingRefused("Only a person can lower a reserve: open the panel from an ordinary terminal outside BB. Raising it works here. Nothing was changed.")
 			}
