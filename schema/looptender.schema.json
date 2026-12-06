@@ -570,6 +570,12 @@
             "min_on_step": {
               "$ref": "#/$defs/duration",
               "description": "least time between timing moves, except the return at a reset; default 2h"
+            },
+            "reserve": {
+              "type": "number",
+              "minimum": 0,
+              "exclusiveMaximum": 1,
+              "description": "share of each named window timing leaves for the person: it steps up only while more would remain, and steps back or down when the projection reaches into it; default 0 (none). Set with looptender timing set --reserve"
             }
           },
           "description": "usage-aware timing, off by default; collects readings and, with same-thread BB steps, applies decisions at idle turn boundaries; status previews recorded evidence"
@@ -589,7 +595,7 @@
               "type": "integer",
               "minimum": 20000,
               "maximum": 100000000,
-              "description": "context size in tokens at or above which status proposes a handoff, from the latest reading; no default; BB loops only; status only, nothing sends, starts, moves or holds because of it"
+              "description": "context size in tokens at or above which status proposes a handoff, once per crossing; no default; BB loops only; status only, nothing sends, starts, moves or holds because of it"
             }
           },
           "description": "context-threshold reset preview and handoff proposal threshold, shown in status only; needs reset_at or propose_handoff_at_tokens; nothing resets, compacts, sends, starts, moves or holds"

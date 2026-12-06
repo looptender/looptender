@@ -64,7 +64,7 @@ func (t *tick) relabelWakeCache(u adapter.TurnUsage) {
 		return
 	}
 	f, err := state.LoadWakeCache(t.loop.StateDir)
-	if err != nil || f == nil || f.Last == nil || !f.Last.At.Before(t.now) || !t.st.LastWakeAt.Equal(f.Last.At) {
+	if err != nil || f == nil || f.Last == nil || !f.Last.At.Before(t.now) || !t.st.LastSendAttemptAt.Equal(f.Last.At) {
 		return
 	}
 	if f.Relabel(label) {

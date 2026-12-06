@@ -198,7 +198,7 @@ func (f *Fallbacks) Validate() error {
 		}
 		errs = append(errs, c.Agent.validate(where)...)
 		if c.Adapter == "cursor" {
-			add("%sCursor fallback candidates are not supported; exact account/model probes are unverified", where)
+			add("%sGrok Build (formerly Cursor) fallback candidates are not supported; exact account/model probes are unverified", where)
 		}
 		if c.Adapter == "antigravity" {
 			add("%sAntigravity fallback candidates are not supported; exact account/model probes are unverified", where)

@@ -114,7 +114,11 @@ type File struct {
 	// no-progress flag counts from it.
 	ProgressChangedAt time.Time `json:"progressChangedAt,omitzero"`
 	ProgressBaseline  bool      `json:"progressBaseline,omitempty"`
-	LastWakeAt        time.Time `json:"lastWakeAt,omitempty"`
+	// LastSendAttemptAt is the latest send attempt to the agent, made or
+	// not: failed and unsupported sends count, as does a held-back nudge, so
+	// the spacing and per-episode rules see every attempt. The JSON name is
+	// the original lastWakeAt. LastSentAt excludes held-back nudges.
+	LastSendAttemptAt time.Time `json:"lastWakeAt,omitempty"`
 	CheckedAt         time.Time `json:"checkedAt,omitempty"`
 	LastState         string    `json:"lastState,omitempty"`
 	LastCheck         *Check    `json:"lastCheck,omitempty"`
@@ -122,8 +126,9 @@ type File struct {
 	Nudges            int       `json:"nudges,omitempty"` // since progress or the most recent turn end
 	// HeldNudges is how many of Nudges were held back, not sent, because the
 	// turn looked hung, and LastHeldNudgeAt when the latest was. A held-back
-	// nudge sets LastWakeAt as a sent one does, to keep the stall rule's
-	// spacing; LastSentAt is when something was last actually sent.
+	// nudge sets LastSendAttemptAt as a sent one does, to keep the stall
+	// rule's spacing; LastSentAt is the latest attempt that was not a
+	// held-back nudge (a failed or unsupported send still counts).
 	HeldNudges        int       `json:"heldNudges,omitempty"`
 	LastHeldNudgeAt   time.Time `json:"lastHeldNudgeAt,omitempty"`
 	LastSentAt        time.Time `json:"lastSentAt,omitempty"`
@@ -723,6 +728,20 @@ type ContextRecord struct {
 	// show whether a turn has run since the latest reading.
 	TurnEndsTracked bool      `json:"turnEndsTracked,omitempty"`
 	TurnEndSeenAt   time.Time `json:"turnEndSeenAt,omitzero"`
+	// HandoffProposed is the handoff proposal already made for this
+	// conversation: the propose_handoff_at_tokens threshold and the reading
+	// that first reached it. Nil when none is outstanding. It is cleared
+	// when a reading falls to the re-arm level, and goes with the record
+	// when the target changes. Diagnostic only, like the readings.
+	HandoffProposed *ContextHandoff `json:"handoffProposed,omitempty"`
+}
+
+// ContextHandoff is one handoff proposal: the threshold it was made for and
+// the reading that crossed it.
+type ContextHandoff struct {
+	Threshold  int64     `json:"threshold"`
+	UsedTokens int64     `json:"usedTokens"`
+	At         time.Time `json:"at"`
 }
 
 // ContextReading is one reading. Estimated says the provider marked the

@@ -295,3 +295,54 @@ func TestAutomaticUsageUpdatingProjection(t *testing.T) {
 		t.Fatal(status())
 	}
 }
+
+// Waiting after reads that worked but got no quota from the provider is not
+// a failed fetch: the status carries the reason and says so, and the panel's
+// short label names it. Any other failure keeps the failed-fetch words.
+func TestUsageBackoffSaysWhenTheProviderGaveNoQuota(t *testing.T) {
+	dir, entry := accountFixture(t, "codex")
+	at := time.Now().UTC()
+	catalog, _ := accounts.Load(dir)
+	enableUsageFixture(t, dir, entry, at)
+	_ = accounts.UpdateUsagePolling(dir, func(f *accounts.UsagePolling) error {
+		f.SchedulerAt = &at
+		f.Entries[0].Failures = 3
+		return nil
+	})
+	status := func(reason string) accounts.UsageUpdating {
+		v := accounts.Project(catalog, at)
+		v.Cards[0].Quota = &accounts.QuotaView{FailedRefreshReason: reason}
+		attachAccountUsageUpdating(&v, dir, os.Environ(), at)
+		return *v.Cards[0].UsageUpdating
+	}
+	got := status("quota_unavailable")
+	if got.State != "backoff" || got.Reason != "quota_unavailable" || !strings.Contains(got.Text, "the last read worked, but the selected CLI context does not expose subscription quota") || strings.Contains(got.Text, "failed fetch") {
+		t.Fatalf("no quota: %+v", got)
+	}
+	for _, reason := range []string{"timeout", ""} {
+		if got := status(reason); got.State != "backoff" || got.Reason != "" || got.Text != "Usage updates waiting after a failed fetch; earlier evidence retains its time" {
+			t.Errorf("%q: %+v", reason, got)
+		}
+	}
+
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("Node unavailable: panel label not executed")
+	}
+	js := strings.ReplaceAll(dockUIText(t, "dock.js"), "\r\n", "\n")
+	start := strings.Index(js, "var USAGE_UPDATE_SHORT = {")
+	end := strings.Index(js[start:], "};\n")
+	if start < 0 || end < 0 {
+		t.Fatal("dock.js lacks USAGE_UPDATE_SHORT")
+	}
+	source := "const assert=require('node:assert/strict');\n" + js[start:start+end+3] + jsFunction(t, js, "function usageUpdateShort(u) {") + "\n}\n" + `
+assert.equal(usageUpdateShort({state:"backoff",reason:"quota_unavailable"}),"No quota from the CLI · retrying");
+assert.equal(usageUpdateShort({state:"backoff"}),"Fetch failed · retrying");
+assert.equal(usageUpdateShort({state:"enabled",reason:"quota_unavailable"}),"Updates on");
+assert.equal(usageUpdateShort(null),"");
+`
+	cmd := exec.Command(node, "-e", source)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("panel label: %v\n%s", err, out)
+	}
+}

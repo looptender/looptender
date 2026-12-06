@@ -67,13 +67,17 @@ func nearWeek(in *Input) {
 	in.Usage = reading(1.0/3, win{"seven_day", 0.60, 2})
 }
 
-func TestDecideTable(t *testing.T) {
-	for _, c := range []struct {
-		name         string
-		in           Input
-		action, to   string
-		rule, reason string
-	}{
+// decideRow is one row of U4's decision table. The preview's tests share
+// these fixtures, so the preview is shown to agree with Decide on them.
+type decideRow struct {
+	name         string
+	in           Input
+	action, to   string
+	rule, reason string
+}
+
+func decideRows() []decideRow {
+	return []decideRow{
 		// 1. Gates: the check's outcome rules timing out, before any reading is read.
 		{"no steps", with(func(in *Input) { nearWeek(in); in.Timing.Steps = nil }), Stay, "", RuleGate, NoSteps},
 		{"held", with(func(in *Input) { nearWeek(in); in.Held = true }), Stay, "", RuleGate, Held},
@@ -233,11 +237,16 @@ func TestDecideTable(t *testing.T) {
 			in.History = history("seven_day", 72, [2]float64{-12, 0.28}, [2]float64{-6, 0.34}, [2]float64{0, 0.40})
 		}), Stay, "", RuleNothingDue, CannotProject},
 		{"one reading cannot be projected", with(func(in *Input) { in.Usage = reading(0.1, win{"seven_day", 0.40, 72}) }), Stay, "", RuleNothingDue, CannotProject},
-	} {
+	}
+}
+
+func TestDecideTable(t *testing.T) {
+	for _, c := range decideRows() {
 		d := Decide(c.in)
 		if d.Action != c.action || d.To != c.to || d.Rule != c.rule || d.Reason != c.reason {
 			t.Errorf("%s: got %s %q by %s/%s, want %s %q by %s/%s", c.name, d.Action, d.To, d.Rule, d.Reason, c.action, c.to, c.rule, c.reason)
 		}
+		checkMoveReason(t, c.name, d)
 		if d.Action == Stay && d.To != "" || d.Action != Stay && d.To == "" {
 			t.Errorf("%s: action %s with target %q", c.name, d.Action, d.To)
 		}

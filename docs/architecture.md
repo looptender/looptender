@@ -72,7 +72,7 @@ internal/telegram           outbound-only Telegram Bot API client, one-time pair
 internal/incident           bounded typed tick/control/retarget history; diagnostic only
 internal/evidence           pure, allowlisted diagnostic source/code metadata
 internal/registry           explicit private local loop references; independent of loop controls
-internal/inbox              user-level deduplicated cross-loop notice log (`inbox.jsonl`, `inbox.lock`) under `userdir.State()`, bounded and independent of loop state format 8
+internal/inbox              user-level deduplicated cross-loop notice log (`inbox.jsonl`, `inbox.lock`) under `userdir.State()`, bounded and independent of loop state format 10
 internal/rundiscovery       pure run identity/boundary contract; no IO
 internal/rungraph           graph.json: persisted run references, attempts and links; diagnostic only
 internal/control            control.json, goal.json and migration-review.json: holds, BB ownership/transfer fences, private goal revisions, serialized updates
@@ -442,6 +442,8 @@ The command layer implements `transfer preview` as an advisory read-only view. I
 ## Transfer inventory
 
 The command layer implements `transfer inventory` as a read-only listing for a person planning a move: the configured BB primary, its direct child threads through the adapter's listing and `thread show`, and the progress repositories' worktrees through read-only Git commands in `internal/state` (`ListWorktrees`, `DirtyCount`, `ResolveBase`, `Ahead`). A thread is attributed to a worktree only when BB reports its working directory inside it. It reads no events, interactions, titles or message text. It takes no lock, never fetches and writes nothing. It prints paths, unlike preview, and nothing it reads is retained. See [inventory](transfer.md#inventory-what-a-move-involves).
+
+`lanes inventory` reuses that reading to show the disk a loop's lanes use. It adds one read-only `gh pr list` per progress repository, counts untracked as well as tracked changes (`ChangedCount`), and measures sizes in `internal/lanedisk`, which never follows a symbolic link and counts only the cache directories named there. It marks reclaimable an idle lane's worktree whose branch has no open pull request and a merged or closed one, with no changed files and nothing unpushed, and that lane's caches. It removes and writes nothing. See [lane disk](lane-disk.md).
 
 ## Applying a BB transfer
 

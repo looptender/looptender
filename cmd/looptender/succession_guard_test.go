@@ -514,7 +514,7 @@ func TestSuccessionGuardRunsBeforeTheFirstSend(t *testing.T) {
 	}
 	newCfg, _ := config.Load(f.cfg)
 	st, _ := state.Load(newCfg.Loop.StateDir)
-	if !st.LastSentAt.IsZero() || !st.LastWakeAt.IsZero() {
+	if !st.LastSentAt.IsZero() || !st.LastSendAttemptAt.IsZero() {
 		t.Fatalf("sent: %+v", st)
 	}
 	if used, _ := state.LoadLedger(newCfg.Loop.StateDir); used.Seq != 0 {

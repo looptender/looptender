@@ -1040,8 +1040,9 @@ type RetryService struct {
 	DecisionKnown bool
 	// Declined: that decision was not to retry.
 	Declined bool
-	// ForCurrentTurn: the decision was made at or after the session's latest
-	// turn started, so it is about this failure and not an earlier one.
+	// ForCurrentTurn: the decision names the session's latest turn request
+	// and was made at or after its latest turn started, so it is about this
+	// failure and not an earlier one.
 	ForCurrentTurn bool
 	// PendingKnown: the service's list of pending retries was read.
 	PendingKnown bool

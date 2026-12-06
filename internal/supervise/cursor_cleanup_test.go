@@ -29,7 +29,7 @@ func TestCursorCleanupFailureRetainsSpentAttempt(t *testing.T) {
 				t.Fatal("attempt refunded", used, e)
 			}
 			st, e := state.Load(w.dir)
-			if e != nil || st.LastPromptSend == nil || st.LastPromptSend.Outcome != "adapter_error" || !st.LastWakeAt.Equal(t0) || st.FailedChecks != 1 || st.StartRefused != nil {
+			if e != nil || st.LastPromptSend == nil || st.LastPromptSend.Outcome != "adapter_error" || !st.LastSendAttemptAt.Equal(t0) || st.FailedChecks != 1 || st.StartRefused != nil {
 				t.Fatal("dishonest receipt", st, e)
 			}
 			if !strings.Contains(w.reportTypes(), "error") {

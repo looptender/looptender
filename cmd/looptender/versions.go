@@ -78,6 +78,10 @@ type dockVersionRow struct {
 	// for a report too old to count, which the page shows in its own time zone.
 	Seen   string     `json:"seen,omitempty"`
 	SeenAt *time.Time `json:"seenAt,omitempty"`
+	// retired is set on a check, daemon or service row of an archived or stopped
+	// loop, retiredAs saying which: shown, never counted.
+	retired   bool
+	retiredAs string
 }
 
 // dockVersionLoop names a loop in the Versions view.
@@ -184,6 +188,14 @@ func dockVersionsOf(loops []dockLoop, clients *clientsFile, clientsErr error, no
 	ref, refKind := dockNewest(labels, version)
 	v := dockVersions{Newest: ref, Reference: refKind, Rows: []dockVersionRow{}, Unrecorded: []dockVersionLoop{}, Clients: "none"}
 	add := func(r dockVersionRow) {
+		if r.retired {
+			// Shown, counted for nothing: the loop runs no checks, so its
+			// last check's build is history and nothing can be updated.
+			r.Update = ""
+			r.Text += " The loop is " + r.retiredAs + " and runs no checks, so this is not counted."
+			v.Rows = append(v.Rows, r)
+			return
+		}
 		switch r.Availability {
 		case "older", "different_file":
 			v.Behind++
@@ -212,20 +224,27 @@ func dockVersionsOf(loops []dockLoop, clients *clientsFile, clientsErr error, no
 	add(dockVersionRow{Kind: "panel", Title: "This panel", Label: dockBuildLabel(version), Availability: a, Text: t,
 		Update: "Start the panel again from the newest build: looptender panel stop, then looptender panel, with that binary."})
 	for _, l := range loops {
+		retiredAs := ""
+		if dockLoopInactive(l) {
+			retiredAs = l.State
+			if l.Archived != nil {
+				retiredAs = "archived"
+			}
+		}
 		a, t := dockVersionAgainst(l.Build.Recorded, ref, refKind)
 		if a == "not_recorded" && l.Versions.Daemon == "" && l.Versions.Service == "" {
 			v.Unrecorded = append(v.Unrecorded, dockVersionLoop{Key: l.Key, Name: l.Name})
 			continue
 		}
 		add(dockVersionRow{Kind: "check", Title: l.Name + ": last check", Key: l.Key, Label: l.Build.Recorded, Availability: a, Text: t,
-			Update: "The next check runs whatever binary its scheduler starts: update that binary to the newest build."})
+			Update: "The next check runs whatever binary its scheduler starts: update that binary to the newest build.", retired: retiredAs != "", retiredAs: retiredAs})
 		if l.Versions.Daemon != "" {
 			a, t := dockVersionAgainst(l.Versions.Daemon, ref, refKind)
 			add(dockVersionRow{Kind: "daemon", Title: l.Name + ": daemon", Key: l.Key, Label: l.Versions.Daemon, Availability: a, Text: t,
-				Update: "Restart its daemon from the newest build: it keeps running the binary it started with until then."})
+				Update: "Restart its daemon from the newest build: it keeps running the binary it started with until then.", retired: retiredAs != "", retiredAs: retiredAs})
 		}
 		if l.Versions.Service != "" {
-			r := dockVersionRow{Kind: "service", Title: l.Name + ": service", Key: l.Key, Availability: l.Versions.Service}
+			r := dockVersionRow{Kind: "service", Title: l.Name + ": service", Key: l.Key, Availability: l.Versions.Service, retired: retiredAs != "", retiredAs: retiredAs}
 			switch l.Versions.Service {
 			case "same_file":
 				r.Text = "Its service runs the same file as this panel."

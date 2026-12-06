@@ -35,6 +35,9 @@ import (
 //      terminal or through BB plugin RPC (which never accepts it).
 //   2. archive: archiving a retired or dead predecessor loop whose owning BB
 //      thread can no longer archive it itself.
+//   3. lane-cleanup: freeing the worktrees and caches `looptender lanes
+//      cleanup --request` listed for a loop's finished lanes (lanes_cleanup.go).
+//      The "predecessor" is then the loop whose lanes they are.
 //
 // Filing a request mutates zero loop controls, loop state, or registry entries.
 // Approval and rejection execute only inside the Looptender panel server
@@ -66,6 +69,8 @@ const (
 
 	handoffKindContinue = "continue"
 	handoffKindArchive  = "archive"
+	// handoffKindLaneCleanup frees a loop's finished lanes' worktrees and caches.
+	handoffKindLaneCleanup = "lane-cleanup"
 
 	handoffStatusPending  = "pending"
 	handoffStatusApproved = "approved"
@@ -124,6 +129,7 @@ type handoffRequest struct {
 	Predecessor       handoffPredecessor   `json:"predecessor"`
 	Continue          *handoffContinueSpec `json:"continue,omitempty"`
 	Archive           *handoffArchiveSpec  `json:"archive,omitempty"`
+	LaneCleanup       *laneCleanupSpec     `json:"laneCleanup,omitempty"`
 	Digest            string               `json:"digest"`
 	CreatedLoop       string               `json:"createdLoop,omitempty"`
 	CreatedConfigPath string               `json:"createdConfigPath,omitempty"`
@@ -144,6 +150,7 @@ type handoffDigestPayload struct {
 	Predecessor   handoffPredecessor   `json:"predecessor"`
 	Continue      *handoffContinueSpec `json:"continue,omitempty"`
 	Archive       *handoffArchiveSpec  `json:"archive,omitempty"`
+	LaneCleanup   *laneCleanupSpec     `json:"laneCleanup,omitempty"`
 }
 
 func (r handoffRequest) ComputeDigest() string {
@@ -157,6 +164,7 @@ func (r handoffRequest) ComputeDigest() string {
 		Predecessor:   r.Predecessor,
 		Continue:      r.Continue,
 		Archive:       r.Archive,
+		LaneCleanup:   r.LaneCleanup,
 	})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
@@ -171,6 +179,7 @@ func (r handoffRequest) contentDigest() string {
 		Predecessor:   r.Predecessor,
 		Continue:      r.Continue,
 		Archive:       r.Archive,
+		LaneCleanup:   r.LaneCleanup,
 	})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
@@ -180,7 +189,7 @@ func (r handoffRequest) validShape() bool {
 	if !handoffRequestIDPattern.MatchString(r.ID) {
 		return false
 	}
-	if r.Kind != handoffKindContinue && r.Kind != handoffKindArchive {
+	if r.Kind != handoffKindContinue && r.Kind != handoffKindArchive && r.Kind != handoffKindLaneCleanup {
 		return false
 	}
 	if r.Status != handoffStatusPending && r.Status != handoffStatusApproved && r.Status != handoffStatusRejected {
@@ -193,6 +202,9 @@ func (r handoffRequest) validShape() bool {
 		return false
 	}
 	if r.Kind == handoffKindArchive && r.Archive == nil {
+		return false
+	}
+	if r.Kind == handoffKindLaneCleanup && !r.LaneCleanup.valid() {
 		return false
 	}
 	if r.CreatedAt.IsZero() || r.ExpiresAt.IsZero() || !r.ExpiresAt.After(r.CreatedAt) || r.ExpiresAt.Sub(r.CreatedAt) > handoffRequestTTL+time.Minute {
@@ -214,7 +226,7 @@ func (r handoffRequest) validDigest() bool {
 	if _, err := hex.DecodeString(r.Digest); err != nil {
 		return false
 	}
-	if r.Kind == handoffKindArchive || (r.Continue != nil && r.Continue.Task != "") {
+	if r.Kind == handoffKindArchive || r.Kind == handoffKindLaneCleanup || (r.Continue != nil && r.Continue.Task != "") {
 		return r.Digest == r.ComputeDigest()
 	}
 	return true

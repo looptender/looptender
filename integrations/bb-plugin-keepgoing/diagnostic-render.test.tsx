@@ -9,7 +9,7 @@ const { cleanup, act, within, waitFor } = await import("@testing-library/react")
 const { loadPluginApp, renderSlot } = await import("@get-bb/plugin-sdk/testing/app");
 const app = await loadPluginApp(() => import("./app.tsx"));
 const seg = app.threadContextSegments[0]!;
-const fixture = { loop: "example-loop", configPath: "/private/example/looptender.yaml", controlState: "completed", note: null, target: "primary", supervising: true, lastState: "ok", lastWakeAt: "0001-01-01T00:00:00Z", checkedAt: null, handoffs: 0, fallbacks: null,
+const fixture = { loop: "example-loop", configPath: "/private/example/looptender.yaml", controlState: "completed", note: null, target: "primary", supervising: true, lastState: "ok", lastSendAttemptAt: "0001-01-01T00:00:00Z", checkedAt: null, handoffs: 0, fallbacks: null,
   details: { readAt: "2099-01-01T00:00:00Z", completed: true, targetThread: "thr_example", targetAdapter: "bb", targetConfigured: true, lastCheck: null, runtime: null, daemon: null,
     disk: { level: "critical", message: "Fictional volume nearly full; free space before records fail to save", source: "filesystem", measuredAt: "2026-01-02T03:04:05Z" } } };
 

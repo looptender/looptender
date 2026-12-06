@@ -73,7 +73,7 @@ func TestSendWithoutARecordedOutcomeIsCountedByTheNextCheck(t *testing.T) {
 	// Inside the backoff: nothing is sent, and the send is now counted.
 	r := runTick(t, w, t0.Add(5*time.Minute))
 	st, _ := state.Load(w.dir)
-	if r.Action != "none" || r.Reason != "backing off after error" || len(p.sent) != 1 || st.Reprompts != 1 || !st.LastRepromptAt.Equal(t0) || !st.LastWakeAt.Equal(t0) {
+	if r.Action != "none" || r.Reason != "backing off after error" || len(p.sent) != 1 || st.Reprompts != 1 || !st.LastRepromptAt.Equal(t0) || !st.LastSendAttemptAt.Equal(t0) {
 		t.Fatalf("%s (%s) sends=%d %+v", r.Action, r.Reason, len(p.sent), st)
 	}
 	if !strings.Contains(strings.Join(r.Warnings, "\n"), "but that check could not save what happened, so it may have been sent; it is counted as sent") {

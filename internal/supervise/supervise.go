@@ -306,7 +306,7 @@ type tick struct {
 	// list no longer resolves; the route is kept from its saved record.
 	routeOutsideList bool
 	heldNudge        bool      // this check held back a nudge
-	wakeAtStart      time.Time // LastWakeAt as this check found it
+	wakeAtStart      time.Time // LastSendAttemptAt as this check found it
 	// claims are the session claims this check holds, by key. A check holds
 	// its active session's claim from before it first observes it until it
 	// ends, and a fallback's or the primary's before it probes or sends there.
@@ -808,7 +808,7 @@ func (t *tick) run() error {
 	if !loop.PromptContext {
 		t.st.ContextSent = nil // turning the key on again starts afresh
 	}
-	t.wakeAtStart = t.st.LastWakeAt
+	t.wakeAtStart = t.st.LastSendAttemptAt
 	t.savedSends = t.st.SendsRecorded
 	// Whether a check was overdue is judged from the records as they were
 	// before this check, and nothing is sent or reserved for it here: the
@@ -1108,8 +1108,8 @@ func (t *tick) run() error {
 	}
 	unchangedFor = t.stallSinceActive(obs, unchangedFor)
 	sinceWake := 100 * 365 * 24 * time.Hour
-	if !t.st.LastWakeAt.IsZero() {
-		sinceWake = t.now.Sub(t.st.LastWakeAt)
+	if !t.st.LastSendAttemptAt.IsZero() {
+		sinceWake = t.now.Sub(t.st.LastSendAttemptAt)
 	}
 	sinceReprompt := time.Duration(0)
 	if !t.st.LastRepromptAt.IsZero() {
@@ -1698,7 +1698,7 @@ func (t *tick) scheduledProbes(active, activeGroup string) (ran int) {
 // probe records a reading; timing decides from recorded readings at a turn
 // boundary, not from this probe's result.
 func (t *tick) timingProbe() bool {
-	if !t.loop.TimingOn() || t.fb == nil || t.reg == nil {
+	if !t.loop.TimingActive() || t.fb == nil || t.reg == nil {
 		return false
 	}
 	c := t.loop.PrimaryCandidate()
@@ -1889,7 +1889,7 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 		t.st.ClearBriefs() // a new target, a new episode
 		t.st.ClearChildErrors()
 		note.To = id
-		t.st.ActiveTarget, t.st.LastHandoffAt, t.st.LastWakeAt = id, t.now, t.now
+		t.st.ActiveTarget, t.st.LastHandoffAt, t.st.LastSendAttemptAt = id, t.now, t.now
 		t.st.TargetSetBy = state.SetByHandoff
 		t.routeApplied()
 		t.st.Handoffs++
@@ -2257,7 +2257,7 @@ func (t *tick) switchBack(from string) (bool, error) {
 		t.planChildMove(from, fromAgent.BB.Thread, toAgent.BB.Thread)
 	}
 	t.res.Target = to
-	t.st.ActiveTarget, t.st.LastHandoffAt, t.st.LastWakeAt = to, t.now, t.now
+	t.st.ActiveTarget, t.st.LastHandoffAt, t.st.LastSendAttemptAt = to, t.now, t.now
 	t.st.TargetSetBy = state.SetBySwitchBack
 	t.routeApplied()
 	t.clearReturnsFrom(to)
@@ -2321,9 +2321,9 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		// Recorded exactly as a nudge is, and not sent: the stall rule's
 		// spacing, count and hold then follow as if it had been.
 		c := decide.Attempted(decide.Nudge, decide.Counters{
-			Nudges: t.st.Nudges, Reprompts: t.st.Reprompts, LastSendAt: t.st.LastWakeAt, LastRepromptAt: t.st.LastRepromptAt,
+			Nudges: t.st.Nudges, Reprompts: t.st.Reprompts, LastSendAt: t.st.LastSendAttemptAt, LastRepromptAt: t.st.LastRepromptAt,
 		}, t.now)
-		t.st.Nudges, t.st.Reprompts, t.st.LastWakeAt, t.st.LastRepromptAt = c.Nudges, c.Reprompts, c.LastSendAt, c.LastRepromptAt
+		t.st.Nudges, t.st.Reprompts, t.st.LastSendAttemptAt, t.st.LastRepromptAt = c.Nudges, c.Reprompts, c.LastSendAt, c.LastRepromptAt
 		t.st.HeldNudges++
 		t.st.LastHeldNudgeAt, t.heldNudge = t.now, true
 		if t.st.HungTurn != nil {
@@ -2439,7 +2439,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			// returned. A turn restricted again holds again.
 			t.st.DeclineHeldTarget, t.st.DeclineHeldAt = "", time.Time{}
 		}
-		before := decide.Counters{Nudges: t.st.Nudges, Reprompts: t.st.Reprompts, LastSendAt: t.st.LastWakeAt, LastRepromptAt: t.st.LastRepromptAt}
+		before := decide.Counters{Nudges: t.st.Nudges, Reprompts: t.st.Reprompts, LastSendAt: t.st.LastSendAttemptAt, LastRepromptAt: t.st.LastRepromptAt}
 		c := decide.Attempted(d.Action, before, t.now)
 		if d.Reason == decide.RefusedContinueReason {
 			// A continue for a refusal has its own spacing and no cap: it does
@@ -2453,7 +2453,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 				t.st.Refusals.Seen, t.st.Refusals.Continued = false, true
 			}
 		}
-		t.st.Nudges, t.st.Reprompts, t.st.LastWakeAt, t.st.LastRepromptAt = c.Nudges, c.Reprompts, c.LastSendAt, c.LastRepromptAt
+		t.st.Nudges, t.st.Reprompts, t.st.LastSendAttemptAt, t.st.LastRepromptAt = c.Nudges, c.Reprompts, c.LastSendAt, c.LastRepromptAt
 		if d.IdleWake && err == nil {
 			t.recordIdleWake(t.decisionInput, childErrors > 0)
 			t.recordWakeCache(a)
@@ -2714,8 +2714,8 @@ func (t *tick) record(actErr error) error {
 	t.st.LimitResetsAt = t.limitResetsAt
 	// Something was sent this check when the time of the last wake moved
 	// and it was not for a held-back nudge.
-	if t.st.LastWakeAt.After(t.wakeAtStart) && !t.heldNudge {
-		t.st.LastSentAt = t.st.LastWakeAt
+	if t.st.LastSendAttemptAt.After(t.wakeAtStart) && !t.heldNudge {
+		t.st.LastSentAt = t.st.LastSendAttemptAt
 	}
 	t.noteCheckGap()
 	state.NoteScheduleGap(&t.st, t.schedule, t.now)
@@ -3179,9 +3179,9 @@ func (t *tick) countUnrecordedSends() error {
 		switch decide.Action(p.Action) {
 		case decide.Wake, decide.Nudge, decide.Reprompt:
 			c := decide.Attempted(decide.Action(p.Action), decide.Counters{
-				Nudges: t.st.Nudges, Reprompts: t.st.Reprompts, LastSendAt: t.st.LastWakeAt, LastRepromptAt: t.st.LastRepromptAt,
+				Nudges: t.st.Nudges, Reprompts: t.st.Reprompts, LastSendAt: t.st.LastSendAttemptAt, LastRepromptAt: t.st.LastRepromptAt,
 			}, p.At)
-			t.st.Nudges, t.st.Reprompts, t.st.LastWakeAt, t.st.LastRepromptAt = c.Nudges, c.Reprompts, c.LastSendAt, c.LastRepromptAt
+			t.st.Nudges, t.st.Reprompts, t.st.LastSendAttemptAt, t.st.LastRepromptAt = c.Nudges, c.Reprompts, c.LastSendAt, c.LastRepromptAt
 			if p.Action == string(decide.Reprompt) {
 				t.st.UnconfirmedReprompts++
 			}
@@ -3197,8 +3197,8 @@ func (t *tick) countUnrecordedSends() error {
 				g.LastContinueAt = p.At
 			}
 			g.Continued = true
-			if p.At.After(t.st.LastWakeAt) {
-				t.st.LastWakeAt = p.At
+			if p.At.After(t.st.LastSendAttemptAt) {
+				t.st.LastSendAttemptAt = p.At
 			}
 		case "handoff", "switch_back":
 			// Settled by the hold this check raises: a person looks first.
@@ -3260,8 +3260,8 @@ func (t *tick) countUnrecordedSends() error {
 		if strings.HasPrefix(p.Action, "report:") {
 			agentSend = false
 		}
-		if agentSend && p.At.After(t.st.LastWakeAt) {
-			t.st.LastWakeAt = p.At
+		if agentSend && p.At.After(t.st.LastSendAttemptAt) {
+			t.st.LastSendAttemptAt = p.At
 		}
 		if agentSend {
 			t.warn("a %s to %s was recorded at %s but that check could not save what happened, so it may have been sent; it is counted as sent", p.Action, p.Target, p.At.Format(time.RFC3339))

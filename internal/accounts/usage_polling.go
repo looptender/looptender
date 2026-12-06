@@ -135,4 +135,8 @@ type UsageUpdating struct {
 	State  string     `json:"state"`
 	Text   string     `json:"text"`
 	NextAt *time.Time `json:"nextAttemptAt,omitempty"`
+	// Reason is, while waiting after failed reads, the last read's fixed
+	// reason code when it says the read itself worked but the provider gave
+	// no quota (quota_unavailable); empty otherwise.
+	Reason string `json:"reason,omitempty"`
 }
