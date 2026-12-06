@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-- Usage-aware timing has an owner's switch and a reserve. `looptender timing off` turns timing off for every loop on this device from each loop's next check (no timing probe, no step; a loop timing left on a step returns to primary at its next turn boundary, never during a turn), and `looptender timing on` lets each loop's own `loop.timing` setting act again; each loop's own setting is never edited. The switch is a new file, `timing-switch.json`, beside the standard route list, recording who changed it and when; off is allowed for any caller, on only from a person's ordinary terminal. `loop.timing.reserve` (default 0, none) is the share of each named window timing leaves for the person: it steps up only while more than the reserve would remain and steps back or down as soon as the readings project the window reaching into it, never on a stale or missing reading. `looptender timing set --reserve 15%` sets it, with `--dry-run` to preview; lowering it is a person's. No state format changes. See [timing](docs/configuration.md#timing).
-
 ## 0.4.0 (2026-12-01)
 
 - Saved quota no longer shows floating-point tails: remaining is 100 minus used without the binary rounding error (95.4% used is 4.6% remaining, not 4.599999999999994%), and the quota row text that `accounts usage`, the panel and the menu read says percentages with at most one decimal, never rounding a non-zero amount to 0% or anything short of full to 100% ("<0.1%", "99.9%").
