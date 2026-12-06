@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/displayname"
 	"github.com/looptender/looptender/internal/envvar"
 )
 
@@ -221,12 +222,19 @@ func (w *Webhook) Body(e Event) ([]byte, error) {
 	if w.cfg.Format == "ntfy" {
 		return ntfyBody(e, w.cfg.Source), nil
 	}
+	// Local filesystem paths in the free text and in string data values
+	// (a hold's note, a local error) are masked before the body leaves this
+	// computer; a file's base name is kept.
+	text, _ := displayname.MaskLocalPaths(e.Text)
 	var v any
 	if w.cfg.Format == "text" {
-		v = map[string]any{"source": w.cfg.Source, "sent_at": e.At.UTC().Format(time.RFC3339), "text": e.Text}
+		v = map[string]any{"source": w.cfg.Source, "sent_at": e.At.UTC().Format(time.RFC3339), "text": text}
 	} else {
-		data := map[string]any{"source": w.cfg.Source, "loop": e.Loop, "text": e.Text}
+		data := map[string]any{"source": w.cfg.Source, "loop": e.Loop, "text": text}
 		for k, val := range e.Data {
+			if s, ok := val.(string); ok {
+				val, _ = displayname.MaskLocalPaths(s)
+			}
 			data[k] = val
 		}
 		v = map[string]any{"type": "keepgoing." + e.Type, "timestamp": e.At.UTC().Format(time.RFC3339), "data": data}

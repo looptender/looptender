@@ -479,7 +479,8 @@ func TestEnrollLocalCopiesGatesVerbatim(t *testing.T) {
 	}
 }
 
-// A terminal never grants (owner, 2026-12-06: dock plus Touch ID): enroll,
+// A terminal never grants (the coordinator's decision of 2026-12-06, from the
+// owner's words "dock plus touch id"): enroll,
 // advance and re-enroll are refused with a pointer to the dock, without
 // asking the presence check even where one would confirm, and change
 // nothing. Withdraw and reject still work there and ask nothing.

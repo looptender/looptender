@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/looptender/looptender/internal/displayname"
 )
 
 const (
@@ -61,7 +63,9 @@ type AlertSummary struct {
 }
 
 // FormatAlert renders a concise, plain-text Telegram alert bounded to
-// MaxMessageRunes. Control characters other than newline are stripped.
+// MaxMessageRunes. Control characters other than newline are stripped, and
+// local filesystem paths in the summary, route and hold reason are masked
+// (displayname.MaskLocalPaths), keeping a file's base name.
 func FormatAlert(a AlertSummary) string {
 	loop := RedactLoopName(a.Loop)
 	if loop == "" {
@@ -77,14 +81,14 @@ func FormatAlert(a AlertSummary) string {
 	}
 	var lines []string
 	lines = append(lines, header)
-	if summary := sanitizeMultiline(a.Summary); summary != "" {
+	if summary := maskPaths(sanitizeMultiline(a.Summary)); summary != "" {
 		lines = append(lines, summary)
 	}
 	var meta []string
-	if route := sanitizeInline(a.Route); route != "" {
+	if route := maskPaths(sanitizeInline(a.Route)); route != "" {
 		meta = append(meta, "route: "+route)
 	}
-	if hold := sanitizeInline(a.HoldReason); hold != "" {
+	if hold := maskPaths(sanitizeInline(a.HoldReason)); hold != "" {
 		meta = append(meta, "hold: "+hold)
 	}
 	if !a.At.IsZero() {
@@ -110,6 +114,11 @@ func TruncateRunes(s string, maxRunes int) string {
 		return "…"
 	}
 	return string(r[:maxRunes-1]) + "…"
+}
+
+func maskPaths(s string) string {
+	masked, _ := displayname.MaskLocalPaths(s)
+	return masked
 }
 
 func sanitizeInline(s string) string {
