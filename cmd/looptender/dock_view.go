@@ -3083,7 +3083,7 @@ func dockLoopPriority(l dockLoop) int {
 
 // dockCheckedBy is how a loop is checked, in the page's words.
 type dockCheckedBy struct {
-	Kind string `json:"kind"` // daemon, service, ticks, stopped, none or unknown
+	Kind string `json:"kind"` // daemon, service, ticks, stopped, service_stopped, none or unknown
 	Text string `json:"text"`
 }
 
@@ -3110,6 +3110,10 @@ func dockCheckedByOf(snap *clientSnapshot, st *statusOut, serviceFile string) do
 	case d.State != "not_recorded":
 		return dockCheckedBy{"unknown", "Its scheduler did not answer."}
 	}
+	if r := stSupervisorRefusal(st); r != nil && r.ServiceStopped {
+		// A service refused for good stopped rather than restart into it.
+		return dockCheckedBy{"service_stopped", "Its service was refused and stopped: " + r.serviceWhy() + ". " + r.serviceFix()}
+	}
 	if st != nil && st.SupervisorStartRefused.ownershipStop() {
 		// A daemon was supervising it and stopped: said as a stop, not as
 		// "nothing on record", and the notices raise it.
@@ -3122,6 +3126,13 @@ func dockCheckedByOf(snap *clientSnapshot, st *statusOut, serviceFile string) do
 		return dockCheckedBy{"none", "Not checked yet."}
 	}
 	return dockCheckedBy{"none", "Nothing on record checks it."}
+}
+
+func stSupervisorRefusal(st *statusOut) *startRefusal {
+	if st == nil {
+		return nil
+	}
+	return st.SupervisorStartRefused
 }
 
 // dockDiskSpace is a loop's filling or nearly full volume.

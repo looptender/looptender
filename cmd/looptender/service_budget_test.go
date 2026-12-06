@@ -745,6 +745,9 @@ func TestServiceBudgetActualConfigFailureAndTransfer(t *testing.T) {
 			if b.entry() == exitOK || b.starts != 0 {
 				t.Fatal("failed startup was admitted", b.err.String())
 			}
+			if r := loadStartRefusal(b.p.StateDir); r != nil && r.ServiceStopped {
+				t.Fatal("an armed service was recorded as stopped", r)
+			}
 			r, _ := b.record(t)
 			if len(r.Entries) != 1 {
 				t.Fatal("failure before charge", r)
