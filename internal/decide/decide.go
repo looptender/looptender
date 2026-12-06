@@ -260,6 +260,10 @@ type Input struct {
 	// held back: counted and recorded as sent, but not sent. Its own hold
 	// after its nudges follows at the same check.
 	HungTurn bool
+	// HungStop is the opt-in stop of a hung turn (progress.stop_hung_turn):
+	// off, due (opted in and this turn not yet stopped) or made (this turn
+	// was stopped once already; it is never stopped again).
+	HungStop HungStop
 
 	// HandoffDeferred: a handoff is due and a fallback is listed healthy, but
 	// this check ran out of time to confirm one. Nothing is spent on that.
@@ -482,6 +486,10 @@ type Decision struct {
 	// because the turn may be hung (Input.HungTurn). It is recorded exactly
 	// as a nudge is, and not sent.
 	HeldNudge bool
+	// StopHungTurn: with HeldNudge, the turn is stopped once in place of the
+	// held-back nudge (Input.HungStop due), so the ordinary rules recover it
+	// when it has ended.
+	StopHungTurn bool
 	// IdleWake is set only on the ordinary wake of an idle session, the one
 	// IdleSpacing spaces. IdleWait is set only when that wake was spaced.
 	IdleWake bool
@@ -516,6 +524,22 @@ const (
 	// HeldNudgesClause follows the count of held-back nudges in the stall
 	// rule's hold: "no progress after 3 nudges (3 held back, ...)".
 	HeldNudgesClause = " held back, not sent, because the turn looked hung"
+
+	// With progress.stop_hung_turn: HungTurnStopReason when the turn is
+	// stopped in place of a held-back nudge; HungTurnStoppedReason and
+	// HungTurnStoppedHoldReason when it was stopped once and still runs.
+	HungTurnStopReason        = "nudge held back, not sent: the turn has been silent since before an outage or the computer sleeping and may be hung; keepgoing stops it once (progress.stop_hung_turn) so the ordinary rules can recover it"
+	HungTurnStoppedReason     = "turn silent since before an outage or the computer sleeping; it may be hung; keepgoing stopped it once and it still runs; it is not stopped again"
+	HungTurnStoppedHoldReason = "the turn has been silent since before an outage or the computer sleeping; it may be hung; keepgoing stopped it once and it still runs, and does not stop it again. Run `keepgoing stop`, then `keepgoing resume`, or retry the turn in BB"
+)
+
+// HungStop is the state of the opt-in stop of a hung turn.
+type HungStop int
+
+const (
+	HungStopOff  HungStop = iota // not opted in: nudges are held back only
+	HungStopDue                  // opted in, and this turn has not been stopped
+	HungStopMade                 // this turn was stopped once; never again
 )
 
 // ObservedStopReason is recorded when a stop is asked for on an observed
@@ -745,7 +769,7 @@ func decideRules(in Input) Decision {
 		// queue behind it and arrive later. It is waited on, and a person is
 		// asked after the time the nudges would have taken.
 		if in.HungTurn {
-			return heldBack(decideActive(in))
+			return heldBack(decideActive(in), in.HungStop)
 		}
 		return decideActive(in)
 	}
@@ -755,13 +779,25 @@ func decideRules(in Input) Decision {
 // heldBack is the stall rule's decision for a turn that may be hung: a nudge
 // is held back, the hold after the nudges says why they were, and the rest
 // is the stall rule's own.
-func heldBack(d Decision) Decision {
+//
+// With the opt-in stop due, the first nudge held back also stops the turn,
+// once. A turn stopped before is never stopped again, and its wait and hold
+// say so. The nudge count, spacing and hold are the same either way, so a
+// stop that does not end the turn changes no timing.
+func heldBack(d Decision, stop HungStop) Decision {
 	switch {
+	case d.Action == Nudge && stop == HungStopDue:
+		return Decision{Action: None, Reason: HungTurnStopReason, HeldNudge: true, StopHungTurn: true}
 	case d.Action == Nudge:
 		return Decision{Action: None, Reason: HungTurnNudgeReason, HeldNudge: true}
+	case d.StallHold && stop == HungStopMade:
+		d.Reason += "; " + HungTurnStoppedHoldReason
+		return d
 	case d.StallHold:
 		d.Reason += "; " + HungTurnHoldReason
 		return d
+	case d.Action == None && d.Reason == "active" && stop == HungStopMade:
+		return none(HungTurnStoppedReason)
 	case d.Action == None && d.Reason == "active":
 		return none(HungTurnReason)
 	}
@@ -1004,8 +1040,9 @@ type RetryService struct {
 	DecisionKnown bool
 	// Declined: that decision was not to retry.
 	Declined bool
-	// ForCurrentTurn: the decision was made at or after the session's latest
-	// turn started, so it is about this failure and not an earlier one.
+	// ForCurrentTurn: the decision names the session's latest turn request
+	// and was made at or after its latest turn started, so it is about this
+	// failure and not an earlier one.
 	ForCurrentTurn bool
 	// PendingKnown: the service's list of pending retries was read.
 	PendingKnown bool

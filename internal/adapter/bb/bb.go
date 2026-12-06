@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
@@ -57,11 +58,18 @@ type Adapter struct {
 	hostID string
 	// signalExits counts Unix signal exits outside adapter timeout/cancellation.
 	signalExits int
+	// execMu guards cliPath and signalExits: status reads may run while a
+	// send is in progress.
+	execMu sync.Mutex
 }
 
 // CLIPath implements adapter.CLIPather: the absolute path of the bb
 // executable this adapter last started, or "" before it started one.
-func (a *Adapter) CLIPath() string { return a.cliPath }
+func (a *Adapter) CLIPath() string {
+	a.execMu.Lock()
+	defer a.execMu.Unlock()
+	return a.cliPath
+}
 
 // New returns an adapter for the thread.
 func New(cfg config.BB) *Adapter {
@@ -191,7 +199,7 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 		// A fresh notice on an errored thread is still dropped at once when
 		// BB's retry plugin says it will not retry this failure. Nothing is
 		// running on an errored thread, so no later notice can revive it.
-		if obs.Retrying && obs.State == decide.Error && decide.RetryNoticeDead(a.retryService(ctx, a.cfg.Thread, sig.turnStartedMs)) {
+		if obs.Retrying && obs.State == decide.Error && decide.RetryNoticeDead(a.retryService(ctx, a.cfg.Thread, sig.turnStartedMs, sig.turnRequestKey)) {
 			obs.Retrying, obs.RetryExpired, obs.RetryDeclined = false, true, true
 		}
 		if sig.ok && sig.hasError {
@@ -302,12 +310,15 @@ type signals struct {
 	ok           bool
 	// turnStartedMs is BB's time of the latest turn start, or 0 when unknown.
 	turnStartedMs int64
-	turnStartSeq  int64
-	toolsRunning  bool
-	fallbackSeq   int64
-	childOutcome  int64
-	turnRequests  int64
-	turnStarts    int64
+	// turnRequestKey is the hash of the latest turn request's requestId, or
+	// "" when unknown.
+	turnRequestKey string
+	turnStartSeq   int64
+	toolsRunning   bool
+	fallbackSeq    int64
+	childOutcome   int64
+	turnRequests   int64
+	turnStarts     int64
 	// completedNotices counts the child outcome notices in which every lane
 	// completed; childOutcome is then the latest notice that is not one.
 	completedNotices int64
@@ -318,7 +329,7 @@ type signals struct {
 // started count, so a stale error from an earlier turn is ignored.
 func (a *Adapter) signals(ctx context.Context) signals {
 	c, ok := a.scan(ctx)
-	s := signals{class: decide.ErrUnknown, ok: ok, blocked: c.Blocked, resetsAt: c.ResetsAt, window: c.Window, model: c.Model, pending: len(c.Pending) > 0, lastEventAt: c.LastEventAt, turnEndedAt: c.TurnEndedAt, turnStartedMs: c.TurnStartedMs,
+	s := signals{class: decide.ErrUnknown, ok: ok, blocked: c.Blocked, resetsAt: c.ResetsAt, window: c.Window, model: c.Model, pending: len(c.Pending) > 0, lastEventAt: c.LastEventAt, turnEndedAt: c.TurnEndedAt, turnStartedMs: c.TurnStartedMs, turnRequestKey: c.TurnRequestKey,
 		turnStartSeq: c.TurnStartSeq, toolsRunning: c.ToolsUncertain || len(c.OpenTools) > 0, fallbackSeq: c.FallbackSeq, childOutcome: c.ChildOutcomeSeq,
 		turnRequests: c.TurnRequests, turnStarts: c.TurnStarts, completedNotices: c.CompletedNotices}
 	if c.CompletedNotices > 0 {
@@ -576,7 +587,9 @@ func (a *Adapter) exec(ctx context.Context, stdin string, args ...string) ([]byt
 		// It started: cmd.Path is the executable the system resolved. A
 		// structural fact about this machine, nothing read from its output.
 		if p, perr := filepath.Abs(cmd.Path); perr == nil {
+			a.execMu.Lock()
 			a.cliPath = p
+			a.execMu.Unlock()
 		}
 	}
 	var exit *exec.ExitError
@@ -584,7 +597,9 @@ func (a *Adapter) exec(ctx context.Context, stdin string, args ...string) ([]byt
 		// Unix signal termination outside this adapter's timeout/cancellation.
 		// This includes self-signals and crashes; source and cause are unknown.
 		// Go does not report Windows exits this way.
+		a.execMu.Lock()
 		a.signalExits++
+		a.execMu.Unlock()
 	}
 	if err != nil && ctx.Err() != nil {
 		// Stopped at the limit: whatever it printed, the command did not end
@@ -615,7 +630,11 @@ func sendEnv(environ []string) []string {
 
 // SignalExits implements adapter.SignalExitReporter: the cumulative count
 // for this adapter, not a count scoped to a check or an observation.
-func (a *Adapter) SignalExits() int { return a.signalExits }
+func (a *Adapter) SignalExits() int {
+	a.execMu.Lock()
+	defer a.execMu.Unlock()
+	return a.signalExits
+}
 
 // errStopped marks a bb command that was killed at its time limit or because
 // the check was cancelled.

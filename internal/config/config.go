@@ -289,6 +289,11 @@ type Progress struct {
 	// MaxNudges is how many nudges a stalled session gets before the loop
 	// asks a person. Progress or ending the turn resets the count.
 	MaxNudges int `yaml:"max_nudges,omitempty"`
+	// StopHungTurn, off by default, stops a turn that shows every sign of
+	// having hung through an outage once, in place of the first nudge held
+	// back for it, so the ordinary rules recover it when it has ended. A
+	// turn is never stopped twice.
+	StopHungTurn bool `yaml:"stop_hung_turn,omitempty"`
 	// FlagAfterSends and FlagAfterErrors raise the panel's no-progress flag:
 	// at that many sends, or that many checks that found an error or retried
 	// the turn, with no recorded change to the repositories. Unset means the
@@ -924,8 +929,8 @@ func (c *Config) Validate() error {
 	if l.AssignmentCompletion && (!l.AssignmentLifecycle || l.Adapter != "bb" || l.BB == nil) {
 		add("loop.assignment_completion requires assignment_lifecycle and a BB primary")
 	}
-	if l.AssignmentLifecycle && (l.Adapter != "bb" || l.BB == nil) {
-		add("loop.assignment_lifecycle requires a BB primary")
+	if l.AssignmentLifecycle && (l.Adapter != "bb" || l.BB == nil) && (l.Adapter != "antigravity" || l.Antigravity == nil) {
+		add("loop.assignment_lifecycle requires a BB or Antigravity primary")
 	}
 	if p := l.AssignmentCoordination; p != nil {
 		if !l.AssignmentLifecycle || l.Adapter != "bb" || l.BB == nil || p.MaxEvidenceAge.Duration < time.Minute || p.MaxEvidenceAge.Duration > 24*time.Hour {

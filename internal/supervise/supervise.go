@@ -618,6 +618,11 @@ func (t *tick) claim(a config.Agent) error {
 	return nil
 }
 
+// ReasonClaimUnsafe is a check's reason when the session claim could not be
+// taken safely, so it acted on nothing. Doctor looks for it in the last
+// recorded check of a running daemon.
+const ReasonClaimUnsafe = "session claim unsafe; no action taken"
+
 // claimActive claims the session this check is about to observe.
 //
 //   - Another loop's live claim ends the check: nothing is observed, decided,
@@ -649,12 +654,12 @@ func (t *tick) claimActive(a config.Agent) error {
 		}
 		return err
 	case errors.As(err, &unsafe):
-		t.res.State, t.res.Window, t.res.Reason = "not observed", "not checked", "session claim unsafe; no action taken"
+		t.res.State, t.res.Window, t.res.Reason = "not observed", "not checked", ReasonClaimUnsafe
 		return t.record(fmt.Errorf("session claim: %v; no action taken: %s", unsafe, unsafe.Fix()))
 	case errors.As(err, &undetermined):
 		t.warn("session claim unavailable (%v); this check is not protected against another loop acting on the same session at the same moment", err)
 	case err != nil:
-		t.res.State, t.res.Window, t.res.Reason = "not observed", "not checked", "session claim unsafe; no action taken"
+		t.res.State, t.res.Window, t.res.Reason = "not observed", "not checked", ReasonClaimUnsafe
 		return t.record(fmt.Errorf("session claim: %v; no action taken", err))
 	default:
 		if !t.opts.DryRun && t.cfg.Path() != "" {
@@ -1188,6 +1193,7 @@ func (t *tick) run() error {
 		in.SinceRefusal = refusals.Since(t.now)
 	}
 	in.HungTurn = t.hungTurn(obs, progressed, in)
+	in.HungStop = t.hungStop(obs, in.HungTurn)
 	if failover.Eligible && obs.State == decide.Error && t.fb != nil && !summary.Meets {
 		t.warn("handoff refused: %d of the required %d distinct healthy fallbacks", summary.Distinct, summary.Min)
 	}
@@ -2163,6 +2169,9 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		t.st.LastHeldNudgeAt, t.heldNudge = t.now, true
 		if t.st.HungTurn != nil {
 			t.st.HungTurn.HeldNudges++
+		}
+		if d.StopHungTurn {
+			t.stopHungTurn(a)
 		}
 		return nil
 	}

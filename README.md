@@ -60,7 +60,7 @@ Supervision runs on the same machine as the agents from a single binary (macOS, 
 **When the right move is not clear, looptender holds and asks you.**
 
 The panel's [Usage page](docs/dock.md#what-the-page-shows) and
-[status diagnostics](docs/operations.md#savings-figures) distinguish withheld-check
+[status diagnostics](docs/operations.md#withheld-check-and-send-counts) distinguish withheld-check
 counts from current context occupancy. These records do not measure subscription
 savings; cache reuse and provider accounting remain unknown. A separate
 [explicit compact workflow](integrations/bb-plugin-keepgoing/skills/keepgoing/references/compaction-workflow.md)
@@ -156,7 +156,7 @@ looptender runs your installed agent tool with the logins and permissions you al
 
 **Stop and pause always win.** Once configuration is verified, a stop is handled before anything else on every check, even while a loop is paused, disabled, completed or awaiting a person.
 
-For an existing tagged local claim, macOS and Linux can save a restrictive hold even when the configuration is missing. Local enrollment and supervision are pending. See [restrictive local controls](docs/operations.md#restrictive-local-controls).
+For an existing tagged local claim, macOS and Linux can save a restrictive hold even when the configuration is missing. Unreleased source also records a goal and assignment evidence for a non-BB coordinator under such a claim. Local enrollment and supervision are pending. See [restrictive local controls](docs/operations.md#restrictive-local-controls).
 
 ## How this differs from built-in loops
 

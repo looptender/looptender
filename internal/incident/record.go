@@ -699,9 +699,11 @@ func Cause(reason string) string {
 		return "refusal_ask"
 	case decide.DeclineAcknowledgedReason:
 		return "decline_acknowledged"
-	case decide.HungTurnNudgeReason:
+	case decide.HungTurnNudgeReason, decide.HungTurnStopReason:
+		// The opt-in stop of a hung turn is made in place of a held-back
+		// nudge and keeps its cause, so the journal gains no new value.
 		return "nudge_held"
-	case decide.HungTurnReason:
+	case decide.HungTurnReason, decide.HungTurnStoppedReason:
 		return "hung_wait"
 	case decide.IdleSpacedReason:
 		return string(decide.IdleUnchanged)

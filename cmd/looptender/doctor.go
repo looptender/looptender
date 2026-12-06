@@ -423,6 +423,7 @@ func doctor(e env, args []string, run doctorRun) int {
 		r.add("supervisor.follows_installs", level, "Daemon follows new installs: "+text+".", fix)
 	}
 	doctorFailedChecks(&r, st, stateErr == nil)
+	doctorDaemonClaims(&r, st, stateErr == nil, d)
 	held := loopHeld(ctl, ctlErr != nil)
 	if r.Archived != nil {
 		held = "archived"

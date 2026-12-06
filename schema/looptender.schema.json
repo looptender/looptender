@@ -189,6 +189,11 @@
               "default": 3,
               "description": "nudges a stalled session gets before the loop asks a person"
             },
+            "stop_hung_turn": {
+              "type": "boolean",
+              "default": false,
+              "description": "stop once, in place of the first nudge held back, a turn that shows every sign of having hung through an outage, so the ordinary rules recover it; never stops a turn twice"
+            },
             "flag_after_sends": {
               "type": "integer",
               "minimum": 0,

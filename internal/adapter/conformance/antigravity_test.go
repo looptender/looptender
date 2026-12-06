@@ -175,7 +175,7 @@ func antigravitySubject(t *testing.T) Subject {
 		Protected: []string{project, home, temp},
 		CallLimit: 10 * time.Second,
 		StateDir:  r.stateDir,
-		Declared:  Declared{ExactResume: true, Stoppable: true, StructuredErrors: false, StructuredWaiting: false},
+		Declared:  declaredBy(t, "antigravity"),
 		New: func() (adapter.Adapter, error) {
 			return runner.NewAntigravity(runner.AntigravityConfig{
 				Command:          []string{os.Args[0]},

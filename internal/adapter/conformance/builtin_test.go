@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
+	"github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/adapter/factory"
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
@@ -37,6 +38,12 @@ func (r *rig) Supports(s Situation) bool     { return r.supports[s] }
 func (r *rig) CodedClass() decide.ErrorClass { return decide.ErrRateLimit }
 func (r *rig) ReportedSession() string       { return standInSession }
 func (r *rig) set(s Situation) error {
+	// Every staging is a new epoch, so a stand-in log's sequence only grows.
+	b, _ := os.ReadFile(filepath.Join(r.dir, "epoch"))
+	epoch, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err := os.WriteFile(filepath.Join(r.dir, "epoch"), []byte(strconv.Itoa(epoch+1)), 0o600); err != nil {
+		return err
+	}
 	return os.WriteFile(filepath.Join(r.dir, "situation"), []byte(s), 0o600)
 }
 
@@ -312,7 +319,12 @@ func subject(t *testing.T, kind string) Subject {
 		agent = config.Agent{Adapter: "process", Process: &config.Process{
 			StatusCommand: []string{self, "status"}, ResumeCommand: []string{self, "resume"}, StopCommand: []string{self, "stop"},
 			Env: env, Timeout: config.Duration{Duration: 2 * time.Second}}}
-		s.Declared = Declared{Stoppable: true, StructuredErrors: true, StructuredWaiting: true}
+	case "bb":
+		all[Waiting] = true
+		// bb is found through the environment, as a person's own bb would be.
+		t.Setenv(envPart, kind)
+		t.Setenv(envDir, r.dir)
+		agent = config.Agent{Adapter: "bb", BB: &config.BB{Thread: "thr_example_conformance", CLI: os.Args[0]}}
 	case "claude":
 		r.turns = true
 		agent = config.Agent{Adapter: "claude", Claude: &config.Claude{CLI: os.Args[0], Workdir: project, Env: env}}
@@ -324,19 +336,26 @@ func subject(t *testing.T, kind string) Subject {
 		agent = config.Agent{Adapter: "cursor", Cursor: &config.Cursor{CLI: os.Args[0], Workdir: project, Env: env}}
 		// Cursor is a separate factory runner, not a registered SpecFor kind.
 		s.Rig = turnRig{r}
-		s.Declared = Declared{ExactResume: true, Stoppable: true}
 		all[Crashed], all[MissingTerminal] = true, true
 		all[FailedCoded], all[FailedUnmapped] = false, false
 	}
-	if spec, ok := runner.SpecFor(kind); ok {
+	if _, ok := runner.SpecFor(kind); ok {
 		s.Rig = turnRig{r}
 		all[Crashed] = true
 		all[MissingTerminal] = true
-		c := spec.Capabilities
-		s.Declared = Declared{ExactResume: c.ExactResume, Stoppable: c.Stoppable, StructuredErrors: c.StructuredErrors, StructuredWaiting: c.StructuredWaiting}
 	}
+	// What a subject declares is its runner contract; contract_test.go ties
+	// the contract to runner.Spec and the capability matrix.
+	s.Declared = declaredBy(t, kind)
 	r.supports = all
-	s.New = func() (adapter.Adapter, error) { return factory.New(agent, r.stateDir, "primary") }
+	s.New = func() (adapter.Adapter, error) {
+		a, err := factory.New(agent, r.stateDir, "primary")
+		if b, ok := a.(*bb.Adapter); ok {
+			// The suite's call limit is ten seconds; bb's own is thirty.
+			b.Timeout = 2 * time.Second
+		}
+		return a, err
+	}
 	return s
 }
 
@@ -349,12 +368,22 @@ func subject(t *testing.T, kind string) Subject {
 // a way that breaks the case differently is not hidden behind its entry.
 type gap struct{ why, says string }
 
-var known = map[string]map[string]gap{}
+var known = map[string]map[string]gap{
+	"bb": {
+		// bb's exit is the host command's, not the thread's turn: the adapter
+		// reads a failed thread show as unknown state, which takes no action,
+		// rather than an error of class unknown, which re-prompts.
+		"failed-is-not-healthy": {why: "a failed bb command reads as unknown state, not as an error of class unknown", says: `was read as state "unknown", class ""`},
+		// The bb adapter buffers thread show without a bound; Claude Code,
+		// Codex and the generic process bound their reads.
+		"bounded-output": {why: "bb command output is read without a size bound", says: `was read as state "idle"`},
+	},
+}
 
 // Every built-in adapter that can run without a provider is run against the
 // same contracts.
 func TestBuiltInAdaptersKeepTheContract(t *testing.T) {
-	for _, kind := range []string{"process", "claude", "codex", "cursor"} {
+	for _, kind := range builtInSubjects {
 		t.Run(kind, func(t *testing.T) {
 			results := Run(context.Background(), subject(t, kind), Options{Fresh: func() (Subject, error) { return subject(t, kind), nil }})
 			seen := map[string]bool{}

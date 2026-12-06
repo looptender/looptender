@@ -1036,6 +1036,41 @@ export default async function plugin(bb: BbPluginApi) {
     startChecks: ({ configPath, managedId, expectedThreadId }) => serialize(() => startChecks(configPath, managedId, expectedThreadId)),
   });
 
+  // Frees the setup slots of saved setups (all, or those named loop) whose
+  // loop directory, the one holding the configuration, no longer exists on
+  // the setup's own host, as that host reports it. Only the reference in
+  // this plugin's storage is dropped: no file, loop, registry entry, thread,
+  // setting or move is touched. A setup whose host cannot be asked, that
+  // answers anything but "absent", or that has a move pending is kept.
+  const freeSlots = async (name: string | undefined) => {
+    const saved = await records();
+    const checked = saved.filter(r => name === undefined || r.loop === name);
+    if (name !== undefined && checked.length === 0) return { exitCode: 1, stderr: `No saved setup named ${name}` };
+    const moving = await intents();
+    const results = await Promise.all(checked.map(async record => {
+      if (moving.some(i => i.record.id === record.id)) return { record, outcome: "kept: a move is pending" };
+      try {
+        const { directory } = await host.call("setupDirectory", { record }, { hostId: record.hostId, signal: AbortSignal.timeout(10_000) });
+        return { record, outcome: directory === "absent" ? "freed" : directory === "present" ? "kept: its directory exists" : "kept: could not tell whether its directory exists" };
+      } catch {
+        return { record, outcome: "kept: its host could not be asked" };
+      }
+    }));
+    const gone = new Map(results.filter(r => r.outcome === "freed").map(r => [r.record.id, JSON.stringify(r.record)]));
+    let left = saved.length;
+    if (gone.size > 0) {
+      // Read again and drop only a reference still exactly as it was checked.
+      const now = await records();
+      const kept = now.filter(r => gone.get(r.id) !== JSON.stringify(r));
+      for (const r of results) if (r.outcome === "freed" && !now.some(n => n.id === r.record.id && gone.get(n.id) === JSON.stringify(n))) r.outcome = "kept: it changed while being checked";
+      if (kept.length !== now.length) { await bb.storage.kv.set("setups.v1", kept); publishChanged(); }
+      left = kept.length;
+    }
+    const freed = results.filter(r => r.outcome === "freed").length;
+    const lines = results.map(r => `${r.record.loop}\t${r.outcome}`);
+    return { exitCode: 0, stdout: `${lines.join("\n")}${lines.length ? "\n" : ""}Freed ${freed} of ${results.length} checked; ${left} of ${MAX_SETUPS} setup slots in use. Nothing was deleted.\n` };
+  };
+
   bb.cli.register({
     name: "looptender",
     summary: "Show and control the looptender loops this plugin is configured for",
@@ -1047,6 +1082,7 @@ export default async function plugin(bb: BbPluginApi) {
       { name: "pause", summary: "Pause a loop by name", usage: "bb looptender pause <loop>" },
       { name: "resume", summary: "Refused: says where a person resumes the loop", usage: "bb looptender resume <loop>" },
       { name: "stop", summary: "Stop a loop's running session by name", usage: "bb looptender stop <loop>" },
+      { name: "free-slots", summary: "Free the setup slots of saved loops whose directory is gone from their host; deletes nothing", usage: "bb looptender free-slots [<loop>]" },
     ],
     async run(argv) {
       const [command, name, ...rest] = argv;
@@ -1083,8 +1119,12 @@ export default async function plugin(bb: BbPluginApi) {
         const stderrLines = [...errors, ...(stalePaths.length ? [staleConfigsCliWarning(stalePaths.length)] : [])];
         return { exitCode: errors.length > 0 ? 1 : 0, stdout: `${lines.join("\n")}\n${notShown ? `${notShown}\n` : ""}${built}\nReferences: explicit plugin settings and saved host references; CLI registry/menu coverage is separate. This is not a complete process inventory.\n`, stderr: stderrLines.join("\n") };
       }
+      if (command === "free-slots") {
+        if (rest.length > 0) return { exitCode: 2, stderr: "Usage: bb looptender free-slots [<loop>]" };
+        return serialize(() => freeSlots(name));
+      }
       const parsed = actionSchema.safeParse(command);
-      if (!parsed.success || !name || rest.length > 0) return { exitCode: 2, stderr: "Usage: bb looptender status | pause <loop> | resume <loop> | stop <loop>" };
+      if (!parsed.success || !name || rest.length > 0) return { exitCode: 2, stderr: "Usage: bb looptender status | pause <loop> | resume <loop> | stop <loop> | free-slots [<loop>]" };
       const { loops, errors, stalePaths } = await allLoops(null);
       if (errors.length) return { exitCode: 1, stderr: "Loop references are incomplete; cannot resolve a unique loop name. Use the CLI on its host with an explicit configuration." };
       const staleWarning = stalePaths.length ? staleConfigsCliWarning(stalePaths.length) : "";

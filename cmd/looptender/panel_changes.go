@@ -46,9 +46,9 @@ const (
 	panelPrepareContext = "keepgoing-panel-prepare\x00"
 	// panelControlsExposure is said wherever the default panel's pause,
 	// stop and resume are on.
-	panelControlsExposure = "Anyone using this window can pause, stop or resume loops, as the conversation or person that started this panel could from a terminal; a resume is refused for a loop its own conversation, or anything its supervisor started, asks to clear. When opened outside BB, it can also approve or reject pending handoff requests. Replacing a loop's build, editing routes and account sign-in need looptender panel --allow-changes."
+	panelControlsExposure = "Anyone using this window can pause, stop or resume loops, as the conversation or person that started this panel could from a terminal; a resume is refused for a loop its own conversation, or anything its supervisor started, asks to clear. When opened outside BB, it can also approve or reject pending handoff requests. Replacing a loop's build, editing routes and account sign-in need looptender panel --allow-changes. On a panel a person started, resuming and approving a handoff request need a window a person opened: the process that asked for it, and its parents, carry no BB thread or supervisor marker. Any window can pause, stop or reject."
 	// panelExposure is said wherever changes are turned on.
-	panelExposure = "While changes are allowed, anyone using this window can pause, stop or resume loops, replace their check builds with this panel's build, edit routes within the startup caller's authority, review send allowances when opened outside a supervised thread, review unchanged account selections in this panel's environment, start isolated provider sign-in for selected account rows, read selected Codex subscription quota or retrieve supported Claude usage (provider freshness unknown), and when opened outside BB approve or reject pending handoff requests."
+	panelExposure = "While changes are allowed, anyone using this window can pause, stop or resume loops, replace their check builds with this panel's build, edit routes within the startup caller's authority, review send allowances when opened outside a supervised thread, review unchanged account selections in this panel's environment, start isolated provider sign-in for selected account rows, read selected Codex subscription quota or retrieve supported Claude usage (provider freshness unknown), and when opened outside BB approve or reject pending handoff requests. On a panel a person started, all of this except pause, stop and rejecting a request needs a window a person opened: the process that asked for it, and its parents, carry no BB thread or supervisor marker."
 )
 
 // panelChanges is the change half of a panel server started with changes
@@ -69,6 +69,9 @@ type panelChanges struct {
 	now          func() time.Time
 	secret       []byte // keys the per-session prepare value; never leaves the process
 	lookPath     func(string) (string, error)
+	// personSession: the session came from an opening whose socket peer
+	// the system showed carries no agent identity (panel_peer.go).
+	personSession func(string) bool
 
 	mu              sync.Mutex
 	forms           map[string]panelForm
@@ -257,6 +260,35 @@ type panelChangeReply struct {
 var panelActions = map[string]string{"pause": "Pause", "stop": "Stop", "resume": "Resume", "archive": "Archive", "unarchive": "Unarchive"}
 var panelDone = map[string]string{"pause": "paused", "stop": "stopped", "resume": "resumed", "archive": "archived", "unarchive": "unarchived"}
 
+// The page's own JSON says nothing about who opened it, and neither does the
+// caller a client declares on the socket. On a panel a person started, only a
+// session whose opener the system showed is a person's (panel_peer.go) may
+// grant or restore authority, change builds, routes, accounts or allowances,
+// or run a provider request with the person's credentials. Anything that only
+// lessens activity (pause, stop, rejecting a request) stays open to any
+// session, so a person is never locked out of stopping an agent.
+
+// panelAnyCallerActions are the loop changes any session may make.
+var panelAnyCallerActions = map[string]bool{"pause": true, "stop": true}
+
+// panelPersonOnlyPrefixes need a person-opened session on a person-started
+// panel: route, account and allowance edits, provider sign-in, and quota,
+// usage and account checks, which run provider requests with the
+// credentials in this panel's environment.
+var panelPersonOnlyPrefixes = []string{panelSendAllowancePrefix, panelAccountConnectPrefix, panelAccountRemovePrefix, panelRoutesPrefix, panelAccountSelectionPrefix, panelAccountUsagePrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountOrderPrefix}
+
+const panelPersonOnlyRefusal = "refused: this window was not opened by a person. The process that asked for it, or one of its parents, carries a BB thread or supervisor marker, or could not be read. Pause, stop and reject still work here; open the panel from an ordinary terminal outside BB for the rest."
+
+// personOpened says whether this session may take a person-only action. A
+// panel an agent started acts with that agent's own authority and opens only
+// for that same caller, so the rule adds nothing there.
+func (c *panelChanges) personOpened(session string) bool {
+	if !c.isPersonCaller() {
+		return true
+	}
+	return c.personSession != nil && c.personSession(session)
+}
+
 // serve answers one change request. rest is the path under the session.
 func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, session string) {
 	if c.controlsOnly {
@@ -265,6 +297,12 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 				http.Error(w, "refused", http.StatusForbidden)
 				return
 			}
+		}
+	}
+	for _, p := range panelPersonOnlyPrefixes {
+		if strings.HasPrefix(rest, p) && !c.personOpened(session) {
+			http.Error(w, panelPersonOnlyRefusal, http.StatusForbidden)
+			return
 		}
 	}
 	if strings.HasPrefix(rest, panelHandoffRequestPrefix) {
@@ -319,6 +357,10 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 		return
 	}
 	action := req.Action
+	if !panelAnyCallerActions[action] && !c.personOpened(session) {
+		http.Error(w, panelPersonOnlyRefusal, http.StatusForbidden)
+		return
+	}
 	value := r.Header.Get(panelFormHeader)
 	var reply panelChangeReply
 	if step == "prepare" {

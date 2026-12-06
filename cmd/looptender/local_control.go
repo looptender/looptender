@@ -47,16 +47,40 @@ func configuredLocalHold(cfg *config.Config, gate string) (localHoldRequest, boo
 		return localHoldRequest{}, true
 	}
 	req := localHoldRequest{runtime: r.Owner.Coordinator.Runtime, incarnation: r.Owner.Incarnation, gate: gate, snapshot: raw, file: file}
-	req.check = func(o control.LocalOwner) bool {
-		actual, e := filepath.EvalSymlinks(cfg.Loop.StateDir)
-		canonical, ce := filepath.EvalSymlinks(cfg.Path())
-		c := o.Coordinator
-		return e == nil && ce == nil && cfg.Loop.Adapter == "antigravity" && actual == req.runtime && c.SelectedConfig == cfg.Path() && c.CanonicalConfig == canonical && c.Sources == cfg.SourcesDigest() && cfg.CheckSources() == nil
-	}
+	req.check = func(o control.LocalOwner) bool { return localClaimMatches(cfg, req.runtime, o) }
 	if !req.check(r.Owner) {
 		return localHoldRequest{}, true
 	}
 	return req, true
+}
+
+// localClaimMatches says whether a local claim names this configuration: the
+// selected spelling, its canonical file, the resolved runtime, the Antigravity
+// primary and the full source digest, with the sources unchanged on disk.
+func localClaimMatches(cfg *config.Config, runtime string, o control.LocalOwner) bool {
+	actual, e := filepath.EvalSymlinks(cfg.Loop.StateDir)
+	canonical, ce := filepath.EvalSymlinks(cfg.Path())
+	c := o.Coordinator
+	return e == nil && ce == nil && cfg.Loop.Adapter == "antigravity" && actual == runtime && c.Runtime == runtime && c.SelectedConfig == cfg.Path() && c.CanonicalConfig == canonical && c.Sources == cfg.SourcesDigest() && cfg.CheckSources() == nil
+}
+
+// localClaimed says whether the loop's runtime carries a tagged local claim.
+// An unreadable or malformed tagged record counts as claimed, so it is
+// refused on the local path rather than treated as an ownerless loop. Loops
+// without a claim, including ordinary Antigravity loops, keep their path.
+func localClaimed(cfg *config.Config) bool {
+	o, err := control.LoadLocalOwner(cfg.Loop.StateDir)
+	return o != nil || err != nil
+}
+
+// localAssignmentOwner returns the configured loop's local claim owner, or an
+// error when the loop has no matching tagged claim.
+func localAssignmentOwner(cfg *config.Config) (control.LocalOwner, error) {
+	o, err := control.LoadLocalOwner(cfg.Loop.StateDir)
+	if err != nil || o == nil || !localClaimMatches(cfg, o.Coordinator.Runtime, *o) {
+		return control.LocalOwner{}, control.ErrAssignment
+	}
+	return *o, nil
 }
 
 func localHoldResult(e env, req localHoldRequest) int {

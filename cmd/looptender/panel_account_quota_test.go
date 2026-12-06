@@ -22,6 +22,7 @@ func TestPanelAccountQuotaGuardsAndSingleUseReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	c.personSession = func(string) bool { return true } // a session a person opened
 	calls := 0
 	c.quotaRun = func(context.Context, string, string, []string, string) ([]byte, error) {
 		calls++

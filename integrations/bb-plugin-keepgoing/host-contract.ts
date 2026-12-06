@@ -80,6 +80,12 @@ export const hostContract = defineRpcContract({
   },
   // Bounded server-verified dirty-worktree check before archiving a predecessor thread.
   checkWorktrees: { input: worktreeHostInput, output: worktreeHostResult },
+  // Whether a saved setup's loop directory still exists on its host, for
+  // freeing the setup slot of a loop that is gone. Reads metadata only.
+  setupDirectory: {
+    input: z.object({ record: recordSchema }),
+    output: z.object({ directory: z.enum(["present", "absent", "unknown"]) }),
+  },
   command: {
     // `json` is honoured for start only, and only set when the CLI advertised it.
     input: z.object({ bin: text, record: recordSchema, operation: z.enum(["status", "doctor", "start", "startChecks", "pause", "resume", "stop"]), json: z.literal(true).optional() }),
