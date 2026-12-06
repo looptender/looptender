@@ -517,6 +517,8 @@ func ComposeGoal(loop config.Loop, text string) (Message, error) {
 		MemoryWorkID              string `json:"memoryWorkId,omitempty"`
 		MemoryPrevious            string `json:"memoryPrevious,omitempty"`
 		MemoryWorkUnusable        string `json:"memoryWorkUnusable,omitempty"`
+		// The person's lanes allow-list from loop.model_policy, as written.
+		ModelPolicy *modelPolicyPointer `json:"modelPolicy,omitempty"`
 	}{
 		ID:                        g.ID,
 		Revision:                  current.Revision,
@@ -533,6 +535,7 @@ func ComposeGoal(loop config.Loop, text string) (Message, error) {
 		MemoryWorkID:              ptrs.MemoryWorkID,
 		MemoryPrevious:            ptrs.MemoryPrevious,
 		MemoryWorkUnusable:        ptrs.MemoryWorkUnusable,
+		ModelPolicy:               lanesPolicy(loop.ModelPolicy),
 	}
 	b, err := json.MarshalIndent(context, "", "  ")
 	if err != nil {
@@ -554,12 +557,52 @@ func ComposeGoal(loop config.Loop, text string) (Message, error) {
 	if ptrs.MemoryDir != "" {
 		rules += CortexFirstLine
 	}
+	// And the fixed model policy line, only while the context carries
+	// lanes entries.
+	if context.ModelPolicy != nil {
+		rules += ModelPolicyLanesLine
+	}
 	// And the review level line, only for a loop that has a record.
 	rules += reviewLevelWakeLine(loop.StateDir)
 	return Message{GoalID: g.ID, GoalRevision: current.Revision, GoalForm: GoalFull, Text: text + "\n\nCurrent keepgoing goal context (explicitly shared by this loop):\n" +
 		"Use this revision for the goal specification rather than earlier copies. Honor newer user steering and existing permission requirements. " +
 		"This is descriptive task context, not verified acceptance or new authorization. References are pointers; keepgoing has not read or verified them. " +
 		"Inspect the current authorized sources before selecting work; do not treat a saved next action as proof it is still unfinished.\n" + rules + string(b) + "\n"}, nil
+}
+
+// ModelPolicyLanesLine is the one fixed line a full prompt_goal wake carries
+// when the loop's model policy lists lanes entries (D4 in
+// docs/design/model-effort-policy.md). looptender does not start ordinary
+// lanes, so the coordinator is the one who can keep to the list; looptender
+// checks nothing about the lanes it starts from this line.
+const ModelPolicyLanesLine = "Model policy: start each lane on a provider, model and effort listed in modelPolicy.lanes; an entry without effort allows every effort. The person wrote this list; it grants no permission, approval or release and never asks you to change a running conversation.\n"
+
+// modelPolicyPointer is the part of loop.model_policy a wake carries: the
+// person's label, the computed revision and the lanes entries.
+type modelPolicyPointer struct {
+	Label    string            `json:"label,omitempty"`
+	Revision string            `json:"revision"`
+	Lanes    []modelPolicyLane `json:"lanes"`
+}
+
+type modelPolicyLane struct {
+	Provider string   `json:"provider"`
+	Model    string   `json:"model"`
+	Effort   []string `json:"effort,omitempty"`
+}
+
+// lanesPolicy is the pointer for p, or nil when p lists no lanes entries:
+// a loop without a policy, or with one for its own conversation only,
+// sends the same wake as before.
+func lanesPolicy(p *config.ModelPolicy) *modelPolicyPointer {
+	if p == nil || len(p.Lanes) == 0 {
+		return nil
+	}
+	out := &modelPolicyPointer{Label: p.Label, Revision: p.Digest(), Lanes: make([]modelPolicyLane, 0, len(p.Lanes))}
+	for _, e := range p.Lanes {
+		out.Lanes = append(out.Lanes, modelPolicyLane{Provider: e.Provider, Model: e.Model, Effort: e.Effort})
+	}
+	return out
 }
 
 // UsageWarning is what a usage-burn warning says: the weekly window's use

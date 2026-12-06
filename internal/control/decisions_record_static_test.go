@@ -127,7 +127,9 @@ var decisionsSamePackage = map[string][]string{
 		// Read-only Cortex projects/registry.json lookup and safe error formatting during explicit `looptender init` (never opens files inside memory directories).
 		"lookupCortexForRepos", "formatCortexErr",
 	},
-	"prompt.go":  {"ComposeGoal", "ObserveSharedPointers", "PointerLines", "DecisionsRecordObserver", "SharedRulesRecordObserver", "FeedbackRecordsObserver", "MemoryDirObserver", "decisionsRecordUnusable", "sharedRulesRecordUnusable", "feedbackRecordsUnusable", "memoryDirUnusable", "memoryWorkUnusable", "reviewLevelWakeLine"},
+	"prompt.go": {"ComposeGoal", "ObserveSharedPointers", "PointerLines", "DecisionsRecordObserver", "SharedRulesRecordObserver", "FeedbackRecordsObserver", "MemoryDirObserver", "decisionsRecordUnusable", "sharedRulesRecordUnusable", "feedbackRecordsUnusable", "memoryDirUnusable", "memoryWorkUnusable", "reviewLevelWakeLine",
+		// Copies loop.model_policy lanes entries from configuration; opens nothing.
+		"lanesPolicy"},
 	"handoff.go": {},
 }
 

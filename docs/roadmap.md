@@ -128,7 +128,9 @@ savings.
   and `follow-standard` refuse to switch on a route outside a loop's policy.
   Unreleased and fixture-tested: `init --succeeds` (and Continue setups)
   carry the continued loop's policy over, and the wizard asks for a policy
-  file. The wake pointer and live acceptance remain open. Never silently downgrade to meet a usage target. Evaluate any
+  file. Slice 3, unreleased and fixture-tested: a full `prompt_goal` wake
+  carries the policy's `lanes` entries and one fixed line; a loop without
+  lanes entries sends the same bytes. Live acceptance remains open. Never silently downgrade to meet a usage target. Evaluate any
   authorized policy against the same quality/throughput criteria.
 - [ ] Repeat bounded measurements over declared comparable periods, rank
   actionable avoidable work and verify each intervention before expanding it.
