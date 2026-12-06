@@ -211,7 +211,7 @@ func readCortexReviseNotes(root string, refs []string, exclude map[string]bool) 
 	total := 0
 	for _, rel := range names {
 		abs := filepath.Join(root, filepath.FromSlash(rel))
-		if exclude[abs] || strings.HasPrefix(filepath.Base(rel), ".") {
+		if exclude[abs] || strings.HasPrefix(rel, ".") || strings.Contains(rel, "/.") {
 			continue
 		}
 		if len(notes) == cortexReviseMaxNotes {

@@ -473,10 +473,14 @@ looptender cortex records revise --file /private/example/feedback.md \
   that a coordinator's accepted change reaches the notes, write the new fact as
   the proposal's source record with `supersedes` naming a record of the old
   fact. An accepted proposal with no such edge is reported as
-  `no_superseded_record`. A successor that is itself superseded
+  `no_superseded_record`, and a record an earlier accepted proposal already
+  covers as `already_planned`. A successor that is itself superseded
   (`successor_superseded`), an old record with more than one successor
   (`multiple_successors`), or a declared conflict on either
-  (`declared_conflict`) is skipped, not resolved. Superseding a
+  (`declared_conflict`) is skipped, not resolved. Two successors must declare
+  a conflict with each other, which already makes a proposal selecting either
+  `inconclusive`, so `multiple_successors` is a guard rather than an expected
+  outcome. Superseding a
   `person_decision` is proposed and flagged
   `asserted_supersession_of_person_decision` for review.
 - **What is matched.** The wording to look for is each quoted span (`"…"`,
@@ -489,7 +493,8 @@ looptender cortex records revise --file /private/example/feedback.md \
   including `cortex-record` blocks, are never matched.
 - **Which notes.** The top-level `.md` files of `--memory-dir`, plus any note
   the old record's `provenance.sourceRef` names (an absolute path inside the
-  directory or a relative `.md` path; a `#anchor` is ignored). A match in such
+  directory or a relative `.md` path; a `#anchor` is ignored). A named path
+  that leaves the directory or has any component starting with `.` is ignored. A match in such
   a named note is reported `via: source_ref`, any other `via: scan`. Hidden
   entries, symbolic links, non-`.md` files and the `--file` records files are
   skipped; a named note that does not exist is left out. More than 512 notes or

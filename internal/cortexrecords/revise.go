@@ -18,6 +18,7 @@ const (
 	RevisionSuccessorSuperseded = "successor_superseded"
 	RevisionDeclaredConflict    = "declared_conflict"
 	RevisionMultipleSuccessors  = "multiple_successors"
+	RevisionAlreadyPlanned      = "already_planned"
 )
 
 // MinRevisionTermRunes is the shortest normalized wording a revision matches,
@@ -152,7 +153,12 @@ func revisionTargets(r Result) ([]revisionTarget, []RevisionSkip) {
 			for _, tid := range src.Supersedes {
 				edges++
 				old, ok := byID[tid]
-				if !ok || done[tid] {
+				if !ok {
+					continue
+				}
+				if done[tid] {
+					// An earlier accepted proposal already covers this record.
+					skips = append(skips, RevisionSkip{ProposalID: rec.ID, SupersededID: tid, Reason: RevisionAlreadyPlanned})
 					continue
 				}
 				done[tid] = true
@@ -229,12 +235,23 @@ func noteRefs(ref, memoryRoot string) []string {
 			rel = strings.TrimPrefix(tok, root+"/")
 		}
 		rel = path.Clean(rel)
-		if rel == "." || path.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, "../") {
+		if rel == "." || path.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, "../") || hiddenComponent(rel) {
 			continue
 		}
 		out = append(out, rel)
 	}
 	return out
+}
+
+// hiddenComponent reports a path with any component starting with ".", which
+// revise never reads, as it skips hidden entries at the top level.
+func hiddenComponent(rel string) bool {
+	for _, c := range strings.Split(rel, "/") {
+		if strings.HasPrefix(c, ".") {
+			return true
+		}
+	}
+	return false
 }
 
 type noteBlock struct {
@@ -470,8 +487,17 @@ func PlanRevisions(r Result, notes []MarkdownFile, memoryRoot string) RevisionPl
 	plan.Counts.Unmatched = len(plan.Unmatched)
 	plan.Counts.Skipped = len(plan.Skipped)
 	if plan.Diff != "" {
-		sum := sha256.Sum256([]byte(plan.Diff))
-		plan.Digest = "sha256:" + hex.EncodeToString(sum[:])
+		// The digest binds each revised note's whole current content as well
+		// as the diff, so a note changed anywhere after the reviewed dry run
+		// gives a different digest and --apply refuses it.
+		h := sha256.New()
+		fmt.Fprintf(h, "cortex-revise-plan-v1\n")
+		for _, n := range plan.Notes {
+			before := sha256.Sum256(n.Before)
+			fmt.Fprintf(h, "note %s sha256:%s\n", n.Note, hex.EncodeToString(before[:]))
+		}
+		h.Write([]byte(plan.Diff))
+		plan.Digest = "sha256:" + hex.EncodeToString(h.Sum(nil))
 	}
 	return plan
 }

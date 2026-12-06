@@ -191,3 +191,87 @@ func TestRevisionTerms(t *testing.T) {
 		}
 	}
 }
+
+// acceptChain appends an evaluation and an accepted disposition for "prop"
+// to rs, which must end with the proposal.
+func acceptChain(t *testing.T, rs []Record) []Record {
+	t.Helper()
+	binding := feedbackItem(t, feedbackEval(t, rs), "prop").Binding
+	ev := feedbackRecord("eval", &Feedback{Stage: "evaluation", ProposalID: "prop", ProposalBinding: binding, Coverage: "full", Outcome: "pass", Baseline: "b", Candidate: "c"})
+	ev.Verification = &Verification{Kind: EvidenceTestRun, Ref: "example-run-1"}
+	rs = append(rs, ev)
+	r := feedbackEval(t, rs)
+	if item := feedbackItem(t, r, "prop"); item.Status != "proposed" {
+		return rs // inconclusive: no disposition can be accepted
+	}
+	binding = feedbackItem(t, r, "eval").Binding
+	return append(rs, feedbackRecord("disp", &Feedback{Stage: "disposition", EvaluationID: "eval", EvaluationBinding: binding, Outcome: "accepted"}))
+}
+
+func TestPlanRevisionsConflictsAndMultipleSuccessors(t *testing.T) {
+	t.Run("old record declares a conflict", func(t *testing.T) {
+		rs := reviseRecords(t, staleClaim, "")[:4]
+		other := feedbackRecord("other-fact", nil)
+		rs[0].ConflictsWith = []string{"other-fact"}
+		rs = acceptChain(t, append([]Record{other}, rs...))
+		plan := revisePlan(t, rs, reviseNotes())
+		if plan.Counts.AcceptedProposals != 1 || plan.Counts.Revisions != 0 || !reflect.DeepEqual(plan.Skipped, []RevisionSkip{{ProposalID: "prop", SupersededID: "old-fact", Reason: RevisionDeclaredConflict}}) {
+			t.Fatalf("plan = %+v", plan)
+		}
+	})
+	// Two successors must declare a conflict with each other, which makes a
+	// proposal selecting either inconclusive, so it is never accepted and no
+	// revision follows; multiple_successors guards the planner regardless.
+	t.Run("two successors", func(t *testing.T) {
+		rs := reviseRecords(t, staleClaim, "")[:4]
+		alt := feedbackRecord("alt-fact", nil)
+		alt.Supersedes = []string{"old-fact"}
+		alt.ConflictsWith = []string{"new-fact"}
+		rs[1].ConflictsWith = []string{"alt-fact"}
+		rs = acceptChain(t, append([]Record{alt}, rs...))
+		plan := revisePlan(t, rs, reviseNotes())
+		if plan.Counts != (RevisionCounts{}) || plan.Diff != "" {
+			t.Fatalf("plan = %+v", plan)
+		}
+		r := feedbackEval(t, rs)
+		r.Feedback = append([]FeedbackItem(nil), r.Feedback...)
+		for i := range r.Feedback {
+			if r.Feedback[i].ID == "prop" {
+				r.Feedback[i].Status = "accepted" // the guard, with the status forced
+			}
+		}
+		for i := range r.Records {
+			if r.Records[i].ID != "old-fact" {
+				r.Records[i].ConflictPeers = nil
+				r.Records[i].Status = StatusActive
+			}
+		}
+		_, skips := revisionTargets(r)
+		if !reflect.DeepEqual(skips, []RevisionSkip{{ProposalID: "prop", SupersededID: "old-fact", Reason: RevisionMultipleSuccessors}}) {
+			t.Fatalf("skips = %+v", skips)
+		}
+	})
+}
+
+func TestPlanRevisionsSecondProposalForSameRecordIsSkipped(t *testing.T) {
+	rs := reviseRecords(t, staleClaim, "accepted")
+	again := feedbackRecord("prop", &Feedback{Stage: "proposal", ObservationID: "obs", SourceIDs: []string{"new-fact"}, Change: "Same change again.", Acceptance: "Same."})
+	again.ID = "prop-2"
+	r := feedbackEval(t, append(rs, again))
+	for i := range r.Feedback {
+		if r.Feedback[i].ID == "prop-2" {
+			r.Feedback[i].Status = "accepted"
+		}
+	}
+	_, skips := revisionTargets(r)
+	if !reflect.DeepEqual(skips, []RevisionSkip{{ProposalID: "prop-2", SupersededID: "old-fact", Reason: RevisionAlreadyPlanned}}) {
+		t.Fatalf("skips = %+v", skips)
+	}
+}
+
+func TestNoteRefsStayInsideMemoryRootAndSkipHidden(t *testing.T) {
+	ref := "../outside.md; /private/example/other/x.md, " + reviseRoot + "/../outside.md " + reviseRoot + "/.private/x.md sub/.cache/x.md .hidden.md " + reviseRoot + "/ok.md#a sub/ok.md"
+	if got := noteRefs(ref, reviseRoot); !reflect.DeepEqual(got, []string{"ok.md", "sub/ok.md"}) {
+		t.Fatalf("noteRefs = %v", got)
+	}
+}

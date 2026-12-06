@@ -116,3 +116,129 @@ func TestCortexRecordsReviseDryRunAndApply(t *testing.T) {
 		t.Fatalf("after apply: %d %q", code, out)
 	}
 }
+
+// reviseSetup writes a fictional accepted chain into mem/feedback.md whose
+// old record's sourceRef is ref, and returns the records file path.
+func reviseSetup(t *testing.T, dir, mem, ref string) string {
+	t.Helper()
+	recs := appendFixture(t)
+	old := map[string]any{
+		"schemaVersion": 1, "id": "fictional-secret-old-fact", "kind": "fact", "scope": "example/project",
+		"claim": "Lanes hand off at \"about 300k tokens of context\".", "status": "active", "observedAt": "2026-01-01T00:00:00Z",
+		"provenance": map[string]any{"kind": "agent_claim", "sourceRef": ref},
+	}
+	recs[0]["supersedes"] = []any{old["id"]}
+	var blocks strings.Builder
+	for _, r := range []map[string]any{old, recs[0]} {
+		b, _ := json.Marshal(r)
+		blocks.WriteString("```cortex-record\n" + string(b) + "\n```\n\n")
+	}
+	feedback := filepath.Join(mem, "feedback.md")
+	if err := os.WriteFile(feedback, []byte(blocks.String()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i < 5; i++ {
+		if code, _, stderr := recordsRun("append", "--file", feedback, "--record", writeRecordJSON(t, dir, recs[i])); code != 0 {
+			t.Fatalf("append %d: %d %q", i, code, stderr)
+		}
+	}
+	return feedback
+}
+
+func TestCortexRecordsReviseRefusesNoteChangedAfterReview(t *testing.T) {
+	dir := appendDir(t)
+	mem := filepath.Join(dir, "memory")
+	if err := os.Mkdir(mem, 0700); err != nil {
+		t.Fatal(err)
+	}
+	feedback := reviseSetup(t, dir, mem, "lane-habits.md")
+	habits := filepath.Join(mem, "lane-habits.md")
+	if err := os.WriteFile(habits, []byte("# Lane habits\n\nA lane hands off at about 300k tokens of context.\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, out, _ := recordsRun("revise", "--file", feedback, "--memory-dir", mem, "--private")
+	plan := regexp.MustCompile(`(?m)^plan (sha256:[0-9a-f]{64})$`).FindStringSubmatch(out)
+	if plan == nil {
+		t.Fatalf("no plan: %q", out)
+	}
+	// Same line count, same anchor paragraph, so the diff is unchanged; only
+	// the heading differs from what was reviewed.
+	edited := "# Lane habits, reworded\n\nA lane hands off at about 300k tokens of context.\n"
+	if err := os.WriteFile(habits, []byte(edited), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, stderr := recordsRun("revise", "--file", feedback, "--memory-dir", mem, "--apply", "--plan", plan[1]); code != 1 || stderr != "cortex records revise: plan_changed\n" {
+		t.Fatalf("apply after edit: %d %q", code, stderr)
+	}
+	if got, _ := os.ReadFile(habits); string(got) != edited {
+		t.Fatalf("note written: %q", got)
+	}
+}
+
+// Notes outside the memory directory, behind a symbolic link or under a
+// hidden component are never read or written.
+func TestCortexRecordsReviseStaysInsideMemoryDir(t *testing.T) {
+	stale := "A lane hands off at about 300k tokens of context.\n"
+	for name, tc := range map[string]struct {
+		ref   string
+		setup func(t *testing.T, dir, mem string)
+		code  int
+		err   string
+	}{
+		"parent ref":       {ref: "../outside.md"},
+		"absolute outside": {ref: "OUTSIDE"},
+		"hidden component": {ref: ".private/x.md", setup: func(t *testing.T, dir, mem string) {
+			if err := os.MkdirAll(filepath.Join(mem, ".private"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(mem, ".private", "x.md"), []byte(stale), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"named top-level symlink": {ref: "linked.md", code: 1, err: "cortex records revise: note_read_refused\n", setup: func(t *testing.T, dir, mem string) {
+			if err := os.Symlink(filepath.Join(dir, "outside.md"), filepath.Join(mem, "linked.md")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"unnamed top-level symlink": {ref: "missing.md", setup: func(t *testing.T, dir, mem string) {
+			if err := os.Symlink(filepath.Join(dir, "outside.md"), filepath.Join(mem, "linked.md")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"symlinked directory": {ref: "sub/outside.md", code: 1, err: "cortex records revise: note_read_refused\n", setup: func(t *testing.T, dir, mem string) {
+			if err := os.Symlink(dir, filepath.Join(mem, "sub")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := appendDir(t)
+			mem := filepath.Join(dir, "memory")
+			if err := os.Mkdir(mem, 0700); err != nil {
+				t.Fatal(err)
+			}
+			outside := filepath.Join(dir, "outside.md")
+			if err := os.WriteFile(outside, []byte(stale), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.setup != nil {
+				tc.setup(t, dir, mem)
+			}
+			ref := tc.ref
+			if ref == "OUTSIDE" {
+				ref = outside
+			}
+			feedback := reviseSetup(t, dir, mem, ref)
+			code, out, stderr := recordsRun("revise", "--file", feedback, "--memory-dir", mem, "--private")
+			if code != tc.code || stderr != tc.err {
+				t.Fatalf("revise: %d %q %q", code, out, stderr)
+			}
+			if code == 0 && !strings.Contains(out, " proposed=0 notes=0 ") {
+				t.Fatalf("proposed outside the directory: %q", out)
+			}
+			if got, _ := os.ReadFile(outside); string(got) != stale {
+				t.Fatalf("outside note changed: %q", got)
+			}
+		})
+	}
+}
