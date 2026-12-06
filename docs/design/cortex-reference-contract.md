@@ -1,6 +1,6 @@
 # Cortex reference contract (CXT1, experimental)
 
-Status: proposed for independent review. This is roadmap item
+Status: independently reviewed on [PR #839](https://github.com/looptender/looptender/pull/839). This is roadmap item
 [CXT1](../roadmap.md#cortex-dual-format-evaluation-planned) of the
 [dual-format evaluation](../cortex-format-evaluation.md). It defines what a
 Cortex reference **means** before any codec exists. CXT2 (`.ctx` and Markdown
@@ -29,10 +29,15 @@ The JSON document is the experiment's single editable reference; it is one
 spelling of a value. Two representations are semantically equal exactly when
 they decode to equal validated `Document` values: key order, whitespace and
 equivalent timezone offsets do not matter; every field, every list's order and
-every relation do. A derived representation (CXT2) must decode to the same
-value or refuse; it may not carry extra meaning or drop any.
+every relation do. Order inside every list (`appliesTo`, `supersedes`,
+`conflictsWith`, `revokes`, `incomplete`, and `records` and `omissions`
+themselves) is significant: two permutations of one list are distinct values,
+and a derived representation must keep the order exactly rather than sort it.
+A derived representation (CXT2) must decode to the same value or refuse; it
+may not carry extra meaning or drop any.
 
-To keep one value per meaning, the contract refuses alternative spellings:
+Order is part of the value, so "one value per meaning" holds only once order
+is counted as meaning. Within that, the contract refuses alternative spellings:
 `null` is never accepted (absence is the only "not supplied"), optional lists
 are absent or nonempty (never `[]`), and keys are case-sensitive and exact.
 Nothing in the contract depends on JSON in particular, so the evidence that
@@ -153,7 +158,11 @@ Each record gets one `standing`, by this precedence: `revoked` (an edge or the
 declared status), `superseded`, `expired`, `conflict` (named peers or the
 declared status), then the declared status (`active` reads as `current`). The
 standing never hides a fact: `supersededBy`, `revokedBy`, `conflictPeers`,
-`expired` and the review reasons are always reported alongside it. Every
+`expired` and the review reasons are always reported alongside it. A target's standing comes from the
+edges pointing at it, not from the standing of their sources: a successor
+that is itself revoked, superseded or expired, or a revoker that is superseded
+or expired, still leaves its target superseded or revoked. A lapsed source
+never restores its target; restoring a claim takes a new record. Every
 record has `trustState: unverified_supplied_claim` and
 `grantsPermission: false`; the result has `runtimeAuthority: none`.
 
@@ -240,5 +249,5 @@ is declared.
   implementation must match the fixtures, not this code's quirks.
 - Recording rules (who may revoke a decision, verbatim statements) are
   conventions about supplied text, not authentication.
-- Independent contract review is still required before CXT1 is checked off
-  and before CXT2 begins.
+- The independent review covers this contract only. CXT2 starts as its own
+  reviewed work; it is not implied by this document.

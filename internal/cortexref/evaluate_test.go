@@ -393,3 +393,63 @@ func TestEvaluateDeterministic(t *testing.T) {
 		}
 	}
 }
+
+// Error() carries only the fixed code; the supplied record ID stays in the
+// field for an explicit private mode.
+func TestRefusalErrorNeverPrintsRecordID(t *testing.T) {
+	_, err := Evaluate(mutate(t, "supersession-chain.json", func(d map[string]any) { delete(rec(d, "coordinator-v2"), "supersedes") }))
+	var re *RefusalError
+	if !errors.As(err, &re) || re.RecordID != "coordinator-v1" {
+		t.Fatalf("refusal = %#v", err)
+	}
+	if strings.Contains(err.Error(), "coordinator-v1") || err.Error() != "cortex reference refused: "+string(RefusalSupersededNoSuccessor) {
+		t.Fatalf("Error() = %q", err.Error())
+	}
+}
+
+// A target's standing comes from the edges pointing at it; a source that has
+// itself lapsed never restores its target.
+func TestLapsedSourceNeverRestoresTarget(t *testing.T) {
+	// (a) The successor coordinator-v3 is revoked: coordinator-v2 stays superseded.
+	raw := mutate(t, "supersession-chain.json", func(d map[string]any) {
+		addRecord(d, map[string]any{"id": "v3-withdrawn", "kind": "control_note", "scope": "example/project", "claim": "The thr_example_three registration was a mistake.",
+			"status": "active", "observedAt": "2026-02-05T00:00:00Z", "provenance": map[string]any{"kind": "control_reference", "sourceRef": "example-registry-4"},
+			"revokes": []any{"coordinator-v3"}})
+	})
+	got := byID(mustEvaluate(t, raw))
+	if got["coordinator-v3"].Standing != StandingRevoked || got["coordinator-v2"].Standing != StandingSuperseded {
+		t.Errorf("revoked successor: v3=%s v2=%s", got["coordinator-v3"].Standing, got["coordinator-v2"].Standing)
+	}
+	// (b) The revoker draft-artifact-closed is superseded: draft-artifact stays revoked.
+	raw = mutate(t, "revoked.json", func(d map[string]any) {
+		addRecord(d, map[string]any{"id": "draft-artifact-closed-v2", "kind": "control_note", "scope": "example/project", "claim": "Example PR 42 was closed unmerged on review.",
+			"status": "active", "observedAt": "2026-02-14T00:00:00Z", "provenance": map[string]any{"kind": "artifact_receipt", "sourceRef": "example-pr-42b"},
+			"supersedes": []any{"draft-artifact-closed"}})
+	})
+	got = byID(mustEvaluate(t, raw))
+	if got["draft-artifact-closed"].Standing != StandingSuperseded || got["draft-artifact"].Standing != StandingRevoked {
+		t.Errorf("superseded revoker: revoker=%s target=%s", got["draft-artifact-closed"].Standing, got["draft-artifact"].Standing)
+	}
+	// An expired revoker does not restore its target either.
+	raw = mutate(t, "revoked.json", func(d map[string]any) { rec(d, "draft-artifact-closed")["validUntil"] = "2026-02-20T00:00:00Z" })
+	got = byID(mustEvaluate(t, raw))
+	if got["draft-artifact-closed"].Standing != StandingExpired || got["draft-artifact"].Standing != StandingRevoked {
+		t.Errorf("expired revoker: revoker=%s target=%s", got["draft-artifact-closed"].Standing, got["draft-artifact"].Standing)
+	}
+}
+
+// List order is part of the value: a permutation is a distinct Document.
+func TestListOrderIsSignificant(t *testing.T) {
+	two := func(order []any) Document {
+		doc, err := Decode(mutate(t, "conflict.json", func(d map[string]any) {
+			rec(d, "branch-claim-a")["appliesTo"] = order
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return doc
+	}
+	if reflect.DeepEqual(two([]any{"example/a", "example/b"}), two([]any{"example/b", "example/a"})) {
+		t.Fatal("permuted appliesTo decoded to the same value")
+	}
+}

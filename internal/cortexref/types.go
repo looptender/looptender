@@ -10,10 +10,7 @@
 // permission or changes a route, hold or approval.
 package cortexref
 
-import (
-	"fmt"
-	"time"
-)
+import "time"
 
 const (
 	// ReferenceVersion is the only accepted document version.
@@ -195,10 +192,8 @@ type RefusalError struct {
 	RecordID string
 }
 
+// Error returns only the fixed code; it never contains the supplied RecordID.
 func (e *RefusalError) Error() string {
-	if e.RecordID != "" {
-		return fmt.Sprintf("cortex reference refused: %s (record %s)", e.Code, e.RecordID)
-	}
 	return "cortex reference refused: " + string(e.Code)
 }
 
