@@ -363,7 +363,7 @@ class GateTests(unittest.TestCase):
     def test_skipped_is_accepted_for_a_duplicate_or_explicit_plan_skip(self):
         self.assertTrue(gate.verdict(needs(race='skipped', checks='skipped', _duplicate='true'))[0])
         self.assertTrue(gate.verdict(needs(race='skipped', checks='success', _run_race='false'))[0])
-        self.assertTrue(gate.verdict(needs(**{'race': 'skipped', 'bb-plugin': 'skipped', 'windows-acl': 'skipped', 'windows-processes': 'skipped', 'checks': 'success',
+        self.assertTrue(gate.verdict(needs(**{'race': 'skipped', 'bb-plugin': 'skipped', 'windows-acl': 'skipped', 'windows-runs': 'skipped', 'windows-processes': 'skipped', 'checks': 'success',
                                               '_run_race': 'false', '_run_bb_plugin': 'false', '_run_windows': 'false'}))[0])
         self.assertFalse(gate.verdict(needs(race='skipped', checks='skipped', _run_race='false'))[0])
         self.assertFalse(gate.verdict(needs(race='failure', checks='skipped', _duplicate='true'))[0])

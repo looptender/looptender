@@ -239,12 +239,12 @@ jobs:
           LIMIT_MINUTES: "12"
         run: bash scripts/ci-timeout-note.sh
 
-  # The second half of what the storage job used to run: task files, prompts,
-  # setup, accounts, adapters and run navigation. The storage job alone ran 8.6
-  # to 12.0 minutes against its 12-minute limit; see "The Windows jobs' time"
-  # in docs/testing.md. Not a required check.
+  # The second half of what the storage job used to run, first part: task
+  # files, prompts, setup, assignments, goals and control writes. Adapters,
+  # accounts and runs are in windows-runs; see "The Windows jobs' time" in
+  # docs/testing.md. Not a required check.
   windows-tasks:
-    name: Windows access diagnostics (tasks, accounts and runs)
+    name: Windows access diagnostics (tasks and setup)
     needs: plan
     if: needs.plan.outputs.duplicate != 'true' && needs.plan.outputs.run_windows != 'false'
     runs-on: windows-2022
@@ -315,6 +315,53 @@ jobs:
         # Metadata helpers only: build replacement remains unsupported here.
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -v ./internal/state ./cmd/looptender -run '^(TestWindowsCheckExecutable|TestWindowsBuildReceipt|TestBuildBackupPreserves)' -count=1
+      - name: Work skipped for a documentation-only change
+        if: steps.scope.outputs.scope == 'docs'
+        shell: bash
+        run: echo "Every changed file is documentation, so this job did no work. The Ubuntu build-and-test job ran every check." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Say so if the job ran out of time
+        if: cancelled()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIMIT_MINUTES: "12"
+        run: bash scripts/ci-timeout-note.sh
+
+  # The second half of what the tasks job ran until it was split: record
+  # snapshots, adapter contracts, the run graph, accounts, PR backlog and run
+  # navigation. The two halves together ran 5.9 to 8.8 minutes against one
+  # 12-minute limit; see "The Windows jobs' time" in docs/testing.md. Not a
+  # required check.
+  windows-runs:
+    name: Windows access diagnostics (adapters, accounts and runs)
+    needs: plan
+    if: needs.plan.outputs.duplicate != 'true' && needs.plan.outputs.run_windows != 'false'
+    runs-on: windows-2022
+    permissions:
+      contents: read
+      actions: read # the timeout note reads this run's steps
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Decide what this change needs
+        id: scope
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          PREVIEW_BASE: ${{ inputs.base }}
+        # Anything but a clean "docs" answer runs everything.
+        run: bash scripts/ci-scope.sh >> "$GITHUB_OUTPUT" || echo "scope=full" >> "$GITHUB_OUTPUT"
+      - name: Verify embedded memory resource generation before builds
+        working-directory: .
+        run: python -B scripts/generate-memory-resources.py --check
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: steps.scope.outputs.scope != 'docs'
+        with:
+          go-version: "1.26.11"
       - name: Verify the snapshot package on Windows
         # The whole package: every reader and writer rule of record files is
         # here, and a test that a name filter misses would never run.
@@ -517,7 +564,7 @@ jobs:
       matrix:
         # Branch protection requires the name "macos-15"; the macOS legs run on macos-26 (scripts/ci-plan.py FULL).
         os: [ubuntu-24.04, macos-15]
-    needs: [plan, checks, race, bb-plugin, windows-acl, windows-tasks, windows-processes]
+    needs: [plan, checks, race, bb-plugin, windows-acl, windows-tasks, windows-runs, windows-processes]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

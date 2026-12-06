@@ -809,7 +809,7 @@ unverified. The owner should be notified accounts are running only after a
 separately authorized live opening actually shows their selected cards.
 
 Native Windows regression coverage for marked-missing refusal, genuine absence
-and held-reader replacement is wired into the Windows tasks, accounts and runs job (`windows-tasks`):
+and held-reader replacement is wired into the Windows adapters, accounts and runs job (`windows-runs`):
 the whole internal/accounts package runs with race detection, followed by
 TestAccounts command fixtures. Local Windows cross-compilation is not native
 execution; native reproduction and acceptance remain pending CI.

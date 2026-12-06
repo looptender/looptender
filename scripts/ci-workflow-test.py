@@ -15,6 +15,7 @@ JOB_FLAGS = {
     'bb-plugin': 'run_bb_plugin',
     'windows-acl': 'run_windows',
     'windows-tasks': 'run_windows',
+    'windows-runs': 'run_windows',
     'windows-processes': 'run_windows',
     'race': 'run_race',
     'checks': 'run_checks',
@@ -90,7 +91,7 @@ def validate(text):
     validate_linux_clock_qualification(text)
     validate_admission_native_selection(text)
     validate_cursor_supervisor_selection(text)
-    for job in ('windows-acl', 'windows-tasks', 'windows-processes'):
+    for job in ('windows-acl', 'windows-tasks', 'windows-runs', 'windows-processes'):
         match = re.search(r'^  ' + job + r':\n(.*?)(?=^  [a-z][a-z-]*:|\Z)', text, re.M | re.S)
         assert match, f'missing {job}'
         steps = re.split(r'^      - ', match[1], flags=re.M)[1:]
