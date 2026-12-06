@@ -1,6 +1,8 @@
 # Model and effort policy
 
-Status: proposed, with decisions for the owner. Nothing here is implemented.
+Status: decided on 2026-12-06. The owner took option (a) for each of D1–D6
+(relayed by the project coordinator), so the recommended path below is the
+plan. Nothing here is implemented yet.
 It answers the [roadmap item](../roadmap.md#high-priority-conserve-subscription-usage)
 "Make model/effort policy explicit and user-selected, with recorded scope and
 revisions". Each implementation slice below lands only after the decisions are
