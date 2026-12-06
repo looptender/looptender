@@ -84,6 +84,12 @@ func transferReplaceChildren(e env, args []string) int {
 	if cfg.Loop.Adapter != "bb" || cfg.Loop.BB == nil || cfg.Loop.HasRouteList() {
 		return fail(errors.New("supported only for a single BB primary without fallbacks; a fallback uses bb.replace_blocked_children"))
 	}
+	// Successor lanes start on the loop's provider with the model named.
+	if *model != "" {
+		if err := modelPolicyRefusalFor(cfg.Loop.ModelPolicy, "the loop", config.PolicyRoleLanes, cfg.Loop.Provider, *model, *reasoning); err != nil {
+			return fail(err)
+		}
+	}
 	tick, err := lock.Acquire(cfg.Loop.StateDir)
 	if err != nil {
 		return fail(err)

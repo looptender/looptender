@@ -54,6 +54,7 @@ type initOptions struct {
 	predecessorLocked                              bool   // the --succeeds loop's tick and control locks are held for the record
 	deadline                                       string
 	agent, thread, provider, account, group, model string
+	modelPolicyPath                                string          // --model-policy: a file holding the loop.model_policy section
 	routes                                         string          // standard or own; "" is own
 	accountID                                      string          // --account: a catalog entry the person names for the first route
 	accountEntry                                   *accounts.Entry // the entry named or picked; nil for none
@@ -129,6 +130,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.StringVar(&o.accountID, "account", "", "accounts catalog ID of the account you name for the first route (looptender accounts list); fills --account-dir from it and writes account: ID")
 	fs.StringVar(&o.group, "group", "", "primary quota pool label (default: the named account's label, else provider)")
 	fs.StringVar(&o.model, "model", "", "headless model (default: CLI configuration)")
+	fs.StringVar(&o.modelPolicyPath, "model-policy", "", "a file holding the loop's model and effort policy (label, loop, lanes, as loop.model_policy); a route or new-conversation model outside it is refused")
 	fs.StringVar(&o.routes, "routes", "", "standard: follow your standard route list for handoffs; own (the default without asking): only --fallback")
 	fs.Func("fallback", "ordered headless fallback: ADAPTER[:GROUP][=ACCOUNT_DIR]; repeatable", func(s string) error {
 		kindGroup, account, _ := strings.Cut(s, "=")
@@ -890,6 +892,13 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	if o.memory != nil {
 		loop["memory"] = o.memory
 	}
+	var policy *config.ModelPolicy
+	if o.modelPolicyPath != "" {
+		if policy, err = readModelPolicyFile(o.modelPolicyPath); err != nil {
+			return fail(err)
+		}
+		loop["model_policy"] = policy
+	}
 	b, err := yaml.Marshal(map[string]any{"version": 1, "loop": loop})
 	if err != nil {
 		return fail(err)
@@ -907,6 +916,9 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	if standard != nil {
 		cfg.FallbackSet, cfg.RouteList.Skipped = standard.Resolve(cfg.Loop)
 		cfg.RouteList.Source = config.RoutesStandard
+	}
+	if err := modelPolicyRefusal(cfg.Loop.ModelPolicy, config.Outside(cfg.ModelPolicyRoutes())); err != nil {
+		return fail(err)
 	}
 	files[config.FileName] = b
 	files["prompt.md"] = []byte(initPrompt(o.task, filepath.Join(o.directory, config.FileName)))

@@ -194,6 +194,13 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 		if routeErr != nil {
 			return fail(routeErr)
 		}
+		// Only a provider change chooses a new model; a move that keeps the
+		// labels leaves a loop already outside its policy as it is.
+		if route != nil {
+			if err := modelPolicyRefusalFor(cfg.Loop.ModelPolicy, "the loop after the move", config.PolicyRoleLoop, route.Provider, route.Model, route.Reasoning); err != nil {
+				return fail(err)
+			}
+		}
 		edit, err = cfg.PrepareBBProviderTransfer(*to, route)
 		if err != nil {
 			return fail(err)
