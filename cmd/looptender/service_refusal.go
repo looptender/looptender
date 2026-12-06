@@ -4,8 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path/filepath"
 	"syscall"
 	"time"
+
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 // A service's manager restarts a daemon that fails: launchd's KeepAlive
@@ -41,9 +44,16 @@ func serviceRefusalLasts(reason string) bool {
 // writeDeniedForGood reports whether a failed write probe is denied, not
 // short of something: permission, a read-only file system, or a file where
 // a directory must be. A full disk or quota, or an I/O error, is retried.
+// So is a directory that does not exist under a parent it cannot write:
+// a volume not mounted yet (a service loaded at login before its disk)
+// leaves the probe at a root-owned mount point such as /Volumes, and the
+// directory can appear without anything else changing.
 func writeDeniedForGood(err error) bool {
 	var nw *errNotWritable
 	if !errors.As(err, &nw) {
+		return false
+	}
+	if filepath.Clean(nw.dir) != filepath.Clean(nw.place.dir) {
 		return false
 	}
 	return errors.Is(nw.cause, fs.ErrPermission) || errors.Is(nw.cause, syscall.EROFS) || errors.Is(nw.cause, syscall.ENOTDIR) || nw.cause.Error() == errNotADirectory
@@ -113,4 +123,14 @@ func (r *startRefusal) serviceFix() string {
 		return "Remove the service for the directory it was installed for (`looptender service remove --state-dir <that directory>`), then `looptender service install`."
 	}
 	return "Fix the cause, then " + reinstallService + "."
+}
+
+// clearServiceStopped removes a stopped service's refusal for this state
+// directory, in it and kept outside it, once its service is removed. A
+// refusal of another start is left for status.
+func clearServiceStopped(stateDir string) {
+	if r := readRefusal(filepath.Join(stateDir, startRefusalName)); r != nil && r.ServiceStopped {
+		_ = snapshot.Remove(filepath.Join(stateDir, startRefusalName))
+	}
+	removeRefusalFallback(stateDir)
 }

@@ -549,6 +549,7 @@ func removeServiceFiles(h serviceHost, dir string, p servicePlan, definition []b
 	if err := os.Remove(filepath.Join(dir, h.recordName())); err != nil {
 		return errors.New("cannot remove service record")
 	}
+	clearServiceStopped(dir) // that service is gone, and its refusal with it
 	return nil
 }
 

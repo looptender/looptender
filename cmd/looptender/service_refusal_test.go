@@ -171,7 +171,73 @@ func TestWriteDeniedForGood(t *testing.T) {
 			t.Errorf("%v outside a service: %d", cause, code)
 		}
 	}
+	// A directory not there yet under a parent it cannot write (a volume
+	// not mounted yet, probed at /Volumes) is retried, and nothing recorded.
+	missing := &errNotWritable{place: daemonWritePlace{role: "the loop's state", dir: "/Volumes/example-disk/state"}, dir: "/Volumes", cause: syscall.EACCES}
+	dir := t.TempDir()
+	var errs bytes.Buffer
+	if writeDeniedForGood(missing) || unwritableRefused(env{context.Background(), &errs, &errs}, dir, "example-loop", "service", missing) != exitFailed || loadStartRefusal(dir) != nil {
+		t.Error("a missing directory under a read-only parent stopped the service")
+	}
 	if writeDeniedForGood(errors.New("not wrapped")) {
 		t.Error("an error that is not a write probe's")
+	}
+}
+
+// Doing what the fix says, `service remove`, removes the stopped service's
+// refusal with it: status, doctor and the panel stop asking for it.
+func TestServiceRemoveClearsItsStoppedRefusal(t *testing.T) {
+	f := newServiceFixture(t)
+	if c, o, e := f.call(t, "install"); c != exitOK {
+		t.Fatalf("install %d %s %s", c, o, e)
+	}
+	dir := f.cfg.Loop.StateDir
+	superseded(t, dir)
+	// The fixture's service host is fictional, so the refusal is recorded
+	// as the service entry records it (TestServiceRefusedForGoodStopsAndSaysSo).
+	var errs bytes.Buffer
+	if code := refusedStart(env{context.Background(), &errs, &errs}, dir, "example-loop", "service", control.ErrSuperseded); code != exitOK {
+		t.Fatalf("exit %d: %s", code, &errs)
+	}
+	// Also one kept outside the directory, as for an unwritable one.
+	saveRefusalFallback(dir, *loadStartRefusal(dir))
+	if r := loadStartRefusal(dir); r == nil || !r.ServiceStopped {
+		t.Fatalf("%+v", r)
+	}
+	if c, o, e := f.call(t, "remove"); c != exitOK {
+		t.Fatalf("remove %d %s %s", c, o, e)
+	}
+	if r := loadStartRefusal(dir); r != nil {
+		t.Fatalf("kept after remove: %+v", r)
+	}
+	if _, err := os.Stat(refusalFallbackPath(dir)); !os.IsNotExist(err) {
+		t.Fatalf("fallback kept: %v", err)
+	}
+	// A refusal of another kind is left for status.
+	noteStartRefused(dir, "example-loop", "daemon", control.ErrSuperseded, time.Now())
+	clearServiceStopped(dir)
+	if loadStartRefusal(dir) == nil {
+		t.Fatal("a daemon's refusal was removed")
+	}
+}
+
+// An armed-budget service keeps its contract: its refusals still fail, so
+// the budget counts them, and nothing is recorded as a stopped service.
+func TestArmedServiceRefusalsStillFail(t *testing.T) {
+	dir := t.TempDir()
+	var errs bytes.Buffer
+	e := env{context.Background(), &errs, &errs}
+	if code := refusedStart(e, dir, "example-loop", modeArmedService, control.ErrSuperseded); code != exitFailed {
+		t.Fatalf("superseded: %d", code)
+	}
+	if r := loadStartRefusal(dir); r == nil || r.ServiceStopped || r.Mode != modeArmedService {
+		t.Fatalf("superseded: %+v", r)
+	}
+	denied := &errNotWritable{place: daemonWritePlace{role: "the loop's state", dir: dir}, dir: dir, cause: syscall.EACCES}
+	if code := unwritableRefused(e, dir, "example-loop", modeArmedService, denied); code != exitFailed {
+		t.Fatalf("denied: %d", code)
+	}
+	if r := loadStartRefusal(dir); r == nil || r.ServiceStopped {
+		t.Fatalf("denied: %+v", r)
 	}
 }
