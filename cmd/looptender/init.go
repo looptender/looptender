@@ -37,8 +37,9 @@ type initOptions struct {
 	noProgressTimeout                                    time.Duration
 	maxSends                                             int64
 	name, project, directory, task, taskFile             string
-	displayName                                          string // --display-name: the line of work's name every list shows
-	succeeds                                             string // --succeeds: the configuration of the loop this one continues
+	displayName                                          string                // --display-name: the line of work's name every list shows
+	succeeds                                             string                // --succeeds: the configuration of the loop this one continues
+	reviewCarry                                          *reviewLevelCarryPlan // the earlier loop's review level, as carried (init_review_level.go)
 	// The decisions record (init_decisions.go): --decisions-record names
 	// a file, --create-decisions-record creates it empty, and
 	// --no-decisions-record declines one inherited through --succeeds.
@@ -225,6 +226,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		e.errf("init: %v", err)
 		return exitUsage
 	}
+	o.reviewCarry = planReviewLevelCarry(o.succeeds)
 	if err := planInitMemoryDir(e, &o, cfg); err != nil {
 		e.errf("init: %v", err)
 		return exitUsage
@@ -273,6 +275,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 			// stdout carries the one JSON object.
 			initRecordNames(e, o, filepath.Join(o.directory, config.FileName), e.stderr)
 			initRecordDecisions(e, o, cfg.Loop.StateDir, e.stderr)
+			initRecordReviewLevel(e, o, cfg.Loop.StateDir)
 			initRecordMemoryDir(e, o, cfg.Loop.StateDir, e.stderr)
 			initRecordFeedbackRecords(e, o, cfg.Loop.StateDir, e.stderr)
 		}
@@ -344,6 +347,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		fmt.Fprintln(e.stdout, successionFreshText)
 	}
 	printInitDecisions(e.stdout, o)
+	printReviewLevelCarry(e.stdout, o.reviewCarry)
 	printInitMemoryDir(e.stdout, o)
 	if o.dryRun {
 		fmt.Fprintln(e.stdout, "Dry run: no files written.")
@@ -360,6 +364,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	cfgPath := filepath.Join(o.directory, config.FileName)
 	initRecordNames(e, o, cfgPath, e.stdout)
 	initRecordDecisions(e, o, cfg.Loop.StateDir, e.stdout)
+	initRecordReviewLevel(e, o, cfg.Loop.StateDir)
 	initRecordMemoryDir(e, o, cfg.Loop.StateDir, e.stdout)
 	initRecordFeedbackRecords(e, o, cfg.Loop.StateDir, e.stdout)
 	if goal != nil {

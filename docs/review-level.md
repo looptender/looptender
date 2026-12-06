@@ -28,9 +28,20 @@ looptender review-level clear -c /private/example/release-prep/looptender.yaml  
 
 The level lives in `review-level.json` in the loop's state directory. A loop with none reviews at `standard`.
 
-**Lowering is a person's.** Any change that makes a Low or nit finding stop blocking (`thorough` to `standard` or `light`, `standard` to `light`, and `clear` from `thorough`) is accepted only from an ordinary terminal outside BB, with no BB thread identity and no supervised-loop marker in its environment. An agent cannot lower it, including the loop's own thread. A record that cannot be read counts as `thorough` for this rule, so only a person replaces it. This is the same cooperative caller evidence the other person-only commands use, not authentication.
+**Lowering is a person's.** Any change that makes a Low or nit finding stop blocking (`thorough` to `standard` or `light`, `standard` to `light`, and `clear` from `thorough`) is accepted only from an ordinary terminal outside BB. The command checks its own environment and that of every ancestor process of the same user, as the panel does for a person's session: a BB thread identity or a supervised-loop marker anywhere in that chain refuses it, so an agent that unsets its own variables is still refused while its parent carries them. A process whose details cannot be read counts as an agent's, unless another user's process (login, sshd) started it. The loop's own thread is refused too. A record that cannot be read counts as `thorough` for this rule, so only a person replaces it.
 
 **Raising it, or setting the level it already has,** is also open to whoever may name the loop's [decisions record](decisions-record.md#name-the-record): the loop's owner thread, the loop's own thread when it has no owner, or its own headless session.
+
+**Limits.** This is cooperative caller evidence, not authentication:
+
+- A process outside the agent's ancestry is not seen: one the agent starts through launchd, cron or `at`, a double fork whose parent exits, or `ssh` to the same computer runs without the agent's markers and counts as a person.
+- An agent that can write the loop's state directory can edit or delete `review-level.json` directly. looptender cannot tell who changed the file; deleting it returns the loop to `standard`.
+- Where the ancestor chain cannot be read (a platform other than macOS and Linux, or a process it may not inspect), lowering is refused.
+- Raising needs no person, so an agent can always make review stricter.
+
+## Continuing a loop
+
+A loop set up to continue another (`init --succeeds`, or the panel's **Continue existing**) takes the earlier loop's `standard` or `thorough`, and the setup preview says `Review level: thorough, carried over from loop …`. It does not take `light`: a person lowered that for the earlier loop, so the new loop starts at `standard` and the preview says so; a person sets `light` again if they want it. A record that cannot be read is not carried either, and the preview says that too.
 
 ## Where it shows
 

@@ -30,11 +30,26 @@ const reviewLevelUsage = "usage: looptender review-level set light|standard|thor
 
 var errReviewLevelLowerNotPerson = errors.New("lowering the review level is a person's action: run it from an ordinary terminal outside BB, with no supervised-loop marker")
 
+// reviewLevelChain reads this process and its ancestors for the person
+// check; tests replace it with a fixed process table.
+var reviewLevelChain peerProcess = systemPeerProcess{}
+
+// reviewLevelByPerson is the person evidence for lowering: no BB thread
+// identity or supervisor marker in this process's environment
+// (enrollByPerson), nor in any same-user ancestor (peerChainAgent, the
+// panel's check), so an agent that unsets its own variables is still seen.
+// A chain that cannot be read counts as an agent's: on a system where it
+// cannot be read at all, lowering is refused. Cooperative evidence, not
+// authentication.
+func reviewLevelByPerson() bool {
+	return enrollByPerson() && !peerChainAgent(reviewLevelChain, os.Getpid(), os.Getuid())
+}
+
 // reviewLevelChange is one requested change, judged by decideReviewLevelChange.
 type reviewLevelChange struct {
 	From, To control.ReviewLevel
-	// Person is a process with no BB thread identity and no supervisor
-	// marker (enrollByPerson): cooperative evidence, not authentication.
+	// Person is reviewLevelByPerson: cooperative evidence, not
+	// authentication.
 	Person bool
 	// Caller is the decisions record's caller check for anyone else.
 	Caller error
@@ -191,7 +206,7 @@ func reviewLevelCommand(e env, args []string) int {
 	if ctl.Ownership != nil {
 		c.Owner = ctl.Ownership.ThreadID
 	}
-	if err := decideReviewLevelChange(reviewLevelChange{From: from, To: to, Person: enrollByPerson(), Caller: decideDecisionsCaller(c)}); err != nil {
+	if err := decideReviewLevelChange(reviewLevelChange{From: from, To: to, Person: reviewLevelByPerson(), Caller: decideDecisionsCaller(c)}); err != nil {
 		e.errf("review-level %s refused, nothing written: %v", sub, err)
 		return exitFailed
 	}
