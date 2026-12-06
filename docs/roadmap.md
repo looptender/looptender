@@ -33,7 +33,8 @@ create per-project policies or new supervisor authority.
   (#776), and per-loop pointers to a [shared rules record](shared-rules-record.md)
   (#769) and a [feedback records file](feedback-records.md) (#781) on full
   `prompt_goal` wakes (and, for feedback records, handoff briefs). Delivery of a
-  pointer is not evidence that an agent read or applied it.
+  pointer is not evidence that an agent read or applied it. Wake policy version
+  12 (#800, documentation upkeep) is in source and fixture-tested, not installed.
 - [ ] Demonstrate useful repeated application with accepted code quality and
   measured recurrence, preparation, review, rework and maintenance effort.
   Reuse existing work/Cortex records and bounded authorized evaluations; output

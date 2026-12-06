@@ -509,8 +509,8 @@ const docsUpkeep = "Documentation upkeep is standing coordinator work. Where aut
 // Version 12 is version 11 plus one documentation upkeep paragraph, placed
 // after the usage paragraph; nothing else changes.
 func TestVersion12AddsOnlyDocsUpkeep(t *testing.T) {
-	if CurrentPolicyVersion() != 12 {
-		t.Fatal("expected policy version 12")
+	if CurrentPolicyVersion() < 12 {
+		t.Fatal("expected policy version 12 or later")
 	}
 	old, current := policyHeads[10], policyHeads[11]
 	if strings.Contains(old, "Documentation upkeep") || strings.Count(current, docsUpkeep) != 1 {
@@ -527,7 +527,10 @@ func TestVersion12AddsOnlyDocsUpkeep(t *testing.T) {
 		t.Fatal("version 12 changed more than the docs upkeep paragraph")
 	}
 	// The new paragraph only directs; it must not claim authority or enforcement.
-	for _, bad := range []string{"looptender enforces", "approved", "may merge", "automatically"} {
+	if !strings.HasSuffix(docsUpkeep, "This grants nothing.\n\n") {
+		t.Error("docs upkeep paragraph must end by granting nothing")
+	}
+	for _, bad := range []string{"looptender enforces", "approved", "may merge", "must merge", "without review", "automatically"} {
 		if strings.Contains(docsUpkeep, bad) {
 			t.Errorf("docs upkeep paragraph says %q", bad)
 		}

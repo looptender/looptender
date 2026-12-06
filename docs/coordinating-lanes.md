@@ -92,11 +92,11 @@ progress; a changed prompt alone does not establish faster completion.
 
 ## Keep the docs current
 
-Documentation upkeep is standing coordinator work, for every project a coordinator runs, not a one-off cleanup. After every few merged pull requests, where delegation is authorized, the coordinator gives one docs lane a bounded upkeep pass:
+Documentation upkeep is standing coordinator work for every coordinator whose loop follows the standing wake policy, not a one-off cleanup. After every few merged pull requests, where delegation is authorized, the coordinator gives one docs lane a bounded upkeep pass:
 
 - **Roadmap and capability records.** Tick or reword items against what is actually merged, keeping source, tests, installed builds and live behaviour apart. A docs edit does not close an unverified acceptance criterion.
-- **Privacy and data-handling statements.** Recheck what the docs say is read, stored, sent or kept private against the current source, and correct whichever side is wrong.
-- **Stale and duplicate pages.** Retire them by removing them in a reviewed pull request that lists each file and the reason. Version control keeps their history, so an outdated page is not kept around for reference.
+- **Privacy and data-handling statements.** Recheck what the docs say is read, stored, sent or kept private against the current source and correct the docs. If the source is what is wrong, report it as separate work rather than changing it in the docs pass.
+- **Stale and duplicate pages.** Retire them by removing them in a reviewed pull request that lists each file and the reason. Version control keeps their history, so an outdated page is not kept around for reference. Release notes, the changelog and decision records are history, not stale pages.
 
 The pass is one ordinary pull request with the usual review and merge rules. It does not touch memory, decision records or other runtime state outside the repository, and it does not start a hosted docs site. Standing wake policy version 12 carries this rule as one short paragraph; a loop following policy updates receives it at its next permitted wake, and a new setup writes it. looptender does not count merged pull requests, schedule the pass or check that it happened; this is a convention the coordinator keeps.
 
