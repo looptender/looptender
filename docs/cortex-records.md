@@ -420,8 +420,10 @@ looptender cortex records append --file /private/example/feedback.md \
   new file in the same folder, synced, given the target's permissions and renamed
   over it, then the folder is synced (`file_sync_unconfirmed` if that last sync
   fails; the new file is then in place). A reader sees the old file or the new
-  one, never a prefix. This is not a lock: a writer that changes the file between
-  the comparison and the rename is overwritten, so one writer per file remains the
+  one, never a prefix. This is not a lock. If another writer, such as a second
+  append, changes the file between the comparison and the rename, both commands
+  exit 0 and the earlier write is lost without an error: a later read shows only
+  one of the two records. One writer per file therefore remains the
   [workflow's convention](../integrations/bb-plugin-keepgoing/skills/keepgoing/references/cortex-feedback-workflow.md).
   Other platforms than macOS and Linux refuse.
 - Default output is `appended feedback record stage=<stage>`; `--private` adds the

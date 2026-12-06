@@ -147,10 +147,16 @@ func AppendFeedback(files []MarkdownFile, target int, record []byte) (AppendResu
 	}
 	// The block is the normalized record, so the file holds the same fields
 	// in the documented order whatever order the caller supplied.
-	block, err := json.MarshalIndent(rec, "", "  ")
-	if err != nil {
+	// HTML escaping is off so < > & stay readable in the Markdown file; the
+	// binding is over normalized parsed records, so it is unaffected.
+	var encoded bytes.Buffer
+	enc := json.NewEncoder(&encoded)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(rec); err != nil {
 		return AppendResult{}, failure(RefusalFeedback)
 	}
+	block := bytes.TrimSuffix(encoded.Bytes(), []byte("\n"))
 	old := files[target].Content
 	var content bytes.Buffer
 	content.Write(old)

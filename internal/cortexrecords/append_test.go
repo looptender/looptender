@@ -313,3 +313,17 @@ func TestFeedbackQueue(t *testing.T) {
 		t.Fatalf("counts %+v", counts)
 	}
 }
+
+// Text with < > & is written unescaped, and the record still validates.
+func TestAppendFeedbackKeepsHTMLCharactersReadable(t *testing.T) {
+	files := lifecycleFiles(t, 1)
+	obs := feedbackRecord("observation", &Feedback{Stage: "observation"})
+	obs.Claim = "Lane read <AGENTS.md> & skipped a step."
+	got, err := AppendFeedback(files, 0, mustJSON(t, obs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(got.Content, []byte(`"claim": "Lane read <AGENTS.md> & skipped a step."`)) {
+		t.Fatalf("escaped or missing claim:\n%s", got.Content)
+	}
+}
