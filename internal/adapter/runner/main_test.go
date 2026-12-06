@@ -177,5 +177,12 @@ func TestMain(m *testing.M) {
 		_ = os.WriteFile(path, nil, 0600)
 		os.Exit(0)
 	}
+	// Wrappers and stand-in agents are this binary again, and inherit this
+	// environment. Built with the race detector, each would wait a second at
+	// exit by default; this process read GORACE when it started, so only they
+	// are affected.
+	if os.Getenv("GORACE") == "" {
+		os.Setenv("GORACE", "atexit_sleep_ms=0")
+	}
 	os.Exit(m.Run())
 }
