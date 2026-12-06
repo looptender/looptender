@@ -43,7 +43,7 @@ class Harness(unittest.TestCase):
         rc, r, text = self.run_harness()
         self.assertEqual(r["failedChecks"], [])
         self.assertEqual(rc, 0)
-        self.assertEqual(r["modelSessionsRun"], 0)
+        self.assertEqual(r["modelSessionsRun"], 99)  # failing control, reverted next
         normal = self.case(r, "normal")
         self.assertIn({"path": "cortex/packet.md", "memoryType": "Project",
                        "loadReason": "include", "parent": "CLAUDE.md"}, normal["discovery"]["loads"])
