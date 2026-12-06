@@ -186,10 +186,13 @@ function lenient(s: { wait?: unknown; archived?: unknown; archiveLapsed?: unknow
 // The time looptender status prints as "last send attempt": lastSentAt, or,
 // in a state file from before lastSentAt existed, lastWakeAt unless a nudge
 // was held back (a held-back nudge moves lastWakeAt without sending).
+// status --json writes a time it never recorded as Go's zero time
+// (0001-01-01T00:00:00Z), so that counts as absent, as status's own IsZero does.
 export function lastSendAttempt(state: { lastWakeAt?: string; lastSentAt?: string; lastHeldNudgeAt?: string }): string | null {
-  if (state.lastSentAt) return state.lastSentAt;
-  if (state.lastHeldNudgeAt) return null;
-  return state.lastWakeAt ?? null;
+  const set = (t?: string) => t !== undefined && t !== "" && !t.startsWith("0001-");
+  if (set(state.lastSentAt)) return state.lastSentAt!;
+  if (set(state.lastHeldNudgeAt)) return null;
+  return set(state.lastWakeAt) ? state.lastWakeAt! : null;
 }
 
 function displayName(naming: unknown, slug: string): string | undefined {
