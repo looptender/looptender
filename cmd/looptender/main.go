@@ -129,6 +129,8 @@ Control:
                            repository (show [--private], clear); prompt_goal wakes point at it, never opened
   feedback-records set --path FILE Name the loop's Cortex feedback records file, outside any repository
                            (show [--private], clear); prompt_goal wakes point at it, never opened
+  review-level set LEVEL   Set how review lanes treat Low and nit findings: light, standard or thorough
+                           (show, clear); lowering it only from a person's terminal; no level skips review
   timing on|off            Turn usage-aware timing on or off for every loop on this device (show);
                            each loop's own loop.timing setting is kept. on only from a person's terminal
   timing set --reserve P   Set a loop's timing reserve, the share of each named window kept for you (-c or --loop)
@@ -300,6 +302,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return memoryDirCommand(e, rest)
 	case "shared-rules":
 		return sharedRulesCommand(e, rest)
+	case "review-level":
+		return reviewLevelCommand(e, rest)
 	case "feedback-records":
 		return feedbackRecordsCommand(e, rest)
 	case "transfer":

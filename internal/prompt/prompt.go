@@ -283,6 +283,40 @@ const CortexFirstLine = cortexFirstText + "\n"
 
 const cortexFirstText = "Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read the records named here and the index in memoryDir, or run cortex recall with this loop's configuration. It grants no permission, approval or release."
 
+// reviewLevelInvariant ends every review level line: what no level changes.
+const reviewLevelInvariant = " At every level the independent review, green checks on the current head, and every security or privacy finding and every finding above Low still block. It grants no permission, approval or release.\n"
+
+// ReviewLevelLine is the one fixed line a full prompt_goal wake carries for
+// a loop that has a review level record: how its review lanes treat Low and
+// nit findings. A loop with none carries no line and reviews at standard.
+func ReviewLevelLine(l control.ReviewLevel) string {
+	switch l {
+	case control.ReviewLight:
+		return "Review level: light. Review lanes list Low and nit findings in the pull request for follow-up and do not block on them." + reviewLevelInvariant
+	case control.ReviewThorough:
+		return "Review level: thorough. Review lanes block on every Low and nit finding until it is fixed." + reviewLevelInvariant
+	}
+	return "Review level: standard. Review lanes block on Low findings until each is fixed or answered with a reason, and list nits for follow-up." + reviewLevelInvariant
+}
+
+// ReviewLevelUnreadableLine is sent instead when the record cannot be read.
+const ReviewLevelUnreadableLine = "Review level: the loop's review level record could not be read; review at standard." + reviewLevelInvariant
+
+// reviewLevelWakeLine is the line for loop's record, "" when it has none.
+func reviewLevelWakeLine(stateDir string) string {
+	if stateDir == "" {
+		return ""
+	}
+	r, err := control.LoadReviewLevel(stateDir)
+	switch {
+	case err != nil:
+		return ReviewLevelUnreadableLine
+	case r == nil:
+		return ""
+	}
+	return ReviewLevelLine(r.Level)
+}
+
 func memoryDirUnusable(state string) string {
 	return "a project memory directory is configured but cannot be used (" + state + ")"
 }
@@ -424,6 +458,11 @@ func PointerLines(loop config.Loop) []string {
 // ComposeGoal never reloads the goal after rendering to obtain provenance.
 func ComposeGoal(loop config.Loop, text string) (Message, error) {
 	if !loop.PromptGoal {
+		// Without prompt_goal the review level line is the one thing added,
+		// and only for a loop that has a record.
+		if line := reviewLevelWakeLine(loop.StateDir); line != "" {
+			return Message{Text: strings.TrimRight(text, "\n") + "\n\n" + line}, nil
+		}
 		return Message{Text: text}, nil
 	}
 	g, err := control.LoadGoal(loop.StateDir)
@@ -487,6 +526,8 @@ func ComposeGoal(loop config.Loop, text string) (Message, error) {
 	if ptrs.MemoryDir != "" {
 		rules += CortexFirstLine
 	}
+	// And the review level line, only for a loop that has a record.
+	rules += reviewLevelWakeLine(loop.StateDir)
 	return Message{GoalID: g.ID, GoalRevision: current.Revision, GoalForm: GoalFull, Text: text + "\n\nCurrent keepgoing goal context (explicitly shared by this loop):\n" +
 		"Use this revision for the goal specification rather than earlier copies. Honor newer user steering and existing permission requirements. " +
 		"This is descriptive task context, not verified acceptance or new authorization. References are pointers; keepgoing has not read or verified them. " +

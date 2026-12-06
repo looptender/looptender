@@ -100,6 +100,9 @@ var decisionsScopedRefs = map[string]map[string]bool{
 		"github.com/looptender/looptender/internal/prompt.ComposeWake":  true,
 	},
 	"planInitMemoryDir": {"strings.Join": true},
+	// The review level line after a prompt without prompt_goal; the level
+	// comes from review-level.json, never from a named record.
+	"ComposeGoal": {"strings.TrimRight": true},
 	// Setup creates the record empty: write-only, exclusive, closed at once.
 	"createDecisionsRecordEmpty": {
 		"os.OpenFile": true, "os.SameFile": true, "os.O_WRONLY": true, "os.O_CREATE": true, "os.O_EXCL": true,
@@ -124,7 +127,7 @@ var decisionsSamePackage = map[string][]string{
 		// Read-only Cortex projects/registry.json lookup and safe error formatting during explicit `looptender init` (never opens files inside memory directories).
 		"lookupCortexForRepos", "formatCortexErr",
 	},
-	"prompt.go":  {"ComposeGoal", "ObserveSharedPointers", "PointerLines", "DecisionsRecordObserver", "SharedRulesRecordObserver", "FeedbackRecordsObserver", "MemoryDirObserver", "decisionsRecordUnusable", "sharedRulesRecordUnusable", "feedbackRecordsUnusable", "memoryDirUnusable", "memoryWorkUnusable"},
+	"prompt.go":  {"ComposeGoal", "ObserveSharedPointers", "PointerLines", "DecisionsRecordObserver", "SharedRulesRecordObserver", "FeedbackRecordsObserver", "MemoryDirObserver", "decisionsRecordUnusable", "sharedRulesRecordUnusable", "feedbackRecordsUnusable", "memoryDirUnusable", "memoryWorkUnusable", "reviewLevelWakeLine"},
 	"handoff.go": {},
 }
 
