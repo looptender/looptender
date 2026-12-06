@@ -80,9 +80,6 @@ func peerUID(c *net.UnixConn) (int, bool) {
 	return peer(c)
 }
 
-// protocol is the number this end speaks; a test changes it.
-var protocol = front.Protocol
-
 // beforeBind runs between checking the directory and binding in it; a test
 // uses it to change the directory in that moment.
 var beforeBind = func() {}
@@ -267,12 +264,17 @@ func backoff(wait time.Duration) time.Duration {
 // Client is the front's end. It is a front.Decider.
 type Client struct {
 	dir, path string
+	// protocol is the number this client speaks: front.Protocol, or another
+	// in a test. It belongs to the client, not the package, so a test can
+	// speak another protocol without racing a report still in flight from
+	// some other client.
+	protocol int
 }
 
 // NewClient returns a client for the channel in dir. It does not connect:
 // a router that is not there yet is simply not there.
 func NewClient(dir string) *Client {
-	return &Client{dir: dir, path: filepath.Join(dir, SocketName)}
+	return &Client{dir: dir, path: filepath.Join(dir, SocketName), protocol: front.Protocol}
 }
 
 // absent reports whether a dial error means nobody is there to ask: no
@@ -283,7 +285,7 @@ func absent(err error) bool {
 }
 
 func (c *Client) exchange(ctx context.Context, rq request) (reply, error) {
-	rq.Protocol = protocol
+	rq.Protocol = c.protocol
 	// A question, and the login in its answer, go only to this user's own
 	// router: the directory must be the user's and closed to everyone else
 	// before the socket in it is trusted at all. Anything else is "no

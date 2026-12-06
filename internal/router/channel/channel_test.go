@@ -461,9 +461,9 @@ func TestOtherProtocolIsNoRouter(t *testing.T) {
 	serve(t, dir, &handler{decide: func(context.Context, front.Ask) (front.Decision, error) {
 		return front.Decision{Subscription: "spare", Authorization: "Bearer made-up"}, nil
 	}})
-	defer func(p int) { protocol = p }(protocol)
-	protocol = front.Protocol + 1
-	if d, err := NewClient(dir).Decide(context.Background(), front.Ask{}); !errors.Is(err, front.ErrNoRouter) || d.Authorization != "" {
+	c := NewClient(dir)
+	c.protocol = front.Protocol + 1
+	if d, err := c.Decide(context.Background(), front.Ask{}); !errors.Is(err, front.ErrNoRouter) || d.Authorization != "" {
 		t.Fatalf("%+v %v", d, err)
 	}
 }

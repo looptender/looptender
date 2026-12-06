@@ -120,7 +120,12 @@ func appFixtureNew(t *testing.T) *appFixture {
 }
 func appContext(t *testing.T) context.Context {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	// acquireApp refuses a context without a deadline, so every case carries
+	// one. It is a bound on a hung case, not a speed requirement: no case
+	// that uses it waits for it to pass (the drain-deadline case sets its own
+	// short one). One second failed a whole retire under the race detector on
+	// a loaded runner (1.14s), so the bound is generous.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
 	return ctx
 }

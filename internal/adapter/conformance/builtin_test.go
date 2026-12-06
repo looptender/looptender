@@ -324,6 +324,11 @@ func subject(t *testing.T, kind string) Subject {
 		// bb is found through the environment, as a person's own bb would be.
 		t.Setenv(envPart, kind)
 		t.Setenv(envDir, r.dir)
+		// The other subjects pass GORACE in their own environment; bb's
+		// stand-in inherits this process's, so it goes here. Without it each
+		// of about seventy bb calls in a run waited a second at exit under
+		// the race detector, some 75 seconds per run on Windows CI.
+		t.Setenv("GORACE", "atexit_sleep_ms=0")
 		agent = config.Agent{Adapter: "bb", BB: &config.BB{Thread: "thr_example_conformance", CLI: os.Args[0]}}
 	case "claude":
 		r.turns = true
