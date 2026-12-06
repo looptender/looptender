@@ -25,7 +25,7 @@
         "outsideFixtureLoads": {},
         "promptHookFired": true,
         "init": {
-          "model": "claude-fable-5-2",
+          "model": null,
           "claudeCodeVersion": "2.1.337",
           "mcpServers": [],
           "mcpTools": [],
@@ -184,7 +184,7 @@
         "outsideFixtureLoads": {},
         "promptHookFired": true,
         "init": {
-          "model": "claude-fable-5-2",
+          "model": null,
           "claudeCodeVersion": "2.1.337",
           "mcpServers": [],
           "mcpTools": [],
@@ -450,7 +450,7 @@
         "outsideFixtureLoads": {},
         "promptHookFired": true,
         "init": {
-          "model": "claude-fable-5-2",
+          "model": null,
           "claudeCodeVersion": "2.1.337",
           "mcpServers": [],
           "mcpTools": [],
@@ -719,7 +719,7 @@
         "outsideFixtureLoads": {},
         "promptHookFired": true,
         "init": {
-          "model": "claude-fable-5-2",
+          "model": null,
           "claudeCodeVersion": "2.1.337",
           "mcpServers": [],
           "mcpTools": [],
@@ -928,7 +928,7 @@
         "outsideFixtureLoads": {},
         "promptHookFired": true,
         "init": {
-          "model": "claude-fable-5-2",
+          "model": null,
           "claudeCodeVersion": "2.1.337",
           "mcpServers": [],
           "mcpTools": [],
@@ -1075,7 +1075,7 @@
         "outsideFixtureLoads": {},
         "promptHookFired": true,
         "init": {
-          "model": "claude-fable-5-2",
+          "model": null,
           "claudeCodeVersion": "2.1.337",
           "mcpServers": [],
           "mcpTools": [],
@@ -1245,7 +1245,7 @@
         "outsideFixtureLoads": {},
         "promptHookFired": true,
         "init": {
-          "model": "claude-fable-5-2",
+          "model": null,
           "claudeCodeVersion": "2.1.337",
           "mcpServers": [],
           "mcpTools": [],
@@ -1452,7 +1452,7 @@
         "outsideFixtureLoads": {},
         "promptHookFired": true,
         "init": {
-          "model": "claude-fable-5-2",
+          "model": null,
           "claudeCodeVersion": "2.1.337",
           "mcpServers": [
             {
@@ -1609,5 +1609,9 @@
     "start": "2026-12-06T17:36:53Z",
     "end": "2026-12-06T17:37:48Z"
   },
-  "postRunEdit": "discovery.result.text removed after the run (it repeated the hook command and the temporary fixture path); the harness now drops it itself"
+  "postRunEdit": [
+    "discovery.result.text removed after the run (it repeated the hook command and the temporary fixture path); the harness now drops it itself",
+    "discovery.init.model removed after the run: discovery runs then passed no --model, so it named the host's own default model; the harness now passes --model, --effort and a --max-budget-usd cap on every run",
+    "the check 'fixture files unchanged by every run' was added after this run and is not in these checks; a discovery-only rerun on 2026-12-06 with it (8 cases, 56 checks, no model request, cost 0) passed"
+  ]
 }

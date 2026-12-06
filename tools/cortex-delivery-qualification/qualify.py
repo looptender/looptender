@@ -354,9 +354,11 @@ def claude_args(claude, fx, model_run, opts):
     else:
         # No MCP server at all: account-level connectors stay out of the session.
         args += ["--strict-mcp-config", "--tools", ""]
-    if model_run:
-        args += ["--model", opts.model, "--effort", opts.effort,
-                 "--max-budget-usd", str(opts.budget_usd)]
+    # Every run names its model and a spend cap. A discovery run sends no
+    # request, but if the prompt block ever stopped working the small cap
+    # bounds what it could spend, and the host's default model is not recorded.
+    budget = opts.budget_usd if model_run else opts.discovery_budget_usd
+    args += ["--model", opts.model, "--effort", opts.effort, "--max-budget-usd", str(budget)]
     # The prompt goes on stdin: --tools and --allowedTools take several values
     # and would swallow a trailing prompt argument.
     return args, fx.prompt_prefix + QUESTION_TEMPLATE.format(question=fx.question)
@@ -497,6 +499,7 @@ def stages(fx, discovery, model):
 
 
 def checks(fx, discovery, discovery2, model):
+    runs = [r for r in (discovery, discovery2, model) if r is not None]
     out = []
 
     def check(name, ok, detail=""):
@@ -510,6 +513,8 @@ def checks(fx, discovery, discovery2, model):
           f"cost={r.get('costUsd')}")
     # Hook events arrive in varying order, so compare the set of loads.
     key = lambda l: (l["path"], l["memoryType"], l["loadReason"], l["parent"] or "")
+    check("fixture files unchanged by every run", all(r["digestsUnchanged"] for r in runs),
+          f"{sum(not r['digestsUnchanged'] for r in runs)} of {len(runs)} runs changed a file")
     check("discovery repeatable (same set of loads)",
           sorted(map(key, discovery["loads"])) == sorted(map(key, discovery2["loads"])))
     check("no memory loaded from outside the fixture", not discovery["outsideFixtureLoads"],
@@ -607,6 +612,8 @@ def main(argv=None):
     ap.add_argument("--model", default="claude-opus-5-5")
     ap.add_argument("--effort", default="medium")
     ap.add_argument("--budget-usd", type=float, default=1.0, help="per-session --max-budget-usd")
+    ap.add_argument("--discovery-budget-usd", type=float, default=0.05,
+                    help="--max-budget-usd for discovery runs, which should send no request")
     ap.add_argument("--oversized-bytes", type=int, default=160_000)
     ap.add_argument("--timeout", type=int, default=300)
     opts = ap.parse_args(argv)

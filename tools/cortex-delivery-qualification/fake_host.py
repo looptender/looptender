@@ -12,6 +12,7 @@ loaded. FAKE_HOST_MODE changes one behaviour, for negative controls:
   outside-load  also reports a user memory file outside the fixture
   ignore-block  sends the "model request" even when the prompt hook refuses
   no-markers    a model run answers without any markers
+  mutate        appends to the first loaded file during the run
 """
 
 import hashlib
@@ -83,6 +84,9 @@ def claude(argv):
         if parent:
             ev["parent_file_path"] = str(parent)
         hooks(cwd, "InstructionsLoaded", ev)
+    if MODE == "mutate" and loaded:
+        with open(loaded[0][0], "a") as f:
+            f.write("changed during the run\n")
     mcp = "--mcp-config" in argv
     tools = ["mcp__cortex__cortex_recall"] if mcp else []
     emit({"type": "system", "subtype": "init", "model": "fake-model", "claude_code_version": "0.0.0",

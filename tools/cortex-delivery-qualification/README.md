@@ -24,6 +24,8 @@ python3 -B tools/cortex-delivery-qualification/qualify.py ... --model-sessions \
   `--no-session-persistence`, `--strict-mcp-config` and `--tools ""` (recall
   allows only its MCP tool). The fictional loop for recall gets its own
   `HOME`, XDG and registry directories. No user or global setting is changed.
+- **Spend.** Every run passes `--model`, `--effort` and `--max-budget-usd`;
+  discovery runs use `--discovery-budget-usd` (default 0.05).
 - **Model sessions.** Opt-in with `--model-sessions`. They are capped by
   `--max-model-sessions` (default 6) and by `--budget-usd` per session.
 - **Output.** `results.json` with each file's stages (written, discovered,
@@ -33,4 +35,4 @@ python3 -B tools/cortex-delivery-qualification/qualify.py ... --model-sessions \
 - **Tests.** `python3 -B -m unittest discover -s tools/cortex-delivery-qualification`
   runs the harness against stand-in hosts (`fake_host.py`). The negative
   controls cover an ignored import, a load from outside the fixture, a prompt
-  that is not blocked, and a reply with no markers.
+  that is not blocked, a reply with no markers and a file changed during a run.

@@ -90,6 +90,21 @@ class Harness(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("control: discovery run made no model request", r["failedChecks"])
 
+    def test_control_file_changed_during_run_fails(self):
+        rc, r, _ = self.run_harness("--case", "normal", mode="mutate")
+        self.assertEqual(rc, 1)
+        self.assertIn("normal: fixture files unchanged by every run", r["failedChecks"])
+
+    def test_every_run_names_model_and_budget(self):
+        rc, r, _ = self.run_harness("--case", "control")
+        self.assertEqual(rc, 0)
+        fx = qualify.Fixture(self.dir / "args", "control")
+        opts = qualify.argparse.Namespace(model="example-model", effort="low", budget_usd=1.0,
+                                          discovery_budget_usd=0.05)
+        args, _ = qualify.claude_args("claude", fx, False, opts)
+        self.assertEqual(args[args.index("--model") + 1], "example-model")
+        self.assertEqual(args[args.index("--max-budget-usd") + 1], "0.05")
+
     def test_model_session_cap_refuses(self):
         os.environ["FAKE_HOST_MODE"] = ""
         with self.assertRaises(SystemExit) as e:

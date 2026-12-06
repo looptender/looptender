@@ -10,7 +10,7 @@ Every fixture is fictional and lives in a fresh temporary directory.
 
 | Stage | What counts as evidence here |
 | --- | --- |
-| Written | The harness wrote the file, and its SHA-256 is the same after the run. |
+| Written | The harness wrote the file, and its SHA-256 is unchanged after every run of the case. |
 | Discovered | Claude Code's own `InstructionsLoaded` hook named the file. |
 | Included | With every built-in tool off, the model repeated a random marker found only in that file. For recall, the host's stream shows the tool result carrying the marker. Without that, the stage is **unknown**: a missing marker does not show the file was left out. |
 | Applied | The model's answer to the case question is the value the file gives. |
@@ -34,12 +34,16 @@ logs each instruction file the host loads, with its memory type, load reason
 and the file that imported it. `UserPromptSubmit` refuses the prompt (exit 2),
 so the host ends the turn before any model request. The harness checks the
 host's notice (`blocked_by_hook`), zero reported cost and zero tokens. Each
-discovery run is repeated; the two sets of loads must match. Hook events
+discovery run is repeated; the two sets of loads must match. Every run,
+discovery included, names its model and a spend cap (`--max-budget-usd`, 0.05
+for discovery), so a block that stopped working could spend little. Hook events
 arrive in varying order, so their order says nothing about context order.
 
 ## Results
 
-All 65 checks passed. Six model sessions ran (one per model case).
+All 65 checks passed. Six model sessions ran (one per model case). The check
+that no run changes a fixture file was added after this run, in review; a
+free discovery-only rerun with it passed all 56 of its checks.
 
 | Case | Discovered (host hook) | Included / applied (model session) |
 | --- | --- | --- |
