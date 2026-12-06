@@ -1,6 +1,8 @@
 package supervise
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
@@ -93,18 +95,43 @@ func TestUnkeyedChildRecordsAreRewrittenWithoutRepeating(t *testing.T) {
 	keyed := keyedChildHashes(t, w.dir, errored)
 	want := append(append([]string(nil), keyed...), gone)
 	sort.Strings(want)
-	if !st.ChildHashesKeyed || !reflect.DeepEqual(coveredHashes(st.ChildErrorsAnnounced), want) || !reflect.DeepEqual(coveredHashes(st.ChildErrorReport.Children), want) {
+	if st.ChildHashesKeyed || !reflect.DeepEqual(coveredHashes(st.ChildErrorsAnnounced), want) || !reflect.DeepEqual(coveredHashes(st.ChildErrorReport.Children), want) {
 		t.Fatalf("records not rewritten: keyed=%v announced=%v reported=%+v", st.ChildHashesKeyed, st.ChildErrorsAnnounced, st.ChildErrorReport)
 	}
-	if st.ChildErrorNoticeFor != strings.Join(keyed, ",") && st.ChildErrorNoticeFor != "" {
+	if st.ChildErrorNoticeFor != strings.Join(keyed, ",") {
 		t.Fatalf("pending notice key not rewritten: %q", st.ChildErrorNoticeFor)
 	}
 	if len(childReports(w)) != 0 || len(notes(p)) != 0 {
 		t.Fatalf("told again after the rewrite: %d reports, notices %v", len(childReports(w)), notes(p))
 	}
-	// Written once: a later record is not translated again.
+	// That listing was incomplete, so the rewrite is not finished. A child
+	// the incomplete listing left out, still in error, is translated by the
+	// next complete listing and not told about again.
+	p.obs.ErroredChildren, p.obs.ChildrenUnverified = children("thr_child_a", "thr_child_b", "thr_child_gone"), false
 	runTick(t, w, t0.Add(time.Minute))
-	if again, _ := state.Load(w.dir); !reflect.DeepEqual(coveredHashes(again.ChildErrorsAnnounced), want) || len(childReports(w)) != 0 || len(notes(p)) != 0 {
-		t.Fatalf("second check changed the record or told again: %+v", again.ChildErrorsAnnounced)
+	again, _ := state.Load(w.dir)
+	all := keyedChildHashes(t, w.dir, p.obs.ErroredChildren)
+	if !again.ChildHashesKeyed || !reflect.DeepEqual(coveredHashes(again.ChildErrorsAnnounced), all) || len(childReports(w)) != 0 || len(notes(p)) != 0 {
+		t.Fatalf("complete listing: keyed=%v announced=%v reports=%d notices=%v", again.ChildHashesKeyed, again.ChildErrorsAnnounced, len(childReports(w)), notes(p))
+	}
+}
+
+// Without a readable key nothing about errored children is compared, so the
+// rejected-notice count is not reset.
+func TestUnreadableKeyKeepsTheNoticeAttempts(t *testing.T) {
+	w, p := childReportWorld(t)
+	st, _ := state.Load(w.dir)
+	st.ChildErrorNoticeFor, st.ChildErrorNoticeAttempts = "pending-example", 2
+	if err := state.Save(w.dir, st); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(w.dir, state.LaneKeyName), []byte("not a key\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p.obs.ErroredChildren = children("thr_child_a")
+	res := runTick(t, w, t0)
+	st, _ = state.Load(w.dir)
+	if st.ChildErrorNoticeFor != "pending-example" || st.ChildErrorNoticeAttempts != 2 || len(notes(p)) != 0 || !strings.Contains(strings.Join(res.Warnings, ";"), "lane key cannot be read") {
+		t.Fatalf("for=%q attempts=%d notices=%v warnings=%v", st.ChildErrorNoticeFor, st.ChildErrorNoticeAttempts, notes(p), res.Warnings)
 	}
 }

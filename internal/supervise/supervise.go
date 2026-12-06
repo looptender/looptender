@@ -1214,11 +1214,12 @@ func (t *tick) run() error {
 		}
 		t.st.ChildErrorsAnnouncedV1 = nil
 	}
-	announced := t.keyChildRecords(obs)
+	announced, noticeFor := t.keyChildRecords(obs)
 	kept, unannounced := announced, []string(nil)
 	errored, keyedErrored := t.childHashes(obs.ErroredChildren)
 	healthy, keyedHealthy := t.childHashes(obs.HealthyChildren)
-	if keyedErrored && keyedHealthy {
+	keyed := keyedErrored && keyedHealthy
+	if keyed {
 		kept, unannounced = decide.CoveredChildren(errored, healthy, announced, !obs.ChildrenUnverified, t.now, loop.Progress.MinWakeInterval.Duration)
 	}
 	// Lane recovery runs here, before the decision, so that the decision and
@@ -1237,10 +1238,11 @@ func (t *tick) run() error {
 	if !t.opts.DryRun {
 		t.st.ChildErrorsAnnounced = kept
 	}
-	if !obs.ChildrenUnverified {
+	if !obs.ChildrenUnverified && keyed {
 		// Rejected sends are counted per announcement: a newly errored child
-		// is a new one.
-		if pending := strings.Join(unannounced, ","); pending != t.st.ChildErrorNoticeFor {
+		// is a new one. Without the loop's key nothing was compared, so the
+		// count is left as it is.
+		if pending := strings.Join(unannounced, ","); pending != noticeFor {
 			t.st.ChildErrorNoticeFor, t.st.ChildErrorNoticeAttempts = pending, 0
 		}
 	}

@@ -66,11 +66,12 @@ func childErrorHash(key []byte, id string) string {
 // unkeyed hash names no ID, so only children this check observes can be
 // translated; the rest are kept as they are and age out by the ordinary
 // recovery rule once a complete listing no longer shows them in error. The
-// records are rewritten once: a dry run translates them for its own
-// comparison only and returns the copy.
-func (t *tick) keyChildRecords(obs decide.Observation) []decide.CoveredChild {
+// rewrite is finished (childHashesKeyed) by the first check with a complete
+// listing; a dry run translates for its own comparison only and returns the
+// copies.
+func (t *tick) keyChildRecords(obs decide.Observation) (announced []decide.CoveredChild, noticeFor string) {
 	if _, ok := t.childHashes(nil); t.st.ChildHashesKeyed || !ok {
-		return t.st.ChildErrorsAnnounced
+		return t.st.ChildErrorsAnnounced, t.st.ChildErrorNoticeFor
 	}
 	var ids []string
 	for _, list := range [][]string{obs.ErroredChildren, obs.HealthyChildren, obs.ActiveChildIDs, obs.AwaitingChildren} {
@@ -95,26 +96,33 @@ func (t *tick) keyChildRecords(obs decide.Observation) []decide.CoveredChild {
 		}
 		return out
 	}
-	announced := translate(t.st.ChildErrorsAnnounced)
-	if t.opts.DryRun {
-		return announced
-	}
-	t.st.ChildErrorsAnnounced = announced
-	if r := t.st.ChildErrorReport; r != nil {
-		copy := *r
-		copy.Children = translate(r.Children)
-		t.st.ChildErrorReport = &copy
-	}
-	if t.st.ChildErrorNoticeFor != "" {
-		parts := strings.Split(t.st.ChildErrorNoticeFor, ",")
+	announced = translate(t.st.ChildErrorsAnnounced)
+	noticeFor = t.st.ChildErrorNoticeFor
+	if noticeFor != "" {
+		parts := strings.Split(noticeFor, ",")
 		for i, h := range parts {
 			if k, ok := keyed[h]; ok {
 				parts[i] = k
 			}
 		}
 		sort.Strings(parts)
-		t.st.ChildErrorNoticeFor = strings.Join(parts, ",")
+		noticeFor = strings.Join(parts, ",")
 	}
-	t.st.ChildHashesKeyed = true
-	return announced
+	if t.opts.DryRun {
+		return announced, noticeFor
+	}
+	t.st.ChildErrorsAnnounced, t.st.ChildErrorNoticeFor = announced, noticeFor
+	if r := t.st.ChildErrorReport; r != nil {
+		copy := *r
+		copy.Children = translate(r.Children)
+		t.st.ChildErrorReport = &copy
+	}
+	// Only a complete listing finishes the rewrite: a child an incomplete one
+	// left out is still unkeyed in the records, and is translated by a later
+	// check that lists it. Translating again is harmless: a keyed hash is
+	// never an unkeyed one.
+	if !obs.ChildrenUnverified {
+		t.st.ChildHashesKeyed = true
+	}
+	return announced, noticeFor
 }
