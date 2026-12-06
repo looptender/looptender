@@ -1922,15 +1922,15 @@ func (t *tick) rejectSwitchBack(from, to string) {
 		// Counted against that fallback alone: routesAbove skips it at
 		// errors.max_reprompts, and the other routes above are unaffected.
 		t.st.NoteReturnRejected(to, false)
+		if n := t.st.Returns[to].Rejected; n == max(t.loop.Errors.MaxReprompts, 1) && t.reserveReport("switch_back_stopped:"+to) {
+			t.report("switch_back", fmt.Sprintf("%s: switch-back to %s stopped after it rejected %d briefs; staying on %s until resume or until the loop leaves %s again", t.loop.Name, to, n, from, to),
+				map[string]any{"from": from, "to": to, "stopped": true, "rejected": n})
+		}
 		return
 	}
 	t.st.SwitchBackRejected++
 	if t.st.SwitchBackRejected == t.loop.Errors.MaxReprompts && t.reserveReport("switch_back_stopped") {
-		what := "the primary"
-		if to != state.Primary {
-			what = to
-		}
-		t.report("switch_back", fmt.Sprintf("%s: switch-back stopped after %s rejected %d briefs; staying on %s until resume, retarget or the next handoff", t.loop.Name, what, t.st.SwitchBackRejected, from),
+		t.report("switch_back", fmt.Sprintf("%s: switch-back stopped after the primary rejected %d briefs; staying on %s until resume, retarget or the next handoff", t.loop.Name, t.st.SwitchBackRejected, from),
 			map[string]any{"from": from, "to": to, "stopped": true, "rejected": t.st.SwitchBackRejected})
 	}
 }

@@ -1,10 +1,12 @@
 package supervise
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/health"
@@ -263,5 +265,73 @@ func TestReturnReadsStateFromBeforePerRouteRecords(t *testing.T) {
 	}
 	if res := runTick(t, w, t0.Add(2*time.Hour+40*time.Minute)); res.Action != "switch_back" || res.Target != state.Primary {
 		t.Fatalf("after retry_every: %+v", res)
+	}
+}
+
+// A return never starts a conversation: a bb.new_thread fallback above the
+// current route is never probed, briefed or created, while the primary above
+// it is still returned to.
+func TestANewThreadFallbackIsNeverReturnedTo(t *testing.T) {
+	w, p := thirdRouteWorld(t)
+	for i := range w.cfg.FallbackSet.Candidates {
+		if c := &w.cfg.FallbackSet.Candidates[i]; c.ID == "claude-other" {
+			c.BB = &config.BB{NewThread: true, Model: "example-model", Reasoning: "high"}
+		}
+	}
+	w.cfg.Loop.Limits.MaxNewThreads = 3
+	w.probeOK["claude-other"] = true
+	f := &fakeThreads{t: t, place: bb.Place{Project: "proj_example", Environment: "env_example"}, titles: map[string][]string{}}
+	before := probeCount(w.probes, "claude-other:exact")
+	for at := t0.Add(time.Hour); at.Before(t0.Add(5 * time.Hour)); at = at.Add(10 * time.Minute) {
+		res := mustThreadTick(t, w, f, at)
+		if res.Action == "switch_back" || res.Target != "codex-main" || strings.Contains(res.Reason, "claude-other") {
+			t.Fatalf("%v: %+v", at, res)
+		}
+	}
+	if probeCount(w.probes, "claude-other:exact") != before || len(f.spawned) != 0 || sentTo(w, "claude-other") != 0 {
+		t.Fatalf("new-thread fallback probed, created or briefed: probes=%v spawned=%d", w.probes, len(f.spawned))
+	}
+	w.probeOK[state.Primary] = true
+	p.obs = decide.Observation{State: decide.Idle}
+	if res := mustThreadTick(t, w, f, t0.Add(5*time.Hour)); res.Action != "switch_back" || res.Target != state.Primary || len(f.spawned) != 0 {
+		t.Fatalf("return to the primary: %+v spawned=%d", res, len(f.spawned))
+	}
+}
+
+// A fallback that keeps rejecting switch-back briefs stops returns to itself
+// alone, with one report saying so.
+func TestAFallbackRejectingBriefsStopsItsReturnsWithOneReport(t *testing.T) {
+	w, p := thirdRouteWorld(t)
+	w.probeOK["claude-other"] = true
+	w.probeClass = map[string]string{"same-account": "rate_limit"}
+	w.adapters["claude-other"] = &fakeAdapter{name: "claude-other", obs: decide.Observation{State: decide.Idle}, sendErr: errors.New("fictional send failure")}
+	for at := t0.Add(time.Hour); at.Before(t0.Add(4 * time.Hour)); at = at.Add(10 * time.Minute) {
+		if res := runTick(t, w, at); res.Target != "codex-main" {
+			t.Fatalf("%v: %+v", at, res)
+		}
+	}
+	st, _ := state.Load(w.dir)
+	if n := st.Returns["claude-other"].Rejected; n != w.cfg.Loop.Errors.MaxReprompts {
+		t.Fatalf("rejected = %d, want the cap %d", n, w.cfg.Loop.Errors.MaxReprompts)
+	}
+	stopped := 0
+	for _, e := range w.reports {
+		if e.Type == "switch_back" && e.Data["stopped"] == true {
+			stopped++
+			if e.Data["to"] != "claude-other" || !strings.Contains(e.Text, "switch-back to claude-other stopped after it rejected 2 briefs") {
+				t.Fatalf("report: %+v", e)
+			}
+		}
+	}
+	if stopped != 1 {
+		t.Fatalf("%d stop reports, want 1: %s", stopped, w.reportTypes())
+	}
+	if st.SwitchBackRejected != 0 {
+		t.Fatalf("the fallback's rejections stopped every route: %+v", st)
+	}
+	w.probeOK[state.Primary] = true
+	p.obs = decide.Observation{State: decide.Idle}
+	if res := runTick(t, w, t0.Add(5*time.Hour)); res.Action != "switch_back" || res.Target != state.Primary {
+		t.Fatalf("return to the primary: %+v", res)
 	}
 }
