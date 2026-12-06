@@ -120,7 +120,7 @@ func TestTransferProviderRecoveryAndPreservation(t *testing.T) {
 				t.Fatal("holds/ownership changed")
 			}
 			st, _ := state.Load(dir)
-			if st.Timing != nil || st.ReapplyRoute || st.Fingerprint != stBefore.Fingerprint || st.LastProgressAt != stBefore.LastProgressAt || st.LastWakeAt != stBefore.LastWakeAt || st.Nudges != stBefore.Nudges || st.Reprompts != stBefore.Reprompts || st.Handoffs != stBefore.Handoffs {
+			if st.Timing != nil || st.ReapplyRoute || st.Fingerprint != stBefore.Fingerprint || st.LastProgressAt != stBefore.LastProgressAt || st.LastSendAttemptAt != stBefore.LastSendAttemptAt || st.Nudges != stBefore.Nudges || st.Reprompts != stBefore.Reprompts || st.Handoffs != stBefore.Handoffs {
 				t.Fatal("state/accounting not preserved")
 			}
 			if checkTransferSources(before, true) == nil || checkOwnership(dir, leaseOf(ctlBefore)) == nil {

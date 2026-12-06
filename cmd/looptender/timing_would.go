@@ -38,7 +38,7 @@ func timingWouldOf(cfg *config.Config, st state.File, ctl control.File, reg *hea
 		return nil
 	}
 	left := timing.LeftConfiguration(cfg.Loop, st)
-	if (!cfg.Loop.TimingOn() && !left) || cfg.RouteList.Unreadable || cfg.TimingStepsUnavailable != "" {
+	if (!cfg.Loop.TimingActive() && !left) || cfg.RouteList.Unreadable || cfg.TimingStepsUnavailable != "" {
 		return nil
 	}
 	in := timing.FromRecords(cfg, st, reg, now)
@@ -63,7 +63,7 @@ func timingWouldOf(cfg *config.Config, st state.File, ctl control.File, reg *hea
 	}
 	if left && !in.Held && !in.RefusalOrUnknown && !in.InError && in.TurnEnded {
 		return &timingWould{Action: timing.Back, To: timing.First, Rule: timing.RuleGate, Reason: "left_configuration",
-			Text: fmt.Sprintf("timing at the next turn boundary: return to %s: %s is no longer a timing step", timing.First, st.Target())}
+			Text: "timing at the next turn boundary: " + timing.LeftText(cfg.Loop, st.Target())}
 	}
 	if at := timing.RetargetReset(in); at != nil {
 		in.Retarget.ResetsAt = at

@@ -1073,12 +1073,12 @@ func TestRecordedLaneRetryCountsForNothingOnceSwitchedOff(t *testing.T) {
 	w.failed(ids...)
 	killedAt := t0.Add(time.Minute)
 	plantLaneRetry(t, w, ids[0], killedAt)
-	before := savedState(t, w.dir).LastWakeAt
+	before := savedState(t, w.dir).LastSendAttemptAt
 	w.cfg.Loop.Agent.BB.Children = nil
 	res := w.tick(t, killedAt.Add(time.Minute))
 	st := savedState(t, w.dir)
-	if st.Lanes != nil || len(w.a.retried) != 0 || !st.LastWakeAt.Equal(before) {
-		t.Fatalf("%+v retried %v wake %v", st.Lanes, w.a.retried, st.LastWakeAt)
+	if st.Lanes != nil || len(w.a.retried) != 0 || !st.LastSendAttemptAt.Equal(before) {
+		t.Fatalf("%+v retried %v wake %v", st.Lanes, w.a.retried, st.LastSendAttemptAt)
 	}
 	if strings.Contains(strings.Join(res.Warnings, "\n"), "a lane retry was recorded at") {
 		t.Fatalf("%v", res.Warnings)

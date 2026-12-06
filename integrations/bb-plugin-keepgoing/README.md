@@ -188,7 +188,7 @@ When it cannot go ahead, it says why and does nothing else:
 
 - The looptender program does not run on the BB server: the switch stays off and the banner explains. This check runs on the BB server, not on the host a new thread will use; a host without looptender is reported on the thread, after creation.
 - This BB does not offer the dispatch hook, or refuses it: the control is unavailable with that reason. Status, Pause, Stop and **Add to Looptender** on existing threads do not depend on the hook and keep working.
-- The plugin already holds 32 setups: the switch stays off and says so. Details shows the count before that. The plugin cannot remove a setup yet (see the limits below).
+- The plugin already holds 32 setups: the switch stays off and says so. Details shows the count before that. `bb looptender free-slots` frees the slot of a setup whose loop directory is gone (see [Commands](#commands)); the plugin cannot remove a loop itself (see the limits below).
 - Another loop already supervises the thread, or that could not be checked: nothing is created or started.
 - The thread does not work in a Git repository: nothing is created.
 - The message has no non-whitespace text, contains an incomplete Unicode character, or exceeds 1048576 UTF-8 bytes (1 MiB), including whitespace.
@@ -200,7 +200,7 @@ Limits of this flow:
 - The plugin never creates, sends to, re-parents or changes a thread. BB creates the thread; the plugin only learns of it.
 - The task text is held in the plugin server's memory from the send until setup has been asked to create the loop (at most ten minutes), and is never written to plugin storage, logged, or put in subprocess arguments. Reloading the plugin in that window drops the request; the thread then shows the ordinary offer.
 - The plugin's dispatch hook runs for every message BB dispatches and always answers "proceed". It reads the text only of a message that carries its own request. It does not delay, queue or reject a send.
-- No removal of setups. The plugin keeps at most 32 references and each send from the banner uses one. looptender has no command that removes a loop, so the plugin cannot offer one for a switched-off, never-started setup; what is needed is a CLI command that removes such a loop's private directory, and a plugin action that calls it and drops the reference. There is no supported way to free a slot by hand: the references are in the plugin's private storage, which BB does not offer for editing, deleting a loop's directory does not free its slot, and `bb plugin remove` would also delete the plugin's settings. If the slots run out, stop using the banner's send button and set loops up with the CLI, which has no such limit.
+- No removal of loops. The plugin keeps at most 32 references and each send from the banner uses one. looptender has no command that removes a loop, so the plugin cannot offer one for a switched-off, never-started setup. Deleting the loop's directory on its host and then running `bb looptender free-slots` frees the slot: the command drops a reference only when that directory is gone. `bb plugin remove` would also delete the plugin's settings. If the slots run out, stop using the banner's send button and set loops up with the CLI, which has no such limit.
 - There is no keyboard shortcut for the banner's send button.
 - The limits and the cadence shown on the thread after creation are kept in memory; after a plugin reload the thread shows the ordinary status row and **Setup** panel instead.
 
@@ -333,7 +333,10 @@ bb looptender status   # also says how many registered loops it does not show, a
 bb looptender pause <loop>
 bb looptender resume <loop>   # refused: prints where a person resumes the loop
 bb looptender stop <loop>
+bb looptender free-slots [<loop>]   # frees setup slots whose loop directory is gone; deletes nothing
 ```
+
+`free-slots` (unreleased; fixture-tested only) checks each saved setup (all of them, or those for the named loop) on the setup's own host. It frees a setup's slot only when that host reports that the loop directory, the one that held its configuration, no longer exists while the directory above it does. A missing parent, such as a volume that is not mounted, counts as unknown. It drops only the reference in the plugin's storage. No file, loop, registry entry, thread, setting or pending move is touched. A setup is kept when its directory exists, when its host cannot be reached or cannot tell, or when it has a move pending. The output names each setup with what happened to it and the count of slots in use, and never shows configuration paths. A missing configuration file inside a directory that still exists does not count as gone.
 
 ## License
 

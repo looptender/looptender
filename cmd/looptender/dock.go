@@ -233,6 +233,10 @@ type dockServed struct {
 	// HandoffApprovals: the panel was started by a person outside BB and can
 	// approve or reject pending handoff requests after review.
 	HandoffApprovals bool `json:"handoffApprovals,omitempty"`
+	// LocalEnrollApprovals: the same person-started panel can approve local
+	// claim requests; PresenceCheck: granting also asks the OS check.
+	LocalEnrollApprovals bool `json:"localEnrollApprovals,omitempty"`
+	PresenceCheck        bool `json:"presenceCheck,omitempty"`
 }
 
 func newDockServer(port int, auth dockAuth, reader *dockReader) *dockServer {
@@ -614,6 +618,10 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 	}
 	r := buildDockReport(inputs, now, d.refresh, d.staleAfter, identifiers, true, omitted, ctx.Err() == nil)
 	r.LaneDisk = projectDockLaneDisk(loadPendingHandoffRequests(panelClientsDir(d.panelDir), now))
+	if lreqs := projectDockLocalEnrollRequests(f.Entries); len(lreqs) > 0 {
+		r.LocalEnrollRequests = lreqs
+		r.AllClear = false
+	}
 	if hreqs := projectDockHandoffRequests(panelClientsDir(d.panelDir), f.Entries, identifiers, now); len(hreqs) > 0 {
 		r.HandoffRequests = hreqs
 		r.AllClear = false
@@ -678,7 +686,7 @@ func (d *dockReader) readLoop(ctx context.Context, dir string, entry registry.En
 		return in
 	}
 	if cfg := validated[entry.ID]; cfg != nil {
-		in.Chain = &dockChainInput{Primary: cfg.Loop.PrimaryCandidate(), Standard: cfg.Loop.FollowsStandard(), FailoverOn: cfg.Loop.Errors.FailoverOn, SwitchBack: cfg.Loop.SwitchBack.Enabled, TimingOn: cfg.Loop.TimingOn()}
+		in.Chain = &dockChainInput{Primary: cfg.Loop.PrimaryCandidate(), Standard: cfg.Loop.FollowsStandard(), FailoverOn: cfg.Loop.Errors.FailoverOn, SwitchBack: cfg.Loop.SwitchBack.Enabled, TimingOn: cfg.Loop.TimingActive()}
 		if cfg.Loop.Timing != nil {
 			in.Chain.TimingSteps = cfg.Loop.Timing.Steps
 		}

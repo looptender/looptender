@@ -133,7 +133,9 @@ admission and HOME remain separate work; this command grants them no authority.
 A project may explicitly adopt reusable documentation obligations in its
 configured authorized work source. Adoption must bind the project/repository,
 policy/source revision, allowed change scope, responsible agent/assignment and
-acceptance references. Installing a looptender update, discovering a repository
+acceptance references. The standing wake policy's [docs upkeep convention](../coordinating-lanes.md#keep-the-docs-current)
+is guidance a following coordinator receives, not this adoption: it binds no
+source, scope or acceptance and is not checked. Installing a looptender update, discovering a repository
 or reading its docs does not adopt or enable this policy. Cross-project reuse
 shares the obligation template, not permission or claims between projects.
 

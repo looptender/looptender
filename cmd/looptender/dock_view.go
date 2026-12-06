@@ -77,6 +77,9 @@ type dockReport struct {
 	// LaneDisk is the disk lanes use and could free, from pending lane
 	// cleanup requests; absent when none is pending.
 	LaneDisk *dockLaneDisk `json:"laneDisk,omitempty"`
+	// LocalEnrollRequests: pending local claim requests a person approves
+	// here (granting) or anywhere (withdrawing). No paths.
+	LocalEnrollRequests []dockLocalEnrollRequest `json:"localEnrollRequests,omitempty"`
 	// NeedsLine is the picker's first line: what needs you, or that nothing
 	// does, or that this cannot be said.
 	NeedsLine string `json:"needsLine"`
@@ -2176,7 +2179,7 @@ func dockTool(adapter string) string {
 	case "codex":
 		return "Codex CLI"
 	case "cursor":
-		return "Cursor"
+		return grokBuildName
 	case "antigravity":
 		return "Antigravity"
 	case "sessionpipe":

@@ -46,9 +46,9 @@ const (
 	panelPrepareContext = "keepgoing-panel-prepare\x00"
 	// panelControlsExposure is said wherever the default panel's pause,
 	// stop and resume are on.
-	panelControlsExposure = "Anyone using this window can pause, stop or resume loops, as the conversation or person that started this panel could from a terminal; a resume is refused for a loop its own conversation, or anything its supervisor started, asks to clear. When opened outside BB, it can also approve or reject pending handoff requests. Replacing a loop's build, editing routes and account sign-in need looptender panel --allow-changes. On a panel a person started, resuming and approving a handoff request need a window a person opened: the process that asked for it, and its parents, carry no BB thread or supervisor marker. Any window can pause, stop or reject."
+	panelControlsExposure = "Anyone using this window can pause, stop or resume loops, as the conversation or person that started this panel could from a terminal; a resume is refused for a loop its own conversation, or anything its supervisor started, asks to clear. When opened outside BB, it can also approve or reject pending handoff requests and local claim requests. Replacing a loop's build, editing routes and account sign-in need looptender panel --allow-changes. On a panel a person started, resuming and approving a handoff request need a window a person opened: the process that asked for it, and its parents, carry no BB thread or supervisor marker, and so do approving and rejecting a local claim request. Any window can pause, stop or reject a handoff request."
 	// panelExposure is said wherever changes are turned on.
-	panelExposure = "While changes are allowed, anyone using this window can pause, stop or resume loops, replace their check builds with this panel's build, edit routes within the startup caller's authority, review send allowances when opened outside a supervised thread, review unchanged account selections in this panel's environment, start isolated provider sign-in for selected account rows, read selected Codex subscription quota or retrieve supported Claude usage (provider freshness unknown), and when opened outside BB approve or reject pending handoff requests. On a panel a person started, all of this except pause, stop and rejecting a request needs a window a person opened: the process that asked for it, and its parents, carry no BB thread or supervisor marker."
+	panelExposure = "While changes are allowed, anyone using this window can pause, stop or resume loops, replace their check builds with this panel's build, edit routes within the startup caller's authority, review send allowances when opened outside a supervised thread, review unchanged account selections in this panel's environment, start isolated provider sign-in for selected account rows, read selected Codex subscription quota or retrieve supported Claude usage (provider freshness unknown), and when opened outside BB approve or reject pending handoff requests and local claim requests. On a panel a person started, all of this except pause, stop and rejecting a handoff request needs a window a person opened: the process that asked for it, and its parents, carry no BB thread or supervisor marker."
 )
 
 // panelChanges is the change half of a panel server started with changes
@@ -108,6 +108,7 @@ type panelForm struct {
 	remove    *panelAccountRemoveReview
 	allowance *panelSendAllowanceReview
 	handoff   *panelHandoffReview
+	enroll    *panelEnrollReview
 }
 
 func newPanelChanges(ctx context.Context, registryDir string, reader *dockReader, since time.Time, now func() time.Time) (*panelChanges, error) {
@@ -281,7 +282,7 @@ var panelAnyCallerActions = map[string]bool{"pause": true, "stop": true}
 // credentials in this panel's environment.
 var panelPersonOnlyPrefixes = []string{panelSendAllowancePrefix, panelAccountConnectPrefix, panelAccountRemovePrefix, panelRoutesPrefix, panelAccountSelectionPrefix, panelAccountUsagePrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountOrderPrefix}
 
-const panelPersonOnlyRefusal = "refused: this window was not opened by a person. The process that asked for it, or one of its parents, carries a BB thread or supervisor marker, or could not be read. Pause, stop and reject still work here; open the panel from an ordinary terminal outside BB for the rest."
+const panelPersonOnlyRefusal = "refused: this window was not opened by a person. The process that asked for it, or one of its parents, carries a BB thread or supervisor marker, or could not be read. Pause, stop and rejecting a handoff request still work here; open the panel from an ordinary terminal outside BB for the rest."
 
 // personOpened says whether this session may take a person-only action. A
 // panel an agent started acts with that agent's own authority and opens only
@@ -308,6 +309,10 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 			http.Error(w, panelPersonOnlyRefusal, http.StatusForbidden)
 			return
 		}
+	}
+	if strings.HasPrefix(rest, panelLocalEnrollPrefix) {
+		c.serveLocalEnroll(w, r, rest, session)
+		return
 	}
 	if strings.HasPrefix(rest, panelHandoffRequestPrefix) {
 		c.serveHandoffRequests(w, r, rest, session)

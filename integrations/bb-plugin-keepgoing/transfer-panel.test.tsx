@@ -66,7 +66,7 @@ test("context card keeps an in-flight move panel mounted while realtime adds the
   const app = await loadPluginApp(() => import("./app.tsx"));
   let phase = "none", release!: () => void, entered!: () => void;
   const gate = new Promise<void>(r => { release = r; }), ready = new Promise<void>(r => { entered = r; });
-  const loop = { loop: "example-loop", configPath: "/private/example/keepgoing.yaml", managedId: "record", managedThreadId: "thr_source", controlState: "move requires inspection", note: null, target: "primary", supervising: false, lastState: null, lastWakeAt: null, checkedAt: null, handoffs: 0, fallbacks: null };
+  const loop = { loop: "example-loop", configPath: "/private/example/keepgoing.yaml", managedId: "record", managedThreadId: "thr_source", controlState: "move requires inspection", note: null, target: "primary", supervising: false, lastState: null, lastSendAttemptAt: null, checkedAt: null, handoffs: 0, fallbacks: null };
   const ui = renderSlot(app.threadContextCardRows[0]!, { threadId: "thr_destination", projectId: "proj_example", environment: null }, { rpc: {
     forThread: () => { if (phase === "lost-status") throw new Error("status unavailable"); return { loops: phase === "none" ? [] : [loop], errors: [] }; },
     setup: () => ({ ok: true, message: phase === "done" ? "Destination diagnostics refreshed" : "Setup idle" }),
