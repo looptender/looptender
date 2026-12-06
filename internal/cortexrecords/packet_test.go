@@ -286,24 +286,24 @@ func TestScopePacketPinsVersionAndBindingDomain(t *testing.T) {
 	if e = json.Unmarshal(b, &raw); e != nil {
 		t.Fatal(e)
 	}
-	if string(raw["packetVersion"]) != "2" {
-		t.Fatalf("packetVersion = %s, want 2", raw["packetVersion"])
+	if string(raw["packetVersion"]) != "3" {
+		t.Fatalf("packetVersion = %s, want 3", raw["packetVersion"])
 	}
 	binding, e := json.Marshal(struct {
 		Domain  string         `json:"domain"`
 		Files   []MarkdownFile `json:"files"`
 		Request PacketRequest  `json:"request"`
-	}{"cortex-scope-packet-v2", f, req})
+	}{"cortex-scope-packet-v3", f, req})
 	if e != nil {
 		t.Fatal(e)
 	}
 	want := fmt.Sprintf("\"sha256:%x\"", sha256.Sum256(binding))
 	if string(raw["binding"]) != want {
-		t.Fatalf("binding = %s, want the cortex-scope-packet-v2 domain digest %s", raw["binding"], want)
+		t.Fatalf("binding = %s, want the cortex-scope-packet-v3 domain digest %s", raw["binding"], want)
 	}
 	req.JSON = false
 	text, e := ScopePacket(f, req)
-	if e != nil || !bytes.HasPrefix(text, []byte("Cortex exact-scope packet v2\n")) {
-		t.Fatalf("text header not pinned to v2: %.40q, %v", text, e)
+	if e != nil || !bytes.HasPrefix(text, []byte("Cortex scope packet v3\n")) {
+		t.Fatalf("text header not pinned to v3: %.40q, %v", text, e)
 	}
 }
