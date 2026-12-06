@@ -31,6 +31,7 @@ const (
 	NetProbeURL   Var = "NET_PROBE_URL"  // an address that must answer
 	WebhookURL    Var = "WEBHOOK_URL"    // the default report.url_env
 	WebhookSecret Var = "WEBHOOK_SECRET" // the default report.secret_env
+	CortexRoot    Var = "CORTEX_ROOT"    // the Cortex projects root
 )
 
 // Variables the tool sets for the commands it runs.
@@ -42,11 +43,11 @@ const (
 )
 
 // Set lists the variables a person sets, in the order doctor reports them.
-var Set = []Var{SessionDir, RegistryDir, RoutesFile, PanelOpener, NetProbe, NetProbeURL, WebhookURL, WebhookSecret}
+var Set = []Var{SessionDir, RegistryDir, RoutesFile, CortexRoot, PanelOpener, NetProbe, NetProbeURL, WebhookURL, WebhookSecret}
 
 // Locations are the variables that name a file or directory every command
 // must agree on. Their two names may not disagree; see Path.
-var Locations = []Var{SessionDir, RegistryDir, RoutesFile}
+var Locations = []Var{SessionDir, RegistryDir, RoutesFile, CortexRoot}
 
 // Name is the variable's name.
 func (v Var) Name() string { return Prefix + string(v) }

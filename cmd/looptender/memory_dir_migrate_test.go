@@ -45,6 +45,7 @@ func isolateTestUserDir(t *testing.T, root string) string {
 	t.Setenv("LOCALAPPDATA", localAppData)
 	t.Setenv("LOOPTENDER_REGISTRY_DIR", regDir)
 	t.Setenv("KEEPGOING_REGISTRY_DIR", "")
+	t.Setenv("KEEPGOING_CORTEX_ROOT", "")
 
 	cfgHome, err := userdir.Config()
 	if err != nil {
@@ -60,6 +61,11 @@ func isolateTestUserDir(t *testing.T, root string) string {
 	if !pathWithin(root, stHome) {
 		t.Fatalf("userdir.State() %q escaped test root %q", stHome, root)
 	}
+	// Tests written before the canonical Cortex root expect the platform
+	// root (projects under userdir.Config()). Pin it, so they keep testing
+	// what they were written for on every platform; cortex_root_test.go
+	// clears the variable to test the resolution order itself.
+	t.Setenv("LOOPTENDER_CORTEX_ROOT", filepath.Join(cfgHome, "projects"))
 	return cfgHome
 }
 
@@ -648,6 +654,7 @@ func TestMemoryDirAndMigrateEdgeCases(t *testing.T) {
 		t.Setenv("XDG_STATE_HOME", linkCfgBase)
 		t.Setenv("APPDATA", linkCfgBase)
 		t.Setenv("LOCALAPPDATA", linkCfgBase)
+		t.Setenv("LOOPTENDER_CORTEX_ROOT", "")
 		dest, _, derr := defaultProjectMemoryDir(filepath.Join(root, "my-project"))
 		if derr != nil {
 			t.Fatalf("defaultProjectMemoryDir failed: %v", derr)
