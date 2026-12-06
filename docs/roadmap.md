@@ -98,7 +98,10 @@ savings.
 - [ ] Make model/effort policy explicit and user-selected, with recorded scope and
   revisions. In v0.4.0, fixture-tested only, and visibility rather than policy:
   for a BB loop that opts in with `bb.children.record_models`, `status` counts
-  direct lanes by the provider, model and effort each was started with ([operations](operations.md#what-lanes-were-started-with)). Never silently downgrade to meet a usage target. Evaluate any
+  direct lanes by the provider, model and effort each was started with ([operations](operations.md#what-lanes-were-started-with)).
+  Decided 2026-12-06 (D1–D6, option (a) each): a per-loop [model and effort policy](design/model-effort-policy.md)
+  for the loop's own conversation and its lanes, reported by `status` and
+  `doctor` and read at setup and transfer; not implemented. Never silently downgrade to meet a usage target. Evaluate any
   authorized policy against the same quality/throughput criteria.
 - [ ] Repeat bounded measurements over declared comparable periods, rank
   actionable avoidable work and verify each intervention before expanding it.
