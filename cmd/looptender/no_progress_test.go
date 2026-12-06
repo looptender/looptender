@@ -123,7 +123,7 @@ func TestNoProgressFollowsTheRecords(t *testing.T) {
 		{"history unreadable", npConfig(nil, nil), npState(), npOn, nil, none, "not_available", "Not available: its history could not be read.", "", ""},
 		{"run graph unreadable", npConfig(nil, nil), npState(), npOn, empty, nil, "not_available", "Not available: its history could not be read.", "", ""},
 		{"below the default thresholds", npConfig(nil, nil), npState(), npOn, empty, npGraph(rd.AdapterReturned, npEvery(5, npSince)...), "clear",
-			"Clear: 5 messages and 0 checks with an error or retry in 3 h with no recorded change to its repositories.", "5/false/false", "0/false/false"},
+			"Clear: 5 messages and 0 checks that found the session in error or retried its turn in 3 h with no recorded change to its repositories.", "5/false/false", "0/false/false"},
 		{"six messages raise it by default", npConfig(nil, nil), npState(), npOn, empty, npGraph(rd.AdapterReturned, npEvery(6, npSince)...), "flagged",
 			"No progress: 6 messages with no recorded change to its repositories in 3 h.", "6/false/true", "0/false/false"},
 		{"a first baseline says at least", npConfig(nil, nil), baseline, npOn, empty, npGraph(rd.AdapterReturned, npEvery(6, npSince)...), "flagged",
@@ -132,9 +132,9 @@ func TestNoProgressFollowsTheRecords(t *testing.T) {
 			"No progress: 6 messages with no recorded change to its repositories in 3 h.", "6/false/true", "0/false/false"},
 		// Twenty sends ten minutes apart: three after the change and one at it.
 		{"sends before the change do not count", npConfig(nil, nil), npState(), npOn, empty, npGraph(rd.AdapterReturned, npEvery(20, npSince.Add(-170*time.Minute))...), "clear",
-			"Clear: 4 messages and 0 checks with an error or retry in 3 h with no recorded change to its repositories.", "4/false/false", "0/false/false"},
+			"Clear: 4 messages and 0 checks that found the session in error or retried its turn in 3 h with no recorded change to its repositories.", "4/false/false", "0/false/false"},
 		{"sends the adapter refused are not sent", npConfig(nil, nil), npState(), npOn, empty, npGraph(rd.AdapterError, npEvery(9, npSince)...), "clear",
-			"Clear: 0 messages and 0 checks with an error or retry in 3 h with no recorded change to its repositories.", "0/false/false", "0/false/false"},
+			"Clear: 0 messages and 0 checks that found the session in error or retried its turn in 3 h with no recorded change to its repositories.", "0/false/false", "0/false/false"},
 		// The review's case: re-prompts as turn retries BB answered with
 		// nothing to do sent nothing; they still found the session in error.
 		// The graph has a returned turn_retry attempt for every one, as the
@@ -147,13 +147,13 @@ func TestNoProgressFollowsTheRecords(t *testing.T) {
 				return r
 			}()}},
 			npRetryGraph(npSince.Add(1*time.Minute), npSince.Add(2*time.Minute), npSince.Add(3*time.Minute), npSince.Add(4*time.Minute)), "clear",
-			"Clear: 0 messages and 4 checks with an error or retry in 3 h with no recorded change to its repositories.", "0/false/false", "4/false/false"},
+			"Clear: 0 messages and 4 checks that found the session in error or retried its turn in 3 h with no recorded change to its repositories.", "0/false/false", "4/false/false"},
 		// A retry with nothing to retry, or a provider without retry, falls
 		// back to a prompt: one message, the prompt, not the retry as well.
 		{"a fallback prompt counts once", npConfig(nil, npInt(0)), npState(), npOn, &incident.Journal{Records: []incident.Record{
 			npRetry(npSince.Add(1*time.Minute), "nothing_to_retry"), npRetry(npSince.Add(2*time.Minute), "unsupported")}},
 			npMerge(npRetryGraph(npSince.Add(1*time.Minute), npSince.Add(2*time.Minute)), npGraph(rd.AdapterReturned, npSince.Add(1*time.Minute), npSince.Add(2*time.Minute))), "clear",
-			"Clear: 2 messages and 2 checks with an error or retry in 3 h with no recorded change to its repositories.", "2/false/false", "2/false/false"},
+			"Clear: 2 messages and 2 checks that found the session in error or retried its turn in 3 h with no recorded change to its repositories.", "2/false/false", "2/false/false"},
 		{"turn retries the provider accepted are messages, once each", npConfig(npInt(2), nil), npState(), npOn, &incident.Journal{Records: []incident.Record{
 			npRetry(npSince.Add(time.Minute), "retried"), npRetry(npSince.Add(2*time.Minute), "queued")}}, npRetryGraph(npSince.Add(time.Minute), npSince.Add(2*time.Minute)), "flagged",
 			"No progress: 2 messages with no recorded change to its repositories in 3 h.", "2/false/true", "2/false/false"},
@@ -165,13 +165,13 @@ func TestNoProgressFollowsTheRecords(t *testing.T) {
 		{"a recorded send missing from the graph: a lower bound", npConfig(nil, nil), npState(), npOn, &incident.Journal{Records: []incident.Record{npTick(npSince.Add(time.Minute), "wake", "succeeded", "idle")}}, none, "not_enough_history",
 			"Not enough history to tell: whether some messages were sent could not be confirmed.", "0/true/false", "0/false/false"},
 		{"a window under a minute", npConfig(nil, nil), func() state.File { s := npState(); s.ProgressChangedAt = dockNow.Add(-20 * time.Second); return s }(), npOn, empty, none, "clear",
-			"Clear: 0 messages and 0 checks with an error or retry in the last minute with no recorded change to its repositories.", "0/false/false", "0/false/false"},
+			"Clear: 0 messages and 0 checks that found the session in error or retried its turn in the last minute with no recorded change to its repositories.", "0/false/false", "0/false/false"},
 		{"dry runs are neither", npConfig(npInt(1), npInt(1)), npState(), npOn, &incident.Journal{Records: []incident.Record{func() incident.Record {
 			r := npRetry(npSince.Add(time.Minute), "retried")
 			r.DryRun = true
 			return r
 		}()}}, none, "clear",
-			"Clear: 0 messages and 0 checks with an error or retry in 3 h with no recorded change to its repositories.", "0/false/false", "0/false/false"},
+			"Clear: 0 messages and 0 checks that found the session in error or retried its turn in 3 h with no recorded change to its repositories.", "0/false/false", "0/false/false"},
 		{"errors raise it", npConfig(nil, nil), npState(), npOn, &incident.Journal{Records: []incident.Record{
 			npTick(npSince.Add(time.Minute), "none", "succeeded", "error"), npTick(npSince.Add(2*time.Minute), "none", "succeeded", "error"),
 			npTick(npSince.Add(3*time.Minute), "none", "succeeded", "error"), npTick(npSince.Add(4*time.Minute), "none", "succeeded", "error")}}, none, "flagged",
@@ -188,7 +188,7 @@ func TestNoProgressFollowsTheRecords(t *testing.T) {
 			"Not enough history to tell: the retained history covers only the last 30 min.", "2/false/false", "0/true/false"},
 		{"pruned only before the change: exact", npConfig(nil, nil), npState(), npOn,
 			&incident.Journal{Pruned: incident.Pruned{Routine: incident.TierPruned{Count: 50, NewestAt: dockPtr(npSince.Add(-time.Minute))}}}, npGraph(rd.AdapterReturned, npEvery(2, npSince)...), "clear",
-			"Clear: 2 messages and 0 checks with an error or retry in 3 h with no recorded change to its repositories.", "2/false/false", "0/false/false"},
+			"Clear: 2 messages and 0 checks that found the session in error or retried its turn in 3 h with no recorded change to its repositories.", "2/false/false", "0/false/false"},
 		{"a folded run inside the window counts each check", npConfig(nil, nil), npState(), npOn, &incident.Journal{Records: []incident.Record{func() incident.Record {
 			r := npTick(npSince.Add(time.Hour), "none", "succeeded", "error")
 			r.Collapsed = &incident.Collapsed{Count: 3, FirstAt: npSince.Add(10 * time.Minute), LastAt: npSince.Add(50 * time.Minute)}
