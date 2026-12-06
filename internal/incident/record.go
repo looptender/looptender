@@ -750,7 +750,7 @@ func DecisionCause(d decide.Decision) string {
 func cleanCause(value string) string {
 	return oneOf(value, "unavailable", "disabled", "paused", "awaiting_user", "completed", "retrying", "retry_unverified", "retry_silent", "handoff_deferred", "network_down", "deadline", "send_limit", "git_limit", "stall_limit", "stall_limit_held", "nudge_held", "hung_wait", "stall", "idle", "active", "child_input", "child_busy", "child_error", "child_unverified", "input", "stop", "limit_wait", "limit_no_fallback", "limit_failover_disabled", "limit_refusal_unrecovered", "restricted", "refused_continue", "refused_wait", "refusal_ask", "decline_acknowledged", "idle_unchanged", IdleHoldCause,
 		TimingStepUp, TimingStepDown, TimingReturn, TimingRepair,
-		"near_reset_unused", "projected_over_down_at", "reset_passed", "runs_out_since_step_up", "left_configuration", "unsettled_step", "route_left_configuration", "other")
+		"near_reset_unused", "projected_over_down_at", "projected_into_reserve", "reset_passed", "runs_out_since_step_up", "into_reserve_since_step_up", "left_configuration", "unsettled_step", "route_left_configuration", "other")
 }
 func cleanAction(value string) string {
 	return oneOf(value, "unavailable", "none", "wake", "nudge", "reprompt", "await_user", "stop", "handoff", "switch_back",

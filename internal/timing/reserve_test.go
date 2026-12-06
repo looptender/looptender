@@ -2,6 +2,7 @@ package timing
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 )
@@ -87,11 +88,21 @@ func TestDecideReserve(t *testing.T) {
 		if d.Action != c.action || d.To != c.to || d.Rule != c.rule || d.Reason != c.reason {
 			t.Errorf("%s: got %s %q by %s/%s, want %s %q by %s/%s", c.name, d.Action, d.To, d.Rule, d.Reason, c.action, c.to, c.rule, c.reason)
 		}
+		checkMoveReason(t, c.name, d)
 		in := c.in
 		in.MovedByFailover = true
 		if f := Decide(in); f.Action != Stay || f.Rule != RuleGate {
 			t.Errorf("%s, on a route the failover rules chose: %s %q by %s/%s", c.name, f.Action, f.To, f.Rule, f.Reason)
 		}
+	}
+}
+
+// checkMoveReason: every decision to move names one of MoveReasons, the list
+// the incident record keeps (see TestTimingMoveReasonsAreKept there).
+func checkMoveReason(t *testing.T, name string, d Decision) {
+	t.Helper()
+	if d.Action != Stay && !slices.Contains(MoveReasons, d.Reason) {
+		t.Errorf("%s: a %s with reason %q, which is not in MoveReasons", name, d.Action, d.Reason)
 	}
 }
 

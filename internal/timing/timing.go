@@ -79,6 +79,11 @@ const (
 	NoNamedWindow  = "no_named_window"
 )
 
+// MoveReasons are the reasons a decision to move can carry. The incident
+// record keeps a timing move's reason only when it is one of these, so a new
+// reason for a move is added here and to that record's list together.
+var MoveReasons = []string{NearResetUnused, ProjectedOverDownAt, ProjectedIntoReserve, ResetPassed, RunsOutSinceStepUp, IntoReserveSinceStepUp}
+
 // Move is a move timing made, as state records it.
 type Move struct {
 	At       time.Time
