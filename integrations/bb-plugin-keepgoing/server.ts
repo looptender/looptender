@@ -182,7 +182,6 @@ function lenient(s: { wait?: unknown; archived?: unknown; archiveLapsed?: unknow
   return { wait, archived, archiveLapsed, freshness, noProgress, supersededBy, deadline, deadlineReached, sends, sendRecord, disk, sessionpipeWake, gitProgress, unreadable, unparsed };
 }
 
-/** The loop's display name from status --json naming.displayName, when it is a readable name that differs from the slug. */
 // The time looptender status prints as "last send attempt": lastSentAt, or,
 // in a state file from before lastSentAt existed, lastWakeAt unless a nudge
 // was held back (a held-back nudge moves lastWakeAt without sending).
@@ -195,6 +194,7 @@ export function lastSendAttempt(state: { lastWakeAt?: string; lastSentAt?: strin
   return set(state.lastWakeAt) ? state.lastWakeAt! : null;
 }
 
+/** The loop's display name from status --json naming.displayName, when it is a readable name that differs from the slug. */
 function displayName(naming: unknown, slug: string): string | undefined {
   const n = typeof naming === "object" && naming !== null ? Reflect.get(naming, "displayName") : undefined;
   if (typeof n !== "string") return undefined;
