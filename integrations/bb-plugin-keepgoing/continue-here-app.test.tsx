@@ -129,7 +129,7 @@ test("a stale banner answer never preselects: the form's fresh check wins", asyn
 });
 
 test("the thread's own loop wins: no predecessor is asked or offered", async () => {
-  const own = { loop: "own-loop", configPath: "/private/example/own/looptender.yaml", controlState: "enabled", note: null, target: "primary", supervising: true, lastState: null, lastWakeAt: "0001-01-01T00:00:00Z", checkedAt: null, handoffs: 0, fallbacks: null, referenceSource: "plugin_setting",
+  const own = { loop: "own-loop", configPath: "/private/example/own/looptender.yaml", controlState: "enabled", note: null, target: "primary", supervising: true, lastState: null, lastSendAttemptAt: "0001-01-01T00:00:00Z", checkedAt: null, handoffs: 0, fallbacks: null, referenceSource: "plugin_setting",
     details: { readAt: "2026-01-01T00:00:00Z", completed: false, targetThread: "thr_example", targetAdapter: "bb", targetConfigured: true, runtime: null, daemon: null, lastCheck: null } };
   const fake = rpc({ loops: [own] });
   const ui = renderSlot({ component: seg.summary }, props(), { rpc: fake.rpc });
@@ -208,7 +208,7 @@ test("one Continue form per thread: the other surface says where it is open", as
 });
 
 test("once the thread has a loop, the open Continue form is ended and does not come back later", async () => {
-  const own = { loop: "own-loop", configPath: "/private/example/own/looptender.yaml", controlState: "disabled", note: null, target: "primary", supervising: true, lastState: null, lastWakeAt: "0001-01-01T00:00:00Z", checkedAt: null, handoffs: 0, fallbacks: null, referenceSource: "plugin_setting",
+  const own = { loop: "own-loop", configPath: "/private/example/own/looptender.yaml", controlState: "disabled", note: null, target: "primary", supervising: true, lastState: null, lastSendAttemptAt: "0001-01-01T00:00:00Z", checkedAt: null, handoffs: 0, fallbacks: null, referenceSource: "plugin_setting",
     details: { readAt: "2026-01-01T00:00:00Z", completed: false, targetThread: "thr_example", targetAdapter: "bb", targetConfigured: true, runtime: null, daemon: null, lastCheck: null } };
   let loops: object[] = [];
   const fake = rpc();

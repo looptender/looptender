@@ -56,7 +56,11 @@ const statusSchema = z.object({
       failedChecks: z.number().int().nonnegative().optional(),
       failedSince: z.string().optional(),
       lastState: z.string().optional(),
+      // Every send attempt, including a held-back nudge; the JSON name is older.
       lastWakeAt: z.string().optional(),
+      // The latest attempt that was not a held-back nudge, and the latest held-back nudge.
+      lastSentAt: z.string().optional(),
+      lastHeldNudgeAt: z.string().optional(),
       checkedAt: z.string().optional(),
       handoffs: z.number().optional(),
     })
@@ -93,7 +97,8 @@ const loopSchema = z.object({
   target: z.string(),
   supervising: z.boolean(), // this thread is the loop's current target
   lastState: z.string().nullable(),
-  lastWakeAt: z.string().nullable(),
+  // What looptender status prints as "last send attempt": failed and unsupported sends count, held-back nudges do not.
+  lastSendAttemptAt: z.string().nullable(),
   checkedAt: z.string().nullable(),
   handoffs: z.number(),
   fallbacks: z.string().nullable(),
@@ -178,6 +183,15 @@ function lenient(s: { wait?: unknown; archived?: unknown; archiveLapsed?: unknow
 }
 
 /** The loop's display name from status --json naming.displayName, when it is a readable name that differs from the slug. */
+// The time looptender status prints as "last send attempt": lastSentAt, or,
+// in a state file from before lastSentAt existed, lastWakeAt unless a nudge
+// was held back (a held-back nudge moves lastWakeAt without sending).
+export function lastSendAttempt(state: { lastWakeAt?: string; lastSentAt?: string; lastHeldNudgeAt?: string }): string | null {
+  if (state.lastSentAt) return state.lastSentAt;
+  if (state.lastHeldNudgeAt) return null;
+  return state.lastWakeAt ?? null;
+}
+
 function displayName(naming: unknown, slug: string): string | undefined {
   const n = typeof naming === "object" && naming !== null ? Reflect.get(naming, "displayName") : undefined;
   if (typeof n !== "string") return undefined;
@@ -451,7 +465,7 @@ export default async function plugin(bb: BbPluginApi) {
     target: s.target,
     supervising: threadId !== null && target.bbThread === threadId,
     lastState: state.lastState ?? null,
-    lastWakeAt: state.lastWakeAt ?? null,
+    lastSendAttemptAt: lastSendAttempt(state),
     checkedAt: state.checkedAt ?? null,
     handoffs: state.handoffs ?? 0,
     fallbacks: s.redundancy ? `${s.redundancy.healthy.length} healthy, need ${s.redundancy.min}` : null,

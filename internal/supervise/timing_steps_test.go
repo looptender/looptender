@@ -199,7 +199,7 @@ func TestTimingStepGates(t *testing.T) {
 func TestTimingStopDuringTheCheckWins(t *testing.T) {
 	w := stepsWorld(t)
 	p := w.primary(decide.Observation{State: decide.Idle})
-	editState(t, w, func(s *state.File) { s.LastWakeAt = t0.Add(-10 * time.Minute) })
+	editState(t, w, func(s *state.File) { s.LastSendAttemptAt = t0.Add(-10 * time.Minute) })
 	nearReset(t, w, t0)
 	p.onObserve = func() { control.Update(w.dir, func(f *control.File) { f.Stop = true }) }
 	res := runTick(t, w, t0)
@@ -303,7 +303,7 @@ func TestTimingReturnsAtTheReset(t *testing.T) {
 	p := w.primary(decide.Observation{State: decide.Idle})
 	w.adapters["example-large"] = &fakeAdapter{name: "example-large", obs: decide.Observation{State: decide.Idle}}
 	editState(t, w, func(s *state.File) {
-		s.ActiveTarget, s.TargetSetBy, s.LastWakeAt = "example-large", state.SetByTiming, t0.Add(-10*time.Minute)
+		s.ActiveTarget, s.TargetSetBy, s.LastSendAttemptAt = "example-large", state.SetByTiming, t0.Add(-10*time.Minute)
 		s.Timing = &state.TimingRecord{LastMove: &state.TimingMove{At: t0.Add(-3 * time.Hour), From: state.Primary, To: "example-large", Action: "up", Window: "seven_day", ResetsAt: t0.Add(-time.Minute)}}
 	})
 	res := runTick(t, w, t0)
