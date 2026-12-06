@@ -694,7 +694,7 @@ func TestSupervisionNeverInvokesMemoryMigrate(t *testing.T) {
 			if !ok {
 				return true
 			}
-			if id.Name == "memoryMigrateCommand" || id.Name == "scanMigrateTree" || id.Name == "readBoundedRegularFile" {
+			if id.Name == "memoryMigrateCommand" || id.Name == "scanMigrateTree" || id.Name == "hashBoundedRegularFile" || id.Name == "copyMigratedFile" {
 				t.Errorf("%s references memory migration symbol %s", path, id.Name)
 			}
 			return true

@@ -1428,7 +1428,7 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 			continue
 		}
 		dataSources = append(dataSources, t.ID)
-		items, serr := scanMigrateTree(t.Path, !*dryRun, &fileCount, &totalBytes, defaultMigrateBounds)
+		items, serr := scanMigrateTree(t.Path, &fileCount, &totalBytes, defaultMigrateBounds)
 		if serr != nil {
 			e.errf("cortex link: scan %s: %s", t.ID, formatCortexErr(serr, *private, "source directory scan failed"))
 			return exitFailed
@@ -1518,7 +1518,7 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 					return exitFailed
 				}
 				dstPath := filepath.Join(proj.MemoryDir, filepath.FromSlash(exRel))
-				_, dstHash, dstInfo, rerr := readBoundedRegularFile(dstPath, defaultMigrateBounds.FileBytes)
+				dstHash, _, dstInfo, rerr := hashBoundedRegularFile(dstPath, defaultMigrateBounds.FileBytes)
 				if rerr != nil {
 					e.errf("cortex link: canonical entry %s: %s", exRel, formatCortexErr(rerr, *private, "canonical file read failed"))
 					return exitFailed
@@ -1725,7 +1725,7 @@ func cortexLinkCommand(e env, args []string, nowFn func() time.Time) int {
 			e.errf("cortex link: cannot examine destination %s: %s", item.rel, formatCortexErr(lerr, *private, "filesystem check failed"))
 			return exitFailed
 		}
-		if err := snapshot.WriteFileAtomic(dstPath, item.data, 0o600, true); err != nil {
+		if err := copyMigratedFile(item, dstPath, defaultMigrateBounds.FileBytes); err != nil {
 			e.errf("cortex link: write %s: %s", item.rel, formatCortexErr(err, *private, "atomic file write failed"))
 			return exitFailed
 		}
@@ -2038,7 +2038,7 @@ func cortexUnlinkCommand(e env, args []string) int {
 		}
 		fileCount := 0
 		var totalBytes int64
-		items, serr := scanMigrateTree(proj.MemoryDir, !*dryRun, &fileCount, &totalBytes, defaultMigrateBounds)
+		items, serr := scanMigrateTree(proj.MemoryDir, &fileCount, &totalBytes, defaultMigrateBounds)
 		if serr != nil {
 			e.errf("cortex unlink: scan canonical memory directory: %s", formatCortexErr(serr, *private, "canonical memory directory scan failed"))
 			return exitFailed
@@ -2160,7 +2160,7 @@ func replaceSymlinkWithPrivateCopy(linkPath, parentDir, canonicalDir string, fil
 			return err
 		}
 		dstPath := filepath.Join(stagingDir, filepath.FromSlash(item.rel))
-		if err := snapshot.WriteFileAtomic(dstPath, item.data, 0o600, true); err != nil {
+		if err := copyMigratedFile(item, dstPath, defaultMigrateBounds.FileBytes); err != nil {
 			return fmt.Errorf("copy %s: %w", item.rel, err)
 		}
 	}
@@ -2252,7 +2252,7 @@ func cortexManifestCommand(e env, args []string, nowFn func() time.Time) int {
 
 	fileCount := 0
 	var totalBytes int64
-	scanned, serr := scanMigrateTree(proj.MemoryDir, false, &fileCount, &totalBytes, defaultMigrateBounds)
+	scanned, serr := scanMigrateTree(proj.MemoryDir, &fileCount, &totalBytes, defaultMigrateBounds)
 	if serr != nil {
 		e.errf("cortex manifest: scan canonical memory directory: %s", formatCortexErr(serr, *private, "canonical memory directory scan failed"))
 		return exitFailed
