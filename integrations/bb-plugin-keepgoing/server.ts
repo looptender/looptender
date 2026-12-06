@@ -56,7 +56,11 @@ const statusSchema = z.object({
       failedChecks: z.number().int().nonnegative().optional(),
       failedSince: z.string().optional(),
       lastState: z.string().optional(),
+      // Every send attempt, including a held-back nudge; the JSON name is older.
       lastWakeAt: z.string().optional(),
+      // The latest attempt that was not a held-back nudge, and the latest held-back nudge.
+      lastSentAt: z.string().optional(),
+      lastHeldNudgeAt: z.string().optional(),
       checkedAt: z.string().optional(),
       handoffs: z.number().optional(),
     })
@@ -93,7 +97,8 @@ const loopSchema = z.object({
   target: z.string(),
   supervising: z.boolean(), // this thread is the loop's current target
   lastState: z.string().nullable(),
-  lastWakeAt: z.string().nullable(),
+  // What looptender status prints as "last send attempt": failed and unsupported sends count, held-back nudges do not.
+  lastSendAttemptAt: z.string().nullable(),
   checkedAt: z.string().nullable(),
   handoffs: z.number(),
   fallbacks: z.string().nullable(),
@@ -175,6 +180,18 @@ function lenient(s: { wait?: unknown; archived?: unknown; archiveLapsed?: unknow
     }
   }
   return { wait, archived, archiveLapsed, freshness, noProgress, supersededBy, deadline, deadlineReached, sends, sendRecord, disk, sessionpipeWake, gitProgress, unreadable, unparsed };
+}
+
+// The time looptender status prints as "last send attempt": lastSentAt, or,
+// in a state file from before lastSentAt existed, lastWakeAt unless a nudge
+// was held back (a held-back nudge moves lastWakeAt without sending).
+// status --json writes a time it never recorded as Go's zero time
+// (0001-01-01T00:00:00Z), so that counts as absent, as status's own IsZero does.
+export function lastSendAttempt(state: { lastWakeAt?: string; lastSentAt?: string; lastHeldNudgeAt?: string }): string | null {
+  const set = (t?: string) => t !== undefined && t !== "" && !t.startsWith("0001-");
+  if (set(state.lastSentAt)) return state.lastSentAt!;
+  if (set(state.lastHeldNudgeAt)) return null;
+  return set(state.lastWakeAt) ? state.lastWakeAt! : null;
 }
 
 /** The loop's display name from status --json naming.displayName, when it is a readable name that differs from the slug. */
@@ -451,7 +468,7 @@ export default async function plugin(bb: BbPluginApi) {
     target: s.target,
     supervising: threadId !== null && target.bbThread === threadId,
     lastState: state.lastState ?? null,
-    lastWakeAt: state.lastWakeAt ?? null,
+    lastSendAttemptAt: lastSendAttempt(state),
     checkedAt: state.checkedAt ?? null,
     handoffs: state.handoffs ?? 0,
     fallbacks: s.redundancy ? `${s.redundancy.healthy.length} healthy, need ${s.redundancy.min}` : null,

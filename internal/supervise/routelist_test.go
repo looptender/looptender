@@ -228,7 +228,7 @@ func TestRouteRemovedFromStandardListWhileInUseStaysAndIsMarked(t *testing.T) {
 			w.primary(decide.Observation{State: decide.Idle})
 			onRoute := &fakeAdapter{obs: decide.Observation{State: decide.Active}}
 			w.adapters["large"] = onRoute
-			if err := state.Save(w.dir, state.File{ActiveTarget: "large", LastWakeAt: t0}); err != nil {
+			if err := state.Save(w.dir, state.File{ActiveTarget: "large", LastSendAttemptAt: t0}); err != nil {
 				t.Fatal(err)
 			}
 			if res := runTick(t, w, t0); res.Target != "large" || res.Routes != nil {
@@ -406,7 +406,7 @@ func TestUnsettledRouteListReportIsNotRepeatedOrCountedAsASend(t *testing.T) {
 			unsaved(t, w, t0, key, state.Primary)
 			res := runTick(t, w, t0.Add(time.Minute))
 			st, _ := state.Load(w.dir)
-			if routeReports(w) != "" || !st.LastWakeAt.IsZero() || st.RoutesUnreadable != (key == "report:routes-unreadable") {
+			if routeReports(w) != "" || !st.LastSendAttemptAt.IsZero() || st.RoutesUnreadable != (key == "report:routes-unreadable") {
 				t.Fatalf("%+v reports=%s state=%+v", res, w.reportTypes(), st)
 			}
 			if strings.Contains(strings.Join(res.Warnings, "\n"), "counted as sent") {

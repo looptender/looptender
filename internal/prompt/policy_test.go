@@ -26,6 +26,7 @@ var frozenPolicyHeads = []string{
 	"d4ff6f4b0d60e2f17b5947a6f916e53053ceea47c7cf8096afa0e9b5d857d38e",
 	"bded152c6a807f40df1c8f3c1498ec57f7bc9f70763636d0bf2c06ba9618fdc7",
 	"0c43d81dcd83ef934a718dc5397ad547349047034ca1efa7720bb1665eabc80e",
+	"f6b8d2895df06b9aebe9329f7a86064c635ff434a16d6c2a29d41b8faedce30d",
 }
 
 func TestDecisionRecordGuidanceReachesOnlyFollowingPrompts(t *testing.T) {
@@ -434,8 +435,8 @@ const (
 // Version 11 is version 10 plus the objective clause, the reference pinned at
 // the PR 767 merge on main, and one short usage paragraph; nothing else.
 func TestVersion11ObjectiveAndUsageOnly(t *testing.T) {
-	if CurrentPolicyVersion() != 11 {
-		t.Fatal("expected policy version 11")
+	if CurrentPolicyVersion() < 11 {
+		t.Fatal("expected policy version 11 or later")
 	}
 	old, current := policyHeads[9], policyHeads[10]
 	start := strings.Index(current, usageMarker)
@@ -470,7 +471,8 @@ func TestVersion11ObjectiveAndUsageOnly(t *testing.T) {
 	}
 }
 
-// Recorded, unchanged prompts of every earlier version receive version 11;
+// Recorded, unchanged prompts of every earlier version receive the version 11
+// guidance (carried forward by later versions);
 // edited, custom, inline and unrecorded prompts are sent as written.
 func TestVersion11ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
 	task := "Fictional lane task.\nTask:\nKeep this line."
@@ -499,5 +501,71 @@ func TestVersion11ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
 	}
 	if got := sent(t, config.Loop{Prompt: "Report fictional status only."}); got != "Report fictional status only." {
 		t.Fatal("inline prompt changed")
+	}
+}
+
+const docsUpkeep = "Documentation upkeep is standing coordinator work. Where authorized, after every few merged pull requests, have one docs lane refresh the roadmap and capability records against merged work, recheck privacy and data-handling statements against the source, and retire stale or duplicate docs through a reviewed pull request; version control keeps their history. A docs edit does not close unverified acceptance. This grants nothing.\n\n"
+
+// Version 12 is version 11 plus one documentation upkeep paragraph, placed
+// after the usage paragraph; nothing else changes.
+func TestVersion12AddsOnlyDocsUpkeep(t *testing.T) {
+	if CurrentPolicyVersion() < 12 {
+		t.Fatal("expected policy version 12 or later")
+	}
+	old, current := policyHeads[10], policyHeads[11]
+	if strings.Contains(old, "Documentation upkeep") || strings.Count(current, docsUpkeep) != 1 {
+		t.Fatal("docs upkeep paragraph missing, duplicated or already in version 11")
+	}
+	if len(docsUpkeep) > 480 {
+		t.Fatalf("docs upkeep paragraph is %d bytes", len(docsUpkeep))
+	}
+	at := strings.Index(current, docsUpkeep)
+	if !(strings.Index(current, usageMarker) < at && at < strings.Index(current, "After a phase finishes")) {
+		t.Fatal("docs upkeep paragraph out of place")
+	}
+	if strings.Replace(current, docsUpkeep, "", 1) != old {
+		t.Fatal("version 12 changed more than the docs upkeep paragraph")
+	}
+	// The new paragraph only directs; it must not claim authority or enforcement.
+	if !strings.HasSuffix(docsUpkeep, "This grants nothing.\n\n") {
+		t.Error("docs upkeep paragraph must end by granting nothing")
+	}
+	for _, bad := range []string{"looptender enforces", "approved", "may merge", "must merge", "without review", "automatically"} {
+		if strings.Contains(docsUpkeep, bad) {
+			t.Errorf("docs upkeep paragraph says %q", bad)
+		}
+	}
+}
+
+// Recorded, unchanged prompts of every earlier version receive version 12 at
+// their next wake without the saved file changing; edited, custom, inline and
+// unrecorded prompts are sent as written.
+func TestVersion12ReachesOnlyRecordedFollowingPrompts(t *testing.T) {
+	task := "Fictional docs task.\nTask:\nKeep this line."
+	for v := 1; v < CurrentPolicyVersion(); v++ {
+		old := GeneratedPromptVersion(v, unixPrefix, quotedCfg, task)
+		loop := writePrompt(t, old, true)
+		got := sent(t, loop)
+		if strings.Count(got, docsUpkeep) != 1 || !strings.HasSuffix(got, "Task:\n"+task) {
+			t.Fatal("recorded prompt did not follow version 12", v)
+		}
+		if raw, _ := os.ReadFile(loop.PromptFile); string(raw) != old {
+			t.Fatal("following wake rewrote the saved prompt", v)
+		}
+		if got := sent(t, writePrompt(t, old, false)); strings.Contains(got, "Documentation upkeep") {
+			t.Fatal("unrecorded prompt upgraded", v)
+		}
+	}
+	old := GeneratedPromptVersion(11, unixPrefix, quotedCfg, task)
+	loop := writePrompt(t, old, true)
+	edited := old + "Extra fictional line.\n"
+	if err := os.WriteFile(loop.PromptFile, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := sent(t, loop); got != strings.TrimSpace(edited) || strings.Contains(got, "Documentation upkeep") {
+		t.Fatal("edited prompt upgraded")
+	}
+	if got := GeneratedPrompt(unixPrefix, quotedCfg, task); strings.Count(got, docsUpkeep) != 1 {
+		t.Fatal("new setup prompt lacks docs upkeep")
 	}
 }

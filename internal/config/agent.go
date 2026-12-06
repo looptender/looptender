@@ -438,7 +438,7 @@ func (a Agent) validate(where string) []error {
 		}
 		for _, v := range a.Cursor.FreshStartVersions {
 			if !CursorVersionPattern.MatchString(v) {
-				add("cursor.fresh_start_versions: each entry must be a Cursor CLI version such as 2030.01.02-abcdef0")
+				add("cursor.fresh_start_versions: each entry must be a Grok Build (formerly Cursor) CLI version such as 2030.01.02-abcdef0")
 				break
 			}
 		}

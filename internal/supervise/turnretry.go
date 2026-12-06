@@ -140,9 +140,9 @@ func (t *tick) retryTurn(a adapter.Adapter, r adapter.TurnRetrier, d decide.Deci
 		return true, nil
 	}
 	c := decide.Attempted(d.Action, decide.Counters{
-		Nudges: t.st.Nudges, Reprompts: t.st.Reprompts, LastSendAt: t.st.LastWakeAt, LastRepromptAt: t.st.LastRepromptAt,
+		Nudges: t.st.Nudges, Reprompts: t.st.Reprompts, LastSendAt: t.st.LastSendAttemptAt, LastRepromptAt: t.st.LastRepromptAt,
 	}, t.now)
-	t.st.Nudges, t.st.Reprompts, t.st.LastWakeAt, t.st.LastRepromptAt = c.Nudges, c.Reprompts, c.LastSendAt, c.LastRepromptAt
+	t.st.Nudges, t.st.Reprompts, t.st.LastSendAttemptAt, t.st.LastRepromptAt = c.Nudges, c.Reprompts, c.LastSendAt, c.LastRepromptAt
 	if err != nil {
 		// Refused or unreadable. Nothing else is sent: an unexplained refusal
 		// is not evidence that the turn is gone.

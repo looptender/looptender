@@ -141,6 +141,28 @@ func transferInventoryCommand(e env, args []string, run, listRun doctorRun) int 
 	}
 	ctx, cancel := context.WithTimeout(e.ctx, inventoryDeadline)
 	defer cancel()
+	r := collectTransferInventory(ctx, cfg, *base, *timeout, run, listRun)
+	if *asJSON {
+		enc := json.NewEncoder(e.stdout)
+		enc.SetIndent("", "  ")
+		if enc.Encode(r) != nil {
+			return exitFailed
+		}
+	} else {
+		printInventory(e.stdout, r)
+	}
+	if !r.Complete {
+		return exitFailed
+	}
+	return exitOK
+}
+
+// collectTransferInventory reads the inventory for a loop whose primary is a
+// BB thread; the caller has checked that. It is read-only, as described on
+// transferInventoryCommand, and also serves the lane disk inventory.
+func collectTransferInventory(ctx context.Context, cfg *config.Config, base string, timeout time.Duration, run, listRun doctorRun) transferInventory {
+	a := cfg.Loop.Agent
+	timeoutValue := timeout
 	r := transferInventory{SchemaVersion: 1, Outcome: "inventory", ReadAt: time.Now().UTC(), Complete: true, Loop: cfg.Loop.Name, Lanes: []inventoryThread{}, Repositories: []inventoryRepository{}, Notes: []string{}}
 	incomplete := func(note string) {
 		r.Complete = false
@@ -169,11 +191,11 @@ func transferInventoryCommand(e env, args []string, run, listRun doctorRun) int 
 		r.Notes = append(r.Notes, "The loop is on a fallback; this inventory describes the configured BB primary.")
 	}
 
-	r.Target = inventoryShow(ctx, a.BB.CLI, a.BB.Thread, *timeout, run)
+	r.Target = inventoryShow(ctx, a.BB.CLI, a.BB.Thread, timeoutValue, run)
 	if !r.Target.Available {
 		incomplete("The target thread could not be verified through BB.")
 	}
-	ids, listed := inventoryChildren(ctx, a.BB.CLI, a.BB.Thread, *timeout, listRun)
+	ids, listed := inventoryChildren(ctx, a.BB.CLI, a.BB.Thread, timeoutValue, listRun)
 	r.LanesListed = listed
 	if !listed {
 		incomplete("The target's direct child threads could not be listed completely.")
@@ -183,7 +205,7 @@ func transferInventoryCommand(e env, args []string, run, listRun doctorRun) int 
 			incomplete("The inventory deadline passed before every lane was read.")
 			break
 		}
-		lane := inventoryShow(ctx, a.BB.CLI, id, *timeout, run)
+		lane := inventoryShow(ctx, a.BB.CLI, id, timeoutValue, run)
 		if !lane.Available {
 			incomplete("At least one lane could not be verified through BB.")
 		}
@@ -214,7 +236,7 @@ func transferInventoryCommand(e env, args []string, run, listRun doctorRun) int 
 	}
 	for i, repo := range cfg.Loop.Progress.Repositories {
 		ir := inventoryRepository{Index: i + 1, Path: repo, Worktrees: []inventoryWorktree{}}
-		qctx, qcancel := context.WithTimeout(ctx, *timeout)
+		qctx, qcancel := context.WithTimeout(ctx, timeoutValue)
 		trees, err := state.ListWorktrees(qctx, repo)
 		qcancel()
 		if err != nil {
@@ -224,8 +246,8 @@ func transferInventoryCommand(e env, args []string, run, listRun doctorRun) int 
 			continue
 		}
 		ir.Available = true
-		qctx, qcancel = context.WithTimeout(ctx, *timeout)
-		b, err := state.ResolveBase(qctx, repo, *base)
+		qctx, qcancel = context.WithTimeout(ctx, timeoutValue)
+		b, err := state.ResolveBase(qctx, repo, base)
 		qcancel()
 		if err != nil {
 			r.Notes = append(r.Notes, fmt.Sprintf("Progress repository %d: no comparison base (%v); ahead and merged are unavailable.", i+1, err))
@@ -249,7 +271,7 @@ func transferInventoryCommand(e env, args []string, run, listRun doctorRun) int 
 			total++
 			w := inventoryWorktree{Path: t.Path, Branch: t.Branch, Detached: t.Detached, Head: t.Head, Prunable: t.Prunable, Locked: t.Locked, Threads: []string{}}
 			if !t.Bare && !t.Prunable {
-				qctx, qcancel := context.WithTimeout(ctx, *timeout)
+				qctx, qcancel := context.WithTimeout(ctx, timeoutValue)
 				if n, err := state.DirtyCount(qctx, t.Path); err == nil {
 					w.Dirty = &n
 				} else {
@@ -258,7 +280,7 @@ func transferInventoryCommand(e env, args []string, run, listRun doctorRun) int 
 				qcancel()
 			}
 			if ir.Base != nil && t.Head != "" {
-				qctx, qcancel := context.WithTimeout(ctx, *timeout)
+				qctx, qcancel := context.WithTimeout(ctx, timeoutValue)
 				if n, err := state.Ahead(qctx, repo, ir.Base.Commit, t.Head); err == nil {
 					w.Ahead = &n
 				} else {
@@ -337,20 +359,7 @@ func transferInventoryCommand(e env, args []string, run, listRun doctorRun) int 
 		"A worktree is attributed to a thread only when BB reports that thread's working directory inside it; worktrees are never matched to lanes by name.",
 		"Read from BB metadata and Git only: no events, interactions or message text, no lock, no writes.",
 	)
-
-	if *asJSON {
-		enc := json.NewEncoder(e.stdout)
-		enc.SetIndent("", "  ")
-		if enc.Encode(r) != nil {
-			return exitFailed
-		}
-	} else {
-		printInventory(e.stdout, r)
-	}
-	if !r.Complete {
-		return exitFailed
-	}
-	return exitOK
+	return r
 }
 
 func printInventory(w io.Writer, r transferInventory) {

@@ -7,7 +7,7 @@ Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, co
 const { fireEvent, cleanup, waitFor } = await import("@testing-library/react");
 const { loadPluginApp, renderSlot } = await import("@get-bb/plugin-sdk/testing/app");
 const app = await loadPluginApp(() => import("./app.tsx"));
-const loop = { loop: "example-loop", configPath: "/private/example/looptender.yaml", controlState: "enabled", note: null, target: "fallback-1", supervising: true, lastState: null, lastWakeAt: "0001-01-01T00:00:00Z", checkedAt: null, handoffs: 0, fallbacks: null, referenceSource: "plugin_setting",
+const loop = { loop: "example-loop", configPath: "/private/example/looptender.yaml", controlState: "enabled", note: null, target: "fallback-1", supervising: true, lastState: null, lastSendAttemptAt: "0001-01-01T00:00:00Z", checkedAt: null, handoffs: 0, fallbacks: null, referenceSource: "plugin_setting",
   details: { readAt: "2026-01-01T00:00:00Z", completed: false, targetThread: "thr_target", targetAdapter: "bb", targetConfigured: true, runtime: null, daemon: null, lastCheck: null } };
 const card = (l: object, threadId: string, rpc: Record<string, (i: unknown) => unknown> = {}) =>
   renderSlot(app.threadContextCardRows[0]!, { threadId, projectId: "proj_example", environment: null }, { rpc: { forThread: () => ({ loops: [l], errors: [] }), ...rpc } });

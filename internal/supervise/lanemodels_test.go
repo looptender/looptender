@@ -271,8 +271,8 @@ func TestLaneModelsNeverHoldUpACheckThatIsOutOfTime(t *testing.T) {
 		t.Fatalf("check: %+v %v", res, err)
 	}
 	st, err := state.Load(w.cfg.Loop.StateDir)
-	if err != nil || !st.LastWakeAt.Equal(t0) {
-		t.Fatalf("state not saved: %+v %v", st.LastWakeAt, err)
+	if err != nil || !st.LastSendAttemptAt.Equal(t0) {
+		t.Fatalf("state not saved: %+v %v", st.LastSendAttemptAt, err)
 	}
 	if f := readLaneModelRecord(t, w); len(p.laneReads) != 0 || f != nil {
 		t.Fatalf("reads %v, record %+v", p.laneReads, f)

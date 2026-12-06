@@ -317,7 +317,7 @@ func noProgressOf(cfg *config.Config, st state.File, ctl control.File, j *incide
 		}
 	default:
 		v.Availability = "clear"
-		v.Text = "Clear: " + count(msgs, "message", "messages") + " and " + count(errs, "check", "checks") + " with an error or retry " + inSpan + " with no recorded change to its repositories."
+		v.Text = "Clear: " + count(msgs, "message", "messages") + " and " + count(errs, "check", "checks") + " that found the session in error or retried its turn " + inSpan + " with no recorded change to its repositories."
 	}
 	return v
 }

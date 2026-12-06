@@ -146,7 +146,7 @@ func TestWakeCacheRelabelsFromTheWakesOwnTurn(t *testing.T) {
 		p.turnEnded = t0.Add(-5 * time.Minute)
 		tk := &tick{loop: w.cfg.Loop, cfg: w.cfg, now: t0, res: &Result{}}
 		tk.recordWakeCache(p) // warm by times
-		tk.st.LastWakeAt = t0
+		tk.st.LastSendAttemptAt = t0
 		tk.now = t0.Add(5 * time.Minute)
 		return tk, p
 	}
@@ -189,7 +189,7 @@ func TestWakeCacheRelabelsFromTheWakesOwnTurn(t *testing.T) {
 	})
 	t.Run("something else was sent since the wake: not its turn", func(t *testing.T) {
 		tk, _ := newTick(t)
-		tk.st.LastWakeAt = t0.Add(2 * time.Minute) // a nudge or re-prompt
+		tk.st.LastSendAttemptAt = t0.Add(2 * time.Minute) // a nudge or re-prompt
 		tk.relabelWakeCache(cold)
 		if got := day(t, tk); got != (state.WakeCacheDay{Day: "2026-11-09", Warm: 1}) {
 			t.Fatalf("%+v", got)

@@ -25,6 +25,11 @@ type localHoldRequest struct {
 	snapshot                   []byte
 	file                       os.FileInfo
 	check                      func(control.LocalOwner) bool
+	// next, when set, replaces the hold: it derives the whole new record
+	// from the exact bytes read under the control lock (enrollment, advance,
+	// re-enrollment, withdrawal). recheck is re-run before publication.
+	next    func(raw []byte) ([]byte, error)
+	recheck func() bool
 }
 
 func configuredLocalHold(cfg *config.Config, gate string) (localHoldRequest, bool) {

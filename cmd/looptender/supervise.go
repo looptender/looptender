@@ -1506,7 +1506,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if out.stateUnreadable {
 		fmt.Fprintln(w, "last check: unavailable (state.json could not be read)")
 		fmt.Fprintln(w, "progress:  unavailable")
-		fmt.Fprintln(w, "last sent: unavailable")
+		fmt.Fprintln(w, "last send attempt: unavailable")
 	} else {
 		if out.Moved != nil {
 			fmt.Fprintf(w, "last check: %s\n", movedNoCheckText)
@@ -1523,12 +1523,12 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 			fmt.Fprintf(w, "git:       could not verify progress at the last check: %s. %s.\n", g.Text, g.Fix)
 		}
 		fmt.Fprintf(w, "progress:  %s\n", when(st.LastProgressAt))
-		// A held-back nudge moves LastWakeAt without sending anything.
+		// A held-back nudge moves LastSendAttemptAt without sending anything.
 		lastSent := st.LastSentAt
 		if lastSent.IsZero() && st.LastHeldNudgeAt.IsZero() {
-			lastSent = st.LastWakeAt // recorded before lastSentAt existed
+			lastSent = st.LastSendAttemptAt // recorded before lastSentAt existed
 		}
-		fmt.Fprintf(w, "last sent: %s\n", when(lastSent))
+		fmt.Fprintf(w, "last send attempt: %s\n", when(lastSent))
 	}
 	if st.HeldNudges > 0 {
 		fmt.Fprintf(w, "last nudge held back: %s (the turn looked hung; %d of %d nudges held back, not sent)\n", when(st.LastHeldNudgeAt), st.HeldNudges, st.Nudges)
@@ -1902,7 +1902,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		timingRegistry = reg
 	}
 	if !out.stateUnreadable && !out.controlUnreadable {
-		if fb == nil && l.TimingOn() {
+		if fb == nil && l.TimingActive() {
 			timingRegistry, _ = health.Load(l.StateDir)
 		}
 		out.TimingWould = timingWouldOf(cfg, st, ctl, timingRegistry, now)

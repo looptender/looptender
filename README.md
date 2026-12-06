@@ -83,6 +83,13 @@ periods with complete metric coverage. Partial counts remain visible and unranke
 account/model attribution and subscription savings remain unavailable. See the
 [ranking contract](docs/design/usage-measurement.md#read-only-consumer-ranking).
 
+**Lane overhead attribution — unreleased (fixture-tested; opt-in CLI).** `looptender usage-overhead --evidence FILE`
+attributes recorded lane tokens in an explicit, coordinator-written lane work export to
+work, retries, duplicate assignments and lane startup, review and handoff overhead, with
+acceptance, rework and latency per assignment; `--baseline FILE --candidate FILE` compares
+two equivalent workloads and withholds any difference when useful work or quality dropped.
+It makes no savings claim. See [lane overhead attribution](docs/design/usage-measurement.md#lane-overhead-attribution).
+
 **Usage evidence — Released in v0.4.0 (fixture-tested; opt-in).** The Panel can read a bounded
 local [measurement export](docs/design/usage-measurement.md) to show provider token
 trends, observed duplicate actions suppressed, and controlled-pair estimates per
@@ -156,7 +163,7 @@ looptender runs your installed agent tool with the logins and permissions you al
 
 **Stop and pause always win.** Once configuration is verified, a stop is handled before anything else on every check, even while a loop is paused, disabled, completed or awaiting a person.
 
-For an existing tagged local claim, macOS and Linux can save a restrictive hold even when the configuration is missing. Unreleased source also records a goal and assignment evidence for a non-BB coordinator under such a claim. Local enrollment and supervision are pending. See [restrictive local controls](docs/operations.md#restrictive-local-controls).
+For an existing tagged local claim, macOS and Linux can save a restrictive hold even when the configuration is missing. Unreleased source also records a goal and assignment evidence for a non-BB coordinator under such a claim. Unreleased source adds person-approved [local claim enrollment](docs/operations.md#local-claim-enrollment-unreleased-macos-and-linux) (request, then a person's approval in the dock with the system's Touch ID or password check, which is not built yet, so grants are refused for now; withdrawing needs none of this); supervision of an enrolled loop is pending. See [restrictive local controls](docs/operations.md#restrictive-local-controls).
 
 ## How this differs from built-in loops
 
