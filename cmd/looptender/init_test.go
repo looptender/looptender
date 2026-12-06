@@ -140,7 +140,7 @@ func TestInitCreatesDisabledPrivateSetup(t *testing.T) {
 func TestInitWizardAndFlagsProduceSameConfiguration(t *testing.T) {
 	f := newSetupFixture(t)
 	// Accept all limits, one account, and the current CLI model; no fallback.
-	input := strings.Join([]string{"example-loop", f.project, "", "Complete and verify the fictional example task.", "no", "codex", "", "", "", "", "", "", "", "", "", "", f.destination, ""}, "\n")
+	input := strings.Join([]string{"example-loop", f.project, "", "Complete and verify the fictional example task.", "no", "codex", "", "", "", "", "", "", "", "", "", "", "", f.destination, ""}, "\n")
 	code, _, errOut := f.run(t, nil, input)
 	if code != 0 {
 		t.Fatalf("wizard: %d %s", code, errOut)

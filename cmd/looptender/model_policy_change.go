@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -133,4 +134,22 @@ func policyNewlyOutside(p *config.ModelPolicy, before, after *config.Fallbacks) 
 		}
 	}
 	return out
+}
+
+// printInitModelPolicy says which policy a setup writes, and where a
+// carried one came from.
+func printInitModelPolicy(w io.Writer, cfg *config.Config, o initOptions) {
+	if cfg == nil || cfg.Loop.ModelPolicy == nil {
+		return
+	}
+	p := cfg.Loop.ModelPolicy
+	name := "revision " + p.Digest()
+	if p.Label != "" {
+		name = p.Label + ", " + name
+	}
+	if o.modelPolicyFrom != "" {
+		fmt.Fprintf(w, "Model policy: %s, carried over from loop %s. Replace it with --model-policy FILE, or decline it with --no-model-policy.\n", name, o.modelPolicyFrom)
+		return
+	}
+	fmt.Fprintf(w, "Model policy: %s.\n", name)
 }

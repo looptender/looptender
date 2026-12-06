@@ -43,7 +43,8 @@ func TestInitWizardOffersTheTakeover(t *testing.T) {
 			args := []string{"--name", "example-loop", "--agent", "bb", "--thread", "thr_example", "--provider", "claude-code", "--group", "claude-code",
 				"--project", f.project, "--directory", f.destination, "--task", "Complete the fictional task.", "--with-goal=false", "--routes", "own",
 				"--wake-every", "1h", "--stall-after", "30m", "--backoff", "10m", "--interval", "5m", "--max-nudges", "3", "--max-reprompts", "3"}
-			input := answer + "\n\n\n\n\n\n"
+			// A blank model policy file first: none.
+			input := "\n" + answer + "\n\n\n\n\n\n"
 			code, out, errOut := f.run(t, args, input)
 			if code != 0 {
 				t.Fatalf("%d %s\n%s", code, errOut, out)

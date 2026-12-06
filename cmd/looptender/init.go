@@ -56,6 +56,8 @@ type initOptions struct {
 	deadline                                       string
 	agent, thread, provider, account, group, model string
 	modelPolicyPath                                string          // --model-policy: a file holding the loop.model_policy section
+	noModelPolicy                                  bool            // --no-model-policy: decline the --succeeds loop's policy
+	modelPolicyFrom                                string          // the loop whose policy was carried over, "" for none
 	routes                                         string          // standard or own; "" is own
 	accountID                                      string          // --account: a catalog entry the person names for the first route
 	accountEntry                                   *accounts.Entry // the entry named or picked; nil for none
@@ -131,7 +133,8 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.StringVar(&o.accountID, "account", "", "accounts catalog ID of the account you name for the first route (looptender accounts list); fills --account-dir from it and writes account: ID")
 	fs.StringVar(&o.group, "group", "", "primary quota pool label (default: the named account's label, else provider)")
 	fs.StringVar(&o.model, "model", "", "headless model (default: CLI configuration)")
-	fs.StringVar(&o.modelPolicyPath, "model-policy", "", "a file holding the loop's model and effort policy (label, loop, lanes, as loop.model_policy); a route or new-conversation model outside it is refused")
+	fs.StringVar(&o.modelPolicyPath, "model-policy", "", "a file holding the loop's model and effort policy (label, loop, lanes, as loop.model_policy); a route or new-conversation model outside it is refused (default: with --succeeds, the continued loop's policy)")
+	fs.BoolVar(&o.noModelPolicy, "no-model-policy", false, "with --succeeds, do not carry over the earlier loop's model policy")
 	fs.StringVar(&o.routes, "routes", "", "standard: follow your standard route list for handoffs; own (the default without asking): only --fallback")
 	fs.Func("fallback", "ordered headless fallback: ADAPTER[:GROUP][=ACCOUNT_DIR]; repeatable", func(s string) error {
 		kindGroup, account, _ := strings.Cut(s, "=")
@@ -173,6 +176,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	}
 	visited := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	if o.noModelPolicy && (o.succeeds == "" || o.modelPolicyPath != "") {
+		e.errf("init: --no-model-policy applies only with --succeeds, and not with --model-policy")
+		return exitUsage
+	}
 	if _, ok := viaOrigin(o.succeedsVia); !ok || (visited["succeeds-via"] && (o.succeeds == "" || o.succeedsVia == "")) {
 		e.errf("init: --succeeds-via is %s or %s, and only with --succeeds", viaBBPluginForm, viaBBPlugin)
 		return exitUsage
@@ -351,6 +358,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	printInitDecisions(e.stdout, o)
 	printReviewLevelCarry(e.stdout, o.reviewCarry)
 	printInitMemoryDir(e.stdout, o)
+	printInitModelPolicy(e.stdout, cfg, o)
 	if o.dryRun {
 		fmt.Fprintln(e.stdout, "Dry run: no files written.")
 		return exitOK
@@ -524,6 +532,20 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 	}
 	if err := str("group", "Primary quota pool label", &o.group, groupDef); err != nil {
 		return err
+	}
+	// The model and effort policy: a file the person wrote, or none. With
+	// --succeeds the continued loop's policy is carried over unasked.
+	if !visited["model-policy"] && !visited["no-model-policy"] && o.succeeds == "" {
+		path, err := ask("Model and effort policy file (label, loop, lanes as loop.model_policy; blank for none)", "")
+		if err != nil {
+			return err
+		}
+		if path != "" {
+			if _, err := readModelPolicyFile(path); err != nil {
+				return err
+			}
+			o.modelPolicyPath = path
+		}
 	}
 	// The offer to follow the standard list: yes unless declined, and only
 	// when asked. A script follows it only with --routes standard.
@@ -898,10 +920,22 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 		loop["memory"] = o.memory
 	}
 	var policy *config.ModelPolicy
-	if o.modelPolicyPath != "" {
+	o.modelPolicyFrom = ""
+	switch {
+	case o.modelPolicyPath != "":
 		if policy, err = readModelPolicyFile(o.modelPolicyPath); err != nil {
 			return fail(err)
 		}
+	case o.succeeds != "" && !o.noModelPolicy:
+		// The continued loop's policy is carried over as it is, so a
+		// handoff does not silently drop it. An unreadable predecessor
+		// carries nothing here; the succession checks refuse it.
+		if pred, perr := config.Load(o.succeeds); perr == nil && pred.Loop.ModelPolicy != nil {
+			p := *pred.Loop.ModelPolicy
+			policy, o.modelPolicyFrom = &p, pred.Loop.Name
+		}
+	}
+	if policy != nil {
 		loop["model_policy"] = policy
 	}
 	b, err := yaml.Marshal(map[string]any{"version": 1, "loop": loop})
@@ -923,6 +957,9 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 		cfg.RouteList.Source = config.RoutesStandard
 	}
 	if err := modelPolicyRefusal(cfg.Loop.ModelPolicy, config.Outside(cfg.ModelPolicyRoutes())); err != nil {
+		if o.modelPolicyFrom != "" {
+			err = fmt.Errorf("%w\n  The policy was carried over from loop %s; name another with --model-policy FILE, or decline it with --no-model-policy.", err, o.modelPolicyFrom)
+		}
 		return fail(err)
 	}
 	files[config.FileName] = b

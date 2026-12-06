@@ -105,6 +105,18 @@ type initReport struct {
 	DecisionsRecord *initDecisionsReport `json:"decisionsRecord,omitempty"`
 	// MemoryDir is the project memory directory setup names (init_memory_dir.go).
 	MemoryDir *initMemoryDirReport `json:"memoryDir,omitempty"`
+	// ModelPolicy is the loop.model_policy setup writes, if any.
+	ModelPolicy *initModelPolicyReport `json:"modelPolicy,omitempty"`
+}
+
+// initModelPolicyReport names the policy setup writes: from --model-policy
+// or the wizard (source named), or carried over from the continued loop
+// (source inherited, from naming it).
+type initModelPolicyReport struct {
+	Label    string `json:"label,omitempty"`
+	Revision string `json:"revision"`
+	Source   string `json:"source"`
+	From     string `json:"from,omitempty"`
 }
 
 type initTarget struct {
@@ -235,6 +247,12 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 	}
 	if m := o.memoryDir; m != nil {
 		r.MemoryDir = &initMemoryDirReport{Path: m.Path, Source: m.Source, From: m.From}
+	}
+	if p := cfg.Loop.ModelPolicy; p != nil {
+		r.ModelPolicy = &initModelPolicyReport{Label: p.Label, Revision: p.Digest(), Source: "named"}
+		if o.modelPolicyFrom != "" {
+			r.ModelPolicy.Source, r.ModelPolicy.From = "inherited", o.modelPolicyFrom
+		}
 	}
 	r.NewThreadOffer = o.offer
 	r.Routes = "none"
