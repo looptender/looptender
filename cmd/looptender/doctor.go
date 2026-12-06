@@ -149,7 +149,11 @@ func doctor(e env, args []string, run doctorRun) int {
 	// Timing probes are paid requests the owner turned on; doctor says what
 	// they are for, what they cost and where their readings come from.
 	if ts := cfg.TimingSummary(); ts != nil {
-		r.add("timing", "ok", ts.Collecting+". "+ts.Cost+".", "Set loop.timing.enabled to false to stop these probes.")
+		fix := "Set loop.timing.enabled to false to stop these probes."
+		if ts.OwnerOff {
+			fix = "Run looptender timing on to let this loop's own timing setting act again."
+		}
+		r.add("timing", "ok", ts.Collecting+". "+ts.Cost+".", fix)
 		for i, w := range ts.Warnings {
 			fix := "Check that this computer's CLI is signed in to the account BB uses for this thread; the readings describe whichever account the CLI uses."
 			if strings.Contains(w, "scheduled_disabled") {

@@ -126,7 +126,7 @@ func (t *tick) timingStep(a adapter.Adapter, d decide.Decision, obs decide.Obser
 	if timing.LeftConfiguration(l, t.st) {
 		return t.returnFromLeftStep(a, boundary)
 	}
-	if !l.TimingOn() || len(l.Timing.Steps) == 0 {
+	if !l.TimingActive() || len(l.Timing.Steps) == 0 {
 		return a
 	}
 	in := timing.FromRecords(t.cfg, t.st, t.reg, t.now)
@@ -165,7 +165,7 @@ func (t *tick) timingStep(a adapter.Adapter, d decide.Decision, obs decide.Obser
 func (t *tick) returnFromLeftStep(a adapter.Adapter, boundary bool) adapter.Adapter {
 	from := t.st.Target()
 	note := &TimingNote{Action: timing.Back, To: state.Primary, Rule: timing.RuleGate, Reason: LeftConfiguration,
-		Text: fmt.Sprintf("return to %s: %s is no longer a timing step", state.Primary, from), Outcome: "stay"}
+		Text: timing.LeftText(t.loop, from), Outcome: "stay"}
 	t.res.Timing = note
 	if !boundary {
 		return a

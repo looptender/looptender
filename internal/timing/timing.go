@@ -56,16 +56,19 @@ const (
 	// RuleReturnAtReset.
 	ResetPassed = "reset_passed"
 	// RuleStepBackEarly.
-	RunsOutSinceStepUp = "runs_out_since_step_up"
+	RunsOutSinceStepUp     = "runs_out_since_step_up"
+	IntoReserveSinceStepUp = "into_reserve_since_step_up" // the readings since stepping up reach into the reserve
 	// RuleStepDown.
-	ProjectedOverDownAt = "projected_over_down_at"
-	AtFloor             = "at_floor"
+	ProjectedOverDownAt  = "projected_over_down_at"
+	ProjectedIntoReserve = "projected_into_reserve" // projected to reach into the reserve before the reset
+	AtFloor              = "at_floor"
 	// RuleStepUp.
 	NearResetUnused  = "near_reset_unused"
 	AtCeiling        = "at_ceiling"
 	AlreadySteppedUp = "already_stepped_up"
 	OtherWindowHigh  = "other_window_high"
-	GaveUp           = "gave_up" // timing stopped trying this step up for the window instance
+	GaveUp           = "gave_up"         // timing stopped trying this step up for the window instance
+	ReserveReached   = "reserve_reached" // no more than the reserve would remain
 	// Several rules.
 	TooSoon = "too_soon" // less than min_on_step since the last timing move
 	// RuleNothingDue.
@@ -143,12 +146,13 @@ type Decision struct {
 	Projection *allowance.Projection
 	SinceMove  time.Duration
 	MinOnStep  time.Duration
+	Reserve    float64 // loop.timing.reserve
 }
 
 // Decide returns what timing would do now.
 func Decide(in Input) Decision {
-	t := in.Timing
-	d := Decision{Action: Stay, Current: in.Current, MinOnStep: t.MinOnStep.Duration}
+	t := timingConfig{in.Timing}
+	d := Decision{Action: Stay, Current: in.Current, MinOnStep: t.MinOnStep.Duration, Reserve: t.Reserve}
 	gate := func(reason string) Decision { d.Rule, d.Reason = RuleGate, reason; return d }
 	switch {
 	case len(t.Steps) == 0:
@@ -189,7 +193,7 @@ func Decide(in Input) Decision {
 	}
 	// 3. Stepped up, and the readings since then say it runs out first.
 	if m != nil && m.Action == Up {
-		if p := in.project(m.Window, m.At); p != nil && (p.RunsOutAt != nil || p.UsedUpSince != nil) {
+		if p := in.project(m.Window, m.At); p != nil && (p.RunsOutAt != nil || p.UsedUpSince != nil || t.intoReserve(p.UsedAtReset)) {
 			at := m.ResetsAt
 			d.Rule, d.Window, d.ResetsAt, d.Projection = RuleStepBackEarly, m.Window, &at, p
 			if tooSoon {
@@ -197,10 +201,14 @@ func Decide(in Input) Decision {
 				return d
 			}
 			d.Reason, d.Action, d.To = RunsOutSinceStepUp, Back, First
+			if p.RunsOutAt == nil && p.UsedUpSince == nil {
+				d.Reason = IntoReserveSinceStepUp
+			}
 			return d
 		}
 	}
-	// 4. Projected to reach down_at with more than near_reset left.
+	// 4. Projected to reach down_at, or into the reserve, with more than
+	// near_reset left.
 	for _, key := range t.Windows {
 		w := in.window(key)
 		if w == nil || w.ResetsAt == nil || w.ResetsAt.Sub(in.Now) <= t.NearReset.Duration {
@@ -211,7 +219,7 @@ func Decide(in Input) Decision {
 			since = m.At
 		}
 		p := in.project(key, since)
-		if p == nil || p.UsedAtReset < t.DownAt {
+		if p == nil || p.UsedAtReset < t.DownAt && !t.intoReserve(p.UsedAtReset) {
 			continue
 		}
 		at := *w.ResetsAt
@@ -221,12 +229,15 @@ func Decide(in Input) Decision {
 			d.Reason = AtFloor
 		case tooSoon:
 			d.Reason = TooSoon
+		case p.UsedAtReset < t.DownAt:
+			d.Reason, d.Action, d.To = ProjectedIntoReserve, Down, t.Steps[cur-1]
 		default:
 			d.Reason, d.Action, d.To = ProjectedOverDownAt, Down, t.Steps[cur-1]
 		}
 		return d
 	}
-	// 5. Near a reset with at least unused_at_least unused, on a fresh reading.
+	// 5. Near a reset with at least unused_at_least unused, on a fresh
+	// reading, and more than the reserve left after it.
 	for _, key := range t.Windows {
 		w := in.window(key)
 		if w == nil || w.ResetsAt == nil || !w.ResetsAt.After(in.Now) || w.ResetsAt.Sub(in.Now) > t.NearReset.Duration {
@@ -248,6 +259,8 @@ func Decide(in Input) Decision {
 			d.Reason = AtCeiling
 		case in.otherWindowHigh(key):
 			d.Reason = OtherWindowHigh
+		case in.reserveReached(key, w.Used, m):
+			d.Reason = ReserveReached
 		case tooSoon:
 			d.Reason = TooSoon
 		default:
@@ -335,8 +348,44 @@ func (in Input) project(key string, since time.Time) *allowance.Projection {
 	return &p
 }
 
-// otherWindowHigh: another named window is at or projected at down_at.
+// reserveEpsilon absorbs float rounding at the reserve's edge, so a reserve of
+// 0.15 and a reading of 0.85 count as touching.
+const reserveEpsilon = 1e-9
+
+// intoReserve: used, a share of the window, leaves no more than the reserve.
+// With no reserve (the default) nothing is in it, so every rule behaves as it
+// did before the reserve existed.
+func (t timingConfig) intoReserve(used float64) bool {
+	return t.Reserve > 0 && used >= 1-t.Reserve-reserveEpsilon
+}
+
+// timingConfig carries the reserve rules on the loop's timing settings.
+type timingConfig struct{ config.Timing }
+
+// reserveReached: with a reserve, the window has no more than the reserve
+// unused now, or its readings (since the last move, as the step down rule
+// reads them) project it reaching into the reserve by its reset. A step up
+// waits then: it would spend what the person keeps.
+func (in Input) reserveReached(key string, used float64, m *Move) bool {
+	t := timingConfig{in.Timing}
+	if t.Reserve <= 0 {
+		return false
+	}
+	if t.intoReserve(used) {
+		return true
+	}
+	since := time.Time{}
+	if m != nil {
+		since = m.At
+	}
+	p := in.project(key, since)
+	return p != nil && (p.RunsOutAt != nil || p.UsedUpSince != nil || t.intoReserve(p.UsedAtReset))
+}
+
+// otherWindowHigh: another named window is at or projected at down_at, or
+// into the reserve.
 func (in Input) otherWindowHigh(key string) bool {
+	t := timingConfig{in.Timing}
 	for _, k := range in.Timing.Windows {
 		if k == key {
 			continue
@@ -345,10 +394,10 @@ func (in Input) otherWindowHigh(key string) bool {
 		if w == nil {
 			continue
 		}
-		if w.Used >= in.Timing.DownAt {
+		if w.Used >= in.Timing.DownAt || t.intoReserve(w.Used) {
 			return true
 		}
-		if p := in.project(k, time.Time{}); p != nil && p.UsedAtReset >= in.Timing.DownAt {
+		if p := in.project(k, time.Time{}); p != nil && (p.UsedAtReset >= in.Timing.DownAt || t.intoReserve(p.UsedAtReset)) {
 			return true
 		}
 	}
@@ -375,6 +424,12 @@ func (d Decision) Text(duration func(time.Duration) string) string {
 		return fmt.Sprintf("step down to %s: %s", d.To, d.projectionWords(duration))
 	case ResetPassed:
 		return fmt.Sprintf("return to %s: the %s window the step was for has reset", d.To, d.Window)
+	case IntoReserveSinceStepUp:
+		return fmt.Sprintf("return to %s: the readings since stepping up show %s reaching into the %s reserve before it resets", d.To, d.Window, config.ReservePercent(d.Reserve))
+	case ProjectedIntoReserve:
+		return fmt.Sprintf("step down to %s: %s, into the %s reserve", d.To, d.projectionWords(duration), config.ReservePercent(d.Reserve))
+	case ReserveReached:
+		return fmt.Sprintf("stay: the %s allowance resets in %s with %d%% unused, but stepping up would spend the %s reserve", d.Window, duration(d.ResetsIn), pct(d.Unused), config.ReservePercent(d.Reserve))
 	case RunsOutSinceStepUp:
 		return fmt.Sprintf("return to %s: the readings since stepping up show %s running out before it resets", d.To, d.Window)
 	case NoSteps:
