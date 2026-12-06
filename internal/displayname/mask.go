@@ -32,18 +32,18 @@ var noteIdentifiers = []noteShape{
 	// Email addresses.
 	{re: regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+`)},
 	// UNC paths (\\server\share\a), starting a word or after an opening quote or bracket.
-	{re: regexp.MustCompile(`(^|[\s"'` + "`" + `(\[{<=,;])(\\\\[^\s"'` + "`" + `)\]}>]+)`), lead: true},
+	{re: noteUNCPath, lead: true},
 	// Absolute and home paths (/a/b, ~/a, C:\a, \a\b), and the home directory
 	// of a named user (~name, ~name/a), starting a word or after an opening
 	// quote, bracket or "=".
 	// Absolute and home paths, with their spaces: see noteAbsolutePath.
 	{re: noteAbsolutePath, lead: true},
 	// A percent-encoded path: a word with an encoded separator (%2F or %5C).
-	{re: regexp.MustCompile(`[^\s"'` + "`" + `)\]}>]*%(?:2[Ff]|5[Cc])[^\s"'` + "`" + `)\]}>]*`)},
+	{re: noteEncodedPath},
 	// A relative path that reaches out (contains ..) or that names a home
 	// directory from its root without the leading slash (Users/, home/, root/).
 	// Other relative paths (docs/plan.md) are shown.
-	{re: regexp.MustCompile(`(^|[\s"'` + "`" + `(\[{<=,;])([^\s"'` + "`" + `)\]}>]*[/\\][^\s"'` + "`" + `)\]}>]*)`), lead: true, when: noteReachingPath},
+	{re: noteRelativePath, lead: true, when: noteReachingPath},
 	// IPv6 addresses: bracketed with an optional port, or bare with "::" or
 	// eight groups. Clock times (12:30:45) and similar stay.
 	{re: regexp.MustCompile(`\[[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*\](:\d{1,5})?|(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}`), when: noteIPv6},
@@ -58,6 +58,12 @@ var noteIdentifiers = []noteShape{
 	// with at least one letter and one digit. Long words and long numbers stay.
 	{re: regexp.MustCompile(`[A-Za-z0-9_-]{20,}`), when: noteLongCode},
 }
+
+var (
+	noteUNCPath      = regexp.MustCompile(`(^|[\s"'` + "`" + `(\[{<=,;])(\\\\[^\s"'` + "`" + `)\]}>]+)`)
+	noteEncodedPath  = regexp.MustCompile(`[^\s"'` + "`" + `)\]}>]*%(?:2[Ff]|5[Cc])[^\s"'` + "`" + `)\]}>]*`)
+	noteRelativePath = regexp.MustCompile(`(^|[\s"'` + "`" + `(\[{<=,;])([^\s"'` + "`" + `)\]}>]*[/\\][^\s"'` + "`" + `)\]}>]*)`)
+)
 
 // MaskIdentifiers returns display text with every token shaped like an
 // identifier replaced by Hidden, and whether any was. It looks only at

@@ -185,3 +185,30 @@ func TestDefaultNamesAreReadUnderBothNames(t *testing.T) {
 		}
 	}
 }
+
+// The generic webhook masks fictional local paths in its text and string data
+// values; codes and non-string values stay.
+func TestWebhookBodyMasksLocalPaths(t *testing.T) {
+	t.Setenv("KG_TEST_SECRET", secret)
+	t.Setenv("KG_TEST_URL", "http://127.0.0.1:9/hook")
+	for _, format := range []string{"standard", "text"} {
+		c := cfg("")
+		c.Format = format
+		w, err := New(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := w.Body(Event{Type: "error", Loop: "example-loop", Text: "open /Users/example-user/.config/looptender/looptender.yaml: denied",
+			Data: map[string]any{"cause": "configuration_unavailable", "note": "see ~/.bb/thread-storage/thr_example/notes.md", "tried": 2}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := string(b)
+		if strings.Contains(body, "example-user") || strings.Contains(body, "thread-storage") || !strings.Contains(body, "[path]/looptender.yaml") {
+			t.Errorf("%s body: %s", format, body)
+		}
+		if format == "standard" && (!strings.Contains(body, `"cause":"configuration_unavailable"`) || !strings.Contains(body, `"note":"see [path]/notes.md"`) || !strings.Contains(body, `"tried":2`)) {
+			t.Errorf("standard body: %s", body)
+		}
+	}
+}
