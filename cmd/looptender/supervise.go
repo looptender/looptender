@@ -738,6 +738,10 @@ type statusOut struct {
 	// LaneModels is what the loop's direct lanes were started with, by
 	// provider, model and effort; absent when there is no record.
 	LaneModels *laneModelsStatus `json:"laneModels,omitempty"`
+	// ModelPolicy is the configured model and effort policy and how the
+	// configured routes and the lanes on record stand against it; absent
+	// when the loop has none.
+	ModelPolicy *modelPolicyStatus `json:"modelPolicy,omitempty"`
 	// Refusals is the refusal gauge in words and counts.
 	Refusals                 refusalStatus            `json:"refusals"`
 	Lanes                    lanesStatus              `json:"laneRecovery"`
@@ -1191,6 +1195,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		printLaneModels(w, out.LaneModels)
 		printChildReport(w, out.ChildErrorReport, loopHeld(out.Control, out.controlUnreadable))
 	}
+	printModelPolicy(w, out.ModelPolicy)
 	fmt.Fprintf(w, "task:      %s", out.TaskSource)
 	if out.TaskFile != "" {
 		fmt.Fprintf(w, " (%s)", out.TaskFile)
@@ -1501,7 +1506,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if out.stateUnreadable {
 		fmt.Fprintln(w, "last check: unavailable (state.json could not be read)")
 		fmt.Fprintln(w, "progress:  unavailable")
-		fmt.Fprintln(w, "last sent: unavailable")
+		fmt.Fprintln(w, "last send attempt: unavailable")
 	} else {
 		if out.Moved != nil {
 			fmt.Fprintf(w, "last check: %s\n", movedNoCheckText)
@@ -1518,12 +1523,12 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 			fmt.Fprintf(w, "git:       could not verify progress at the last check: %s. %s.\n", g.Text, g.Fix)
 		}
 		fmt.Fprintf(w, "progress:  %s\n", when(st.LastProgressAt))
-		// A held-back nudge moves LastWakeAt without sending anything.
+		// A held-back nudge moves LastSendAttemptAt without sending anything.
 		lastSent := st.LastSentAt
 		if lastSent.IsZero() && st.LastHeldNudgeAt.IsZero() {
-			lastSent = st.LastWakeAt // recorded before lastSentAt existed
+			lastSent = st.LastSendAttemptAt // recorded before lastSentAt existed
 		}
-		fmt.Fprintf(w, "last sent: %s\n", when(lastSent))
+		fmt.Fprintf(w, "last send attempt: %s\n", when(lastSent))
 	}
 	if st.HeldNudges > 0 {
 		fmt.Fprintf(w, "last nudge held back: %s (the turn looked hung; %d of %d nudges held back, not sent)\n", when(st.LastHeldNudgeAt), st.HeldNudges, st.Nudges)
@@ -1703,6 +1708,11 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	wakeCache, wakeCacheErr := state.LoadWakeCache(l.StateDir)
 	out.WakeCache = describeWakeCache(wakeCache, wakeCacheErr, l.Progress)
 	out.LaneModels = loadLaneModelsStatus(l.StateDir)
+	policyTarget := st.Target()
+	if out.stateUnreadable {
+		policyTarget = "" // the route the loop is on is not known
+	}
+	out.ModelPolicy = describeModelPolicy(cfg, policyTarget, out.LaneModels)
 	out.TurnRetry = describeTurnRetry(st.LastTurnRetry)
 	out.ContextWindow = describeContext(st.Context, st.Target(), activeBB(cfg, st.Target()) != nil, now)
 	out.ContextWindowReset = contextWindowWouldOf(cfg, st, ctl, out.controlUnreadable, graph, now)
@@ -1892,7 +1902,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		timingRegistry = reg
 	}
 	if !out.stateUnreadable && !out.controlUnreadable {
-		if fb == nil && l.TimingOn() {
+		if fb == nil && l.TimingActive() {
 			timingRegistry, _ = health.Load(l.StateDir)
 		}
 		out.TimingWould = timingWouldOf(cfg, st, ctl, timingRegistry, now)
@@ -1985,9 +1995,13 @@ func resumeEpisode(stateDir string, episodeHold bool, at time.Time, maxBriefs in
 			continue
 		}
 		if b.Action == "switch_back" {
-			// Spaced by switch_back.retry_every; not counted toward its cap,
-			// so the person's resume cannot by itself end switch-back.
-			st.LastSwitchBackTry = at
+			// Spaced like a failed return probe of that route; not counted
+			// toward the rejection cap or the daily probe cap, so the
+			// person's resume cannot by itself end switch-back.
+			if b.Target == state.Primary {
+				st.LastSwitchBackTry = at
+			}
+			st.SpaceReturn(b.Target, at)
 			continue
 		}
 		// Spaced like a rejected brief, but never capped by the resume: with

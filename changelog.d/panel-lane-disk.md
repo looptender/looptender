@@ -1,0 +1,1 @@
+- The panel overview shows **lane disk** and **reclaimable** as numbers while a lane cleanup request is pending, from that request's measurement, with when it was measured in a tooltip. See [lane disk](docs/lane-disk.md#in-the-panel).

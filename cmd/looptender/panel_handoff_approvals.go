@@ -16,6 +16,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/diskspace"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
@@ -143,6 +144,12 @@ func projectDockHandoffRequests(dir string, entries []registry.Entry, identifier
 			}
 			item.Summary = fmt.Sprintf("Archive predecessor loop %s whose owning thread can no longer archive it.", predLabel)
 			item.ActionNote = "Approving archives the loop with your person authority (pausing first if supervising). No files are deleted."
+		} else if r.Kind == handoffKindLaneCleanup && r.LaneCleanup != nil {
+			item.Summary = fmt.Sprintf("Free %s from %s's finished lanes: %d worktrees, %d caches.", diskspace.Size(uint64(r.LaneCleanup.ReclaimableBytes)), predLabel, len(r.LaneCleanup.Worktrees), len(r.LaneCleanup.Caches))
+			item.ActionNote = "Approving re-checks each item and frees only those still reclaimable. Thread history, transcripts, notes and memory are not touched."
+			if identifiers {
+				item.RequestedBy = r.RequestedBy
+			}
 		}
 		out = append(out, item)
 	}
@@ -289,6 +296,9 @@ func (c *panelChanges) prepareHandoffRequest(session, id, action string) panelCh
 			Outcome: "refused",
 			Text:    "This handoff request is no longer pending (status: " + st + "). Nothing was changed.",
 		}}
+	}
+	if req.Kind == handoffKindLaneCleanup {
+		return c.prepareLaneCleanup(session, id, action, req, now)
 	}
 
 	var predCfg *config.Config
@@ -526,6 +536,12 @@ func (c *panelChanges) confirmHandoffRequest(session, id, action, value string) 
 	req, st, err := findHandoffRequest(dir, id, now)
 	if err != nil || st != handoffStatusPending || req.Digest != f.handoff.RequestDigest {
 		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This handoff request changed or is no longer pending. Nothing was changed.", Retry: true}}
+	}
+
+	if req.Kind == handoffKindLaneCleanup {
+		res := c.executeLaneCleanup(dir, req, now)
+		c.reader.forget()
+		return panelChangeReply{Result: &res}
 	}
 
 	ctx, cancel := context.WithTimeout(c.ctx, panelChangeTimeout)

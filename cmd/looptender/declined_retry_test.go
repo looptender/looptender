@@ -18,11 +18,12 @@ func TestTickDoesNotWaitOutARetryNoticeBBDeclined(t *testing.T) {
 	now := time.Now().UTC()
 	started, failed, notice := now.Add(-8*time.Minute), now.Add(-6*time.Minute), now.Add(-2*time.Minute)
 	ms := func(at time.Time) int64 { return at.UnixMilli() }
-	log := fmt.Sprintf(`[{"seq":1,"createdAt":%d,"type":"turn/started","data":{"providerThreadId":"provider_example"}},
- {"seq":2,"createdAt":%d,"type":"provider/error","data":{"willRetry":true,"errorInfo":{"category":"unknown","providerCode":"unknown"}}},
- {"seq":3,"createdAt":%d,"type":"turn/completed","data":{"providerThreadId":"provider_example","status":"failed"}},
- {"seq":4,"createdAt":%d,"type":"provider/error","data":{"willRetry":true,"errorInfo":{"category":"unknown","providerCode":"unknown"}}}]`,
-		ms(started), ms(started.Add(time.Minute)), ms(failed), ms(notice))
+	log := fmt.Sprintf(`[{"seq":1,"createdAt":%d,"type":"client/turn/requested","data":{"requestId":"creq_example1"}},
+ {"seq":2,"createdAt":%d,"type":"turn/started","data":{"providerThreadId":"provider_example"}},
+ {"seq":3,"createdAt":%d,"type":"provider/error","data":{"willRetry":true,"errorInfo":{"category":"unknown","providerCode":"unknown"}}},
+ {"seq":4,"createdAt":%d,"type":"turn/completed","data":{"providerThreadId":"provider_example","status":"failed"}},
+ {"seq":5,"createdAt":%d,"type":"provider/error","data":{"willRetry":true,"errorInfo":{"category":"unknown","providerCode":"unknown"}}}]`,
+		ms(started.Add(-time.Second)), ms(started), ms(started.Add(time.Minute)), ms(failed), ms(notice))
 	decline := func(observed time.Time) string {
 		return fmt.Sprintf(`{"threadId":"thr_primary","diagnostic":{"requestId":"creq_example1","observedAt":%d,"availability":{"kind":"not-routed"},"decision":{"kind":"decline","reason":"PRIVATE_PLUGIN_REASON"}}}`, ms(observed))
 	}
@@ -77,6 +78,12 @@ func TestTickDoesNotWaitOutARetryNoticeBBDeclined(t *testing.T) {
 	f = setup(decline(started.Add(-time.Hour)), "")
 	if v := f.tick(); v["action"] != "none" || v["reason"] != "provider is retrying the turn" || count(f, "provider-retry status") != 0 {
 		t.Fatalf("old decision: %v", v)
+	}
+	// A decline for another request is about another failure, even when its
+	// time falls inside this turn.
+	f = setup(strings.Replace(decline(failed), "creq_example1", "creq_example2", 1), "")
+	if v := f.tick(); v["action"] != "none" || v["reason"] != "provider is retrying the turn" || count(f, "provider-retry status") != 0 || count(f, "thread retry ") != 0 {
+		t.Fatalf("other request: %v", v)
 	}
 	// A held loop is not observed, so the plugin is not asked either.
 	f = setup(decline(failed), "")

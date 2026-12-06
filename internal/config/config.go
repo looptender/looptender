@@ -127,6 +127,12 @@ type Loop struct {
 	// ContextWindow is the context-threshold reset preview and the handoff
 	// proposal threshold, both shown in status only. Each is off unless set.
 	ContextWindow *ContextWindow `yaml:"context_window,omitempty"`
+	// ModelPolicy is the person's model and effort policy, reported by
+	// status and doctor. Nothing acts on it.
+	ModelPolicy *ModelPolicy `yaml:"model_policy,omitempty"`
+	// OwnerTiming is the owner's device-wide timing switch as Load read it;
+	// see TimingActive. It is not part of the configuration file.
+	OwnerTiming OwnerTiming `yaml:"-"`
 }
 
 // Timing collects usage readings of the first route's allowance by probing
@@ -156,6 +162,11 @@ type Timing struct {
 	// MinOnStep is the least time between timing moves, except the return
 	// at a reset.
 	MinOnStep Duration `yaml:"min_on_step,omitempty"`
+	// Reserve is the share of each named window kept for the person's own
+	// use, which timing never plans to spend: it steps up only while more
+	// than the reserve would remain, and steps back or down as soon as the
+	// projection reaches into it. 0, the default, keeps none.
+	Reserve float64 `yaml:"reserve,omitempty"`
 }
 
 // TimingOn reports whether usage-aware timing is turned on for the loop.
@@ -274,8 +285,19 @@ type SwitchBack struct {
 	// MinAfter is the earliest a switch-back is tried after a handoff when the
 	// provider reported no reset time.
 	MinAfter Duration `yaml:"min_after,omitempty"`
-	// RetryEvery spaces out attempts after a failed probe of the primary.
+	// RetryEvery is the wait after a route's first failed return probe;
+	// each further failure of that route doubles it, up to RetryMax.
 	RetryEvery Duration `yaml:"retry_every,omitempty"`
+	RetryMax   Duration `yaml:"retry_max,omitempty"`
+	// MinOnRoute: no return until the loop has been on its current route
+	// this long, so it does not move back and forth.
+	MinOnRoute Duration `yaml:"min_on_route,omitempty"`
+	// MaxProbesPerDay caps return probes over any 24 hours, across routes;
+	// probes spend usage. Unset means the default.
+	MaxProbesPerDay int `yaml:"max_probes_per_day,omitempty"`
+	// Early probes a route before its reported reset, from min_after on and
+	// backing off, so a limit lifted early is noticed. Off by default.
+	Early bool `yaml:"early,omitempty"`
 }
 
 // Progress controls stall detection.
@@ -541,6 +563,9 @@ const (
 	DefaultYieldTimeout       = 10 * time.Second
 	DefaultSwitchBackAfter    = time.Hour
 	DefaultSwitchBackRetry    = 30 * time.Minute
+	DefaultSwitchBackRetryMax = 4 * time.Hour
+	DefaultSwitchBackMinOn    = 30 * time.Minute
+	DefaultSwitchBackProbes   = 12
 	DefaultTimingNearReset    = 6 * time.Hour
 	DefaultTimingProbeEvery   = 12 * time.Hour
 	DefaultTimingMinOnStep    = 2 * time.Hour
@@ -592,6 +617,7 @@ func Load(path string) (*Config, error) {
 	} else if l.FollowsStandard() {
 		cfg.loadStandardRoutes()
 	}
+	l.OwnerTiming = ownerTiming()
 	if err := cfg.checkTimingSteps(); err != nil {
 		if !l.FollowsStandard() {
 			return nil, fmt.Errorf("%s: %w", path, err)
@@ -737,6 +763,12 @@ func (c *Config) applyDefaults() {
 	}
 	setDur(&l.SwitchBack.MinAfter, DefaultSwitchBackAfter)
 	setDur(&l.SwitchBack.RetryEvery, DefaultSwitchBackRetry)
+	// Unset, the cap is never below the first wait.
+	setDur(&l.SwitchBack.RetryMax, max(DefaultSwitchBackRetryMax, l.SwitchBack.RetryEvery.Duration))
+	setDur(&l.SwitchBack.MinOnRoute, DefaultSwitchBackMinOn)
+	if l.SwitchBack.MaxProbesPerDay == 0 {
+		l.SwitchBack.MaxProbesPerDay = DefaultSwitchBackProbes
+	}
 	if t := l.Timing; t != nil {
 		setDur(&t.NearReset, DefaultTimingNearReset)
 		setDur(&t.ProbeEvery, DefaultTimingProbeEvery)
@@ -926,13 +958,16 @@ func (c *Config) Validate() error {
 	if l.AssignmentCompletion && (!l.AssignmentLifecycle || l.Adapter != "bb" || l.BB == nil) {
 		add("loop.assignment_completion requires assignment_lifecycle and a BB primary")
 	}
-	if l.AssignmentLifecycle && (l.Adapter != "bb" || l.BB == nil) {
-		add("loop.assignment_lifecycle requires a BB primary")
+	if l.AssignmentLifecycle && (l.Adapter != "bb" || l.BB == nil) && (l.Adapter != "antigravity" || l.Antigravity == nil) {
+		add("loop.assignment_lifecycle requires a BB or Antigravity primary")
 	}
 	if p := l.AssignmentCoordination; p != nil {
 		if !l.AssignmentLifecycle || l.Adapter != "bb" || l.BB == nil || p.MaxEvidenceAge.Duration < time.Minute || p.MaxEvidenceAge.Duration > 24*time.Hour {
 			add("loop.assignment_coordination requires assignment_lifecycle, a BB primary, and max_evidence_age between 1m and 24h")
 		}
+	}
+	if l.ModelPolicy != nil {
+		l.ModelPolicy.validate(add)
 	}
 	if l.PRBacklog != nil {
 		if err := l.PRBacklog.Policy().Validate(); err != nil {
@@ -1095,7 +1130,7 @@ func (c *Config) Validate() error {
 		add("loop.routes_allow applies only with loop.routes: %s", RoutesStandard)
 	}
 	if l.Adapter == "cursor" && (l.HasRouteList() || l.SwitchBack.Enabled) {
-		add("Cursor currently supports standalone primary loops only; fallbacks and switch-back are unverified")
+		add("Grok Build (formerly Cursor) currently supports standalone primary loops only; fallbacks and switch-back are unverified")
 	}
 	if l.Adapter == "antigravity" && (l.HasRouteList() || l.SwitchBack.Enabled) {
 		add("Antigravity currently supports standalone primary loops only; fallbacks and switch-back are unverified")
@@ -1135,11 +1170,17 @@ func (c *Config) Validate() error {
 		if !l.HasRouteList() {
 			add("loop.switch_back needs loop.fallbacks; without fallbacks the loop never leaves the primary")
 		}
+		if sb := l.SwitchBack; sb.RetryMax.Duration < sb.RetryEvery.Duration {
+			add("loop.switch_back.retry_max must be at least retry_every")
+		}
+		if l.SwitchBack.MaxProbesPerDay < 0 {
+			add("loop.switch_back.max_probes_per_day must be 1 or more")
+		}
 	}
 	if l.TimingOn() {
 		tm := l.Timing
 		if l.Adapter == "cursor" {
-			add("loop.timing is not supported for Cursor loops")
+			add("loop.timing is not supported for Grok Build (formerly Cursor) loops")
 		}
 		if l.Adapter == "antigravity" {
 			add("loop.timing is not supported for Antigravity loops")
@@ -1184,6 +1225,9 @@ func (c *Config) Validate() error {
 		}
 		if d := tm.MinOnStep.Duration; d < time.Minute || d > 7*24*time.Hour {
 			add("loop.timing.min_on_step must be between 1m and 168h")
+		}
+		if err := ValidTimingReserve(tm.Reserve); err != nil {
+			add("loop.timing.reserve %v", err)
 		}
 		if len(tm.Steps) > 0 {
 			seen := map[string]bool{}

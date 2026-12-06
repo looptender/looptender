@@ -205,6 +205,11 @@ type Input struct {
 	// with an expired retry notice; zero when that does not apply.
 	ProgressTracked bool
 	RetrySilentFor  time.Duration
+	// QueuedErrorFor: how long this errored session has been observed with
+	// messages already queued that it has not dispatched; zero when that does
+	// not apply. At SilentRetryPatience the loop holds for a person instead of
+	// waiting on the queue without a limit.
+	QueuedErrorFor  time.Duration
 	SinceWake       time.Duration // since we last sent anything
 	StallAfter      time.Duration
 	MinWakeInterval time.Duration
@@ -740,7 +745,7 @@ func decideRules(in Input) Decision {
 		}
 		// Only between turns: never pull the loop from a fallback mid-turn.
 		if in.SwitchBackReady && o.ActiveChildren == 0 {
-			return Decision{Action: SwitchBack, Reason: "primary's limit has reset"}
+			return Decision{Action: SwitchBack, Reason: "a more preferred route may be available"}
 		}
 		// Opt-in quota switch threshold: evaluated at turn end only.
 		if qs, ok := decideQuotaSwitch(in); ok {
@@ -847,8 +852,13 @@ func limitOutranksRetry(in Input) bool {
 	return o.State == Error && o.ErrorClass == ErrRateLimit && o.Queued == 0 && f.ResetIn > 0
 }
 
+// QueuedErrorHoldReason begins the reason of a hold for an errored session
+// whose queued messages were never dispatched.
+const QueuedErrorHoldReason = "messages queued after error were not dispatched"
+
 // SilentRetryPatience is how long an untracked active session may stay silent
-// after its retry notice expired before a person is asked.
+// after its retry notice expired before a person is asked. An errored session
+// whose queued messages are not dispatched gets the same patience.
 func SilentRetryPatience(stallAfter, minWakeInterval time.Duration, maxNudges int) time.Duration {
 	return addSat(stallAfter, mulSat(minWakeInterval, max(maxNudges, 1)))
 }
@@ -945,6 +955,15 @@ func RefusalSpacing(streak int) time.Duration {
 func decideError(in Input) Decision {
 	o, f := in.Obs, in.Failover
 	if o.Queued > 0 {
+		// The host is expected to send what is queued. If it never does, the
+		// wait is bounded by the patience a silent retry gets; nothing is
+		// sent either way, and a network outage does not count against it.
+		if in.QueuedErrorFor > 0 && in.QueuedErrorFor >= SilentRetryPatience(in.StallAfter, in.MinWakeInterval, in.MaxNudges) {
+			if in.NetworkDown {
+				return none(NetworkDownReason)
+			}
+			return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: QueuedErrorHoldReason + " for " + in.QueuedErrorFor.Truncate(time.Minute).String()}
+		}
 		return none("messages already queued after error")
 	}
 	// Ahead of every recovery rule, including the caps: a re-prompt or brief
@@ -1040,8 +1059,9 @@ type RetryService struct {
 	DecisionKnown bool
 	// Declined: that decision was not to retry.
 	Declined bool
-	// ForCurrentTurn: the decision was made at or after the session's latest
-	// turn started, so it is about this failure and not an earlier one.
+	// ForCurrentTurn: the decision names the session's latest turn request
+	// and was made at or after its latest turn started, so it is about this
+	// failure and not an earlier one.
 	ForCurrentTurn bool
 	// PendingKnown: the service's list of pending retries was read.
 	PendingKnown bool

@@ -1,0 +1,1 @@
+- `status` prints `last send attempt:` instead of `last sent:`, and the BB card `Last send attempt`, because the time counts failed and unsupported sends too. The card now reads it as `status` does, so a nudge held back for a hung turn no longer shows as a send. The state file's `lastWakeAt` field is unchanged.

@@ -185,6 +185,12 @@ func attachAccountUsageUpdating(view *accounts.View, dir string, env []string, a
 				if p.Failures > 0 {
 					status.State = "backoff"
 					status.Text = "Usage updates waiting after a failed fetch; earlier evidence retains its time"
+					// The read worked but the provider gave no quota: say
+					// that, not that the fetch failed.
+					if q := c.Quota; q != nil && q.FailedRefreshReason == "quota_unavailable" {
+						status.Reason = q.FailedRefreshReason
+						status.Text = "Usage updates waiting: the last read worked, but the selected CLI context does not expose subscription quota. Earlier evidence retains its time; reads are retried."
+					}
 				}
 			}
 			break

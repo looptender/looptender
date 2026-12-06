@@ -483,9 +483,25 @@
             },
             "retry_every": {
               "$ref": "#/$defs/duration"
+            },
+            "retry_max": {
+              "$ref": "#/$defs/duration"
+            },
+            "min_on_route": {
+              "$ref": "#/$defs/duration"
+            },
+            "max_probes_per_day": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "return probes over any 24 hours, across routes (default 12)"
+            },
+            "early": {
+              "type": "boolean",
+              "default": false,
+              "description": "probe a route before its reported reset, from min_after on and backing off"
             }
           },
-          "description": "return to the primary after a handoff once its limit resets and an exact probe passes"
+          "description": "return to the most preferred available route after a handoff, at a turn boundary, once an exact probe passes"
         },
         "switch_at": {
           "type": "number",
@@ -554,6 +570,12 @@
             "min_on_step": {
               "$ref": "#/$defs/duration",
               "description": "least time between timing moves, except the return at a reset; default 2h"
+            },
+            "reserve": {
+              "type": "number",
+              "minimum": 0,
+              "exclusiveMaximum": 1,
+              "description": "share of each named window timing leaves for the person: it steps up only while more would remain, and steps back or down when the projection reaches into it; default 0 (none). Set with looptender timing set --reserve"
             }
           },
           "description": "usage-aware timing, off by default; collects readings and, with same-thread BB steps, applies decisions at idle turn boundaries; status previews recorded evidence"
@@ -573,10 +595,24 @@
               "type": "integer",
               "minimum": 20000,
               "maximum": 100000000,
-              "description": "context size in tokens at or above which status proposes a handoff, from the latest reading; no default; BB loops only; status only, nothing sends, starts, moves or holds because of it"
+              "description": "context size in tokens at or above which status proposes a handoff, once per crossing; no default; BB loops only; status only, nothing sends, starts, moves or holds because of it"
             }
           },
           "description": "context-threshold reset preview and handoff proposal threshold, shown in status only; needs reset_at or propose_handoff_at_tokens; nothing resets, compacts, sends, starts, moves or holds"
+        },
+        "model_policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
+              "description": "your own name for this revision of the policy"
+            },
+            "loop": {"description": "allowed provider, model and effort for the loop's own conversation", "type": "array", "maxItems": 32, "items": {"type": "object", "additionalProperties": false, "required": ["provider", "model"], "properties": {"provider": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,39}$"}, "model": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$"}, "effort": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,23}$"}, "description": "allowed effort levels; omit to allow every level"}}}},
+            "lanes": {"description": "allowed provider, model and effort for lanes", "type": "array", "maxItems": 32, "items": {"type": "object", "additionalProperties": false, "required": ["provider", "model"], "properties": {"provider": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,39}$"}, "model": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$"}, "effort": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,23}$"}, "description": "allowed effort levels; omit to allow every level"}}}}
+          },
+          "description": "model and effort policy by role (loop: the loop's own conversation; lanes: conversations started under it), reported by status and doctor; nothing acts on it"
         },
         "probe": {
           "type": "object",

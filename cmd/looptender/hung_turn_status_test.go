@@ -12,8 +12,9 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// status tells a held-back nudge from a sent one: "last sent" is the last
-// real send, and a line says when a nudge was last held back. The panel's
+// status tells a held-back nudge from a sent one: "last send attempt" is the
+// last attempt that was not held back (a failed send counts), and a line
+// says when a nudge was last held back. The panel's
 // hold says the nudges were held back, and how many.
 func TestHeldNudgesAreToldFromSentOnes(t *testing.T) {
 	f := newFixture(t)
@@ -23,11 +24,11 @@ func TestHeldNudgesAreToldFromSentOnes(t *testing.T) {
 	}
 	sent := time.Date(2030, 1, 1, 9, 0, 0, 0, time.UTC)
 	held := time.Date(2030, 1, 1, 11, 0, 0, 0, time.UTC)
-	if err := state.Save(cfg.Loop.StateDir, state.File{CheckedAt: held, LastWakeAt: held, LastSentAt: sent, LastHeldNudgeAt: held, Nudges: 3, HeldNudges: 2}); err != nil {
+	if err := state.Save(cfg.Loop.StateDir, state.File{CheckedAt: held, LastSendAttemptAt: held, LastSentAt: sent, LastHeldNudgeAt: held, Nudges: 3, HeldNudges: 2}); err != nil {
 		t.Fatal(err)
 	}
 	_, out, _ := f.run("status")
-	if !strings.Contains(out, "last sent: "+sent.Format(time.RFC3339)) || !strings.Contains(out, "last nudge held back: "+held.Format(time.RFC3339)+" (the turn looked hung; 2 of 3 nudges held back, not sent)") {
+	if !strings.Contains(out, "last send attempt: "+sent.Format(time.RFC3339)) || !strings.Contains(out, "last nudge held back: "+held.Format(time.RFC3339)+" (the turn looked hung; 2 of 3 nudges held back, not sent)") {
 		t.Fatalf("%s", out)
 	}
 	st := &statusOut{}

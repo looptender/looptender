@@ -200,8 +200,8 @@ func SettleIntoEpisode(dir string, f *File) error {
 			continue
 		}
 		agentSend := p.Action != "stop" && !strings.HasPrefix(p.Action, "stop:") && p.Action != "new_thread" && !strings.HasPrefix(p.Action, "report:")
-		if agentSend && p.At.After(f.LastWakeAt) {
-			f.LastWakeAt = p.At
+		if agentSend && p.At.After(f.LastSendAttemptAt) {
+			f.LastSendAttemptAt = p.At
 		}
 		f.SendsRecorded = max(f.SendsRecorded, p.Seq)
 	}
