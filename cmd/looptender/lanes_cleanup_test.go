@@ -236,6 +236,41 @@ func execGit(dir string, args ...string) (string, error) {
 	return string(out), err
 }
 
+func TestProjectDockLaneDiskCountsEachListedPathOnce(t *testing.T) {
+	at := time.Date(2030, 3, 4, 11, 0, 0, 0, time.UTC)
+	req := func(loop string, readAt time.Time, used int64, trees map[string]int64, caches map[string]int64) handoffRequest {
+		s := &laneCleanupSpec{ReadAt: readAt, UsedBytes: used}
+		for p, n := range trees {
+			s.Worktrees = append(s.Worktrees, laneCleanupWorktree{Path: p, Bytes: n})
+			s.ReclaimableBytes += n
+		}
+		for p, n := range caches {
+			s.Caches = append(s.Caches, laneCleanupCache{Path: p, Bytes: n})
+			s.ReclaimableBytes += n
+		}
+		return handoffRequest{Kind: handoffKindLaneCleanup, Predecessor: handoffPredecessor{Loop: loop, ConfigPath: "/example/" + loop + ".yaml"}, LaneCleanup: s}
+	}
+	if projectDockLaneDisk(nil) != nil || projectDockLaneDisk([]handoffRequest{{Kind: handoffKindArchive}}) != nil {
+		t.Fatal("numbers without a cleanup request")
+	}
+	d := projectDockLaneDisk([]handoffRequest{
+		req("example-a", at, 10<<30, map[string]int64{"/example/tree-1": 4 << 30}, map[string]int64{"/example/storage/thr_a/gocache": 1 << 30}),
+		// A newer request of the same loop listing the same tree: counted once, at its newer size.
+		req("example-a", at.Add(time.Hour), 12<<30, map[string]int64{"/example/tree-1": 5 << 30, "/example/tree-2": 3 << 30}, nil),
+		// Another loop listing the same cache path: counted once.
+		req("example-b", at.Add(-time.Hour), 3<<30, nil, map[string]int64{"/example/storage/thr_a/gocache": 1 << 30}),
+	})
+	if d == nil || d.ReclaimableBytes != 9<<30 || d.Reclaimable != "9.0 GiB" || d.UsedBytes != 15<<30 || d.Loops != 2 || !d.MeasuredAt.Equal(at.Add(-time.Hour)) {
+		t.Fatalf("%+v", d)
+	}
+	// A request whose header claims more than its items shows only the items.
+	forged := req("example-c", at, 1<<40, map[string]int64{"/example/tree-9": 1 << 20}, nil)
+	forged.LaneCleanup.ReclaimableBytes = 900 << 30
+	if d := projectDockLaneDisk([]handoffRequest{forged}); d.ReclaimableBytes != 1<<20 {
+		t.Fatalf("%+v", d)
+	}
+}
+
 func TestLaneCleanupRefusesAnUnregisteredLoop(t *testing.T) {
 	f, panelDir := newCleanupFixture(t)
 	id := fileCleanup(t, f, panelDir)

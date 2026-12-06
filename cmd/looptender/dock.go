@@ -617,6 +617,7 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 		}
 	}
 	r := buildDockReport(inputs, now, d.refresh, d.staleAfter, identifiers, true, omitted, ctx.Err() == nil)
+	r.LaneDisk = projectDockLaneDisk(loadPendingHandoffRequests(panelClientsDir(d.panelDir), now))
 	if lreqs := projectDockLocalEnrollRequests(f.Entries); len(lreqs) > 0 {
 		r.LocalEnrollRequests = lreqs
 		r.AllClear = false

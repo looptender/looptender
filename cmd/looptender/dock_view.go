@@ -74,6 +74,9 @@ type dockReport struct {
 	Unread          int                  `json:"unread"`
 	NeedsYou        []dockNeed           `json:"needsYou"`
 	HandoffRequests []dockHandoffRequest `json:"handoffRequests,omitempty"`
+	// LaneDisk is the disk lanes use and could free, from pending lane
+	// cleanup requests; absent when none is pending.
+	LaneDisk *dockLaneDisk `json:"laneDisk,omitempty"`
 	// LocalEnrollRequests: pending local claim requests a person approves
 	// here (granting) or anywhere (withdrawing). No paths.
 	LocalEnrollRequests []dockLocalEnrollRequest `json:"localEnrollRequests,omitempty"`

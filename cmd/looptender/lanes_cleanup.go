@@ -476,3 +476,65 @@ func (c *panelChanges) executeLaneCleanup(dir string, req handoffRequest, now ti
 	}
 	return panelResult{Outcome: outcome, Text: text}
 }
+
+// dockLaneDisk is the overview's lane disk numbers. They come only from
+// pending lane cleanup requests: used from the latest per loop, reclaimable
+// from the unique worktree and cache paths they list, so the panel never
+// runs GitHub queries or walks a disk to show them; MeasuredAt is the oldest
+// of those measurements.
+type dockLaneDisk struct {
+	UsedBytes        int64     `json:"usedBytes"`
+	ReclaimableBytes int64     `json:"reclaimableBytes"`
+	Used             string    `json:"used"`
+	Reclaimable      string    `json:"reclaimable"`
+	Loops            int       `json:"loops"`
+	MeasuredAt       time.Time `json:"measuredAt"`
+}
+
+func projectDockLaneDisk(reqs []handoffRequest) *dockLaneDisk {
+	latest := map[string]*laneCleanupSpec{}
+	// Reclaimable is recomputed from the listed items, each path once at
+	// the size its newest request gives, never from a request's own total.
+	type item struct {
+		bytes int64
+		at    time.Time
+	}
+	items := map[string]item{}
+	note := func(p string, n int64, at time.Time) {
+		if cur, ok := items[p]; !ok || at.After(cur.at) {
+			items[p] = item{n, at}
+		}
+	}
+	for _, r := range reqs {
+		if r.Kind != handoffKindLaneCleanup || r.LaneCleanup == nil {
+			continue
+		}
+		s := r.LaneCleanup
+		key := r.Predecessor.Loop + "\x00" + r.Predecessor.ConfigPath
+		if cur := latest[key]; cur == nil || s.ReadAt.After(cur.ReadAt) {
+			latest[key] = s
+		}
+		for _, w := range s.Worktrees {
+			note(filepath.Clean(w.Path), max(w.Bytes, 0), s.ReadAt)
+		}
+		for _, c := range s.Caches {
+			note(filepath.Clean(c.Path), max(c.Bytes, 0), s.ReadAt)
+		}
+	}
+	if len(latest) == 0 {
+		return nil
+	}
+	d := &dockLaneDisk{Loops: len(latest)}
+	for _, s := range latest {
+		d.UsedBytes += max(s.UsedBytes, 0)
+		if d.MeasuredAt.IsZero() || s.ReadAt.Before(d.MeasuredAt) {
+			d.MeasuredAt = s.ReadAt
+		}
+	}
+	for _, it := range items {
+		d.ReclaimableBytes += it.bytes
+	}
+	d.UsedBytes = max(d.UsedBytes, d.ReclaimableBytes)
+	d.Used, d.Reclaimable = diskspace.Size(uint64(d.UsedBytes)), diskspace.Size(uint64(d.ReclaimableBytes))
+	return d
+}

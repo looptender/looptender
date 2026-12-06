@@ -161,6 +161,16 @@ await render("usage measurement evidence", fixture.dock, [{hash:"#/usage", fn(w)
 }}]);
 fixture.usage.loops[0].measurement = originalMeasurement;
 
+// Lane disk tiles and a lane cleanup request card (fictional numbers).
+await render("lane disk", scenario((d) => {
+  d.laneDisk = { usedBytes: 16106127360, reclaimableBytes: 12884901888, used: "15 GiB", reclaimable: "12 GiB", loops: 2, measuredAt: "2030-03-04T11:00:00Z" };
+  d.handoffRequests = [{ id: "hreq_" + "0".repeat(32), kind: "lane-cleanup", predecessor: "Example loop", predecessorSlug: "example-loop", createdAt: "2030-03-04T11:00:00Z", expiresAt: "2030-03-05T11:00:00Z", digest: "0".repeat(64), summary: "Free 12 GiB from Example loop's finished lanes: 3 worktrees, 4 caches.", actionNote: "Approving re-checks each item." }];
+}), [{ hash: "#/", fn(w) {
+  const tiles = [...w.document.querySelectorAll(".stat-tile")].map((n) => n.textContent).join(" | ");
+  if (!tiles.includes("15 GiBlane disk") || !tiles.includes("12 GiBreclaimable")) return "lane disk tiles missing: " + tiles;
+  if (!w.document.querySelector("#pane").textContent.includes("Free lane disk \u00B7 Example loop")) return "lane cleanup card heading missing";
+}}]);
+
 // What the page shows, not only that it renders.
 const text = (w, sel) => [...w.document.querySelectorAll(sel)].map((n) => n.textContent).join(" | ");
 const outsideDetails = (w, re) => [...w.document.querySelectorAll("#pane p, #pane div")].some((n) => re.test(n.textContent) && !n.closest("details"));
