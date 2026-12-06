@@ -1,0 +1,27 @@
+{
+  "referenceVersion": 1,
+  "revision": "example-rev-4",
+  "asOf": "2026-03-01T00:00:00Z",
+  "coverage": "complete",
+  "records": [
+    {
+      "id": "branch-claim-a",
+      "kind": "fact",
+      "scope": "example/project",
+      "claim": "The example release branch is release/1.",
+      "status": "active",
+      "observedAt": "2026-01-01T00:00:00Z",
+      "provenance": {"kind": "agent_claim", "sourceRef": "example-handoff-a"},
+      "conflictsWith": ["branch-claim-b"]
+    },
+    {
+      "id": "branch-claim-b",
+      "kind": "fact",
+      "scope": "example/project",
+      "claim": "The example release branch is release/2.",
+      "status": "active",
+      "observedAt": "2026-02-01T00:00:00Z",
+      "provenance": {"kind": "agent_claim", "sourceRef": "example-handoff-b"}
+    }
+  ]
+}
