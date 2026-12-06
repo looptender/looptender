@@ -1,6 +1,7 @@
 package scenario
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -22,6 +23,14 @@ func TestScenarioDeclinedRetryNotice(t *testing.T) {
 			w := NewWorld(t, scenarioStart)
 			w.Init("await_user", "complete", "stop")
 			primary := w.Thread(primaryThread)
+			// As BB logs it, each message or retry is a turn request with
+			// its own requestId before its turn starts.
+			requests := 0
+			primary.OnSend = func(th *Thread, m Send) {
+				requests++
+				th.Event("client/turn/requested", map[string]any{"requestId": fmt.Sprintf("creq_example%d", requests)})
+				reactToNetwork(th, m)
+			}
 			w.Control("enable")
 			w.Advance(time.Minute)
 			s := w.Tick()
