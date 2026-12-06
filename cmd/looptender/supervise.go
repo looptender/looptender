@@ -1545,8 +1545,8 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if st.ResumeEpisodes > 0 {
 		fmt.Fprintf(w, "resumed episodes: %d (last %s); each resume of a held loop starts the re-prompt and nudge counts over\n", st.ResumeEpisodes, when(st.LastResumeEpisodeAt))
 	}
-	if st.TurnEpisodes > 0 {
-		fmt.Fprintf(w, "worked-again episodes: %d (last %s); the session worked and failed again between two checks, so the re-prompt and handoff-deferral counts started over, backoff kept\n", st.TurnEpisodes, when(st.LastTurnEpisodeAt))
+	if te, err := state.LoadTurnEpisode(cfg.Loop.StateDir); err == nil && te.Episodes > 0 {
+		fmt.Fprintf(w, "worked-again episodes: %d (last %s); the session worked and failed again between two checks, so the re-prompt and handoff-deferral counts started over, backoff kept\n", te.Episodes, when(te.LastAt))
 	}
 	if r := out.Routes; r != nil {
 		fmt.Fprintln(w, "routes:    follows the standard route list (looptender routes list)")

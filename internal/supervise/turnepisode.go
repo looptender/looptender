@@ -5,7 +5,11 @@ import (
 	"encoding/hex"
 
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/state"
 )
+
+// saveTurnEpisode saves state.TurnEpisodeFileName; tests replace it to fail.
+var saveTurnEpisode = state.SaveTurnEpisode
 
 // NewEpisodeTurnWorked is the check result's NewEpisode when the session
 // worked and failed again between two checks.
@@ -20,37 +24,77 @@ const NewEpisodeTurnWorked = "turn_worked"
 // check); only the adapter's evidence about the session's own turns can.
 //
 // Anything ambiguous keeps the current episode: an unnamed turn on either
-// check, the same turn, a turn whose output is not known, another target, or
-// a declined turn, which has its own rules. The backoff after the latest
-// re-prompt is kept (decide.Input.BackoffKept), and at most one such restart
-// is made until the episode ends on recovery evidence (idle, or active with
-// Git progress). Merely active does not count, because a re-prompt makes the
-// session active, so a session that keeps answering a little and failing
-// still reaches the re-prompt cap and its hold. Nudges are per turn and are
-// already zero on an errored check. Loop-wide limits are never touched.
+// check, the same turn, a turn whose output is not known, another target, a
+// declined turn, which has its own rules, or a record
+// (state.TurnEpisodeFileName) that cannot be read or saved. The backoff
+// after the latest re-prompt is kept (decide.Input.BackoffKept), and at most
+// one such restart is made until the episode ends on recovery evidence
+// (idle, or active with Git progress). Merely active does not count, because
+// a re-prompt makes the session active, so a session that keeps answering a
+// little and failing still reaches the re-prompt cap and its hold. Nudges
+// are per turn and are already zero on an errored check. Loop-wide limits
+// are never touched.
+//
+// The record is saved before any count changes, so a restart whose mark
+// could not be saved is not made. A dry run reads it and saves nothing.
 func (t *tick) turnWorked(obs decide.Observation) {
-	prev, prevTarget := t.st.ErrorTurnSeen, t.st.ErrorTurnTarget
+	rec, err := state.LoadTurnEpisode(t.loop.StateDir)
+	if err != nil {
+		t.warn("the record of worked turns could not be read: %v", err)
+		rec = state.TurnEpisode{Version: state.TurnEpisodeVersion}
+	}
+	prev, prevTarget := rec.ErrorTurnSeen, rec.ErrorTurnTarget
 	turn := errorTurnKey(obs.ErrorTurn)
-	t.st.ErrorTurnSeen, t.st.ErrorTurnTarget = turn, t.res.Target
+	next := rec
+	next.ErrorTurnSeen, next.ErrorTurnTarget = turn, t.res.Target
+	if turn == "" {
+		next.ErrorTurnTarget = ""
+	}
+	restart := true
 	switch {
 	case turn == "" || prev == "" || turn == prev || prevTarget != t.res.Target:
-		return
-	case !obs.ErrorTurnOutput || decide.Declined(obs.ErrorClass) || t.st.TurnRestarted:
-		return
+		restart = false
+	case !obs.ErrorTurnOutput || decide.Declined(obs.ErrorClass) || rec.Restarted:
+		restart = false
 	case t.st.Reprompts == 0 && t.st.HandoffDeferrals == 0 && len(t.st.HandoffBriefs) == 0:
-		return // nothing has been spent in this episode
+		restart = false // nothing has been spent in this episode
+	}
+	if restart {
+		next.Restarted, next.Episodes, next.LastAt = true, rec.Episodes+1, t.now.UTC()
+	}
+	if next != rec && !t.opts.DryRun {
+		if err := saveTurnEpisode(t.loop.StateDir, next); err != nil {
+			t.warn("the record of worked turns could not be saved: %v", err)
+			return
+		}
+	}
+	if !restart {
+		return
 	}
 	t.st.Reprompts = 0 // LastRepromptAt stays: the backoff still applies
 	t.st.HandoffBriefs = nil
 	t.st.ClearDeferrals()
-	t.st.TurnRestarted = true
-	t.st.TurnEpisodes++
-	t.st.LastTurnEpisodeAt = t.now
 	t.res.NewEpisode = NewEpisodeTurnWorked
 }
 
-// errorTurnKey is how state keeps a turn name: a short hash, so no thread or
-// turn identifier is stored for it.
+// endTurnEpisode forgets the turn seen and the one-restart mark when the
+// episode ends on recovery evidence. The count stays, for status.
+func (t *tick) endTurnEpisode() {
+	if t.opts.DryRun {
+		return
+	}
+	rec, err := state.LoadTurnEpisode(t.loop.StateDir)
+	if err != nil || rec.ErrorTurnSeen == "" && rec.ErrorTurnTarget == "" && !rec.Restarted {
+		return // an unreadable record is replaced by the next errored check
+	}
+	rec.ErrorTurnSeen, rec.ErrorTurnTarget, rec.Restarted = "", "", false
+	if err := saveTurnEpisode(t.loop.StateDir, rec); err != nil {
+		t.warn("the record of worked turns could not be saved: %v", err)
+	}
+}
+
+// errorTurnKey is how the record keeps a turn name: a short hash, so no
+// thread or turn identifier is stored for it.
 func errorTurnKey(name string) string {
 	if name == "" {
 		return ""

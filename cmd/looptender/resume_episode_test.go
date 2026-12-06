@@ -468,7 +468,7 @@ func TestStatusCountsWorkedAgainEpisodes(t *testing.T) {
 		t.Fatalf("no episode yet:\n%s", out)
 	}
 	at := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-	if err := state.Save(cfg.Loop.StateDir, state.File{TurnEpisodes: 2, LastTurnEpisodeAt: at}); err != nil {
+	if err := state.SaveTurnEpisode(cfg.Loop.StateDir, state.TurnEpisode{Episodes: 2, LastAt: at}); err != nil {
 		t.Fatal(err)
 	}
 	if _, out, _ := f.run("status"); !strings.Contains(out, "worked-again episodes: 2 (last ") {

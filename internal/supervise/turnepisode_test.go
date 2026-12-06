@@ -1,6 +1,9 @@
 package supervise
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -44,9 +47,9 @@ func TestWorkedTurnBetweenChecksStartsANewEpisodeOnce(t *testing.T) {
 			t.Fatalf("check %d (+%dm): %s (%s) reprompts=%d newEpisode=%q", i, c.minute, r.Action, r.Reason, st.Reprompts, r.NewEpisode)
 		}
 	}
-	st, _ := state.Load(w.dir)
-	if ctl, _ := control.Load(w.dir); !ctl.AwaitingUser || len(p.sent) != 3 || st.TurnEpisodes != 1 || !st.TurnRestarted {
-		t.Fatalf("hold=%+v sends=%d state=%+v", ctl, len(p.sent), st)
+	rec, err := state.LoadTurnEpisode(w.dir)
+	if ctl, _ := control.Load(w.dir); err != nil || !ctl.AwaitingUser || len(p.sent) != 3 || rec.Episodes != 1 || !rec.Restarted {
+		t.Fatalf("hold=%+v sends=%d record=%+v %v", ctl, len(p.sent), rec, err)
 	}
 }
 
@@ -86,8 +89,9 @@ func TestOnlyANamedNewTurnWithOutputStartsANewEpisode(t *testing.T) {
 			p.obs = tc.second
 			r := runTick(t, w, t0.Add(5*time.Minute))
 			st, _ := state.Load(w.dir)
-			restarted := r.NewEpisode == NewEpisodeTurnWorked && st.Reprompts == 0 && st.TurnEpisodes == 1
-			if restarted != tc.restarted || (!tc.restarted && (r.NewEpisode != "" || st.TurnEpisodes != 0)) {
+			rec, _ := state.LoadTurnEpisode(w.dir)
+			restarted := r.NewEpisode == NewEpisodeTurnWorked && st.Reprompts == 0 && rec.Episodes == 1
+			if restarted != tc.restarted || (!tc.restarted && (r.NewEpisode != "" || rec.Episodes != 0)) {
 				t.Fatalf("restarted=%v want %v: %s (%s) reprompts=%d newEpisode=%q", restarted, tc.restarted, r.Action, r.Reason, st.Reprompts, r.NewEpisode)
 			}
 			if len(p.sent) != 1 && tc.second.ErrorClass != decide.ErrRefused {
@@ -119,7 +123,66 @@ func TestRecoveryAllowsTheNextEpisodeItsOwnRestart(t *testing.T) {
 		p.obs = s.obs
 		runTick(t, w, t0.Add(time.Duration(s.minute)*time.Minute))
 	}
-	if st, _ := state.Load(w.dir); st.TurnEpisodes != 2 || st.Reprompts != 1 || !st.LastRepromptAt.Equal(t0.Add(40*time.Minute)) {
-		t.Fatalf("%+v", st)
+	st, _ := state.Load(w.dir)
+	if rec, _ := state.LoadTurnEpisode(w.dir); rec.Episodes != 2 || st.Reprompts != 1 || !st.LastRepromptAt.Equal(t0.Add(40*time.Minute)) {
+		t.Fatalf("%+v %+v", rec, st)
+	}
+}
+
+// The record lives outside state.json, which keeps the format an earlier
+// build reads. Going back to such a build and forward again is safe: the
+// earlier build leaves the record alone and never restarts an episode, and
+// on return an unreadable record, or one from another version, gives no
+// earlier turn, which keeps the episode; a restart whose mark cannot be
+// saved is not made, so the one-restart bound cannot be lost.
+func TestTurnEpisodeRecordFailsClosed(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		prepare func(t *testing.T, dir string)
+	}{
+		{"unreadable record", func(t *testing.T, dir string) {
+			if err := os.WriteFile(filepath.Join(dir, state.TurnEpisodeFileName), []byte("{not json"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"another version", func(t *testing.T, dir string) {
+			if err := os.WriteFile(filepath.Join(dir, state.TurnEpisodeFileName), []byte(`{"version":2,"errorTurnSeen":"0123456789abcdef"}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a directory in the record's place", func(t *testing.T, dir string) {
+			p := filepath.Join(dir, state.TurnEpisodeFileName)
+			os.Remove(p)
+			if err := os.Mkdir(p, 0o700); err != nil { // neither read nor replaced
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t, true, false)
+			p := w.primary(failedTurn("thr_example/bb-turn-1", false))
+			runTick(t, w, t0) // re-prompt; the record names turn 1
+			tc.prepare(t, w.dir)
+			p.obs = failedTurn("thr_example/bb-turn-4", true)
+			r := runTick(t, w, t0.Add(5*time.Minute))
+			if st, _ := state.Load(w.dir); r.NewEpisode != "" || st.Reprompts != 1 || r.Action != "none" {
+				t.Fatalf("%s (%s) reprompts=%d newEpisode=%q", r.Action, r.Reason, st.Reprompts, r.NewEpisode)
+			}
+		})
+	}
+}
+
+// A restart whose mark cannot be saved is not made: otherwise a record that
+// keeps failing to save would lose the one-restart bound at every check.
+func TestNoRestartWithoutASavedMark(t *testing.T) {
+	w := newWorld(t, true, false)
+	p := w.primary(failedTurn("thr_example/bb-turn-1", false))
+	runTick(t, w, t0) // re-prompt; the record names turn 1
+	saveTurnEpisode = func(string, state.TurnEpisode) error { return errors.New("fictional write failure") }
+	t.Cleanup(func() { saveTurnEpisode = state.SaveTurnEpisode })
+	p.obs = failedTurn("thr_example/bb-turn-4", true)
+	r := runTick(t, w, t0.Add(5*time.Minute))
+	if st, _ := state.Load(w.dir); r.NewEpisode != "" || st.Reprompts != 1 {
+		t.Fatalf("%s (%s) reprompts=%d newEpisode=%q", r.Action, r.Reason, st.Reprompts, r.NewEpisode)
 	}
 }

@@ -1144,7 +1144,7 @@ func (t *tick) run() error {
 		// check that merely sees the session active must not clear them, or a
 		// session alternating between error and active is put off forever.
 		t.st.ClearDeferrals()
-		t.st.ErrorTurnSeen, t.st.TurnRestarted = "", false
+		t.endTurnEpisode()
 	}
 	if obs.State == decide.Error {
 		t.turnWorked(obs)
