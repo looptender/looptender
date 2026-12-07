@@ -43,15 +43,6 @@ export const defaultGitStatusRun: GitStatusRun = async (path, signal) => {
   };
 };
 
-/**
- * Inspect each server-verified descendant worktree root with:
- *   1. `lstat` (refusing symlinks and non-directories)
- *   2. `git -C <path> rev-parse --show-toplevel` matching `realpath(path)`
- *      (refusing subdirectories that would walk up to an unrelated parent `.git`)
- *   3. `git -C <path> status --porcelain`
- * Strictly bounded, zero shell interpolation, never returns filenames/diffs/stderr,
- * and fails closed ("unverified") on any error, timeout, symlink, or non-root path.
- */
 export async function checkWorktreesOnHost(
   raw: z.infer<typeof worktreeHostInput>,
   signal?: AbortSignal,

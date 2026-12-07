@@ -1,4 +1,3 @@
-// Run only against server.py's fictional, POST-refusing fixture.
 const p=await browser.getPage('main');
 const origin='http://127.0.0.1:60298';
 const checks=[];
@@ -14,7 +13,6 @@ check('active exhausted window explicitly labelled',await p.$eval('#pane',e=>{co
 check('initial three live percentage meters',await p.$eval('.account-quota',e=>e.querySelectorAll('meter:not([hidden])').length===3));
 await p.$eval('.account-card summary',e=>e.focus());
 await p.$eval('body',()=>{window.accountsFixtureNow+=3600000;});
-// Exercise the real 15-second timer while saved reads are paused.
 await p.waitForFunction(()=>document.querySelector('.quota-countdown').textContent.includes('passed'),{timeout:20000});
 check('passed reset retains history and hides meter without refill',await p.$eval('.account-quota',e=>e.querySelector('.quota-window').textContent.includes('Window ended · Last reading: 37.5% used')&&e.querySelectorAll('meter:not([hidden])').length===2));
 check('old snapshot advances to stale with reads paused',await p.$eval('.quota-stamp',e=>e.textContent.includes('1 h ago')&&e.textContent.includes('Older reading')));

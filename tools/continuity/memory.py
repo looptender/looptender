@@ -8,7 +8,6 @@ import sys
 import time
 
 sys.dont_write_bytecode = True
-# Only the explicitly selected source package, never a BB compatibility archive.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from continuity import projection
 from continuity.core import project_work as work
@@ -36,7 +35,6 @@ def representation(current, previous):
 
 
 def verify_representation(value, current, previous):
-    # Exact field equality is deliberate: counts/hashes alone miss substitution.
     require(encoded(value) == encoded(representation(current, previous)),
             'representation_incomplete_or_changed')
 
@@ -65,7 +63,6 @@ def inspect_inputs(args):
     previous = work.parse_checkpoint(selected['previous'])[0] if args.previous else None
     view = representation(current, previous)
     verify_representation(view, current, previous)
-    # Checkpoint validator reuses canonical report/work binding checks.
     checkpoint = {'version': 1, 'registerId': current['id'], 'revision': current['revision'],
                   'workSha256': work.sha(raw), 'workMarkdown': raw.decode(), 'report': report}
     work.parse_checkpoint(work.markdown(checkpoint, 'looptender-handoff', '# Validation only'))
@@ -78,7 +75,6 @@ def inspect_inputs(args):
 
 
 def render_brief(view, report, projected):
-    # No prose summarizer, truncation, status derivation or acceptance inference.
     lines = ['# Memory brief — supplied structured evidence',
              '', 'Source-only manual inspection. No continuation or completion authority.',
              'Representation covers supplied records only; uncaptured work/history is unknown.',
@@ -134,8 +130,6 @@ def produce(args):
         verify_brief(content, view, report, projected)
         media = 'text/plain'
     else:
-        # Private data only with an explicit flag. Omit the projection entirely
-        # from the public summary rather than leak owners, paths or item IDs.
         payload = {'version': 1, 'operation': 'inspect', 'autoAction': 'none',
                    'objectiveComplete': False, 'limitations': list(LIMITATIONS),
                    'inspection': report if args.private else work.minimized(report),
@@ -161,7 +155,6 @@ def main(argv=None):
     args = p.parse_args(argv)
     try:
         result = produce(args)
-        # The complete envelope is emitted only after every validation/bound.
         print(encoded(result))
         return 0
     except (Refused, OSError, ValueError, TypeError, KeyError, RecursionError):

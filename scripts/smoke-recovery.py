@@ -52,8 +52,6 @@ def fixture(kind, args):
     """Only these stand-ins are reachable; never discover a real provider."""
     root = Path(os.environ["RECOVERY_FIXTURE"])
     if kind == "cursor" and args == ["--version"]:
-        # keepgoing reads the CLI version when it starts a Cursor turn. That is
-        # not a turn: it carries no task and is not counted as an invocation.
         print("2026.09.18-9a7762b")
         return 0
     with (root / "calls.jsonl").open("a") as stream:
@@ -67,7 +65,6 @@ def fixture(kind, args):
         elif command in (["thread", "list"], ["thread", "interactions"]):
             value = []
         elif command == ["thread", "context"]:
-            # A bb without the command: the context reading is unavailable.
             print("unknown command: thread context", file=sys.stderr)
             return 1
         elif command == ["concurrency-limit", "status"]:
@@ -76,11 +73,9 @@ def fixture(kind, args):
             require(sys.stdin.read() == PRIVATE, "Unexpected fixture task.")
             value = {"ok": True}
         elif command == ["thread", "retry"]:
-            # As BB answers for a failed turn it dispatched again by reference.
             require(sys.stdin.read() == "", "A turn retry carried text.")
             value = {"ok": True, "threadId": args[2], "delivery": "sent", "turnRequestId": "req_smoke1", "attempt": 2}
         elif command == ["provider-retry", "explain"]:
-            # BB's optional retry plugin, with no decision recorded for the thread.
             value = {"threadId": args[2], "diagnostic": None}
         elif command == ["provider-retry", "status"]:
             value = {"retries": []}
@@ -110,8 +105,6 @@ def fixture(kind, args):
             print(json.dumps({"type": "result", "subtype": "success", "is_error": False,
                               "session_id": CURSOR_SESSION, "result": PRIVATE}))
             return 0
-        # A complete initialization followed by nonzero exit retains identity,
-        # but stderr is never a taxonomy or proof of quota/auth/network state.
         print("fictional 429 rate limit authentication network failure", file=sys.stderr)
         return 1
     if kind in ("claude", "codex"):
@@ -145,7 +138,7 @@ class Receiver:
                 body = json.loads(self.rfile.read(size))
                 with receiver.lock:
                     receiver.events.append(body["type"])
-                self.send_response(503)  # Only a local fixture rejects reports.
+                self.send_response(503)
                 self.end_headers()
 
             def log_message(self, *_args):
@@ -176,24 +169,17 @@ class Loop:
         self.config = root / "keepgoing.yaml"
         self.commands = root / "bin"
         self.commands.mkdir()
-        # Deliberately do not inherit credentials, account homes, provider hooks,
-        # Git configuration, reporting overrides or BB caller identity.
         self.environment = {
             "PATH": str(self.commands) + os.pathsep + os.defpath,
             "LANG": "C", "BB_THREAD_ID": "thr_example_owner",
             "RECOVERY_FIXTURE": str(root),
             "RECOVERY_URL": f"http://127.0.0.1:{receiver.server.server_port}",
             "RECOVERY_SECRET": "fictional-recovery-key",
-            # The connectivity check must not reach the real network.
             "KEEPGOING_NET_PROBE": "exit 0",
-            # A home of its own: session claims live under the user's state
-            # directory, and a check without one acts on nothing.
             "HOME": str(root / "home"),
             "XDG_CONFIG_HOME": str(root / "home" / ".config"),
             "XDG_STATE_HOME": str(root / "home" / "state"),
         }
-        # Pin load admission off in the scratch config dir so a busy CI runner
-        # never defers fixture ticks (os.UserConfigDir ignores XDG_CONFIG_HOME on macOS).
         config_home = (root / "home" / "Library" / "Application Support"
                        if sys.platform == "darwin" else root / "home" / ".config")
         admission_path = config_home / "looptender" / "admission.yaml"
@@ -228,7 +214,7 @@ class Loop:
         else:
             executable = "agent" if self.kind == "cursor" else self.kind
             loop[self.kind] = {"cli": str(self.commands / executable), "workdir": str(self.root)}
-        save(self.config, {"version": 1, "loop": loop})  # JSON is a YAML subset.
+        save(self.config, {"version": 1, "loop": loop})
 
     def cli(self, command, *args, expected=0, owner="thr_example_owner"):
         result = subprocess.run([str(self.binary), command, "-c", str(self.config), *args],
@@ -287,14 +273,9 @@ class Loop:
         sends_before = load(self.state / "sends.json")
         session = self.state / "targets" / "primary" / "session"
         session_before = session.read_bytes() if self.kind == "cursor" else None
-        # Crash the first held daemon after a recorded check, then start a new
-        # process against the same files and stale endpoint. BB and Cursor cases
-        # wait for an additional ordinary interval in each process.
         endpoint = self.state / "daemon-endpoint.json"
         crashed_endpoint = None
         for exit_signal in (signal.SIGKILL, signal.SIGTERM):
-            # Lifecycle/admission records allocate sequences without completing
-            # a check. Count the held tick evidence, including collapsed checks.
             wanted = held_checks(load(self.state / "incidents.json"), flag) + (2 if ordinary_intervals else 1)
             with self.daemon(exit_signal) as child:
                 until = time.monotonic() + 25
@@ -378,15 +359,12 @@ def exercise(loop):
     requests = loop.receiver.count()
     loop.tick(6, "await_user")
     require(loop.receiver.count() == requests + 2, "Ordinary escalation retry policy changed.")
-    # A different caller may inspect but cannot claim the already-owned loop.
     saved = load(loop.state / "control.json")
     loop.cli("enable", expected=1, owner="thr_example_other")
     require(load(loop.state / "control.json") == saved, "Conflicting owner changed hold.")
     loop.restart_held("awaitingUser", ordinary_intervals=(loop.kind in ("bb", "cursor")))
     loop.verify_timeline()
     spent = load(loop.state / "sends.json")["used"]
-    # Repair only the stand-in. Explicitly increase its synthetic retry allowance
-    # before resume; spent sends and failed delivery must never be refunded.
     if headless:
         (loop.root / "recovered").touch()
         loop.write_config(2)
@@ -404,7 +382,7 @@ def exercise(loop):
     loop.tick(8, "reprompt" if headless else "none")
     if headless:
         loop.wait_turn(0)
-        loop.tick(9, "wake")  # Observe clean result, then one more resumed turn.
+        loop.tick(9, "wake")
         loop.wait_turn(0)
         invocations = [json.loads(line) for line in loop.calls().splitlines()]
         if loop.kind == "cursor":

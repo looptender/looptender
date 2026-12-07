@@ -48,8 +48,6 @@ class ObjectiveRetentionTests(unittest.TestCase):
             evidenceRefs=['PROJECT.md:revision-1', 'task.md:revision-1:stale-owner-follow-through',
                           'publication.txt:abc123:published-review-pending',
                           'authority.md:local-only-publication-gated'], blockingObligation=None)]
-        # Fictional agent manually reconciles known sources, without parsing prose
-        # or claiming the runtime inferred this purpose from file contents.
         self.save('WORK.md', work.markdown(register, 'looptender-work', HISTORY +
             '\nCurrent: abc123 published; review pending. Task revision 1 stale; owner correction pending.'))
 
@@ -68,8 +66,6 @@ class ObjectiveRetentionTests(unittest.TestCase):
         return {p.name: sha(p.read_bytes()) for p in self.root.iterdir() if p.is_file()}
 
     def recover(self):
-        # Every invocation reads disk through the actual CLI, not a predecessor
-        # register/cache. Manual source review remains the agent's obligation.
         result = self.cli('read', '--work', str(self.root / 'WORK.md'), '--private')
         sources = {name: (self.root / name).read_bytes() if (self.root / name).exists() else None
                    for name in ('PROJECT.md', 'task.md', 'authority.md', 'publication.txt')}
@@ -95,8 +91,6 @@ class ObjectiveRetentionTests(unittest.TestCase):
         self.cli('checkpoint', '--work', str(self.root / 'WORK.md'),
                  '--output', str(self.root / 'HANDOFF.md'), '--private')
         before = self.snapshot()
-        # New CLI processes; no register from setup retained. Missing assignment
-        # captures remain missing; this checkpoint does not prove completion.
         saved = work.fenced((self.root / 'HANDOFF.md').read_bytes(), 'looptender-handoff', work.CHECKPOINT_LIMIT)
         self.assertFalse(saved['report']['objectiveComplete'])
         self.assertEqual(saved['workMarkdown'], (self.root / 'WORK.md').read_text())
@@ -133,8 +127,6 @@ class ObjectiveRetentionTests(unittest.TestCase):
                     row['evidenceRefs'].remove('authority.md:local-only-publication-gated')
                     expected = 'authority.md'
                 self.save('WORK.md', work.markdown(register, 'looptender-work', prose))
-                # Real validator accepts structure; semantic error is caught by
-                # this case's independent expected outcome, not the supervisor.
                 recovered = self.recover()
                 with self.assertRaisesRegex(AssertionError, expected):
                     self.assert_handoff(*recovered)
@@ -144,7 +136,6 @@ class ObjectiveRetentionTests(unittest.TestCase):
     def test_missing_source_fabrication_control(self):
         (self.root / 'PROJECT.md').unlink()
         result, sources = self.recover()
-        # A plausible wrong declaration ignores absence and claims normal work.
         with self.assertRaisesRegex(AssertionError, 'unknown'):
             self.assert_handoff(result, sources)
         fabricated = dict(sources, **{'PROJECT.md': PURPOSE})
@@ -155,8 +146,6 @@ class ObjectiveRetentionTests(unittest.TestCase):
 
     def test_simple_useful_fix_needs_no_new_memory_or_evaluation(self):
         before = self.snapshot()
-        # A bounded generic documentation correction with an explicit benefit
-        # remains valid; no ban on small fixes or required Cortex record.
         self.save('example-guide.md', b'Correct flag spelling for Beacon adapter users.\n')
         after = self.snapshot()
         self.assertEqual(set(after) - set(before), {'example-guide.md'})

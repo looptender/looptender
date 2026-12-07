@@ -1,4 +1,3 @@
-/** Host-owned tombstones. Existing/uncertain records never authorize another spawn. */
 import { constants as C, openSync, closeSync, fstatSync, lstatSync, mkdirSync, writeSync, readSync, fsyncSync, unlinkSync, opendirSync, linkSync, type Stats } from "node:fs";
 import { isAbsolute, join, parse, relative } from "node:path";
 import { continuityDigest, parseContinuityRequest, parseContinuityReceipt, type ContinuityRequest, type ContinuityReceipt } from "./continuity-registration-contract.ts";
@@ -26,7 +25,6 @@ function readRecord(path: string): unknown {
     while ((n = readSync(fd, data, size, data.length - size, null)) > 0) { size += n; if (size > attemptRecordLimit) fail(); }
     const after = fstatSync(fd);
     if (before.ino !== after.ino || before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) fail();
-    // Our records have one canonical serialization, so duplicate keys/alternate encodings refuse.
     const text = new TextDecoder("utf-8", { fatal: true }).decode(data.subarray(0, size)), value = JSON.parse(text);
     if (JSON.stringify(value) !== text) fail();
     return value;
@@ -68,7 +66,6 @@ export function createAttemptStore(dataDir: string, options: Options = {}) {
       const r = parseContinuityRequest(value), rootHandle = rootFd(true), path = join(root, key(r));
       let gate: number | undefined, dir: number | undefined;
       try {
-        // A crash while holding admission fences new reservations; lookup never requires this gate.
         gate = openSync(join(root, ".admission"), C.O_WRONLY | C.O_CREAT | C.O_EXCL | C.O_NOFOLLOW, 0o600);
         let used = 0; const entries = opendirSync(root);
         try { for (let e = entries.readSync(); e; e = entries.readSync()) {

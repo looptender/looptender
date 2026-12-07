@@ -4,8 +4,6 @@ import { JSDOM } from "jsdom";
 import type { SetupResult } from "./setup-contract.ts";
 import { refusalMessage } from "./setup-contract.ts";
 
-// Every code the CLI's succession guard gives (control.SuccessionHold),
-// written out here so dropping one from the plugin fails these tests.
 const guardHoldCodes = ["unavailable", "restricted", "refused", "refusal_unrecovered", "unknown_outcome", "error", "deadline", "send_limit", "no_progress", "pending_transfer", "stopped", "paused", "completed", "waiting", "awaiting_person", "hold_origin_unknown"] as const;
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "https://example.com" });
@@ -188,10 +186,8 @@ test("Keep this conversation going is the default, needs no typing, and the prev
     assert.ok(ui.getByText("Built-in fictional task text"));
     const sent = seen.find(i => i.action === "preview")!;
     assert.equal(sent.mode, "conversation"); assert.equal(sent.note, "Skip the docs"); assert.equal("task" in sent, false);
-    // Changing the note invalidates the preview, as editing the task does.
     fireEvent.change(ui.getByLabelText("Anything to add?"), { target: { value: "Other" } });
     assert.equal(ui.queryByRole("button", { name: "Create setup" }), null);
-    // The second choice is the typed task, as before.
     fireEvent.click(ui.getByRole("radio", { name: "Write my own task" }));
     assert.ok(ui.getByLabelText("Task and completion criteria"));
     assert.equal((ui.getByRole("button", { name: "Preview setup" }) as HTMLButtonElement).disabled, true);
@@ -216,7 +212,6 @@ test("on a thread with no turn yet, the typed task stays the default through pre
   const seen: Array<Record<string, unknown>> = [];
   const call = async (input: Record<string, unknown>): Promise<SetupResult> => {
     seen.push(input);
-    // Preview and create results carry no `conversation` field.
     if (input.action === "preview") return { ok: true, message: "Preview only", plan, ticket: "example-ticket" };
     if (input.action === "create") return { ok: true, message: "Saved disabled", record, canStart: true, checks: [] };
     return { ok: true, message: "No loop is set up for this thread yet.", conversation: "none" };
@@ -260,14 +255,12 @@ test("takeover is off by default, can be checked on demand in Options, and toggl
     assert.ok(ui.getByText("No fallbacks; automatic handoff is off."));
     assert.equal(ui.queryByRole("checkbox", { name: "Take over on a usage limit" }), null);
 
-    // Triggering on-demand takeover detection in Options runs detection and surfaces the offer checkbox.
     fireEvent.click(ui.getByRole("button", { name: "Check cross-provider takeover" }));
     await ui.findByText("Preview with takeover");
     assert.ok(ui.getByText("On a usage limit on codex: a new conversation on claude-code takes over."));
     const box = ui.getByRole("checkbox", { name: "Take over on a usage limit" }) as HTMLInputElement;
     assert.equal(box.checked, true);
 
-    // Unchecking disables takeover and invalidates the preview; re-previewing skips detection.
     fireEvent.click(box);
     assert.equal(ui.queryByRole("button", { name: "Create setup" }), null, "turning it off invalidates the preview");
     fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
@@ -310,10 +303,8 @@ test("each step has exactly one prominent button, and the choices are form contr
   try {
     await ui.findByText("Nothing set up yet");
     assert.deepEqual(primaries(ui), ["Preview setup"]);
-    // Selection is by radio and checkbox, grouped under headings; the only buttons are actions.
     assert.deepEqual([...ui.container.querySelectorAll("fieldset > legend")].map(l => l.textContent), ["What should the loop keep going?", "Options"]);
-    assert.equal(ui.container.querySelectorAll("input[type=radio]").length, 2); // The goal choice and the idle spacing choice.
-    // The goal, idle spacing and decisions record choices.
+    assert.equal(ui.container.querySelectorAll("input[type=radio]").length, 2);
     assert.equal(ui.container.querySelectorAll("input[type=checkbox]").length, 3);
     assert.deepEqual([...ui.container.querySelectorAll('button:not([role="tab"])')].map(b => b.textContent), ["Check cross-provider takeover", "Preview setup"]);
     assert.deepEqual([...ui.container.querySelectorAll('[role="tab"]')].map(b => b.textContent), ["New loop", "Continue existing"]);
@@ -375,7 +366,6 @@ test("human-readable loop names derive valid slugs automatically, and invalid na
     await ui.findByText("Nothing set up yet");
     const nameInput = ui.getByLabelText("Loop name") as HTMLInputElement;
     const slugInput = ui.getByLabelText("Loop ID (slug)") as HTMLInputElement;
-    // Readable human title with spaces, middle dot, parentheses, and uppercase works cleanly.
     fireEvent.change(nameInput, { target: { value: "Example · COORDINATOR (Antigravity)" } });
     assert.equal(nameInput.getAttribute("aria-invalid"), "false");
     assert.ok(ui.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Loop ID (slug): example-coordinator"));
@@ -386,19 +376,16 @@ test("human-readable loop names derive valid slugs automatically, and invalid na
     assert.equal(preview.name, "example-coordinator");
     assert.equal(preview.displayName, "Example · COORDINATOR (Antigravity)");
 
-    // Empty or punctuation-only name is rejected inline and disables preview.
     fireEvent.change(nameInput, { target: { value: "···" } });
     assert.ok(ui.getByText(/Include at least one ASCII letter or digit/));
     assert.equal((ui.getByRole("button", { name: "Preview setup" }) as HTMLButtonElement).disabled, true);
     assert.equal(nameInput.getAttribute("aria-invalid"), "true");
 
-    // Non-ASCII display name works when a valid custom Loop ID (slug) is supplied in Options.
     fireEvent.change(nameInput, { target: { value: "日本語ループ" } });
     assert.equal((ui.getByRole("button", { name: "Preview setup" }) as HTMLButtonElement).disabled, true);
     fireEvent.change(slugInput, { target: { value: "jp-loop" } });
     assert.equal((ui.getByRole("button", { name: "Preview setup" }) as HTMLButtonElement).disabled, false);
 
-    // Invalid custom Loop ID (slug) is rejected inline and disables preview.
     fireEvent.change(slugInput, { target: { value: "Bad Slug" } });
     assert.ok(ui.getByText(/Use lowercase letters, digits and hyphens, starting with a letter or digit/));
     assert.equal(slugInput.getAttribute("aria-invalid"), "true");
@@ -459,7 +446,6 @@ test("slugFromTitle, providerSlugToken, and slugFromPredecessor derive clean pro
   assert.equal(providerSlugToken({ provider: "custom", providerLabel: "Very Long Custom Provider Name" }), "very-long-custom");
   assert.equal(providerSlugToken({ provider: "---" }), undefined);
 
-  // Backward compatibility when threadMeta is omitted or unusable.
   assert.equal(slugFromPredecessor({ loop: "example-loop" }, ["example-loop"]), "example-loop-2");
   assert.equal(slugFromPredecessor({ loop: "example-loop-2" }, ["example-loop", "example-loop-2"]), "example-loop-3");
   assert.equal(slugFromPredecessor({ loop: "bb-thr_old", displayName: "Auth Refresh Work" }, []), "auth-refresh-work-2");
@@ -469,7 +455,6 @@ test("slugFromTitle, providerSlugToken, and slugFromPredecessor derive clean pro
   assert.equal(slugFromPredecessor({ loop: "looptender-coordinator-codex" }, ["looptender-coordinator-codex"]), "looptender-coordinator-2");
   assert.equal(slugFromPredecessor({ loop: "looptender-coordinator-codex" }, ["looptender-coordinator-codex"], { provider: "---" }), "looptender-coordinator-2");
 
-  // Provider-aware continuation slugs.
   const agMeta = { provider: "acp-antigravity", providerLabel: "Antigravity" };
   assert.equal(
     slugFromPredecessor({ loop: "looptender-coordinator-codex" }, ["looptender-coordinator-codex"], agMeta),
@@ -500,7 +485,6 @@ test("slugFromTitle, providerSlugToken, and slugFromPredecessor derive clean pro
     "looptender-coordinator-antigravity-3",
   );
 
-  // Fresh-setup collision disambiguation vs uncollided fresh setup unchanged.
   assert.equal(slugFromTitle("Auth Work (Gemini 4 Neon)", "thr_example", ["other-loop"], agMeta), "auth-work");
   assert.equal(slugFromTitle("Auth Work (Gemini 4 Neon)", "thr_example", ["auth-work"], agMeta), "auth-work-antigravity");
   assert.equal(
@@ -509,8 +493,7 @@ test("slugFromTitle, providerSlugToken, and slugFromPredecessor derive clean pro
   );
   assert.equal(slugFromTitle("Auth Work", "thr_example", ["auth-work"]), "auth-work-2");
 
-  // 64-character slug length ceiling enforcement.
-  const longStem = "word-".repeat(10) + "xy"; // 52 chars
+  const longStem = "word-".repeat(10) + "xy";
   const longContinuation = slugFromPredecessor(
     { loop: `${longStem}-antigravity` },
     [`${longStem}-antigravity`],
@@ -527,9 +510,7 @@ test("slugFromTitle, providerSlugToken, and slugFromPredecessor derive clean pro
 
   const { cleanDisplayName, displayNameFromTitle, displayNameFromPredecessor, planSchema, setupInput, slugFromDisplayName } = await import("./setup-contract.ts");
   assert.equal(cleanDisplayName("  Example · COORDINATOR\n(Antigravity)  "), "Example · COORDINATOR (Antigravity)");
-  // Non-space control/bidi chars are deleted, matching Go's CleanLaneTitle/CleanDisplayName.
   assert.equal(cleanDisplayName("Foo\x07\u200eBar\tBaz\u0085\u2028Qux"), "FooBar Baz Qux");
-  // 70 astral-plane code points = 140 UTF-16 code units, within 80 code points and Zod max lengths.
   const astral = "🚀".repeat(70);
   assert.equal(cleanDisplayName(astral), astral);
   assert.equal(setupInput.safeParse({ action: "preview", threadId: "thr_example", displayName: astral }).success, true);
@@ -582,7 +563,6 @@ test("Continue a loop mode selects a predecessor, shows readable name, derives s
     assert.equal(createCall.succeeds, candidates[0]!.configPath);
     assert.equal(createCall.name, "auth-work-2");
     assert.equal(createCall.displayName, "Continue auth work (Codex)");
-    // The app form's cooperative marker: on the preview, and bound to the ticket on create.
     assert.deepEqual(seen.find(c => c.action === "preview")!.appForm, { form: "continue" });
     assert.deepEqual(createCall.appForm, { form: "continue", ticket: "t1" });
   } finally { cleanup(); }
@@ -607,18 +587,15 @@ test("SetupPanel prefills readable display names and derives provider-aware cont
   try {
     await ui.findByText("No loop yet");
     const nameInput = ui.getByLabelText("Loop name") as HTMLInputElement;
-    // Prefills the readable thread title while deriving the collided provider-aware slug.
     assert.equal(nameInput.value, "Coordinator Work · Gemini 4 Neon (High)");
     assert.ok(ui.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Loop ID (slug): coordinator-work-antigravity"));
 
-    // Switching to Continue existing and selecting predecessors derives provider-aware continuation slug.
     fireEvent.click(ui.getByRole("tab", { name: /Continue existing/ }));
     fireEvent.change(ui.getByLabelText("Loop to continue"), { target: { value: candidates[0]!.configPath } });
     assert.ok(ui.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Loop ID (slug): looptender-coordinator-antigravity"));
     fireEvent.change(ui.getByLabelText("Loop to continue"), { target: { value: candidates[1]!.configPath } });
     assert.ok(ui.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Loop ID (slug): looptender-coordinator-antigravity"));
 
-    // Switching back to New loop restores fresh title & slug; manual edit (human name or raw slug) is preserved across switches.
     fireEvent.click(ui.getByRole("tab", { name: "New loop" }));
     assert.equal(nameInput.value, "Coordinator Work · Gemini 4 Neon (High)");
     assert.ok(ui.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === "Loop ID (slug): coordinator-work-antigravity"));
@@ -626,7 +603,6 @@ test("SetupPanel prefills readable display names and derives provider-aware cont
     assert.equal(nameInput.value, "custom-loop-slug");
     fireEvent.click(ui.getByRole("tab", { name: /Continue existing/ }));
     assert.equal(nameInput.value, "custom-loop-slug");
-    // Raw slug typed directly sends name without redundant displayName.
     fireEvent.click(ui.getByRole("tab", { name: "New loop" }));
     fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
     await ui.findByRole("button", { name: "Create setup" });
@@ -689,27 +665,22 @@ test("Minimize button works on form, preview, saved, and started states; Supervi
   const ui = render(<SetupPanel threadId="thr_example" call={call} onChanged={() => {}} onClose={() => closes++} />);
   try {
     await ui.findByText("Nothing set up yet");
-    // New vs Continue helper copy clearly distinguishes native BB continuation vs takeover.
     assert.ok(ui.getByText(/For a brand-new goal on this thread\. \(If you're continuing an existing supervised BB thread directly, it's already covered\.\)/));
     assert.ok(ui.getByText(/You opened a new BB thread to take over an older loop's goal/));
 
-    // Form state has Minimize.
     fireEvent.click(ui.getByRole("button", { name: "Minimize Add to Looptender" }));
     assert.equal(closes, 1);
 
-    // Preview state has Minimize.
     fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
     await ui.findByRole("button", { name: "Create setup" });
     fireEvent.click(ui.getByRole("button", { name: "Minimize Add to Looptender" }));
     assert.equal(closes, 2);
 
-    // Saved state has Minimize.
     fireEvent.click(ui.getByRole("button", { name: "Create setup" }));
     await ui.findByText("Setup created, switched off");
     fireEvent.click(ui.getByRole("button", { name: "Minimize Add to Looptender" }));
     assert.equal(closes, 3);
 
-    // Started state shows crisp 3-line summary, prominent Done button, collapsed Details & diagnostics, and Minimize.
     fireEvent.click(ui.getByRole("button", { name: "Start background supervision" }));
     await ui.findByText("Supervision started");
     assert.ok(ui.getByText("user service installed"));
@@ -797,14 +768,12 @@ test("Refresh diagnostics on Supervision started view preserves user service lab
     await ui.findByText("Supervision started");
     assert.ok(ui.getByText("user service installed"));
 
-    // First refresh still running (canStart: false): stays on Supervision started and preserves "user service installed".
     fireEvent.click(ui.getByRole("button", { name: "Refresh diagnostics" }));
     await ui.findByText("ok: Refreshed check");
     assert.ok(ui.getByText("Supervision started"));
     assert.ok(ui.getByText("user service installed"));
     assert.equal(ui.queryByRole("button", { name: "Start background supervision" }), null);
 
-    // Second refresh reports canStart: true (e.g. stopped externally): exits Supervision started so Start is shown again.
     fireEvent.click(ui.getByRole("button", { name: "Refresh diagnostics" }));
     await ui.findByRole("button", { name: "Start background supervision" });
     assert.equal(ui.queryByText("Supervision started"), null);
@@ -821,8 +790,6 @@ test("large pasted tasks remain whole, use UTF-8 bytes, and recover after valida
   try {
     await ui.findByText("Write a fictional task.");
     const field = ui.getByLabelText("Task and completion criteria") as HTMLTextAreaElement;
-    // jsdom does not enforce browser paste maxlength: check the native
-    // constraint explicitly as well as exercising the controlled input.
     assert.equal(field.hasAttribute("maxlength"), false, "native paste must not discard the tail");
     const paste = (value: string) => {
       fireEvent.paste(field, { clipboardData: { getData: () => value } });
@@ -934,16 +901,13 @@ test("continuing a loop, its decisions record is carried over unless declined, a
     fireEvent.change(ui.getByLabelText("Loop to continue"), { target: { value: candidates[0]!.configPath } });
     const carry = ui.getByLabelText("Carry over the decisions record") as HTMLInputElement;
     assert.equal(carry.checked, true);
-    // Carried over: nothing is sent, and the CLI carries it.
     fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
     await ui.findByRole("button", { name: "Create setup" });
     assert.equal(seen.filter(c => c.action === "preview").at(-1)?.decisionsRecord, undefined);
-    // Declined: sent as decline.
     fireEvent.click(carry);
     fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
     await ui.findByRole("button", { name: "Create setup" });
     assert.equal(seen.filter(c => c.action === "preview").at(-1)?.decisionsRecord, "decline");
-    // Another file replaces it, and the carry-over choice is set aside.
     assert.ok(ui.getByText("Use another decisions record file"));
     fireEvent.click(ui.getByLabelText("Use a decisions record file"));
     assert.equal((ui.getByLabelText("Carry over the decisions record") as HTMLInputElement).disabled, true);

@@ -1,22 +1,10 @@
-// Puts a thread a person just put under supervision through this plugin
-// (Add to Looptender, Continue existing, Continue <loop> here, or the New
-// thread screen) into BB's "Looptender" thread section, creating the section
-// when it is missing. It moves that one thread and nothing else: never a
-// child lane (lanes follow their parent in the sidebar), never a thread a
-// person already placed in a section, and never any thread when a loop is
-// superseded, paused, completed or removed. looptender never modifies the
-// conversation it leaves, and archiving stays a person's action. A failure
-// never fails or delays setup, and is reported once per plugin session.
-
 export const SECTION_NAME = "Looptender";
 
 export type Placement = "off" | "child" | "leave" | "assign";
 
-/** The pure decision for one thread. */
 export function decidePlacement(input: { enabled: boolean; parentThreadId: string | null; sectionId: string | null; archived: boolean }): Placement {
   if (!input.enabled) return "off";
   if (input.parentThreadId) return "child";
-  // Already in a section (a person's choice, or Looptender itself), or archived: left alone.
   if (input.sectionId || input.archived) return "leave";
   return "assign";
 }
@@ -32,8 +20,6 @@ export interface SectionDeps {
 
 export function createThreadPlacer(d: SectionDeps) {
   let reported = false;
-  // One section lookup or creation at a time, so two setups at once never
-  // create two sections.
   let pending: Promise<string> | undefined;
   const sectionId = (): Promise<string> => {
     pending ??= (async () => {
@@ -43,7 +29,6 @@ export function createThreadPlacer(d: SectionDeps) {
     return pending;
   };
   return {
-    /** Never throws; resolves to what was decided, or "failed". */
     place: async (threadId: string): Promise<Placement | "failed"> => {
       try {
         const t = await d.thread(threadId);

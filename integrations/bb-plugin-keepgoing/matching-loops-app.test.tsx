@@ -24,7 +24,6 @@ test("card retains retired, active and completed matches; pending controls follo
     const region = (name: string) => within(ui.getByRole("region", { name: `Loop ${name}` }));
     await ui.findByRole("region", { name: `Loop ${active.loop}` });
     assert.equal(ui.getAllByRole("region").length, 3);
-    // Each held loop says it once in its own words, and keeps its own command in its Details.
     assert.equal(ui.getAllByText(/from the looptender panel \(looptender panel\), or from a terminal outside BB with looptender resume/).length, 2);
     assert.ok(region(retired.loop).getByText(/looptender resume -c "\/example\/retired-example\/looptender.yaml"/)); assert.equal(ui.queryAllByText(/A person resumes this/).length, 0);
     assert.ok(region(completed.loop).getByText("looptender: loop completion declared"));
@@ -128,7 +127,6 @@ test("duplicate names have stable visible references and explicit path disclosur
       fireEvent.click(region().getByRole("button", { name: /^Pause / }));
       await waitFor(() => assert.equal(calls.length, 1));
       assert.deepEqual(calls[0], { configPath: second.configPath, action: "pause", managedId: second.managedId, expectedThreadId: threadId });
-      // Removing a different match must not recycle reference 1 onto this record.
       loops = [second]; await ui.behavior.emitRealtime("changed", {});
       await waitFor(() => assert.equal(ui.getAllByRole("region", { name: /^Loop / }).length, 1));
       loops = [second, first]; await ui.behavior.emitRealtime("changed", {});

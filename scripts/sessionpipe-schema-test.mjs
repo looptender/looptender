@@ -1,5 +1,3 @@
-// Explicit trusted built-core paths are required; this never downloads a package.
-// Usage: node scripts/sessionpipe-schema-test.mjs /path/to/core [/path/to/another/core]
 import assert from 'node:assert/strict';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -23,7 +21,6 @@ for (const core of cores) {
   assert.throws(() => checks.batch({ events: [] }));
   assert.throws(() => checks.data({ ...event, data: { source: 'not-a-source' } }));
   assert.throws(() => checks.ack({ ...ack, accepted: 'one' }));
-  // Extension data is untyped, but its envelope is still checked above.
   checks.data({ ...event, type: 'looptender.test', data: {} });
   console.log(`PASS: ${checks.api} core schema rejects malformed batches, known data and acknowledgements`);
 }
@@ -35,7 +32,6 @@ for (const incomplete of [
 ]) {
   assert.throws(() => schemaChecks(incomplete), /Unsupported Sessionpipe core schema exports/);
 }
-// A fixture for the earlier export contract, separate from the real-core runs.
 const legacy = schemaChecks({
   Batch: { parse: value => { assert.ok(Array.isArray(value.events)); return value; } },
   BatchResponse: { parse: value => { assert.equal(typeof value.accepted, 'number'); return value; } },

@@ -6,23 +6,13 @@ import { hostContract } from "./host-contract.ts";
 import { tooOldToContinue, tooOldToMove } from "./app-form.ts";
 import { successionHolds } from "./setup-contract.ts";
 
-// Every RPC method and action, from each kind of caller BB reports to a
-// handler ("client": the app, the bb CLI and agents alike; "plugin": another
-// plugin), with and without the app form's cooperative marker. The marker
-// is not proof of a person; these tests pin down what it gates and that
-// nothing else depends on the caller.
-
 const SOURCE = "thr_source", DESTINATION = "thr_destination", NEW = "thr_new";
 const EARLIER = "/private/earlier/looptender.yaml";
 const RECORD_CONFIG = "/private/example/looptender.yaml";
 const callers = [{ kind: "client" as const }, { kind: "plugin" as const, pluginId: "other-plugin" }];
 
-/** Host operations that change something, as the fake host saw them. */
 const MUTATING = new Set(["init:create", "pause", "stop", "resume", "start", "startChecks", "transfer:apply", "transfer:recover"]);
 
-// The CLI's succession guard is looptender's decision, under the earlier
-// loop's locks; the fake host answers for it. hold(dryRun, n) says whether
-// the n-th init call (from 1) is refused for a predecessor hold, and which.
 async function world(options: { earlier?: Record<string, unknown>; applyFails?: boolean; hold?: (dryRun: boolean, n: number) => string | undefined; tooOld?: boolean } = {}) {
   const record = { id: "record-example", threadId: SOURCE, projectId: "proj_example", environmentId: "env_example", hostId: "host_example", project: "/projects/example", provider: "codex", loop: "example-loop", configPath: RECORD_CONFIG };
   const ops: string[] = [];
@@ -50,7 +40,6 @@ async function world(options: { earlier?: Record<string, unknown>; applyFails?: 
         ops.push(p.dryRun ? "init:preview" : "init:create");
         if (!p.dryRun && p.succeeds) seen.succeedsVia = p.succeedsVia ?? "(none)";
         if (p.succeeds) seen.everyVia.push(p.succeedsVia ?? "(none)");
-        // Following the standard route list comes back with its routes, as init reports them.
         return { plan: { ...plan(p.target.threadId, p.name), ...(p.followStandard ? { routes: { list: "standard" as const, apply: [{ id: "route-example", model: "example-model", group: "example-group" }], handoffOn: "rate_limit" as const } } : {}) } };
       }
       if (method === "continuationCandidates") return { candidates: [{ configPath: EARLIER, loop: "example-earlier", sameProject: true, controlState: "paused", archived: false }] };
@@ -93,7 +82,6 @@ const continueCreate = (ticket: string | undefined, marker: "none" | "no-ticket"
 const transfer = (action: string, extra: Record<string, unknown> = {}) => ({ action, threadId: DESTINATION, recordId: "record-example", ...extra });
 
 const rows: Row[] = [
-  // Reads: available to every caller, marker or not.
   { name: "forThread", run: (w, c) => w.call("forThread", { threadId: SOURCE }, c).then(r => ({ ...r, ok: true })), mutates: [], ok: true },
   { name: "lineage", run: (w, c) => w.call("lineage", { threadId: SOURCE }, c).then(() => ({ ok: true })), mutates: [], ok: true },
   { name: "predecessor", run: (w, c) => w.call("predecessor", { threadId: NEW }, c).then(() => ({ ok: true })), mutates: [], ok: true },
@@ -103,7 +91,6 @@ const rows: Row[] = [
   { name: "transfer preview", run: (w, c) => w.call("transfer", transfer("preview"), c), mutates: [], ok: true },
   { name: "attachment list", run: (w, c) => w.call("attachment", { action: "list", threadId: NEW }, c), mutates: [], ok: true },
   { name: "newThread check", run: (w, c) => w.call("newThread", { action: "check" }, c).then(() => ({ ok: true })), mutates: [], ok: true },
-  // Actions looptender allows any caller: unchanged by this marker.
   { name: "control pause", run: (w, c) => w.call("control", { configPath: RECORD_CONFIG, managedId: "record-example", action: "pause" }, c), mutates: ["pause"], ok: true },
   { name: "control stop", run: (w, c) => w.call("control", { configPath: RECORD_CONFIG, managedId: "record-example", action: "stop" }, c), mutates: ["stop"], ok: true },
   { name: "startChecks", run: (w, c) => w.call("startChecks", { configPath: RECORD_CONFIG, managedId: "record-example" }, c), mutates: ["startChecks"], ok: true },
@@ -112,9 +99,7 @@ const rows: Row[] = [
     const p = await w.call("setup", { action: "preview", threadId: NEW, name: "example-next", task: "Fictional task" }, c);
     return w.call("setup", { action: "create", threadId: NEW, ticket: p.ticket, task: "Fictional task" }, c);
   }, mutates: ["init:create"], ok: true },
-  // Resume: never from this plugin, marker or not.
   { name: "control resume", run: (w, c) => w.call("control", { configPath: RECORD_CONFIG, managedId: "record-example", action: "resume", appForm: { form: "continue" } } as never, c).catch(() => ({ ok: false })), mutates: [], ok: false },
-  // Continuing an earlier loop: the marker, bound to the ticket on create.
   { name: "continue preview without marker", run: (w, c) => w.call("setup", continuePreview(false), c), mutates: [], ok: false },
   { name: "continue preview with marker", run: (w, c) => w.call("setup", continuePreview(true), c), mutates: [], ok: true },
   ...(["none", "no-ticket", "other-ticket"] as const).map((marker): Row => ({
@@ -129,8 +114,6 @@ const rows: Row[] = [
     assert.deepEqual([...new Set(w.seen.everyVia)], ["bb-plugin-form"], "every init --succeeds, preview and re-check included, says how it was asked");
     return r;
   }, mutates: ["init:create"], ok: true },
-  // Every preview path names the earlier loop only with the plugin's attribution:
-  // the takeover-off path above, the standard route list, and takeover detection.
   ...([["standard route list", { followStandard: true }], ["takeover detection", { takeover: "on" }]] as const).map(([path, extra]): Row => ({
     name: `continue preview by the ${path}, with marker`,
     run: async (w, c) => {
@@ -141,8 +124,6 @@ const rows: Row[] = [
     },
     mutates: [], ok: true,
   })),
-  // A normal handoff: the earlier loop awaits a person because its own thread
-  // set await-user. The guard allows it; the marker is still needed.
   ...([true, false]).map((marker): Row => ({
     name: `continue an own await-user handoff, marker ${marker}`,
     options: { earlier: { controlState: "awaiting user", control: { enabled: true, awaitingUser: true }, state: {} } },
@@ -152,14 +133,12 @@ const rows: Row[] = [
     },
     mutates: marker ? ["init:create"] : [], ok: marker,
   })),
-  // Moving a loop: the marker, bound to the ticket; the destination's consent is not asserted without it.
   ...(["none", "other-ticket", "recover-form"] as const).map((marker): Row => ({
     name: `transfer apply, marker ${marker}`,
     run: async (w, c) => {
       const p = await w.call("transfer", transfer("preview"), c);
       const appForm = marker === "none" ? {} : { appForm: marker === "other-ticket" ? { form: "move", ticket: "another-ticket" } : { form: "recover" } };
       const r = await w.call("transfer", transfer("apply", { ticket: p.ticket, ...appForm }), c);
-      // The ticket was not used up: the app's form can still apply it.
       const again = await w.call("transfer", transfer("apply", { ticket: p.ticket, appForm: { form: "move", ticket: p.ticket } }), c);
       assert.equal(again.moved, true, again.message);
       w.ops.splice(0);
@@ -203,9 +182,6 @@ for (const row of rows) {
   }
 }
 
-// A held earlier loop that the guard refuses is not continued through the
-// plugin, marker or not: the refusal is shown, nothing is created, and the
-// override is never sent. Every code the guard reports is covered.
 for (const code of successionHolds) {
   test(`the guard's ${code} refusal is shown and nothing is created, even with the marker`, async () => {
     const w = await world({ hold: () => code });
@@ -219,7 +195,6 @@ for (const code of successionHolds) {
 }
 
 test("a hold the guard reports between preview and create stops the create", async () => {
-  // Calls: 1 preview, 2 the re-check just before create.
   const w = await world({ hold: (_dry, n) => n >= 2 ? "error" : undefined });
   try {
     const p = await w.call("setup", continuePreview(true), callers[0]);

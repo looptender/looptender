@@ -16,7 +16,6 @@ import shlex
 import sys
 from pathlib import Path
 
-# CI_WINDOWS_INVENTORY_ROOT lets the test point it at a fixture tree.
 ROOT = Path(os.environ.get('CI_WINDOWS_INVENTORY_ROOT') or Path(__file__).resolve().parents[1])
 WORKFLOW = ROOT / '.github/workflows/checks.yml'
 WINDOWS_JOBS = ('windows-acl', 'windows-tasks', 'windows-runs', 'windows-processes')

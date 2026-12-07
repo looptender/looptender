@@ -18,8 +18,6 @@ const { NEW_THREAD_IDLE_SPACING } = await import("./new-thread-control.tsx");
 const WRITTEN = { written: true, first: "10m0s", max: "50m0s" };
 const DECLINED = { written: false, reason: "declined" };
 
-// A fake looptender: the reply init gives for a BB thread, with what it did
-// about idle spacing as the real CLI reports it (its sentence included).
 async function hostCase(body: (c: { root: string; input: Parameters<typeof setupOnHost>[0]; reply: (idle?: unknown) => Record<string, unknown> }) => Promise<void>) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "looptender-plugin-")));
   try {
@@ -44,7 +42,6 @@ test("by default init is asked for nothing extra and the plan carries the idle s
       return { code: 0, data: reply({ ...WRITTEN, text: "Idle wakes: a sentence for a terminal that names --no-idle-spacing" }) };
     };
     const plan = planOf(await setupOnHost(input, undefined, run));
-    // The waits come through; the CLI's own sentence does not.
     assert.deepEqual(plan.idleSpacing, WRITTEN);
   });
 });
@@ -67,14 +64,12 @@ test("a looptender from before the flag is asked again without it, and its plan 
     const seen: string[][] = [];
     const run: Execute = async (_bin, args) => {
       seen.push(args);
-      // An unknown flag: a usage error with nothing printed.
       if (args.includes("--no-idle-spacing")) return { code: 2, data: null, emptyStdout: true };
       return { code: 0, data: reply() };
     };
     const plan = planOf(await setupOnHost({ ...input, noIdleSpacing: true }, undefined, run));
     assert.equal(plan.idleSpacing, undefined);
     assert.equal(seen.length, 2); assert.ok(!seen[1].includes("--no-idle-spacing")); assert.ok(seen[1].includes("--dry-run"));
-    // Left on, such a looptender is asked once, and still reports none.
     seen.length = 0;
     assert.equal(planOf(await setupOnHost(input, undefined, run)).idleSpacing, undefined);
     assert.equal(seen.length, 1);
@@ -106,7 +101,6 @@ test("the choice made at preview reaches every init and cannot change at creatio
   };
   const call = (action: "preview" | "create", idleSpacing?: "on" | "off", ticket?: string) =>
     f.controller.call({ action, threadId: "thr_example", name: "example-loop", task: "Fictional private task", ticket, ...(idleSpacing ? { idleSpacing } : {}) });
-  // Left alone, and "on": written, and never the flag.
   for (const choice of [undefined, "on"] as const) {
     seen.length = 0;
     const p = await call("preview", choice);
@@ -115,21 +109,18 @@ test("the choice made at preview reaches every init and cannot change at creatio
     assert.ok(seen.length >= 3 && seen.every(v => v === false), JSON.stringify(seen));
     await f.d.save([]);
   }
-  // Off: the flag on the preview, the re-check and the creation.
   seen.length = 0;
   const off = await call("preview", "off");
   assert.equal(off.ok, true); assert.deepEqual(off.plan?.idleSpacing, DECLINED);
   assert.equal((await call("create", "off", off.ticket)).ok, true);
   assert.ok(seen.length >= 3 && seen.every(v => v === true), JSON.stringify(seen));
   await f.d.save([]);
-  // A preview with it off is not created with it on, nor the other way round.
   for (const [previewed, created] of [["off", "on"], ["on", "off"], ["off", undefined]] as const) {
     const p = await call("preview", previewed);
     const r = await call("create", created, p.ticket);
     assert.equal(r.ok, false); assert.match(r.message ?? "", /Preview again/);
     assert.equal(f.records().length, 0);
   }
-  // A looptender that writes the key although it was turned off is not trusted.
   f.d.init = async (bin, target, name, task, dry, goal, options) => {
     const r = await init(bin, target, name, task, dry, goal, options);
     return "plan" in r ? { plan: { ...r.plan, idleSpacing: WRITTEN } } : r;
@@ -146,8 +137,6 @@ test("the review line says what will be written, or why not, in fixed words", ()
   assert.equal(idleSpacingReview({ written: false, reason: "something-new" }), "Not written.");
   assert.equal(idleSpacingReview({ written: false }), "Not written.");
   assert.equal(idleSpacingReview(undefined), "Not written: this looptender does not set up idle spacing. An idle thread is woken at every check.");
-  // The New thread banner creates the setup on send: it must not suggest a
-  // choice it does not offer, and must say how to end up without the key.
   assert.match(NEW_THREAD_IDLE_SPACING, /there is no switch for it here/);
   assert.match(NEW_THREAD_IDLE_SPACING, /turn this off, send the thread as a normal thread, then open Add to Looptender on that thread and clear the option/);
   assert.doesNotMatch(NEW_THREAD_IDLE_SPACING, /add the thread from its own/);
@@ -175,11 +164,9 @@ test("the form offers the option on, shows the line before Create, and clearing 
     assert.ok(ui.getByText(IDLE_SPACING_HELP_ON));
     fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
     await ui.findByRole("button", { name: "Create setup" });
-    // Shown before Create, with nothing created yet.
     assert.equal(ui.getByLabelText("Idle wakes").textContent, idleSpacingReview(WRITTEN));
     assert.ok(!inputs.some(i => i.action === "create"));
     assert.equal(inputs.filter(i => i.action === "preview").at(-1)?.idleSpacing, undefined);
-    // Clearing it invalidates the preview; the next one asks for it off.
     fireEvent.click(box);
     assert.equal(ui.queryByRole("button", { name: "Create setup" }), null);
     assert.ok(ui.getByText(IDLE_SPACING_HELP_OFF));

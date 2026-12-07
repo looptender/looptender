@@ -1,4 +1,3 @@
-/** Disconnected continuity observation. No SDK, files, timers or controls are registered here. */
 export type ContinuityBinding = Readonly<{
   id: string; revision: number; threadId: string; projectId: string; environmentId: string; hostId: string;
 }>;
@@ -26,9 +25,7 @@ export type ContinuityObservation = Readonly<{
     "cannot_assess" | "binding_removed" | "target_unavailable";
 }>;
 export type ContinuityDependencies = {
-  /** A cooperative adapter returns a normalized projection, not raw helper JSON. */
   inspect(binding: ContinuityBinding, signal: AbortSignal): Promise<ContinuityInspection>;
-  /** Synchronous ordered delivery only. Throws are contained; errors are never recursively published. */
   publish(observation: ContinuityObservation): void;
   clock: { schedule(milliseconds: number, callback: () => void): () => void };
   timeoutMs: number;
@@ -71,14 +68,14 @@ export function createContinuityObserver(deps: ContinuityDependencies) {
   const slots = new Map<string, Slot>();
   let disposed = false, generation = 0, serial = 0, attempts = 0, configuration = 0;
   function cancel(flight: Flight | null) {
-    try { flight?.cancel?.(); } catch { /* Timer cleanup cannot release or strand an inspection slot. */ }
+    try { flight?.cancel?.(); } catch { }
   }
   function emit(entry: Entry, phase: ContinuityObservation["phase"], checkId: string | null,
     extra: Pick<ContinuityObservation, "summary" | "reason"> = {}) {
     if (disposed) return;
     const snapshot = Object.freeze({ bindingId: entry.binding.id, bindingRevision: entry.binding.revision,
       generation: entry.generation, serial: entry.serial, phase, checkId, ...extra });
-    try { deps.publish(snapshot); } catch { /* A publisher cannot initiate retries or expose exception text. */ }
+    try { deps.publish(snapshot); } catch { }
   }
   function current(slot: Slot, flight: Flight): slot is Slot & { entry: Entry } {
     return !disposed && slot.flight === flight && !flight.expired && slot.entry !== null &&
@@ -92,14 +89,12 @@ export function createContinuityObserver(deps: ContinuityDependencies) {
       abort: new AbortController(), expired: false };
     slot.flight = flight;
     emit(entry, "checking", flight.checkId);
-    // Defer invocation so a synchronous publisher may withdraw/dispose without starting work.
     void Promise.resolve().then(async () => {
       if (!current(slot, flight)) return;
       flight.cancel = deps.clock.schedule(deps.timeoutMs, () => {
         if (disposed || slot.flight !== flight) return;
         flight.expired = true;
         flight.abort.abort();
-        // Keep the physical slot until settlement, even when cancellation is ignored.
         if (slot.entry && !slot.entry.suspended) {
           slot.entry.serial = ++serial;
           emit(slot.entry, "unavailable", slot.entry.generation === flight.generation ? flight.checkId : null,
@@ -129,7 +124,6 @@ export function createContinuityObserver(deps: ContinuityDependencies) {
     entry.serial = ++serial;
     entry.dirty = true;
     if (slot.flight) {
-      // Invalidate old success AND old failure immediately, not after the next inspection starts.
       emit(entry, slot.flight.expired ? "unavailable" : "checking", null,
         slot.flight.expired ? { reason: "inspection_pending" } : {});
     } else launch(id, slot);
@@ -148,7 +142,6 @@ export function createContinuityObserver(deps: ContinuityDependencies) {
       if (disposed) throw new Error("continuity_observer_disposed");
       if (!Array.isArray(values)) throw new Error("invalid_continuity_bindings");
       const next = new Map<string, ContinuityBinding>(), threads = new Set<string>();
-      // Validate the entire replacement before changing configuration or publishing anything.
       for (const value of values) {
         const binding = copyBinding(value), previous = slots.get(binding.id)?.entry?.binding;
         if (next.has(binding.id) || threads.has(binding.threadId)) throw new Error("duplicate_continuity_binding");
@@ -158,7 +151,6 @@ export function createContinuityObserver(deps: ContinuityDependencies) {
       }
       const epoch = ++configuration;
       const changed: [string, Slot, Entry][] = [], removed: Slot[] = [], cancelled = new Set<Flight>();
-      // Commit all bindings before synchronous notifications can observe/reenter the controller.
       for (const [id, slot] of slots) if (slot.entry && !next.has(id)) {
         const old: Slot = { entry: slot.entry, flight: slot.flight };
         slot.entry = null; removed.push(old);
@@ -168,8 +160,6 @@ export function createContinuityObserver(deps: ContinuityDependencies) {
       for (const [id, binding] of next) {
         let slot = slots.get(id);
         if (slot?.entry && sameBinding(slot.entry.binding, binding)) {
-          // Retain work committed by a superseded notification batch. An abort
-          // listener or publisher may reenter before that batch reaches this entry.
           if (slot.entry.serial === 0 && slot.entry.dirty) changed.push([id, slot, slot.entry]);
           continue;
         }
@@ -178,8 +168,6 @@ export function createContinuityObserver(deps: ContinuityDependencies) {
         if (slot.flight) cancelled.add(slot.flight);
         changed.push([id, slot, slot.entry]);
       }
-      // Abort listeners and publishers may synchronously replace configuration. Never finish
-      // an older notification batch after that replacement has committed.
       for (const flight of cancelled) flight.abort.abort();
       for (const slot of removed) {
         if (disposed || configuration !== epoch) return;
@@ -203,8 +191,6 @@ export function createContinuityObserver(deps: ContinuityDependencies) {
       }
     },
     retireSettledHost(hostId: string, signal: AbortSignal | null) {
-      // Only registration's validated consumed receipt may call this. Commit invalidation
-      // for every same-host binding before abort listeners or notifications can reenter.
       const changed: Slot[] = [], aborts: Flight[] = [];
       for (const slot of slots.values()) {
         if (slot.entry?.binding.hostId === hostId) {

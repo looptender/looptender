@@ -13,7 +13,6 @@ const refusal: R = { code: 2, emptyStdout: true, timedOut: false, out: "" };
 
 test("the reported version is package.json's, under a name with no product name", async () => {
   const pkg = JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8")) as { version: string };
-  // A stamped staged copy carries <base>-build.<label>; the base is what is compared.
   assert.equal(PLUGIN_VERSION, pkg.version.split("-build.")[0]);
   assert.deepEqual(clientArgs(), ["--client", `bb-plugin@${pkg.version.split("-build.")[0]}`]);
 });
@@ -76,7 +75,6 @@ test("a bare command name and a symlink are known by the file they run", async (
     const byName = await cliIdentity("keepgoing", dir);
     assert.ok(byName.startsWith(await realpath(first)), byName);
     assert.equal(await cliIdentity(link), byName);
-    // The link moved to a new file: a new identity.
     await unlink(link);
     await symlink(second, link);
     assert.notEqual(await cliIdentity("keepgoing", dir), byName);

@@ -1,16 +1,4 @@
 #!/usr/bin/env bash
-# Write or check THIRD_PARTY_NOTICES, the licence texts of the third-party
-# software inside the keepgoing executable: the Go runtime and standard
-# library, and every module the release targets link.
-#   scripts/third-party-notices.sh           rewrite the file
-#   scripts/third-party-notices.sh --check   fail when it is out of date
-# The module set comes from `go list -deps` for each release target, so a
-# module added to go.mod fails the check until its notices are added. Every
-# licence, notice and patents file at the root of a module is included; a
-# module without a licence file is an error, never an omission.
-#
-# The Go licence is copied from the toolchain when the file is written. The
-# check keeps the committed copy, so two toolchain versions cannot disagree.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 out="$root/THIRD_PARTY_NOTICES"
@@ -26,7 +14,7 @@ modules() {
   done | LC_ALL=C sort -u
 }
 
-section() { # heading lines..., then the file to include last
+section() {
   local file=${*: -1}
   if ! grep -q '[^[:space:]]' "$file" 2>/dev/null; then
     echo "missing or empty licence text: $file" >&2
@@ -40,8 +28,6 @@ section() { # heading lines..., then the file to include last
   echo
 }
 
-# The Go distribution's LICENSE and PATENTS. Some packagings keep them one
-# directory above GOROOT.
 gofile() {
   local d
   for d in "$(go env GOROOT)" "$(go env GOROOT)/.."; do
@@ -51,12 +37,11 @@ gofile() {
   return 1
 }
 
-# The text of the nth section of the committed file, counted from 1.
 committed() {
   awk -v bar="$bar" -v want="$(( $1 * 2 ))" '$0 == bar { n++; next } n == want' "$out" | sed -e '/./,$!d'
 }
 
-generate() { # $1, $2: files holding the Go licence and patent grant
+generate() {
   cat <<'INTRO'
 Third-party notices for keepgoing
 
@@ -92,7 +77,6 @@ case "${1:-}" in
   --check)
     [ -f "$out" ] || { echo "THIRD_PARTY_NOTICES is missing; run scripts/third-party-notices.sh" >&2; exit 1; }
     work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
-    # The committed Go texts stand in for the toolchain's.
     committed 1 > "$work/go-license"; committed 2 > "$work/go-patents"
     generate "$work/go-license" "$work/go-patents" > "$work/expected" || {
       echo "THIRD_PARTY_NOTICES has no Go licence or patents text, or a module has no licence" >&2; exit 1; }

@@ -41,7 +41,6 @@ test("shared paths response outer frame is one object and at most one LF",()=>{
       for(const [prefix,suffix] of [[" ",""],["\t",""],["\n",""],["","\r\n"],["","\n\n"],[""," "],["","\t"],["","\n "],[" \t","\n\n"]])
         assert.throws(()=>c.sharedPathsResponse(mode,Buffer.from(prefix+body+suffix),request),`${mode}: ${JSON.stringify([prefix,suffix])}`);
     }
-    // Ordinary JSON whitespace remains legal for the generic request decoder.
     assert.doesNotThrow(()=>c.requestSchemas[mode].parse(c.decodeSharedPaths(Buffer.from(" \t"+JSON.stringify(request)+"\r\n\n"))));
   }
 });

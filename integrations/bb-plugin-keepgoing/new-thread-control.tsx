@@ -1,27 +1,19 @@
-// The "Add to Looptender" control on BB's New thread screen: a switch in the
-// composer's action row, and a banner that says exactly what will happen while
-// it is on and holds the one send that carries the request.
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { SetupStyles } from "./setup-style.tsx";
 import { DEFAULT_BOUNDS, TIMEOUT_CHOICES, boundsPhrase, boundsSchema, marker, type Bounds, type NewThreadInput, type NewThreadResult, type StartMode } from "./new-thread-contract.ts";
 
-// Said before the thread is sent, since this path has no review step.
 export const NEW_THREAD_IDLE_SPACING = "A looptender that sets up idle spacing also spaces idle wakes that change nothing: 10 minutes, doubling to 50 minutes at most (the cap sits under an assumed one-hour prompt-cache lifetime; the saving is unmeasured). Sending with this button creates the setup with it, and there is no switch for it here. To set a thread up without it, turn this off, send the thread as a normal thread, then open Add to Looptender on that thread and clear the option before creating. For a loop that already has it, remove progress.idle_spacing from its configuration.";
 
 export type NewThreadCall = (input: NewThreadInput) => Promise<NewThreadResult>;
-/** The part of BB's composer handle this control uses. */
 export interface ComposerHandle {
   readonly scope: { kind: string; projectId?: string | null };
   readonly key: string;
   readonly isSubmittingBlocked: boolean;
   readonly submittingBlockedReason: string | null;
   submit(options?: { experimental_data?: { v: 1; intent: string } }): Promise<void>;
-  /** Successful sends from this composer, however they were made. */
   onSubmitted?(listener: () => void): () => void;
 }
 
-// The switch and the banner are separate components mounted by BB, so the
-// state they share is kept per draft, outside React. It holds no task text.
 interface DraftState { on: boolean; bounds: Bounds; notice: string }
 const OFF: DraftState = { on: false, bounds: DEFAULT_BOUNDS, notice: "" };
 const drafts = new Map<string, DraftState>();
@@ -32,23 +24,17 @@ export function setDraft(key: string, patch: Partial<DraftState>) {
   for (const l of listeners) l();
 }
 const useDraft = (key: string) => useSyncExternalStore(subscribe, () => drafts.get(key) ?? OFF);
-/** For the row in the menu beside Send, which BB draws itself. */
 export const turnOn = (key: string) => setDraft(key, { on: true, notice: "" });
 export const resetDrafts = () => drafts.clear();
 
-// What pressing the control will do, from the plugin's setting. Known once the
-// plugin has been asked (the switch asks as it appears); until then the words
-// say only that the new thread is added to looptender.
 let knownMode: StartMode | undefined;
 export const resetKnownMode = () => { knownMode = undefined; };
 const useKnownMode = () => useSyncExternalStore(subscribe, () => knownMode, () => undefined);
-/** One sentence for what sending with the control on does, under each setting. */
 export function sendEffect(mode: StartMode | undefined): string {
   return mode === "automatic" ? "Sends your message, creates a looptender setup for the new thread and starts supervising it."
     : mode === "manual" ? "Sends your message and creates a looptender setup for the new thread, switched off until you start it."
     : "Sends your message and adds the new thread to looptender.";
 }
-/** The label of the one button that sends, under each setting. */
 export const sendLabel = (mode: StartMode) => mode === "automatic" ? "Send and start supervising" : "Send and create setup";
 
 const button = { background: "none", color: "inherit", font: "inherit", fontSize: 12, lineHeight: "22px", padding: "0 10px", border: "1px solid currentColor", borderRadius: 6, cursor: "pointer" } as const;
@@ -57,8 +43,6 @@ const card = { display: "grid", gap: 6, padding: "10px 12px", border: "1px solid
 export function KeepGoingSwitch({ composer, call }: { composer: ComposerHandle; call?: NewThreadCall }) {
   const draft = useDraft(composer.key);
   const mode = useKnownMode();
-  // Ask once, so the tooltip can say what will happen. A failure leaves the
-  // general sentence; turning the switch on asks again and reports it.
   useEffect(() => {
     if (!call || knownMode || composer.scope.kind !== "new-thread") return;
     let live = true;
@@ -89,10 +73,7 @@ export function KeepGoingBanner({ composer, call }: { composer: ComposerHandle; 
       .catch(() => { if (live) setDraft(key, { on: false, notice: "Add to Looptender could not be checked. Check the connection and try again." }); });
     return () => { live = false; };
   }, [call, key]);
-  // Turning the switch on is what asks whether keepgoing can be used here.
   useEffect(() => { if (draft.on) return check(); }, [draft.on, check]);
-  // Any send from this composer ends the switch and its edited limits, so
-  // neither carries silently into the next draft. A plain Enter is such a send.
   useEffect(() => composer.onSubmitted?.(() => setDraft(key, { on: false, notice: "", bounds: DEFAULT_BOUNDS })), [composer, key]);
   if (composer.scope.kind !== "new-thread") return null;
   if (!draft.on) {
@@ -113,16 +94,13 @@ export function KeepGoingBanner({ composer, call }: { composer: ComposerHandle; 
       if (!projectId) { setError("Choose a project first."); return; }
       const bounds = boundsSchema.safeParse(draft.bounds);
       if (!bounds.success) { setError("Set a limit of 1 to 1000 automatic messages."); return; }
-      // The mode shown at this moment is the most that may happen.
       const armed = await call({ action: "arm", draftKey: key, projectId, bounds: bounds.data, shownMode: mode });
       if (!armed.ok || !armed.intent) { setError(armed.message || "Add to Looptender could not be turned on. The message was not sent."); return; }
       try {
         await composer.submit({ experimental_data: marker(armed.intent) });
         setDraft(key, { on: false, notice: "", bounds: DEFAULT_BOUNDS });
       } catch (failure) {
-        // The message did not go; the request must not outlive it.
         await call({ action: "cancel", intent: armed.intent }).catch(() => {});
-        // BB may already have delivered it: say what is known, not more.
         setError(failure instanceof Error && failure.message ? `${failure.message} The message may not have been sent; Add to Looptender was withdrawn for it.` : "The message may not have been sent; Add to Looptender was withdrawn for it.");
       }
     } catch { setError("Add to Looptender could not be confirmed. The message was not sent."); }

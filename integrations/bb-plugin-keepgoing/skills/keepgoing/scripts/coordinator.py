@@ -19,7 +19,6 @@ LIMIT = 1024 * 1024
 OPERATION_END = float("inf")
 
 
-# Select the neighboring bootstrap by filename, without changing module caches.
 import importlib.util as _continuity_util
 import json as _continuity_json
 from pathlib import Path as _ContinuityPath
@@ -92,9 +91,6 @@ def check_sources(g):
         require(file_hash(item["path"])[0] == item["sha256"], "source_changed")
 
 
-# The calls this tool makes, by executable: the leading words of each. Only
-# these are ever printed, so no value (a model, a token-like word, a title) can
-# appear whatever sits in those argument positions.
 CALL_NAMES = {
     "bb": {("thread", "show"), ("thread", "interactions"), ("thread", "spawn")},
     "keepgoing": {("status",), ("assignment", "show"), ("assignment", "inventory"), ("assignment", "review")},
@@ -171,11 +167,6 @@ class Commands:
             raise Refused("command_unconfirmed") from None
         finally:
             selector.close()
-            # Keep the unreaped leader identity until signalling. wait() above
-            # can already have reaped it: never signal that numeric PID/PGID
-            # afterward, and do not poll() before this check (poll can reap).
-            # A successful client exit does not prove descendants drained; local
-            # cleanup cannot cancel/roll back a submitted host-side request.
             if process.returncode is None:
                 try:
                     os.killpg(process.pid, signal.SIGKILL)
@@ -250,8 +241,6 @@ class Commands:
         fresh = self.snapshot(expected, extra_child)
         if previous:
             require(fresh["children"] == previous["children"] and fresh["rows"] == previous["rows"], "final_observation_changed")
-        # Fresh source/control/owner reread nearest to publication. This is not
-        # atomic with BB; a submitted request can outlive a subsequent hold.
         self.status()
         self.record(expected)
         require(self.deadline - time.monotonic() >= 12, "operation_budget")
@@ -261,8 +250,6 @@ class Commands:
         source = next(s for s in g["sources"] if s["ref"] == task["briefRef"])
         hashed, raw = file_hash(source["path"], 64 * 1024, collect=True)
         require(hashed == source["sha256"], "source_changed")
-        # Existing environment IDs already select their host. BB rejects a
-        # separate --host/--machine selector; retain host checks in metadata.
         args = ["thread", "spawn", "--json", "--parent-thread", g["binding"]["coordinator"], "--project", g["project"], "--environment", g["environment"], "--provider", g["provider"], "--model", g["model"], "--reasoning-level", g["effort"], "--visibility", "visible", "--parent-notifications", "auto", "--title", "Delegated " + task["id"], "--prompt-file", "-"]
         reply = self.call("bb", args, stdin=bytes(raw) + cortex_first(g["keepgoing"]["path"], g["binding"]["config"]), timeout=15)
         require(isinstance(reply, dict) and text(reply.get("id"), 132) and reply["id"].startswith("thr_"), "spawn_reply_unconfirmed")
@@ -326,18 +313,16 @@ def advance(g, journal, commands, expected, execute=False, receipts=(), reconcil
         revision = commands.map_child(task, child, snap, journal.path.parent)
         a["state"] = "owned"; journal.save(state)
         return dict(outcome, action="reconciled_creation", assignmentRevision=revision)
-    # Settlement is persisted even when no new work can be dispatched.
     journal.save(state)
     if task is None:
         return outcome
     commands.final_fence(expected, previous=snap)
-    a = reserve(state, task); journal.save(state)  # before the possibly remote side effect
+    a = reserve(state, task); journal.save(state)
     try:
         child = commands.spawn(task)
         native = commands.thread(child)
         require(not native["archived"] and native["provider"] == g["provider"] and native["visibility"] == "visible", "child_identity_changed")
         a["child"], a["state"] = child, "mapping_pending"; journal.save(state)
-        # Publication can race a later hold/source change; never replay spawn.
         commands.final_fence(expected, extra_child=child)
         revision = commands.map_child(task, child, snap, journal.path.parent)
         a["state"] = "owned"; journal.save(state)

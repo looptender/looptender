@@ -1,8 +1,3 @@
-// Styles shared by the setup, attach and move panels. Colours come from the
-// surrounding text (currentColor) and the system accent, so the panels follow
-// BB's light and dark themes without naming either. Not a design system: just
-// enough that a form reads as a form (grouped fields, visible selection,
-// one prominent action, focus rings).
 const css = `
 .kgs{display:grid;gap:12px;padding:12px 14px;max-width:540px;min-width:240px;max-height:min(76vh,620px);overflow-y:auto;font-size:13px;line-height:1.4;color:inherit;box-sizing:border-box}
 .kgs [role=tabpanel]{display:grid;gap:12px}

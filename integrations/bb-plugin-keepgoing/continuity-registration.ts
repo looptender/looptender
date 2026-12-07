@@ -7,7 +7,6 @@ import { continuityEnrollmentSchema, continuityHostV2Input, continuityHostV2Outp
 type Call = (input: ReturnType<typeof continuityHostV2Input.parse>, options: { hostId: string; signal: AbortSignal; timeoutMs: number }) => Promise<unknown>;
 const unknown = (): ContinuityInspection => ({ verdict: "cannot_assess", objectiveComplete: false });
 type Lookup = (request: ContinuityRequest, options: { hostId: string; timeoutMs: number }) => Promise<unknown>;
-// Only a known-settled logical read may finish on cancellation. Never wrap host IO here.
 function logicalRead(signal: AbortSignal, read: () => Promise<void>): Promise<void> {
   return new Promise((resolve, reject) => {
     const abort = () => { signal.removeEventListener("abort", abort); reject(Error()); };
@@ -18,12 +17,11 @@ function logicalRead(signal: AbortSignal, read: () => Promise<void>): Promise<vo
       return read();
     }).then(() => { signal.removeEventListener("abort", abort); resolve(); }, () => {
       signal.removeEventListener("abort", abort); reject(Error());
-    }); // Both late success and rejection are contained; neither can change host ownership.
+    });
   });
 }
 const number = (x: string | undefined) => { if (!x || !/^(0|[1-9]\d*)$/.test(x) || !Number.isSafeInteger(Number(x))) throw Error(); return Number(x); };
 
-/** Registers only explicit advisory enrollment. A persisted guard fences CHECKS, never work or session instructions. */
 export function registerContinuity(bb: BbPluginApi, call: Call, onWorkerExit: (fn: (hostId: string) => void) => () => void,
   injectedStore?: ContinuityRegistryStore, lookup?: Lookup) {
   let disposed = false, serial = 0, store: ContinuityRegistryStore | undefined;
@@ -44,7 +42,6 @@ export function registerContinuity(bb: BbPluginApi, call: Call, onWorkerExit: (f
     if (e.id !== b.environmentId || e.projectId !== b.projectId || e.hostId !== b.hostId || e.status !== "ready" || e.lifecycle.phase !== "active" || e.hostLifecycle !== "active") throw Error();
     const h = await bb.sdk.hosts.get({ hostId: b.hostId, signal });
     if (h.id !== b.hostId || h.status !== "connected" || h.lifecycle.phase !== "active") throw Error();
-    // No git-repository requirement: continuity is a file-backed workflow.
   };
   const observer = createContinuityObserver({
     clock: { schedule(ms, fn) { const timer = setTimeout(fn, ms); return () => clearTimeout(timer); } }, timeoutMs: 15_000,
@@ -72,7 +69,6 @@ export function registerContinuity(bb: BbPluginApi, call: Call, onWorkerExit: (f
       const flight = { signal, retired: false, release }; flights.set(attempt, flight);
       let result: ReturnType<typeof continuityHostV2Output.parse>;
       try {
-        // Only correlated receipt consumption can win this race, never abort/timeout/worker exit.
         const outcome = await Promise.race([
           Promise.resolve().then(() => call(input, { hostId: binding.hostId, signal, timeoutMs: 20_000 }))
             .then(value => ({ kind: "reply" as const, value }), () => ({ kind: "unknown" as const })), retired,
@@ -91,14 +87,11 @@ export function registerContinuity(bb: BbPluginApi, call: Call, onWorkerExit: (f
         catch (error) { if (!store!.consumed(result.receipt)) throw error; }
       } catch {
         if (!flight.retired) blocked.set(binding.hostId, attempt);
-        // A later explicit reconciliation can retire this exact physical exclusion.
         await retired; return unknown();
       }
       flights.delete(attempt);
       try {
         if (!valid()) return unknown();
-        // Bound only logical metadata after physical settlement and acknowledged token removal.
-        // Late metadata cannot re-block the host or remove a newer attempt.
         await logicalRead(signal, () => resolve(binding));
         return valid() ? result.inspection : unknown();
       } catch { return unknown(); }
@@ -115,11 +108,8 @@ export function registerContinuity(bb: BbPluginApi, call: Call, onWorkerExit: (f
   };
   const refresh = (e: ContinuityEnrollment, kind: "active" | "idle" | "failed") => {
     events.set(e.binding.id, ++serial);
-    // This tuple is an enrollment, not a verified observation. The inspector resolves
-    // it before dispatch; synchronous observer invalidation happens before that await.
     observer.observe({ threadId: e.binding.threadId, kind, identity: e.binding });
   };
-  // Install all lifecycle handlers before reading startup persistence. Event text is never consumed.
   for (const kind of ["active", "idle", "failed"] as const) bb.events.on(`thread.${kind}`, ({ thread }) => {
     invalidateAttachment(b => b.threadId === thread.id);
     const e = enrollments.find(e => e.binding.threadId === thread.id);
@@ -143,12 +133,11 @@ export function registerContinuity(bb: BbPluginApi, call: Call, onWorkerExit: (f
   const unsubscribe = onWorkerExit(hostId => {
     invalidateAttachment(b => b.hostId === hostId);
     for (const e of enrollments) if (e.binding.hostId === hostId) invalidate(e);
-    // The persisted guard is never removed by a worker-exit announcement.
   });
   bb.agents.configure(ctx => {
     let selection: ReturnType<typeof selectContinuitySession> = { state: "unbound" };
     try { selection = selectContinuitySession(decodeContinuityEnrollments(snapshot().enrollments), {
-      threadId: ctx.thread.id, projectId: ctx.project.id, environmentId: ctx.environment.id, hostId: ctx.host.id }); } catch { /* No unverified pointer. */ }
+      threadId: ctx.thread.id, projectId: ctx.project.id, environmentId: ctx.environment.id, hostId: ctx.host.id }); } catch { }
     return { tools: [], skills: ["keepgoing"], ...(selection.state === "bound" ? { instructions: selection.instructions } : {}) };
   });
   bb.onDispose(() => { disposed = true; serial++; observer.dispose(); observations.clear(); enrollments = []; unsubscribe(); });
@@ -193,7 +182,6 @@ export function registerContinuity(bb: BbPluginApi, call: Call, onWorkerExit: (f
           const receipt = parseContinuityReceipt(answer.receipt, p.request);
           if (operation === "attempt-status") return { exitCode: 0, stdout: JSON.stringify({ state: "receipt_available", requestDigest: p.request.requestDigest, receiptDigest: receipt.receiptDigest }) + "\n", stderr: "" };
           if (disposed || expected !== p.request.requestDigest || receiptDigest !== receipt.receiptDigest) throw Error();
-          // No SDK await between atomic consumption and exact local retirement.
           try { store!.settled(hostId, attempt, receipt); }
           catch (error) { if (!store!.consumed(receipt)) throw error; }
           retire(hostId, attempt);

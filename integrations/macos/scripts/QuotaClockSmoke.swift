@@ -1,6 +1,5 @@
 import Foundation
 
-/// Synthetic native menu execution; no CLI, provider, GUI, or runtime files.
 @main struct QuotaClockSmoke {
     static func windows(_ row: MenuRow) -> [MenuRow] { row.submenu.filter { $0.semanticID?.hasPrefix("quota-window:") == true } }
     static func main() {
@@ -45,7 +44,6 @@ import Foundation
         precondition(menu[0].detail.contains("90% left"))
         precondition(menu[1].detail.contains("Reading out of date"))
         precondition(menu[2].detail == "Quota unavailable")
-        // Supported individual limits can report remaining without usedPercent.
         let remainingOnly = AccountQuotaRow(name: "Individual limit", text: "87.5% remaining · provider units", usedPercent: nil, remainingPercent: 87.5, resetsAt: "2030-03-04T14:00:00Z", ended: nil)
         let mixedRemaining = MenuBuilder.quotaAccountRow(account([live, remainingOnly]), now: later)
         precondition(mixedRemaining.detail.contains("87.5% left") && !mixedRemaining.detail.contains("reset passed"))
@@ -53,8 +51,6 @@ import Foundation
         let remainingOrder = MenuBuilder.quotaRows(AccountQuotaList(state: "available", complete: true, accounts: [account([live]), account([remainingOnly])], omitted: 0), now: later)
         precondition(remainingOrder[0].detail.contains("87.5% left") && remainingOrder[1].detail.contains("Reading out of date"))
         precondition(remainingOnly.usedPercent == nil)
-        // Equal-shaped windows swap as the first reset passes. A tracked menu
-        // must defer that structural change, while ordinary countdowns update.
         let first = AccountQuotaRow(name: "5-hour", text: "40% used · 60% remaining", usedPercent: 40, remainingPercent: 60, resetsAt: reset, ended: nil)
         let second = AccountQuotaRow(name: "7-day", text: "80% used · 20% remaining", usedPercent: 80, remainingPercent: 20, resetsAt: "2030-03-04T14:00:00Z", ended: nil)
         let beforeSwap = MenuBuilder.quotaAccountRow(account([first, second]), now: now)

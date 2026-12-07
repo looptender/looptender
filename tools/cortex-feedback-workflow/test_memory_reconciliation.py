@@ -97,7 +97,6 @@ class MemoryReconciliationTests(unittest.TestCase):
         return {p.name: digest(p.read_bytes()) for p in self.root.iterdir()}
 
     def assert_complete(self):
-        # Independent literal outcome checks, including preserved history/source.
         self.assertEqual((self.root / 'exports.md').read_bytes(), NOTE)
         self.assertEqual((self.root / 'MEMORY.md').read_bytes(), INDEX_AFTER)
         work = (self.root / 'WORK.md').read_bytes()
@@ -111,20 +110,16 @@ class MemoryReconciliationTests(unittest.TestCase):
         self.assertNotIn(TRANSIENT, (self.root / 'exports.md').read_bytes())
 
     def test_simple_standalone_same_turn_no_work_or_index(self):
-        # Direct ordinary recording: known discoverable destination, no harness.
         target = self.root / 'DECISIONS.md'
         target.write_bytes(b'# Decisions\nEarlier history.\n')
         target.write_bytes(target.read_bytes() + SOURCE)
         self.assertEqual(target.read_bytes(), b'# Decisions\nEarlier history.\n' + SOURCE)
         self.assertEqual([p.name for p in self.root.iterdir()], ['DECISIONS.md'])
-        # Telling the user / semantic selection remain agent obligations, unmeasured.
 
     def test_indexed_publication_and_fresh_successor_zero_writes(self):
         fictional_resume(self.root, self.seed())
         self.assert_complete()
         before = self.snapshot()
-        # No originating object/caches or constructor reseeding. Declaration is
-        # fictional manual review, checked against saved WORK/source/target bytes.
         result, writes = fictional_resume(self.root, Reviewed(SOURCE, None, INDEX_BEFORE))
         self.assertEqual((result, writes), ('published', []))
         self.assertEqual(self.snapshot(), before)
@@ -141,7 +136,6 @@ class MemoryReconciliationTests(unittest.TestCase):
         _, writes = fictional_resume(self.root, Reviewed(SOURCE, None, INDEX_BEFORE))
         self.assertEqual(writes, ['MEMORY.md', 'WORK.md'])
         self.assert_complete()
-        # Saved targets with lost WORK completion need evidence reconciliation.
         (self.root / 'WORK.md').write_bytes(Reviewed(SOURCE, None, INDEX_BEFORE).pending())
         _, writes = fictional_resume(self.root, Reviewed(SOURCE, None, INDEX_BEFORE))
         self.assertEqual(writes, ['WORK.md'])
@@ -170,8 +164,6 @@ class MemoryReconciliationTests(unittest.TestCase):
 
     def test_unrelated_ledger_growth_requires_review_not_permanent_failure(self):
         reviewed = self.seed()
-        # Explicit selection is separate from unrelated ledger content. A real
-        # agent must inspect growth; this fixture does not classify it itself.
         (self.root / 'operational.txt').write_bytes(TRANSIENT + b'Another temporary result.\n')
         self.assertEqual(fictional_resume(self.root, reviewed)[0], 'published')
         self.assertTrue((self.root / 'operational.txt').read_bytes().endswith(b'Another temporary result.\n'))

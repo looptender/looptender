@@ -1,8 +1,6 @@
 import AppKit
 import KeepgoingMenuCore
 
-// Development entry point: no installation, persistence, startup registration or
-// automatic executable discovery. The user explicitly chooses a trusted CLI.
 let args = Array(CommandLine.arguments.dropFirst())
 let options = ["--executable", "--registry-directory", "--panel-directory", "--render-menu"]
 var values: [String: String] = [:]
@@ -31,12 +29,6 @@ guard valid, let path = values["--executable"] else {
     exit(2)
 }
 
-/// A row's text: its title, then its detail in the secondary colour. For
-/// loops the details start at one tab stop, so the states read as a column.
-/// The title takes the menu's own colour unless `drawn`, so a real menu can
-/// invert it on the highlighted row; the drawing has no highlight and sets it.
-/// The line is laid out left to right whatever script the name is in, and the
-/// name is isolated so it cannot reorder the state beside it.
 func rowText(_ row: MenuRow, column: CGFloat?, drawn: Bool) -> NSAttributedString {
     let style = NSMutableParagraphStyle()
     style.baseWritingDirection = .leftToRight
@@ -46,23 +38,17 @@ func rowText(_ row: MenuRow, column: CGFloat?, drawn: Bool) -> NSAttributedStrin
     if drawn { title[.foregroundColor] = NSColor.labelColor }
     let text = NSMutableAttributedString(string: "\u{2068}" + row.title + "\u{2069}", attributes: title)
     if !row.detail.isEmpty {
-        // Metadata a size below the name, with tabular digits so counts,
-        // percentages and countdowns line up (brand guide, Direction B: 13 pt
-        // names, 12 pt tabular metadata). System font, as the menu draws its
-        // own marks and arrows in it.
         text.append(NSAttributedString(string: (column == nil ? "   " : "\t") + row.detail,
                                        attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.menuFont(ofSize: 0).pointSize - 1, weight: .regular), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style]))
     }
     return text
 }
 
-/// Where the state column starts: just past the longest loop name.
 func stateColumn(_ rows: [MenuRow]) -> CGFloat {
     let widest = rows.filter { $0.kind == .loop }.map { ($0.title as NSString).size(withAttributes: [.font: NSFont.menuFont(ofSize: 0)]).width }.max() ?? 0
     return ceil(widest) + 18
 }
 
-/// Builds an sRGB colour from a 24-bit hex literal.
 func srgb(_ hex: UInt32) -> NSColor {
     NSColor(
         srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
@@ -72,8 +58,6 @@ func srgb(_ hex: UInt32) -> NSColor {
     )
 }
 
-/// Direction B semantic tint for a row's symbol, adapting to light and dark
-/// appearances. Quiet rows return nil and remain system-tinted template images.
 func toneColor(_ tone: Tone) -> NSColor? {
     let pair: (light: UInt32, dark: UInt32)
     switch tone {
@@ -88,9 +72,6 @@ func toneColor(_ tone: Tone) -> NSColor? {
     }
 }
 
-/// The needs-you symbol is a filled circle with the mark knocked out of it, so
-/// it takes two layers: the mark in the ground colour of the tone, the circle in
-/// the tone. A single colour would paint the mark away and leave a plain disc.
 func palette(for tone: Tone, _ color: NSColor) -> [NSColor] {
     guard tone == .needsYou else { return [color] }
     let ground = NSColor(name: nil) { appearance in
@@ -99,8 +80,6 @@ func palette(for tone: Tone, _ color: NSColor) -> [NSColor] {
     return [ground, color]
 }
 
-/// Builds the SF Symbol image for a row, applying Direction B's palette tint
-/// for active semantic states while keeping quiet rows as template images.
 func rowImage(_ row: MenuRow) -> NSImage? {
     guard !row.symbol.isEmpty,
           let base = NSImage(systemSymbolName: row.symbol, accessibilityDescription: nil) else {
@@ -111,11 +90,10 @@ func rowImage(_ row: MenuRow) -> NSImage? {
         tinted.isTemplate = false
         return tinted
     }
-    base.isTemplate = true // decorative: the words carry the meaning
+    base.isTemplate = true
     return base
 }
 
-/// The background of the drawn picture: the window colour of its appearance.
 final class Backdrop: NSView {
     override func draw(_ dirtyRect: NSRect) {
         NSColor.windowBackgroundColor.setFill()
@@ -140,17 +118,12 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var notice: String?
     var loading = false
     lazy var usageWorker = MenuUsageWorker { [client] in try client.startUsageWorker() }
-    /// Nil when the menu cannot tell which build it runs: it then never offers an update.
     var flow: UpdateFlow?
     let launchPath: String
     let updater: MenuUpdater?
     var tracker = NoticeTracker()
     var heartbeatSaid = SaidOnce()
-    /// The shared settings as the last read gave them (the CLI keeps them in one place).
     var notify: PanelNotify? { if case .read(let list, _) = reading { return list.notify }; return nil }
-    /// Work the menu must not quit under: a change being read, confirmed (its
-    /// window open) or applied, and the panel being restarted. Shared with the
-    /// update flow, which asks it at each step.
     var busy: BusyCounter { flow?.busy ?? spareBusy }
     private let spareBusy = BusyCounter()
     init(client: LocalClient, notifier: Notifier, renderPath: String?, renderDark: Bool, launchPath: String, updater: MenuUpdater?) {
@@ -162,15 +135,10 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         self.renderDark = renderDark
         super.init()
         notifier.onUpdateClick = { [weak self] in self?.flow?.relaunch(byRequest: true) }
-        // The answer to the permission question, or a change in System Settings, is told at once.
         notifier.onPermissionChange = { [weak self] in self?.sendHeartbeat(true) }
         notifier.onNoticeClick = { [weak self] loop in self?.run(loop.isEmpty ? .openPanel : .openLoop(key: loop)) }
     }
 
-    // Verification aid: once the first read has finished, draw the menu bar
-    // item and the menu's rows into a picture, with the fonts, symbols and
-    // colours the real menu uses, and quit. It never opens the menu or looks
-    // at the screen, so it is a drawing of the rows and not a screen capture.
     func renderMenu(to path: String) {
         let model = MenuBuilder.build(reading, now: Date(), panel: panel, buildStamp: buildStamp)
         let appearance = NSAppearance(named: renderDark ? .darkAqua : .aqua)!
@@ -195,7 +163,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             row.heightAnchor.constraint(equalToConstant: height).isActive = true
             return row
         }
-        // The menu bar item: the icon and, when something needs a person, the count.
         let bar = NSMutableAttributedString(string: model.badge.isEmpty ? "" : model.badge, attributes: [.font: NSFont.menuBarFont(ofSize: 0), .foregroundColor: NSColor.labelColor])
         bar.append(NSAttributedString(string: "      menu bar item", attributes: [.font: NSFont.systemFont(ofSize: 10), .foregroundColor: NSColor.tertiaryLabelColor]))
         stack.addArrangedSubview(line(image: BrandMark.image(size: 18), text: bar, height: 26))
@@ -244,15 +211,12 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.image = BrandMark.image(size: 18) // template: follows the menu bar in light and dark
+        item.button?.image = BrandMark.image(size: 18)
         item.button?.imagePosition = .imageLeading
         item.menu = menu
         menu.autoenablesItems = false
         menu.delegate = self
         render()
-        // One read when the app is started, so the count is there before the
-        // menu is first opened. After that it reads when the menu opens, when
-        // Refresh is chosen, and on the slow schedule in ReadSchedule.
         let workspace = NSWorkspace.shared.notificationCenter
         workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in self?.timer?.invalidate(); self?.usageWorker.stop() }
         workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.refresh() }
@@ -262,46 +226,37 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             else { self?.refresh() }
         }
         if let told = updater?.takeTold() { notifier.restoreTold(told) }
-        // "Updated" is said once the menu this one replaced has really exited.
         flow?.confirmUpdateAfterStart()
         checkForUpdate()
         refresh()
     }
     func menuWillOpen(_ menu: NSMenu) {
         menuOpen = true
-        render() // Recompute saved ages even if the next CLI read fails.
+        render()
         refresh()
     }
     func menuDidClose(_ menu: NSMenu) {
         menuOpen = false
-        // A notice is shown for one opening of the menu.
         notice = nil
         render()
         checkForUpdate()
     }
 
-    /// Arms the one timer for the next unasked read, or none in Low Power Mode.
     func scheduleNextRead() {
         timer?.invalidate()
         timer = nil
         guard renderPath == nil, let interval = ReadSchedule.interval(consecutiveFailures: failures, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled) else { return }
         let next = Timer(timeInterval: interval, repeats: false) { [weak self] _ in self?.refresh() }
         next.tolerance = interval / 10
-        // Common modes: the count keeps up while a menu is open too.
         RunLoop.main.add(next, forMode: .common)
         timer = next
     }
 
-    /// Shows the current model. The count beside the icon is always brought
-    /// up to date. An open menu is never torn down under the pointer: its rows
-    /// are updated in place when they are the same rows, and otherwise the
-    /// rebuild waits until nothing is highlighted or the menu has closed.
     func render() {
         let offer = updater.map { UpdateOffer(availableLabel: flow?.installed?.label, automatic: $0.automatic, failure: $0.lastFailure, noMenuLabel: flow?.noMenuLabel) }
         let model = MenuBuilder.build(reading, now: Date(), notice: notice, refreshing: loading, panel: panel, update: renderPath == nil ? offer : nil,
                                        notices: renderPath == nil ? NoticeView(recent: tracker.recent, on: NoticeSettings.map(notify)) : nil, buildStamp: buildStamp)
         if let button = item.button {
-            // A dot after the count marks an update that is waiting; the label says so in words.
             let mark = flow?.installed != nil && renderPath == nil ? "\u{2022}" : ""
             let title = [model.badge, mark].filter { !$0.isEmpty }.joined(separator: " ")
             button.title = title.isEmpty ? "" : " " + title
@@ -312,7 +267,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .inPlace:
             for (entry, row) in zip(menu.items, model.rows) where row.kind != .separator { fill(entry, row, column: column) }
         case .deferred:
-            return // menuDidClose renders again; preserve the highlighted target
+            return
         case .rebuild:
             build(menu, model.rows, column: column)
         }
@@ -334,7 +289,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func fill(_ entry: NSMenuItem, _ row: MenuRow, column: CGFloat) {
-        // The plain title is what type-to-select matches.
         entry.title = row.title
         entry.representedObject = row.command.map(Command.init)
         entry.action = row.command == nil ? nil : #selector(choose(_:))
@@ -357,8 +311,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if row.submenu.isEmpty {
             entry.submenu = nil
         } else if let open = entry.submenu, open.items.count == row.submenu.count {
-            // Same shape (render checked): updated in place, never rebuilt
-            // under the pointer.
             for (item, sub) in zip(open.items, row.submenu) where sub.kind != .separator { fill(item, sub, column: 0) }
         } else {
             let sub = NSMenu()
@@ -377,7 +329,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             flow?.relaunch(byRequest: true)
             return
         case .toggleNoticeKind(let kind):
-            // The shared setting is the CLI's: write it there, then read again.
             let turnOn = !NoticeSettings.isOn(kind, notify)
             DispatchQueue.global(qos: .userInitiated).async { [self] in
                 try? client.open(.notifySet(kind: kind, on: turnOn))
@@ -385,8 +336,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             return
         case .toggleAutoUpdate:
-            // Turning it on does not relaunch under the open menu: the check
-            // runs when the menu closes.
             if let updater { updater.automatic.toggle() }
             render()
             return
@@ -408,9 +357,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         run(command)
     }
 
-    /// Asks a native question and returns the command of the button chosen,
-    /// or nil for Cancel. Cancel is first, so it is the default and Return
-    /// chooses it; Escape chooses it too. A stop is styled as destructive.
     func ask(_ confirmation: Confirmation) -> MenuCommand? {
         let alert = NSAlert()
         alert.messageText = confirmation.messageText
@@ -425,7 +371,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 button.keyEquivalent = ""
             }
         }
-        // Escape cancels, as in every native sheet.
         let escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             if event.keyCode == 53 { NSApp.abortModal(); return nil }
             return event
@@ -446,11 +391,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.runModal()
     }
 
-    /// Reads the review, shows it, and applies the change only if it is
-    /// confirmed while the review is current. The result is said in the
-    /// page's words; nothing is retried by itself.
     func review(_ action: LoopAction, key: String) {
-        // One token from the start to the last step, windows included.
         let work = busy.begin()
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             let reading = try? client.review(action, key: key)
@@ -478,7 +419,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         DispatchQueue.main.async { [self] in
                             defer { busy.end(work) }
                             if result.outcome == "done" {
-                                // Seen on the next look at the menu.
                                 notice = Contract.text(result.text)
                             } else {
                                 tell(result.outcome == "uncertain" ? "looptender could not confirm the change" : "Nothing was changed", Contract.text(result.text))
@@ -491,10 +431,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Reads the review of a change to every loop, shows it, and applies it
-    /// only if confirmed while the review is current. The result always
-    /// names each loop's outcome, so a partial result is never taken for
-    /// success; nothing is retried by itself.
     func reviewAll(_ action: LoopAction) {
         let work = busy.begin()
         DispatchQueue.global(qos: .userInitiated).async { [self] in
@@ -527,21 +463,13 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Opens the panel so its page can make changes. Starting one, or
-    /// restarting a weaker or unknown one, is asked first, with the footer's own
-    /// statement of who can then make changes. Whether the panel runs, and in
-    /// which mode, is read again first, off the main thread: the menu's last
-    /// read can be minutes old, and a panel may have stopped by itself since.
     func openWithControls(accountID: String? = nil) {
-        // Held through the status read, the confirmation window and the stop and
-        // start of the panel, so the menu never quits between the stop and the start.
         let work = busy.begin()
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             let fresh = try? client.panelStatus()
             DispatchQueue.main.async { [self] in
                 panel = fresh
                 render()
-                // Offered only with the footer's statement, which is always shown.
                 guard let status = fresh, status.exposure != nil else {
                     tell("The looptender panel could not be read", "Nothing was started. Run keepgoing panel status in a terminal to see why. Your loops are not affected.")
                     busy.end(work)
@@ -561,7 +489,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         return
                     }
                     DispatchQueue.main.async { [self] in
-                        // run() holds its own token before this one is let go.
                         run(accountID.map { .openAccountWithChanges(id: $0) } ?? .openPanelWithChanges)
                         busy.end(work)
                     }
@@ -577,8 +504,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             DispatchQueue.main.async { [self] in
                 defer { busy.end(work) }
                 if failed {
-                    // The menu has closed by now, so say it where it will be
-                    // seen and heard, and leave it in the menu for the next look.
                     let stopping = command == .stopPanel
                     let opener = command == .openPanelWithChanges ? "keepgoing panel --allow-changes" : "keepgoing panel"
                     notice = stopping ? "The panel could not be stopped. Run keepgoing panel stop in a terminal." : "The panel could not be opened. Run \(opener) in a terminal."
@@ -588,28 +513,23 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     NSApp.activate(ignoringOtherApps: true)
                     alert.runModal()
                 }
-                // The panel has just started or stopped: read its status again.
                 refresh()
             }
         }
     }
 
-    /// The update flow's check (UpdateFlow.check); not in a drawing run.
     func checkForUpdate() {
         guard renderPath == nil else { return }
         flow?.check()
     }
 
-    /// Tells the CLI this menu runs and whether it can post notifications.
     func sendHeartbeat(_ running: Bool) {
-        // Read the permission now: the person may have changed it in System Settings.
         notifier.refreshPermission()
         let notifying = HeartbeatPolicy.notifying(running: running, canPost: notifier.canPost, permission: notifier.permission)
         let pid = ProcessInfo.processInfo.processIdentifier
         DispatchQueue.global(qos: .utility).async { [client] in
             let failed = (try? client.open(.notifyHeartbeat(notifying: notifying, pid: pid))) == nil
             DispatchQueue.main.async { [self] in
-                // Said once, not every minute: the panel may then notify too, and this is why.
                 if heartbeatSaid.shouldLog(failed: failed) {
                     fputs("KeepgoingMenu: the heartbeat could not be saved, so the panel may not know this menu is notifying (run: looptender panel notify heartbeat)\n", stderr)
                 }
@@ -619,10 +539,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         usageWorker.stop()
-        // Said once, in this process, before it exits (the app is ending, so this
-        // one call is made here and waited for). It carries this menu's pid, so
-        // it takes effect only if the heartbeat file is still this menu's: a menu
-        // that replaced this one has written since, and is not retracted.
         let pid = ProcessInfo.processInfo.processIdentifier
         try? client.open(.notifyHeartbeat(notifying: false, pid: pid))
     }
@@ -643,8 +559,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 result = .unavailable
                 failed = true
             }
-            // Asked second, and never an error for the menu: without it the
-            // stop row is simply absent.
             let status = try? client.panelStatus()
             DispatchQueue.main.async { [self] in
                 if renderPath == nil, case .read(let list, _) = result {
@@ -661,8 +575,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     let settings = notify
                     for posted in tracker.next(result, now: Date(), isOn: { NoticeSettings.isOn($0, settings) }) { notifier.post(notice: posted) }
                     render()
-                    // Say that the menu runs, and whether it notifies, so the panel does not
-                    // send a second banner for the same event on this computer.
                     if !failed { sendHeartbeat(true) }
                 }
                 checkForUpdate()
@@ -672,7 +584,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 }
 
-/// The menu a relaunch started, as a running process.
 final class ChildMenu: RunningMenu {
     let process: Process
     init(_ process: Process) { self.process = process }
@@ -688,7 +599,6 @@ extension MenuApp: UpdateEnvironment {
         return InstalledBuild.state(launchPath: launchPath, running: running)
     }
     func verify(_ target: BuildIdentity, runningPath: String, completion: @escaping (RelaunchFailure?) -> Void) {
-        // The signature check can take a while: off the main thread.
         DispatchQueue.global(qos: .userInitiated).async {
             let problem = RelaunchCheck.verify(target, runningPath: runningPath, verifySignature: MenuApp.signatureProblem)
             DispatchQueue.main.async { completion(problem) }
@@ -715,8 +625,6 @@ extension MenuApp: UpdateEnvironment {
     func changed() { render() }
     func exportTold() -> String { notifier.exportTold() }
 
-    /// nil when the bundle's signature verifies, else why not. Reads the
-    /// pipe before waiting, so a long answer cannot fill it and stall the check.
     static func signatureProblem(_ bundle: String) -> String? {
         let check = Process()
         check.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
@@ -732,21 +640,16 @@ extension MenuApp: UpdateEnvironment {
     }
 }
 
-/// Boxes a command so a menu item can carry it.
 final class Command: NSObject {
     let value: MenuCommand
     init(_ value: MenuCommand) { self.value = value }
 }
 
-/// Keeps what must survive a relaunch in the app's own preferences.
 final class DefaultsStore: UpdateStore {
     func string(forKey key: String) -> String? { UserDefaults.standard.string(forKey: key) }
     func set(_ value: String?, forKey key: String) { UserDefaults.standard.set(value, forKey: key) }
 }
 
-// The path this menu was started through, links not resolved: where an
-// install that moves a link is seen. Without a build it can identify, the
-// menu offers no update.
 let argv0 = CommandLine.arguments[0]
 let launchPath = argv0.contains("/") ? URL(fileURLWithPath: argv0).standardizedFileURL.path : (Bundle.main.executablePath ?? argv0)
 let updater = InstalledBuild.identity(of: launchPath).map { MenuUpdater(running: $0, store: DefaultsStore()) }

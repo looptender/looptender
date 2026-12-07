@@ -6,8 +6,6 @@ import { join } from "node:path";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import plugin, { NOT_THIS_THREAD, NOT_THIS_SETUP } from "./server.ts";
 
-// A pause or stop asked for from a thread's card reaches only a loop that
-// thread belongs to: its primary or its current target.
 async function world() {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "keepgoing-control-thread-")));
   const log = join(dir, "calls.log");
@@ -32,7 +30,6 @@ test("an unmanaged loop is paused from its primary or current target thread, and
     const other = await w.harness.behavior.callRpc("control", { configPath: w.config, action: "pause", expectedThreadId: "thr_other" }) as { ok: boolean; message: string };
     assert.equal(other.ok, false); assert.equal(other.message, NOT_THIS_THREAD);
     assert.deepEqual(await w.calls(), [], "a refused control runs nothing");
-    // No managedId key at all, as the card sends it for a loop from the plugin's own setting.
     const target = await w.harness.behavior.callRpc("control", { configPath: w.config, action: "pause", expectedThreadId: "thr_target" }) as { ok: boolean };
     assert.equal(target.ok, true);
     const primary = await w.harness.behavior.callRpc("control", { configPath: w.config, action: "stop", expectedThreadId: "thr_primary" }) as { ok: boolean };

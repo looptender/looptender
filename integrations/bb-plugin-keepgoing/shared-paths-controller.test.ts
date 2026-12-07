@@ -123,7 +123,6 @@ test("shared paths CLI closing roster, saved record and executable change withho
 test("shared paths CLI final serialization deadline equality refuses complete result",async()=>{
   const f=consumer();let afterClosing=false, checks=0;const call=f.deps.call;
   f.deps.call=async(...a)=>{const r=await call(...a);if(f.calls.length===3)afterClosing=true;return r;};
-  // After closing transport: call's completion check, then final serialized check.
   f.deps.now=()=>afterClosing?(++checks===1?19999:20000):0;
   const r=await sharedPathsCLI(f.deps,f.args);assert.equal(r.exitCode,1);assert.equal(JSON.parse(r.stdout).code,"deadline");assert.deepEqual(f.calls,["validate","collect","validate"]);
 });

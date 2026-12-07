@@ -27,24 +27,16 @@ def main():
         commands = root / "bin"
         commands.mkdir()
         marker = root / "unexpected-provider-call"
-        # Discovery may find these executables; execution must never reach them.
         for name in ("bb", "claude", "codex"):
             stub = commands / name
             stub.write_text('#!/bin/sh\n: > "$SMOKE_PROVIDER_MARKER"\nexit 99\n')
             stub.chmod(0o700)
         environment = os.environ.copy()
-        # Do not inherit the caller's Git repository or configuration overrides,
-        # keepgoing or BB settings, or base directories.
         for key in list(environment):
             if key.startswith(("GIT_", "KEEPGOING_", "LOOPTENDER_", "BB_", "XDG_")):
                 del environment[key]
-        # A home of its own, removed with the temporary directory: session
-        # claims and other per-user records live under the user's state or
-        # configuration directory, and must not be left in the caller's.
         home = root / "home"
         home.mkdir()
-        # Pin load admission off in the scratch config dir so a busy CI runner
-        # never defers fixture ticks (os.UserConfigDir ignores XDG_CONFIG_HOME on macOS).
         config_home = (home / "Library" / "Application Support"
                        if sys.platform == "darwin" else home / ".config")
         admission_path = config_home / "looptender" / "admission.yaml"
@@ -60,7 +52,6 @@ def main():
             "BB_THREAD_ID": "thr_smoke_owner",
             "GIT_CONFIG_GLOBAL": os.devnull,
             "GIT_CONFIG_NOSYSTEM": "1",
-            # The connectivity check must not reach the real network.
             "KEEPGOING_NET_PROBE": "exit 0",
         })
 
@@ -128,7 +119,6 @@ def main():
                 return json.loads(cli("status", "--json"))
 
             def held(reason):
-                # Every call is a new process, reading persisted control state.
                 for _ in range(2):
                     tick = json.loads(cli("tick"))
                     require(tick["action"] == "none" and tick["reason"] == reason,

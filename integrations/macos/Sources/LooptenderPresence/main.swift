@@ -1,21 +1,3 @@
-// looptender-presence asks macOS for the device owner's presence (Touch ID,
-// or the login password where Touch ID is unavailable) on behalf of a
-// looptender process that is granting a local claim. It is not a
-// general-purpose tool: it reads exactly one request on standard input and
-// writes exactly one reply on standard output, then exits.
-//
-// Protocol looptender-presence-v1 (cmd/looptender/presence_helper.go):
-//
-//   request: {"v":1,"digest":"<64 hex>","nonce":"<64 hex>","key":"<64 hex>","reason":"<text>"}
-//   reply:   {"v":1,"digest":"...","nonce":"...","outcome":"confirmed|cancelled|failed|unavailable","mac":"<64 hex>"}
-//
-// mac is HMAC-SHA256 under the request's one-time key over
-// "looptender-presence-v1\n" + digest + "\n" + nonce + "\n" + outcome. The
-// caller verifies this process's code signature before it sends the key,
-// so a reply that verifies came from this program answering that request.
-// A malformed request exits with status 2 and writes nothing, and nothing is
-// asked of the person.
-
 import CryptoKit
 import Foundation
 import LocalAuthentication
@@ -69,7 +51,7 @@ func readRequest() -> Request? {
 
 func ask(_ reason: String) -> String {
     let context = LAContext()
-    context.touchIDAuthenticationAllowableReuseDuration = 0 // never reuse an earlier unlock
+    context.touchIDAuthenticationAllowableReuseDuration = 0
     var error: NSError?
     guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else { return "unavailable" }
     var outcome = "failed"

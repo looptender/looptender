@@ -124,17 +124,14 @@ test("End-to-End Looptender Handoff Workflow executes all 5 steps in order with 
     await ui.findByRole("heading", { name: "End-to-End Looptender Handoff" });
     assert.ok(ui.getByRole("region", { name: "End-to-End Looptender Handoff Workflow" }));
 
-    // Defaults: Step 1 checked ("Continue from..."), Step 4 checked, Step 5 unchecked.
     assert.equal((ui.getByLabelText("Rename new thread") as HTMLInputElement).checked, true);
     assert.equal((ui.getByLabelText("Rename old thread to (retired)") as HTMLInputElement).checked, true);
     assert.equal((ui.getByLabelText("Archive old thread after clean child worktree check") as HTMLInputElement).checked, false);
 
-    // Continuity pointers visible before preview (no raw private paths leaked).
     assert.ok(ui.getByText(/Project work register \(loop\.memory\)/));
     assert.ok(ui.getByText(/Project memory directory/));
     assert.ok(!ui.container.textContent?.includes("/private/decisions/example.md"));
 
-    // Preview then Create setup.
     fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
     await ui.findByRole("button", { name: "Create setup" });
     assert.equal(wfCalls.length, 0, "preview must never rename or mutate threads");
@@ -150,12 +147,10 @@ test("End-to-End Looptender Handoff Workflow executes all 5 steps in order with 
     assert.deepEqual(wfCalls.map(c => c.action), ["renameNew", "renameOldRetired"]);
     assert.deepEqual(activeChanges, [true]);
 
-    // Explicit Step 5 archival button verifies child worktrees and archives.
     fireEvent.click(ui.getByRole("button", { name: "Check child worktrees & archive old thread" }));
     await waitFor(() => assert.equal(stepStatus(ui.container, "archive_old"), "done"));
     assert.deepEqual(wfCalls.map(c => c.action), ["renameNew", "renameOldRetired", "archiveOld"]);
 
-    // Closing notifies host to exit handoff-active keep-alive mode.
     fireEvent.click(ui.getByRole("button", { name: "Done" }));
     assert.deepEqual(activeChanges, [true, false]);
     assert.equal(closed, 1);
@@ -332,18 +327,15 @@ test("dirty and unverified child worktrees hard-block Step 5 with safe summary a
     fireEvent.click(ui.getByRole("button", { name: "Create setup" }));
     await waitFor(() => assert.equal(stepStatus(ui.container, "rename_old"), "done"));
 
-    // 1st attempt: dirty child worktree blocks archival and shows exact dirty lane count without private paths.
     fireEvent.click(ui.getByRole("button", { name: "Check child worktrees & archive old thread" }));
     await waitFor(() => assert.equal(stepStatus(ui.container, "archive_old"), "blocked"));
     assert.ok(ui.getByText(/Feature Lane \(thr_example_lane_dirty\): 4 uncommitted\/untracked files/));
     assert.ok(!ui.container.textContent?.includes("/Users/"));
 
-    // 2nd attempt: unverified worktree check still hard-blocks (fail closed).
     fireEvent.click(ui.getByRole("button", { name: "Re-check worktrees & archive old thread" }));
     await ui.findByText(/worktrees unverified/);
     assert.equal(stepStatus(ui.container, "archive_old"), "blocked");
 
-    // 3rd attempt: clean worktrees succeed.
     fireEvent.click(ui.getByRole("button", { name: "Re-check worktrees & archive old thread" }));
     await waitFor(() => assert.equal(stepStatus(ui.container, "archive_old"), "done"));
   } finally {
@@ -389,7 +381,6 @@ test("partial opt-out and missing predecessor thread ID skip steps cleanly witho
     fireEvent.click(ui.getByRole("tab", { name: /Continue existing/ }));
     fireEvent.change(ui.getByLabelText("Loop to continue"), { target: { value: noThreadCandidate.configPath } });
 
-    // Non-generic title -> Step 1 unchecked by default.
     assert.equal((ui.getByLabelText("Rename new thread") as HTMLInputElement).checked, false);
 
     fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));
@@ -408,7 +399,6 @@ test("partial opt-out and missing predecessor thread ID skip steps cleanly witho
 });
 
 test("failed create never calls renameNew before latch, and toggling checkboxes while awaiting Dock approval is respected", async () => {
-  // Part 1: refused create must never mutate the new thread title.
   const failedWfCalls: HandoffWorkflowInput[] = [];
   const refused = { code: "predecessor_held" as const, otherLoop: "example-prev", successionHold: "paused" as const };
   const failCall = async (input: Record<string, unknown>): Promise<SetupResult> => {
@@ -455,7 +445,6 @@ test("failed create never calls renameNew before latch, and toggling checkboxes 
     cleanup();
   }
 
-  // Part 2: toggling checkboxes while awaiting Dock approval is respected on approval resolution.
   const sampleReqId = "hreq_fedcba9876543210fedcba9876543210";
   const pollWfCalls: HandoffWorkflowInput[] = [];
   const pollCall = async (input: Record<string, unknown>): Promise<SetupResult> => {
@@ -508,7 +497,6 @@ test("failed create never calls renameNew before latch, and toggling checkboxes 
     fireEvent.click(ui2.getByRole("button", { name: "Request approval in Looptender panel" }));
     await ui2.findByRole("heading", { name: "Waiting for your approval in Looptender's panel" });
 
-    // While waiting for approval: uncheck Step 1, uncheck Step 4, check Step 5!
     fireEvent.click(ui2.getByLabelText("Rename new thread"));
     fireEvent.click(ui2.getByLabelText("Rename old thread to (retired)"));
     fireEvent.click(ui2.getByLabelText("Archive old thread after clean child worktree check"));

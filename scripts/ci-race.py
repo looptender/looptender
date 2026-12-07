@@ -14,9 +14,6 @@ import time
 
 MODULE = 'github.com/looptender/looptender/'
 COMMAND = MODULE + 'cmd/looptender'
-# The command package runs as PARTITIONS jobs, one per runner, each with its
-# own BUDGET seconds of execution. scripts/ci-workflow-test.py fails if the
-# workflow's matrix does not list exactly these indexes.
 PARTITIONS = 3
 BUDGET = 600
 WEIGHTS_FILE = Path(__file__).with_name('ci-race-weights.json')
@@ -92,7 +89,7 @@ def read_events(path):
             try:
                 events.append(json.loads(line))
             except ValueError:
-                pass  # a line cut short by the stop
+                pass
     return events
 
 
@@ -185,11 +182,7 @@ class Job:
     def stop(self, grace=5):
         if self.stopped:
             return
-        # The leader can exit while a descendant still owns this process group.
-        # Check the group itself, never a PID supplied by a test fixture.
         def group_alive():
-            # Reap a dead leader before probing: Darwin can return EPERM for
-            # a process group containing only that unreaped zombie.
             self.process.poll()
             try:
                 os.killpg(self.process.pid, 0)
@@ -197,8 +190,6 @@ class Job:
             except ProcessLookupError:
                 return False
 
-        # Defer cancellation until this owned group is gone. A repeated signal
-        # must not mark incomplete cleanup done or strand a sibling process.
         old_mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
         try:
             if group_alive():
@@ -208,7 +199,7 @@ class Job:
                     pass
                 until = time.monotonic() + grace
                 while group_alive() and time.monotonic() < until:
-                    self.process.poll()  # reap the leader, independently of descendants
+                    self.process.poll()
                     time.sleep(0.02)
                 if group_alive():
                     try:
@@ -234,11 +225,7 @@ def wait_jobs(jobs, deadline, overrun=None):
                 except Exception as error:
                     errors.append(str(error))
                 finally:
-                    # Release ownership now; a later idempotent cleanup must not
-                    # signal a recycled group identifier from an earlier guard.
                     job.stop()
-        # Only a command partition has a budget; other packages keep go test's
-        # own default per-package timeout.
         if any(j.names is not None for j in pending) and time.monotonic() >= deadline:
             raise TimeoutError(overrun() if overrun else 'command partition exhausted its budget')
         if pending:
@@ -248,8 +235,6 @@ def wait_jobs(jobs, deadline, overrun=None):
 
 
 def cleanup_jobs(jobs):
-    # The first cancellation already failed the run. Ignore repeats while
-    # cleaning every sibling and publishing all available logs.
     previous = {sig: signal.signal(sig, signal.SIG_IGN)
                 for sig in (signal.SIGINT, signal.SIGTERM)}
     errors = []
@@ -286,7 +271,6 @@ def summary(text):
 
 
 def output_dir():
-    # Retain the inventory and complete logs, including on cancellation or failure.
     output = Path(os.environ.get('RUNNER_TEMP', tempfile.gettempdir())) / 'ci-race'
     output.mkdir(exist_ok=True)
     return output
@@ -319,15 +303,12 @@ def run_command_partition(index):
         listing = subprocess.check_output([binary, '-test.list=.'],
                                           cwd=root / 'cmd/looptender', text=True)
         names = inventory(listing)
-        # Every leg computes the whole plan and proves it covers the inventory
-        # exactly once before running its own share of it.
         groups = partition(names)
         (output / f'inventory-{index}.json').write_text(json.dumps(groups, indent=2) + '\n')
         mine = groups[index]
         log = output / f'command-{index}.jsonl'
         started = time.monotonic()
         deadline = started + BUDGET
-        # go's own timeout is a little later, so the message below wins the race.
         argv = ['go', 'tool', 'test2json', '-t', '-p', COMMAND, binary,
                 '-test.v=test2json', '-test.count=1', f'-test.timeout={BUDGET + 30}s',
                 '-test.run=' + expression(mine)]

@@ -3,8 +3,6 @@ import { z } from "zod";
 
 const bad = (): never => { throw Error("invalid_request"); };
 const scalar = (s: string) => Buffer.from(s).toString("utf8") === s;
-/** Strict bounded raw admission, before JSON.parse can erase duplicate keys or
- * round integers. Generic uint64 values remain bigint; operation fields are safe. */
 export function decodeSharedPaths(raw: Buffer, limit = 262144): unknown {
   if (raw.length > limit) bad();
   const s = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(raw);
@@ -117,7 +115,6 @@ export const requestSchemas={describe:sharedPathsDescribeRequest,validate:shared
 export const responseSchemas={describe:sharedPathsDescribeResponse,validate:sharedPathsValidateResponse,collect:sharedPathsCollectResponse};
 export type SharedPathsRequest=z.infer<typeof sharedPathsDescribeRequest>|z.infer<typeof sharedPathsValidateRequest>|z.infer<typeof sharedPathsCollectRequest>;
 export function sharedPathsResponse(mode:SharedPathsMode,raw:Buffer,request:SharedPathsRequest) {
-  // Hidden-command stdout has stricter outer framing than generic request JSON.
   const end=raw.length-(raw.at(-1)===10?1:0);
   if(raw[0]!==123||raw[end-1]!==125) bad();
   const r=responseSchemas[mode].parse(decodeSharedPaths(raw,mode==="collect"?131072:1024));

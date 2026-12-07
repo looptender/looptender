@@ -17,7 +17,7 @@ class ProcessCleanupTests(unittest.TestCase):
         os.write(write, payload); os.close(write)
         stdin_read, stdin_write = os.pipe(); os.close(stdin_read)
         class Process:
-            pid = 12345  # fictional identity; all signalling is intercepted
+            pid = 12345
             returncode = None
             stdout = os.fdopen(read, 'rb')
             stdin = os.fdopen(stdin_write, 'wb')

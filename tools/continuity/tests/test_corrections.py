@@ -130,6 +130,5 @@ class Corrections(unittest.TestCase):
             return r
         with patch.object(w.coverage,'pin_sources',side_effect=pins),self.assertRaises(shadow.Refused):self.file_run()
 
-# Imported fixture class is not a second test suite in this module.
 del Tests
 if __name__=='__main__':unittest.main(verbosity=2)

@@ -149,8 +149,6 @@ def project(i, c, record, pins, now, max_age=300, boundary="wait"):
         if pin_state(pins, kind, src["id"]) != "current":
             unknown(pin_state(pins, kind, src["id"]), src["id"], "repin_existing_source_and_reconcile_scope_without_inventing_authority")
 
-    # Same shapes/revision limits as the packaged Commands.record; supplied
-    # captures remain declarations, not authenticated current host observations.
     x, assignments, assignments_current = {}, {}, False
     if isinstance(record, dict) and type(record.get("version")) is int and record["version"] in (1, 2) and isinstance(record.get("revisions"), list) and 1 <= len(record["revisions"]) <= 32:
         x = record["revisions"][-1]
@@ -222,8 +220,6 @@ def project(i, c, record, pins, now, max_age=300, boundary="wait"):
             elif not isinstance(saved.get("handoff"), dict) or saved["handoff"].get("assignment") != mapping["id"] or not positive(saved["handoff"].get("assignmentRevision")) or saved["handoff"].get("assignmentRevision") != mapping["revision"] or saved["handoff"].get("outcome") not in {"complete", "unfinished", "waiting", "superseded"} or not isinstance(saved["handoff"].get("remainingRefs"), list) or saved["handoff"].get("outcome") == "complete" and saved["handoff"]["remainingRefs"]:
                 reason = "assignment_handoff_unavailable"
             elif saved["handoff"].get("outcome") != "complete":
-                # An unfinished assignment already has an owner; never propose
-                # duplicate implementation from an objective-only declaration.
                 disposition = "existing_obligation"
                 finding("existing_assignment_obligation", key, "reconcile_existing_owner_handoff_without_duplicate_work")
         if not reason and disposition != "existing_obligation":
@@ -249,8 +245,6 @@ def project(i, c, record, pins, now, max_age=300, boundary="wait"):
             unknown(reason, key)
         rows_out.append({"id": key, "disposition": disposition, "reason": reason})
 
-    # A raw closed declaration is not a usable dependency result until its
-    # source, authorization, acceptance and assignment mapping all validate.
     by_id = {r["id"]: r for r in rows_out}
     for _ in range(MAX_ITEMS):
         changed = False
@@ -276,7 +270,6 @@ def project(i, c, record, pins, now, max_age=300, boundary="wait"):
     if eligible and runtime_current and not held:
         for key in eligible:
             finding("unjustified_coordinator_wait" if boundary == "wait" and c["coordinatorState"] == "waiting" else "independent_work_available", key, "advance_existing_authorized_item_without_duplicating_assignment")
-    # Missing objective acceptance is a blind spot, never a completion inference.
     lanes = x["inventory"].get("lanes") if isinstance(x, dict) and isinstance(x.get("inventory"), dict) else None
     healthy_terminal = assignments_current and isinstance(lanes, list) and bool(lanes) and len(lanes) <= 200 and all(isinstance(l, dict) and workflow.text(l.get("thread"), 256) and l.get("execution") == "idle" and l.get("archived") is False for l in lanes) and len({l.get("thread") for l in lanes}) == len(lanes)
     covered_lanes = {a.get("spec", {}).get("lane") for a in assignments.values()}
@@ -317,8 +310,6 @@ def inspect(paths, now, max_age=300, boundary="wait"):
 
 
 def public_report(report):
-    # Counts/reasons and opaque evidence digests only; no task/source names,
-    # paths, authorization refs or assignment/goal/thread identities.
     result = {k: v for k, v in report.items() if k not in {"items", "findings", "missingInputs"}}
     result["items"] = {d: sum(r["disposition"] == d for r in report["items"]) for d in sorted({r["disposition"] for r in report["items"]})}
     result["missingInputs"] = sorted({m["reason"] for m in report["missingInputs"]})
@@ -356,7 +347,6 @@ def main(argv=None):
 
 
 def unavailable(reason):
-    # Fixed codes only, never private OS exception messages or partial success.
     print(json.dumps({"version": 1, "verdict": "cannot_assess", "waitJustified": False, "objectiveComplete": False, "assessability": {"workAvailability": "cannot_assess", "objectiveAcceptance": "cannot_assess"}, "missingInputs": [reason], "recommendedAction": "reconcile_private_inputs_and_pin_existing_authorized_sources", "autoAction": "none"}, sort_keys=True))
     return 1
 

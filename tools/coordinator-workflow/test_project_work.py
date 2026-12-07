@@ -219,7 +219,6 @@ class ProjectWorkTests(unittest.TestCase):
         self.i['revision'] += 1; self.i['items'][2]['revision'] += 1
         self.i['items'][2]['nextAction'] = 'Resume the next review after restart'
         self.write_work()
-        # A new process reads the same complete private state.
         read = self.cli('read', '--work', self.path, '--private')
         self.assertEqual(json.loads(read.stdout)['markdown'].encode(), self.path.read_bytes())
         refused = self.cli('checkpoint', '--work', self.path, '--output', output)
@@ -259,7 +258,6 @@ class ProjectWorkTests(unittest.TestCase):
                 result = self.cli('read', '--work', p, timeout=1.5)
                 self.assertEqual(result.returncode, 1, result.stdout)
                 self.assertNotIn(str(self.root), result.stdout)
-        # The same safe input path is used for captures, checkpoints and locks.
         for flag in ('--context', '--assignments', '--previous'):
             self.assertEqual(self.cli('check', '--work', self.path, flag, fifo, timeout=1.5).returncode, 1)
         self.assertEqual(self.cli('checkpoint', '--work', self.path, '--output', fifo, timeout=1.5).returncode, 1)
@@ -407,11 +405,10 @@ class ProjectWorkTests(unittest.TestCase):
                 (row['acceptance'], 'evidenceRefs', True)]
 
     def test_long_local_reference_lists_roundtrip_and_checkpoint_without_bridge_subset(self):
-        # All seven lists, including nested acceptance, survive the original bytes.
         row = self.i['items'][0]
         for n, (owner, key, _) in enumerate(self.reference_fields(row)):
             if key == 'waitRefs':
-                owner = self.i['items'][1]  # The existing declared wait remains linked.
+                owner = self.i['items'][1]
             owner[key] = ['example:reference/%d/%d' % (n, k) for k in range(33 + n)]
         self.write_work(); raw = self.path.read_bytes(); before = copy.deepcopy(self.i)
         sources = {Path(src['path']): Path(src['path']).read_bytes() for name in ('workSources', 'authoritySources') for src in self.i[name]}
@@ -446,8 +443,6 @@ class ProjectWorkTests(unittest.TestCase):
             self.assertIsNotNone(report['coverage'])
             self.assertEqual(bridge.call_args.args[0], expected_inventory)
             self.i = saved
-        # Local-only refs are omitted by the existing inventory contract, without
-        # making otherwise supported shared evidence unavailable.
         for key in ('acceptanceRefs', 'evidenceRefs'):
             self.i['items'][0][key] = ['example:local/%d' % n for n in range(65)]
         original = work.inventory(self.i)
@@ -501,7 +496,7 @@ class ProjectWorkTests(unittest.TestCase):
             self.i = copy.deepcopy(original)
             owner, key, _ = self.reference_fields(self.i['items'][0])[index]
             if key == 'waitRefs': owner = self.i['items'][1]
-            owner[key] = ['é' * 128]  # Exact 256 UTF-8-byte reference boundary.
+            owner[key] = ['é' * 128]
             work.validate(self.i)
         self.i = copy.deepcopy(original); self.i['items'][0]['evidenceRefs'] = ['example:duplicate'] * 33
         self.write_work(); invalid_raw = self.path.read_bytes()
@@ -509,7 +504,6 @@ class ProjectWorkTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1); self.assertEqual(output.read_bytes(), prior)
         self.assertEqual(self.path.read_bytes(), invalid_raw)
         self.assertFalse((self.root / ('HANDOFF.md.' + work.sha(prior) + '.md')).exists())
-        # Over-budget input refuses whole; no reference prefix replaces history.
         self.i = copy.deepcopy(original); self.i['items'][0]['evidenceRefs'] = ['example:%05d/' % n + 'x' * 220 for n in range(1200)]
         self.write_work(); oversized = self.path.read_bytes()
         result = self.cli('checkpoint', '--work', self.path, '--output', output, '--expect-previous', work.sha(prior))
@@ -534,7 +528,6 @@ class ProjectWorkTests(unittest.TestCase):
     def test_all_256_items_source_ids_and_late_obligation_survive_checkpoint(self):
         raw = self.large_register()
         self.assertEqual(len(work.parse_work(raw)['items']), 256)
-        # A fully supplied binding/capture cannot cause a prefix projection.
         with patch.object(work.coverage, 'project', side_effect=AssertionError('no subset bridge')):
             report = work.reconcile(self.i, work.sha(raw), work.coverage.pin_sources(self.i), self.c, self.r, now=NOW)
         self.assertEqual(len(report['items']), 256)
@@ -548,7 +541,6 @@ class ProjectWorkTests(unittest.TestCase):
         self.assertEqual(saved_raw, raw)
         self.assertEqual(saved['items'][-1]['id'], 'Work255')
         self.assertEqual(len(saved['items']), 256)
-        # No first-32 duplicate-ID blind spot either.
         self.i['items'][-1]['id'] = 'Work0'
         with self.assertRaisesRegex(Refused, 'duplicate_item_id'): work.validate(self.i)
 
@@ -559,8 +551,6 @@ class ProjectWorkTests(unittest.TestCase):
         self.assertEqual(len(value['items']), 80)
         self.assertIn('runtime_coverage_capacity_unavailable', self.codes(value))
         self.assertEqual(self.path.read_bytes(), raw)
-        # Algorithm stress independently of the public byte limit: no Python
-        # recursion or copying an ever-growing ancestor set for every item.
         rows = {str(n): {'revision': 1, 'dependsOn': [{'id': str(n-1), 'revision': 1}] if n else [],
                         'blockingObligation': None, 'personGate': {'state': 'none'}} for n in range(5000)}
         visits = []
@@ -596,7 +586,6 @@ class ProjectWorkTests(unittest.TestCase):
         self.i['revision'] += 1; self.i['items'].pop(0)
         report = self.project(context=False, previous=(old, raw))
         self.assertIn('unfinished_item_removed', {f['class'] for f in report['findings'] if f['subject'] == 'implementation'})
-        # Even an old accepted closure is retained for explicit removal review.
         old['items'][0]['acceptance'] = {'accepted': True, 'itemRevision': 1, 'workSourceRevision': 1,
                                        'workSourceDigest': old['items'][0]['workSource']['sha256'], 'evidenceRefs': ['example:accepted']}
         report = self.project(context=False, previous=(old, self.raw(old)))
@@ -616,7 +605,6 @@ class ProjectWorkTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 1)
                 self.assertEqual(json.loads(result.stdout)['reason'], 'assignment_capture_schema')
                 self.assertNotIn('itemCount', json.loads(result.stdout))
-        # Genuine partial inventory is typed evidence, not schema corruption.
         self.r['revisions'][-1]['inventory']['coverage'] = 'partial'
         self.r['revisions'][-1]['inventory']['lanes'][0]['execution'] = 'unknown'
         capture.write_text(json.dumps(self.r))

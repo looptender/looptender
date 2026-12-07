@@ -1,7 +1,3 @@
-// Shows keepgoing's state beside each supervised thread: a row in the thread
-// context card when bb shows the card, and a segment in the context banner
-// above the composer when it shows the banner. On the New thread screen it
-// adds the Add to Looptender switch and its banner to the composer.
 import {
   definePluginApp,
   experimental_THREAD_INFO_ROW_GROUPS as ROW_GROUPS,
@@ -31,8 +27,6 @@ import { NewThreadOutcome, outcomeLabel, useOutcome } from "./new-thread-outcome
 
 type Rpc = ReturnType<typeof useRpc<typeof rpcContract>>;
 
-// One cached lookup per thread, shared by the card row, the banner segment,
-// and its visibility check, so a thread is fetched once per refresh.
 const START_CHECKS_MAX_MS = 120_000;
 type StartingEntry = { baselineCheckAt: string | null; refreshes: number; startedAt: number };
 const statusCache = createStatusCache<LoopView>(loopKey, reconcileStartingChecks);
@@ -102,8 +96,6 @@ function reconcileStartingChecks(threadId: string, loops: LoopView[], failed: bo
       continue;
     }
     const refreshes = entry.refreshes + 1;
-    // Keep the transitional label through the immediate refresh (#1) while the
-    // service starts; clear on a later refresh if the daemon still isn't responsive.
     if (refreshes >= 2 && loop.details?.daemon?.state !== "responsive") {
       next.delete(key);
     } else {
@@ -138,10 +130,6 @@ function watchLoops(rpc: Rpc, threadId: string) {
   return () => { detach(); if (--watch!.count === 0) { watch!.dispose(); watches.delete(threadId); } };
 }
 
-// Whether a thread is a child, and which ancestor's loop covers it. Cached per
-// thread, refreshed after a few minutes and whenever the thread's loop list
-// changes; a failed lookup is retried with backoff and meanwhile reads as "not
-// a child" (setup is offered as before).
 const lineageCache = new Map<string, LineageEntry>();
 function useLineage(threadId: string, loopsKey = "") {
   const rpc = useRpc<typeof rpcContract>();
@@ -163,19 +151,9 @@ function useLineage(threadId: string, loopsKey = "") {
     return () => clearInterval(timer);
   }, [rpc, threadId, loopsKey]);
   const e = lineageCache.get(threadId);
-  // While the first answer is pending nothing that depends on it is drawn, so the entry button never flashes in and out.
   return e?.value ? { ...e.value, pending: false } : { child: false as boolean, coveredBy: undefined, pending: !e || (e.inflight && e.failures === 0) };
 }
 
-// The loop this thread takes over (see predecessor.ts): one a held loop
-// declared this thread its successor, or one on the thread this one was forked
-// from. Asked only for a thread with no loop of its own that is not a child
-// lane. An offer is re-asked every 30 seconds and "none" like the lineage.
-// While the first answer is pending nothing that depends on it is drawn. A
-// failed lookup reads as "none", also after an earlier answer, so the banner
-// is as before and never keeps offering a loop it can no longer confirm. The
-// answer only words the banner: the form it opens checks again and
-// preselects only what that fresh check confirms.
 type PredecessorEntry = { value?: Predecessor | null; at: number; failures: number; inflight: boolean };
 const predecessorCache = new Map<string, PredecessorEntry>();
 const OFFER_TTL_MS = 30_000;
@@ -187,7 +165,6 @@ function usePredecessor(threadId: string, enabled: boolean): { predecessor?: Pre
     const check = () => {
       const entry = predecessorCache.get(threadId);
       const now = Date.now();
-      // An offer is re-asked sooner than "none": only an offer can mislead.
       const due = lineageDue(entry, now) || (!!entry?.value && now - entry.at >= OFFER_TTL_MS);
       if (entry?.inflight || !due) return;
       predecessorCache.set(threadId, { ...(entry ?? { at: 0, failures: 0 }), inflight: true });
@@ -232,22 +209,15 @@ function useAttachable(threadId: string, enabled: boolean, loopsKey = ""): Attac
   return attachableCache.get(threadId)?.value ?? undefined;
 }
 
-// A form a person opened with "Continue <loop> here", per thread: it stays
-// open, with what was typed in it, until it is closed or the thread has a
-// loop, even if a later check no longer offers that loop (the form made its
-// own check when it opened).
-// It belongs to the surface it was opened in (the banner or the card); the
-// other surface says where it is instead of opening a second form.
 type Surface = "banner" | "card";
 type Continuing = { configPath: string; name: string; surface: Surface; handoffActive?: boolean };
 const continuing = new Map<string, Continuing>();
 const setContinuing = (threadId: string, entry: Continuing | undefined) => {
   if (entry) continuing.set(threadId, entry);
-  else if (!continuing.delete(threadId)) return; // nothing to end: no re-render
+  else if (!continuing.delete(threadId)) return;
   notify();
 };
 const useContinuing = (threadId: string) => useSyncExternalStore(subscribe, () => continuing.get(threadId));
-/** Once the thread has a loop, a form opened to continue one is done unless its post-latch handoff steps are active. */
 function useEndContinuing(threadId: string, hasLoop: boolean) {
   useEffect(() => {
     if (!hasLoop) return;
@@ -256,8 +226,6 @@ function useEndContinuing(threadId: string, hasLoop: boolean) {
   }, [threadId, hasLoop]);
 }
 
-// Only the display clock advances here: no RPC, cache timestamp or sample changes.
-// A pending/slow refresh must not freeze the age of retained filesystem evidence.
 function useDiskDisplayClock(active: boolean) {
   const [, setNow] = useState(Date.now);
   useEffect(() => {
@@ -280,8 +248,6 @@ function useLoops(threadId: string) {
   const entry = useSyncExternalStore(statusCache.subscribe, () => statusCache.snapshot(threadId));
   const starting = useSyncExternalStore(subscribe, () => startingChecks.get(threadId));
   useDiskDisplayClock(!!entry);
-  // A completed action needs an immediate observation; realtime bursts coalesce.
-  // Both paths share the pending-request fence and bounded trailing read.
   const refresh = useCallback(() => statusCache.refresh(threadId, true), [threadId]);
   const changed = useCallback(() => watches.get(threadId)?.invalidate(), [threadId]);
   const hasStarting = !!starting?.size;
@@ -298,11 +264,8 @@ function useLoops(threadId: string) {
   return { loops: entry?.loops ?? [], references: entry?.references ?? new Map<string, number>(), warnings: entry?.warnings ?? [], attachable: entry?.attachable, starting, refresh, failed: entry?.failed ?? false, loaded: entry?.attempted ?? false, freshness: statusAge(entry?.at ?? 0, entry?.failed ?? false, entry?.inflight ?? false), compactFreshness: compactStatusFreshness(entry?.at ?? 0, entry?.failed ?? false, entry?.inflight ?? false) };
 }
 
-// The running build after the state word, so a narrow card never cuts the
-// state off. A running build that differs from the installed one says so.
 function buildSuffix(loop: LoopView): string {
   const b = buildSummary(loop.details?.runtime);
-  // Short on purpose: the chip sits beside other chips. The installed build and what to do are in the Build line below.
   return !b.running ? "" : b.differs ? ` ${b.running} · build differs` : ` ${b.running}`;
 }
 
@@ -312,11 +275,8 @@ function label(loop: LoopView, starting = false): string {
 }
 
 function stateLabel(loop: LoopView, starting = false): string {
-  // status exits 1 and says which record it could not read; the control state beside it cannot be trusted.
   if (recordsUnreadable(loop.details)) return "looptender: records unreadable";
   if (loop.details?.archived) return loop.details.archived.unreadable || !loop.details.archived.at ? "looptender: archive record unreadable" : loop.details.archived.continuedIn ? `looptender: ${listingState(loop.controlState, loop.details)}` : "looptender: archived";
-  // Also reject contradictory snapshots from an older projection before a
-  // positive enabled/watching label. Archive and other holds keep precedence.
   if (loop.controlState === "enabled" && loop.details?.completed) return "looptender: records unreadable";
   if (loop.imported && loop.controlState === "enabled" && ((loop.details?.failedChecks ?? 0) > 0 || ["failed", "error"].includes(loop.details?.lastCheck?.outcome ?? ""))) return "looptender: checks failing";
   if (loop.imported && loop.controlState === "enabled" && !loop.details?.lastCheck) return "looptender: no check recorded";
@@ -337,11 +297,8 @@ function describe(loop: LoopView): string[] {
     `Loop ${nameOf(loop)}${loop.displayName ? ` (${loop.loop})` : ""}`,
     loop.referenceSource === "plugin_setting" ? "Reference: plugin setting; CLI menu registration checked separately" : loop.referenceSource === "registry_attachment" ? "Reference: explicitly attached from CLI registry" : loop.referenceSource === "plugin_setup" ? "Reference: saved BB setup" : "Reference source: unavailable",
     loop.publication?.state === "registered" ? "Last explicit CLI menu publication: registered; current health checked separately" : loop.referenceSource === "plugin_setup" ? "CLI menu publication: unverified; use explicit registry reconcile on the host" : null,
-    // One Build line: status's, with looptender's freshness detail joined to it.
     ...diagnosticLines(loop.details, loop.target, loop.supervising).map(l => l.startsWith("Build: ") && freshnessToShow(loop.details)?.detail ? `${l} · ${freshnessToShow(loop.details)!.detail}` : l),
-    // Which build is which: the supervisor's (above) and the plugin's own code.
     ...(loop.pluginBuild && loop.details?.runtime?.installedBuild && !sameBuild(loop.pluginBuild, loop.details.runtime.installedBuild) ? [`Plugin build: ${loop.pluginBuild} (the code drawing this card); the builds above are each supervisor's, read from looptender status`] : []),
-    // The word bb looptender status prints as last=, beside the recorded action it does not mean.
     `Last check state: ${lastLabel(loop.lastState, loop.details)} (the word looptender status lists after last=)`,
     freshnessToShow(loop.details)?.action ? `Build note: ${freshnessToShow(loop.details)!.action}` : null,
     loop.note ? `Note: ${loop.note}` : null,
@@ -352,7 +309,6 @@ function describe(loop: LoopView): string[] {
   ].filter((line): line is string => line !== null);
 }
 
-// A target a finger or pointer can hit (at least 28 px high) and, through FocusStyle, a ring when reached by keyboard.
 const buttonStyle = {
   background: "none",
   color: "inherit",
@@ -369,14 +325,11 @@ const buttonStyle = {
 
 const actionsStyle = { display: "flex", gap: 8, flexWrap: "wrap" } as const;
 
-// A loop a person can resume: held in any way but superseded, and its records readable.
 function needsResume(loop: LoopView): boolean {
   if (loop.controlState === "enabled" || loop.controlState === "superseded" || recordsUnreadable(loop.details) || loop.details?.archived) return false;
   return !(loop.managedId && ["disabled", "move requires inspection"].includes(loop.controlState));
 }
 
-/** The focus ring for this plugin's buttons, and the phone rules inline styles cannot say: a 44 px touch target
- *  and readable text wherever the pointer is a finger or the screen is narrow. */
 const PHONE = "(max-width: 640px), (pointer: coarse)";
 const STYLE = [
   "button[data-kg]:focus-visible, summary[data-kg]:focus-visible { outline: 2px solid #1a73e8; outline-offset: 2px; }",
@@ -391,7 +344,6 @@ const STYLE = [
 function FocusStyle() {
   return <style>{STYLE}</style>;
 }
-/** True where the details open closed: a phone-sized or touch screen. Unknown (a test DOM) reads as wide. */
 const isPhone = () => typeof matchMedia === "function" && matchMedia(PHONE).matches;
 const kg = { "data-kg": "" } as const;
 
@@ -436,19 +388,13 @@ function ToggleButton({ loop, threadId, onDone }: { loop: LoopView; threadId: st
   const [confirming, setConfirming] = useState(false);
   const paused = loop.controlState !== "enabled";
   if (loop.managedId && ["disabled", "move requires inspection"].includes(loop.controlState)) return null;
-  // Pause, stop and resume cannot be saved while the control record cannot be read.
   if (recordsUnreadable(loop.details)) return null;
-  // An enabled loop whose current target is another thread: this card belongs
-  // to its primary, so pausing it is allowed, but only after it is said which
-  // loop and which thread are meant.
   const watching = !paused && !loop.supervising;
-  // A full-width 44 px Pause is one stray tap away, and only a person at a terminal undoes it: on a phone, ask first, as for another thread's loop.
   const askFirst = watching || isPhone();
   const pauseVerb = isObserved(loop) ? "Pause checking" : "Pause";
   const act = () => {
     setBusy(true);
     setError("");
-    // A key left undefined is not JSON; send managedId only when there is one.
     rpc
       .call("control", { configPath: loop.configPath, action: "pause", ...(loop.managedId ? { managedId: loop.managedId } : {}), expectedThreadId: threadId })
       .then(result => { if (!result.ok) setError(result.message); })
@@ -460,8 +406,6 @@ function ToggleButton({ loop, threadId, onDone }: { loop: LoopView; threadId: st
       });
   };
   return <>
-    {/* Resume is a person's, from the panel or a terminal: the plugin
-        cannot tell a click from the supervised session. */}
     {paused
       ? <ResumeNote loop={loop} />
       : askFirst && confirming
@@ -477,17 +421,13 @@ function ToggleButton({ loop, threadId, onDone }: { loop: LoopView; threadId: st
   </>;
 }
 
-// Where a held loop is resumed, in the words `looptender status` uses for the
-// same state. A superseded loop is never resumed: its successor continues.
 const wrap = { minWidth: 0, overflowWrap: "anywhere" } as const;
 function ResumeNote({ loop }: { loop: LoopView }) {
-  // An archived loop is not resumed: looptender says so, and a person unarchives it first.
   if (loop.details?.archived) return <span className="kg-t" style={wrap}>{archivedLine(loop.details.archived)}.</span>;
   if (loop.controlState === "superseded") {
     const successor = loop.details?.supersededBy;
     return <span className="kg-t" style={wrap}>Resume is refused for a superseded loop; its successor continues the work{successor ? ` (${successor})` : ""}.</span>;
   }
-  // The same structure for every held state, each with its own true sentence; the command is in Details.
   return <span className="kg-t" style={{ ...wrap, display: "grid", gap: 8 }}><span>{heldSentence(loop)}</span>{!isWait(loop) && <PhoneResumeLink loop={loop} />}</span>;
 }
 
@@ -511,8 +451,6 @@ function ThreadSetup({ threadId, onChanged, onClose, onHandoffActiveChange, hide
     if (result.moved) setGeneration(n => n + 1);
     return result;
   }, [rpc]);
-  // One primary flow first. Attaching and moving are for a loop that already
-  // exists, so they sit behind a collapsed section of their own (hidden once started).
   return <><SetupPanel key={`${threadId}-${generation}-${continueFrom ?? ""}`} threadId={threadId} call={call} handoffCall={handoffCall} onChanged={onChanged} onClose={onClose} onHandoffActiveChange={onHandoffActiveChange} hideStart={hideStart} {...(continueFrom ? { continueFrom } : {})} />
     {!started && <details className="kgs-more"><SetupStyles /><summary>Already have a loop?</summary>
       <AttachPanel key={`attach-${threadId}`} threadId={threadId} call={attach} onChanged={onChanged} />
@@ -522,8 +460,6 @@ function ThreadSetup({ threadId, onChanged, onClose, onHandoffActiveChange, hide
 
 const predecessorName = (p: Predecessor) => p.displayName ?? p.loop;
 
-// How the offered loop relates to this thread, in structured words only; the
-// loop's hold note is never shown or read.
 function PredecessorSentence({ predecessor }: { predecessor: Predecessor }) {
   const nav = useBbNavigate();
   const name = predecessorName(predecessor);
@@ -534,12 +470,8 @@ function PredecessorSentence({ predecessor }: { predecessor: Predecessor }) {
     : <div>This thread was forked from {earlier}. {loop} supervises that thread ({predecessor.controlState}), not this one.</div>;
 }
 
-// A thread the work of a held loop was handed to, or forked from its thread:
-// say which loop exists and where, and offer the one action, continuing it
-// here, as the Continue existing review with that loop chosen.
 function ContinueHere({ threadId, surface, predecessor, onChanged, onClose, onOtherHandoffActiveChange }: { threadId: string; surface: Surface; predecessor?: Predecessor; onChanged(): void; onClose?(): void; onOtherHandoffActiveChange?(active: boolean): void }) {
   const open = useContinuing(threadId);
-  // The other form is mounted only once opened: it inspects and scans loops.
   const [other, setOther] = useState(false);
   const close = () => { setContinuing(threadId, undefined); onOtherHandoffActiveChange?.(false); onClose?.(); };
   const closeOther = () => { setOther(false); onOtherHandoffActiveChange?.(false); onClose?.(); };
@@ -568,17 +500,13 @@ function StatusWarning({ refresh }: { refresh(): void }) {
   return <div role="alert">Status could not be verified for every registered loop. Controls and setup are hidden until refreshed. <button type="button" {...kg} style={buttonStyle} onClick={refresh}>Refresh status</button></div>;
 }
 
-// What a thread created with Add to Looptender on shows about that request.
 function useThreadOutcome(threadId: string, loops: LoopView[]) {
   const rpc = useRpc<typeof rpcContract>();
   const call = useCallback((input: Parameters<typeof rpc.call<"newThread">>[1]) => rpc.call("newThread", input), [rpc]);
   const start = useCallback((input: { action: "start"; threadId: string }) => rpc.call("setup", input), [rpc]);
   const { outcome } = useOutcome(threadId, call, JSON.stringify(loops.map(l => [l.configPath, l.managedId, l.controlState, l.checkedAt])));
-  // New-thread controls belong only to one unambiguous saved setup for this
-  // thread, never the first reference or a loop inferred from its display name.
   const setups = loops.filter(l => l.managedThreadId === threadId && l.managedId && !l.imported && (!l.referenceSource || l.referenceSource === "plugin_setup"));
   const loop = setups.length === 1 ? setups[0] : undefined;
-  // Pause and stop go to the loop's own recorded configuration, as the ordinary controls do.
   const control = useCallback((action: "pause" | "stop") => loop
     ? rpc.call("control", { configPath: loop.configPath, action, managedId: loop.managedId, expectedThreadId: threadId })
     : Promise.resolve({ ok: false, message: "Status is not loaded yet." }), [rpc, loop, threadId]);
@@ -586,11 +514,8 @@ function useThreadOutcome(threadId: string, loops: LoopView[]) {
 }
 
 const READY_NOT_STARTED = "looptender: ready, not started";
-// A thread started from the New thread screen carries its own Pause and Stop.
 const KEEPING_GOING = "looptender: keeping this going";
 
-// Stable record/config identity keeps pending controls attached to the same loop
-// when a status refresh changes order or removes another reference.
 function observationAge(loop: LoopView): string {
   const at = Date.parse(loop.details?.readAt ?? "");
   const now = Date.now();
@@ -598,14 +523,12 @@ function observationAge(loop: LoopView): string {
 }
 function loopKey(loop: LoopView) { return JSON.stringify([loop.configPath, loop.managedId ?? null, loop.managedHostId ?? null, loop.managedThreadId ?? null]); }
 
-// The name the card shows: looptender's display name when it has one, else the slug.
 const nameOf = (l: LoopView) => l.displayName ?? l.loop;
 
 function referenceName(loop: LoopView, loops: LoopView[], references: Map<string, number>) {
   return loops.filter(l => nameOf(l) === nameOf(loop)).length > 1 ? `${nameOf(loop)} · reference ${references.get(loopKey(loop))}` : nameOf(loop);
 }
 
-// The slug, as secondary text beside a display name.
 function Slug({ loop }: { loop: LoopView }) {
   return loop.displayName ? <span style={{ opacity: 0.7 }}> ({loop.loop})</span> : null;
 }
@@ -614,28 +537,23 @@ function ReferenceDetails({ loop, name }: { loop: LoopView; name: string }) {
   return name === nameOf(loop) ? null : <details><summary {...kg}>Configuration reference</summary><code>{loop.configPath}</code><div>Reference numbers identify rows in this plugin session; they are not loop IDs.</div></details>;
 }
 
-// What the reasons already say is not said again in the details.
 function detailLines(l: LoopView, reasons: string[]): string[] {
   const said = (prefix: string, reason: string) => reasons.some(r => r.startsWith(reason)) && prefix;
   const dropped = ["Note: ", "Needs you: ", "Disk: ", "Send record: ", "Unreadable record: ", said("Git progress: ", "Checks failing"), said("Git progress: ", "Check failed"), said("Deadline: ", "Deadline reached"), said("Sends: ", "Send limit reached")];
   return describe(l).slice(1).filter(line => !dropped.some(prefix => prefix && line.startsWith(prefix)));
 }
 
-// Lines about how looptender works inside (records, ids, daemon, build comparison): kept, behind "Technical details".
 const TECHNICAL = ["Reference", "Last explicit CLI menu publication", "CLI menu publication", "Status read:", "Check evidence:", "Daemon answered:", "Plugin build:", "Last check state:", "Build note:"];
 
-/** The details of one loop: plain lines, the technical ones apart, and the resume command a held loop's person runs. */
 function splitDetails(l: LoopView, reasons: string[]) {
   const all = detailLines(l, reasons);
   const command = needsResume(l) && l.details?.deadline?.reached !== true && !isWait(l) && heldSentence(l) ? resumeCommand(l) : undefined;
   return { lines: all.filter(x => !TECHNICAL.some(p => x.startsWith(p))), technical: all.filter(x => TECHNICAL.some(p => x.startsWith(p))), command };
 }
 
-// The build line: how this loop's supervisor compares with the installed build, visible, never a tooltip.
 function BuildFreshness({ loop }: { loop: LoopView }) {
   const f = freshnessToShow(loop.details);
   if (!f) return null;
-  // Keep the CLI's text/command intact; a rejected command gets an explicit local omission reason.
   return <div aria-label="Build" className="kg-t" style={{ margin: 0, padding: "0 12px 4px 12px", fontSize: 12, overflowWrap: "anywhere" }}>
     <span>{f.text}</span>{f.command && <> — <code style={{ whiteSpace: "pre-wrap" }}>{f.command}</code></>}{f.commandUnavailable ? <> — {freshnessCommandGuidance(f.commandUnavailable)}</> : !f.command && f.action && <> — {firstSentenceOf(f.action)}</>}
   </div>;
@@ -653,8 +571,6 @@ function Reasons({ loop, failed = false }: { loop: LoopView; failed?: boolean })
   return lines.length ? <ul aria-label="Why" className="kg-t" style={{ margin: 0, padding: "0 12px 4px 28px", fontSize: 12, opacity: 0.85, overflowWrap: "anywhere" }}>{lines.map((l, i) => <li key={i}>{l}</li>)}</ul> : null;
 }
 
-// The rest of a loop's status, behind one disclosure. Closed on a phone, where
-// the lines are many and the reason and Pause above it are what matter.
 function LoopDetails({ lines, technical = [], command, padding = "0 12px 6px" }: { lines: string[]; technical?: string[]; command?: string; padding?: string }) {
   const [open, setOpen] = useState(() => !isPhone());
   return <details open={open} onToggle={e => setOpen(e.currentTarget.open)} className="kg-t" style={{ padding, fontSize: 12 }}><summary {...kg}>Details</summary>
@@ -685,7 +601,6 @@ function CardLoop({ loop, name, threadId, starting, refresh, failed, created, sh
     {!failed && <BuildFreshness loop={loop} />}
     <div style={{ fontSize: 12 }}>{observationAge(loop)}</div>
     <Reasons loop={loop} failed={failed} />
-    {/* Everything the tooltip holds, in the card itself: reachable by keyboard and touch. */}
     <LoopDetails {...splitDetails(loop, reasonLines(loop.controlState, loop.note, loop.details, failed, loop.imported))} />
   </section>;
 }
@@ -701,8 +616,6 @@ function CardRow({ threadId }: { threadId: string }) {
   const lineage = useLineage(threadId, loops.map(l => `${loopKey(l)}:${l.controlState}`).join(","));
   const nav = useBbNavigate();
   const childMoreRef = useRef<HTMLDetailsElement>(null);
-  // A lane is covered through its parent's loop, and a session has one loop: no
-  // entry button, one quiet line, and setup kept in a collapsed "more" below.
   const quiet = loaded && !failed && !loops.length && lineage.child;
   const waitingOnLineage = loaded && !failed && !loops.length && lineage.pending;
   const takeOver = usePredecessor(threadId, loaded && !failed && !loops.length && !lineage.pending && !lineage.child);
@@ -743,17 +656,10 @@ function CardRow({ threadId }: { threadId: string }) {
   </div>;
 }
 
-// The collapsed banner's tooltip: each loop's state and its reasons, cut to a
-// length a person reads. Everything in it is also in the expanded details, so
-// nothing is reachable only by hover.
 function summaryTitle(loops: LoopView[], starting?: Map<string, StartingEntry>): string {
-  // Never the raw note: it is an agent's free text. The expanded details carry it.
   return boundedTitle(loops.map(l => [label(l, !!starting?.has(loopKey(l))), ...reasonLines(l.controlState, null, l.details, false, l.imported)].join("\n")).join("\n\n"), 600);
 }
 
-// Build differences belong on the collapsed chip only when the loop is in an
-// active/resumable state and its daemon is not known to be stopped; stopped or
-// terminal states keep build details inside the expanded card.
 const CHIP_BUILD_DIFFERS_STATES = new Set(["looptender: enabled", "looptender: paused", "looptender: awaiting user"]);
 function showBuildDiffersOnChip(loop: LoopView, base: string): boolean {
   if (!CHIP_BUILD_DIFFERS_STATES.has(base)) return false;
@@ -761,12 +667,6 @@ function showBuildDiffersOnChip(loop: LoopView, base: string): boolean {
   return !daemonState || daemonState === "responsive";
 }
 
-// The one reason worth a few words beside the state on a collapsed chip: the one
-// that matters most now, from a fixed set of phrases, never free text (a note may
-// carry paths, ids or names; the expanded card holds it). A reason that needs a
-// person comes before one that resolves by itself: a send limit, a passed
-// deadline (held until a person acts, and it wins over a limit wait), a low disk,
-// then a usage limit that resets on its own, then a build that differs.
 function shortReason(loop: LoopView, base: string): string {
   const d = loop.details;
   if (recordsUnreadable(d) || d?.archived || isWait(loop)) return "";
@@ -778,7 +678,6 @@ function shortReason(loop: LoopView, base: string): string {
   return "";
 }
 
-/** The collapsed chip: the state said once, then at most one reason. No version: the details carry it. */
 function chipLabel(loop: LoopView, starting = false): string {
   const base = stateLabel(loop, starting);
   return [base, shortReason(loop, base)].filter(Boolean).join(" · ");
@@ -820,7 +719,6 @@ function BannerSummary({ threadId, isExpanded, onToggle }: { threadId: string; i
   const lineage = useLineage(threadId, loops.map(l => `${loopKey(l)}:${l.controlState}`).join(","));
   const noLoop = loaded && !failed && !loops.length;
   const takeOver = usePredecessor(threadId, noLoop && !lineage.pending && !lineage.child);
-  // Nothing while the lineage or the predecessor is pending; on a child, no "Add to Looptender" entry.
   if (noLoop && (lineage.pending || takeOver.pending)) return null;
   const childText = noLoop && lineage.child ? (lineage.coveredBy ? `Covered by ${lineage.coveredBy.loop}` : "looptender") : undefined;
   const continueText = noLoop && takeOver.predecessor ? `looptender: continue ${predecessorName(takeOver.predecessor)} here` : undefined;
@@ -904,7 +802,6 @@ function BannerDetails({ threadId, isExpanded, onToggle }: { threadId: string; i
           <BuildFreshness loop={l} />
           {reasons.length > 0 && <ul aria-label="Why" style={{ ...plainList, paddingTop: 4 }}>{reasons.map((line, i) => <li key={i}>{line}</li>)}</ul>}
         </div>
-        {/* Under the reason, full width on a phone: not beside the text, where it takes a fifth of the column. */}
         {!failed && !(l === loop && created === KEEPING_GOING) && <div className="kg-actions" style={actionsStyle}><StartChecksButton loop={l} threadId={threadId} starting={isStarting} onDone={refresh} /><ToggleButton loop={l} threadId={threadId} onDone={refresh} /></div>}
         <LoopDetails {...split} padding="0" />
       </section>;
@@ -926,15 +823,11 @@ function ComposerBanner() {
 }
 
 export default definePluginApp((app) => {
-  // New thread screen only. The banner draws its own frame, so nothing shows
-  // while the switch is off.
   app.composer.customize({
     id: "keepgoing-new-thread",
     scopes: ["new-thread"],
     actions: [{ id: "keep-going", component: ComposerSwitch }],
     banners: [{ id: "keep-going", chrome: "bare", component: ComposerBanner }],
-    // The action row is not drawn in the compact layout; this row reaches the
-    // same switch from the menu beside Send.
     sendMenu: [{
       id: "keep-going",
       label: "Add to Looptender…",
@@ -955,7 +848,6 @@ export default definePluginApp((app) => {
     group: "6_keepgoing",
     summary: BannerSummary,
     details: BannerDetails,
-    // Offer setup on unsupervised threads using whichever context UI is active.
     useVisible: () => {
       const kind = useContextKind();
       return kind === "banner";

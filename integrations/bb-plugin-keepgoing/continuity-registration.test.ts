@@ -569,7 +569,6 @@ test("valid foreign receipt cannot consume a pending request and registry capaci
     const other = entry(); other.binding.threadId = "thr_foreign";
     const foreign = makeContinuityReceipt(makeContinuityRequest(request.namespace, attempt, other), "child_closed");
     assert.throws(() => store.settled(identity.hostId, attempt, foreign)); assert.deepEqual(store.read(), before);
-    // Capacity refusal is transactional; no pending token or consumed identity may be evicted.
     const full = { ...before, history: [...before.history] };
     while (Buffer.byteLength(JSON.stringify(full)) < 255 * 1024) full.history.push({ id: `fictional_${full.history.length}`, revision: 1, digest: "a".repeat(64) });
     full.history[full.history.length - 1].id += "x".repeat(256 * 1024 - Buffer.byteLength(JSON.stringify(full)) - 16);

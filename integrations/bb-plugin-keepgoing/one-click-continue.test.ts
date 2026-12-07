@@ -3,10 +3,6 @@ import assert from "node:assert/strict";
 import { fixture } from "./setup-controller.test.ts";
 import type { ContinuationCandidate, SetupRecord } from "./setup-contract.ts";
 
-// Continue existing is one reviewed action, offered only when it leaves one
-// supervising loop: the succession guard (init's dry run) allows it and the
-// earlier loop is not supervising. Create then creates and starts the new
-// loop, and never changes the earlier loop.
 const PRED = "/private/example-coordinator/looptender.yaml";
 function world(controlState: string, opts: { child?: boolean; missingAtCreate?: boolean; supervisingAtCreate?: boolean; startFails?: boolean; guardHold?: string } = {}) {
   const f = fixture();
@@ -29,7 +25,6 @@ function world(controlState: string, opts: { child?: boolean; missingAtCreate?: 
     if (op === "start" && opts.startFails) return { code: 1, data: null };
     return baseCommand(bin, record, op, json);
   };
-  // The app form's marker (app-form.ts), as the Continue form sends it.
   const preview = () => f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: PRED, appForm: { form: "continue" } });
   const create = (ticket?: string) => { creating = true; return f.controller.call({ action: "create", threadId: "thr_example", ticket, task: "Fictional private task", succeeds: PRED, appForm: { form: "continue", ...(ticket ? { ticket } : {}) } }); };
   return { f, commands, preview, create, candidate };
@@ -100,7 +95,7 @@ test("created, then the start fails: the result says so and what is left", async
 
 test("across providers: an earlier loop on another provider's thread is continued the same way", async () => {
   const w = world("awaiting user");
-  w.candidate.threadId = "thr_claude_example"; // the earlier loop runs on a claude-code thread; this thread is codex
+  w.candidate.threadId = "thr_claude_example";
   const p = await w.preview();
   assert.equal(p.plan?.provider, "codex");
   assert.equal(p.plan?.succeeds?.thread, "thr_claude_example");

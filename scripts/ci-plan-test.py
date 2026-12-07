@@ -31,7 +31,6 @@ class PlanTests(unittest.TestCase):
                 self.assertTrue(draft[4]['run_windows'])
 
     def test_full_run_uses_the_macos_image_with_the_admitted_git(self):
-        # internal/sharedpaths admits only Apple Git-155; macos-15 ships Git-154.
         full = plan.plan('push', '', NEVER, lambda: [])
         self.assertEqual(full[3], ['ubuntu-24.04', 'macos-26'])
 
@@ -54,7 +53,6 @@ class PlanTests(unittest.TestCase):
             self.assertFalse(omitted[4]['run_macos_race'])
 
     def test_shared_paths_command_prefix_is_what_selects_macos_race(self):
-        # Control: without the cmd prefix, no other rule selects these files.
         without = tuple(p for p in plan.MACOS_RACE_PREFIXES
                         if p != 'cmd/looptender/shared_paths')
         self.assertEqual(len(without), len(plan.MACOS_RACE_PREFIXES) - 1)
@@ -200,7 +198,6 @@ class PlanTests(unittest.TestCase):
                     self.assertFalse(got[1])
                     self.assertIn('ubuntu-24.04', got[3])
                     self.assertTrue(got[4]['run_checks'])
-                    # Standalone coverage must not depend on this unrelated job.
                     self.assertFalse(got[4]['run_bb_plugin'])
 
     def test_ready_portable_internal_pr_skips_macos_until_merge_queue(self):

@@ -10,7 +10,6 @@ import { setupDirectoryOnHost } from "./setup-presence-host.ts";
 
 const rec = (id: string, loop: string, hostId: string) => ({ id, loop, threadId: `thr_${id}`, environmentId: "env_example", projectId: "proj_example", hostId, project: "/projects/example", provider: "codex", configPath: `/private/example/${loop}/looptender.yaml` });
 
-// Each fictional host answers for the directories it holds; host_down cannot be reached.
 function fixture(present: Record<string, "present" | "absent" | "unknown">) {
   const asked: string[] = [];
   const { bb, harness } = createFakePluginHost({ pluginId: "keepgoing", settings: { configs: "", keepgoingPath: "fictional-unused-program" },
@@ -72,10 +71,8 @@ test("the host check says absent only when the loop directory does not exist, an
     const loop = join(root, "example-loop");
     await mkdir(loop); await writeFile(join(loop, "looptender.yaml"), "fictional: true\n");
     assert.deepEqual(await setupDirectoryOnHost(join(loop, "looptender.yaml")), { directory: "present" });
-    // The configuration file alone missing is not a gone loop: its directory is still there.
     assert.deepEqual(await setupDirectoryOnHost(join(loop, "renamed.yaml")), { directory: "present" });
     assert.deepEqual(await setupDirectoryOnHost(join(root, "gone-loop", "looptender.yaml")), { directory: "absent" });
-    // A missing parent (say, a volume not mounted now) is not a gone loop.
     assert.deepEqual(await setupDirectoryOnHost(join(root, "unmounted-volume", "gone-loop", "looptender.yaml")), { directory: "unknown" });
     assert.deepEqual(await setupDirectoryOnHost("relative/looptender.yaml"), { directory: "unknown" });
     assert.deepEqual(await setupDirectoryOnHost("/looptender.yaml"), { directory: "unknown" });

@@ -249,8 +249,6 @@ test("clicking Start checks updates the composer chip immediately to starting ch
     const startBtn = await details.findByRole("button", { name: "Start checks example-loop" });
     const initialCalls = forThreadCalls;
 
-    // Hold the immediate post-startChecks forThread response to verify the chip updates
-    // immediately on startChecks success before status refresh even resolves.
     holdImmediateRefresh = () => {};
     current = loop({ controlState: "enabled" }, { schedule: { overdue: true, message: "No check has run for 2 hours." }, daemon: { state: "responsive" }, lastCheck: { at: "2026-01-01T00:00:00Z", target: "primary", action: "none", outcome: "ok" } });
     fireEvent.click(startBtn);
@@ -258,7 +256,6 @@ test("clicking Start checks updates the composer chip immediately to starting ch
     await summary.findByRole("button", { name: "looptender: starting checks" });
     await waitFor(() => assert.ok(forThreadCalls > initialCalls, "immediately triggers status refresh"));
 
-    // Preserve #541 single-line ellipsis + 8px left-padding constraints.
     assert.equal(chip.style.whiteSpace, "nowrap");
     assert.equal(chip.style.overflow, "hidden");
     assert.equal(chip.style.textOverflow, "ellipsis");
@@ -272,13 +269,10 @@ test("clicking Start checks updates the composer chip immediately to starting ch
     assert.equal(chipSpan.style.overflow, "hidden");
     assert.equal(chipSpan.style.textOverflow, "ellipsis");
 
-    // Immediate refresh arrives with daemon responsive, but overdue still true (no fresh check yet):
-    // stays truthfully on "looptender: starting checks".
     holdImmediateRefresh!();
     await new Promise(r => setTimeout(r, 20));
     assert.equal(chip.textContent, "looptender: starting checks");
 
-    // Once the first check lands and clears schedule.overdue, chip updates to enabled.
     current = loop({ controlState: "enabled" }, { schedule: { overdue: false }, daemon: { state: "responsive" }, lastCheck: { at: "2026-01-01T02:00:00Z", target: "primary", action: "none", outcome: "ok" } });
     await summary.behavior.emitRealtime("changed", {});
     await summary.findByRole("button", { name: "looptender: enabled" });
@@ -292,7 +286,6 @@ test("clicking Start checks updates the composer chip immediately to starting ch
 test("starting checks clears truthfully on a later stopped refresh, a hold, or a status error, and reverts with error if startChecks fails", async () => {
   const overdueLoop = loop({ controlState: "enabled" }, { schedule: { overdue: true, message: "No check has run for 2 hours." }, daemon: { state: "not_recorded" } });
 
-  // 1. startChecks returns ok:false -> never shows starting checks, shows alert error, allows retry.
   {
     let calls = 0;
     const ui = renderSlot(app.threadContextCardRows[0]!, { threadId: `thr_vis_${++n}`, projectId: "proj_example", environment: null }, {
@@ -314,7 +307,6 @@ test("starting checks clears truthfully on a later stopped refresh, a hold, or a
     } finally { ui.lifecycle.unmount(); cleanup(); }
   }
 
-  // 2. startChecks rejects -> shows fallback alert error and keeps checks have stopped.
   {
     const ui = renderSlot(app.threadContextCardRows[0]!, { threadId: `thr_vis_${++n}`, projectId: "proj_example", environment: null }, {
       rpc: {
@@ -332,8 +324,6 @@ test("starting checks clears truthfully on a later stopped refresh, a hold, or a
     } finally { ui.lifecycle.unmount(); cleanup(); }
   }
 
-  // 3. startChecks succeeds, immediate refresh still overdue & not_recorded -> shows starting checks;
-  //    later refresh still stopped -> reverts to checks have stopped and re-shows Start checks.
   {
     const ui = renderSlot(app.threadContextCardRows[0]!, { threadId: `thr_vis_${++n}`, projectId: "proj_example", environment: null }, {
       rpc: {
@@ -353,7 +343,6 @@ test("starting checks clears truthfully on a later stopped refresh, a hold, or a
     } finally { ui.lifecycle.unmount(); cleanup(); }
   }
 
-  // 4. startChecks succeeds, then refresh reports a hold -> never claims hold cleared.
   {
     let current = overdueLoop;
     const ui = renderSlot(app.threadContextCardRows[0]!, { threadId: `thr_vis_${++n}`, projectId: "proj_example", environment: null }, {

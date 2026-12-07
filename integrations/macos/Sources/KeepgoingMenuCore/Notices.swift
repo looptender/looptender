@@ -1,31 +1,16 @@
 import Foundation
 
-/// A notification that a loop's checks have stopped.
 public struct OverdueNotice: Equatable {
-    /// Names the gap: the same loop and last check give the same identifier.
     public let identifier: String
     public let title: String
     public let body: String
 }
 
-/// Decides when to tell a person that a loop's checks have stopped, from
-/// the reads the menu makes anyway. A loop is told about once per gap: the
-/// gap is named by the loop and the time of its last check, as
-/// `keepgoing panel list --json` gives it in `overdueSince`, so a new gap
-/// after checks ran again is told again. What has been told is kept in
-/// memory only: the preview keeps nothing on disk, so a restart during a
-/// gap tells it once more.
-///
-/// The text names the loop and when it was last checked, and nothing else:
-/// the list carries no identifiers, notes or reasons, and neither does this.
 public struct OverdueNotices {
-    /// More new gaps than this in one read are told in one notification.
     public static let maxSeparate = 3
     private var told: [String: Date] = [:]
     public init() {}
 
-    /// The gaps told so far, as text, for the menu that replaces this one on
-    /// an update: otherwise it would tell each open gap again.
     public func exportTold() -> String {
         told.map { "\($0.key)=\(Int($0.value.timeIntervalSince1970))" }.sorted().joined(separator: ";")
     }
@@ -36,15 +21,12 @@ public struct OverdueNotices {
         }
     }
 
-    /// The notifications to post after this read. Only a read that gave a
-    /// list counts; a loop missing from a list that was cut off keeps what
-    /// was told about it.
     public mutating func next(_ reading: MenuReading, format: (Date) -> String = OverdueNotices.when) -> [OverdueNotice] {
         guard case .read(let list, _) = reading else { return [] }
         var fresh: [(PanelLoop, Date)] = []
         for loop in list.loops {
             guard let since = Contract.date(loop.overdueSince) else {
-                told[loop.key] = nil // checks are running again, or it was never overdue
+                told[loop.key] = nil
                 continue
             }
             if told[loop.key] != since { fresh.append((loop, since)) }
@@ -64,7 +46,6 @@ public struct OverdueNotices {
                               body: "\(names) and \(fresh.count - 2) more have had no check for longer than usual. The computer may have slept, or their schedulers may have stopped. Open the looptender panel to see what to do.")]
     }
 
-    /// The last check's time in the person's own date and time format.
     public static func when(_ date: Date) -> String {
         DateFormatter.localizedString(from: date, dateStyle: .short, timeStyle: .short)
     }

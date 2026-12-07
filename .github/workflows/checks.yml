@@ -1,22 +1,5 @@
 name: Checks
 
-# Build and test jobs depend only on the commit, so they run for a new pull
-# request, a push to it, or a reopen. They do not run on `edited`: editing a
-# title or description changes no code, and re-running them there repeated
-# about ten minutes of work on an unchanged commit. The one job that reads the
-# title and body is in contributions.yml.
-#
-# `edited` also fires when a pull request's base branch is changed. That no
-# longer starts these jobs by itself. Branch protection requires the branch to
-# be up to date with its base, so merging the new base in pushes a commit and
-# runs them; otherwise close and reopen the pull request.
-#
-# `merge_group` runs every job on a merge queue entry: the commit GitHub builds
-# from main plus the queued pull requests, which is exactly what lands. A
-# required check must report there under the same name as on the pull
-# request, or the queue waits for it until it times out. Every job here keeps
-# its name in the queue (it has no `base` input), and ci-scope.sh answers
-# "full" for this event, so the queue never skips the macOS or Windows work.
 on:
   push:
     branches: [main]
@@ -35,46 +18,22 @@ on:
         required: false
         default: ""
 
-# What runs for a documentation-only change
-#
-# When every file a pull request changes is documentation (scripts/ci-scope.sh
-# decides, and any doubt means "not documentation"), the Ubuntu job still runs
-# everything, and the macOS and Windows jobs skip their work: the first steps
-# decide, and every later step has a condition. The jobs themselves always run
-# and keep their names, because branch protection requires "Build and test
-# (macos-15)" and "Build and test (ubuntu-24.04)" by name and a job that never
-# reported would block the pull request. Pushes to main, merge queue runs and
-# ordinary manual runs always run everything. A change to this file or to the
-# script is not documentation, so it runs everything.
-
 permissions:
   contents: read
 
-# A newer head supersedes an older run of this workflow. An edit to the pull
-# request does not start this workflow, so it cannot cancel a run in progress.
-# A merge queue run has a group of its own (its run ID), so nothing cancels it
-# or makes it wait: not a push to the pull request, not another queue entry,
-# and not the same pull request queued again. The queue decides when a run is
-# no longer needed.
 concurrency:
   group: checks-${{ github.event_name == 'merge_group' && github.run_id || github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # Decides, in seconds, which runners this run needs; see scripts/ci-plan.py.
-  # A draft pull request skips the macOS jobs, except "Other checks" when it
-  # changes the Swift menu (they run when it is marked
-  # ready, on later pushes and in the merge queue), and a push to main whose
-  # commit already passed in the merge queue does no work. Any doubt runs
-  # everything.
   plan:
     name: Plan the run
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
-      actions: read # reads the merge-queue / PR runs of the commit
-      pull-requests: read # lists pull request changed files
+      actions: read
+      pull-requests: read
     outputs:
       os: ${{ steps.plan.outputs.os }}
       checks_os: ${{ steps.plan.outputs.checks_os }}
@@ -134,9 +93,6 @@ jobs:
       - run: npm test
         env:
           KEEPGOING_TEST_BINARY: ${{ runner.temp }}/keepgoing-plugin-test
-      # The panel page's script is run, not only read, here: jsdom and the
-      # TypeScript compiler are this package's dependencies. The Go jobs skip
-      # these two tests, which need them.
       - name: Run the panel page against every loop state, and lint its helpers
         working-directory: .
         run: python3 scripts/ci-go-test-ran.py go test ./cmd/looptender -run 'TestDockPageRendersEveryLoopStateWithoutAnException|TestDockPageNeverCallsAHelperThroughAShadowingVariable' -count=1 -v
@@ -145,20 +101,14 @@ jobs:
           DOCK_JSDOM_DIR: ${{ github.workspace }}/integrations/bb-plugin-keepgoing/node_modules/jsdom
           TS_DIR: ${{ github.workspace }}/integrations/bb-plugin-keepgoing/node_modules/typescript
 
-  # The Windows tests run as three jobs at once. As one job they took 6 to 8.5
-  # minutes on main and ran into a 10-minute limit; "The Windows jobs' time"
-  # in docs/testing.md has the measurements behind the split and the limits.
-  # None is a required check.
   windows-acl:
-    # A static name: GitHub shows a skipped job's name unevaluated, so an
-    # expression here would appear raw on a duplicate push. Not required.
     name: Windows access diagnostics (storage and controls)
     needs: plan
     if: needs.plan.outputs.duplicate != 'true' && needs.plan.outputs.run_windows != 'false'
     runs-on: windows-2022
     permissions:
       contents: read
-      actions: read # the timeout note reads this run's steps
+      actions: read
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -171,7 +121,6 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           PREVIEW_BASE: ${{ inputs.base }}
-        # Anything but a clean "docs" answer runs everything.
         run: bash scripts/ci-scope.sh >> "$GITHUB_OUTPUT" || echo "scope=full" >> "$GITHUB_OUTPUT"
       - name: Verify embedded memory resource generation before builds
         working-directory: .
@@ -212,7 +161,6 @@ jobs:
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -v ./internal/state -run '^Test(SendLedger|ProgressLedger|LaneKey|WindowsMissingMarkedLaneKey)' -count=1
       - name: Verify runtime records can be replaced while readers poll
-        # Report every record even when an earlier step has already failed.
         if: always() && (steps.scope.outputs.scope != 'docs')
         run: python scripts/ci-go-test-ran.py go test -race -v ./internal/state ./internal/health ./internal/incident ./internal/report ./internal/registry ./internal/daemoninfo ./cmd/looptender -run '^(TestStateSnapshot|Test.*SnapshotSavesWhileReadersPoll$|TestTransferRecordReads)' -count=1
       - name: Verify Sessionpipe report gates and explicit resume on Windows
@@ -239,10 +187,6 @@ jobs:
           LIMIT_MINUTES: "12"
         run: bash scripts/ci-timeout-note.sh
 
-  # The second half of what the storage job used to run, first part: task
-  # files, prompts, setup, assignments, goals and control writes. Adapters,
-  # accounts and runs are in windows-runs; see "The Windows jobs' time" in
-  # docs/testing.md. Not a required check.
   windows-tasks:
     name: Windows access diagnostics (tasks and setup)
     needs: plan
@@ -250,7 +194,7 @@ jobs:
     runs-on: windows-2022
     permissions:
       contents: read
-      actions: read # the timeout note reads this run's steps
+      actions: read
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -263,7 +207,6 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           PREVIEW_BASE: ${{ inputs.base }}
-        # Anything but a clean "docs" answer runs everything.
         run: bash scripts/ci-scope.sh >> "$GITHUB_OUTPUT" || echo "scope=full" >> "$GITHUB_OUTPUT"
       - name: Verify embedded memory resource generation before builds
         working-directory: .
@@ -312,7 +255,6 @@ jobs:
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -race -v ./internal/control ./cmd/looptender -run '^(TestControlSnapshot|TestWindowsControlSnapshot|TestDaemonWaitSnapshot)' -count=1
       - name: Verify executable record, receipt and backup metadata on Windows
-        # Metadata helpers only: build replacement remains unsupported here.
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -v ./internal/state ./cmd/looptender -run '^(TestWindowsCheckExecutable|TestWindowsBuildReceipt|TestBuildBackupPreserves)' -count=1
       - name: Work skipped for a documentation-only change
@@ -328,11 +270,6 @@ jobs:
           LIMIT_MINUTES: "12"
         run: bash scripts/ci-timeout-note.sh
 
-  # The second half of what the tasks job ran until it was split: record
-  # snapshots, adapter contracts, the run graph, accounts, PR backlog and run
-  # navigation. The two halves together ran 5.9 to 8.8 minutes against one
-  # 12-minute limit; see "The Windows jobs' time" in docs/testing.md. Not a
-  # required check.
   windows-runs:
     name: Windows access diagnostics (adapters, accounts and runs)
     needs: plan
@@ -340,7 +277,7 @@ jobs:
     runs-on: windows-2022
     permissions:
       contents: read
-      actions: read # the timeout note reads this run's steps
+      actions: read
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -353,7 +290,6 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           PREVIEW_BASE: ${{ inputs.base }}
-        # Anything but a clean "docs" answer runs everything.
         run: bash scripts/ci-scope.sh >> "$GITHUB_OUTPUT" || echo "scope=full" >> "$GITHUB_OUTPUT"
       - name: Verify embedded memory resource generation before builds
         working-directory: .
@@ -363,8 +299,6 @@ jobs:
         with:
           go-version: "1.26.11"
       - name: Verify the snapshot package on Windows
-        # The whole package: every reader and writer rule of record files is
-        # here, and a test that a name filter misses would never run.
         if: steps.scope.outputs.scope != 'docs'
         run: go test -race -v ./internal/snapshot -count=1
       - name: Prove the original Antigravity snapshot pair fails on Windows
@@ -409,8 +343,6 @@ jobs:
           LIMIT_MINUTES: "12"
         run: bash scripts/ci-timeout-note.sh
 
-  # The tests that start and stop processes: the headless runners, the Cursor
-  # command journeys and the detached start, repeated 20 times.
   windows-processes:
     name: Windows access diagnostics (processes)
     needs: plan
@@ -418,7 +350,7 @@ jobs:
     runs-on: windows-2022
     permissions:
       contents: read
-      actions: read # the timeout note reads this run's steps
+      actions: read
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -431,7 +363,6 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           PREVIEW_BASE: ${{ inputs.base }}
-        # Anything but a clean "docs" answer runs everything.
         run: bash scripts/ci-scope.sh >> "$GITHUB_OUTPUT" || echo "scope=full" >> "$GITHUB_OUTPUT"
       - name: Verify embedded memory resource generation before builds
         working-directory: .
@@ -444,8 +375,6 @@ jobs:
         if: steps.scope.outputs.scope != 'docs'
         run: go test -race -v ./internal/adapter/runner -count=1
       - name: Verify the full Cursor admission primitive on Windows
-        # Portable process, sentinel, noninheritance and failure fixtures must
-        # run too; a Windows-only test-name inventory does not select them.
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -race -v ./internal/lock/admission -count=1
       - name: Verify Cursor command recovery and active holds on Windows
@@ -457,13 +386,6 @@ jobs:
       - name: Verify detached background startup with a local process fixture
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -v ./cmd/looptender -run '^TestStartBackgroundProcess$' -count=20 -timeout=3m
-      # The takeover scenarios that need no Unix-only fault hook (no kill of a
-      # check, no unwritable directory, no daemon): the rest of the scenario
-      # suite does not run on Windows yet. TestScenarioIncidentNoFallback
-      # needed the harness to give each world an APPDATA: Windows finds the
-      # user's configuration directory there, not in USERPROFILE, so without
-      # it enable could not save the loop's panel reference and dock printed
-      # no address (run 45051691536).
       - name: Run the takeover scenarios that need no Unix-only hook on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -v ./internal/scenario -run '^(TestScenarioIncidentTakeover|TestScenarioIncidentNoFallback|TestScenarioIncidentWakePolicy|TestScenarioArmedIncidentReplacesBlockedLanes|TestScenarioArmedIncidentOldLimitResets|TestScenarioTransferWithMixedChildren)$' -count=1 -timeout=8m
@@ -480,14 +402,6 @@ jobs:
           LIMIT_MINUTES: "12"
         run: bash scripts/ci-timeout-note.sh
 
-  # The command package's tests run as three partitions, one runner each
-  # (scripts/ci-race.py, weights in scripts/ci-race-weights.json), so no runner
-  # carries the whole package: on one macOS runner the two partitions and the
-  # other packages together used 91 to 99 percent of the 600-second budget and
-  # the merge queue run 45007959493 ran out of it with no failing test. Each
-  # leg has its own 600-second budget for its command tests, then runs a share
-  # of the other packages, and says which partition ran over and which tests
-  # were slowest or unfinished. `checks` keeps everything else.
   race:
     name: "${{ inputs.base && 'Scope preview - ' || '' }}Race partition ${{ matrix.part }} (${{ matrix.os }})"
     needs: plan
@@ -500,7 +414,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
-      actions: read # the timeout note reads this run's steps
+      actions: read
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -513,7 +427,6 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           PREVIEW_BASE: ${{ inputs.base }}
-        # Anything but a clean "docs" answer runs everything.
         run: bash scripts/ci-scope.sh >> "$GITHUB_OUTPUT" || echo "scope=full" >> "$GITHUB_OUTPUT"
       - name: Verify embedded memory resource generation before builds
         working-directory: .
@@ -545,24 +458,11 @@ jobs:
           LIMIT_MINUTES: "15"
         run: bash scripts/ci-timeout-note.sh
 
-  # The required checks are "Build and test (ubuntu-24.04)" and "Build and
-  # test (macos-15)". They are this job, a gate that passes only when every
-  # other job in this workflow passed: the race partitions, the other checks,
-  # the BB plugin job and all four Windows jobs. Branch protection requires only
-  # these names, so any job the gate does not wait for cannot block a merge.
-  # scripts/ci-workflow-test.py fails if a job of this workflow is missing from
-  # `needs`. Both gates wait for all of them, so no extra required context is
-  # needed. It runs on Linux for both names: it only reads results. A matrix
-  # job's result covers all its legs, so a failure on either OS fails both
-  # gates.
   go:
-    # A name with an expression does not get the matrix value appended, so it
-    # is written out.
     name: "${{ inputs.base && 'Scope preview - ' || '' }}Build and test (${{ matrix.os }})"
     strategy:
-      fail-fast: false # each gate reports its own result
+      fail-fast: false
       matrix:
-        # Branch protection requires the name "macos-15"; the macOS legs run on macos-26 (scripts/ci-plan.py FULL).
         os: [ubuntu-24.04, macos-15]
     needs: [plan, checks, race, bb-plugin, windows-acl, windows-tasks, windows-runs, windows-processes]
     if: ${{ !cancelled() }}
@@ -575,8 +475,6 @@ jobs:
       - name: Require every other job to have succeeded
         env:
           NEEDS: ${{ toJSON(needs) }}
-        # scripts/ci-gate.py: success from every job, skipped accepted only
-        # for a run the plan marked a duplicate. Failure and cancelled never.
         run: python3 scripts/ci-gate.py
 
   checks:
@@ -584,13 +482,13 @@ jobs:
     needs: plan
     if: needs.plan.outputs.duplicate != 'true' && needs.plan.outputs.run_checks != 'false'
     strategy:
-      fail-fast: false # a macOS failure must not cancel the Ubuntu leg and lose its results
+      fail-fast: false
       matrix:
         os: ${{ fromJSON(needs.plan.outputs.checks_os) }}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
-      actions: read # the timeout note reads this run's steps
+      actions: read
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -603,7 +501,6 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           PREVIEW_BASE: ${{ inputs.base }}
-        # Anything but a clean "docs" answer runs everything.
         run: bash scripts/ci-scope.sh >> "$GITHUB_OUTPUT" || echo "scope=full" >> "$GITHUB_OUTPUT"
       - name: Verify embedded memory resource generation before builds
         working-directory: .
@@ -706,18 +603,12 @@ jobs:
           swift build --package-path integrations/macos
           swift test --package-path integrations/macos
           python3 integrations/macos/scripts/smoke-contract.py "$RUNNER_TEMP/keepgoing-smoke"
-      # Builds and signs the Touch ID or password helper, then checks the
-      # code-signature verification against the real binary: the pinned
-      # helper is accepted, and an unpinned pin, a spoofed script, a link
-      # and a tampered copy are refused before they run. The test never
-      # sends a request the helper acts on, so nothing prompts.
       - name: Build the presence helper and verify its signature checks
         if: runner.os == 'macOS' && steps.scope.outputs.scope != 'docs' && needs.plan.outputs.run_swift != 'false'
         run: |
           cdhash=$(integrations/macos/scripts/build-presence-helper.sh "$RUNNER_TEMP/presence")
           echo "presence helper CDHash: $cdhash"
           export LOOPTENDER_PRESENCE_HELPER="$RUNNER_TEMP/presence/looptender-presence" LOOPTENDER_PRESENCE_HELPER_CDHASH="$cdhash"
-          # The test skips without both variables; require that it passed.
           python3 scripts/ci-go-test-ran.py go test -v ./cmd/looptender -run '^TestPresenceHelperVerification$' -count=1 | tee "$RUNNER_TEMP/presence-test.log"
           grep -q -- '--- PASS: TestPresenceHelperVerification' "$RUNNER_TEMP/presence-test.log"
       - name: Verify native Linux ACL metadata fixture

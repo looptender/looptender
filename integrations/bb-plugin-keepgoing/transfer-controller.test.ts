@@ -35,8 +35,6 @@ function fixture() {
     },
   };
   const controller = createTransferController(d);
-  // As the app's form calls it: apply and recover carry its cooperative marker.
-  // Recover names the recovery the last result offered, as the app's form does.
   let recovery: string | undefined;
   const call = async (action: "list" | "preview" | "apply" | "inspect" | "recover", ticket?: string) => {
     const r = await controller.call({ action, threadId: destination.threadId, recordId: record.id, ticket, ...(action === "apply" && ticket ? { appForm: { form: "move" as const, ticket } } : action === "recover" ? { appForm: { form: "recover" as const, ...(recovery ? { ticket: recovery } : {}) } } : {}) });
@@ -113,7 +111,6 @@ test("pending CLI move recovers explicitly by observed ID; no CLI record retries
     f.d.transfer = run;
     const reloaded = createTransferController(f.d);
     const list = await reloaded.call({ action: "list", threadId: destination.threadId }); assert.equal(list.choices?.[0].pending, true);
-    // A reload forgets offered recoveries: the stale one is refused, and checking status offers a new one.
     const stale = await reloaded.call({ action: "recover", threadId: destination.threadId, recordId: record.id, appForm: { form: "recover", ticket: r.recoveryTicket! } });
     assert.equal(stale.ok, false); assert.match(stale.message, /person's action/);
     const checked = await reloaded.call({ action: "inspect", threadId: destination.threadId, recordId: record.id }); assert.ok(checked.recoveryTicket);

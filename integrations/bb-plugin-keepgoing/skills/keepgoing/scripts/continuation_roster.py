@@ -10,7 +10,7 @@ import re
 import sys
 
 LIMIT = 1024 * 1024
-MAX_LANES = 2000  # Resource bound only, never a completeness test.
+MAX_LANES = 2000
 ID = re.compile(r"thr_[A-Za-z0-9_-]{1,190}\Z")
 
 
@@ -49,15 +49,11 @@ def roster(rows, parent):
             raise ValueError("duplicate_or_self_lane")
         if row.get("parentThreadId") != parent:
             raise ValueError("wrong_parent")
-        # Archived/deleted rows are deliberately retained. Disappearance is
-        # neither completion nor permission to discard an obligation.
         ids.add(lane)
     return ids
 
 
 def snapshot(value, parent):
-    # Coverage must come from a separately established complete snapshot, not
-    # array length. This is a supplied declaration, not authenticated evidence.
     if not isinstance(value, dict) or value.get("parentThreadId") != parent:
         raise ValueError("unbound_snapshot")
     coverage = value.get("coverage")
@@ -108,7 +104,6 @@ def verify(baseline, source_now, destination_now):
     destination = snapshot(destination_now, target)
     if checked["source"] in destination or checked["destination"] in remaining or remaining & destination:
         raise ValueError("conflicting_rosters")
-    # A deleted row is still an obligation, not evidence of a moved lane.
     deleted = {row["id"] for row in destination_now["threads"] if row.get("deletedAt") is not None}
     missing = (set(checked["sourceLanes"]) | set(checked["destinationLanes"])) - (destination - deleted)
     return {"outcome": "verified" if not remaining and not missing else "incomplete",

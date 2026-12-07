@@ -11,8 +11,6 @@ let package = Package(
     targets: [
         .target(name: "KeepgoingMenuCore"),
         .executableTarget(name: "KeepgoingMenu", dependencies: ["KeepgoingMenuCore"]),
-        // The Touch ID or password check for granting a local claim. No
-        // dependencies: it is signed and pinned on its own (docs/presence-helper.md).
         .executableTarget(name: "LooptenderPresence"),
         .testTarget(name: "KeepgoingMenuCoreTests", dependencies: ["KeepgoingMenuCore"])
     ]
