@@ -135,51 +135,55 @@ final class ControlsTests: XCTestCase {
     }
 
     func testOpenWithControlsAsksFirstAndSaysWhoCanMakeChanges() throws {
+        let accountID = "0123456789abcdef0123456789abcdef"
         let exposure = "While changes are allowed, anyone who can use this browser window can pause, stop and resume loops."
         let reply = "{\"schemaVersion\":1,\"running\":true,\"changesAllowed\":false,\"exposure\":\"\(exposure)\"}"
         let readOnly = try Contract.panelStatus(Data(reply.utf8), exit: 0)
         XCTAssertEqual(readOnly.exposure, exposure)
-        let restart = try XCTUnwrap(ConfirmationBuilder.openWithControls(readOnly))
+        let restart = try XCTUnwrap(ConfirmationBuilder.openWithControls(readOnly, accountID: accountID))
         XCTAssertEqual(restart.messageText, "Restart the panel for management?")
         XCTAssertTrue(restart.informativeText.hasPrefix("The current panel is stopped first"))
         XCTAssertTrue(restart.informativeText.contains(exposure))
         XCTAssertEqual(restart.buttons.map(\.title), ["Cancel", "Restart for Management"])
         XCTAssertNil(restart.defaultButton.command)
-        XCTAssertEqual(restart.buttons[1].command, .openPanelWithChanges)
+        XCTAssertEqual(restart.buttons[1].command, .openAccountWithChanges(id: accountID))
         var stopped = PanelStatus(schemaVersion: 1, running: false, idleRemainingSeconds: nil)
         stopped.exposure = exposure
-        let open = try XCTUnwrap(ConfirmationBuilder.openWithControls(stopped))
+        let open = try XCTUnwrap(ConfirmationBuilder.openWithControls(stopped, accountID: accountID))
         XCTAssertEqual(open.messageText, "Open the management panel?")
         XCTAssertTrue(open.informativeText.contains(exposure))
         XCTAssertFalse(open.informativeText.contains("read-only"))
         var allowing = readOnly
         allowing.changesAllowed = true
         allowing.mode = "all"
-        XCTAssertNil(ConfirmationBuilder.openWithControls(allowing))
-        XCTAssertNil(ConfirmationBuilder.openWithControls(PanelStatus(schemaVersion: 1, running: false, idleRemainingSeconds: nil)))
+        XCTAssertNil(ConfirmationBuilder.openWithControls(allowing, accountID: accountID))
+        XCTAssertNil(ConfirmationBuilder.openWithControls(PanelStatus(schemaVersion: 1, running: false, idleRemainingSeconds: nil), accountID: accountID))
+        XCTAssertNil(ConfirmationBuilder.openWithControls(stopped, accountID: "../invalid"))
     }
     func testCombinedRoutesAndQuotaAuthorityIsComplete() throws {
+        let accountID = "0123456789abcdef0123456789abcdef"
         let exposure = "While changes are allowed, anyone who can use this browser window can pause, stop and resume loops, replace the file that runs a loop's checks with this panel's build, edit preferred routes and their account selections, and read selected-context Codex subscription quota."
         XCTAssertGreaterThan(exposure.count, 180)
         let data = try JSONSerialization.data(withJSONObject: ["schemaVersion": 1, "running": false, "exposure": exposure])
         let status = try Contract.panelStatus(data, exit: 0)
-        let confirmation = try XCTUnwrap(ConfirmationBuilder.openWithControls(status))
+        let confirmation = try XCTUnwrap(ConfirmationBuilder.openWithControls(status, accountID: accountID))
         XCTAssertTrue(confirmation.informativeText.contains(exposure))
         XCTAssertTrue(confirmation.informativeText.contains("edit preferred routes"))
         XCTAssertTrue(confirmation.informativeText.contains("Codex subscription quota"))
         XCTAssertNil(confirmation.defaultButton.command)
-        XCTAssertEqual(confirmation.buttons[1].command, .openPanelWithChanges)
+        XCTAssertEqual(confirmation.buttons[1].command, .openAccountWithChanges(id: accountID))
         XCTAssertEqual(Contract.text(exposure).count, 180)
         XCTAssertNotEqual(Contract.text(exposure), exposure)
     }
 
     func testInvalidPanelAuthorityCannotOfferControls() throws {
+        let accountID = "0123456789abcdef0123456789abcdef"
         for exposure in ["", "   ", "Permission\nwith a hidden line", "Permission\u{0000}suffix", "Permission\u{2028}suffix", String(repeating: "a", count: 1025)] {
             let data = try JSONSerialization.data(withJSONObject: ["schemaVersion": 1, "running": false, "exposure": exposure])
             XCTAssertThrowsError(try Contract.panelStatus(data, exit: 0))
             var status = PanelStatus(schemaVersion: 1, running: false, idleRemainingSeconds: nil)
             status.exposure = exposure
-            XCTAssertNil(ConfirmationBuilder.openWithControls(status))
+            XCTAssertNil(ConfirmationBuilder.openWithControls(status, accountID: accountID))
         }
         XCTAssertEqual(Contract.panelAuthority(String(repeating: "a", count: 1024)), String(repeating: "a", count: 1024))
         XCTAssertNil(Contract.panelAuthority(String(repeating: "é", count: 513)))

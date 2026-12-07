@@ -173,7 +173,6 @@ public enum MenuCommand: Equatable {
     case connectAccount(id: String)
     case openAccountWithChanges(id: String)
     case openLoop(key: String)
-    case openPanelWithChanges
     case stopPanel
     case toggleNoticeKind(String)
     case notifySet(kind: String, on: Bool)
@@ -418,9 +417,6 @@ public enum MenuBuilder {
         }
         rows.append(separator)
         rows.append(action("Open Classic Panel", .openPanel, symbol: "rectangle.stack", help: "Opens the older looptender panel. It stays until Studio does everything it does."))
-        if let exposure = panel?.exposure, Contract.panelAuthority(exposure) != nil {
-            rows.append(action("Open Management Panel…", .openPanelWithChanges, symbol: "slider.horizontal.3", help: "Review account connections, usage settings and preferred routes. Opening does not sign in or run a model probe."))
-        }
         if let panel, panel.running {
             rows.append(action("Stop the Panel Page", .stopPanel, symbol: "xmark.circle", help: "Stops the panel's background process. Your loops keep running.", detail: stopsIn(panel.idleRemainingSeconds)))
         }
@@ -494,7 +490,6 @@ public enum MenuBuilder {
         case .openAccountWithChanges(let id): return id.count == 32 && id.allSatisfy { "0123456789abcdef".contains($0) } ? ["panel", "--allow-changes", "--account", id] : nil
         case .connectAccount(let id), .openAccount(let id): return id.count == 32 && id.allSatisfy { "0123456789abcdef".contains($0) } ? ["panel", "--account", id] : nil
         case .openLoop(let key): return Contract.validKey(key) ? ["panel", "--loop", key] : nil
-        case .openPanelWithChanges: return ["panel", "--allow-changes"]
         case .stopPanel: return ["panel", "stop"]
         case .review(let action, let key): return Contract.validKey(key) ? ["client", "review", action.rawValue, "--loop", key, "--json"] : nil
         case .apply(let action, let key, let expect, let lanes, let immediately, let dropQueued):
