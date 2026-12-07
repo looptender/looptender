@@ -19,7 +19,7 @@ func TestReviewLevelLowers(t *testing.T) {
 		{ReviewStandard, ReviewThorough, false},
 		{ReviewLight, ReviewLight, false},
 		{ReviewStandard, ReviewStandard, false},
-		{"", ReviewLight, true}, // an unknown level counts as standard
+		{"", ReviewLight, true},
 	} {
 		if got := ReviewLevelLowers(c.from, c.to); got != c.lowers {
 			t.Errorf("%q -> %q: lowers %v, want %v", c.from, c.to, got, c.lowers)
@@ -51,7 +51,6 @@ func TestReviewLevelRecordRoundTrip(t *testing.T) {
 	if info, _ := os.Stat(filepath.Join(dir, ReviewLevelFileName)); info.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v", info.Mode())
 	}
-	// A record naming an unknown level is unreadable, never a level.
 	os.WriteFile(filepath.Join(dir, ReviewLevelFileName), []byte(`{"version":1,"level":"off","by":"person","setAt":"2030-01-02T03:04:05Z"}`), 0o600)
 	if r, err := LoadReviewLevel(dir); r != nil || err != ErrReviewLevelUnreadable {
 		t.Fatalf("unknown level: %v %v", r, err)

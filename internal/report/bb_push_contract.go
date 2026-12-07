@@ -10,8 +10,6 @@ import (
 
 const maxBBPushReply = 4096
 
-// BB budgets JavaScript UTF-16 units, not UTF-8 bytes or Unicode scalars. Keep
-// the event in the title so even maximal configured labels cannot hide it.
 func bbPushContent(e Event, source string) (title, body string) {
 	label := func(s string) string {
 		var b strings.Builder
@@ -38,8 +36,6 @@ func bbPushContent(e Event, source string) (title, body string) {
 	return "Looptender: " + eventName(e.Type), "Loop: " + label(e.Loop) + " · Device: " + label(source)
 }
 
-// The CLI acknowledgement is not phone receipt. No values are projected into
-// history; only its exact, bounded shape establishes process acceptance.
 func validBBPushReply(body []byte) bool {
 	if len(body) > maxBBPushReply {
 		return false

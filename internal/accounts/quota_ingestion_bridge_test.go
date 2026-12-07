@@ -161,7 +161,6 @@ func TestIngestionBridgeImmutableSampleAndHistoricalRetry(t *testing.T) {
 	if !bytes.Equal(original, stored.Receipts[0].Parsed) || !bytes.Contains(original, []byte(`-0`)) || stored.Receipts[0].ProviderObservedAt != nil {
 		t.Fatal("receipt bytes/provenance changed")
 	}
-	// A historical retry must not call a now-refusing verifier or replace data.
 	commit.check = func(IngestionBinding) error { t.Fatal("historical verification ran"); return errors.New("changed") }
 	n := mem.replaces
 	history, err := b.ApplyCommit(commit)
@@ -189,7 +188,6 @@ func TestIngestionBridgeStrictCASAndExplicitFail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A compact write still advances the FULL store, even without receipt changes.
 	other := b.store.prepare(ingestionInput{Kind: "compact", StoreID: f.StoreID, ExpectedRevision: 2, OperationID: ingestionTestID(401), At: tk.createdAt}, nil)
 	if _, err = b.store.apply(other); err != nil {
 		t.Fatal(err)

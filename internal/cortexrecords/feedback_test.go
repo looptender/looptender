@@ -89,7 +89,6 @@ func TestFeedbackLifecycle(t *testing.T) {
 	if got := feedbackItem(t, feedbackEval(t, rs), "proposal-v1").Status; got != "rejected" {
 		t.Fatal(got)
 	}
-	// Input order is presentation only; typed edges do not rely on chronological order.
 	for a, b := 0, len(rs)-1; a < b; a, b = a+1, b-1 {
 		rs[a], rs[b] = rs[b], rs[a]
 	}
@@ -151,7 +150,6 @@ func TestFeedbackInvalidEdgesAndOutcomes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := feedbackLifecycle(t)
 			tc.change(r)
-			// Isolate coverage validation before any disposition binding.
 			if tc.name == "partial pass" {
 				r = r[:4]
 			}
@@ -201,7 +199,6 @@ func TestFeedbackConflictingAndPartialEvidence(t *testing.T) {
 			if len(got.Records) != len(r) {
 				t.Fatal("evidence dropped")
 			}
-			// Timestamps never choose a winning receipt.
 			r[len(r)-1].ObservedAt = r[len(r)-1].ObservedAt.Add(-24 * time.Hour)
 			if feedbackItem(t, feedbackEval(t, r), "proposal-v1").Status != "inconclusive" {
 				t.Fatal("timestamp selected winner")
@@ -232,8 +229,6 @@ func TestFeedbackStrictSchema(t *testing.T) {
 func TestFeedbackBindingVectorsAndLimits(t *testing.T) {
 	rs := feedbackLifecycle(t)
 	result := feedbackEval(t, rs)
-	// Frozen independently reproducible normalized JSON vectors; changing the
-	// encoding requires a new domain/version, not silently updating these hashes.
 	want := map[string]string{
 		"proposal-v1":  "sha256:7701b5f19d02683847271ba9ed9c127af5ccea72b7c0facc44733c8635d5cafe",
 		"evaluation-1": "sha256:ea64cc056ea4a225bf37cf14aa4a0e111c4c3bc1266af06b55030ca79732be8d",
@@ -252,7 +247,7 @@ func TestFeedbackBindingVectorsAndLimits(t *testing.T) {
 	if !reflect.DeepEqual(got.Feedback, result.Feedback) {
 		t.Fatal("format/UTC normalization changed binding")
 	}
-	rs[0].Supersedes = []string{} // omitted empty arrays normalize to absence.
+	rs[0].Supersedes = []string{}
 	if !reflect.DeepEqual(feedbackEval(t, rs).Feedback, result.Feedback) {
 		t.Fatal("empty optional array changed binding")
 	}

@@ -1,9 +1,3 @@
-// Package cortexrecall selects Cortex memory files for an agent's query and
-// bounds the result. It is pure: the caller acquires the files, from the
-// loop's project memory directory only, and this package never opens a path,
-// runs anything or writes. Selection is plain term matching over supplied
-// text; a selected record is not verified, current or authoritative, and a
-// result grants nothing.
 package cortexrecall
 
 import (
@@ -15,21 +9,17 @@ import (
 )
 
 const (
-	Version = 1
-	// DefaultMaxBytes, MinMaxBytes and MaxMaxBytes bound the encoded result.
+	Version         = 1
 	DefaultMaxBytes = 16 << 10
 	MinMaxBytes     = 2 << 10
 	MaxMaxBytes     = 64 << 10
-	// MaxQueryBytes bounds the query; MaxTerms the distinct terms used.
-	MaxQueryBytes = 512
-	MaxTerms      = 16
-	// Acquisition bounds the caller applies before calling Recall.
-	MaxFiles      = 512
-	MaxFileBytes  = 256 << 10
-	MaxTotalBytes = 8 << 20
-	MaxDepth      = 4
-	// IndexName is the memory index, listed first in a digest.
-	IndexName = "MEMORY.md"
+	MaxQueryBytes   = 512
+	MaxTerms        = 16
+	MaxFiles        = 512
+	MaxFileBytes    = 256 << 10
+	MaxTotalBytes   = 8 << 20
+	MaxDepth        = 4
+	IndexName       = "MEMORY.md"
 
 	maxOmitted     = 64
 	maxLineBytes   = 400
@@ -39,28 +29,21 @@ const (
 	maxBodyHits    = 5
 )
 
-// ErrBudget is returned when MaxBytes is outside [MinMaxBytes, MaxMaxBytes];
-// ErrQuery when the query is too long.
 var (
 	ErrBudget = errors.New("invalid_max_bytes")
 	ErrQuery  = errors.New("invalid_query")
 )
 
-// File is one acquired memory file: its slash-separated path relative to the
-// memory directory, and its bytes.
 type File struct {
 	Path    string
 	Content []byte
 }
 
-// Request is a query (empty for a digest) and the result's byte bound.
 type Request struct {
 	Query    string
 	MaxBytes int
 }
 
-// Record is one selected file. Excerpt holds the index in full for a digest,
-// or the lines matching the query, each bounded.
 type Record struct {
 	Path        string `json:"path"`
 	Name        string `json:"name,omitempty"`
@@ -71,8 +54,6 @@ type Record struct {
 	Truncated   bool   `json:"truncated,omitempty"`
 }
 
-// Result is what Recall encodes. Omitted lists selected paths that did not
-// fit, at most 64; OmittedCount counts all of them.
 type Result struct {
 	Version       int      `json:"recallVersion"`
 	TrustBoundary string   `json:"trustBoundary"`
@@ -87,17 +68,11 @@ type Result struct {
 	OmittedCount  int      `json:"omittedCount,omitempty"`
 }
 
-// Acquisition says what the caller could not read: files skipped (oversize,
-// refused) and why the scan stopped early, if it did.
 type Acquisition struct {
 	Skipped    int
 	Incomplete string
 }
 
-// Recall selects and encodes. Without a query it returns a digest: the index
-// first, then every other file's front matter, by path. With a query it
-// returns files that match any term, best first, with matching lines. The
-// encoded result never exceeds req.MaxBytes.
 func Recall(files []File, acq Acquisition, req Request) ([]byte, error) {
 	if req.MaxBytes == 0 {
 		req.MaxBytes = DefaultMaxBytes
@@ -138,7 +113,6 @@ func Recall(files []File, acq Acquisition, req Request) ([]byte, error) {
 		if len(b) <= req.MaxBytes {
 			return append(b, '\n'), nil
 		}
-		// The omitted list is a convenience; drop from its end until it fits.
 		if len(res.Omitted) > 0 {
 			res.Omitted = res.Omitted[:len(res.Omitted)-1]
 			continue
@@ -170,7 +144,6 @@ func terms(q string) []string {
 
 type front struct{ name, description, typ string }
 
-// frontMatter reads name, description and type from a leading "---" block.
 func frontMatter(text string) (front, string) {
 	var f front
 	if !strings.HasPrefix(text, "---\n") {
@@ -256,7 +229,6 @@ func search(files []File, ts []string, maxBytes int) []Record {
 	return out
 }
 
-// clip cuts s to at most n bytes on a rune boundary.
 func clip(s string, n int) string {
 	if len(s) <= n {
 		return s
@@ -267,7 +239,6 @@ func clip(s string, n int) string {
 	return s[:n]
 }
 
-// clipLines keeps whole lines of s up to n bytes and says whether it cut.
 func clipLines(s string, n int) (string, bool) {
 	s = strings.TrimSpace(s)
 	if len(s) <= n {

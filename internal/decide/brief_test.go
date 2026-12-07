@@ -37,16 +37,13 @@ func TestBriefGate(t *testing.T) {
 	}
 }
 
-// Each target has its own count and spacing. One-minute checks over an hour:
-// a fallback that always rejects is offered the brief at 0m and 10m and never
-// again, whatever happens to the other fallback.
 func TestBriefGateIsPerTarget(t *testing.T) {
 	start := time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
 	const max, backoff = 2, 10 * time.Minute
 	cases := []struct {
 		name    string
 		rejects map[string]func(minute int) bool
-		want    map[string][]int // minutes at which each target is offered a brief
+		want    map[string][]int
 	}{
 		{"both always reject", map[string]func(int) bool{
 			"fallback-a": func(int) bool { return true }, "fallback-b": func(int) bool { return true },

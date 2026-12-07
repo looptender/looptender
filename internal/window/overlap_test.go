@@ -9,7 +9,7 @@ import (
 
 func TestOverlapCountsOnlyTimeInsideTheWindow(t *testing.T) {
 	weekdays := &config.Window{TZ: "UTC", Days: map[string][]string{"Mon": {"09:00", "17:00"}, "Tue": {"09:00", "17:00"}, "Wed": {"22:00", "02:00"}}}
-	monday := time.Date(2030, 1, 7, 0, 0, 0, 0, time.UTC) // a Monday
+	monday := time.Date(2030, 1, 7, 0, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
 		name     string
 		w        *config.Window
@@ -32,15 +32,11 @@ func TestOverlapCountsOnlyTimeInsideTheWindow(t *testing.T) {
 	}
 }
 
-// Overlapping spans (one past midnight running into the next day's) are
-// counted once, and Overlap agrees with Inside minute by minute, across
-// midnight and a daylight-saving change.
 func TestOverlapAgreesWithInside(t *testing.T) {
 	for _, w := range []*config.Window{
 		{TZ: "UTC", Days: map[string][]string{"Mon": {"22:00", "10:00"}, "Tue": {"09:00", "17:00"}}},
 		{TZ: "Europe/London", Days: map[string][]string{"Sat": {"23:00", "03:00"}, "Sun": {"01:00", "02:30"}, "Mon": {"09:00", "17:00"}}},
 	} {
-		// From a Monday, and across the March 2030 clock change in London.
 		for _, from := range []time.Time{time.Date(2030, 1, 7, 0, 0, 0, 0, time.UTC), time.Date(2030, 3, 30, 12, 0, 0, 0, time.UTC)} {
 			to := from.Add(3 * 24 * time.Hour)
 			got, err := Overlap(w, from, to)
@@ -60,10 +56,6 @@ func TestOverlapAgreesWithInside(t *testing.T) {
 	}
 }
 
-// inWallClock is a separate reading of a window, minute by minute: an
-// instant is inside when the local clock shows a time inside the day's
-// span, or inside the part of yesterday's span that runs past midnight.
-// It agrees with edge wherever no span starts or ends in a repeated hour.
 func inWallClock(t *testing.T, w *config.Window, at time.Time) bool {
 	t.Helper()
 	loc, err := time.LoadLocation(w.TZ)
@@ -96,9 +88,6 @@ func inWallClock(t *testing.T, w *config.Window, at time.Time) bool {
 	return false
 }
 
-// Across the 2030 clock changes in New York and London, Overlap counts
-// exactly the minutes at which the local clock shows a time inside the
-// window, and so does Inside.
 func TestOverlapFollowsTheWallClockAcrossClockChanges(t *testing.T) {
 	every := func(tz, from, to string) *config.Window {
 		days := map[string][]string{}
@@ -115,8 +104,6 @@ func TestOverlapFollowsTheWallClockAcrossClockChanges(t *testing.T) {
 		{every("Europe/London", "09:00", "17:00"), []time.Time{time.Date(2030, 3, 31, 1, 0, 0, 0, time.UTC), time.Date(2030, 10, 27, 1, 0, 0, 0, time.UTC)}},
 	} {
 		for _, change := range tc.changes {
-			// Hour by hour, so a span moved by an hour, the same length,
-			// does not pass for the right one.
 			for from := change.Add(-48 * time.Hour); from.Before(change.Add(48 * time.Hour)); from = from.Add(time.Hour) {
 				to := from.Add(time.Hour)
 				got, err := Overlap(tc.w, from, to)

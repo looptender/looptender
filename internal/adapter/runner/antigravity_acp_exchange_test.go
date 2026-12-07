@@ -397,7 +397,6 @@ func TestAntigravityACPExchangeBidirectionalPipe(t *testing.T) {
 		finished <- result
 	}()
 	out, err := ExchangeAntigravityACP(context.Background(), client, client, acpFixtureSession, t.TempDir(), "fictional task", func(_ context.Context, c AntigravityACPCheckpoint) error { checkpoints <- c; return nil })
-	// Close before joining on failures so the fixture cannot leave a blocked peer.
 	_ = client.Close()
 	peerErr := <-finished
 	if err != nil || peerErr != nil || out.Failed || !out.NeedsUser || out.TurnReturned {

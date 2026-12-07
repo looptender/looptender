@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// A token file group or others can read is refused at every read, and said
-// so; fixing its mode makes it usable again.
 func TestTokenFileMustBePrivateAtEveryRead(t *testing.T) {
 	t.Setenv(TokenEnv, "")
 	dir := t.TempDir()

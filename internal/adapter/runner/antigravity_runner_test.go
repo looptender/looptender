@@ -17,17 +17,8 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// No Antigravity CLI is installed where these tests run. The agent is this
-// test binary acting as a stand-in ACP server with fictional data; nothing
-// here establishes the real CLI's command line, versions or behaviour.
-
-// An opaque, non-UUID identity with spaces and non-ASCII text: it must be
-// resumed exactly as given.
 const antigravitySession = "fictional conversation café-项目 01"
 
-// antigravityStandIn speaks just enough ACP v1 for the worker: it answers
-// initialization, session setup and one prompt, and appends what it was sent
-// to a log. Its stderr and message text carry misleading words on purpose.
 func antigravityStandIn() {
 	mode, target, release := os.Getenv("KEEPGOING_AGY_MODE"), os.Getenv("KEEPGOING_AGY_TARGET"), os.Getenv("KEEPGOING_AGY_RELEASE")
 	note := func(v map[string]any) {
@@ -116,8 +107,6 @@ func antigravityStandIn() {
 			}
 			send(map[string]any{"id": f.ID, "result": map[string]any{"sessionId": antigravitySession}})
 			if mode == "block-prompt" {
-				// Stop reading stdin completely so a prompt larger than the OS
-				// pipe buffer blocks until WriteTimeout fires.
 				time.Sleep(60 * time.Second)
 				os.Exit(0)
 			}
@@ -134,8 +123,6 @@ func antigravityStandIn() {
 			}
 			switch mode {
 			case "kill-worker":
-				// The agent's parent is the worker: end it abruptly, as a crash
-				// would, through this live parent relationship.
 				if parent, err := os.FindProcess(os.Getppid()); err != nil || parent.Kill() != nil {
 					os.Exit(6)
 				}
@@ -216,7 +203,6 @@ func newAntigravityWorld(t *testing.T, mode string, wait bool) *antigravityWorld
 	return w
 }
 
-// rebuilt is the adapter as a later check would construct it.
 func (w *antigravityWorld) rebuilt() *Antigravity { return NewAntigravity(w.a.cfg, string(w.a.dir)) }
 
 func (w *antigravityWorld) events(t *testing.T) []map[string]any {
@@ -302,7 +288,6 @@ func TestAntigravityRunnerTwoTurnsResumeExactlyOnThisPlatform(t *testing.T) {
 	if got["text"] != prompt || got["session"] != antigravitySession {
 		t.Fatalf("prompt frame: %v", got)
 	}
-	// The reservation was on disk before the prompt frame reached the agent.
 	if got["reservedOnDisk"] != float64(1) {
 		t.Fatalf("prompt left before its reservation was saved: %v", got)
 	}
@@ -318,7 +303,6 @@ func TestAntigravityRunnerTwoTurnsResumeExactlyOnThisPlatform(t *testing.T) {
 	if obs := w.observe(t); obs.State != decide.Active {
 		t.Fatalf("running %+v", obs)
 	}
-	// A running turn refuses another send, from this adapter or a rebuilt one.
 	var unsupported adapter.ErrUnsupported
 	if err := w.rebuilt().Send(ctx, "duplicate", adapter.ModeQueue); !errors.As(err, &unsupported) {
 		t.Fatalf("send to a running turn: %v", err)
@@ -336,21 +320,18 @@ func TestAntigravityRunnerTwoTurnsResumeExactlyOnThisPlatform(t *testing.T) {
 	if len(w.named(t, "prompt")) != 1 || len(w.turns(t)) != 1 {
 		t.Fatalf("one send must be one prompt in one turn: %v", w.events(t))
 	}
-	// The protocol stream is never stored, and the prompt is not in the records.
 	if _, err := os.Stat(w.a.dir.path("stdout")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("protocol output was written to a file")
 	}
 	for _, turn := range w.turns(t) {
 		for _, name := range []string{antigravityACPReservedName, antigravityOutcomeName} {
 			raw, err := os.ReadFile(filepath.Join(string(w.a.dir), antigravityTurnsDir, turn, name))
-			// Turn identities are random hex, so look for words, not digits.
 			if err != nil || strings.Contains(string(raw), "task") || strings.Contains(string(raw), "quotes") || strings.Contains(string(raw), "rate limit") || strings.Contains(string(raw), "permission") {
 				t.Fatalf("%s: %v %s", name, err, raw)
 			}
 		}
 	}
 
-	// Second turn, from a rebuilt adapter: exact resume, never a new conversation.
 	second := "second fictional prompt"
 	w.send(t, second)
 	prompts := w.await(t, "prompt", 2)
@@ -374,15 +355,13 @@ func TestAntigravityRunnerHoldsACancelledInteractionAcrossRestarts(t *testing.T)
 	ctx := context.Background()
 	w.send(t, "fictional task needing a tool")
 	waitFor(t, w.a.dir, Finished)
-	// The hold was on disk before the cancellation reached the agent, and the
-	// reply selected no option.
 	if cancel := w.await(t, "cancel", 1)[0]; cancel["needsUserOnDisk"] != float64(1) {
 		t.Fatalf("cancellation left before the hold was saved: %v", cancel)
 	}
 	if reply := w.await(t, "permission-reply", 1)[0]["result"]; reply != `{"outcome":{"outcome":"cancelled"}}` {
 		t.Fatalf("permission reply %v", reply)
 	}
-	for i := 0; i < 3; i++ { // every restart sees the same evidence
+	for i := 0; i < 3; i++ {
 		obs := w.observe(t)
 		if !obs.DeferredInteraction || obs.State == decide.Idle || obs.State == decide.Active || obs.ErrorClass != decide.ErrUnknown {
 			t.Fatalf("restart %d: %+v", i, obs)
@@ -394,9 +373,6 @@ func TestAntigravityRunnerHoldsACancelledInteractionAcrossRestarts(t *testing.T)
 	if len(w.named(t, "prompt")) != 1 || len(w.turns(t)) != 1 {
 		t.Fatalf("a refused send still reached the agent: %v", w.events(t))
 	}
-	// Adoption is the supervisor's record that its hold is saved. Afterwards the
-	// cancelled turn is an ordinary unknown failure, and an explicit resume may
-	// send again, into the same conversation.
 	if err := w.rebuilt().AdoptInteraction(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -411,8 +387,6 @@ func TestAntigravityRunnerHoldsACancelledInteractionAcrossRestarts(t *testing.T)
 		t.Fatalf("resume %v", resumes)
 	}
 	waitFor(t, w.a.dir, Finished)
-	// The same permission request holds the new turn too; the first turn's
-	// adoption does not pre-clear it.
 	if obs := w.observe(t); !obs.DeferredInteraction {
 		t.Fatalf("second interaction was not held: %+v", obs)
 	}
@@ -423,10 +397,10 @@ func TestAntigravityRunnerFailuresStayUnknown(t *testing.T) {
 		phase    Phase
 		reserved bool
 	}{
-		"refusal":    {Finished, true},  // a documented stop reason that is not a return
-		"garbage":    {Finished, false}, // prose instead of a protocol frame
-		"exit-early": {Finished, true},  // the agent dies after the prompt was written
-		"nonzero":    {Finished, true},  // end_turn, then a failing exit status
+		"refusal":    {Finished, true},
+		"garbage":    {Finished, false},
+		"exit-early": {Finished, true},
+		"nonzero":    {Finished, true},
 	} {
 		t.Run(mode, func(t *testing.T) {
 			w := newAntigravityWorld(t, mode, false)
@@ -443,8 +417,6 @@ func TestAntigravityRunnerFailuresStayUnknown(t *testing.T) {
 			if err != nil || (session != "") != tc.reserved {
 				t.Fatalf("saved conversation %q %v", session, err)
 			}
-			// The supervisor's bounded error recovery may send again: a new turn,
-			// resuming exactly the conversation whenever a prompt had been reserved.
 			w.send(t, "fictional retry")
 			waitFor(t, w.a.dir, tc.phase)
 			if tc.reserved {
@@ -493,7 +465,6 @@ func TestAntigravityRunnerBoundsSetupAndExit(t *testing.T) {
 		if obs := w.observe(t); !unknownError(obs) {
 			t.Fatalf("%+v", obs)
 		}
-		// No prompt was reserved, so none left the worker and no conversation is saved.
 		if len(w.named(t, "prompt")) != 0 {
 			t.Fatal("prompt reached an agent that never finished setup")
 		}
@@ -510,7 +481,6 @@ func TestAntigravityRunnerBoundsSetupAndExit(t *testing.T) {
 		if took := time.Since(start); took > 20*time.Second {
 			t.Fatalf("worker waited %s for exit", took)
 		}
-		// The turn returned, but the exit status is unknown: not a clean return.
 		st, _ := w.a.dir.Status()
 		if st.ExitCodeKnown {
 			t.Fatalf("exit status of a killed agent reported as known: %+v", st)
@@ -553,9 +523,6 @@ func TestAntigravityRunnerOwnedStopOnThisPlatform(t *testing.T) {
 	if err != nil || st.Phase != Running || !validStopID(st.Record.StopKey) {
 		t.Fatalf("%+v %v", st, err)
 	}
-	// Point the saved record at this test process. If a stop ever signalled the
-	// saved process ID, the test itself would be the one to die; the request must
-	// instead reach the worker that holds this turn's key.
 	original, err := os.ReadFile(w.a.dir.path("run.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -571,8 +538,6 @@ func TestAntigravityRunnerOwnedStopOnThisPlatform(t *testing.T) {
 	if obs := w.observe(t); !unknownError(obs) {
 		t.Fatalf("stopped turn %+v", obs)
 	}
-	// The agent ends with the worker's group or job. It must actually be gone:
-	// it never saw its stdin close, and its process no longer exists.
 	agent := int(w.named(t, "start")[0]["pid"].(float64))
 	for deadline := time.Now().Add(15 * time.Second); alive(agent); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
@@ -582,7 +547,6 @@ func TestAntigravityRunnerOwnedStopOnThisPlatform(t *testing.T) {
 	if len(w.named(t, "eof")) != 0 || len(w.named(t, "prompt")) != 1 {
 		t.Fatalf("agent ran on after the stop: %v", w.events(t))
 	}
-	// The prompt had been reserved, so the next turn resumes that conversation.
 	if err := os.WriteFile(w.release, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -594,16 +558,11 @@ func TestAntigravityRunnerOwnedStopOnThisPlatform(t *testing.T) {
 	if obs := w.observe(t); obs.State != decide.Idle {
 		t.Fatalf("%+v", obs)
 	}
-	// Stopping a finished turn is a no-op.
 	if err := w.rebuilt().Stop(ctx); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// A worker that dies after reserving its prompt leaves a reservation with no
-// outcome and no exit record. Whether the prompt was delivered is unknown; the
-// conversation is not. Here the stand-in agent kills its own parent, the
-// worker, right after the prompt arrives.
 func TestAntigravityRunnerReconcilesAnUnconfirmedReservation(t *testing.T) {
 	w := newAntigravityWorld(t, "kill-worker", false)
 	w.send(t, "fictional task")
@@ -629,8 +588,6 @@ func TestAntigravityRunnerReconcilesAnUnconfirmedReservation(t *testing.T) {
 	if session, err := w.a.dir.antigravitySession(); err != nil || session != antigravitySession {
 		t.Fatalf("conversation from the reservation: %q %v", session, err)
 	}
-	// Observing replays nothing. A later send is a new turn that resumes exactly
-	// the reserved conversation and leaves the old records untouched.
 	if len(w.named(t, "prompt")) != 1 || len(w.named(t, "start")) != 1 {
 		t.Fatalf("observation started an agent: %v", w.events(t))
 	}
@@ -648,9 +605,6 @@ func TestAntigravityRunnerReconcilesAnUnconfirmedReservation(t *testing.T) {
 	}
 }
 
-// If the supervisor dies between starting a worker and recording which worker
-// it started, that worker is alive but no record identifies it. Nothing may be
-// sent beside it, whatever an older run record says.
 func TestAntigravityRunnerFailsClosedOnAnUnconfirmedWorker(t *testing.T) {
 	unconfirmed := func(t *testing.T, w *antigravityWorld) {
 		t.Helper()
@@ -702,8 +656,6 @@ func TestAntigravityRunnerFailsClosedOnAnUnconfirmedWorker(t *testing.T) {
 		if err := w.a.Send(context.Background(), "fictional task", adapter.ModeAuto); err == nil {
 			t.Fatal("started a worker in a directory that does not exist")
 		}
-		// Nothing was started, so the failure is an ordinary unknown error and a
-		// later send may proceed, as a new conversation.
 		if obs := w.observe(t); !unknownError(obs) {
 			t.Fatalf("%+v", obs)
 		}
@@ -716,8 +668,6 @@ func TestAntigravityRunnerFailsClosedOnAnUnconfirmedWorker(t *testing.T) {
 	})
 }
 
-// A worker that is no longer the current turn's must neither write a prompt
-// nor touch the target's shared exit record.
 func TestAntigravityRunnerOvertakenWorkerStaysSilent(t *testing.T) {
 	overtake := func(t *testing.T, w *antigravityWorld) {
 		t.Helper()
@@ -728,7 +678,7 @@ func TestAntigravityRunnerOvertakenWorkerStaysSilent(t *testing.T) {
 		if err := os.WriteFile(w.release, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		w.await(t, "eof", 1) // the worker has closed the agent's stdin
+		w.await(t, "eof", 1)
 		time.Sleep(300 * time.Millisecond)
 		if _, err := os.Stat(w.a.dir.path("exit")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("an overtaken worker wrote the shared exit record: %v", err)
@@ -754,9 +704,6 @@ func TestAntigravityRunnerOvertakenWorkerStaysSilent(t *testing.T) {
 	})
 }
 
-// The variable that selects the ACP worker means something only when the
-// Antigravity runner sets it. Inherited from the supervisor's environment or
-// set in a loop's own env, it must not change any other runner's turn.
 func TestInheritedACPSelectorCannotDivertOtherRunners(t *testing.T) {
 	hostile := `{"turn":"` + strings.Repeat("a", 64) + `","handshakeMs":1,"exitMs":1}`
 	t.Setenv(envTurnACP, hostile)
@@ -953,8 +900,6 @@ func TestAntigravityRunnerTimeoutTerminatesDescendants(t *testing.T) {
 	if obs := w.observe(t); !unknownError(obs) {
 		t.Fatalf("timed-out turn: %+v", obs)
 	}
-	// Wait past the descendant's sleep window: if it survived the process-group
-	// or job kill it writes marker.survived.
 	time.Sleep(2000 * time.Millisecond)
 	if _, err := os.Stat(marker + ".survived"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("descendant process survived worker timeout (err=%v)", err)
@@ -965,7 +910,6 @@ func TestAntigravityRunnerWriteTimeoutUnblocksLargePrompt(t *testing.T) {
 	w := newAntigravityWorld(t, "block-prompt", false)
 	w.a.cfg.WriteTimeout = 250 * time.Millisecond
 	w.a.cfg.ExitTimeout = 200 * time.Millisecond
-	// 256 KiB exceeds OS pipe buffers on Linux, macOS and Windows.
 	w.send(t, strings.Repeat("a", 256<<10))
 	waitFor(t, w.a.dir, Finished)
 	if obs := w.observe(t); !unknownError(obs) {
@@ -1012,7 +956,6 @@ func TestAntigravityRunnerClearUnconfirmedStopsAndRecovers(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("turn %q %t %v", turn, ok, err)
 	}
-	// Simulate supervisor crash after startWithKey but before acp-started.json.
 	if err := os.Remove(w.a.dir.antigravityTurnDir(turn).path(antigravityStartedName)); err != nil {
 		t.Fatal(err)
 	}
@@ -1028,14 +971,12 @@ func TestAntigravityRunnerClearUnconfirmedStopsAndRecovers(t *testing.T) {
 	if obs := w.observe(t); !unknownError(obs) {
 		t.Fatalf("cleared turn observation: %+v", obs)
 	}
-	// Idempotent second call succeeds.
 	if err := w.rebuilt().ClearUnconfirmed(ctx); err != nil {
 		t.Fatalf("second ClearUnconfirmed: %v", err)
 	}
 	if err := os.WriteFile(w.release, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Next send rolls over and resumes the preserved session.
 	w.send(t, "fictional resumed task")
 	if resumes := w.await(t, "resume", 1); resumes[0]["session"] != antigravitySession {
 		t.Fatalf("did not resume preserved session: %v", w.events(t))

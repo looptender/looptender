@@ -193,8 +193,6 @@ func decodeGuardianStatus(raw []byte, b guardianBinding) (guardianStatus, error)
 	return s, nil
 }
 
-// Feed latches any refusal and never retains more than the two fixed records.
-// Complete does not establish worker/guardian settlement or output completeness.
 type guardianStatusReader struct {
 	raw        [2 * guardianStatusSize]byte
 	n, decoded int

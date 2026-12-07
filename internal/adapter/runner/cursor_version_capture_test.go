@@ -15,7 +15,6 @@ import (
 const capturedCursorVersion = "2026.09.18-9a7762b"
 
 func paddedCursorVersion(size int) string {
-	// The fixture prints one extra newline; bound the raw bytes, not TrimSpace.
 	return capturedCursorVersion + strings.Repeat(" ", size-len(capturedCursorVersion)-1)
 }
 
@@ -145,8 +144,6 @@ func TestCursorVersionCaptureSendMarkersAndRetry(t *testing.T) {
 	}
 }
 
-// This tests the reused retention primitive, not process RSS or the wiring of
-// Cursor.version. Result-only overflow tests also pass with unbounded Output.
 func TestCursorVersionCaptureBufferRetention(t *testing.T) {
 	b := &boundedBuffer{limit: 128}
 	for _, chunk := range [][]byte{bytes.Repeat([]byte("x"), 64), bytes.Repeat([]byte(" "), 1<<20), []byte("tail")} {

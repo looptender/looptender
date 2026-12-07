@@ -19,8 +19,6 @@ func TestCursorHoldsSuppressProviderWork(t *testing.T) {
 	for _, hold := range []string{"disabled", "paused", "completed", "awaiting", "stop"} {
 		t.Run(hold, func(t *testing.T) {
 			w := newWorld(t, true, false)
-			// The real factory constructs Cursor. A native stand-in records ANY
-			// invocation, including a version query, without contacting a provider.
 			self, err := os.Executable()
 			if err != nil {
 				t.Fatal(err)
@@ -64,8 +62,6 @@ func TestCursorHoldsSuppressProviderWork(t *testing.T) {
 				}
 				return
 			}
-			// Stop deliberately observes first. NeverRun observation needs only
-			// the inert operation lock: no turn, session or version may appear.
 			entries, err := os.ReadDir(target)
 			if err != nil || len(entries) != 1 || entries[0].Name() != lock.CursorOperation+".lock" {
 				t.Fatalf("stop observation created provider turn state: %v %v", entries, err)
@@ -83,8 +79,6 @@ func TestCursorHoldsSuppressProviderWork(t *testing.T) {
 	}
 }
 
-// Prove the receipt detects the harmless native stand-in, so an absent receipt
-// in the hold test cannot be explained by an unusable command or environment.
 func TestCursorHoldProviderReceipt(t *testing.T) {
 	self, err := os.Executable()
 	if err != nil {
@@ -109,8 +103,6 @@ func TestCursorStopPreservesNeverRunMetadata(t *testing.T) {
 	if err := os.MkdirAll(target, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// NeverRun must skip session inspection, even if unrelated metadata is
-	// malformed. Stop observation must not repair or replace these bytes.
 	saved := map[string]string{"session": "unverified identity\n", "cursor-version": "unverified marker\n"}
 	for name, b := range saved {
 		if err := os.WriteFile(filepath.Join(target, name), []byte(b), 0o600); err != nil {

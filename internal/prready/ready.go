@@ -1,5 +1,3 @@
-// Package prready reads a bounded GitHub snapshot. It never changes a PR or
-// grants permission to merge; unsupported evidence is not readiness.
 package prready
 
 import (
@@ -112,8 +110,6 @@ func Valid(repo string, number int) bool {
 
 const query = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){id state isDraft headRefOid baseRefOid baseRefName updatedAt mergeable mergeStateStatus reviewDecision baseRef{target{oid} branchProtectionRule{requiresStatusChecks requiredStatusChecks{context app{databaseId}}}} potentialMergeCommit{oid parents(first:3){totalCount pageInfo{hasNextPage} nodes{oid}}} reviewThreads(first:100){totalCount pageInfo{hasNextPage} nodes{id isResolved}} reviews(first:100){totalCount pageInfo{hasNextPage} nodes{id state submittedAt updatedAt author{login} commit{oid}}} comments{totalCount}}}}`
 
-// Inspect makes two full reads, at most twelve CLI calls, without retries or
-// polling. Any difference (including a new review/check attempt) refuses success.
 func Inspect(ctx context.Context, gh Query, repo string, number int) Report {
 	if !Valid(repo, number) {
 		return Report{Reason: "invalid_arguments"}
@@ -125,7 +121,6 @@ func Inspect(ctx context.Context, gh Query, repo string, number int) Report {
 		return Report{Reason: "unknown_evidence"}
 	}
 	r := evaluate(a)
-	// Even nonready snapshots need no second read: they cannot grant readiness.
 	if !r.Ready {
 		return r
 	}
@@ -179,7 +174,6 @@ func read(ctx context.Context, gh Query, repo string, number int) (Snapshot, err
 			return s, err
 		}
 	}
-	// A full page cannot prove the effective rules inventory is complete.
 	if err = api(&s.Rules, "rules/branches/"+url.PathEscape(s.PR.BaseRefName)+"?per_page=100"); err != nil || s.Rules == nil || len(s.Rules) >= 100 {
 		return s, errors.New("rules unavailable")
 	}
@@ -222,8 +216,6 @@ func evaluate(s Snapshot) Report {
 	if !p.ReviewThreads.complete() || !p.Reviews.complete() || p.Comments == nil || p.Comments.TotalCount == nil {
 		return fail("incomplete_reviews")
 	}
-	// General comments have no structured resolved/finding state. Do not read or
-	// classify their prose, even when a comment might be an automated all-clear.
 	if *p.Comments.TotalCount != 0 {
 		return fail("unsupported_general_comments")
 	}
@@ -317,8 +309,6 @@ func evaluate(s Snapshot) Report {
 		if *protection.RequiresStatusChecks && len(protection.RequiredStatusChecks) == 0 {
 			return fail("unknown_check_policy")
 		}
-		// Retained context metadata is not enforcement. Only an enabled legacy
-		// policy contributes obligations; effective rules are evaluated separately.
 		if *protection.RequiresStatusChecks {
 			for _, c := range protection.RequiredStatusChecks {
 				if c.Context == "" || c.App == nil || c.App.DatabaseID <= 0 {
@@ -360,8 +350,6 @@ func evaluate(s Snapshot) Report {
 			return fail("unsupported_branch_rule")
 		}
 	}
-	// A nonempty observed inventory cannot establish an undeclared future workflow.
-	// Require an explicit required-check policy as well as all observed checks.
 	if len(required) == 0 {
 		return fail("missing_required_check_policy")
 	}
@@ -392,8 +380,6 @@ func inventory(c Checks, sha string) (map[string]bool, string) {
 			return nil, "ambiguous_check_attempts"
 		}
 		keys[key] = true
-		// ci-wait permits skipped/neutral as wait completion. Readiness is stronger:
-		// no meaning for such a skip is established here, even for optional jobs.
 		if v.Status != "completed" || v.Conclusion != "success" {
 			return nil, "check_not_successful"
 		}
@@ -407,7 +393,6 @@ func inventory(c Checks, sha string) (map[string]bool, string) {
 	return keys, ""
 }
 
-// Fixed request construction is shared; FC5 keeps its original read/admission order.
 func prArguments(repo string, number int) []string {
 	parts := strings.Split(repo, "/")
 	return []string{"api", "--hostname", "github.com", "graphql", "-f", "query=" + query, "-f", "owner=" + parts[0], "-f", "name=" + parts[1], "-F", "number=" + strconv.Itoa(number)}

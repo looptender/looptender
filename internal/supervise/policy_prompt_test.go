@@ -12,14 +12,11 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Wording only in the current standing wake policy, and wording only in the
-// first one setup wrote.
 const (
 	currentOnlyPolicy = "Keep each lane to one pull request or bounded task."
 	fictionalTaskText = "Finish the fictional-private-task and keep its tests green."
 )
 
-// versionOnePrompt is a prompt file as the first setup wrote it.
 func versionOnePrompt(t *testing.T) string {
 	t.Helper()
 	text := prompt.GeneratedPromptVersion(1, `'/fictional/bin/looptender'`, `'/fictional/loop/looptender.yaml'`, fictionalTaskText)
@@ -37,7 +34,6 @@ func TestGeneratedOldPromptSendsCurrentPolicyWithGoalAndTrueSize(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.cfg.Loop.Prompt, w.cfg.Loop.PromptFile, w.cfg.Loop.PromptGoal = "", file, true
-	// Recorded as setup records the file it writes.
 	if err := prompt.RecordPolicy(file, []byte(old)); err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +69,6 @@ func TestHandEditedPromptIsSentExactlyAsWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.cfg.Loop.Prompt, w.cfg.Loop.PromptFile = "", file
-	// Recorded before the edit: the edit ends policy updates.
 	if err := prompt.RecordPolicy(file, []byte(versionOnePrompt(t))); err != nil {
 		t.Fatal(err)
 	}
@@ -91,8 +86,6 @@ func TestHandEditedPromptIsSentExactlyAsWritten(t *testing.T) {
 	}
 }
 
-// A held loop that follows policy updates sends nothing: a new wording adds
-// no wake, and the prompt file stays as written.
 func TestHeldFollowingLoopSendsNoNewPolicy(t *testing.T) {
 	for _, hold := range []string{"pause", "stop"} {
 		t.Run(hold, func(t *testing.T) {

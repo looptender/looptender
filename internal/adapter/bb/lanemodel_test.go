@@ -12,9 +12,6 @@ import (
 
 const laneRequest = `{"seq":1,"type":"client/turn/requested","data":{"input":"private fixture text","execution":{"model":"example-model-large","reasoningLevel":"medium","serviceTier":"default"}}}`
 
-// ReadLaneModel reads the provider from the lane's show reply and the model
-// and effort from the typed fields of its first turn request, and nothing
-// else: one bounded log read, no message text, no title.
 func TestReadLaneModel(t *testing.T) {
 	show := func(provider string) string {
 		return `{"thread":{"id":"thr_child","parentThreadId":"thr_example123","status":"idle","title":"private fixture text","providerId":` + provider + `}}`
@@ -37,7 +34,6 @@ func TestReadLaneModel(t *testing.T) {
 		{"values that are not plain names are dropped", show(`"Example Provider"`), `[{"seq":1,"type":"client/turn/requested","data":{"execution":{"model":"a model with spaces","reasoningLevel":"Very High!"}}}]`, false, adapter.LaneModel{}, false},
 		{"values of the wrong type are dropped", show(`"example-provider"`), `[{"seq":1,"type":"client/turn/requested","data":{"execution":{"model":7,"reasoningLevel":["high"]}}}]`, false, adapter.LaneModel{Provider: "example-provider"}, false},
 		{"an over-long model is dropped", show(`"example-provider"`), `[{"seq":1,"type":"client/turn/requested","data":{"execution":{"model":"` + strings.Repeat("m", 81) + `","reasoningLevel":"high"}}}]`, false, adapter.LaneModel{Provider: "example-provider", Effort: "high"}, false},
-		// A lane that cannot be read is an error that still names its provider.
 		{"the log cannot be read", show(`"example-provider"`), `[`, false, adapter.LaneModel{Provider: "example-provider"}, true},
 		{"the log command fails", show(`"example-provider"`), `[` + laneRequest + `]`, true, adapter.LaneModel{Provider: "example-provider"}, true},
 		{"an error envelope in place of events", show(`"example-provider"`), `{"ok":false,"error":{"code":"thread_not_found"}}`, false, adapter.LaneModel{Provider: "example-provider"}, true},
@@ -82,8 +78,6 @@ func TestReadLaneModel(t *testing.T) {
 	}
 }
 
-// Only a lane the last listing verified as a direct child is read: any other
-// ID is refused before bb is called.
 func TestReadLaneModelRefusesWhatWasNotVerified(t *testing.T) {
 	a, _ := newFake(`{"thread":{"status":"idle"}}`, `[]`, false)
 	a.run = func(context.Context, string, ...string) ([]byte, error) {

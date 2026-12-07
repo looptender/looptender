@@ -129,7 +129,6 @@ func TestObserveActiveChildSuppressesParentUntilFinished(t *testing.T) {
 				in.Obs, in.UnchangedFor, in.SinceWake = obs, time.Duration(i+1)*time.Hour, time.Duration(i+1)*time.Hour
 				d := decide.Decide(in)
 				if parentStatus == "error" {
-					// A parent in error is recovered whatever its children do.
 					if d.Action != decide.Reprompt {
 						t.Fatalf("%+v", d)
 					}
@@ -149,16 +148,14 @@ func TestObserveActiveChildSuppressesParentUntilFinished(t *testing.T) {
 	}
 }
 
-// Errored children are listed from the status field alone. They are never
-// running work, and nothing but list, show and interactions is asked of a child.
 func TestChildWorkListsErroredChildren(t *testing.T) {
 	show := func(id, status, extra string) string {
 		return fmt.Sprintf(`{"thread":{"id":%q,"parentThreadId":"thr_example123","status":%q,"title":"private fixture text"%s}}`, id, status, extra)
 	}
 	for _, tc := range []struct {
 		name        string
-		children    map[string]string // id -> show reply
-		pending     string            // child with a pending interaction
+		children    map[string]string
+		pending     string
 		wantActive  int
 		wantErrored string
 		wantUnknown bool
@@ -177,7 +174,7 @@ func TestChildWorkListsErroredChildren(t *testing.T) {
 			a, _ := newFake(`{"thread":{"status":"idle"}}`, `[]`, false)
 			var ids []string
 			for id := range tc.children {
-				ids = append(ids, fmt.Sprintf(`{"id":%q}`, id), fmt.Sprintf(`{"id":%q}`, id)) // duplicates are ignored
+				ids = append(ids, fmt.Sprintf(`{"id":%q}`, id), fmt.Sprintf(`{"id":%q}`, id))
 			}
 			a.run = func(_ context.Context, stdin string, args ...string) ([]byte, error) {
 				switch {
@@ -204,8 +201,6 @@ func TestChildWorkListsErroredChildren(t *testing.T) {
 	}
 }
 
-// Observe carries the errored children, and they never keep the parent busy:
-// an idle parent whose children all failed is eligible for its ordinary wake.
 func TestObserveErroredChildrenDoNotCountAsRunningWork(t *testing.T) {
 	for _, parentStatus := range []string{"idle", "active", "error"} {
 		t.Run(parentStatus, func(t *testing.T) {
@@ -229,7 +224,6 @@ func TestObserveErroredChildrenDoNotCountAsRunningWork(t *testing.T) {
 			if d := decide.Decide(in); d.Action != want {
 				t.Fatalf("%+v", d)
 			}
-			// No child log is read and nothing is sent to or stopped on a child.
 			for _, c := range *calls {
 				if len(c.args) > 2 && strings.HasPrefix(c.args[2], "thr_child") && c.args[1] != "show" {
 					t.Fatalf("child command: %v", c.args)
@@ -242,9 +236,6 @@ func TestObserveErroredChildrenDoNotCountAsRunningWork(t *testing.T) {
 	}
 }
 
-// Healthy children are the verified ones with a known status other than
-// error. An unknown status, an unreadable child or one that is not a direct
-// child is never listed as healthy.
 func TestChildWorkListsHealthyChildren(t *testing.T) {
 	show := func(id, status string) string {
 		return fmt.Sprintf(`{"thread":{"id":%q,"parentThreadId":"thr_example123","status":%q}}`, id, status)
@@ -285,19 +276,8 @@ func TestChildWorkListsHealthyChildren(t *testing.T) {
 	}
 }
 
-// A lane can end a turn while a command, agent or workflow it started keeps
-// running; its next turn starts when that work ends. The listing's activity
-// counts are the evidence, and the lane's own latest turn/completed event
-// bounds it. A lane BB lists idle with such work, whose turn ended less than
-// BackgroundWorkWindow ago, withholds the idle parent's wake like a running
-// lane. Every other case wakes the parent as before: a finished lane, a turn
-// end older than the window, plan mode alone, missing or malformed evidence,
-// no turn end on record, a turn end ahead of the clock, and a lane in error.
-// A lane waiting on a person holds the loop whatever its activity. The
-// listing's updatedAt is not read: any change to the lane's row moves it.
 func TestIdleLaneWithBackgroundWorkWithholdsParentWake(t *testing.T) {
 	row := func(activity string) string {
-		// updatedAt is recent in every row, so no case can pass on it.
 		return fmt.Sprintf(`[{"id":"thr_child","status":"idle","updatedAt":%d,"activity":%s}]`, now.UnixMilli(), activity)
 	}
 	counts := func(cmd, agent, plan, wf int) string {
@@ -318,7 +298,6 @@ func TestIdleLaneWithBackgroundWorkWithholdsParentWake(t *testing.T) {
 		{"background agent", "idle", row(counts(0, 1, 0, 0)), recent, `[]`, decide.None, "child work running"},
 		{"workflow", "idle", row(counts(0, 0, 0, 1)), recent, `[]`, decide.None, "child work running"},
 		{"just inside the window", "idle", row(counts(1, 0, 0, 0)), ended(BackgroundWorkWindow - time.Second), `[]`, decide.None, "child work running"},
-		// Controls: each must still wake the parent.
 		{"finished lane", "idle", row(counts(0, 0, 0, 0)), recent, `[]`, decide.Wake, decide.IdleWakeReason},
 		{"window passed", "idle", row(counts(1, 0, 0, 0)), ended(BackgroundWorkWindow), `[]`, decide.Wake, decide.IdleWakeReason},
 		{"plan mode only", "idle", row(counts(0, 0, 1, 0)), recent, `[]`, decide.Wake, decide.IdleWakeReason},
@@ -349,8 +328,6 @@ func TestIdleLaneWithBackgroundWorkWithholdsParentWake(t *testing.T) {
 			if err != nil || obs.ChildrenUnverified {
 				t.Fatalf("%+v %v", obs, err)
 			}
-			// A lane waiting on a person counts as working too; the hold for
-			// the person comes first.
 			withheld := tc.want == decide.None || tc.want == decide.AwaitUser
 			if (obs.ActiveChildren == 1) != withheld || (len(obs.ActiveChildIDs) == 1) != withheld {
 				t.Fatalf("active lanes %d %v", obs.ActiveChildren, obs.ActiveChildIDs)

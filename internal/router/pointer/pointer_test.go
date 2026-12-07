@@ -12,7 +12,6 @@ import (
 
 var made = Pointer{BaseURL: "https://127.0.0.1:47000", Secret: "made-up-client-secret", TrustFile: "/home/example/.local/state/looptender/router/front-cert.pem"}
 
-// envOf reads the env block of settings as a reader of the file would.
 func envOf(t *testing.T, settings []byte) map[string]string {
 	t.Helper()
 	var f struct {
@@ -24,7 +23,6 @@ func envOf(t *testing.T, settings []byte) map[string]string {
 	return f.Env
 }
 
-// The settings a person may have, in the layouts a person may have them.
 var layouts = map[string]string{
 	"no file":                "",
 	"an empty object":        "{}\n",
@@ -42,14 +40,12 @@ var layouts = map[string]string{
 	"unicode and escapes":    "{\n  \"note\": \"caf\\u00e9 ü \\\\ \\/ <tag>\",\n  \"env\": {\n    \"GREETING\": \"héllo\"\n  }\n}\n",
 }
 
-// Point, then Remove, gives back exactly the bytes that were there, for
-// every layout; so does Point, Unpoint, Remove.
 func TestPointAndRemoveRestoreTheOriginalBytes(t *testing.T) {
 	for name, original := range layouts {
 		t.Run(name, func(t *testing.T) {
 			p := made
 			if name == "own certificate bundle" {
-				p.TrustFile = "" // a certificate of the person's own is in the way; see the refusals
+				p.TrustFile = ""
 			}
 			pointed, rec, err := Point([]byte(original), p)
 			if err != nil {
@@ -62,7 +58,6 @@ func TestPointAndRemoveRestoreTheOriginalBytes(t *testing.T) {
 			if p.TrustFile != "" && e[KeyTrust] != p.TrustFile {
 				t.Fatalf("no trust entry: %v", e)
 			}
-			// What the person had is still there, value for value.
 			var before struct {
 				Env map[string]string `json:"env"`
 			}
@@ -92,12 +87,10 @@ func TestPointAndRemoveRestoreTheOriginalBytes(t *testing.T) {
 	}
 }
 
-// Point changes only the env block: every byte outside it stays, and inside
-// it every byte the person wrote stays.
 func TestPointLeavesEveryOtherByte(t *testing.T) {
 	for name, original := range layouts {
 		if original == "" || name == "own headers" || !strings.Contains(original, "\n") {
-			continue // one-line files are covered by the round trip above
+			continue
 		}
 		p := made
 		if name == "own certificate bundle" {
@@ -107,8 +100,6 @@ func TestPointLeavesEveryOtherByte(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		// Take out exactly what a pointer adds, as text, and the original
-		// must be left, give or take the env block Point had to make.
 		text := string(pointed)
 		for _, line := range strings.FieldsFunc(original, func(r rune) bool { return r == '\n' || r == '\r' }) {
 			if strings.TrimSpace(line) == "" || strings.TrimSpace(line) == "}" || strings.TrimSpace(line) == "{}" || strings.Contains(line, "\"env\": {}") {
@@ -127,9 +118,6 @@ func TestPointLeavesEveryOtherByte(t *testing.T) {
 	}
 }
 
-// Unpoint changes values and removes none: the address becomes the
-// provider's own, and the secret is gone from the headers, with a value
-// that is no secret in its place and the person's own headers kept.
 func TestUnpointRewritesAndRemovesNothing(t *testing.T) {
 	pointed, rec, err := Point([]byte(layouts["own headers"]), made)
 	if err != nil {
@@ -157,19 +145,15 @@ func TestUnpointRewritesAndRemovesNothing(t *testing.T) {
 	if !rec2.Unpointed || rec2.Written == rec.Written {
 		t.Fatalf("record %+v", rec2)
 	}
-	// A second Unpoint changes nothing.
 	again, _, err := Unpoint(unpointed, rec2)
 	if err != nil || string(again) != string(unpointed) {
 		t.Fatalf("a second Unpoint: %v", err)
 	}
-	// The record holds no secret.
 	if b, _ := json.Marshal(rec2); strings.Contains(string(b), made.Secret) {
 		t.Fatal("the record holds the client secret")
 	}
 }
 
-// A file that already sends the session somewhere, or already has the
-// settings a pointer would write, is left alone.
 func TestPointRefusesWhatSomeoneElseSet(t *testing.T) {
 	for name, settings := range map[string]string{
 		"another address":         `{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:8080"}}`,
@@ -205,7 +189,6 @@ func TestPointRefusesWhatSomeoneElseSet(t *testing.T) {
 	}
 }
 
-// A pointer someone edited is not Unpoint's to rewrite.
 func TestUnpointRefusesAPointerThatIsNotItsOwn(t *testing.T) {
 	pointed, rec, _ := Point([]byte("{}\n"), made)
 	_, at, _ := env(pointed)
@@ -221,8 +204,6 @@ func TestUnpointRefusesAPointerThatIsNotItsOwn(t *testing.T) {
 	}
 }
 
-// When the person edited the file after the pointer was written, Remove
-// takes out the pointer's own settings and keeps the edit.
 func TestRemoveAfterThePersonEditedTheFile(t *testing.T) {
 	original := layouts["four spaces, with env"]
 	pointed, rec, _ := Point([]byte(original), made)
@@ -232,14 +213,11 @@ func TestRemoveAfterThePersonEditedTheFile(t *testing.T) {
 	if err != nil || absent || string(out) != want {
 		t.Fatalf("%v\n%q\nwant\n%q", err, out, want)
 	}
-	// The same after Unpoint.
 	unpointed, rec2, _ := Unpoint(pointed, rec)
 	edited = strings.Replace(string(unpointed), `"model": "example"`, `"model": "another"`, 1)
 	if out, _, err := Remove([]byte(edited), rec2); err != nil || string(out) != want {
 		t.Fatalf("after Unpoint: %v\n%q", err, out)
 	}
-	// An env block the pointer made goes when it is empty again; one the
-	// person had stays, and so does a header of the person's own.
 	pointed, rec, _ = Point([]byte(layouts["two-space indent"]), made)
 	edited = strings.Replace(string(pointed), `"model": "example"`, `"model": "another"`, 1)
 	if out, _, _ := Remove([]byte(edited), rec); strings.Contains(string(out), `"env"`) || string(out) != strings.Replace(layouts["two-space indent"], `"model": "example"`, `"model": "another"`, 1) {
@@ -251,7 +229,6 @@ func TestRemoveAfterThePersonEditedTheFile(t *testing.T) {
 	if e := envOf(t, out); e[KeyHeaders] != "X-Example: changed\nX-Other: two" || e[KeyBaseURL] != "" {
 		t.Fatalf("env %v", e)
 	}
-	// A setting the person changed to something of their own is theirs now.
 	pointed, rec, _ = Point([]byte("{}\n"), made)
 	edited = strings.Replace(string(pointed), made.BaseURL, "http://127.0.0.1:8080", 1)
 	out, _, _ = Remove([]byte(edited), rec)
@@ -278,8 +255,6 @@ func TestClients(t *testing.T) {
 			t.Errorf("%q names a client", s)
 		}
 	}
-	// Rotated: the old secret names nobody, at once; the other client's
-	// still works.
 	if err := c.Rotate("client-one"); err != nil {
 		t.Fatal(err)
 	}
@@ -289,16 +264,11 @@ func TestClients(t *testing.T) {
 	if _, ok := c.Lookup(other); !ok {
 		t.Fatal("rotating one client's secret broke another's")
 	}
-	// What is kept is a digest, never a secret.
 	if b, _ := json.Marshal(&c); strings.Contains(string(b), first) || strings.Contains(string(b), other) {
 		t.Fatalf("the secrets are kept: %s", b)
 	}
 }
 
-// The three steps on a file in a test directory: pointed with the file
-// closed to everyone else; un-pointed with the secret gone from the file and
-// worthless at the front in the same step; removed with the original bytes
-// and mode back.
 func TestFiles(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("file modes and directory permissions are checked as on Unix")
@@ -345,7 +315,6 @@ func TestFiles(t *testing.T) {
 		t.Fatalf("after removal: mode %v\n%q", st.Mode(), b)
 	}
 
-	// A file the pointer made is removed again.
 	fresh := filepath.Join(dir, "fresh", "settings.json")
 	os.Mkdir(filepath.Dir(fresh), 0o700)
 	rec, err = PointFile(fresh, p)
@@ -366,8 +335,6 @@ func TestFiles(t *testing.T) {
 	}
 }
 
-// A pointer carries a secret: it is not written through a link, into
-// something that is not a file, or into a directory someone else can write.
 func TestFilesThatCannotBeTrusted(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("links and directory permissions are checked as on Unix")
@@ -400,7 +367,6 @@ func TestFilesThatCannotBeTrusted(t *testing.T) {
 	}
 }
 
-// A write that cannot be completed leaves the file as it was.
 func TestWriteThatFailsLeavesTheFile(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Getuid() == 0 {
 		t.Skip("needs a directory this user cannot write")

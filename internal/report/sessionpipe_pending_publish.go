@@ -10,8 +10,6 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// Per-reporter seams also exercise consumed-stage/error outcomes. Production
-// uses no delayed worker and never retries a failed close or cleanup.
 type pendingIO struct {
 	write   func(*os.File, []byte) error
 	sync    func(*os.File) error
@@ -39,9 +37,6 @@ func ownedPendingStage(path string, i os.FileInfo) bool {
 	return e == nil && now.Mode().IsRegular() && os.SameFile(i, now)
 }
 
-// publishPending implements observable reconciliation, not a permanent witness
-// for every failed return. A replace error never permits network on this call;
-// a later explicit flush may read the exact committed generation if stage-free.
 func publishPending(dir string, r pendingRecord, j pipeJournal, ops pendingIO) (pendingRecord, error) {
 	bad := func() (pendingRecord, error) { return pendingRecord{}, ErrSessionpipePending }
 	if !pendingSupported() || !noPendingStage(dir) || !samePendingTarget(dir, r) || r.journal.Generation >= pendingMaxCounter {
@@ -63,8 +58,6 @@ func publishPending(dir string, r pendingRecord, j pipeJournal, ops pendingIO) (
 		_ = ops.close(f)
 		return bad()
 	}
-	// Only a known prepublication failure may remove this exact owned leaf,
-	// and only while the target still matches the sampled generation/identity.
 	clean := func() {
 		if samePendingTarget(dir, r) && ownedPendingStage(path, info) {
 			_ = ops.remove(path)
@@ -101,8 +94,6 @@ func publishPending(dir string, r pendingRecord, j pipeJournal, ops pendingIO) (
 	return next, nil
 }
 
-// Zero-network version-aware resume. Legacy pending is never interpreted as a
-// correlated v2 uncertain attempt. A legacy ready gate cannot clear v2 blocks.
 func resumePending(dir string, r pendingRecord, ops pendingIO) error {
 	if !pendingSupported() {
 		return ErrSessionpipePlatform

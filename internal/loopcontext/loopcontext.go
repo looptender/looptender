@@ -1,10 +1,3 @@
-// Package loopcontext builds the supervision context of a loop: what a
-// supervised session may be told about the loop that supervises it, built
-// only from the loop's configuration, its control file and its state.
-//
-// Build is pure. The caller reads the records; nothing here reads a file,
-// queries a provider or writes. The wording is fixed so the context can be
-// compared, versioned and later sent unchanged.
 package loopcontext
 
 import (
@@ -19,29 +12,16 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// SchemaVersion is the version of View's JSON form. Fields may be added
-// within a version; a field's meaning never changes within one.
 const SchemaVersion = 1
 
-// NotSetByLooptender is what a permission or sandbox setting reads when the
-// loop's configuration does not set it. looptender does not know the
-// effective value then and does not guess it.
 const NotSetByLooptender = "not set by looptender"
 
-// NoOwnerRecorded is the owner claim of a loop with no recorded owner.
 const NoOwnerRecorded = "none recorded"
 
-// IdentityEvidence says how the target's identity is known: from the loop's
-// configuration only. Nothing here asks the provider which session it is.
 const IdentityEvidence = "configuration_only"
 
-// CallerIdentity is said in every context. No caller identity is verified:
-// BB_THREAD_ID is taken as given.
 const CallerIdentity = "Caller identity is taken from BB_THREAD_ID, which is checked only for its form and not with BB. A command run without it has no caller identity and is treated as an ordinary terminal."
 
-// RetainedAuthority is said in every context, in this order. Each sentence
-// must hold in every configuration; anything conditional belongs with the
-// setting it depends on.
 var RetainedAuthority = []string{
 	"Supervision grants no permission.",
 	"Supervision adds no permission beyond the permission settings this context lists.",
@@ -50,43 +30,24 @@ var RetainedAuthority = []string{
 	"Lanes are not supervised by implication.",
 }
 
-// Input is everything Build reads. The caller loads the records; a nil
-// record could not be read.
 type Input struct {
-	Loop config.Loop
-	// CommandPrefix runs this build of the command, already quoted for the
-	// shell; ConfigArg is the loop's configuration path, already quoted.
+	Loop          config.Loop
 	CommandPrefix string
 	ConfigArg     string
 	Control       *control.File
 	State         *state.File
-	// TargetAgent is the active target's agent as it can be used now, or nil
-	// when it is not configured or the state could not be read.
-	TargetAgent *config.Agent
-	// TargetCreated: the active target is a BB thread looptender created at
-	// a handoff to a bb.new_thread candidate.
+	TargetAgent   *config.Agent
 	TargetCreated bool
-	// TargetPending: TargetAgent is nil because the active route starts a
-	// new BB thread and no thread has been recorded for it yet.
 	TargetPending bool
-	// SendsUsed is the send count against loop.limits.max_sends, or nil with
-	// SendsError when it could not be read. Read only when max_sends is set.
-	SendsUsed  *int64
-	SendsError string
-	// Progress is the verified no-progress baseline, nil before the first.
-	// ProgressError says why it cannot be used. Read only when
-	// no_progress_timeout is set.
+	SendsUsed     *int64
+	SendsError    string
 	Progress      *state.Progress
 	ProgressError string
 	Window        Window
 	Now           time.Time
-	// Caller is the caller's BB_THREAD_ID, "" for none. It is only compared
-	// with the recorded owner to say whether the commands below would be
-	// refused for this caller; it is not echoed.
-	Caller string
+	Caller        string
 }
 
-// Window is the operating window as evaluated at Now.
 type Window struct {
 	Set    bool   `json:"set"`
 	Inside bool   `json:"inside"`
@@ -94,19 +55,14 @@ type Window struct {
 	Error  string `json:"error,omitempty"`
 }
 
-// View is the supervision context.
 type View struct {
-	SchemaVersion int    `json:"schemaVersion"`
-	Loop          string `json:"loop"`
-	// Adapter is the adapter kind of the loop's first route (loop.adapter).
-	Adapter           string  `json:"adapter"`
-	Target            *Target `json:"target,omitempty"`
-	TargetUnavailable string  `json:"targetUnavailable,omitempty"`
-	Owner             Owner   `json:"owner"`
-	CallerIdentity    string  `json:"callerIdentity"`
-	// CallerStatus says how this caller relates to the recorded owner:
-	// owner, not_owner (the control commands below would be refused for it),
-	// no_identity (an ordinary terminal), no_owner_recorded or unknown.
+	SchemaVersion     int         `json:"schemaVersion"`
+	Loop              string      `json:"loop"`
+	Adapter           string      `json:"adapter"`
+	Target            *Target     `json:"target,omitempty"`
+	TargetUnavailable string      `json:"targetUnavailable,omitempty"`
+	Owner             Owner       `json:"owner"`
+	CallerIdentity    string      `json:"callerIdentity"`
 	CallerStatus      string      `json:"callerStatus"`
 	ControlState      string      `json:"controlState"`
 	Holds             []string    `json:"holds"`
@@ -119,7 +75,6 @@ type View struct {
 	Unavailable       []string    `json:"unavailable"`
 }
 
-// Target is the route the loop is on now and the session it reaches.
 type Target struct {
 	Route            string `json:"route"`
 	Adapter          string `json:"adapter"`
@@ -129,7 +84,6 @@ type Target struct {
 	IdentityEvidence string `json:"identityEvidence"`
 }
 
-// Owner is the loop's recorded owner claim.
 type Owner struct {
 	Recorded   bool   `json:"recorded"`
 	BBThread   string `json:"bbThread,omitempty"`
@@ -137,18 +91,13 @@ type Owner struct {
 	Text       string `json:"text"`
 }
 
-// Bounds are the limits on the loop's repeated work, set or not.
 type Bounds struct {
-	// Unbounded: no loop-wide limit (deadline, max_sends,
-	// no_progress_timeout) is set.
 	Unbounded bool    `json:"unbounded"`
 	Warning   string  `json:"warning,omitempty"`
 	Limits    []Bound `json:"limits"`
 	Window    Window  `json:"window"`
 }
 
-// Bound is one limit. Counts use Max, Used and Remaining; time limits use
-// Limit and RemainingTime. Unavailable says why a used amount is unknown.
 type Bound struct {
 	Key           string `json:"key"`
 	Scope         string `json:"scope"`
@@ -163,15 +112,12 @@ type Bound struct {
 	Text          string `json:"text"`
 }
 
-// Scopes of a bound.
 const (
 	ScopeLoop    = "loop"
 	ScopeEpisode = "error_episode"
 	ScopeStall   = "stalled_turn"
 )
 
-// Permissions are the permission settings looptender passes to the active
-// target, only where the configuration sets them.
 type Permissions struct {
 	PermissionMode       string `json:"permissionMode"`
 	PermissionModeSource string `json:"permissionModeSource,omitempty"`
@@ -180,7 +126,6 @@ type Permissions struct {
 	ExtraArgs            string `json:"extraArgs,omitempty"`
 }
 
-// LanePolicy is what looptender does about the session's lanes.
 type LanePolicy struct {
 	Supervised    bool     `json:"supervised"`
 	RetryErrored  bool     `json:"retryErrored"`
@@ -189,23 +134,18 @@ type LanePolicy struct {
 	Text          []string `json:"text"`
 }
 
-// Command is a command the supervised session may run.
 type Command struct {
 	Name    string `json:"name"`
 	Command string `json:"command"`
 	Use     string `json:"use"`
 }
 
-// Fixed lane sentences.
 const (
 	laneNotSupervised = "Lanes, the conversations this session starts, are not supervised by implication: looptender does not message or create them, and this context does not cover them."
 	laneRetryOff      = "Lane recovery is off: looptender does not retry a lane's failed turn."
 	laneStop          = "looptender stops a lane only for stop --lanes, which is for a person. looptender does not enforce this."
 )
 
-// Quote quotes s as one literal word for the shell the session commands are
-// written for: single quotes on Unix, PowerShell's literal string on
-// Windows, so nothing in a path is expanded.
 func Quote(s string) string {
 	if runtime.GOOS == "windows" {
 		return "'" + strings.ReplaceAll(s, "'", "''") + "'"
@@ -213,7 +153,6 @@ func Quote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
 }
 
-// Build returns the supervision context. It is pure.
 func Build(in Input) View {
 	l := in.Loop
 	v := View{
@@ -351,7 +290,6 @@ func bounds(in Input) Bounds {
 	}
 	stateGone := state.FileName + " could not be read"
 
-	// Loop-wide limits, in the order the decision engine applies them.
 	if lim.Deadline == "" {
 		b.Limits = append(b.Limits, unset("loop.limits.deadline"))
 	} else {
@@ -400,8 +338,6 @@ func bounds(in Input) Bounds {
 		b.Limits = append(b.Limits, p)
 	}
 
-	// Per-loop and per-episode caps. These always have a value: config
-	// loading applies their defaults.
 	st := in.State
 	var newThreads, reprompts, nudges int64
 	if st != nil {
@@ -435,8 +371,6 @@ func permissions(in Input) Permissions {
 		}
 		extra = a.Codex.ExtraArgs
 	case a.BB != nil && in.TargetCreated:
-		// looptender always passes a permission mode when it creates a
-		// thread, so a created thread never inherits a project default.
 		p.PermissionMode = a.BB.NewThreadPermission()
 		if a.BB.PermissionMode != "" {
 			p.PermissionModeSource = "bb.permission_mode, set when looptender created this thread; it may have changed since"
@@ -476,7 +410,6 @@ func commands(prefix, cfg string) []Command {
 	}
 }
 
-// Text is the context as plain lines, in a fixed order.
 func (v View) Text() string {
 	var b strings.Builder
 	line := func(label, format string, a ...any) {

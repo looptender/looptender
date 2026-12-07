@@ -29,12 +29,10 @@ func TestParseConcurrencyLimitMatchesBBSchema(t *testing.T) {
 func TestParseConcurrencyLimitOverridesAndHosts(t *testing.T) {
 	raw := []byte(`{"globalLimit":10,"hostOverrides":[{"hostId":"host_example_a","limit":4}],"hosts":[{"id":"host_example_a","name":"Host A","status":"connected","availableParallelism":12,"automaticLimit":12,"effectiveLimit":4,"override":4},{"id":"host_example_b","name":"Host B","status":"connected","availableParallelism":8,"automaticLimit":8,"effectiveLimit":8,"override":null}]}`)
 
-	// Ambiguous multiple connected hosts without hostID returns ErrConcurrencyHostAmbiguous.
 	if _, err := ParseConcurrencyLimit(raw, ""); !errors.Is(err, ErrConcurrencyHostAmbiguous) {
 		t.Fatalf("expected ErrConcurrencyHostAmbiguous when multiple connected hosts are present without hostID, got %v", err)
 	}
 
-	// Explicit hostID selects matching host and captures override + globalLimit.
 	lim, err := ParseConcurrencyLimit(raw, "host_example_a")
 	if err != nil {
 		t.Fatalf("unexpected error for explicit hostID: %v", err)
@@ -43,7 +41,6 @@ func TestParseConcurrencyLimitOverridesAndHosts(t *testing.T) {
 		t.Fatalf("unexpected override limit: %+v", lim)
 	}
 
-	// Only one connected host among multiple hosts selects the connected one unambiguously.
 	oneConnected := []byte(`{"globalLimit":null,"hosts":[{"id":"host_old","status":"disconnected","availableParallelism":8,"automaticLimit":8,"effectiveLimit":8,"override":null},{"id":"host_active","status":"connected","availableParallelism":12,"automaticLimit":12,"effectiveLimit":6,"override":6}]}`)
 	lim2, err := ParseConcurrencyLimit(oneConnected, "")
 	if err != nil || lim2.HostID != "host_active" || lim2.EffectiveLimit != 6 {

@@ -14,11 +14,6 @@ import (
 	"unicode/utf8"
 )
 
-// compactCorpus is fictional memory that exercises every field the compact
-// form carries: multi-line and empty-line claims, quoting, verbatim person
-// statements, appliesTo selection, supersession of a person decision, a
-// conflict, evidence of both kinds, feedback, non-UTC times, a gap in block
-// indexes and out-of-scope open records.
 func compactCorpus(t *testing.T) []MarkdownFile {
 	t.Helper()
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -75,8 +70,6 @@ func compactRoundTrip(t *testing.T, files []MarkdownFile, req PacketRequest) []b
 	return c
 }
 
-// Every fixture and request decodes back to the identical packet v3 bytes,
-// in text and JSON request modes.
 func TestCompactPacketRoundTripsToPacketV3(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -110,8 +103,6 @@ func TestCompactPacketRoundTripsToPacketV3(t *testing.T) {
 	}
 }
 
-// The corpus output shows the fields a reader needs, once each, in a fixed
-// layout; two renders are identical.
 func TestCompactPacketIsDeterministicAndCarriesTheCorpus(t *testing.T) {
 	req := PacketRequest{[]string{"example/shelf-loads", "example/staging"}, MaxPacketBytes, false}
 	c := compactRoundTrip(t, compactCorpus(t), req)
@@ -145,7 +136,6 @@ func compactRefused(t *testing.T, b []byte) {
 	}
 }
 
-// Every strict prefix refuses, so truncation is never read as a smaller packet.
 func TestCompactPacketRefusesTruncation(t *testing.T) {
 	c := compactRoundTrip(t, compactCorpus(t), PacketRequest{[]string{"example/staging"}, MaxPacketBytes, false})
 	for i := 0; i < len(c); i++ {
@@ -155,8 +145,6 @@ func TestCompactPacketRefusesTruncation(t *testing.T) {
 	}
 }
 
-// Structural edits refuse; an edit inside a claim decodes to a different
-// packet, which is what the self-check in CompactPacket compares against.
 func TestCompactPacketRefusesStructuralEdits(t *testing.T) {
 	c := string(compactRoundTrip(t, compactCorpus(t), PacketRequest{[]string{"example/staging", "example/rules"}, MaxPacketBytes, false}))
 	for name, edit := range map[string]func(string) string{
@@ -203,7 +191,6 @@ func TestCompactPacketRefusesStructuralEdits(t *testing.T) {
 	}
 }
 
-// A packet value the form cannot carry refuses instead of rendering without it.
 func TestCompactPacketRefusesWhatItCannotCarry(t *testing.T) {
 	files := compactCorpus(t)
 	req := PacketRequest{[]string{"example/staging"}, MaxPacketBytes, false}
@@ -237,7 +224,6 @@ func TestCompactPacketRefusesWhatItCannotCarry(t *testing.T) {
 			}
 		})
 	}
-	// Overrides keep values the derivation would not produce.
 	p, _ := buildScopePacket(files, req)
 	p.Records[0].PresentationState, p.Records[0].ReviewNeeded, p.Records[0].ReviewReasons = PresentNeedsReview, true, nil
 	p.Records[1].EvidenceState, p.Records[1].DecisionPreserved = EvidenceStateSuppliedUnverified, true
@@ -253,11 +239,8 @@ func TestCompactPacketRefusesWhatItCannotCarry(t *testing.T) {
 	}
 }
 
-// The request budget bounds the compact bytes, as it bounds packet v3.
 func TestCompactPacketBudget(t *testing.T) {
 	files := compactCorpus(t)
-	// The request, including its budget, is part of the output, so size the
-	// budget from an output that already carries a budget of the same width.
 	c, err := CompactPacket(files, PacketRequest{[]string{"example/staging"}, 9999, false})
 	if err != nil || len(c) < 1000 || len(c) > 9999 {
 		t.Fatalf("sizing: %v %d", err, len(c))
@@ -274,14 +257,6 @@ func TestCompactPacketBudget(t *testing.T) {
 	}
 }
 
-// approxTokens is the gate's documented token approximation, used because no
-// provider tokenizer is available offline. It follows the GPT-2 style
-// pre-tokenizer that byte-level BPE tokenizers share: a word with its leading
-// space, digits in groups of three, punctuation runs, and whitespace runs.
-// Words longer than six letters count one token per six letters, punctuation
-// one token per two characters, and each whitespace run one token (BPE
-// vocabularies hold long runs of spaces). It is a proxy for comparing two
-// renderings of the same records, not a price; a provider count supersedes it.
 func approxTokens(s string) int {
 	n := 0
 	class := func(r rune) int {
@@ -300,7 +275,7 @@ func approxTokens(s string) int {
 		c := class(r)
 		if r == ' ' && i+w < len(s) {
 			if next, _ := utf8.DecodeRuneInString(s[i+w:]); class(next) != 3 {
-				i += w // a single space joins the following piece
+				i += w
 				continue
 			}
 		}
@@ -355,10 +330,6 @@ func measure(t *testing.T, name string, files []MarkdownFile, req PacketRequest)
 	return gateRow{name, len(v3), len(c), approxTokens(string(v3)), approxTokens(string(c))}
 }
 
-// The zero-token gate on committed fictional fixtures: the same records in
-// packet v3 text and in compact form, each decoding to the same packet. The
-// redesign's bar is at least 30% fewer approximate tokens on fictional
-// fixtures (not measured with a model).
 func TestCompactPacketZeroTokenGate(t *testing.T) {
 	rows := []gateRow{
 		measure(t, "corpus, all scopes", compactCorpus(t), PacketRequest{[]string{"example/ops", "example/shelf-loads", "example/staging", "example/rules"}, MaxPacketBytes, false}),
@@ -373,10 +344,6 @@ func TestCompactPacketZeroTokenGate(t *testing.T) {
 	}
 }
 
-// TestCompactPacketGateOnMemoryDir measures a fictional memory outside the
-// repository when CORTEX_COMPACT_GATE_DIR names it. Each subdirectory with a
-// scopes.txt (one scope per line) and *.md files is one case. Only counts are
-// printed, never content.
 func TestCompactPacketGateOnMemoryDir(t *testing.T) {
 	dir := os.Getenv("CORTEX_COMPACT_GATE_DIR")
 	if dir == "" {

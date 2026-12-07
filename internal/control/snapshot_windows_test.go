@@ -17,8 +17,6 @@ func TestWindowsControlSnapshotLegacyShareBlocksReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Explicitly reproduce the former sharing mode, rather than assuming every
-	// future Go release's os.Open must omit DELETE sharing.
 	handle, err := syscall.CreateFile(name, syscall.GENERIC_READ,
 		syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE, nil, syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL, 0)
 	if err != nil {
@@ -56,7 +54,6 @@ func TestWindowsControlSnapshotOpenFailureDoesNotCreate(t *testing.T) {
 	if f, err := OpenSnapshot(dir); err == nil || f != nil {
 		t.Fatalf("invalid path: %v %v", f, err)
 	}
-	// An existing directory at control.json cannot become a regular snapshot.
 	dir = t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, FileName), 0700); err != nil {
 		t.Fatal(err)

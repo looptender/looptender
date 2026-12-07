@@ -5,12 +5,6 @@ import (
 	"strings"
 )
 
-// LimitWindow is the provider's usage window a limit is reached in, as BB's
-// rate-limit events name it: Key is the provider's own key for the window
-// (five_hour, seven_day, or a model's weekly window such as
-// seven_day_opus), Label its label ("Weekly limit"), and Reason the key the
-// provider gave for reaching the limit. All three are bounded to a short,
-// plain vocabulary; anything else is dropped. Zero when unknown.
 type LimitWindow struct {
 	Key    string `json:"key,omitempty"`
 	Label  string `json:"label,omitempty"`
@@ -22,7 +16,6 @@ var (
 	limitLabel = regexp.MustCompile(`^[A-Za-z0-9 ,.()'/-]{1,60}$`)
 )
 
-// CleanLimitWindow keeps only values in the expected shape.
 func CleanLimitWindow(key, label, reason string) LimitWindow {
 	w := LimitWindow{}
 	if limitKey.MatchString(key) {
@@ -37,11 +30,8 @@ func CleanLimitWindow(key, label, reason string) LimitWindow {
 	return w
 }
 
-// Known says whether anything about the window is known.
 func (w LimitWindow) Known() bool { return w.Key != "" || w.Label != "" || w.Reason != "" }
 
-// Kind is the window in a fixed vocabulary: five_hour, weekly (all models),
-// weekly_model (one model's weekly window), or other; empty when unknown.
 func (w LimitWindow) Kind() string {
 	k := w.Key
 	if k == "" {
@@ -60,8 +50,6 @@ func (w LimitWindow) Kind() string {
 	return "other"
 }
 
-// Model is the model a model-specific window names (seven_day_opus gives
-// opus), or "".
 func (w LimitWindow) Model() string {
 	k := w.Key
 	if k == "" {
@@ -73,8 +61,6 @@ func (w LimitWindow) Model() string {
 	return ""
 }
 
-// Words is the window in one phrase for people: "5-hour limit", "weekly
-// limit (all models)", "weekly limit for opus", or the provider's label.
 func (w LimitWindow) Words() string {
 	switch w.Kind() {
 	case "five_hour":

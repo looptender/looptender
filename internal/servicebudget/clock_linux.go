@@ -1,6 +1,5 @@
 package servicebudget
 
-// Linux binding; native qualification remains required for deployment.
 import (
 	"errors"
 	"golang.org/x/sys/unix"

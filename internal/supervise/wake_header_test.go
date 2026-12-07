@@ -20,8 +20,6 @@ type bbNamedAdapter struct{ *fakeAdapter }
 
 func (bbNamedAdapter) Name() string { return "bb" }
 
-// Every message to a BB thread starts with the fixed line; a headless or
-// other target gets the configured prompt unchanged.
 func TestWakeHeaderOnlyForBBTargets(t *testing.T) {
 	for _, bb := range []bool{true, false} {
 		w := newWorld(t, true, false)
@@ -46,8 +44,6 @@ func TestWakeHeaderOnlyForBBTargets(t *testing.T) {
 	}
 }
 
-// The real BB adapter exposes the same destination for title observation and
-// sends. The stand-in makes extra observations visible without running BB.
 type titledBBAdapter struct{ *fakeAdapter }
 
 func (titledBBAdapter) Name() string             { return "bb" }
@@ -93,8 +89,6 @@ func TestWakeHeaderFollowsCurrentDisplayNameWithoutRenamingLoop(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			// A normal observation may update the title cache, but must not
-			// rewrite an existing person's name or automatic provenance.
 			beforeName, _ := os.ReadFile(filepath.Join(w.dir, state.DisplayNameName))
 			beforeControl, err := os.ReadFile(filepath.Join(w.dir, control.FileName))
 			if err != nil {

@@ -6,15 +6,10 @@ import (
 	"time"
 )
 
-// sends reports whether an action makes the command layer send to a session.
 func sends(a Action) bool {
 	return a == Wake || a == Nudge || a == Reprompt || a == Handoff || a == SwitchBack
 }
 
-// boundInputs enumerates the inputs that select between Decide's sending rules:
-// every session state and error class, each observation gate, the operating
-// window, switch-back, failover, and fresh versus exhausted per-episode counters.
-// Controls and loop-wide limits are left for the caller to set.
 func boundInputs(visit func(Input)) {
 	states := []State{Idle, Active, Pending, Error, Unknown, Stopping, State("unrecognised")}
 	classes := []ErrorClass{ErrNone, ErrRateLimit, ErrAuth, ErrUnknown}
@@ -45,7 +40,7 @@ func boundInputs(visit func(Input)) {
 					if on(8) {
 						in.Obs.AwaitingChildren = []string{"thr_example_child"}
 					}
-					if on(11) { // per-episode counters already spent
+					if on(11) {
 						in.Nudges, in.Reprompts = in.MaxNudges, in.MaxReprompts
 					}
 					visit(in)
@@ -55,8 +50,6 @@ func boundInputs(visit func(Input)) {
 	}
 }
 
-// The enumeration must reach every sending rule, otherwise the limit and hold
-// tables below would pass without exercising anything.
 func TestBoundInputsReachEverySendingAction(t *testing.T) {
 	seen := map[Action]int{}
 	boundInputs(func(in Input) {
@@ -73,8 +66,6 @@ func TestBoundInputsReachEverySendingAction(t *testing.T) {
 	}
 }
 
-// A reached loop-wide limit asks for a person whatever the session reports. No
-// observation, window, failover or per-episode counter can turn it into a send.
 func TestReachedLoopLimitNeverSends(t *testing.T) {
 	limits := []struct {
 		name                      string
@@ -105,8 +96,6 @@ func TestReachedLoopLimitNeverSends(t *testing.T) {
 	}
 }
 
-// Stop and the other control holds win over every reached limit and every
-// observation: nothing is sent, and no hold is replaced by a limit escalation.
 func TestControlHoldsWinOverLimitsAndObservations(t *testing.T) {
 	holds := []struct {
 		name    string
@@ -145,9 +134,6 @@ func TestControlHoldsWinOverLimitsAndObservations(t *testing.T) {
 	}
 }
 
-// The nudge and re-prompt caps bound one stalled turn or one error episode.
-// The command layer resets both counters when a turn ends, so they place no
-// bound on work repeated across completed turns: only the loop-wide limits do.
 func TestPerEpisodeCapsAreNotLoopWideBounds(t *testing.T) {
 	stalled := func(i *Input) { i.Obs.State, i.UnchangedFor = Active, 2*time.Hour }
 	errored := func(i *Input) { i.Obs.State, i.Obs.ErrorClass = Error, ErrUnknown }

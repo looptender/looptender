@@ -15,21 +15,15 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// The session under observation and another one in the same file. The
-// identifiers are fictional.
 const (
 	harness = "claude-code"
 	session = "8c132906-8c3f-4814-870a-afc3d05e1d2e"
 	other   = "01a10860-a43f-7ce2-b12f-a7911ae8a880"
-	// secret stands for every word a line may carry that looptender must
-	// never keep: a title cut from a prompt, a folder, a message.
-	secret = "FICTIONAL-PRIVATE-WORDS"
+	secret  = "FICTIONAL-PRIVATE-WORDS"
 )
 
 var t0 = time.Date(2026, 11, 23, 9, 0, 0, 0, time.UTC)
 
-// line is one event as sessionpipe's tier-0 file sink writes it, with the
-// session block a real sink carries.
 func line(typ string, seq int, at time.Time, data map[string]any) string {
 	return lineFor(session, 0, typ, seq, at, data)
 }
@@ -120,7 +114,6 @@ func TestObserveTierZeroLifecycle(t *testing.T) {
 	if o := f.observe(t0.Add(12 * time.Minute)); o.State != decide.Idle || o.Background != 0 {
 		t.Fatalf("an interrupted turn: %s background %d, want idle 0", o.State, o.Background)
 	}
-	// A line written in part is left for the next check.
 	half := line("turn.started", 7, t0.Add(13*time.Minute), nil)
 	f.append(half[:20])
 	if o := f.observe(t0.Add(13 * time.Minute)); o.State != decide.Idle {
@@ -148,7 +141,6 @@ func TestObserveSilenceIsUnknown(t *testing.T) {
 	if o := f.observe(t0.Add(20*time.Minute + config.DefaultSessionpipeStaleAfter + time.Second)); o.State != decide.Unknown {
 		t.Fatalf("an idle session silent past stale_after: %s, want unknown, never idle", o.State)
 	}
-	// A clock far ahead does not keep a session fresh for ever.
 	f.append(line("turn.started", 4, t0.Add(1000*time.Hour), nil))
 	at := t0.Add(40 * time.Minute)
 	if o := f.observe(at); o.State != decide.Active {
@@ -174,7 +166,6 @@ func TestObserveWaitingOnPerson(t *testing.T) {
 	if o := f.observe(t0.Add(4 * time.Second)); o.AwaitingInput || o.State != decide.Active {
 		t.Fatalf("after attention.cleared: %+v", o)
 	}
-	// No sender may clear it: the turn's end does.
 	f.append(line("attention.needed", 5, t0.Add(5*time.Second), map[string]any{"attention_id": "att-2", "kind": "question"}))
 	if o := f.observe(t0.Add(6 * time.Second)); !o.AwaitingInput {
 		t.Fatal("a question does not read as waiting on a person")
@@ -183,7 +174,6 @@ func TestObserveWaitingOnPerson(t *testing.T) {
 	if o := f.observe(t0.Add(8 * time.Second)); o.AwaitingInput || o.State != decide.Idle {
 		t.Fatalf("a turn's end did not close the attention: %+v", o)
 	}
-	// An idle notification is not a question.
 	f.append(line("attention.needed", 7, t0.Add(9*time.Second), map[string]any{"attention_id": "att-3", "kind": "idle"}))
 	if o := f.observe(t0.Add(10 * time.Second)); o.AwaitingInput || o.State != decide.Idle {
 		t.Fatalf("an idle notification: %+v", o)
@@ -211,7 +201,6 @@ func TestObserveEndedIsGone(t *testing.T) {
 	for _, typ := range []string{"session.ended", "session.forgotten"} {
 		f := newFixture(t)
 		f.append(line("session.started", 1, t0, nil), line(typ, 2, t0.Add(time.Second), map[string]any{"reason": "exit"}))
-		// Gone holds whatever the time: an ended session does not go stale.
 		if o := f.observe(t0.Add(48 * time.Hour)); !o.Gone {
 			t.Fatalf("%s: %+v, want gone", typ, o)
 		}
@@ -234,7 +223,6 @@ func TestObserveRefusesAboveTierZero(t *testing.T) {
 			if !errors.Is(err, ErrNotTierZero) || o.State != decide.Unknown {
 				t.Fatalf("got %s, %v; want unknown and ErrNotTierZero", o.State, err)
 			}
-			// It stays refused until the file is replaced.
 			if _, err := f.a.Observe(t.Context()); !errors.Is(err, ErrNotTierZero) {
 				t.Fatalf("the second read: %v", err)
 			}
@@ -269,7 +257,6 @@ func TestObserveKeepsNoText(t *testing.T) {
 	if info, err := os.Stat(f.a.statePath()); err != nil || (isUnix() && info.Mode().Perm() != 0o600) {
 		t.Fatalf("the reader's record is not private: %v %v", info.Mode(), err)
 	}
-	// An error never names the file's path.
 	missing := New(config.Sessionpipe{Session: harness + ":" + session, EventsFile: filepath.Join(t.TempDir(), secret)}, t.TempDir())
 	if _, err := missing.Observe(t.Context()); err == nil || strings.Contains(err.Error(), secret) {
 		t.Fatalf("a missing file: %v", err)
@@ -282,23 +269,18 @@ func TestObserveReplacedFileIsReadAgain(t *testing.T) {
 	if o := f.observe(t0); o.State != decide.Idle {
 		t.Fatalf("%s", o.State)
 	}
-	// Rotated: a new, shorter file whose sequence starts again.
 	if err := os.WriteFile(f.file, []byte(line("turn.started", 1, t0.Add(time.Minute), nil)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if o := f.observe(t0.Add(time.Minute)); o.State != decide.Unknown {
 		t.Fatalf("a replaced file was not read from its start: %s", o.State)
 	}
-	// An event already applied is not applied again.
 	f.append(line("turn.ended", 1, t0.Add(2*time.Minute), map[string]any{"reason": "stop"}))
 	if o := f.observe(t0.Add(2 * time.Minute)); o.State != decide.Unknown {
 		t.Fatalf("a repeated sequence number was applied: %s", o.State)
 	}
 }
 
-// A file replaced by another whose start is the same and that is longer
-// than what was read is still read again from its start: its identity
-// changed. So is a file that got shorter.
 func TestObserveRotatedFileWithTheSameStart(t *testing.T) {
 	f := newFixture(t)
 	head := line("session.started", 1, t0, nil) + strings.Repeat(lineFor(other, 0, "session.heartbeat", 1, t0, nil), 4)
@@ -306,8 +288,6 @@ func TestObserveRotatedFileWithTheSameStart(t *testing.T) {
 	if o := f.observe(t0); o.State != decide.Active {
 		t.Fatalf("%s", o.State)
 	}
-	// Rotated: a new file (a new identity) with the same start, then a turn
-	// end at a lower sequence that a read from the old offset would miss.
 	next := f.file + ".new"
 	body := head + strings.Repeat(lineFor(other, 0, "session.heartbeat", 2, t0, nil), 8) + line("turn.started", 1, t0.Add(time.Minute), nil) + line("turn.ended", 2, t0.Add(time.Minute), map[string]any{"reason": "stop"})
 	if err := os.WriteFile(next, []byte(body), 0o600); err != nil {
@@ -333,8 +313,6 @@ func mustStat(t *testing.T, path string) os.FileInfo {
 	return info
 }
 
-// A FIFO, a directory or a device in the events file's place is refused
-// without being opened, so a check never waits on it.
 func TestObserveRefusesAFileThatIsNotRegular(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "a-directory")
 	if err := os.Mkdir(dir, 0o700); err != nil {
@@ -348,13 +326,10 @@ func TestObserveRefusesAFileThatIsNotRegular(t *testing.T) {
 
 func TestObserveBoundedRead(t *testing.T) {
 	f := newFixture(t)
-	// A line far over MaxLine is skipped, not used.
 	long := strings.Replace(line("turn.started", 1, t0, map[string]any{"pad": strings.Repeat("x", MaxLine)}), "\n", "", 1)
 	var b strings.Builder
 	b.WriteString(long + "\n")
 	b.WriteString(line("session.started", 2, t0, nil))
-	// A backlog over MaxReadPerCheck is read over several checks, unknown
-	// until it has been read to the end.
 	filler := lineFor(other, 0, "session.heartbeat", 1, t0, nil)
 	for b.Len() < MaxReadPerCheck+len(filler) {
 		b.WriteString(filler)
@@ -395,8 +370,6 @@ func TestSendAndStopAreUnsupported(t *testing.T) {
 
 func isUnix() bool { return runtime.GOOS != "windows" }
 
-// Protocol v1 requires a JSON-safe, nonnegative session sequence. A malformed
-// envelope must not invent a fresh session state or bypass replay suppression.
 func TestObserveInvalidSequenceDoesNotEstablishVisibility(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -457,7 +430,6 @@ func TestObserveSequenceZeroGapsAndJSONSafeMaximum(t *testing.T) {
 	if o := f.observe(t0); o.State != decide.Idle {
 		t.Fatalf("sequence zero rejected: %+v", o)
 	}
-	// Use the wire integer as JSON so the fixture also compiles on 32-bit targets.
 	wire := strings.Replace(line("turn.started", 1, t0.Add(time.Second), nil), `"seq":1`, `"seq":9007199254740991`, 1)
 	f.append(wire)
 	if o := f.observe(t0.Add(time.Second)); o.State != decide.Active {

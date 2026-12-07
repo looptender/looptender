@@ -14,10 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// The run reference graph is diagnostic history. Nothing below returns an
-// error to the tick or feeds a decision: a failed write leaves a missing
-// record and one warning. Dry runs record nothing.
-
 func (t *tick) graphUpdate(fn func(*rungraph.Graph) (bool, error)) bool {
 	if t.opts.DryRun {
 		return false
@@ -29,13 +25,8 @@ func (t *tick) graphUpdate(fn func(*rungraph.Graph) (bool, error)) bool {
 	return true
 }
 
-// graphSyncHook is a test seam: it runs before the tick takes the graph lock.
 var graphSyncHook func()
 
-// graphSync records the run boundary implied by saved control state, then the
-// goal revision in effect for an open run. Control is read inside the graph
-// lock: a boundary recorded by a control command always holds that lock, so
-// the tick can never apply control state older than the graph it updates.
 func (t *tick) graphSync() {
 	if t.opts.DryRun {
 		return
@@ -52,11 +43,10 @@ func (t *tick) graphSync() {
 	t.graphUpdate(func(g *rungraph.Graph) (bool, error) {
 		ctl, err := control.Load(t.loop.StateDir)
 		if err != nil {
-			return false, nil // The tick reports the control failure itself.
+			return false, nil
 		}
 		changed, err := g.Sync(rungraph.Boundary{Gate: rungraph.GateOf(ctl), At: t.now, NewRunID: runID})
 		if err == nil && t.opts.Routine != (rd.RoutineRef{}) {
-			// A scheduled check is a trigger of the open run. It opens nothing.
 			var triggered bool
 			triggered, err = g.Trigger(t.opts.Routine, t.now)
 			changed = changed || triggered
@@ -70,9 +60,6 @@ func (t *tick) graphSync() {
 	})
 }
 
-// graphClose records the session reference and reports a failed graph write.
-// It runs once, before the check record is written, so the warning reaches
-// runs.jsonl; Tick calls it again for paths that return without a record.
 func (t *tick) graphClose() {
 	if t.graphClosed {
 		return
@@ -85,14 +72,8 @@ func (t *tick) graphClose() {
 	}
 }
 
-// graphSession records the chat/session reference known for the tick's target
-// without asking a provider: a BB target's configured thread, or a headless
-// runner's saved resume ID. Neither says the conversation exists or is live.
 func (t *tick) graphSession() { t.graphSessionOf(t.res.Target) }
 
-// graphSessionOf records the session reference of one target. A handoff that
-// creates a thread calls it for the target being left, so the run keeps both
-// ends of the move even when no earlier check recorded the first.
 func (t *tick) graphSessionOf(target string) {
 	if t.opts.DryRun || target == "" {
 		return
@@ -104,7 +85,7 @@ func (t *tick) graphSessionOf(target string) {
 			return
 		}
 		if agent, ok = t.st.CandidateAgent(c); !ok {
-			return // a new-thread candidate with no thread created yet
+			return
 		}
 		created = isNewThread(c)
 	}
@@ -116,12 +97,11 @@ func (t *tick) graphSessionOf(target string) {
 		}
 		link.Session, link.Source = agent.BB.Thread, rungraph.SourceConfigured
 		if created {
-			// A thread keepgoing created for a handoff, not one from configuration.
 			link.Source = rungraph.SourceCreated
 		}
 	default:
 		if !runner.KeepsSessionFile(agent.Adapter) {
-			return // No recorded session identity exists for this adapter.
+			return
 		}
 		id, err := runner.Dir(filepath.Join(t.loop.StateDir, "targets", target)).InspectSession()
 		if err != nil || id == "" {
@@ -136,8 +116,6 @@ func (t *tick) graphSessionOf(target string) {
 		}
 		changed, err := g.Relate(link)
 		if errors.Is(err, rd.ErrInvalid) {
-			// The identifier is outside the recordable characters. That is a
-			// gap in the evidence, not a failed write: note it once per run.
 			skipped, err = g.Skip(target, rungraph.ReasonSessionID, t.now)
 			return skipped, err
 		}
@@ -148,7 +126,6 @@ func (t *tick) graphSessionOf(target string) {
 	}
 }
 
-// graphBegin persists a send intent before the adapter is called.
 func (t *tick) graphBegin(target, action, mode string, message prompt.Message) string {
 	if t.opts.DryRun {
 		return ""
@@ -165,7 +142,6 @@ func (t *tick) graphBegin(target, action, mode string, message prompt.Message) s
 	return id
 }
 
-// graphFinish records that the adapter call returned. It is not delivery.
 func (t *tick) graphFinish(id, outcome string) {
 	if id == "" {
 		return
@@ -173,8 +149,6 @@ func (t *tick) graphFinish(id, outcome string) {
 	t.graphUpdate(func(g *rungraph.Graph) (bool, error) { return g.Finish(id, rd.Outcome(outcome), t.now) })
 }
 
-// graphDiscard removes a lane-retry intent the provider answered by doing
-// nothing, so no-op answers cannot fill the graph.
 func (t *tick) graphDiscard(id string) {
 	if id == "" {
 		return
@@ -182,21 +156,13 @@ func (t *tick) graphDiscard(id string) {
 	t.graphUpdate(func(g *rungraph.Graph) (bool, error) { return g.Discard(id) })
 }
 
-// graphWaiting is one check's verified picture of the target's direct child
-// threads. Only keys are kept: a child's thread ID never reaches the graph.
 type graphWaiting struct {
 	target   string
 	listing  string
 	children []rungraph.Child
-	// titles are the titles BB reported for the listed children, by hashed
-	// key, for the panel's private lane-titles file. Only a complete listing
-	// has them.
-	titles map[string]string
+	titles   map[string]string
 }
 
-// graphChildren keeps what this check's observation said about child threads.
-// Only a BB target has them. A failed observation or an incomplete listing is
-// kept as incomplete, so the graph says the answer is unknown.
 func (t *tick) graphChildren(adapterKind, target string, obs decide.Observation, failed bool) {
 	if adapterKind != "bb" || t.opts.DryRun {
 		return
@@ -206,7 +172,6 @@ func (t *tick) graphChildren(adapterKind, target string, obs decide.Observation,
 	if failed || obs.ChildrenUnverified {
 		return
 	}
-	// A child that needs a person is stuck even if its status is active or error.
 	status := map[string]string{}
 	for _, id := range obs.ErroredChildren {
 		status[id] = rungraph.ChildErrored
@@ -217,8 +182,6 @@ func (t *tick) graphChildren(adapterKind, target string, obs decide.Observation,
 	for _, id := range obs.AwaitingChildren {
 		status[id] = rungraph.ChildAwaiting
 	}
-	// The observation carries a count and the IDs separately. If they
-	// disagree the picture is not the verified one, so nothing is listed.
 	if len(obs.ActiveChildIDs) != obs.ActiveChildren || len(status) > rungraph.MaxChildren {
 		return
 	}
@@ -242,18 +205,12 @@ func (t *tick) graphChildren(adapterKind, target string, obs decide.Observation,
 	w.listing, w.titles = rungraph.ListingComplete, titles
 }
 
-// graphWait records the child picture of a check that observed a BB target.
-// A check that observed nothing leaves the earlier record, which a reader
-// then sees is older than the last check.
 func (t *tick) graphWait() {
 	w := t.waiting
 	if w == nil || t.opts.DryRun {
 		return
 	}
 	recorded := t.graphUpdate(func(g *rungraph.Graph) (bool, error) { return g.Wait(w.target, w.listing, w.children, t.now) })
-	// The panel's lane titles follow the listing they came from: replaced
-	// only by a complete listing the graph recorded, never by an incomplete
-	// one. They are for display; a failure to save them changes nothing.
 	if recorded && w.listing == rungraph.ListingComplete {
 		_ = state.SaveLaneTitles(t.loop.StateDir, t.now, w.titles)
 	}

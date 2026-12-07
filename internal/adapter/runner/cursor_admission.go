@@ -16,7 +16,6 @@ var errCursorCleanup = errors.New("cursor: coordination cleanup could not be ful
 var errCursorTurnStarted = errors.New("cursor: turn started")
 var errCursorStartUnknown = errors.New("cursor: launch outcome is unknown; no no-start claim can be made")
 
-// Per-instance fixture seams only. No configuration or environment installs these.
 type cursorCoordination struct {
 	query            func(context.Context, string) (admission.State, error)
 	acquire          func(context.Context, string) (*admission.Guard, error)
@@ -64,7 +63,6 @@ func (c *Cursor) observeAdmission(ctx context.Context, io cursorCoordination) er
 		return errors.Join(e, canceled)
 	}
 	if e == admission.ErrIncomplete && cursorContext(ctx, io.now(), time.Time{}) == nil {
-		// Exact incomplete only; joined cleanup/cancellation is not repair authority.
 		a, err := io.acquire(ctx, string(c.dir))
 		if err != nil {
 			return err
@@ -78,7 +76,7 @@ func (c *Cursor) observeAdmission(ctx context.Context, io cursorCoordination) er
 		if canceled != nil || cleanup != nil {
 			return errors.Join(canceled, cleanup)
 		}
-		s, e = io.query(ctx, string(c.dir)) // once, never a repair/retry loop
+		s, e = io.query(ctx, string(c.dir))
 	}
 	return cursorQueryResult(s, e)
 }
@@ -112,8 +110,6 @@ func (c *Cursor) observeCoordinated(ctx context.Context) (obs decide.Observation
 	return c.observeOwned(ctx)
 }
 
-// Sender reservation is nonwaiting; only operation contention may be probed
-// again. The original caller context resumes after the final admission check.
 func (c *Cursor) sendCoordinated(ctx context.Context, prompt string, mode adapter.Mode) (ret error) {
 	io := c.coordinationIO()
 	deadline := io.now().Add(io.budget)
@@ -193,8 +189,6 @@ func (c *Cursor) sendCoordinated(ctx context.Context, prompt string, mode adapte
 	c.operationPoint("work-admitted", Status{})
 	start := func(args []string, workdir, prompt string, env []string) error {
 		err := io.start(args, workdir, prompt, env)
-		// A nil Start result is the existing successful launch receipt. An
-		// error cannot establish that outcome, even if delivery may have occurred.
 		started = err == nil
 		return err
 	}

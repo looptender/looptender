@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-// Cache is bounded aggregate evidence, bound to the complete policy. No PR
-// names, text, labels, branches, command output or credentials are persisted.
 type Cache struct {
 	Version     int       `json:"version"`
 	Binding     string    `json:"binding"`
@@ -101,7 +99,6 @@ func (c *Cache) Due(p Policy, now time.Time) bool {
 	return !c.Valid(p, now) || now.Sub(c.AttemptedAt) >= p.Interval
 }
 
-// Update retains the last good aggregate after a failed or partial refresh.
 func Update(c *Cache, p Policy, r Report, now time.Time) *Cache {
 	if !c.Valid(p, now) {
 		c = &Cache{Version: 1, Binding: p.Binding()}

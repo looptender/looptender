@@ -13,10 +13,6 @@ import (
 	"time"
 )
 
-// A worktree registered under a temporary directory disappears on reboot
-// while Git still lists it. Before this was handled, the whole fingerprint
-// failed ("could not fingerprint repositories"), which blocked every action
-// of the check, wakes included, until someone ran `git worktree prune`.
 func TestFingerprintSkipsRegisteredWorktreeMissingFromDisk(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
@@ -57,34 +53,29 @@ func TestFingerprintSkipsRegisteredWorktreeMissingFromDisk(t *testing.T) {
 	run("worktree", "add", "-q", "-b", "kept", kept)
 	run("worktree", "add", "-q", "-b", "gone", gone)
 	both := fp()
-	// A newly registered worktree is not progress by itself.
 	if both == base || !SameProgress(base, both) {
 		t.Fatal("registering worktrees counted as progress")
 	}
-	if err := os.RemoveAll(gone); err != nil { // as after a reboot
+	if err := os.RemoveAll(gone); err != nil {
 		t.Fatal(err)
 	}
 	withMissing, err := Fingerprint(repos)
 	if err != nil {
 		t.Fatalf("a prunable registered worktree failed the fingerprint: %v", err)
 	}
-	// Losing the worktree is reported and is not progress, in either direction.
 	if MissingWorktrees(withMissing) != 1 || !SameProgress(both, withMissing) || !SameProgress(withMissing, both) {
 		t.Fatalf("missing=%d", MissingWorktrees(withMissing))
 	}
-	// The remaining worktree still counts as progress evidence.
 	os.WriteFile(filepath.Join(kept, "a.txt"), []byte("one\ntwo\n"), 0o644)
 	changed := fp()
 	if SameProgress(withMissing, changed) || SameProgress(both, changed) {
 		t.Fatal("progress in a remaining worktree was lost")
 	}
-	// Pruning the stale registration is not progress.
 	run("worktree", "prune")
 	pruned := fp()
 	if !SameProgress(changed, pruned) || MissingWorktrees(pruned) != 0 {
 		t.Fatal("prune counted as progress or left a missing worktree")
 	}
-	// A worktree that returns unchanged is not progress; its later change is.
 	run("worktree", "add", "-q", "-B", "gone", gone)
 	returned := fp()
 	if !SameProgress(pruned, returned) || !SameProgress(changed, returned) {
@@ -95,8 +86,6 @@ func TestFingerprintSkipsRegisteredWorktreeMissingFromDisk(t *testing.T) {
 		t.Fatal("a change in the returned worktree was not progress")
 	}
 
-	// A commit made in a worktree before it is first observed is progress on
-	// that first observation; a fresh checkout of an older commit is not.
 	before := fp()
 	fresh := filepath.Join(t.TempDir(), "fresh")
 	run("worktree", "add", "-q", "--detach", fresh, "HEAD")
@@ -125,8 +114,6 @@ func TestFingerprintSkipsRegisteredWorktreeMissingFromDisk(t *testing.T) {
 	}
 	run("worktree", "remove", "--force", edited)
 
-	// A fingerprint saved by an older build cannot be compared: adopting the
-	// new format is not progress. Unstructured values compare as they are.
 	legacy := "5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef"
 	previousFormat := "kg2|m=0|aaaaaaaaaaaaaaaa=1111"
 	if !SameProgress(previousFormat, both) || !SameProgress(both, previousFormat) || MissingWorktrees(previousFormat) != 0 {
@@ -136,8 +123,6 @@ func TestFingerprintSkipsRegisteredWorktreeMissingFromDisk(t *testing.T) {
 		t.Fatal("format change or unstructured comparison is wrong")
 	}
 
-	// A locked worktree whose directory is gone (a volume that is not mounted)
-	// is not prunable. It must fail closed, not be dropped silently.
 	locked := filepath.Join(t.TempDir(), "locked")
 	run("worktree", "add", "-q", "-b", "locked", locked)
 	run("worktree", "lock", locked)
@@ -155,7 +140,6 @@ func TestFingerprintSkipsRegisteredWorktreeMissingFromDisk(t *testing.T) {
 	}
 	run("worktree", "prune")
 
-	// A worktree that exists but cannot be read still fails closed.
 	if err := os.RemoveAll(filepath.Join(kept, ".git")); err != nil {
 		t.Fatal(err)
 	}
@@ -163,14 +147,12 @@ func TestFingerprintSkipsRegisteredWorktreeMissingFromDisk(t *testing.T) {
 	if err == nil {
 		t.Fatal("an unreadable worktree was treated as absent")
 	}
-	// Git marks it prunable while its directory stays: named, with the fix.
 	assertGitProgressError(t, err, GitWorktreePrunablePresent, placeIn(t, repo, kept), kept)
 	if u := ProgressUnavailableOf(err); u == nil || !strings.Contains(u.Fix, "git worktree prune") {
 		t.Fatalf("fix: %+v", u)
 	}
-	run("worktree", "prune") // the fix it names
+	run("worktree", "prune")
 	fp()
-	// A repository that is itself gone is an error, not an empty fingerprint.
 	absent := filepath.Join(t.TempDir(), "absent")
 	_, err = Fingerprint([]string{repo, absent})
 	if err == nil {
@@ -182,14 +164,13 @@ func TestFingerprintSkipsRegisteredWorktreeMissingFromDisk(t *testing.T) {
 	}
 }
 
-// placeIn is tree's 1-based place in `git worktree list` in repo.
 func placeIn(t *testing.T, repo, tree string) int {
 	t.Helper()
 	out, err := exec.Command("git", "-C", repo, "worktree", "list", "--porcelain").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
-	parent, _ := filepath.EvalSymlinks(filepath.Dir(tree)) // the tree itself may be gone
+	parent, _ := filepath.EvalSymlinks(filepath.Dir(tree))
 	want := filepath.Join(parent, filepath.Base(tree))
 	for i, entry := range strings.Split(strings.TrimSpace(string(out)), "\n\n") {
 		path := strings.TrimPrefix(strings.SplitN(entry, "\n", 2)[0], "worktree ")
@@ -201,8 +182,6 @@ func placeIn(t *testing.T, repo, tree string) int {
 	return 0
 }
 
-// assertGitProgressError checks the code and the worktree's place, and that
-// the words carry no path.
 func assertGitProgressError(t *testing.T, err error, code string, worktree int, path string) {
 	t.Helper()
 	var g *GitProgressError
@@ -217,13 +196,9 @@ func assertGitProgressError(t *testing.T, err error, code string, worktree int, 
 	}
 }
 
-// The whole fingerprint is bounded, not only each command: a filesystem that
-// hangs on a metadata read ends with an error when the bound is reached.
 func TestStatGivesUpWhenItsContextEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	// A FIFO never blocks stat, so use the cancelled context directly: the
-	// call must return the context's error rather than wait.
 	if _, err := statWithin(ctx, filepath.Join(t.TempDir(), "absent")); err == nil {
 		t.Fatal("no error")
 	}
@@ -257,11 +232,6 @@ func gitRepo(t *testing.T) (string, func(dir string, env []string, args ...strin
 	return repo, run
 }
 
-// A worktree whose HEAD is newer than every other worktree's goes away and
-// comes back unchanged some checks later. Comparing only with the previous
-// observation, its commit looked newer than anything seen and counted as
-// progress, which cleared the re-prompt and deferral counts. The newest
-// commit time is remembered across observations instead.
 func TestReturningWorktreeWithTheNewestCommitIsNotProgress(t *testing.T) {
 	repo, run := gitRepo(t)
 	ahead := filepath.Join(t.TempDir(), "ahead")
@@ -277,7 +247,7 @@ func TestReturningWorktreeWithTheNewestCommitIsNotProgress(t *testing.T) {
 	}
 	saved, _ := observe("")
 	run(repo, nil, "worktree", "remove", "--force", ahead)
-	for i := 0; i < 3; i++ { // several checks without it
+	for i := 0; i < 3; i++ {
 		var same bool
 		if saved, same = observe(saved); !same {
 			t.Fatalf("check %d without the worktree counted as progress", i)
@@ -288,12 +258,10 @@ func TestReturningWorktreeWithTheNewestCommitIsNotProgress(t *testing.T) {
 	if !same {
 		t.Fatal("a worktree returning unchanged counted as progress")
 	}
-	// A commit made after it returned is progress.
 	run(ahead, []string{"GIT_COMMITTER_DATE=2032-01-01T00:00:00Z"}, "commit", "-q", "--allow-empty", "-m", "more")
 	if _, same := observe(saved); same {
 		t.Fatal("a new commit in the returned worktree was not progress")
 	}
-	// Remembering keeps one number and never lowers it.
 	if got := Remember("kg3|m=0|n=500|aaaaaaaaaaaaaaaa=100.c.1111", "kg3|m=1|bbbbbbbbbbbbbbbb=300.c.2222"); got != "kg3|m=1|n=500|bbbbbbbbbbbbbbbb=300.c.2222" {
 		t.Fatal(got)
 	}
@@ -302,9 +270,6 @@ func TestReturningWorktreeWithTheNewestCommitIsNotProgress(t *testing.T) {
 	}
 }
 
-// With log.showSignature set and a signed HEAD, `git log` prints the
-// signature check ahead of the requested format. The fingerprint then failed
-// with "unexpected output" on every check, so the loop took no action at all.
 func TestFingerprintIgnoresShowSignature(t *testing.T) {
 	if _, err := exec.LookPath("ssh-keygen"); err != nil {
 		t.Skip("ssh-keygen not installed")
@@ -367,7 +332,6 @@ func TestFingerprintContext(t *testing.T) {
 	}
 }
 
-// worktreesRepo is a repository with n added worktrees besides itself.
 func worktreesRepo(t *testing.T, n int) string {
 	t.Helper()
 	repo, run := gitRepo(t)
@@ -377,7 +341,6 @@ func worktreesRepo(t *testing.T, n int) string {
 	return repo
 }
 
-// swapTreeDigest replaces the per-worktree read for one test.
 func swapTreeDigest(t *testing.T, workers int, read func(context.Context, string) (string, error)) {
 	t.Helper()
 	oldRead, oldWorkers := readTreeDigest, fingerprintWorkers
@@ -385,10 +348,6 @@ func swapTreeDigest(t *testing.T, workers int, read func(context.Context, string
 	t.Cleanup(func() { readTreeDigest, fingerprintWorkers = oldRead, oldWorkers })
 }
 
-// A repository used by many lanes has hundreds of worktrees. Read one after
-// another under one bound, they ran out of time on a busy computer, so the
-// worktrees are read a few at a time, and the result is the same as reading
-// them in order.
 func TestFingerprintReadsWorktreesAFewAtATime(t *testing.T) {
 	repo := worktreesRepo(t, 5)
 	swapTreeDigest(t, 1, treeDigest)
@@ -423,10 +382,6 @@ func TestFingerprintReadsWorktreesAFewAtATime(t *testing.T) {
 	}
 }
 
-// When several worktrees cannot be read, the first in `git worktree list`
-// is named, whichever read failed first; and one that cannot be read still
-// fails the whole fingerprint, as an unread worktree is not evidence that
-// nothing changed.
 func TestFingerprintNamesTheFirstUnreadWorktreeInListOrder(t *testing.T) {
 	repo := worktreesRepo(t, 4)
 	slow, fast := filepath.Join(filepath.Dir(repo), "lane-1"), filepath.Join(filepath.Dir(repo), "lane-3")
@@ -444,9 +399,6 @@ func TestFingerprintNamesTheFirstUnreadWorktreeInListOrder(t *testing.T) {
 	assertGitProgressError(t, err, GitWorktreeCommandFailed, placeIn(t, repo, slow), slow)
 }
 
-// When the one bound for every worktree runs out, the reason says Git did
-// not finish reading the worktrees and where it had got to, not that one
-// worktree failed to answer.
 func TestFingerprintTimeoutSaysReadingDidNotFinish(t *testing.T) {
 	repo := worktreesRepo(t, 3)
 	stuck := filepath.Join(filepath.Dir(repo), "lane-1")
@@ -472,9 +424,6 @@ func TestFingerprintTimeoutSaysReadingDidNotFinish(t *testing.T) {
 	}
 }
 
-// One worktree whose own git command runs out of time, while the bound for
-// the whole fingerprint is still open, is the worktree at fault: the reason
-// names it as the one that did not answer, not as where reading had got to.
 func TestFingerprintNamesAWorktreeWhoseOwnGitTimedOut(t *testing.T) {
 	repo := worktreesRepo(t, 3)
 	hung := filepath.Join(filepath.Dir(repo), "lane-1")

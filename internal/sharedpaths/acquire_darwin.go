@@ -45,10 +45,6 @@ func newAcquisition(b budget) *acquisition {
 	return &acquisition{b: b, observations: map[string]observation{}, parents: map[string]fileStamp{}}
 }
 
-// openDir authenticates every component without following symlinks. Ancestors
-// bind identity/mode rather than unrelated directory times. Selected directories
-// and entries have separate full observations. No pathname resolution promise
-// extends beyond these cooperative closing brackets.
 func (a *acquisition) openDir(path string) (f *os.File, err error) {
 	if a.b.check() != nil || !filepath.IsAbs(path) || filepath.Clean(path) != path || len(path) > maxPathBytes {
 		return nil, errUnavailable
@@ -207,7 +203,6 @@ func (a *acquisition) directory(path string) (fileStamp, error) {
 	return o.meta, nil
 }
 func (a *acquisition) closeBracket() error {
-	// Copy the keys: observe re-authenticates parent chains but doesn't add files.
 	for p, want := range a.observations {
 		_, got, e := a.observe(p, want.limit, want.content)
 		if e != nil || got != want {
@@ -244,8 +239,6 @@ func resolvePointer(base, p string) string {
 	return filepath.Join(base, p)
 }
 
-// Per-acquisition close seams retain uncertainty even when an intermediate
-// profile/association check returns its existing opaque unavailable error.
 func (a *acquisition) closeFile(f *os.File) error {
 	var e error
 	if a.closeFileFn != nil {

@@ -32,7 +32,6 @@ func declinedWorld(t *testing.T, class decide.ErrorClass) (*world, *fakeAdapter)
 
 func resume(t *testing.T, w *world) {
 	t.Helper()
-	// As keepgoing resume does: the hold, its note and the open question end.
 	if _, err := control.Update(w.dir, func(f *control.File) { f.AwaitingUser, f.Note, f.Question = false, "", nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -49,11 +48,6 @@ func touched(t *testing.T, w *world) {
 	}
 }
 
-// A provider that restricted the request is not out of quota. With healthy
-// fallbacks and every class the configuration accepts listed in failover_on,
-// the loop holds for a person: nothing is sent, no candidate is probed,
-// activated or briefed, the target does not change, and a question of kind
-// restricted is raised, recorded by ID.
 func TestRestrictedSessionHoldsAndRaisesAQuestion(t *testing.T) {
 	w, p := declinedWorld(t, decide.ErrRestricted)
 	res := runTick(t, w, t0)
@@ -87,7 +81,6 @@ func TestRestrictedSessionHoldsAndRaisesAQuestion(t *testing.T) {
 	if count(w.reportTypes(), "await_user") != 1 || strings.Contains(w.reportTypes(), "handoff") {
 		t.Fatalf("reports = %s", w.reportTypes())
 	}
-	// Held: later checks send and report nothing.
 	if res := runTick(t, w, t0.Add(time.Hour)); res.Action != "none" || len(p.sent) != 0 || count(w.reportTypes(), "await_user") != 1 {
 		t.Fatalf("after the hold: %+v sent=%v reports=%s", res, p.sent, w.reportTypes())
 	}
@@ -107,19 +100,13 @@ func questionRecorded(t *testing.T, w *world, op, id string) bool {
 	return false
 }
 
-// A refused turn is continued in the same session with the plain prompt,
-// spaced 1m, 2m, 5m, then 10m, with no per-episode cap and without spending
-// the re-prompt allowance. It never touches a fallback. Each refused turn is
-// counted once, and a turn that ends without a refusal after a continue is
-// counted as recovered.
 func TestRefusedTurnIsContinuedWithGrowingSpacing(t *testing.T) {
 	w, p := declinedWorld(t, decide.ErrRefused)
 	off := 0
-	w.cfg.Loop.Refusal.AskAfter = &off // never ask, to see the spacing go on
+	w.cfg.Loop.Refusal.AskAfter = &off
 	at := t0
 	sends := 0
 	for i, gap := range []time.Duration{time.Minute, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute, 10 * time.Minute} {
-		// The refused turn is seen; the continue waits for its spacing.
 		if res := runTick(t, w, at); res.Action != "none" || res.Reason != decide.RefusalWaitReason {
 			t.Fatalf("refusal %d, first check: %+v", i+1, res)
 		}
@@ -138,13 +125,12 @@ func TestRefusedTurnIsContinuedWithGrowingSpacing(t *testing.T) {
 		if st.Refusals.Streak != i+1 || st.Refusals.Total != i+1 || st.Reprompts != 0 {
 			t.Fatalf("refusal %d: gauge %+v reprompts %d", i+1, st.Refusals, st.Reprompts)
 		}
-		at = at.Add(gap + time.Minute) // the next turn is refused too
+		at = at.Add(gap + time.Minute)
 	}
 	touched(t, w)
 	if c, _ := control.Load(w.dir); c.AwaitingUser || c.Question != nil {
 		t.Fatalf("a refusal with asking off never holds: %+v", c)
 	}
-	// The next turn ends without a refusal: recovered, and the streak ends.
 	p.obs = decide.Observation{State: decide.Idle}
 	runTick(t, w, at)
 	st, _ := state.Load(w.dir)
@@ -167,10 +153,6 @@ func TestRefusedTurnIsContinuedWithGrowingSpacing(t *testing.T) {
 	}
 }
 
-// The streak report goes out at 3 and 10 and every 10 after; it never holds.
-// At refusal.ask_after (default 10) the loop stops continuing and raises a
-// question of kind refused, held only until a person answers; a resume
-// answers it, and the streak starts over.
 func TestRefusalStreakReportsAndTheQuestion(t *testing.T) {
 	w, p := declinedWorld(t, decide.ErrRefused)
 	w.cfg.Loop.Report = &config.Report{Events: config.DefaultReportEvents}
@@ -191,13 +173,10 @@ func TestRefusalStreakReportsAndTheQuestion(t *testing.T) {
 			t.Fatalf("%+v", e)
 		}
 	}
-	// The tenth refusal reaches ask_after: no continue, a question instead.
 	res := runTick(t, w, at)
 	if res.Action != "await_user" || res.Reason != decide.RefusalAskReason || len(p.sent) != 9 {
 		t.Fatalf("at ask_after: %+v sent=%d", res, len(p.sent))
 	}
-	// The check that asks sends one message, which says it has stopped and
-	// is asking; never a streak report that says it keeps continuing.
 	if count(w.reportTypes(), "refusal_streak") != 1 {
 		t.Fatalf("a streak report on the asking check: %s", w.reportTypes())
 	}
@@ -228,8 +207,6 @@ func TestRefusalStreakReportsAndTheQuestion(t *testing.T) {
 	if runTick(t, w, at.Add(time.Hour)); len(p.sent) != 9 {
 		t.Fatal("sent while the question was open")
 	}
-	// A resume answers it: the question is gone, and the streak starts over,
-	// so the continue comes after 1 minute again.
 	resume(t, w)
 	res = runTick(t, w, at.Add(2*time.Hour))
 	if res.Action != "none" || res.Reason != decide.RefusalWaitReason {
@@ -243,8 +220,6 @@ func TestRefusalStreakReportsAndTheQuestion(t *testing.T) {
 	}
 }
 
-// A question that is still recorded when a check runs (its hold ended some
-// other way) is withdrawn, and the withdrawal is recorded by ID.
 func TestAnOpenQuestionIsWithdrawnWhenTheLoopRunsAgain(t *testing.T) {
 	w, _ := declinedWorld(t, decide.ErrRestricted)
 	runTick(t, w, t0)
@@ -262,11 +237,6 @@ func TestAnOpenQuestionIsWithdrawnWhenTheLoopRunsAgain(t *testing.T) {
 	}
 }
 
-// The way out. A person who resumes the held loop asks for one more try: the
-// next check re-prompts once, on the same target, outside the re-prompt cap.
-// If the turn is declined again the loop holds again, with one report for
-// that new refusal. keepgoing never tries twice for one resume, and never
-// moves.
 func TestResumeAfterARestrictedTurnSendsExactlyOneReprompt(t *testing.T) {
 	w, p := declinedWorld(t, decide.ErrRestricted)
 	w.cfg.Loop.Errors.MaxReprompts = 1
@@ -284,7 +254,6 @@ func TestResumeAfterARestrictedTurnSendsExactlyOneReprompt(t *testing.T) {
 		if st, _ := state.Load(w.dir); st.DeclineHeldTarget != "" {
 			t.Fatalf("resume %d: the acknowledgement was not used up: %+v", i, st)
 		}
-		// The new turn is declined too: one hold and one report, nothing sent.
 		res = runTick(t, w, at.Add(time.Minute))
 		if res.Action != "await_user" || res.Reason != decide.RestrictedReason || len(p.sent) != i {
 			t.Fatalf("declined again after resume %d: %+v sent=%d", i, res, len(p.sent))
@@ -300,9 +269,6 @@ func TestResumeAfterARestrictedTurnSendsExactlyOneReprompt(t *testing.T) {
 	}
 }
 
-// After the one try, a turn that goes well continues the loop; and a person
-// who fixes things by hand, so that the target no longer shows a declined
-// turn, leaves no acknowledgement behind for a later refusal.
 func TestDeclineAcknowledgementDoesNotOutliveTheTurnItWasFor(t *testing.T) {
 	w, p := declinedWorld(t, decide.ErrRestricted)
 	runTick(t, w, t0)
@@ -318,7 +284,7 @@ func TestDeclineAcknowledgementDoesNotOutliveTheTurnItWasFor(t *testing.T) {
 	w, p = declinedWorld(t, decide.ErrRestricted)
 	runTick(t, w, t0)
 	resume(t, w)
-	p.obs = decide.Observation{State: decide.Active} // the person started a turn by hand
+	p.obs = decide.Observation{State: decide.Active}
 	if res := runTick(t, w, t0.Add(time.Hour)); res.Action != "none" || len(p.sent) != 0 {
 		t.Fatalf("turn started by hand: %+v sent=%v", res, p.sent)
 	}
@@ -331,7 +297,6 @@ func TestDeclineAcknowledgementDoesNotOutliveTheTurnItWasFor(t *testing.T) {
 	}
 }
 
-// A dry run changes nothing, so it leaves no acknowledgement either.
 func TestDryRunDoesNotArmADeclineAcknowledgement(t *testing.T) {
 	w, p := declinedWorld(t, decide.ErrRestricted)
 	o := w.opts(t0)
@@ -344,8 +309,6 @@ func TestDryRunDoesNotArmADeclineAcknowledgement(t *testing.T) {
 	}
 }
 
-// A primary whose switch-back probe the provider refuses or restricts is not
-// asked again every retry_every: switch-back stops until a person acts.
 func TestSwitchBackStopsWhenThePrimarysProbeIsDeclined(t *testing.T) {
 	w, _, _ := switchBackWorld(t)
 	w.probeClass = map[string]string{"primary": "restricted"}
@@ -371,10 +334,6 @@ func TestSwitchBackStopsWhenThePrimarysProbeIsDeclined(t *testing.T) {
 	}
 }
 
-// An earlier re-prompt that was recorded but could not be confirmed as sent
-// rewrites the reason of an ordinary cap hold. It must not rewrite the hold
-// for a declined turn, which carries its own reason and arms the one
-// re-prompt a resume asks for.
 func TestUnconfirmedRepromptsDoNotHideADeclinedTurn(t *testing.T) {
 	w, p := declinedWorld(t, decide.ErrRestricted)
 	st, _ := state.Load(w.dir)
@@ -392,9 +351,6 @@ func TestUnconfirmedRepromptsDoNotHideADeclinedTurn(t *testing.T) {
 	}
 }
 
-// The resume's one try belongs to the first check that sees the declined
-// turn. If that check does not re-prompt (here a message is queued), the try
-// is spent: the queued turn, declined again, holds again.
 func TestTheResumesTryIsSpentByACheckThatDoesNotUseIt(t *testing.T) {
 	w, p := declinedWorld(t, decide.ErrRestricted)
 	runTick(t, w, t0)
@@ -406,22 +362,18 @@ func TestTheResumesTryIsSpentByACheckThatDoesNotUseIt(t *testing.T) {
 	if st, _ := state.Load(w.dir); st.DeclineHeldTarget != "" {
 		t.Fatalf("the try was not spent: %+v", st)
 	}
-	p.obs.Queued = 0 // the queued turn ran and was restricted too
+	p.obs.Queued = 0
 	if res := runTick(t, w, t0.Add(2*time.Hour)); res.Action != "await_user" || res.Reason != decide.RestrictedReason || len(p.sent) != 0 {
 		t.Fatalf("declined again must hold again: %+v sent=%v", res, p.sent)
 	}
 }
 
-// A resume armed for one target's declined turn does not re-prompt another
-// target: after the loop is moved to a fallback whose turn is refused, the
-// fallback holds.
 func TestTheResumesTryIsBoundToItsTarget(t *testing.T) {
 	w, p := declinedWorld(t, decide.ErrRestricted)
 	runTick(t, w, t0)
 	if st, _ := state.Load(w.dir); st.DeclineHeldTarget != "primary" {
 		t.Fatalf("not armed for the primary: %+v", st)
 	}
-	// A person moves the loop to a fallback (as retarget does) and resumes.
 	st, _ := state.Load(w.dir)
 	st.ActiveTarget = "codex-main"
 	if err := state.Save(w.dir, st); err != nil {
@@ -436,8 +388,6 @@ func TestTheResumesTryIsBoundToItsTarget(t *testing.T) {
 	}
 }
 
-// A model fallback after a refusal is a timeline note: it is recorded once,
-// holds nothing and sends nothing. The first sight of a log sets the baseline.
 func TestModelFallbackAfterARefusalIsNotedOnce(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Active, ModelFallback: 4})
@@ -463,10 +413,6 @@ func TestModelFallbackAfterARefusalIsNotedOnce(t *testing.T) {
 	}
 }
 
-// A continue the adapter did not accept does not make the same refused turn
-// a new one: four failed sends after one refusal leave the streak at 1. The
-// spacing still runs from each attempt, so a failing send is not repeated on
-// every check.
 func TestAFailedContinueDoesNotCountTheRefusalAgain(t *testing.T) {
 	w, p := declinedWorld(t, decide.ErrRefused)
 	p.sendErr = errors.New("example send failure")
@@ -474,7 +420,7 @@ func TestAFailedContinueDoesNotCountTheRefusalAgain(t *testing.T) {
 	runTick(t, w, at)
 	for i := 1; i <= 4; i++ {
 		at = at.Add(10 * time.Minute)
-		Tick(context.Background(), w.cfg, w.opts(at)) // the send fails; the check reports it
+		Tick(context.Background(), w.cfg, w.opts(at))
 		if len(p.sent) != i {
 			t.Fatalf("attempt %d: sent %d", i, len(p.sent))
 		}
@@ -488,14 +434,11 @@ func TestAFailedContinueDoesNotCountTheRefusalAgain(t *testing.T) {
 	}
 }
 
-// Where the adapter names the errored turn, the name decides: the same
-// refused turn seen again after an accepted continue (the new turn has not
-// started yet) is not counted again, and a turn with a new name is.
 func TestARefusedTurnIsCountedOnceByItsName(t *testing.T) {
 	w, p := declinedWorld(t, decide.ErrRefused)
 	p.obs.ErrorTurn = "thr_example/bb-turn-4"
 	runTick(t, w, t0)
-	runTick(t, w, t0.Add(time.Minute)) // continue, accepted
+	runTick(t, w, t0.Add(time.Minute))
 	runTick(t, w, t0.Add(2*time.Minute))
 	if st, _ := state.Load(w.dir); st.Refusals.Streak != 1 {
 		t.Fatalf("the same turn counted again: %+v", st.Refusals)
@@ -507,17 +450,11 @@ func TestARefusedTurnIsCountedOnceByItsName(t *testing.T) {
 	}
 }
 
-// A check killed after recording a continue and before saving state leaves
-// only the send record. The next check counts it as a continue made, in the
-// gauge: it spends no re-prompt allowance, starts the spacing, and does not
-// count the refusal again.
 func TestAContinueRecordedByAKilledCheckIsSettledIntoTheGauge(t *testing.T) {
 	w, p := declinedWorld(t, decide.ErrRefused)
-	runTick(t, w, t0) // the refusal is counted; the continue waits 1 minute
+	runTick(t, w, t0)
 	at := t0.Add(time.Minute)
 	unsaved(t, w, at, "refusal_continue", state.Primary)
-	// The same refused turn is still showing. Without the record it would be
-	// continued again at once.
 	if res := runTick(t, w, at.Add(30*time.Second)); res.Action != "none" || res.Reason != decide.RefusalWaitReason || len(p.sent) != 0 {
 		t.Fatalf("after the kill: %+v sent=%d", res, len(p.sent))
 	}
@@ -525,8 +462,6 @@ func TestAContinueRecordedByAKilledCheckIsSettledIntoTheGauge(t *testing.T) {
 	if st.Reprompts != 0 || st.UnconfirmedReprompts != 0 || !st.Refusals.LastContinueAt.Equal(at) || !st.Refusals.Continued || st.Refusals.Streak != 1 || st.Refusals.Total != 1 {
 		t.Fatalf("settled as %+v reprompts=%d unconfirmed=%d", st.Refusals, st.Reprompts, st.UnconfirmedReprompts)
 	}
-	// The spacing ran from the recorded continue: the next one goes a
-	// minute after it, and is then a continue the gauge knows was made.
 	if res := runTick(t, w, at.Add(time.Minute)); res.Action != "reprompt" || len(p.sent) != 1 {
 		t.Fatalf("the next continue: %+v", res)
 	}
@@ -536,13 +471,10 @@ func TestAContinueRecordedByAKilledCheckIsSettledIntoTheGauge(t *testing.T) {
 	}
 }
 
-// Refused, then a rate limit on the same route: the declined work is not
-// handed to another account. The limit is waited out in place; once a turn
-// on that route finishes without a refusal, the ordinary rules return.
 func TestARefusalThenALimitNeverMovesTheWork(t *testing.T) {
 	w, p := declinedWorld(t, decide.ErrRefused)
 	runTick(t, w, t0)
-	runTick(t, w, t0.Add(time.Minute)) // the continue
+	runTick(t, w, t0.Add(time.Minute))
 	p.obs = decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit, ResetsAt: t0.Add(5 * time.Hour)}
 	for i, at := range []time.Time{t0.Add(5 * time.Minute), t0.Add(time.Hour), t0.Add(3 * time.Hour)} {
 		res := runTick(t, w, at)
@@ -554,8 +486,6 @@ func TestARefusalThenALimitNeverMovesTheWork(t *testing.T) {
 	if st, _ := state.Load(w.dir); st.Refusals.Streak != 1 || st.Refusals.Recovered != 0 {
 		t.Fatalf("a limit ended the streak: %+v", st.Refusals)
 	}
-	// The limit lifts and a turn finishes: recovered, and the rules are the
-	// ordinary ones again.
 	p.obs = decide.Observation{State: decide.Idle}
 	runTick(t, w, t0.Add(6*time.Hour))
 	if st, _ := state.Load(w.dir); st.Refusals.Streak != 0 || st.Refusals.Recovered != 1 {
@@ -563,8 +493,6 @@ func TestARefusalThenALimitNeverMovesTheWork(t *testing.T) {
 	}
 }
 
-// A dry run previews what the real check would do, here the first wait, and
-// saves nothing.
 func TestADryRunPreviewsTheRefusalWait(t *testing.T) {
 	w, p := declinedWorld(t, decide.ErrRefused)
 	o := w.opts(t0)
@@ -578,11 +506,9 @@ func TestADryRunPreviewsTheRefusalWait(t *testing.T) {
 	}
 }
 
-// A refusal recorded in the future, after the clock went back, is treated as
-// now: the continue waits its spacing from now, and does not stall.
 func TestAClockThatWentBackDoesNotStallTheContinue(t *testing.T) {
 	w, p := declinedWorld(t, decide.ErrRefused)
-	runTick(t, w, t0.Add(48*time.Hour)) // counted with the clock ahead
+	runTick(t, w, t0.Add(48*time.Hour))
 	if res := runTick(t, w, t0); res.Action != "none" || res.Reason != decide.RefusalWaitReason {
 		t.Fatalf("%+v", res)
 	}
@@ -591,12 +517,11 @@ func TestAClockThatWentBackDoesNotStallTheContinue(t *testing.T) {
 	}
 }
 
-// A move to another target ends the streak without counting a recovery.
 func TestAMoveEndsTheStreakWithoutARecovery(t *testing.T) {
 	w, _ := declinedWorld(t, decide.ErrRefused)
 	runTick(t, w, t0)
 	st, _ := state.Load(w.dir)
-	st.Refusals.Target = "claude-other" // as if the streak belonged to another target
+	st.Refusals.Target = "claude-other"
 	if err := state.Save(w.dir, st); err != nil {
 		t.Fatal(err)
 	}

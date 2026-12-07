@@ -5,7 +5,6 @@ import (
 	"unicode"
 )
 
-// Restrict the preset to one literal topic, not ntfy's JSON-root or other APIs.
 func validNtfyTopic(path string) bool {
 	if len(path) < 2 || len(path) > 65 || path[0] != '/' {
 		return false
@@ -18,8 +17,6 @@ func validNtfyTopic(path string) bool {
 	return true
 }
 
-// Source and loop are explicitly configured display labels. Do not add event
-// text or arbitrary data: they may contain tasks, paths, accounts or transcripts.
 func ntfyBody(e Event, source string) []byte {
 	label := func(s string) string {
 		var b strings.Builder

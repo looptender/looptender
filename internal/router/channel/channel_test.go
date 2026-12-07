@@ -25,8 +25,6 @@ import (
 	"github.com/looptender/looptender/internal/router/standin"
 )
 
-// privateDir is a short private directory: a socket's path has a small
-// limit.
 func privateDir(t *testing.T) string {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "ch")
@@ -93,22 +91,18 @@ func TestDecideAndReport(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the outcome did not arrive")
 	}
-	// The socket is closed to everyone but the user.
 	if st, err := os.Stat(filepath.Join(dir, SocketName)); err != nil || st.Mode().Perm()&0o077 != 0 {
 		t.Fatalf("socket mode %v %v", st.Mode(), err)
 	}
 }
 
-// No router, a router that went away, and a router of another protocol are
-// all "nobody to ask", which the front answers by forwarding on the
-// session's own login.
 func TestNoRouter(t *testing.T) {
 	dir := privateDir(t)
 	c := NewClient(dir)
 	if _, err := c.Decide(context.Background(), front.Ask{}); !errors.Is(err, front.ErrNoRouter) {
 		t.Fatalf("with no socket: %v", err)
 	}
-	c.Report(front.Outcome{}) // says nothing, does not wait
+	c.Report(front.Outcome{})
 	s := serve(t, dir, &handler{decide: func(context.Context, front.Ask) (front.Decision, error) { return front.Decision{Own: true}, nil }})
 	if _, err := c.Decide(context.Background(), front.Ask{}); err != nil {
 		t.Fatal(err)
@@ -137,7 +131,6 @@ func TestOtherProtocolIsRefused(t *testing.T) {
 	if called.Load() || !strings.Contains(line, `"refused":"protocol"`) || strings.Contains(line, "made-up") {
 		t.Fatalf("called=%v reply %q", called.Load(), line)
 	}
-	// Garbage and an unknown operation get no decision either.
 	for _, raw := range []string{"not json\n", `{"protocol":1,"op":"shutdown"}` + "\n"} {
 		conn, _ := net.Dial("unix", filepath.Join(dir, SocketName))
 		conn.Write([]byte(raw))
@@ -149,8 +142,6 @@ func TestOtherProtocolIsRefused(t *testing.T) {
 	}
 }
 
-// A router that answers late does not hold the front: the wait is the
-// caller's, and a late answer is not "no router".
 func TestSlowRouterIsNotNoRouter(t *testing.T) {
 	dir := privateDir(t)
 	release := make(chan struct{})
@@ -199,7 +190,6 @@ func TestOneRouterPerDirectory(t *testing.T) {
 	if _, err := Listen(dir); !errors.Is(err, ErrRunning) {
 		t.Fatalf("a second router: %v", err)
 	}
-	// A socket file left by a router that is gone is cleared away.
 	stale := privateDir(t)
 	ln, err := net.Listen("unix", filepath.Join(stale, SocketName))
 	if err != nil {
@@ -214,9 +204,6 @@ func TestOneRouterPerDirectory(t *testing.T) {
 	s.Close()
 }
 
-// The whole path with real pieces and made-up logins: a session whose own
-// subscription is at its limit is served by another, through the front, the
-// channel and the router; when the router stops, requests go on unchanged.
 func TestFrontChannelAndRouterTogether(t *testing.T) {
 	const ownLogin, spareLogin = "sk-ant-oat01-own-login", "sk-ant-oat01-spare-login"
 	const ownAccount, spareAccount = "99999999-2222-4333-8444-555555555555", "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
@@ -268,8 +255,6 @@ func TestFrontChannelAndRouterTogether(t *testing.T) {
 		bufio.NewReader(resp.Body).WriteTo(new(strings.Builder))
 		return resp.StatusCode
 	}
-	// The own login is refused with a limit; the same request succeeds on
-	// the spare, naming the spare's account.
 	if code := send(); code != 200 {
 		t.Fatalf("status %d", code)
 	}
@@ -282,19 +267,14 @@ func TestFrontChannelAndRouterTogether(t *testing.T) {
 	if strings.Contains(routed, ownAccount) || strings.Count(routed, spareAccount) != 1 || len(routed) != len(body) {
 		t.Fatal("the routed request does not name exactly the serving account")
 	}
-	// The router now knows the home subscription is held: the next request
-	// goes straight to the spare.
 	deadline := time.Now().Add(5 * time.Second)
 	for rt.Counts().Routed < 1 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	time.Sleep(100 * time.Millisecond) // the first request's reports
+	time.Sleep(100 * time.Millisecond)
 	if code := send(); code != 200 || up.Served(ownLogin) != 1 || up.Served(spareLogin) != 2 {
 		t.Fatalf("second request: status %d, own %d, spare %d", code, up.Served(ownLogin), up.Served(spareLogin))
 	}
-	// The router stops. A conversation the front holds a decision for goes
-	// on as decided; a new one goes on its own login, unchanged, and gets
-	// the provider's own answer.
 	srv.Close()
 	f.Forget("client-one", "11111111-2222-4333-8444-555555555555")
 	if code := send(); code != 429 || up.Served(ownLogin) != 2 {
@@ -312,9 +292,6 @@ func (f fixed) Login(_ context.Context, sub string) (core.Login, error) {
 	return l, nil
 }
 
-// squatter is a listener that is not the router: it answers every
-// connection with a decision naming another login, and counts the requests
-// it was sent.
 type squatter struct {
 	ln       net.Listener
 	mu       sync.Mutex
@@ -356,9 +333,6 @@ func (s *squatter) got() int {
 	return s.requests
 }
 
-// The front asks only its own user's router. A socket in a directory that
-// is not the user's alone is not asked at all, whoever listens there: the
-// answer is "no router", never a decision, and no question is sent.
 func TestClientTrustsOnlyAPrivateDirectory(t *testing.T) {
 	shared := privateDir(t)
 	s := squat(t, shared)
@@ -369,7 +343,6 @@ func TestClientTrustsOnlyAPrivateDirectory(t *testing.T) {
 	if !errors.Is(err, front.ErrNoRouter) || d.Authorization != "" || s.got() != 0 {
 		t.Fatalf("a directory others can enter: %+v %v, squatter was sent %d requests", d, err, s.got())
 	}
-	// A link to a private directory is not a private directory.
 	private := privateDir(t)
 	s2 := squat(t, private)
 	link := filepath.Join(privateDir(t), "link")
@@ -379,21 +352,13 @@ func TestClientTrustsOnlyAPrivateDirectory(t *testing.T) {
 	if _, err := NewClient(link).Decide(context.Background(), front.Ask{}); !errors.Is(err, front.ErrNoRouter) || s2.got() != 0 {
 		t.Fatalf("through a link: %v, squatter was sent %d", err, s2.got())
 	}
-	// The same listener in the private directory itself is another user's
-	// only if the system says so: here it is this user, so it is asked. This
-	// is the control for the two refusals above.
 	if d, err := NewClient(private).Decide(context.Background(), front.Ask{}); err != nil || d.Subscription != "theirs" || s2.got() != 1 {
 		t.Fatalf("the control: %+v %v", d, err)
 	}
 }
 
-// Each end asks the system who is at the other end and deals only with its
-// own user. Here the identity is replaced: first what the system says of
-// the peer, then who this process is.
 func TestPeerOfAnotherUserIsRefused(t *testing.T) {
 	realOwn := os.Getuid
-	// as replaces, under the lock both ends read it with, what the system
-	// says of a peer and who this process is.
 	as := func(peer func(*net.UnixConn) (int, bool), own func() int) {
 		identity.Lock()
 		identity.peer, identity.own = peer, own
@@ -403,7 +368,6 @@ func TestPeerOfAnotherUserIsRefused(t *testing.T) {
 	other := func(*net.UnixConn) (int, bool) { return realOwn() + 1, true }
 	unknown := func(*net.UnixConn) (int, bool) { return 0, false }
 
-	// The router does not answer another user, or a peer it cannot identify.
 	dir := privateDir(t)
 	var called atomic.Int32
 	serve(t, dir, &handler{decide: func(context.Context, front.Ask) (front.Decision, error) {
@@ -433,8 +397,6 @@ func TestPeerOfAnotherUserIsRefused(t *testing.T) {
 	}
 	as(systemPeerUID, realOwn)
 
-	// The front does not ask a router that is another user's, and sends it
-	// nothing.
 	theirs := privateDir(t)
 	s := squat(t, theirs)
 	for name, who := range map[string]func(*net.UnixConn) (int, bool){"another user": other, "a peer the system cannot name": unknown} {
@@ -444,8 +406,6 @@ func TestPeerOfAnotherUserIsRefused(t *testing.T) {
 			t.Fatalf("%s: %+v %v, sent %d requests", name, d, err, s.got())
 		}
 	}
-	// A directory that belongs to another user is not this user's, however
-	// closed it is.
 	as(systemPeerUID, func() int { return realOwn() + 1 })
 	if _, err := CheckDirectory(theirs); !errors.Is(err, ErrDirectory) {
 		t.Fatalf("a directory of another user: %v", err)
@@ -455,7 +415,6 @@ func TestPeerOfAnotherUserIsRefused(t *testing.T) {
 	}
 }
 
-// A router of another protocol is, for the front, no router.
 func TestOtherProtocolIsNoRouter(t *testing.T) {
 	dir := privateDir(t)
 	serve(t, dir, &handler{decide: func(context.Context, front.Ask) (front.Decision, error) {
@@ -468,8 +427,6 @@ func TestOtherProtocolIsNoRouter(t *testing.T) {
 	}
 }
 
-// Only "nobody is there" is no router. Running out of descriptors, or a
-// full backlog, is a router that is there: the front must go on asking.
 func TestAbsent(t *testing.T) {
 	for _, e := range []error{syscall.ENOENT, syscall.ECONNREFUSED, &net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}} {
 		if !absent(e) {
@@ -483,8 +440,6 @@ func TestAbsent(t *testing.T) {
 	}
 }
 
-// The router goes on serving through accept errors that pass, and stops for
-// one that does not.
 func TestServeSurvivesPassingAcceptErrors(t *testing.T) {
 	dir := privateDir(t)
 	s, err := Listen(dir)
@@ -492,9 +447,6 @@ func TestServeSurvivesPassingAcceptErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	// Set before Serve starts and never replaced: the first three accepts
-	// fail with an error that passes; once broken is set, every accept fails
-	// with one that does not.
 	var fails atomic.Int32
 	var broken atomic.Bool
 	fails.Store(3)
@@ -525,7 +477,6 @@ func TestServeSurvivesPassingAcceptErrors(t *testing.T) {
 	default:
 	}
 	broken.Store(true)
-	// Wake the accept that is waiting in the real listener.
 	if c, err := net.Dial("unix", filepath.Join(dir, SocketName)); err == nil {
 		c.Close()
 	}
@@ -539,9 +490,6 @@ func TestServeSurvivesPassingAcceptErrors(t *testing.T) {
 	}
 }
 
-// Peers that connect and say nothing do not use the router up: beyond a
-// bound a new connection is closed unanswered, and when they leave it
-// answers again.
 func TestSilentPeersAreBounded(t *testing.T) {
 	dir := privateDir(t)
 	serve(t, dir, &handler{decide: func(context.Context, front.Ask) (front.Decision, error) { return front.Decision{Own: true}, nil }})
@@ -553,8 +501,7 @@ func TestSilentPeersAreBounded(t *testing.T) {
 		}
 		silent = append(silent, c)
 	}
-	time.Sleep(200 * time.Millisecond) // let the router take them all in
-	// One more is closed at once, not left waiting for a place.
+	time.Sleep(200 * time.Millisecond)
 	extra, err := net.Dial("unix", filepath.Join(dir, SocketName))
 	if err != nil {
 		t.Fatal(err)
@@ -585,9 +532,6 @@ func TestSilentPeersAreBounded(t *testing.T) {
 	}
 }
 
-// The directory is still the one that was checked when the socket is bound
-// in it. Its parents are not walked; a directory put in its place between
-// the check and the bind is caught here instead.
 func TestDirectoryReplacedBeforeBind(t *testing.T) {
 	parent := privateDir(t)
 	dir := filepath.Join(parent, "router")

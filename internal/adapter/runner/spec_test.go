@@ -19,7 +19,6 @@ import (
 
 var _ adapter.Adapter = (*Headless)(nil)
 
-// The registry holds the agents ported to the contract, each complete.
 func TestRegistryHoldsCompleteSpecifications(t *testing.T) {
 	var names []string
 	for _, s := range Specs() {
@@ -28,12 +27,9 @@ func TestRegistryHoldsCompleteSpecifications(t *testing.T) {
 			builtinSettings[s.Name] == nil || s.Argv == nil || s.Read == nil || s.Probe.Command == nil || s.Probe.Judge == nil {
 			t.Errorf("%s: incomplete specification", s.Name)
 		}
-		// What the shared runner provides for every agent on it.
 		if !s.Capabilities.Stoppable || !s.Capabilities.ExactResume || !s.Capabilities.StructuredErrors {
 			t.Errorf("%s: %+v", s.Name, s.Capabilities)
 		}
-		// Nothing in the repository establishes these for either ported
-		// agent, so neither declares them.
 		if s.Capabilities.RetriesItself || s.Capabilities.StructuredWaiting || s.Capabilities.ChildWork || s.Capabilities.SchedulesItself || s.Capabilities.FailsOverItself {
 			t.Errorf("%s declares a capability it has no evidence for: %+v", s.Name, s.Capabilities)
 		}
@@ -50,7 +46,6 @@ func TestRegistryHoldsCompleteSpecifications(t *testing.T) {
 	if !reflect.DeepEqual(names, []string{"claude", "codex"}) {
 		t.Fatalf("registry = %v", names)
 	}
-	// Cursor is not on the contract yet; BB and process never will be.
 	for _, name := range []string{"cursor", "bb", "process", "", "antigravity"} {
 		if _, ok := SpecFor(name); ok {
 			t.Errorf("SpecFor(%q) is registered", name)
@@ -59,7 +54,6 @@ func TestRegistryHoldsCompleteSpecifications(t *testing.T) {
 	if !KeepsSessionFile("cursor") || KeepsSessionFile("bb") || KeepsSessionFile("process") {
 		t.Error("KeepsSessionFile")
 	}
-	// A definition without the agent's own settings builds nothing.
 	if h, ok := New(config.Agent{Adapter: "claude"}, t.TempDir()); ok || h != nil {
 		t.Error("built a runner without settings")
 	}
@@ -71,8 +65,6 @@ func TestRegistryHoldsCompleteSpecifications(t *testing.T) {
 	}
 }
 
-// The command line of every turn and probe, written out in full: a change to
-// any argument, or to its position, fails here.
 func TestSpecificationCommandLines(t *testing.T) {
 	claude := config.Agent{Adapter: "claude", Claude: &config.Claude{CLI: "claude", Workdir: "/example/project", Model: "example-model", Effort: "high",
 		PermissionMode: "acceptEdits", MaxBudgetUSD: 2.5, ExtraArgs: []string{"--example-flag", "value"}}}
@@ -97,7 +89,6 @@ func TestSpecificationCommandLines(t *testing.T) {
 		if got := strings.Join(spec.Argv(set, tc.session, ""), " "); got != tc.want {
 			t.Errorf("%s:\n got %s\nwant %s", tc.name, got, tc.want)
 		}
-		// The runner built from the same definition produces the same line.
 		dir := t.TempDir()
 		h, ok := New(tc.agent, dir)
 		if !ok {
@@ -118,14 +109,12 @@ func TestSpecificationCommandLines(t *testing.T) {
 		{"codex", "", []string{"codex", "exec", "--json", "--ephemeral", "--skip-git-repo-check", "-s", "read-only", "PROMPT"}},
 	} {
 		spec, _ := SpecFor(tc.kind)
-		// A built-in probe's fixed prompt is an argument; nothing is on stdin.
 		if got, stdin := spec.Probe.Command(ProbeRequest{CLI: tc.kind, Model: tc.model, Prompt: "PROMPT"}); !reflect.DeepEqual(got, tc.want) || stdin != "" {
 			t.Errorf("%s probe (%q): %q", tc.kind, tc.model, got)
 		}
 	}
 }
 
-// What each specification reads from a finished turn, as data.
 func TestSpecificationReadings(t *testing.T) {
 	finished := func(out string, code int) Status {
 		return Status{Phase: Finished, ExitCode: code, ExitCodeKnown: true, Stdout: []byte(out)}
@@ -153,9 +142,6 @@ func TestSpecificationReadings(t *testing.T) {
 	}
 }
 
-// The shared runner acts on a Reading the same way for any agent. A stand-in
-// specification shows the parts neither ported agent uses: waiting on a
-// person, and a limit lookup that is asked only when the class is unknown.
 func TestRunnerActsOnAnyReading(t *testing.T) {
 	lookups := 0
 	reading := Reading{}
@@ -193,13 +179,11 @@ func TestRunnerActsOnAnyReading(t *testing.T) {
 	if h.Name() != "stand-in" || h.Spec() != spec {
 		t.Fatal("name or spec")
 	}
-	// Completed and exit 0: idle. Waiting on a person is passed through.
 	finish("0")
 	reading = Reading{Session: "sess-c", Completed: true, Waiting: true, Class: decide.ErrUnknown}
 	if obs := observe(); obs.State != decide.Idle || !obs.DeferredInteraction || obs.Evidence.Source != "runner_exit" || h.dir.Session() != "sess-c" || lookups != 0 {
 		t.Fatalf("%+v session=%q lookups=%d", obs, h.dir.Session(), lookups)
 	}
-	// An agent that does not declare structured waiting is not believed.
 	spec.Capabilities.StructuredWaiting = false
 	if obs := observe(); obs.DeferredInteraction {
 		t.Fatalf("undeclared waiting was passed on: %+v", obs)
@@ -211,8 +195,6 @@ func TestRunnerActsOnAnyReading(t *testing.T) {
 	if got := strings.Join(spec.ObservationInputs(), ","); got != "DeferredInteraction,ErrorClass,Evidence,ResetsAt,State" {
 		t.Fatalf("inputs %s", got)
 	}
-	// Once the supervisor has saved the hold, the same turn stops raising it,
-	// and a later turn can raise it again.
 	if err := h.AdoptInteraction(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -225,31 +207,22 @@ func TestRunnerActsOnAnyReading(t *testing.T) {
 	if obs := observe(); !obs.DeferredInteraction {
 		t.Fatalf("a later turn's wait was not raised: %+v", obs)
 	}
-	// A turn the reader does not call completed is an error with its class.
 	finish("3")
 	reading = Reading{Class: decide.ErrAuth, Evidence: evidence.Clean(evidence.Detail{Source: "claude_result"})}
 	if obs := observe(); obs.State != decide.Error || obs.ErrorClass != decide.ErrAuth || obs.Evidence.Source != "claude_result" || lookups != 0 || h.dir.Session() != "sess-c" {
 		t.Fatalf("%+v lookups=%d", obs, lookups)
 	}
-	// Unclassified: the structured lookup is asked, once, and decides.
 	reading = Reading{Class: decide.ErrUnknown}
 	if obs := observe(); obs.State != decide.Error || obs.ErrorClass != decide.ErrRateLimit || obs.Evidence.Source != "codex_rate_limits" || lookups != 1 {
 		t.Fatalf("%+v lookups=%d", obs, lookups)
 	}
 }
 
-// settingsTypes is the configuration struct each registered agent's settings
-// are read from.
 var settingsTypes = map[string]any{"claude": config.Claude{}, "codex": config.Codex{}}
 
-// Each declaration in a specification is tied to the code it describes, so it
-// cannot drift: the setting names to the configuration's YAML keys, the
-// provider and CLI to the defaults configuration applies, the prompt to what
-// the shared runner implements, and each capability to behaviour.
 func TestDeclarationsMatchTheCodeTheyDescribe(t *testing.T) {
 	const session = "00000000-0000-4000-8000-0000000000aa"
 	for _, s := range Specs() {
-		// SettingNames are exactly the YAML keys of the agent's settings.
 		typ, ok := settingsTypes[s.Name]
 		if !ok {
 			t.Fatalf("%s: add its settings type to settingsTypes", s.Name)
@@ -264,7 +237,6 @@ func TestDeclarationsMatchTheCodeTheyDescribe(t *testing.T) {
 			t.Errorf("%s: configuration accepts %v; the specification lists %v", s.Name, keys, s.SettingNames)
 		}
 
-		// Provider and DefaultCLI are what a loop that sets neither gets.
 		cfg, err := config.Parse([]byte(fmt.Sprintf("version: 1\nloop:\n  name: example-loop\n  state_dir: state\n  adapter: %s\n  %s: {workdir: /example/project}\n  prompt: Continue the loop.\n", s.Name, s.Name)))
 		if err != nil {
 			t.Fatalf("%s: %v", s.Name, err)
@@ -273,13 +245,10 @@ func TestDeclarationsMatchTheCodeTheyDescribe(t *testing.T) {
 		if !ok || cfg.Loop.Provider != s.Provider || set.CLI != s.DefaultCLI || set.Workdir != "/example/project" {
 			t.Errorf("%s: configuration defaults to provider %q and CLI %q; the specification says %q and %q", s.Name, cfg.Loop.Provider, set.CLI, s.Provider, s.DefaultCLI)
 		}
-		// The account variable reaches a turn through the settings' env.
 		if s.AccountEnv == "" || !strings.Contains(strings.Join(s.SettingNames, ","), "env") {
 			t.Errorf("%s: an account variable needs an env setting", s.Name)
 		}
 
-		// ExactResume: the resume command carries the saved session, and a
-		// first turn carries none.
 		start, resume := strings.Join(s.Argv(set, "", ""), " "), strings.Join(s.Argv(set, session, ""), " ")
 		if s.Capabilities.ExactResume != (strings.Contains(resume, session) && !strings.Contains(start, session) && start != resume) {
 			t.Errorf("%s: ExactResume=%v but start is %q and resume is %q", s.Name, s.Capabilities.ExactResume, start, resume)
@@ -289,7 +258,6 @@ func TestDeclarationsMatchTheCodeTheyDescribe(t *testing.T) {
 		t.Errorf("settingsTypes lists %d agents, the registry %d", len(settingsTypes), len(Specs()))
 	}
 
-	// StructuredErrors: a coded failure is classified and comes with evidence.
 	coded := map[string]string{
 		"claude": `{"type":"result","subtype":"error_during_execution","is_error":true,"api_error_status":429}`,
 		"codex":  `{"type":"turn.failed","error":{"message":"x","code":"usage_limit_reached"}}`,
@@ -301,9 +269,6 @@ func TestDeclarationsMatchTheCodeTheyDescribe(t *testing.T) {
 		}
 	}
 
-	// Prompt: the shared runner passes it on standard input and builds
-	// nothing for a specification that asks for anything else.
-	// Stoppable: a turn of an agent that does not declare it is not stopped.
 	standIn := &Spec{
 		Name: "stand-in", Prompt: PromptStdin,
 		Argv: func(Settings, string, string) []string { return []string{"stand-in-cli"} },

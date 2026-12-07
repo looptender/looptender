@@ -1,15 +1,6 @@
 package prompt
 
-// policyHeads holds every wake policy wording that setup has written into a
-// new loop's prompt file, oldest first. The last entry is the current
-// wording. Each holds four %s verbs: command prefix, configuration path,
-// command prefix, configuration path, in that order; the task follows the
-// final "Task:" line.
-//
-// Never edit an entry: a loop whose prompt file was written from it is
-// recognised by an exact match. To change the wording, append a new entry.
 var policyHeads = []string{
-	// Version 1.
 	`Continue the authorized task below. Honor any newer user stop, pause, or steering first, and follow the project's instructions and permission requirements.
 
 keepgoing owns this loop. A separate loop skill is not needed. Evaluate progress and verification yourself; the supervisor uses structured status and explicit control, not transcript wording.
@@ -24,7 +15,6 @@ Then report what is needed. A blocked step does not block independent authorized
 
 Task:
 `,
-	// Version 2.
 	`Continue the authorized task below. Honor any newer user stop, pause, or steering first, and follow the project's instructions and permission requirements.
 
 keepgoing owns this loop. A separate loop skill is not needed. Evaluate progress and verification yourself; the supervisor uses structured status and explicit control, not transcript wording.
@@ -41,7 +31,6 @@ Then report what is needed. A blocked step does not block independent authorized
 
 Task:
 `,
-	// Version 3.
 	`Continue the authorized task below. Honor any newer user stop, pause, or steering first, and follow the project's instructions and permission requirements.
 
 keepgoing owns this loop. A separate loop skill is not needed. Evaluate progress and verification yourself; the supervisor uses structured status and explicit control, not transcript wording.
@@ -60,7 +49,6 @@ Then report what is needed. A blocked step does not block independent authorized
 
 Task:
 `,
-	// Version 4.
 	`Continue the authorized task below. Honor any newer user stop, pause, or steering first, and follow the project's instructions and permission requirements.
 
 keepgoing owns this loop. A separate loop skill is not needed. Evaluate progress and verification yourself; the supervisor uses structured status and explicit control, not transcript wording.
@@ -79,7 +67,6 @@ Then report what is needed. A blocked step does not block independent authorized
 
 Task:
 `,
-	// Version 5.
 	`Continue the authorized task below. Honor any newer user stop, pause, or steering first, and follow the project's instructions and permission requirements.
 
 keepgoing owns this loop. A separate loop skill is not needed. Evaluate progress and verification yourself; the supervisor uses structured status and explicit control, not transcript wording.
@@ -100,7 +87,6 @@ Then report what is needed. A blocked step does not block independent authorized
 
 Task:
 `,
-	// Version 6: the product's current name.
 	`Continue the authorized task below. Honor any newer user stop, pause, or steering first, and follow the project's instructions and permission requirements.
 
 looptender owns this loop. A separate loop skill is not needed. Evaluate progress and verification yourself; the supervisor uses structured status and explicit control, not transcript wording.
@@ -121,7 +107,6 @@ Then report what is needed. A blocked step does not block independent authorized
 
 Task:
 `,
-	// Version 7: scope person gates and describe guarded own-question withdrawal.
 	`Continue the authorized task below. Honor any newer user stop, pause, or steering first, and follow the project's instructions and permission requirements.
 
 looptender owns this loop. A separate loop skill is not needed. Evaluate progress and verification yourself; the supervisor uses structured status and explicit control, not transcript wording.
@@ -146,7 +131,6 @@ Then report what is needed. A blocked step does not block independent authorized
 
 Task:
 `,
-	// Version 8: instruct supervised agents to proceed on authorized non-destructive work without filler confirmation questions.
 	`Continue the authorized task below. Honor any newer user stop, pause, or steering first, and follow the project's instructions and permission requirements.
 
 looptender owns this loop. A separate loop skill is not needed. Evaluate progress and verification yourself; the supervisor uses structured status and explicit control, not transcript wording.
@@ -171,7 +155,6 @@ Then report what is needed. A blocked step does not block independent authorized
 
 Task:
 `,
-	// Version 9: record a person's lasting decisions in the durable record the person or project names, and check it before handing off coordination.
 	`Continue the authorized task below. Honor any newer user stop, pause, or steering first, and follow the project's instructions and permission requirements.
 
 looptender owns this loop. A separate loop skill is not needed. Evaluate progress and verification yourself; the supervisor uses structured status and explicit control, not transcript wording.
@@ -198,7 +181,6 @@ Then report what is needed. A blocked step does not block independent authorized
 
 Task:
 `,
-	// Version 10: route authorized coding work through the shared engineering workflow.
 	`Continue the authorized task below. Honor any newer user stop, pause, or steering first, and follow the project's instructions and permission requirements.
 
 looptender owns this loop. A separate loop skill is not needed. Evaluate progress and verification yourself; the supervisor uses structured status and explicit control, not transcript wording.
@@ -227,7 +209,6 @@ Then report what is needed. A blocked step does not block independent authorized
 
 Task:
 `,
-	// Version 11: tie next work to the current goal's evidenced gap (reference pinned at the PR 767 merge), and keep lanes one task each with context-conserving waits and handoffs.
 	`Continue the authorized task below. Honor any newer user stop, pause, or steering first, and follow the project's instructions and permission requirements.
 
 looptender owns this loop. A separate loop skill is not needed. Evaluate progress and verification yourself; the supervisor uses structured status and explicit control, not transcript wording.
@@ -258,7 +239,6 @@ Then report what is needed. A blocked step does not block independent authorized
 
 Task:
 `,
-	// Version 12: version 11 plus one paragraph making documentation upkeep standing coordinator work.
 	`Continue the authorized task below. Honor any newer user stop, pause, or steering first, and follow the project's instructions and permission requirements.
 
 looptender owns this loop. A separate loop skill is not needed. Evaluate progress and verification yourself; the supervisor uses structured status and explicit control, not transcript wording.
@@ -291,7 +271,6 @@ Then report what is needed. A blocked step does not block independent authorized
 
 Task:
 `,
-	// Version 13: version 12 with the context-size handoff sentence replaced: providers compact automatically, so hand off only for a usage limit, a provider change or a person's request.
 	`Continue the authorized task below. Honor any newer user stop, pause, or steering first, and follow the project's instructions and permission requirements.
 
 looptender owns this loop. A separate loop skill is not needed. Evaluate progress and verification yourself; the supervisor uses structured status and explicit control, not transcript wording.
@@ -324,7 +303,6 @@ Then report what is needed. A blocked step does not block independent authorized
 
 Task:
 `,
-	// Version 14: version 13 with a Cortex-first paragraph: read the loop's Cortex before searching conversation history.
 	`Continue the authorized task below. Honor any newer user stop, pause, or steering first, and follow the project's instructions and permission requirements.
 
 looptender owns this loop. A separate loop skill is not needed. Evaluate progress and verification yourself; the supervisor uses structured status and explicit control, not transcript wording.

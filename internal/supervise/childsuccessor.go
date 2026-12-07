@@ -16,109 +16,54 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// A BB thread cannot change provider. A child lane moved to a coordinator on
-// another provider therefore stays on its own, and after a usage limit there
-// it stays blocked until the limit resets. Replacing it means starting a
-// successor thread on the coordinator's provider that continues it: one
-// `bb thread spawn` with the coordinator as parent, in the child's project
-// and environment, with an explicit model and permission mode, a title a
-// person can recognise, and a fixed first prompt ending "Continue from
-// @thread:<old child>." looptender reads only the child's structured display and lifecycle metadata, and
-// the old child is not messaged, stopped, archived or re-parented.
-//
-// After a handoff to a created thread it runs by default, once, for the
-// children that handoff moved (bb.replace_blocked_children: false turns it
-// off); after a manual transfer a person runs transfer replace-children.
-// Creation uses the bb.new_thread rules: the intent, with a unique title, is
-// saved and counted before the spawn; after any failure the title is looked
-// for, and exactly one match is the thread; an outcome that cannot be proven
-// is not retried and leaves the intent for a person. At most
-// config.ChildSuccessorsPerRun per coordinator, and loop.limits.
-// max_child_successors over the loop's life.
-
-// ChildSuccessorMaker is the part of bb that replacing a child needs.
 type ChildSuccessorMaker interface {
 	ListChildren(ctx context.Context, parent string) ([]bb.ListedChild, error)
 	InfoOf(ctx context.Context, thread string) (bb.ThreadInfo, error)
-	// InspectLane gives a child's verified status and error class; the
-	// maker is built for the coordinator thread, the lanes' parent.
 	InspectLane(ctx context.Context, id string) decide.LaneFacts
 	FindByTitle(ctx context.Context, p bb.Place, title string) ([]string, error)
 	Spawn(ctx context.Context, r bb.SpawnRequest) (string, error)
 }
 
-// ReplacePlan is one run's request.
 type ReplacePlan struct {
-	Loop        string
-	Coordinator string
-	Provider    string // the coordinator's provider: successors run on it
-	Model       string
-	Reasoning   string
-	Permission  string // the successors' permission mode
-	// Ceiling, when set, is a permission mode no successor may exceed: the
-	// coordinator's own.
-	Ceiling string
-	// UnknownChildPermission, when set, caps a successor whose old lane's
-	// permission mode BB does not report. A successor never gets more than
-	// the lane it replaces had, when that is known.
+	Loop                   string
+	Coordinator            string
+	Provider               string
+	Model                  string
+	Reasoning              string
+	Permission             string
+	Ceiling                string
 	UnknownChildPermission string
-	// AllOldProvider replaces every live child on another provider, not
-	// only those blocked on a usage limit. Only a person asks for it.
-	AllOldProvider bool
-	Lifetime       int // loop.limits.max_child_successors
-	DryRun         bool
-	// MemoryDir is the loop's stat-verified project memory directory, or
-	// empty. A successor's prompt points at it before the earlier thread.
-	MemoryDir string
-	// Only, when not nil, is the set of children that may be replaced: for
-	// a handoff, those its child move moved. Nil means every child.
-	Only []string
-	// Now is the time the run judges by: the check's time, so a lane's
-	// reported reset is compared with the clock the observation used. Zero
-	// is the wall clock.
-	Now time.Time
-	// Reserve, when set, records each creation as a send against
-	// loop.limits.max_sends before it is made; state.ErrSendLimit stops the
-	// run with the rest counted in SendLimit.
-	Reserve func() error
+	AllOldProvider         bool
+	Lifetime               int
+	DryRun                 bool
+	MemoryDir              string
+	Only                   []string
+	Now                    time.Time
+	Reserve                func() error
 }
 
-// ReplaceResult counts what a run found and did.
 type ReplaceResult struct {
-	Eligible    int `json:"eligible"`
-	WouldCreate int `json:"wouldCreate"`
-	Created     int `json:"created"`
-	Replaced    int `json:"replaced"` // successors on record for this coordinator's lanes
-	CappedRun   int `json:"cappedPerRun,omitempty"`
-	CappedLife  int `json:"cappedLifetime,omitempty"`
-	SendLimit   int `json:"stoppedBySendLimit,omitempty"`
-	Unknown     int `json:"unknown,omitempty"` // children that could not be inspected
-	// Uninspectable counts children skipped for good after
-	// state.MaxSuccessorInspectFailures passes without an inspection.
-	Uninspectable int  `json:"uninspectable,omitempty"`
-	Unsettled     bool `json:"unsettled,omitempty"`
-	// Complete is a pass that looked at every candidate and was not cut
-	// short by a hold, time, the send limit or a failure. Caps still end
-	// it as complete: nothing more may be created for it.
-	Complete bool `json:"complete,omitempty"`
-	// Title names an unsettled creation so a person can look for it. It is
-	// the generated title, optionally carrying source display metadata.
-	Title string `json:"title,omitempty"`
-	// Listed is false when the coordinator's children could not be listed.
-	Listed bool `json:"listed"`
-	// Skipped names each live child on another provider, or whose provider
-	// could not be learned, that was not counted, with the reason, so a person can see what was left out. It
-	// holds thread IDs and is not part of the recorded result.
-	Skipped []SkippedLane `json:"-"`
+	Eligible      int           `json:"eligible"`
+	WouldCreate   int           `json:"wouldCreate"`
+	Created       int           `json:"created"`
+	Replaced      int           `json:"replaced"`
+	CappedRun     int           `json:"cappedPerRun,omitempty"`
+	CappedLife    int           `json:"cappedLifetime,omitempty"`
+	SendLimit     int           `json:"stoppedBySendLimit,omitempty"`
+	Unknown       int           `json:"unknown,omitempty"`
+	Uninspectable int           `json:"uninspectable,omitempty"`
+	Unsettled     bool          `json:"unsettled,omitempty"`
+	Complete      bool          `json:"complete,omitempty"`
+	Title         string        `json:"title,omitempty"`
+	Listed        bool          `json:"listed"`
+	Skipped       []SkippedLane `json:"-"`
 }
 
-// SkippedLane is a child on another provider that a run did not count.
 type SkippedLane struct {
 	Thread string `json:"thread"`
 	Reason string `json:"reason"`
 }
 
-// Reasons a child on another provider is not counted.
 const (
 	SkipNotInspected = "could not be inspected"
 	SkipOutOfTime    = "not inspected: the run ran out of time"
@@ -132,26 +77,19 @@ const (
 	SkipReset        = "its usage limit has reset"
 )
 
-// SkipNotLimit is the reason for a lane whose error is not a usage limit.
 func SkipNotLimit(class decide.ErrorClass) string {
 	return "its error is not a usage limit (" + string(class) + ")"
 }
 
-// childSuccessorAction is a successor's record in the send ledger. Like
-// new_thread it is settled by its own intent in state.json.
 const childSuccessorAction = "child_successor"
 
-// ErrSuccessorUnsettled means a successor may have been created and could
-// not be found: nothing else is created until a person settles it.
 var ErrSuccessorUnsettled = errors.New("a successor thread may have been created and could not be found")
 
 const (
 	successorInspectTime = 10 * time.Second
-	// successorScanTime bounds one lane's inspection, which reads its whole
-	// log: bb.FullLanePages pages.
-	successorScanTime  = 30 * time.Second
-	successorSpawnTime = 30 * time.Second
-	successorFindTime  = 20 * time.Second
+	successorScanTime    = 30 * time.Second
+	successorSpawnTime   = 30 * time.Second
+	successorFindTime    = 20 * time.Second
 )
 
 func successorTitle(loop string) (string, error) {
@@ -174,9 +112,6 @@ func successorPrompt(loop, child, memoryDir string) string {
 		"Report to your parent thread as the earlier one would have.\n\nContinue from @thread:" + child + ".\n"
 }
 
-// ReplaceChildren runs one replacement for p.Coordinator. rec is the record
-// in state, updated in place; lifetime is the loop's count, updated in place.
-// env.Save is called after every change, before any further bb command.
 func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state.ChildSuccessors, lifetime *int, p ReplacePlan, env ChildMoveEnv) (ReplaceResult, error) {
 	res := ReplaceResult{}
 	now := p.Now
@@ -192,7 +127,7 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 			for k, v := range r.Replaced {
 				carried[k] = v
 			}
-			intent = r.Intent // an unsettled creation is never forgotten
+			intent = r.Intent
 		}
 		r = &state.ChildSuccessors{Coordinator: p.Coordinator, Provider: p.Provider, Replaced: carried, Intent: intent}
 		*rec = r
@@ -203,7 +138,6 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 	if r.Replaced == nil {
 		r.Replaced = map[string]state.ChildSuccessor{}
 	}
-	// An earlier creation whose outcome was never recorded is settled first.
 	if in := r.Intent; in != nil {
 		if p.DryRun {
 			res.Unsettled, res.Title = true, in.Title
@@ -218,8 +152,6 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 			r.Intent = nil
 			env.Save()
 		case err == nil && len(ids) == 0 && (!in.Asked || in.NotStarted):
-			// Proven not created: bb was never asked, or its CLI never
-			// started, and nothing has the title. Not counted.
 			r.Intent = nil
 			r.Created = max(r.Created-1, 0)
 			*lifetime = max(*lifetime-1, 0)
@@ -262,7 +194,6 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 		}
 	}
 	sort.Strings(ids)
-	// Lane summaries are kept only for children this pass may still replace.
 	if k, ok := maker.(interface{ KeepLanes([]string) }); ok {
 		defer func() {
 			var live []string
@@ -278,8 +209,6 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 		res.Skipped = append(res.Skipped, SkippedLane{Thread: id, Reason: reason})
 	}
 	unknown := func(id, reason string) {
-		// A child that cannot be inspected keeps the pass open, but only
-		// for a few passes: then it is skipped for good and counted.
 		skip(id, reason)
 		if p.DryRun {
 			res.Unknown++
@@ -305,7 +234,7 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 			continue
 		}
 		if env.Left() < successorInspectTime+successorScanTime {
-			res.Unknown++ // out of time, not a failed inspection
+			res.Unknown++
 			skip(id, SkipOutOfTime)
 			continue
 		}
@@ -317,7 +246,7 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 			continue
 		}
 		if info.Provider == p.Provider {
-			continue // it can run under the coordinator's provider
+			continue
 		}
 		ictx, cancel = context.WithTimeout(ctx, successorScanTime)
 		f := maker.InspectLane(ictx, id)
@@ -326,8 +255,6 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 			unknown(id, SkipNotInspected)
 			continue
 		}
-		// Never a lane that waits for a person, has queued input or a
-		// provider retry on the way.
 		switch {
 		case f.WaitingOnPerson:
 			skip(id, SkipWaiting)
@@ -340,8 +267,6 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 			continue
 		}
 		if !p.AllOldProvider {
-			// An errored lane whose input or log could not be read may be
-			// blocked on a limit: it is not known, never silently left out.
 			switch {
 			case !f.Errored:
 				skip(id, SkipNotErrored)
@@ -356,7 +281,7 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 				skip(id, SkipNotLimit(f.Class))
 				continue
 			case !f.ResetsAt.IsZero() && !f.ResetsAt.After(now):
-				skip(id, SkipReset) // a retry, not a duplicate
+				skip(id, SkipReset)
 				continue
 			}
 		}
@@ -416,7 +341,6 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 		if p.Reserve != nil {
 			if err := p.Reserve(); err != nil {
 				complete = false
-				// Nothing was asked of bb: the attempt is not counted.
 				r.Intent = nil
 				r.Created--
 				*lifetime--
@@ -428,8 +352,6 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 				return res, err
 			}
 		}
-		// Saved before bb is asked, and bb is not asked unless it was: an
-		// intent on disk without the mark is one bb never saw.
 		r.Intent.Asked = true
 		saveErr := error(nil)
 		if env.SaveChecked != nil {
@@ -456,7 +378,6 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 			case ferr == nil && len(found) == 1:
 				thread = found[0]
 			case ferr == nil && len(found) == 0 && errors.Is(err, bb.ErrSpawnRefused):
-				// Refused, and no such thread is listed: nothing was created.
 				r.Intent = nil
 				r.Created--
 				*lifetime--
@@ -480,17 +401,13 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 	return res, nil
 }
 
-// replaceBlockedChildren runs, past the holds, for a loop on a thread it
-// created for a candidate that opted in with bb.replace_blocked_children,
-// once that handoff's child move is done. held reports that a creation could
-// not be settled and the loop was held for a person.
 func (t *tick) replaceBlockedChildren() (held bool) {
 	if t.fb == nil || t.admission.Defer {
-		return false // creating a conversation waits for admission
+		return false
 	}
 	c, ok := t.fb.Find(t.st.Target())
 	if ok && isNewThread(c) && !c.BB.ReplacesChildren() && !t.opts.DryRun {
-		bb.ForgetSuccessorLanes(t.loop.StateDir) // switched off: nothing is kept
+		bb.ForgetSuccessorLanes(t.loop.StateDir)
 	}
 	if !ok || c.Disabled || !isNewThread(c) || !c.BB.ReplacesChildren() {
 		return false
@@ -498,18 +415,16 @@ func (t *tick) replaceBlockedChildren() (held bool) {
 	coordinator := t.activeThread()
 	m := t.st.ChildMove
 	if coordinator == "" || m == nil || m.To != coordinator || !m.Done || m.Candidate != c.ID {
-		return false // the children are not all here yet
+		return false
 	}
 	if r := t.st.ChildSuccessors; r != nil && r.Coordinator == coordinator && r.Done && r.Intent == nil {
-		return false // this handoff's one pass is done
+		return false
 	}
 	model, reasoning := c.BB.SuccessorModel()
 	p := ReplacePlan{Loop: t.loop.Name, Coordinator: coordinator, Provider: c.Provider, Model: model, Reasoning: reasoning, MemoryDir: prompt.ObserveSharedPointers(t.loop).MemoryDir,
 		Permission: c.BB.SuccessorPermission(), UnknownChildPermission: config.DefaultNewThreadPermission, Lifetime: t.loop.Limits.MaxChildSuccessors, DryRun: t.opts.DryRun,
 		Reserve: func() error { _, err := t.reserveSend(childSuccessorAction, coordinator); return err },
-		// Only the children this handoff moved, and never more than the
-		// coordinator's own permission.
-		Only: append([]string{}, m.MovedIDs...), Ceiling: c.BB.NewThreadPermission()}
+		Only:    append([]string{}, m.MovedIDs...), Ceiling: c.BB.NewThreadPermission()}
 	saveChecked := func() error {
 		saved, err := state.Load(t.loop.StateDir)
 		if err != nil {
@@ -521,7 +436,7 @@ func (t *tick) replaceBlockedChildren() (held bool) {
 	save := func() { _ = saveChecked() }
 	maker := t.opts.Successors(c.BB.CLI, coordinator)
 	if at, ok := maker.(interface{ CheckAt(time.Time) }); ok {
-		at.CheckAt(t.now) // the lanes are read on the check's clock, as the session is
+		at.CheckAt(t.now)
 	}
 	p.Now = t.now
 	res, err := ReplaceChildren(t.ctx, maker, &t.st.ChildSuccessors, &t.st.ChildSuccessorsCreated, p,
@@ -532,7 +447,7 @@ func (t *tick) replaceBlockedChildren() (held bool) {
 	if res.Complete && !t.opts.DryRun && t.st.ChildSuccessors != nil {
 		t.st.ChildSuccessors.Done = true
 		save()
-		bb.ForgetSuccessorLanes(t.loop.StateDir) // the pass is over
+		bb.ForgetSuccessorLanes(t.loop.StateDir)
 	}
 	if errors.Is(err, ErrSuccessorUnsettled) && !t.opts.DryRun {
 		d := decide.Decision{Action: decide.AwaitUser, Reason: fmt.Sprintf("keepgoing asked BB to create a successor thread titled %q for a blocked child lane and cannot tell whether it exists. "+
@@ -553,8 +468,6 @@ func (t *tick) replaceBlockedChildren() (held bool) {
 	return false
 }
 
-// defaultSuccessors builds bb for replacing blocked lanes: whole lane logs,
-// with summaries kept in the loop's state directory between checks.
 func defaultSuccessors(stateDir string) func(cli, coordinator string) ChildSuccessorMaker {
 	return func(cli, coordinator string) ChildSuccessorMaker {
 		return bb.NewSuccessorInspector(cli, coordinator, stateDir)

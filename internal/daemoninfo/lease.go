@@ -38,17 +38,9 @@ func (s *Server) serveLease(c net.Conn, challenge string) {
 	if err != nil {
 		return
 	}
-	// No server/lease mutex is held over encoding, socket IO, or shutdown work.
 	_ = json.NewEncoder(c).Encode(response{b, sign(s.endpoint.Key, challenge, b)})
 }
 
-// QueryLease is a separate strict, opt-in diagnostic. It creates/saves nothing,
-// never acquires a lock and sends no shutdown request. It authenticates a sample
-// of cooperating code under local-user key possession, not a kernel holder,
-// malicious-same-user resistance, permission, run reference or current liveness.
-// File content reads may have filesystem access-time effects. Only supported
-// native local identities are accepted. The deadline bounds network IO, not an
-// arbitrary failing kernel/filesystem operation.
 func QueryLease(ctx context.Context, dir string) (lock.LeaseSample, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
@@ -82,7 +74,6 @@ func QueryLease(ctx context.Context, dir string) (lock.LeaseSample, error) {
 		return lock.LeaseSample{}, errLease
 	}
 	host, port, err := net.SplitHostPort(ep.Address)
-	// Resolve no DNS and accept only the exact IPv4 loopback locator syntax.
 	if err != nil || host != "127.0.0.1" || !validPort(port) {
 		return lock.LeaseSample{}, errLease
 	}
@@ -124,7 +115,6 @@ func QueryLease(ctx context.Context, dir string) (lock.LeaseSample, error) {
 	if !directory.Unchanged() || !held.Unchanged() || !record.Unchanged() {
 		return lock.LeaseSample{}, errLease
 	}
-	// An in-place locator/key rewrite must also fail, not only file replacement.
 	after, err := lock.OpenEvidence(filepath.Join(dir, FileName), false)
 	if err != nil {
 		return lock.LeaseSample{}, errLease
@@ -186,8 +176,6 @@ func parseLeaseProof(raw []byte) (lock.LeaseSample, error) {
 	return s, nil
 }
 
-// Validate the whole document, including duplicate keys at every level. Exact
-// field-name sets above also reject encoding/json's case-insensitive aliases.
 func strictLeaseJSON(raw []byte, out any) error {
 	if !utf8.Valid(raw) {
 		return errLease

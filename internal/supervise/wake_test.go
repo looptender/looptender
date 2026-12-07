@@ -118,9 +118,6 @@ func TestPollWakeUsesCurrentTargetAndHandlesFailures(t *testing.T) {
 	}
 }
 
-// Consume exactly one notification, then cancel inside observation. This models
-// a control-poll budget expiring after the cursor was committed without relying
-// on machine speed, sleeps, or subprocess scheduling.
 type interruptedWakeAdapter struct {
 	fakeAdapter
 	cancel       context.CancelFunc
@@ -156,7 +153,6 @@ func TestPollWakeCancellationAfterConsumptionDefersToOrdinaryTick(t *testing.T) 
 	if err != nil || !ctl.Enabled || ctl.AwaitingUser || len(a.sent) != 0 || a.stopped != 0 || a.activated != 0 {
 		t.Fatal("interrupted poll changed controls or provider")
 	}
-	// The ordinary tick still observes pending child input and persists its hold.
 	w.adapters[state.Primary] = &a.fakeAdapter
 	result, err := Tick(context.Background(), w.cfg, w.opts(time.Now()))
 	if err != nil || result.Action != "await_user" {

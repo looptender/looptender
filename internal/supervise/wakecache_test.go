@@ -23,10 +23,6 @@ func readWakeCache(t *testing.T, w *world) *state.WakeCache {
 	return f
 }
 
-// Each accepted idle wake is counted with a label made from the previous
-// turn's end and the cache lifetime: warm inside it, cold at or past it,
-// unknown with no turn end on record. Every check still wakes, exactly as a
-// loop whose adapter knows no turn end: the record feeds no decision.
 func TestWakeCacheLabelsEachIdleWake(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle})
@@ -34,15 +30,15 @@ func TestWakeCacheLabelsEachIdleWake(t *testing.T) {
 	plain.primary(decide.Observation{State: decide.Idle})
 	m := time.Minute
 	for i, c := range []struct {
-		at    time.Duration // the check
-		ended time.Duration // the previous turn's end; 0 for not known
+		at    time.Duration
+		ended time.Duration
 	}{
-		{0, 0},             // unknown
-		{5 * m, 2 * m},     // 3 minutes after: warm
-		{65 * m, 6 * m},    // 59 minutes after: warm
-		{130 * m, 70 * m},  // exactly an hour after: cold
-		{400 * m, 131 * m}, // hours after: cold
-		{405 * m, 410 * m}, // the turn "ended" after the wake: unknown
+		{0, 0},
+		{5 * m, 2 * m},
+		{65 * m, 6 * m},
+		{130 * m, 70 * m},
+		{400 * m, 131 * m},
+		{405 * m, 410 * m},
 	} {
 		p.turnEnded = time.Time{}
 		if c.ended != 0 {
@@ -60,30 +56,25 @@ func TestWakeCacheLabelsEachIdleWake(t *testing.T) {
 	if f.Last == nil || !f.Last.At.Equal(t0.Add(405*m)) || f.Last.Label != wakecache.Unknown {
 		t.Fatalf("last %+v", f.Last)
 	}
-	// The other loop's adapter gave no turn end: every wake unknown.
 	if g := readWakeCache(t, plain); g == nil || g.Days[0] != (state.WakeCacheDay{Day: "2026-11-09", Unknown: 6}) {
 		t.Fatalf("plain record %+v", g)
 	}
 }
 
-// The configured lifetime is the one used, and a record made with another
-// lifetime starts over at the next wake.
 func TestWakeCacheUsesTheConfiguredLifetime(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle})
 	p.turnEnded = t0.Add(-10 * time.Minute)
-	runTick(t, w, t0) // ten minutes after, default one hour: warm
+	runTick(t, w, t0)
 	w.cfg.Loop.Progress.PromptCacheLifetime = config.Duration{Duration: 5 * time.Minute}
 	p.turnEnded = t0
-	runTick(t, w, t0.Add(10*time.Minute)) // ten minutes after, five-minute lifetime: cold
+	runTick(t, w, t0.Add(10*time.Minute))
 	f := readWakeCache(t, w)
 	if f.LifetimeNs != int64(5*time.Minute) || len(f.Days) != 1 || f.Days[0] != (state.WakeCacheDay{Day: "2026-11-09", Cold: 1}) {
 		t.Fatalf("record %+v", f)
 	}
 }
 
-// What is not counted: a wake the adapter did not accept, a dry run, a check
-// that sends no idle wake, and anything while the record cannot be read.
 func TestWakeCacheCountsOnlyAcceptedIdleWakes(t *testing.T) {
 	t.Run("a failed send", func(t *testing.T) {
 		w := newWorld(t, true, false)
@@ -133,9 +124,6 @@ func TestWakeCacheCountsOnlyAcceptedIdleWakes(t *testing.T) {
 	})
 }
 
-// The token counts of the turn an idle wake started replace that wake's
-// label from times, when they have the shape that is read; and only for that
-// wake's own turn.
 func TestWakeCacheRelabelsFromTheWakesOwnTurn(t *testing.T) {
 	n := func(v int64) *int64 { return &v }
 	warm := adapter.TurnUsage{ID: "turn-b", Input: n(100000), CachedInput: n(99000)}
@@ -145,7 +133,7 @@ func TestWakeCacheRelabelsFromTheWakesOwnTurn(t *testing.T) {
 		p := w.primary(decide.Observation{State: decide.Idle})
 		p.turnEnded = t0.Add(-5 * time.Minute)
 		tk := &tick{loop: w.cfg.Loop, cfg: w.cfg, now: t0, res: &Result{}}
-		tk.recordWakeCache(p) // warm by times
+		tk.recordWakeCache(p)
 		tk.st.LastSendAttemptAt = t0
 		tk.now = t0.Add(5 * time.Minute)
 		return tk, p
@@ -189,7 +177,7 @@ func TestWakeCacheRelabelsFromTheWakesOwnTurn(t *testing.T) {
 	})
 	t.Run("something else was sent since the wake: not its turn", func(t *testing.T) {
 		tk, _ := newTick(t)
-		tk.st.LastSendAttemptAt = t0.Add(2 * time.Minute) // a nudge or re-prompt
+		tk.st.LastSendAttemptAt = t0.Add(2 * time.Minute)
 		tk.relabelWakeCache(cold)
 		if got := day(t, tk); got != (state.WakeCacheDay{Day: "2026-11-09", Warm: 1}) {
 			t.Fatalf("%+v", got)
@@ -213,8 +201,6 @@ func TestWakeCacheRelabelsFromTheWakesOwnTurn(t *testing.T) {
 	})
 }
 
-// recordWakeCache counts nothing in a dry run. No check reaches it in one
-// today (a dry run never sends), so it is called directly.
 func TestWakeCacheRecordsNothingInADryRunDirectly(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle})

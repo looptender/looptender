@@ -1,9 +1,3 @@
-// Package admission reads this computer's admission settings: the load
-// level from which every loop on it defers new provider work. The settings
-// are per computer and per user, in admission.yaml in looptender's user
-// configuration directory, not in any loop's configuration, so every loop
-// applies the same level and a loop cannot set its own. A missing file is
-// the default; nothing writes the file but a person.
 package admission
 
 import (
@@ -20,18 +14,13 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 )
 
-// FileName is the settings file in the user configuration directory.
 const FileName = "admission.yaml"
 
 const maxBytes = 64 << 10
 
-// Settings are this computer's admission settings.
 type Settings struct {
-	// DeferAt is the load level from which new provider work is deferred:
-	// high, overloaded or off.
 	DeferAt string
-	// Source is "default" when no file sets it, else the file's path.
-	Source string
+	Source  string
 }
 
 type file struct {
@@ -40,17 +29,12 @@ type file struct {
 	} `yaml:"load"`
 }
 
-// Default is the settings with no file.
 func Default() Settings { return Settings{DeferAt: decide.DefaultDeferAt, Source: "default"} }
 
-// Path is the settings file's path.
 func Path() (string, error) { return userdir.Config(FileName) }
 
-// pinned replaces the file in tests.
 var pinned *Settings
 
-// PinForTests makes Load return s for the rest of a test binary or until
-// pinned again. It panics outside a test binary.
 func PinForTests(s Settings) {
 	if !testing.Testing() {
 		panic("admission: PinForTests called outside a test binary")
@@ -58,10 +42,6 @@ func PinForTests(s Settings) {
 	pinned = &s
 }
 
-// Load reads this computer's settings. A missing file is the default. A file
-// that cannot be read or is not understood is the default too, with an error
-// that says so: admission never stops work because its settings are broken,
-// and never turns itself off either.
 func Load() (Settings, error) {
 	if pinned != nil {
 		return *pinned, nil
@@ -73,7 +53,6 @@ func Load() (Settings, error) {
 	return LoadFile(path)
 }
 
-// LoadFile reads the settings at path.
 func LoadFile(path string) (Settings, error) {
 	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -90,7 +69,6 @@ func LoadFile(path string) (Settings, error) {
 	return Parse(b, path)
 }
 
-// Parse reads settings from b, read from source.
 func Parse(b []byte, source string) (Settings, error) {
 	var v file
 	if len(bytes.TrimSpace(b)) > 0 {

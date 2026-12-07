@@ -15,8 +15,6 @@ func TestDecisionsRecordSymbolicLinks(t *testing.T) {
 	os.WriteFile(plain, nil, 0o600)
 	link := filepath.Join(dir, "link.md")
 	os.Symlink(plain, link)
-	// The reviewer's probe: a private-looking folder that is a link into a
-	// repository.
 	repo := filepath.Join(dir, "repo")
 	os.MkdirAll(filepath.Join(repo, ".git"), 0o700)
 	os.MkdirAll(filepath.Join(repo, "docs"), 0o700)
@@ -35,8 +33,6 @@ func TestDecisionsRecordSymbolicLinks(t *testing.T) {
 	}
 }
 
-// A record nobody may open is still seen as present: an observation needs
-// no read. (The static test is what proves no code path opens it.)
 func TestDecisionsRecordUnreadableIsPresent(t *testing.T) {
 	path := filepath.Join(resolvedTemp(t), "decisions.md")
 	os.WriteFile(path, []byte("fictional private decision text"), 0o000)

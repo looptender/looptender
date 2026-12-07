@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-// An unreadable quota cache still checks the binding: the card says it needs
-// review where the binding does not hold, and does not where it does.
 func TestUnreadableQuotaCacheStillChecksTheBinding(t *testing.T) {
 	dir, e, env := quotaFixture(t)
 	if err := os.WriteFile(filepath.Join(dir, QuotaName), []byte("{not json"), 0600); err != nil {

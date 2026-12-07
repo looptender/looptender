@@ -1,10 +1,3 @@
-// Package admission provides a dedicated, nonwaiting Cursor sender reservation
-// with nonmutating pending queries. It has no production callers yet.
-//
-// Participants must cooperate on a stable local namespace: never replace or
-// unlink the fixed object. Detected leaf changes are refused; this is not a
-// hostile-namespace or remote-filesystem security boundary. Queries are only
-// point-in-time facts. A future reader must query again under operation ownership.
 package admission
 
 import (
@@ -37,9 +30,6 @@ const (
 	Pending
 )
 
-// ReleaseResult distinguishes lost ownership from a failed close. Errors are
-// diagnostics, never proof that a provider turn did not start. The result is
-// cached: calling Release again never retries an ambiguous handle operation.
 type ReleaseResult struct {
 	OwnershipReleased, HandleClosed bool
 	UnlockFailed, CloseFailed       bool
@@ -76,23 +66,14 @@ func (g *Guard) Release() ReleaseResult {
 	return g.result
 }
 
-// Acquire creates at most one fixed object (0600) and initializes an empty
-// sentinel only after winning exclusive ownership. It never waits for a holder.
-// Cancellation is checked before IO and after successful/delayed IO. Ordinary
-// filesystem calls themselves have no universal elapsed-time bound.
 func Acquire(ctx context.Context, dir string) (*Guard, error) {
 	return acquire(ctx, dir, true, defaults())
 }
 
-// TryHoldExisting is the matching noncreating, noninitializing migration probe.
-// Linux callers MUST use this OFD-aware probe rather than generic flock. This
-// helper does not wire migration, enumerate roots or widen migration coverage.
 func TryHoldExisting(ctx context.Context, dir string) (*Guard, error) {
 	return acquire(ctx, dir, false, defaults())
 }
 
-// Query never acquires sender exclusion. Missing means Free; incomplete,
-// corrupt, substituted and indeterminate objects mean Unknown with an error.
 func Query(ctx context.Context, dir string) (State, error) { return query(ctx, dir, defaults()) }
 
 type operations struct {
@@ -166,7 +147,7 @@ func openBound(ctx context.Context, io operations, path string, write, create bo
 			return nil, canceled
 		}
 		return nil, ErrUnknown
-	} // an appeared/replaced object is never adopted
+	}
 	fail := func(e error) (*os.File, error) {
 		if canceled := check(ctx); canceled != nil {
 			e = canceled
@@ -352,8 +333,6 @@ func query(ctx context.Context, dir string, io operations) (state State, err err
 	if st.Size() != 1 {
 		return Unknown, ErrCorrupt
 	}
-	// Windows cannot read a held byte through this query handle. A held result
-	// is conservative; bytes are validated once the native query reports free.
 	if !held {
 		if e := validate(st, f, false); e != nil {
 			return Unknown, e

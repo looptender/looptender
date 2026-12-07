@@ -55,7 +55,6 @@ func TestGivesUpWhenNetworkNeverReturns(t *testing.T) {
 
 func TestAttemptsCap(t *testing.T) {
 	runs, checks := 0, 0
-	// Down right after each failure, back on the next check.
 	online := func(context.Context) bool { checks++; return checks%2 == 0 }
 	opts := Options{Attempts: 3, Online: online, Sleep: func(context.Context, time.Duration) {}}
 	err := Do(context.Background(), opts, func() error { runs++; return errors.New("flaky") })
@@ -64,7 +63,6 @@ func TestAttemptsCap(t *testing.T) {
 	}
 }
 
-// exitWith re-runs this test binary as a command that exits with code.
 func exitWith(t *testing.T, code int) []string {
 	t.Setenv("NETRETRY_HELPER_EXIT", strconv.Itoa(code))
 	return []string{os.Args[0], "-test.run=TestHelperExit"}
@@ -99,8 +97,6 @@ func TestNetProbeCommand(t *testing.T) {
 	}
 }
 
-// The probe variables are still read under their earlier names, and the
-// current name wins when both are set.
 func TestNetProbeEarlierName(t *testing.T) {
 	t.Setenv("LOOPTENDER_NET_PROBE", "")
 	t.Setenv("KEEPGOING_NET_PROBE", "exit 3")

@@ -59,7 +59,6 @@ func TestCodexProbe(t *testing.T) {
 	if r := Run(context.Background(), c, Scheduled, 10*time.Second); !r.OK {
 		t.Errorf("%+v", r)
 	}
-	// The shape of a real probe: an error item from a hook warning before the turn.
 	warned := fake(t, `printf '%s\n' '{"type":"thread.started","thread_id":"t"}' '{"type":"item.completed","item":{"id":"item_0","type":"error","message":"example hook warning"}}' '{"type":"turn.started"}' '{"type":"turn.completed","usage":{}}'`)
 	if r := Run(context.Background(), cand("codex", warned), Scheduled, 10*time.Second); !r.OK {
 		t.Errorf("hook warning item failed the probe: %+v", r)
@@ -97,7 +96,6 @@ func TestCommandProbe(t *testing.T) {
 	if r := Run(context.Background(), c, Exact, 10*time.Second); !r.OK {
 		t.Errorf("env not passed: %+v", r)
 	}
-	// A probe command written before the rename reads the earlier names.
 	c.Probe.Command = []string{fake(t, `test "$KEEPGOING_PROBE_TIER" = exact && test "$KEEPGOING_PROBE_MODEL" = target-model && test "$KEEPGOING_CANDIDATE" = example`)}
 	if r := Run(context.Background(), c, Exact, 10*time.Second); !r.OK {
 		t.Errorf("env not passed under the earlier names: %+v", r)
@@ -185,11 +183,6 @@ fi`)
 	}
 }
 
-// The stream-json probe must judge a turn exactly as the earlier json probe
-// did: same health, class, detail and credential expiry for the same result
-// object, whether or not usage events surround it.
-// A probe the model declined, or the provider forbade, does not make a
-// candidate healthy, whatever the exit code and the error marker say.
 func TestClaudeProbeDeclinedIsNotHealthy(t *testing.T) {
 	for name, tc := range map[string]struct{ line, exit, class string }{
 		"refused":                   {`{"type":"result","subtype":"success","is_error":true,"stop_reason":"refusal","result":"example"}`, "1", "refused"},
@@ -211,15 +204,13 @@ func TestClaudeProbeJudgesStreamAndPlainOutputAlike(t *testing.T) {
 		"unknown":                          {`{"type":"result","subtype":"error_max_turns","is_error":true,"result":"x"}`, "1"},
 		"error exit with a success result": {`{"type":"result","subtype":"success","is_error":false,"result":"OK"}`, "3"},
 		"forbidden":                        {`{"type":"result","subtype":"error_during_execution","is_error":true,"api_error_status":403,"result":"example"}`, "1"},
-		// A declined probe is not a healthy candidate, even marked as a success.
-		"refused":                   {`{"type":"result","subtype":"success","is_error":true,"stop_reason":"refusal","result":"example"}`, "1"},
-		"refused, marked a success": {`{"type":"result","subtype":"success","is_error":false,"stop_reason":"refusal","result":"example"}`, "0"},
+		"refused":                          {`{"type":"result","subtype":"success","is_error":true,"stop_reason":"refusal","result":"example"}`, "1"},
+		"refused, marked a success":        {`{"type":"result","subtype":"success","is_error":false,"stop_reason":"refusal","result":"example"}`, "0"},
 	}
 	for name, r := range results {
 		t.Run(name, func(t *testing.T) {
 			plain := Run(context.Background(), cand("claude", fake(t, `echo '`+r.line+`'; exit `+r.exit)), Scheduled, 10*time.Second)
 			stream := Run(context.Background(), cand("claude", fake(t, `printf '%s\n' '{"type":"system","subtype":"init","session_id":"s"}' '`+eventA+`' '{"type":"assistant","message":{"content":[{"type":"text","text":"OK"}]}}' '`+eventB+`' '`+r.line+`'; exit `+r.exit)), Scheduled, 10*time.Second)
-			// The stream puts usage events on both sides of the result line.
 			trailing := Run(context.Background(), cand("claude", fake(t, `printf '%s\n' '`+eventA+`' '`+r.line+`' '`+eventB+`'; exit `+r.exit)), Scheduled, 10*time.Second)
 			expiry := func(r Result) string {
 				if r.CredentialExpiresAt == nil {
@@ -242,7 +233,6 @@ func TestClaudeProbeJudgesStreamAndPlainOutputAlike(t *testing.T) {
 			if plain.Usage != nil {
 				t.Fatalf("reading without an event: %+v", plain.Usage)
 			}
-			// Every result carries the identity, reading or not.
 			if plain.UsageIdentity == "" || !stream.Usage.For(stream.UsageIdentity) {
 				t.Fatalf("identity: plain %q stream %q usage %+v", plain.UsageIdentity, stream.UsageIdentity, stream.Usage)
 			}
@@ -251,7 +241,6 @@ func TestClaudeProbeJudgesStreamAndPlainOutputAlike(t *testing.T) {
 			}
 		})
 	}
-	// No result object at all is still an unknown failure, with or without events.
 	r := Run(context.Background(), cand("claude", fake(t, `echo '`+eventA+`'`)), Scheduled, 10*time.Second)
 	if r.OK || r.ErrorClass != "unknown" || r.Detail != "no result object" {
 		t.Fatalf("%+v", r)
@@ -264,8 +253,6 @@ func TestClaudeProbeJudgesStreamAndPlainOutputAlike(t *testing.T) {
 	}
 }
 
-// Both successful and unknown failed probes collect structured usage; only
-// the unknown failure can have its classification changed by the snapshot.
 func TestCodexProbeRecordsUsageFromSuccessfulAndUnknownProbes(t *testing.T) {
 	calls := 0
 	defer func(orig func(context.Context, string, []string) (runner.CodexLimits, error)) {
@@ -286,8 +273,6 @@ func TestCodexProbeRecordsUsageFromSuccessfulAndUnknownProbes(t *testing.T) {
 		t.Fatalf("not blocked: %+v usage=%+v calls=%d", r, r.Usage, calls)
 	}
 	limits.Blocked, limits.ReachedType = true, "rate_limit_reached"
-	// Usage is display-only: even a contradictory blocked snapshot must not
-	// replace the successful turn's verdict or supply a health reset.
 	if r := Run(context.Background(), cand("codex", healthy), Exact, 10*time.Second); !r.OK || r.ErrorClass != "" || r.ResetsAt != nil || !r.Usage.Available() {
 		t.Fatalf("successful verdict changed: %+v", r)
 	}

@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// Fixture setup is outside the timed read. Referenced configs/state do not
-// exist: Load must read only the registry, never follow its references.
 func scaleRegistry(tb testing.TB, n int) (string, []byte) {
 	tb.Helper()
 	dir := filepath.Join(tb.TempDir(), "registry")

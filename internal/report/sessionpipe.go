@@ -1,7 +1,5 @@
 package report
 
-// Sessionpipe reporting uses only the v1 tier-0 vocabulary. It is not a
-// supervision adapter and never reads agent events or the control channel.
 import (
 	"bytes"
 	"context"
@@ -47,9 +45,6 @@ type pipeBatch struct {
 	Events []pipeEvent `json:"events"`
 }
 
-// Reserve before I/O. A failed or uncertain request consumes these sequences;
-// nothing retries it automatically. The existing delivery lock also fences
-// migration. No paths, loop names or report text enter the wire identity.
 func reservePipe(dir string) (pipeState, error) {
 	if !filepath.IsAbs(dir) {
 		return pipeState{}, errSessionpipe
@@ -92,9 +87,6 @@ func reservePipe(dir string) (pipeState, error) {
 			ID      *string `json:"id"`
 			Next    *uint64 `json:"next"`
 		}
-		// Match the private schema exactly: struct decoding alone accepts
-		// duplicate keys and case aliases, which can roll back reserved sequences
-		// or replace the stream identity. Never repair ambiguous evidence.
 		dec := json.NewDecoder(bytes.NewReader(b))
 		opening, err := dec.Token()
 		if err != nil || opening != json.Delim('{') {
@@ -129,7 +121,6 @@ func reservePipe(dir string) (pipeState, error) {
 		s = pipeState{Version: *stored.Version, ID: *stored.ID, Next: *stored.Next}
 	}
 	id, err := hex.DecodeString(s.ID)
-	// Keep JSON integers exactly representable in common receivers.
 	if err != nil || len(id) != 16 || s.Version != 1 || s.Next == 0 || s.Next > (1<<53)-3 {
 		return pipeState{}, errSessionpipe
 	}
@@ -159,7 +150,6 @@ func reservePipe(dir string) (pipeState, error) {
 	return reserved, nil
 }
 
-// ulid emits the protocol's 26-character Crockford ULID, without dependencies.
 func pipeULID(at time.Time) (string, error) {
 	var b [16]byte
 	if _, err := rand.Read(b[6:]); err != nil {
@@ -195,9 +185,6 @@ func pipeBody(e Event, s pipeState, now time.Time) ([]byte, error) {
 		id, err := pipeULID(now)
 		return pipeEvent{Protocol: 1, ID: id, Type: kind, Time: at.UTC().Format("2006-01-02T15:04:05.000Z"), Tier: 0, Harness: map[string]string{"name": "looptender"}, Session: map[string]any{"id": s.ID, "seq": seq}, Privacy: map[string]any{"rulesets": []string{}, "pii": false}, Data: data}, err
 	}
-	// A CLI process restart is not a report-stream restart. Announce only
-	// the initial reservation; subsequent diagnostic reports prove no lifecycle
-	// transition. A lost initial POST is not replayed by this best-effort sender.
 	var events []pipeEvent
 	if s.Next == 1 {
 		start, err := makeEvent("session.started", s.Next, map[string]any{"source": "startup"})
@@ -226,8 +213,6 @@ func pipeBody(e Event, s pipeState, now time.Time) ([]byte, error) {
 	return json.Marshal(pipeBatch{append(events, event)})
 }
 
-// Discovery and send share one total timeout, never follow redirects, and
-// never forward a bearer token to an origin selected by the receiver.
 func (w *Webhook) reportPipe(ctx context.Context, e Event, observe func(Delivery)) error {
 	if w.cfg.Delivery == "pending" {
 		return w.pendingReport(ctx, &e, observe)
@@ -353,7 +338,6 @@ func (w *Webhook) reportPipe(ctx context.Context, e Event, observe func(Delivery
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+w.secret)
 	req.Header.Set("sessionpipe-protocol", "1")
-	// Publish the conservative gate before any bytes can reach the receiver.
 	if err := savePipeGate(w.stateDir, "pending"); err != nil {
 		save("body_failed")
 		return err
@@ -361,8 +345,6 @@ func (w *Webhook) reportPipe(ctx context.Context, e Event, observe func(Delivery
 	d.Attempts = append(d.Attempts, Attempt{StartedAt: w.now().UTC(), Outcome: "unconfirmed"})
 	save("attempt_started")
 	resp, err = client.Do(req)
-	// A 401 keeps the gate closed, including when the diagnostic write fails.
-	// Other completed calls keep the established per-episode no-retry behavior.
 	gateStatus := "ready"
 	if err == nil && resp.StatusCode == http.StatusUnauthorized {
 		gateStatus = "unauthorized"

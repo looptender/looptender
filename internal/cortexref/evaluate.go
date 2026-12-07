@@ -2,17 +2,14 @@ package cortexref
 
 import "sort"
 
-// target is one referable entry: a carried record or a declared omission.
 type target struct {
 	scope   string
 	kind    Kind
-	record  int // index into Records, or -1 for an omission
+	record  int
 	omitted bool
-	pos     int // document position: records first, then omissions
+	pos     int
 }
 
-// Evaluate decodes raw and derives the reading of every record. It refuses the
-// whole document on any violation of the contract.
 func Evaluate(raw []byte) (Result, error) {
 	doc, err := Decode(raw)
 	if err != nil {
@@ -54,9 +51,6 @@ func evaluate(doc Document) (Result, error) {
 					return Result{}, refuseRecord(RefusalDuplicateReference, r.ID)
 				}
 				seen[id] = true
-				// A record may supersede and conflict with the same target (as
-				// in cortexrecords), but replacing and withdrawing it at once
-				// is two incompatible readings.
 				if k == 0 {
 					superseded[id] = true
 				} else if k == 2 && superseded[id] {
@@ -64,7 +58,6 @@ func evaluate(doc Document) (Result, error) {
 				}
 				t, ok := byID[id]
 				if !ok {
-					// Every absent target must be declared as an omission.
 					return Result{}, refuseRecord(RefusalDanglingReference, r.ID)
 				}
 				if t.scope != r.Scope {
@@ -95,7 +88,6 @@ func evaluate(doc Document) (Result, error) {
 		}
 	}
 
-	// Supersession must be acyclic over carried records.
 	marks := make([]int, len(doc.Records))
 	var visit func(int) bool
 	visit = func(i int) bool {
@@ -120,8 +112,6 @@ func evaluate(doc Document) (Result, error) {
 		}
 	}
 
-	// Two lapses of one target (two successors, two revokers, or a successor
-	// and a revoker) are accepted only when their sources declare a conflict.
 	allIDs := make([]string, 0, len(byID))
 	for id := range byID {
 		allIDs = append(allIDs, id)
@@ -175,7 +165,6 @@ func evaluate(doc Document) (Result, error) {
 		if e.Status == StatusRevoked && len(e.RevokedBy) == 0 {
 			return Result{}, refuseRecord(RefusalRevokedNoRevoker, e.ID)
 		}
-		// Expiry is read against the document's supplied asOf, never a clock.
 		e.Expired = e.ValidUntil != nil && !doc.AsOf.Before(*e.ValidUntil)
 		e.Standing = derive(e)
 		e.ReviewReasons = reasons(e, relatesToOmitted[i])
@@ -184,7 +173,6 @@ func evaluate(doc Document) (Result, error) {
 	return res, nil
 }
 
-// order is an entry's document position: records first, then omissions.
 func order(byID map[string]target, id string) int { return byID[id].pos }
 
 func derive(e *Evaluated) Standing {

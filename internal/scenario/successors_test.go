@@ -13,12 +13,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Round two of the takeover scenarios: the incident on a loop armed by
-// `fallbacks arm`, where the takeover also starts successor lanes on the new
-// provider for the coordinator's children blocked on the old one's limit
-// (#428), together with the send allowance, holds, crashes, a full disk, a
-// manual transfer and a build installed mid-way.
-
 const (
 	childModel     = "example-small-model"
 	childReasoning = "low"
@@ -27,21 +21,15 @@ const (
 	codexLane      = "thr_example_codexlane"
 )
 
-// armed is the shape of an armed incident.
 type armed struct {
-	blocked    int // children blocked on the old provider's limit
+	blocked    int
 	maxSends   int
-	lifetime   int // loop.limits.max_child_successors; 0 leaves the default
+	lifetime   int
 	switchBack bool
 }
 
-// blockedLane names the i-th blocked child (from 1).
 func blockedLane(i int) string { return fmt.Sprintf("thr_example_blocked%d", i) }
 
-// armIncident sets up a single-route loop, arms it with `fallbacks arm` from
-// its owner, gives the takeover a child model, wakes the coordinator once,
-// gives it its children and puts it at a 132-hour limit. It returns the
-// children and the reset.
 func armIncident(w *World, a armed) (children []string, reset time.Time) {
 	w.t.Helper()
 	codexUsable(w)
@@ -80,8 +68,6 @@ func armIncident(w *World, a armed) (children []string, reset time.Time) {
 	s = w.Tick()
 	w.Check(s, "first wake", all(action(s, "wake"), sentExactly(s, Send{Kind: "tell", Thread: primaryThread, Mode: "auto"})))
 
-	// The coordinator's children: some blocked on its provider's limit, one
-	// idle, one waiting for a person, one on the new provider.
 	w.Advance(5 * time.Minute)
 	reset = w.Now.Add(incidentReset)
 	primary := w.Thread(primaryThread)
@@ -106,10 +92,6 @@ func armIncident(w *World, a armed) (children []string, reset time.Time) {
 	w.Advance(5 * time.Minute)
 	primary.RateLimited(reset)
 	w.Advance(time.Minute)
-	// A child's question holds the loop for a person before anything else,
-	// the coordinator's limit included (documented: verified pending child
-	// input requires an awaiting-user hold). The person answers it, so the
-	// child works on, and resumes.
 	s = w.Tick()
 	w.Check(s, "held for the child's question", all(action(s, "await_user"), reasonHas(s, askingLane), nothingSent(s), spawns(w, 0)))
 	w.writeJSON(askingLane+".interactions", []map[string]any{{"id": "pint_example2", "threadId": askingLane, "status": "resolved"}})
@@ -119,7 +101,6 @@ func armIncident(w *World, a armed) (children []string, reset time.Time) {
 	return children, reset
 }
 
-// editFallback rewrites one candidate's bb section in the fallbacks file.
 func (w *World) editFallback(id string, edit func(bb map[string]any)) {
 	w.t.Helper()
 	var cfg struct {
@@ -149,7 +130,6 @@ func (w *World) editFallback(id string, edit func(bb map[string]any)) {
 	}
 }
 
-// successorSpawns lists the successor lanes created over the journey.
 func successorSpawns(w *World) []Send {
 	var out []Send
 	for _, st := range w.Journal {
@@ -162,7 +142,6 @@ func successorSpawns(w *World) []Send {
 	return out
 }
 
-// successorsFor are the old lanes the successor lanes continue, sorted.
 func successorsFor(w *World) []string {
 	var got []string
 	for _, m := range successorSpawns(w) {
@@ -174,8 +153,6 @@ func successorsFor(w *World) []string {
 	return got
 }
 
-// replacedExactly: the successor lanes continue exactly these lanes, once
-// each, all under the created thread on codex with the child model.
 func replacedExactly(w *World, lanes ...string) error {
 	want := append([]string{}, lanes...)
 	sort.Strings(want)
@@ -191,7 +168,6 @@ func replacedExactly(w *World, lanes ...string) error {
 	return nil
 }
 
-// successorStatus reads childSuccessors and sendAllowance from status.
 type successorCounts struct {
 	ChildSuccessors *struct {
 		Replaced, LifetimeCreated, LifetimeMax, SkippedPerRun, SkippedLifetime int
@@ -225,7 +201,6 @@ func sendsUsed(s *Step, want int64) error {
 	return check(*a.Used == want, "sendAllowance.used %d, want %d", *a.Used, want)
 }
 
-// noSendsTo: none of these threads was ever sent anything.
 func noSendsTo(w *World, ids ...string) error {
 	for _, id := range ids {
 		if err := journeySends(w, id); err != nil {
@@ -235,12 +210,6 @@ func noSendsTo(w *World, ids ...string) error {
 	return nil
 }
 
-// TestScenarioArmedIncidentReplacesBlockedLanes (H): the incident on a loop
-// armed by `fallbacks arm`. The created thread owns the loop and takes the
-// five children; in the next check exactly the two lanes blocked on the old
-// provider's limit get successor lanes, under the created thread, on codex,
-// with the child model; the idle lane, the one waiting for a person and the
-// one already on codex are left alone; every creation is a counted send.
 func TestScenarioArmedIncidentReplacesBlockedLanes(t *testing.T) {
 	t.Parallel()
 	w := NewWorld(t, scenarioStart)
@@ -270,7 +239,6 @@ func TestScenarioArmedIncidentReplacesBlockedLanes(t *testing.T) {
 	}
 }
 
-// handedOff runs the handoff check of an armed incident.
 func handedOff(w *World) {
 	w.t.Helper()
 	s := w.Tick()
@@ -278,8 +246,6 @@ func handedOff(w *World) {
 	w.Advance(5 * time.Minute)
 }
 
-// tickWithHold runs one check that is held at its nth `thread spawn` while a person runs the hold command, then
-// lets it go on.
 func (w *World) tickWithHold(n int, hold string) (*Step, *Step) {
 	w.t.Helper()
 	if err := os.WriteFile(filepath.Join(w.world, "hold.spawn"), []byte(fmt.Sprint(n)), 0o600); err != nil {
@@ -298,7 +264,6 @@ func (w *World) tickWithHold(n int, hold string) (*Step, *Step) {
 	tr := <-done
 	os.Remove(held)
 	os.Remove(filepath.Join(w.world, "spawn.release"))
-	// The hold landed while the check ran: record the check first.
 	var line map[string]any
 	json.Unmarshal([]byte(strings.TrimSpace(tr.Stdout)), &line)
 	s := w.record("tick (held mid-pass)", tr, line)
@@ -306,11 +271,6 @@ func (w *World) tickWithHold(n int, hold string) (*Step, *Step) {
 	return s, h
 }
 
-// TestScenarioArmedIncidentSuccessorLimits (I): the successor pass under a
-// crash at each external step, the per-handoff cap with seven blocked
-// lanes, the send allowance reached mid-way, the lifetime cap, and a hold
-// written between two creations. No lane gets two successors and none is
-// created beyond a cap.
 func TestScenarioArmedIncidentSuccessorLimits(t *testing.T) {
 	t.Parallel()
 	t.Run("killed after a successor was created, before it was recorded", func(t *testing.T) {
@@ -338,8 +298,6 @@ func TestScenarioArmedIncidentSuccessorLimits(t *testing.T) {
 		w.Check(s, "stop saved", exit(s, 0))
 		w.Advance(time.Minute)
 		s = w.Tick()
-		// The unrecorded successor may be running a lane's work: stop wins,
-		// as for an unrecorded created thread.
 		w.Check(s, "the stop reaches the created thread and the unrecorded successor", all(
 			ranBB(s, "thread", "stop", successor, "--json"), ranBB(s, "thread", "stop", created, "--json"),
 			check(len(successorSpawns(w)) == 1, "%d successors", len(successorSpawns(w))),
@@ -353,8 +311,6 @@ func TestScenarioArmedIncidentSuccessorLimits(t *testing.T) {
 		w.killBefore("spawn")
 		s := w.killedTick("killed before the first successor spawn")
 		w.Check(s, "nothing created", check(len(successorSpawns(w)) == 0, "%d successors", len(successorSpawns(w))))
-		// Marked as asked and not listed: it cannot be proven never made,
-		// so the loop holds for a person and creates nothing else.
 		w.Advance(time.Minute)
 		s = w.Tick()
 		w.Check(s, "held for the unsettled successor", all(action(s, "await_user"), reasonHas(s, "successor thread titled"), holds(s, "awaitingUser"),
@@ -362,7 +318,6 @@ func TestScenarioArmedIncidentSuccessorLimits(t *testing.T) {
 		w.Advance(time.Hour)
 		s = w.Tick()
 		w.Check(s, "held", all(nothingSent(s), noCalls(s)))
-		// The person looks, finds nothing, discards it and resumes.
 		r := w.Run("transfer", "replace-children", "-c", w.Config, "--discard-pending-successor")
 		s = w.record("discard", r, nil)
 		w.Check(s, "discard", exit(s, 0))
@@ -370,7 +325,6 @@ func TestScenarioArmedIncidentSuccessorLimits(t *testing.T) {
 		w.Check(s, "resume", exit(s, 0))
 		w.Advance(time.Minute)
 		s = w.Tick()
-		// The discarded attempt stays counted.
 		w.Check(s, "both replaced after the discard", all(replacedExactly(w, blockedLane(1), blockedLane(2)), successorsAre(s, 2, 3), noSendsTo(w, children...)))
 	})
 	t.Run("seven blocked lanes and the cap of five per handoff", func(t *testing.T) {
@@ -406,7 +360,6 @@ func TestScenarioArmedIncidentSuccessorLimits(t *testing.T) {
 	t.Run("the send allowance reached mid-way", func(t *testing.T) {
 		t.Parallel()
 		w := NewWorld(t, scenarioStart)
-		// The wake, the created thread and one successor.
 		armIncident(w, armed{blocked: 2, maxSends: 3})
 		handedOff(w)
 		s := w.Tick()
@@ -424,8 +377,6 @@ func TestScenarioArmedIncidentSuccessorLimits(t *testing.T) {
 			w := NewWorld(t, scenarioStart)
 			children, _ := armIncident(w, armed{blocked: 2})
 			handedOff(w)
-			// The first successor's spawn is held while the person writes
-			// the hold; the check must not start the second.
 			s, h := w.tickWithHold(1, hold)
 			w.Check(h, "hold saved", exit(h, 0))
 			w.Check(s, "the pass ends at the hold", check(len(successorSpawns(w)) == 1, "%d successors", len(successorSpawns(w))))
@@ -446,12 +397,6 @@ func TestScenarioArmedIncidentSuccessorLimits(t *testing.T) {
 	}
 }
 
-// TestScenarioArmedIncidentOldLimitResets (J): the old provider's limit
-// resets while the successor lanes work. Lane recovery is on for the
-// takeover, so it may retry lanes in error, but never a replaced one;
-// nothing is sent to the old lanes. Switch-back then returns the loop,
-// ownership and every child of the created thread (successor lanes too) to
-// the coordinator, and no successor is ever created for a successor.
 func TestScenarioArmedIncidentOldLimitResets(t *testing.T) {
 	t.Parallel()
 	w := NewWorld(t, scenarioStart)
@@ -470,8 +415,6 @@ func TestScenarioArmedIncidentOldLimitResets(t *testing.T) {
 		s = w.Tick()
 		w.Check(s, "working", all(noSendsTo(w, children...), check(len(successorSpawns(w)) == 2, "%d successors", len(successorSpawns(w)))))
 	}
-	// The reset: BB retries one old lane by itself; the other stays in
-	// error, runnable again. Lane recovery leaves both, as replaced.
 	w.At(reset.Add(10 * time.Minute))
 	w.Thread(blockedLane(1)).StartTurn()
 	s = w.Tick()
@@ -479,7 +422,6 @@ func TestScenarioArmedIncidentOldLimitResets(t *testing.T) {
 	w.Advance(30 * time.Minute)
 	s = w.Tick()
 	w.Check(s, "still left alone", noSendsTo(w, children...))
-	// Everything finishes; the created thread ends its turn: switch-back.
 	for id := range succ {
 		w.Thread(id).FinishTurn()
 	}
@@ -502,7 +444,6 @@ func TestScenarioArmedIncidentOldLimitResets(t *testing.T) {
 	}
 }
 
-// successorsOf lists the successor lanes created.
 func successorsOf(w *World) []string {
 	var out []string
 	for _, m := range successorSpawns(w) {
@@ -511,7 +452,6 @@ func successorsOf(w *World) []string {
 	return out
 }
 
-// onlyCreated: each of these threads received its creation and nothing else.
 func onlyCreated(w *World, ids ...string) error {
 	for _, id := range ids {
 		if err := journeySends(w, id, "spawn"); err != nil {
@@ -523,9 +463,6 @@ func onlyCreated(w *World, ids ...string) error {
 
 const transferDest = "thr_example_dest"
 
-// transferIncident is a single-route loop owned by its coordinator, with
-// two lanes blocked on its provider's limit, one idle and one on codex, and
-// a person-made codex conversation to move it to.
 func transferIncident(w *World) []string {
 	w.t.Helper()
 	w.Init(incidentEvents...)
@@ -561,17 +498,8 @@ func transferIncident(w *World) []string {
 
 var providerChange = []string{"--allow-provider-change", "--provider", "codex", "--quota-group", "example-codex", "--model", codexModel, "--reasoning", "medium"}
 
-// TestScenarioTransferWithMixedChildren (K): a person moves the incident's
-// loop to a codex conversation with transfer apply. Every child moves,
-// whatever its provider; the loop is held for a person; replace-children
-// previews, then creates successors for exactly the blocked lanes, uncounted
-// against max_sends; a person's resume with no supervisor started is
-// flagged once its grace has passed, and the first check clears it.
 func TestScenarioTransferWithMixedChildren(t *testing.T) {
 	t.Parallel()
-	// replace-children is a person's command and judges a lane's reset by
-	// the wall clock, as do the control times the alarm measures from: this
-	// journey runs on it.
 	w := NewWorld(t, time.Now().UTC().Truncate(time.Second))
 	children := transferIncident(w)
 	r := w.Run(append([]string{"transfer", "apply", "-c", w.Config, "--from", primaryThread, "--thread", transferDest}, providerChange...)...)
@@ -593,7 +521,6 @@ func TestScenarioTransferWithMixedChildren(t *testing.T) {
 	r = w.Run("transfer", "replace-children", "-c", w.Config, "--model", childModel, "--json")
 	s = w.record("replace-children again", r, nil)
 	w.Check(s, "never twice", all(exit(s, 0), nothingSent(s)))
-	// A person resumes and starts no supervisor.
 	s = w.Control("resume")
 	w.Check(s, "resume", exit(s, 0))
 	alarm := func(at time.Time) bool {
@@ -613,9 +540,6 @@ func TestScenarioTransferWithMixedChildren(t *testing.T) {
 	w.Check(s, "a check clears it", all(exit(s, 0), check(!alarm(w.Now.Add(time.Minute)), "still alarmed after a check")))
 }
 
-// TestScenarioTransferInterruptedThenRecovered (K): transfer apply is killed
-// in the middle of moving the children; transfer recover with its ID moves
-// the rest, each once, and a second recover changes nothing.
 func TestScenarioTransferInterruptedThenRecovered(t *testing.T) {
 	t.Parallel()
 	w := NewWorld(t, scenarioStart)
@@ -649,14 +573,8 @@ func TestScenarioTransferInterruptedThenRecovered(t *testing.T) {
 	}
 }
 
-// TestScenarioStopFindsAManualSuccessor: a person's transfer replace-children
-// is killed after a successor's spawn, before it was recorded. That
-// successor's coordinator is the loop's own thread, not a thread a fallback
-// created. A person's stop looks it up by its title and stops it, through the
-// loop's own BB agent, settling nothing.
 func TestScenarioStopFindsAManualSuccessor(t *testing.T) {
 	t.Parallel()
-	// replace-children judges a lane's reset by the wall clock.
 	w := NewWorld(t, time.Now().UTC().Truncate(time.Second))
 	transferIncident(w)
 	r := w.Run(append([]string{"transfer", "apply", "-c", w.Config, "--from", primaryThread, "--thread", transferDest}, providerChange...)...)

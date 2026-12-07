@@ -17,7 +17,6 @@ func ownedScratchFixture(t *testing.T) *scratch {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// All substitutions are test-owned; production cleanup must leave them intact.
 	t.Cleanup(func() {
 		_ = s.close()
 		if err := os.RemoveAll(s.path); err != nil {
@@ -55,7 +54,6 @@ func TestSharedPathsScratchOwnership(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "content":
-				// Restore mtime so the digest, not metadata alone, must catch this.
 				old := s.files["index"]
 				if err := os.WriteFile(index, []byte("other bytes"), 0600); err != nil {
 					t.Fatal(err)
@@ -119,9 +117,6 @@ func TestSharedPathsScratchOwnership(t *testing.T) {
 	}
 }
 
-// This qualifies the pinned Git/sentinel semantics with exact production argv
-// and environment, independently of runOwned's unqualified process lifecycle.
-// It deliberately does not claim connected collector acceptance.
 func TestSharedPathsNativeIndexSentinel(t *testing.T) {
 	for _, kind := range []string{"stat-only", "committed-cancel", "staged-cancel", "changed", "racy"} {
 		t.Run(kind, func(t *testing.T) {
@@ -159,8 +154,6 @@ func TestSharedPathsNativeIndexSentinel(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				// Put source index mtime before the cached worktree mtime, then change
-				// equal-size content and restore the exact cached worktree timestamp.
 				ts := info.ModTime().Add(-time.Second)
 				if err = os.Chtimes(filepath.Join(root, ".git", "index"), ts, ts); err != nil {
 					t.Fatal(err)
@@ -252,8 +245,6 @@ func TestSharedPathsScratchNeverDeletesReplacement(t *testing.T) {
 	}
 }
 
-// This intentionally omits the sentinel only in a test-owned scratch copy.
-// It must demonstrate publication; otherwise the sentinel positive is weak.
 func TestSharedPathsNativeSentinelPublicationControl(t *testing.T) {
 	root, base := fixtureRepo(t)
 	if version := fixtureGit(t, root, "--version"); version != "git version 2.50.1 (Apple Git-155)" {

@@ -14,7 +14,6 @@ const (
 	laneGrandch = "thr_example_lane_c1"
 )
 
-// stopsIn lists the threads a step stopped.
 func stopsIn(s *Step) []string {
 	var out []string
 	for _, c := range s.Calls {
@@ -25,11 +24,6 @@ func stopsIn(s *Step) []string {
 	return out
 }
 
-// TestScenarioStopLanesNow: a loop whose working session has three lanes,
-// one active, one idle, and one idle with an active child of its own. A
-// person runs `keepgoing stop --lanes --immediately`. The command itself stops the
-// session and both active threads, leaves the idle ones alone, sends no
-// message, and sends one stop report. Later checks stop nothing more.
 func TestScenarioStopLanesNow(t *testing.T) {
 	t.Parallel()
 	w := NewWorld(t, scenarioStart)
@@ -64,8 +58,6 @@ func TestScenarioStopLanesNow(t *testing.T) {
 		w.Failf(s, "report %v", r)
 	}
 
-	// The stop is done. Later checks keep the loop stopped, stop nothing more
-	// and report nothing.
 	for i := 0; i < 2; i++ {
 		w.Advance(10 * time.Minute)
 		s = w.Tick()

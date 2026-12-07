@@ -11,8 +11,6 @@ import (
 	"strings"
 )
 
-// readDocument rejects duplicate/unknown/case-alias keys and null scalar
-// coercions recursively, while allowing whitespace and object-key ordering.
 func readDocument(path string, out any) error {
 	raw, _, e := snapshotPath(path, 32768, true)
 	if e != nil {
@@ -52,8 +50,6 @@ func ReadSelection(path string) (Selection, error) {
 }
 func ReadTicket(path string) (Ticket, error) { var t Ticket; e := readDocument(path, &t); return t, e }
 
-// WriteTicket exclusively publishes the prepared ticket outside its attempt
-// directory. Failure leaves all partial evidence; no implicit re-preparation.
 func WriteTicket(path string, t Ticket) error {
 	rel, e := filepath.Rel(t.Root, path)
 	if e != nil || !filepath.IsAbs(path) || filepath.Clean(path) != path || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))) {

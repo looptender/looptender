@@ -15,8 +15,6 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// Unlike the synthetic generation fixtures, these execute a real detached
-// wrapper and a fictional local CLI, and inspect its actual argv.
 func resetSendFixture(t *testing.T) (*Headless, string) {
 	return exampleRunner(t, `cat >/dev/null; printf '%s\n' "$@" > "$PWD/args"; echo '`+exampleLine("ok", "")+`'`, nil)
 }
@@ -57,8 +55,6 @@ func TestSessionResetCannotCrossSendArgvAndSetup(t *testing.T) {
 	}
 	waitPhase(t, h.dir, Finished)
 	afterSessionCommit = func() {
-		// The exact point between building session-derived argv and entering the
-		// existing setup used to have no guard at all.
 		if had, err := h.ResetSession(); had || !errors.Is(err, ErrTurnRunning) {
 			t.Errorf("reset crossed send argv: %v %v", had, err)
 		}
@@ -111,8 +107,6 @@ func TestSessionResetFirstStartCompletesBeforeWaitingSend(t *testing.T) {
 	}
 }
 
-// Real stand-in Send must reach bounded exclusive acquisition while a completed
-// observer is paused in shared publication, then proceed after it releases.
 func TestCompletedRestoreContentionSend(t *testing.T) {
 	h, _ := resetSendFixture(t)
 	if err := h.Send(context.Background(), "fictional first task", adapter.ModeAuto); err != nil {

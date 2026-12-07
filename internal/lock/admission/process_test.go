@@ -113,8 +113,6 @@ func TestMain(m *testing.M) {
 			if waitFile(dir, "release", 5*time.Second) != nil {
 				os.Exit(2)
 			}
-			// Deliberate owner exit without Release: no deferred cleanup can supply
-			// the OS owner-death evidence this fixture is testing.
 			runtime.KeepAlive(g)
 			os.Exit(0)
 		}
@@ -216,8 +214,6 @@ func TestAdmissionOwnerExitAndInterruptedInitialization(t *testing.T) {
 				t.Fatalf("owner not exclusive: %v", e)
 			}
 			mark(dir, "release")
-			// Wait for actual OS exit via a separate observer; cmd.Wait is owned by
-			// child cleanup's goroutine. The OS query, not PID or age, proves free.
 			until := time.Now().Add(5 * time.Second)
 			for {
 				g, e := TryHoldExisting(context.Background(), dir)
@@ -230,7 +226,7 @@ func TestAdmissionOwnerExitAndInterruptedInitialization(t *testing.T) {
 				}
 				time.Sleep(5 * time.Millisecond)
 			}
-			_ = cmd // exact owned process is joined by cleanup; no PID reopening/signals
+			_ = cmd
 			if mode == "owner-child" {
 				if _, e := os.Stat(filepath.Join(dir, "child-ready")); e != nil {
 					t.Fatal(e)

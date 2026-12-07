@@ -19,11 +19,11 @@ func TestLaneModelsSaveAndLoad(t *testing.T) {
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	in := []LaneModel{
 		{Key: laneModelKey(2), Provider: "example-provider", Model: "example-model-large", Effort: "medium", ReadAt: at},
-		{Key: laneModelKey(1), Provider: "example-provider", ReadAt: at},                               // model not reported
-		{Key: laneModelKey(1), Provider: "example-provider", Model: "example-model-small", ReadAt: at}, // a second entry for a key: dropped
-		{Key: "not-a-key", Model: "example-model-large", ReadAt: at},                                   // dropped
-		{Key: laneModelKey(3), Model: "a model with spaces", ReadAt: at},                               // dropped
-		{Key: laneModelKey(4), Model: "example-model-large"},                                           // no read time: dropped
+		{Key: laneModelKey(1), Provider: "example-provider", ReadAt: at},
+		{Key: laneModelKey(1), Provider: "example-provider", Model: "example-model-small", ReadAt: at},
+		{Key: "not-a-key", Model: "example-model-large", ReadAt: at},
+		{Key: laneModelKey(3), Model: "a model with spaces", ReadAt: at},
+		{Key: laneModelKey(4), Model: "example-model-large"},
 	}
 	if err := SaveLaneModels(dir, at, in); err != nil {
 		t.Fatal(err)
@@ -33,12 +33,10 @@ func TestLaneModelsSaveAndLoad(t *testing.T) {
 		f.Lanes[0] != in[1] || f.Lanes[1] != in[0] || f.Lanes[0].Reported() || !f.Lanes[1].Reported() {
 		t.Fatalf("loaded %+v %v", f, err)
 	}
-	// The file holds keys, plain names and times only.
 	b, _ := os.ReadFile(filepath.Join(dir, LaneModelsName))
 	if strings.Contains(string(b), "thr_") {
 		t.Fatalf("thread ID in the record: %s", b)
 	}
-	// Bounded: the most entries, however many are given.
 	var many []LaneModel
 	for i := range MaxLaneModels + 25 {
 		many = append(many, LaneModel{Key: laneModelKey(i), Provider: "example-provider", Model: "example-model-with-a-long-name-" + strings.Repeat("x", 40), Effort: "medium", ReadAt: at})
@@ -53,8 +51,6 @@ func TestLaneModelsSaveAndLoad(t *testing.T) {
 	}
 }
 
-// A record this build cannot use is an error, so status says unavailable and
-// no check adds to it.
 func TestLaneModelsLoadValidation(t *testing.T) {
 	ok := `{"key":"` + laneModelKey(1) + `","provider":"example-provider","model":"example-model-large","effort":"medium","readAt":"2026-11-16T12:00:00Z"}`
 	head := `{"version":1,"checkedAt":"2026-11-16T12:00:00Z","lanes":[`
@@ -92,7 +88,6 @@ func TestLaneModelsLoadValidation(t *testing.T) {
 			}
 		})
 	}
-	// More entries than are kept is refused too.
 	var b strings.Builder
 	b.WriteString(head)
 	for i := range MaxLaneModels + 1 {

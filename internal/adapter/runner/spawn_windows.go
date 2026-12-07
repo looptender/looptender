@@ -19,8 +19,6 @@ func spawn(argv []string, workdir, dir string, env []string, acp string) (int, e
 	if err != nil {
 		return 0, err
 	}
-	// Detached and in its own process group, so the turn outlives the tick
-	// and can be ended as a tree.
 	if err := cmd.Start(); err != nil {
 		return 0, err
 	}
@@ -46,8 +44,6 @@ func alive(pid int) bool {
 	return code == stillActive
 }
 
-// Hold an unnamed native job for this wrapper and its descendants. Termination
-// uses the retained kernel handle, never a PID lookup or taskkill subprocess.
 func ownedTerminator() (func() error, error) {
 	kernel := syscall.NewLazyDLL("kernel32.dll")
 	job, _, err := kernel.NewProc("CreateJobObjectW").Call(0, 0)
@@ -64,7 +60,6 @@ func ownedTerminator() (func() error, error) {
 		syscall.CloseHandle(syscall.Handle(job))
 		return nil, err
 	}
-	// This handle lives until wrapper exit. It is not inherited or published.
 	return func() error {
 		ok, _, err := kernel.NewProc("TerminateJobObject").Call(job, 1)
 		if ok == 0 {

@@ -7,8 +7,6 @@ import (
 	"syscall"
 )
 
-// detach puts the ask in its own process group, so a signal to the
-// supervisor's group (a terminal's Ctrl-C) does not end a delivery under way.
 func detach(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} }
 
 func alive(pid int) bool {

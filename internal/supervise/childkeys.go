@@ -11,16 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// childHashes names children in the records of what the session and the
-// owner were told: one hash per distinct ID, sorted, keyed with the loop's
-// lanes.key under their own domain, so the same child has a different name
-// in every loop and a different one from the lane records'. ok is
-// false when the key cannot be read or made; nothing is then recorded or
-// announced about errored children on this check.
-//
-// A dry run never makes the key. Without one it uses a key of its own for
-// this check only: the records it compares against are then unkeyed ones,
-// which keyChildRecords translates under the same key.
 func (t *tick) childHashes(ids []string) ([]string, bool) {
 	if !t.childKeyRead {
 		t.childKeyRead = true
@@ -53,22 +43,12 @@ func (t *tick) childHashes(ids []string) ([]string, bool) {
 	return out, true
 }
 
-// childErrorDomain separates the child-error records' hashes from the lane
-// records' (state.LaneHash) under the same key: status prints the former,
-// and must not show the names the lane records use.
 const childErrorDomain = "child-error\x00"
 
 func childErrorHash(key []byte, id string) string {
 	return state.LaneHash(key, childErrorDomain+id)
 }
 
-// keyChildRecords rewrites child hashes recorded before they were keyed. An
-// unkeyed hash names no ID, so only children this check observes can be
-// translated; the rest are kept as they are and age out by the ordinary
-// recovery rule once a complete listing no longer shows them in error. The
-// rewrite is finished (childHashesKeyed) by the first check with a complete
-// listing; a dry run translates for its own comparison only and returns the
-// copies.
 func (t *tick) keyChildRecords(obs decide.Observation) (announced []decide.CoveredChild, noticeFor string) {
 	if _, ok := t.childHashes(nil); t.st.ChildHashesKeyed || !ok {
 		return t.st.ChildErrorsAnnounced, t.st.ChildErrorNoticeFor
@@ -117,10 +97,6 @@ func (t *tick) keyChildRecords(obs decide.Observation) (announced []decide.Cover
 		copy.Children = translate(r.Children)
 		t.st.ChildErrorReport = &copy
 	}
-	// Only a complete listing finishes the rewrite: a child an incomplete one
-	// left out is still unkeyed in the records, and is translated by a later
-	// check that lists it. Translating again is harmless: a keyed hash is
-	// never an unkeyed one.
 	if !obs.ChildrenUnverified {
 		t.st.ChildHashesKeyed = true
 	}

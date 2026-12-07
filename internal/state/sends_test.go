@@ -76,8 +76,6 @@ func TestSendLedgerWriteFailureAndOverflow(t *testing.T) {
 	}
 }
 
-// A refund returns exactly one reservation, never goes below zero, and does
-// nothing when accounting is off or the ledger cannot be trusted.
 func TestRefundSend(t *testing.T) {
 	dir := t.TempDir()
 	if err := RefundSend(dir, 3, 0); err != nil {
@@ -97,7 +95,6 @@ func TestRefundSend(t *testing.T) {
 	if used, err := LoadSends(dir); err != nil || used != 1 {
 		t.Fatal(used, err)
 	}
-	// With accounting off an earlier ledger is left alone.
 	if err := RefundSend(dir, 0, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -121,10 +118,6 @@ func TestRefundSend(t *testing.T) {
 	}
 }
 
-// Every reservation saves the intended send, with or without a limit. With
-// no limit nothing is counted against one. Intents whose outcome state.json
-// has recorded are dropped by the next reservation; the others are returned
-// as unrecorded. A refund drops its own intent.
 func TestReserveRecordsTheIntentWithOrWithoutALimit(t *testing.T) {
 	at := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	for _, max := range []int64{0, 5} {
@@ -145,7 +138,6 @@ func TestReserveRecordsTheIntentWithOrWithoutALimit(t *testing.T) {
 		if err != nil || *l.Used != want || len(l.Unrecorded(0)) != 2 || len(l.Unrecorded(1)) != 1 || l.Unrecorded(1)[0].Action != "child_notice" {
 			t.Fatalf("max %d: %+v %v", max, l, err)
 		}
-		// State recorded both; the next reservation drops them.
 		if _, err := Reserve(dir, max, 2, SendIntent{At: at.Add(time.Hour), Action: "wake", Target: "primary"}); err != nil {
 			t.Fatal(err)
 		}
@@ -161,8 +153,6 @@ func TestReserveRecordsTheIntentWithOrWithoutALimit(t *testing.T) {
 	}
 }
 
-// A reservation that cannot be saved is refused, limit or no limit, so the
-// caller sends nothing.
 func TestReserveFailsWhenTheRecordCannotBeSaved(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("needs a directory this user cannot write")
@@ -180,7 +170,6 @@ func TestReserveFailsWhenTheRecordCannotBeSaved(t *testing.T) {
 	}
 }
 
-// An older ledger, which has no intents, still loads.
 func TestLedgerWithoutIntentsLoads(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, SendsName), []byte(`{"version":1,"used":4}`), 0o600); err != nil {
@@ -192,7 +181,6 @@ func TestLedgerWithoutIntentsLoads(t *testing.T) {
 	}
 }
 
-// reserve records a blank intent, as the removed ReserveSend did.
 func reserve(dir string, max int64) error {
 	_, err := Reserve(dir, max, 0, SendIntent{})
 	return err

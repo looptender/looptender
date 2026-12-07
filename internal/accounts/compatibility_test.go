@@ -12,8 +12,6 @@ import (
 	"time"
 )
 
-// Frozen pre-plan wire types: deliberately independent of today's Observation,
-// Entry, File and plan validator. Old Load uses strict decoding and schema 1.
 type legacyAccountObservation struct {
 	Revision string    `json:"revision"`
 	Context  string    `json:"context"`
@@ -180,7 +178,6 @@ func TestCatalogPlanSchemaBoundary(t *testing.T) {
 			if err != nil || f.SchemaVersion != 2 {
 				t.Fatal("schema promotion silently reversed")
 			}
-			// New fields/tiers cannot be mislabeled as schema 1, even by an external writer.
 			var mislabeled map[string]json.RawMessage
 			if err = json.Unmarshal(raw, &mislabeled); err != nil {
 				t.Fatal(err)

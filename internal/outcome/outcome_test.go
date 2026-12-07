@@ -57,8 +57,6 @@ func TestAssessKeepsEveryStageOnItsOwnEvidence(t *testing.T) {
 		check func(*testing.T, Report)
 	}{
 		{
-			// The core rule: a green, approved pull request is not merged,
-			// installed or verified.
 			name: "green open PR is not merged or installed",
 			ev:   Evidence{PR: greenOpen(), Install: installed, Verifications: pass, VerificationGiven: true},
 			want: "yes yes yes no no no",

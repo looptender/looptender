@@ -7,9 +7,6 @@ import (
 
 var errEvidence = errors.New("diagnostic file identity unavailable")
 
-// Evidence retains an existing native identity. It creates nothing, takes no
-// locks and never follows a final symlink. Content reads may update OS atime.
-// Supported local filesystems are deliberately restricted by platform.
 type Evidence struct {
 	f              *os.File
 	path, identity string
@@ -57,5 +54,4 @@ func (e *Evidence) Unchanged() bool {
 	return current.identity == e.identity
 }
 
-// PrivateRegular checks the endpoint secret's local-user file boundary.
 func (e *Evidence) PrivateRegular() bool { return privateEvidence(e.f) }

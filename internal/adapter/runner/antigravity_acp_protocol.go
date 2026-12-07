@@ -17,9 +17,6 @@ const (
 	antigravityACPCancelFrameLimit = 1024
 )
 
-// AntigravityACPOutcome is protocol evidence only. It grants no permission,
-// enables no unattended mode, and does not establish task completion. NeedsUser
-// is latched even if cancellation later returns end_turn, fails, or disconnects.
 type AntigravityACPOutcome struct {
 	SessionID    string
 	NeedsUser    bool
@@ -27,12 +24,6 @@ type AntigravityACPOutcome struct {
 	Failed       bool
 }
 
-// AntigravityACPGate handles one ACP v1 prompt on one connection. It has no I/O,
-// storage, adapter registration or automatic-loop eligibility. A future worker
-// must persist interaction holds and implement typed question handoff before
-// unattended operation; this gate deliberately advertises neither elicitation
-// nor filesystem/terminal execution capabilities. It is not safe for concurrent
-// use. Create a new gate for an explicitly authorized subsequent turn.
 type AntigravityACPGate struct {
 	phase        string
 	saved        string
@@ -42,8 +33,6 @@ type AntigravityACPGate struct {
 	permissions  map[string]bool
 }
 
-// NewAntigravityACPGate accepts an exact opaque saved session ID, or empty for
-// an explicitly new session. It never falls back from resume to session/new.
 func NewAntigravityACPGate(saved string) (*AntigravityACPGate, error) {
 	if saved != "" && !acpIdentifier(saved) {
 		return nil, errors.New("acp: invalid saved session identity")
@@ -57,10 +46,8 @@ func (g *AntigravityACPGate) fail() error {
 	return errors.New("acp: unsupported or invalid protocol evidence")
 }
 
-// Outcome returns a copy, never response text or permission descriptions.
 func (g *AntigravityACPGate) Outcome() AntigravityACPOutcome { return g.out }
 
-// End marks EOF/timeout. Incomplete evidence cannot become a returned turn.
 func (g *AntigravityACPGate) End() AntigravityACPOutcome {
 	if g.phase != "done" {
 		_ = g.fail()
@@ -68,7 +55,6 @@ func (g *AntigravityACPGate) End() AntigravityACPOutcome {
 	return g.out
 }
 
-// Initialize encodes a truthful, minimal ACP v1 client handshake.
 func (g *AntigravityACPGate) Initialize() ([]byte, error) {
 	if g.phase != "new" {
 		return nil, g.fail()
@@ -84,8 +70,6 @@ func (g *AntigravityACPGate) Initialize() ([]byte, error) {
 	return b, nil
 }
 
-// OpenSession requires negotiated exact-resume support even for a fresh session.
-// cwd must be absolute; it is not a sandbox or ownership guarantee.
 func (g *AntigravityACPGate) OpenSession(cwd string) ([]byte, error) {
 	if g.phase != "initialized" {
 		return nil, g.fail()
@@ -111,8 +95,6 @@ func acpOpenSessionFrame(saved, cwd string) ([]byte, error) {
 	return acpRequest("keepgoing-open", method, params)
 }
 
-// Prompt encodes private stdin data for a future worker. It allows only one
-// prompt per gate, after session setup has returned with a verified identity.
 func (g *AntigravityACPGate) Prompt(text string) ([]byte, error) {
 	if g.phase != "ready" {
 		return nil, g.fail()
@@ -134,11 +116,6 @@ func acpPromptFrame(session, text string) ([]byte, error) {
 	})
 }
 
-// Receive consumes one complete JSON-RPC frame, not arbitrary stream chunks.
-// A future transport must bound reads before calling it. Returned frames are
-// cancellation only; no path selects a permission option. The first permission
-// emits session/cancel before its cancelled reply. Subsequent pending requests
-// receive cancelled replies while the matching prompt response is drained.
 func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 	if g.phase == "new" || g.phase == "failed" || g.phase == "done" || len(frame) > antigravityACPFrameLimit || !utf8.Valid(frame) {
 		return nil, g.fail()
@@ -251,8 +228,6 @@ func (g *AntigravityACPGate) receiveMethod(fields map[string]json.RawMessage, id
 		if !acpString(update, "sessionUpdate", &kind) {
 			return nil, g.fail()
 		}
-		// These updates cannot authorize completion or permission clearance. Content,
-		// titles and tool output remain opaque, including typed-looking model text.
 		switch kind {
 		case "user_message_chunk", "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan", "available_commands_update", "current_mode_update", "config_option_update", "session_info_update", "usage_update":
 			return nil, nil
@@ -283,8 +258,6 @@ func (g *AntigravityACPGate) receiveMethod(fields map[string]json.RawMessage, id
 		g.phase = "cancelling"
 		return frames, nil
 	default:
-		// Includes unadvertised elicitation, filesystem and terminal requests. Do
-		// not fabricate answers, execute actions, or infer intent from their text.
 		return nil, g.fail()
 	}
 }
@@ -335,8 +308,6 @@ func acpRequestID(raw json.RawMessage) (string, bool) {
 	return "n:" + strconv.FormatInt(n, 10), true
 }
 
-// encoding/json replaces unpaired UTF-16 surrogates. Reject them in control
-// strings so two distinct wire identities cannot silently become the same ID.
 func acpString(fields map[string]json.RawMessage, key string, value *string) bool {
 	raw, ok := fields[key]
 	if !ok || len(raw) == 0 || raw[0] != '"' || json.Unmarshal(raw, value) != nil {

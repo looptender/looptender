@@ -14,8 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// notStartedLanes plants lanes that have not started or are idle with
-// messages queued, beside one that is working.
 func notStartedLanes(w *laneStopWorld) {
 	w.tree.add(laneRoot, "thr_lane_p", "pending", 1)
 	w.tree.queued["thr_lane_p"] = 1
@@ -23,12 +21,9 @@ func notStartedLanes(w *laneStopWorld) {
 	w.tree.add(laneRoot, "thr_lane_i", "idle", 2)
 	w.tree.queued["thr_lane_i"] = 2
 	w.tree.add(laneRoot, "thr_lane_a", "active", 0)
-	w.tree.queued[laneRoot] = 5 // the supervised thread's own queue
+	w.tree.queued[laneRoot] = 5
 }
 
-// 1. By default a stop with lanes does not touch a lane that has not started
-// or is idle with messages queued: deleting what someone wrote needs its own
-// consent. The report counts them and the messages kept.
 func TestNotStartedLanesAreLeftAloneByDefault(t *testing.T) {
 	w := newLaneStopWorld(t)
 	notStartedLanes(w)
@@ -45,10 +40,6 @@ func TestNotStartedLanesAreLeftAloneByDefault(t *testing.T) {
 	}
 }
 
-// With --drop-queued the messages queued in those lanes are deleted, each
-// lane recorded first, never the supervised thread's own queue, and the
-// report says how many were deleted from how many lanes and that their text
-// was not kept.
 func TestDropQueuedDeletesOnlyTheLanesQueues(t *testing.T) {
 	w := newLaneStopWorld(t)
 	notStartedLanes(w)
@@ -89,8 +80,6 @@ func TestDropQueuedDeletesOnlyTheLanesQueues(t *testing.T) {
 	}
 }
 
-// 2. Run inside the supervised thread whose own stop then fails, the report
-// says the stop failed: it is sent after that stop.
 func TestReportFromInsideTheThreadComesAfterItsStop(t *testing.T) {
 	w := newLaneStopWorld(t)
 	plantLanes(t, w)
@@ -107,9 +96,6 @@ func TestReportFromInsideTheThreadComesAfterItsStop(t *testing.T) {
 	}
 }
 
-// 3. A stop of the supervised thread made by a later check, after the lanes'
-// report went out, sends its own short report, as a plain stop does: when
-// the first check could not observe it, and when its first stop failed.
 func TestALaterStopOfTheThreadIsReported(t *testing.T) {
 	for name, first := range map[string]func(w *laneStopWorld){
 		"not observed first": func(w *laneStopWorld) { w.tree.obsErr = fmt.Errorf("exit status 1") },
@@ -135,10 +121,6 @@ func TestALaterStopOfTheThreadIsReported(t *testing.T) {
 	}
 }
 
-// 4. Two stop --lanes requests with fifty lanes whose stops fail, and a
-// primary that cannot be observed, overflow the pending records. A brief
-// recorded before them is kept, and the next check that reads the records
-// stops the briefed conversation and holds.
 func TestManyLaneStopsDoNotPushABriefOut(t *testing.T) {
 	w := &laneStopWorld{world: newWorld(t, true, true), others: true}
 	w.cfg.Loop.Report = &config.Report{Events: []string{"all"}}
@@ -169,13 +151,11 @@ func TestManyLaneStopsDoNotPushABriefOut(t *testing.T) {
 	}
 }
 
-// 5. A lane the request's first pass stopped is counted as stopped by a pass
-// that goes on, whatever it is doing now: a person who restarted it meant to.
 func TestALaneRestartedByAPersonIsNotStoppedAgain(t *testing.T) {
 	w := newLaneStopWorld(t)
 	plantLanes(t, w)
 	w.tree.obs.State = decide.Idle
-	w.tree.listFails["thr_lane_b"] = 1 // the first pass cannot list below b
+	w.tree.listFails["thr_lane_b"] = 1
 	w.askStop(t, true, t0)
 	if res := w.tick(t, t0.Add(time.Minute)); res.LaneStop.Outcome != "incomplete" || res.LaneStop.IncompleteBecause != "listing" {
 		t.Fatalf("%+v", res.LaneStop)
@@ -183,7 +163,7 @@ func TestALaneRestartedByAPersonIsNotStoppedAgain(t *testing.T) {
 	if got := sorted(w.tree.laneStops); got != "thr_lane_a,thr_lane_c" {
 		t.Fatalf("stopped %s", got)
 	}
-	w.tree.kids[laneRoot][0].Status = "active" // a person restarted thr_lane_a
+	w.tree.kids[laneRoot][0].Status = "active"
 	res := w.tick(t, t0.Add(2*time.Minute))
 	if got := sorted(w.tree.laneStops); got != "thr_lane_a,thr_lane_b1,thr_lane_c" {
 		t.Fatalf("stopped %s: a restarted lane was stopped again", got)
@@ -193,8 +173,6 @@ func TestALaneRestartedByAPersonIsNotStoppedAgain(t *testing.T) {
 	}
 }
 
-// The default session directory cannot be used at all: every lane's
-// ownership is unknown, and no lane is stopped.
 func TestNoSessionDirectoryLeavesEveryLaneAlone(t *testing.T) {
 	w := newLaneStopWorld(t)
 	w.tree.add(laneRoot, "thr_lane_a", "active", 0)
@@ -212,9 +190,6 @@ func TestNoSessionDirectoryLeavesEveryLaneAlone(t *testing.T) {
 	}
 }
 
-// With a brief unsettled and the command running inside the supervised
-// thread, that thread is stopped after the briefed conversation and the
-// lanes.
 func TestCallerLastWithABriefUnsettled(t *testing.T) {
 	w := &laneStopWorld{world: newWorld(t, true, true), others: true, caller: laneRoot}
 	w.cfg.Loop.Report = &config.Report{Events: []string{"all"}}
@@ -233,8 +208,6 @@ func TestCallerLastWithABriefUnsettled(t *testing.T) {
 	}
 }
 
-// The caller's own lane waits for the walk: a pass that a listing leaves
-// incomplete does not stop it; the pass that finishes does, last.
 func TestCallersLaneWaitsForTheWalkToFinish(t *testing.T) {
 	w := newLaneStopWorld(t)
 	plantLanes(t, w)

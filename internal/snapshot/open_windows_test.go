@@ -10,15 +10,11 @@ import (
 	"time"
 )
 
-// replacementInProgress is the rule of a record whose marker exists: a
-// refusal or "not found" is retried.
 func replacementInProgress(err error) bool {
 	var code syscall.Errno
 	return heldByAnother(err) || (errors.As(err, &code) && code == syscall.ERROR_FILE_NOT_FOUND)
 }
 
-// delaysUntilBudget are the waits retryReplacing makes before giving up:
-// doubling from 2 ms, capped at maxRetryDelay, until retryBudget is slept.
 func delaysUntilBudget() []time.Duration {
 	var out []time.Duration
 	d, slept := 2*time.Millisecond, time.Duration(0)
@@ -30,8 +26,6 @@ func delaysUntilBudget() []time.Duration {
 	return out
 }
 
-// The waits double from 2 ms and are capped at 25 ms, and stop once 250 ms
-// has been slept: 13 waits, 14 tries.
 func TestWindowsRetryWaitsAreCappedAndBounded(t *testing.T) {
 	want := []time.Duration{2, 4, 8, 16, 25, 25, 25, 25, 25, 25, 25, 25, 25}
 	for i := range want {
@@ -44,9 +38,6 @@ func TestWindowsRetryWaitsAreCappedAndBounded(t *testing.T) {
 	}
 }
 
-// A reader that arrives while the file is being replaced is refused briefly,
-// or told the file is not there. Only those answers are retried, and only
-// until retryBudget has been slept; a missing directory is not retried.
 func TestWindowsControlSnapshotOpenRetriesOnlyDuringReplacement(t *testing.T) {
 	many := func(code syscall.Errno) []syscall.Errno {
 		out := make([]syscall.Errno, 100)
@@ -58,7 +49,7 @@ func TestWindowsControlSnapshotOpenRetriesOnlyDuringReplacement(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		failures []syscall.Errno
-		attempts int // 0: as many as the budget allows
+		attempts int
 		ok       bool
 	}{
 		{"immediate", nil, 1, true},
@@ -74,7 +65,7 @@ func TestWindowsControlSnapshotOpenRetriesOnlyDuringReplacement(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			attempts := 0
 			var slept time.Duration
-			retry := replacementInProgress // OpenRecord's rule
+			retry := replacementInProgress
 			handle, err := openWithRetry(func() (syscall.Handle, error) {
 				attempts++
 				if attempts <= len(tc.failures) {
@@ -101,8 +92,6 @@ func TestWindowsControlSnapshotOpenRetriesOnlyDuringReplacement(t *testing.T) {
 	}
 }
 
-// Lstat describes a file, a directory and a missing path as os.Lstat does,
-// from a handle it opened itself.
 func TestWindowsLstatDescribesWhatIsThere(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "record.json")
@@ -141,8 +130,6 @@ func TestWindowsLstatDescribesWhatIsThere(t *testing.T) {
 	}
 }
 
-// Open's rule retries a file held by another program, and reports "not
-// found" at once: only OpenRecord waits that out.
 func TestWindowsPlainOpenDoesNotWaitOutAMissingFile(t *testing.T) {
 	for name, tc := range map[string]struct {
 		failures []syscall.Errno

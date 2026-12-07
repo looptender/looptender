@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-// bootTime reads when the machine started from /proc/stat. In a container
-// this is the host's start, so a restart of the container alone is not seen.
 func bootTime() (time.Time, bool) {
 	b, err := os.ReadFile("/proc/stat")
 	if err != nil {

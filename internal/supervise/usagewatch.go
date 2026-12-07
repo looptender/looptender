@@ -12,27 +12,17 @@ import (
 	"github.com/looptender/looptender/internal/usageburn"
 )
 
-// UsageReadFunc reads the subscription quota of an accounts catalog entry,
-// with no model request (the catalog's quota read).
 type UsageReadFunc func(ctx context.Context, account string) (accounts.QuotaView, error)
 
-// usageWarning is a pending usage-burn warning this check found.
 type usageWarning struct {
 	rec  state.UsageWatch
 	text prompt.UsageWarning
 }
 
-// usageWatchObservation reads the account's quota when the watch is due,
-// keeps the reading and its weekly projection, and returns whether a warning
-// is pending for the agent. It runs only for the loop's primary
-// conversation, on a check that observed it; never on a dry run. It reads no
-// lane and changes nothing but its own record.
 func (t *tick) usageWatchObservation() bool {
 	if t.opts.DryRun || t.opts.UsageRead == nil || t.res.Target != state.Primary {
 		return false
 	}
-	// Only a loop that could be woken: nothing is read for one that is off,
-	// paused, stopped, waiting for a person or finished.
 	if c := t.ctl; !c.Enabled || c.SupersededBy != "" || c.Paused || c.Stop || c.AwaitingUser || c.Completed {
 		return false
 	}
@@ -99,8 +89,6 @@ func (t *tick) usageRead(rec *state.UsageWatch) {
 	}
 }
 
-// usageWarningText adds the pending warning to a wake, or makes it the whole
-// message of the wake it caused. It reports whether the message carries it.
 func (t *tick) usageWarningText(d decide.Decision, m prompt.Message) (prompt.Message, bool) {
 	if t.usageWarn == nil || d.Action != decide.Wake {
 		return m, false
@@ -111,8 +99,6 @@ func (t *tick) usageWarningText(d decide.Decision, m prompt.Message) (prompt.Mes
 	return prompt.WithUsageWarning(m, t.usageWarn.text), true
 }
 
-// usageWarningSent records that the agent was warned about this window, once
-// the send was accepted. A failed send leaves it pending.
 func (t *tick) usageWarningSent(carried bool, err error) {
 	if !carried || err != nil || t.usageWarn == nil {
 		return

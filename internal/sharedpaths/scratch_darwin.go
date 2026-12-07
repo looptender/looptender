@@ -48,7 +48,7 @@ func newScratch(a *acquisition, roots []string) (s *scratch, err error) {
 	}
 	s = &scratch{path: filepath.Join(parentPath, name), parent: p, name: name, files: map[string]fileStamp{}, dirs: map[string]fileStamp{}, held: map[string]*os.File{}, hashes: map[string][32]byte{}}
 	fd, e := unix.Openat(int(p.Fd()), name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-	if e != nil { // No acquired identity: retain the directory, never delete by name.
+	if e != nil {
 		_ = a.closeFile(p)
 		return nil, errCleanupUnknown
 	}
@@ -94,8 +94,6 @@ func (s *scratch) create(name string, raw []byte, mtime *fileStamp) (err error) 
 		return errUnavailable
 	}
 	f := os.NewFile(uintptr(fd), name)
-	// Keep creation descriptors until settlement/cleanup; an unlinked original
-	// cannot have its inode reused while its name is checked for substitution.
 	s.held[name] = f
 	id, e := fdStat(f)
 	if e != nil {
@@ -107,8 +105,6 @@ func (s *scratch) create(name string, raw []byte, mtime *fileStamp) (err error) 
 		return errUnavailable
 	}
 	if mtime != nil {
-		// Nanosecond descriptor-relative utimensat on the exclusive owned entry;
-		// verify both the still-open file and its parent/name before any Git access.
 		ts := []unix.Timespec{{Sec: mtime.sec, Nsec: mtime.nsec}, {Sec: mtime.sec, Nsec: mtime.nsec}}
 		if unix.UtimesNanoAt(int(s.dir.Fd()), name, ts, unix.AT_SYMLINK_NOFOLLOW) != nil {
 			return errUnavailable
@@ -139,8 +135,6 @@ func (s *scratch) verify(name string, raw []byte) error {
 	return s.verifyOwned(name)
 }
 
-// Both the held creation descriptor and its name must retain the full stamp.
-// This is a cooperative bracket, not atomic unlink against a hostile actor.
 func (s *scratch) fileIdentity(name string) error {
 	f, ok := s.held[name]
 	want, known := s.files[name]
@@ -180,7 +174,6 @@ func (s *scratch) verifyIndex(index string) error {
 	return nil
 }
 
-// Used on uncertain worker settlement as well: close descriptors, retain names.
 func (s *scratch) close() (err error) {
 	for _, f := range s.held {
 		if s.closeFile(f) != nil {
@@ -231,9 +224,6 @@ func (s *scratch) empty(name string) (err error) {
 	return nil
 }
 
-// cleanup only removes the bounded known inventory after directory ownership
-// and every entry's type/identity are verified. Unexpected entries (including a
-// unowned Git index lock), substitution or inspection errors retain scratch.
 func (s *scratch) cleanup() (err error) {
 	defer func() {
 		if s.close() != nil {

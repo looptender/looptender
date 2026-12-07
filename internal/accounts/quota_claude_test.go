@@ -34,7 +34,6 @@ func TestClaudeQuotaCacheRetrievalNeverProviderFresh(t *testing.T) {
 	f, _ := Load(dir)
 	bound, _ := Bound(f, e, env)
 	before, _ := os.ReadFile(filepath.Join(dir, FileName))
-	// Even corrupt unrelated Codex evidence cannot be replaced by this read.
 	codex := []byte("unrelated malformed Codex cache")
 	if err := os.WriteFile(filepath.Join(dir, QuotaName), codex, 0600); err != nil {
 		t.Fatal(err)

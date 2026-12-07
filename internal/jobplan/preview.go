@@ -2,8 +2,6 @@ package jobplan
 
 import "time"
 
-// No IO, callbacks, real clock acquisition, JSON or prose interpretation belongs
-// here. Supplied comparisons and recency are not authentication or admission.
 func Preview(s Selection, o Observation, c Context) Report {
 	r := Report{Confidence: "caller_supplied_unverified", Effects: EffectAvailability{"unavailable", "preview_only"}, Recommendation: "inspect_selected_source", Assessability: map[string]State{}}
 	for _, name := range []string{"selection", "identity", "retrieval", "enabled", "definition", "owner", "owner_revision", "occurrence", "history", "last_run", "next_run", "result", "loop_binding", "relationship", "controls", "capabilities", "expected_definition", "expected_owner_revision"} {
@@ -13,7 +11,6 @@ func Preview(s Selection, o Observation, c Context) Report {
 		r.Recommendation = "pin_already_authorized_source"
 	}
 	add := func(code string) { r.Reasons = append(r.Reasons, code) }
-	// Preserve restrictive facts even if another input is invalid or over bound.
 	controls := c.Controls.Value
 	flags := []struct {
 		name        string

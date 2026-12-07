@@ -12,37 +12,23 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// Where a usage reading came from.
 const (
-	// UsageSourceClaude is the rate_limit_event message in Claude Code's
-	// stream-json output. Its shape was observed, not documented.
 	UsageSourceClaude = "claude_rate_limit_event"
-	// UsageSourceCodex is the Codex app-server's account/rateLimits/read.
-	UsageSourceCodex = "codex_rate_limits_read"
+	UsageSourceCodex  = "codex_rate_limits_read"
 )
 
-// Bounds on a stored reading.
 const (
 	maxUsageWindows = 8
 	maxUsageToken   = 64
 )
 
-// Usage is one usage reading for a candidate's account: what a provider
-// reported about its quota windows at At. It is a display value. Nothing in
-// the decision engine reads it, and an absent reading means unavailable.
 type Usage struct {
-	At     time.Time `json:"at"`
-	Source string    `json:"source"`
-	// Identity is UsageIdentity of the candidate the probe ran against.
+	At       time.Time     `json:"at"`
+	Source   string        `json:"source"`
 	Identity string        `json:"identity"`
 	Windows  []UsageWindow `json:"windows"`
 }
 
-// UsageIdentity fingerprints what decides which account a candidate's probe
-// reads: provider, quota group, probe kind, probe executable and probe
-// environment. A reading belongs to that identity. When a candidate ID is
-// later pointed at another account the fingerprint changes and the old
-// reading no longer applies. It is a hash, so no path or value is stored.
 func UsageIdentity(c config.Candidate) string {
 	env := c.ProbeEnv()
 	keys := make([]string, 0, len(env))
@@ -50,8 +36,6 @@ func UsageIdentity(c config.Candidate) string {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	// The executable as it was fingerprinted before a specification could
-	// supply a default: the probe kind when nothing names one.
 	cli := c.ProbeCLI()
 	if cli == "" {
 		cli = c.Probe.Kind
@@ -65,13 +49,10 @@ func UsageIdentity(c config.Candidate) string {
 	return hex.EncodeToString(sum[:16])
 }
 
-// For reports whether the reading was taken for the given identity.
 func (u *Usage) For(identity string) bool {
 	return u.Available() && identity != "" && u.Identity == identity
 }
 
-// UsageWindow is one quota window. Key is the provider's own name for it and
-// is treated as opaque. Used is the fraction consumed, 0 to 1.
 type UsageWindow struct {
 	Key      string     `json:"key"`
 	Used     float64    `json:"used"`
@@ -79,13 +60,10 @@ type UsageWindow struct {
 	Status   string     `json:"status,omitempty"`
 }
 
-// Available reports whether the reading holds at least one window.
 func (u *Usage) Available() bool {
 	return u != nil && !u.At.IsZero() && u.Identity != "" && len(u.Windows) > 0
 }
 
-// UnmarshalJSON never fails: a stored reading that is malformed or out of
-// bounds loads as unavailable instead of making the health registry unreadable.
 func (u *Usage) UnmarshalJSON(b []byte) error {
 	type plain Usage
 	var p plain
@@ -117,8 +95,6 @@ func newUsage(at time.Time, source, identity string, windows []UsageWindow) *Usa
 	return &Usage{At: at.UTC(), Source: source, Identity: identity, Windows: windows}
 }
 
-// boundWindows drops windows that are not a plain reading and caps the rest.
-// Keys are unique and sorted so the stored record is deterministic.
 func boundWindows(in []UsageWindow) []UsageWindow {
 	byKey := map[string]UsageWindow{}
 	for _, w := range in {
@@ -151,8 +127,6 @@ func boundWindows(in []UsageWindow) []UsageWindow {
 	return out
 }
 
-// usageToken accepts a short identifier: letters, digits, '_', '-' and '.'.
-// Anything else is refused, so no free text from a provider is stored.
 func usageToken(s string) (string, bool) {
 	if s == "" || len(s) > maxUsageToken {
 		return "", false
@@ -167,15 +141,10 @@ func usageToken(s string) (string, bool) {
 	return s, true
 }
 
-// ClaudeUsage reads the quota windows from rate_limit_event messages in
-// Claude Code stream-json output, as runner.ClaudeUsageReadings parses them.
-// Later events override earlier ones per window, and a utilization outside
-// 0..1 is not a reading.
 func ClaudeUsage(stdout []byte) []UsageWindow {
 	return boundWindows(usageWindows(runner.ClaudeUsageReadings(stdout)))
 }
 
-// usageWindows converts the windows a specification read from its output.
 func usageWindows(in []runner.UsageReading) []UsageWindow {
 	out := make([]UsageWindow, 0, len(in))
 	for _, w := range in {
@@ -184,8 +153,6 @@ func usageWindows(in []runner.UsageReading) []UsageWindow {
 	return out
 }
 
-// CodexUsage converts the app-server snapshot's windows. A percentage outside
-// 0..100 is not a reading.
 func CodexUsage(l runner.CodexLimits) []UsageWindow {
 	var windows []UsageWindow
 	for _, w := range l.Windows {
@@ -202,6 +169,4 @@ func CodexUsage(l runner.CodexLimits) []UsageWindow {
 	return boundWindows(windows)
 }
 
-// UsageToken reports whether s is a short identifier as stored readings
-// require, so that other records of readings apply the same rule.
 func UsageToken(s string) (string, bool) { return usageToken(s) }

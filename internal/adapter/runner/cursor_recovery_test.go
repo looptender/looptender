@@ -32,7 +32,6 @@ func TestCursorRecoversInitializedSessionAfterWrapperCrash(t *testing.T) {
 		t.Fatal(err)
 	}
 	ready := filepath.Join(root, "child-ready")
-	// The record comes first: a wrapper runs only the turn its record names.
 	saveStopRecord(t, dir, Record{StopKey: key, StartedAt: time.Now().UTC(), Argv0: filepath.Base(self), Liveness: livenessLock})
 	cmd, err := wrapperCommand([]string{self, "-p", "--output-format", "stream-json"}, root, string(dir), []string{envTurnKey + "=" + key, "KEEPGOING_TEST_HELPER=cursor-crash", "KEEPGOING_TEST_RESULT=" + ready}, "")
 	if err != nil {
@@ -50,7 +49,6 @@ func TestCursorRecoversInitializedSessionAfterWrapperCrash(t *testing.T) {
 			reaped = true
 		}
 		_ = os.WriteFile(ready+".release", nil, 0600)
-		// This is only an existence check; no saved PID is ever signalled.
 		deadline := time.Now().Add(15 * time.Second)
 		for childPID != 0 && alive(childPID) && time.Now().Before(deadline) {
 			time.Sleep(10 * time.Millisecond)
@@ -80,7 +78,6 @@ func TestCursorRecoversInitializedSessionAfterWrapperCrash(t *testing.T) {
 	if childPID == 0 {
 		t.Fatal("fixture never initialized")
 	}
-	// Retain the handle from Start until Kill/Wait; do not look up run.json's PID.
 	if err := cmd.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +101,6 @@ func TestCursorRecoversInitializedSessionAfterWrapperCrash(t *testing.T) {
 		t.Fatalf("reconstructed observation %+v %v, session %q", obs, err, dir.Session())
 	}
 	t.Cleanup(func() { _ = restarted.Stop(context.Background()) })
-	// Reconstruct once more after observation persisted the verified identity.
 	restarted = NewCursor(cfg, string(dir))
 	if err := restarted.Send(context.Background(), "fictional retry", adapter.ModeAuto); err != nil {
 		t.Fatal(err)

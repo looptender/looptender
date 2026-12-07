@@ -65,7 +65,6 @@ func TestScenarioProcessResumeTimeout(t *testing.T) {
 				}
 				return len(strings.Fields(string(b)))
 			}
-			// Every tick is a fresh built CLI with no in-memory counters carried over.
 			tick := func() Result {
 				ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 				defer cancel()
@@ -118,8 +117,6 @@ func TestScenarioProcessResumeTimeout(t *testing.T) {
 			done := make(chan Result, 1)
 			finished := make(chan struct{})
 			go func() { defer close(finished); done <- tick() }()
-			// Helper has no descendants. Close its connection on failure; wait for the
-			// exact CLI (which waits/reaps its command), never search or signal by PID.
 			defer func() {
 				select {
 				case <-finished:
@@ -148,8 +145,6 @@ func TestScenarioProcessResumeTimeout(t *testing.T) {
 			}
 			accounting(1, first, "adapter_error")
 
-			// Even after the command becomes healthy, a fresh check must respect the
-			// backoff of the received-but-unconfirmed attempt, not deliver input again.
 			mode("return")
 			for i := 0; i < 2; i++ {
 				w.Advance(time.Minute)
@@ -165,7 +160,6 @@ func TestScenarioProcessResumeTimeout(t *testing.T) {
 			r = tick()
 			result(r, "reprompt", "succeeded")
 			accounting(2, second, "adapter_returned")
-			// Returning normally confirms only adapter acceptance, not task completion.
 			w.Advance(11 * time.Minute)
 			r = tick()
 			result(r, "await_user", "succeeded")

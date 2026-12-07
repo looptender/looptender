@@ -8,10 +8,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// A check by a supervisor started from a BB Claude thread records which
-// Claude directory its environment names, as a digest and never a path,
-// with the time the environment was captured: the supervisor's start. One
-// started any other way records nothing.
 func TestCheckRecordsTheObservedAccountDirectory(t *testing.T) {
 	w := newWorld(t, true, false)
 	dir := t.TempDir()
@@ -19,7 +15,6 @@ func TestCheckRecordsTheObservedAccountDirectory(t *testing.T) {
 	routeAccountCapturedAt = func() time.Time { return started }
 	t.Cleanup(func() { routeAccountCapturedAt = func() time.Time { return processStart } })
 	w.primary(decide.Observation{State: decide.Idle})
-	// Each of these environments says nothing about BB's Claude threads.
 	for name, env := range map[string][3]string{
 		"not a BB thread":                {"", "1", dir},
 		"a BB thread of another agent":   {"thr_example0001", "", dir},
@@ -49,9 +44,6 @@ func TestCheckRecordsTheObservedAccountDirectory(t *testing.T) {
 	if len(rec.Observations) != 1 {
 		t.Fatalf("something was inferred for another provider: %+v", rec.Observations)
 	}
-	// The same supervisor checks for more than a day. Its environment is
-	// what it was at its start, so the observation keeps that time: it is
-	// never made to look recent.
 	for _, later := range []time.Duration{10 * time.Minute, 3 * time.Hour, 25 * time.Hour, 49 * time.Hour} {
 		runTick(t, w, t0.Add(later))
 		rec, _ = state.LoadRouteAccount(w.dir)
@@ -59,8 +51,6 @@ func TestCheckRecordsTheObservedAccountDirectory(t *testing.T) {
 			t.Fatalf("after %s the observation claims %s", later, o.ObservedAt)
 		}
 	}
-	// A thread's own note, taken later, is kept: the supervisor's older
-	// environment does not overwrite it.
 	other := t.TempDir()
 	if _, err := state.NoteRouteAccount(w.dir, "claude-code", other, state.RouteAccountFromThread, t0.Add(50*time.Hour), t0.Add(50*time.Hour)); err != nil {
 		t.Fatal(err)
@@ -72,9 +62,6 @@ func TestCheckRecordsTheObservedAccountDirectory(t *testing.T) {
 	}
 }
 
-// A supervisor started from a Claude thread says nothing about how BB runs
-// Codex threads: for a Codex route nothing is recorded, not even "the
-// default login" because CODEX_HOME is unset there.
 func TestCheckInfersNothingForAnotherProvider(t *testing.T) {
 	w := newWorld(t, true, false)
 	t.Setenv("BB_THREAD_ID", "thr_example0001")

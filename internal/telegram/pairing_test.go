@@ -194,7 +194,6 @@ func TestPairingPersistence(t *testing.T) {
 		t.Fatalf("round-trip mismatch: %+v", got)
 	}
 
-	// Corrupt/unknown fields must fail closed.
 	if err := os.WriteFile(filepath.Join(dir, PairingFile), []byte(`{"schemaVersion":1,"unknownField":true}`), 0600); err != nil {
 		t.Fatal(err)
 	}

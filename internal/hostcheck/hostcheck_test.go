@@ -28,19 +28,15 @@ func TestSessionIsUnavailableOnlyWhenAReadingSaysSo(t *testing.T) {
 		t.Fatalf("keychain: %+v", s)
 	}
 	r = readers()
-	// A console that belongs to root is reported, not taken as an outage:
-	// headless computers and the login window look like that all the time.
 	r.Console = func() (bool, bool) { return false, true }
 	if s := r.ReadSession(context.Background()); !s.Available || s.Console != Unavailable {
 		t.Fatalf("console: %+v", s)
 	}
-	// Names that do not resolve are the network's: the session is there.
 	r = readers()
 	r.Resolve = func(context.Context) error { return errors.New("fictional: no such host") }
 	if s := r.ReadSession(context.Background()); !s.Available || s.DNS != Unavailable {
 		t.Fatalf("dns: %+v", s)
 	}
-	// A reading that runs out of time is unknown, not unavailable.
 	r = readers()
 	r.Keychain = func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
 	start := time.Now()
@@ -50,7 +46,6 @@ func TestSessionIsUnavailableOnlyWhenAReadingSaysSo(t *testing.T) {
 	if time.Since(start) > Bound+time.Second {
 		t.Fatal("a reading was not bounded")
 	}
-	// A system without the readings says so and is available.
 	if s := (Readers{}).ReadSession(context.Background()); !s.Available || s.Keychain != NotHere || s.Console != NotHere {
 		t.Fatalf("none: %+v", s)
 	}
@@ -76,8 +71,6 @@ func TestLoadLevels(t *testing.T) {
 	}
 }
 
-// The system's own readers answer here, within the bound, and never fail
-// the session on a computer someone is logged in to.
 func TestSystemReadersAnswer(t *testing.T) {
 	l := System.ReadLoad()
 	if l.Cores <= 0 {
@@ -90,8 +83,6 @@ func TestSystemReadersAnswer(t *testing.T) {
 	}
 }
 
-// A program started by tests with FixedEnv=1 reads the fixed computer, and
-// no other value or an unset variable changes what it reads.
 func TestTheFixedEnvironmentPinsAProgramsReadings(t *testing.T) {
 	sys := Readers{LoadAverage: func() (float64, error) { return 999, nil }, Cores: func() int { return 1 }}
 	for v, overloaded := range map[string]bool{"1": false, "": true, "0": true, "yes": true} {

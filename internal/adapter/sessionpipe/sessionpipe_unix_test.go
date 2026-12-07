@@ -14,8 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// A real FIFO named as the events file, with no writer, is refused at once:
-// opening it would block the check until a writer appeared.
 func TestObserveRefusesAFIFOWithoutWaiting(t *testing.T) {
 	dir := t.TempDir()
 	fifo := filepath.Join(dir, "events.jsonl")
@@ -41,7 +39,6 @@ func TestObserveRefusesAFIFOWithoutWaiting(t *testing.T) {
 		}
 		cancel()
 	}
-	// The non-blocking open, the second line, does not wait either.
 	f, err := openEvents(fifo)
 	if err != nil {
 		t.Fatalf("a non-blocking open of a FIFO: %v", err)
@@ -49,8 +46,6 @@ func TestObserveRefusesAFIFOWithoutWaiting(t *testing.T) {
 	f.Close()
 }
 
-// A file other users can write is not read: they could make the session
-// look waiting, ended or idle.
 func TestObserveRefusesAFileOthersCanWrite(t *testing.T) {
 	f := newFixture(t)
 	f.append(line("session.started", 1, t0, nil))

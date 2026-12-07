@@ -7,11 +7,6 @@ import (
 	"time"
 )
 
-// State format 10 is one step for the state.json fields of #788 (the
-// context's handoffProposed), #807 (per-route returns and returnProbes),
-// #799 (queuedError) and #805 (childHashesKeyed). A format-9 state.json,
-// which has none of them, loads with each absent and its other fields kept;
-// once a format-10 build sets them, they survive a save and a load together.
 func TestFormat9StateGainsTheFormat10Fields(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Date(2030, 1, 1, 9, 0, 0, 0, time.UTC)

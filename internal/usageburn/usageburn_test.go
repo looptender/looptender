@@ -30,18 +30,13 @@ func TestWeeklyTakesTheAllModelsWindow(t *testing.T) {
 func TestProjectAtTheWindowsRate(t *testing.T) {
 	reset := time.Date(2026, 3, 9, 0, 0, 0, 0, time.UTC)
 	start := reset.Add(-week)
-	// Half used in two days: 25% a day, the rest in two more, before the reset.
 	p, ok := Project(Reading{UsedPercent: 50, ResetsAt: reset}, start.Add(48*time.Hour))
 	if !ok || !p.BeforeReset || !p.ExhaustsAt.Equal(start.Add(96*time.Hour)) || Hours(p.ExhaustsAt, start.Add(48*time.Hour)) != 48 {
 		t.Fatalf("%+v %v", p, ok)
 	}
-	// A fifth in four days: it lasts the week.
 	if p, ok := Project(Reading{UsedPercent: 20, ResetsAt: reset}, start.Add(96*time.Hour)); !ok || p.BeforeReset {
 		t.Fatalf("%+v %v", p, ok)
 	}
-	// Early in a window a little use would project a run-out far too soon:
-	// 8% in its first hour reads as 12 h left. Nothing is projected before
-	// MinElapsed.
 	if _, ok := Project(Reading{UsedPercent: 8, ResetsAt: reset}, start.Add(61*time.Minute)); ok {
 		t.Fatal("projected from the window's first hour")
 	}

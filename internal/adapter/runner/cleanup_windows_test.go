@@ -10,10 +10,6 @@ import (
 	"testing"
 )
 
-// Fixture cleanup must join exit separately from Finished: an owned
-// deliberately lingering wrapper retains its cwd
-// after logical completion. Its process handle, rather than its saved PID,
-// authorizes the bounded wait. This does not identify a prior failure's holder.
 func TestFinishedWrapperCleanupJoinsOwnedProcess(t *testing.T) {
 	root := t.TempDir()
 	project := filepath.Join(root, "project")
@@ -80,8 +76,6 @@ func TestFinishedWrapperCleanupJoinsOwnedProcess(t *testing.T) {
 	}
 }
 
-// A failed save restores the prior record, so its PID cannot identify the
-// spawned wrapper. Capture must precede that failure and its delayed decline.
 func TestSpawnObserverRetainsWrapperAfterFailedRecordSave(t *testing.T) {
 	root := t.TempDir()
 	d := Dir(filepath.Join(root, "turn"))

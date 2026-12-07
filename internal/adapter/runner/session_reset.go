@@ -10,9 +10,6 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// This fence and its Windows .present companion belong to one turn. Setup
-// moves/restores/discards both under turn.lock; an unexpected generation is
-// unavailable, never authority to restore a deliberately forgotten session.
 const sessionResetFile = "session-reset"
 const maxSessionResetBytes = 1024
 
@@ -31,8 +28,6 @@ func (d Dir) sameGeneration(st Status) error {
 }
 
 func resetFenceBytes(rec Record) ([]byte, error) {
-	// Legacy records need not have a stop key, but their timestamp still names
-	// their generation. Delimiters and line breaks cannot enter a fence key.
 	if strings.ContainsAny(rec.StopKey, "|\r\n") {
 		return nil, errors.New("runner: invalid reset generation")
 	}
@@ -43,8 +38,6 @@ func resetFenceBytes(rec Record) ([]byte, error) {
 	return b, nil
 }
 
-// Called with a shared/exclusive turn guard: no cooperating setup or reset
-// can remove/replace a fence while this bounded read is in progress.
 func (d Dir) sessionWasReset(rec Record) (bool, error) {
 	want, err := resetFenceBytes(rec)
 	if err != nil {
@@ -53,8 +46,6 @@ func (d Dir) sessionWasReset(rec Record) (bool, error) {
 	p := d.path(sessionResetFile)
 	info, err := snapshot.LstatRecord(p)
 	if errors.Is(err, os.ErrNotExist) {
-		// A failed setup/rollback may leave the fence in the aside location.
-		// Absence then is unavailable, not permission to restore the old result.
 		for _, name := range []string{sessionResetFile, sessionResetFile + ".present"} {
 			if _, asideErr := os.Lstat(d.aside(name)); !errors.Is(asideErr, os.ErrNotExist) {
 				return false, errors.New("runner: session reset rollback is incomplete")
@@ -81,8 +72,6 @@ func (d Dir) sessionWasReset(rec Record) (bool, error) {
 	return true, nil
 }
 
-// Narrow publication seams for short writes, close/rename failure and partial
-// reset tests. No other runner record is migrated to snapshot publication.
 var writeResetFence = func(f *os.File, b []byte) (int, error) { return f.Write(b) }
 var closeResetFence = func(f *os.File) error { return f.Close() }
 var replaceResetFence = snapshot.ReplaceStrict
@@ -101,7 +90,6 @@ func (d Dir) publishResetFence(rec Record) error {
 	defer os.Remove(f.Name())
 	n, writeErr := writeResetFence(f, b)
 	closeErr := closeResetFence(f)
-	// Always release the real handle, including a deliberately failing seam.
 	_ = f.Close()
 	if writeErr != nil {
 		return writeErr
@@ -112,14 +100,9 @@ func (d Dir) publishResetFence(rec Record) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	// Closed staging is atomically published before deleting the session.
-	// This is not a claim of durability across power loss/directory loss.
 	return replaceResetFence(f.Name(), d.path(sessionResetFile))
 }
 
-// Caller owns turn.lock throughout sampling, publication and deletion. A
-// first-start reset also writes a zero-generation fence, which first setup
-// moves aside normally. Repeated reset never truncates the previous fence.
 func (d Dir) resetSession(st Status) (had bool, err error) {
 	if _, err := os.Lstat(d.path("session")); err == nil {
 		had = true

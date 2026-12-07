@@ -16,8 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// followStandard turns the fixture loop into one that follows the standard
-// list, as config.Load would have resolved it.
 func followStandard(w *world, unreadable bool) {
 	w.cfg.Loop.Routes = config.RoutesStandard
 	w.cfg.RouteList = config.RouteStatus{Source: config.RoutesStandard, Unreadable: unreadable}
@@ -36,9 +34,6 @@ func routeReports(w *world) string {
 	return strings.Join(out, ",")
 }
 
-// A following loop whose standard list cannot be read is still supervised on
-// its current route, never hands off, and reports the condition once when it
-// begins and once when it ends.
 func TestUnreadableStandardListKeepsSupervisingWithoutHandoff(t *testing.T) {
 	w := newWorld(t, true, true)
 	list := w.cfg.FallbackSet
@@ -53,8 +48,6 @@ func TestUnreadableStandardListKeepsSupervisingWithoutHandoff(t *testing.T) {
 		t.Fatalf("warnings %v reports %s", res.Warnings, w.reportTypes())
 	}
 
-	// A usage limit that would otherwise hand off: nothing to hand off to, no
-	// probe, and no second report of any kind about routes or redundancy.
 	p.obs = limited
 	for i := 1; i <= 3; i++ {
 		res = runTick(t, w, t0.Add(time.Duration(i)*time.Hour))
@@ -66,8 +59,6 @@ func TestUnreadableStandardListKeepsSupervisingWithoutHandoff(t *testing.T) {
 		t.Fatalf("reports: %s", w.reportTypes())
 	}
 
-	// The loop reached its ordinary hold for the persistent error. The person
-	// resumes it, and the list is readable again: reported once, routes back.
 	if ctl, _ := control.Load(w.dir); !ctl.AwaitingUser {
 		t.Fatalf("expected the ordinary error hold, got %+v", ctl)
 	}
@@ -101,7 +92,6 @@ func TestUnreadableStandardListDryRunAndHoldsRecordNothing(t *testing.T) {
 	if st, _ := state.Load(w.dir); st.RoutesUnreadable {
 		t.Fatal("dry run recorded the condition")
 	}
-	// A held loop is not observed, so it neither reports nor forgets.
 	if _, err := control.Update(w.dir, func(f *control.File) { f.Paused = true }); err != nil {
 		t.Fatal(err)
 	}
@@ -125,8 +115,6 @@ routes:
   - {id: huge, provider: claude-code, model: example-huge, group: claude-huge, enter: same_conversation}
 `
 
-// standardWorld is a loop that follows a real standard list, resolved by the
-// config package exactly as Load does. without names routes to leave out.
 func standardWorld(t *testing.T) *world {
 	t.Helper()
 	w := newWorld(t, true, false)
@@ -153,8 +141,6 @@ func setList(t *testing.T, w *world, without ...string) {
 	w.cfg.RouteList = config.RouteStatus{Source: config.RoutesStandard, Skipped: skipped}
 }
 
-// healthy records a passing scheduled check for every route, so a handoff
-// meets the redundancy rule.
 func healthy(t *testing.T, w *world) {
 	t.Helper()
 	reg := &health.Registry{Candidates: map[string]*health.Entry{}}
@@ -167,9 +153,6 @@ func healthy(t *testing.T, w *world) {
 	}
 }
 
-// One check hands off; before the next, the standard list changes. The loop
-// must still be on the route doing the work, with no check in between to
-// save anything.
 func TestHandoffThenListChangeKeepsTheRouteDoingTheWork(t *testing.T) {
 	for _, change := range []string{"route_removed", "list_unreadable", "stop_requested"} {
 		t.Run(change, func(t *testing.T) {
@@ -199,7 +182,6 @@ func TestHandoffThenListChangeKeepsTheRouteDoingTheWork(t *testing.T) {
 			if res.Target != "large" || res.Handoff != nil || res.Action == "handoff" {
 				t.Fatalf("left the route doing the work: %+v %+v", res, res.Handoff)
 			}
-			// A stop check acts first and does not describe the list.
 			if change != "stop_requested" && (res.Routes == nil || !res.Routes.CurrentNotInList) {
 				t.Fatalf("not marked: %+v", res.Routes)
 			}
@@ -219,8 +201,6 @@ func TestHandoffThenListChangeKeepsTheRouteDoingTheWork(t *testing.T) {
 	}
 }
 
-// A route removed (or a list that cannot be read) while the loop has been on
-// it for some checks: the loop stays, is still observed and can be stopped.
 func TestRouteRemovedFromStandardListWhileInUseStaysAndIsMarked(t *testing.T) {
 	for _, kind := range []string{"removed", "unreadable", "switched_off"} {
 		t.Run(kind, func(t *testing.T) {
@@ -270,9 +250,6 @@ func TestRouteRemovedFromStandardListWhileInUseStaysAndIsMarked(t *testing.T) {
 	}
 }
 
-// The record holds a route template, resolved again for the loop as it is
-// configured now. A record that is not a valid route, or no longer fits the
-// loop, returns the loop to its first route, as for any target not in its list.
 func TestSavedRouteRecordIsResolvedAgainForTheLoop(t *testing.T) {
 	w := standardWorld(t)
 	real, _ := config.RouteOf(w.cfg.Loop, w.cfg.FallbackSet.Candidates[0])
@@ -306,8 +283,6 @@ func TestSavedRouteRecordIsResolvedAgainForTheLoop(t *testing.T) {
 			}
 		})
 	}
-	// The genuine record is used, and resolves to the loop's thread as it is
-	// configured now.
 	if err := saveCurrentRoute(w.dir, real); err != nil {
 		t.Fatal(err)
 	}
@@ -331,8 +306,6 @@ func TestCurrentRouteRecordIsOnlyUsedForItsOwnTargetAndStandardLoops(t *testing.
 	setList(t, w, "large")
 	w.primary(decide.Observation{State: decide.Idle})
 
-	// A loop with a list of its own keeps today's rule: a removed target
-	// returns to the primary.
 	w.cfg.Loop.Routes, w.cfg.RouteList = "", config.RouteStatus{Source: "own"}
 	if err := state.Save(w.dir, state.File{ActiveTarget: "large"}); err != nil {
 		t.Fatal(err)
@@ -341,7 +314,6 @@ func TestCurrentRouteRecordIsOnlyUsedForItsOwnTargetAndStandardLoops(t *testing.
 		t.Fatalf("own list: %+v", res)
 	}
 
-	// A following loop on a different missing target does not borrow it.
 	w.cfg.Loop.Routes = config.RoutesStandard
 	setList(t, w, "large")
 	if err := state.Save(w.dir, state.File{ActiveTarget: "another-route"}); err != nil {
@@ -361,8 +333,6 @@ func TestCurrentRouteRecordIsOnlyUsedForItsOwnTargetAndStandardLoops(t *testing.
 	}
 }
 
-// Retarget saves the record before the target, so a list change right after
-// cannot strand the loop either.
 func TestSaveCurrentRouteOnlyForFollowingLoopsAndKnownRoutes(t *testing.T) {
 	w := standardWorld(t)
 	if err := SaveCurrentRoute(w.cfg, w.cfg.FallbackSet, state.Primary); err != nil {
@@ -389,9 +359,6 @@ func TestSaveCurrentRouteOnlyForFollowingLoopsAndKnownRoutes(t *testing.T) {
 	}
 }
 
-// A report of an unreadable list recorded, then not settled because the
-// check could not save state: the next check counts it as made, not as a
-// send to the agent, and does not send it again.
 func TestUnsettledRouteListReportIsNotRepeatedOrCountedAsASend(t *testing.T) {
 	for _, key := range []string{"report:routes-unreadable", "report:routes-readable"} {
 		t.Run(key, func(t *testing.T) {
@@ -416,8 +383,6 @@ func TestUnsettledRouteListReportIsNotRepeatedOrCountedAsASend(t *testing.T) {
 	}
 }
 
-// A loop that stops following the list forgets that it was unreadable, so it
-// reports nothing stale if it follows the list again.
 func TestStoppingFollowingClearsTheUnreadableMark(t *testing.T) {
 	w := newWorld(t, true, true)
 	followStandard(w, true)

@@ -17,11 +17,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// J1. A check was killed after recording a handoff brief to claude-other.
-// Then a stop is asked for, and the next check cannot observe the primary.
-// A plain stop and a stop with lanes must end the same way for the brief:
-// claude-other is stopped once and the loop holds for the brief. A check that
-// could not read the send records settles none of them.
 func TestStopWithLanesKeepsAPendingBriefAsAPlainStopDoes(t *testing.T) {
 	for _, lanes := range []bool{false, true} {
 		w := &laneStopWorld{world: newWorld(t, true, true), others: true}
@@ -54,8 +49,6 @@ func TestStopWithLanesKeepsAPendingBriefAsAPlainStopDoes(t *testing.T) {
 	}
 }
 
-// S1. Each lane stop is in sends.json, under the lane's keyed hash and the
-// request, at the moment the lane is stopped.
 func TestLaneStopIsRecordedBeforeItIsMade(t *testing.T) {
 	w := newLaneStopWorld(t)
 	plantLanes(t, w)
@@ -85,12 +78,7 @@ func TestLaneStopIsRecordedBeforeItIsMade(t *testing.T) {
 	}
 }
 
-// S3. A listing that cannot be read does not use up the request: the next
-// check tries again, up to three checks, and then what is below it is
-// reported as not checked. A lane's failed stop is still not retried.
 func TestUnreadableListingIsTriedAgainBeforeItIsReported(t *testing.T) {
-	// The root listing fails twice, then works: the lanes are stopped on the
-	// third check and the one report comes then.
 	w := newLaneStopWorld(t)
 	plantLanes(t, w)
 	w.tree.listFails[laneRoot] = 2
@@ -105,7 +93,6 @@ func TestUnreadableListingIsTriedAgainBeforeItIsReported(t *testing.T) {
 	if res.LaneStop.Outcome != "done" || sorted(w.tree.laneStops) != "thr_lane_a,thr_lane_b1,thr_lane_c" || len(w.stopReports()) != 1 || res.LaneStop.ListingsUnread != 0 {
 		t.Fatalf("%+v %v", res.LaneStop, w.tree.laneStops)
 	}
-	// It never works: after three checks it is reported, as not checked.
 	w = newLaneStopWorld(t)
 	plantLanes(t, w)
 	w.tree.listFails[laneRoot] = 99
@@ -122,8 +109,6 @@ func TestUnreadableListingIsTriedAgainBeforeItIsReported(t *testing.T) {
 	}
 }
 
-// S5. When it cannot be established whether another loop supervises a
-// lane, the lane is left alone and nothing below it is looked at.
 func TestLaneOwnershipThatCannotBeConfirmedIsLeftAlone(t *testing.T) {
 	for name, plant := range map[string]func(w *laneStopWorld){
 		"a session record of another schema": func(w *laneStopWorld) {
@@ -145,7 +130,6 @@ func TestLaneOwnershipThatCannotBeConfirmedIsLeftAlone(t *testing.T) {
 			t.Errorf("%s: stopped %v, listed %v, %+v", name, w.tree.laneStops, w.tree.listed, res.LaneStop)
 		}
 	}
-	// No session directory at all: every lane's ownership is unknown.
 	w := newLaneStopWorld(t)
 	w.tree.add(laneRoot, "thr_lane_a", "active", 0)
 	notADir := filepath.Join(t.TempDir(), "file")
@@ -158,7 +142,6 @@ func TestLaneOwnershipThatCannotBeConfirmedIsLeftAlone(t *testing.T) {
 	}
 }
 
-// S6. The report says what is known of the supervised thread itself.
 func TestLaneStopReportSaysWhatIsKnownOfTheThreadItself(t *testing.T) {
 	for name, tc := range map[string]struct {
 		set    func(w *laneStopWorld)
@@ -182,8 +165,6 @@ func TestLaneStopReportSaysWhatIsKnownOfTheThreadItself(t *testing.T) {
 	}
 }
 
-// S7. A pass that runs out of time and is continued by the next check counts
-// every lane it stopped once, in whichever check it stopped it.
 func TestContinuedLaneStopCountsWhatTheFirstPassStopped(t *testing.T) {
 	w := newLaneStopWorld(t)
 	plantLanes(t, w)
@@ -191,7 +172,6 @@ func TestContinuedLaneStopCountsWhatTheFirstPassStopped(t *testing.T) {
 	wall := t0
 	w.clock = func() time.Time { return wall }
 	w.askStop(t, true, t0)
-	// Out of time after the second lane stop.
 	w.tree.onCall = func() {
 		if len(w.tree.laneStops) >= 2 {
 			wall = wall.Add(10 * time.Minute)
@@ -208,7 +188,6 @@ func TestContinuedLaneStopCountsWhatTheFirstPassStopped(t *testing.T) {
 	if r := w.stopReports(); len(r) != 1 || !strings.Contains(r[0].Text, "lanes: 3 stopped, 2 already idle") {
 		t.Fatalf("%+v", r)
 	}
-	// A lane whose stop failed in the first pass is not tried again.
 	w = newLaneStopWorld(t)
 	plantLanes(t, w)
 	w.tree.obs.State = decide.Idle
@@ -235,8 +214,6 @@ func TestContinuedLaneStopCountsWhatTheFirstPassStopped(t *testing.T) {
 	}
 }
 
-// S8. Run from inside a thread the stop covers, the stop makes that thread's
-// stop last, after every other target.
 func TestCallersOwnThreadIsStoppedLast(t *testing.T) {
 	w := newLaneStopWorld(t)
 	plantLanes(t, w)
@@ -249,7 +226,6 @@ func TestCallersOwnThreadIsStoppedLast(t *testing.T) {
 	if !strings.Contains(strings.Join(res.Warnings, "\n"), "it is stopped last") {
 		t.Fatalf("%v", res.Warnings)
 	}
-	// The command runs in the supervised thread itself.
 	w = newLaneStopWorld(t)
 	plantLanes(t, w)
 	w.caller = laneRoot
@@ -263,8 +239,6 @@ func TestCallersOwnThreadIsStoppedLast(t *testing.T) {
 	}
 }
 
-// A check run to carry out a stop at once, after the stop was lifted, says
-// nothing about whether checks work: it leaves the failure counts alone.
 func TestLiftedStopOnlyCheckKeepsTheFailureCounts(t *testing.T) {
 	w := newLaneStopWorld(t)
 	st, _ := state.Load(w.dir)

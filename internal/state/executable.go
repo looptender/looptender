@@ -14,23 +14,12 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// CheckExecutableName is the private record of which file ran the loop's
-// checks: its path, its build label, its identity (device, inode, size,
-// modification time and link count) and when that was first seen. A panel
-// started with changes allowed uses it to offer replacing that file with its
-// own build, and only while the file at the path is still the one recorded.
-// It is kept apart from state.json, which status prints whole: the path is
-// never in status, a report, the timeline, the incident history or the
-// panel's default view. Builds before this record existed never write it.
 const CheckExecutableName = "check-executable.json"
 
 const maxCheckExecutable = 8 << 10
 
-// ErrCheckExecutable means the record is present but cannot be used.
 var ErrCheckExecutable = errors.New("check executable record unavailable")
 
-// FileIdentity says which file a path named when it was looked at. Two
-// identities are equal only when the file is the same and unchanged.
 type FileIdentity struct {
 	Dev   uint64 `json:"dev"`
 	Ino   uint64 `json:"ino"`
@@ -39,8 +28,6 @@ type FileIdentity struct {
 	Nlink uint64 `json:"nlink"`
 }
 
-// IdentityOf is a file's identity from its metadata; ok is false where the
-// platform gives no device and inode (Windows).
 func IdentityOf(info os.FileInfo) (FileIdentity, bool) {
 	dev, ino, nlink, ok := fileIDs(info)
 	if !ok {
@@ -49,8 +36,6 @@ func IdentityOf(info os.FileInfo) (FileIdentity, bool) {
 	return FileIdentity{Dev: dev, Ino: ino, Size: info.Size(), ModNs: info.ModTime().UnixNano(), Nlink: nlink}, true
 }
 
-// CheckExecutable is the record's content. At is when this file, with this
-// label and identity, was first seen running a check.
 type CheckExecutable struct {
 	Version  int          `json:"version"`
 	Path     string       `json:"path"`
@@ -59,15 +44,10 @@ type CheckExecutable struct {
 	Identity FileIdentity `json:"identity"`
 }
 
-// CleanPath says whether p is an absolute, clean path a record may hold: no
-// NUL, line break or other control character.
 func CleanPath(p string) bool {
 	return filepath.IsAbs(p) && filepath.Clean(p) == p && len(p) <= 4096 && !strings.ContainsFunc(p, func(r rune) bool { return r < 0x20 || r == 0x7f })
 }
 
-// SaveCheckExecutable records the file that ran a check, looked at without
-// following a final symlink. It writes only when the path, label or identity
-// differs from the record, so an unchanged file costs no write.
 func SaveCheckExecutable(dir, path, label string, at time.Time, expected ...FileIdentity) error {
 	if !CleanPath(path) || len(label) > 256 {
 		return ErrCheckExecutable
@@ -90,7 +70,6 @@ func SaveCheckExecutable(dir, path, label string, at time.Time, expected ...File
 	return saveAllowance(dir, CheckExecutableName, b)
 }
 
-// LoadCheckExecutable reads the record: nil with no error when there is none.
 func LoadCheckExecutable(dir string) (*CheckExecutable, error) {
 	path := filepath.Join(dir, CheckExecutableName)
 	if info, err := snapshot.LstatRecord(path); errors.Is(err, os.ErrNotExist) {
@@ -111,10 +90,6 @@ func LoadCheckExecutable(dir string) (*CheckExecutable, error) {
 	return &r, nil
 }
 
-// StrictKeys says whether b is one JSON object whose keys are exactly some of
-// keys, each spelled exactly and given once. encoding/json matches keys
-// without regard to case and keeps the last of a repeated key; a record
-// read for a decision must not be open to either.
 func StrictKeys(b []byte, keys ...string) error {
 	allowed := map[string]bool{}
 	for _, k := range keys {
@@ -151,7 +126,6 @@ func StrictKeys(b []byte, keys ...string) error {
 	return nil
 }
 
-// StrictNested refuses a repeated or case-variant key in a nested object.
 func StrictNested(b []byte) error {
 	var m map[string]json.RawMessage
 	if json.Unmarshal(b, &m) != nil {
@@ -164,7 +138,6 @@ func StrictNested(b []byte) error {
 	return StrictKeys(b, keys...)
 }
 
-// StrictDecode decodes one object with no unknown field.
 func StrictDecode(b []byte, v any) error {
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
@@ -177,7 +150,6 @@ func StrictDecode(b []byte, v any) error {
 	return nil
 }
 
-// StrictIdentity checks the canonical identity member names as well as duplicates.
 func StrictIdentity(b []byte) error {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(b, &fields) != nil {

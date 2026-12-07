@@ -10,8 +10,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// A parent in error is not held by its children: see
-// TestErroredParentIsRecoveredWhileChildrenWork.
 func TestActiveChildAcrossStallIntervalsDoesNotSpendBudgets(t *testing.T) {
 	for _, parent := range []decide.State{decide.Idle, decide.Active} {
 		t.Run(string(parent), func(t *testing.T) {
@@ -80,7 +78,6 @@ func TestChildInputPersistsHoldWithoutProbesOrParentActions(t *testing.T) {
 			if len(children) != 2 || children[0] != "thr_child" || children[1] != "thr_second" {
 				t.Fatalf("%v", children)
 			}
-			// A new tick has no dependency on the old adapter's pending observation.
 			p.obs = decide.Observation{State: decide.Idle}
 			if r := runTick(t, w, t0.Add(time.Hour)); r.Action != "none" || r.Reason != "awaiting user" || len(w.reports) != 1 || len(p.sent) != 0 {
 				t.Fatalf("hold replayed: %+v", r)

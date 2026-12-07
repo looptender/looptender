@@ -11,7 +11,6 @@ import (
 
 func laneKey(i int) string { return fmt.Sprintf("%024x", i) }
 
-// The lane-titles file: cleaned titles, bounded, private, read strictly.
 func TestLaneTitlesFile(t *testing.T) {
 	dir := t.TempDir()
 	if f, err := LoadLaneTitles(dir); f != nil || err != nil {
@@ -59,7 +58,6 @@ func TestLaneTitlesFile(t *testing.T) {
 	if got[laneKey(5)] != "bad  utf8" && got[laneKey(5)] != "bad utf8" {
 		t.Errorf("%q", got[laneKey(5)])
 	}
-	// Strict reading: anything else in the file makes it unusable, not partly read.
 	for name, body := range map[string]string{
 		"unknown field":   `{"version":1,"checkedAt":"2030-03-04T12:00:00Z","titles":[],"extra":1}`,
 		"other version":   `{"version":2,"checkedAt":"2030-03-04T12:00:00Z","titles":[]}`,

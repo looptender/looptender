@@ -1,6 +1,3 @@
-// Package cortexsync defines the pure, metadata-only sync manifest and diff
-// contract for Cortex project memory trees. It performs no filesystem I/O, no
-// network calls, and carries no credentials or file prose.
 package cortexsync
 
 import (
@@ -16,13 +13,10 @@ import (
 	"unicode/utf8"
 )
 
-// SchemaVersion is the current metadata-only manifest schema version.
 const SchemaVersion = 1
 
 const maxRelativePathBytes = 1024
 
-// Entry describes one regular file inside a Cortex project memory directory
-// using metadata only (never file prose).
 type Entry struct {
 	RelativePath string    `json:"relativePath"`
 	SHA256       string    `json:"sha256"`
@@ -30,8 +24,6 @@ type Entry struct {
 	ModTime      time.Time `json:"modTime"`
 }
 
-// Manifest is a deterministic, metadata-only snapshot of a Cortex project
-// memory tree.
 type Manifest struct {
 	SchemaVersion int       `json:"schemaVersion"`
 	ProjectSlug   string    `json:"projectSlug"`
@@ -42,7 +34,6 @@ type Manifest struct {
 	Entries       []Entry   `json:"entries"`
 }
 
-// DiffKind classifies one path when comparing two manifests.
 type DiffKind string
 
 const (
@@ -52,7 +43,6 @@ const (
 	DiffDiverged   DiffKind = "diverged"
 )
 
-// DiffItem records the comparison outcome for one relative path.
 type DiffItem struct {
 	RelativePath string   `json:"relativePath"`
 	Kind         DiffKind `json:"kind"`
@@ -60,7 +50,6 @@ type DiffItem struct {
 	Remote       *Entry   `json:"remote,omitempty"`
 }
 
-// DiffSummary holds per-kind counts for a DiffResult.
 type DiffSummary struct {
 	Unchanged  int `json:"unchanged"`
 	LocalOnly  int `json:"localOnly"`
@@ -68,8 +57,6 @@ type DiffSummary struct {
 	Diverged   int `json:"diverged"`
 }
 
-// DiffResult is the deterministic result of comparing a local manifest against
-// a remote manifest.
 type DiffResult struct {
 	LocalTreeSHA256  string      `json:"localTreeSha256"`
 	RemoteTreeSHA256 string      `json:"remoteTreeSha256"`
@@ -137,9 +124,6 @@ func validSHA256Hex(s string) bool {
 	return true
 }
 
-// BuildManifest validates entries, sorts them deterministically by
-// RelativePath, and computes the canonical TreeSHA256, EntryCount, and
-// TotalBytes. It never mutates the caller's slice.
 func BuildManifest(slug string, now time.Time, entries []Entry) (Manifest, error) {
 	if !validSlug(slug) {
 		return Manifest{}, fmt.Errorf("invalid project slug %q", slug)
@@ -203,8 +187,6 @@ func BuildManifest(slug string, now time.Time, entries []Entry) (Manifest, error
 	}, nil
 }
 
-// Diff compares local and remote manifests by RelativePath using a
-// case-normalized collision guard and exact SHA-256 + byte-count comparison.
 func Diff(local, remote Manifest) DiffResult {
 	localByFold := make(map[string]Entry, len(local.Entries))
 	for _, e := range local.Entries {

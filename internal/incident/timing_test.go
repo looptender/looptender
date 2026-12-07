@@ -2,9 +2,6 @@ package incident
 
 import "testing"
 
-// Timing causes, stages and reason codes are fixed vocabularies: kept as
-// recorded, anything like them but not them cleaned away, and a repair is
-// never folded into a run of routine checks.
 func TestTimingVocabulary(t *testing.T) {
 	for _, c := range []string{TimingStepUp, TimingStepDown, TimingReturn, TimingRepair} {
 		if got := cleanCause(c); got != c {

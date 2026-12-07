@@ -149,8 +149,6 @@ func TestCursorSendAdmissionInstanceIsolationAndConfigUpdate(t *testing.T) {
 	if _, err := os.Stat(aReceipt); err != nil {
 		t.Fatal("allowed send did not reach version query")
 	}
-	// Change configuration after construction, and reconstruct the other adapter.
-	// Neither policy may capture an old allowlist or bind to the other receiver.
 	a.cfg.FreshStartVersions = nil
 	b.cfg.FreshStartVersions = []string{sendFixtureVersion}
 	cursorSendEvidence(t, a, "", true, "1")

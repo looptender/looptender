@@ -16,10 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// A check saves the record of a send before it makes it, limit or no limit.
-// With a state directory it cannot write, it sends nothing: before, the
-// re-prompt was sent, could not be counted, and the next check sent another,
-// so the cap that ends in a hold was never reached.
 func TestUnwritableStateDirectorySendsNothing(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root can write a read-only directory")
@@ -28,7 +24,7 @@ func TestUnwritableStateDirectorySendsNothing(t *testing.T) {
 		w := newWorld(t, true, false)
 		w.cfg.Loop.Limits.MaxSends = max
 		p := w.primary(decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown})
-		runTick(t, w, t0) // a first check makes the state files
+		runTick(t, w, t0)
 		sent := len(p.sent)
 		if err := os.Chmod(w.dir, 0o500); err != nil {
 			t.Fatal(err)
@@ -45,16 +41,11 @@ func TestUnwritableStateDirectorySendsNothing(t *testing.T) {
 	}
 }
 
-// The state directory becomes unwritable after the record of the send was
-// saved and the send was made, before the check could save its outcome. The
-// next check finds the record without an outcome and counts the send as
-// made: the re-prompt cap is spent and the backoff runs from it, so it is not
-// repeated at once, and the cap still ends in the hold.
 func TestSendWithoutARecordedOutcomeIsCountedByTheNextCheck(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root can write a read-only directory")
 	}
-	w := newWorld(t, true, false) // max_reprompts 2, backoff 10m
+	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown})
 	p.onSend = func() { os.Chmod(w.dir, 0o500) }
 	t.Cleanup(func() { os.Chmod(w.dir, 0o700) })
@@ -70,7 +61,6 @@ func TestSendWithoutARecordedOutcomeIsCountedByTheNextCheck(t *testing.T) {
 		t.Fatalf("the outcome was saved after all: %+v", st)
 	}
 
-	// Inside the backoff: nothing is sent, and the send is now counted.
 	r := runTick(t, w, t0.Add(5*time.Minute))
 	st, _ := state.Load(w.dir)
 	if r.Action != "none" || r.Reason != "backing off after error" || len(p.sent) != 1 || st.Reprompts != 1 || !st.LastRepromptAt.Equal(t0) || !st.LastSendAttemptAt.Equal(t0) {
@@ -79,7 +69,6 @@ func TestSendWithoutARecordedOutcomeIsCountedByTheNextCheck(t *testing.T) {
 	if !strings.Contains(strings.Join(r.Warnings, "\n"), "but that check could not save what happened, so it may have been sent; it is counted as sent") {
 		t.Fatalf("no warning: %v", r.Warnings)
 	}
-	// Counted once: the next check does not count it again.
 	if r = runTick(t, w, t0.Add(10*time.Minute)); r.Action != "reprompt" || len(p.sent) != 2 {
 		t.Fatalf("%+v", r)
 	}
@@ -94,9 +83,6 @@ func TestSendWithoutARecordedOutcomeIsCountedByTheNextCheck(t *testing.T) {
 	}
 }
 
-// A check that refuses to send because the record cannot be saved says so:
-// the result shows no action and the reason, and the error names it as well
-// as the save that failed.
 func TestARefusedSendIsReportedAsNoAction(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root can write a read-only directory")
@@ -112,9 +98,6 @@ func TestARefusedSendIsReportedAsNoAction(t *testing.T) {
 	}
 }
 
-// An unreadable sends.json stops every send, limit or no limit. Its error
-// report is sent once, when it begins, not at every check, and the message
-// names the file.
 func TestUnreadableSendRecordIsReportedOnce(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.cfg.Loop.Report = &config.Report{Events: []string{"error"}}
@@ -133,9 +116,6 @@ func TestUnreadableSendRecordIsReportedOnce(t *testing.T) {
 	}
 }
 
-// Without max_sends a handoff brief and a switch-back brief are each
-// recorded before they are made: with a state directory that cannot be
-// written, neither is sent.
 func TestBriefsNeedTheirRecordWithoutASendLimit(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root can write a read-only directory")

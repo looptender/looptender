@@ -78,8 +78,6 @@ func setKeys(m map[string]bool) []string {
 	return out
 }
 
-// The published schema and the validator must not drift apart: same keys,
-// same required fields and same enumerations.
 func TestSchemaMatchesValidator(t *testing.T) {
 	s := loadSchema(t)
 	record := walk(t, s, "$defs", "record")
@@ -131,9 +129,6 @@ func TestSchemaMatchesValidator(t *testing.T) {
 	}
 }
 
-// Compatibility map: every kind, status, provenance and evidence value that
-// records v1/v2 accept today has the same spelling and meaning here. The
-// reference adds "revoked"; it removes nothing.
 func TestRecordsVocabularyIsCovered(t *testing.T) {
 	covered := func(name string, have []string, need ...string) {
 		set := map[string]bool{}

@@ -17,8 +17,6 @@ const ProgressName = "progress.json"
 
 var ErrProgressLedger = errors.New("progress allowance unavailable; inspect private progress.json, runtime access and host clock")
 
-// Progress is independent of diagnostic history and per-turn counters. Sources
-// is a hash of the repository list, never a list of private paths.
 type Progress struct {
 	Version     int       `json:"version"`
 	Sources     string    `json:"sources"`
@@ -27,8 +25,6 @@ type Progress struct {
 	ObservedAt  time.Time `json:"observedAt"`
 }
 
-// ProgressRepositories normalizes ordering for both the source identity and the
-// fingerprint. Config loading has already resolved repository paths.
 func ProgressRepositories(repositories []string) []string {
 	set := map[string]bool{}
 	for _, repo := range repositories {
@@ -48,7 +44,6 @@ func ProgressSources(repositories []string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// LoadProgress returns nil for a new allowance. Corruption is not a reset.
 func LoadProgress(dir string) (*Progress, error) {
 	b, err := snapshot.ReadRecord(filepath.Join(dir, ProgressName))
 	if errors.Is(err, os.ErrNotExist) {
@@ -61,9 +56,6 @@ func LoadProgress(dir string) (*Progress, error) {
 	return &p, nil
 }
 
-// ObserveProgress persists a verified observation before provider work under the
-// caller's tick lock. A changed source list rebases the fingerprint but does not
-// replenish time; only a change observed against the same source list does.
 func ObserveProgress(dir string, previous *Progress, sources, fingerprint string, now time.Time, dryRun bool) (Progress, error) {
 	if sources == "" || fingerprint == "" || now.IsZero() || (previous != nil && now.Before(previous.ObservedAt)) {
 		return Progress{}, ErrProgressLedger
@@ -91,9 +83,6 @@ func (p Progress) Reached(now time.Time, timeout time.Duration) bool {
 	return timeout > 0 && !now.Before(p.ChangedAt.Add(timeout))
 }
 
-// CreditProgress moves the no-progress baseline forward by d, for time in
-// which nothing could have made progress: no check ran, or the network was
-// down. It never passes the latest observation.
 func CreditProgress(dir string, p Progress, d time.Duration, dryRun bool) (Progress, error) {
 	if d <= 0 {
 		return p, nil

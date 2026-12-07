@@ -12,12 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// TestScenarioArmedIncidentAdoptsInstalledBuild (M): the armed incident
-// under a background daemon, with a new build installed just before the
-// handoff. The daemon hands off and moves the children, adopts the new
-// build at the safe point with the successor pass still to run, and the new
-// build creates exactly the two successor lanes. A build declaring an older
-// state format is then refused, and the daemon carries on. Wall clock.
 func TestScenarioArmedIncidentAdoptsInstalledBuild(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs a background daemon on the wall clock")
@@ -45,7 +39,6 @@ func TestScenarioArmedIncidentAdoptsInstalledBuild(t *testing.T) {
 	s = d.checked("daemon: first check", nil)
 	w.Check(s, "first wake", sentExactly(s, Send{Kind: "tell", Thread: primaryThread, Mode: "auto"}))
 
-	// Lanes, two of them blocked; a new build installed; the limit.
 	reset := time.Now().Add(incidentReset)
 	primary := w.Thread(primaryThread)
 	var children []string
@@ -64,7 +57,6 @@ func TestScenarioArmedIncidentAdoptsInstalledBuild(t *testing.T) {
 	w.At(time.Now().UTC())
 	primary.RateLimited(reset)
 	d.nudge()
-	// The new build makes the successor pass after the handoff check.
 	done := func() bool {
 		st, err := state.Load(d.stateDir)
 		o, _ := d.adoption()

@@ -9,23 +9,10 @@ import (
 	"github.com/looptender/looptender/internal/adapter"
 )
 
-// This file is everything the BB adapter does for a stop that covers the
-// lanes: list a thread's children, re-read each, stop one, and cancel a
-// provider retry waiting in one. It sends no message. Only identity, parent,
-// status and the queued count are read: no title, log or message.
-
-// LaneRoot implements adapter.LaneStopper.
 func (a *Adapter) LaneRoot() string { return a.cfg.Thread }
 
-// laneListMax bounds one listing, as child discovery does.
 const laneListMax = 200
 
-// LaneChildren implements adapter.LaneStopper. It lists parent's direct
-// children, hidden ones included, and verifies at most max of them with
-// `thread show`: the thread must name itself and parent and be neither
-// archived nor deleted. A thread that is gone (not found, archived, deleted,
-// or now under another parent) is left out and uses none of max, as child
-// discovery leaves it out. One that cannot be read is returned unverified.
 func (a *Adapter) LaneChildren(ctx context.Context, parent string, max int) ([]adapter.LaneInfo, int, error) {
 	if !childIDPattern.MatchString(parent) {
 		return nil, 0, errors.New("bb: not a thread ID")
@@ -59,8 +46,6 @@ func (a *Adapter) LaneChildren(ctx context.Context, parent string, max int) ([]a
 	return kids, notChecked, nil
 }
 
-// showLane re-reads one listed child. gone: it no longer exists, is
-// archived or deleted, or is now another thread's child.
 func (a *Adapter) showLane(ctx context.Context, id, parent string) (info adapter.LaneInfo, gone bool) {
 	info = adapter.LaneInfo{ID: id}
 	if !childIDPattern.MatchString(id) {
@@ -98,8 +83,6 @@ func (a *Adapter) showLane(ctx context.Context, id, parent string) (info adapter
 	return info, false
 }
 
-// StopLane implements adapter.LaneStopper with `bb thread stop`, the command
-// the supervised thread's own stop uses.
 func (a *Adapter) StopLane(ctx context.Context, id string) error {
 	if !childIDPattern.MatchString(id) || id == a.cfg.Thread {
 		return &adapter.LaneStopError{Class: "not_a_lane", Err: errors.New("bb: refused to stop a thread that is not a lane")}
@@ -114,16 +97,6 @@ func (a *Adapter) StopLane(ctx context.Context, id string) error {
 	return nil
 }
 
-// CancelLaneRetry implements adapter.LaneStopper with BB's provider-retry
-// plugin, whose `cancel` deletes the queued row of a pending automatic
-// provider retry:
-//
-//	{"ok":true,"threadId":...,"queuedMessageId":...}
-//	{"ok":false,"error":{"code":"no_pending_retry",...}}
-//
-// A BB without the plugin answers an unknown command, and that is
-// ErrUnsupported: nothing else can cancel it. Other queued rows (a retry a
-// person or keepgoing asked for) are not provider retries and stay queued.
 func (a *Adapter) CancelLaneRetry(ctx context.Context, id string) (bool, error) {
 	if !childIDPattern.MatchString(id) || id == a.cfg.Thread {
 		return false, &adapter.LaneStopError{Class: "not_a_lane", Err: errors.New("bb: refused a thread that is not a lane")}
@@ -151,15 +124,10 @@ func (a *Adapter) CancelLaneRetry(ctx context.Context, id string) (bool, error) 
 	return true, nil
 }
 
-// laneQueueMax bounds the queued messages one lane's deletion handles.
 const laneQueueMax = 50
 
 var queuedIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
-// DeleteLaneQueue implements adapter.LaneStopper with `bb thread queue list`
-// and `bb thread queue delete`. Of each queued row only its id and threadId
-// are decoded: never its text, attachments or model. A row of another
-// thread, or an ID that is not one, is not touched and makes it an error.
 func (a *Adapter) DeleteLaneQueue(ctx context.Context, id string) (int, error) {
 	if !childIDPattern.MatchString(id) || id == a.cfg.Thread {
 		return 0, &adapter.LaneStopError{Class: "not_a_lane", Err: errors.New("bb: refused a thread that is not a lane")}
@@ -183,7 +151,7 @@ func (a *Adapter) DeleteLaneQueue(ctx context.Context, id string) (int, error) {
 		out, err := a.run(ctx, "", "thread", "queue", "delete", id, r.ID, "--json")
 		if code, ok := envelopeError(out); ok {
 			if code == "queued_message_not_found" || code == "not_found" {
-				continue // already sent or deleted
+				continue
 			}
 			return deleted, &adapter.LaneStopError{Class: safeCode(code), Err: errors.New("bb thread queue delete: " + safeCode(code))}
 		}
@@ -195,7 +163,6 @@ func (a *Adapter) DeleteLaneQueue(ctx context.Context, id string) (int, error) {
 	return deleted, nil
 }
 
-// laneError gives a failed bb command its class.
 func laneError(out []byte, err error, ctx context.Context) error {
 	if code, ok := envelopeError(out); ok {
 		return &adapter.LaneStopError{Class: safeCode(code), Err: errors.New("bb: " + safeCode(code))}
@@ -211,8 +178,6 @@ func laneError(out []byte, err error, ctx context.Context) error {
 
 var codePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
-// safeCode keeps an error code only when it is one: a short lower-case
-// token. Anything else is not repeated.
 func safeCode(code string) string {
 	if codePattern.MatchString(code) {
 		return code

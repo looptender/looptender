@@ -6,16 +6,10 @@ import (
 	"time"
 )
 
-// item builds an item event in the shape a real BB 0.48 log records:
-// {"providerThreadId", "item": {"id", "type", ...}}. IDs are fictional.
 func item(kind, id, typ string, t time.Time) string {
 	return at(`{"type":"`+kind+`","data":{"providerThreadId":"p1","item":{"id":"`+id+`","type":"`+typ+`"}}}`, t)
 }
 
-// An active thread's observation says what is known of its current turn:
-// which turn it is, when it last logged something, and whether a tool item
-// it started is still open. Anything the bookkeeping cannot be sure of
-// counts as a tool running, so the turn is treated as slow, never as hung.
 func TestTurnActivityFromRealItemShapes(t *testing.T) {
 	start := now.Add(-time.Hour)
 	for _, tc := range []struct {
@@ -49,8 +43,6 @@ func TestTurnActivityFromRealItemShapes(t *testing.T) {
 	}
 }
 
-// A new turn starts with clean bookkeeping and a new ID. The turn is known
-// only while the thread is active and the log could be read.
 func TestTurnActivityIsPerTurnAndOnlyForAnActiveThread(t *testing.T) {
 	start := now.Add(-time.Hour)
 	first := `[` + at(turnStarted, start) + `,` + item("item/started", "it_c1", "commandExecution", start) + `]`

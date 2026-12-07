@@ -1,5 +1,3 @@
-// Package sharedpaths implements the bounded, explicit shared changed-path
-// diagnostic. It grants no scheduling, repository-writing or merge authority.
 package sharedpaths
 
 import (
@@ -21,8 +19,6 @@ const (
 	maxNames     = 1 << 20
 )
 
-// Every acquisition uses the enclosing deadline; equality is expired. Filesystem
-// calls are cooperative observations, not interruptible hostile-host isolation.
 type budget struct {
 	end time.Time
 	now func() time.Time

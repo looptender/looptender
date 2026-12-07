@@ -75,7 +75,6 @@ func TestSessionpipeTargetIsStandaloneAndPromptless(t *testing.T) {
 			}
 		})
 	}
-	// A sessionpipe target cannot be a fallback candidate either.
 	f := Fallbacks{Candidates: []Candidate{{ID: "observed", Agent: Agent{Adapter: SessionpipeAdapter, Sessionpipe: &Sessionpipe{Session: "codex:example", EventsFile: "/example/events.jsonl", StaleAfter: Duration{time.Hour}}}}}}
 	if err := f.Validate(); err == nil || !strings.Contains(err.Error(), "cannot be a fallback candidate") {
 		t.Fatalf("fallback candidate: %v", err)
@@ -127,8 +126,6 @@ func TestSessionpipeSchemaForbidsPromptAndFallback(t *testing.T) {
 	}
 }
 
-// send: wake_only opts in to waking, and then the loop needs the text it
-// sends; any other value is refused.
 func TestSessionpipeSendWakeOnly(t *testing.T) {
 	wake := strings.Replace(sessionpipeLoop, "    events_file: sessionpipe/events.jsonl\n", "    events_file: sessionpipe/events.jsonl\n    send: wake_only\n", 1)
 	if _, err := loadText(t, wake); err == nil || !strings.Contains(err.Error(), "one of loop.prompt or loop.prompt_file is required") {

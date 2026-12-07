@@ -22,7 +22,6 @@ func TestDiagnosticExecAndFIFO(t *testing.T) {
 	if _, ok := lease.Sample(); ok {
 		t.Fatal("failed exec restore revived capability")
 	}
-	// The inherited handle remains exclusion-compatible, but cannot publish proof.
 	dup, err := unix.Dup(int(fd))
 	if err != nil {
 		t.Fatal(err)

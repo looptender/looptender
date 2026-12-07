@@ -1,7 +1,5 @@
 package report
 
-// The pending mode is a report-local journal, not supervision state or a
-// general outbox. Its receiver must preserve the qualified deduplication store.
 import (
 	"bytes"
 	"crypto/sha256"
@@ -52,8 +50,6 @@ type pipePending struct {
 	Expired     bool   `json:"expired"`
 }
 
-// exactJSON rejects aliases, duplicates, absent fields and null scalar/array
-// values, including nested structs. Only pointers explicitly admit JSON null.
 func exactJSON(b []byte, dst any) error {
 	if err := exactShape(b, reflect.TypeOf(dst).Elem()); err != nil {
 		return errSessionpipe
@@ -226,7 +222,6 @@ func presentPipeGate(dir string) (SessionpipeGate, error) {
 }
 func pendingHash(s string) string { b := sha256.Sum256([]byte(s)); return hex.EncodeToString(b[:]) }
 
-// Validate the closed tier-0 serializer vocabulary, not arbitrary stored JSON.
 func validatePendingBody(j pipeJournal) error {
 	p := j.Pending
 	var batch struct {

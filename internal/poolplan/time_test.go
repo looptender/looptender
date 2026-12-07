@@ -5,8 +5,6 @@ import (
 	"time"
 )
 
-// Keep every unrelated evidence clock current so an unavailable result must
-// reach the selected time check, rather than a reset, expiry or ordering guard.
 func farFutureFixture() Input {
 	in := fixture()
 	in.Now = time.Date(9999, 1, 2, 12, 0, 0, 0, time.UTC)
@@ -67,7 +65,6 @@ func TestEvidenceTimeLimits(t *testing.T) {
 				in := farFutureFixture()
 				at := in.Now.Add(-tc.age)
 				if tc.over {
-					// Subtract separately: maximum + 1ns cannot fit a Duration.
 					at = at.Add(-time.Nanosecond)
 				}
 				if tc.ancient {
@@ -91,8 +88,6 @@ func TestFreshSupportedYearBounds(t *testing.T) {
 	const maximum = time.Duration(1<<63 - 1)
 	earliest := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 	latest := time.Date(9999, 12, 31, 23, 59, 59, 999999999, time.UTC)
-	// A computed deadline before the input year range is legal. Conversely,
-	// adding a positive age to latest could exceed that range; fresh subtracts.
 	for _, now := range []time.Time{earliest, latest} {
 		if !fresh(now, now, maximum) || !fresh(now, now, time.Nanosecond) {
 			t.Fatal("supported endpoint refused by computed deadline")

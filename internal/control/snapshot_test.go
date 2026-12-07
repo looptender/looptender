@@ -35,8 +35,6 @@ func TestControlSnapshotAllowsAtomicReplacement(t *testing.T) {
 			defer snapshot.Close()
 			changed := original
 			changed.Paused = true
-			// The production reader remains open throughout the actual atomic writer.
-			// With the old Windows os.Open sharing mode this replacement is rejected.
 			if err := Save(dir, changed); err != nil {
 				t.Fatalf("reader blocked replacement: %v", err)
 			}

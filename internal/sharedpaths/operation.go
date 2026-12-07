@@ -6,9 +6,6 @@ import (
 	"time"
 )
 
-// PrepareOperation returns a complete bounded protocol response. It never emits
-// a prefix, grants authority, or refreshes a caller's expected describe token.
-// The caller owns transport; successful preparation is not delivery acceptance.
 func PrepareOperation(ctx context.Context, mode string, raw []byte, started time.Time) []byte {
 	return prepareOperation(ctx, mode, raw, started, time.Now, platformOperation)
 }
@@ -35,7 +32,6 @@ func prepareOperation(ctx context.Context, mode string, raw []byte, started time
 	}
 	value, _ := parseBindingValue(raw)
 	result, code := run(ctx, r, value.(map[string]any), b)
-	// The native runner has completed all deferred cleanup before this point.
 	if code == "cleanup_unknown" {
 		return refusal(code)
 	}
@@ -69,7 +65,6 @@ func prepareOperation(ctx context.Context, mode string, raw []byte, started time
 	if len(out) > cap {
 		return refusal("resource_limit")
 	}
-	// Serialization and closing validation consume the same caller-local budget.
 	if ctx.Err() != nil {
 		return refusal("cancelled")
 	}

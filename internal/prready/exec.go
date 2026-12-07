@@ -10,8 +10,6 @@ import (
 	"time"
 )
 
-// ExecGH bounds stdout and discards stderr so API failures cannot expose tokens
-// or private response text. Inspect supplies only fixed read-only operations.
 func ExecGH(path string) Query {
 	return func(ctx context.Context, args ...string) ([]byte, error) {
 		cmd := exec.CommandContext(ctx, path, args...)

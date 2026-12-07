@@ -7,12 +7,7 @@ import (
 )
 
 const (
-	// RefusalStageOrder refuses a feedback record whose predecessor exists but
-	// is not the stage this one must follow (an evaluation of an observation,
-	// a disposition of a proposal, a proposal of a proposal).
-	RefusalStageOrder RefusalCode = "feedback_stage_out_of_order"
-	// RefusalAppendNotRecognized refuses an append whose block the reader would
-	// not see, for example after an unclosed ordinary fence in the target file.
+	RefusalStageOrder          RefusalCode = "feedback_stage_out_of_order"
 	RefusalAppendNotRecognized RefusalCode = "append_not_recognized"
 )
 

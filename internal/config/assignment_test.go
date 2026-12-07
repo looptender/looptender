@@ -7,8 +7,6 @@ import (
 )
 
 func TestAssignmentLifecycleOptInAndOldReader(t *testing.T) {
-	// Strict readers predating this key refuse activation rather than silently
-	// omit the explicit await-user precondition. No record migration is implicit.
 	var old struct {
 		Version int `yaml:"version"`
 		Loop    struct {

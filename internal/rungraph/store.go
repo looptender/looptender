@@ -16,22 +16,19 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// Availability says what a read found. Only Available has usable records.
 type Availability string
 
 const (
 	Available   Availability = "available"
-	Missing     Availability = "missing"     // no graph yet, including every loop started by an older build
-	Unsupported Availability = "unsupported" // written by a newer schema
-	Corrupt     Availability = "corrupt"     // unreadable, oversized, aliased or failing validation
+	Missing     Availability = "missing"
+	Unsupported Availability = "unsupported"
+	Corrupt     Availability = "corrupt"
 )
 
-// ErrUnavailable deliberately excludes paths and raw errors.
 var ErrUnavailable = errors.New("run reference record unavailable; discovery evidence is incomplete")
 
 const lockName = "graph"
 
-// NewID returns prefix plus 32 random hex digits.
 func NewID(prefix string) (string, error) {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -40,8 +37,6 @@ func NewID(prefix string) (string, error) {
 	return prefix + hex.EncodeToString(b[:]), nil
 }
 
-// Load is read-only and takes no lock. It never creates, repairs or resets a
-// record: anything but Available returns an empty graph.
 func Load(dir string) (Graph, Availability) {
 	path := filepath.Join(dir, FileName)
 	info, err := snapshot.LstatRecord(path)
@@ -81,19 +76,10 @@ func Load(dir string) (Graph, Availability) {
 	return g, Available
 }
 
-// Update serializes one read-modify-write under the graph lock, which is
-// independent of the tick and control locks. The first update of a directory
-// with no graph allocates the durable loop identity. fn reports whether it
-// changed anything; an unchanged graph is not rewritten. An unsupported or
-// corrupt record is left exactly as it is.
 func Update(dir string, now time.Time, fn func(*Graph) (bool, error)) error {
 	return updateGraph(dir, now, true, fn)
 }
 
-// UpdateExisting is Update for callers that must never create a runtime
-// file: it does nothing unless the graph lock file and a readable graph both
-// already exist. The graph is checked again under the lock, so a graph removed
-// in between is not recreated.
 func UpdateExisting(dir string, now time.Time, fn func(*Graph) (bool, error)) error {
 	if info, err := os.Lstat(filepath.Join(dir, lockName+".lock")); err != nil || !info.Mode().IsRegular() {
 		return nil
@@ -139,7 +125,6 @@ func updateGraph(dir string, now time.Time, create bool, fn func(*Graph) (bool, 
 	g.UpdatedAt, g.SchemaVersion = now.UTC(), SchemaVersion
 	g.trim()
 	g.index = nil
-	// Keep empty collections as [] in the file.
 	g.Registrations = append([]Registration{}, g.Registrations...)
 	g.Runs = append([]Run{}, g.Runs...)
 	g.Attempts = append([]Attempt{}, g.Attempts...)
@@ -161,7 +146,6 @@ func updateGraph(dir string, now time.Time, create bool, fn func(*Graph) (bool, 
 	return nil
 }
 
-// GateOf reduces a saved control record to what a run boundary needs.
 func GateOf(f control.File) Gate {
 	return Gate{Enabled: f.Gate().Enabled, Paused: f.Paused, Stop: f.Stop, AwaitingUser: f.AwaitingUser, Completed: f.Completed, PendingTransfer: f.PendingTransfer != nil}
 }

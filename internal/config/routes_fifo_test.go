@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-// A FIFO at the list's path, or a link to one, must be refused at once: a
-// blocking open would hang every command and check of a following loop.
 func TestStandardRoutesFIFOIsRefusedWithoutBlocking(t *testing.T) {
 	for _, viaLink := range []bool{false, true} {
 		name := map[bool]string{false: "fifo", true: "owned_symlink_to_fifo"}[viaLink]
@@ -115,8 +113,6 @@ func TestStandardRoutesRefusalReasons(t *testing.T) {
 			t.Fatalf("%v %+v", err, cfg.RouteList)
 		}
 	})
-	// A symbolic link you own is followed wherever it points, a dotfiles
-	// checkout included, as long as the file is private and yours.
 	t.Run("owned_symlink_into_a_checkout", func(t *testing.T) {
 		repo := t.TempDir()
 		if err := os.Mkdir(filepath.Join(repo, ".git"), 0o700); err != nil {

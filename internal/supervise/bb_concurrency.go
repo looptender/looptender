@@ -17,9 +17,6 @@ const (
 	bbConcurrencyMinBudget         = 200 * time.Millisecond
 )
 
-// refreshBBConcurrency best-effort refreshes bb-concurrency.json during an
-// active, non-dry-run BB check that already observed BB. It is rate-limited
-// and fail-open: errors never warn, fail the tick, or alter decisions.
 func (t *tick) refreshBBConcurrency(a adapter.Adapter) {
 	if t.opts.DryRun {
 		return

@@ -14,12 +14,12 @@ func TestLevels(t *testing.T) {
 		want         string
 	}{
 		{50 * gib, 100 * gib, OK},
-		{1500 << 20, 20 * gib, OK},      // above 1 GiB on a small volume
-		{900 << 20, 20 * gib, Low},      // below 1 GiB
-		{15 * gib, 1000 * gib, Low},     // above 1 GiB, below 2% of a large volume
-		{25 * gib, 1000 * gib, OK},      // above 2%
-		{117 << 20, 500 * gib, Low},     // the incident: above the floor
-		{99 << 20, 500 * gib, Critical}, // below the floor
+		{1500 << 20, 20 * gib, OK},
+		{900 << 20, 20 * gib, Low},
+		{15 * gib, 1000 * gib, Low},
+		{25 * gib, 1000 * gib, OK},
+		{117 << 20, 500 * gib, Low},
+		{99 << 20, 500 * gib, Critical},
 		{0, 500 * gib, Critical},
 	} {
 		if got := (Reading{Available: c.avail, Total: c.total, Known: true}).Level(); got != c.want {
@@ -50,10 +50,8 @@ func TestOfReadsThisVolumeOrSaysUnknown(t *testing.T) {
 	}
 }
 
-// Whenever the volume is low, the free figure reads below the threshold.
 func TestFreeReadsBelowTheThreshold(t *testing.T) {
 	const gib = uint64(1) << 30
-	// The live case: 18.50 GiB free against a threshold of 18.53 GiB.
 	r := Reading{Available: gib * 185 / 10, Total: 926 * gib, Known: true}
 	if r.Level() != Low || !strings.Contains(r.Sentence(), "(18.50 GiB free of 926 GiB, below 18.52 GiB)") {
 		t.Fatalf("%s: %s", Size(r.LowAt()), r.Sentence())

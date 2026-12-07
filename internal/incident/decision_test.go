@@ -19,7 +19,6 @@ func TestDecisionPrivacyBoundsAndClockDelta(t *testing.T) {
 		in.Nudges = i
 		h.Add("SECRET_MARKER", in, decide.Decision{Action: "SECRET_MARKER", Reason: "SECRET_MARKER"})
 	}
-	// Exercise the disk storage boundary as well as the capture boundary.
 	h.Evaluations[0].Cause = "SECRET_MARKER"
 	r := sample()
 	r.Decisions = h
@@ -46,7 +45,6 @@ func TestLegacyDecisionHistoryUnavailableUntilNextTick(t *testing.T) {
 		dir := t.TempDir()
 		r := sample()
 		r.Sequence = 4
-		// Even a purported trace in old schema cannot assert capture support.
 		r.Decisions = Decisions{Availability: "captured"}
 		j := Journal{SchemaVersion: version, NextSequence: 5, Dropped: 3, Records: []Record{r}}
 		b, _ := json.Marshal(j)
@@ -80,7 +78,6 @@ func TestDecisionHeavyHistoryPrunesByBytes(t *testing.T) {
 	for i := 0; i < MaxEvaluations; i++ {
 		r.Decisions.Add("normal", decide.Input{Control: decide.Control{Enabled: true}, Obs: decide.Observation{State: decide.Active}, SinceWake: time.Hour}, decide.Decision{Action: decide.None, Reason: "active"})
 	}
-	// Sends are never collapsed, so heavy records must be pruned by size.
 	r.Action = "wake"
 	for i := 0; i < 80; i++ {
 		if err := Append(dir, r); err != nil {

@@ -75,8 +75,6 @@ import (
 	"unsafe"
 )
 
-// Process is fresh native invocation evidence. Executable names the native
-// image path, not proof that bytes currently at that path equal mapped bytes.
 type Process struct {
 	Token      [8]uint32
 	Executable string
@@ -94,8 +92,6 @@ func nativeToken(pid int) ([8]uint32, error) {
 	return t, nil
 }
 
-// Inspect obtains fresh incarnation identity before and after native argv/image
-// reads. Environment bytes returned by the OS are never parsed or retained.
 func Inspect(pid int) (Process, error) {
 	var p Process
 	before, e := nativeToken(pid)
@@ -130,7 +126,7 @@ func Inspect(pid int) (Process, error) {
 	offset := 4
 	for offset < len(raw) && raw[offset] != 0 {
 		offset++
-	} // executable path
+	}
 	for offset < len(raw) && raw[offset] == 0 {
 		offset++
 	}
@@ -159,8 +155,6 @@ type nativeObserver struct {
 	sent    bool
 }
 
-// ArmNative is usable only after the adapter verifies full application evidence.
-// It never registers by PID after dispatch. Missing/mismatched identity refuses.
 func ArmNative(ctx context.Context, b Binding) (Observer, error) {
 	if e := ctx.Err(); e != nil {
 		return nil, e
@@ -187,7 +181,6 @@ func (n *nativeObserver) Terminate(ctx context.Context) error {
 	if n.fd < 0 || n.sent {
 		return ErrSpent
 	}
-	// Any queued exit/exec invalidates dispatch; absence is not a death proof.
 	if C.retirement_event(C.int(n.fd), C.int(n.pid), 0) != 0 {
 		return ErrUnavailable
 	}
@@ -238,13 +231,8 @@ func (n *nativeObserver) Close() error {
 	return nil
 }
 
-// Supported reports whether this build includes the Darwin native backend.
 func Supported() bool { return true }
 
-// ArmExitObservation arms a no-signal observation before an external manager
-// action. It does not authenticate that manager or authorize the action. Tokens
-// must come from fresh separately authenticated selection, never a saved PID.
-// API/kernel calls are cooperative; context deadlines cannot interrupt a stall.
 func ArmExitObservation(ctx context.Context, pid int, expected [8]uint32) (ExitObservation, error) {
 	if e := ctx.Err(); e != nil {
 		return nil, e
@@ -265,8 +253,6 @@ func ArmExitObservation(ctx context.Context, pid int, expected [8]uint32) (ExitO
 		C.close(C.int(fd))
 		return nil, ErrUnavailable
 	}
-	// These two closures have only event-read and owned-descriptor-close effects.
-	// Do not return/wrap nativeObserver: it carries termination authority.
 	return &exitObservation{
 		poll: func(wait time.Duration) int {
 			return int(C.retirement_event(C.int(fd), C.int(pid), C.int(wait.Milliseconds())))

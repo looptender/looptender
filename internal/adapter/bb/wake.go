@@ -5,27 +5,17 @@ import (
 	"encoding/json"
 )
 
-// PollWake consumes new child outcome notices. Normal observations also advance
-// this same cursor, so already-observed notices cannot cause extra early checks.
-// Persist before returning true: an interrupted early check may be lost, but it
-// cannot replay after restart. Ordinary interval checks remain the backstop.
 func (a *Adapter) PollWake(ctx context.Context) bool {
 	before := a.loadCursor().LastSeq
 	c, ok := a.scan(ctx)
 	return ok && ctx.Err() == nil && c.ChildOutcomeSeq > before && c.ChildOutcomeSeq >= c.TurnSeq
 }
 
-// BB 0.48.1 attaches this taxonomy to client/turn/requested. Decode only its
-// structured metadata, never input, thread names, or terminal output. A later
-// turn start supersedes the notice. Retries are not new child completions.
 func childOutcome(e event, parent string) bool {
 	ok, _ := childNotice(e, parent)
 	return ok
 }
 
-// childNotice is childOutcome, and whether every lane the notice names
-// completed: a single child-completed notice, or a batch whose outcomes are
-// all completed. A failed or interrupted lane, alone or in a batch, is not.
 func childNotice(e event, parent string) (notice, completed bool) {
 	if e.Type != "client/turn/requested" {
 		return false, false

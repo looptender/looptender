@@ -19,9 +19,6 @@ func spawn(argv []string, workdir, dir string, env []string, acp string) (int, e
 	}
 	pid := cmd.Process.Pid
 	observeSpawnForTest(cmd.Process, workdir)
-	// The turn outlives this tick. Waiting in the background reaps the child
-	// if it ends while this process is still alive (the daemon case); a
-	// short-lived tick exits first and init adopts the detached session.
 	go cmd.Wait()
 	return pid, nil
 }
@@ -34,8 +31,6 @@ func alive(pid int) bool {
 	return err == nil || err == syscall.EPERM
 }
 
-// The caller is the live session leader itself, so its group ID cannot be
-// recycled between checking ownership and signalling. Never accept a saved PID.
 func ownedTerminator() (func() error, error) {
 	pid := os.Getpid()
 	group, err := syscall.Getpgid(0)

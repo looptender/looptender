@@ -12,8 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// sharedRulesFixture is a loop with a goal and prompt_goal, and a private
-// rules file it may name. The file's content must never reach a wake.
 func sharedRulesFixture(t *testing.T) (config.Loop, string, string) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -44,10 +42,6 @@ func nameSharedRules(t *testing.T, stateDir, path string) {
 	}
 }
 
-// A loop that names no shared rules record sends exactly the wake it sent
-// before the record existed: the same fixed preamble and the same context
-// object, byte for byte. Naming the record and clearing it again returns to
-// those bytes.
 func TestSharedRulesUnsetWakeIsByteIdentical(t *testing.T) {
 	loop, rules, _ := sharedRulesFixture(t)
 	g, err := control.LoadGoal(loop.StateDir)
@@ -55,8 +49,6 @@ func TestSharedRulesUnsetWakeIsByteIdentical(t *testing.T) {
 		t.Fatal(err)
 	}
 	current := g.Revisions[len(g.Revisions)-1]
-	// The context and preamble exactly as composed before the shared rules
-	// record existed.
 	b, err := json.MarshalIndent(struct {
 		ID       string           `json:"id"`
 		Revision uint64           `json:"revision"`
@@ -98,8 +90,6 @@ func TestSharedRulesUnsetWakeIsByteIdentical(t *testing.T) {
 	}
 }
 
-// A named record puts its path in the context and the one fixed line in the
-// preamble, once; the file's content never appears.
 func TestSharedRulesSetWakeCarriesPointerAndFixedLine(t *testing.T) {
 	loop, rules, _ := sharedRulesFixture(t)
 	nameSharedRules(t, loop.StateDir, rules)
@@ -122,19 +112,16 @@ func TestSharedRulesSetWakeCarriesPointerAndFixedLine(t *testing.T) {
 	if strings.Contains(m.Text, "SECRET_RULES_NEVER_READ") {
 		t.Fatal("the wake carried the record's content")
 	}
-	// A missing record is still pointed at: the person may restore it.
 	if err := os.Remove(rules); err != nil {
 		t.Fatal(err)
 	}
 	if m, _ := ComposeGoal(loop, "Continue work."); !strings.Contains(m.Text, `"sharedRulesRecord": "`+rules+`"`) || !strings.Contains(m.Text, SharedRulesLine) {
 		t.Fatalf("missing record not pointed at:\n%s", m.Text)
 	}
-	// The handoff brief without prompt_goal carries it as a line.
 	lines := strings.Join(PointerLines(loop), "\n")
 	if !strings.Contains(lines, "Shared rules record (read it in full before choosing work; it grants nothing): "+rules) {
 		t.Fatalf("pointer lines: %s", lines)
 	}
-	// Without prompt_goal no goal context, and so no pointer, is added.
 	plain := loop
 	plain.PromptGoal = false
 	if m, _ := ComposeGoal(plain, "Continue work."); m.Text != "Continue work." {
@@ -142,9 +129,6 @@ func TestSharedRulesSetWakeCarriesPointerAndFixedLine(t *testing.T) {
 	}
 }
 
-// An unsupported record (inside a Git worktree) or an unreadable reference
-// is never pointed at: the context says only that one is configured and the
-// class of reason, and the fixed line is not sent.
 func TestSharedRulesUnusableIsNeverPointedAt(t *testing.T) {
 	loop, _, root := sharedRulesFixture(t)
 	repo := filepath.Join(root, "repo")

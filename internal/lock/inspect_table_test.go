@@ -34,7 +34,6 @@ func TestInspectLinuxTable(t *testing.T) {
 	if state != "unavailable" || reason != "lock_query_failed" {
 		t.Fatalf("%s %s", state, reason)
 	}
-	// Even repeated valid lines cannot make a truncated table authoritative.
 	table := strings.Repeat("1: FLOCK ADVISORY WRITE 42 08:01:123 0 EOF\n", 30000)
 	state, reason = inspectLinuxTable(strings.NewReader(table), 8, 1, 123)
 	if state != "unavailable" || reason != "lock_query_failed" {

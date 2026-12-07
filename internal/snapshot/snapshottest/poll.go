@@ -1,5 +1,3 @@
-// Package snapshottest holds the shared shape of the tests that replace a
-// runtime record while other readers poll it. It is imported by tests only.
 package snapshottest
 
 import (
@@ -8,17 +6,12 @@ import (
 	"sync/atomic"
 )
 
-// TB is the part of testing.TB used here.
 type TB interface {
 	Helper()
 	Errorf(format string, args ...any)
 	Failed() bool
 }
 
-// ReadersPoll runs save(1..saves) while four goroutines call read in a loop.
-// Every save and every read must succeed: on Windows an ordinary open handle
-// makes a replacement fail, and a legacy replacement makes a read fail. It
-// returns once every reader has completed at least two reads.
 func ReadersPoll(t TB, saves int, read func() error, save func(i int) error) {
 	t.Helper()
 	var stop atomic.Bool

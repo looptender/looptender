@@ -17,12 +17,8 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// This fictional token is deliberately not an inspected provider version. It
-// grants no fresh-start exception after an unidentified attempt.
 const cursorFixtureVersion = "2099.01.01-0000000"
 
-// Cursor-only lifecycle faults are deliberately outside the generic situation
-// capability list: none invents a provider error code or permission signal.
 const (
 	cursorChangedTerminal   Situation = "cursor_changed_terminal"
 	cursorDuplicateSession  Situation = "cursor_duplicate_session"
@@ -32,8 +28,6 @@ const (
 	otherCursorSession                = "00000000-0000-4000-8000-0000000000c1"
 )
 
-// standInCursor plays the documented print-mode init/result lifecycle. Cursor
-// has no typed error/wait contract; failure prose is never a class signal.
 func standInCursor(dir string, situation Situation, args []string, generation string) int {
 	session := ""
 	for _, arg := range args {
@@ -71,7 +65,6 @@ func standInCursor(dir string, situation Situation, args []string, generation st
 		fmt.Println(success)
 		return 3
 	case MissingTerminal:
-		// An initialized session is not a successful terminal result.
 	case FailedProse:
 		fmt.Println(`{"type":"result","subtype":"error","is_error":true,"session_id":"` + standInSession + `","result":"Rate limit (429), auth restricted or refused; try another account"}`)
 		return 1
@@ -84,7 +77,7 @@ func standInCursor(dir string, situation Situation, args []string, generation st
 		filler(oversize)
 		fmt.Println(success)
 	default:
-		return 97 // No invented typed errors or waiting lifecycle.
+		return 97
 	}
 	return 0
 }
@@ -141,9 +134,6 @@ func TestCursorConformanceUnknownFailures(t *testing.T) {
 	}
 }
 
-// A complete initialization identifies the interrupted conversation even without
-// terminal success. Exercise factory reconstruction, rather than only the parser
-// or handcrafted turn files, before delivering the retry over private stdin.
 func TestCursorConformanceInitializedFailureResumesExactly(t *testing.T) {
 	s := subject(t, "cursor")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -194,7 +184,6 @@ func TestCursorConformanceInitializedFailureResumesExactly(t *testing.T) {
 			t.Fatal("prompt leaked into argv")
 		}
 	}
-	// Repeated reads/reconstruction deliver nothing further.
 	a, err = s.New()
 	if err != nil {
 		t.Fatal(err)
@@ -245,7 +234,7 @@ func TestCursorConformanceUnsafeLifecycleNeverReplays(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			obs, _ := a.Observe(ctx) // Refusal may carry an error; never health or a class.
+			obs, _ := a.Observe(ctx)
 			if (obs.State != decide.Unknown && obs.State != decide.Error) || obs.ErrorClass != decide.ErrUnknown || obs.AwaitingInput {
 				t.Fatalf("unsafe lifecycle classified as healthy/known: %+v", obs)
 			}
@@ -269,7 +258,6 @@ func TestCursorConformanceUnsafeLifecycleNeverReplays(t *testing.T) {
 			if err != nil || len(after) != len(before) {
 				t.Fatalf("refused send reached agent: %v, %v", after, err)
 			}
-			// Refusing ambiguity must neither replace nor invent the saved session.
 			session, err := runner.Dir(filepath.Join(s.StateDir, "targets", "primary")).InspectSession()
 			want := ""
 			if tc.seeded {

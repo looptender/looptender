@@ -11,8 +11,6 @@ import (
 
 func TestQuotaPreTagRecoveryDistinguishesSavedContext(t *testing.T) {
 	dir, e, env := quotaFixture(t)
-	// Genuine pre-tag selection compatibility stays intact. It is neither a
-	// valid v2 protected binding nor a silent current-definition restamp.
 	if err := Update(dir, func(f *File) error { e.Context = strings.Repeat("a", 64); f.Entries[0] = e; return nil }); err != nil {
 		t.Fatal(err)
 	}

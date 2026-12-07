@@ -9,11 +9,6 @@ import (
 	"time"
 )
 
-// A control change from the keepgoing panel is recorded in the operation's
-// value. It survives a write and a read, and a binary from before those
-// values reads the same journal without refusing it: the record's fields
-// are unchanged, and its value list turns an operation it does not know
-// into "unavailable".
 func TestPanelOriginIsAnOperationValueOlderReadersNormalise(t *testing.T) {
 	dir := t.TempDir()
 	on, paused := &Controls{Enabled: true}, &Controls{Enabled: true, Paused: true}
@@ -31,8 +26,6 @@ func TestPanelOriginIsAnOperationValueOlderReadersNormalise(t *testing.T) {
 			t.Errorf("record %d: %q", i, got)
 		}
 	}
-	// An older binary: the same strict decoder over the same structs (no
-	// field was added), and the value list as it was before.
 	b, err := os.ReadFile(filepath.Join(dir, FileName))
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +43,6 @@ func TestPanelOriginIsAnOperationValueOlderReadersNormalise(t *testing.T) {
 			t.Errorf("record %d read by an older binary: %q %+v", i, got, r.ControlAfter)
 		}
 	}
-	// An operation outside both lists is still not stored as written.
 	if err := Append(dir, Record{Kind: "control", CheckStartedAt: time.Now().UTC(), ControlBefore: on, ControlAfter: on, ControlChange: &ControlChange{Operation: "panel_enable", SaveObservedAt: time.Now().UTC()}}); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +68,6 @@ func TestTelegramOriginIsAnOperationValueOlderReadersNormalise(t *testing.T) {
 			t.Errorf("record %d: got %q, want %q", i, got, want)
 		}
 	}
-	// Non-allowlisted Telegram operations still normalize to "unavailable".
 	if err := Append(dir, Record{Kind: "control", CheckStartedAt: time.Now().UTC(), ControlBefore: on, ControlAfter: on, ControlChange: &ControlChange{Operation: "telegram_enable", SaveObservedAt: time.Now().UTC()}}); err != nil {
 		t.Fatal(err)
 	}

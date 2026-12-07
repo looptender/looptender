@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-// LastSendAttemptAt keeps its original JSON name, so state files written by
-// earlier builds load into it and earlier builds read what this one writes.
 func TestLastSendAttemptKeepsTheLastWakeAtJSONName(t *testing.T) {
 	at := time.Date(2030, 1, 1, 9, 0, 0, 0, time.UTC)
 	b, err := json.Marshal(File{LastSendAttemptAt: at})

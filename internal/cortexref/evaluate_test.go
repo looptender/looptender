@@ -45,7 +45,6 @@ func hasReason(e Evaluated, r ReviewReason) bool {
 	return false
 }
 
-// mutate decodes a fixture generically, applies f and re-encodes it.
 func mutate(t *testing.T, name string, f func(doc map[string]any)) []byte {
 	t.Helper()
 	var doc map[string]any
@@ -92,7 +91,6 @@ func TestSupersessionChainAccepted(t *testing.T) {
 	if !reflect.DeepEqual(got["coordinator-v1"].SupersededBy, []string{"coordinator-v2"}) || !reflect.DeepEqual(got["coordinator-v2"].SupersededBy, []string{"coordinator-v3"}) {
 		t.Errorf("chain edges = %v / %v", got["coordinator-v1"].SupersededBy, got["coordinator-v2"].SupersededBy)
 	}
-	// Every old claim is retained; supersession hides nothing.
 	if len(res.Records) != 3 {
 		t.Fatalf("records = %d, want 3", len(res.Records))
 	}
@@ -112,11 +110,9 @@ func TestRevokedRecordAccepted(t *testing.T) {
 	if d.Standing != StandingRevoked || !reflect.DeepEqual(d.RevokedBy, []string{"docs-freeze-withdrawn"}) || !hasReason(d, ReviewRevokedPersonDecision) {
 		t.Errorf("docs-freeze = %+v", d)
 	}
-	// Revocation is not supersession: no successor claim is created.
 	if len(d.SupersededBy) != 0 {
 		t.Errorf("revocation produced a successor: %v", d.SupersededBy)
 	}
-	// An edge revokes even when the target still declares active.
 	if a := got["draft-artifact"]; a.Standing != StandingRevoked || a.Status != StatusActive {
 		t.Errorf("draft-artifact = %s/%s", a.Standing, a.Status)
 	}
@@ -131,7 +127,6 @@ func TestExpiredRecordAccepted(t *testing.T) {
 	if !w.Expired || w.Standing != StandingExpired || !hasReason(w, ReviewExpiredUnsettled) {
 		t.Errorf("review-window = %+v", w)
 	}
-	// Expiry is not a status and settles nothing: the declared status stays.
 	if w.Status != StatusActive || len(w.SupersededBy)+len(w.RevokedBy) != 0 {
 		t.Errorf("expiry changed the record: %+v", w)
 	}
@@ -144,14 +139,11 @@ func TestExpiredRecordAccepted(t *testing.T) {
 	}
 }
 
-// Expiry is read against the document's asOf, never the clock: moving asOf
-// before validUntil makes the same record current again.
 func TestExpiryUsesDocumentAsOf(t *testing.T) {
 	raw := mutate(t, "expired.json", func(doc map[string]any) { doc["asOf"] = "2026-01-20T00:00:00Z" })
 	if w := byID(mustEvaluate(t, raw))["review-window"]; w.Expired || w.Standing != StandingCurrent {
 		t.Errorf("review-window before validUntil = %+v", w)
 	}
-	// The boundary instant counts as expired.
 	raw = mutate(t, "expired.json", func(doc map[string]any) { doc["asOf"] = "2026-02-01T00:00:00Z" })
 	if w := byID(mustEvaluate(t, raw))["review-window"]; !w.Expired {
 		t.Errorf("review-window at validUntil not expired")
@@ -164,7 +156,6 @@ func TestConflictAccepted(t *testing.T) {
 		t.Fatalf("conflicts = %v", res.Conflicts)
 	}
 	got := byID(res)
-	// The later observedAt does not win: both sides stay in conflict.
 	for _, id := range []string{"branch-claim-a", "branch-claim-b"} {
 		if e := got[id]; e.Standing != StandingConflict || !hasReason(e, ReviewUnresolvedConflict) {
 			t.Errorf("%s = %s %v", id, e.Standing, e.ReviewReasons)
@@ -175,7 +166,6 @@ func TestConflictAccepted(t *testing.T) {
 	}
 }
 
-// A conflict stays visible when one side is also superseded or expired.
 func TestConflictSurvivesLapse(t *testing.T) {
 	raw := mutate(t, "conflict.json", func(doc map[string]any) {
 		rec(doc, "branch-claim-a")["validUntil"] = "2026-01-02T00:00:00Z"
@@ -242,7 +232,6 @@ func TestRefusals(t *testing.T) {
 		mutate  func(doc map[string]any)
 		want    RefusalCode
 	}{
-		// Supersession.
 		{"superseded without successor", "supersession-chain.json", func(d map[string]any) { delete(rec(d, "coordinator-v2"), "supersedes") }, RefusalSupersededNoSuccessor},
 		{"supersession cycle", "supersession-chain.json", func(d map[string]any) { rec(d, "coordinator-v1")["supersedes"] = []any{"coordinator-v3"} }, RefusalSupersessionCycle},
 		{"supersession self", "supersession-chain.json", func(d map[string]any) { rec(d, "coordinator-v3")["supersedes"] = []any{"coordinator-v3"} }, RefusalSelfReference},
@@ -251,7 +240,6 @@ func TestRefusals(t *testing.T) {
 		}, RefusalDuplicateReference},
 		{"supersession cross scope", "supersession-chain.json", func(d map[string]any) { rec(d, "coordinator-v1")["scope"] = "example/other" }, RefusalCrossScope},
 		{"supersession dangling", "supersession-chain.json", func(d map[string]any) { rec(d, "coordinator-v3")["supersedes"] = []any{"coordinator-v0"} }, RefusalDanglingReference},
-		// Revocation.
 		{"revoked without revoker", "revoked.json", func(d map[string]any) { delete(rec(d, "docs-freeze-withdrawn"), "revokes") }, RefusalRevokedNoRevoker},
 		{"agent revokes person decision", "revoked.json", func(d map[string]any) {
 			r := rec(d, "docs-freeze-withdrawn")
@@ -267,7 +255,6 @@ func TestRefusals(t *testing.T) {
 				"status": "active", "observedAt": "2026-02-13T00:00:00Z", "provenance": map[string]any{"kind": "agent_claim", "sourceRef": "example-handoff-2"},
 				"supersedes": []any{"draft-artifact"}})
 		}, RefusalAmbiguousLapse},
-		// Expiry.
 		{"validUntil not after observedAt", "expired.json", func(d map[string]any) { rec(d, "review-window")["validUntil"] = "2026-01-05T00:00:00Z" }, RefusalInvalidValidityWindow},
 		{"expired is not a status", "expired.json", func(d map[string]any) { rec(d, "review-window")["status"] = "expired" }, RefusalInvalidField},
 		{"asOf missing", "expired.json", func(d map[string]any) { delete(d, "asOf") }, RefusalMissingField},
@@ -275,11 +262,9 @@ func TestRefusals(t *testing.T) {
 		{"validUntil present and declared incomplete", "expired.json", func(d map[string]any) {
 			rec(d, "host-note")["validUntil"] = "2026-04-01T00:00:00Z"
 		}, RefusalContradictoryIncomplete},
-		// Conflict.
 		{"conflict dangling", "conflict.json", func(d map[string]any) { rec(d, "branch-claim-a")["conflictsWith"] = []any{"branch-claim-z"} }, RefusalDanglingReference},
 		{"conflict self", "conflict.json", func(d map[string]any) { rec(d, "branch-claim-a")["conflictsWith"] = []any{"branch-claim-a"} }, RefusalSelfReference},
 		{"conflict cross scope", "conflict.json", func(d map[string]any) { rec(d, "branch-claim-b")["scope"] = "example/other" }, RefusalCrossScope},
-		// Omissions and incomplete records.
 		{"undeclared omission", "mandatory-omission.json", func(d map[string]any) { d["omissions"] = d["omissions"].([]any)[1:] }, RefusalDanglingReference},
 		{"complete coverage with omissions", "mandatory-omission.json", func(d map[string]any) { d["coverage"] = "complete" }, RefusalCompleteWithOmissions},
 		{"omission collides with record", "mandatory-omission.json", func(d map[string]any) {
@@ -306,7 +291,6 @@ func TestRefusals(t *testing.T) {
 			delete(rec(d, "docs-freeze")["provenance"].(map[string]any), "verbatimStatement")
 		}, RefusalMissingVerbatim},
 		{"unknown incomplete facet", "expired.json", func(d map[string]any) { rec(d, "host-note")["incomplete"] = []any{"claim"} }, RefusalInvalidField},
-		// Strict document shape.
 		{"unknown field", "conflict.json", func(d map[string]any) { rec(d, "branch-claim-a")["priority"] = "high" }, RefusalUnknownField},
 		{"case-aliased field", "conflict.json", func(d map[string]any) {
 			r := rec(d, "branch-claim-a")
@@ -355,9 +339,6 @@ func TestStrictEncodingRefusals(t *testing.T) {
 	}
 }
 
-// Semantic equality is defined on the decoded Document, not on bytes: key
-// order, whitespace and an equivalent timezone offset decode to the same value,
-// while a changed relation does not.
 func TestSemanticEqualityIsEncodingNeutral(t *testing.T) {
 	a, err := Decode(fixture(t, "conflict.json"))
 	if err != nil {
@@ -366,7 +347,7 @@ func TestSemanticEqualityIsEncodingNeutral(t *testing.T) {
 	respelled := mutate(t, "conflict.json", func(d map[string]any) {
 		rec(d, "branch-claim-b")["observedAt"] = "2026-02-01T02:00:00+02:00"
 	})
-	b, err := Decode(respelled) // json.Marshal also reorders keys and drops whitespace
+	b, err := Decode(respelled)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,8 +375,6 @@ func TestEvaluateDeterministic(t *testing.T) {
 	}
 }
 
-// Error() carries only the fixed code; the supplied record ID stays in the
-// field for an explicit private mode.
 func TestRefusalErrorNeverPrintsRecordID(t *testing.T) {
 	_, err := Evaluate(mutate(t, "supersession-chain.json", func(d map[string]any) { delete(rec(d, "coordinator-v2"), "supersedes") }))
 	var re *RefusalError
@@ -407,10 +386,7 @@ func TestRefusalErrorNeverPrintsRecordID(t *testing.T) {
 	}
 }
 
-// A target's standing comes from the edges pointing at it; a source that has
-// itself lapsed never restores its target.
 func TestLapsedSourceNeverRestoresTarget(t *testing.T) {
-	// (a) The successor coordinator-v3 is revoked: coordinator-v2 stays superseded.
 	raw := mutate(t, "supersession-chain.json", func(d map[string]any) {
 		addRecord(d, map[string]any{"id": "v3-withdrawn", "kind": "control_note", "scope": "example/project", "claim": "The thr_example_three registration was a mistake.",
 			"status": "active", "observedAt": "2026-02-05T00:00:00Z", "provenance": map[string]any{"kind": "control_reference", "sourceRef": "example-registry-4"},
@@ -420,7 +396,6 @@ func TestLapsedSourceNeverRestoresTarget(t *testing.T) {
 	if got["coordinator-v3"].Standing != StandingRevoked || got["coordinator-v2"].Standing != StandingSuperseded {
 		t.Errorf("revoked successor: v3=%s v2=%s", got["coordinator-v3"].Standing, got["coordinator-v2"].Standing)
 	}
-	// (b) The revoker draft-artifact-closed is superseded: draft-artifact stays revoked.
 	raw = mutate(t, "revoked.json", func(d map[string]any) {
 		addRecord(d, map[string]any{"id": "draft-artifact-closed-v2", "kind": "control_note", "scope": "example/project", "claim": "Example PR 42 was closed unmerged on review.",
 			"status": "active", "observedAt": "2026-02-14T00:00:00Z", "provenance": map[string]any{"kind": "artifact_receipt", "sourceRef": "example-pr-42b"},
@@ -430,7 +405,6 @@ func TestLapsedSourceNeverRestoresTarget(t *testing.T) {
 	if got["draft-artifact-closed"].Standing != StandingSuperseded || got["draft-artifact"].Standing != StandingRevoked {
 		t.Errorf("superseded revoker: revoker=%s target=%s", got["draft-artifact-closed"].Standing, got["draft-artifact"].Standing)
 	}
-	// An expired revoker does not restore its target either.
 	raw = mutate(t, "revoked.json", func(d map[string]any) { rec(d, "draft-artifact-closed")["validUntil"] = "2026-02-20T00:00:00Z" })
 	got = byID(mustEvaluate(t, raw))
 	if got["draft-artifact-closed"].Standing != StandingExpired || got["draft-artifact"].Standing != StandingRevoked {
@@ -438,7 +412,6 @@ func TestLapsedSourceNeverRestoresTarget(t *testing.T) {
 	}
 }
 
-// List order is part of the value: a permutation is a distinct Document.
 func TestListOrderIsSignificant(t *testing.T) {
 	two := func(order []any) Document {
 		doc, err := Decode(mutate(t, "conflict.json", func(d map[string]any) {

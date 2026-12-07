@@ -11,17 +11,10 @@ import (
 	"time"
 )
 
-// CodexLimits is the structured usage state Codex's app-server reports
-// through account/rateLimits/read, in the shape every limit lookup returns.
 type CodexLimits = Limits
 
-// CodexWindow is one usage window from the snapshot. Name is the snapshot's
-// own field name.
 type CodexWindow = LimitWindow
 
-// ReadCodexLimits asks `codex app-server` for the account's rate-limit
-// snapshot over its stdio JSON-RPC protocol. It reads usage status only and
-// spends no tokens. A variable so tests can substitute a fake.
 var ReadCodexLimits = readCodexLimits
 
 type rpcMessage struct {
@@ -48,8 +41,6 @@ func readCodexLimits(ctx context.Context, cli string, env []string) (CodexLimits
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, cli, "app-server")
-	// The provider's program: not the session the supervisor was started
-	// from; the loop's own entries come after, so they win.
 	cmd.Env = append(envvar.WithoutSupervisorSession(os.Environ()), env...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -111,9 +102,6 @@ func readCodexLimits(ctx context.Context, cli string, env []string) (CodexLimits
 	return limitsFrom(r), nil
 }
 
-// limitsFrom interprets the snapshot. Blocked comes only from the backend's
-// own fields; the reset time is the latest reset among windows at 100%, or
-// among all windows when the backend says blocked without a full window.
 func limitsFrom(r rateLimitsResponse) CodexLimits {
 	var l CodexLimits
 	if r.OrdinaryUsageAllowed != nil && !*r.OrdinaryUsageAllowed {
@@ -129,7 +117,6 @@ func limitsFrom(r rateLimitsResponse) CodexLimits {
 		name string
 		w    *rateLimitWindow
 	}{{"primary", r.RateLimits.Primary}, {"secondary", r.RateLimits.Secondary}} {
-		// A window without a usage figure is not a reading.
 		if named.w == nil || named.w.UsedPercent == nil {
 			continue
 		}

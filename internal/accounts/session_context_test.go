@@ -14,8 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/envvar"
 )
 
-// sessionEnvironment is a fictional agent session: every variable of
-// envvar.SupervisorSession with a value that differs per session.
 func sessionEnvironment(session string, upper bool) []string {
 	env := []string{}
 	for _, name := range envvar.SupervisorSession {
@@ -35,8 +33,6 @@ func TestContextIgnoresTheCallerSession(t *testing.T) {
 	for _, windows := range []bool{false, true} {
 		for _, e := range []Entry{work, personal} {
 			plain := contextForOS(f, e, shell, windows)
-			// The selected provider's own key, configuration directory and an
-			// unknown variable in its namespace stay bound.
 			key, dir, namespace := "OPENAI_API_KEY", "CODEX_HOME", "CODEX_"
 			if e.Provider == "claude-code" {
 				key, dir, namespace = "ANTHROPIC_API_KEY", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_"
@@ -48,15 +44,10 @@ func TestContextIgnoresTheCallerSession(t *testing.T) {
 			}{
 				{"session one", append(slices.Clone(shell), sessionEnvironment("one", true)...), true},
 				{"session two", append(sessionEnvironment("two", true), shell...), true},
-				// Windows and Unix alike: the list is matched in any letter case,
-				// as WithoutSupervisorSession drops it from execution.
 				{"lower-case session", append(slices.Clone(shell), sessionEnvironment("three", false)...), true},
 				{"real auth change", append(slices.Clone(shell), key+"=fictional-b"), false},
 				{"other home", append(slices.Clone(shell), "HOME=/example/other"), false},
-				// An explicit directory replaces the caller's; an inherited
-				// selection reads the caller's.
 				{"config directory", append(slices.Clone(shell), dir+"=/example/other"), e.Mode == "explicit_directory"},
-				// Close to the session list but not on it: still bound.
 				{"session prefix", append(slices.Clone(shell), namespace+"SESSION_ID_EXTRA=example"), false},
 			} {
 				if got := contextForOS(f, e, tc.env, windows) == plain; got != tc.same {
@@ -107,9 +98,6 @@ func TestExecutionEnvironmentDropsTheCallerSession(t *testing.T) {
 	}
 }
 
-// earlierContext computes a binding as builds before the current definition
-// did: a plain HMAC over the same inputs, the caller's session variables
-// included (the CLAUDE_ prefix covered most of them).
 func earlierContext(f File, e Entry, env []string) string {
 	m := map[string]string{}
 	for _, pair := range env {
@@ -148,8 +136,6 @@ func TestBoundAcceptsAnEarlierDefinitionOnce(t *testing.T) {
 		{"current, other session", func(e Entry) string { return Context(f, e, added) }, checked, true},
 		{"current, real change", func(e Entry) string { return Context(f, e, added) }, changed, false},
 		{"earlier, other session", func(e Entry) string { return earlierContext(f, e, added) }, checked, true},
-		// An earlier digest covered values that are no longer inputs, so it
-		// cannot be compared; it is accepted once and then replaced.
 		{"earlier, other key", func(e Entry) string { return earlierContext(f, e, added) }, changed, true},
 	} {
 		e := base
@@ -161,7 +147,6 @@ func TestBoundAcceptsAnEarlierDefinitionOnce(t *testing.T) {
 		if got != Context(f, e, tc.env) || !protectedDefinition(f, got) {
 			t.Errorf("%s: recorded context is not the current definition", tc.name)
 		}
-		// After rebinding, the same entry compares exactly.
 		e.Context = got
 		if _, ok := Bound(f, e, append(slices.Clone(tc.env), "ANTHROPIC_API_KEY=fictional-c")); ok {
 			t.Errorf("%s: a rebound entry accepted a real change", tc.name)
@@ -172,7 +157,6 @@ func TestBoundAcceptsAnEarlierDefinitionOnce(t *testing.T) {
 func TestEarlierCatalogLoadsAndKeepsItsObservation(t *testing.T) {
 	dir, _ := fixture(t)
 	now := time.Now().UTC()
-	// Rewrite the fixture as an earlier build stored it, with a good check.
 	if err := Update(dir, func(f *File) error {
 		x := &f.Entries[0]
 		x.Context = earlierContext(*f, *x, append([]string{"HOME=/example"}, sessionEnvironment("add", true)...))

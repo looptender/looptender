@@ -16,7 +16,6 @@ import (
 	"time"
 )
 
-// Parse/default/validation are fixture SETUP, outside the projector's pure boundary.
 func intensityFixture(t *testing.T) *Config {
 	t.Helper()
 	c, err := Parse([]byte(valid))
@@ -118,7 +117,6 @@ func TestIntensityRefusals(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := intensityFixture(t)
 			tc.change(c)
-			// A second projection must neither default nor mutate a refused input.
 			before := *c
 			loop := c.Loop
 			for i := 0; i < 2; i++ {
@@ -126,7 +124,6 @@ func TestIntensityRefusals(t *testing.T) {
 					t.Fatalf("got %v/%q, want nil/%q", p, r, tc.reason)
 				}
 			}
-			// NaN prevents DeepEqual; scalar/nested mutations are covered independently below.
 			if c.Version != before.Version || c.Loop.Limits != loop.Limits || c.Loop.Progress.MinWakeInterval != loop.Progress.MinWakeInterval {
 				t.Fatal("refusal mutated input")
 			}
@@ -170,7 +167,6 @@ func TestIntensityNumericAndDeadlineBoundaries(t *testing.T) {
 			}
 		})
 	}
-	// Existing Parse overflow rejection is caller-precondition evidence, not projector decoding.
 	if _, err := Parse([]byte(valid + "  limits:\n    max_sends: 9223372036854775808\n")); err == nil {
 		t.Fatal("Parse accepted overflowing int64")
 	}
@@ -272,7 +268,6 @@ func TestIntensityRedactionAndDetachment(t *testing.T) {
 	if strings.Contains(got, secret) || got != want {
 		t.Fatal("private fields leaked/changed output")
 	}
-	// Results own every optional scalar, not pointers into input or another result.
 	second := intensityProject(t, c)
 	*p.Limits.SendAllowance.Count = "mutated"
 	*p.Limits.Deadline.UTC = "mutated"
@@ -335,8 +330,6 @@ func TestIntensityDeterministicConcurrentReads(t *testing.T) {
 }
 
 func TestIntensityPureDependencyGuard(t *testing.T) {
-	// This test reads SOURCE as tooling; production never does. The call allowlist
-	// complements behavioral tests and manual transitive review, not an IO sandbox.
 	f, err := parser.ParseFile(token.NewFileSet(), "intensity_preview.go", nil, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -375,7 +368,6 @@ func TestIntensityPureDependencyGuard(t *testing.T) {
 		}
 		return true
 	})
-	// Keep the explicit UTC location, not a parse path that consults Local.
 	source, err := os.ReadFile("intensity_preview.go")
 	if err != nil {
 		t.Fatal(err)

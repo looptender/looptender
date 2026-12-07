@@ -14,8 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/testexec"
 )
 
-// A self-signalled command counts as a Unix signal exit, without claiming a
-// source or cause. Adapter timeout/cancellation and ordinary exit do not.
 func TestSignalExitOfABBCommandIsCounted(t *testing.T) {
 	dir := t.TempDir()
 	script := func(name, body string) *Adapter {

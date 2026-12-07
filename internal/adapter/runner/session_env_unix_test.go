@@ -38,7 +38,6 @@ func TestProviderReadersRunWithoutTheSupervisorsSession(t *testing.T) {
 	})
 }
 
-// The #276 marker is not part of the list: a turn still receives it.
 func TestTurnKeepsTheSupervisedLoopMarker(t *testing.T) {
 	t.Setenv(control.SupervisedLoopVar, "/fictional/state")
 	t.Setenv("BB_THREAD_ID", "fictional")
@@ -59,8 +58,6 @@ func TestTurnKeepsTheSupervisedLoopMarker(t *testing.T) {
 	}
 }
 
-// setSessionVars sets every listed variable and one kept variable to a
-// fictional value, and returns where the stand-in reports the names it got.
 func setSessionVars(t *testing.T) string {
 	t.Helper()
 	for _, n := range envvar.SupervisorSession {
@@ -74,13 +71,11 @@ func reported() []string {
 	return append(append([]string{}, envvar.SupervisorSession...), "CLAUDE_CONFIG_DIR")
 }
 
-// checkReceived expects the kept variable and the configured BB_PROJECT_ID.
 func checkReceived(t *testing.T, out string) {
 	t.Helper()
 	checkReceivedExcept(t, out, "BB_PROJECT_ID")
 }
 
-// checkReceivedExcept expects only the kept variable and, if not "", configured.
 func checkReceivedExcept(t *testing.T, out, configured string) {
 	t.Helper()
 	b, _ := os.ReadFile(out)

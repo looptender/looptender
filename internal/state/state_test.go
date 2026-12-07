@@ -71,14 +71,11 @@ func TestFingerprintTracksOnlyMetadata(t *testing.T) {
 	if fp3 == fp1 {
 		t.Error("fingerprint should change after a tracked file changes")
 	}
-	// An untracked file is not progress.
 	os.WriteFile(filepath.Join(repo, "scratch.txt"), []byte("x"), 0o644)
 	fp4, _ := Fingerprint([]string{repo})
 	if fp4 != fp3 {
 		t.Error("untracked files must not affect the fingerprint")
 	}
-	// An unreadable metadata target is unknown, not evidence of deletion.
-	// A symlink cycle exercises this deterministically without permission/root assumptions.
 	if runtime.GOOS != "windows" {
 		if err := os.Remove(filepath.Join(repo, "a.txt")); err != nil {
 			t.Fatal(err)
@@ -92,8 +89,6 @@ func TestFingerprintTracksOnlyMetadata(t *testing.T) {
 	}
 }
 
-// State written before turn retries existed loads unchanged, and a recorded
-// retry survives a save and load.
 func TestTurnRetryRecordLoadsFromOlderStateAndRoundTrips(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(`{"reprompts":1,"lastRepromptAt":"2030-01-01T00:00:00Z","activeTarget":"primary"}`), 0o600); err != nil {

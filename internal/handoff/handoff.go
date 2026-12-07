@@ -1,5 +1,3 @@
-// Package handoff writes the message a fallback receives when it takes over
-// the loop. A user-supplied handoff file always wins over the generated one.
 package handoff
 
 import (
@@ -13,47 +11,27 @@ import (
 	"github.com/looptender/looptender/internal/prompt"
 )
 
-// Facts describe the handoff.
 type Facts struct {
-	Loop       string
-	At         time.Time
-	From       string
-	To         string
-	Reason     string
-	SwitchBack bool // returning to a more preferred route rather than failing over
-	// ToFallback: the switch-back returns to a fallback that the loop
-	// prefers to the one it leaves, not to the primary.
+	Loop         string
+	At           time.Time
+	From         string
+	To           string
+	Reason       string
+	SwitchBack   bool
 	ToFallback   bool
 	Goal         string
 	Repositories []string
-	// Pointers lists stat-verified private memory/decisions/WORK pointers
-	// (never opened by looptender) so any provider taking over finds them on
-	// turn 1 even when prompt_goal is off.
-	Pointers []string
-	// Children says what the last check saw of the child conversations the
-	// previous conversation had started. Set only when the loop is moving to
-	// a different conversation.
-	Children ChildrenLeft
+	Pointers     []string
+	Children     ChildrenLeft
 }
 
-// ChildrenLeft is what a check recorded about the child conversations of the
-// conversation being left: a count and whether the listing was complete. It
-// holds no identity and no text from any child.
 type ChildrenLeft struct {
-	// Working is how many verified direct children were working.
-	Working int
-	// Unverified means the listing failed or was incomplete, so Working is a
-	// lower bound, or nothing is known when it is zero.
+	Working    int
 	Unverified bool
 }
 
-// MaxChildrenNamed bounds the count the brief states; above it the brief says
-// "more than".
 const MaxChildrenNamed = 200
 
-// Line is the one sentence a brief carries about children left behind, or ""
-// when a complete listing showed none working. It is fixed wording around one
-// bounded number.
 func (c ChildrenLeft) Line() string {
 	const rest = " They are not supervised by this loop and were not moved to you. They may still be changing the same repositories: look for their work before you start anything, and do not duplicate it."
 	n, more := c.Working, ""
@@ -95,16 +73,11 @@ Goal:
 {{.Goal}}
 `))
 
-// Brief returns the handoff file's text when one exists, otherwise a
-// generated brief. The line about children left behind is a fact of this
-// handoff that a file written in advance cannot hold, so it follows the
-// file's text too.
 func Brief(loop config.Loop, f Facts) (string, error) {
 	m, err := ComposeBrief(loop, f)
 	return m.Text, err
 }
 
-// ComposeBrief preserves goal provenance from the same composition as the text.
 func ComposeBrief(loop config.Loop, f Facts) (prompt.Message, error) {
 	if text, err := loop.HandoffText(); err != nil {
 		return prompt.Message{}, err

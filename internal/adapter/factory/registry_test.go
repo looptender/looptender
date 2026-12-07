@@ -8,9 +8,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// Agents on the runner contract are built from its registry. A definition
-// that names one without its settings is refused with an error that says so,
-// not as an unknown adapter.
 func TestFactoryBuildsRegisteredRunners(t *testing.T) {
 	for name, agent := range map[string]config.Agent{
 		"claude": {Adapter: "claude", Claude: &config.Claude{CLI: "claude", Workdir: t.TempDir()}},
@@ -30,7 +27,6 @@ func TestFactoryBuildsRegisteredRunners(t *testing.T) {
 			t.Errorf("%s without settings: %v %v", spec.Name, a, err)
 		}
 	}
-	// An agent defined in configuration runs through the same shared runner.
 	cfg, err := config.Parse([]byte("version: 1\nloop:\n  name: example-loop\n  state_dir: state\n  prompt: Continue.\n  adapter: custom\n  custom:\n    name: example-agent\n    workdir: /example/project\n    definition:\n      start: [example-agent, run]\n      output: {format: json}\n"))
 	if err != nil {
 		t.Fatal(err)

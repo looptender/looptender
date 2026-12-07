@@ -8,10 +8,6 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// An errored turn says whether it produced agent output before it failed:
-// a message delta or an item the model started, on the turn's own provider
-// thread. Input, another provider thread's items, output from an earlier
-// turn and an unread log say nothing, and so never claim output.
 func TestObserveSaysWhetherTheErroredTurnProducedOutput(t *testing.T) {
 	failed := providerError("server", 500, "internal", false)
 	delta := `{"type":"item/agentMessage/delta","data":{"providerThreadId":"p1","itemId":"item_example"}}`
@@ -42,14 +38,12 @@ func TestObserveSaysWhetherTheErroredTurnProducedOutput(t *testing.T) {
 			}
 		})
 	}
-	// An active or idle thread has no errored turn to describe.
 	for _, status := range []string{"active", "idle"} {
 		a, _ := newFake(`{"thread":{"status":"`+status+`"}}`, "["+turnStarted+","+delta+"]", false)
 		if obs, _ := a.Observe(context.Background()); obs.ErrorTurnOutput {
 			t.Fatalf("%s: %+v", status, obs)
 		}
 	}
-	// A log that could not be read names no turn and claims no output.
 	a, _ := newFake(`{"thread":{"status":"error"}}`, `not json`, false)
 	if obs, _ := a.Observe(context.Background()); obs.ErrorTurn != "" || obs.ErrorTurnOutput {
 		t.Fatalf("unread log: %+v", obs)

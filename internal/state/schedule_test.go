@@ -12,10 +12,6 @@ const (
 
 func gaps(d ...time.Duration) []time.Duration { return d }
 
-// The overdue rule, case by case. The usual interval is the second longest
-// of the last five gaps, or daemon.interval if that is longer; a loop is
-// overdue after three of them (never less than 15 minutes), or, before it
-// has shown three gaps, after a day.
 func TestScheduleOverdueRule(t *testing.T) {
 	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
 	run := ScheduleInput{Enabled: true}
@@ -34,21 +30,16 @@ func TestScheduleOverdueRule(t *testing.T) {
 		{"every 10m, 31m", gaps(10*m, 10*m, 10*m), run, 31 * m, true, 30 * m, "usual"},
 		{"hourly, 2h59m", gaps(h, h, h), run, 179 * m, false, 3 * h, "usual"},
 		{"hourly, 3h10m", gaps(h, h, h), run, 190 * m, true, 3 * h, "usual"},
-		// One outage is the longest gap and is passed over.
 		{"one outage does not raise the threshold", gaps(10*m, 10*m, 4*h, 10*m, 10*m), run, 31 * m, true, 30 * m, "usual"},
-		// A slowdown shows two long gaps and is learned at the second.
 		{"10m to hourly, after one hourly gap", gaps(10*m, 10*m, 10*m, 10*m, h), run, 50 * m, true, 30 * m, "usual"},
 		{"10m to hourly, after two", gaps(10*m, 10*m, 10*m, h, h), run, 2 * h, false, 3 * h, "usual"},
 		{"10m to daily, after two", gaps(10*m, 10*m, 10*m, 24*h, 24*h), run, 48 * h, false, 72 * h, "usual"},
-		// Alternating short and long gaps are judged by the long ones.
 		{"5m and 60m alternating", gaps(5*m, 60*m, 5*m, 60*m, 5*m), run, 70 * m, false, 3 * h, "usual"},
 		{"5m and 60m alternating, other phase", gaps(60*m, 5*m, 60*m, 5*m, 60*m), run, 70 * m, false, 3 * h, "usual"},
 		{"daemon.interval longer than the gaps", gaps(m, m, m), ScheduleInput{Enabled: true, DaemonInterval: 20 * m}, 50 * m, false, h, "usual"},
-		// Fewer than three gaps: the long fallback.
 		{"two gaps, 23h", gaps(h, h), run, 23 * h, false, 24 * h, "fallback"},
 		{"two gaps, 25h", gaps(h, h), run, 25 * h, true, 24 * h, "fallback"},
 		{"no gaps, daemon.interval 10h: three of them", nil, ScheduleInput{Enabled: true, DaemonInterval: 10 * h}, 29 * h, false, 30 * h, "fallback"},
-		// The daemon that ran the last check is still running: the computer slept.
 		{"slept", gaps(10*m, 10*m, 10*m), ScheduleInput{Enabled: true, DaemonStartedAt: now.Add(-48 * h)}, 4 * h, false, 30 * m, "usual"},
 		{"a daemon started since: not sleep", gaps(10*m, 10*m, 10*m), ScheduleInput{Enabled: true, DaemonStartedAt: now.Add(-time.Minute)}, 4 * h, true, 30 * m, "usual"},
 	} {
@@ -62,9 +53,6 @@ func TestScheduleOverdueRule(t *testing.T) {
 	}
 }
 
-// A loop that is disabled, held or has never run a check is not judged; a
-// requested stop is not a hold. The time is measured from a control change
-// later than the last check, and only inside the operating window.
 func TestScheduleHoldsWindowAndControlChanges(t *testing.T) {
 	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
 	f := File{CheckedAt: now.Add(-3 * 24 * h), ScheduleGaps: gaps(10*m, 10*m, 10*m)}
@@ -83,26 +71,21 @@ func TestScheduleHoldsWindowAndControlChanges(t *testing.T) {
 	if s := ScheduleOf(File{}, ScheduleInput{Enabled: true}, now); s.Overdue || s.NotJudged != "never_checked" {
 		t.Fatalf("never checked: %+v", s)
 	}
-	// Resumed or enabled 20 minutes ago after three days held: 20 minutes.
 	if s := ScheduleOf(f, ScheduleInput{Enabled: true, ControlChangedAt: now.Add(-20 * m)}, now); s.Overdue || s.For != 20*m {
 		t.Fatalf("resumed: %+v", s)
 	}
 	if s := ScheduleOf(f, ScheduleInput{Enabled: true, ControlChangedAt: now.Add(-40 * m)}, now); !s.Overdue || s.For != 40*m {
 		t.Fatalf("resumed 40m ago: %+v", s)
 	}
-	// Only time inside the window counts: here, none of it.
 	closed := func(from, to time.Time) time.Duration { return 0 }
 	if s := ScheduleOf(f, ScheduleInput{Enabled: true, InWindow: closed}, now); s.Overdue || s.For != 0 {
 		t.Fatalf("outside the window: %+v", s)
 	}
-	// Checks turned away by a running one: still overdue, but blocked.
 	if s := ScheduleOf(f, ScheduleInput{Enabled: true, TurnedAwayAt: now.Add(-m)}, now); !s.Overdue || !s.Blocked {
 		t.Fatalf("blocked: %+v", s)
 	}
 }
 
-// The rule's own record keeps raw gaps, measured from a later control change
-// and inside the window, the last ScheduleWindow of them.
 func TestNoteScheduleGap(t *testing.T) {
 	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
 	f := File{CheckedAt: now.Add(-4 * h), ScheduleGaps: gaps(m, 2*m, 3*m, 4*m, 5*m)}
@@ -136,7 +119,6 @@ func TestTurnedAwayRecord(t *testing.T) {
 	}
 }
 
-// A control change stamped after now is a clock that moved, not a resume.
 func TestScheduleIgnoresAControlChangeInTheFuture(t *testing.T) {
 	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
 	f := File{CheckedAt: now.Add(-4 * h), ScheduleGaps: gaps(10*m, 10*m, 10*m)}
@@ -145,8 +127,6 @@ func TestScheduleIgnoresAControlChangeInTheFuture(t *testing.T) {
 	}
 }
 
-// Recent is how far apart recent checks were, judged or not, once three
-// gaps are seen; it is an observation and never part of the rule.
 func TestScheduleRecentGapIsAnObservation(t *testing.T) {
 	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {

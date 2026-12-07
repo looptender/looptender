@@ -64,7 +64,6 @@ func TestRetryFailedTurnReadsOnlyTheStructuredResult(t *testing.T) {
 		if err != nil && (strings.Contains(err.Error(), "PRIVATE") || got != (adapter.TurnRetry{})) {
 			t.Errorf("%s: leaked or returned a result with an error: %+v %v", name, got, err)
 		}
-		// One command, addressed to the configured thread, with no text on stdin.
 		c := (*calls)[0]
 		if len(*calls) != 1 || c.stdin != "" || strings.Join(c.args, " ") != "thread retry thr_example123 --reason "+retryReason+" --json" {
 			t.Errorf("%s: %+v", name, *calls)
@@ -95,7 +94,6 @@ func TestStillFailedReadsOnlyTheThreadStatus(t *testing.T) {
 		if got != tc.want || (err != nil) != tc.failed || (err != nil && strings.Contains(err.Error(), "PRIVATE")) {
 			t.Errorf("%s: %t %v", name, got, err)
 		}
-		// One status read: no log, no children, no interactions, no send.
 		if len(*calls) != 1 || strings.Join((*calls)[0].args, " ") != "thread show thr_example123 --json" || (*calls)[0].stdin != "" {
 			t.Errorf("%s: %+v", name, *calls)
 		}

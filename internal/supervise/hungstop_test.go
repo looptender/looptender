@@ -16,17 +16,11 @@ import (
 
 func stopHungTurn(l *config.Loop) { l.Progress.StopHungTurn = true }
 
-// stopJourney is hungJourney with progress.stop_hung_turn on, after an
-// outage of four hours.
 func stopJourney(t *testing.T) (*world, *fakeAdapter, func(time.Duration, bool, string) Result, time.Duration) {
 	t.Helper()
 	return hungJourney(t, 4*time.Hour, stopHungTurn)
 }
 
-// A hung turn is stopped once, at the check where the stall rule would send
-// its first nudge, and nothing is sent into it. The record names the turn.
-// When the stop has ended the turn, the ordinary rules recover it: an idle
-// thread is woken, an errored one re-prompted. Neither is held.
 func TestHungTurnStoppedOnceThenRecovered(t *testing.T) {
 	for _, after := range []struct {
 		name   string
@@ -74,9 +68,6 @@ func TestHungTurnStoppedOnceThenRecovered(t *testing.T) {
 	}
 }
 
-// A slow turn that is still doing something is never stopped: one that logs
-// after the outage, and one waiting on a tool. The stall rule handles them as
-// it would without the opt-in.
 func TestHungTurnStopLeavesASlowTurnAlone(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -112,10 +103,6 @@ func TestHungTurnStopLeavesASlowTurnAlone(t *testing.T) {
 	}
 }
 
-// A turn is stopped once, whatever the stop did: a stop that did not end it,
-// one that failed, and one whose record says it may have been made are never
-// made again. The stall rule's hold then comes when it would have without the
-// opt-in, and says the turn was stopped once.
 func TestHungTurnNeverStoppedTwice(t *testing.T) {
 	hold := 3*time.Hour + 30*time.Minute
 	for _, tc := range []struct {
@@ -169,8 +156,6 @@ func TestHungTurnNeverStoppedTwice(t *testing.T) {
 	}
 }
 
-// Without the opt-in nothing changes: no stop, no record, and the wait and
-// hold read as before.
 func TestHungTurnNotStoppedWithoutTheOptIn(t *testing.T) {
 	w, p, run, back := hungJourney(t, 4*time.Hour)
 	hold := 3*time.Hour + 30*time.Minute

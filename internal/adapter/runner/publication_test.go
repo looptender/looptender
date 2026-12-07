@@ -171,7 +171,7 @@ func TestStalePublisherIsRefusedAfterRollover(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	turnLockHeld = held // a late wrapper which reacquired a lock still has the old key
+	turnLockHeld = held
 	if err := publishExit(string(d), tmp); err == nil {
 		t.Fatal("superseded publisher accepted")
 	}
@@ -214,8 +214,6 @@ func TestExitFromDeadPublisherBecomesFinishedAfterLockRelease(t *testing.T) {
 	if st, err := d.Status(); err != nil || st.Phase != Running {
 		t.Fatalf("live publisher completed early: %+v %v", st, err)
 	}
-	// Releasing the owned handle models the kernel release when the wrapper
-	// dies after rename. A result already published remains authoritative.
 	turnLockHeld.Release()
 	turnLockHeld = nil
 	if st, err := d.Status(); err != nil || st.Phase != Finished {
@@ -311,7 +309,7 @@ func TestStopWatcherDrainWaitsForAcknowledgementAndFailedTerminationCleanup(t *t
 }
 
 func TestEarlyTurnFailureDrainsWatcherBeforeReturn(t *testing.T) {
-	d := Dir(t.TempDir()) // no prompt: fail before starting an agent
+	d := Dir(t.TempDir())
 	key, _ := randomStopID()
 	actual := startStopWatcher(d, key, func() error { t.Error("unexpected termination"); return nil })
 	drained := false
@@ -343,8 +341,6 @@ func TestCompletedStatusReadersDoNotInventRunningWork(t *testing.T) {
 	}
 }
 
-// stoppablePublicationFixture is publicationFixture for a turn whose key the
-// stop channel accepts.
 func stoppablePublicationFixture(t *testing.T) (Dir, string, string) {
 	t.Helper()
 	d, tmp := publicationFixture(t)
@@ -368,12 +364,6 @@ func within(t *testing.T, c <-chan struct{}, what string) {
 	}
 }
 
-// A stop ends the wrapper's whole process group, the wrapper included, but the
-// signal does not reach every member at the same moment. A wrapper that sees
-// its agent die first must not publish an exit code for it: a stopped turn
-// reads as crashed every time, and its partial output is never read as a
-// finished turn. Here the termination is accepted but the wrapper is not
-// killed, which is the window in which it used to publish.
 func TestPublisherAfterAcceptedStopLeavesTheTurnCrashed(t *testing.T) {
 	d, tmp, key := stoppablePublicationFixture(t)
 	terminated := make(chan struct{})
@@ -396,8 +386,6 @@ func TestPublisherAfterAcceptedStopLeavesTheTurnCrashed(t *testing.T) {
 	}
 }
 
-// A termination that failed was not a stop: the turn still ends on its own
-// and its exit code is published.
 func TestPublisherAfterFailedTerminationPublishes(t *testing.T) {
 	d, tmp, key := stoppablePublicationFixture(t)
 	tried := make(chan struct{})

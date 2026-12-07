@@ -56,7 +56,6 @@ func TestListChildrenReadsIDsAndArchivedOnly(t *testing.T) {
 	}
 }
 
-// SetParent runs exactly one update that changes only the parent.
 func TestSetParentChangesOnlyTheParent(t *testing.T) {
 	var ran [][]string
 	a, _ := newFake(`{}`, `[]`, false)
