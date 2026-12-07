@@ -14,3 +14,14 @@ func SplitFrontMatter(content []byte) (description, body string) {
 	f, b := frontMatter(text(content))
 	return f.description, b
 }
+
+type FrontMatter struct {
+	Name        string
+	Description string
+	Type        string
+}
+
+func ParseFrontMatter(content []byte) (FrontMatter, string) {
+	f, body := frontMatter(text(content))
+	return FrontMatter{Name: f.name, Description: f.description, Type: f.typ}, body
+}
