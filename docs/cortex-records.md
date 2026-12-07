@@ -172,7 +172,7 @@ a scope over 128 bytes, or malformed integer syntax) return privacy-safe
 invalid/duplicate scope requests return `invalid_packet_scope`; unknown scopes
 return `unknown_packet_scope`. Whole-input refusal can precede request validation.
 `--scope` and `--max-bytes` are
-accepted only with `--format packet`. Packet and handoff require `--private`;
+accepted only with `--format packet` or `packet-compact`. Packet and handoff require `--private`;
 legacy summary defaults and outputs remain unchanged. Invalid flags/errors never
 print supplied values. The pure `cortexrecords.ScopePacket` API returns private
 bytes and requires its caller to enforce this privacy boundary.
@@ -217,6 +217,56 @@ budgets return `invalid_packet_budget` after complete input validation; overflow
 result occurs. An output-writer failure may still expose a prefix; it returns
 failure and is never retried. No new filesystem/discovery dependencies are added;
 the existing Darwin/Linux reader and its snapshot/platform limits still apply.
+
+### Compact packets: `packet-compact` (unreleased source)
+
+```sh
+looptender cortex records --file /private/example/decisions.md --private \
+  --format packet-compact --scope example/project --max-bytes 262144
+```
+
+The same packet in a compact text form a model can read with fewer tokens
+(CXL-P in the `.ctx` redesign, form `cxl-p/1`). Selection, validation, the
+binding, the inventories and every refusal are the packet's own; only the
+rendering differs. A fixed preamble states the trust boundary, the packet's
+limitations and a one-paragraph legend. Then each record is one line,
+`@id kind status` followed by short `key=value` fields (`t` observed, `p`
+provenance, `src`, `by`, `ap` appliesTo, `via` requested scopes matched through
+`appliesTo`, `sup`, `sby` asserted superseded by, `cw`, `cp` conflict peers,
+`ev`/`evref` evidence, `fb` feedback), followed by the claim verbatim on `|`
+lines and any recorded person statement on `v|` lines. `~ file` and `# scope`
+lines are written only when the file or scope changes, the
+`omittedOpen` section is one `- id kind scope | claim` line each, and `end`
+closes the packet. Values that need it are Go-quoted. Evaluated fields that
+follow from the record (presentation state, review reasons, evidence state)
+are written only when they differ from that derivation.
+
+It is lossless with respect to packet v3: `cortexrecords.DecodeCompactPacket`
+turns compact text back into the exact bytes `ScopePacket` writes for the same
+files and request. `CompactPacket` decodes its own output before returning and
+refuses with `invalid_compact_packet` unless the result equals the packet, so a
+value the form cannot carry (an unknown kind, a record that grants permission)
+is a refusal, never a silent loss. The decoder refuses every truncated prefix,
+a changed preamble or legend, an unknown or repeated field, a wrong record or
+omission count and trailing lines. `--max-bytes` bounds the compact bytes.
+`packet-compact` requires `--private`, takes `--scope` and `--max-bytes` like
+`packet`, and refuses `--json` (`packet --json` is the host-facing form).
+
+No supersession chain is collapsed: superseded records stay in the packet, as
+in v3. The form has been measured, not tried: on the fictional fixtures below
+it is 54–60% smaller than packet v3 in bytes and 54–58% smaller in an approximate token count
+(a documented pre-tokenizer proxy in `compact_test.go`, not a provider count),
+and no model has read it. Whether a model reads it as correctly as packet v3 is
+the next, separate test.
+
+| Fictional fixture (205 records, 7 files) | v3 bytes | compact bytes | v3 ~tokens | compact ~tokens | saving (tokens) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| coordination scope | 32,689 | 14,774 | 9,667 | 4,467 | 53.8% |
+| staging scope | 40,891 | 16,401 | 12,213 | 5,162 | 57.7% |
+| shelf-loads scope | 36,187 | 15,510 | 10,775 | 4,773 | 55.7% |
+| shelf-loads, obligation elsewhere | 35,603 | 15,305 | 10,599 | 4,698 | 55.7% |
+| billing scope | 34,353 | 14,944 | 10,179 | 4,558 | 55.2% |
+| all five | 179,723 | 76,934 | 53,433 | 23,658 | 55.7% |
 
 ### Cross-scope records: `appliesTo`
 

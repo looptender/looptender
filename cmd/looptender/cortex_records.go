@@ -49,7 +49,7 @@ func cortexRecordsCommand(e env, args []string) int {
 	fl.Var(&files, "file", "absolute Markdown file; repeat for the complete relation set")
 	private := fl.Bool("private", false, "include supplied record text and sources")
 	asJSON := fl.Bool("json", false, "JSON output with the same privacy boundary")
-	format := fl.String("format", "summary", "summary, handoff, packet, feedback or queue (handoff, packet and feedback require --private; queue without it prints counts)")
+	format := fl.String("format", "summary", "summary, handoff, packet, packet-compact, feedback or queue (handoff, packet, packet-compact and feedback require --private; queue without it prints counts)")
 	var scopes cortexRecordScopes
 	fl.Var(&scopes, "scope", "exact supplied scope for packet; repeatable")
 	maxBytes := fl.Int("max-bytes", cortexrecords.DefaultPacketBytes, "packet final UTF-8 byte limit (maximum 4194304)")
@@ -61,14 +61,15 @@ func cortexRecordsCommand(e env, args []string) int {
 		}
 	})
 	if errors.Is(err, flag.ErrHelp) {
-		fmt.Fprintln(e.stdout, "usage: looptender cortex records --file /absolute/memory.md [--file /absolute/other.md] [--private] [--json] [--format summary|handoff|packet|feedback|queue] [--scope SCOPE ...] [--max-bytes N]\n       "+cortexAppendUsage+"\n       "+cortexReviseUsage)
+		fmt.Fprintln(e.stdout, "usage: looptender cortex records --file /absolute/memory.md [--file /absolute/other.md] [--private] [--json] [--format summary|handoff|packet|packet-compact|feedback|queue] [--scope SCOPE ...] [--max-bytes N]\n       "+cortexAppendUsage+"\n       "+cortexReviseUsage)
 		return 0
 	}
-	if err != nil || fl.NArg() != 0 || len(files) == 0 || (*format != "summary" && *format != "handoff" && *format != "packet" && *format != "feedback" && *format != "queue") || (packetFlags && *format != "packet") {
+	if err != nil || fl.NArg() != 0 || len(files) == 0 || (*format != "summary" && *format != "handoff" && *format != "packet" && *format != "packet-compact" && *format != "feedback" && *format != "queue") ||
+		(packetFlags && *format != "packet" && *format != "packet-compact") || (*format == "packet-compact" && *asJSON) {
 		e.errf("cortex records: invalid_arguments")
 		return exitUsage
 	}
-	if (*format == "handoff" || *format == "packet" || *format == "feedback") && !*private {
+	if (*format == "handoff" || *format == "packet" || *format == "packet-compact" || *format == "feedback") && !*private {
 		e.errf("cortex records: private_required")
 		return exitUsage
 	}
@@ -112,8 +113,12 @@ func cortexRecordsCommand(e env, args []string) int {
 		// never returns the selected path, even in private reports.
 		inputs = append(inputs, cortexrecords.MarkdownFile{RelativePath: fmt.Sprintf("file-%03d.md", i+1), Content: data})
 	}
-	if *format == "packet" {
-		packet, err := cortexrecords.ScopePacket(inputs, cortexrecords.PacketRequest{Scopes: scopes, MaxBytes: *maxBytes, JSON: *asJSON})
+	if *format == "packet" || *format == "packet-compact" {
+		render := cortexrecords.ScopePacket
+		if *format == "packet-compact" {
+			render = cortexrecords.CompactPacket
+		}
+		packet, err := render(inputs, cortexrecords.PacketRequest{Scopes: scopes, MaxBytes: *maxBytes, JSON: *asJSON})
 		if err != nil {
 			var refusal *cortexrecords.RefusalError
 			if errors.As(err, &refusal) {

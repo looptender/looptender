@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/looptender/looptender/internal/cortexrecords"
 )
 
 func recordsRun(args ...string) (int, string, string) {
@@ -181,6 +183,25 @@ func TestCortexRecordsScopePacket(t *testing.T) {
 		code, out, err := recordsRun(append([]string{"--file", p}, flags...)...)
 		if code == 0 || strings.Contains(out+err, "fictional-secret") || strings.Contains(out+err, scope) {
 			t.Fatal("unsafe flag failure")
+		}
+	}
+
+	// The compact form carries the same records and decodes to the packet bytes.
+	code, compact, stderr := recordsRun("--file", p, "--private", "--format", "packet-compact", "--scope", scope)
+	_, packet, _ := recordsRun(args...)
+	decoded, derr := cortexrecords.DecodeCompactPacket([]byte(compact))
+	if code != 0 || stderr != "" || derr != nil || string(decoded) != packet || strings.Contains(compact, p) || len(compact) >= len(packet) {
+		t.Fatal("compact packet", code, stderr, derr)
+	}
+	for _, flags := range [][]string{
+		{"--format", "packet-compact", "--scope", scope},
+		{"--format", "packet-compact", "--private", "--json", "--scope", scope},
+		{"--format", "packet-compact", "--private", "--scope", scope, "--max-bytes", "1"},
+		{"--format", "packet-compact", "--private", "--scope", "fictional-secret"},
+	} {
+		code, out, err := recordsRun(append([]string{"--file", p}, flags...)...)
+		if code == 0 || strings.Contains(out+err, "fictional-secret") || strings.Contains(out, "Service") {
+			t.Fatal("compact flag failure", flags)
 		}
 	}
 }
