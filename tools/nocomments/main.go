@@ -18,7 +18,8 @@ const allowlistFile = "scripts/comment-allowlist.txt"
 
 const usage = `usage:
   nocomments check BASE HEAD   fail when BASE...HEAD adds a comment line
-  nocomments list FILE...      print every comment and whether it is required`
+  nocomments list FILE...      print every comment and whether it is required
+  nocomments strip FILE...     remove every comment that is not required, in place`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -36,6 +37,8 @@ func main() {
 		code, err = runCheck(os.Stdout, os.Args[2], os.Args[3])
 	case "list":
 		err = runList(os.Stdout, os.Args[2:])
+	case "strip":
+		err = runStrip(os.Stdout, os.Args[2:])
 	default:
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)

@@ -161,3 +161,28 @@ func TestCheckFailsOnAddedCommentAndPassesOtherwise(t *testing.T) {
 		t.Errorf("an unchanged comment was reported:\n%s", out.String())
 	}
 }
+
+func TestStripRemovesOnlyRemovableComments(t *testing.T) {
+	cases := []struct {
+		name, file, src, want string
+	}{
+		{"go", "a.go",
+			"// Package a does things.\n\n//go:build linux\n\npackage a\n\n// F returns one.\n// More.\nfunc F() int {\n\t// inside\n\treturn 1 // trailing\n}\n\nvar x = f(1 /* inline */, 2)\nvar y = 3/*tight*/+4\n\n// lonely\n\nvar z = 5\n",
+			"//go:build linux\n\npackage a\n\nfunc F() int {\n\treturn 1\n}\n\nvar x = f(1, 2)\nvar y = 3+4\n\nvar z = 5\n"},
+		{"shell", "a.sh",
+			"#!/bin/sh\n# about\nset -e\n\n# step\necho \"# kept\" # gone\n",
+			"#!/bin/sh\nset -e\n\necho \"# kept\"\n"},
+		{"js", "a.js",
+			"/** doc */\nexport const a = 1; // one\n/* two */ const b = '//';\n",
+			"export const a = 1;\nconst b = '//';\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			b := []byte(tc.src)
+			got, _, _ := stripSource(languageOf(tc.file, b), b)
+			if string(got) != tc.want {
+				t.Fatalf("got\n%s\nwant\n%s", got, tc.want)
+			}
+		})
+	}
+}
