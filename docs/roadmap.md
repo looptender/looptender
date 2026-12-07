@@ -337,6 +337,22 @@ Nothing is implemented.
 - [ ] **Corrections and the daily turn audit.** [`cortex check-turn`](cortex-check-turn.md) also flags a person's correction ("why did you…", "I told you…", "don't … again") answered with no memory change, with no model call. [`cortex audit turns`](cortex-audit-turns.md) reviews a day's unsaved turns with a capped small-model call and writes proposals to `.proposals/turn-audit/`, with a miss count for the usage report. Both are in unreleased source, fixture-tested, with the detector evaluated offline over recorded transcripts and the audit over a fictional day; nothing schedules the audit, and `cortex usage report` does not read its miss count yet.
 - [ ] **Later.** Shareable community and team packs; team packs in a paid edition fit the [open boundary pledge](../LICENSING.md#open-boundary-pledge).
 
+### Cortex lessons loop (planned)
+
+Corrections and the agent's own standing promises become findable lessons. The
+short index gains and loses lines only by proposal, and a precise lesson
+graduates into a check. Design: [Cortex lessons](design/cortex-lessons.md),
+decided by the owner on 2026-12-07. Every change is a proposal the person
+accepts. Target: no wrong blocks, and fewer than about 5% of the person's
+corrections missed, measured by the daily audit. Nothing is installed.
+
+- [ ] **Lesson probe.** `looptender cortex lesson probe` is a read-only check that a proposed lesson in `.proposals/` is found by recall for its work, is not ranked first for unrelated work, and is not ranked high for most unrelated work. It is the first slice, in review.
+- [ ] **Standing commitments.** A reply that makes a standing promise saves a memory proposal, and a lane-rule proposal where lanes are affected, in the same turn. It is detected by `looptender cortex check-turn` and its stop adapter (#876).
+- [ ] **Correction detector.** Fixed phrases in the person's message ("why did you…", "don't…", "I told you…", "stop…") require a memory save before the turn ends. It uses the same check-turn plumbing and makes no model call.
+- [ ] **Daily audit.** A small model reads the day's turns once a day and proposes the commitments and corrections that went unsaved. Confirmed new wordings feed the phrase lists. It is the source of the miss rate in the usage report. Per-day cost is capped by input tokens and dollars, and recorded.
+- [ ] **Duplicate finder.** A periodic pass that proposes merging near-duplicate records by supersession, and never merges anything itself.
+- [ ] **Index proposals and graduation.** Index promotion and demotion from the usage log, standing `fireOn` lessons in `cortex due`, and pointer records after a lesson becomes a required check.
+
 ### Delivery priorities after roadmap reassessment
 
 The project is source-available under the **Sustainable Use License 1.0**. See the [licensing guide](../LICENSING.md). Personal and internal-company use of the local supervisor stays free of charge; optional paid products or support remain business hypotheses, not prerequisites for it.
@@ -895,6 +911,13 @@ The first journey is one explicitly adopted job on one device, bound to an
 existing loop, with definition preview and revision-bound management. Fake-clock,
 restart/lost-acknowledgement, transfer/duplicate-owner and hold/cap tests precede
 runtime rollout. It adds no automatic fresh-session or background thread creation.
+
+Owned schedules, slice 1 (unreleased source, fixture-tested): `looptender
+schedule` adds disabled schedules (a standard route, a prompt file and a
+working directory on a cron or interval trigger), enables them at a reviewed
+revision, and runs them with `schedule tick` or `schedule daemon`, with durable
+occurrence history and unknown-outcome holds. See [owned schedules](schedules.md).
+Live provider runs, service registration and the panel card remain open.
 
 What exists today: an external scheduler can call
 `keepgoing tick -c <config> --routine <source>/<routine>` to record which entry

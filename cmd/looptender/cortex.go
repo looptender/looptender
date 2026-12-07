@@ -304,7 +304,7 @@ func cortexCommand(e env, args []string) int {
 
 func cortexCommandWithClock(e env, args []string, nowFn func() time.Time) int {
 	if len(args) == 0 {
-		e.errf("usage: looptender cortex init|status|link|unlink|manifest [--project DIR] [--slug NAME] [--private] [--json]\n       looptender cortex records --file FILE [--private] [--json] [--format summary|handoff|packet] [--scope SCOPE ...] [--max-bytes N]\n       looptender cortex skills inventory [--user=false] [--project DIR] [--private] [--json]\n       looptender cortex recall [-c looptender.yaml] [--query TEXT] [--max-bytes N] [--mcp]\n       " + cortexDueUsage[len("usage: "):] + "\n       looptender cortex obligation resolve|defer [-c looptender.yaml] --id ID ...\n       looptender cortex usage enable|disable|status|report|hook|hook-settings ...\n       looptender cortex check-turn [--text TEXT | --text-file FILE|-] [--message TEXT | --message-file FILE|-] --since RFC3339 [-c looptender.yaml | --project DIR | --slug NAME] [--json]\n       looptender cortex check-turn --hook claude-code-stop [-c looptender.yaml | --project DIR | --slug NAME]\n       looptender cortex hook print claude-code [-c looptender.yaml | --slug NAME]\n       " + cortexAuditUsage[len("usage: "):])
+		e.errf("usage: looptender cortex init|status|link|unlink|manifest [--project DIR] [--slug NAME] [--private] [--json]\n       looptender cortex records --file FILE [--private] [--json] [--format summary|handoff|packet] [--scope SCOPE ...] [--max-bytes N]\n       looptender cortex skills inventory [--user=false] [--project DIR] [--private] [--json]\n       looptender cortex recall [-c looptender.yaml] [--query TEXT] [--max-bytes N] [--mcp]\n       " + cortexLessonUsage[len("usage: "):] + "\n       " + cortexDueUsage[len("usage: "):] + "\n       looptender cortex obligation resolve|defer [-c looptender.yaml] --id ID ...\n       looptender cortex usage enable|disable|status|report|hook|hook-settings ...\n       looptender cortex check-turn [--text TEXT | --text-file FILE|-] [--message TEXT | --message-file FILE|-] --since RFC3339 [-c looptender.yaml | --project DIR | --slug NAME] [--json]\n       looptender cortex check-turn --hook claude-code-stop [-c looptender.yaml | --project DIR | --slug NAME]\n       looptender cortex hook print claude-code [-c looptender.yaml | --slug NAME]\n       " + cortexAuditUsage[len("usage: "):])
 		return exitUsage
 	}
 	sub, rest := args[0], args[1:]
@@ -315,6 +315,8 @@ func cortexCommandWithClock(e env, args []string, nowFn func() time.Time) int {
 		return cortexRecordsCommand(e, rest)
 	case "recall":
 		return cortexRecallCommand(e, rest)
+	case "lesson":
+		return cortexLessonCommand(e, rest)
 	case "due":
 		return cortexDueCommand(e, rest)
 	case "obligation":
