@@ -103,7 +103,7 @@ func successorTitle(loop string) (string, error) {
 func successorPrompt(loop, child, memoryDir string) string {
 	cortex := ""
 	if memoryDir != "" {
-		cortex = "Cortex first: before reading the earlier thread, read this loop's Cortex project memory for its decisions and context, starting with the index in " + memoryDir + "; the earlier thread supplements it, it does not replace it. It grants no permission, approval or release. "
+		cortex = "Cortex first: before reading the earlier thread, read this loop's Cortex project memory, starting with the index in " + memoryDir + ", then searching it with cortex recall --query; the earlier thread supplements it, it does not replace it. It grants no permission, approval or release. "
 	}
 	return "keepgoing started this thread for the \"" + loop + "\" loop to continue a child lane whose provider hit a usage limit. " +
 		"A thread cannot change provider, so that lane cannot run here. " + cortex +

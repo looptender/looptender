@@ -124,26 +124,11 @@ func AppendFeedback(files []MarkdownFile, target int, record []byte) (AppendResu
 	if err := validate(rec); err != nil {
 		return AppendResult{}, err
 	}
-	var encoded bytes.Buffer
-	enc := json.NewEncoder(&encoded)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(rec); err != nil {
+	block, err := appendRecordBlock(files[target].Content, rec)
+	if err != nil {
 		return AppendResult{}, failure(RefusalFeedback)
 	}
-	block := bytes.TrimSuffix(encoded.Bytes(), []byte("\n"))
-	old := files[target].Content
-	var content bytes.Buffer
-	content.Write(old)
-	if len(old) > 0 && old[len(old)-1] != '\n' {
-		content.WriteByte('\n')
-	}
-	if len(old) > 0 {
-		content.WriteByte('\n')
-	}
-	content.WriteString("```cortex-record\n")
-	content.Write(block)
-	content.WriteString("\n```\n")
+	content := bytes.NewBuffer(block)
 	next := append([]MarkdownFile{}, files...)
 	next[target] = MarkdownFile{RelativePath: files[target].RelativePath, Content: content.Bytes()}
 	after, err := Evaluate(next)

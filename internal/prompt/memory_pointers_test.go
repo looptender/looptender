@@ -72,6 +72,9 @@ func TestComposeGoalCarriesMemoryDirAndLoopMemoryPointers(t *testing.T) {
 	if strings.Contains(CortexFirstLine, memDir) {
 		t.Fatal("Cortex-first line names the path")
 	}
+	if !strings.Contains(CortexFirstLine, "index in memoryDir, then search the memory with cortex recall --query") || !strings.Contains(CortexFirstLine, "cortex_recall MCP tool") || strings.Contains(strings.ToLower(CortexFirstLine), "packet") {
+		t.Fatalf("Cortex-first line is not index plus search: %q", CortexFirstLine)
+	}
 	if strings.Contains(msg.Text, "SECRET_NEVER_READ_BY_LOOPTENDER") {
 		t.Fatal("ComposeGoal leaked file contents")
 	}

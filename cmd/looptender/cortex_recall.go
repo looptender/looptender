@@ -72,24 +72,30 @@ func writeRecallFailure(w io.Writer, code string) {
 	fmt.Fprintln(w, string(b))
 }
 
-// cortexRecallRun resolves the loop's memory directory afresh, acquires its
-// Markdown files and returns the bounded result, or a fixed failure code.
-func cortexRecallRun(cfgPath, query string, maxBytes int) ([]byte, string) {
+func resolveCortexMemoryDir(cfgPath string) (string, string) {
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
-		return nil, "config_unavailable"
+		return "", "config_unavailable"
 	}
 	ref, err := control.LoadMemoryDir(cfg.Loop.StateDir)
 	if err != nil {
-		return nil, "memory_dir_unavailable"
+		return "", "memory_dir_unavailable"
 	}
 	if ref == nil {
-		return nil, "memory_dir_not_named"
+		return "", "memory_dir_not_named"
 	}
 	if o := observeMemoryDir(ref.Path, memoryDirForbiddenRoots(cfg)); o.State != control.MemoryDirPresent {
-		return nil, "memory_dir_" + o.State
+		return "", "memory_dir_" + o.State
 	}
-	files, acq, err := acquireCortexRecall(ref.Path)
+	return ref.Path, ""
+}
+
+func cortexRecallRun(cfgPath, query string, maxBytes int) ([]byte, string) {
+	dir, code := resolveCortexMemoryDir(cfgPath)
+	if code != "" {
+		return nil, code
+	}
+	files, acq, err := acquireCortexRecall(dir)
 	if err != nil {
 		return nil, "read_refused"
 	}
@@ -105,22 +111,15 @@ func cortexRecallRun(cfgPath, query string, maxBytes int) ([]byte, string) {
 	return out, ""
 }
 
-// acquireCortexRecall walks root without following symbolic links, skipping
-// hidden entries and anything that is not a regular .md file, to MaxDepth.
-// Each file is read with the no-follow reader; an oversize or refused file
-// is counted as skipped. The walk stops at MaxFiles or MaxTotalBytes and
-// says so.
-func acquireCortexRecall(root string) ([]cortexrecall.File, cortexrecall.Acquisition, error) {
-	var files []cortexrecall.File
-	var acq cortexrecall.Acquisition
-	total := 0
-	stop := errors.New("stop")
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+var errStopCortexWalk = errors.New("stop")
+
+func walkCortexMarkdown(root string, visit func(p, rel string) error) (skipped int, err error) {
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if p == root {
 				return err
 			}
-			acq.Skipped++
+			skipped++
 			if d != nil && d.IsDir() {
 				return fs.SkipDir
 			}
@@ -149,9 +148,22 @@ func acquireCortexRecall(root string) ([]cortexrecall.File, cortexrecall.Acquisi
 		if !d.Type().IsRegular() || strings.ToLower(filepath.Ext(p)) != ".md" {
 			return nil
 		}
+		return visit(p, filepath.ToSlash(rel))
+	})
+	if errors.Is(err, errStopCortexWalk) {
+		err = nil
+	}
+	return skipped, err
+}
+
+func acquireCortexRecall(root string) ([]cortexrecall.File, cortexrecall.Acquisition, error) {
+	var files []cortexrecall.File
+	var acq cortexrecall.Acquisition
+	total := 0
+	skipped, err := walkCortexMarkdown(root, func(p, rel string) error {
 		if len(files) == cortexrecall.MaxFiles {
 			acq.Incomplete = "file_limit"
-			return stop
+			return errStopCortexWalk
 		}
 		data, rerr := readCortexRecordFile(p, cortexrecall.MaxFileBytes)
 		if rerr != nil {
@@ -160,22 +172,18 @@ func acquireCortexRecall(root string) ([]cortexrecall.File, cortexrecall.Acquisi
 		}
 		if total+len(data) > cortexrecall.MaxTotalBytes {
 			acq.Incomplete = "byte_limit"
-			return stop
+			return errStopCortexWalk
 		}
 		total += len(data)
-		files = append(files, cortexrecall.File{Path: filepath.ToSlash(rel), Content: data})
+		files = append(files, cortexrecall.File{Path: rel, Content: data})
 		return nil
 	})
-	if err != nil && !errors.Is(err, stop) {
+	acq.Skipped += skipped
+	if err != nil {
 		return nil, acq, err
 	}
 	return files, acq, nil
 }
-
-// MCP: newline-delimited JSON-RPC 2.0 on standard input and output, the
-// stdio transport any MCP host can start. One tool, cortex_recall, scoped to
-// the configuration given at start; each call resolves the memory directory
-// again. Nothing else is served.
 
 const cortexRecallMCPMaxLine = 1 << 20
 
@@ -225,6 +233,10 @@ func cortexRecallTool() map[string]any {
 }
 
 func cortexRecallServe(e env, cfgPath string, in io.Reader) int {
+	return serveCortexMCP(e, in, cortexRecallTool(), func(raw json.RawMessage) (any, *mcpError) { return cortexRecallCall(cfgPath, raw) })
+}
+
+func serveCortexMCP(e env, in io.Reader, tool map[string]any, call func(json.RawMessage) (any, *mcpError)) int {
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 64<<10), cortexRecallMCPMaxLine)
 	enc := json.NewEncoder(e.stdout)
@@ -241,7 +253,7 @@ func cortexRecallServe(e env, cfgPath string, in io.Reader) int {
 			continue
 		}
 		if len(req.ID) == 0 {
-			continue // a notification: no reply
+			continue
 		}
 		resp := mcpResponse{JSONRPC: "2.0", ID: req.ID}
 		switch req.Method {
@@ -261,9 +273,9 @@ func cortexRecallServe(e env, cfgPath string, in io.Reader) int {
 		case "ping":
 			resp.Result = map[string]any{}
 		case "tools/list":
-			resp.Result = map[string]any{"tools": []any{cortexRecallTool()}}
+			resp.Result = map[string]any{"tools": []any{tool}}
 		case "tools/call":
-			resp.Result, resp.Error = cortexRecallCall(cfgPath, req.Params)
+			resp.Result, resp.Error = call(req.Params)
 		default:
 			resp.Error = &mcpError{-32601, "method not found"}
 		}

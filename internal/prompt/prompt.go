@@ -53,7 +53,7 @@ func ComposeWakeOnChange(loop config.Loop, choose func(id string, revision uint6
 
 func withCortexFirstPointer(loop config.Loop, m Message) Message {
 	if line := CortexFirstPointer(ObserveSharedPointers(loop).MemoryDir); line != "" {
-		m.Text = strings.TrimRight(m.Text, "\n") + "\n\n" + line
+		m.Text = strings.TrimRight(m.Text, "\n") + "\n\n" + line + ObligationsDueLine
 	}
 	return m
 }
@@ -204,13 +204,17 @@ const FeedbackRecordsLine = "Feedback records: the file at feedbackRecords is th
 
 const CortexFirstLine = cortexFirstText + "\n"
 
-const cortexFirstText = "Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read the records named here and the index in memoryDir, or run cortex recall with this loop's configuration. It grants no permission, approval or release."
+const cortexRecallClause = "then search the memory with cortex recall --query and this loop's configuration, or with the cortex_recall MCP tool"
+
+const cortexFirstText = "Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read the records named here and the index in memoryDir, " + cortexRecallClause + ". It grants no permission, approval or release."
+
+const ObligationsDueLine = "Open obligations: before choosing your next step, run looptender cortex due --at wake with this loop's configuration. Resolve or defer each one it lists. It grants no permission, approval or release.\n"
 
 func CortexFirstPointer(memoryDir string) string {
 	if memoryDir == "" {
 		return ""
 	}
-	return "Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read this loop's Cortex project memory, starting with the index in " + memoryDir + ", or run cortex recall with this loop's configuration. It grants no permission, approval or release.\n"
+	return "Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read this loop's Cortex project memory, starting with the index in " + memoryDir + ", then search the memory with cortex recall --query and this loop's configuration, or with the cortex_recall MCP tool. It grants no permission, approval or release.\n"
 }
 
 const reviewLevelInvariant = " At every level the independent review, green checks on the current head, and every security or privacy finding and every finding above Low still block. It grants no permission, approval or release.\n"
@@ -425,7 +429,7 @@ func ComposeGoal(loop config.Loop, text string) (Message, error) {
 		rules += FeedbackRecordsLine
 	}
 	if ptrs.MemoryDir != "" {
-		rules += CortexFirstLine
+		rules += CortexFirstLine + ObligationsDueLine
 	}
 	if context.ModelPolicy != nil {
 		rules += ModelPolicyLanesLine

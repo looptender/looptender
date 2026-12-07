@@ -44,6 +44,10 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
   service install|remove|status|budget  Manage a macOS/Linux user service
   daemon                   Run passes on an interval; control changes act within seconds
   daemon-shutdown          Shut down only the owned supervisor; preserve loop controls
+  schedule add|list|show|enable|disable|run-now|history|reconcile
+                           Owned schedules: a route, a prompt file and a working directory
+                           on a cron or interval trigger; created disabled
+  schedule tick|daemon     Run owned schedules once, or about once a minute until stopped
   legacy-retire prepare|execute|reconcile  Explicit Darwin legacy supervisor retirement; no replacement
   status                   Show control, active target, window, and fallback health
   context                  Show what a supervised session may know about its loop: owner, holds,
@@ -61,6 +65,9 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
   cortex skills inventory               Observe selected skill layouts offline (discovery/ownership deferred)
   cortex records --file FILE             Inspect optional memory records offline (private handoff/packet opt-in)
   cortex recall [--query TEXT] [--mcp]  Read the loop's memory directory, bounded and read-only (JSON, or an MCP tool)
+  cortex check-turn                     Flag a turn with a standing commitment or the person's correction and no Cortex memory change (also a Claude Code Stop hook)
+  cortex hook print claude-code         Print the Stop hook settings snippet; writes nothing
+  cortex audit turns --since 24h        Review the day's unsaved commitments and corrections with a capped model call; writes proposals only
   cortex init|status|link|unlink|manifest  Manage canonical project memory, opt-in Claude Code links, and metadata-only sync manifests (operator-only)
   doctor                   Diagnose setup and recent checks without model calls
   runs                     Show recorded runs, sends and chat/session references offline; follow one with --id (text or --json)
@@ -337,6 +344,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return promptPolicyCommand(e, rest)
 	case "service":
 		return serviceCommand(e, rest, localServiceHost())
+	case "schedule":
+		return scheduleCommand(e, rest)
 	case "router":
 		return routerCommand(e, rest)
 	case "__router-run":

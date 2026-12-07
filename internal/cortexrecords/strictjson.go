@@ -17,6 +17,7 @@ var (
 		"kind":          {},
 		"scope":         {},
 		"appliesTo":     {},
+		"fireOn":        {},
 		"claim":         {},
 		"status":        {},
 		"observedAt":    {},
@@ -121,6 +122,11 @@ func decodeStrictRecord(raw []byte, relPath string, blockIndex int) (Record, err
 	}
 	if rec.AppliesTo, rerr = optionalStringSliceField(obj, "appliesTo", relPath, blockIndex); rerr != nil {
 		return Record{}, rerr
+	}
+	if fv, has := obj["fireOn"]; has {
+		if rec.FireOn, rerr = decodeFireOn(fv, relPath, blockIndex); rerr != nil {
+			return Record{}, rerr
+		}
 	}
 	if rec.Claim, rerr = requireStringField(obj, "claim", relPath, blockIndex); rerr != nil {
 		return Record{}, rerr

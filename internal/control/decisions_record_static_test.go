@@ -33,6 +33,7 @@ func decisionsRecordFiles() []decisionsSource {
 		{path: filepath.Join(cmd, "init_decisions_create_windows.go")},
 		{path: filepath.Join(cmd, "memory_dir.go")},
 		{path: filepath.Join(cmd, "init_memory_dir.go")},
+		{path: filepath.Join(cmd, "cortex_check_turn_paths.go")},
 		{path: filepath.Join("..", "prompt", "prompt.go"), only: "ComposeGoal"},
 		{path: filepath.Join("..", "prompt", "prompt.go"), only: "ObserveSharedPointers"},
 		{path: filepath.Join("..", "prompt", "prompt.go"), only: "PointerLines"},
@@ -98,6 +99,7 @@ var decisionsSamePackage = map[string][]string{
 		"pathInForbiddenRootsExcept", "observeSharedRulesRecord", "checkSharedRulesRecordPath", "sharedMemoryBaseDir", "underSharedMemory",
 		"planInitFeedbackRecords", "initRecordFeedbackRecords", "feedbackRecordsOf", "feedbackRecordsLine", "feedbackRecordsShow",
 		"lookupCortexForRepos", "formatCortexErr",
+		"pathWithin",
 	},
 	"prompt.go": {"ComposeGoal", "ObserveSharedPointers", "PointerLines", "DecisionsRecordObserver", "SharedRulesRecordObserver", "FeedbackRecordsObserver", "MemoryDirObserver", "decisionsRecordUnusable", "sharedRulesRecordUnusable", "feedbackRecordsUnusable", "memoryDirUnusable", "memoryWorkUnusable", "reviewLevelWakeLine",
 		"lanesPolicy"},
@@ -244,7 +246,45 @@ func TestDecisionsRecordLoadedOnlyInCheckedFiles(t *testing.T) {
 }
 
 func TestMemoryDirLoadedOnlyInCheckedFiles(t *testing.T) {
-	assertLoaderOnlyInCheckedFiles(t, "LoadMemoryDir(", filepath.Join("..", "..", "cmd", "looptender", "cortex_recall.go"))
+	assertLoaderOnlyInCheckedFiles(t, "LoadMemoryDir(",
+		filepath.Join("..", "..", "cmd", "looptender", "cortex_recall.go"),
+		filepath.Join("..", "..", "cmd", "looptender", "cortex_obligations.go"),
+		filepath.Join("..", "..", "cmd", "looptender", "cortex_dedupe.go"))
+}
+
+func TestCortexObligationsReaderIsOnlyTheCommand(t *testing.T) {
+	found := nonTestReferences(t, "loadCortexObligations(", "walkCortexMarkdown(", "cortexDueCommand(", "cortexObligationCommand(", "cortexDueRun(")
+	want := []string{
+		"cortex.go:cortexDueCommand(", "cortex.go:cortexObligationCommand(", "cortex_dedupe.go:walkCortexMarkdown(",
+		"cortex_obligations.go:cortexDueCommand(", "cortex_obligations.go:cortexDueRun(", "cortex_obligations.go:cortexObligationCommand(",
+		"cortex_obligations.go:loadCortexObligations(", "cortex_obligations.go:walkCortexMarkdown(",
+		"cortex_recall.go:walkCortexMarkdown(",
+	}
+	if strings.Join(found, " ") != strings.Join(want, " ") {
+		t.Fatalf("obligations reader referenced from %v, want only %v", found, want)
+	}
+}
+
+func nonTestReferences(t *testing.T, needles ...string) []string {
+	t.Helper()
+	var found []string
+	filepath.WalkDir(filepath.Join("..", ".."), func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+		for _, needle := range needles {
+			if strings.Contains(string(b), needle) {
+				found = append(found, filepath.Base(path)+":"+needle)
+			}
+		}
+		return nil
+	})
+	sort.Strings(found)
+	return found
 }
 
 func TestCortexRecallReaderIsOnlyTheCommand(t *testing.T) {
@@ -266,7 +306,7 @@ func TestCortexRecallReaderIsOnlyTheCommand(t *testing.T) {
 		return nil
 	})
 	sort.Strings(found)
-	want := []string{"cortex.go:cortexRecallCommand(", "cortex_recall.go:acquireCortexRecall(", "cortex_recall.go:cortexRecallCommand(", "cortex_recall.go:cortexRecallRun("}
+	want := []string{"cortex.go:cortexRecallCommand(", "cortex_lesson.go:acquireCortexRecall(", "cortex_recall.go:acquireCortexRecall(", "cortex_recall.go:cortexRecallCommand(", "cortex_recall.go:cortexRecallRun("}
 	if strings.Join(found, " ") != strings.Join(want, " ") {
 		t.Fatalf("recall reader referenced from %v, want only %v", found, want)
 	}

@@ -26,6 +26,7 @@ import (
 	"github.com/looptender/looptender/internal/health"
 	"github.com/looptender/looptender/internal/hostcheck"
 	"github.com/looptender/looptender/internal/incident"
+	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/netretry"
 	"github.com/looptender/looptender/internal/prbacklog"
 	"github.com/looptender/looptender/internal/probe"
@@ -155,6 +156,8 @@ func (e progressError) Error() string { return e.text }
 func (e progressError) Unwrap() error { return e.cause }
 
 type tick struct {
+	nativeLanes nativelane.Summary
+
 	admission                decide.Admission
 	overloadNotice           bool
 	progressUnavailable      *state.ProgressUnavailable
@@ -929,6 +932,7 @@ func (t *tick) run() error {
 	in.UnannouncedErroredChildren = len(unannounced)
 	in.ChildErrorNoticeAttempts, in.MaxChildErrorNotices = t.st.ChildErrorNoticeAttempts, loop.Errors.MaxReprompts
 	res.ChildErrorNoticeStopped = len(unannounced) > 0 && in.ChildErrorNoticeAttempts >= in.MaxChildErrorNotices
+	in.UnannouncedLanes, in.LaneNoticeAttempts, in.MaxLaneNotices = len(t.nativeLanes.Unannounced), t.nativeLanes.NoticeAttempts, loop.Errors.MaxReprompts
 	t.decisionInput = in
 	d := t.decide("normal", in)
 	if d.Action == decide.AwaitUser && obs.State == decide.Error && !decide.Declined(obs.ErrorClass) && in.Reprompts >= in.MaxReprompts && t.st.UnconfirmedReprompts > 0 {
@@ -1872,6 +1876,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 				t.res.LanesLimited = n
 			}
 		}
+		text, laneIDs := t.laneNoticeText(d, text)
 		text, usageCarried := t.usageWarningText(d, text)
 		if d.HostOverloadWake {
 			text = prompt.HostOverloadOnly(t.decisionInput.Obs.ActiveChildren)
@@ -1919,6 +1924,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			return t.startRefused(refused.Reason)
 		}
 		t.childNoticeSent(childErrors, err)
+		t.laneNoticeSent(laneIDs, err)
 		t.usageWarningSent(usageCarried, err)
 		if d.HostOverloadWake && err == nil {
 			t.hostEp().OverloadToldAt = t.now
@@ -2739,6 +2745,9 @@ func (t *tick) observe(a adapter.Adapter) (decide.Observation, error) {
 	}
 	if err == nil && ctx.Err() != nil {
 		err = fmt.Errorf("observation exceeded %s", limit)
+	}
+	if err == nil {
+		obs = t.observeNativeLanes(ctx, obs)
 	}
 	if th, ok := a.(interface{ ObservedThread() string }); ok && err == nil && obs.Title != "" && !t.opts.DryRun {
 		_ = state.NoteThreadTitle(t.loop.StateDir, th.ObservedThread(), obs.Title, t.cfg.RouteLabels(), t.now)

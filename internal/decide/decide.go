@@ -112,6 +112,10 @@ type Input struct {
 	ChildErrorNoticeAttempts   int
 	MaxChildErrorNotices       int
 
+	UnannouncedLanes   int
+	LaneNoticeAttempts int
+	MaxLaneNotices     int
+
 	Nudges     int
 	HeldNudges int
 	MaxNudges  int
@@ -234,6 +238,7 @@ type Decision struct {
 	Reason              string
 	LimitWait           LimitWait
 	ChildErrorWake      bool
+	LaneSettledWake     bool
 	UsageWarningWake    bool
 	HostOverloadWake    bool
 	AssignmentWake      bool
@@ -403,6 +408,9 @@ func decideRules(in Input) Decision {
 			if childErrorWake(in) {
 				return Decision{Action: Wake, Reason: ChildErrorWakeReason, ChildErrorWake: true}
 			}
+			if laneSettledWake(in) {
+				return Decision{Action: Wake, Reason: LaneSettledWakeReason, LaneSettledWake: true}
+			}
 			if usageWarningWake(in) {
 				return Decision{Action: Wake, Reason: UsageWarningWakeReason, UsageWarningWake: true}
 			}
@@ -451,6 +459,9 @@ func decideRules(in Input) Decision {
 		}
 		if qs, ok := decideQuotaSwitch(in); ok {
 			return qs
+		}
+		if o.ActiveChildren == 0 && laneSettledWake(in) {
+			return Decision{Action: Wake, Reason: LaneSettledWakeReason, LaneSettledWake: true}
 		}
 		if idleSpaced(in) {
 			return Decision{Action: None, Reason: IdleSpacedReason, IdleWait: IdleUnchanged}
@@ -735,6 +746,16 @@ func hostOverloadWake(in Input) bool {
 }
 
 const ChildErrorWakeReason = "children in error while other children run"
+
+const LaneSettledWakeReason = "a lane finished"
+
+func laneSettledWake(in Input) bool {
+	o := in.Obs
+	return in.UnannouncedLanes > 0 && in.LaneNoticeAttempts < in.MaxLaneNotices &&
+		o.State == Idle && in.InWindow && !o.ChildrenUnverified &&
+		!o.RetryUnverified && !o.Retrying && o.Queued == 0 && o.Background == 0 &&
+		in.SinceWake >= in.MinWakeInterval
+}
 
 func childErrorNoticeDue(in Input) bool {
 	return len(in.Obs.ErroredChildren) > 0 && in.UnannouncedErroredChildren > 0 && in.ChildErrorNoticeAttempts < in.MaxChildErrorNotices
