@@ -2,6 +2,7 @@ package turncheck
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -50,6 +51,19 @@ func TestCommitments(t *testing.T) {
 		{"separate sentences", "I'll run the tests. The loop restarts from now on.", nil},
 		{"list items split", "- I'll fix the typo\n- the job runs hourly from now on", nil},
 		{"indented code", "    from now on I'll do this\n", nil},
+		{"hypothetical if", "If I said from now on I'll do X, the hook would block.", nil},
+		{"hypothetical had", "Had I written that I'll always check, it would have flagged.", nil},
+		{"negated report", "I won't say I'll always do this; it was a one-off.", nil},
+		{"asked to promise", "You asked me to promise I'll always run tests.", nil},
+		{"unquoted explanation", "The check catches from now on when a sentence also says I'll.", nil},
+		{"going forward with", "Going forward with the merge, I'll enqueue it now.", nil},
+		{"phrase in another clause", "The job runs hourly from now on, and I'll check the first run at noon.", nil},
+		{"start doing scoped", "I'll start reviewing #876 after CI finishes.", nil},
+		{"remember to scoped", "I'll remember to update the PR body after this push.", nil},
+		{"lessons learned section", "The lessons learned section is stale; I'll update it in this PR.", nil},
+		{"never know", "I'll never know whether the flake was real.", nil},
+		{"when I standing", "When I open a PR, I'll always link the CI run.", []string{"I'll always"}},
+		{"semicolon keeps own clause", "Understood; from now on I'll lint first.", []string{"from now on"}},
 		{"nested list keeps prose", "- step\n    - From now on I'll lint first.", []string{"from now on"}},
 	}
 	for _, tc := range cases {
@@ -62,5 +76,15 @@ func TestCommitments(t *testing.T) {
 				t.Fatalf("Commitments(%q) = %q, want %q", tc.text, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestCommitmentsReadsOnlyTheTail(t *testing.T) {
+	filler := strings.Repeat("The example build step passed without trouble. ", MaxTextBytes/40)
+	if got := Commitments("From now on I'll lint first. " + filler); len(got) != 0 {
+		t.Fatalf("commitment before the tail was read: %q", got)
+	}
+	if got := Commitments(filler + "From now on I'll lint first."); len(got) != 1 {
+		t.Fatalf("commitment in the tail was missed: %q", got)
 	}
 }

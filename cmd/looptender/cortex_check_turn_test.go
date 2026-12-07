@@ -202,11 +202,20 @@ func TestCortexCheckTurnCore(t *testing.T) {
 		{"--text", "x"},
 		{"--text", "x", "--since", "yesterday"},
 		{"--text", "x", "--text-file", "-", "--since", since},
-		{"--hook", "other-harness"},
-		{"--hook", "claude-code-stop", "--json"},
 	} {
 		if code, _, _ := runCheckTurnWithStdin(t, "", args...); code != exitUsage {
 			t.Fatalf("%v: want usage exit, got %d", args, code)
+		}
+	}
+	for _, args := range [][]string{
+		{"--hook", "other-harness"},
+		{"--hook", "claude-code-stop", "--json"},
+		{"--hook=claude-code-stop", "--unknown-flag"},
+		{"--hook", "claude-code-stop", "-c", "a.yaml", "--project", "b"},
+		{"-hook", "claude-code-stop", "extra"},
+	} {
+		if code, out, _ := runCheckTurnWithStdin(t, "{}", args...); code != exitOK || out != "" {
+			t.Fatalf("%v: hook mode must let the stop through, got %d %q", args, code, out)
 		}
 	}
 	elsewhere := t.TempDir()
@@ -243,10 +252,23 @@ func TestCortexHookPrintClaudeCode(t *testing.T) {
 			} `json:"Stop"`
 		} `json:"hooks"`
 	}
-	if code != exitOK || json.Unmarshal([]byte(out), &snippet) != nil || len(snippet.Hooks.Stop) != 1 || snippet.Hooks.Stop[0].Hooks[0].Command != "looptender cortex check-turn --hook claude-code-stop" {
+	if code != exitOK || json.Unmarshal([]byte(out), &snippet) != nil || len(snippet.Hooks.Stop) != 1 || snippet.Hooks.Stop[0].Hooks[0].Command != "looptender cortex check-turn --hook claude-code-stop 2>/dev/null || true" {
 		t.Fatalf("snippet: %d %q", code, out)
 	}
 	if code, _, _ := runCLIForCortexInitTest("cortex", "hook", "print", "other-harness"); code != exitUsage {
 		t.Fatalf("unknown harness: %d", code)
+	}
+}
+
+type panickingReader struct{}
+
+func (panickingReader) Read([]byte) (int, error) { panic("fictional failure") }
+
+func TestCortexCheckTurnHookRecoversFromAPanic(t *testing.T) {
+	old := checkTurnStdin
+	checkTurnStdin = panickingReader{}
+	defer func() { checkTurnStdin = old }()
+	if code, out, _ := runCLIForCortexInitTest("cortex", "check-turn", "--hook", "claude-code-stop"); code != exitOK || out != "" {
+		t.Fatalf("panic in hook mode must let the stop through: %d %q", code, out)
 	}
 }

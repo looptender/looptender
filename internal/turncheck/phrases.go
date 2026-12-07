@@ -8,40 +8,55 @@ import (
 	"unicode/utf8"
 )
 
+const MaxTextBytes = 256 << 10
+
 type rule struct {
 	label      string
 	pattern    *regexp.Regexp
 	needsI     bool
-	standingOK func(sentence string) bool
+	standingOK func(clause string) bool
 }
 
 var (
 	firstPersonFutureRE = regexp.MustCompile(`(?i:\bI)(?i:'ll| will| won't| will not| am going to|'m going to| shall)\b|\bI(?:'ve|'m)?\b[^.!?\n]{0,80}(?i:\band (?:will|won't)\b)`)
-	scopedToTaskRE      = regexp.MustCompile(`(?i)\b(?:unless|until)\b|\b(?:it|this|that) again\b|\b(?:this|that|the) (?:branch|PR|pull request|file|run)\b|#\d+`)
+	scopedToTaskRE      = regexp.MustCompile(`(?i)\b(?:unless|until)\b|\b(?:it|this|that) again\b|\b(?:this|that|the) (?:branch|PR|pull request|file|run|push|commit|turn)\b|#\d+`)
+	notOwnPromiseRE     = regexp.MustCompile(`(?i:\b(?:if|had|were) )I\b|(?i:\bwould(?:n't)?\b)|(?i:\b(?:say|says|said|saying|promise|promised|write|wrote|written|ask(?:ed)? me to|told me to|want(?:ed)? me to)\b)[^.!?\n]{0,40}(?i:\bI(?:'ll| will)\b)`)
+	aboutTheCheckRE     = regexp.MustCompile(`(?i)\bphrases?\b|\bhooks?\b|check-turn|\bflag(?:s|ged)?\b|\bmatch(?:es|ed)?\b|\bblocks?\b`)
 	sentenceEnd         = regexp.MustCompile(`[.!?]+(?:\s|$)|\n\s*\n|\n\s*[-*+]\s|\n\s*\d+[.)]\s`)
+	clauseEnd           = regexp.MustCompile(`;\s*|,\s+(?:and|but|so)\s+`)
+	keywords            = []string{"from now on", "going forward", "next time", "future", "lesson", "always", "never", "again", "remember", "make sure", "start", "noted for"}
 
 	rules = []rule{
 		{"from now on", regexp.MustCompile(`(?i)\bfrom now on\b`), true, nil},
-		{"going forward", regexp.MustCompile(`(?i)\bgoing forward\b`), true, nil},
+		{"going forward", regexp.MustCompile(`(?i)\bgoing forward\b`), true, notGoingForwardWith},
 		{"next time", regexp.MustCompile(`(?i:\bnext time,? )(?i:\bI)(?i:'ll| will)\b`), false, nil},
 		{"in future", regexp.MustCompile(`(?i:\bin (?:the )?future,? )(?i:\bI)(?i:'ll| will)\b`), false, nil},
-		{"lesson learned", regexp.MustCompile(`(?i)\blessons? learned\b`), true, nil},
+		{"lesson learned", regexp.MustCompile(`(?i)\blessons? learned\b`), true, notScopedToTask},
 		{"I'll always", regexp.MustCompile(`(?i:\bI)(?i:'ll| will) always\b`), false, nil},
-		{"I'll never", regexp.MustCompile(`(?i:\bI)(?i:'ll| will) never\b`), false, nil},
+		{"I'll never", regexp.MustCompile(`(?i:\bI)(?i:'ll| will) never\b`), false, notNeverKnow},
 		{"I won't … again", regexp.MustCompile(`(?i:\bI)(?i: won't| will not)\b[^.!?\n]{0,80}\bagain\b`), false, notScopedToTask},
 		{"won't happen again", regexp.MustCompile(`(?i)\b(?:won't|will not) happen again\b`), false, nil},
-		{"I'll remember", regexp.MustCompile(`(?i:\bI)(?i:'ll| will) remember\b`), false, nil},
+		{"I'll remember", regexp.MustCompile(`(?i:\bI)(?i:'ll| will) remember\b(?:\s+to\s+always\b|\s+(?:that|this|it)\b|\s*$|\s*[,.;:!])`), false, notScopedToTask},
 		{"I'll make sure to always", regexp.MustCompile(`(?i:\bI)(?i:'ll| will) make sure to always\b`), false, nil},
-		{"I'll start doing", regexp.MustCompile(`(?i:\bI)(?i:'ll| will) start (?:always |consistently )?\w+ing\b[^.!?\n]{0,80}\b(?:every|each|whenever|always|before|after)\b`), false, nil},
+		{"I'll start doing", regexp.MustCompile(`(?i:\bI)(?i:'ll| will) start (?:always |consistently )?\w+ing\b[^.!?\n]{0,80}\b(?:every|each|whenever|always|before|after)\b`), false, notScopedToTask},
 		{"noted for the future", regexp.MustCompile(`(?i)\bnoted for (?:the )?future\b|\bnoted for next time\b`), false, nil},
 	}
 )
 
 func Commitments(text string) []string {
+	text = tail(text, MaxTextBytes)
+	if !hasKeyword(strings.ToLower(text)) {
+		return []string{}
+	}
 	seen := map[string]bool{}
 	for _, sentence := range sentences(Prose(text)) {
-		for _, label := range sentenceCommitments(sentence) {
-			seen[label] = true
+		if !hasKeyword(strings.ToLower(sentence)) || notOwnPromiseRE.MatchString(sentence) || aboutTheCheckRE.MatchString(sentence) {
+			continue
+		}
+		for _, clause := range clauses(sentence) {
+			for _, label := range clauseCommitments(clause) {
+				seen[label] = true
+			}
 		}
 	}
 	out := make([]string, 0, len(seen))
@@ -52,25 +67,68 @@ func Commitments(text string) []string {
 	return out
 }
 
-func sentenceCommitments(sentence string) []string {
-	hasI := firstPersonFutureRE.MatchString(sentence)
+func tail(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	cut := len(text) - limit
+	for cut < len(text) && !utf8.RuneStart(text[cut]) {
+		cut++
+	}
+	return text[cut:]
+}
+
+func hasKeyword(lower string) bool {
+	for _, k := range keywords {
+		if strings.Contains(lower, k) {
+			return true
+		}
+	}
+	return false
+}
+
+func clauses(sentence string) []string {
+	var out []string
+	last := 0
+	for _, loc := range clauseEnd.FindAllStringIndex(sentence, -1) {
+		out = append(out, sentence[last:loc[0]])
+		last = loc[1]
+	}
+	return append(out, sentence[last:])
+}
+
+func clauseCommitments(clause string) []string {
+	hasI := firstPersonFutureRE.MatchString(clause)
 	var out []string
 	for _, r := range rules {
 		if r.needsI && !hasI {
 			continue
 		}
-		if r.standingOK != nil && !r.standingOK(sentence) {
+		if r.standingOK != nil && !r.standingOK(clause) {
 			continue
 		}
-		if r.pattern.MatchString(sentence) {
+		if r.pattern.MatchString(clause) {
 			out = append(out, r.label)
 		}
 	}
 	return out
 }
 
-func notScopedToTask(sentence string) bool {
-	return !scopedToTaskRE.MatchString(sentence)
+func notScopedToTask(clause string) bool {
+	return !scopedToTaskRE.MatchString(clause)
+}
+
+var (
+	goingForwardWithRE = regexp.MustCompile(`(?i)\bgoing forward with\b`)
+	neverKnowRE        = regexp.MustCompile(`(?i)\bI(?:'ll| will) never (?:know|find out|be sure)\b`)
+)
+
+func notGoingForwardWith(clause string) bool {
+	return !goingForwardWithRE.MatchString(clause)
+}
+
+func notNeverKnow(clause string) bool {
+	return !neverKnowRE.MatchString(clause)
 }
 
 func sentences(text string) []string {

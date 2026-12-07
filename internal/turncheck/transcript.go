@@ -61,11 +61,13 @@ func ClaudeCodeTurn(path string, maxScanBytes int64) (Turn, error) {
 		maxScanBytes = DefaultMaxScanBytes
 	}
 	var texts []string
+	collected := 0
 	var found *Turn
 	visit := func(line []byte) bool {
-		start, text, boundary := readEntry(line)
+		start, text, boundary := readEntry(line, collected < MaxTextBytes)
 		if text != "" {
 			texts = append(texts, text)
+			collected += len(text)
 		}
 		if boundary {
 			found = &Turn{Start: start}
@@ -120,8 +122,11 @@ func eachLineFromEnd(r io.ReaderAt, size, maxScan int64, visit func([]byte) bool
 	return nil
 }
 
-func readEntry(line []byte) (time.Time, string, bool) {
+func readEntry(line []byte, wantText bool) (time.Time, string, bool) {
 	isAssistant := bytes.Contains(line, assistantMarker)
+	if isAssistant && !wantText {
+		return time.Time{}, "", false
+	}
 	if isAssistant && bytes.Contains(line, toolUseMarker) && !bytes.Contains(line, textMarker) {
 		return time.Time{}, "", false
 	}
@@ -136,7 +141,7 @@ func readEntry(line []byte) (time.Time, string, bool) {
 	case "assistant":
 		return time.Time{}, assistantText(e.Message.Content), false
 	case "user":
-		if e.IsMeta || e.IsCompactSummary || !isJSONString(e.Message.Content) {
+		if e.IsMeta || e.IsCompactSummary || !isPrompt(e.Message.Content) {
 			return time.Time{}, "", false
 		}
 		ts, err := time.Parse(time.RFC3339Nano, e.Timestamp)
@@ -167,6 +172,28 @@ func assistantText(raw json.RawMessage) string {
 		}
 	}
 	return strings.Join(parts, "\n")
+}
+
+func isPrompt(raw json.RawMessage) bool {
+	if isJSONString(raw) {
+		return true
+	}
+	var blocks []contentBlock
+	if json.Unmarshal(raw, &blocks) != nil {
+		return false
+	}
+	prompt := false
+	for _, b := range blocks {
+		switch {
+		case b.Type == "tool_result":
+			return false
+		case b.Type == "image", b.Type == "document":
+			prompt = true
+		case b.Type == "text" && !strings.HasPrefix(b.Text, "[Request interrupted"):
+			prompt = true
+		}
+	}
+	return prompt
 }
 
 func isJSONString(raw json.RawMessage) bool {
