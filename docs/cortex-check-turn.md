@@ -151,13 +151,22 @@ Reading stops at 256 MiB from the end of the file; a longer turn passes.
 
 Print the snippet, then add it to the `hooks` section of your own Claude Code
 settings (for example `.claude/settings.local.json` in a project, or the user
-settings file):
+settings file). It is one snippet for both Cortex hooks: the `Stop` hook below,
+and the [usage log](cortex-usage.md) `PostToolUse` hook for the project named
+by `--slug`, or else the registered project of the working directory. With no
+registered project and no `--slug`, it prints the `Stop` hook alone and says
+so on standard error. With `-c`, the `Stop` hook uses the loop's memory
+directory, and `--slug` names the project for the usage hook. The usage hook
+records nothing until `cortex usage enable` is run. The command only prints;
+it never writes settings.
 
 ```sh
 looptender cortex hook print claude-code
 looptender cortex hook print claude-code --slug example-service
 looptender cortex hook print claude-code -c /private/example-loop/looptender.yaml
 ```
+
+With no registered project, the snippet is:
 
 ```json
 {

@@ -79,6 +79,10 @@ and costs no model tokens. Print the hook settings with:
 looptender cortex usage hook-settings --slug example-svc
 ```
 
+`looptender cortex hook print claude-code --slug example-svc` prints this hook
+together with the [check-turn](cortex-check-turn.md) `Stop` hook as one
+snippet.
+
 ```json
 {
   "hooks": {
