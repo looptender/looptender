@@ -56,17 +56,19 @@ The core is host-neutral. Any harness or script can call it with the turn's
 text and the time the turn began:
 
 ```sh
-looptender cortex check-turn --text-file - --since 2030-01-02T03:04:05Z --project /private/example-service --json < reply.txt
+looptender cortex check-turn --text-file - --since 2030-01-02T03:04:05Z --slug example-service --json < reply.txt
 looptender cortex check-turn --text "From now on I'll test first." --since 2030-01-02T03:04:05Z -c /private/example-loop/looptender.yaml
 ```
 
 - `--text TEXT` or `--text-file FILE` (`-` for standard input, at most 16 MiB).
 - `--since` is the turn start in RFC 3339.
-- The memory directory comes from the existing Cortex resolver. With `-c`, it is
-  the loop's named memory directory. Otherwise it is the project that
-  `--project` (or the working directory) belongs to in the Cortex registry,
-  found by walking up to a registered checkout; a Git worktree also matches its
-  main checkout.
+- The memory directory comes from the existing Cortex resolver, with the same
+  flags as `cortex usage`, `init` and `status`: `--project DIR` (a registered
+  checkout) or `--slug NAME` (a registered slug). `-c` uses the loop's named
+  memory directory instead. With none of them, the working directory (the
+  payload's `cwd` in hook mode) is matched by walking up to a registered
+  checkout; a Git worktree also matches its main checkout, so lanes in
+  worktrees need no flag.
 - `--json` prints `{"status","phrases","checkedPaths","changedPath"}`. Without
   it, one line: `ok: …` or `unrecorded commitment ("from now on"): nothing in
   <memory directory> changed since the turn began`.
@@ -111,6 +113,7 @@ settings file):
 
 ```sh
 looptender cortex hook print claude-code
+looptender cortex hook print claude-code --slug example-service
 looptender cortex hook print claude-code -c /private/example-loop/looptender.yaml
 ```
 

@@ -69,12 +69,9 @@ func cortexUsageProjectFlags(fl *flag.FlagSet) (*string, *string) {
 func resolveCortexUsageProject(fl *flag.FlagSet, project, slug string) (cortexUsageProject, error) {
 	visited := map[string]bool{}
 	fl.Visit(func(f *flag.Flag) { visited[f.Name] = true })
-	proj, err := resolveCortexProject(project, visited["project"], slug, visited["slug"])
+	proj, err := resolveRegisteredCortexProject(project, visited["project"], slug, visited["slug"])
 	if err != nil {
 		return cortexUsageProject{}, err
-	}
-	if !proj.Registered {
-		return cortexUsageProject{}, safeErr("project is not registered; run looptender cortex init first")
 	}
 	return cortexUsageProject{
 		Slug:      proj.Slug,
@@ -191,8 +188,8 @@ func cortexUsageHookCommand(e env, args []string, in io.Reader, nowFn func() tim
 	if ok, _ := parseCortexUsageFlags(env{ctx: e.ctx, stdout: io.Discard, stderr: io.Discard}, "hook", fl, args); !ok || *slug == "" {
 		return exitOK
 	}
-	payload, err := io.ReadAll(io.LimitReader(in, cortexusage.MaxHookPayload+1))
-	if err != nil || len(payload) > cortexusage.MaxHookPayload {
+	payload, ok := readClaudeCodeHookPayload(in)
+	if !ok {
 		return exitOK
 	}
 	p, err := resolveCortexUsageProject(fl, "", *slug)
@@ -234,22 +231,11 @@ func cortexUsageHookSettingsCommand(e env, args []string) int {
 		e.errf("cortex usage hook-settings: --slug must match [a-z0-9][a-z0-9-]{0,47}")
 		return exitUsage
 	}
-	return writeCortexUsageJSON(e, cortexUsageHookSettings(*slug))
+	return writeClaudeCodeHookSettings(e, cortexUsageHookSettings(*slug))
 }
 
 func cortexUsageHookSettings(slug string) map[string]any {
-	return map[string]any{
-		"hooks": map[string]any{
-			"PostToolUse": []any{
-				map[string]any{
-					"matcher": "Read|Bash|mcp__.*__cortex_recall|mcp__.*__cortex_due",
-					"hooks": []any{
-						map[string]any{"type": "command", "command": "looptender cortex usage hook --slug " + slug, "timeout": 10},
-					},
-				},
-			},
-		},
-	}
+	return claudeCodeHookSettings("PostToolUse", "Read|Bash|mcp__.*__cortex_recall|mcp__.*__cortex_due", "looptender cortex usage hook --slug "+slug)
 }
 
 type cortexUsageProjectReport struct {
