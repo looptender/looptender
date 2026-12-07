@@ -327,6 +327,22 @@ Nothing is implemented.
 - [ ] **Updates as proposals.** A newer pack version proposes each change for the person to accept or reject. Local edits win; pack records never overwrite project records and supersede one only by explicit acceptance. Removing a pack is a proposal as well: its records are marked superseded, not deleted, and its `AGENTS.md` section goes only if the person has not changed it.
 - [ ] **Later.** Shareable community and team packs; team packs in a paid edition fit the [open boundary pledge](../LICENSING.md#open-boundary-pledge).
 
+### Cortex lessons loop (planned)
+
+Corrections and the agent's own standing promises become findable lessons. The
+short index gains and loses lines only by proposal, and a precise lesson
+graduates into a check. Design: [Cortex lessons](design/cortex-lessons.md),
+decided by the owner on 2026-12-07. Every change is a proposal the person
+accepts. Target: no wrong blocks, and fewer than about 5% of the person's
+corrections missed, measured by the daily audit. Nothing is installed.
+
+- [ ] **Lesson probe.** `looptender cortex lesson probe` is a read-only check that a proposed lesson in `.proposals/` is found by recall for its work and is not ranked first for unrelated work. It is the first slice, in review.
+- [ ] **Standing commitments.** A reply that makes a standing promise saves a memory proposal, and a lane-rule proposal where lanes are affected, in the same turn. It is detected by `looptender cortex check-turn` and its stop adapter (#876).
+- [ ] **Correction detector.** Fixed phrases in the person's message ("why did you…", "don't…", "I told you…", "stop…") require a memory save before the turn ends. It uses the same check-turn plumbing and makes no model call.
+- [ ] **Daily audit.** A small model reads the day's turns once a day and proposes the commitments and corrections that went unsaved. Confirmed new wordings feed the phrase lists. It is the source of the miss rate in the usage report. Per-day cost is capped by input tokens and dollars, and recorded.
+- [ ] **Duplicate finder.** A periodic pass that proposes merging near-duplicate records by supersession, and never merges anything itself.
+- [ ] **Index proposals and graduation.** Index promotion and demotion from the usage log, standing `fireOn` lessons in `cortex due`, and pointer records after a lesson becomes a required check.
+
 ### Delivery priorities after roadmap reassessment
 
 The project is source-available under the **Sustainable Use License 1.0**. See the [licensing guide](../LICENSING.md). Personal and internal-company use of the local supervisor stays free of charge; optional paid products or support remain business hypotheses, not prerequisites for it.
