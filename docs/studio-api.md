@@ -235,4 +235,8 @@ the same bytes.
 
 Until the Studio module exists, `looptender panel --studio-dir DIR` serves a
 directory of static files at the same path, for development and fixtures, and
-`looptender panel --studio` opens a session that lands on `studio/`.
+`looptender panel --studio` opens a session that lands on `studio/`. Anything
+that can write to that directory runs its script in the session, so on a panel
+serving Studio files from a directory no session counts as opened by a person:
+pause and stop work, and resume and every other person-only change are
+refused. A mounted, embedded Studio is not affected.
