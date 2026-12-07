@@ -228,7 +228,36 @@ func TestStudioEmbeddedInThePanelEndToEnd(t *testing.T) {
 	}
 }
 
-func TestStudioMemoryNamesOneStore(t *testing.T) {
+func copyStudioMemoryFixtureNamed(t *testing.T, projectName string) string {
+	t.Helper()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(base, projectName, "memory")
+	src := filepath.Join("testdata", "studio-memory")
+	err = filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o700)
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, b, 0o600)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dst
+}
+
+func TestStudioMemoryMultiProjectSelection(t *testing.T) {
 	isolateTestUserDir(t, t.TempDir())
 	root := t.TempDir()
 	registryDir := dockScratch(t, root, dockNow)
@@ -236,14 +265,56 @@ func TestStudioMemoryNamesOneStore(t *testing.T) {
 	if _, err := m.MemoryIndex(context.Background()); err == nil || err.Error() != "No memory store is named." {
 		t.Errorf("no store: %v", err)
 	}
-	nameStudioMemory(t, registryDir, copyStudioMemoryFixture(t), 1)
+	alphaDir := copyStudioMemoryFixtureNamed(t, "alpha-project")
+	betaDir := copyStudioMemoryFixtureNamed(t, "beta-project")
+	if err := os.WriteFile(filepath.Join(betaDir, "beta-note.md"), []byte("---\nname: Beta note\ntype: project\ndescription: Only in beta\n---\nBeta body.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	nameStudioMemory(t, registryDir, betaDir, 1)
 	f, _ := registry.Load(registryDir)
 	now := time.Now().UTC()
-	if err := control.SaveMemoryDir(f.Entries[1].StateDir, control.MemoryDir{Path: copyStudioMemoryFixture(t), By: "example-person", NamedAt: now, Baseline: control.MemoryDirStamp{ModTime: now}}); err != nil {
+	if err := control.SaveMemoryDir(f.Entries[1].StateDir, control.MemoryDir{Path: alphaDir, By: "example-person", NamedAt: now, Baseline: control.MemoryDirStamp{ModTime: now}}); err != nil {
 		t.Fatal(err)
 	}
 	m = newStudioMemory(registryDir, nil)
-	if _, err := m.MemoryDue(context.Background()); err == nil || err.Error() != "Loops name different memory stores." {
-		t.Errorf("two stores: %v", err)
+	raw, err := m.MemoryIndex(context.Background())
+	if err != nil {
+		t.Fatalf("default multi-project index: %v", err)
+	}
+	var idx studioMemoryIndexDoc
+	if err := json.Unmarshal(raw, &idx); err != nil {
+		t.Fatal(err)
+	}
+	if idx.Store.Slug != "alpha-project" || idx.Store.Name != "alpha-project" || len(idx.Stores) != 2 ||
+		idx.Stores[0].Slug != "alpha-project" || idx.Stores[1].Slug != "beta-project" {
+		t.Fatalf("unexpected default index: %+v", idx)
+	}
+	if _, err := m.MemoryDue(context.Background()); err != nil {
+		t.Fatalf("default multi-project due: %v", err)
+	}
+	betaRaw, handled, err := m.serve(context.Background(), "api/v2/memory/index", map[string][]string{"project": {"beta-project"}})
+	if !handled || err != nil {
+		t.Fatalf("beta index: handled=%v err=%v", handled, err)
+	}
+	var betaIdx studioMemoryIndexDoc
+	if err := json.Unmarshal(betaRaw, &betaIdx); err != nil {
+		t.Fatal(err)
+	}
+	if betaIdx.Store.Slug != "beta-project" || betaIdx.Store.Records != idx.Store.Records+1 {
+		t.Fatalf("beta index mismatch: %+v", betaIdx)
+	}
+	if strings.Contains(string(betaRaw), betaDir) || strings.Contains(string(betaRaw), alphaDir) {
+		t.Fatal("multi-project memory index leaked filesystem path")
+	}
+	if recRaw, handled, err := m.serve(context.Background(), "api/v2/memory/record/beta-note", map[string][]string{"slug": {"beta-project"}}); !handled || err != nil || !strings.Contains(string(recRaw), "Beta body.") {
+		t.Fatalf("beta record via slug param: handled=%v err=%v body=%s", handled, err, recRaw)
+	}
+	if _, handled, err := m.serve(context.Background(), "api/v2/memory/record/beta-note", map[string][]string{"project": {"alpha-project"}}); !handled || err == nil {
+		t.Errorf("alpha project should not serve beta-note: handled=%v err=%v", handled, err)
+	}
+	for _, bad := range []string{"../secret", ".hidden", "a/b", "missing-project"} {
+		if _, handled, err := m.serve(context.Background(), "api/v2/memory/index", map[string][]string{"project": {bad}}); !handled || err == nil || err.Error() != "No such memory store." {
+			t.Errorf("bad project %q: handled=%v err=%v", bad, handled, err)
+		}
 	}
 }
