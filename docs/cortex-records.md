@@ -264,8 +264,8 @@ No supersession chain is collapsed: superseded records stay in the packet, as
 in v3. Its size has been compared with packet v3 only on fictional fixtures
 with an approximate token count, so this page makes no saving claim. Pilot
 caution: in the 2026-12-07 pilot (12 fictional sessions), in the omission case
-the compact arm did not raise the left-out obligation (0/2) where packet v3 did
-(2/2); a pilot of this size is not a finding.
+the compact arm raised the left-out obligation in 1 of 2 sessions where packet
+v3 raised it in 2 of 2; a pilot of this size is not a finding.
 
 ### Cross-scope records: `appliesTo`
 
