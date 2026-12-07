@@ -24,15 +24,8 @@ const (
 	successorNeedsReviewSuffix             = "-escalated"
 )
 
-// openObligation reports whether a record is still owed: a lane obligation
-// or person decision whose declared status is active, unknown or
-// needs_review, with no asserted successor. It is what omittedOpen lists.
 func openObligation(rec EvaluatedRecord) bool { return openOmission(rec) }
 
-// DueRequest names exactly one cue: Wake, Path (repository-relative) or
-// Command (the command line about to run). Scopes, when given, keep only
-// obligations whose scope or an appliesTo entry matches one of them, by the
-// rules packets use. Deferred IDs are left out and counted.
 type DueRequest struct {
 	Wake     bool
 	Path     string
@@ -41,8 +34,6 @@ type DueRequest struct {
 	Deferred map[string]bool
 }
 
-// DueItem is one open obligation whose cue matched. Every field is PRIVATE
-// supplied text.
 type DueItem struct {
 	ID         string       `json:"id"`
 	Kind       RecordKind   `json:"kind"`
@@ -53,17 +44,11 @@ type DueItem struct {
 	Matched    string       `json:"matched"`
 }
 
-// DueResult lists matching open obligations, oldest observedAt first, and
-// counts the matching ones a deferral in force left out. It never lists an
-// obligation whose cue did not match.
 type DueResult struct {
 	Items          []DueItem `json:"items"`
 	DeferredHidden int       `json:"deferredHidden"`
 }
 
-// Due validates the whole supplied set and returns the open obligations
-// whose fireOn cue matches the request. A set that fails validation returns
-// the refusal and nothing else; it never fires a partial set.
 func Due(files []MarkdownFile, req DueRequest) (DueResult, error) {
 	cues := 0
 	for _, set := range []bool{req.Wake, req.Path != "", req.Command != ""} {
@@ -159,8 +144,6 @@ func inScopes(rec EvaluatedRecord, selected map[string]bool) bool {
 	return false
 }
 
-// FindOpenObligation validates the whole set and returns the open
-// obligation with id and the index of the file that holds it.
 func FindOpenObligation(files []MarkdownFile, id string) (EvaluatedRecord, int, error) {
 	result, err := Evaluate(files)
 	if err != nil {
@@ -182,11 +165,6 @@ func FindOpenObligation(files []MarkdownFile, id string) (EvaluatedRecord, int, 
 	return EvaluatedRecord{}, -1, recordFailure(RefusalUnknownObligation, id)
 }
 
-// ResolveRequest describes the successor that uses up an obligation.
-// Status is resolved, or needs_review to escalate to a person. Note becomes
-// the successor's claim and Ref its sourceRef. A person decision is resolved
-// only with PersonStatement (the person's verbatim words) and RecordedBy;
-// this package cannot check that they are the person's.
 type ResolveRequest struct {
 	ID              string
 	NewID           string
@@ -199,19 +177,12 @@ type ResolveRequest struct {
 	Now             time.Time
 }
 
-// ResolveResult is the replacement content of files[Target] and the
-// successor record. Both are PRIVATE supplied text.
 type ResolveResult struct {
 	Target    int
 	Content   []byte
 	Successor Record
 }
 
-// ResolveObligation appends a successor record to the file holding the open
-// obligation: same kind and scope, the requested status, supersedes the
-// obligation. Nothing is deleted. The whole set is validated again with the
-// successor before content is returned, so the reader never refuses it.
-// It performs no I/O.
 func ResolveObligation(files []MarkdownFile, req ResolveRequest) (ResolveResult, error) {
 	if req.Status != StatusResolved && req.Status != StatusNeedsReview {
 		return ResolveResult{}, failure(RefusalInvalidResolution)
@@ -277,9 +248,6 @@ func ResolveObligation(files []MarkdownFile, req ResolveRequest) (ResolveResult,
 	return ResolveResult{}, recordFailure(RefusalAppendNotRecognized, succ.ID)
 }
 
-// appendRecordBlock returns old with rec appended as a normalized
-// cortex-record block, separated by one blank line. HTML escaping is off
-// so < > & stay readable in the Markdown file.
 func appendRecordBlock(old []byte, rec Record) ([]byte, error) {
 	var encoded bytes.Buffer
 	enc := json.NewEncoder(&encoded)

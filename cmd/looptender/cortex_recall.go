@@ -105,14 +105,8 @@ func cortexRecallRun(cfgPath, query string, maxBytes int) ([]byte, string) {
 	return out, ""
 }
 
-// errStopCortexWalk ends walkCortexMarkdown early without an error.
 var errStopCortexWalk = errors.New("stop")
 
-// walkCortexMarkdown visits each regular, non-hidden .md file under root,
-// without following symbolic links, to cortexrecall.MaxDepth, passing its
-// path and its slash-separated path relative to root. Hidden entries and
-// symbolic links are left out; an entry that cannot be listed is counted
-// as skipped. visit returns errStopCortexWalk to stop.
 func walkCortexMarkdown(root string, visit func(p, rel string) error) (skipped int, err error) {
 	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -156,9 +150,6 @@ func walkCortexMarkdown(root string, visit func(p, rel string) error) (skipped i
 	return skipped, err
 }
 
-// acquireCortexRecall reads each Markdown file walkCortexMarkdown finds
-// with the no-follow reader; an oversize or refused file is counted as
-// skipped. The walk stops at MaxFiles or MaxTotalBytes and says so.
 func acquireCortexRecall(root string) ([]cortexrecall.File, cortexrecall.Acquisition, error) {
 	var files []cortexrecall.File
 	var acq cortexrecall.Acquisition
@@ -187,11 +178,6 @@ func acquireCortexRecall(root string) ([]cortexrecall.File, cortexrecall.Acquisi
 	}
 	return files, acq, nil
 }
-
-// MCP: newline-delimited JSON-RPC 2.0 on standard input and output, the
-// stdio transport any MCP host can start. One tool, cortex_recall, scoped to
-// the configuration given at start; each call resolves the memory directory
-// again. Nothing else is served.
 
 const cortexRecallMCPMaxLine = 1 << 20
 
@@ -244,8 +230,6 @@ func cortexRecallServe(e env, cfgPath string, in io.Reader) int {
 	return serveCortexMCP(e, in, cortexRecallTool(), func(raw json.RawMessage) (any, *mcpError) { return cortexRecallCall(cfgPath, raw) })
 }
 
-// serveCortexMCP answers initialize, ping, tools/list with the one tool, and
-// tools/call through call, until in ends.
 func serveCortexMCP(e env, in io.Reader, tool map[string]any, call func(json.RawMessage) (any, *mcpError)) int {
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 64<<10), cortexRecallMCPMaxLine)
@@ -263,7 +247,7 @@ func serveCortexMCP(e env, in io.Reader, tool map[string]any, call func(json.Raw
 			continue
 		}
 		if len(req.ID) == 0 {
-			continue // a notification: no reply
+			continue
 		}
 		resp := mcpResponse{JSONRPC: "2.0", ID: req.ID}
 		switch req.Method {

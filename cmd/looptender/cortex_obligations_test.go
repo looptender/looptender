@@ -20,9 +20,6 @@ const obligationsFixture = "# Fictional invoices work\n\n```cortex-record\n" +
 	`{"schemaVersion":1,"id":"example-owner-choice","kind":"person_decision","scope":"example/invoices","claim":"The owner must choose the rounding mode before release.","status":"active","observedAt":"2030-01-01T00:00:00Z","provenance":{"kind":"recorded_person_statement","sourceRef":"example-chat","recordedBy":"example-coordinator","verbatimStatement":"I will pick the rounding mode."},"fireOn":{"commands":["git tag"]}}` +
 	"\n```\n"
 
-// obligationsSetup names a fictional memory directory holding one file of
-// records and one plain note, and returns the fixture, the records file and
-// the loop's state directory.
 func obligationsSetup(t *testing.T) (*fixture, string, string) {
 	t.Helper()
 	f := newFixture(t)
@@ -80,18 +77,24 @@ func TestCortexDueListsMatchesWithCommandsAndNothingElse(t *testing.T) {
 		t.Fatalf("an obligation whose cue did not match was listed:\n%s", out)
 	}
 
-	// No match is said plainly, with no near misses.
 	code, out, _ = f.run("cortex", "due", "--path", "internal/invoice/round.go")
 	if code != exitOK || out != "No open obligations match (path internal/invoice/round.go).\n"+cortexDueTrustLine+"\n" {
 		t.Fatalf("no-match output %d:\n%s", code, out)
 	}
 
-	// Command cue: both, oldest first; the person decision says how it is resolved.
 	code, out, _ = f.run("cortex", "due", "--command", "git tag v1.2.0", "--json")
 	var got cortexDueOutput
 	if code != exitOK || json.Unmarshal([]byte(out), &got) != nil || len(got.Items) != 2 ||
 		got.Items[0].ID != "example-owner-choice" || !strings.Contains(got.Items[0].Resolve, "--person-statement") || got.Items[1].Matched != "command git tag" {
 		t.Fatalf("command due %d:\n%s", code, out)
+	}
+	if got.Items[0].Escalate != "" || got.Items[0].PersonNeeded != cortexDuePersonLine || got.Items[1].Escalate == "" || strings.Contains(got.Items[1].Escalate, "--person-statement") {
+		t.Fatalf("escalate commands:\n%s", out)
+	}
+	_, text, _ := f.run("cortex", "due", "--command", "git tag v1.2.0")
+	first, _, _ := strings.Cut(text, "\n2. ")
+	if !strings.Contains(first, "example-owner-choice") || strings.Contains(first, "Escalate:") || !strings.Contains(first, cortexDuePersonLine) {
+		t.Fatalf("person decision text:\n%s", text)
 	}
 
 	if code, out, _ := f.run("cortex", "due", "--at", "wake", "--path", "a.go"); code != 1 || strings.TrimSpace(out) != `{"code":"invalid_cue"}` {
@@ -118,7 +121,6 @@ func TestCortexDueRefusesAnInvalidSetAndFiresNothing(t *testing.T) {
 func TestCortexObligationResolveAndDefer(t *testing.T) {
 	f, records, stateDir := obligationsSetup(t)
 
-	// Two deferrals are accepted; the obligation is hidden while in force.
 	for i := 0; i < cortexrecords.MaxDeferralsInARow; i++ {
 		code, out, errs := f.run("cortex", "obligation", "defer", "--id", "example-run-reconcile", "--until", "2030-01-11T00:00:00Z", "--reason", "Waiting for the fixture data.")
 		if code != exitOK {
@@ -129,7 +131,6 @@ func TestCortexObligationResolveAndDefer(t *testing.T) {
 	if code != exitOK || !strings.HasPrefix(out, "No open obligations match (wake).\n1 matching obligation(s) deferred and not shown.\n") {
 		t.Fatalf("deferred due:\n%s", out)
 	}
-	// The third in a row is refused and nothing is appended.
 	data, _ := os.ReadFile(filepath.Join(stateDir, cortexrecords.DeferralFileName))
 	code, out, _ = f.run("cortex", "obligation", "defer", "--id", "example-run-reconcile", "--until", "next_wake", "--reason", "Still waiting.")
 	if code != 1 || !strings.Contains(out, `"refusal":"defer_limit_reached"`) {
@@ -144,12 +145,10 @@ func TestCortexObligationResolveAndDefer(t *testing.T) {
 			t.Fatal("a deferral reached state.json")
 		}
 	}
-	// Deferring something that is not an open obligation is refused.
 	if code, out, _ := f.run("cortex", "obligation", "defer", "--id", "example-missing", "--until", "next_wake", "--reason", "r"); code != 1 || !strings.Contains(out, "unknown_obligation") {
 		t.Fatalf("unknown defer: %d %s", code, out)
 	}
 
-	// Resolve appends a successor; the obligation stops firing on every cue.
 	code, out, errs := f.run("cortex", "obligation", "resolve", "--id", "example-run-reconcile", "--evidence", "test_run", "--ref", "example-run-42", "--note", "Reconciliation fixture passed after the change.")
 	if code != exitOK || !strings.Contains(out, "appended example-run-reconcile-resolved") {
 		t.Fatalf("resolve: %d %s %s", code, out, errs)
@@ -161,7 +160,6 @@ func TestCortexObligationResolveAndDefer(t *testing.T) {
 	if code, out, _ := f.run("cortex", "due", "--path", "internal/invoice/rounding.go"); code != exitOK || !strings.HasPrefix(out, "No open obligations match") {
 		t.Fatalf("resolved obligation still fires:\n%s", out)
 	}
-	// A person decision needs the person's words.
 	if code, out, _ := f.run("cortex", "obligation", "resolve", "--id", "example-owner-choice", "--ref", "r", "--note", "Done."); code != 1 || !strings.Contains(out, "person_statement_required") {
 		t.Fatalf("person decision: %d %s", code, out)
 	}
@@ -175,6 +173,7 @@ func TestCortexDueMCPServesOneReadOnlyTool(t *testing.T) {
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"cortex_due","arguments":{"at":"wake"}}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"cortex_due","arguments":{"query":"x"}}}`,
 		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"cortex_recall"}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"cortex_due","arguments":{"command":"git tag v1","limit":1}}}`,
 	}, "\n") + "\n"
 	previous := cortexDueStdin
 	cortexDueStdin = strings.NewReader(in)
@@ -184,7 +183,7 @@ func TestCortexDueMCPServesOneReadOnlyTool(t *testing.T) {
 		t.Fatalf("serve %d: %s", code, errs)
 	}
 	lines := strings.Split(strings.TrimSpace(out), "\n")
-	if len(lines) != 5 {
+	if len(lines) != 6 {
 		t.Fatalf("got %d replies:\n%s", len(lines), out)
 	}
 	if !strings.Contains(lines[1], `"name":"cortex_due"`) || !strings.Contains(lines[1], `"readOnlyHint":true`) || strings.Contains(lines[1], "cortex_recall") {
@@ -192,6 +191,9 @@ func TestCortexDueMCPServesOneReadOnlyTool(t *testing.T) {
 	}
 	if !strings.Contains(lines[2], "example-run-reconcile") || !strings.Contains(lines[2], "cortex obligation resolve") {
 		t.Fatalf("call: %s", lines[2])
+	}
+	if !strings.Contains(lines[5], "1 more match") || strings.Contains(lines[5], "example-run-reconcile") {
+		t.Fatalf("limit: %s", lines[5])
 	}
 	if !strings.Contains(lines[3], "invalid arguments") || !strings.Contains(lines[4], "unknown tool") {
 		t.Fatalf("refusals: %s / %s", lines[3], lines[4])

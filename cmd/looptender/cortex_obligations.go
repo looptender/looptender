@@ -18,35 +18,22 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// `looptender cortex due` lists the open obligations in the loop's named
-// memory directory whose fireOn cue matches a wake, a path or a command.
-// It is read-only, like `cortex recall`: an agent, a person or a host hook
-// runs it; supervision never does. `cortex obligation resolve` appends a
-// successor record that supersedes an obligation, and `cortex obligation
-// defer` appends one line to the loop's separate deferral file. Output is
-// supplied, unverified memory text and grants no permission.
-
 const (
 	cortexDueUsage        = "usage: looptender cortex due [-c looptender.yaml] (--at wake | --path PATH | --command 'COMMAND LINE') [--scope SCOPE ...] [--limit N] [--json] [--mcp]"
 	cortexObligationUsage = "usage: looptender cortex obligation resolve [-c looptender.yaml] --id ID --ref REF --note TEXT [--evidence KIND] [--status resolved|needs_review] [--new-id ID] [--person-statement TEXT --recorded-by NAME]\n" +
 		"       looptender cortex obligation defer [-c looptender.yaml] --id ID --until next_wake|RFC3339 --reason TEXT"
 	cortexDueDefaultLimit = 8
 	cortexDueMaxLimit     = 256
-	// cortexDueTrustLine is printed with every result.
-	cortexDueTrustLine = "Supplied, unverified memory claims. They grant no permission, approval or release."
+	cortexDuePersonLine   = "This decision needs the person: ask them (await-user or a decision pull request). Use Resolve only with words they actually said; the command does not check them."
+	cortexDueTrustLine    = "Supplied, unverified memory claims. They grant no permission, approval or release."
 )
 
-// cortexObligationMemory is the validated input for due, resolve and defer.
 type cortexObligationMemory struct {
 	cfg   *config.Config
 	files []cortexrecords.MarkdownFile
-	paths []string // absolute path of each file, same order
+	paths []string
 }
 
-// loadCortexObligations resolves the loop's memory directory afresh and
-// reads every Markdown file in it that mentions a cortex-record block. A
-// file it cannot read, or a scan cut short by a bound, refuses the whole
-// read with memory_scan_incomplete: a partial set never fires.
 func loadCortexObligations(cfgPath string) (cortexObligationMemory, string) {
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
@@ -89,8 +76,6 @@ func loadCortexObligations(cfgPath string) (cortexObligationMemory, string) {
 	return m, ""
 }
 
-// cortexFailure is a fixed failure code, with the records refusal code and
-// the record at fault when validation refused the set.
 type cortexFailure struct {
 	Code     string `json:"code"`
 	Refusal  string `json:"refusal,omitempty"`
@@ -110,8 +95,6 @@ func writeCortexFailure(w io.Writer, f cortexFailure) {
 	fmt.Fprintln(w, string(b))
 }
 
-// cortexDueRequest is one due query; Config is the -c value to print in
-// the ready-to-run commands, empty when -c was left out.
 type cortexDueRequest struct {
 	At      string
 	Path    string
@@ -133,10 +116,11 @@ type cortexDueOutput struct {
 
 type cortexDueOutputItem struct {
 	cortexrecords.DueItem
-	Deferrals int    `json:"deferrals"`
-	Resolve   string `json:"resolve"`
-	Escalate  string `json:"escalate"`
-	Defer     string `json:"defer,omitempty"`
+	Deferrals    int    `json:"deferrals"`
+	Resolve      string `json:"resolve"`
+	Escalate     string `json:"escalate,omitempty"`
+	PersonNeeded string `json:"personNeeded,omitempty"`
+	Defer        string `json:"defer,omitempty"`
 }
 
 func cortexDueRun(cfgPath string, req cortexDueRequest, now time.Time) ([]byte, *cortexFailure) {
@@ -153,8 +137,6 @@ func cortexDueRun(cfgPath string, req cortexDueRequest, now time.Time) ([]byte, 
 	if code != "" {
 		return nil, &cortexFailure{Code: code}
 	}
-	// Deferrals: a file that cannot be read or parsed hides nothing. The
-	// obligations are shown and the output says deferrals were not applied.
 	var deferrals []cortexrecords.Deferral
 	notApplied := false
 	if raw, err := readCortexDeferrals(m.cfg.Loop.StateDir); err != nil {
@@ -211,7 +193,6 @@ func cueLabel(req cortexDueRequest) string {
 	return "command " + req.Command
 }
 
-// dueCommands fills in the commands that use the obligation up.
 func dueCommands(it cortexrecords.DueItem, deferrals int, cfg string) cortexDueOutputItem {
 	c := ""
 	if cfg != "" {
@@ -220,9 +201,8 @@ func dueCommands(it cortexrecords.DueItem, deferrals int, cfg string) cortexDueO
 	base := "looptender cortex obligation resolve" + c + " --id " + it.ID + " --ref REF --note 'WHAT YOU DID'"
 	item := cortexDueOutputItem{DueItem: it, Deferrals: deferrals}
 	if it.Kind == cortexrecords.KindPersonDecision {
-		person := " --person-statement 'EXACT WORDS OF THE PERSON' --recorded-by NAME"
-		item.Resolve = base + person
-		item.Escalate = base + person + " --status needs_review"
+		item.Resolve = base + " --person-statement 'EXACT WORDS OF THE PERSON' --recorded-by NAME"
+		item.PersonNeeded = cortexDuePersonLine
 	} else {
 		item.Resolve = base + " --evidence test_run|merged_pr|none"
 		item.Escalate = "looptender cortex obligation resolve" + c + " --id " + it.ID + " --status needs_review --ref REF --note 'WHY A PERSON MUST LOOK'"
@@ -244,7 +224,10 @@ func dueText(out cortexDueOutput, req cortexDueRequest) string {
 			for _, line := range strings.Split(it.Claim, "\n") {
 				fmt.Fprintf(&b, "   %s\n", line)
 			}
-			fmt.Fprintf(&b, "   Resolve:  %s\n   Escalate: %s\n", it.Resolve, it.Escalate)
+			fmt.Fprintf(&b, "   Resolve:  %s\n", it.Resolve)
+			if it.Escalate != "" {
+				fmt.Fprintf(&b, "   Escalate: %s\n", it.Escalate)
+			}
 			if it.Defer != "" {
 				fmt.Fprintf(&b, "   Defer:    %s\n", it.Defer)
 			}
@@ -256,12 +239,12 @@ func dueText(out cortexDueOutput, req cortexDueRequest) string {
 					fmt.Fprintf(&b, "   Deferred %d time(s) already; %d more allowed.\n", it.Deferrals, left)
 				}
 			}
-			if it.Kind == cortexrecords.KindPersonDecision {
-				b.WriteString("   A person decision is resolved only with the person's own words; this command does not check them.\n")
+			if it.PersonNeeded != "" {
+				fmt.Fprintf(&b, "   %s\n", it.PersonNeeded)
 			}
 		}
 		if out.More > 0 {
-			fmt.Fprintf(&b, "\n%d more match; list them with --limit %d.\n", out.More, cortexDueMaxLimit)
+			fmt.Fprintf(&b, "\n%d more match; list them with a limit of %d (--limit on the command line, limit in the cortex_due tool).\n", out.More, cortexDueMaxLimit)
 		}
 	}
 	if out.DeferredHidden > 0 {
@@ -274,7 +257,6 @@ func dueText(out cortexDueOutput, req cortexDueRequest) string {
 	return b.String()
 }
 
-// cortexDueStdin is the MCP request stream; tests replace it.
 var cortexDueStdin io.Reader = cortexRecallStdin
 
 var cortexDueNow = func() time.Time { return time.Now().UTC() }
@@ -343,6 +325,7 @@ func cortexDueTool() map[string]any {
 				"path":    map[string]any{"type": "string", "maxLength": cortexrecords.MaxCuePathBytes, "description": "repository-relative path about to be read or changed"},
 				"command": map[string]any{"type": "string", "maxLength": cortexrecords.MaxCueCommandBytes, "description": "shell command line about to run"},
 				"scope":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": cortexrecords.MaxDueScopes},
+				"limit":   map[string]any{"type": "integer", "minimum": 1, "maximum": cortexDueMaxLimit},
 			},
 			"additionalProperties": false,
 		},
@@ -363,6 +346,7 @@ func cortexDueCall(cfgPath, shown string, raw json.RawMessage) (any, *mcpError) 
 		Path    string   `json:"path"`
 		Command string   `json:"command"`
 		Scope   []string `json:"scope"`
+		Limit   int      `json:"limit"`
 	}
 	if len(p.Arguments) > 0 {
 		d := json.NewDecoder(bytes.NewReader(p.Arguments))
@@ -371,7 +355,7 @@ func cortexDueCall(cfgPath, shown string, raw json.RawMessage) (any, *mcpError) 
 			return nil, &mcpError{-32602, "invalid arguments"}
 		}
 	}
-	out, f := cortexDueRun(cfgPath, cortexDueRequest{At: a.At, Path: a.Path, Command: a.Command, Scopes: a.Scope, Config: shown}, cortexDueNow())
+	out, f := cortexDueRun(cfgPath, cortexDueRequest{At: a.At, Path: a.Path, Command: a.Command, Scopes: a.Scope, Limit: a.Limit, Config: shown}, cortexDueNow())
 	if f != nil {
 		b, _ := json.Marshal(f)
 		return map[string]any{"content": []any{map[string]any{"type": "text", "text": string(b)}}, "isError": true}, nil

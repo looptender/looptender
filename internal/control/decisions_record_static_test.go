@@ -278,23 +278,12 @@ func TestDecisionsRecordLoadedOnlyInCheckedFiles(t *testing.T) {
 	assertLoaderOnlyInCheckedFiles(t, "LoadDecisionsRecord(")
 }
 
-// LoadMemoryDir, which yields the path, is called only from the files
-// the static check covers.
-//
-// Two named exceptions: cortex_recall.go, the agent-invoked read-only
-// `cortex recall` command, and cortex_obligations.go, the agent-invoked
-// `cortex due` and `cortex obligation` commands, open Markdown files inside
-// the memory directory by design. No check, tick or supervision path calls
-// them; see TestCortexRecallReaderIsOnlyTheCommand and
-// TestCortexObligationsReaderIsOnlyTheCommand.
 func TestMemoryDirLoadedOnlyInCheckedFiles(t *testing.T) {
 	assertLoaderOnlyInCheckedFiles(t, "LoadMemoryDir(",
 		filepath.Join("..", "..", "cmd", "looptender", "cortex_recall.go"),
 		filepath.Join("..", "..", "cmd", "looptender", "cortex_obligations.go"))
 }
 
-// The obligations reader and the shared memory walk are reached only from
-// the cortex command's dispatch.
 func TestCortexObligationsReaderIsOnlyTheCommand(t *testing.T) {
 	found := nonTestReferences(t, "loadCortexObligations(", "walkCortexMarkdown(", "cortexDueCommand(", "cortexObligationCommand(", "cortexDueRun(")
 	want := []string{

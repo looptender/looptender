@@ -13,8 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/cortexrecords"
 )
 
-// readCortexDeferrals returns the loop's deferral file, or nil when there is
-// none. The file is never followed through a symbolic link.
 func readCortexDeferrals(stateDir string) ([]byte, error) {
 	p := filepath.Join(stateDir, cortexrecords.DeferralFileName)
 	fd, err := unix.Open(p, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
@@ -41,11 +39,6 @@ func readDeferralFile(f *os.File) ([]byte, error) {
 	return data, nil
 }
 
-// appendCortexDeferral opens or creates the loop's deferral file (private,
-// never through a symbolic link), takes an exclusive lock without waiting,
-// reads what is there, and appends the one line next returns for it. The
-// line is synced before the lock is released. A refusal from next writes
-// nothing. Errors other than next's are fixed codes.
 func appendCortexDeferral(stateDir string, next func(existing []byte) ([]byte, error)) error {
 	st, err := os.Lstat(stateDir)
 	if err != nil || !st.IsDir() {

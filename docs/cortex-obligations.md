@@ -53,6 +53,8 @@ it useful:
   `\`, an empty, `.` or `..` segment, or `**` inside a longer segment.
 - `commands`: command prefixes, at most 16, compared token by token. `git tag`
   matches `git tag v1.2.0`, not `git tagx`. Write single spaces between tokens.
+  Only the leading tokens of the command line are compared, so
+  `cd repo && git tag v1` and `env X=1 git tag v1` do not match `git tag`.
 
 `fireOn` is accepted only on `lane_obligation` and `person_decision` records,
 on schema version 1 and 2, with no new schema version, like `appliesTo`. On any
@@ -96,7 +98,12 @@ It lists the **open** obligations (status `active`, `unknown` or `needs_review`,
 with no record superseding them) whose cue matched, oldest `observedAt` first,
 eight by default (`--limit`, up to 256). For each it prints the ID, kind,
 scope, the cue that matched, the full claim, and ready-to-run commands to
-resolve it, escalate it to a person, or defer it, with the ID filled in:
+resolve it, escalate it to a person, or defer it, with the ID filled in. A
+person decision gets no escalate command, because escalating means the agent
+does not have the person's answer; it gets a fixed line saying the decision
+needs the person (ask them through await-user or a decision pull request) and
+that Resolve is only for words they actually said. When more match than the
+limit, the output says how many more and to raise the limit:
 
 ```text
 Open obligations due (wake): 1. Act on each before your next step: resolve it, escalate it to a person, or defer it.
@@ -121,7 +128,8 @@ the same result as JSON. The command is read-only: it writes nothing and
 records nothing.
 
 **As an MCP tool**, `cortex due --mcp` serves one tool, `cortex_due`, over
-standard input and output. It takes `at`, `path`, `command` and `scope`, is
+standard input and output. It takes `at`, `path`, `command`, `scope` and
+`limit` (1 to 256), is
 annotated `readOnlyHint`, refuses unknown arguments, keeps the configuration
 given at start and resolves the memory directory on each call, as
 [`cortex_recall`](cortex-recall.md#as-an-mcp-tool) does.
@@ -173,11 +181,18 @@ open:
 `until` is `next_wake` or an RFC 3339 time within 30 days. `due` leaves an
 obligation out while its latest deferral is in force and says how many it left
 out. A `next_wake` deferral ends when the loop sends its next wake, read from
-the loop's last recorded prompt send; when that is unknown the obligation is
-shown. A third deferral of the same obligation is refused with
+the loop's last recorded prompt send, compared at full precision, so a
+deferral written in the same second as that send counts as after it; when the
+last send is unknown the obligation is shown. A third deferral of the same obligation is refused with
 `defer_limit_reached`: resolve it or escalate it. A deferral file that cannot be
 read hides nothing; `due` shows every match and says deferrals were not
 applied. The file is locked while a line is appended.
+
+## Matching cost
+
+Path matching is linear in the number of pattern segments times path segments,
+however many `**` segments a pattern has, so a hook can run `cortex due --path`
+before every file read.
 
 ## The wake line
 

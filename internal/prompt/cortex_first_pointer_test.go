@@ -103,8 +103,6 @@ func TestEveryWakeShapeCarriesCortexFirstOnce(t *testing.T) {
 	}
 }
 
-// The obligations line is a fixed pointer: one line, no path, no record
-// text, and it names the read-only command and the grants-nothing clause.
 func TestObligationsDueLineIsAFixedPointer(t *testing.T) {
 	l := ObligationsDueLine
 	if strings.Count(l, "\n") != 1 || !strings.HasSuffix(l, "\n") || !strings.HasPrefix(l, "Open obligations: ") ||

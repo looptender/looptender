@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-// obl is one fictional record block. extra is spliced in before the
-// closing brace, for fireOn, appliesTo or supersedes.
 func obl(id, kind, scope, status, observedAt, claim, extra string) string {
 	prov := `{"kind":"agent_claim","sourceRef":"example-handoff"}`
 	if kind == "person_decision" {
@@ -44,7 +42,6 @@ func TestFireOnAcceptedOnV1AndV2AndRoundTrips(t *testing.T) {
 	if r.Records[2].FireOn != nil {
 		t.Fatal("a record without fireOn gained one")
 	}
-	// A record written by resolve or append is re-read to the same value.
 	block, err := appendRecordBlock(nil, r.Records[0].Record)
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +84,6 @@ func TestFireOnRefusals(t *testing.T) {
 			}
 		})
 	}
-	// seventeen distinct commands are refused by the bound, not by duplication.
 	var cmds []string
 	for i := 0; i < 17; i++ {
 		cmds = append(cmds, `"cmd`+string(rune('a'+i))+`"`)
@@ -195,7 +191,6 @@ func TestDueRefusals(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
-	// An invalid set fires nothing, not the valid part.
 	bad := append(invoiceMemory(), MarkdownFile{"bad.md", []byte(obl("example-bad", "fact", "example/a", "active", "2030-01-01T00:00:00Z", "C.", `,"fireOn":{"wake":true}`))})
 	if r, err := Due(bad, DueRequest{Wake: true}); err == nil || len(r.Items) != 0 {
 		t.Fatalf("invalid set fired: %+v %v", r, err)
@@ -236,7 +231,6 @@ func TestResolveAppendsSuccessorAndStopsFiring(t *testing.T) {
 			t.Fatalf("resolution is not marked unverified: %+v", rec.ReviewReasons)
 		}
 	}
-	// Resolving again: the obligation is no longer open.
 	if _, err := ResolveObligation(next, ResolveRequest{ID: "example-run-reconcile", Status: StatusResolved, Ref: "r", Note: "n", Now: resolveNow}); err == nil || err.(*RefusalError).Code != RefusalObligationNotOpen {
 		t.Fatalf("second resolve: %v", err)
 	}
@@ -287,7 +281,6 @@ func TestResolveRefusals(t *testing.T) {
 			}
 		})
 	}
-	// With the person's words and an explicit new ID it succeeds.
 	req := base
 	req.ID, req.NewID, req.PersonStatement, req.RecordedBy = "example-decision", "example-decision-answer", "Use half-even.", "example-coordinator"
 	res, err := ResolveObligation(f, req)
@@ -329,7 +322,6 @@ func TestDeferralLimitAndInForce(t *testing.T) {
 		t.Fatalf("multi-line reason: %v", err)
 	}
 
-	// next_wake: in force until a wake is sent after it; unknown last wake shows it.
 	if !DeferredIDs(ds, now, now.Add(-time.Hour))["example-run-reconcile"] {
 		t.Fatal("next_wake deferral not in force before the next wake")
 	}
@@ -359,5 +351,56 @@ func TestParseDeferralsIsStrict(t *testing.T) {
 	}
 	if _, err := ParseDeferrals(make([]byte, MaxDeferralFileBytes+1)); err == nil || err.(*RefusalError).Code != RefusalDeferralFileSize {
 		t.Fatalf("oversize: %v", err)
+	}
+}
+
+func TestMatchPathDoubleStarIsLinear(t *testing.T) {
+	pattern := strings.Repeat("**/a/", 12) + "b"
+	if !validPathPattern(pattern) {
+		t.Fatal("adversarial pattern no longer valid; update the probe")
+	}
+	segs := make([]string, 60)
+	for i := range segs {
+		segs[i] = "a"
+	}
+	p := strings.Join(segs, "/")
+	done := make(chan bool, 1)
+	go func() { done <- matchPath(pattern, p) || !matchPath(pattern, p+"/b") }()
+	select {
+	case bad := <-done:
+		if bad {
+			t.Fatal("adversarial pair matched wrongly")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("matchPath backtracks on **")
+	}
+	for _, c := range []struct {
+		pat, path string
+		want      bool
+	}{
+		{"**", "a/b", true}, {"**", "a", true}, {"a/**", "a", true}, {"**/b", "b", true},
+		{"a/**/b", "a/x/y/b", true}, {"a/**/b", "a/b", true}, {"a/**/b", "a/x/c", false},
+		{"a*c/**", "abbc/d", true}, {"a*c", "ab/c", false},
+	} {
+		if got := matchPath(c.pat, c.path); got != c.want {
+			t.Fatalf("matchPath(%q, %q) = %v", c.pat, c.path, got)
+		}
+	}
+}
+
+func TestNextWakeDeferralWithinTheSameSecondAsTheWake(t *testing.T) {
+	wake := time.Date(2030, 1, 10, 12, 0, 0, 400e6, time.UTC)
+	after, _ := NewDeferral(nil, "example-x", UntilNextWake, "r", wake.Add(300*time.Millisecond))
+	ds, err := ParseDeferrals(after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !DeferredIDs(ds, wake.Add(time.Second), wake)["example-x"] {
+		t.Fatal("deferral written after the wake in the same second is not in force")
+	}
+	before, _ := NewDeferral(nil, "example-x", UntilNextWake, "r", wake.Add(-200*time.Millisecond))
+	ds, _ = ParseDeferrals(before)
+	if DeferredIDs(ds, wake.Add(time.Second), wake)["example-x"] {
+		t.Fatal("deferral written before the wake is still in force")
 	}
 }
