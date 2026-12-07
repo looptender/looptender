@@ -92,7 +92,21 @@ func lanesCommand(e env, args []string, run, listRun doctorRun) int {
 	if len(args) > 0 && args[0] == "cleanup" {
 		return lanesCleanupCommand(e, args, run, listRun, time.Now)
 	}
-	e.errf("usage: looptender lanes inventory|cleanup; see lanes <command> --help")
+	if len(args) > 0 {
+		switch args[0] {
+		case "spawn":
+			return lanesSpawnCommand(e, args[1:])
+		case "list":
+			return lanesListCommand(e, args[1:], false)
+		case "show":
+			return lanesListCommand(e, args[1:], true)
+		case "enable":
+			return lanesEnableCommand(e, args[1:], true)
+		case "disable":
+			return lanesEnableCommand(e, args[1:], false)
+		}
+	}
+	e.errf("usage: looptender lanes inventory|cleanup|spawn|list|show|enable|disable; see lanes <command> --help")
 	return exitUsage
 }
 

@@ -10,7 +10,7 @@
 
 Coding agents can work for hours, but something has to keep them working. A session goes idle with the task unfinished, a subscription reaches its usage limit, the network drops, a turn fails, or a decision needs a person and nobody notices. looptender runs on your machine beside the agent tools you already use and handles those cases: it wakes idle sessions, recovers from limits and failures within bounds you set, moves work to the next route you configured, and holds for you when a person is needed.
 
-The agent does the repository work. looptender never edits, commits to or merges a repository, and it is not another chat interface: each session stays in the tool where it lives.
+The agent does the repository work. looptender never edits, commits to or merges a repository (the one exception: `lanes spawn` creates a branch and a worktree for a lane, nothing more), and it is not another chat interface: each session stays in the tool where it lives.
 
 The goal is one place that coordinates what runs next, when and where it runs, and which of your configured accounts and models it uses, with progress, problems and decisions visible throughout.
 

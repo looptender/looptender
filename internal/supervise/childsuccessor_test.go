@@ -114,7 +114,7 @@ func TestSuccessorPromptCortexFirst(t *testing.T) {
 	}
 	p := successorPrompt("example-loop", "thr_child_00", "/private/example/memory")
 	cortex, earlier := strings.Index(p, "Cortex first: before reading the earlier thread"), strings.Index(p, "Read the earlier thread")
-	if cortex < 0 || earlier < cortex || !strings.Contains(p, "index in /private/example/memory;") || strings.Count(p, "Cortex first:") != 1 ||
+	if cortex < 0 || earlier < cortex || !strings.Contains(p, "index in /private/example/memory, then searching it with cortex recall") || strings.Count(p, "Cortex first:") != 1 ||
 		!strings.HasSuffix(p, "Continue from @thread:thr_child_00.\n") || len(p)-len(plain) > 300 {
 		t.Fatalf("%q", p)
 	}
@@ -142,7 +142,7 @@ func TestHandoffSuccessorsPointAtCortexFirst(t *testing.T) {
 		t.Fatalf("%d successors", len(s.successors))
 	}
 	for _, r := range s.successors {
-		if !strings.Contains(r.Prompt, "Cortex first: before reading the earlier thread") || !strings.Contains(r.Prompt, "index in "+memDir+";") {
+		if !strings.Contains(r.Prompt, "Cortex first: before reading the earlier thread") || !strings.Contains(r.Prompt, "index in "+memDir+", then searching it with cortex recall") {
 			t.Fatalf("%q", r.Prompt)
 		}
 	}
