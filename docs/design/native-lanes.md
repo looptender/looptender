@@ -1,7 +1,8 @@
 # Looptender lanes (design)
 
-Status: design, needs a decision (draft pull request labelled `needs-decision`).
-Written 2026-12-07. Nothing here is built yet except where a slice says so.
+Status: design, approved. The owner approved decisions A–D as written at
+`b786cd6b` on 2026-12-07 (comment on pull request #862, recorded in the
+coordinator's decision record). Slice 1 is pull request #866.
 
 ## Why
 
@@ -203,7 +204,7 @@ calling `bb thread spawn`. That would be a second conversation-creating path
 and needs its own decision. The supervisor core (decide, settle, records) does
 not know which backend a lane uses beyond that field.
 
-## Authority this asks for
+## Authority this grants
 
 This changes two rules in [AGENTS.md](../../AGENTS.md) and
 [architecture](../architecture.md#rules-that-do-not-bend):
@@ -217,7 +218,7 @@ This changes two rules in [AGENTS.md](../../AGENTS.md) and
    outcome holds and is never retried. Spawn runs only when the coordinator
    or a person runs the command. No tick or daemon spawns a lane.
 
-Decisions asked:
+Decisions, approved by the owner on 2026-12-07:
 
 - **A.** Accept the two rule changes above, scoped to `lanes spawn`.
 - **B.** Worktrees under `<state_dir>/native-lanes/<id>/worktree` by default.
