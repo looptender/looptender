@@ -71,7 +71,11 @@ error is shown as it is and is never retried.
 
 - Ask runs in the core process that serves Studio. The question and what the
   tools read go to the provider of the route that answers, as any agent turn
-  does; nothing else leaves the device.
+  does, with `--no-session-persistence` so the provider keeps no session;
+  nothing else leaves the device. Ask's snapshot tools read Studio's snapshot
+  with identifiers withheld (so lane titles and native lane route names are
+  not sent to Ask), and its memory tools read the default (first sorted)
+  project store when multiple Cortex stores are registered.
 - Ask answers a person's local Studio session only. A panel opened by a BB
   thread or a supervised loop, and Studio pages served from a directory, get
   no Ask.
@@ -83,10 +87,10 @@ error is shown as it is and is never retried.
   **Clear history** deletes it; **Don't keep history** stops writing it and
   keeps answers only while Studio runs. Ask's history is never written to
   Cortex, never read by a loop and never sent anywhere.
-- Usage is kept in `ask/usage.json`: questions per day and per account,
-  tokens, and the provider's list-price figure for the turn. The list price
-  is a size, not a charge; the subscription is flat. Accounts shows Ask as one
-  more user of an account.
+- Usage is kept in `ask/usage.json` (last 14 days): questions per day and per
+  account, tokens, and the provider's list-price figure for the turn. The list
+  price is a size, not a charge; the subscription is flat. Accounts shows Ask
+  as one more user of an account.
 
 Ask's files (`ask/config.json`, `ask/usage.json`, `ask/conversations/`) are
 versioned on their own; nothing goes into `state.json`.
