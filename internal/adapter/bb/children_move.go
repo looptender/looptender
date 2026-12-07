@@ -11,6 +11,7 @@ const MaxListedChildren = maxListed
 type ListedChild struct {
 	ID       string
 	Archived bool
+	Status   string
 }
 
 type ChildRun func(ctx context.Context, args ...string) ([]byte, error)
@@ -42,6 +43,7 @@ func (c Children) ListChildren(ctx context.Context, parent string) ([]ListedChil
 	}
 	var children []struct {
 		ID         string `json:"id"`
+		Status     string `json:"status"`
 		ArchivedAt *int64 `json:"archivedAt"`
 		DeletedAt  *int64 `json:"deletedAt"`
 	}
@@ -58,7 +60,7 @@ func (c Children) ListChildren(ctx context.Context, parent string) ([]ListedChil
 			continue
 		}
 		seen[c.ID] = true
-		listed = append(listed, ListedChild{ID: c.ID, Archived: c.ArchivedAt != nil || c.DeletedAt != nil})
+		listed = append(listed, ListedChild{ID: c.ID, Archived: c.ArchivedAt != nil || c.DeletedAt != nil, Status: c.Status})
 	}
 	return listed, nil
 }

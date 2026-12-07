@@ -215,3 +215,102 @@ func TestStartForegroundRecordsRoutineOpeningAndChildForwards(t *testing.T) {
 		t.Fatalf("child routine: %#v", g2.Runs)
 	}
 }
+
+func TestStartBackgroundReportsAlreadyRunningAdoptedDaemon(t *testing.T) {
+	f := newFixture(t)
+	cfg, err := config.Load(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := cfg.Loop.StateDir
+	ctl := control.File{
+		Enabled:      true,
+		AwaitingUser: true,
+		BBTarget:     cfg.Loop.BB.Thread,
+		Ownership:    &control.Ownership{ThreadID: cfg.Loop.BB.Thread, Generation: 4},
+	}
+	if err := control.Save(dir, ctl); err != nil {
+		t.Fatal(err)
+	}
+	daemonLock, err := lock.AcquireNamed(dir, lock.Daemon)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer daemonLock.Release()
+	monitor, err := daemoninfo.StartWithLease(dir, version, false, daemonLock.DiagnosticLease())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer monitor.Close()
+	monitor.SetOwner(daemoninfo.Owner{Bound: true, Generation: 4})
+	before, _ := os.ReadFile(filepath.Join(dir, control.FileName))
+
+	for _, caller := range []string{"", cfg.Loop.BB.Thread} {
+		t.Setenv("BB_THREAD_ID", caller)
+		var out, errs bytes.Buffer
+		code := startCommand(env{context.Background(), &out, &errs}, []string{"--background", "-c", f.cfg}, nil)
+		if code != exitOK || !strings.Contains(out.String(), "daemon already running for "+cfg.Loop.Name) || !strings.Contains(out.String(), "owner generation 4") || errs.Len() != 0 {
+			t.Fatalf("caller=%q text: code=%d out=%q err=%q", caller, code, out.String(), errs.String())
+		}
+		out.Reset()
+		errs.Reset()
+		code = startCommand(env{context.Background(), &out, &errs}, []string{"--background", "--json", "-c", f.cfg}, nil)
+		var res startJSON
+		if code != exitOK || json.Unmarshal(out.Bytes(), &res) != nil || res.Outcome != "already_running" || res.PID != os.Getpid() || res.Control == "" || errs.Len() != 0 {
+			t.Fatalf("caller=%q json: code=%d out=%q err=%q", caller, code, out.String(), errs.String())
+		}
+	}
+	after, _ := os.ReadFile(filepath.Join(dir, control.FileName))
+	if !bytes.Equal(before, after) {
+		t.Fatal("already-running check mutated control")
+	}
+
+	var fgOut, fgErr bytes.Buffer
+	if code := startCommand(env{context.Background(), &fgOut, &fgErr}, []string{"--foreground", "-c", f.cfg}, nil); code != exitSkipped || !strings.Contains(fgErr.String(), "another daemon is running") {
+		t.Fatalf("foreground must still exit 75: code=%d err=%q", code, fgErr.String())
+	}
+
+	t.Setenv("BB_THREAD_ID", "thr_conflicting_caller")
+	var badCallerOut, badCallerErr bytes.Buffer
+	if code := startCommand(env{context.Background(), &badCallerOut, &badCallerErr}, []string{"--background", "-c", f.cfg}, nil); code != exitSkipped {
+		t.Fatalf("conflicting caller must still exit 75: code=%d out=%q err=%q", code, badCallerOut.String(), badCallerErr.String())
+	}
+
+	t.Setenv("BB_THREAD_ID", cfg.Loop.BB.Thread)
+	monitor.SetOwner(daemoninfo.Owner{Bound: true, Generation: 3})
+	var oldGenOut, oldGenErr bytes.Buffer
+	if code := startCommand(env{context.Background(), &oldGenOut, &oldGenErr}, []string{"--background", "-c", f.cfg}, nil); code != exitSkipped {
+		t.Fatalf("older generation daemon must still exit 75: code=%d out=%q err=%q", code, oldGenOut.String(), oldGenErr.String())
+	}
+
+	monitor.SetOwner(daemoninfo.Owner{Bound: true, Generation: 4})
+	ctl.Enabled = false
+	if err := control.Save(dir, ctl); err != nil {
+		t.Fatal(err)
+	}
+	var disabledOut, disabledErr bytes.Buffer
+	if code := startCommand(env{context.Background(), &disabledOut, &disabledErr}, []string{"--background", "-c", f.cfg}, nil); code != exitSkipped {
+		t.Fatalf("disabled loop must still exit 75: code=%d out=%q err=%q", code, disabledOut.String(), disabledErr.String())
+	}
+
+	ctl.Enabled = true
+	if err := control.Save(dir, ctl); err != nil {
+		t.Fatal(err)
+	}
+	monitor.Close()
+	var unrespOut, unrespErr bytes.Buffer
+	if code := startCommand(env{context.Background(), &unrespOut, &unrespErr}, []string{"--background", "-c", f.cfg}, nil); code != exitSkipped {
+		t.Fatalf("unresponsive daemon must still exit 75: code=%d out=%q err=%q", code, unrespOut.String(), unrespErr.String())
+	}
+
+	dryMonitor, err := daemoninfo.StartWithLease(dir, version, true, daemonLock.DiagnosticLease())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dryMonitor.Close()
+	dryMonitor.SetOwner(daemoninfo.Owner{Bound: true, Generation: 4})
+	var dryOut, dryErr bytes.Buffer
+	if code := startCommand(env{context.Background(), &dryOut, &dryErr}, []string{"--background", "-c", f.cfg}, nil); code != exitSkipped {
+		t.Fatalf("dry-run daemon must still exit 75: code=%d out=%q err=%q", code, dryOut.String(), dryErr.String())
+	}
+}

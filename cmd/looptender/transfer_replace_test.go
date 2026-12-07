@@ -226,13 +226,49 @@ func TestTransferReplaceChildrenNamesWhatItDoesNotCount(t *testing.T) {
 		t.Fatal(code, out)
 	}
 	var buf, errs bytes.Buffer
+	code = transferCommand(env{ctx: context.Background(), stdout: &buf, stderr: &errs}, []string{"replace-children", "-c", path, "--dry-run", "--show-ids"}, nil)
+	if code != exitOK || !strings.Contains(buf.String(), "Eligible lanes (1): thr_lane_00\n") || !strings.Contains(buf.String(), "1 not in error: thr_lane_01\n") || !strings.Contains(buf.String(), "1 its log could not be read to the end: thr_lane_02\n") {
+		t.Fatal(code, buf.String(), errs.String())
+	}
+	buf.Reset()
+	errs.Reset()
 	code = transferCommand(env{ctx: context.Background(), stdout: &buf, stderr: &errs}, []string{"replace-children", "-c", path, "--dry-run", "--show-ids", "--json"}, nil)
 	var r struct {
-		NotCounted []notCounted `json:"notCounted"`
+		EligibleThreads []string     `json:"eligibleThreads"`
+		NotCounted      []notCounted `json:"notCounted"`
 	}
-	if code != exitOK || json.Unmarshal(buf.Bytes(), &r) != nil || len(r.NotCounted) != 2 ||
+	if code != exitOK || json.Unmarshal(buf.Bytes(), &r) != nil || fmt.Sprint(r.EligibleThreads) != "[thr_lane_00]" || len(r.NotCounted) != 2 ||
 		r.NotCounted[1].Reason != supervise.SkipLogUnread || fmt.Sprint(r.NotCounted[1].Threads) != "[thr_lane_02]" {
 		t.Fatal(code, buf.String(), errs.String())
+	}
+}
+
+func TestTransferReplaceChildrenLanesSelector(t *testing.T) {
+	m := newFakeMaker(3, 3)
+	path, dir := replaceFixture(t, m)
+	var buf, errs bytes.Buffer
+	code := transferCommand(env{ctx: context.Background(), stdout: &buf, stderr: &errs}, []string{"replace-children", "-c", path, "--dry-run", "--show-ids", "--lanes", "thr_lane_01"}, nil)
+	if code != exitOK || !strings.Contains(buf.String(), "Would create 1 successor thread(s): 1 child lane(s)") || !strings.Contains(buf.String(), "Eligible lanes (1): thr_lane_01\n") || strings.Contains(buf.String(), "thr_lane_00") || strings.Contains(buf.String(), "thr_lane_02") {
+		t.Fatal(code, buf.String(), errs.String())
+	}
+	code, out, errText := runReplace(t, path, "--model", "example-small-model", "--lanes", "thr_lane_01, thr_lane_02, thr_lane_01")
+	if code != exitOK || len(m.spawned) != 2 || !strings.Contains(out, "Created 2 successor thread(s)") {
+		t.Fatal(code, out, errText, len(m.spawned))
+	}
+	st, _ := state.Load(dir)
+	if st.Replaced("thr_lane_00") || !st.Replaced("thr_lane_01") || !st.Replaced("thr_lane_02") {
+		t.Fatalf("%+v", st.ChildSuccessors)
+	}
+	for _, bad := range [][]string{
+		{"--dry-run", "--lanes", ""},
+		{"--dry-run", "--lanes", "not-a-thread"},
+		{"--dry-run", "--lanes", "thr_lane_00,"},
+		{"--discard-pending-successor", "--lanes", "thr_lane_00"},
+	} {
+		var o, e bytes.Buffer
+		if c := transferCommand(env{ctx: context.Background(), stdout: &o, stderr: &e}, append([]string{"replace-children", "-c", path}, bad...), nil); c != exitUsage {
+			t.Fatalf("args %v: code=%d out=%s err=%s", bad, c, o.String(), e.String())
+		}
 	}
 }
 

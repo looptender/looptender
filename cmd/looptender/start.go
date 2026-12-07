@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -135,6 +136,9 @@ func startResolved(e env, path string, background, allowShare bool, ready startR
 		if !checkSecondLoop(e, cfg, "start", allowShare, asJSON) {
 			return exitFailed
 		}
+		if code, handled := reportRunningBackgroundDaemon(e, cfg, asJSON); handled {
+			return code
+		}
 		executable, err := launchExecutable()
 		if err != nil {
 			e.errf("start: cannot locate the keepgoing executable")
@@ -147,6 +151,61 @@ func startResolved(e env, path string, background, allowShare bool, ready startR
 		return startBackground(e, executable, abs, allowShare)
 	}
 	return startForeground(e, cfg, abs, ready, allowShare)
+}
+
+func daemonAdoptedCurrentOwner(snap daemoninfo.Snapshot, ctl control.File) bool {
+	if snap.DryRun || snap.ConfigUnavailableSince != nil || snap.Owner == nil {
+		return false
+	}
+	if snap.Owner.Identity != "" {
+		b, err := hex.DecodeString(snap.Owner.Identity)
+		if err != nil || len(b) != 8 {
+			return false
+		}
+	}
+	if ctl.Ownership == nil {
+		return !snap.Owner.Bound && snap.Owner.Generation == 0
+	}
+	return snap.Owner.Bound && snap.Owner.Generation == ctl.Ownership.Generation
+}
+
+func reportRunningBackgroundDaemon(e env, cfg *config.Config, asJSON bool) (int, bool) {
+	l, err := lock.AcquireNamed(cfg.Loop.StateDir, lock.Daemon)
+	if err == nil {
+		l.Release()
+		return 0, false
+	}
+	if !errors.Is(err, lock.ErrHeld) {
+		return 0, false
+	}
+	if checkTransferSources(cfg, false) == nil && validateOwner(cfg.Loop.StateDir, false) == nil {
+		if ctl, err := control.Load(cfg.Loop.StateDir); err == nil && ctl.Enabled {
+			if snap, err := daemoninfo.Query(e.ctx, cfg.Loop.StateDir); err == nil && daemonAdoptedCurrentOwner(snap, ctl) {
+				if asJSON {
+					_ = json.NewEncoder(e.stdout).Encode(startJSON{
+						SchemaVersion: 1,
+						Outcome:       "already_running",
+						PID:           snap.ProcessID,
+						Control:       ctl.Summary(),
+					})
+					return exitOK, true
+				}
+				switch {
+				case snap.ProcessID > 0 && ctl.Ownership != nil && ctl.Ownership.Generation > 0:
+					fmt.Fprintf(e.stdout, "daemon already running for %s (PID %d, owner generation %d); control: %s\nUse status to inspect, pause to hold, or stop to stop the agent.\n", cfg.Loop.Name, snap.ProcessID, ctl.Ownership.Generation, ctl.Summary())
+				case snap.ProcessID > 0:
+					fmt.Fprintf(e.stdout, "daemon already running for %s (PID %d); control: %s\nUse status to inspect, pause to hold, or stop to stop the agent.\n", cfg.Loop.Name, snap.ProcessID, ctl.Summary())
+				case ctl.Ownership != nil && ctl.Ownership.Generation > 0:
+					fmt.Fprintf(e.stdout, "daemon already running for %s (owner generation %d); control: %s\nUse status to inspect, pause to hold, or stop to stop the agent.\n", cfg.Loop.Name, ctl.Ownership.Generation, ctl.Summary())
+				default:
+					fmt.Fprintf(e.stdout, "daemon already running for %s; control: %s\nUse status to inspect, pause to hold, or stop to stop the agent.\n", cfg.Loop.Name, ctl.Summary())
+				}
+				return exitOK, true
+			}
+		}
+	}
+	e.errf("start: another daemon is running for %s; use status to inspect it", cfg.Loop.Name)
+	return exitSkipped, true
 }
 
 func startForeground(e env, cfg *config.Config, path string, ready startReady, allowShare bool) int {

@@ -216,15 +216,17 @@ loop:
 	if _, err := os.Stat(filepath.Join(dir, "status")); !os.IsNotExist(err) {
 		t.Fatal("paused start queried the fixture")
 	}
-	for _, mode := range []string{"--foreground", "--background"} {
-		code, out := invoke("start", mode)
-		if code != exitSkipped || !strings.Contains(out, "another daemon") {
-			t.Fatalf("duplicate: %d %s", code, out)
-		}
-		got, err := control.Load(stateDir)
-		if err != nil || got.UpdatedAt != ctl.UpdatedAt {
-			t.Fatal("duplicate changed control")
-		}
+	if code, out := invoke("start", "--foreground"); code != exitSkipped || !strings.Contains(out, "another daemon") {
+		t.Fatalf("duplicate foreground: %d %s", code, out)
+	}
+	if code, out := invoke("start", "--background"); code != exitOK || !strings.Contains(out, "daemon already running") {
+		t.Fatalf("duplicate background: %d %s", code, out)
+	}
+	if code, dupJSON, dupErr := invokeJSON("start", "--background", "--json"); code != exitOK || dupJSON["outcome"] != "already_running" || dupJSON["pid"] != float64(pid) || dupErr != "" {
+		t.Fatalf("duplicate background --json: %d %v %s", code, dupJSON, dupErr)
+	}
+	if got, err := control.Load(stateDir); err != nil || got.UpdatedAt != ctl.UpdatedAt {
+		t.Fatal("duplicate changed control")
 	}
 	if code, out := invoke("status", "--json"); code != 0 || !strings.Contains(out, `"responsive"`) {
 		t.Fatalf("status: %d %s", code, out)

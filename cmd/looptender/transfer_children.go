@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"sort"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/bb"
@@ -152,6 +151,8 @@ type transferChildrenPreview struct {
 	Listed          bool `json:"listed"`
 	WouldMove       int  `json:"wouldMove"`
 	Beyond          int  `json:"beyond,omitempty"`
+	BeyondErrored   int  `json:"beyondErrored,omitempty"`
+	BeyondActive    int  `json:"beyondActive,omitempty"`
 	OnOtherProvider int  `json:"onOtherProvider"`
 	ProviderUnknown int  `json:"providerUnknown,omitempty"`
 }
@@ -167,20 +168,14 @@ func previewTransferChildren(ctx context.Context, cli, source, destProvider stri
 		return out
 	}
 	out.Listed = true
-	live := []string{}
-	for _, c := range children {
-		if !c.Archived {
-			live = append(live, c.ID)
-		}
-	}
-	sort.Strings(live)
-	if len(live) > state.MaxMovedChildren {
-		out.Beyond, live = len(live)-state.MaxMovedChildren, live[:state.MaxMovedChildren]
-	}
-	out.WouldMove = len(live)
+	sel := supervise.SelectChildrenForMove(children, "", state.MaxMovedChildren)
+	out.Beyond = sel.SkippedBeyond
+	out.BeyondErrored = sel.SkippedErrored
+	out.BeyondActive = sel.SkippedActive
+	out.WouldMove = len(sel.Move)
 	ctx, cancel = context.WithTimeout(ctx, previewChildrenBudget)
 	defer cancel()
-	for _, id := range live {
+	for _, id := range sel.Move {
 		if ctx.Err() != nil {
 			out.ProviderUnknown++
 			continue
@@ -210,6 +205,9 @@ func transferChildrenCheck(p *transferChildrenPreview) doctorCheck {
 	if p.Beyond > 0 {
 		c.Status = "warning"
 		c.Message += fmt.Sprintf(" %d more would be left where they are: at most %d move per transfer.", p.Beyond, state.MaxMovedChildren)
+		if p.BeyondErrored > 0 || p.BeyondActive > 0 {
+			c.Message += fmt.Sprintf(" Those left behind include %d in error and %d active.", p.BeyondErrored, p.BeyondActive)
+		}
 	}
 	if p.OnOtherProvider > 0 {
 		c.Status = "warning"
