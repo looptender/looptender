@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -418,24 +419,52 @@ func remoteAsk(ctx context.Context, dir string, q remoteSocketRequest, reply *re
 }
 
 type remoteLive struct {
+	mu       sync.Mutex
 	svc      *remote.Service
 	dir      string
-	host     func() string
-	node     func() nodeStatus
+	host     string
+	node     nodeStatus
 	stop     func()
 	presence presenceChecker
 	now      func() time.Time
 }
 
+func (l *remoteLive) setNode(s nodeStatus) nodeStatus {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	prev := l.node
+	l.node = s
+	return prev
+}
+
+func (l *remoteLive) setHost(h string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.host = h
+}
+
+func (l *remoteLive) setService(svc *remote.Service) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.svc = svc
+}
+
+func (l *remoteLive) snapshot() (*remote.Service, string, nodeStatus) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.svc, l.host, l.node
+}
+
 func (l *remoteLive) answer(ctx context.Context, q remoteSocketRequest) remoteSocketReply {
+	svc, host, node := l.snapshot()
 	switch q.Op {
 	case "status":
-		r := remoteSocketReply{Host: l.host()}
-		if n := l.node(); n.State != "" {
-			r.Node, r.LoginURL = n.State, n.AuthURL
+		r := remoteSocketReply{Host: host}
+		if node.State != "" {
+			r.Node, r.LoginURL = node.State, node.AuthURL
 		}
-		if l.svc != nil {
-			if t := l.svc.LockedUntil(); t.After(l.now()) {
+		if svc != nil {
+			if t := svc.LockedUntil(); t.After(l.now()) {
 				r.Locked = t.UTC().Format(time.RFC3339)
 			}
 		}
@@ -444,37 +473,37 @@ func (l *remoteLive) answer(ctx context.Context, q remoteSocketRequest) remoteSo
 		l.stop()
 		return remoteSocketReply{}
 	}
-	if l.svc == nil {
+	if svc == nil {
 		return remoteSocketReply{Error: "the tailnet node is not signed in yet; run looptender studio remote status"}
 	}
 	switch q.Op {
 	case "pair-start":
-		code, err := l.svc.StartPairing(q.Name)
+		code, err := svc.StartPairing(q.Name)
 		if err != nil {
 			return remoteSocketReply{Error: err.Error()}
 		}
-		return remoteSocketReply{Link: "https://" + l.host() + "/pair#" + code}
+		return remoteSocketReply{Link: "https://" + host + "/pair#" + code}
 	case "pair-pending":
-		p, ok := l.svc.Pending()
+		p, ok := svc.Pending()
 		if !ok {
 			return remoteSocketReply{Error: remote.ErrNoPairing.Error()}
 		}
 		return remoteSocketReply{Name: p.Name, Synced: p.Synced, Comparison: p.Comparison != ""}
 	case "pair-approve":
-		p, ok := l.svc.Pending()
+		p, ok := svc.Pending()
 		if !ok || p.Comparison == "" {
 			return remoteSocketReply{Error: remote.ErrNoPairing.Error()}
 		}
 		sum := sha256.Sum256([]byte("looptender-remote-pair\n" + p.Name + "\n" + p.Comparison))
 		digest := hex.EncodeToString(sum[:])
 		reason := "looptender: pair " + cutRunes(p.Name, 64) + " for remote access to Studio"
-		d, err := l.svc.ApprovePairing(q.Code, func() error { return confirmPresenceFor(ctx, l.presence, digest, reason, l.now) })
+		d, err := svc.ApprovePairing(q.Code, func() error { return confirmPresenceFor(ctx, l.presence, digest, reason, l.now) })
 		if err != nil {
 			return remoteSocketReply{Error: err.Error()}
 		}
-		return remoteSocketReply{Name: d.Name, Host: l.host()}
+		return remoteSocketReply{Name: d.Name, Host: host}
 	case "revoke":
-		if err := l.svc.Revoke(q.ID, remote.Peer{Login: "local terminal"}); err != nil {
+		if err := svc.Revoke(q.ID, remote.Peer{Login: "local terminal"}); err != nil {
 			return remoteSocketReply{Error: err.Error()}
 		}
 		return remoteSocketReply{}
@@ -545,9 +574,7 @@ func remoteServeCommand(e env, dir string, args []string) int {
 	}
 	ctx, cancel := signal.NotifyContext(e.ctx, os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	var nodeState nodeStatus
-	var host string
-	live := &remoteLive{dir: dir, host: func() string { return host }, node: func() nodeStatus { return nodeState }, stop: cancel, presence: localPresence, now: time.Now}
+	live := &remoteLive{dir: dir, stop: cancel, presence: localPresence, now: time.Now}
 	closeSocket, err := serveRemoteSocket(ctx, dir, live)
 	if err != nil {
 		e.errf("studio remote: the local control socket could not open: %v", err)
@@ -560,10 +587,10 @@ func remoteServeCommand(e env, dir string, args []string) int {
 		t, err = startServeTransport(ctx, remotePortOf(st), remoteTailscaleCLI)
 	default:
 		t, err = startRemoteNode(ctx, dir, authKey, func(s nodeStatus) {
-			if s.AuthURL != "" && nodeState.AuthURL != s.AuthURL {
+			prev := live.setNode(s)
+			if s.AuthURL != "" && prev.AuthURL != s.AuthURL {
 				fmt.Fprintf(e.stdout, "sign the node in to your tailnet: %s\n", s.AuthURL)
 			}
-			nodeState = s
 		})
 	}
 	authKey = ""
@@ -572,7 +599,8 @@ func remoteServeCommand(e env, dir string, args []string) int {
 		return exitFailed
 	}
 	defer t.Close()
-	host = t.Host()
+	host := t.Host()
+	live.setHost(host)
 	if st.Host != "" && !strings.EqualFold(st.Host, host) {
 		e.errf("studio remote: this address is now %s but devices were paired for %s; run looptender studio remote forget and pair them again", host, st.Host)
 		return exitFailed
@@ -598,7 +626,7 @@ func remoteServeCommand(e env, dir string, args []string) int {
 		e.errf("studio remote: %v", err)
 		return exitFailed
 	}
-	live.svc = svc
+	live.setService(svc)
 	reader := &dockReader{ctx: ctx, directory: registryDir, refresh: dockDefaultRefresh, staleAfter: defaultStaleAfter, query: inspectDaemon, versions: true, accountsDir: panelAccountsDir}
 	if pd, err := panelDirectory(""); err == nil {
 		reader.panelDir = pd

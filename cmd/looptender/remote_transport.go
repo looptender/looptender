@@ -215,10 +215,18 @@ func serveFunnelOn(out []byte, host string) bool {
 		AllowFunnel map[string]bool `json:"AllowFunnel"`
 	}
 	if json.Unmarshal(out, &st) != nil {
-		return false
+		return true
 	}
+	want := strings.TrimSuffix(host, ".")
 	for hp, on := range st.AllowFunnel {
-		if on && (strings.HasPrefix(hp, host+":") || hp == host) {
+		if !on {
+			continue
+		}
+		h, _, err := net.SplitHostPort(hp)
+		if err != nil {
+			h = hp
+		}
+		if strings.EqualFold(strings.TrimSuffix(h, "."), want) {
 			return true
 		}
 	}

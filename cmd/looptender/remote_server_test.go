@@ -9,7 +9,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -319,8 +321,19 @@ func TestServeTransportPeerAndFunnel(t *testing.T) {
 	if !serveFunnelOn([]byte(`{"AllowFunnel":{"`+remoteTestHost+`:443":true}}`), remoteTestHost) {
 		t.Fatal("funnel not detected")
 	}
+	if !serveFunnelOn([]byte(`{"AllowFunnel":{"`+strings.ToUpper(remoteTestHost)+`:443":true}}`), remoteTestHost) {
+		t.Fatal("funnel not detected for mixed-case host")
+	}
+	if !serveFunnelOn([]byte(`not json`), remoteTestHost) || !serveFunnelOn([]byte(``), remoteTestHost) {
+		t.Fatal("malformed funnel status failed open")
+	}
 	if serveFunnelOn([]byte(`{"AllowFunnel":{"other.example-tailnet.ts.net:443":true}}`), remoteTestHost) || serveFunnelOn([]byte(`{}`), remoteTestHost) {
 		t.Fatal("funnel detected where it is off")
+	}
+	tr.tsRun = func(context.Context, ...string) ([]byte, error) { return []byte(`not json`), nil }
+	tr.checkFunnel(context.Background())
+	if !tr.Public() {
+		t.Fatal("malformed serve status json was taken as private")
 	}
 	tr.tsRun = func(context.Context, ...string) ([]byte, error) { return nil, errors.New("unreadable") }
 	tr.checkFunnel(context.Background())
@@ -348,7 +361,7 @@ func TestRemoteTSEnvAndDetection(t *testing.T) {
 
 func TestRemotePairApproveNeedsPresence(t *testing.T) {
 	h := newRemoteHarness(t)
-	live := &remoteLive{svc: h.svc, host: func() string { return remoteTestHost }, node: func() nodeStatus { return nodeStatus{} }, stop: func() {}, presence: noPresence{}, now: time.Now}
+	live := &remoteLive{svc: h.svc, host: remoteTestHost, stop: func() {}, presence: noPresence{}, now: time.Now}
 	r := live.answer(context.Background(), remoteSocketRequest{Op: "pair-start", Name: "Example phone"})
 	code := r.Link[strings.Index(r.Link, "#")+1:]
 	w := h.do(http.MethodPost, "/api/pair/begin", map[string]string{"code": code}, nil)
@@ -365,5 +378,58 @@ func TestRemotePairApproveNeedsPresence(t *testing.T) {
 	}
 	if len(h.svc.List()) != 0 {
 		t.Fatal("a device was stored")
+	}
+}
+
+func TestRemoteLiveConcurrentStartupStatus(t *testing.T) {
+	h := newRemoteHarness(t)
+	dir, err := os.MkdirTemp("", "lt-rs-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	live := &remoteLive{dir: dir, stop: cancel, presence: noPresence{}, now: time.Now}
+	closeSocket, err := serveRemoteSocket(ctx, dir, live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeSocket()
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 40; i++ {
+			live.setNode(nodeStatus{State: "NeedsLogin", AuthURL: "https://login.example.com/a/example"})
+			live.setHost(remoteTestHost)
+			live.setService(h.svc)
+			live.setNode(nodeStatus{State: "Running"})
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 40; i++ {
+			_ = live.answer(ctx, remoteSocketRequest{Op: "status"})
+			_ = live.answer(ctx, remoteSocketRequest{Op: "pair-pending"})
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 15; i++ {
+			var reply remoteSocketReply
+			if err := remoteAsk(ctx, dir, remoteSocketRequest{Op: "status"}, &reply); err != nil {
+				t.Errorf("socket status: %v", err)
+				return
+			}
+		}
+	}()
+	wg.Wait()
+	var final remoteSocketReply
+	if err := remoteAsk(ctx, dir, remoteSocketRequest{Op: "status"}, &final); err != nil {
+		t.Fatalf("final status: %v", err)
+	}
+	if final.Host != remoteTestHost || final.Node != "Running" {
+		t.Fatalf("final status %+v", final)
 	}
 }
