@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"sort"
+	"strings"
 )
 
 type tally map[string]int
@@ -21,7 +22,7 @@ func runStrip(w io.Writer, files []string) error {
 		if l == langNone || isExemptPath(name) || isGeneratedSource(src) {
 			continue
 		}
-		out, r, k := stripSource(l, src)
+		out, r, k := stripSource(name, l, src)
 		for key, n := range r {
 			removed[key] += n
 		}
@@ -54,7 +55,8 @@ func printTally(w io.Writer, label string, t tally) {
 	}
 }
 
-func stripSource(l lang, src []byte) ([]byte, tally, tally) {
+func stripSource(name string, l lang, src []byte) ([]byte, tally, tally) {
+	jsx := strings.HasSuffix(name, ".tsx") || strings.HasSuffix(name, ".jsx")
 	removed, kept := tally{}, tally{}
 	var drop []comment
 	for _, c := range commentsOf(l, src) {
@@ -63,6 +65,9 @@ func stripSource(l lang, src []byte) ([]byte, tally, tally) {
 			continue
 		}
 		removed[string(l)]++
+		if jsx {
+			c = widenJSXComment(src, c)
+		}
 		drop = append(drop, c)
 	}
 	buf := append([]byte(nil), src...)
@@ -128,4 +133,20 @@ func splice(buf []byte, from, to int, insert []byte) []byte {
 	out = append(out, buf[:from]...)
 	out = append(out, insert...)
 	return append(out, buf[to:]...)
+}
+
+func widenJSXComment(src []byte, c comment) comment {
+	lineStart := bytes.LastIndexByte(src[:c.start], '\n') + 1
+	lineEnd := len(src)
+	if k := bytes.IndexByte(src[c.end:], '\n'); k >= 0 {
+		lineEnd = c.end + k
+	}
+	before := bytes.TrimSpace(src[lineStart:c.start])
+	after := bytes.TrimSpace(src[c.end:lineEnd])
+	if string(before) != "{" || string(after) != "}" {
+		return c
+	}
+	c.start = lineStart + bytes.IndexByte(src[lineStart:c.start], '{')
+	c.end = c.end + bytes.IndexByte(src[c.end:lineEnd], '}') + 1
+	return c
 }

@@ -184,11 +184,17 @@ func TestStripRemovesOnlyRemovableComments(t *testing.T) {
 		{"js", "a.js",
 			"/** doc */\nexport const a = 1; // one\n/* two */ const b = '//';\n",
 			"export const a = 1;\nconst b = '//';\n"},
+		{"jsx comment line", "a.tsx",
+			"const v = (\n  <div>\n    {/* a note\n        on two lines */}\n    <span />\n    {/* one line */}\n  </div>\n);\nfunction f() {\n  { /* empty block */ }\n}\n",
+			"const v = (\n  <div>\n    <span />\n  </div>\n);\nfunction f() {\n}\n"},
+		{"plain js keeps braces", "a.js",
+			"function f() {\n  {/* noop */}\n}\n",
+			"function f() {\n  {}\n}\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			b := []byte(tc.src)
-			got, _, _ := stripSource(languageOf(tc.file, b), b)
+			got, _, _ := stripSource(tc.file, languageOf(tc.file, b), b)
 			if string(got) != tc.want {
 				t.Fatalf("got\n%s\nwant\n%s", got, tc.want)
 			}
