@@ -52,8 +52,6 @@ type usageRankInput struct {
 	success *time.Time
 }
 
-// Explicit regular files only, with the same nonblocking/no-follow open boundary
-// as Panel evidence. Errors never include the path or raw evidence.
 func readUsageRankFile(path string) ([]byte, error) {
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > usageEvidenceLimit {
@@ -83,7 +81,6 @@ func usageRankCommand(e env, args []string) int {
 		fmt.Fprint(e.stderr, usageRankHelp)
 		return exitUsage
 	}
-	// Validate every argument before any read; no generic flag errors echo paths.
 	for i := 0; i < len(args); i += 2 {
 		if (args[i] != "--evidence" && args[i] != "--collection-dir") || args[i+1] == "" {
 			fmt.Fprint(e.stderr, usageRankHelp)
@@ -120,8 +117,6 @@ func rankUsageEvidence(inputs []usageRankInput, now time.Time) usageRankReport {
 		return out
 	}
 	seen := map[string]bool{}
-	// Refuse all repeated loop exports, including identical files, rather than
-	// guessing stream identity or merging overlapping windows across sources.
 	counts := map[string]int{}
 	for _, in := range inputs {
 		var x usageExport
@@ -206,7 +201,6 @@ func rankUsageEvidence(inputs []usageRankInput, now time.Time) usageRankReport {
 			r.Reason = "ranked recorded deltas only"
 		}
 	}
-	// Stable presentation by metric, provider, period and rank; unknowns last.
 	sort.SliceStable(out.Rows, func(i, j int) bool {
 		a, b := out.Rows[i], out.Rows[j]
 		if a.Metric != b.Metric {

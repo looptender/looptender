@@ -15,7 +15,7 @@ import (
 
 type sessionStatus struct {
 	PermissionHistory string `json:"permissionHistory,omitempty"`
-	State             string `json:"state"` // saved, missing, unavailable
+	State             string `json:"state"`
 	ID                string `json:"id,omitempty"`
 	Source            string `json:"source"`
 	LiveVerified      bool   `json:"liveVerified"`
@@ -48,8 +48,6 @@ func savedSession(stateDir, target, adapter string) *sessionStatus {
 	return s
 }
 
-// Bind the selected config and each resolved source as well as the current
-// target. Only this historical display uses the bounded recapture.
 func permissionSource(cfg *config.Config) ([]string, bool) {
 	var options config.CaptureOptions
 	if cfg.Loop.FollowsStandard() {
@@ -90,8 +88,6 @@ func permissionSource(cfg *config.Config) ([]string, bool) {
 	return binding, true
 }
 
-// inspectPermission is the runner read between the two source captures.
-// Tests replace it to change a source in between.
 var inspectPermission = func(target, displayedSession string) (bool, error) {
 	return runner.Dir(target).InspectAntigravityPermission(displayedSession)
 }

@@ -22,14 +22,11 @@ import (
 
 const journeyCursorSession = "00000000-0000-4000-8000-0000000000c1"
 
-// This native stand-in is launched by the real detached turn wrapper. It emits
-// initialization before waiting, so a stopped turn can retain a verified ID.
 func cursorJourneyHelper() {
 	root := os.Getenv("KEEPGOING_CURSOR_JOURNEY")
 	if root == "" {
 		return
 	}
-	// The version query is not a turn: it creates no turn directory.
 	if len(os.Args) == 2 && os.Args[1] == "--version" {
 		version := "2026.09.18-9a7762b"
 		if b, err := os.ReadFile(filepath.Join(root, "cli-version")); err == nil {
@@ -60,8 +57,6 @@ func cursorJourneyHelper() {
 	if os.WriteFile(filepath.Join(turn, "capture"), capture, 0600) != nil {
 		os.Exit(2)
 	}
-	// The live shape of a refusal before startup, such as an untrusted
-	// workspace: nothing on stdout, a notice on stderr, exit 1.
 	if _, err := os.Stat(filepath.Join(root, "refuse-before-start")); err == nil {
 		if os.WriteFile(filepath.Join(turn, "ready"), nil, 0600) != nil {
 			os.Exit(2)
@@ -75,8 +70,6 @@ func cursorJourneyHelper() {
 	}
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
-		// The release file is created before its content is written; an empty
-		// read is not yet an instruction.
 		if mode, err := os.ReadFile(filepath.Join(turn, "release")); err == nil && len(mode) > 0 {
 			reconnecting := fmt.Sprintf("{\"type\":\"connection\",\"subtype\":\"reconnecting\",\"session_id\":%q,\"attempt\":1}\n", journeyCursorSession)
 			switch string(mode) {
@@ -84,8 +77,6 @@ func cursorJourneyHelper() {
 				fmt.Printf("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"session_id\":%q}\n", journeyCursorSession)
 				os.Exit(0)
 			case "connection-lost":
-				// The inspected CLI's shape for a connection it could not restore:
-				// reconnecting records, no result record, text on stderr, exit 1.
 				fmt.Print(reconnecting, reconnecting)
 			case "reconnected":
 				fmt.Print(reconnecting)
@@ -146,8 +137,6 @@ func newCursorJourney(t *testing.T) *cursorJourney {
 	return j
 }
 
-// Each invocation reloads configuration/control/state and builds a new adapter.
-// This models command restart, not restarting the daemon process or a service.
 func (j *cursorJourney) command(command string, extra ...string) []byte {
 	j.t.Helper()
 	args := append([]string{command, "-c", j.cfg}, extra...)
@@ -222,9 +211,6 @@ func (j *cursorJourney) capture(n int, resume bool) {
 }
 func (j *cursorJourney) release(n int, mode string) {
 	j.t.Helper()
-	// Publish the mode with a rename. The stand-in polls for this file and
-	// acts on whatever it reads, so it must never see the file created but
-	// not yet written: an empty read is taken as a failed turn.
 	dir := filepath.Join(j.root, fmt.Sprintf("turn-%d", n))
 	staged := filepath.Join(dir, "release.staged")
 	if err := os.WriteFile(staged, []byte(mode), 0600); err != nil {
@@ -255,7 +241,6 @@ func TestCursorCommandActiveHoldsAndResume(t *testing.T) {
 			j.expectAction("none")
 			j.waitPhase(runner.Running)
 			j.count(1)
-			// Finishing while held cannot start a new turn on a reconstructed tick.
 			j.release(1, "success")
 			j.expectAction("none")
 			j.count(1)
@@ -324,15 +309,10 @@ func TestCursorCommandUnknownRecoveryIsBounded(t *testing.T) {
 	j.count(3)
 }
 
-// Connection loss mid-turn, through the real commands with state reloaded and
-// the adapter rebuilt on every invocation. Recovery is the ordinary bounded
-// re-prompt: one new turn per decision, always the saved session, never a new
-// conversation, a handoff or a probe.
 func TestCursorCommandConnectionLossResumesExactSessionOnce(t *testing.T) {
 	j := newCursorJourney(t)
 	j.expectAction("wake")
 	j.capture(1, false)
-	// Nothing is sent to a turn that is still running.
 	if got := j.expectAction("none"); got.State != "active" {
 		t.Fatalf("running turn: %+v", got)
 	}
@@ -344,16 +324,12 @@ func TestCursorCommandConnectionLossResumesExactSessionOnce(t *testing.T) {
 	}
 	j.capture(2, true)
 	j.count(2)
-	// The failed turn's record carries the connection evidence, as a
-	// diagnostic category beside an unknown class.
 	if obs := j.lastObservation(); obs.Category != "connection_error" || obs.ErrorClass != "unknown" || obs.Source != "cursor_events" {
 		t.Fatalf("recorded observation: %+v", obs)
 	}
-	// The recovery turn is running: repeated checks send nothing more.
 	j.expectAction("none")
 	j.expectAction("none")
 	j.count(2)
-	// A second loss inside the backoff waits, then spends the last re-prompt.
 	j.release(2, "connection-lost")
 	if got := j.expectAction("none"); got.Reason != "backing off after error" {
 		t.Fatalf("backoff: %+v", got)
@@ -363,8 +339,6 @@ func TestCursorCommandConnectionLossResumesExactSessionOnce(t *testing.T) {
 	j.expectAction("reprompt")
 	j.capture(3, true)
 	j.count(3)
-	// The CLI reconnects by itself and the turn succeeds: an ordinary idle wake
-	// follows on the same session, and the retry budget is available again.
 	j.release(3, "reconnected")
 	got = j.expectAction("wake")
 	if got.ErrorClass != "" || got.Reprompts != 0 {
@@ -401,11 +375,6 @@ func (j *cursorJourney) mark(name, content string, present bool) {
 	}
 }
 
-// A CLI that refuses before it starts, as it does in a directory it does not
-// trust: each bounded re-prompt starts a new conversation attempt, the budget
-// ends in a hold for a person, and after the cause is fixed and the loop is
-// resumed the first real conversation begins. Nothing is resumed, because no
-// session ever existed.
 func TestCursorCommandRefusalBeforeStartIsRetriedWithinBoundsThenHeld(t *testing.T) {
 	j := newCursorJourney(t)
 	j.mark("refuse-before-start", "", true)
@@ -429,7 +398,6 @@ func TestCursorCommandRefusalBeforeStartIsRetriedWithinBoundsThenHeld(t *testing
 	j.expectAction("reprompt")
 	j.capture(3, false)
 	j.waitPhase(runner.Finished)
-	// The re-prompt budget is spent: the loop holds and sends nothing more.
 	if got := j.expectAction("await_user"); got.ErrorClass != "unknown" {
 		t.Fatalf("hold: %+v", got)
 	}
@@ -440,10 +408,6 @@ func TestCursorCommandRefusalBeforeStartIsRetriedWithinBoundsThenHeld(t *testing
 	if id, err := j.target.InspectSession(); err != nil || id != "" {
 		t.Fatalf("a session was recorded: %q %v", id, err)
 	}
-	// The directory is trusted and the operator resumes. The hold was raised
-	// for the spent re-prompt cap, so the resume starts a new error episode
-	// (this is the supervisor's rule for every adapter): the next check
-	// re-prompts, a new conversation starts, and later turns resume it.
 	j.mark("refuse-before-start", "", false)
 	j.resume()
 	j.expectAction("reprompt")
@@ -455,9 +419,6 @@ func TestCursorCommandRefusalBeforeStartIsRetriedWithinBoundsThenHeld(t *testing
 	j.release(5, "success")
 }
 
-// The same refusal on a CLI version whose start order has not been verified:
-// keepgoing does not start a new conversation, says why, and holds for a
-// person. Listing the version in the configuration allows it.
 func TestCursorCommandRefusalBeforeStartOnUnverifiedVersionHolds(t *testing.T) {
 	j := newCursorJourney(t)
 	j.mark("refuse-before-start", "", true)
@@ -481,7 +442,6 @@ func TestCursorCommandRefusalBeforeStartOnUnverifiedVersionHolds(t *testing.T) {
 	}
 	j.expectAction("await_user")
 	j.count(1)
-	// The operator checks that version, lists it and allows one more re-prompt.
 	j.editConfig(func(c *config.Config) {
 		c.Loop.Agent.Cursor.FreshStartVersions = []string{"2030.01.02-abcdef0"}
 		c.Loop.Errors.MaxReprompts = 3

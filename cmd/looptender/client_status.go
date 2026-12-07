@@ -23,50 +23,33 @@ type clientStatusReport struct {
 	SchemaVersion  int             `json:"schemaVersion"`
 	RegistrationID string          `json:"registrationId"`
 	ReadAt         time.Time       `json:"readAt"`
-	Outcome        string          `json:"outcome"` // available, partial, unavailable; never execution health
+	Outcome        string          `json:"outcome"`
 	Issues         []string        `json:"issues"`
 	Snapshot       *clientSnapshot `json:"snapshot,omitempty"`
 }
 type clientSnapshot struct {
-	// ActivityAt is saved loop work/movement evidence, never a read/check time.
-	ActivityAt         *time.Time      `json:"activityAt,omitempty"`
-	Loop               string          `json:"loop"`
-	Controls           *clientControls `json:"controls,omitempty"`
-	ControlState       string          `json:"controlState,omitempty"`
-	CompletionEvidence string          `json:"completionEvidence"`
-	Target             *clientTarget   `json:"target,omitempty"`
-	Runtime            *clientRuntime  `json:"runtime,omitempty"`
-	Moved              *clientMoved    `json:"moved,omitempty"`
-	// UsageLimit is the provider usage limit on the active target
-	// (usageLimitStatus); its commands carry placeholders unless the read is
-	// private.
-	UsageLimit  *usageLimitStatus    `json:"usageLimit,omitempty"`
-	LastCheck   *clientCheck         `json:"lastCheck,omitempty"`
-	GoalState   string               `json:"goalState"`
-	Goal        *control.GoalSummary `json:"goal,omitempty"`
-	PrivateGoal *clientGoalDisplay   `json:"privateGoal,omitempty"`
-	Daemon      daemonStatus         `json:"daemon"`
-	// Freshness is the daemon's build against the installed one, in the
-	// words the dock and the menu use; absent when it does not answer or
-	// reports no build. In every mode: labels only, no path.
-	BuildFreshness *buildFreshness `json:"buildFreshness,omitempty"`
-	// DiskSpace is set when the volume that holds the loop's state is
-	// filling or nearly full.
-	DiskSpace         *dockDiskSpace `json:"diskSpace,omitempty"`
-	ExternalScheduler string         `json:"externalScheduler"`
-	// Archived is set while the loop is archived (as in status --json); its
-	// note only with --private. ArchiveLapsed: a record the loop no longer
-	// honours, since it supervises again.
-	Archived *archiveView `json:"archived,omitempty"`
-	// Wait is a wait in force, its note only with --private.
-	Wait          *waitView    `json:"wait,omitempty"`
-	ArchiveLapsed *archiveView `json:"archiveLapsed,omitempty"`
-	// Naming: as in status --json (loop_naming.go); the unmasked thread
-	// title only with --private.
-	Naming *loopNaming `json:"naming,omitempty"`
-	// Lineage is the count of earlier loops of this line of work and the
-	// key of the one it continues; the chain is in status --json.
-	Lineage *listLineage `json:"lineage,omitempty"`
+	ActivityAt         *time.Time           `json:"activityAt,omitempty"`
+	Loop               string               `json:"loop"`
+	Controls           *clientControls      `json:"controls,omitempty"`
+	ControlState       string               `json:"controlState,omitempty"`
+	CompletionEvidence string               `json:"completionEvidence"`
+	Target             *clientTarget        `json:"target,omitempty"`
+	Runtime            *clientRuntime       `json:"runtime,omitempty"`
+	Moved              *clientMoved         `json:"moved,omitempty"`
+	UsageLimit         *usageLimitStatus    `json:"usageLimit,omitempty"`
+	LastCheck          *clientCheck         `json:"lastCheck,omitempty"`
+	GoalState          string               `json:"goalState"`
+	Goal               *control.GoalSummary `json:"goal,omitempty"`
+	PrivateGoal        *clientGoalDisplay   `json:"privateGoal,omitempty"`
+	Daemon             daemonStatus         `json:"daemon"`
+	BuildFreshness     *buildFreshness      `json:"buildFreshness,omitempty"`
+	DiskSpace          *dockDiskSpace       `json:"diskSpace,omitempty"`
+	ExternalScheduler  string               `json:"externalScheduler"`
+	Archived           *archiveView         `json:"archived,omitempty"`
+	Wait               *waitView            `json:"wait,omitempty"`
+	ArchiveLapsed      *archiveView         `json:"archiveLapsed,omitempty"`
+	Naming             *loopNaming          `json:"naming,omitempty"`
+	Lineage            *listLineage         `json:"lineage,omitempty"`
 }
 type clientControls struct {
 	Enabled      bool `json:"enabled"`
@@ -80,15 +63,10 @@ type clientTarget struct {
 	Adapter          string `json:"adapter"`
 	BBThread         string `json:"bbThread,omitempty"`
 	IdentityEvidence string `json:"identityEvidence"`
-	// Provider and Model are the configured labels of the target, when they
-	// have a plain shape. They are configuration, not verified identity.
-	Provider string `json:"provider,omitempty"`
-	Model    string `json:"model,omitempty"`
+	Provider         string `json:"provider,omitempty"`
+	Model            string `json:"model,omitempty"`
 }
 
-// clientMoved is movedStatus without its time: that a loop was moved to a new
-// thread and has not been checked there, and whether resuming is the one
-// action needed. No thread ID or title.
 type clientMoved struct {
 	Held bool   `json:"held"`
 	Text string `json:"text"`
@@ -99,17 +77,12 @@ type clientRuntime struct {
 	Freshness        string     `json:"freshness"`
 	StaleAfter       string     `json:"staleAfter"`
 	BinaryComparison string     `json:"binaryComparison"`
-	RecordedBuild    string     `json:"recordedBuild,omitempty"` // see runtimeStatus
+	RecordedBuild    string     `json:"recordedBuild,omitempty"`
 	InstalledBuild   string     `json:"installedBuild,omitempty"`
 	CheckedAt        *time.Time `json:"checkedAt,omitempty"`
-	// Overdue is the overdue rule's verdict (see state.ScheduleOf), with
-	// what to say about it.
-	Overdue        bool   `json:"overdue"`
-	OverdueMessage string `json:"overdueMessage,omitempty"`
-	// OverdueSince, for an overdue loop with no recorded check, is when it
-	// was enabled, resumed or moved: what its time without a check is
-	// measured from.
-	OverdueSince *time.Time `json:"overdueSince,omitempty"`
+	Overdue          bool       `json:"overdue"`
+	OverdueMessage   string     `json:"overdueMessage,omitempty"`
+	OverdueSince     *time.Time `json:"overdueSince,omitempty"`
 }
 type clientCheck struct {
 	At      *time.Time `json:"at,omitempty"`
@@ -235,8 +208,6 @@ func clientEntry(dir, id string) (registry.Entry, bool) {
 	return registry.Entry{}, false
 }
 
-// A registration is a name/runtime binding, not an authority or an observation
-// of a live target. Retain config spelling to preserve relative path semantics.
 func clientConfig(entry registry.Entry) (*config.Config, bool) {
 	info, err := os.Lstat(entry.ConfigPath)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
@@ -263,7 +234,7 @@ func clientAlias(cfg *config.Config, alias string) string {
 }
 func readClientStatus(ctx context.Context, directory, id string, private, offline bool, staleAfter time.Duration, now time.Time, query clientDaemonQuery) clientStatusReport {
 	r := clientStatusReport{SchemaVersion: 1, RegistrationID: id, ReadAt: now, Outcome: "unavailable", Issues: []string{}}
-	var scheduleOf func(*daemonStatus) scheduleStatus // set once the loop's records are read
+	var scheduleOf func(*daemonStatus) scheduleStatus
 	unavailable := func(issue string) clientStatusReport {
 		r.Outcome = "unavailable"
 		r.Snapshot = nil
@@ -402,8 +373,6 @@ func readClientStatus(ctx context.Context, directory, id string, private, offlin
 			}
 		}
 	}
-	// Shared authenticated diagnostics only: never adapter commands, BB queries,
-	// scheduler queries, task files, output logs or provider session files.
 	queryCtx, cancel := context.WithTimeout(ctx, time.Second)
 	s.Daemon = query(queryCtx, entry.StateDir, version, offline)
 	{
@@ -413,8 +382,6 @@ func readClientStatus(ctx context.Context, directory, id string, private, offlin
 	if d := describeDiskSpace(entry.StateDir); d.lowDisk() {
 		s.DiskSpace = &dockDiskSpace{Level: d.Level, Message: d.Message, AvailableBytes: d.AvailableBytes, TotalBytes: d.TotalBytes}
 	}
-	// After the daemon is asked: one that ran the last check and is still
-	// running means the computer slept.
 	if scheduleOf != nil && s.Runtime != nil {
 		sch := scheduleOf(&s.Daemon)
 		noteTickCadence(&s.Daemon, nil, sch, now)
@@ -427,8 +394,6 @@ func readClientStatus(ctx context.Context, directory, id string, private, offlin
 	if ctx.Err() != nil {
 		return unavailable("cancelled")
 	}
-	// Recheck binding and source files after the slow read. This detects changes,
-	// not a transaction or an authorization token for a later mutation.
 	current, ok := clientEntry(dir, id)
 	if !ok || current != entry {
 		return unavailable("registration_changed")

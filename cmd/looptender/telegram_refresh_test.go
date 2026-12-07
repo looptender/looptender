@@ -337,7 +337,6 @@ func TestTelegramRefreshExpiredControlsAndBoundedText(t *testing.T) {
 	if len(card.Markup.InlineKeyboard) != 1 || card.Markup.InlineKeyboard[0][0].Text != "Refresh" {
 		t.Fatal("expired controls renewed")
 	}
-	// Same original Date, even if Telegram supplies a recent edit_date.
 	f.clock = f.clock.Add(time.Hour)
 	u := f.update(t, "example-old", func(c map[string]any) { c["message"].(map[string]any)["edit_date"] = f.clock.Unix() })
 	f.handle(u)
@@ -397,8 +396,6 @@ func TestTelegramRefreshBatchIsolationAndOffset(t *testing.T) {
 			if err := telegram.SavePairing(f.cfg.Dir, f.rec); err != nil {
 				t.Fatal(err)
 			}
-			// Marshal of the legacy subset intentionally omits raw card evidence; use
-			// the trusted fictional wire shape for this integration fixture.
 			m := f.message(44, 1795000000, false)
 			cb := map[string]any{"id": "example-tap", "from": map[string]any{"id": 7001, "is_bot": false}, "message": m, "data": telegram.RefreshData(f.rec, "")}
 			if scenario == "sender_alias" {
@@ -440,8 +437,6 @@ func TestTelegramRefreshBatchIsolationAndOffset(t *testing.T) {
 			} else if f.edits != 1 || rec.LastUpdateOffset != 11 {
 				t.Fatalf("edits=%d offset=%d", f.edits, rec.LastUpdateOffset)
 			}
-			// Restart transient state and redeliver the identical update batch. Persisted
-			// offsets, not the cache, must prevent repeated work.
 			f.cfg.Refresh = newTelegramRefreshRuntime()
 			before := f.edits
 			if runTelegramPoller(e, f.cfg) != exitOK || f.edits != before {
@@ -516,7 +511,6 @@ func TestTelegramRefreshNoTimerAndPartialCoverage(t *testing.T) {
 	}
 }
 
-// Real bounded offline item reader; only the private fictional YAML changes.
 func TestTelegramRefreshConfigBindingChange(t *testing.T) {
 	for _, mutation := range []string{"none", "rename", "state_dir", "missing"} {
 		t.Run(mutation, func(t *testing.T) {

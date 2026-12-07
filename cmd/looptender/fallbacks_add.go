@@ -29,54 +29,48 @@ import (
 
 type fallbackAddOptions struct {
 	cfgPath, agent, account, group, model, probeModel, id, workdir string
-	accountID                                                      string          // --account: a catalog entry the person names
-	accountEntry                                                   *accounts.Entry // the entry named or picked; nil for none
-	thread, provider, reasoning, probeAccount                      string          // BB candidates
-	permission                                                     string          // bb new thread: its permission mode
-	threadTitle                                                    string          // from a BB listing; display only
+	accountID                                                      string
+	accountEntry                                                   *accounts.Entry
+	thread, provider, reasoning, probeAccount                      string
+	permission                                                     string
+	threadTitle                                                    string
 	modelListed, showIDs                                           bool
-	newThread                                                      bool // bb: start a new thread at handoff instead of naming one
+	newThread                                                      bool
 	position, probeCap                                             int
 	enableHandoff, nonInteractive, dryRun, asJSON                  bool
-	set                                                            map[string]bool // flags given on the command line
-	panelReviewed                                                  bool            // require actual planner reads to match loaded snapshots
-	panelScheduledDisabled                                         bool            // creation-only panel policy; CLI default stays false
+	set                                                            map[string]bool
+	panelReviewed                                                  bool
+	panelScheduledDisabled                                         bool
 }
 
-// fallbackAddPlan is the resolved change. Nothing in it has been written.
 type fallbackAddPlan struct {
-	accountEntry             *accounts.Entry // the catalog entry the person named; nil for none
+	accountEntry             *accounts.Entry
 	cfg                      *config.Config
 	cfgPath                  string
 	fallbacksPath            string
 	createFile               bool
 	candidate                config.Candidate
-	written                  bool               // the fallback was written
-	historyFailed            bool               // ...but not recorded in the loop's timeline
-	order                    []config.Candidate // resulting handoff order, new candidate included
-	position                 int                // 1-based position of the new candidate
-	rules                    *config.Fallbacks  // redundancy and probe policy that will apply
-	wasLive                  bool               // handoff could already happen before this change
-	failoverOn               []string           // resulting errors.failover_on
-	failoverWrite            bool               // this command writes errors.failover_on
-	failoverWas              string             // the setting being replaced, for the preview
+	written                  bool
+	historyFailed            bool
+	order                    []config.Candidate
+	position                 int
+	rules                    *config.Fallbacks
+	wasLive                  bool
+	failoverOn               []string
+	failoverWrite            bool
+	failoverWas              string
 	warnings                 []string
 	notes                    []string
-	bb                       *fallbackAddBBDetail // set for a BB candidate
+	bb                       *fallbackAddBBDetail
 	fallbacksYAML            []byte
-	configYAML               []byte // nil when keepgoing.yaml is left untouched
+	configYAML               []byte
 	configRead, fallbackRead fallbackAddPreimage
 }
 
-// Success-only integration contract. Account-directory paths, environment
-// values, executable paths and raw configuration never enter this report.
-// Next commands are argv arrays and are never executed here.
 type fallbackAddReport struct {
-	SchemaVersion int    `json:"schemaVersion"`
-	Kind          string `json:"kind"`    // fallback_add
-	Outcome       string `json:"outcome"` // preview or added
-	// CallerNotOwner: a preview by a caller that does not own the loop; the
-	// change itself must be made by the owner or from a terminal.
+	SchemaVersion  int                  `json:"schemaVersion"`
+	Kind           string               `json:"kind"`
+	Outcome        string               `json:"outcome"`
 	CallerNotOwner bool                 `json:"callerNotOwner,omitempty"`
 	Loop           string               `json:"loop"`
 	Candidate      fallbackAddCandidate `json:"candidate"`
@@ -92,35 +86,30 @@ type fallbackAddReport struct {
 }
 
 type fallbackAddCandidate struct {
-	ID         string `json:"id"`
-	Adapter    string `json:"adapter"`
-	Provider   string `json:"provider"`
-	Group      string `json:"group"`
-	Model      string `json:"model"`      // empty: the CLI's configured default, unresolved
-	Account    string `json:"account"`    // inherited, explicit_directory or chosen_by_bb
-	ProbeKind  string `json:"probeKind"`  // claude or codex
-	ProbeModel string `json:"probeModel"` // scheduled probe model; empty uses the target model
-	Position   int    `json:"position"`
-	// BB candidates only. Thread is same_as_primary, same_as_fallback or other;
-	// ThreadID is present only with --show-ids.
-	Thread       string `json:"thread,omitempty"`
-	ThreadID     string `json:"threadId,omitempty"`
-	Reasoning    string `json:"reasoning,omitempty"`
-	ModelSource  string `json:"modelSource,omitempty"`  // bb_list or unchecked
-	ProbeAccount string `json:"probeAccount,omitempty"` // inherited or explicit_directory
-	// CatalogAccount is the accounts catalog entry the person named, when
-	// they named one; it is written as the fallback's account.
+	ID             string                     `json:"id"`
+	Adapter        string                     `json:"adapter"`
+	Provider       string                     `json:"provider"`
+	Group          string                     `json:"group"`
+	Model          string                     `json:"model"`
+	Account        string                     `json:"account"`
+	ProbeKind      string                     `json:"probeKind"`
+	ProbeModel     string                     `json:"probeModel"`
+	Position       int                        `json:"position"`
+	Thread         string                     `json:"thread,omitempty"`
+	ThreadID       string                     `json:"threadId,omitempty"`
+	Reasoning      string                     `json:"reasoning,omitempty"`
+	ModelSource    string                     `json:"modelSource,omitempty"`
+	ProbeAccount   string                     `json:"probeAccount,omitempty"`
 	CatalogAccount *fallbackAddCatalogAccount `json:"catalogAccount,omitempty"`
 }
 
-// fallbackAddCatalogAccount is a named account as the report shows it.
 type fallbackAddCatalogAccount struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
 }
 
 type fallbackAddTarget struct {
-	Position int    `json:"position"` // 0 is the primary
+	Position int    `json:"position"`
 	ID       string `json:"id"`
 	Provider string `json:"provider"`
 	Group    string `json:"group"`
@@ -129,8 +118,6 @@ type fallbackAddTarget struct {
 	New      bool   `json:"new,omitempty"`
 }
 
-// Automatic means a handoff can happen after this change: fallbacks exist and
-// failoverOn is not empty. Changed compares that with the loop before it.
 type fallbackAddHandoff struct {
 	Automatic         bool     `json:"automatic"`
 	WasAutomatic      bool     `json:"wasAutomatic"`
@@ -142,7 +129,7 @@ type fallbackAddHandoff struct {
 type fallbackAddRule struct {
 	MinHealthy int    `json:"minHealthy"`
 	Span       string `json:"span"`
-	Reachable  bool   `json:"reachable"` // enough distinct candidates exist; says nothing about health
+	Reachable  bool   `json:"reachable"`
 }
 
 type fallbackAddFiles struct {
@@ -191,9 +178,6 @@ func fallbacksAddCommand(e env, args []string) int {
 	return fallbacksAdd(e, args, os.Stdin, exec.LookPath, runBBLookup)
 }
 
-// fallbacksAdd discovers executables, but never invokes an agent or reads its
-// login. The only command it may run is a read-only bb listing, through bb,
-// after the wizard's user agrees; scripts never trigger one.
 func fallbacksAdd(e env, args []string, input io.Reader, lookPath func(string) (string, error), bb bbLookup) int {
 	o := fallbackAddOptions{set: map[string]bool{}}
 	fs := flag.NewFlagSet("fallbacks add", flag.ContinueOnError)
@@ -248,8 +232,6 @@ func fallbacksAdd(e env, args []string, input io.Reader, lookPath func(string) (
 		return fail(exitUsage, "--non-interactive requires --agent")
 	}
 	fs.Visit(func(f *flag.Flag) { o.set[f.Name] = true })
-	// Relative paths in a config resolve against the directory it was opened
-	// from, so a symlinked path would describe a different loop than its target.
 	if !configDefault(e, "fallbacks add", fs, &o.cfgPath) {
 		return exitUsage
 	}
@@ -275,13 +257,10 @@ func fallbacksAdd(e env, args []string, input io.Reader, lookPath func(string) (
 			return refuse(errors.New("The loop's fallbacks file is a symbolic link or not a regular file.\n  Point loop.fallbacks at the real file instead."))
 		}
 	}
-	// Advisory: the same checks run again under the tick lock before writing.
 	if ref := ownListAuthority(cfg.Loop.StateDir, os.Getenv("BB_THREAD_ID")); ref != nil {
 		e.errf("fallbacks add: refused, nothing written.\n  %s", ref.Text)
 		return exitUsage
 	}
-	// A dry run writes nothing, so a caller that is not the loop's owner may
-	// still see it; it is told who can run the real command.
 	notOwner := false
 	if code, err := fallbackAddAllowed(cfg); err != nil {
 		if !o.dryRun || !onlyNotOwner(cfg) {
@@ -350,8 +329,6 @@ func fallbacksAdd(e env, args []string, input io.Reader, lookPath func(string) (
 	return exitOK
 }
 
-// fallbackAddAllowed applies the guards retarget and manual probes use: the
-// calling BB thread must own the loop, and no BB transfer may be pending.
 func fallbackAddAllowed(cfg *config.Config) (int, error) {
 	if err := checkOwnership(cfg.Loop.StateDir, nil); err != nil {
 		code := exitFailed
@@ -366,7 +343,6 @@ func fallbackAddAllowed(cfg *config.Config) (int, error) {
 	return exitOK, nil
 }
 
-// fallbackAddLogin is one target's account, as far as configuration shows it.
 type fallbackAddLogin struct {
 	owner, kind, dir, model string
 }
@@ -378,12 +354,9 @@ func fallbackAddAccountKey(kind string) string {
 	return ""
 }
 
-// fallbackAddLogins lists the headless logins already in the loop. A BB or
-// process target's account is not visible in configuration and is omitted.
 func fallbackAddLogins(cfg *config.Config) []fallbackAddLogin {
 	var out []fallbackAddLogin
 	add := func(owner string, a config.Agent) {
-		// Only built-in headless agents have an account directory variable.
 		if _, builtin := runner.SpecFor(a.Adapter); !builtin {
 			return
 		}
@@ -410,8 +383,6 @@ func fallbackAddLogins(cfg *config.Config) []fallbackAddLogin {
 	return out
 }
 
-// fallbackAddSameLogin refuses a candidate that is the same login and model
-// as an existing target, and warns when only the model differs.
 func fallbackAddSameLogin(cfg *config.Config, kind, dir, model string) (warning string, err error) {
 	for _, l := range fallbackAddLogins(cfg) {
 		if l.kind != kind || l.dir != dir {
@@ -428,7 +399,6 @@ func fallbackAddSameLogin(cfg *config.Config, kind, dir, model string) (warning 
 	return "", nil
 }
 
-// fallbackAddAccount expands a leading ~ and requires an existing directory.
 func fallbackAddAccount(account string) (string, error) {
 	account = strings.TrimSpace(account)
 	if account == "" {
@@ -509,8 +479,6 @@ func (w *fallbackAddWizard) ask(label, def string) (string, error) {
 	return s, nil
 }
 
-// askValid repeats a question until check accepts the answer. A value given
-// as a flag is checked once and never asked.
 func (w *fallbackAddWizard) askValid(flagName, label, def string, value *string, check func(string) error) error {
 	if w.o.set[flagName] {
 		return check(*value)
@@ -576,7 +544,7 @@ func (w *fallbackAddWizard) collect() error {
 	}
 
 	def := usable[0]
-	for _, a := range usable { // prefer a provider other than the primary's
+	for _, a := range usable {
 		if a != cfg.Loop.Adapter && a != "bb" {
 			def = a
 			break
@@ -653,11 +621,6 @@ func (w *fallbackAddWizard) collect() error {
 	return w.collectHandoff()
 }
 
-// collectAccount asks which account a headless fallback uses. When the
-// accounts catalog has entries for its provider, the person can pick one by
-// number: its directory is used and the fallback states it as its account.
-// A directory or a blank answer states none. Nothing is matched or guessed,
-// and the catalog is only read.
 func (w *fallbackAddWizard) collectAccount() error {
 	out, o := w.e.stdout, w.o
 	checkDir := func(s string) error {
@@ -757,8 +720,6 @@ func fallbackAddExisting(cfg *config.Config) int {
 	return len(cfg.FallbackSet.Candidates)
 }
 
-// fallbackAddDefaultGroup labels a separate account directory by its name, so
-// several accounts of one provider do not collide on the provider label.
 func fallbackAddDefaultGroup(agent, account string) string {
 	if account != "" {
 		if g := fallbackAddSlug(filepath.Base(filepath.Clean(account))); g != "" {
@@ -771,7 +732,6 @@ func fallbackAddDefaultGroup(agent, account string) string {
 	return agent
 }
 
-// fallbackAddFreeGroup makes a suggested label one the wizard can accept.
 func fallbackAddFreeGroup(cfg *config.Config, base string) string {
 	g := base
 	for n := 2; fallbackAddGroup(cfg, g) != nil && n < 100; n++ {
@@ -796,7 +756,6 @@ func fallbackAddAgentSupported(agent string) error {
 	return fmt.Errorf("Unknown agent %q. Choose claude, codex or bb.", agent)
 }
 
-// fallbackAddSlug maps a label to the candidate-id alphabet.
 func fallbackAddSlug(s string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(s) {
@@ -820,7 +779,6 @@ func fallbackAddBefore(path string, raw []byte) fallbackAddPreimage {
 	return fallbackAddPreimage{Path: path, Present: raw != nil, Size: len(raw), Sum: sha256.Sum256(raw)}
 }
 
-// Injected only by tests; this is the actual planner read, not a later reread.
 var fallbackAddReadFile = os.ReadFile
 
 func planFallbackAdd(cfg *config.Config, o fallbackAddOptions, lookPath func(string) (string, error)) (*fallbackAddPlan, error) {
@@ -904,8 +862,6 @@ func planFallbackAdd(cfg *config.Config, o fallbackAddOptions, lookPath func(str
 	}
 	p.order = append(append(append([]config.Candidate{}, existing[:p.position-1]...), p.candidate), existing[p.position-1:]...)
 
-	// Handoff is a choice of this command, never a side effect of adding the
-	// first fallback: an absent errors.failover_on defaults to rate_limit.
 	rawCfg, err := fallbackAddReadFile(p.cfgPath)
 	if err != nil {
 		return nil, errors.New("The configuration is unreadable.")
@@ -927,8 +883,8 @@ func planFallbackAdd(cfg *config.Config, o fallbackAddOptions, lookPath func(str
 		if len(current) == 0 {
 			p.failoverOn = []string{"rate_limit"}
 		}
-		p.failoverWrite = !keySet || len(current) == 0 // make an inherited default explicit
-	case len(current) > 0: // first fallback, and the current setting would start handoff
+		p.failoverWrite = !keySet || len(current) == 0
+	case len(current) > 0:
 		p.failoverOn, p.failoverWrite = []string{}, true
 	}
 
@@ -985,8 +941,6 @@ func planFallbackAdd(cfg *config.Config, o fallbackAddOptions, lookPath func(str
 	return p, nil
 }
 
-// fallbackAddTargetOf resolves the candidate's agent and probe from the
-// answers, with any warnings the preview must show.
 func fallbackAddTargetOf(cfg *config.Config, o fallbackAddOptions, lookPath func(string) (string, error)) (config.Agent, config.Probe, []string, error) {
 	fail := func(err error) (config.Agent, config.Probe, []string, error) {
 		return config.Agent{}, config.Probe{}, nil, err
@@ -1059,8 +1013,6 @@ func yamlDocRoot(raw []byte) *yaml.Node {
 	return yamlRoot(&doc)
 }
 
-// insertCandidateYAML edits the document tree so existing comments and
-// candidates survive. Indentation may be normalized.
 func insertCandidateYAML(raw []byte, c config.Candidate, at int) ([]byte, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
@@ -1074,13 +1026,11 @@ func insertCandidateYAML(raw []byte, c config.Candidate, at int) ([]byte, error)
 	if err := n.Encode(c); err != nil {
 		return nil, err
 	}
-	list.Style = 0 // a flow-style list cannot hold a block candidate legibly
+	list.Style = 0
 	list.Content = append(list.Content[:at], append([]*yaml.Node{&n}, list.Content[at:]...)...)
 	return yaml.Marshal(&doc)
 }
 
-// editLoopYAML sets loop.fallbacks and/or errors.failover_on, keeping the
-// rest of the document, including comments.
 func editLoopYAML(raw []byte, setFallbacks bool, failoverOn *[]string) ([]byte, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
@@ -1106,7 +1056,6 @@ func editLoopYAML(raw []byte, setFallbacks bool, failoverOn *[]string) ([]byte, 
 		for _, class := range *failoverOn {
 			seq.Content = append(seq.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: class})
 		}
-		// Comments written beside the old value stay beside the new one.
 		if old := yamlMapValue(errs, "failover_on"); old != nil {
 			seq.HeadComment, seq.LineComment, seq.FootComment = old.HeadComment, old.LineComment, old.FootComment
 		}
@@ -1144,12 +1093,8 @@ func yamlMapSet(m *yaml.Node, key string, value *yaml.Node) {
 	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, value)
 }
 
-// fallbackAddReplace is swapped by tests to exercise write failures.
 var fallbackAddReplace = replaceFile
 
-// writeFallbackAdd holds the tick lock, so supervision never loads a
-// half-applied change. It applies the ownership and transfer guards that
-// retarget uses and refuses when the reviewed sources changed.
 func writeFallbackAdd(p *fallbackAddPlan) (int, error) {
 	l, err := lock.Acquire(p.cfg.Loop.StateDir)
 	if errors.Is(err, lock.ErrHeld) {
@@ -1190,9 +1135,6 @@ var fallbackAddCreate = func(path string) (fallbackAddFile, error) {
 var fallbackAddRemove = os.Remove
 var fallbackAddHistory = recordRouteChange
 
-// commitFallbackAddLocked publishes an already validated plan. Caller must
-// hold tick and validate ownership/sources; reviewed callers also retain their
-// registry/accounts locks. No planning, lookup or lock acquisition occurs here.
 func commitFallbackAddLocked(p *fallbackAddPlan, caller string) (result fallbackAddWriteResult, err error) {
 	defer func() {
 		if p.written {
@@ -1224,8 +1166,6 @@ func commitFallbackAddLocked(p *fallbackAddPlan, caller string) (result fallback
 			err = fallbackAddReplace(p.cfgPath, p.configYAML)
 		}
 		if err != nil {
-			// Only the still-matching exclusively created regular file is ours to
-			// remove. This coordinates cooperative writers, not hostile path races.
 			current, inspectErr := os.Lstat(p.fallbacksPath)
 			cleaned := errors.Is(inspectErr, os.ErrNotExist)
 			if inspectErr == nil && owned != nil && current.Mode().IsRegular() && os.SameFile(owned, current) {
@@ -1251,8 +1191,6 @@ func commitFallbackAddLocked(p *fallbackAddPlan, caller string) (result fallback
 	return fallbackAddWriteResult{"changed", "published"}, nil
 }
 
-// fallbackAddReview is private, detached form state. Its positive position
-// and opaque ID never use the planner's default append/suffix logic again.
 type fallbackAddReview struct {
 	options                            fallbackAddOptions
 	configPath, stateDir, name, expect string
@@ -1293,8 +1231,6 @@ func planReviewedFallbackAdd(cfg *config.Config, o fallbackAddOptions, lookPath 
 	if err != nil || cli == "" {
 		return nil, "", errors.New("reviewed executable unavailable")
 	}
-	// Exported payload fields are deliberate: options itself has private Go
-	// fields and would otherwise serialize to {}, losing the frozen inputs.
 	payload := struct {
 		Domain, Sources, Active, ID, Agent, Model, Group, Account, ConfigPath, Destination, ResolvedCLI string
 		Position, ProbeCap                                                                              int
@@ -1323,8 +1259,6 @@ func planReviewedFallbackAdd(cfg *config.Config, o fallbackAddOptions, lookPath 
 
 var fallbackAddTickLock = lock.Acquire
 
-// Registry and selected-account writer locks must already be held by the
-// panel. This takes tick exactly once and commits only a freshly matching plan.
 func writeReviewedFallbackAdd(review fallbackAddReview, caller string, lookPath func(string) (string, error), contextCurrent func(*fallbackAddPlan) bool) (*fallbackAddPlan, fallbackAddWriteResult) {
 	again := fallbackAddWriteResult{"review_again", "not_published"}
 	if review.options.position < 1 {
@@ -1363,14 +1297,6 @@ func writeReviewedFallbackAdd(review fallbackAddReview, caller string, lookPath 
 	return p, result
 }
 
-// replaceFile swaps in new contents through a synced private sibling file,
-// keeping the original's permission bits. It follows the existing config
-// replacement (config.BBTransferEdit.Commit): sync, then os.Rename. The
-// control package's POSIX-rename helper is not reused because it exists for
-// control snapshots, whose readers open with delete sharing; configuration is
-// read with ordinary opens, so that helper would add its filesystem
-// requirement here without making a concurrent Windows reader any safer. A
-// failed rename leaves the original file untouched.
 func replaceFile(path string, data []byte) error {
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -1400,8 +1326,6 @@ func replaceFile(path string, data []byte) error {
 	return os.Rename(name, path)
 }
 
-// fallbackAddReachable reports whether enough distinct candidates exist to
-// satisfy the redundancy rule while the primary is active. Health is unknown.
 func fallbackAddReachable(p *fallbackAddPlan) bool {
 	distinct := map[string]bool{}
 	for _, c := range p.order {
@@ -1474,7 +1398,6 @@ func fallbackAddModel(m string) string {
 	return m
 }
 
-// fallbackAddAgentModel names an unset model by who decides it.
 func fallbackAddAgentModel(a config.Agent) string {
 	if a.Model() == "" && a.BB != nil {
 		return "thread's own"
@@ -1588,7 +1511,6 @@ func printFallbackAddPreview(w io.Writer, p *fallbackAddPlan) {
 	fmt.Fprintln(w, "account or copy credentials.")
 }
 
-// fallbackAddWrap prints text in lines of at most 78 columns.
 func fallbackAddWrap(w io.Writer, first, indent, text string) {
 	line := first
 	for _, word := range strings.Fields(text) {
@@ -1657,11 +1579,8 @@ func printFallbackAddNext(w io.Writer, p *fallbackAddPlan) {
 	fmt.Fprintln(w, "\nA running daemon uses the new order after its next configuration reload.")
 }
 
-// notOwnerNote is what a preview by a caller that does not own the loop says.
 const notOwnerNote = "You are not this loop's owner, so you cannot make this change: run the same command without --dry-run from the loop's owning BB thread, or from a terminal with no BB thread identity."
 
-// onlyNotOwner reports that the one reason a change is refused is that the
-// caller does not own the loop: a preview is still shown then.
 func onlyNotOwner(cfg *config.Config) bool {
 	return errors.Is(checkOwnership(cfg.Loop.StateDir, nil), control.ErrOwnerConflict) && checkTransferSources(cfg, false) == nil
 }

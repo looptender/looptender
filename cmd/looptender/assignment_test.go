@@ -43,7 +43,6 @@ func TestAssignmentInitialReconciliationJourney(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(f.bbDir, "thr_primary.show"), `{"thread":{"id":"thr_primary","status":"idle"}}`, 0600)
-	// An idle pre-upgrade child has no declaration. Current execution never fills it.
 	write(t, filepath.Join(f.bbDir, "thr_primary.children"), `[{"id":"thr_example_docs"},{"id":"thr_example_ci"}]`, 0600)
 	for _, lane := range []string{"docs", "ci"} {
 		write(t, filepath.Join(f.bbDir, "thr_example_"+lane+".show"), `{"thread":{"id":"thr_example_`+lane+`","parentThreadId":"thr_primary","status":"idle"}}`, 0600)
@@ -94,8 +93,6 @@ func TestAssignmentInitialReconciliationJourney(t *testing.T) {
 	ack := filepath.Join(t.TempDir(), "ack.json")
 	docs := control.AssignmentHandoff{Assignment: "docs", AssignmentRevision: 1, DeclaredBy: "thr_example_docs", DeclaredAt: time.Now().UTC(), Outcome: "unfinished", Availability: "available", Blocker: "none", EvidenceRefs: []string{"PRIVATE-REVIEW"}, RemainingRefs: []string{"PRIVATE-FIX"}, NextOwner: "coordinator"}
 	save(handoff, docs)
-	// Worker prepares a validated private document without loop access or caller
-	// impersonation. Only the coordinator import below publishes it.
 	var out, errs bytes.Buffer
 	if code := run(context.Background(), []string{"assignment", "handoff", "--draft", "--file", handoff}, &out, &errs); code != 0 {
 		t.Fatal(code, errs.String())
@@ -109,7 +106,7 @@ func TestAssignmentInitialReconciliationJourney(t *testing.T) {
 	}
 	save(ack, map[string]any{"assignment": "docs", "handoffRevision": 1})
 	mutate("acknowledge", ack)
-	assertHoldRefused() // explicit actionable work remains, even though merge approval could be pending elsewhere
+	assertHoldRefused()
 	ci := docs
 	ci.Assignment = "ci"
 	ci.DeclaredBy = "thr_example_ci"
@@ -127,18 +124,17 @@ func TestAssignmentInitialReconciliationJourney(t *testing.T) {
 	mutate("handoff", handoff)
 	save(ack, map[string]any{"assignment": "docs", "handoffRevision": 2})
 	mutate("acknowledge", ack)
-	assertHoldRefused() // dependency waiting is not person blocked
+	assertHoldRefused()
 	docs.Blocker = "person"
 	docs.DependencyRefs = []string{"PRIVATE-APPROVAL"}
 	save(handoff, docs)
 	mutate("handoff", handoff)
-	assertHoldRefused() // even person-blocked evidence must be acknowledged
+	assertHoldRefused()
 	save(ack, map[string]any{"assignment": "docs", "handoffRevision": 3})
 	mutate("acknowledge", ack)
 	if code, _, err := f.run("await-user"); code != 0 {
 		t.Fatal(err)
 	}
-	// Metadata never clears an existing hold; explicit safety actions always work.
 	for _, cmd := range []string{"pause", "stop"} {
 		if code, _, err := f.run(cmd); code != 0 {
 			t.Fatal(err)
@@ -156,8 +152,6 @@ func TestAssignmentInitialReconciliationJourney(t *testing.T) {
 	if f.read("probes") != "" {
 		t.Fatal("metadata probed provider")
 	}
-	// Goal changes invalidate the binding until an explicit review resets every
-	// retained declaration. The previous awaiting-user/pause/stop remain intact.
 	g, err := control.LoadGoal(cfg.Loop.StateDir)
 	if err != nil {
 		t.Fatal(err)
@@ -181,7 +175,6 @@ func TestAssignmentInitialReconciliationJourney(t *testing.T) {
 	if !ctl.AwaitingUser || !ctl.Paused || !ctl.Stop {
 		t.Fatal("reconciliation cleared gates")
 	}
-	// Corrupt record is visible unavailable and never a false all-clear.
 	write(t, filepath.Join(cfg.Loop.StateDir, control.AssignmentName), `{"version":2}`, 0600)
 	if s := assignmentStatus(cfg, ctl); s.Availability != "unavailable" || s.Counts != nil {
 		t.Fatal(s)
@@ -288,7 +281,6 @@ func TestAssignmentInitialPartialReviewPreservesObligations(t *testing.T) {
 	cfg, _ := config.Load(f.cfg)
 	write(t, filepath.Join(f.bbDir, "thr_primary.children"), `[{"id":"thr_example_old"}]`, 0600)
 	write(t, filepath.Join(f.bbDir, "thr_primary.show"), `{"thread":{"id":"thr_primary","status":"idle"}}`, 0600)
-	// Incorrect parent makes a structured partial read, never inferred idle/done.
 	write(t, filepath.Join(f.bbDir, "thr_example_old.show"), `{"thread":{"id":"thr_example_old","parentThreadId":"thr_example_other","status":"idle"}}`, 0600)
 	plan := filepath.Join(t.TempDir(), "plan.json")
 	write(t, plan, `{"assignments":[{"id":"old","lane":"thr_example_old","scopeRefs":["remaining"],"authorizationRefs":["owner-ref"]}]}`, 0600)
@@ -307,7 +299,6 @@ func TestAssignmentInitialPartialReviewPreservesObligations(t *testing.T) {
 		t.Fatal(err)
 	}
 	before, _ := os.ReadFile(filepath.Join(cfg.Loop.StateDir, control.AssignmentName))
-	// Disappearance cannot drop unfinished obligations, even with an empty plan.
 	write(t, filepath.Join(f.bbDir, "thr_primary.children"), `[]`, 0600)
 	write(t, plan, `{"assignments":[]}`, 0600)
 	if code, _, _ := f.run("assignment", "review", "--file", plan, "--id", r.ID, "--revision", "1"); code == 0 {

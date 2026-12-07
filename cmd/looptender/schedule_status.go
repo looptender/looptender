@@ -10,51 +10,27 @@ import (
 	"github.com/looptender/looptender/internal/supervise"
 )
 
-// scheduleStatus is what status, doctor and the panel say about whether the
-// loop's checks are running, from the record alone (state.ScheduleOf).
-// Usual and Threshold are given only while the rule is judging.
 type scheduleStatus struct {
-	Overdue bool `json:"overdue"`
-	Judging bool `json:"judging"`
-	// NotJudged says why it is not: disabled, held or never_checked, or
-	// control_unreadable or state_unreadable when status could not read the
-	// record the judgement needs.
-	NotJudged string `json:"notJudged,omitempty"`
-	// Basis is usual (its usual interval is known) or fallback (fewer than
-	// three gaps between checks seen; called stopped only after a day).
-	Basis       string     `json:"basis,omitempty"`
-	GapsSeen    int        `json:"gapsSeen"`
-	LastCheckAt *time.Time `json:"lastCheckAt,omitempty"`
-	For         string     `json:"for,omitempty"`
-	Usual       string     `json:"usual,omitempty"`
-	Threshold   string     `json:"threshold,omitempty"`
-	// Slept: the daemon that runs this loop has been running since before
-	// the last check, so the time without one is the computer sleeping.
-	Slept bool `json:"slept,omitempty"`
-	// Blocked: checks were started after the last one but found an earlier
-	// check still running.
-	Blocked bool `json:"blocked,omitempty"`
-	// NotRecorded: the daemon has finished passes since the last recorded
-	// check, so checks are running but not being recorded.
-	NotRecorded bool `json:"notRecorded,omitempty"`
-	// StartedBy is the scheduler identity the last check was started with,
-	// when one was supplied (tick --routine source/routine).
-	StartedBy *state.Routine `json:"startedBy,omitempty"`
-	Message   string         `json:"message,omitempty"`
-	// Since is when the time without a check is measured from, for a loop
-	// with no recorded check (basis never_checked): when it was enabled,
-	// resumed or moved.
-	Since *time.Time `json:"since,omitempty"`
-	// CheckedBy is "ticks" when no daemon answers yet checks have been
-	// arriving: an external scheduler, or ticks run by hand, checks this
-	// loop. Cadence is how far apart recent checks were.
-	CheckedBy string `json:"checkedBy,omitempty"`
-	Cadence   string `json:"cadence,omitempty"`
-	sch       state.Schedule
+	Overdue     bool           `json:"overdue"`
+	Judging     bool           `json:"judging"`
+	NotJudged   string         `json:"notJudged,omitempty"`
+	Basis       string         `json:"basis,omitempty"`
+	GapsSeen    int            `json:"gapsSeen"`
+	LastCheckAt *time.Time     `json:"lastCheckAt,omitempty"`
+	For         string         `json:"for,omitempty"`
+	Usual       string         `json:"usual,omitempty"`
+	Threshold   string         `json:"threshold,omitempty"`
+	Slept       bool           `json:"slept,omitempty"`
+	Blocked     bool           `json:"blocked,omitempty"`
+	NotRecorded bool           `json:"notRecorded,omitempty"`
+	StartedBy   *state.Routine `json:"startedBy,omitempty"`
+	Message     string         `json:"message,omitempty"`
+	Since       *time.Time     `json:"since,omitempty"`
+	CheckedBy   string         `json:"checkedBy,omitempty"`
+	Cadence     string         `json:"cadence,omitempty"`
+	sch         state.Schedule
 }
 
-// describeSchedule applies the overdue rule as the supervisor does. d is
-// the daemon as just queried, or nil when it was not.
 func describeSchedule(l *config.Loop, st state.File, ctl control.File, d *daemonStatus, now time.Time) scheduleStatus {
 	var info supervise.DaemonInfo
 	if d != nil && d.State == "responsive" && d.StartedAt != nil {
@@ -96,9 +72,6 @@ func describeSchedule(l *config.Loop, st state.File, ctl control.File, d *daemon
 	return out
 }
 
-// overdueSentence says why no check may have run. It names a BB automation
-// only when the last check said it was started by one, never by guessing
-// from the configuration.
 func overdueSentence(s state.Schedule) string {
 	if s.Basis == "never_checked" {
 		since := fmt.Sprintf("since it was enabled, resumed or moved at %s (%s ago)", s.From.UTC().Format(time.RFC3339), state.ShortDuration(s.For))
@@ -124,8 +97,6 @@ func overdueSentence(s state.Schedule) string {
 	return text + "the scheduler that runs `looptender tick` for this loop may have stopped"
 }
 
-// scheduleDoctorLine is doctor's supervisor.schedule finding, or ok=false
-// when there is nothing to say.
 func scheduleDoctorLine(s scheduleStatus) (level, text, fix string, ok bool) {
 	sch := s.sch
 	switch {
@@ -152,8 +123,6 @@ func scheduleDoctorLine(s scheduleStatus) (level, text, fix string, ok bool) {
 	}
 }
 
-// tickCadenceSentence says how a loop with no daemon is being checked, for
-// status's next-check line, or "" when nothing says so.
 func tickCadenceSentence(s scheduleStatus, now time.Time) string {
 	if s.CheckedBy != "ticks" || s.LastCheckAt == nil {
 		return ""
@@ -165,10 +134,6 @@ func tickCadenceSentence(s scheduleStatus, now time.Time) string {
 	return fmt.Sprintf("not scheduled by a daemon: checks are run by %s; recent checks ran about every %s, the last %s ago (past checks, not a forecast)", by, s.Cadence, state.ShortDuration(now.Sub(*s.LastCheckAt)))
 }
 
-// noteTickCadence is the one place that says how a loop with no answering
-// daemon is checked: status text, status JSON (daemon and runtime), client
-// status JSON and doctor all read the records it sets. It does nothing while
-// a daemon answers, or when recent checks do not show ticks.
 func noteTickCadence(d *daemonStatus, rt *runtimeStatus, s scheduleStatus, now time.Time) {
 	if d == nil || d.State == "responsive" {
 		return

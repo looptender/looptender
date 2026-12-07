@@ -8,12 +8,9 @@ import (
 	"os"
 )
 
-// Disk observations only: never execute the recorded path or expose its contents,
-// digest, build flags, or path. The invoking CLI's on-disk file can differ from
-// the image already loaded in this process.
 type serviceBinary struct {
-	State      string `json:"state"`      // available, missing, non_regular, no_execute_bits, unavailable
-	Comparison string `json:"comparison"` // match, different, unknown
+	State      string `json:"state"`
+	Comparison string `json:"comparison"`
 	Message    string `json:"message"`
 }
 
@@ -49,7 +46,7 @@ func serviceBinaryDigest(ctx context.Context, path string) ([sha256.Size]byte, s
 	if ctx.Err() != nil {
 		return zero, "unavailable"
 	}
-	before, err := os.Stat(path) // Follow installed-binary symlinks; check target identity below.
+	before, err := os.Stat(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return zero, "missing"
@@ -65,8 +62,6 @@ func serviceBinaryDigest(ctx context.Context, path string) ([sha256.Size]byte, s
 	if before.Size() < 0 || before.Size() > serviceBinaryLimit {
 		return zero, "unavailable"
 	}
-	// Nonblocking open prevents a concurrent replacement with a FIFO from
-	// waiting for a writer. The descriptor must still match the regular file.
 	f, err := openServiceBinary(path)
 	if err != nil {
 		return zero, "unavailable"

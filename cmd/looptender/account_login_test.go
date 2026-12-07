@@ -12,9 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 )
 
-// A login check keeps a keyed fingerprint of the login, never the identity.
-// Two entries logged in to the same account say so; an entry logged in to
-// another account since its last check says so, with that check's date.
 func TestAccountLoginFingerprint(t *testing.T) {
 	dir, a := accountFixture(t, "claude-code")
 	var b accounts.Entry
@@ -54,8 +51,6 @@ func TestAccountLoginFingerprint(t *testing.T) {
 	if c := view.Cards[1]; c.Login == nil || c.Login.State != "checked" {
 		t.Fatalf("the other entry: %+v", c.Login)
 	}
-	// The identity is nowhere: not in the catalog, the fingerprint record or
-	// the view.
 	raw, _ := json.Marshal(view)
 	for _, name := range []string{accounts.FileName, accounts.LoginsName} {
 		b, err := os.ReadFile(filepath.Join(dir, name))
@@ -71,8 +66,6 @@ func TestAccountLoginFingerprint(t *testing.T) {
 	}
 }
 
-// At a usage limit, a check asks for the login check of the account its
-// route states, at most once an hour.
 func TestLimitAccountCheckIsSpaced(t *testing.T) {
 	dir, a := accountFixture(t, "claude-code")
 	saved, savedRun := limitAccountsDir, limitAccountRun

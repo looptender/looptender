@@ -152,8 +152,6 @@ func TestRuntimeHistoryFailureDoesNotChangeRefusal(t *testing.T) {
 	}
 }
 
-// The child runs the actual signal handler and command boundary with disposable
-// state. Only this test's owned process is signalled.
 func TestDaemonSignalFixture(t *testing.T) {
 	if cfg := os.Getenv("LOOPTENDER_TEST_SIGNAL_CONFIG"); cfg != "" {
 		os.Args = []string{os.Args[0], "daemon", "-c", cfg, "--dry-run"}
@@ -185,7 +183,6 @@ func TestDaemonSignalEventsNative(t *testing.T) {
 			}
 			done := make(chan error, 1)
 			go func() { done <- cmd.Wait() }()
-			// Keep a single waiter, even if readiness or Signal fails.
 			joined := false
 			defer func() {
 				if !joined {

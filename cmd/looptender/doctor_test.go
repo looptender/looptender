@@ -49,9 +49,6 @@ func (f *doctorFixture) save(t *testing.T) {
 	}
 }
 
-// stateFiles records every fixture file, including Windows publication markers.
-// Fail on unexpected directories or unreadable data rather than comparing a
-// partial snapshot that could hide an offline doctor's mutation.
 func (f *doctorFixture) stateFiles(t *testing.T) map[string]string {
 	t.Helper()
 	entries, err := os.ReadDir(f.state)
@@ -317,7 +314,6 @@ func TestDoctorVersionAndOutputLimit(t *testing.T) {
 
 func cursorDoctorFixture(t *testing.T, cursor map[string]any) *doctorFixture {
 	t.Helper()
-	// Presence of either variable in the process would skip the status query.
 	t.Setenv("CURSOR_API_KEY", "")
 	t.Setenv("CURSOR_AUTH_TOKEN", "")
 	f := newDoctorFixture(t)
@@ -366,7 +362,6 @@ func TestDoctorCursorWithEnvironmentCredentialQueriesOnlyVersion(t *testing.T) {
 }
 
 func TestDoctorCursorLoginVersionAndUnavailableCapabilities(t *testing.T) {
-	// Fictional identity: none of it may reach the report.
 	const identity = `"userInfo":{"email":"person@example.com","userId":424242,"firstName":"Example","lastName":"Person","createdAt":"2030-01-02T03:04:05.000Z"}`
 	failed := errors.New("exit status 1")
 	for _, tc := range []struct {
@@ -376,14 +371,12 @@ func TestDoctorCursorLoginVersionAndUnavailableCapabilities(t *testing.T) {
 	}{
 		{"signed_in", `{"status":"authenticated","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true,` + identity + `}`, nil, "ok", "signed-in account"},
 		{"signed_in_user_id_only", `{"status":"authenticated","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true,"userInfo":{"userId":424242}}`, nil, "ok", "signed-in account"},
-		// The CLI answers "authenticated" from stored tokens even when the account lookup failed.
 		{"tokens_without_identity", `{"status":"authenticated","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true,"message":"` + doctorPrivate + `"}`, nil, "unavailable", "not confirmed"},
 		{"empty_identity", `{"status":"authenticated","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true,"userInfo":{"email":"","userId":null}}`, nil, "unavailable", "not confirmed"},
 		{"signed_in_but_command_failed", `{"status":"authenticated","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true,` + identity + `}`, failed, "unavailable", "could not be established"},
 		{"signed_out", `{"status":"unauthenticated","isAuthenticated":false,"hasAccessToken":false,"hasRefreshToken":false,"message":"` + doctorPrivate + `"}`, nil, "unavailable", "has not been observed"},
 		{"signed_out_nonzero_exit", `{"status":"unauthenticated","isAuthenticated":false,"hasAccessToken":false,"hasRefreshToken":false}`, failed, "unavailable", "could not be established"},
 		{"partial", `{"status":"partially-authenticated","isAuthenticated":false,"hasAccessToken":true,"hasRefreshToken":false}`, nil, "unavailable", "has not been observed"},
-		// Only an email string or a numeric user ID is an identity.
 		{"identity_object", `{"status":"authenticated","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true,"userInfo":{"email":{},"userId":{}}}`, nil, "unavailable", "not confirmed"},
 		{"identity_false", `{"status":"authenticated","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true,"userInfo":{"email":false,"userId":false}}`, nil, "unavailable", "not confirmed"},
 		{"identity_zero_email", `{"status":"authenticated","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true,"userInfo":{"email":0}}`, nil, "unavailable", "not confirmed"},
@@ -427,7 +420,6 @@ func TestDoctorCursorLoginVersionAndUnavailableCapabilities(t *testing.T) {
 			if version.Status != "ok" || !strings.Contains(version.Message, "2026.09.18-9a7762b") || !strings.Contains(version.Message, "walked through live once") {
 				t.Fatalf("version %+v", version)
 			}
-			// Never guessed, whatever the login says.
 			for id, text := range map[string]string{"agent.primary.account": "quota", "agent.primary.models": "not checked against the account", "agent.primary.workspace": "trust", "agent.primary.capabilities": "permission"} {
 				if c := doctorCheckByID(t, r, id); c.Status != "unavailable" || !strings.Contains(strings.ToLower(c.Message), strings.ToLower(text)) {
 					t.Fatalf("%s %+v", id, c)
@@ -524,7 +516,6 @@ func TestDoctorBBConcurrencyLimitCases(t *testing.T) {
 		if err := os.MkdirAll(f.state, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		// Offline never runs BB or writes bb-concurrency.json.
 		code, r, _ := f.run(t, func(context.Context, string, []string, map[string]string, string) ([]byte, error) {
 			t.Fatal("offline doctor invoked CLI")
 			return nil, nil
@@ -536,7 +527,6 @@ func TestDoctorBBConcurrencyLimitCases(t *testing.T) {
 			t.Fatal("offline doctor created cache file")
 		}
 
-		// Online populates bb-concurrency.json when state_dir exists.
 		code, r, _ = f.run(t, successfulDoctorRun)
 		if code != 0 || r.BBConcurrency == nil || r.BBConcurrency.EffectiveLimit != 16 {
 			t.Fatalf("online doctor failed: code=%d %+v", code, r.BBConcurrency)

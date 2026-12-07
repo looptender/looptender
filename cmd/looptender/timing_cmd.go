@@ -19,28 +19,11 @@ import (
 	"github.com/looptender/looptender/internal/lock"
 )
 
-// looptender timing: the owner's device-wide timing switch (U13) and a
-// loop's timing reserve (U10).
-//
-// on and off change the switch: off stops every loop's timing on this device
-// from each loop's next check, keeping every loop's own loop.timing setting as
-// written; on lets those settings act again. Timing acts only at a turn
-// boundary, so neither moves a loop in the middle of a turn. Each change is
-// recorded in the switch file with who made it and when. Off is allowed for
-// any caller, as a pause is; on, which lets timing spend allowances again,
-// only from an ordinary terminal outside BB.
-//
-// set --reserve changes one loop's loop.timing.reserve: the share of each
-// named window timing leaves for the person. It edits that one key of the
-// configuration file, under the loop's check lock and the same ownership
-// guards as a change to its routes, and previews it with --dry-run. Lowering
-// it, which lets timing spend more, is a person's, as turning timing on is.
 const timingUsage = "usage: looptender timing preview [-c looptender.yaml] [--since 168h] [--json]\n" +
 	"       looptender timing show [-c looptender.yaml | --loop NAME] [--json]\n" +
 	"       looptender timing on|off [--dry-run] [--json]\n" +
 	"       looptender timing set (-c looptender.yaml | --loop NAME) --reserve PERCENT [--dry-run] [--json]"
 
-// timingPersonOnly is why on is refused from an agent or a supervised process.
 const timingPersonOnly = "only a person from an ordinary terminal outside BB can turn timing back on; off is allowed for any caller"
 
 func timingCommand(e env, args []string) int {
@@ -95,40 +78,32 @@ func timingCommand(e env, args []string) int {
 	return timingSetReserve(e, *cfgPath, *loopName, *reserve, *dryRun, *asJSON)
 }
 
-// timingSwitchOut is the result of show, on and off.
 type timingSwitchOut struct {
 	SchemaVersion int       `json:"schemaVersion"`
-	Switch        string    `json:"switch"` // on, off or unreadable
+	Switch        string    `json:"switch"`
 	By            string    `json:"by,omitempty"`
 	At            time.Time `json:"at,omitzero"`
-	Outcome       string    `json:"outcome,omitempty"` // changed, unchanged, preview
+	Outcome       string    `json:"outcome,omitempty"`
 	Loop          *struct {
 		Name    string  `json:"name"`
-		Own     string  `json:"own"`    // the loop's own loop.timing setting: on or off
-		Active  bool    `json:"active"` // timing acts for it now
+		Own     string  `json:"own"`
+		Active  bool    `json:"active"`
 		Reserve float64 `json:"reserve"`
 	} `json:"loop,omitempty"`
-	// Changes are the recent recorded changes, newest first: the switch's,
-	// and with a loop, its reserve's. Show only.
 	Changes []timingChangeView `json:"changes,omitempty"`
 }
 
-// timingChangeView is one recorded change of the switch or a reserve: from
-// what to what, the kind of caller, how and when. It never names a thread.
 type timingChangeView struct {
-	Setting string    `json:"setting"` // switch or reserve
-	From    string    `json:"from"`    // on, off, unreadable or unknown; a reserve as a percentage
+	Setting string    `json:"setting"`
+	From    string    `json:"from"`
 	To      string    `json:"to"`
-	Caller  string    `json:"caller"` // person, bb_thread, supervised_session, unverified_session or unknown
-	Via     string    `json:"via"`    // command, panel or unknown
+	Caller  string    `json:"caller"`
+	Via     string    `json:"via"`
 	At      time.Time `json:"at"`
 }
 
-// timingChangeLimit is how many recent changes show, the panel and status give.
 const timingChangeLimit = 5
 
-// timingChangesOf merges the switch's and a reserve's recorded changes,
-// newest first, at most limit.
 func timingChangesOf(sw []config.TimingSwitchChange, reserve []config.TimingReserveChange, limit int) []timingChangeView {
 	or := func(s string) string {
 		if s == "" {
@@ -150,8 +125,6 @@ func timingChangesOf(sw []config.TimingSwitchChange, reserve []config.TimingRese
 	return out
 }
 
-// recentTimingChanges are the switch's and the loop's reserve's recent
-// changes, from whichever of the two records can be read.
 func recentTimingChanges(stateDir string) []timingChangeView {
 	var sw []config.TimingSwitchChange
 	if path, err := config.TimingSwitchPath(); err == nil {
@@ -163,7 +136,6 @@ func recentTimingChanges(stateDir string) []timingChangeView {
 	return timingChangesOf(sw, r.Changes, timingChangeLimit)
 }
 
-// timingCallerWords are the kinds of caller in words.
 var timingCallerWords = map[string]string{"person": "a person", "bb_thread": "a BB thread", "supervised_session": "a supervised session", "unverified_session": "a panel session not shown to be a person's", "unknown": "a caller not recorded"}
 
 func (c timingChangeView) line() string {
@@ -178,10 +150,6 @@ func (c timingChangeView) line() string {
 	return fmt.Sprintf("%s %s %s → %s by %s%s", c.At.UTC().Format(time.RFC3339), what, c.From, c.To, timingCallerWords[c.Caller], via)
 }
 
-// timingCaller is who changes the switch or a reserve, for its record, and
-// whether that is a person at an ordinary terminal: no BB thread identity and
-// no loop supervisor marker, the rule completion renewal and a person's
-// override use.
 func timingCaller(lookup func(string) (string, bool)) (who config.TimingChanger, person bool) {
 	if id, ok := lookup("BB_THREAD_ID"); ok && id != "" {
 		return config.TimingChanger{By: "thread " + id, Caller: "bb_thread", Via: "command"}, false
@@ -204,25 +172,19 @@ func timingSwitchState(s config.TimingSwitch, err error) string {
 	return "on"
 }
 
-// timingRefusal is why a timing change was not made: the exit code and the
-// words, which name no private path.
 type timingRefusal struct {
 	code int
 	text string
 }
 
-// timingSwitchReview is the switch as read for a change to off or on, and
-// what that change would do. The command and the panel both make it.
 type timingSwitchReview struct {
 	path    string
 	current config.TimingSwitch
 	off     bool
-	out     timingSwitchOut // outcome unchanged or preview
-	text    string          // the words for out
+	out     timingSwitchOut
+	text    string
 }
 
-// reviewTimingSwitch reads the switch and reviews turning it off or on.
-// Turning it on is a person's: person says the caller is one.
 func reviewTimingSwitch(off bool, who config.TimingChanger, person bool) (*timingSwitchReview, *timingRefusal) {
 	want := map[bool]string{true: "off", false: "on"}[off]
 	path, err := config.TimingSwitchPath()
@@ -252,8 +214,6 @@ func reviewTimingSwitch(off bool, who config.TimingChanger, person bool) (*timin
 	return r, nil
 }
 
-// apply saves the reviewed change, recording who made it and how. still,
-// when set, refuses unless the switch reads exactly as reviewed.
 func (r *timingSwitchReview) apply(who config.TimingChanger, now time.Time, still bool) (timingSwitchOut, *timingRefusal) {
 	want := map[bool]string{true: "off", false: "on"}[r.off]
 	if still {
@@ -393,7 +353,6 @@ func timingLoadLoop(e env, sub, cfgPath, loopName string) (*config.Config, int) 
 	return cfg, exitOK
 }
 
-// parseReserve reads a reserve as a percentage (15%) or a share (0.15).
 func parseReserve(s string) (float64, error) {
 	s = strings.TrimSpace(s)
 	pct := strings.HasSuffix(s, "%")
@@ -402,7 +361,7 @@ func parseReserve(s string) (float64, error) {
 	case s == "" || err != nil:
 		return 0, errors.New("give the reserve as a percentage, for example 15%, or a share, for example 0.15")
 	case pct:
-		v = math.Round(v*1e4) / 1e6 // 14.3% is 0.143, not 0.14300000000000002
+		v = math.Round(v*1e4) / 1e6
 	case v >= 1:
 		return 0, errors.New("a share must be below 1; for a percentage add %, for example 15%")
 	}
@@ -412,8 +371,6 @@ func parseReserve(s string) (float64, error) {
 	return v, nil
 }
 
-// setTimingReserveYAML sets loop.timing.reserve in raw, or removes it for 0,
-// keeping the rest of the document, including comments.
 func setTimingReserveYAML(raw []byte, v float64) ([]byte, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
@@ -440,26 +397,21 @@ func setTimingReserveYAML(raw []byte, v float64) ([]byte, error) {
 	return yaml.Marshal(&doc)
 }
 
-// timingReserveOut is the result of set --reserve.
 type timingReserveOut struct {
 	SchemaVersion int     `json:"schemaVersion"`
 	Loop          string  `json:"loop"`
 	Before        float64 `json:"before"`
 	After         float64 `json:"after"`
-	Outcome       string  `json:"outcome"` // changed, unchanged, preview
+	Outcome       string  `json:"outcome"`
 }
 
-// timingReserveReview is a loop's reserve change as reviewed: the
-// configuration file as read and as it would be after the edit.
 type timingReserveReview struct {
 	cfg             *config.Config
-	out             timingReserveOut // outcome unchanged or preview
+	out             timingReserveOut
 	text            string
 	planned, edited []byte
 }
 
-// reviewTimingReserve reviews setting cfg's reserve to v. Lowering it is a
-// person's: person says the caller is one.
 func reviewTimingReserve(cfg *config.Config, v float64, person bool) (*timingReserveReview, *timingRefusal) {
 	if cfg.Loop.Timing == nil {
 		return nil, &timingRefusal{exitUsage, "timing set: loop " + cfg.Loop.Name + " has no loop.timing section; a reserve applies only to timing. Nothing written"}
@@ -470,8 +422,6 @@ func reviewTimingReserve(cfg *config.Config, v float64, person bool) (*timingRes
 		r.text = fmt.Sprintf("Loop %s: the timing reserve is already %s; nothing changed.", r.out.Loop, config.ReservePercent(v))
 		return r, nil
 	}
-	// A lower reserve lets timing spend more of what the person keeps, so
-	// only a person lowers it; anyone allowed to change the loop may raise it.
 	if v < r.out.Before && !person {
 		return nil, &timingRefusal{exitUsage, "timing set: refused, nothing written: only a person from an ordinary terminal outside BB can lower a timing reserve; raising it works from the loop's owner thread too"}
 	}
@@ -487,11 +437,6 @@ func reviewTimingReserve(cfg *config.Config, v float64, person bool) (*timingRes
 	return r, nil
 }
 
-// apply writes the reviewed edit under the loop's check lock and the same
-// ownership guards as a change to its routes, refusing if the file changed
-// since the review, then records the change. thread is the caller's BB
-// thread, empty for none. recorded is false when the edit was saved and
-// its record could not be.
 func (r *timingReserveReview) apply(who config.TimingChanger, thread string, now time.Time) (out timingReserveOut, recorded bool, ref *timingRefusal) {
 	cfg := r.cfg
 	l, err := lock.Acquire(cfg.Loop.StateDir)
@@ -567,15 +512,8 @@ func timingSetReserve(e env, cfgPath, loopName, reserve string, dryRun, asJSON b
 	return print(out, r.text+done)
 }
 
-// errTimingReserveChanged: the file's reserve is no longer the one the
-// change was judged against.
 var errTimingReserveChanged = errors.New("the configuration changed since it was read")
 
-// timingReservePlan reads the configuration file as it is now and returns it
-// with the edit, refusing an edit that would change anything else. The bytes
-// it returns are the ones apply checks under the lock, so their reserve must
-// be the one cfg holds: whether the change raises or lowers the reserve, and
-// so who may make it, was judged against cfg.
 func timingReservePlan(cfg *config.Config, v float64) (raw, edited []byte, err error) {
 	raw, err = os.ReadFile(cfg.Path())
 	if err != nil {

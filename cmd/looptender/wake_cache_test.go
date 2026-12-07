@@ -15,13 +15,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Through the built command against the BB stand-in. Three idle wakes: one
-// with no turn end on record (unknown), one four minutes after the previous
-// turn ended (warm), one nearly two hours after (cold). Every check wakes as
-// before; status counts them in text and JSON and says the labels come from
-// turn times; with idle spacing at a max that is longer than the lifetime it
-// says so. The fake thread's log carries each event's type and time; only
-// those are read.
 func TestStatusCountsIdleWakesAgainstThePromptCache(t *testing.T) {
 	f := newFixture(t)
 	if code, _, errs := f.run("enable"); code != exitOK {
@@ -76,15 +69,12 @@ func TestStatusCountsIdleWakesAgainstThePromptCache(t *testing.T) {
 	if err != nil || strings.Contains(string(record), "Fictional") || strings.Contains(string(record), "thr_") {
 		t.Fatalf("record: %s %v", record, err)
 	}
-	// Idle spacing at its default max of 2h is longer than the 1h lifetime.
 	raw, _ := os.ReadFile(f.cfg)
 	write(t, f.cfg, string(raw)+"  progress: {idle_spacing: {}}\n", 0o600)
 	if code, text, _ := f.run("status", "--now", "2026-11-16T14:01:00Z"); code != exitOK ||
 		!strings.Contains(text, "none was withheld or moved; idle_spacing.max 2h0m0s is longer than that lifetime, so its longest waits can come past it and wake cold, depending on how long the turn before ran\n") {
 		t.Fatalf("status with spacing: %s", text)
 	}
-	// A max under a configured lifetime says nothing more; an invalid
-	// lifetime is refused.
 	write(t, f.cfg, string(raw)+"  progress: {prompt_cache_lifetime: 1h, idle_spacing: {max: 50m}}\n", 0o600)
 	if code, text, _ := f.run("status", "--now", "2026-11-16T14:01:00Z"); code != exitOK || strings.Contains(text, "is longer than that lifetime") ||
 		!strings.Contains(text, "lifetime 1h0m0s (loop.progress.prompt_cache_lifetime)") {
@@ -94,7 +84,6 @@ func TestStatusCountsIdleWakesAgainstThePromptCache(t *testing.T) {
 	if code, _, errs := f.run("validate"); code == exitOK || !strings.Contains(errs, "loop.progress.prompt_cache_lifetime must be between 1m and 24h") {
 		t.Fatalf("validate: %d %s", code, errs)
 	}
-	// A record that cannot be read is said to be unavailable, and left.
 	write(t, f.cfg, string(raw), 0o600)
 	path := filepath.Join(cfg.Loop.StateDir, state.WakeCacheName)
 	write(t, path, "{", 0o600)
@@ -109,9 +98,6 @@ func TestStatusCountsIdleWakesAgainstThePromptCache(t *testing.T) {
 	}
 }
 
-// A turn whose turn/completed event carries no time, or one after the check
-// that reads it, has no end on record: the wake after it is unknown, never
-// warm. Through the built command against the BB stand-in.
 func TestStatusLeavesAWakeUnknownWhenTheTurnEndHasNoUsableTime(t *testing.T) {
 	for name, createdAt := range map[string]string{
 		"no createdAt":            ``,

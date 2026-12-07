@@ -15,15 +15,11 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// review-level set/clear/show through the command: the loop's own thread
-// may raise the level but not lower it; a person may do both; another
-// thread may do neither; status shows the level once one is set.
 func TestReviewLevelCommand(t *testing.T) {
 	f := newFixture(t)
 	dir := archiveFixtureDir(t, f)
 	file := filepath.Join(dir, control.ReviewLevelFileName)
 
-	// Default: standard, no status line, JSON says standard and unset.
 	if _, text, _ := f.run("status"); strings.Contains(text, "review level") {
 		t.Fatalf("status shows a level no one set: %s", text)
 	}
@@ -31,13 +27,11 @@ func TestReviewLevelCommand(t *testing.T) {
 		t.Fatalf("show default: %d %s %s", code, out, errs)
 	}
 
-	// The loop's own thread raises it.
 	t.Setenv("BB_THREAD_ID", "thr_primary")
 	if code, out, errs := f.run("review-level", "set", "thorough"); code != exitOK || !strings.Contains(out, "reviews at thorough") {
 		t.Fatalf("owner raise: %d %s %s", code, out, errs)
 	}
 	saved, _ := os.ReadFile(file)
-	// ...and cannot lower it, by set or by clear; nothing is written.
 	for _, args := range [][]string{{"review-level", "set", "light"}, {"review-level", "set", "standard"}, {"review-level", "clear"}} {
 		if code, _, errs := f.run(args...); code != exitFailed || !strings.Contains(errs, "person's action") {
 			t.Fatalf("owner %v: %d %s", args, code, errs)
@@ -46,14 +40,11 @@ func TestReviewLevelCommand(t *testing.T) {
 			t.Fatalf("owner %v changed the record", args)
 		}
 	}
-	// Another thread cannot even raise it.
 	t.Setenv("BB_THREAD_ID", "thr_unrelated")
 	if code, _, errs := f.run("review-level", "set", "thorough"); code != exitFailed || !strings.Contains(errs, "only the thread that owns the loop") {
 		t.Fatalf("other thread: %d %s", code, errs)
 	}
 
-	// An agent that unsets its own identity is still an agent while a
-	// same-user ancestor carries one: lowering is refused, nothing written.
 	asPerson(t)
 	withReviewLevelChain(t, true)
 	saved, _ = os.ReadFile(file)
@@ -64,7 +55,6 @@ func TestReviewLevelCommand(t *testing.T) {
 		t.Fatal("agent with cleaned env changed the record")
 	}
 
-	// A person lowers it to light; status and its JSON show it.
 	withReviewLevelChain(t, false)
 	if code, _, errs := f.run("review-level", "set", "light"); code != exitOK {
 		t.Fatalf("person lower: %d %s", code, errs)
@@ -80,8 +70,6 @@ func TestReviewLevelCommand(t *testing.T) {
 		t.Fatalf("status --json: %+v", st.ReviewLevel)
 	}
 
-	// Raising from light is open to the owner again; clearing from standard
-	// is not lowering.
 	t.Setenv("BB_THREAD_ID", "thr_primary")
 	if code, _, errs := f.run("review-level", "set", "standard"); code != exitOK {
 		t.Fatalf("owner raise to standard: %d %s", code, errs)
@@ -93,7 +81,6 @@ func TestReviewLevelCommand(t *testing.T) {
 		t.Fatalf("clear left the record: %v", err)
 	}
 
-	// An unreadable record counts as thorough: only a person replaces it.
 	os.WriteFile(file, []byte("{"), 0o600)
 	withReviewLevelChain(t, true)
 	if code, _, errs := f.run("review-level", "set", "light"); code != exitFailed || !strings.Contains(errs, "person's action") {
@@ -103,15 +90,11 @@ func TestReviewLevelCommand(t *testing.T) {
 		t.Fatalf("show unreadable: %d %s", code, out)
 	}
 
-	// Unknown levels are usage errors.
 	if code, _, _ := f.run("review-level", "set", "off"); code != exitUsage {
 		t.Fatalf("unknown level: %d", code)
 	}
 }
 
-// withReviewLevelChain gives this process a fixed ancestry: a same-user
-// parent that carries a BB thread identity (agent), or a clean same-user
-// parent started by another user's process (a person's terminal).
 func withReviewLevelChain(t *testing.T, agent bool) {
 	t.Helper()
 	const root = 0
@@ -144,10 +127,6 @@ func withReviewLevelChain(t *testing.T, agent bool) {
 	t.Cleanup(func() { reviewLevelChain = old })
 }
 
-// The person check reads the ancestry, not only this process's own
-// environment: a clean environment under a marked parent is an agent, a
-// clean one under another user's process is a person, and a chain that
-// cannot be read is an agent.
 func TestReviewLevelByPersonReadsAncestry(t *testing.T) {
 	asPerson(t)
 	withReviewLevelChain(t, true)
@@ -169,8 +148,6 @@ func TestReviewLevelByPersonReadsAncestry(t *testing.T) {
 	}
 }
 
-// A successor takes standard or thorough; light and an unreadable record
-// are not carried, and each is said.
 func TestReviewLevelCarry(t *testing.T) {
 	pred, next := t.TempDir(), t.TempDir()
 	if p := reviewLevelCarryFrom("example-earlier", pred); p != nil {
@@ -208,7 +185,6 @@ func TestReviewLevelCarry(t *testing.T) {
 	}
 }
 
-// init --succeeds carries thorough to the new loop and says so.
 func TestInitSucceedsCarriesReviewLevel(t *testing.T) {
 	f := newSetupFixture(t)
 	if code, _, errOut := f.run(t, f.args(), ""); code != 0 {

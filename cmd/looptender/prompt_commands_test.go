@@ -14,9 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/prompt"
 )
 
-// layout is the normal install: ~/.local/bin/looptender -> current -> builds/<id>,
-// the old keepgoing link name, an older build left in another loop's directory,
-// and a program that no longer exists.
 type layout struct {
 	home, current, link, oldLink, oldBuild, missing, cfg string
 }
@@ -47,7 +44,6 @@ func newLayout(t *testing.T) layout {
 	if err := os.Symlink(filepath.Join(cdir, "keepgoing-missing-name"), oldLink); err != nil {
 		t.Fatal(err)
 	}
-	// The old name links to the same binary.
 	os.Remove(oldLink)
 	if err := os.Symlink(link, oldLink); err != nil {
 		t.Fatal(err)
@@ -117,7 +113,6 @@ func TestPromptNamingAProgramThatDoesNotExistIsFlagged(t *testing.T) {
 	}
 }
 
-// The normal layout, and the old link name, are not flagged.
 func TestNormalInstallLayoutIsNotFlagged(t *testing.T) {
 	l := newLayout(t)
 	defer func(f func() string) { promptExecutable = f }(promptExecutable)
@@ -129,7 +124,6 @@ func TestNormalInstallLayoutIsNotFlagged(t *testing.T) {
 			}
 		}
 	}
-	// A copy of the same bytes elsewhere is the same program.
 	copyPath := filepath.Join(l.home, "copy", "looptender")
 	os.MkdirAll(filepath.Dir(copyPath), 0o700)
 	b, _ := os.ReadFile(l.current)
@@ -137,17 +131,14 @@ func TestNormalInstallLayoutIsNotFlagged(t *testing.T) {
 	if s := describeWakePolicy(l.promptFor(t, handEdited(copyPath, l.cfg)), l.cfg); len(s.CommandPrograms) != 0 {
 		t.Errorf("a copy of the same bytes: %+v", s.CommandPrograms)
 	}
-	// Prose that mentions no program, a relative word, and another loop's config are not findings.
 	for _, body := range []string{"Finish the task. Ask a person with await-user when stuck.", "run ./looptender complete", "'" + l.oldBuild + "' complete -c '/somewhere/else.yaml'"} {
 		s := describeWakePolicy(l.promptFor(t, body), l.cfg)
-		// Only the last names an absolute program by its name, which is flagged on the name alone.
 		if strings.Contains(body, "else.yaml") != (len(s.CommandPrograms) == 1) {
 			t.Errorf("%q: %+v", body, s.CommandPrograms)
 		}
 	}
 }
 
-// A program with another name is found by its invocation with this loop's config.
 func TestAnyProgramRunWithThisLoopsConfigIsFound(t *testing.T) {
 	l := newLayout(t)
 	defer func(f func() string) { promptExecutable = f }(promptExecutable)
@@ -159,14 +150,11 @@ func TestAnyProgramRunWithThisLoopsConfigIsFound(t *testing.T) {
 	if s == nil || len(s.CommandPrograms) != 1 || s.CommandPrograms[0].Path != odd {
 		t.Fatalf("%+v", s)
 	}
-	// Without this loop's config the same word is not taken for a looptender program.
 	if s := describeWakePolicy(l.promptFor(t, "Then run "+odd+" complete -c /other/looptender.yaml"), l.cfg); len(s.CommandPrograms) != 0 {
 		t.Fatalf("%+v", s.CommandPrograms)
 	}
 }
 
-// A generated prompt: the prefix is reported once, as before, and the same
-// path elsewhere in the task text is counted; another program in the task is found.
 func TestGeneratedPromptReportsThePrefixOnceAndOtherProgramsInTheTask(t *testing.T) {
 	l := newLayout(t)
 	defer func(f func() string) { promptExecutable = f }(promptExecutable)
@@ -176,7 +164,6 @@ func TestGeneratedPromptReportsThePrefixOnceAndOtherProgramsInTheTask(t *testing
 	if s == nil || s.CommandPrefix != prefixOtherBuild {
 		t.Fatalf("%+v", s)
 	}
-	// The JSON lists both programs, each marked with where it was found.
 	if len(s.CommandPrograms) != 2 {
 		t.Fatalf("both flagged programs are listed: %+v", s.CommandPrograms)
 	}
@@ -194,13 +181,11 @@ func TestGeneratedPromptReportsThePrefixOnceAndOtherProgramsInTheTask(t *testing
 	if !strings.Contains(string(raw), `"source":"policy_prefix"`) || !strings.Contains(string(raw), `"source":"prompt_text"`) {
 		t.Fatalf("%s", raw)
 	}
-	// The message names the prefix program once (the prefix note) and the task's program.
 	if strings.Count(s.Message, l.oldBuild) != 1 || strings.Count(s.Message, l.missing) != 1 || !strings.Contains(s.Message, "--refresh-prefix") {
 		t.Fatalf("%s", s.Message)
 	}
 }
 
-// An inline prompt (loop.prompt) is read too.
 func TestInlinePromptIsReadToo(t *testing.T) {
 	l := newLayout(t)
 	defer func(f func() string) { promptExecutable = f }(promptExecutable)
@@ -211,8 +196,6 @@ func TestInlinePromptIsReadToo(t *testing.T) {
 	}
 }
 
-// A directory named looptender or keepgoing (this project's own state
-// directories are named looptender) is not a program and is not reported.
 func TestADirectoryNamedLikeTheProgramIsNotReported(t *testing.T) {
 	l := newLayout(t)
 	defer func(f func() string) { promptExecutable = f }(promptExecutable)
@@ -230,7 +213,6 @@ func TestADirectoryNamedLikeTheProgramIsNotReported(t *testing.T) {
 	}
 }
 
-// A Windows drive path means nothing here and is not looked up.
 func TestDriveLettersAreIgnoredOffWindows(t *testing.T) {
 	l := newLayout(t)
 	s := describeWakePolicy(l.promptFor(t, `Run C:\tools\looptender complete -c `+l.cfg+" and 'D:/x/keepgoing' await-user"), l.cfg)
@@ -239,8 +221,6 @@ func TestDriveLettersAreIgnoredOffWindows(t *testing.T) {
 	}
 }
 
-// A prompt cannot make a status read unbounded: the bytes read, the programs
-// looked at, the findings listed and the files hashed are all capped.
 func TestTheScanIsBounded(t *testing.T) {
 	l := newLayout(t)
 	defer func(f func() string) { promptExecutable = f }(promptExecutable)
@@ -273,8 +253,6 @@ func TestTheScanIsBounded(t *testing.T) {
 	if time.Since(start) > 5*time.Second {
 		t.Fatalf("took %s", time.Since(start))
 	}
-	// Same-size copies are hashed only up to the budget; a same-size file past it
-	// is not called another program.
 	same, _ := os.ReadFile(l.current)
 	var copies strings.Builder
 	for i := 0; i < promptHashFiles+3; i++ {
@@ -287,15 +265,11 @@ func TestTheScanIsBounded(t *testing.T) {
 	if len(s.CommandPrograms) != 0 {
 		t.Fatalf("copies of the same bytes were reported: %+v", s.CommandPrograms)
 	}
-	// But they were not compared, so the result is not an all-clear.
 	if s.CommandProgramsNotLooked != 3 || !strings.Contains(s.Message, "3 program(s) the prompt names for the loop's commands were not looked at") || !strings.Contains(s.Message, "not an all-clear") {
 		t.Fatalf("%d %q", s.CommandProgramsNotLooked, s.Message)
 	}
 }
 
-// More than 64 distinct programs, none of the first 64 a finding: the result
-// says how many were not looked at instead of staying silent, in status and
-// in doctor.
 func TestProgramsPastTheScanLimitAreSaidNotSilent(t *testing.T) {
 	l := newLayout(t)
 	defer func(f func() string) { promptExecutable = f }(promptExecutable)
@@ -313,7 +287,6 @@ func TestProgramsPastTheScanLimitAreSaidNotSilent(t *testing.T) {
 	if s == nil || len(s.CommandPrograms) != 0 || s.CommandProgramsNotLooked != 6 || !strings.Contains(s.Message, "6 program(s) the prompt names for the loop's commands were not looked at") {
 		t.Fatalf("%+v", s)
 	}
-	// With a finding among those looked at, the rest is still counted.
 	body.WriteString("run '" + l.oldBuild + "' complete\n")
 	s = describeWakePolicy(l.promptFor(t, "run '"+l.oldBuild+"' complete\n"+body.String()), l.cfg)
 	if len(s.CommandPrograms) != 1 || s.CommandProgramsNotLooked < 6 || !strings.Contains(s.Message, "more program(s) were not looked at") {

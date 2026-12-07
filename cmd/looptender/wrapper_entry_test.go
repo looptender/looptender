@@ -16,8 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/session"
 )
 
-// Direct command-layer tests can launch a headless turn from the test binary.
-// Dispatch wrapper mode before the test harness, just as the production CLI does.
 func TestMain(m *testing.M) {
 	runner.MaybeRunTurn()
 	adapterCheckHelper()
@@ -27,34 +25,16 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && (os.Args[1] == "thread" || os.Args[1] == "concurrency-limit") {
 		os.Exit(1)
 	}
-	// Loaded configurations check connectivity before an error re-prompt or
-	// a probe. Tests must not depend on the real network: this stand-in
-	// reports it up unless a test replaces it.
 	os.Setenv(envvar.NetProbe.Name(), "exit 0")
-	// No test reads or writes the person's real timing switch: an absent
-	// file is the switch on. Tests that use it name their own.
 	switchDir, err := os.MkdirTemp("", "timing-switch-")
 	if err != nil {
 		panic(err)
 	}
 	config.TimingSwitchPath = func() (string, error) { return filepath.Join(switchDir, config.TimingSwitchFileName), nil }
-	// Nor the person's real effort ceiling: an absent file is no ceiling.
 	config.EffortCeilingPath = func() (string, error) { return filepath.Join(switchDir, config.EffortCeilingFileName), nil }
-	// No test may open a real browser: unless a test names its own stand-in,
-	// the panel's launcher is a program that does nothing.
 	os.Setenv(panelOpenerEnv, "/usr/bin/true")
-	// No test hands a daemon to the real launchd or systemd: a test run inside
-	// a BB thread would otherwise submit real jobs (start_launch.go).
-	// start_launch_unix_test.go uses stand-ins instead.
 	os.Setenv(backgroundLaunchEnv, "child")
-	// The panel tests run their server in this process, whose parents are
-	// whatever started the test (locally a BB thread). Socket openings count
-	// as a person's unless a test says otherwise; the real check is covered
-	// by TestPanelPeerSeesAgentProcess and TestPeerChainAgent.
 	panelPeerAgent = func(net.Conn) bool { return false }
-	// No test reads or writes the person's own registry, session claims or
-	// standard route list.
-	// The variables are inherited by every binary a test runs.
 	private, err := os.MkdirTemp("", "keepgoing-test-user")
 	if err != nil {
 		panic(err)
@@ -62,21 +42,10 @@ func TestMain(m *testing.M) {
 	os.Setenv(registryDirEnv, filepath.Join(private, "registry"))
 	refusalFallbackDir = func() (string, error) { return filepath.Join(private, "refused-service-starts"), nil }
 	os.Setenv(session.DirEnv, filepath.Join(private, "sessions"))
-	// Nor the person's standard route list: a test that needs one writes it
-	// here or names its own.
 	os.Setenv(config.RoutesFileEnv, filepath.Join(private, config.RoutesFileName))
-	// Nor the person's accounts catalog, which doctor reads, and which init
-	// and fallbacks add offer names from: a test that needs one sets
-	// doctorAccountsCatalog or setupAccountsDir itself.
 	doctorAccountsCatalog = filepath.Join(private, "accounts")
 	setupAccountsDir = filepath.Join(private, "accounts")
 	limitAccountsDir = filepath.Join(private, "accounts")
-	// Nor the panel's directory, where --client reports are kept, in this
-	// process: panelStateBase, a package variable, points at a private
-	// directory. A test that moves HOME to a home of its own gets the real
-	// lookup under it, as the userdir tests need. On Linux that lookup reads
-	// XDG_STATE_HOME first, so it too points somewhere private unless a test
-	// sets its own. A binary a test runs gets the same environment.
 	os.Setenv("XDG_STATE_HOME", filepath.Join(private, "xdg-state"))
 	home := os.Getenv("HOME")
 	realConfigHome := buildUserConfigHome
@@ -93,15 +62,9 @@ func TestMain(m *testing.M) {
 		}
 		return filepath.Join(private, "state"), nil
 	}
-	// The earlier names of these variables are still read. One set in the
-	// shell that runs the tests must not reach them.
 	for _, v := range envvar.Set {
 		os.Unsetenv(v.Legacy())
 	}
-	// Nor the BB thread identity of the shell that runs the tests: a test
-	// that is a BB thread says so with t.Setenv. Only the first test process
-	// clears it: a copy of this binary a test starts as a helper inherits the
-	// marker, and keeps the identity the test gave it on purpose.
 	if os.Getenv("KEEPGOING_TEST_IDENTITY_CLEARED") == "" {
 		os.Unsetenv("BB_THREAD_ID")
 		os.Setenv("KEEPGOING_TEST_IDENTITY_CLEARED", "1")
@@ -112,15 +75,12 @@ func TestMain(m *testing.M) {
 		fmt.Fprintf(os.Stderr, "FAIL: a test ran an agent CLI found on PATH instead of a stand-in:\n%s", reached)
 		code = 1
 	}
-	panelTestCleanup() // the binary and launcher the panel tests share
+	panelTestCleanup()
 	os.RemoveAll(private)
 	os.RemoveAll(switchDir)
 	os.Exit(code)
 }
 
-// TestMain clears the BB thread identity of the shell that runs the tests,
-// but a copy of the test binary a test starts as a helper, with an
-// identity in its environment, must keep it.
 func TestHelperProcessKeepsTheIdentityItIsGiven(t *testing.T) {
 	if os.Getenv("BB_THREAD_ID") != "" {
 		t.Fatalf("the test process inherited a BB thread identity")
@@ -140,18 +100,8 @@ func TestIdentityHelper(t *testing.T) {
 	fmt.Printf("identity=%s\n", os.Getenv("BB_THREAD_ID"))
 }
 
-// guardedAgentCLIs are the agent and BB programs a configuration may name by
-// bare name, so that a route without a cli setting runs the one PATH finds.
 var guardedAgentCLIs = []string{"claude", "codex", "cursor-agent", "agent", "bb"}
 
-// guardAgentCLIs puts a program first on PATH for each guardedAgentCLIs
-// name, so that no test can run the real one installed on the machine: it
-// would act on the person's own account, and its answer would make the test
-// pass or fail by machine (CI has none installed). Each records the call and
-// fails as a missing program would. The returned function lists the calls.
-// A test that needs one of these programs installs a stand-in of its own,
-// ahead of these. Windows does not run these scripts; nothing is installed
-// there.
 func guardAgentCLIs(private string) func() string {
 	if runtime.GOOS == "windows" {
 		return func() string { return "" }

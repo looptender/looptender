@@ -9,9 +9,6 @@ import (
 	"time"
 )
 
-// Validate the token stream before typed decoding: encoding/json otherwise
-// accepts duplicate keys and case-insensitive field aliases with last wins.
-// Exact tags are taken from this format's types, including nested records.
 func usageEvidenceFields(raw []byte) bool {
 	return usageTypedFields(raw, reflect.TypeOf(usageExport{}))
 }

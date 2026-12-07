@@ -35,8 +35,6 @@ func runMain(args ...string) (int, string, string) {
 	return code, out.String(), errb.String()
 }
 
-// Setup refuses a bad record before writing anything; creates one only when
-// asked, empty and 0600, never over an existing file or inside a worktree.
 func TestInitDecisionsRecordRefusesAndCreates(t *testing.T) {
 	f := newSetupFixture(t)
 	t.Setenv(registryDirEnv, filepath.Join(f.root, "registry"))
@@ -69,7 +67,6 @@ func TestInitDecisionsRecordRefusesAndCreates(t *testing.T) {
 			t.Fatalf("%s: setup written", c.name)
 		}
 	}
-	// The preview says what would happen and creates nothing.
 	code, out, errOut := f.run(t, append(f.args(), "--decisions-record", path, "--create-decisions-record", "--dry-run"), "")
 	if code != exitOK || !strings.Contains(out, "Decisions record: "+path+", to be created empty (mode 0600)") {
 		t.Fatalf("preview: %d %s %s", code, out, errOut)
@@ -97,10 +94,6 @@ func TestInitDecisionsRecordRefusesAndCreates(t *testing.T) {
 	}
 }
 
-// The record travels through succession: the preview shows the carried-over
-// reference, a person can replace or decline it, and a two-step lineage
-// keeps it. Commands that move or end the work print one note, on stderr,
-// only while the record is unchanged since it was named or missing.
 func TestDecisionsRecordTravelsThroughSuccessionWithNotices(t *testing.T) {
 	f := newSetupFixture(t)
 	t.Setenv(registryDirEnv, filepath.Join(f.root, "registry"))
@@ -113,24 +106,20 @@ func TestDecisionsRecordTravelsThroughSuccessionWithNotices(t *testing.T) {
 	}
 	a := filepath.Join(f.destination, config.FileName)
 
-	// Unchanged since named: one note on the declaration, path never shown.
 	code, _, errOut := runMain("successor", "--thread", "thr_example_next", "-c", a)
 	if code != exitOK || !strings.Contains(errOut, "note: a successor thread was declared, and this loop's decisions record is unchanged since it was named") || strings.Contains(errOut, path) {
 		t.Fatalf("successor: %d %s", code, errOut)
 	}
-	// A JSON declaration keeps stdout one object.
 	code, out, errOut := runMain("successor", "--thread", "thr_example_other", "--json", "-c", a)
 	var v map[string]any
 	if code != exitOK || json.Unmarshal([]byte(out), &v) != nil || !strings.Contains(errOut, "note: ") {
 		t.Fatalf("successor json: %d %s %s", code, out, errOut)
 	}
-	// Changed: no note.
 	os.WriteFile(path, []byte("2030-01-02 · scope · \"fictional words\"\n"), 0o600)
 	if code, _, errOut := runMain("successor", "--thread", "thr_example_third", "-c", a); code != exitOK || strings.Contains(errOut, "note:") {
 		t.Fatalf("changed record: %d %s", code, errOut)
 	}
 
-	// B continues A: the preview shows the carried-over record.
 	b := filepath.Join(f.root, "private", "example-next")
 	argsB := []string{"--non-interactive", "--name", "example-next", "--agent", "codex", "--project", f.project, "--directory", b, "--task", "Continue the fictional example task.", "--succeeds", a}
 	code, out, errOut = f.run(t, append(argsB, "--dry-run"), "")
@@ -144,14 +133,12 @@ func TestDecisionsRecordTravelsThroughSuccessionWithNotices(t *testing.T) {
 	if rb == nil || rb.Path != path || !rb.Unchanged(control.ObserveDecisionsRecord(path)) {
 		t.Fatalf("B: %+v", rb)
 	}
-	// C continues B and keeps it: a two-step lineage.
 	c := filepath.Join(f.root, "private", "example-third")
 	argsC := []string{"--non-interactive", "--name", "example-third", "--agent", "codex", "--project", f.project, "--directory", c, "--task", "Continue the fictional example task.", "--succeeds", filepath.Join(b, config.FileName)}
 	code, out, errOut = f.run(t, argsC, "")
 	if code != exitOK || !strings.Contains(out, "This loop names loop example-next's decisions record.") {
 		t.Fatalf("C: %d %s %s", code, out, errOut)
 	}
-	// B's record was unchanged since B named it: init --succeeds notes it.
 	if !strings.Contains(out+errOut, "a successor loop was declared, and this loop's decisions record is unchanged") {
 		t.Fatalf("C's succession note: %s %s", out, errOut)
 	}
@@ -159,7 +146,6 @@ func TestDecisionsRecordTravelsThroughSuccessionWithNotices(t *testing.T) {
 		t.Fatalf("C: %+v", rc)
 	}
 
-	// A person replaces it, or declines it.
 	other := filepath.Join(records, "other.md")
 	os.WriteFile(other, nil, 0o600)
 	d := filepath.Join(f.root, "private", "example-fourth")
@@ -179,7 +165,6 @@ func TestDecisionsRecordTravelsThroughSuccessionWithNotices(t *testing.T) {
 		t.Fatalf("E declined: %+v", re)
 	}
 
-	// Missing: complete notes it, and changes nothing else.
 	os.Remove(other)
 	dCfg := filepath.Join(d, config.FileName)
 	cfgD, _ := config.Load(dCfg)
@@ -217,8 +202,6 @@ func TestDecisionsNoticeTable(t *testing.T) {
 	if n := decisionsNoticeFor(state, nil, "moment"); !strings.Contains(n, "missing") {
 		t.Fatalf("missing: %q", n)
 	}
-	// Unsupported: a loop registered later around it (a root), or a
-	// worktree; each gets a note with the reason, never the path.
 	os.WriteFile(path, nil, 0o600)
 	if n := decisionsNoticeFor(state, []string{dir}, "moment"); !strings.Contains(n, "decisions record is unsupported: it is inside a loop's state or configuration directory") || strings.Contains(n, path) {
 		t.Fatalf("later root: %q", n)
@@ -245,9 +228,6 @@ func TestDecisionsNoticeTable(t *testing.T) {
 	}
 }
 
-// An inherited record is checked again when the new loop is planned: one
-// that has since become unsupported is not carried over, and the preview
-// and the JSON say so.
 func TestInitSucceedsRechecksTheInheritedRecord(t *testing.T) {
 	f := newSetupFixture(t)
 	t.Setenv(registryDirEnv, filepath.Join(f.root, "registry"))

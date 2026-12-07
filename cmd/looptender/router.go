@@ -47,7 +47,7 @@ type pointerStateFile struct {
 
 type routerStatusOut struct {
 	Enabled      bool   `json:"enabled"`
-	Directory    string `json:"directory"` // private, missing, or untrusted
+	Directory    string `json:"directory"`
 	Answering    bool   `json:"answering"`
 	PointedCount int    `json:"pointedCount"`
 	HasFrontCert bool   `json:"hasFrontCert"`

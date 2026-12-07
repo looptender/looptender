@@ -277,7 +277,6 @@ func TestLocalControlConfiguredIdentity(t *testing.T) {
 	if problem, _ := controlFreezeDiagnostic(cfg); problem != "local_control" {
 		t.Fatal(problem)
 	}
-	// An alias to the same config has a different selected spelling.
 	alias := f.cfg + ".alias"
 	if err := os.Symlink(f.cfg, alias); err != nil {
 		t.Fatal(err)

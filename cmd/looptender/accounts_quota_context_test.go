@@ -15,8 +15,6 @@ import (
 )
 
 func TestAccountQuotaSandboxCLIWebAndNativeProjection(t *testing.T) {
-	// Isolate every platform's default catalog, so the actual panel-list command
-	// cannot consult personal state while exercising its default-directory path.
 	home := t.TempDir()
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_STATE_HOME"} {
 		t.Setenv(key, home)
@@ -106,7 +104,6 @@ func TestAccountQuotaSandboxCLIWebAndNativeProjection(t *testing.T) {
 	if !bytes.Equal(catalogBefore, catalogAfter) || !bytes.Equal(quotaBefore, quotaAfter) {
 		t.Fatal("projection rewrote private evidence")
 	}
-	// A genuine key change still withholds the same saved reading everywhere.
 	t.Setenv("OPENAI_API_KEY", "example-different-authentication")
 	r := reader.read(context.Background(), false)
 	q := r.Accounts.Cards[0].Quota

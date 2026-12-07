@@ -128,7 +128,6 @@ func TestServiceBudgetEntryReservationLockAndFailures(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer held.Release()
-	// install still owns service.lock during activation; entry must not require it.
 	for i := 0; i < 5; i++ {
 		if c := b.entry(); c != exitOK {
 			t.Fatal(c, b.err.String())
@@ -170,7 +169,6 @@ func TestServiceBudgetEntryReservationLockAndFailures(t *testing.T) {
 		b.ops.start = func(e env, cfg *config.Config, _ string, _ *lock.Lock) int {
 			return daemonOwned(e, cfg, b.p.Config, false, false, "service", b.p.StateDir, nil, true)
 		}
-		// Actual owner binding refuses before diagnostics/adopter/loop, so nil handle is never consumed.
 		t.Setenv("BB_THREAD_ID", "thr_fictional_foreign")
 		if e := control.Save(b.p.StateDir, control.File{Ownership: &control.Ownership{ThreadID: "thr_fictional_owner", Generation: 1}}); e != nil {
 			t.Fatal(e)
@@ -411,7 +409,6 @@ func TestServiceBudgetResetLockAndIdentity(t *testing.T) {
 	for _, kind := range []string{"positive", "digest", "live", "tick", "service", "supervised", "owner", "config", "control", "state", "transfer"} {
 		t.Run(kind, func(t *testing.T) {
 			b := newBudgetFixture(t)
-			// Reset uses production config reader and native clock only, no service manager.
 			r, _ := b.record(t)
 			r.Held = true
 			saveServiceBudget(b.p.StateDir, r)
@@ -904,7 +901,7 @@ func TestServiceBudgetInheritedContinuationRefuses(t *testing.T) {
 				}
 				path := filepath.Join(w.f.state, name)
 				write(t, path, "fictional retained armed evidence", 0600)
-				write(t, w.p.Config, "invalid: [", 0600) // omission reaches bounded existing back(), never supervision
+				write(t, w.p.Config, "invalid: [", 0600)
 				before, _ := os.ReadFile(path)
 				code, execs, payloads := handedOver(t, w.p)
 				after, _ := os.ReadFile(path)
@@ -977,8 +974,6 @@ func TestServiceBudgetPlanOnlyRemovalRetainsArming(t *testing.T) {
 				t.Fatal(err)
 			}
 			if cut == "clock" {
-				// Exact production setup cut: persisted schema2 plan, then the
-				// seeding routine's clock fails before any journal/stage write.
 				cfg, err := config.Load(f.f.cfg)
 				if err != nil {
 					t.Fatal(err)

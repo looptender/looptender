@@ -10,9 +10,6 @@ import (
 	"path/filepath"
 )
 
-// This decoder is stricter than ordinary service management. It only recovers
-// declared config references for supported service-plan versions; it grants no
-// runtime authority or enrollment.
 func parseMemoryReferenceService(raw []byte, h serviceHost, dir string) (servicePlan, error) {
 	var p servicePlan
 	if len(raw) > 65536 || memoryJSON(raw) != nil {
@@ -76,8 +73,6 @@ func parseMemoryReferenceService(raw []byte, h serviceHost, dir string) (service
 	return p, nil
 }
 
-// Same descriptor supplies privacy, bytes and post-read identity. No usable
-// prefix survives any failure, including Close. No filesystem deadline implied.
 type memoryReferenceServiceFile interface {
 	io.Reader
 	Stat() (os.FileInfo, error)
@@ -126,7 +121,6 @@ func (b *referenceBuilder) service(index int, s memoryReferenceService) {
 		b.unavailable(index, "service_host_unavailable")
 		return
 	}
-	// Backend defaults to launchd; admission above must precede construction.
 	h := serviceHost{platform: s.Platform, home: s.Home, configHome: s.ConfigHome, uid: s.UID}
 	path := filepath.Join(s.StateDir, h.recordName())
 	if !inventoryPath(path) {

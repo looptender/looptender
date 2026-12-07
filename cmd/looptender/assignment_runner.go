@@ -21,8 +21,6 @@ func assignmentDigest(parts ...string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// Selection identity uses the absolute spelling chosen by the operator. The
-// evidence additionally binds the resolved files and bytes actually inspected.
 func assignmentRunner(path string) *control.AssignmentSelection {
 	selected, err := filepath.Abs(path)
 	if err != nil {

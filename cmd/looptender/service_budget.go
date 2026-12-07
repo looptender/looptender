@@ -82,9 +82,6 @@ func readServiceBudget(dir string, p servicePlan) (servicebudget.Record, []byte,
 	return r, b, nil
 }
 
-// Fixed staging is a refusal witness after interruption. Never sweep old stages.
-// Cleanup before publication removes only this invocation's identity-proven file.
-// Rename/sync/readback errors authorize no work, even if target was committed.
 type budgetFileIO struct {
 	write     func(*os.File, []byte) error
 	syncFile  func(*os.File) error
@@ -226,7 +223,6 @@ func armedServiceEntry(e env, h serviceHost, path, dir, binding string, ops serv
 	if err != nil || !exists || p.SchemaVersion != 2 || p.Config != path || servicePlanBinding(p) != binding {
 		return budgetRefusal(e, "recorded plan missing or mismatched")
 	}
-	// A missing or unknown control cannot silently fall through to ordinary work.
 	cb, ok, err := readBudgetServiceFile(filepath.Join(dir, control.FileName))
 	var c control.File
 	if err != nil || !ok || control.CheckControlPath(dir) != nil || servicebudget.DecodeStrict(cb, &c, false) != nil {
@@ -270,7 +266,6 @@ func armedServiceEntry(e env, h serviceHost, path, dir, binding string, ops serv
 	if !admit {
 		return budgetRefusal(e, "held; explicit person reset required")
 	}
-	// Reservation is spent even if configuration/ownership/transfer startup fails.
 	if e.ctx.Err() != nil {
 		return exitFailed
 	}
@@ -324,7 +319,6 @@ func seedServiceBudgetWithClock(dir string, p servicePlan, clock func() (service
 }
 func budgetDigest(b []byte) string { s := sha256.Sum256(b); return fmt.Sprintf("%x", s[:]) }
 
-// The off reason is immutable per daemon lifetime; reload cannot enable probing.
 func daemonBuildAdopter(cfg *config.Config, path, mode, expected string, l *lock.Lock, dry, armed bool) *buildAdopter {
 	if armed {
 		return &buildAdopter{off: "service restart budget armed"}

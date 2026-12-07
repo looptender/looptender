@@ -7,10 +7,8 @@ import (
 	"strings"
 )
 
-// This is manager-reported execution history, not process liveness or provider
-// health. No raw manager text or service-supplied status text is retained.
 type serviceExecution struct {
-	State      string `json:"state"` // available, unavailable
+	State      string `json:"state"`
 	Result     string `json:"result,omitempty"`
 	MainExit   string `json:"mainExit,omitempty"`
 	MainStatus *int   `json:"mainStatus,omitempty"`
@@ -63,9 +61,6 @@ func parseSystemdExecution(out []byte, p servicePlan, active string) serviceExec
 	return describeSystemdExecution(props["Result"], props["ExecMainCode"], props["ExecMainStatus"])
 }
 
-// Result names follow systemd's service_result table. ExecMainCode is Linux's
-// CLD_* reason (not an exit status): 1 exited, 2 killed, 3 dumped. Zero means no
-// exit is reported, which cannot distinguish a running process from no run.
 func describeSystemdExecution(result, code, status string) serviceExecution {
 	unknown := unavailableServiceExecution()
 	var explanation string
@@ -112,9 +107,6 @@ func describeSystemdExecution(result, code, status string) serviceExecution {
 		}
 		x.MainExit, x.MainStatus = "exited", &n
 	case "2", "3":
-		// Keep signals numeric: host Go constants would be wrong when fixtures
-		// run on macOS. Accept the common Linux signal range conservatively;
-		// larger architecture-specific values remain unavailable.
 		if n < 1 || n > 64 {
 			return unknown
 		}

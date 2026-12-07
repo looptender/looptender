@@ -51,7 +51,6 @@ func TestAccountQuotaTextUsesOnlyRetainedLocalRetrieval(t *testing.T) {
 	}
 }
 
-// Exercise the actual command with a local RPC stand-in, never a provider.
 func TestAccountQuotaUsageTextAndLegacyJSON(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix shell RPC stand-in")

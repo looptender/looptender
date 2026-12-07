@@ -54,10 +54,6 @@ func isRoutePlanPath(resource string) bool {
 	return resource == dockRoutePlanPath || resource == dockRoutePlanV1Path
 }
 
-// dockAllowReadOnlyPost guards read-only POST preview endpoints (/api/routes/plan)
-// with exact loopback host, same-origin Origin, same-origin fetch metadata, and
-// JSON Content-Type. Unlike panelAllowPost, it requires no mutation anti-forgery
-// header because the endpoint never writes state or invokes provider CLIs.
 func dockAllowReadOnlyPost(r *http.Request, port int) bool {
 	if r.Method != http.MethodPost {
 		return false
@@ -79,8 +75,6 @@ func dockAllowReadOnlyPost(r *http.Request, port int) bool {
 	if t, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || t != "application/json" {
 		return false
 	}
-	// Reject declared bodies larger than routePlanMaxBody upfront; chunked
-	// requests (ContentLength == -1) remain bounded by http.MaxBytesReader.
 	if r.ContentLength > routePlanMaxBody {
 		return false
 	}
@@ -235,9 +229,6 @@ func strictJSONObjectKeys(raw []byte, allowed []string, nested map[string][]stri
 	return true
 }
 
-// strictJSONNumberObject validates that raw is a JSON object with unique keys
-// whose values are all finite JSON numbers (rejecting null, strings, booleans,
-// arrays, and nested objects).
 func strictJSONNumberObject(raw []byte) bool {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
@@ -344,8 +335,6 @@ func validRoutePlanID(id string) bool {
 	return true
 }
 
-// routePlanAccountMeta holds strictly privacy-safe account metadata plus
-// internal-only comparison keys used to detect sameLoginAs.
 type routePlanAccountMeta struct {
 	handle              string
 	label               string
@@ -666,8 +655,6 @@ func applyProbeToRung(r *routeplan.RungInput, last *probe.Result, now time.Time,
 				r.Limit.Source = routeplan.LimitSourceRecorded
 			}
 		} else if fresh {
-			// Unknown reset time expires with the probe TTL so an old
-			// rate-limit reading never freezes a route forever.
 			r.Limit.Active = true
 			r.Limit.Source = routeplan.LimitSourceRecorded
 		}
@@ -1022,8 +1009,6 @@ func buildLoopRoutePlanInput(entries []registry.Entry, loopKey string, accts map
 	}, nil
 }
 
-// dockStandardRouteLadder builds the read-only Standard Route Ladder summary
-// for dockReport from the account data already loaded by dockReader.read.
 func dockStandardRouteLadder(directory string, catalog *accounts.File, view accounts.View, qViews map[string]accounts.QuotaView, logins map[string]accounts.LoginEntry, now time.Time) *routeplan.PlanResult {
 	var entries []registry.Entry
 	if dir, err := registryDirectory(directory); err == nil {

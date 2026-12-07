@@ -187,7 +187,7 @@ func TestMemoryInventorySetupSelectionRefusal(t *testing.T) {
 			}
 			_, raw, diagnostic := setupTestCall(t, deps, extra...)
 			r := setupTestDecode(t, raw)
-			if r.Inventory == nil { // Unrepresentable selection is refused before acquisition.
+			if r.Inventory == nil {
 				if mode != "metadata-overflow" || r.ReferenceInventory != nil || r.Reason != "selection_unavailable" {
 					t.Fatal(r)
 				}
@@ -268,7 +268,6 @@ func TestMemoryInventorySetupPublicPrivate(t *testing.T) {
 			if got.Inventory.Sources[0].Private.ID != "declared-source" || got.Inventory.Sources[0].Private.SHA256 != "registry-hash" {
 				t.Fatal("source metadata lost")
 			}
-			// Removing the private appendages must reproduce every public field exactly.
 			var obj map[string]any
 			_ = json.Unmarshal(raw, &obj)
 			inv := obj["inventory"].(map[string]any)
@@ -338,7 +337,6 @@ func TestMemoryInventorySetupWholeOutput(t *testing.T) {
 			}
 		}
 	}
-	// Public collector metadata fits; private expansion alone must still refuse.
 	pub, _ := json.Marshal(memorySetupEnvelope(&report, req, false, "unavailable", ""))
 	var out bytes.Buffer
 	memorySetupWrite(env{stdout: &out}, memorySetupEnvelope(&report, req, true, "unavailable", ""), len(pub)+1)
@@ -438,7 +436,6 @@ func TestMemoryInventorySetupRealCollector(t *testing.T) {
 			t.Fatal("capture identity lost", row)
 		}
 	}
-	// Directory policy may resolve a link, but acquisition must see and refuse it.
 	alias := filepath.Join(t.TempDir(), "registry-link")
 	if err := os.Symlink(dir, alias); err != nil {
 		t.Fatal(err)
@@ -451,8 +448,6 @@ func TestMemoryInventorySetupRealCollector(t *testing.T) {
 }
 
 func TestMemoryInventorySetupCollectorInteraction(t *testing.T) {
-	// Inject only config acquisition. Any registry or non-selected path access is a trap.
-	// No WORK, prompt, state, provider, control or graph access is available to this seam.
 	path := filepath.Join(t.TempDir(), "loop.yaml")
 	for _, mode := range []string{"drift-budget", "drift-cancel", "drift-failed", "drift-incomplete", "stable", "mismatch"} {
 		t.Run(mode, func(t *testing.T) {
@@ -465,7 +460,6 @@ func TestMemoryInventorySetupCollectorInteraction(t *testing.T) {
 				if mode == "drift-budget" || mode == "stable" {
 					req.MaxAcquireBytes = 4 * (config.CaptureMaxBytes + 1)
 				}
-				// Mismatch uses one declared registry entry and the same config captures.
 				access := memoryInventoryIO{registry: func(string) ([]byte, error) { t.Fatal("unexpected registry/WORK/runtime read"); return nil, errMemory }, config: func(p string, o config.CaptureOptions) (config.CapturedConfig, error) {
 					calls++
 					if p != path || !o.PrivateNoFollow || o.StandardRoutesPath != "" {
@@ -560,7 +554,6 @@ func TestMemoryInventorySetupSelectedSources(t *testing.T) {
 			if mode != "fallback-missing" {
 				inventoryWrite(t, source, []byte(data))
 			}
-			// Even a valid ambient selector is not permission to acquire standard routes.
 			t.Setenv("LOOPTENDER_ROUTES_FILE", source)
 			args := []string{"--directory", dir, "--private"}
 			if mode != "standard-omitted" {
@@ -768,8 +761,6 @@ func TestMemoryInventorySetupSelectionRoles(t *testing.T) {
 	}
 }
 
-// Existing collector-boundary fixtures retain their exact assertions; new
-// reference wiring fixtures exercise the actual producer separately.
 func setupTestCapture(capture func(context.Context, memoryInventoryRequest) (memoryInventoryReport, error)) func(context.Context, memoryReferenceRequest) (memoryReferenceInventoryResult, error) {
 	return func(ctx context.Context, req memoryReferenceRequest) (memoryReferenceInventoryResult, error) {
 		r, e := capture(ctx, req.Inventory)

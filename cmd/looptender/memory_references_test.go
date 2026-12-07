@@ -71,8 +71,6 @@ func TestMemoryInventoryReferencesNoIO(t *testing.T) {
 			}
 		})
 	}
-	// Spend the exact entire small pool before a failed root observation. The
-	// positive-one boundary must not restore the collector's default 12 MiB.
 	req := referenceTestRequest(t)
 	req.Inventory.MaxAcquireBytes = 4096
 	calls := 0
@@ -113,7 +111,6 @@ func TestMemoryInventoryReferencesRequestAndMetadata(t *testing.T) {
 			t.Fatal("invalid request accepted")
 		}
 	}
-	// Public report fits, but full private selectors do not: refuse whole result.
 	req.Inventory.MaxOutputBytes = 2048
 	r, e := captureMemoryReferenceInventory(context.Background(), req, access)
 	if e == nil || !reflect.DeepEqual(r, memoryReferenceInventoryResult{}) {
@@ -170,9 +167,6 @@ func TestMemoryInventoryReferencesCancellation(t *testing.T) {
 	}
 }
 
-// OS temporary roots may have a shared writable ancestor (notably /tmp on
-// Linux). Mint only this fixture below the test checkout, with private mode and
-// owned cleanup, rather than weakening production ancestor admission.
 func referenceNativeFixture(t *testing.T) string {
 	t.Helper()
 	cwd, e := os.Getwd()
@@ -235,7 +229,6 @@ func TestMemoryInventoryReferencesNativeFiles(t *testing.T) {
 	if r.ReservedBytes > inventoryAcquireMax {
 		t.Fatal("combined reservation exceeded cap")
 	}
-	// Disabled setup/holds are not read. The fixture's WORK path does not exist.
 	for _, p := range []string{filepath.Join(loop, config.FileName), filepath.Join(loop, config.LegacyFileName)} {
 		raw, e := os.ReadFile(p)
 		if e != nil || string(raw) != inventoryFixtureConfig {

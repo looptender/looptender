@@ -19,8 +19,6 @@ func TestAssignmentCompletionMilestoneAndVanishedWork(t *testing.T) {
 }
 func testAssignmentCompletionObjective(t *testing.T, vanished bool) {
 	f, cfg, plan := completionFixture(t, true)
-	// Both assignments are explicit members of the current goal review. The
-	// finished docs milestone cannot stand in for the whole authorized objective.
 	write(t, filepath.Join(f.bbDir, "thr_primary.children"), `[{"id":"thr_example_docs"},{"id":"thr_example_remaining"}]`, 0600)
 	write(t, filepath.Join(f.bbDir, "thr_example_remaining.show"), `{"thread":{"id":"thr_example_remaining","parentThreadId":"thr_primary","status":"idle"}}`, 0600)
 	write(t, plan, `{"assignments":[{"id":"docs","lane":"thr_example_docs","scopeRefs":["example:docs"],"authorizationRefs":["example:authority"]},{"id":"remaining","lane":"thr_example_remaining","scopeRefs":["example:remaining-objective-work"],"authorizationRefs":["example:objective-authority"]}]}`, 0600)
@@ -52,8 +50,6 @@ func testAssignmentCompletionObjective(t *testing.T, vanished bool) {
 		mutate("acknowledge", p)
 	}
 	handoff("unfinished", 1)
-	// A stopped/died/disappeared worker is no evidence that its work finished.
-	// Review the changed direct-child set explicitly, retaining the obligation.
 	if vanished {
 		write(t, filepath.Join(f.bbDir, "thr_primary.children"), `[{"id":"thr_example_docs"}]`, 0600)
 		mutate("review", plan)
@@ -67,9 +63,6 @@ func testAssignmentCompletionObjective(t *testing.T, vanished bool) {
 		t.Fatal("worker disappearance erased declared work", x.Rows)
 	}
 	completionRefused(t, f, cfg, completionInput(t, cfg))
-	// Completion becomes eligible only after a new explicit complete declaration
-	// and acknowledgement, followed by whole-objective attestation. No worker
-	// is restarted, and no unrelated roadmap prose is read to invent scope.
 	handoff("complete", 2)
 	if c, _, e := f.run("complete", "--review-file", completionInput(t, cfg)); c != 0 {
 		t.Fatal(e)

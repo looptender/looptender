@@ -101,7 +101,6 @@ func TestPanelAccountConnectIsolatedPublicationAndLostReply(t *testing.T) {
 			if !reflect.DeepEqual(before, unchanged) {
 				t.Fatal("catalog written before provider success")
 			}
-			// A dropped start reply is recovered from the preview ID; status causes no provider call.
 			for i := 0; i < 3; i++ {
 				v := c.readAccountConnect("example-session", e.ID, a.view.ID, false)
 				if v.Connect == nil || v.Connect.State != "waiting" {
@@ -237,7 +236,6 @@ func TestPanelAccountConnectStrictRequestsAndEnvironment(t *testing.T) {
 			t.Fatal("bad/duplicate label", label)
 		}
 	}
-	// Malformed catalog fails before admission or process creation.
 	if err := os.WriteFile(filepath.Join(c.reader.accountsDir, accounts.FileName), []byte("broken"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -454,6 +452,5 @@ func TestPanelAccountConnectAdditivePreviewAndCloseJoin(t *testing.T) {
 	if v.State != "cancelled" || v.ConnectedAccountID != "" {
 		t.Fatal("shutdown published", v)
 	}
-	// Close is repeatable and never restarts a task.
 	c.closeAccountConnect()
 }

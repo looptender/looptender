@@ -15,13 +15,10 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// noDaemon answers status's daemon query without looking for one.
 func noDaemon(context.Context, string, string, bool) daemonStatus {
 	return daemonStatus{State: "not_running"}
 }
 
-// unreadableStatus damages one record of a fresh loop in the way named and
-// returns status's result and its JSON.
 func unreadableStatus(t *testing.T, file, how string) (statusOut, map[string]json.RawMessage) {
 	t.Helper()
 	cfg, err := config.Load(registryConfig(t))
@@ -42,7 +39,6 @@ func unreadableStatus(t *testing.T, file, how string) (statusOut, map[string]jso
 	case "wrong_shape":
 		err = os.WriteFile(path, []byte(`{"enabled":"yes","reprompts":"two"}`), 0o600)
 	case "time_string", "time_number", "time_object":
-		// A hand edit of a time: not RFC 3339, or not a string at all.
 		field := map[string]string{control.FileName: "updatedAt", state.FileName: "checkedAt"}[file]
 		value := map[string]string{"time_string": `"2026-11-14 11:40:00"`, "time_number": `1763120400`, "time_object": `{"at":1}`}[how]
 		err = os.WriteFile(path, []byte(`{"`+field+`":`+value+`}`), 0o600)
@@ -69,9 +65,6 @@ func unreadableStatus(t *testing.T, file, how string) (statusOut, map[string]jso
 	return out, m
 }
 
-// Each kind of unreadable record gets a fixed reason, never the error text,
-// and the remedy that fits it: restore from a copy only when the content is
-// damaged, and never "move it aside" when the file may be intact.
 func TestStatusClassifiesAnUnreadableRecord(t *testing.T) {
 	for _, file := range []string{control.FileName, state.FileName} {
 		for _, how := range []string{"not_json", "wrong_shape", "time_string", "time_number", "time_object", "not_a_file"} {
@@ -80,7 +73,7 @@ func TestStatusClassifiesAnUnreadableRecord(t *testing.T) {
 				u := out.Unreadable[0]
 				want := how
 				if strings.HasPrefix(how, "time_") {
-					want = "wrong_shape" // the bytes were read; a field did not decode
+					want = "wrong_shape"
 				}
 				if u.Problem != want {
 					t.Fatalf("problem %q, want %q", u.Problem, want)
@@ -100,7 +93,6 @@ func TestStatusClassifiesAnUnreadableRecord(t *testing.T) {
 	}
 }
 
-// What the damaged-content remedies must warn about moving the record aside.
 func TestStatusRemedySaysWhatMovingARecordAsideLoses(t *testing.T) {
 	out, _ := unreadableStatus(t, control.FileName, "not_json")
 	for _, want := range []string{"a stop or pause (issue it again)", "a hold for a person", "a completion", "an open question", "a pending transfer", "the bbTarget binding", "read as disabled"} {
@@ -116,10 +108,6 @@ func TestStatusRemedySaysWhatMovingARecordAsideLoses(t *testing.T) {
 	}
 }
 
-// status --json never shows an empty record as the loop's: with control.json
-// unreadable there is no "control" (a stopped loop would read as not
-// stopped); with state.json unreadable nothing taken from it is there, and
-// the target, schedule and no-progress flag say why.
 func TestStatusJSONLeavesOutAnUnreadableRecord(t *testing.T) {
 	out, m := unreadableStatus(t, control.FileName, "not_json")
 	if _, ok := m["control"]; ok {
@@ -153,8 +141,6 @@ func TestStatusJSONLeavesOutAnUnreadableRecord(t *testing.T) {
 	}
 }
 
-// The dock needs both records: a loop status returns an error for is shown
-// without its status, never with the partial one.
 func TestDockDropsAPartialStatus(t *testing.T) {
 	dir, entry := clientFixture(t)
 	if err := control.Save(entry.StateDir, control.File{Enabled: true}); err != nil {

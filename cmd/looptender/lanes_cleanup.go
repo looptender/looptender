@@ -20,17 +20,14 @@ import (
 	"github.com/looptender/looptender/internal/lanedisk"
 )
 
-// Bounds for one cleanup request, so it fits the request store.
 const (
 	laneCleanupMaxWorktrees = 200
 	laneCleanupMaxCaches    = 600
-	// laneCleanupTimeout bounds an approved cleanup: a fresh inventory
-	// without sizes, then the removals.
-	laneCleanupTimeout = 3 * time.Minute
+	laneCleanupTimeout      = 3 * time.Minute
 )
 
 type laneCleanupWorktree struct {
-	Repository  string   `json:"repository"` // the progress repository path
+	Repository  string   `json:"repository"`
 	Path        string   `json:"path"`
 	Branch      string   `json:"branch"`
 	Head        string   `json:"head"`
@@ -45,9 +42,6 @@ type laneCleanupCache struct {
 	Bytes  int64  `json:"bytes"`
 }
 
-// laneCleanupSpec is exactly what a person approves: the worktrees and caches
-// the inventory listed as reclaimable when the request was filed. Approval
-// frees only these, and only those still reclaimable when it runs.
 type laneCleanupSpec struct {
 	ReadAt           time.Time             `json:"readAt"`
 	ThreadStorage    string                `json:"threadStorage"`
@@ -61,9 +55,6 @@ func (s *laneCleanupSpec) valid() bool {
 	if s == nil || s.ReadAt.IsZero() || !filepath.IsAbs(s.ThreadStorage) || len(s.Worktrees)+len(s.Caches) == 0 || len(s.Worktrees) > laneCleanupMaxWorktrees || len(s.Caches) > laneCleanupMaxCaches {
 		return false
 	}
-	// The byte fields are what a person is shown; a request is written by
-	// any caller, so they must add up: no negative item, the total is the
-	// items' sum, and nothing frees more than the lanes use.
 	if s.UsedBytes < 0 || s.ReclaimableBytes < 0 || s.UsedBytes < s.ReclaimableBytes {
 		return false
 	}
@@ -96,7 +87,6 @@ func (s *laneCleanupSpec) valid() bool {
 	return true
 }
 
-// laneCleanupSpecFrom keeps the reclaimable items of an inventory.
 func laneCleanupSpecFrom(r laneDiskInventory, repos map[int]string) laneCleanupSpec {
 	s := laneCleanupSpec{ReadAt: r.ReadAt, ThreadStorage: r.StorageRoot, UsedBytes: r.Totals.UsedBytes, Worktrees: []laneCleanupWorktree{}, Caches: []laneCleanupCache{}}
 	for _, w := range r.Worktrees {
@@ -122,10 +112,6 @@ func inventoryRepoPaths(inv transferInventory) map[int]string {
 	return m
 }
 
-// lanesCleanupCommand is a dry run by default: it lists what a cleanup would
-// free and changes nothing. With --request it files those items as a pending
-// request that only a person can approve, in a panel they opened outside BB;
-// filing removes nothing. No command here removes anything.
 func lanesCleanupCommand(e env, args []string, run, listRun doctorRun, nowFn func() time.Time) int {
 	fs := flag.NewFlagSet("lanes cleanup", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -227,8 +213,6 @@ func lanesCleanupCommand(e env, args []string, run, listRun doctorRun, nowFn fun
 	return exitOK
 }
 
-// readLaneDisk is the lane disk inventory of a loop: transfer inventory, one
-// pull request listing per repository, and, when measure is set, sizes.
 func readLaneDisk(ctx context.Context, cfg *config.Config, base, gh, root string, timeout time.Duration, run, listRun doctorRun, measure bool) (transferInventory, laneDiskInventory) {
 	inv := collectTransferInventory(ctx, cfg, base, timeout, run, listRun)
 	prs := map[int]map[string][]lanePR{}
@@ -280,25 +264,14 @@ func fileLaneCleanupRequest(cfg *config.Config, configPath, dir string, spec lan
 	return id, addPendingHandoffRequest(dir, req, now)
 }
 
-// laneCleanupOutcome is what an approved cleanup did, item by item.
 type laneCleanupOutcome struct {
 	Freed          int64
 	Worktrees      int
 	Caches         int
-	Kept           []string // why an approved item was not removed
+	Kept           []string
 	CompleteReread bool
 }
 
-// runLaneCleanup frees the approved items that a fresh inventory still finds
-// reclaimable, with the same head and branch for a worktree. A worktree goes
-// through `git worktree remove` without --force, so Git itself still refuses
-// one with changed or untracked files; a cache must still be a real
-// directory of a lane's thread storage with one of the cache names. Nothing
-// else is touched.
-//
-// repos maps the fresh inventory's repository index to the configured
-// progress repository; a worktree is removed through that path, never the
-// one the request names.
 func runLaneCleanup(ctx context.Context, spec laneCleanupSpec, fresh laneDiskInventory, repos map[int]string, removeTree func(ctx context.Context, repo, path string) error) laneCleanupOutcome {
 	o := laneCleanupOutcome{CompleteReread: fresh.Complete}
 	trees := map[string]laneDiskWorktree{}
@@ -355,9 +328,6 @@ func runLaneCleanup(ctx context.Context, spec laneCleanupSpec, fresh laneDiskInv
 	return o
 }
 
-// realDirectoryUnder: p is a directory itself, not a link, and no link
-// between root and p redirects it: its resolved path is the resolved root
-// joined with its path below root.
 func realDirectoryUnder(root, p string) bool {
 	fi, err := os.Lstat(p)
 	if err != nil || !fi.IsDir() {
@@ -372,12 +342,9 @@ func realDirectoryUnder(root, p string) bool {
 		return false
 	}
 	resolved, err := filepath.EvalSymlinks(p)
-	// Compared as written: samePath would resolve the very link this guards.
 	return err == nil && filepath.Clean(resolved) == filepath.Join(resolvedRoot, rel)
 }
 
-// gitWorktreeRemove runs `git worktree remove` without --force, so Git
-// refuses a worktree with changed or untracked files, or a locked one.
 func gitWorktreeRemove(ctx context.Context, repo, path string) error {
 	cmd := exec.CommandContext(ctx, "git", "-C", repo, "worktree", "remove", "--", path)
 	cmd.Env = envvar.WithoutSupervisorSession(os.Environ())
@@ -386,8 +353,6 @@ func gitWorktreeRemove(ctx context.Context, repo, path string) error {
 	return cmd.Run()
 }
 
-// prepareLaneCleanup shows a person what approving a lane-cleanup request
-// frees, or what rejecting it does. The caller has verified the request.
 func (c *panelChanges) prepareLaneCleanup(session, id, action string, req handoffRequest, now time.Time) panelChangeReply {
 	spec := req.LaneCleanup
 	label := req.Predecessor.Loop
@@ -436,15 +401,9 @@ func (c *panelChanges) prepareLaneCleanup(session, id, action string, req handof
 	return panelChangeReply{Preview: &p}
 }
 
-// executeLaneCleanup runs an approved lane cleanup with person authority:
-// the loop's configuration must still be the one the request names, a fresh
-// inventory is read without sizes, and only approved items that it still
-// finds reclaimable are freed. The request is then marked approved.
 func (c *panelChanges) executeLaneCleanup(dir string, req handoffRequest, now time.Time) panelResult {
 	ctx, cancel := context.WithTimeout(c.ctx, laneCleanupTimeout)
 	defer cancel()
-	// The request file is written by any caller: the loop, its
-	// configuration and state directory must be one the registry holds.
 	cfg, _, refused := c.loadVerifiedHandoffPredecessor(req)
 	if refused != nil {
 		return panelResult{Outcome: "refused", Text: "The loop this request names is not registered with that configuration and state directory. Nothing was removed."}
@@ -463,7 +422,6 @@ func (c *panelChanges) executeLaneCleanup(dir string, req handoffRequest, now ti
 	inv, fresh := readLaneDisk(ctx, cfg, "", "gh", req.LaneCleanup.ThreadStorage, 10*time.Second, run, listRun, false)
 	o := runLaneCleanup(ctx, *req.LaneCleanup, fresh, inventoryRepoPaths(inv), removeTree)
 	if err := resolveHandoffRequestWithRetry(dir, req.ID, req.Digest, handoffStatusApproved, "", "", "", now); err != nil {
-		// The removals already happened; say so rather than claim nothing.
 		o.Kept = append(o.Kept, "the request could not be marked approved; refresh the panel")
 	}
 	text := fmt.Sprintf("Freed about %s: %d worktrees and %d caches.", diskspace.Size(uint64(o.Freed)), o.Worktrees, o.Caches)
@@ -477,11 +435,6 @@ func (c *panelChanges) executeLaneCleanup(dir string, req handoffRequest, now ti
 	return panelResult{Outcome: outcome, Text: text}
 }
 
-// dockLaneDisk is the overview's lane disk numbers. They come only from
-// pending lane cleanup requests: used from the latest per loop, reclaimable
-// from the unique worktree and cache paths they list, so the panel never
-// runs GitHub queries or walks a disk to show them; MeasuredAt is the oldest
-// of those measurements.
 type dockLaneDisk struct {
 	UsedBytes        int64     `json:"usedBytes"`
 	ReclaimableBytes int64     `json:"reclaimableBytes"`
@@ -493,8 +446,6 @@ type dockLaneDisk struct {
 
 func projectDockLaneDisk(reqs []handoffRequest) *dockLaneDisk {
 	latest := map[string]*laneCleanupSpec{}
-	// Reclaimable is recomputed from the listed items, each path once at
-	// the size its newest request gives, never from a request's own total.
 	type item struct {
 		bytes int64
 		at    time.Time

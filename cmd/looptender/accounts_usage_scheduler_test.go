@@ -44,8 +44,6 @@ func TestAutomaticUsageHTTPReportsRemainResponsiveWhileProviderStalled(t *testin
 	case <-time.After(5 * time.Second):
 		t.Fatal("scheduler did not enter provider IO")
 	}
-	// Exercise the real report mutex and HTTP handlers concurrently, below the
-	// browser's four-second abort budget. The provider stays blocked throughout.
 	client := &http.Client{Timeout: time.Second}
 	type result struct {
 		path string
@@ -204,7 +202,6 @@ func TestAutomaticUsagePanelLifecyclePollsWithoutViewsAndNeverBlocksReads(t *tes
 	case <-time.After(5 * time.Second):
 		t.Fatal("panel lifecycle did not start worker without a view")
 	}
-	// Provider is blocked. Collection still completes from saved evidence.
 	reader, _ := dockFixtureReader(t)
 	reader.accountsDir = dir
 	reader.now = now
@@ -244,7 +241,6 @@ func TestAutomaticUsagePanelLifecyclePollsWithoutViewsAndNeverBlocksReads(t *tes
 	if calls.Load() != 2 {
 		t.Fatal("unexpected provider count", calls.Load())
 	}
-	// Existing idle shutdown ends ownership; polling must not keep a panel alive.
 	clock.Add(int64(time.Hour))
 	idleTicks <- now()
 	select {
@@ -296,9 +292,6 @@ func TestAutomaticUsageUpdatingProjection(t *testing.T) {
 	}
 }
 
-// Waiting after reads that worked but got no quota from the provider is not
-// a failed fetch: the status carries the reason and says so, and the panel's
-// short label names it. Any other failure keeps the failed-fetch words.
 func TestUsageBackoffSaysWhenTheProviderGaveNoQuota(t *testing.T) {
 	dir, entry := accountFixture(t, "codex")
 	at := time.Now().UTC()

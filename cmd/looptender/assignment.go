@@ -19,9 +19,6 @@ import (
 	"github.com/looptender/looptender/internal/lock"
 )
 
-// assignmentBinding reads only local records. Failure never returns usable counts.
-// A loop with a tagged local claim binds to that claim instead of a BB
-// thread; ctl is unused for it.
 func assignmentBinding(cfg *config.Config, ctl control.File) (control.AssignmentBinding, error) {
 	if localClaimed(cfg) {
 		o, err := localAssignmentOwner(cfg)
@@ -164,8 +161,6 @@ func assignmentCommand(e env, args []string, run doctorRun) int {
 		return exitUsage
 	}
 	if local {
-		// A BB thread never acts for a local claim, and the caller names the
-		// claim it means: a replaced claim is not silently adopted.
 		if os.Getenv("BB_THREAD_ID") != "" {
 			e.errf("a BB thread cannot write assignments for a loop owned by a local claim")
 			return exitUsage
@@ -199,8 +194,6 @@ func assignmentCommand(e env, args []string, run doctorRun) int {
 	var inv control.AssignmentInventory
 	if cmd == "inventory" || cmd == "review" {
 		if local {
-			// No BB coordinator thread: BB children are not observed at all,
-			// so the review can only ever be partial.
 			inv = control.AssignmentInventory{Coverage: "partial", Lanes: []control.AssignmentLane{}, ObservedAt: time.Now().UTC()}
 			inv.Domains = &control.AssignmentDomains{BB: "partial", Selected: selected}
 		} else {
@@ -274,8 +267,6 @@ func assignmentCommand(e env, args []string, run doctorRun) int {
 		e.errf("configuration changed; no assignment evidence saved")
 		return exitSkipped
 	}
-	// Re-read ownership and goal after inventory, under tick lock. A handoff or
-	// acknowledgement cannot silently reconcile a changed binding.
 	var fresh control.File
 	if !local {
 		if fresh, err = control.Load(cfg.Loop.StateDir); err != nil {
@@ -412,18 +403,12 @@ func printAssignmentSummary(e env, s control.AssignmentSummary) {
 	fmt.Fprintf(e.stdout, "%s (%s), read %s: %d assignments, %d unknown, %d unacknowledged, %d unfinished; %d person-blocked, %d dependency-waiting. No work dispatched.\n", label, s.Coverage, s.ObservedAt.Format(time.RFC3339), c.Assignments, c.Unknown, c.Unacknowledged, c.Unfinished, c.PersonBlocked, c.DependencyWaiting)
 }
 
-// assignmentCallNanos bounds each bb call an assignment inventory makes. Too
-// slow a call leaves the inventory partial, which is the conservative answer.
-// Tests raise it so that a loaded machine's process start-up is not read as a
-// partial inventory.
 var assignmentCallNanos atomic.Int64
 
 func init() { assignmentCallNanos.Store(int64(2 * time.Second)) }
 
 func assignmentCallTimeout() time.Duration { return time.Duration(assignmentCallNanos.Load()) }
 
-// assignmentInventory reads only list/show structured identity/status fields.
-// Matching bracket reads detect some races; they do not make an atomic snapshot.
 func assignmentInventory(ctx context.Context, cli, parent string, run doctorRun) control.AssignmentInventory {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()

@@ -19,14 +19,11 @@ func freshDaemon(label, mode string) daemonStatus {
 	return daemonStatus{State: "responsive", version: label, Adoption: mode}
 }
 
-// derive is deriveBuildFreshness for a process that is not behind the install;
-// the file time argument is ignored (a file time proves nothing).
 func derive(d daemonStatus, rec *adoptRecord, installed string, _ time.Time, now time.Time, c freshContext) *buildFreshness {
 	return deriveBuildFreshness(d, rec, installed, now, c)
 }
 
 func init() {
-	// No test depends on the real installed file, or asks ps about a process.
 	freshPanelBehind = func() bool { return false }
 	freshIsServiceProcess = func(pid int) (bool, bool) { return true, true }
 }
@@ -93,7 +90,6 @@ func TestBuildFreshnessNeverSaysOlderFromAFileTime(t *testing.T) {
 	d := freshDaemon("v0.2.0-dev.aaaaaaaaaaaa", "off")
 	d.StartedAt = &started
 	const inst = "v0.2.0-dev.bbbbbbbbbbbb"
-	// A downgrade, a restore or a copy writes a new file time: it proves nothing.
 	for _, at := range []time.Time{now.Add(-time.Hour), started.Add(-time.Hour), {}} {
 		if f := derive(d, nil, inst, at, now, freshContext{}); f.State != freshDifferent || f.Text != "Different build from the installed one" {
 			t.Errorf("installed file time %v: %q %q", at, f.State, f.Text)
@@ -105,7 +101,6 @@ func TestBuildFreshnessSaysNothingPerLoopFromAPanelOlderThanTheInstall(t *testin
 	now := freshAt(t)
 	old := freshPanelBehind
 	defer func() { freshPanelBehind = old }()
-	// The installed file is not this process's image (whatever its file time says).
 	freshPanelBehind = func() bool { return true }
 	if f := derive(freshDaemon("v0.3.0", "moved_link"), nil, "v0.2.0", time.Time{}, now, freshContext{}); f != nil {
 		t.Errorf("a switched daemon read as %+v", f)
@@ -127,7 +122,6 @@ func TestBuildFreshnessSaysNothingPerLoopFromAPanelOlderThanTheInstall(t *testin
 }
 
 func TestPanelBehindIsJudgedByTheInstalledFilesDigestNotItsTime(t *testing.T) {
-	// The real check: with no executable image (as in tests) nothing is behind.
 	real := freshPanelBehind
 	defer func() { freshPanelBehind = real }()
 	freshPanelBehind = realFreshPanelBehind
@@ -171,7 +165,6 @@ func TestBuildFreshnessARefusedSwitchIsToldByItsCause(t *testing.T) {
 			t.Errorf("%s: %q", c.name, f.Command)
 		}
 	}
-	// A refusal from before this build started, or about another build, is history.
 	older := *rec(adoptTakeOverReason)
 	older.At = started.Add(-time.Hour)
 	if f := derive(d, &older, "v0.2.0", time.Time{}, now, freshContext{}); f.State != freshPending || f.Text != "Update pending · switches at next check" {
@@ -182,7 +175,6 @@ func TestBuildFreshnessARefusedSwitchIsToldByItsCause(t *testing.T) {
 	if f := derive(d, &other, "v0.2.0", time.Time{}, now, freshContext{}); f.State != freshPending {
 		t.Errorf("refusal of another build: %q", f.State)
 	}
-	// The table knows exactly these, and an unknown reason is no command.
 	if adoptRefusalCause("anything else") != causeUnknown || adoptRefusalCause(adoptTakeOverReason) != causeRestartOK {
 		t.Error("cause table")
 	}
@@ -200,7 +192,6 @@ func TestBuildFreshnessAdviceIsTrueForHowTheSupervisorRuns(t *testing.T) {
 		}
 		return f
 	}
-	// A held loop under its service: the service's own restart, never the clean exit that its unit would not restart from.
 	for name, tc := range map[string]struct {
 		svc          *freshService
 		want, public string
@@ -220,13 +211,11 @@ func TestBuildFreshnessAdviceIsTrueForHowTheSupervisorRuns(t *testing.T) {
 				t.Errorf("%s: %q", name, f.Action)
 			}
 		}
-		// Not held: the restart would cancel a check in progress, so none is offered.
 		f := get(reports, freshContext{Service: tc.svc})
 		if f.Command != "" || !strings.Contains(f.Action, "cancels a check in progress") {
 			t.Errorf("%s not held: %+v", name, f)
 		}
 	}
-	// A recorded service that this supervisor is not the process of: the restart would restart the wrong thing.
 	prev := freshIsServiceProcess
 	freshIsServiceProcess = func(int) (bool, bool) { return false, true }
 	f0 := get(reports, freshContext{Service: svcLaunchd, Held: true})
@@ -238,17 +227,14 @@ func TestBuildFreshnessAdviceIsTrueForHowTheSupervisorRuns(t *testing.T) {
 			t.Errorf("not the service's process: %+v", f)
 		}
 	}
-	// A background-started supervisor that can be asked to exit: the sequence says it is left with none until started.
 	f := get(reports, freshContext{})
 	if f.Command != freshShutdownCommand || !strings.Contains(f.Action, "until you start it again the loop has no supervisor") || !strings.Contains(f.Action, "looptender start --background -c CONFIG") {
 		t.Errorf("background: %+v", f)
 	}
-	// One that cannot: no command, and the same sentence about being left with none.
 	f = get(silent, freshContext{})
 	if f.Command != "" || !strings.Contains(f.Action, "end its process yourself") || !strings.Contains(f.Action, "the loop has no supervisor") {
 		t.Errorf("silent: %+v", f)
 	}
-	// Held or disabled: never start (it enables the loop); daemon keeps the controls, and the loop stays held.
 	for _, d := range []daemonStatus{reports, silent} {
 		f = get(d, freshContext{Held: true})
 		if strings.Contains(f.Action, "start --background") || !strings.Contains(f.Action, "looptender daemon -c CONFIG") || !strings.Contains(f.Action, "looptender service install") || !strings.HasSuffix(f.Action, "The loop stays held; this does not resume it.") {
@@ -259,19 +245,16 @@ func TestBuildFreshnessAdviceIsTrueForHowTheSupervisorRuns(t *testing.T) {
 	if !strings.HasSuffix(f.Action, "The loop stays held; this does not resume it.") || strings.Contains(f.Action, "daemon -c CONFIG") {
 		t.Errorf("held service: %+v", f)
 	}
-	// A replaced loop: nothing to restart, and no chip that says to restart.
 	f = get(freshDaemon("v0.1.0", "off"), freshContext{Retired: true})
 	if f.Command != "" || !strings.Contains(f.Action, "replaced") || strings.Contains(f.Text, "restart") || f.State == freshOlder {
 		t.Errorf("retired: %+v", f)
 	}
-	// Pending and current offer neither.
 	if f := get(freshDaemon("v0.1.0", "moved_link"), freshContext{}); f.Command != "" || f.Action != "" {
 		t.Errorf("pending: %+v", f)
 	}
 }
 
 func TestServiceAdviceMatchesTheInstalledUnits(t *testing.T) {
-	// The advice rests on these two facts about what the installed units do on a clean exit.
 	p := servicePlan{Backend: "launchd", UID: 501, Label: "org.keepgoing.loop.0123", Executable: "/x/looptender", Config: "/x/c.yaml", StateDir: "/x/s", SearchPath: "/usr/bin"}
 	plist, err := launchdDefinition(p)
 	if err != nil || !strings.Contains(string(plist), "<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>") {
@@ -281,7 +264,6 @@ func TestServiceAdviceMatchesTheInstalledUnits(t *testing.T) {
 	if !strings.Contains(string(systemdDefinition(p)), "Restart=on-failure") {
 		t.Fatal("systemd unit no longer restarts only after a failure")
 	}
-	// So no service advice may end the supervisor cleanly.
 	for _, s := range []*freshService{{Backend: "launchd", UID: 501, Label: "l"}, {Backend: "systemd", Label: "l.service"}} {
 		if c := freshServiceRestart(s, false); strings.Contains(c, "shutdown") || !(strings.HasPrefix(c, "launchctl kickstart -k ") || strings.HasPrefix(c, "systemctl --user restart ")) {
 			t.Errorf("%q", c)
@@ -394,7 +376,6 @@ func TestStatusAndClientStatusCarryTheSameFreshness(t *testing.T) {
 			t.Fatalf("private=%v: no freshness: %+v", private, r.Snapshot)
 		}
 		f := r.Snapshot.BuildFreshness
-		// A freshly registered loop is disabled, so its words say it stays held.
 		if f.State != freshOlder || f.Command != freshShutdownCommand || !strings.HasSuffix(f.Action, "does not resume it.") {
 			t.Fatalf("private=%v: %+v", private, f)
 		}
@@ -427,7 +408,6 @@ func TestPanelListAndClientStatusCarryNoServiceIdentifier(t *testing.T) {
 	if strings.Contains(string(b), "org.keepgoing") || strings.Contains(string(b), "gui/501") || pl.Loops[0].BuildFreshness.Command != "launchctl kickstart -k gui/<uid>/<service label>" {
 		t.Errorf("panel list: %s", b)
 	}
-	// The dock report itself, for the authenticated page, keeps it whole.
 	d, _ := json.Marshal(r)
 	if !strings.Contains(string(d), "gui/501/org.keepgoing.loop.") {
 		t.Errorf("dock report: %s", d)

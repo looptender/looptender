@@ -18,20 +18,10 @@ import (
 	"github.com/looptender/looptender/internal/supervise"
 )
 
-// transfer replace-children is the explicit, person-run way to replace child
-// lanes blocked on another provider with successor threads on the loop's
-// provider, typically after a transfer across providers moved them. It uses
-// supervise.ReplaceChildren, as a fallback with bb.replace_blocked_children
-// does, with the same caps and exactly-once rules.
-
-// newSuccessorMaker builds bb for the command; fixtures swap it.
-// Each inspection reads a lane's whole log, whose end holds its latest turn;
-// the summaries are kept in the loop's state directory, as a check keeps them.
 var newSuccessorMaker = func(cli, coordinator, stateDir string) supervise.ChildSuccessorMaker {
 	return bb.NewSuccessorInspector(cli, coordinator, stateDir)
 }
 
-// replaceChildrenBudget bounds the time one run spends.
 const replaceChildrenBudget = 5 * time.Minute
 
 func transferReplaceChildren(e env, args []string) int {
@@ -85,7 +75,6 @@ func transferReplaceChildren(e env, args []string) int {
 	if cfg.Loop.Adapter != "bb" || cfg.Loop.BB == nil || cfg.Loop.HasRouteList() {
 		return fail(errors.New("supported only for a single BB primary without fallbacks; a fallback uses bb.replace_blocked_children"))
 	}
-	// Successor lanes start on the loop's provider with the model named.
 	if *model != "" {
 		if err := modelPolicyRefusalFor(cfg.Loop.ModelPolicy, "the loop", config.PolicyRoleLanes, cfg.Loop.Provider, *model, *reasoning); err != nil {
 			return fail(err)
@@ -124,7 +113,6 @@ func transferReplaceChildren(e env, args []string) int {
 		Permission: perm, AllOldProvider: *all, Lifetime: cfg.Loop.Limits.MaxChildSuccessors, DryRun: *dryRun, MemoryDir: prompt.ObserveSharedPointers(cfg.Loop).MemoryDir}
 	envm := supervise.ChildMoveEnv{
 		Left: func() time.Duration { return time.Until(deadline) },
-		// A person's control write while threads are being created ends it.
 		Held: func() bool {
 			c, err := control.Load(cfg.Loop.StateDir)
 			return err != nil || !c.UpdatedAt.Equal(ctl.UpdatedAt)
@@ -171,16 +159,12 @@ func transferReplaceChildren(e env, args []string) int {
 	return exitOK
 }
 
-// notCounted is one reason lanes on another provider were not counted, and
-// how many; their threads only when a person asked with --show-ids.
 type notCounted struct {
 	Reason  string   `json:"reason"`
 	Count   int      `json:"count"`
 	Threads []string `json:"threads,omitempty"`
 }
 
-// groupSkipped groups the lanes not counted by reason, in the order each
-// reason was first met.
 func groupSkipped(skipped []supervise.SkippedLane, ids bool) []notCounted {
 	var out []notCounted
 	at := map[string]int{}
@@ -242,11 +226,6 @@ func printReplaceResult(w io.Writer, outcome string, r supervise.ReplaceResult, 
 	fmt.Fprintln(w, "The blocked lanes are left as they were. When their provider's limit resets, BB or a person may run them again; stopping or archiving them is your call.")
 }
 
-// discardPendingSuccessor forgets a successor creation that could not be
-// confirmed, so creation can go on. It works for any BB loop, with or
-// without fallbacks. The attempt stays counted. A thread created under the
-// title and not found (renamed, archived, not listed yet) is then unknown to
-// looptender: find it in BB and stop or archive it first.
 func discardPendingSuccessor(e env, fs *flag.FlagSet, path *string, asJSON bool) int {
 	if !configDefault(e, "transfer replace-children", fs, path) {
 		return exitUsage

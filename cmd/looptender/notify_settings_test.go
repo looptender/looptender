@@ -35,7 +35,6 @@ func TestNotifyStateDefaultsChoicesAndTheMenusHeartbeat(t *testing.T) {
 	if !st.Kinds[noticeDisk] || st.Kinds[noticeLimit] || !st.Kinds[noticeNeedsYou] || !st.Browser {
 		t.Fatalf("choices: %+v", st)
 	}
-	// The menu's heartbeat: notifying while fresh, not after, and its last time is kept.
 	if err := notifyBeat(dir, true, 0, now); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +50,6 @@ func TestNotifyStateDefaultsChoicesAndTheMenusHeartbeat(t *testing.T) {
 	if st = readNotifyState(dir, now); st.Menu.Notifying {
 		t.Error("a menu that says it is not notifying is not")
 	}
-	// A damaged or missing file is the defaults.
 	if st = readNotifyState(t.TempDir(), now); !st.Kinds[noticeNeedsYou] {
 		t.Error("defaults")
 	}
@@ -121,7 +119,6 @@ func TestPanelNotifyRouteWorksOnAReadOnlyPanelAndGuardsItself(t *testing.T) {
 	if !readNotifyState(dir, time.Now()).Kinds["disk"] {
 		t.Error("a refused request changed a setting")
 	}
-	// Any other write is still refused on a read-only panel.
 	r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:54321"+state.pagePath()+"api/v1/changes/l000000000001/prepare", strings.NewReader(`{"action":"pause"}`))
 	r.Host = "127.0.0.1:54321"
 	r.Header.Set("Origin", "http://127.0.0.1:54321")
@@ -136,7 +133,6 @@ func TestPanelNotifyRouteWorksOnAReadOnlyPanelAndGuardsItself(t *testing.T) {
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("a loop change on a read-only panel: %d", rec.Code)
 	}
-	// The server's answer carries the value, on a read-only panel.
 	sw := httptest.NewRecorder()
 	h.served(sw)(session)
 	var served dockServed
@@ -189,13 +185,11 @@ func TestAQuittingMenuCannotRetractTheMenuThatReplacedIt(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	_ = notifyBeat(dir, true, 100, now)
-	// The new menu (200) has beaten; the old one (100) quits late with "not notifying".
 	_ = notifyBeat(dir, true, 200, now.Add(2*time.Second))
 	_ = notifyBeat(dir, false, 100, now.Add(3*time.Second))
 	if st := readNotifyState(dir, now.Add(4*time.Second)); !st.Menu.Notifying {
 		t.Error("the old menu's late quit retracted the new menu's beat")
 	}
-	// A menu quitting while its own beat is the file's says so.
 	_ = notifyBeat(dir, false, 200, now.Add(5*time.Second))
 	if st := readNotifyState(dir, now.Add(6*time.Second)); st.Menu.Notifying {
 		t.Error("a menu that quits retracts its own beat")
@@ -223,8 +217,6 @@ func TestTheHeartbeatsOwnershipCheckAndWriteAreOneStepAgainstAConcurrentBeat(t *
 	dir := t.TempDir()
 	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	_ = notifyBeat(dir, true, 100, now)
-	// A holder of the lock (a new menu in the middle of its own beat) makes the
-	// old menu's retraction wait for it, and then see the new owner.
 	held, err := notifyBeatLock(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -243,7 +235,6 @@ func TestTheHeartbeatsOwnershipCheckAndWriteAreOneStepAgainstAConcurrentBeat(t *
 	if !notifyRead(dir, notifyMenuFile, &beat) || beat.PID != 200 || !beat.Notifying {
 		t.Errorf("the old menu's retraction landed over the new menu's beat: %+v", beat)
 	}
-	// A lock that is never let go makes a beat give up with an error, not write unguarded.
 	held2, _ := notifyBeatLock(dir)
 	defer held2.Release()
 	start := time.Now()

@@ -20,11 +20,6 @@ type panelAccountOrderRequest struct {
 	IDs    []string `json:"ids"`
 }
 
-// serveAccountOrder saves the order the Accounts page shows entries in. It is
-// display order only: it never writes the catalog, so no entry's revision or
-// binding changes, and no route order or loop reads it. It is reached after
-// the panel's session, origin, fetch-metadata and allow-changes guards, and
-// spends no review: the change is presentation and is undone the same way.
 func (c *panelChanges) serveAccountOrder(w http.ResponseWriter, r *http.Request, rest, session string) {
 	if rest != panelAccountOrderPrefix {
 		http.NotFound(w, r)

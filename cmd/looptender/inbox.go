@@ -16,8 +16,6 @@ type inboxOutput struct {
 	Items         []inbox.Item `json:"items"`
 }
 
-// inboxCommand lists cross-loop deduplicated inbox notices read-only from the
-// user state directory. Never mutates loops or starts supervision.
 func inboxCommand(e env, args []string) int {
 	sub := ""
 	rest := args

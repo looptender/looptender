@@ -34,7 +34,6 @@ func TestPRReadyCommand(t *testing.T) {
 			t.Fatalf("code=%d output=%s %s", code, &out, &errout)
 		}
 	}
-	// End-to-end fictional supported evidence; stdout is exactly the commit to pin.
 	head, base, merge := strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40)
 	page := `"totalCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]`
 	pr := fmt.Sprintf(`{"data":{"repository":{"pullRequest":{"id":"PR_example","state":"OPEN","isDraft":false,"headRefOid":%q,"baseRefOid":%q,"baseRefName":"main","updatedAt":"2026-01-01T00:00:00Z","mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","reviewDecision":null,"baseRef":{"target":{"oid":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}},"potentialMergeCommit":{"oid":%q,"parents":{"totalCount":2,"pageInfo":{"hasNextPage":false},"nodes":[{"oid":%q},{"oid":%q}]}},"reviewThreads":{%s},"reviews":{%s},"comments":{"totalCount":0}}}}}`, head, base, merge, base, head, page, page)

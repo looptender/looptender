@@ -1,4 +1,3 @@
-// Command keepgoing keeps long-running coding-agent loops going.
 package main
 
 import (
@@ -20,10 +19,8 @@ import (
 	"github.com/looptender/looptender/internal/sharedpaths"
 )
 
-// version is set at release time with -ldflags "-X main.version=...".
 var version = "dev"
 
-// Exit codes. 75 means "skipped, try later", matching EX_TEMPFAIL.
 const (
 	exitOK      = 0
 	exitFailed  = 1
@@ -196,8 +193,6 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "__shared-paths" {
 		os.Exit(sharedPathsCommand(os.Args[2:], os.Stdin, os.Stdout))
 	}
-	// Headless turns run through a copy of this binary on every platform;
-	// this returns immediately for ordinary CLI invocations.
 	runner.MaybeRunTurn()
 	ctx, cancel := context.WithCancel(context.Background())
 	signals := make(chan os.Signal, 1)
@@ -212,8 +207,6 @@ func main() {
 	os.Exit(code)
 }
 
-// receivedSignal is the signal that ended this process's command, if one
-// did; the daemon's stopped record says it.
 var receivedSignal atomic.Value
 
 func stopSignal() string {
@@ -239,11 +232,8 @@ type env struct {
 	stderr io.Writer
 }
 
-// routineKey carries the scheduler identity from --routine on the command's
-// context. It is recorded in the run graph only.
 type routineKey struct{}
 
-// routineIgnoredKey marks a tick whose --routine value could not be recorded.
 type routineIgnoredKey struct{}
 
 const routineUsageMsg = "--routine takes source/routine or source/routine/invocation; each part is 1-128 letters, digits and . _ : @ -, starting with a letter or digit"
@@ -314,8 +304,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return transferReconcileCommand(e, rest, doctorExec, doctorExecLimit(inventoryListLimit))
 		}
 		if len(rest) > 0 && rest[0] == "inventory" {
-			// A lane listing is about 1.5 KB per lane, so 200 lanes need
-			// more than doctor's 64 KiB.
 			return transferInventoryCommand(e, rest, doctorExec, doctorExecLimit(inventoryListLimit))
 		}
 		code := transferCommand(e, rest, transferExec)
@@ -511,7 +499,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 	if *f.here {
-		// The caller, not a configuration, says which loop: -c is not read.
 		if len(positional) != 0 || *f.cfgPath != "" {
 			e.errf("usage: looptender context --here [--json]")
 			return exitUsage
@@ -537,7 +524,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	routineSet := false
 	fs.Visit(func(fl *flag.Flag) { routineSet = routineSet || fl.Name == "routine" })
 	if routineSet {
-		// Never echo the value: it is supplied by another program.
 		if cmd != "enable" && cmd != "resume" && cmd != "tick" && cmd != "daemon" {
 			e.errf("--routine is only supported by enable, resume, tick, start, and daemon")
 			return exitUsage
@@ -547,8 +533,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		case err == nil:
 			e.ctx = context.WithValue(e.ctx, routineKey{}, r)
 		case cmd == "tick":
-			// The identity is diagnostic only. A scheduled check must still
-			// run when its scheduler sends a value keepgoing cannot record.
 			e.ctx = context.WithValue(e.ctx, routineIgnoredKey{}, true)
 		default:
 			e.errf("%s", routineUsageMsg)
@@ -604,13 +588,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		return contextCmd(e, cfg, *f.cfgPath, now, *f.asJSON)
 	case "enable":
-		// A second loop on a session another enabled loop supervises would
-		// prompt it too: refused unless asked for.
 		if !checkSecondLoop(e, cfg, "enable", *f.allowShare) {
 			return exitFailed
 		}
-		// A loop that continues another is not turned on while the earlier
-		// loop has a succession hold no person overrode.
 		if code, ok := refuseStartForSuccession(e, cfg, "enable", false); !ok {
 			return code
 		}
@@ -734,8 +714,6 @@ type cliFlags struct {
 	lanes, immediately, dropQueued  *bool
 }
 
-// splitPositional lets a positional argument come before the flags, as in
-// `keepgoing retarget codex-main -c loop.yaml`.
 func splitPositional(args []string) ([]string, []string) {
 	var pos []string
 	for len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -745,8 +723,6 @@ func splitPositional(args []string) ([]string, []string) {
 	return pos, args
 }
 
-// reporter builds the explicitly configured report transport. A misconfigured report
-// is a warning, never a reason to skip supervision.
 func reporter(e env, cfg *config.Config) report.Reporter {
 	if cfg.Loop.Report == nil {
 		return report.Nop{}

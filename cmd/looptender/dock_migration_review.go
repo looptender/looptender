@@ -2,9 +2,6 @@ package main
 
 import "time"
 
-// A minimized view of the bound, validated status summary. Do not project the
-// private review ID, digest, assignment text, identities or paths, even when
-// the panel's identifier display is on. This is not a control or a decision.
 type dockMigrationReview struct {
 	Availability string               `json:"availability"`
 	Text         string               `json:"text"`

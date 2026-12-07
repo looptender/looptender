@@ -61,7 +61,6 @@ func TestClientHoldPreservesStateDuringTickAndTransfer(t *testing.T) {
 			if err != nil || len(j.Records) != 2 || j.Records[0].ControlChange.Operation != op {
 				t.Fatal(j, err)
 			}
-			// The fixture provider and task path do not exist. A hold needs neither.
 		})
 	}
 }
@@ -214,8 +213,6 @@ func TestClientHoldLostResponseKeepsSave(t *testing.T) {
 	if err != nil || !ctl.Paused || ctl.Enabled {
 		t.Fatal(ctl, err)
 	}
-	// A fresh status is how a caller reconciles the lost response; it does not
-	// replay the mutation or append another incident.
 	r := clientRead(t, dir, entry, false)
 	if r.Outcome != "available" || !r.Snapshot.Controls.Paused {
 		t.Fatal(r)
@@ -226,14 +223,11 @@ func TestClientHoldLostResponseKeepsSave(t *testing.T) {
 	}
 }
 
-// A hold from the keepgoing panel is the same save as the command's, recorded
-// as coming from the panel; the command's own record is unchanged.
 func TestClientHoldFromThePanelIsRecordedAsSuch(t *testing.T) {
 	dir, entry := clientFixture(t)
 	for _, c := range []struct{ origin, op, recorded, phrase string }{
 		{"panel", "pause", "panel_pause", "Paused from the panel"},
 		{"", "stop", "stop", "Stop requested by a command"},
-		// Already stopped: the save is recorded, and nothing changed to word.
 		{"panel", "stop", "panel_stop", "A control change was saved; no hold changed"},
 	} {
 		r, code := applyClientHoldFrom(context.Background(), dir, entry.ID, c.op, c.origin, "")

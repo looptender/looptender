@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-// An account menu link only selects a page. It must neither mint a different
-// action nor accept arbitrary fragments, and its opening remains single-use.
 func TestPanelAccountOpeningSelectsOnlyThatAccount(t *testing.T) {
 	dir, rec, _ := panelServeInProcess(t, time.Hour)
 	id := strings.Repeat("a", 32)

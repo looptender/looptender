@@ -21,8 +21,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// checkTransferSources extends the source-byte guard to persisted target bindings.
-// Pending transfers permit only stop, against a verified before/after config.
 func checkTransferSources(cfg *config.Config, allowStop bool) error {
 	if err := cfg.CheckSources(); err != nil {
 		return err
@@ -30,9 +28,6 @@ func checkTransferSources(cfg *config.Config, allowStop bool) error {
 	return checkTransferRecord(cfg, allowStop)
 }
 
-// checkTransferRecord is checkTransferSources without the check that the
-// configuration's files are unchanged: the control record, the pending
-// transfer rule and the transferred BB target.
 func checkTransferRecord(cfg *config.Config, allowStop bool) error {
 	if info, err := snapshot.LstatRecord(filepath.Join(cfg.Loop.StateDir, control.FileName)); err == nil && info.Mode()&os.ModeSymlink != 0 {
 		return errors.New("control.json must not be a symlink; use the original state directory")
@@ -80,7 +75,6 @@ func transferCaller(ctl control.File, to string, takeOver bool) error {
 	return nil
 }
 
-// afterStep is nil in production; fixtures interrupt at durable boundaries.
 func transferApply(e env, args []string, run doctorRun, afterStep func(string) error) int {
 	cmd := args[0]
 	fs := flag.NewFlagSet("transfer "+cmd, flag.ContinueOnError)
@@ -104,7 +98,6 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 		e.errf("transfer %s: %s; see transfer %s --help", cmd, transferFlagProblem(fs, args[1:], cmd), cmd)
 		return exitUsage
 	}
-	// apply and recover share one flag set: name a flag of the other.
 	for _, f := range []struct {
 		name  string
 		given bool
@@ -160,12 +153,9 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 	if readTransferRecord(cfg.Loop.StateDir, control.FileName, &ctl) != nil {
 		return fail(errors.New("control record unavailable"))
 	}
-	// Retirement wins even if damaged metadata also carries a valid pending
-	// recovery intent. Refuse before either transfer path queries BB or writes.
 	if ctl.SupersededBy != "" {
 		return fail(control.ErrSuperseded)
 	}
-	// --via is the BB plugin's, which runs a move as its destination thread.
 	if *via != "" {
 		destination := *to
 		if cmd == "recover" {
@@ -194,8 +184,6 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 		if routeErr != nil {
 			return fail(routeErr)
 		}
-		// Only a provider change chooses a new model; a move that keeps the
-		// labels leaves a loop already outside its policy as it is.
 		if route != nil {
 			if err := modelPolicyRefusalFor(cfg.Loop.ModelPolicy, "the loop after the move", config.PolicyRoleLoop, route.Provider, route.Model, route.Reasoning); err != nil {
 				return fail(err)
@@ -215,7 +203,6 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 		}
 	} else {
 		if ctl.PendingTransfer == nil {
-			// The transfer finished; only its child move may be left.
 			if code, handled := recoverTransferChildren(e, cfg, ctl, *id, *takeOver, *asJSON, run); handled {
 				return code
 			}
@@ -239,8 +226,6 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 	if !transferLabel.MatchString(cfg.Loop.Provider) || !transferLabel.MatchString(cfg.Loop.Group) || (cfg.Loop.BB.Model != "" && !transferLabel.MatchString(cfg.Loop.BB.Model)) || (cfg.Loop.BB.Reasoning != "" && !transferLabel.MatchString(cfg.Loop.BB.Reasoning)) {
 		return fail(errors.New("configured labels are unsupported; inspect them privately"))
 	}
-	// Provider calls are never made under control.lock. Metadata is revalidated
-	// on recovery; this is not account/model verification or an atomic BB lease.
 	source, sourcePath, err := inspectTransferTarget(e.ctx, cfg.Loop.BB.CLI, p.From, *timeout, run)
 	if err != nil {
 		return fail(errors.New("source BB identity unavailable"))
@@ -302,10 +287,6 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 		e.errf("transfer remains pending: %s; use transfer recover with this --id", p.ID)
 		return fail(err)
 	}
-	// The child move is recorded with the transfer's identity once the
-	// transfer has begun, so recover can finish both; it runs only after the
-	// transfer finishes. Recover keeps a recorded choice and records its own
-	// only when apply stopped before recording one.
 	if err := recordTransferChildMove(cfg.Loop.StateDir, p, *leaveChildren); err != nil {
 		return pendingFail(errors.New("could not record the child thread move"))
 	}
@@ -403,13 +384,11 @@ func resetTransferState(dir string, providerChange bool) error {
 		st.ReapplyRoute = false
 		st.TargetSetBy = ""
 	}
-	// Retain progress, send timing and spent counters. Clear target observations;
-	// provider changes also discard the old timing repair intent.
 	st.StallRetry = nil
 	st.LastState = ""
 	st.LastCheck = nil
 	st.LastPromptSend = nil
-	st.GoalCopy = nil // the next send carries the goal in full
+	st.GoalCopy = nil
 	st.CheckedAt = time.Time{}
 	st.MovedAt, st.MovedControlAt = nil, nil
 	st.StopRequestedSent = false
@@ -422,7 +401,7 @@ func resetTransferState(dir string, providerChange bool) error {
 	if state.Save(dir, st) != nil {
 		return errors.New("could not reset primary observations")
 	}
-	bb.ForgetSuccessorLanes(dir) // lane summaries are read again after a move
+	bb.ForgetSuccessorLanes(dir)
 	target := filepath.Join(dir, "targets", "primary")
 	for _, path := range []string{filepath.Join(dir, "targets"), target} {
 		info, err := os.Lstat(path)
@@ -447,7 +426,6 @@ func resetTransferState(dir string, providerChange bool) error {
 	return nil
 }
 
-// Like init, refuse mutation inside a checkout, including symlinked ancestors.
 func transferPrivatePaths(path string, cfg *config.Config) error {
 	bad := errors.New("transfer configuration and runtime state must be private paths outside checkouts")
 	info, err := os.Lstat(path)

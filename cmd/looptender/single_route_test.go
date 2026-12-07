@@ -12,10 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// The incident this covers: a single-route loop with failover off and no
-// report section waited out a limit days long, and only status said so.
-// doctor now warns about the configuration and about the wait itself, and
-// status says that nobody was told and what would let it continue.
 func TestLongLimitWaitWithNoHandoffIsPlain(t *testing.T) {
 	f := newDoctorFixture(t)
 	f.loop["errors"] = map[string]any{"failover_on": []string{}}
@@ -55,7 +51,6 @@ func TestLongLimitWaitWithNoHandoffIsPlain(t *testing.T) {
 	if s.Reason != "limit_failover_disabled" || s.ReportConfigured == nil || *s.ReportConfigured || s.ResetIn != "5d 12h" {
 		t.Fatalf("%+v", s)
 	}
-	// Once the reset has passed, doctor no longer calls it a long wait.
 	rec.ResetsAt = now.Add(-time.Minute)
 	state.Save(f.state, state.File{LimitWaitReport: rec})
 	_, r, _ = f.run(t, successfulDoctorRun, "--offline")
@@ -89,7 +84,6 @@ func TestSingleRouteWarning(t *testing.T) {
 	}
 }
 
-// The panel card says whether anyone was told about a long limit wait.
 func TestDockSaysWhetherAnyoneWasToldOfALimitWait(t *testing.T) {
 	reset := dockNow.Add(100 * time.Hour)
 	for _, c := range []struct {
@@ -114,8 +108,6 @@ func TestDockSaysWhetherAnyoneWasToldOfALimitWait(t *testing.T) {
 	}
 }
 
-// init warns, on stderr, that a single-route loop stops for any provider
-// limit; with a fallback that can take over on a usage limit it does not.
 func TestInitWarnsAboutASingleRoute(t *testing.T) {
 	f := newSetupFixture(t)
 	code, _, errOut := f.run(t, append(f.args(), "--dry-run"), "")
@@ -128,9 +120,6 @@ func TestInitWarnsAboutASingleRoute(t *testing.T) {
 	}
 }
 
-// Review regressions: a held loop's recorded wait is not presented as
-// current, and nothing claims the loop is not held; a failed report is
-// never said to have told nobody.
 func TestHeldLoopAndFailedReportAreWordedTruthfully(t *testing.T) {
 	f := newDoctorFixture(t)
 	f.loop["errors"] = map[string]any{"failover_on": []string{}}
@@ -150,8 +139,6 @@ func TestHeldLoopAndFailedReportAreWordedTruthfully(t *testing.T) {
 		}
 		_, r, _ := f.run(t, successfulDoctorRun, "--offline")
 		for _, c := range r.Checks {
-			// A held loop's recorded wait may be mentioned, only as information
-			// that it was recorded before the hold; never as a current warning.
 			if c.ID == "limit_wait" && (c.Status != "ok" || !strings.Contains(c.Message, "recorded before the hold") || !strings.Contains(c.Message, "may be out of date") || strings.Contains(c.Message, "sends nothing until then")) {
 				t.Fatalf("%s: held loop reported a current wait: %+v", hold, c)
 			}

@@ -14,26 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 )
 
-// The Cortex root is the directory that holds projects/registry.json and one
-// <slug>/memory folder per project. Every cortex command, init's Cortex
-// lookup and memory migrate's default destination use the root this file
-// chooses, in this order (docs/project-work.md#where-cortex-lives):
-//
-//  1. LOOPTENDER_CORTEX_ROOT (or KEEPGOING_CORTEX_ROOT), when set. It must be
-//     an absolute, clean path; anything else is refused, never skipped.
-//  2. The canonical root, when it holds registry.json: looptender/projects
-//     under $XDG_CONFIG_HOME, or under ~/.config when that is unset (on
-//     Windows, the platform root below).
-//  3. The platform root, when it holds registry.json: projects under the
-//     tool's directory in the user configuration directory (on macOS
-//     ~/Library/Application Support/<looptender|keepgoing>/projects). This is
-//     where builds before this one registered projects, so a registry there
-//     keeps working and nothing is moved.
-//  4. Otherwise the canonical root, which cortex init creates.
-//
-// Choosing reads directory entries only (lstat); it opens no memory file and
-// does not read the registry's contents.
-
 const (
 	cortexRootFromEnv       = "environment"
 	cortexRootFromCanonical = "canonical"
@@ -42,16 +22,13 @@ const (
 )
 
 type cortexRootChoice struct {
-	Path      string // the root in effect, not yet validated
-	Source    string // one of cortexRootFrom*
-	EnvName   string // the variable's name when Source is environment
-	Canonical string // the canonical root ("" when it cannot be determined)
-	Platform  string // the platform root ("" when it cannot be determined)
+	Path      string
+	Source    string
+	EnvName   string
+	Canonical string
+	Platform  string
 }
 
-// cortexCanonicalRoot is looptender/projects under $XDG_CONFIG_HOME, or under
-// ~/.config when that is unset or not absolute. On Windows it is the
-// platform root: there is no ~/.config convention to follow.
 func cortexCanonicalRoot() (string, error) {
 	if runtime.GOOS == "windows" {
 		return cortexPlatformRoot()
@@ -66,14 +43,10 @@ func cortexCanonicalRoot() (string, error) {
 	return filepath.Join(home, ".config", userdir.Name, "projects"), nil
 }
 
-// cortexPlatformRoot is projects under the tool's directory in the user
-// configuration directory, where builds before the canonical root kept it.
 func cortexPlatformRoot() (string, error) {
 	return userdir.Config("projects")
 }
 
-// chooseCortexRoot applies the documented order. It fails only when the
-// variable is set to something unusable, or when no root can be determined.
 func chooseCortexRoot() (cortexRootChoice, error) {
 	var c cortexRootChoice
 	c.Canonical, _ = cortexCanonicalRoot()
@@ -107,12 +80,6 @@ func chooseCortexRoot() (cortexRootChoice, error) {
 	return c, nil
 }
 
-// cortexRootInsideToolFolders reports whether a root named by the variable
-// lies in, or is, one of the folders memory may never go in: the tool's
-// configuration and state directories, the loop registry, and registered
-// loops' state and configuration folders. The platform root itself is
-// allowed, since builds before the canonical root kept Cortex there. It is
-// decided before any command creates a lock or folder under the root.
 func cortexRootInsideToolFolders(raw, platform string) bool {
 	check := raw
 	if r, err := canonicalFuturePath(raw); err == nil {
@@ -130,18 +97,11 @@ func cortexRootInsideToolFolders(raw, platform string) bool {
 	return control.DecisionsRecordUnder(check, memoryDirForbiddenRootsFor("", ""))
 }
 
-// cortexRootHasRegistry reports whether root/registry.json is there in any
-// form. A symlink or other odd entry still counts: the registry loader then
-// refuses it with its own message, rather than another root being chosen
-// silently.
 func cortexRootHasRegistry(root string) bool {
 	_, err := os.Lstat(filepath.Join(root, cortexRegistryFileName))
 	return err == nil
 }
 
-// cortexRootProjectFolders lists the slug-named folders under root that hold
-// a memory entry: the stores a registry could name. Names only; nothing is
-// opened.
 func cortexRootProjectFolders(root string) []string {
 	if root == "" {
 		return nil
@@ -167,14 +127,11 @@ func cortexRootProjectFolders(root string) []string {
 	return out
 }
 
-// cortexRootReport is what doctor says about the Cortex root: the one in
-// effect, why, and any other root that holds stores or a registry the
-// commands do not read.
 type cortexRootReport struct {
 	Choice   cortexRootChoice
 	Err      error
-	Unread   []string // other roots holding registry.json that are not read
-	Orphaned []string // project folders under the canonical root with no registry there, while another root is in effect
+	Unread   []string
+	Orphaned []string
 }
 
 func lookCortexRoot() cortexRootReport {
@@ -199,10 +156,6 @@ func lookCortexRoot() cortexRootReport {
 	return r
 }
 
-// doctorCortexRoot reports the Cortex root in effect and why, and warns when
-// another root holds a registry that is not read, or when the canonical root
-// holds project folders that no registry in effect can name. It reads
-// directory entries only and changes nothing.
 func doctorCortexRoot(r *doctorReport, c cortexRootReport) {
 	const guide = "See \"Where Cortex lives\" in docs/project-work.md."
 	if c.Err != nil {

@@ -9,9 +9,6 @@ import (
 	"os/exec"
 )
 
-// adoptSupported: on Windows a process cannot replace its own image while
-// keeping its identity and the daemon lock, so a daemon keeps the build it
-// started with; restarting supervision uses the installed one.
 const adoptSupported = false
 
 var execImage = func(string, []string, []string) error {

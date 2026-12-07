@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// A flag of another transfer subcommand is named, with where it applies,
-// and a value is never echoed.
 func TestTransferFlagErrorsNameTheFlag(t *testing.T) {
 	for _, tc := range []struct {
 		args []string

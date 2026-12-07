@@ -150,14 +150,12 @@ func TestHandoffRequestStoreBoundsDigestAndTTL(t *testing.T) {
 	if err := addPendingHandoffRequest(dir, first, now); err != nil {
 		t.Fatalf("add first: %v", err)
 	}
-	// Duplicate request content with distinct ID/digest is also rejected.
 	dup := first
 	dup.ID, _ = newHandoffRequestID()
 	dup.Digest = dup.ComputeDigest()
 	if err := addPendingHandoffRequest(dir, dup, now); err == nil {
 		t.Fatal("expected duplicate request rejection")
 	}
-	// Verify private 0600 permissions on Unix.
 	info, err := os.Lstat(filepath.Join(dir, handoffRequestFile))
 	if err != nil {
 		t.Fatal(err)
@@ -165,7 +163,6 @@ func TestHandoffRequestStoreBoundsDigestAndTTL(t *testing.T) {
 	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("expected 0600 permissions, got %o", info.Mode().Perm())
 	}
-	// Fill up to max pending cap (16) and verify 17th is refused.
 	for i := 1; i < handoffRequestMaxPending; i++ {
 		if err := addPendingHandoffRequest(dir, mk(i), now); err != nil {
 			t.Fatalf("add %d: %v", i, err)
@@ -174,11 +171,9 @@ func TestHandoffRequestStoreBoundsDigestAndTTL(t *testing.T) {
 	if err := addPendingHandoffRequest(dir, mk(99), now); err == nil {
 		t.Fatal("expected cap refusal past handoffRequestMaxPending")
 	}
-	// Past 24h TTL, pending requests expire and are no longer returned.
 	if got := loadPendingHandoffRequests(dir, now.Add(handoffRequestTTL+time.Second)); len(got) != 0 {
 		t.Fatalf("expected 0 active requests after TTL, got %d", len(got))
 	}
-	// Tampering with metadata (ExpiresAt / RequestedBy) or note breaks the digest check.
 	storePath := filepath.Join(dir, handoffRequestFile)
 	raw, err := os.ReadFile(storePath)
 	if err != nil {
@@ -201,7 +196,6 @@ func TestHandoffRequestStoreBoundsDigestAndTTL(t *testing.T) {
 	if _, _, err := findHandoffRequest(dir, first.ID, now); err == nil {
 		t.Fatal("expected digest mismatch on tampered request")
 	}
-	// Symlink handoff-requests.json is refused.
 	if err := os.WriteFile(filepath.Join(dir, "other.json"), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +206,6 @@ func TestHandoffRequestStoreBoundsDigestAndTTL(t *testing.T) {
 		}
 		_ = os.Remove(storePath)
 	}
-	// Approving/rejecting a continue request strips bulky Continue.Task and shrinks the store.
 	largeDir := filepath.Join(t.TempDir(), "panel-large")
 	bigTask := strings.Repeat("x", 30<<10)
 	var bigIDs []string
@@ -265,7 +258,6 @@ func TestPanelHandoffApprovalContinueFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// File the continue request from a BB thread (mutates zero loop controls).
 	t.Setenv("BB_THREAD_ID", "thr_example_next")
 	t.Setenv("LOOPTENDER_REGISTRY_DIR", regDir)
 	succDir := filepath.Join(root, "loops", "example-next")
@@ -292,7 +284,6 @@ func TestPanelHandoffApprovalContinueFlow(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("create failed (%d): %s", code, errBuf.String())
 	}
-	// Filing must not mutate predecessor controls or create successor directory.
 	afterFilingControl, _ := os.ReadFile(filepath.Join(predState, control.FileName))
 	if !bytes.Equal(beforeControl, afterFilingControl) {
 		t.Fatal("filing mutated predecessor control.json")
@@ -311,7 +302,6 @@ func TestPanelHandoffApprovalContinueFlow(t *testing.T) {
 		t.Fatalf("unexpected request view: %+v", created.Request)
 	}
 
-	// Start the panel server OUTSIDE BB (person authority).
 	t.Setenv("BB_THREAD_ID", "")
 	t.Setenv(control.SupervisedLoopVar, "")
 	done := panelServeAt(t, panelDir, regDir, true)
@@ -334,7 +324,6 @@ func TestPanelHandoffApprovalContinueFlow(t *testing.T) {
 	}
 	w := panelChangeWorld{dir: panelDir, root: root, page: page, rec: rec, cookie: cookie, origin: "http://127.0.0.1:" + strconv.Itoa(rec.Port), form: served.Form}
 
-	// Verify /api/v1/dock includes the pending request and leaks no raw private paths.
 	_, dockBody := dockRequest(t, http.MethodGet, page+dockAPIPath, withCookie(cookie))
 	if strings.Contains(dockBody, root) {
 		t.Fatalf("dock JSON leaked private filesystem path: %s", root)
@@ -347,7 +336,6 @@ func TestPanelHandoffApprovalContinueFlow(t *testing.T) {
 		t.Fatalf("expected 1 handoff request and AllClear=false, got %+v (allClear=%v)", report.HandoffRequests, report.AllClear)
 	}
 
-	// Cross-site POST or bad anti-forgery header is refused with 403.
 	respBad, _ := postHandoffPanel(t, w, created.Request.ID, "prepare", "bad-form", `{"action":"approve"}`, nil)
 	if respBad.StatusCode != http.StatusForbidden {
 		t.Fatalf("expected 403 for bad form token, got %d", respBad.StatusCode)
@@ -359,7 +347,6 @@ func TestPanelHandoffApprovalContinueFlow(t *testing.T) {
 		t.Fatalf("expected 403 for cross-site request, got %d", respCross.StatusCode)
 	}
 
-	// Two-step prepare + confirm approves and creates the switched-off successor loop.
 	respPrep, prep := postHandoffPanel(t, w, created.Request.ID, "prepare", w.form, `{"action":"approve"}`, nil)
 	if respPrep.StatusCode != http.StatusOK || prep.Preview == nil || prep.Preview.Form == "" {
 		t.Fatalf("prepare failed: status=%d reply=%+v", respPrep.StatusCode, prep)
@@ -369,7 +356,6 @@ func TestPanelHandoffApprovalContinueFlow(t *testing.T) {
 		t.Fatalf("confirm failed: status=%d reply=%+v", respConf.StatusCode, conf)
 	}
 
-	// Verify successor loop exists, starts switched off, and recorded person override.
 	succCfgPath := filepath.Join(succDir, config.FileName)
 	succCfg, err := config.Load(succCfgPath)
 	if err != nil {
@@ -387,7 +373,6 @@ func TestPanelHandoffApprovalContinueFlow(t *testing.T) {
 		t.Fatalf("expected person override in continued-from.json, got %+v (err=%v)", cf, err)
 	}
 
-	// CLI status reports approved + createdLoop.
 	var stOut bytes.Buffer
 	if code := handoffRequestStatusCommand(env{ctx: context.Background(), stdout: &stOut, stderr: &bytes.Buffer{}}, []string{"--id", created.Request.ID, "--panel-dir", panelDir, "--json"}, time.Now); code != exitOK {
 		t.Fatalf("status command failed: %d", code)
@@ -409,7 +394,6 @@ func TestPanelHandoffApprovalArchiveDeadPredecessor(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A different BB thread (successor) files an archive request for the dead predecessor.
 	t.Setenv("BB_THREAD_ID", "thr_example_successor")
 	t.Setenv("LOOPTENDER_REGISTRY_DIR", regDir)
 	var out, errBuf bytes.Buffer
@@ -433,7 +417,6 @@ func TestPanelHandoffApprovalArchiveDeadPredecessor(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Panel started outside BB approves the archive with person authority.
 	t.Setenv("BB_THREAD_ID", "")
 	t.Setenv(control.SupervisedLoopVar, "")
 	done := panelServeAt(t, panelDir, regDir, true)
@@ -494,7 +477,6 @@ func TestPanelHandoffApprovalRefusedInsideBBAndOnControlDrift(t *testing.T) {
 	}
 	_ = json.Unmarshal(out.Bytes(), &created)
 
-	// 1. Panel started INSIDE a BB thread refuses handoff approvals.
 	t.Run("inside-bb-refused", func(t *testing.T) {
 		t.Setenv("BB_THREAD_ID", "thr_example_agent")
 		bbPanelDir := filepath.Join(panelShortDir(t), "panel-bb")
@@ -531,7 +513,6 @@ func TestPanelHandoffApprovalRefusedInsideBBAndOnControlDrift(t *testing.T) {
 		}
 	})
 
-	// 2. Control drift between prepare and confirm refuses approval, and reject still works cleanly.
 	t.Run("control-drift-and-reject", func(t *testing.T) {
 		t.Setenv("BB_THREAD_ID", "")
 		t.Setenv(control.SupervisedLoopVar, "")
@@ -554,7 +535,6 @@ func TestPanelHandoffApprovalRefusedInsideBBAndOnControlDrift(t *testing.T) {
 		if prep.Preview == nil {
 			t.Fatalf("expected preview, got %+v", prep)
 		}
-		// Mutate predecessor controls after prepare!
 		if _, err := control.Update(predState, func(c *control.File) { c.Note = "changed externally" }); err != nil {
 			t.Fatal(err)
 		}
@@ -566,7 +546,6 @@ func TestPanelHandoffApprovalRefusedInsideBBAndOnControlDrift(t *testing.T) {
 			t.Fatal("loop must not be archived after control drift")
 		}
 
-		// Reject succeeds cleanly with zero loop mutation.
 		_, prepRej := postHandoffPanel(t, w, created.Request.ID, "prepare", w.form, `{"action":"reject"}`, nil)
 		if prepRej.Preview == nil {
 			t.Fatalf("expected reject preview, got %+v", prepRej)
@@ -595,7 +574,6 @@ func TestHandoffRequestSpoofedPredecessorRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Write a spoofed config pointing at the real loop's state directory.
 	spoofDir := filepath.Join(root, "spoof")
 	if err := os.MkdirAll(spoofDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -616,7 +594,6 @@ func TestHandoffRequestSpoofedPredecessorRefused(t *testing.T) {
 	t.Setenv("LOOPTENDER_REGISTRY_DIR", regDir)
 	t.Setenv("BB_THREAD_ID", "thr_example_caller")
 
-	// 1. Create refuses spoofed unregistered config pointing at real state_dir.
 	var errBuf bytes.Buffer
 	code := handoffRequestCreateCommand(
 		env{ctx: context.Background(), stdout: &bytes.Buffer{}, stderr: &errBuf},
@@ -637,8 +614,6 @@ func TestHandoffRequestSpoofedPredecessorRefused(t *testing.T) {
 		t.Fatal("expected spoofed predecessor config to be refused at create")
 	}
 
-	// 2. Even if injected into handoff-requests.json with a valid digest, dock derives
-	// unregistered label (never spoofed DisplayName) and prepare refuses approve.
 	now := time.Now().UTC()
 	reqID, _ := newHandoffRequestID()
 	ctl, err := control.Load(realState)
@@ -706,7 +681,6 @@ func TestPanelHandoffApprovalPreviewAndPathFreeRefusals(t *testing.T) {
 	}
 	t.Setenv("LOOPTENDER_REGISTRY_DIR", regDir)
 
-	// Invalid --display-name (control chars only) is rejected cleanly.
 	codeBadName := handoffRequestCreateCommand(
 		env{ctx: context.Background(), stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{}},
 		[]string{
@@ -816,7 +790,6 @@ func TestPanelHandoffApprovalPreviewAndPathFreeRefusals(t *testing.T) {
 		}
 	}
 
-	// Create succDir between prepare and confirm so planInit fails; verify path-free refusal.
 	if err := os.MkdirAll(succDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -837,7 +810,6 @@ func TestPanelHandoffArchivePauseThenFailDoesNotClaimNoChange(t *testing.T) {
 	panelDir := filepath.Join(panelShortDir(t), "panel")
 
 	cfgPath, stateDir := writePausedPredecessorLoop(t, root, project, "example-live", "thr_example_live")
-	// Enabled supervising loop so executeHandoffArchive pauses it first.
 	ctl := control.File{Enabled: true}
 	if err := control.Save(stateDir, ctl); err != nil {
 		t.Fatal(err)

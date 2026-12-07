@@ -60,7 +60,6 @@ func TestTelegramPollStatusPauseStopAndGuards(t *testing.T) {
 	tgDir := setupPairedTelegramDir(t, tok, now)
 	regDir, entry := clientFixture(t)
 
-	// Start with an enabled loop carrying a private note that must never leak.
 	if err := control.Save(entry.StateDir, control.File{
 		Enabled: true,
 		Note:    "PRIVATE-NOTE-NEVER-LEAK",
@@ -130,7 +129,6 @@ func TestTelegramPollStatusPauseStopAndGuards(t *testing.T) {
 		}
 	}
 
-	// 1. Stranger message, stranger callback, and stale owner message must all be silently ignored while advancing offset.
 	runOnce([]telegram.Update{
 		{
 			UpdateID: 11,
@@ -163,8 +161,6 @@ func TestTelegramPollStatusPauseStopAndGuards(t *testing.T) {
 		},
 	})
 	mu.Lock()
-	// Strangers get nothing; the paired user's stale /status gets one
-	// short "too old" reply and nothing is acted on.
 	if len(sent) != 1 || len(answers) != 0 || !strings.Contains(sent[0].Text, "too old to act on") || sent[0].ReplyMarkup != nil {
 		t.Fatalf("unauthorized/stale updates produced output: sent=%+v answers=%+v", sent, answers)
 	}
@@ -175,7 +171,6 @@ func TestTelegramPollStatusPauseStopAndGuards(t *testing.T) {
 		t.Fatalf("expected persisted offset 13, got rec=%+v ok=%t err=%v", rec, ok, err)
 	}
 
-	// 2. Owner sends /status -> redacted summary + Pause/Stop buttons bound to digest prefix.
 	runOnce([]telegram.Update{
 		{
 			UpdateID: 14,
@@ -209,7 +204,6 @@ func TestTelegramPollStatusPauseStopAndGuards(t *testing.T) {
 	pauseData := statusMsg.ReplyMarkup.InlineKeyboard[0][0].CallbackData
 	stopData := statusMsg.ReplyMarkup.InlineKeyboard[0][1].CallbackData
 
-	// 3. Stale owner callback (> 10m old) answers with expired notice and does NOT mutate control.json.
 	runOnce([]telegram.Update{
 		{
 			UpdateID: 15,
@@ -232,7 +226,6 @@ func TestTelegramPollStatusPauseStopAndGuards(t *testing.T) {
 	answers = nil
 	mu.Unlock()
 
-	// 4. Fresh Pause callback saves Paused=true with telegram_pause attribution and panel wording.
 	runOnce([]telegram.Update{
 		{
 			UpdateID: 16,
@@ -267,7 +260,6 @@ func TestTelegramPollStatusPauseStopAndGuards(t *testing.T) {
 	sent = nil
 	mu.Unlock()
 
-	// 5. Reusing the old Stop button from before Pause must be refused as observation_changed.
 	runOnce([]telegram.Update{
 		{
 			UpdateID: 17,
@@ -291,7 +283,6 @@ func TestTelegramPollStatusPauseStopAndGuards(t *testing.T) {
 	sent = nil
 	mu.Unlock()
 
-	// 6. Fresh /status after Pause offers Stop (not Pause), and tapping Stop saves Stop=true with telegram_stop.
 	runOnce([]telegram.Update{
 		{
 			UpdateID: 18,
@@ -348,7 +339,6 @@ func TestTelegramPollSingleInstanceLockAndRetryAfter(t *testing.T) {
 	tgDir := setupPairedTelegramDir(t, tok, now)
 	regDir, _ := clientFixture(t)
 
-	// Holding telegram-poll lock must cause exitSkipped (75) with zero HTTP calls.
 	held, err := lock.AcquireNamed(tgDir, telegramPollLock)
 	if err != nil {
 		t.Fatalf("AcquireNamed: %v", err)
@@ -365,7 +355,6 @@ func TestTelegramPollSingleInstanceLockAndRetryAfter(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// RetryAfter backoff test via runTelegramPoller with deterministic Sleep.
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++

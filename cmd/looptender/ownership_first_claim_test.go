@@ -13,8 +13,6 @@ import (
 	"time"
 )
 
-// startTestDaemon runs a daemon for the fixture with the BB_THREAD_ID in
-// force now, and waits until it answers and is between checks.
 func startTestDaemon(t *testing.T, f *fixture) chan int {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -38,13 +36,10 @@ func startTestDaemon(t *testing.T, f *fixture) chan int {
 	return done
 }
 
-// A daemon a person started from a terminal (no BB_THREAD_ID) on a loop no
-// thread owned keeps supervising when a thread then records ownership with
-// enable. It was stopping within one control poll, silently.
 func TestPersonStartedDaemonFollowsTheFirstOwnershipClaim(t *testing.T) {
 	f := newFixture(t)
 	f.run("enable")
-	f.run("complete") // nothing is sent while the test runs
+	f.run("complete")
 	done := startTestDaemon(t, f)
 	t.Setenv("BB_THREAD_ID", "thr_owner")
 	code, out, errs := f.run("enable")
@@ -66,7 +61,6 @@ func TestPersonStartedDaemonFollowsTheFirstOwnershipClaim(t *testing.T) {
 	if d := inspectDaemon(context.Background(), cfg.Loop.StateDir, version, false); d.State != "responsive" {
 		t.Fatalf("daemon state %s", d.State)
 	}
-	// A later explicit takeover by another thread still ends it, and says so.
 	t.Setenv("BB_THREAD_ID", "thr_new_owner")
 	code, out, errs = f.run("enable", "--take-over")
 	if code != 0 {
@@ -83,15 +77,11 @@ func TestPersonStartedDaemonFollowsTheFirstOwnershipClaim(t *testing.T) {
 	assertSupervisorStopShown(t, f)
 }
 
-// A daemon started from one BB thread on an unowned loop is a competing
-// owner when another thread claims the loop: it stops, and enable, the run
-// record, status and the panel all say so.
 func TestThreadStartedDaemonStopsLoudlyOnAnotherThreadsClaim(t *testing.T) {
 	f := newFixture(t)
 	f.run("enable")
 	f.run("complete")
 	t.Setenv("BB_THREAD_ID", "thr_starter")
-	// The daemon binds to the unowned loop; it records no ownership itself.
 	done := startTestDaemon(t, f)
 	if o := ownerControl(t, f).Ownership; o != nil {
 		t.Fatalf("daemon start recorded ownership: %+v", o)
@@ -113,7 +103,6 @@ func TestThreadStartedDaemonStopsLoudlyOnAnotherThreadsClaim(t *testing.T) {
 		t.Fatal("daemon of another thread kept running")
 	}
 	assertSupervisorStopShown(t, f)
-	// Starting a supervisor from the owner clears it.
 	t.Setenv("BB_THREAD_ID", "thr_owner")
 	startTestDaemon(t, f)
 	code, out, _ = f.run("status")
@@ -142,7 +131,6 @@ func assertSupervisorStopShown(t *testing.T, f *fixture) {
 	if code != 0 || !strings.Contains(out, "ownership moved") || !strings.Contains(out, "looptender start --background") {
 		t.Fatalf("status does not say the supervisor stopped: %d %s %s", code, out, errs)
 	}
-	// The panel's list (and so the menu) carries a supervisor notice.
 	var pout, perr bytes.Buffer
 	code = run(context.Background(), []string{"panel", "list", "--json", "--directory", filepath.Join(f.dir, "registry")}, &pout, &perr)
 	out, errs = pout.String(), perr.String()

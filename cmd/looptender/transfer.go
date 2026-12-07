@@ -24,8 +24,6 @@ import (
 
 var transferThreadID = regexp.MustCompile(`^thr_[A-Za-z0-9_-]{1,128}$`)
 
-// transferOnlyFlags names the transfer subcommands a flag belongs to, for
-// flags that are not common to them.
 var transferOnlyFlags = map[string][]string{
 	"from":                     {"apply"},
 	"thread":                   {"preview", "apply"},
@@ -38,16 +36,11 @@ var transferOnlyFlags = map[string][]string{
 	"accept-workspace-outside": {"preview"},
 }
 
-// transferFlagProblem words a failed fs.Parse(args) of transfer sub, naming
-// the flag and never echoing a value. The flag is found by replaying args
-// against fs as the flag package reads them, never from the error text, which
-// quotes the value. A flag of another transfer subcommand is said to apply
-// only there, as fallbacks does.
 func transferFlagProblem(fs *flag.FlagSet, args []string, sub string) string {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if len(a) < 2 || a[0] != '-' || a == "--" {
-			break // the flag package stops here too
+			break
 		}
 		name := strings.TrimPrefix(strings.TrimPrefix(a, "-"), "-")
 		value, hasValue := "", false
@@ -81,13 +74,10 @@ func transferFlagProblem(fs *flag.FlagSet, args []string, sub string) string {
 	return "invalid arguments"
 }
 
-// transferOnlyMessage says where a flag of another transfer subcommand
-// applies.
 func transferOnlyMessage(name string) string {
 	return "--" + name + " applies only to transfer " + strings.Join(transferOnlyFlags[name], " and ")
 }
 
-// transferFlagName is the shape of a flag name; anything else is not named.
 var transferFlagName = regexp.MustCompile(`^[a-z][a-z-]{0,40}$`)
 var transferProjectID = regexp.MustCompile(`^proj_[A-Za-z0-9_-]{1,128}$`)
 var transferEnvironmentID = regexp.MustCompile(`^env_[A-Za-z0-9_-]{1,128}$`)
@@ -101,47 +91,36 @@ type transferTarget struct {
 	Host        string `json:"host,omitempty"`
 	Provider    string `json:"provider,omitempty"`
 	Status      string `json:"status,omitempty"`
-	// Model and Reasoning are the labels BB reports for the thread, when it
-	// reports any. Absent when BB returns null: nothing is inferred.
-	Model     string `json:"model,omitempty"`
-	Reasoning string `json:"reasoning,omitempty"`
+	Model       string `json:"model,omitempty"`
+	Reasoning   string `json:"reasoning,omitempty"`
 }
 
 type transferPreview struct {
-	DestinationRoute     *config.BBTransferRoute `json:"destinationRoute,omitempty"`
-	SchemaVersion        int                     `json:"schemaVersion"`
-	Outcome              string                  `json:"outcome"`
-	ApplySupported       bool                    `json:"applySupported"`
-	ReadAt               time.Time               `json:"readAt"`
-	Compatibility        string                  `json:"compatibility"`
-	From                 transferTarget          `json:"from"`
-	To                   transferTarget          `json:"to"`
-	ConfiguredProvider   string                  `json:"configuredProvider,omitempty"`
-	ConfiguredModel      string                  `json:"configuredModel,omitempty"`
-	ConfiguredReasoning  string                  `json:"configuredReasoning,omitempty"`
-	ConfiguredQuotaGroup string                  `json:"configuredQuotaGroup,omitempty"`
-	Controls             *incident.Controls      `json:"controls,omitempty"`
-	Owner                string                  `json:"owner,omitempty"`
-	Goal                 *control.GoalSummary    `json:"goal,omitempty"`
-	Checks               []doctorCheck           `json:"checks"`
-	// Plan is present only when the preview was asked about a move across
-	// environments or with changed labels.
-	Plan *transferPlan `json:"plan,omitempty"`
-	// Children is what apply would do with the source's child threads, in
-	// counts; absent offline.
-	Children *transferChildrenPreview `json:"children,omitempty"`
+	DestinationRoute     *config.BBTransferRoute  `json:"destinationRoute,omitempty"`
+	SchemaVersion        int                      `json:"schemaVersion"`
+	Outcome              string                   `json:"outcome"`
+	ApplySupported       bool                     `json:"applySupported"`
+	ReadAt               time.Time                `json:"readAt"`
+	Compatibility        string                   `json:"compatibility"`
+	From                 transferTarget           `json:"from"`
+	To                   transferTarget           `json:"to"`
+	ConfiguredProvider   string                   `json:"configuredProvider,omitempty"`
+	ConfiguredModel      string                   `json:"configuredModel,omitempty"`
+	ConfiguredReasoning  string                   `json:"configuredReasoning,omitempty"`
+	ConfiguredQuotaGroup string                   `json:"configuredQuotaGroup,omitempty"`
+	Controls             *incident.Controls       `json:"controls,omitempty"`
+	Owner                string                   `json:"owner,omitempty"`
+	Goal                 *control.GoalSummary     `json:"goal,omitempty"`
+	Checks               []doctorCheck            `json:"checks"`
+	Plan                 *transferPlan            `json:"plan,omitempty"`
+	Children             *transferChildrenPreview `json:"children,omitempty"`
 }
 
-// transferChange is one configured label before and after a planned move.
-// From is left out when the configured label failed the label shape check, so
-// a malformed value is never printed.
 type transferChange struct {
 	From *string `json:"from,omitempty"`
 	To   string  `json:"to"`
 }
 
-// transferPlan is what an explicit move across environments or with new
-// labels would change. Labels come only from flags and are never verified.
 type transferPlan struct {
 	AcrossEnvironment      bool            `json:"acrossEnvironment"`
 	AcceptWorkspaceOutside bool            `json:"acceptWorkspaceOutside"`
@@ -152,9 +131,6 @@ type transferPlan struct {
 	LabelVerification      string          `json:"labelVerification"`
 }
 
-// A preview is advisory, not a prepared transaction or an authorization token.
-// The preview branch takes no locks and performs no provider commands, control
-// writes or environment changes. Apply/recover have their own guarded path.
 func transferCommand(e env, args []string, run doctorRun) int {
 	if len(args) > 0 && args[0] == "reconcile" {
 		return transferReconcileCommand(e, args, run, run)
@@ -275,17 +251,14 @@ func transferCommand(e env, args []string, run doctorRun) int {
 	if *thread == a.BB.Thread {
 		add("destination", "error", "Source and destination are the same thread.")
 	}
-	// A copied label may describe an account, but never proves a subscription.
 	if !transferLabel.MatchString(a.Provider) || !transferLabel.MatchString(a.Group) || (a.BB.Model != "" && !transferLabel.MatchString(a.BB.Model)) || (a.BB.Reasoning != "" && !transferLabel.MatchString(a.BB.Reasoning)) {
 		add("labels", "error", "Provider, quota group, model or reasoning labels are missing or unsupported; raw values withheld.")
 	} else {
 		r.ConfiguredProvider, r.ConfiguredQuotaGroup, r.ConfiguredModel, r.ConfiguredReasoning = a.Provider, a.Group, a.BB.Model, a.BB.Reasoning
 		add("labels", "ok", "Configured labels have a supported shape; this does not verify accounts or model access.")
 	}
-	// The planned labels: unchanged unless a flag names a new value.
 	plan := &transferPlan{AcrossEnvironment: *across, AcceptWorkspaceOutside: *acceptOutside, LabelVerification: "unavailable"}
 	afterProvider := a.Provider
-	// optional says whether an empty label is allowed (model and reasoning).
 	change := func(from, to string, optional bool) *transferChange {
 		if from == to {
 			return nil
@@ -311,7 +284,6 @@ func transferCommand(e env, args []string, run doctorRun) int {
 	}
 	if !*allowProviderChange && (*across || plan.Provider != nil || plan.QuotaGroup != nil || plan.Model != nil || plan.Reasoning != nil) {
 		r.Plan = plan
-		// This CLI's apply does not perform these moves yet.
 		r.ApplySupported = false
 	}
 	if !*allowProviderChange && plan.Provider != nil {
@@ -375,7 +347,6 @@ func transferCommand(e env, args []string, run doctorRun) int {
 			samePlace := from.Project == to.Project && from.Environment == to.Environment && filepath.Clean(fromPath) == filepath.Clean(toPath)
 			switch {
 			case from.Host != to.Host:
-				// Moving between devices is a hop, which this command never does.
 				add("environment", "error", "Destination is on another BB host; moving a loop between devices is not a transfer.")
 			case samePlace:
 				add("environment", "ok", "BB reports the same project, environment, host and working directory for both threads.")
@@ -402,8 +373,6 @@ func transferCommand(e env, args []string, run doctorRun) int {
 			default:
 				add("provider", "ok", "Both thread provider IDs match the configured provider label.")
 			}
-			// A move to another place must land where progress is measured,
-			// unless a person explicitly accepts that it does not.
 			if *across && !samePlace {
 				status, _ := workspaceVerdict(e.ctx, toPath, cfg.Loop.Progress.Repositories, *timeout)
 				switch {
@@ -417,15 +386,12 @@ func transferCommand(e env, args []string, run doctorRun) int {
 					add("workspace", "unavailable", "Whether the destination's working directory is inside a progress repository could not be established; add --accept-workspace-outside to proceed without it.")
 				}
 			}
-			// The source's children: advisory, appended directly.
 			destProvider := afterProvider
 			if route != nil {
 				destProvider = route.Provider
 			}
 			r.Children = previewTransferChildren(e.ctx, a.BB.CLI, a.BB.Thread, destProvider, *timeout, run)
 			r.Checks = append(r.Checks, transferChildrenCheck(r.Children))
-			// Advisory only: appended directly so that it never changes
-			// compatibility, whatever its status.
 			for _, side := range []struct{ id, path string }{{"workspace.from", fromPath}, {"workspace.to", toPath}} {
 				status, message := workspaceVerdict(e.ctx, side.path, cfg.Loop.Progress.Repositories, *timeout)
 				fix := ""
@@ -436,8 +402,6 @@ func transferCommand(e env, args []string, run doctorRun) int {
 			}
 		}
 	}
-	// A provider change with no model or reasoning label leaves it blank. Say
-	// so, and offer what BB reports for the destination thread, if anything.
 	if providerChange := route != nil || plan.Provider != nil; providerChange {
 		destination := r.To
 		destinationRead := destination.Provider != ""
@@ -465,7 +429,6 @@ func transferCommand(e env, args []string, run doctorRun) int {
 			}
 			r.Checks = append(r.Checks, doctorCheck{ID: l.id, Status: "warning", Message: msg})
 		}
-		// Only the file's age is read, never its content.
 		what := "The loop's task was written for the previous provider and should be reviewed before it is resumed."
 		if cfg.Loop.PromptFile != "" {
 			if info, err := os.Stat(cfg.Loop.PromptFile); err == nil && info.Mode().IsRegular() {
@@ -477,7 +440,6 @@ func transferCommand(e env, args []string, run doctorRun) int {
 	if cfg.CheckSources() != nil {
 		add("config", "unavailable", "Configuration changed during preview; discard this result and inspect again.")
 	}
-	// The preview never grants authority or reserves a future apply operation.
 	r.Checks = append(r.Checks,
 		doctorCheck{ID: "model_account", Status: "unavailable", Message: "Thread show does not verify model/reasoning selection, account identity, quota or model access. Configured labels are not verification."},
 		applyCheck(r.Plan != nil),
@@ -534,10 +496,6 @@ func transferCommand(e env, args []string, run doctorRun) int {
 	return exitOK
 }
 
-// errRecordBusy is readTransferRecord's answer when the record could not be
-// looked at or opened, which on Windows includes a replacement that outlasted
-// snapshot's bounded wait. Its text is the same as every other failure's, so
-// what a person sees is unchanged; tests tell it apart.
 var errRecordBusy = errors.New("record unavailable")
 
 func readTransferRecord(dir, name string, dst any) error {
@@ -552,7 +510,6 @@ func readTransferRecord(dir, name string, dst any) error {
 	if !info.Mode().IsRegular() || info.Size() > 1<<20 {
 		return errors.New("record unavailable")
 	}
-	// Never block a concurrent control or state save (Windows).
 	f, err := snapshot.OpenRecord(p)
 	if err != nil {
 		return errRecordBusy
@@ -566,7 +523,6 @@ func readTransferRecord(dir, name string, dst any) error {
 	if err != nil || len(b) > 1<<20 {
 		return errors.New("record unavailable")
 	}
-	// Require an object: a null control must not look like a disabled loop.
 	var object map[string]json.RawMessage
 	if json.Unmarshal(b, &object) != nil || object == nil {
 		return errors.New("record unavailable")
@@ -616,7 +572,6 @@ func inspectTransferTarget(ctx context.Context, cli, id string, timeout time.Dur
 		return transferTarget{}, "", bad
 	}
 	out := transferTarget{Thread: id, Project: t.Project, Environment: t.Environment, Host: e.Host, Provider: t.Provider, Status: t.Status}
-	// Only a plain label BB actually reported; null or odd values are left out.
 	if t.Model != nil && transferLabel.MatchString(*t.Model) {
 		out.Model = *t.Model
 	}
@@ -626,8 +581,6 @@ func inspectTransferTarget(ctx context.Context, cli, id string, timeout time.Dur
 	return out, e.Path, nil
 }
 
-// applyCheck says what applying this preview takes. A plan across environments
-// or with new labels has no apply command yet.
 func applyCheck(planned bool) doctorCheck {
 	if planned {
 		return doctorCheck{ID: "apply", Status: "warning", Message: "Preview only. This CLI cannot yet apply a move across environments or with changed labels; the preview shows what such a move would require. Any future apply keeps every hold and adds an awaiting-user hold."}

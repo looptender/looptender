@@ -85,8 +85,6 @@ func TestMemoryInventoryCapturedOccurrences(t *testing.T) {
 	if e != nil || !bytes.Equal(after, raw) {
 		t.Fatal("registry changed")
 	}
-	// No referenced prompt/WORK or runtime directory exists. Captures must not
-	// call ordinary lifecycle, source checking, provider or prompt consumers.
 	if _, e := os.Stat(entry.StateDir); !os.IsNotExist(e) {
 		t.Fatal("runtime touched")
 	}
@@ -300,7 +298,6 @@ func TestMemoryInventoryUnavailableIsNotDrift(t *testing.T) {
 			t.Fatal("unavailable comparison became observed drift")
 		}
 	}
-	// Different declared registry identity does not change the captured bytes.
 	entry.Loop = "mismatched-loop"
 	raw, _ := json.Marshal(registry.File{SchemaVersion: 1, Entries: []registry.Entry{entry}})
 	inventoryWrite(t, filepath.Join(dir, registry.FileName), raw)

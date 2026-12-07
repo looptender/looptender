@@ -9,10 +9,6 @@ import (
 	"github.com/looptender/looptender/internal/probe"
 )
 
-// Each projection is worded on the page as status words it, without the
-// window's name, which the meter beside it already shows, with each time as a
-// part the page shows in its own time zone, and each length of time in the
-// page's own style; the words are otherwise the same.
 func TestDockProjectionPhrases(t *testing.T) {
 	h := func(n int) time.Time { return dockNow.Add(time.Duration(n) * time.Hour) }
 	ptr := func(t time.Time) *time.Time { return &t }
@@ -67,9 +63,6 @@ func TestDockProjectionPhrases(t *testing.T) {
 	}
 }
 
-// The note about where readings come from is said once per route, only when
-// a window could not be projected for want of readings, and a window that has
-// reset gets no projection on the page: its reset line already says it ended.
 func TestDockReadingsNoteOncePerRoute(t *testing.T) {
 	read, resets, ended := dockNow.Add(-time.Minute), dockNow.Add(48*time.Hour), dockNow.Add(-time.Hour)
 	projected := projectionView{State: "projected", UsedAtReset: func() *float64 { f := 0.5; return &f }(), Readings: 3, SpanSeconds: 43200, now: dockNow}
@@ -99,15 +92,12 @@ func TestDockReadingsNoteOncePerRoute(t *testing.T) {
 				t.Errorf("%s: window %s stale %v projection %q", name, w.Name, w.Stale, say(w.Projection, dockNow))
 			}
 		}
-		// status says it once too, under the same rule.
 		if strings.Contains(c.v.projectionText(), readingsNote) != c.note || strings.Count(c.v.projectionText(), readingsNote) > 1 {
 			t.Errorf("%s: status %q", name, c.v.projectionText())
 		}
 	}
 }
 
-// From recorded readings to the page: a loop's route view shows the same
-// projection and note as status.
 func TestDockShowsProjectionInRouteView(t *testing.T) {
 	d, _ := dockFixtureReader(t)
 	r := d.read(context.Background(), false)
@@ -124,8 +114,6 @@ func TestDockShowsProjectionInRouteView(t *testing.T) {
 	}
 }
 
-// A window at 100% with no recorded history is said to be used up since the
-// latest reading, not "no earlier reading": that reading alone shows it.
 func TestUsedUpWithoutHistory(t *testing.T) {
 	read, resets := dockNow.Add(-7*time.Minute), dockNow.Add(2*time.Hour)
 	p := projectionOf(nil, probe.UsageWindow{Key: "five_hour", Used: 1, ResetsAt: &resets}, read, dockNow, projectionRules(nil))
@@ -133,7 +121,6 @@ func TestUsedUpWithoutHistory(t *testing.T) {
 		say(dockProjection(p, &resets), dockNow) != "Used up since Mon 4 Mar, 11:53" || p.text("five_hour", &resets) != "five_hour used up since 2030-03-04 11:53Z" {
 		t.Errorf("%+v %q", p, say(dockProjection(p, &resets), dockNow))
 	}
-	// Below 100% with no history it still says so.
 	if p := projectionOf(nil, probe.UsageWindow{Key: "five_hour", Used: 0.99, ResetsAt: &resets}, read, dockNow, projectionRules(nil)); p.Reason != "no_history" {
 		t.Errorf("%+v", p)
 	}

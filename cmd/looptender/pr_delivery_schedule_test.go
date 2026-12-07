@@ -18,8 +18,6 @@ func TestPRDeliveryHeldFileCorrespondence(t *testing.T) {
 	cfg := deliveryFixture(t)
 	ops := realDeliveryOps()
 	original := ops.hold
-	// The opened original has moved before its lock is returned; the configured
-	// path now names another file. Statting only that path would miss this.
 	ops.hold = func(p string) (deliveryHandle, error) {
 		if strings.HasSuffix(p, "tick.lock") {
 			moved := p + "-original"

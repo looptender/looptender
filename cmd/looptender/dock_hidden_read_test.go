@@ -5,10 +5,6 @@ import (
 	"testing"
 )
 
-// G1 (design pass 2): the server read ran before the hidden-tab check, and
-// any read resets the panel's idle timer, so a forgotten hidden tab kept
-// keepgoing panel running for ever. A hidden tab now reads nothing until it
-// is shown, and then reads once.
 func TestDockHiddenTabReadsNothingG1(t *testing.T) {
 	js := dockUIText(t, "dock.js")
 	load := jsFunction(t, js, "function load(byHand) {")
@@ -17,7 +13,6 @@ func TestDockHiddenTabReadsNothingG1(t *testing.T) {
 	if hidden < 0 || server < 0 || api < 0 || hidden > server || hidden > api {
 		t.Errorf("load() must return on a hidden tab before any read:\n%s", load)
 	}
-	// Nothing is scheduled from a hidden tab; showing it reads once.
 	if strings.Contains(load[:server], "schedule()") {
 		t.Error("a hidden tab must not keep a timer going")
 	}
@@ -29,12 +24,6 @@ func TestDockHiddenTabReadsNothingG1(t *testing.T) {
 	}
 }
 
-// G2 (design pass 2): reads had no timeout, so a server that accepted the
-// connection and never answered left the page stuck, and a read out when
-// identifiers were toggled was applied anyway. Main/server reads use
-// getJSON; Usage, explicit quota and saved Accounts each own a bounded read.
-// Every bounded path passes its abort signal, clears its timer and handles
-// failure. Replies for a superseded snapshot or identifier view are dropped.
 func TestDockReadsTimeOutG2(t *testing.T) {
 	js := dockUIText(t, "dock.js")
 	for _, want := range []string{
@@ -49,10 +38,6 @@ func TestDockReadsTimeOutG2(t *testing.T) {
 			t.Errorf("dock.js lacks %q", want)
 		}
 	}
-	// Inventory fetch owners rather than treating a new transport as a count
-	// increment. Each bounded read must retain its own deadline, signal, cleanup
-	// and failure path; generic reviewed changes deliberately keep unknown-save
-	// semantics without automatic timeout/replay.
 	owners := []string{"function prRead(key) {", "function accountUsageRequest(c, enable, confirm) {", "function getJSON(url) {", "function postRoutePlan(planBody, extCtl) {", "function loadUsage() {", "function loadSavedAccounts(retry) {", "function accountQuotaPost(id, step, form, recovery) {", "function accountCheckPost(id, form) {", "function post(path, form, body) {", "function accountConnectPost(c, step, form, attempt) {", "function allowancePost(key, step, form, amount) {", "function timingPost(key, action, step, form, percent) {", "function saveNotify(body) {"}
 	ownedFetches := 0
 	for _, head := range owners {
@@ -102,15 +87,12 @@ func TestDockReadsTimeOutG2(t *testing.T) {
 	if !strings.Contains(jsFunction(t, js, "function loadServer() {"), "getJSON(SERVER)") {
 		t.Error("loadServer must read through getJSON")
 	}
-	// A timed-out read fails into the one failed-read notice; no second notice.
 	load := jsFunction(t, js, "function load(byHand) {")
 	if strings.Count(load, "notice(") != 2 || !strings.Contains(load, `notice(schema ? "schema" : "failed", text, schema || state.failedLong);`) {
 		t.Error("a failed or timed-out read must go through the existing notice()")
 	}
 }
 
-// jsFunction is the source of the function that starts with head, up to the
-// first line that closes it at its own indentation.
 func jsFunction(t *testing.T, js, head string) string {
 	t.Helper()
 	i := strings.Index(js, head)

@@ -57,7 +57,6 @@ func TestRunsDeliveryConnectedHistoryAndSelectors(t *testing.T) {
 	deliveryTrack(t, cfg)
 	runsSync(t, cfg.Loop.StateDir, false, "start", 1)
 	runsDeliveryCapture(t, cfg, 1)
-	// Moving run boundaries does not turn the independently captured PR into run evidence.
 	runsSync(t, cfg.Loop.StateDir, true, "complete", 0)
 	runsSync(t, cfg.Loop.StateDir, false, "resume", 2)
 	if _, e := deliveryMutate(deliveryEnv(), cfg, "track", "example-org/rebound", 43, 1, nil, deliveryNow, realDeliveryOps()); e != nil {
@@ -138,13 +137,11 @@ func TestRunsDeliveryNoReaderIOAndRefusals(t *testing.T) {
 			t.Fatalf("%v: code=%d calls=%d %s", tc.args, code, calls, out.String())
 		}
 	}
-	// The same per-invocation IO observer must see the positive actual reader.
 	calls := 0
 	code := runsCommandWithDelivery(env{ctx: context.Background(), stdout: io.Discard, stderr: io.Discard}, []string{"-c", cfg.Path(), "--delivery"}, func(c *config.Config, now time.Time) *deliveryView { calls++; return readDeliveryStatus(c, now) })
 	if code != 0 || calls != 1 {
 		t.Fatal("observer not connected", code, calls)
 	}
-	// Failed registry binding must not consult the private delivery reader.
 	if e := os.Remove(cfg.Path()); e != nil {
 		t.Fatal(e)
 	}
@@ -157,9 +154,6 @@ func TestRunsDeliveryNoReaderIOAndRefusals(t *testing.T) {
 	}
 }
 
-// Atime is a separate, native observable content-IO oracle for the unchanged
-// shared dock reader. Qualify it with an actual read first; filesystems that do
-// not expose/update atime explicitly leave this subcase unqualified.
 func runsDeliveryAtime(t *testing.T, path string) string {
 	t.Helper()
 	info, e := os.Stat(path)
@@ -351,8 +345,6 @@ func TestRunsDeliveryStatesAndExistingExitPolicy(t *testing.T) {
 	}
 }
 
-// Raw payload loss is distinct from supported record removal on Windows.
-// Exercise both platforms without skipping true absence or weakening refusal.
 func TestRunsDeliveryRawGraphRemovalPreservesPlatformMeaning(t *testing.T) {
 	cfg := deliveryFixture(t)
 	runsClock(t, deliveryAt)

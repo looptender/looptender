@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// The cursor provider and adapter are shown as Grok Build (formerly Cursor);
-// the identifier itself is unchanged.
 func TestProviderDisplayNameGrokBuild(t *testing.T) {
 	for _, c := range []struct{ name, got, want string }{
 		{"account provider", accountProviderLabel("cursor"), "Grok Build (formerly Cursor)"},

@@ -10,99 +10,50 @@ import (
 	"time"
 )
 
-// The panel's Versions view: every place a keepgoing build runs on this
-// computer, as the records say, compared with the newest build seen here. It
-// is read only, and it never runs a binary to ask its version: a label comes
-// from what a check, a daemon or a client recorded, and a service's file is
-// compared with this panel's by content.
-
-// productName is the one place the Versions view's words take the tool's
-// name from, so the rename changes one line.
 const productName = "looptender"
 
-// The versions of the plugin and the menu that this build was released with.
-// TestBundledComponentVersions keeps them equal to the plugin's package.json
-// and the menu's VERSION file.
 const (
 	bundledPluginVersion = "0.5.0"
 	bundledMenuVersion   = "0.2.0"
 )
 
-// dockVersions is the Versions view.
 type dockVersions struct {
-	// Newest is the newest plain release label among the places seen now
-	// (this panel, each loop's last check and daemon) and the clients'
-	// reports of the last seven days; or this panel's own label when none is
-	// a plain release. Reference says which.
-	Newest    string `json:"newest"`
-	Reference string `json:"reference"` // newest_release, this_panel
-	// Summary is the picker's line; Behind counts the rows known to need
-	// something: older than Newest, or a service on a different file. A
-	// build whose order against Newest is not known is shown, not counted.
-	Summary string           `json:"summary"`
-	Behind  int              `json:"behind"`
-	Lede    string           `json:"lede"`
-	Rows    []dockVersionRow `json:"rows"`
-	// Unrecorded are the loops with nothing recorded about their builds: no
-	// label from their last check, no daemon that answered and no service.
-	// They are one line after the rows, not a row each.
+	Newest     string            `json:"newest"`
+	Reference  string            `json:"reference"`
+	Summary    string            `json:"summary"`
+	Behind     int               `json:"behind"`
+	Lede       string            `json:"lede"`
+	Rows       []dockVersionRow  `json:"rows"`
 	Unrecorded []dockVersionLoop `json:"unrecorded"`
-	// Clients says whether the plugin's and menu's reports could be read.
-	Clients string `json:"clients"` // available, none, unavailable
+	Clients    string            `json:"clients"`
 
-	// different counts rows on a different build whose order against Newest
-	// is not known; uncompared counts rows that cannot be compared at all (no
-	// version, a shared -dirty label, nothing recorded, an unreadable file).
 	different, uncompared int
 }
 
-// dockVersionRow is one place a build runs. It carries no path.
 type dockVersionRow struct {
-	// Kind is panel, check, daemon, service, client or client_cli.
-	Kind  string `json:"kind"`
-	Title string `json:"title"`
-	// Key is the loop's page key for check, daemon and service rows.
-	Key   string `json:"key,omitempty"`
-	Label string `json:"label,omitempty"`
-	// Availability is current, older, different (which is newer is not
-	// known), newer (a plugin or menu newer than this build expects),
-	// unknown or not_recorded; for a service, same_file, different_file or
-	// unknown; for a client not seen for seven days, stale.
-	Availability string `json:"availability"`
-	Text         string `json:"text"`
-	// Update says how to bring it up to the newest build. Only for an older
-	// row, and for a service on a different file when this panel is the
-	// newest build: never advice to move to an older or unordered build.
-	Update string `json:"update,omitempty"`
-	// Seen is when a client last reported, in words; SeenAt is that time,
-	// for a report too old to count, which the page shows in its own time zone.
-	Seen   string     `json:"seen,omitempty"`
-	SeenAt *time.Time `json:"seenAt,omitempty"`
-	// retired is set on a check, daemon or service row of an archived or stopped
-	// loop, retiredAs saying which: shown, never counted.
-	retired   bool
-	retiredAs string
+	Kind         string     `json:"kind"`
+	Title        string     `json:"title"`
+	Key          string     `json:"key,omitempty"`
+	Label        string     `json:"label,omitempty"`
+	Availability string     `json:"availability"`
+	Text         string     `json:"text"`
+	Update       string     `json:"update,omitempty"`
+	Seen         string     `json:"seen,omitempty"`
+	SeenAt       *time.Time `json:"seenAt,omitempty"`
+	retired      bool
+	retiredAs    string
 }
 
-// dockVersionLoop names a loop in the Versions view.
 type dockVersionLoop struct {
 	Key  string `json:"key"`
 	Name string `json:"name"`
 }
 
-// dockLoopVersions is what one loop's read found about the builds it runs,
-// beyond its last check's label (dockLoop.Build).
 type dockLoopVersions struct {
-	// Daemon is the label a responding daemon reported; empty when none
-	// answered.
-	Daemon string `json:"daemon,omitempty"`
-	// Service is the comparison of its service's recorded file with this
-	// panel's binary: same_file, different_file or unknown; empty when no
-	// service is recorded or the view was not asked for.
+	Daemon  string `json:"daemon,omitempty"`
 	Service string `json:"service,omitempty"`
 }
 
-// dockVersionAgainst words a label against the reference build.
 func dockVersionAgainst(label, ref, refKind string) (string, string) {
 	label = dockBuildLabel(label)
 	refWords := "the newest release here (" + ref + ")"
@@ -127,13 +78,9 @@ func dockVersionAgainst(label, ref, refKind string) (string, string) {
 	if order, ok := dockReleaseOrder(label, ref); ok && order < 0 {
 		return "older", productName + " " + label + ", older than " + refWords + "."
 	}
-	// A dev or dirty build on either side: different, and which is newer is
-	// not known, so no advice follows.
 	return "different", productName + " " + label + ", a different build from " + refWords + "; which of them is newer is not known."
 }
 
-// dockNewest is the newest plain release among labels, or the panel's own
-// label when none is one.
 func dockNewest(labels []string, panel string) (string, string) {
 	newest := ""
 	for _, l := range labels {
@@ -153,8 +100,6 @@ func dockNewest(labels []string, panel string) (string, string) {
 	return newest, "newest_release"
 }
 
-// dockComponentAgainst words a plugin or menu version against the one this
-// build expects. Their numbers are their own, never keepgoing's.
 func dockComponentAgainst(name, v, bundled string) (string, string) {
 	switch o, ok := dockReleaseOrder("v"+v, "v"+bundled); {
 	case v == bundled:
@@ -170,8 +115,6 @@ func dockComponentAgainst(name, v, bundled string) (string, string) {
 
 var dockClientTitles = map[string]string{"bb-plugin": "BB plugin", "macos-menu": "macOS menu"}
 
-// dockVersionsOf builds the view from the loops read and the clients'
-// reports.
 func dockVersionsOf(loops []dockLoop, clients *clientsFile, clientsErr error, now time.Time) dockVersions {
 	fresh := func(c clientReport) bool { return now.Sub(c.SeenAt) < clientFresh }
 	labels := []string{version}
@@ -189,8 +132,6 @@ func dockVersionsOf(loops []dockLoop, clients *clientsFile, clientsErr error, no
 	v := dockVersions{Newest: ref, Reference: refKind, Rows: []dockVersionRow{}, Unrecorded: []dockVersionLoop{}, Clients: "none"}
 	add := func(r dockVersionRow) {
 		if r.retired {
-			// Shown, counted for nothing: the loop runs no checks, so its
-			// last check's build is history and nothing can be updated.
 			r.Update = ""
 			r.Text += " The loop is " + r.retiredAs + " and runs no checks, so this is not counted."
 			v.Rows = append(v.Rows, r)
@@ -213,7 +154,6 @@ func dockVersionsOf(loops []dockLoop, clients *clientsFile, clientsErr error, no
 	}
 	a, t := dockVersionAgainst(version, ref, refKind)
 	if refKind == "this_panel" {
-		// The panel's own row is always this panel, whatever its label says.
 		if dockBuildKnown(dockBuildLabel(version)) {
 			a, t = "current", productName+" "+dockBuildLabel(version)+", this panel's own build."
 		} else {
@@ -273,7 +213,6 @@ func dockVersionsOf(loops []dockLoop, clients *clientsFile, clientsErr error, no
 				cliUpdate = "Start the menu with --executable set to the newest build."
 			}
 			if !fresh(c) {
-				// Not seen for a week: shown, counted for nothing.
 				at := c.SeenAt
 				add(dockVersionRow{Kind: "client", Title: name, Label: c.ClientVersion, Availability: "stale",
 					Text: name + " " + c.ClientVersion + ", not seen in the last seven days.", SeenAt: &at})
@@ -294,10 +233,6 @@ func dockVersionsOf(loops []dockLoop, clients *clientsFile, clientsErr error, no
 	return v
 }
 
-// dockVersionsSummary is the picker's line, short enough for the narrowest
-// sidebar without being cut. It says all is on one build only when every row
-// was compared; a row that could not be ordered or compared is counted, never
-// read as current or as nothing older. The page's lede and rows hold the why.
 func dockVersionsSummary(v dockVersions, ref, refKind string) string {
 	kinds, n := 0, v.Behind+v.different+v.uncompared
 	for _, c := range []int{v.Behind, v.different, v.uncompared} {
@@ -321,9 +256,6 @@ func dockVersionsSummary(v dockVersions, ref, refKind string) string {
 	}
 }
 
-// dockServiceFiles compares a loop's service file with this panel's binary
-// by content, never running either. A file is hashed again only when its
-// size or modification time changes.
 type dockServiceFiles struct {
 	mu   sync.Mutex
 	seen map[string]dockFileDigest
@@ -357,7 +289,6 @@ func (c *dockServiceFiles) digest(ctx context.Context, path string) ([sha256.Siz
 	return sum, state
 }
 
-// compare says whether the loop's recorded service file is this panel's.
 func (c *dockServiceFiles) compare(ctx context.Context, stateDir string) string {
 	h := localServiceHost()
 	p, exists, err := readServicePlan(h, stateDir)

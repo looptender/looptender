@@ -22,14 +22,12 @@ const (
 	bbOtherThread   = "thr_example_other"
 )
 
-// newBBAddFixture is a disabled loop whose primary is a fictional BB thread.
 func newBBAddFixture(t *testing.T) addFixture {
 	t.Helper()
 	t.Setenv("BB_THREAD_ID", "")
 	return newAddFixture(t, "--agent", "bb", "--thread", bbPrimaryThread, "--provider", "claude-code")
 }
 
-// fakeBBLists answers the two read-only listings and records every call.
 type fakeBBLists struct {
 	calls   []string
 	threads string
@@ -69,7 +67,7 @@ const fakeBBModelList = `[
 func TestFallbacksAddBBSameConversationOnAnotherModel(t *testing.T) {
 	f := newBBAddFixture(t)
 	args := []string{"--non-interactive", "--agent", "bb", "--thread", bbPrimaryThread, "--provider", "claude-code", "--model", "example-large", "--reasoning", "high", "--probe-model", "example-small"}
-	code, out, errOut := f.add(t, "", args...) // the default lookup fails the test if bb is ever run
+	code, out, errOut := f.add(t, "", args...)
 	if code != exitOK {
 		t.Fatalf("%d: %s", code, errOut)
 	}
@@ -109,7 +107,6 @@ func TestFallbacksAddBBSameConversationOnAnotherModel(t *testing.T) {
 			t.Errorf("line wider than 80 columns: %q", line)
 		}
 	}
-	// The existing commands accept the candidate; the probe plan still withholds the thread.
 	var planOut, planErr bytes.Buffer
 	if code := run(context.Background(), []string{"fallbacks", "check", "--id", c.ID, "--exact", "--dry-run", "-c", f.cfg}, &planOut, &planErr); code != exitOK || !strings.Contains(planOut.String(), "example-large") || strings.Contains(planOut.String(), bbPrimaryThread) {
 		t.Fatalf("probe preview: %d %s %s", code, planOut.String(), planErr.String())
@@ -160,7 +157,6 @@ func TestFallbacksAddBBOtherThreadJSONAndIDs(t *testing.T) {
 	if c.BB.Thread != bbOtherThread || c.BB.Model != "" || c.ProbeEnv()["CODEX_HOME"] != account {
 		t.Fatalf("bad candidate: %+v", c)
 	}
-	// IDs appear only on request, in text and in JSON.
 	show := []string{"--non-interactive", "--dry-run", "--show-ids", "--agent", "bb", "--thread", "thr_example_third", "--provider", "codex", "--group", "codex-third"}
 	if code, out, errOut := f.add(t, "", show...); code != exitOK || !strings.Contains(out, "Thread ID:") || !strings.Contains(out, "thr_example_third") {
 		t.Fatalf("%d %s\n%s", code, errOut, out)
@@ -251,21 +247,21 @@ func TestFallbacksAddBBWizardPicksFromBBLists(t *testing.T) {
 	f.bb = lists.lookup
 	input := strings.Join([]string{
 		"bb",
-		"yes",    // ask BB for the lists
-		"3",      // a thread on a provider without a probe: asked again
-		"9",      // out of range
-		"ids",    // show IDs on request
-		"1",      // this loop's own conversation, listed first
-		"",       // same conversation: a model is required
-		"3",      // out of range (the unusable entry is not offered)
-		"1",      // example-large
-		"medium", // not offered for that model
+		"yes",
+		"3",
+		"9",
+		"ids",
+		"1",
+		"",
+		"3",
+		"1",
+		"medium",
 		"high",
-		"",    // quota group default
-		"",    // probe model
-		"",    // probe account directory
-		"yes", // turn handoff on
-		"yes", // write
+		"",
+		"",
+		"",
+		"yes",
+		"yes",
 	}, "\n") + "\n"
 	code, out, errOut := f.add(t, input)
 	if code != exitOK {
@@ -274,7 +270,7 @@ func TestFallbacksAddBBWizardPicksFromBBLists(t *testing.T) {
 	if got := strings.Join(lists.calls, "|"); got != "thread list --json|provider models claude-code --json" {
 		t.Fatalf("bb was run with: %s", got)
 	}
-	beforeIDs, _, found := strings.Cut(out, "! Choose a number between 1 and 4.") // printed just before "ids" is typed
+	beforeIDs, _, found := strings.Cut(out, "! Choose a number between 1 and 4.")
 	if !found {
 		t.Fatal("marker missing")
 	}
@@ -285,7 +281,7 @@ func TestFallbacksAddBBWizardPicksFromBBLists(t *testing.T) {
 		"an existing thread can be one", "not supported here", "No message is sent and no thread is created or changed.",
 		"1.  Example refactor", "used by this loop", "Docs 2J pass with tabs and mo…", "(untitled)", "Asking BB for your threads (up to 20 seconds)...", "Asking BB for claude-code models (up to 20 seconds)...", "The model in use is not recorded, so make sure yours differs.", "that is your claim that it has a separate", "keepgoing hands off only to a fallback that has just passed a check",
 		"! Provider \"pi 2J-with-a-very-long-…\" has no built-in check.", "! Choose a number between 1 and 4.",
-		"thr_example_docs", // after "ids"
+		"thr_example_docs",
 		"Note: this is the same conversation as the primary.",
 		"1.  example-large  Example Large  BB's default", "2.  example-small",
 		"! This thread is already the primary.", "! Choose a number between 1 and 2.",
@@ -314,17 +310,17 @@ func TestFallbacksAddBBWizardPicksFromBBLists(t *testing.T) {
 
 func TestFallbacksAddBBWizardWithoutLists(t *testing.T) {
 	answers := strings.Join([]string{
-		"example", // not a thread ID
+		"example",
 		"thr_example_new",
-		"pi", // provider without a probe
+		"pi",
 		"codex",
-		"",    // model: keep the thread's own
-		"max", // reasoning
-		"",    // quota group default
-		"",    // probe model
-		"",    // probe account directory
-		"no",  // handoff
-		"yes", // write
+		"",
+		"max",
+		"",
+		"",
+		"",
+		"no",
+		"yes",
 	}, "\n") + "\n"
 	for name, setup := range map[string]func(*fakeBBLists) string{
 		"declined":       func(*fakeBBLists) string { return "bb\nno\n" },
@@ -426,8 +422,6 @@ func TestFallbacksAddBBThreadWithARecordedModelAndProvider(t *testing.T) {
 	if code != exitOK || !strings.Contains(out, "Same conversation as the primary") || strings.Contains(out, "is unset") {
 		t.Fatalf("%d %s\n%s", code, errOut, out)
 	}
-	// The wizard names the model to differ from, takes the provider from the
-	// loop, and does not let --provider contradict what BB lists.
 	lists := &fakeBBLists{threads: fakeBBThreadList, models: fakeBBModelList}
 	f.bb = lists.lookup
 	code, out, errOut = f.add(t, "bb\nyes\n1\n1\n2\n\n\n\n\nno\nno\n")
@@ -457,7 +451,6 @@ func TestFallbacksAddBBListsPageAndKeepTheirPlace(t *testing.T) {
 	}
 	lists := &fakeBBLists{threads: "[" + strings.Join(threads, ",") + "]", models: "[" + strings.Join(models, ",") + "]"}
 	f.bb = lists.lookup
-	// threads: 12 is not shown yet; more; ids reprints both pages; 12. models: 10 not shown yet; more; 10.
 	code, out, errOut := f.add(t, "bb\nyes\n12\nmore\nids\n12\n10\nmore\n10\n\n\n\n\nno\nno\n")
 	if code != exitOK {
 		t.Fatalf("%d %s\n%s", code, errOut, out)

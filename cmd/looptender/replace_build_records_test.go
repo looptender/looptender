@@ -22,8 +22,6 @@ func TestWindowsBuildReceiptMarkedAbsenceIsUnavailable(t *testing.T) {
 	}
 	at := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	receipt := buildUpdate{Version: 1, At: at, Backup: at.Format("20060102T150405.000000000Z"), Target: filepath.Join(dir, "example-keepgoing.exe"), Mode: 0700, FromLabel: "v1.0.0", ToLabel: "v2.0.0", FromSHA: strings.Repeat("1", 64), ToSHA: strings.Repeat("2", 64), Identity: state.FileIdentity{Ino: 1, Nlink: 1}}
-	// Test the private metadata helper, not Windows build replacement, which
-	// remains unavailable and is never invoked by this fixture.
 	if err := saveBuildUpdate(dir, receipt); err != nil {
 		t.Fatal(err)
 	}

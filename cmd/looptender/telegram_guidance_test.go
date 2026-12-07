@@ -75,7 +75,6 @@ func TestTelegramServiceStatusUnknownIsNotAbsent(t *testing.T) {
 	old := telegramServiceGOOS
 	telegramServiceGOOS = "linux"
 	t.Cleanup(func() { telegramServiceGOOS = old })
-	// An ordinary file blocks inspection of the expected service directory.
 	if err := os.WriteFile(filepath.Join(home, ".config"), []byte("fixture"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +88,6 @@ func TestTelegramServiceStatusUnknownIsNotAbsent(t *testing.T) {
 func TestTelegramGuidanceCommandsExist(t *testing.T) {
 	for _, args := range [][]string{{"poll", "--help"}, {"service", "install", "--help"}, {"service", "status", "--help"}} {
 		var out, errs bytes.Buffer
-		// Help is parsed before any origin check, token read or service action.
 		telegramCommand(env{ctx: context.Background(), stdout: &out, stderr: &errs}, args)
 		for _, flag := range []string{"-dir", "-registry"} {
 			if !strings.Contains(errs.String(), flag) {

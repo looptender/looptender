@@ -22,8 +22,6 @@ import (
 
 func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
 
-// cleanupFixture is a lanes fixture whose lane b worktree is reclaimable,
-// with a panel directory for requests.
 func newCleanupFixture(t *testing.T) (*lanesFixture, string) {
 	t.Helper()
 	t.Setenv("BB_THREAD_ID", "")
@@ -59,7 +57,7 @@ func TestLaneCleanupDryRunRemovesNothing(t *testing.T) {
 
 func fileCleanup(t *testing.T, f *lanesFixture, panelDir string) string {
 	t.Helper()
-	t.Setenv("BB_THREAD_ID", "thr_target") // an agent may file a request
+	t.Setenv("BB_THREAD_ID", "thr_target")
 	code, out := f.cleanup(t, f.runner(t, f.prs(), nil), "--request", "--json", "--panel-dir", panelDir)
 	t.Setenv("BB_THREAD_ID", "")
 	var r struct {
@@ -74,7 +72,6 @@ func fileCleanup(t *testing.T, f *lanesFixture, panelDir string) string {
 	return r.Request
 }
 
-// cleanupPanel is a person's panel whose registry holds the fixture loop.
 func cleanupPanel(f *lanesFixture, t *testing.T, panelDir string) *panelChanges {
 	t.Helper()
 	regDir := filepath.Join(filepath.Dir(panelDir), "registry")
@@ -121,7 +118,6 @@ func TestLaneCleanupApprovedByAPersonFreesOnlyListedItems(t *testing.T) {
 	if _, st, _ := findHandoffRequest(panelDir, id, time.Now()); st != handoffStatusApproved {
 		t.Fatalf("request %s", st)
 	}
-	// The branch is kept: git worktree remove deletes the checkout only.
 	if out, err := execGit(f.repo, "branch", "--list", "example-b"); err != nil || !strings.Contains(out, "example-b") {
 		t.Fatalf("branch gone: %v %s", err, out)
 	}
@@ -146,7 +142,7 @@ func TestLaneCleanupIsNeverApprovedByAnAgent(t *testing.T) {
 	f, panelDir := newCleanupFixture(t)
 	id := fileCleanup(t, f, panelDir)
 	agent := cleanupPanel(f, t, panelDir)
-	agent.caller = "thr_target" // a panel the loop's own thread started
+	agent.caller = "thr_target"
 	if got := approve(t, agent, id); got.Result == nil || got.Result.Outcome != "refused" {
 		t.Fatalf("%+v", got)
 	}
@@ -156,7 +152,7 @@ func TestLaneCleanupIsNeverApprovedByAnAgent(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	person := cleanupPanel(f, t, panelDir)
-	t.Setenv("BB_THREAD_ID", "thr_example_agent") // the panel process carries a thread
+	t.Setenv("BB_THREAD_ID", "thr_example_agent")
 	if got := approve(t, person, id); got.Result == nil || got.Result.Outcome != "refused" {
 		t.Fatalf("%+v", got)
 	}
@@ -175,7 +171,6 @@ func TestRunLaneCleanupChecksEachItemAgain(t *testing.T) {
 	if err := os.MkdirAll(cache, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// The request names a forged repository; removal uses the configured one.
 	spec := laneCleanupSpec{ThreadStorage: root, Worktrees: []laneCleanupWorktree{
 		{Repository: "/example/forged", Path: "/example/moved", Branch: "b1", Head: head},
 		{Repository: "/example/forged", Path: "/example/refused", Branch: "b2", Head: head},
@@ -255,15 +250,12 @@ func TestProjectDockLaneDiskCountsEachListedPathOnce(t *testing.T) {
 	}
 	d := projectDockLaneDisk([]handoffRequest{
 		req("example-a", at, 10<<30, map[string]int64{"/example/tree-1": 4 << 30}, map[string]int64{"/example/storage/thr_a/gocache": 1 << 30}),
-		// A newer request of the same loop listing the same tree: counted once, at its newer size.
 		req("example-a", at.Add(time.Hour), 12<<30, map[string]int64{"/example/tree-1": 5 << 30, "/example/tree-2": 3 << 30}, nil),
-		// Another loop listing the same cache path: counted once.
 		req("example-b", at.Add(-time.Hour), 3<<30, nil, map[string]int64{"/example/storage/thr_a/gocache": 1 << 30}),
 	})
 	if d == nil || d.ReclaimableBytes != 9<<30 || d.Reclaimable != "9.0 GiB" || d.UsedBytes != 15<<30 || d.Loops != 2 || !d.MeasuredAt.Equal(at.Add(-time.Hour)) {
 		t.Fatalf("%+v", d)
 	}
-	// A request whose header claims more than its items shows only the items.
 	forged := req("example-c", at, 1<<40, map[string]int64{"/example/tree-9": 1 << 20}, nil)
 	forged.LaneCleanup.ReclaimableBytes = 900 << 30
 	if d := projectDockLaneDisk([]handoffRequest{forged}); d.ReclaimableBytes != 1<<20 {
@@ -275,7 +267,7 @@ func TestLaneCleanupRefusesAnUnregisteredLoop(t *testing.T) {
 	f, panelDir := newCleanupFixture(t)
 	id := fileCleanup(t, f, panelDir)
 	c := cleanupPanel(f, t, panelDir)
-	c.registry = filepath.Join(t.TempDir(), "other-registry") // the loop is not in it
+	c.registry = filepath.Join(t.TempDir(), "other-registry")
 	if got := approve(t, c, id); got.Result == nil || got.Result.Outcome != "refused" || !strings.Contains(got.Result.Text, "not registered") {
 		t.Fatalf("%+v", got)
 	}
@@ -284,8 +276,6 @@ func TestLaneCleanupRefusesAnUnregisteredLoop(t *testing.T) {
 	}
 }
 
-// An agent may rewrite the request, digest included, between a person's
-// review and confirmation: the confirmation then refuses.
 func TestLaneCleanupEditedAfterReviewIsRefused(t *testing.T) {
 	f, panelDir := newCleanupFixture(t)
 	id := fileCleanup(t, f, panelDir)
@@ -315,8 +305,6 @@ func TestLaneCleanupEditedAfterReviewIsRefused(t *testing.T) {
 	}
 }
 
-// Through the panel's request handler: a window not opened by a person gets
-// 403 for an approval, and nothing is removed; a rejection is still allowed.
 func TestLaneCleanupApprovalFromAWindowNotOpenedByAPersonIsForbidden(t *testing.T) {
 	f, panelDir := newCleanupFixture(t)
 	id := fileCleanup(t, f, panelDir)

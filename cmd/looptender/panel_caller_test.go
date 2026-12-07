@@ -61,8 +61,6 @@ func TestPanelCallerResumeOwnershipThroughHTTP(t *testing.T) {
 				t.Fatal(err)
 			}
 			before := controlOf(t, e)
-			// A later agent, or a person, is not given an opening to a panel
-			// that changes loops as another caller: it would act as them.
 			for _, later := range []string{"thr_example_later", ""} {
 				if later == tc.caller {
 					continue
@@ -179,8 +177,6 @@ func TestPanelCallerGroupStopOrdersOwnLoopLast(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Both fictional loops use the same stand-in recorder, so the command
-	// order across loops is observed directly, without real BB controls.
 	other := strings.NewReplacer("name: example-loop", "name: z-other-loop", "state_dir: state", "state_dir: other-state", "thread: thr_primary", "thread: thr_other").Replace(string(raw))
 	path := filepath.Join(f.dir, "other.yaml")
 	write(t, path, other, 0600)
@@ -216,9 +212,6 @@ func TestPanelCallerGroupStopOrdersOwnLoopLast(t *testing.T) {
 	}
 }
 
-// Exercise the CLI-spawned background process, not only an in-process handler:
-// the exact startup thread survives the allowlisted environment, and no other
-// conversation is given an opening to act as it.
 func TestPanelCallerSubprocessRetainsOriginalThreadAcrossReuse(t *testing.T) {
 	t.Setenv("BB_THREAD_ID", "thr_example_startup")
 	proc := newPanelProcessWorld(t)
@@ -251,7 +244,6 @@ func TestPanelCallerSubprocessRetainsOriginalThreadAcrossReuse(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Another conversation is refused: the panel acts as its startup thread.
 	proc.env = append(proc.env, "BB_THREAD_ID=thr_example_later")
 	for _, mode := range [][]string{{"--allow-changes", "--no-open"}, {"--no-open"}} {
 		if code, out, errs := proc.open(mode...); code != exitFailed || !strings.Contains(errs, "caller authority differs") {
@@ -283,9 +275,6 @@ func TestPanelCallerSubprocessRetainsOriginalThreadAcrossReuse(t *testing.T) {
 	}
 }
 
-// Confirm must enforce the caller independently of the review-time guard.
-// Injecting a form simulates reaching that boundary with a valid control digest;
-// it is not an HTTP mechanism for creating forms.
 func TestPanelCallerConfirmationIndependentlyChecksOwnership(t *testing.T) {
 	t.Setenv("BB_THREAD_ID", "thr_example_agent")
 	d, entries := clientReviewWorld(t)

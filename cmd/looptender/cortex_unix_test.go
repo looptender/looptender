@@ -105,7 +105,6 @@ func TestCortexAllowlistWithMemoryDirAndDecisionsUnix(t *testing.T) {
 		}
 	}
 
-	// memory-dir set accepts projects/<slug>/memory and refuses projects/, projects/<slug>, and cfgHome.
 	for _, bad := range []string{cfgHome, projectsRoot, slugDir} {
 		if code, _, errs := f.run("memory-dir", "set", "--path", bad); code != exitFailed {
 			t.Fatalf("memory-dir set unexpectedly accepted %s (code=%d errs=%q)", bad, code, errs)
@@ -115,7 +114,6 @@ func TestCortexAllowlistWithMemoryDirAndDecisionsUnix(t *testing.T) {
 		t.Fatalf("memory-dir set refused valid Cortex memory dir %s: code=%d errs=%q", memDir, code, errs)
 	}
 
-	// decisions set accepts projects/<slug>/memory/decisions.md and refuses projects/registry.json and projects/<slug>/other.md.
 	for _, bad := range []string{regFile, otherFile} {
 		if code, _, errs := f.run("decisions", "set", "--path", bad); code != exitFailed {
 			t.Fatalf("decisions set unexpectedly accepted %s (code=%d errs=%q)", bad, code, errs)
@@ -147,26 +145,22 @@ func TestCortexStatusDiscoveryAndRedaction(t *testing.T) {
 	}
 	encoded := encodeClaudeProjectPath(repo)
 
-	// Initialize Cortex canonical memory dir first.
 	var out, errBuf bytes.Buffer
 	if code := cortexCommand(env{ctx: context.Background(), stdout: &out, stderr: &errBuf}, []string{"init", "--project", repo, "--slug", "my-app"}); code != exitOK {
 		t.Fatalf("init failed (%d): %s", code, errBuf.String())
 	}
 	canonDir := filepath.Join(cfgHome, "projects", "my-app", "memory")
 
-	// Setup fake CLI for accounts catalog entries.
 	fakeCLI := filepath.Join(root, "bin", "claude")
 	_ = os.MkdirAll(filepath.Dir(fakeCLI), 0o700)
 	_ = os.WriteFile(fakeCLI, []byte("#!/bin/sh\nexit 0\n"), 0o700)
 
-	// Default ~/.claude -> linked
 	defaultClaude := filepath.Join(home, ".claude")
 	_ = os.MkdirAll(filepath.Join(defaultClaude, "projects", encoded), 0o700)
 	if err := os.Symlink(canonDir, filepath.Join(defaultClaude, "projects", encoded, "memory")); err != nil {
 		t.Fatal(err)
 	}
 
-	// Explicit accounts covering unlinked_empty, unlinked_data, diverged_symlink, unsupported, missing dir (skipped), and non-claude (skipped).
 	accDir, err := accountsDirectory("")
 	if err != nil {
 		t.Fatal(err)
@@ -199,7 +193,6 @@ func TestCortexStatusDiscoveryAndRedaction(t *testing.T) {
 	addTestClaudeAccount(t, accDir, "Acct Missing", "claude-code", "explicit_directory", acctMissing, fakeCLI, root)
 	addTestClaudeAccount(t, accDir, "Codex Acct", "codex", "explicit_directory", acctCodex, fakeCLI, root)
 
-	// Register 4 loops: bound, bound_other, unbound, and unrelated-repo.
 	_, stateBound := registerTestLoopForRepo(t, root, regDir, "loop-bound", repo)
 	_, stateOther := registerTestLoopForRepo(t, root, regDir, "loop-other", repo)
 	_, _ = registerTestLoopForRepo(t, root, regDir, "loop-unbound", repo)
@@ -215,7 +208,6 @@ func TestCortexStatusDiscoveryAndRedaction(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. Status without --private must redact ALL raw filesystem paths (both text and JSON).
 	out.Reset()
 	errBuf.Reset()
 	if code := cortexCommand(env{ctx: context.Background(), stdout: &out, stderr: &errBuf}, []string{"status", "--project", repo, "--json"}); code != exitOK {
@@ -263,7 +255,6 @@ func TestCortexStatusDiscoveryAndRedaction(t *testing.T) {
 		t.Fatalf("unexpected loop bindings: %+v", gotLoops)
 	}
 
-	// Text output without --private also redacts paths.
 	out.Reset()
 	errBuf.Reset()
 	if code := cortexCommand(env{ctx: context.Background(), stdout: &out, stderr: &errBuf}, []string{"status", "--project", repo}); code != exitOK {
@@ -275,7 +266,6 @@ func TestCortexStatusDiscoveryAndRedaction(t *testing.T) {
 		}
 	}
 
-	// 2. Status with --private includes paths.
 	out.Reset()
 	errBuf.Reset()
 	if code := cortexCommand(env{ctx: context.Background(), stdout: &out, stderr: &errBuf}, []string{"status", "--project", repo, "--private", "--json"}); code != exitOK {
@@ -312,7 +302,6 @@ func TestCortexLinkDryRunConflictsBackupSymlinksAndBindLoops(t *testing.T) {
 	_ = os.MkdirAll(filepath.Dir(fakeCLI), 0o700)
 	_ = os.WriteFile(fakeCLI, []byte("#!/bin/sh\nexit 0\n"), 0o700)
 
-	// Setup default ~/.claude with unlinked_data (including a shared identical file + a conflicting file).
 	defaultClaude := filepath.Join(home, ".claude")
 	defMem := filepath.Join(defaultClaude, "projects", encoded, "memory")
 	_ = os.MkdirAll(filepath.Join(defMem, "sub"), 0o700)
@@ -326,7 +315,6 @@ func TestCortexLinkDryRunConflictsBackupSymlinksAndBindLoops(t *testing.T) {
 	}
 	_ = os.MkdirAll(accDir, 0o700)
 
-	// Account 1: unlinked_data with a differing case-colliding file (memory.md) + unique file.
 	acct1 := filepath.Join(root, "claude-1")
 	acct1Mem := filepath.Join(acct1, "projects", encoded, "memory")
 	_ = os.MkdirAll(filepath.Join(acct1Mem, "sub"), 0o700)
@@ -334,11 +322,9 @@ func TestCortexLinkDryRunConflictsBackupSymlinksAndBindLoops(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(acct1Mem, "sub", "shared.md"), []byte("SAME_CONTENT\n"), 0o600)
 	_ = os.WriteFile(filepath.Join(acct1Mem, "only-acct1.md"), []byte("ACCT1_ONLY\n"), 0o600)
 
-	// Account 2: unlinked_empty (config root exists, projects/<encoded> does not yet exist).
 	acct2 := filepath.Join(root, "claude-2")
 	_ = os.MkdirAll(acct2, 0o700)
 
-	// Account 3: diverged_symlink (must NEVER be touched).
 	acct3 := filepath.Join(root, "claude-3")
 	elsewhere := filepath.Join(root, "elsewhere")
 	_ = os.MkdirAll(elsewhere, 0o700)
@@ -346,7 +332,6 @@ func TestCortexLinkDryRunConflictsBackupSymlinksAndBindLoops(t *testing.T) {
 	acct3Mem := filepath.Join(acct3, "projects", encoded, "memory")
 	_ = os.Symlink(elsewhere, acct3Mem)
 
-	// Account 4: unsupported (regular file at memory path, must NEVER be touched).
 	acct4 := filepath.Join(root, "claude-4")
 	_ = os.MkdirAll(filepath.Join(acct4, "projects", encoded), 0o700)
 	acct4Mem := filepath.Join(acct4, "projects", encoded, "memory")
@@ -357,7 +342,6 @@ func TestCortexLinkDryRunConflictsBackupSymlinksAndBindLoops(t *testing.T) {
 	e3 := addTestClaudeAccount(t, accDir, "Claude 3", "claude-code", "explicit_directory", acct3, fakeCLI, root)
 	e4 := addTestClaudeAccount(t, accDir, "Claude 4", "claude-code", "explicit_directory", acct4, fakeCLI, root)
 
-	// Register two loops for this repo: one unbound, one bound_other.
 	_, stateUnbound := registerTestLoopForRepo(t, root, regDir, "loop-unbound", repo)
 	_, stateBoundOther := registerTestLoopForRepo(t, root, regDir, "loop-bound-other", repo)
 	otherMemDir := filepath.Join(root, "preexisting-other-mem")
@@ -376,7 +360,6 @@ func TestCortexLinkDryRunConflictsBackupSymlinksAndBindLoops(t *testing.T) {
 	canonDir := filepath.Join(cfgHome, "projects", "cortex-demo", "memory")
 	regFile := filepath.Join(cfgHome, "projects", "registry.json")
 
-	// 1. Default --conflict-policy fail refuses with ZERO filesystem mutations (no init, no registry, no backups, no symlinks, no loop bind).
 	code, out, _ := runCortex("link", "--project", repo, "--bind-loops", "--json")
 	if code != exitFailed {
 		t.Fatalf("expected exitFailed on conflict, got %d (%s)", code, out)
@@ -403,7 +386,6 @@ func TestCortexLinkDryRunConflictsBackupSymlinksAndBindLoops(t *testing.T) {
 		t.Fatal("fail policy unexpectedly bound loop")
 	}
 
-	// 2. --dry-run with --conflict-policy skip previews full plan with ZERO mutations.
 	code, out, errOut := runCortex("link", "--project", repo, "--conflict-policy", "skip", "--bind-loops", "--dry-run", "--json")
 	if code != exitOK {
 		t.Fatalf("dry-run skip failed (%d): %s", code, errOut)
@@ -422,11 +404,9 @@ func TestCortexLinkDryRunConflictsBackupSymlinksAndBindLoops(t *testing.T) {
 		t.Fatal("dry-run unexpectedly created registry.json")
 	}
 
-	// Pre-create a colliding backup name in defaultClaude to verify non-colliding suffix (-2).
 	collidingBak := filepath.Join(defaultClaude, "projects", encoded, "memory.bak-20260615-143045")
 	_ = os.MkdirAll(collidingBak, 0o700)
 
-	// 3. Apply with --conflict-policy skip --bind-loops.
 	code, out, errOut = runCortex("link", "--project", repo, "--conflict-policy", "skip", "--bind-loops", "--json")
 	if code != exitOK {
 		t.Fatalf("link apply failed (%d): %s", code, errOut)
@@ -439,7 +419,6 @@ func TestCortexLinkDryRunConflictsBackupSymlinksAndBindLoops(t *testing.T) {
 		t.Fatalf("unexpected apply report: %+v", applyRep)
 	}
 
-	// Verify unique non-conflicting files were copied with 0600, and conflicting file was skipped.
 	for rel, wantBody := range map[string]string{
 		"only-default.md": "DEFAULT_ONLY\n",
 		"only-acct1.md":   "ACCT1_ONLY\n",
@@ -458,7 +437,6 @@ func TestCortexLinkDryRunConflictsBackupSymlinksAndBindLoops(t *testing.T) {
 		t.Fatal("skip policy unexpectedly wrote conflicting MEMORY.md")
 	}
 
-	// Verify metadata-only migration-manifest.json contains ZERO prose.
 	manifestBytes, err := os.ReadFile(filepath.Join(canonDir, memoryMigrateManifestFile))
 	if err != nil {
 		t.Fatalf("read manifest: %v", err)
@@ -469,7 +447,6 @@ func TestCortexLinkDryRunConflictsBackupSymlinksAndBindLoops(t *testing.T) {
 		}
 	}
 
-	// Verify backups preserved original data (including -2 collision suffix on defaultClaude).
 	defBak2 := filepath.Join(defaultClaude, "projects", encoded, "memory.bak-20260615-143045-2")
 	if got, err := os.ReadFile(filepath.Join(defBak2, "MEMORY.md")); err != nil || string(got) != "PROSE_FROM_DEFAULT\n" {
 		t.Fatalf("default backup %s missing original MEMORY.md: %q (%v)", defBak2, string(got), err)
@@ -479,7 +456,6 @@ func TestCortexLinkDryRunConflictsBackupSymlinksAndBindLoops(t *testing.T) {
 		t.Fatalf("acct1 backup %s missing original memory.md: %q (%v)", acct1Bak, string(got), err)
 	}
 
-	// Verify symlinks created for default, acct1, and acct2 (unlinked_empty).
 	acct2Mem := filepath.Join(acct2, "projects", encoded, "memory")
 	for _, linkPath := range []string{defMem, acct1Mem, acct2Mem} {
 		info, lerr := os.Lstat(linkPath)
@@ -492,7 +468,6 @@ func TestCortexLinkDryRunConflictsBackupSymlinksAndBindLoops(t *testing.T) {
 		}
 	}
 
-	// Verify diverged_symlink (acct3) and unsupported (acct4) were NEVER touched.
 	if target, err := os.Readlink(acct3Mem); err != nil || target != elsewhere {
 		t.Fatalf("diverged symlink was modified: %q (%v)", target, err)
 	}
@@ -500,7 +475,6 @@ func TestCortexLinkDryRunConflictsBackupSymlinksAndBindLoops(t *testing.T) {
 		t.Fatalf("unsupported file target was modified: %q (%v)", string(got), err)
 	}
 
-	// Verify target actions in report.
 	targetActs := map[string]cortexLinkTargetAction{}
 	for _, ta := range applyRep.Targets {
 		targetActs[ta.ID] = ta
@@ -513,7 +487,6 @@ func TestCortexLinkDryRunConflictsBackupSymlinksAndBindLoops(t *testing.T) {
 		t.Fatalf("unexpected target actions: %+v", targetActs)
 	}
 
-	// Verify --bind-loops bound loop-unbound and did NOT clobber loop-bound-other.
 	gotUnbound, err := control.LoadMemoryDir(stateUnbound)
 	if err != nil || gotUnbound == nil || gotUnbound.Path != canonDir {
 		t.Fatalf("loop-unbound was not bound to canonDir: %+v %v", gotUnbound, err)
@@ -523,7 +496,6 @@ func TestCortexLinkDryRunConflictsBackupSymlinksAndBindLoops(t *testing.T) {
 		t.Fatalf("loop-bound-other was clobbered: %+v %v", gotOther, err)
 	}
 
-	// 4. Verify missing default ~/.claude root is NOT gratuitously created by cortex link.
 	homeNoClaude := filepath.Join(root, "home-no-claude")
 	_ = os.MkdirAll(homeNoClaude, 0o700)
 	t.Setenv("HOME", homeNoClaude)
@@ -536,7 +508,6 @@ func TestCortexLinkDryRunConflictsBackupSymlinksAndBindLoops(t *testing.T) {
 		t.Fatal("cortex link must not create ~/.claude when it does not exist")
 	}
 
-	// 5. Verify symlink inside unlinked_data target is refused before any write.
 	homeSym := filepath.Join(root, "home-sym")
 	symRepo := filepath.Join(root, "workspace", "sym-repo")
 	_ = os.MkdirAll(symRepo, 0o700)
@@ -576,7 +547,6 @@ func TestCortexUnlinkDryRunAndPrivateCopy(t *testing.T) {
 		return code, out.String(), errBuf.String()
 	}
 
-	// Init + populate canonical memory dir + link default ~/.claude.
 	if code, _, errOut := runCortex("init", "--project", repo); code != exitOK {
 		t.Fatalf("init failed (%d): %s", code, errOut)
 	}
@@ -590,7 +560,6 @@ func TestCortexUnlinkDryRunAndPrivateCopy(t *testing.T) {
 	}
 	defMem := filepath.Join(defaultClaude, "projects", encoded, "memory")
 
-	// 1. --dry-run previews without detaching symlink.
 	code, out, errOut := runCortex("unlink", "--project", repo, "--dry-run", "--json")
 	if code != exitOK {
 		t.Fatalf("unlink dry-run failed (%d): %s", code, errOut)
@@ -606,7 +575,6 @@ func TestCortexUnlinkDryRunAndPrivateCopy(t *testing.T) {
 		t.Fatalf("unlink dry-run modified symlink: %v %v", info, err)
 	}
 
-	// 2. Apply replaces symlink with an independent private copy (0700 dir, 0600 files).
 	code, out, errOut = runCortex("unlink", "--project", repo, "--json")
 	if code != exitOK {
 		t.Fatalf("unlink apply failed (%d): %s", code, errOut)
@@ -630,7 +598,6 @@ func TestCortexUnlinkDryRunAndPrivateCopy(t *testing.T) {
 		t.Fatalf("copied notes/detail.md = %q (%v)", string(got), err)
 	}
 
-	// Prove independence: mutating unlinked copy does not change canonical dir.
 	if err := os.WriteFile(copiedMem, []byte("DIVERGED_LOCAL\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -638,7 +605,6 @@ func TestCortexUnlinkDryRunAndPrivateCopy(t *testing.T) {
 		t.Fatalf("canonical MEMORY.md was affected by unlinked copy edit: %q (%v)", string(got), err)
 	}
 
-	// 3. Re-running unlink reports nothing_to_do.
 	code, out, errOut = runCortex("unlink", "--project", repo, "--json")
 	if code != exitOK {
 		t.Fatalf("second unlink failed (%d): %s", code, errOut)
@@ -671,7 +637,6 @@ func TestCortexLeafSymlinkRefusalsUnix(t *testing.T) {
 		return code, out.String(), errBuf.String()
 	}
 
-	// 1. Symlinked ~/.claude must be marked unsupported (not silently followed).
 	symClaude := filepath.Join(home, ".claude")
 	if err := os.Symlink(outside, symClaude); err != nil {
 		t.Fatal(err)
@@ -684,7 +649,6 @@ func TestCortexLeafSymlinkRefusalsUnix(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &stRep); err != nil || len(stRep.Targets) != 1 || stRep.Targets[0].State != cortexTargetUnsupported || !strings.Contains(stRep.Targets[0].Reason, "symbolic link") {
 		t.Fatalf("expected unsupported symlinked ~/.claude target, got %+v (%v)", stRep, err)
 	}
-	// cortex link must skip_unsupported and never touch outside.
 	code, out, errOut = runCortex("link", "--project", repo, "--json")
 	if code != exitOK {
 		t.Fatalf("link with symlinked ~/.claude failed (%d): %s", code, errOut)
@@ -697,7 +661,6 @@ func TestCortexLeafSymlinkRefusalsUnix(t *testing.T) {
 		t.Fatalf("symlinked ~/.claude target leaked writes into outside dir: %v", entries)
 	}
 
-	// 2. Symlinked projects/ directory must be refused by init and status without leaking paths.
 	_ = os.RemoveAll(filepath.Join(cfgHome, "projects"))
 	if err := os.Symlink(outside, filepath.Join(cfgHome, "projects")); err != nil {
 		t.Fatal(err)
@@ -712,7 +675,6 @@ func TestCortexLeafSymlinkRefusalsUnix(t *testing.T) {
 		}
 	}
 
-	// 3. Symlinked userdir.Config() (looptender/) itself must be refused.
 	_ = os.RemoveAll(cfgHome)
 	if err := os.Symlink(outside, cfgHome); err != nil {
 		t.Fatal(err)
@@ -746,14 +708,12 @@ func TestCortexErrorAndReasonRedactionUnix(t *testing.T) {
 		return code, out.String(), errBuf.String()
 	}
 
-	// 1. Missing --project path must not leak raw path without --private.
 	missingRepo := filepath.Join(root, "secret-missing-project")
 	code, _, errOut := runCortex("init", "--project", missingRepo)
 	if code != exitUsage || strings.Contains(errOut, missingRepo) || strings.Contains(errOut, root) {
 		t.Fatalf("missing project leaked path or wrong code: code=%d err=%q", code, errOut)
 	}
 
-	// 2. Symlink inside unlinked_data source must not leak host path without --private.
 	repoSym := filepath.Join(root, "workspace", "err-sym")
 	_ = os.MkdirAll(repoSym, 0o700)
 	symMem := filepath.Join(home, ".claude", "projects", encodeClaudeProjectPath(repoSym), "memory")
@@ -764,7 +724,6 @@ func TestCortexErrorAndReasonRedactionUnix(t *testing.T) {
 		t.Fatalf("symlink scan error leaked host path: code=%d err=%q", code, errOut)
 	}
 
-	// 3. Oversized file (>2 MiB) inside unlinked_data must not leak host path without --private.
 	repoBig := filepath.Join(root, "workspace", "err-big")
 	_ = os.MkdirAll(repoBig, 0o700)
 	bigMem := filepath.Join(home, ".claude", "projects", encodeClaudeProjectPath(repoBig), "memory")
@@ -775,7 +734,6 @@ func TestCortexErrorAndReasonRedactionUnix(t *testing.T) {
 		t.Fatalf("oversized file error leaked host path: code=%d err=%q", code, errOut)
 	}
 
-	// 4. Excessive nesting (past the depth limit) must not leak host path without --private.
 	repoDeep := filepath.Join(root, "workspace", "err-deep")
 	_ = os.MkdirAll(repoDeep, 0o700)
 	deepMem := filepath.Join(home, ".claude", "projects", encodeClaudeProjectPath(repoDeep), "memory")
@@ -812,7 +770,6 @@ func TestCortexPartialAndFailedOutcomesUnix(t *testing.T) {
 		return code, out.String(), errBuf.String()
 	}
 
-	// Setup repo and pre-initialize Cortex so link/unlink outcomes reflect target results only.
 	repo := filepath.Join(root, "workspace", "outcome-app")
 	_ = os.MkdirAll(repo, 0o700)
 	encoded := encodeClaudeProjectPath(repo)
@@ -820,7 +777,6 @@ func TestCortexPartialAndFailedOutcomesUnix(t *testing.T) {
 		t.Fatalf("init failed (%d): %s", code, errOut)
 	}
 
-	// Default ~/.claude has an unlinked_empty target inside a read-only project parent -> link fails -> outcome == "failed", no path leaked.
 	defProjDir := filepath.Join(home, ".claude", "projects", encoded)
 	_ = os.MkdirAll(defProjDir, 0o700)
 	if err := os.Chmod(defProjDir, 0o500); err != nil {
@@ -840,7 +796,6 @@ func TestCortexPartialAndFailedOutcomesUnix(t *testing.T) {
 		t.Fatalf("expected outcome=failed, got %+v (%v)", failLinkRep, err)
 	}
 
-	// Add an explicit account whose link succeeds while default still fails -> outcome == "partial".
 	fakeCLI := filepath.Join(root, "bin", "claude")
 	_ = os.MkdirAll(filepath.Dir(fakeCLI), 0o700)
 	_ = os.WriteFile(fakeCLI, []byte("#!/bin/sh\nexit 0\n"), 0o700)
@@ -865,7 +820,6 @@ func TestCortexPartialAndFailedOutcomesUnix(t *testing.T) {
 		t.Fatalf("expected outcome=partial, got %+v (%v)", partialLinkRep, err)
 	}
 
-	// Restore defProjDir, link default too, then test unlink failed + partial outcomes.
 	if err := os.Chmod(defProjDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -873,7 +827,6 @@ func TestCortexPartialAndFailedOutcomesUnix(t *testing.T) {
 		t.Fatalf("link after chmod failed (%d): %s", code, errOut)
 	}
 
-	// Make BOTH parents read-only -> unlink fails on both -> outcome == "failed", no path leaked.
 	acctGoodProjDir := filepath.Join(acctGood, "projects", encoded)
 	_ = os.Chmod(defProjDir, 0o500)
 	_ = os.Chmod(acctGoodProjDir, 0o500)
@@ -891,7 +844,6 @@ func TestCortexPartialAndFailedOutcomesUnix(t *testing.T) {
 		t.Fatalf("expected unlink outcome=failed, got %+v (%v)", failUnlinkRep, err)
 	}
 
-	// Make acctGood writable while default stays read-only -> outcome == "partial".
 	_ = os.Chmod(acctGoodProjDir, 0o700)
 	code, out, _ = runCortex("unlink", "--project", repo, "--json")
 	if code != exitFailed {

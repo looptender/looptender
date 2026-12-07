@@ -18,7 +18,7 @@ func TestDescribeLaneModels(t *testing.T) {
 		name string
 		file *state.LaneModels
 		err  error
-		want string // the status line, "" for none
+		want string
 		rows []laneModelCount
 		none int
 	}{

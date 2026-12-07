@@ -11,9 +11,6 @@ import (
 	"testing"
 )
 
-// status on a loop with a damaged control.json or state.json names the
-// file, says what to do, and prints what it can, and exits 1. The damaged
-// file is not touched.
 func TestStatusNamesAnUnreadableRecord(t *testing.T) {
 	for _, tc := range []struct {
 		file, remedy, line string
@@ -46,7 +43,6 @@ func TestStatusNamesAnUnreadableRecord(t *testing.T) {
 						t.Errorf("stdout does not show %q:\n%s", want, out)
 					}
 				}
-				// What could be read is still shown: the other record.
 				if tc.file == "state.json" && !strings.Contains(out, "control:   enabled") {
 					t.Errorf("the readable control record is not shown:\n%s", out)
 				}
@@ -83,7 +79,6 @@ func TestStatusNamesAnUnreadableRecord(t *testing.T) {
 	}
 }
 
-// Both records unreadable: both are named, and status still prints the loop.
 func TestStatusNamesEveryUnreadableRecord(t *testing.T) {
 	f := newFixture(t)
 	f.run("enable")
@@ -97,7 +92,6 @@ func TestStatusNamesEveryUnreadableRecord(t *testing.T) {
 	}
 }
 
-// A loop whose records are readable reports none and exits 0, as before.
 func TestStatusWithReadableRecordsReportsNone(t *testing.T) {
 	f := newFixture(t)
 	f.run("enable")
@@ -108,8 +102,6 @@ func TestStatusWithReadableRecordsReportsNone(t *testing.T) {
 	}
 }
 
-// A record keepgoing cannot open may be intact: status says so, and does
-// not tell anyone to move it aside.
 func TestStatusOnARecordItCannotOpen(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root opens a file whatever its permissions")
@@ -132,8 +124,6 @@ func TestStatusOnARecordItCannotOpen(t *testing.T) {
 	}
 }
 
-// A stopped and paused loop whose control.json is cut short: neither the
-// text nor the JSON shows its empty record as the loop's controls.
 func TestStatusDoesNotShowAnEmptyControlRecord(t *testing.T) {
 	f := newFixture(t)
 	f.run("enable")
@@ -157,8 +147,6 @@ func TestStatusDoesNotShowAnEmptyControlRecord(t *testing.T) {
 	}
 }
 
-// With state.json cut short, nothing from it is shown as the loop's: not the
-// primary's thread as the target, not "never" for the last check and send.
 func TestStatusDoesNotShowAnEmptyStateRecord(t *testing.T) {
 	f := newFixture(t)
 	f.run("enable")
@@ -179,9 +167,6 @@ func TestStatusDoesNotShowAnEmptyStateRecord(t *testing.T) {
 	}
 }
 
-// A loop with a progress repository and a lane stop that was carried out:
-// with either record unreadable, the no-progress flag and the lane-stop
-// line say they are unavailable instead of computing from an empty record.
 func TestStatusProgressFlagAndLaneStopWithAnUnreadableRecord(t *testing.T) {
 	for _, file := range []string{"control.json", "state.json"} {
 		t.Run(file, func(t *testing.T) {
@@ -213,9 +198,6 @@ func TestStatusProgressFlagAndLaneStopWithAnUnreadableRecord(t *testing.T) {
 	}
 }
 
-// A damaged sends.json is the send record, not an unreadable record: status
-// says so and exits 0. Beside an unreadable control.json, the last line
-// names both.
 func TestStatusReportsAnUnreadableSendRecord(t *testing.T) {
 	f := newFixture(t)
 	f.run("enable")

@@ -16,118 +16,76 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// registry current answers "which loop, on which thread, carries this work
-// now" for a project or a named loop, from structured records only: each
-// registered loop's succession (continued-from.json, archive.json's
-// continuedIn), a supersession's successor thread
-// (control.json supersededBy) and a successor-thread declaration. It
-// follows them to the end of the chain. Anything it cannot settle (two live
-// ends, a successor that is not registered, a cycle, a thread named as the
-// successor with no loop on it yet) is reported as such; titles, notes and
-// prompts are never read, and nothing is guessed or changed.
-
-// currentNode is one registered loop as the resolver sees it.
 type currentNode struct {
-	Key  string // canonical state directory
-	ID   string // registry ID
-	Loop string // slug
-	// Thread is the BB thread the loop's recorded target runs on now (its
-	// primary, or the route it handed off to); Configured the primary
-	// thread its configuration names. Route is "primary" or the route id.
-	Thread       string
-	Configured   string
-	Route        string
-	Projects     []string // canonical progress repositories
-	ControlState string
-	// Supervising is the control package's rule: enabled and not held.
-	// Archived is its rule too (control.Archived): an archive record on a
-	// loop that supervises again has lapsed and does not count.
-	Supervising bool
-	Archived    bool
-	// Successors are state directories of loops recorded as continuing this
-	// one: a successor's continued-from.json that is not cancelled, or this
-	// loop's archive's continuedIn. (succeeded-by.json alone is not used: a
-	// cancelled succession can leave it behind.)
-	Successors []string
-	// SupersededBy is control.json's successor thread; Declared the
-	// successor-thread.json thread.
-	SupersededBy string
-	Declared     string
-	Unreadable   string // why the loop's records could not be read
-	// SuccessionUnknown: this loop's continued-from.json exists and could
-	// not be read, so it may continue any loop. No chain is settled then.
+	Key               string
+	ID                string
+	Loop              string
+	Thread            string
+	Configured        string
+	Route             string
+	Projects          []string
+	ControlState      string
+	Supervising       bool
+	Archived          bool
+	Successors        []string
+	SupersededBy      string
+	Declared          string
+	Unreadable        string
 	SuccessionUnknown bool
-	// ThreadUnknown: the loop's target is a route whose BB thread is not
-	// recorded yet. NoProjects: it lists no progress repositories, so
-	// --project cannot see it.
-	ThreadUnknown bool
-	NoProjects    bool
+	ThreadUnknown     bool
+	NoProjects        bool
 }
 
-// How a loop's work moved on.
 const (
 	viaSuccession = "succession"
 	viaSupersede  = "supersede"
 	viaDeclared   = "declared"
 )
 
-// Outcomes of registry current.
 const (
 	currentFound     = "current"
 	currentAmbiguous = "ambiguous"
-	currentPending   = "pending" // a thread is named as the successor; no loop there yet
-	currentBroken    = "broken"  // a recorded successor is not registered, or unreadable
+	currentPending   = "pending"
+	currentBroken    = "broken"
 	currentCycle     = "cycle"
-	currentArchived  = "archived" // the line of work ends in an archived loop
-	currentNone      = "none"     // no registered loop matches
+	currentArchived  = "archived"
+	currentNone      = "none"
 )
 
 type currentLoopRef struct {
-	Loop string `json:"loop"`
-	ID   string `json:"id,omitempty"`
-	// Thread is where the loop's recorded target runs now; Route says
-	// which (primary, or a route id), and ConfiguredThread is the primary
-	// thread its configuration names when that differs.
+	Loop             string `json:"loop"`
+	ID               string `json:"id,omitempty"`
 	Thread           string `json:"thread,omitempty"`
 	Route            string `json:"route,omitempty"`
 	ConfiguredThread string `json:"configuredThread,omitempty"`
 	ControlState     string `json:"controlState,omitempty"`
 }
 
-// currentStep is a superseded loop and where its work went.
 type currentStep struct {
 	currentLoopRef
 	Via      string          `json:"via"`
 	To       *currentLoopRef `json:"to,omitempty"`
-	ToThread string          `json:"toThread,omitempty"` // a successor thread with no loop yet
+	ToThread string          `json:"toThread,omitempty"`
 }
 
 type currentAnswer struct {
-	Outcome    string           `json:"outcome"`
-	Current    []currentLoopRef `json:"current"`
-	Superseded []currentStep    `json:"superseded"`
-	Pending    []currentStep    `json:"pending,omitempty"`
-	Problems   []string         `json:"problems,omitempty"`
-	// Unavailable is registered loops whose configuration could not be
-	// loaded: their project is unknown, so a --project query cannot tell
-	// whether they belong to it.
-	Unavailable []string `json:"unavailable,omitempty"`
-	// Unscoped is registered loops with no progress repositories, which a
-	// --project query cannot see.
-	Unscoped []string `json:"unscoped,omitempty"`
+	Outcome     string           `json:"outcome"`
+	Current     []currentLoopRef `json:"current"`
+	Superseded  []currentStep    `json:"superseded"`
+	Pending     []currentStep    `json:"pending,omitempty"`
+	Problems    []string         `json:"problems,omitempty"`
+	Unavailable []string         `json:"unavailable,omitempty"`
+	Unscoped    []string         `json:"unscoped,omitempty"`
 }
 
-// walkEnd is where one chain ends.
 type walkEnd struct {
-	kind    string // currentFound, currentArchived, currentPending, currentBroken, currentCycle, currentAmbiguous
+	kind    string
 	node    *currentNode
 	step    *currentStep
 	problem string
-	live    []currentLoopRef // loops that may both be supervising
+	live    []currentLoopRef
 }
 
-// resolveCurrent is the pure decision: from the start loops (a project's
-// loops, or one named loop), follow each chain to its end and combine them.
 func resolveCurrent(nodes []currentNode, starts []string) currentAnswer {
 	ans := currentAnswer{Current: []currentLoopRef{}, Superseded: []currentStep{}}
 	byKey := map[string]*currentNode{}
@@ -200,10 +158,6 @@ func resolveCurrent(nodes []currentNode, starts []string) currentAnswer {
 				return walkEnd{kind: currentAmbiguous, node: cur, problem: fmt.Sprintf("loop %s is continued by more than one loop: %s", cur.Loop, strings.Join(names, ", "))}
 			}
 			to := next[0].ref()
-			// A link is settled only once the earlier loop cannot supervise:
-			// held or archived. A succession archives it only at the
-			// successor's first completed check, and only if it is held then;
-			// a declaration holds nothing. While it still supervises, both may.
 			if cur.Supervising {
 				return walkEnd{kind: currentAmbiguous, node: cur, live: []currentLoopRef{ref, to}, problem: fmt.Sprintf("loop %s is continued by loop %s (%s), and %s still supervises, so both may be supervising", cur.Loop, next[0].Loop, via, cur.Loop)}
 			}
@@ -267,7 +221,6 @@ func resolveCurrent(nodes []currentNode, starts []string) currentAnswer {
 			ans.Current = append(ans.Current, e.node.ref())
 		}
 	}
-	// A loop reached by two walks is named once.
 	seenLoop := map[currentLoopRef]bool{}
 	uniq := ans.Current[:0]
 	for _, c := range ans.Current {
@@ -290,8 +243,6 @@ func resolveCurrent(nodes []currentNode, starts []string) currentAnswer {
 		}
 	}
 	sort.Strings(ans.Unscoped)
-	// A record that could not be read may redirect any chain: never answer
-	// "current" (or "pending") past it.
 	for i := range nodes {
 		if nodes[i].SuccessionUnknown {
 			ans.Problems = append(ans.Problems, fmt.Sprintf("loop %s's continued-from.json could not be read, so it may continue one of these loops", nodes[i].Loop))
@@ -327,12 +278,6 @@ func (n *currentNode) ref() currentLoopRef {
 	return r
 }
 
-// currentTargetThread is the BB thread the loop's recorded target runs on,
-// as status reports it: the primary, or the route it handed off to once that
-// route's thread exists. The third result says what is missing: "unresolved"
-// when the recorded target route cannot be found (current-route.json missing
-// or unreadable, or the route gone or switched off), "unrecorded" when the
-// route is found and its thread does not exist yet.
 func currentTargetThread(cfg *config.Config, st state.File) (string, string, string) {
 	if st.Target() == state.Primary {
 		return bbThreadOf(cfg), "primary", ""
@@ -351,7 +296,6 @@ func currentTargetThread(cfg *config.Config, st state.File) (string, string, str
 	return "", st.Target(), ""
 }
 
-// canonDir compares state directories as the registry stores them.
 func canonDir(p string) string {
 	if c, err := canonicalFuturePath(p); err == nil {
 		return c
@@ -359,8 +303,6 @@ func canonDir(p string) string {
 	return filepath.Clean(p)
 }
 
-// currentNodes reads every registered loop's records. It reads; it never
-// writes, locks or starts anything.
 func currentNodes(entries []registry.Entry) []currentNode {
 	nodes := make([]currentNode, 0, len(entries))
 	for _, e := range entries {
@@ -415,7 +357,6 @@ func currentNodes(entries []registry.Entry) []currentNode {
 		}
 		nodes = append(nodes, n)
 	}
-	// A successor's own record names the loop it continues.
 	for i := range nodes {
 		s, err := control.LoadSuccession(nodes[i].Key)
 		if err != nil {
@@ -450,7 +391,6 @@ func uniqueStrings(in []string) []string {
 	return out
 }
 
-// currentStarts is the loops a query starts from.
 func currentStarts(nodes []currentNode, project, loop string) []string {
 	var out []string
 	for _, n := range nodes {
@@ -554,7 +494,6 @@ func refText(r currentLoopRef) string {
 	return s
 }
 
-// currentText is the answer in sentences. It names records only.
 func currentText(a currentAnswer) string {
 	var b strings.Builder
 	switch a.Outcome {

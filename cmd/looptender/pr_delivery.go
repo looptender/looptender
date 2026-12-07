@@ -99,7 +99,7 @@ func deliveryMutate(e env, cfg *config.Config, action, repo string, number int, 
 		if !closed {
 			_ = t.close()
 		}
-	}() // all branches below explicitly check closure
+	}()
 	refuse := func() (*deliveryView, error) { closed = true; return nil, errors.Join(errDelivery, t.close()) }
 	var r prready.DeliveryRecord
 	if t.record == nil {
@@ -154,7 +154,6 @@ func deliveryMutate(e env, cfg *config.Config, action, repo string, number int, 
 	if save != nil || release != nil {
 		return nil, errDelivery
 	}
-	// No descriptor or lock survives into Q. Unknown reservation/release never queries.
 	ops.before("reserved")
 	if e.ctx.Err() != nil {
 		return nil, errDelivery
@@ -165,8 +164,6 @@ func deliveryMutate(e env, cfg *config.Config, action, repo string, number int, 
 	if err != nil {
 		return nil, errDelivery
 	}
-	// Exact whole reserved record and physical control comparison: clear, rebind,
-	// newer attempt, owner/hold/source/address movement cannot settle this attempt.
 	valid := p.record != nil && reflect.DeepEqual(*p.record, r) && bytes.Equal(p.controlRaw, reservationControl) && p.loc.address == loc.address && os.SameFile(p.loc.info, loc.info) && cfg.SourcesDigest() == stamp.SourcesDigest && reflect.DeepEqual(deliveryStamp(p, stamp.Attempt, stamp.Started), stamp)
 	if !valid {
 		err = errors.Join(errDelivery, p.close())

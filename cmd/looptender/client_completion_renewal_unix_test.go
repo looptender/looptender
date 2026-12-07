@@ -66,7 +66,6 @@ func TestCompletionRenewalSpecialFilesAndBounds(t *testing.T) {
 			})
 		}
 	}
-	// A device is never accepted as a request, without reading it.
 	if _, e := renewalRead("/dev/null", 32768); e == nil {
 		t.Fatal("accepted device")
 	}
@@ -116,8 +115,6 @@ func TestCompletionRenewalArchivePresence(t *testing.T) {
 				case <-done:
 				case <-time.After(500 * time.Millisecond):
 					blocked = true
-					// Release only the owned no-writer FIFO under a guard-removal mutant,
-					// so the failed regression never leaves an orphan reader holding locks.
 					if kind == "fifo" {
 						writer, err := os.OpenFile(path, os.O_WRONLY, 0)
 						if err != nil {
@@ -134,7 +131,6 @@ func TestCompletionRenewalArchivePresence(t *testing.T) {
 				if blocked || c == 0 || !bytes.Equal(before, resumeBytes(t, filepath.Join(f.entry.StateDir, control.FileName))) {
 					t.Fatal("archive path was opened or accepted", blocked, c, r)
 				}
-				// Refusal releases the registry/tick/control locks, not just the caller.
 				for _, name := range []string{lock.Tick, lock.Control} {
 					held, err := lock.AcquireNamed(f.entry.StateDir, name)
 					if err != nil {

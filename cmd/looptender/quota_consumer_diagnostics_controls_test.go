@@ -46,8 +46,6 @@ func TestAccountQuotaConsumerDiagnostics(t *testing.T) {
 		})
 	}
 	t.Run("deadline", func(t *testing.T) {
-		// Finite even if context cancellation is broken; the normal five-second
-		// ceiling is unchanged and the caller supplies an earlier deadline.
 		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 		defer cancel()
 		r := runQuotaConsumer(ctx, executable, `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,1000);`, nil)

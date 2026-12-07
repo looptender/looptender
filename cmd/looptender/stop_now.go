@@ -18,36 +18,18 @@ import (
 	"github.com/looptender/looptender/internal/supervise"
 )
 
-// stopNowWait is how long a stop carried out at once waits for a check that
-// holds the loop's check lock before leaving the stop to that loop's checks.
 const stopNowWait = 5 * time.Second
 
-// stopNowResult is what carrying out a stop in the command did.
 type stopNowResult struct {
-	// CarriedOut is "now" when this command ran the stop, through the same
-	// stop path a check uses, and recorded it as a check; "left_to_check"
-	// when it saved the request and a check carries it out.
-	CarriedOut string `json:"carriedOut"`
-	// Why says why it was left to a check: check_running (another check held
-	// the lock for the whole wait), session_claimed (another loop's live
-	// check holds the session), cancelled, sources_changed or
-	// lock_unavailable.
-	Why string `json:"why,omitempty"`
-	// Action and Reason are the stop check's, when it ran.
-	Action string `json:"action,omitempty"`
-	Reason string `json:"reason,omitempty"`
-	// Recorded: the stop check was recorded in history, as a check is.
-	Recorded bool `json:"recorded,omitempty"`
-	// Lanes is the stop of the lanes, when it was asked for and ran.
-	Lanes *state.LaneStop `json:"lanes,omitempty"`
-	// Warnings are the stop check's, and the command's own.
-	Warnings []string `json:"warnings,omitempty"`
+	CarriedOut string          `json:"carriedOut"`
+	Why        string          `json:"why,omitempty"`
+	Action     string          `json:"action,omitempty"`
+	Reason     string          `json:"reason,omitempty"`
+	Recorded   bool            `json:"recorded,omitempty"`
+	Lanes      *state.LaneStop `json:"lanes,omitempty"`
+	Warnings   []string        `json:"warnings,omitempty"`
 }
 
-// failed reports whether the stop was saved but could not be carried out
-// or left to a check as it should have been: the command's exit code is 1.
-// A stop the check ran and recorded, even one whose observation failed, and
-// one left to a running check or to another loop's claim, are not failures.
 func (r stopNowResult) failed(err error) bool {
 	switch {
 	case r.CarriedOut == "now":
@@ -58,14 +40,6 @@ func (r stopNowResult) failed(err error) bool {
 	return true
 }
 
-// stopNow carries out a requested stop at once, under the loop's check lock,
-// by running one check that does nothing but the stop (supervise.Options
-// StopOnly). Session claims apply exactly as in any check. It needs no loop
-// ownership: the check does only what the next check would do for the saved
-// stop, and nothing if a resume has lifted it. If another check holds the
-// lock for longer than wait, that check, or the next one, carries the stop
-// out. caller is the BB thread the command runs in, or "" for the panel and
-// the menu; a thread the stop covers that is the caller's is stopped last.
 func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller string) (stopNowResult, error) {
 	r := stopNowResult{CarriedOut: "left_to_check"}
 	deadline := time.Now().Add(wait)
@@ -99,8 +73,6 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 		return r, err
 	}
 	if !supervise.StopReachable(cfg) {
-		// Said plainly, instead of a check that cannot list or stop anything
-		// and a listing tried again for three checks.
 		r.Why = "bb_not_found"
 		return r, nil
 	}
@@ -114,18 +86,12 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 	}
 	opts := supervise.Options{Version: version, Reporter: rep, StopOnly: true, CallerThread: caller}
 	if deadline, ok := ctx.Deadline(); ok {
-		// A caller with less time than a check (the page and the menu give a
-		// change 20 seconds) makes that the check's hard limit, so the check
-		// ends on its own terms, records itself, and leaves what it could not
-		// reach to the next check.
 		opts.Deadline = deadline.Add(-2 * time.Second)
 	}
 	res, err := supervise.Tick(ctx, cfg, opts)
 	r.Warnings = append(r.Warnings, res.Warnings...)
 	var claimed *session.ClaimedError
 	if errors.As(err, &claimed) {
-		// Another loop's live check holds the session: as for any stop, the
-		// next check tries again.
 		r.Why = "session_claimed"
 		return r, err
 	}
@@ -133,7 +99,6 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 	return r, err
 }
 
-// stopCmd is keepgoing stop: save the request, then with now carry it out.
 func stopCmd(e env, cfg *config.Config, note string, lanes, dropQueued, now bool) int {
 	code := controlCmdLanes(e, cfg, "stop", note, lanes, dropQueued)
 	if code != exitOK || !now {
@@ -147,8 +112,6 @@ func stopCmd(e env, cfg *config.Config, note string, lanes, dropQueued, now bool
 	}
 	caller := os.Getenv("BB_THREAD_ID")
 	if caller != "" {
-		// Said before anything is stopped: if the stop covers this command's
-		// own thread and ends it, nothing after this is printed.
 		fmt.Fprintf(e.stdout, "this command runs in BB thread %s; if the stop covers it, it is stopped last, and if that ends this command the next check finishes the rest\n", caller)
 	}
 	r, err := stopNow(e.ctx, cfg, stopNowWait, caller)
@@ -160,7 +123,6 @@ func stopCmd(e env, cfg *config.Config, note string, lanes, dropQueued, now bool
 	return exitOK
 }
 
-// printStopNow says what a stop carried out at once did.
 func printStopNow(w io.Writer, cfg *config.Config, r stopNowResult) {
 	if r.CarriedOut == "now" {
 		fmt.Fprintf(w, "stop carried out now: %s (%s)\n", r.Action, r.Reason)
@@ -175,7 +137,6 @@ func printStopNow(w io.Writer, cfg *config.Config, r stopNowResult) {
 	}
 }
 
-// leftBecause says in words why a stop was left to a check.
 func leftBecause(cfg *config.Config, why string) string {
 	switch why {
 	case "check_running":
@@ -194,7 +155,6 @@ func leftBecause(cfg *config.Config, why string) string {
 	return "the next check carries it out"
 }
 
-// describeLaneStop is one line about a stop of the lanes, by count.
 func describeLaneStop(l state.LaneStop) string {
 	switch l.Outcome {
 	case "not_applicable":
@@ -241,9 +201,6 @@ func describeLaneStop(l state.LaneStop) string {
 	return s
 }
 
-// stopWarningCodes are the fixed codes a client is given for the stop
-// check's warnings, each with its plain words. A warning's own text can name
-// paths and errors, so a client never gets it.
 var stopWarningCodes = []struct{ match, code, words string }{
 	{"lane stops cannot be recorded", "lane_stops_unrecorded", "lane stops could not be recorded before they were made; they were made anyway"},
 	{"a lane stop could not be recorded", "lane_stop_unrecorded", "a lane stop could not be recorded before it was made; a later check may make it again"},
@@ -256,8 +213,6 @@ var stopWarningCodes = []struct{ match, code, words string }{
 	{"session claim", "session_claim_unavailable", "the session claim could not be taken; the stop went ahead without it"},
 }
 
-// stopWarningCode is a warning's fixed code; any other warning is
-// check_warning, which status shows in full.
 func stopWarningCode(w string) string {
 	for _, c := range stopWarningCodes {
 		if strings.Contains(w, c.match) {
@@ -267,7 +222,6 @@ func stopWarningCode(w string) string {
 	return "check_warning"
 }
 
-// stopWarningWords are a code's plain words.
 func stopWarningWords(code string) string {
 	for _, c := range stopWarningCodes {
 		if c.code == code {

@@ -15,22 +15,8 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// A line of work moves to a new loop by a succession: the successor records
-// the loop it continues (continued-from.json), takes its display name at
-// once, and its first completed check after that archives the predecessor,
-// if the predecessor is held then, with a note naming the successor. Until
-// that check, and while the predecessor still supervises, nothing is
-// archived, so a successor that never confirms leaves both loops as they
-// are. A succession is declared (archive -c OLD --succeeded-by NEW,
-// init --succeeds OLD) or follows transfer supersede, which names the
-// successor's thread; it is never guessed. looptender archives only its own
-// loops, never a BB thread.
-
-// lineageMax bounds how many predecessors are followed.
 const lineageMax = 16
 
-// successionPendingMax is how long a declared succession waits for the
-// successor's first completed check before it is cancelled.
 const successionPendingMax = 14 * 24 * time.Hour
 
 var (
@@ -40,38 +26,29 @@ var (
 	errSuccessionUnmarked  = errors.New("the predecessor carries no matching mark of this succession (succeeded-by.json), so the record was not made by a declaration")
 )
 
-// lineageStep is one earlier loop of a line of work, oldest first.
 type lineageStep struct {
 	Loop       string     `json:"loop"`
 	Thread     string     `json:"thread,omitempty"`
-	Key        string     `json:"key,omitempty"` // the page's loop key, when it is registered
+	Key        string     `json:"key,omitempty"`
 	ArchivedAt *time.Time `json:"archivedAt,omitempty"`
 }
 
-// Succession.By for a declaration asked through the BB plugin, with and
-// without its app form's marker (via.go). Neither is a verified person.
 const (
 	successionByBBPluginForm = "bb_plugin_form"
 	successionByBBPlugin     = "bb_plugin"
 )
 
-// continuedFromView is the successor's record as status shows it.
 type continuedFromView struct {
 	lineageStep
-	Source string `json:"source"`
-	// Via is set only for a declaration asked through the BB plugin:
-	// bb_plugin_form (with the app form's cooperative marker) or bb_plugin.
-	Via         string     `json:"via,omitempty"`
-	DeclaredAt  time.Time  `json:"declaredAt"`
-	Waiting     string     `json:"waiting,omitempty"`
-	CancelledAt *time.Time `json:"cancelledAt,omitempty"`
-	Cancelled   string     `json:"cancelled,omitempty"`
-	// Override is set when a person continued the earlier loop despite its
-	// succession hold.
-	Override *control.SuccessionOverride `json:"override,omitempty"`
+	Source      string                      `json:"source"`
+	Via         string                      `json:"via,omitempty"`
+	DeclaredAt  time.Time                   `json:"declaredAt"`
+	Waiting     string                      `json:"waiting,omitempty"`
+	CancelledAt *time.Time                  `json:"cancelledAt,omitempty"`
+	Cancelled   string                      `json:"cancelled,omitempty"`
+	Override    *control.SuccessionOverride `json:"override,omitempty"`
 }
 
-// continuedRef is the loop that continues an archived one.
 type continuedRef struct {
 	Loop   string     `json:"loop,omitempty"`
 	Thread string     `json:"thread,omitempty"`
@@ -79,9 +56,6 @@ type continuedRef struct {
 	At     *time.Time `json:"at,omitempty"`
 }
 
-// listLineage is what a list carries of a line of work: how many earlier
-// loops it has and the key of the one it continues. The whole chain is in
-// the loop's own status.
 type listLineage struct {
 	Count int    `json:"count"`
 	From  string `json:"from,omitempty"`
@@ -94,7 +68,6 @@ func refKey(registryID string) string {
 	return dockKey(registryID)
 }
 
-// registryIDOf is the registration of the loop in stateDir, or "".
 func registryIDOf(stateDir string) string {
 	dir, err := registryDirectory("")
 	if err != nil {
@@ -112,7 +85,6 @@ func registryIDOf(stateDir string) string {
 	return ""
 }
 
-// samePath compares two paths with links resolved where they can be.
 func samePath(a, b string) bool {
 	canon := func(p string) string {
 		if r, err := filepath.EvalSymlinks(p); err == nil {
@@ -130,9 +102,6 @@ func bbThreadOf(c *config.Config) string {
 	return ""
 }
 
-// inheritedName is the name a successor takes: the predecessor's stored
-// display name, else a name from its last recorded thread title, else its
-// slug, so the line of work keeps one name.
 func inheritedName(pred *config.Config) (string, string) {
 	if dn, err := state.LoadDisplayName(pred.Loop.StateDir); err == nil && dn != nil {
 		if state.AutoDisplayNameSource(dn.Source) {
@@ -148,9 +117,6 @@ func inheritedName(pred *config.Config) (string, string) {
 
 func inheritedAutomaticName(n loopNaming, labels []string) string {
 	title := n.DisplayName
-	// namingForConfig exposes the complete cached title only for the exact
-	// current target. Strip its qualifiers before the display bound can cut
-	// off a closing bracket or a model word. Current-title display is unchanged.
 	if n.NameSource == state.DisplayNameThreadTitle && n.ThreadTitle != "" {
 		title = n.ThreadTitle
 	}
@@ -158,20 +124,6 @@ func inheritedAutomaticName(n loopNaming, labels []string) string {
 	return state.CleanDisplayName(name)
 }
 
-// declareSuccession records on succ that it continues pred. The caller must
-// own pred or be a person outside BB. succ takes pred's display name unless a
-// person has set one for it.
-//
-// A predecessor with a control.SuccessionHold is refused unless a person
-// passed the override (checkSuccessionGuard); the override is recorded on
-// the successor. The guard is judged, and the record saved, under the
-// predecessor's tick and control locks: opts says which the caller holds.
-//
-// opts.via is a --succeeds-via value: a declaration asked through the BB
-// plugin is recorded as such (successionByBBPluginForm or
-// successionByBBPlugin), never as a person's. Only the plugin's own call,
-// with no BB thread identity and no supervisor marker, may pass it, and
-// never with the override: the plugin cannot tell a person from an agent.
 func declareSuccession(pred, succ *config.Config, source string, now time.Time, opts successionOpts) (control.Succession, error) {
 	if samePath(pred.Loop.StateDir, succ.Loop.StateDir) {
 		return control.Succession{}, errors.New("a loop cannot succeed itself")
@@ -204,14 +156,11 @@ func declareSuccession(pred, succ *config.Config, source string, now time.Time, 
 	} else if old != nil && old.ArchivedAt == nil && old.CancelledAt == nil && !samePath(old.From.StateDir, pred.Loop.StateDir) {
 		return control.Succession{}, fmt.Errorf("loop %s already continues loop %s, whose archive is still to come", succ.Loop.Name, old.From.Loop)
 	}
-	// No cycle: the new loop is not already among the old loop's own
-	// predecessors.
 	for _, dir := range lineageDirs(pred.Loop.StateDir) {
 		if samePath(dir, succ.Loop.StateDir) {
 			return control.Succession{}, fmt.Errorf("loop %s is already an earlier loop of %s's line of work", succ.Loop.Name, pred.Loop.Name)
 		}
 	}
-	// One successor per loop.
 	if a, _ := control.LoadArchive(pred.Loop.StateDir); a != nil && a.ContinuedIn != nil && !samePath(a.ContinuedIn.StateDir, succ.Loop.StateDir) {
 		return control.Succession{}, fmt.Errorf("loop %s is already continued in loop %s", pred.Loop.Name, a.ContinuedIn.Loop)
 	}
@@ -239,7 +188,6 @@ func declareSuccession(pred, succ *config.Config, source string, now time.Time, 
 	if o := ctl.Ownership; o != nil {
 		s.FromOwner, s.FromGeneration = o.ThreadID, o.Generation
 	}
-	// The predecessor's own mark first: without it no record archives it.
 	if err := control.SaveSucceededBy(pred.Loop.StateDir, control.SucceededBy{StateDir: succ.Loop.StateDir, Loop: succ.Loop.Name, DeclaredAt: s.DeclaredAt}); err != nil {
 		return s, fmt.Errorf("the predecessor's mark could not be written: %w", err)
 	}
@@ -249,8 +197,6 @@ func declareSuccession(pred, succ *config.Config, source string, now time.Time, 
 	if override != nil {
 		recordSuccessionOverride(succ, pred.Loop.Name, *override)
 	}
-	// Written now, before any check, so the successor's first title read
-	// cannot name it first; a name a person set stays.
 	if dn, err := state.LoadDisplayName(succ.Loop.StateDir); err == nil && (dn == nil || dn.Source != state.DisplayNameSet) {
 		name, source := inheritedName(pred)
 		_ = state.SaveDisplayName(succ.Loop.StateDir, name, source, now)
@@ -258,9 +204,6 @@ func declareSuccession(pred, succ *config.Config, source string, now time.Time, 
 	return s, nil
 }
 
-// completeSuccession archives the predecessor after the successor's first
-// completed check since the succession was recorded. Best effort: a failure
-// is recorded as why it waits, and tried again at the next check.
 func completeSuccession(e env, cfg *config.Config, now time.Time) {
 	s, err := control.LoadSuccession(cfg.Loop.StateDir)
 	if err != nil || s == nil || s.ArchivedAt != nil || s.CancelledAt != nil {
@@ -281,20 +224,10 @@ func completeSuccession(e env, cfg *config.Config, now time.Time) {
 		note += " (" + me.Thread + ")"
 	}
 	note += ", whose first check completed " + st.LastCheck.At.UTC().Format(time.RFC3339)
-	// Judged under the predecessor's control lock, on its record as it is
-	// now: the authority the declaration had must still hold.
 	check := func(f control.File) error { return successionAuthority(cfg, s, f) }
-	// The guard is judged again here, under the earlier loop's tick lock
-	// and, inside ArchiveLoopFor, its control lock: a refusal, an unknown
-	// outcome, an error or a limit reached there since the declaration
-	// cancels the succession instead of archiving its hold away.
 	_, pred := pendingPredecessor(cfg)
 	var heldCode string
 	guarded := func(f control.File) error {
-		// The declaration's authority first: a record the earlier loop never
-		// agreed to is cancelled as before. Then the guard, before the
-		// changed-record rule, so a hold raised since the declaration is
-		// named and this loop held.
 		err := check(f)
 		if errors.Is(err, errSuccessionUnmarked) || errors.Is(err, errSuccessionOwner) || errors.Is(err, errSuccessionAuthority) {
 			return err
@@ -339,8 +272,6 @@ func completeSuccession(e env, cfg *config.Config, now time.Time) {
 	}
 }
 
-// lineageOf is the chain of loops the loop in stateDir continues, oldest
-// first, and its own record of the latest one.
 func lineageOf(stateDir string) ([]lineageStep, *continuedFromView) {
 	var steps []lineageStep
 	var first *continuedFromView
@@ -356,7 +287,7 @@ func lineageOf(stateDir string) ([]lineageStep, *continuedFromView) {
 			first = &continuedFromView{lineageStep: step, Source: s.Source, Via: successionVia(s.By), DeclaredAt: s.DeclaredAt, Waiting: s.Waiting, CancelledAt: s.CancelledAt, Cancelled: s.Cancelled, Override: s.Override}
 		}
 		if s.CancelledAt != nil {
-			break // a cancelled succession is no part of the line of work
+			break
 		}
 		steps = append([]lineageStep{step}, steps...)
 		seen[filepath.Clean(s.From.StateDir)] = true
@@ -365,9 +296,6 @@ func lineageOf(stateDir string) ([]lineageStep, *continuedFromView) {
 	return steps, first
 }
 
-// listLineageOf is the lineage as lists carry it; nil for a loop that
-// continues none, including one whose succession was cancelled: that loop
-// continues no earlier loop, and status says the succession was cancelled.
 func listLineageOf(steps []lineageStep, from *continuedFromView) *listLineage {
 	if from == nil || from.CancelledAt != nil {
 		return nil
@@ -375,8 +303,6 @@ func listLineageOf(steps []lineageStep, from *continuedFromView) *listLineage {
 	return &listLineage{Count: len(steps), From: from.Key}
 }
 
-// succeededByCmd records, for archive -c OLD --succeeded-by NEW, that NEW
-// continues OLD; OLD is archived after NEW's first completed check.
 func succeededByCmd(e env, pred *config.Config, newPath string, now time.Time, asJSON, accept bool) int {
 	succ, err := config.Load(newPath)
 	if err != nil {
@@ -398,8 +324,6 @@ func succeededByCmd(e env, pred *config.Config, newPath string, now time.Time, a
 	return exitOK
 }
 
-// supersedeSuccession links transfer supersede to the loop that supervises
-// the successor thread, when exactly one registered loop does.
 func supersedeSuccession(e env, pred *config.Config, successorThread string, now time.Time) {
 	dir, err := registryDirectory("")
 	if err != nil {
@@ -419,12 +343,9 @@ func supersedeSuccession(e env, pred *config.Config, successorThread string, now
 	}
 	switch len(found) {
 	case 1:
-		// transfer supersede holds this loop's tick lock.
 		if _, err := declareSuccession(pred, found[0], "supersede", now, successionOpts{tickHeld: true}); err != nil {
 			var held *predecessorHeldError
 			if errors.As(err, &held) {
-				// This loop is superseded now and cannot be resumed, so the
-				// usual remedy does not apply.
 				e.errf("supersede: the successor loop %s was not recorded as continuing this one: %s. This loop is superseded and keeps its hold and records; it is not archived by a succession. A person who has reviewed this can record the succession from an ordinary terminal outside BB with looptender archive -c %s --succeeded-by %s %s", found[0].Loop.Name, control.SuccessionHoldText(held.Hold), commandQuote(pred.Path()), commandQuote(found[0].Path()), acceptPredecessorHoldFlag)
 				return
 			}
@@ -439,8 +360,6 @@ func supersedeSuccession(e env, pred *config.Config, successorThread string, now
 	}
 }
 
-// lineageDirs are the state directories of the loops the loop in stateDir
-// continues, through records that were not cancelled, nearest first.
 func lineageDirs(stateDir string) []string {
 	var out []string
 	seen := map[string]bool{filepath.Clean(stateDir): true}
@@ -457,7 +376,6 @@ func lineageDirs(stateDir string) []string {
 	return out
 }
 
-// successionVia is continuedFromView.Via for a recorded Succession.By.
 func successionVia(by string) string {
 	if by == successionByBBPluginForm || by == successionByBBPlugin {
 		return by
@@ -465,21 +383,6 @@ func successionVia(by string) string {
 	return ""
 }
 
-// successionAuthority is whether the authority a declaration had still
-// holds, on the predecessor's control record f as it is now: its mark names
-// this successor and declaration, its owner is unchanged, the declarer was
-// its owner or a person, and a predecessor held at the declaration has not
-// changed since — except that a person-accepted held predecessor
-// (s.Override != nil) may receive further recorded restrictive holds
-// (pause / await-user) as long as ownership stayed unchanged, the journal
-// remained continuous and unpruned for key/activity/condition records since
-// declaration, no intervening acting/control-changing tick, retarget, or
-// route_change ran, and no unrecorded control edit occurred. Note that
-// completeSuccession still runs pendingSuccessionHold before this check,
-// using control.SuccessionHold's fixed precedence: e.g. error+pause or
-// paused+await-user preserves the accepted hold and archives, whereas
-// awaiting_person+pause changes SuccessionHold to paused and cancels
-// archival fail-closed.
 func successionAuthority(cfg *config.Config, s *control.Succession, f control.File) error {
 	owner, generation := "", uint64(0)
 	if o := f.Ownership; o != nil {
@@ -492,9 +395,6 @@ func successionAuthority(cfg *config.Config, s *control.Succession, f control.Fi
 	case owner != s.FromOwner || generation != s.FromGeneration:
 		return errSuccessionOwner
 	case s.By != "person" && s.By != successionByBBPluginForm && s.By != s.FromOwner:
-		// The app form's marker is taken as a person's request, as the
-		// plugin's form is a person's; it is cooperative, and status says
-		// so. Without the marker it is no authority.
 		return errSuccessionAuthority
 	case s.FromHeld && !f.UpdatedAt.Equal(s.FromControlAt) && !predecessorRestrictiveHoldOnly(s, f):
 		return errSuccessionChanged
@@ -521,14 +421,6 @@ func sameControls(a, b *incident.Controls) bool {
 	return *a == *b
 }
 
-// predecessorRestrictiveHoldOnly reports whether every control change on an
-// already-held, person-accepted predecessor since the succession was declared
-// was purely an additional restrictive hold (pause or await-user/note) that
-// kept the predecessor continuously non-supervising with unchanged ownership.
-// Unreadable or unattributed/post-declaration-pruned history, a missing
-// sequence anchor, an unrecorded control edit, an intervening non-dry-run
-// acting or control-changing tick/retarget/route_change, or any
-// resume/enable/stop/complete/ownership change fails closed.
 func predecessorRestrictiveHoldOnly(s *control.Succession, f control.File) bool {
 	if s.Override == nil || !s.FromHeld || s.FromControlAt.IsZero() || s.FromIncidentSeq == 0 || f.Supervising() {
 		return false

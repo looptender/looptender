@@ -12,8 +12,6 @@ import (
 	"time"
 )
 
-// standInLookups replaces the lookup commands with fixed answers and records
-// what was asked, for one platform.
 func standInLookups(t *testing.T, platform string, answers map[string]string) *[]string {
 	t.Helper()
 	t.Setenv(panelOpenerEnv, "")
@@ -42,8 +40,6 @@ func TestPanelOpensTheLaunchPageWithTheWebLinkHandlerOnMacOS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The application is named explicitly: whatever opens .html files, an
-	// editor for instance, is never asked.
 	if got := browser(fictionalPage); !reflect.DeepEqual(got, []string{"/usr/bin/open", "-a", "/Applications/Example Browser.app", fictionalPage}) {
 		t.Fatalf("command: %q", got)
 	}
@@ -97,8 +93,6 @@ func TestPanelOpensTheLaunchPageWithTheDefaultWebBrowserOnLinux(t *testing.T) {
 		"a file field code":              {map[string]string{"xdg-settings": "file.desktop"}, []string{"browse", "--open", fictionalPage}},
 		"quoting, escapes and other field codes": {map[string]string{"xdg-settings": "quoted.desktop"},
 			[]string{"/opt/example browser/bin/browse", "--profile", `work "main"`, fileURL, "--flag=100%"}},
-		// xdg-settings can be missing or answer nothing: then the handler
-		// for the http scheme is asked, never the one for text/html.
 		"falls back to the http scheme handler": {map[string]string{"xdg-mime": "example-browser.desktop"}, []string{"/opt/example", "browser/bin/browse", fileURL}},
 		"xdg-settings answered something else":  {map[string]string{"xdg-settings": "not a desktop id", "xdg-mime": "plain.desktop"}, []string{"browse", fictionalPage}},
 	} {
@@ -116,8 +110,6 @@ func TestPanelOpensTheLaunchPageWithTheDefaultWebBrowserOnLinux(t *testing.T) {
 	if got := strings.Join(*asked, " | "); got != "xdg-settings get default-web-browser | xdg-mime query default x-scheme-handler/http" {
 		t.Fatalf("lookups: %s", got)
 	}
-	// An ID whose dashes, read as folders, would leave the applications
-	// directory is never followed there.
 	if err := os.WriteFile(filepath.Join(filepath.Dir(applications), "x.desktop"), []byte("[Desktop Entry]\nExec=/private/example/outside %u\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -146,8 +138,6 @@ func TestPanelOpenerOverrideGetsOnlyThePage(t *testing.T) {
 	}
 }
 
-// With no browser to be found, nothing is launched and no launch page is
-// written: the command prints what --no-open prints and says why.
 func TestPanelWithoutABrowserPrintsTheAddressAndLaunchesNothing(t *testing.T) {
 	dir, rec, _ := panelServeInProcess(t, time.Hour)
 	for _, platform := range []string{"darwin", "linux"} {

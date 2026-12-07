@@ -18,18 +18,13 @@ import (
 
 var errLocalStageCleanup = errors.New("local staging cleanup unconfirmed")
 
-// A verified config binds both the spelling used to resolve relative inputs
-// and the canonical file. Runtime-only stop uses neither config nor provider.
 type localHoldRequest struct {
 	runtime, incarnation, gate string
 	snapshot                   []byte
 	file                       os.FileInfo
 	check                      func(control.LocalOwner) bool
-	// next, when set, replaces the hold: it derives the whole new record
-	// from the exact bytes read under the control lock (enrollment, advance,
-	// re-enrollment, withdrawal). recheck is re-run before publication.
-	next    func(raw []byte) ([]byte, error)
-	recheck func() bool
+	next                       func(raw []byte) ([]byte, error)
+	recheck                    func() bool
 }
 
 func configuredLocalHold(cfg *config.Config, gate string) (localHoldRequest, bool) {
@@ -37,8 +32,6 @@ func configuredLocalHold(cfg *config.Config, gate string) (localHoldRequest, boo
 	if err != nil {
 		return localHoldRequest{}, false
 	}
-	// Only route the distinct tagged array. The one-object legacy freeze keeps
-	// its existing classifier, including after a failed or interrupted freeze.
 	d := json.NewDecoder(bytes.NewReader(raw))
 	if tok, _ := d.Token(); tok != json.Delim('[') {
 		return localHoldRequest{}, false
@@ -59,9 +52,6 @@ func configuredLocalHold(cfg *config.Config, gate string) (localHoldRequest, boo
 	return req, true
 }
 
-// localClaimMatches says whether a local claim names this configuration: the
-// selected spelling, its canonical file, the resolved runtime, the Antigravity
-// primary and the full source digest, with the sources unchanged on disk.
 func localClaimMatches(cfg *config.Config, runtime string, o control.LocalOwner) bool {
 	actual, e := filepath.EvalSymlinks(cfg.Loop.StateDir)
 	canonical, ce := filepath.EvalSymlinks(cfg.Path())
@@ -69,17 +59,11 @@ func localClaimMatches(cfg *config.Config, runtime string, o control.LocalOwner)
 	return e == nil && ce == nil && cfg.Loop.Adapter == "antigravity" && actual == runtime && c.Runtime == runtime && c.SelectedConfig == cfg.Path() && c.CanonicalConfig == canonical && c.Sources == cfg.SourcesDigest() && cfg.CheckSources() == nil
 }
 
-// localClaimed says whether the loop's runtime carries a tagged local claim.
-// An unreadable or malformed tagged record counts as claimed, so it is
-// refused on the local path rather than treated as an ownerless loop. Loops
-// without a claim, including ordinary Antigravity loops, keep their path.
 func localClaimed(cfg *config.Config) bool {
 	o, err := control.LoadLocalOwner(cfg.Loop.StateDir)
 	return o != nil || err != nil
 }
 
-// localAssignmentOwner returns the configured loop's local claim owner, or an
-// error when the loop has no matching tagged claim.
 func localAssignmentOwner(cfg *config.Config) (control.LocalOwner, error) {
 	o, err := control.LoadLocalOwner(cfg.Loop.StateDir)
 	if err != nil || o == nil || !localClaimMatches(cfg, o.Coordinator.Runtime, *o) {

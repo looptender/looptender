@@ -46,7 +46,6 @@ func TestSessionpipePendingCommandFences(t *testing.T) {
 	}
 	ctl := filepath.Join(dir, control.FileName)
 	before, _ := os.ReadFile(ctl)
-	// Missing physical state/gate refuses before a receiver is queried.
 	if code, _, _ := runKeepgoing("report", "flush", "-c", path); code == 0 {
 		t.Fatal("missing stream flush")
 	}
@@ -70,7 +69,6 @@ func TestSessionpipePendingCommandFences(t *testing.T) {
 	if code, _, errs := runKeepgoing("report", "resume", "-c", path); code != 0 || posts != 1 {
 		t.Fatal(errs)
 	}
-	// Tick contention wins over flush and its network work.
 	l, e := lock.Acquire(dir)
 	if e != nil {
 		t.Fatal(e)
@@ -79,7 +77,6 @@ func TestSessionpipePendingCommandFences(t *testing.T) {
 		t.Fatal("tick fence")
 	}
 	l.Release()
-	// Inherited BB caller identity must match current owner before any attempt.
 	t.Setenv("BB_THREAD_ID", "thr_fictional_unbound")
 	if code, _, _ := runKeepgoing("report", "flush", "-c", path); code == 0 || posts != 1 {
 		t.Fatal("owner fence")

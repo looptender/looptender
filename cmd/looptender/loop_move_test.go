@@ -24,8 +24,6 @@ func movedControl(held bool) control.File {
 
 var movedBase = time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 
-// markedControl and markedState are what transfer apply leaves: the control
-// record as the move saved it and the mark in state.json.
 func markedControl(held bool) control.File {
 	return control.File{Enabled: true, AwaitingUser: held, UpdatedAt: movedBase}
 }
@@ -40,24 +38,20 @@ func withControl(f control.File, edit func(*control.File)) control.File {
 	return f
 }
 
-// The note is derived from the records a move leaves, and only while no check
-// has run on the new target.
 func TestMovedIsDerivedFromTheMoveRecords(t *testing.T) {
 	checked := time.Date(2030, 1, 2, 0, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
 		name string
 		ctl  control.File
 		st   state.File
-		want string // "", held or unheld
+		want string
 	}{
 		{"moved and held", movedControl(true), state.File{}, "held"},
 		{"moved, resumed, not yet checked", movedControl(false), state.File{}, "unheld"},
 		{"checked since the move", movedControl(true), state.File{CheckedAt: checked}, ""},
 		{"an ordinary hold on a loop that never moved", control.File{Enabled: true, AwaitingUser: true}, state.File{}, ""},
-		// The move's own mark, with and without the handoff record.
 		{"marked by transfer apply, held", markedControl(true), markedState(), "held"},
 		{"marked, held, but a check has run", markedControl(true), func() state.File { s := markedState(); s.CheckedAt = checked; return s }(), ""},
-		// Holds that are not a plain resume: the real need must show.
 		{"a transfer pending", withControl(movedControl(true), func(f *control.File) {
 			f.PendingTransfer = &control.PendingBBTransfer{Version: 1, ID: "move_x", From: "thr_a", To: "thr_b"}
 		}), state.File{}, ""},
@@ -70,7 +64,6 @@ func TestMovedIsDerivedFromTheMoveRecords(t *testing.T) {
 		{"an agent's hold with a note", withControl(movedControl(true), func(f *control.File) { f.Note = "need a decision on X" }), state.File{}, "unheld"},
 		{"an open question", withControl(markedControl(true), func(f *control.File) { f.Question = &control.Question{} }), markedState(), "unheld"},
 		{"an open question that outlived completion", withControl(markedControl(true), func(f *control.File) { f.OpenQuestion = &control.OpenQuestion{} }), markedState(), "unheld"},
-		// A moved loop that was resumed and then got a bare await-user before its first check.
 		{"marked, then resumed and held again", withControl(markedControl(true), func(f *control.File) { f.UpdatedAt = movedBase.Add(time.Minute) }), markedState(), "unheld"},
 		{"unmarked, then resumed and held again", withControl(movedControl(true), func(f *control.File) { f.UpdatedAt = movedBase.Add(time.Minute) }), state.File{}, "unheld"},
 		{"an owner with no handoff recorded", control.File{Enabled: true, AwaitingUser: true, Ownership: &control.Ownership{ThreadID: "thr_destination", Generation: 1}}, state.File{}, ""},
@@ -89,8 +82,6 @@ func TestMovedIsDerivedFromTheMoveRecords(t *testing.T) {
 	}
 }
 
-// status, client status and the panel say a moved loop was moved, that
-// resuming is the one action needed, and that its target is new, not "never".
 func TestStatusAndSurfacesSayALoopWasMoved(t *testing.T) {
 	f := newFixture(t)
 	if code, _, errs := f.run("enable"); code != 0 {
@@ -126,8 +117,6 @@ func TestStatusAndSurfacesSayALoopWasMoved(t *testing.T) {
 		t.Errorf("status --json: %v %s", err, js)
 	}
 
-	// The panel's words for the hold: a distinct phrase and reason, and the
-	// target's provider and model beside the name.
 	in := dockEvidence{controls: &clientControls{Enabled: true, AwaitingUser: true}}.input()
 	in.Client.Snapshot.Moved = &clientMoved{Held: true, Text: movedHeldText}
 	in.Client.Snapshot.Target = &clientTarget{Alias: "primary", Adapter: "bb", Provider: "claude-code", Model: "example-model"}
@@ -139,23 +128,17 @@ func TestStatusAndSurfacesSayALoopWasMoved(t *testing.T) {
 	if r := list.Loops[0]; r.Phrase != movedHeldPhrase || r.Provider != "claude-code" || r.Model != "example-model" || r.Moved == nil || !r.Moved.Held {
 		t.Errorf("%+v", r)
 	}
-	// A moved loop whose hold carries something else (a note, a question) keeps
-	// the real need's reason: not held for the move, so not overridden.
 	other := dockEvidence{controls: &clientControls{Enabled: true, AwaitingUser: true}}.input()
 	other.Client.Snapshot.Moved = &clientMoved{Held: false, Text: movedUnheldText}
 	if o, need := projectDockLoop(other, dockNow, defaultStaleAfter, false); o.Phrase != "Waiting for you" || need == nil || need.Reason == movedHeldText || need.Action == "Resume the loop; that is the one action needed." {
 		t.Errorf("%+v %+v", o, need)
 	}
-	// An ordinary hold keeps its wording.
 	plain, _ := projectDockLoop(dockEvidence{controls: &clientControls{Enabled: true, AwaitingUser: true}}.input(), dockNow, defaultStaleAfter, false)
 	if plain.Phrase != "Waiting for you" || plain.Moved != nil {
 		t.Errorf("%+v", plain)
 	}
 }
 
-// A preview of a provider change says a blank model or reasoning label will
-// be blank, offers what BB reports for the destination and nothing when it
-// reports null, and warns that the task was written for the old provider.
 func TestTransferPreviewWarnsAboutBlankLabelsAndThePrompt(t *testing.T) {
 	check := func(r transferPreview, id string) string {
 		for _, c := range r.Checks {
@@ -169,7 +152,6 @@ func TestTransferPreviewWarnsAboutBlankLabelsAndThePrompt(t *testing.T) {
 		return ""
 	}
 	path, _ := crossProviderFixture(t)
-	// A prompt file: only its age is said, with no claim about when it was written.
 	raw, _ := os.ReadFile(path)
 	raw = bytes.Replace(raw, []byte("prompt: PRIVATE-PROMPT"), []byte("prompt_file: ./prompt.md"), 1)
 	if err := os.WriteFile(path, raw, 0600); err != nil {
@@ -193,8 +175,6 @@ func TestTransferPreviewWarnsAboutBlankLabelsAndThePrompt(t *testing.T) {
 	if m := check(r, "prompt_review"); !strings.Contains(m, "review it after a provider change") || strings.Contains(m, "before this move") {
 		t.Errorf("prompt: %q", m)
 	}
-	// Nothing is offered when BB returns null for both, and a model given on
-	// the command line is not called blank.
 	path, _ = crossProviderFixture(t)
 	_, r, _ = runTransfer(t, path, crossProviderRunner(t, nil), "--allow-provider-change", "--provider", "codex", "--quota-group", "example-codex", "--model", "example-model", "--reasoning=")
 	if m := check(r, "model_label"); m != "" {
@@ -203,7 +183,6 @@ func TestTransferPreviewWarnsAboutBlankLabelsAndThePrompt(t *testing.T) {
 	if m := check(r, "reasoning_label"); !strings.Contains(m, "did not report") {
 		t.Errorf("reasoning: %q", m)
 	}
-	// BB could not be reached for the destination: said apart from "BB did not report".
 	path, _ = crossProviderFixture(t)
 	_, r, _ = runTransfer(t, path, crossProviderRunner(t, nil), "--allow-provider-change", "--provider", "codex", "--quota-group", "example-codex", "--model=", "--reasoning=", "--offline")
 	if m := check(r, "model_label"); !strings.Contains(m, "offline") || strings.Contains(m, "did not report") {
@@ -217,7 +196,6 @@ func TestTransferPreviewWarnsAboutBlankLabelsAndThePrompt(t *testing.T) {
 	if m := check(r, "model_label"); !strings.Contains(m, "could not be reached") || strings.Contains(m, "did not report") {
 		t.Errorf("unreachable: %q", m)
 	}
-	// No provider change, no warnings.
 	path, _ = transferFixture(t)
 	_, r, _ = runTransfer(t, path, transferRunner(t, nil))
 	for _, id := range []string{"model_label", "reasoning_label", "prompt_review"} {
@@ -227,10 +205,8 @@ func TestTransferPreviewWarnsAboutBlankLabelsAndThePrompt(t *testing.T) {
 	}
 }
 
-// transfer apply marks its own hold when it finishes, and only then.
 func TestTransferApplyMarksItsOwnHold(t *testing.T) {
 	path, dir := crossProviderFixture(t)
-	// A loop held for a person with nothing else on the hold, owned by the source.
 	if err := control.Save(dir, control.File{Enabled: true, AwaitingUser: true, Ownership: &control.Ownership{ThreadID: "thr_source", Generation: 1}}); err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +222,6 @@ func TestTransferApplyMarksItsOwnHold(t *testing.T) {
 	if st, _ := state.Load(dir); code == 0 || ctl.PendingTransfer == nil || st.MovedAt != nil {
 		t.Fatalf("pending: %d %+v", code, ctl)
 	}
-	// Mid-transfer the hold is not the move's: recover, not resume, is needed.
 	if st, _ := state.Load(dir); movedOf(ctl, st) != nil {
 		t.Fatal("a pending transfer reads as moved")
 	}
@@ -257,9 +232,6 @@ func TestTransferApplyMarksItsOwnHold(t *testing.T) {
 	if code != 0 || st.MovedAt == nil || st.MovedControlAt == nil || !st.MovedControlAt.Equal(ctl.UpdatedAt) || ctl.PendingTransfer != nil {
 		t.Fatalf("%d %s %+v", code, out, ctl)
 	}
-	// What the move leaves in control.json must stay readable by builds that
-	// decode it strictly before a pause (ordinaryPauseRecord): the mark is in
-	// state.json, never here.
 	raw, err := os.ReadFile(filepath.Join(dir, control.FileName))
 	if err != nil || !ordinaryPauseRecord(raw) || strings.Contains(string(raw), "moved") {
 		t.Fatalf("control.json after a move is not an ordinary pause record: %v %s", err, raw)
@@ -269,9 +241,6 @@ func TestTransferApplyMarksItsOwnHold(t *testing.T) {
 	}
 }
 
-// A hold that was in place before transfer apply, with its note, is the
-// transfer's own afterwards: status says so and keeps the note as earlier
-// context. Only the mark transfer apply leaves makes it so.
 func TestStatusSaysTheHoldCameFromTheTransfer(t *testing.T) {
 	noted := func(f control.File) control.File {
 		return withControl(f, func(f *control.File) { f.Note = "held for the example migration" })
@@ -287,7 +256,6 @@ func TestStatusSaysTheHoldCameFromTheTransfer(t *testing.T) {
 		{"marked, resumed", markedControl(false), markedState(), false},
 		{"marked, then held again", withControl(noted(markedControl(true)), func(f *control.File) { f.UpdatedAt = movedBase.Add(time.Minute) }), markedState(), false},
 		{"unmarked take-over", noted(movedControl(true)), state.File{}, false},
-		// A reason that still applies is shown as for any hold.
 		{"marked, an open question", withControl(noted(markedControl(true)), func(f *control.File) { f.Question = &control.Question{} }), markedState(), false},
 		{"marked, an open question that outlived completion", withControl(noted(markedControl(true)), func(f *control.File) { f.OpenQuestion = &control.OpenQuestion{} }), markedState(), false},
 		{"marked, a brief hold", withControl(noted(markedControl(true)), func(f *control.File) { f.BriefHold = []control.Brief{{}} }), markedState(), false},

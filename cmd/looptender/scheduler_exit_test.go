@@ -35,25 +35,18 @@ func tickResult(t *testing.T, out string) map[string]any {
 	return v
 }
 
-// The exit code of `tick` says whether keepgoing ran and recorded the check.
-// An external scheduler that disables itself after a few non-zero exits must
-// not be switched off by an outage, a failed send or a repository problem:
-// those checks are recorded with outcome "failed" and exit 0. Only a check
-// that could not be recorded exits 1.
 func TestTickExitCodeContractForSchedulers(t *testing.T) {
 	t.Run("observation failed", func(t *testing.T) {
 		f := newFixture(t)
 		schedulerConfig(t, f, "")
 		f.run("enable")
 		write(t, filepath.Join(f.dir, "bin", "bb"), "#!/bin/sh\nexit 1\n", 0700)
-		for i := 0; i < 3; i++ { // three in a row, as a scheduler would count them
+		for i := 0; i < 3; i++ {
 			code, out, errs := f.run("tick")
 			if r := tickResult(t, out); code != exitOK || r["outcome"] != "failed" || r["action"] != "none" || !strings.Contains(errs, "tick:") {
 				t.Fatalf("exit %d %v %s", code, r, errs)
 			}
 		}
-		// Exit 0 must not make a persistent failure quiet: status and doctor
-		// count the failed checks, and the run log carries each outcome.
 		_, status, _ := f.run("status")
 		if !strings.Contains(status, "outcome failed") || !strings.Contains(status, "failed checks: 3 in a row since ") {
 			t.Fatalf("status hides the failed checks:\n%s", status)
@@ -66,7 +59,6 @@ func TestTickExitCodeContractForSchedulers(t *testing.T) {
 		if err != nil || strings.Count(string(log), `"outcome":"failed"`) != 3 {
 			t.Fatalf("run log: %v\n%s", err, log)
 		}
-		// One completed check ends the count.
 		write(t, filepath.Join(f.dir, "bin", "bb"), fakeBB, 0700)
 		if code, out, _ := f.run("tick"); code != exitOK || tickResult(t, out)["outcome"] != "succeeded" {
 			t.Fatal(out)
@@ -80,7 +72,7 @@ func TestTickExitCodeContractForSchedulers(t *testing.T) {
 		}
 	})
 	t.Run("fallback health unreadable", func(t *testing.T) {
-		f := newFixture(t) // the default fixture has fallbacks
+		f := newFixture(t)
 		f.run("enable")
 		dir := loadFixture(t, f.cfg).Loop.StateDir
 		write(t, filepath.Join(dir, "health.json"), "not json", 0600)
@@ -124,7 +116,6 @@ func TestTickExitCodeContractForSchedulers(t *testing.T) {
 		if code, _, _ := f.run("tick"); code != exitOK {
 			t.Fatal(code)
 		}
-		// state.json can no longer be replaced: the result cannot be saved.
 		dir := filepath.Join(f.dir, "state")
 		if err := os.Chmod(filepath.Join(dir, "state.json"), 0o400); err != nil {
 			t.Fatal(err)
@@ -148,10 +139,6 @@ func TestTickExitCodeContractForSchedulers(t *testing.T) {
 	})
 }
 
-// A worktree of the tracked repository that was registered under a temporary
-// directory is gone after a reboot. The check used to record "could not
-// fingerprint repositories" and exit 1 until someone ran `git worktree prune`.
-// It now leaves that worktree out, says so, and still wakes the session.
 func TestTickSurvivesRegisteredWorktreeMissingFromDisk(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
@@ -198,11 +185,6 @@ func TestTickSurvivesRegisteredWorktreeMissingFromDisk(t *testing.T) {
 	}
 }
 
-// A worktree Git marks prunable whose directory still exists stops every
-// automatic action of the loop. That used to be said only as "could not
-// verify Git progress; no automatic provider work", so nobody could tell why
-// for hours. The check now says which worktree and what to do, in fixed
-// words with no path, in its record, runs.jsonl, status and the panel.
 func TestCheckSaysWhichWorktreeStopsGitProgress(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
@@ -229,8 +211,6 @@ func TestCheckSaysWhichWorktreeStopsGitProgress(t *testing.T) {
 			git("add", "a.txt")
 			git("commit", "-q", "-m", "init")
 			git("worktree", "add", "-q", "-b", "stale", stale)
-			// Git marks it prunable (its .git file is gone) while the
-			// directory stays.
 			if err := os.Remove(filepath.Join(stale, ".git")); err != nil {
 				t.Fatal(err)
 			}
@@ -270,7 +250,6 @@ func TestCheckSaysWhichWorktreeStopsGitProgress(t *testing.T) {
 			if !strings.Contains(status, "git:       could not verify progress at the last check: "+want) || !strings.Contains(status, "git worktree prune") {
 				t.Fatalf("status:\n%s", status)
 			}
-			// The panel's "Checks are failing" line (and the menu's row) says it.
 			var pout, perr bytes.Buffer
 			if code := run(context.Background(), []string{"panel", "list", "--json", "--directory", filepath.Join(f.dir, "registry")}, &pout, &perr); code != exitOK ||
 				!strings.Contains(pout.String(), "Checks cannot verify Git progress") || !strings.Contains(pout.String(), "git worktree prune") {
@@ -281,10 +260,6 @@ func TestCheckSaysWhichWorktreeStopsGitProgress(t *testing.T) {
 					t.Fatalf("%s names the worktree path", name)
 				}
 			}
-			// The fix clears it at the next check: prune when the worktree is no
-			// longer used, or repair with its path from the repository when it
-			// is (repair reports the broken .git file and exits 1 while it
-			// recreates it).
 			if limits == "" {
 				git("worktree", "prune")
 			} else {
@@ -310,8 +285,6 @@ func TestCheckSaysWhichWorktreeStopsGitProgress(t *testing.T) {
 	}
 }
 
-// An omitted tick_timeout grows with a long probe timeout. That must be
-// visible where people look, not only in validate.
 func TestGrownCheckBudgetIsShownByStatusAndDoctor(t *testing.T) {
 	for _, tc := range []struct {
 		probe, status, doctor string

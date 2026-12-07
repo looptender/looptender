@@ -74,7 +74,6 @@
 
 
 *, *::before, *::after { box-sizing: border-box; }
-/* Sizes are in rem so the page follows the browser's text size. */
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-padding-top: 5rem; }
 body {
   margin: 0;
@@ -111,8 +110,6 @@ h2 { margin: 0; font-size: 1.05rem; letter-spacing: -0.005em; font-weight: 650; 
 .dot-unknown { color: var(--ink-3); background: transparent; border: 1.5px solid currentColor; }
 .linkish { font: inherit; color: var(--limit); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 0.2em; border-radius: var(--radius-sm); }
 
-/* Overview: a compact hierarchy of the records already available. Native
-   disclosures keep the tree usable with a keyboard and without animation. */
 .overview-heading { margin-block: 1.5rem 0.6rem; }
 .work-tree { list-style: none; padding: 0; margin: 1rem 0 0; }
 .work-evidence { font-size: 0.8125rem; max-width: 70ch; }
@@ -122,14 +119,9 @@ h2 { margin: 0; font-size: 1.05rem; letter-spacing: -0.005em; font-weight: 650; 
 .work-summary { cursor: pointer; padding: 1rem 0.25rem; display: grid; grid-template-columns: minmax(0, 1fr) minmax(12rem, 1fr); gap: 0.25rem 1.5rem; }
 .work-summary::marker { content: ""; }
 .work-summary::-webkit-details-marker { display: none; }
-/* Flowing text, not a flex row: with the chips unable to shrink, a flex row left the
-   name only what the chips did not need, one fragment per line. */
 .work-name { font-weight: 650; overflow-wrap: break-word; min-width: 0; }
 .work-name::before { content: ""; display: inline-block; margin-inline-end: 0.6rem; vertical-align: 0.05em; width: 0.45rem; height: 0.45rem; border-inline-end: 1.5px solid currentColor; border-block-end: 1.5px solid currentColor; transform: rotate(-45deg); }
 details[open] > .work-summary .work-name::before { transform: rotate(45deg); }
-/* The status sits at the top of its grid cell and its wrapped lines do not
-   stretch to the row's height: a stretched line put the state's shape below
-   and to the left of its word when the row was taller than the status. */
 .work-status { display: flex; flex-wrap: wrap; align-items: baseline; align-content: flex-start; align-self: start; gap: 0.5rem; }
 .work-status .dot { align-self: center; }
 .work-observation { padding-inline-start: 1.05rem; }
@@ -161,7 +153,6 @@ details.work-older[open] > .work-older-summary::before { transform: rotate(45deg
 .skip { position: absolute; left: 1rem; top: -3rem; padding: 0.5rem 0.75rem; background: var(--surface); color: var(--ink); border-radius: var(--radius-sm); z-index: 10; }
 .skip:focus { top: 0.75rem; }
 
-/* Top bar */
 .bar { position: sticky; top: 0; z-index: 5; background: var(--surface); border-bottom: 1px solid var(--line); }
 .bar-in { max-width: 88rem; margin: 0 auto; padding: 0.55rem 1.25rem; display: flex; align-items: center; gap: 0.5rem 1rem; }
 .brand-wrap { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; flex: 0 1 auto; min-width: 0; max-width: 100%; }
@@ -172,26 +163,18 @@ details.work-older[open] > .work-older-summary::before { transform: rotate(45deg
 .brand .mark { width: 1.15rem; height: 1.15rem; stroke: currentColor; stroke-width: 2.4; stroke-linecap: square; stroke-linejoin: miter; }
 .brand .mark path:nth-of-type(2) { stroke-width: 2.2; }
 .brand .mark rect { fill: var(--good); stroke: none; }
-/* The status line gives way before the buttons do. It keeps a two-line box
-   the height of a button, so a longer line does not move the buttons or the
-   page; past two lines it is cut, and the full text stays in the page for
-   screen readers and in its tooltip. */
 .status { flex: 1 1 0; min-width: 0; display: flex; align-items: center; min-height: 2.25rem; }
 .readline { margin: 0; max-height: 2.25rem; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--ink-2); font-size: 0.8125rem; line-height: 1.125rem; overflow-wrap: anywhere; }
 .readline.is-stale { color: var(--warn); }
-/* Three quiet utilities of one height. A label never wraps; on a narrow
-   window the labels go and the icons stay (below). */
 .tools { display: flex; gap: 0.375rem; flex: none; margin-inline-start: auto; }
 .tools .btn { position: relative; min-height: 2.25rem; padding: 0 0.75rem; gap: 0.4rem; white-space: nowrap; font-size: 0.8125rem; line-height: 1; color: var(--ink-2); background: transparent; border-color: var(--border-ui); }
 .tools .btn svg { width: 1rem; height: 1rem; }
-/* The control looks 36 px tall; it answers to a 44 px tall target. */
 .tools .btn::before { content: ""; position: absolute; inset: -0.25rem 0; }
 .tools .btn:hover { background: transparent; border-color: var(--border-ui); }
 @media (hover: hover) {
   .tools .btn:hover { color: var(--ink); background: var(--sunk); border-color: var(--ink-2); }
 }
 .tools .btn:active { background: var(--sunk); }
-/* On is shown by shape as well as colour: a heavier icon and a bar along the foot. */
 .tools .btn[aria-pressed="true"] { color: var(--ink); background: var(--limit-soft); border-color: var(--limit); box-shadow: inset 0 -2px 0 var(--limit); }
 .tools .btn[aria-pressed="true"] svg { stroke-width: 2.3; }
 .btn {
@@ -204,8 +187,6 @@ details.work-older[open] > .work-older-summary::before { transform: rotate(45deg
 .btn:hover { background: var(--sunk); border-color: var(--ink-2); }
 .btn:active { transform: translateY(0.5px); }
 .btn[aria-pressed="true"] { background: var(--limit-soft); border-color: var(--limit); }
-/* "Read now" turns while it reads. Motion is opted in; with reduced motion
-   it still turns, slowly, so the button visibly works. */
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: no-preference) {
   .btn[aria-busy="true"] svg { animation: spin 900ms linear infinite; }
@@ -213,17 +194,12 @@ details.work-older[open] > .work-older-summary::before { transform: rotate(45deg
 @media (prefers-reduced-motion: reduce) {
   .btn[aria-busy="true"] svg { animation: spin 6s linear infinite; }
 }
-/* A notice about reading sits over the foot of the window, so it never moves
-   the page; the page gains room at its end so nothing stays hidden under it.
-   Neutral while the page recovers by itself; a warning once a person is needed. */
 .banner { position: fixed; z-index: 6; inset-inline: 1rem; bottom: 1rem; max-width: 44rem; margin: 0 auto; padding: 0.75rem 1rem; border-radius: var(--radius); background: var(--surface); color: var(--ink); border: 1px solid var(--line-2); box-shadow: var(--shadow); }
 .banner.is-alarm { background: var(--warn-soft); border-color: var(--warn); }
 body.has-banner { padding-bottom: 8rem; }
 @media (max-width: 34rem) { body.has-banner { padding-bottom: 14rem; } }
 
-/* Two levels: a picker, and what was picked */
 .layout { max-width: 88rem; margin: 0 auto; padding: 1.1rem 1.25rem 1rem; display: grid; grid-template-columns: 17rem minmax(0, 1fr); gap: 1.4rem; align-items: start; }
-/* The needs-you line and the Routes view stay put; only the loop list scrolls. */
 .picker { position: sticky; top: 4.5rem; display: flex; flex-direction: column; max-height: calc(100vh - 5.5rem); min-height: 0; }
 .pick-fixed { display: grid; gap: 0.35rem; flex: none; }
 .pick-scroll { flex: 1 1 auto; min-height: 3.5rem; overflow-y: auto; padding: 4px; margin: 0 -4px; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; scroll-padding-block: 4px; overscroll-behavior: contain; border-top: 1px solid var(--line); }
@@ -232,16 +208,10 @@ body.has-banner { padding-bottom: 8rem; }
 .pick-empty { padding: 0.4rem 0.6rem; font-size: 0.875rem; }
 .pick { display: grid; grid-template-columns: 0.6rem minmax(0, 1fr) auto; gap: 0.1rem 0.6rem; align-items: center; padding: 0.55rem 0.6rem; border-radius: var(--radius); color: var(--ink); text-decoration: none; border: 1px solid transparent; transition: background-color 140ms ease-out, border-color 140ms ease-out; }
 .pick:hover { background: var(--sunk); }
-/* The selected sidebar item and its needs-count badge are brand blue. */
 .pick[aria-current="page"] { background: var(--good-soft); border-color: var(--good); box-shadow: var(--shadow); }
 .pick .dot { grid-row: 1 / 3; }
 .pick-name { font-weight: 600; font-size: 0.925rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pick-state { grid-column: 2; font-size: 0.8125rem; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* A picker line cut with an ellipsis (single-line-overflow): the row's own
-   scroll timeline flags the cut, and while the row is hovered or has keyboard
-   focus the text slides into view. Where the browser lacks scroll timelines
-   or style queries, or motion is reduced, the ellipsis stays and the row
-   opens the page whose heading shows the whole name. */
 @property --truncated { syntax: "<integer>"; inherits: false; initial-value: 0; }
 @keyframes truncated { from, to { --truncated: 1; } }
 @supports (animation-timeline: scroll(self inline)) {
@@ -273,8 +243,6 @@ body.has-banner { padding-bottom: 8rem; }
 .pick-foot .pick[aria-current="page"] .pick-name { color: var(--ink); font-weight: 600; }
 
 .pane { min-width: 0; }
-/* What only the script can fill or make work keeps its place but stays out
-   of sight, and out of the tab order, until the script has run. */
 html:not(.has-script) .needs-script { visibility: hidden; }
 .pane:focus { outline: none; }
 .back { display: none; align-items: center; gap: 0.35rem; margin: 0 0 0.9rem -0.35rem; padding: 0.4rem 0.6rem 0.4rem 0.35rem; font-size: 0.875rem; font-weight: 550; color: var(--ink-2); text-decoration: none; border-radius: var(--radius-sm); }
@@ -288,11 +256,6 @@ html:not(.has-script) .needs-script { visibility: hidden; }
 .panel { margin-top: 1.1rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 1.05rem 1.25rem 1.15rem; }
 .panel > h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.75rem; }
 .panel > h2 .sub, .panel > h2 .unknown { font-size: 0.8125rem; font-weight: 400; }
-/* Needs you: an even 1px amber-tinted border and a quiet tint around white cards,
-   with a small dot before the wait, on the Overview and on a loop's own page. No edge is heavier than
-   another; the words carry the meaning and the colour only supports them. */
-/* Calm by default: a hold is said by its amber state pill, not by tinting the
-   whole box around it. */
 .panel.is-need { padding: 0.85rem; }
 .panel-fold { padding: 0; border-color: var(--border-ui); }
 .panel-fold-summary { cursor: pointer; display: flex; align-items: center; gap: 0.55rem; padding: 0.85rem 1.2rem; font-weight: 600; font-size: 0.9375rem; color: var(--ink-2); border-radius: var(--radius); list-style: none; }
@@ -310,13 +273,11 @@ html:not(.has-script) .needs-script { visibility: hidden; }
 .clear { display: flex; gap: 0.55rem; align-items: center; color: var(--ink); background: var(--good-soft); border-color: var(--good-line); font-weight: 500; }
 .clear svg { color: var(--good); }
 
-/* Needs you */
 .need-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
 .need { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.95rem 1.1rem; box-shadow: var(--shadow); display: grid; gap: 0.6rem; min-width: 0; }
 .need-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; min-width: 0; }
 .need-head > .waited::before { content: ""; display: inline-block; width: 0.45rem; height: 0.45rem; margin-inline-end: 0.4rem; border-radius: 50%; background: currentColor; vertical-align: 0.05em; }
 .need-head + .reason { margin-top: -0.3rem; }
-/* What the loop waits for and who set it, in words; groups of cards in Needs you. */
 .waits-line { margin: -0.3rem 0 0; }
 .need .waits-line + .reason { margin-top: 0; }
 .waits { color: var(--ink-2); font-size: 0.8125rem; font-weight: 550; }
@@ -331,7 +292,6 @@ html:not(.has-script) .needs-script { visibility: hidden; }
 .need-name { font-size: 1rem; font-weight: 650; overflow-wrap: anywhere; min-width: 0; }
 .need-name a { color: inherit; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 0.2em; }
 .need-name a:hover { text-decoration-color: currentColor; }
-/* How long something has waited is a fact: brand blue, not an alarm. */
 .waited { color: var(--good); font-weight: 600; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 .need p { margin: 0; }
 .need .reason { font-weight: 500; }
@@ -365,7 +325,6 @@ html:not(.has-script) .needs-script { visibility: hidden; }
 .tag-stale { color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn); }
 .tag-calm { color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line); }
 .tag-needs { color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn); }
-/* A hold for the person: amber, not the error red. */
 .tag-hold { color: var(--attn); box-shadow: inset 0 0 0 1px var(--attn-line); }
 .tag-reached { color: var(--limit); box-shadow: inset 0 0 0 1px var(--limit); }
 .issues { margin: 0.85rem 0 0; padding: 0.6rem 0.75rem; list-style: none; border-radius: var(--radius); background: var(--sunk); font-size: 0.8125rem; color: var(--ink-2); display: grid; gap: 0.2rem; }
@@ -375,8 +334,6 @@ html:not(.has-script) .needs-script { visibility: hidden; }
 .ids dd.copy { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-family: var(--font); user-select: auto; }
 .ids dd.copy .command { font-family: var(--mono); white-space: normal; overflow-wrap: anywhere; }
 
-/* Usage meters. One colour per meaning: the good colour has room, the limit
-   colour is high or used up, and a stale window is empty. */
 .meter-row { display: grid; grid-template-columns: minmax(0, 4.25rem) minmax(0, 1fr) 2.75rem; gap: 0.6rem; align-items: center; margin-top: 0.3rem; font-size: 0.8125rem; }
 .meter-row .w { color: var(--ink-2); overflow-wrap: anywhere; min-width: 0; }
 .meter-row .pct { text-align: right; font-weight: 600; }
@@ -388,7 +345,6 @@ html:not(.has-script) .needs-script { visibility: hidden; }
 .meter-reset { grid-column: 2 / 4; color: var(--ink-2); margin-top: -0.15rem; }
 .meter-projection { grid-column: 2 / 4; color: var(--ink-2); margin-top: -0.15rem; }
 
-/* The route component: a loop's preferred routes, and the view across loops */
 .chain-ready { font-size: 0.8125rem; font-weight: 600; color: var(--good); }
 .chain-ready.is-calm { color: var(--ink-2); font-size: 0.875rem; }
 .chain-ready.is-short { color: var(--warn); font-size: 0.875rem; }
@@ -409,12 +365,10 @@ html:not(.has-script) .needs-script { visibility: hidden; }
 .route-account { font-weight: 450; color: var(--ink-2); }
 .in-use { font-family: var(--mono); font-size: 0.74rem; font-weight: 600; color: var(--good); background: var(--good-soft); box-shadow: inset 0 0 0 1px var(--good-line); padding: 0.05rem 0.45rem; border-radius: var(--radius-sm); }
 .in-use.is-recorded { color: var(--ink-2); background: var(--calm-soft); box-shadow: inset 0 0 0 1px var(--line); }
-/* What is recorded against a route comes first; calm low-chroma tint. */
 .route-note { margin: 0.35rem 0 0; font-size: 0.84rem; max-width: 65ch; overflow-wrap: anywhere; }
 .route-note.is-limit { padding: 0.4rem 0.65rem; border-radius: var(--radius); background: var(--limit-soft); color: var(--ink); }
 .route-note.is-attn { padding: 0.4rem 0.65rem; border-radius: var(--radius); background: var(--attn-soft); color: var(--ink); }
 .route-note.is-plain { color: var(--ink-2); }
-/* Readiness is a sentence tied to its test: dark text, with only the dot coloured. */
 .route-status { display: flex; align-items: baseline; gap: 0.45rem; margin-top: 0.3rem; font-size: 0.85rem; font-weight: 540; background: none; box-shadow: none; overflow-wrap: anywhere; }
 .route-status > span:last-child { color: var(--ink); }
 .route-status .dot { align-self: center; }
@@ -445,7 +399,6 @@ html:not(.has-script) .needs-script { visibility: hidden; }
 .route-summary .sub { font-weight: 500; }
 .route-summary a { text-underline-offset: 0.2em; }
 
-/* Versions: one block per build, a name on the left and its status beside it. */
 .allow-list { list-style: none; margin: 0.6rem 0 0; padding: 0; }
 .allow { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: 0.5rem 1.25rem; padding: 0.75rem 0; }
 .allow + .allow { border-top: 1px solid var(--line); }
@@ -456,15 +409,11 @@ html:not(.has-script) .needs-script { visibility: hidden; }
 .allow-body .route-usage { margin-top: 0; }
 .allow-next { margin-top: 0.3rem; font-size: 0.8125rem; }
 .allow-head { min-width: 0; overflow-wrap: anywhere; }
-/* Where the list itself is narrow (a narrow window beside the picker), the
-   name sits above its status. Browsers without size container queries keep
-   the viewport rule below. */
 .allow-list { container-type: inline-size; }
 @container (max-width: 38rem) {
   .allow { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* One loop: last decision, hold and route; each lane; recent history */
 .now { margin: 1.1rem 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.75rem; }
 .now > div { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.8rem 0.95rem 0.85rem; box-shadow: var(--shadow); min-width: 0; }
 .now dt { font-family: var(--mono); font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-2); }
@@ -509,7 +458,6 @@ html:not(.has-script) .needs-script { visibility: hidden; }
 .words dd { margin: 0; display: inline; }
 .words div { margin: 0; }
 
-/* Usage: what looptender did, as counted sentences and one table per loop. */
 .usage-lines { margin: 0.6rem 0 0; padding: 0; list-style: none; display: grid; gap: 0.45rem; max-width: 72ch; }
 .usage-how { margin: 0.75rem 0 0; max-width: 72ch; font-size: 0.875rem; color: var(--ink-2); }
 .usage-sub { margin: 1.1rem 0 0; font-size: 0.875rem; font-weight: 650; color: var(--ink-2); }
@@ -527,7 +475,6 @@ html:not(.has-script) .needs-script { visibility: hidden; }
 .usage-days .num, .usage-days thead th:nth-child(n+2):nth-child(-n+5) { text-align: end; }
 .usage-days tr > :last-child { padding-right: 0; }
 
-/* Where the status line would be squeezed beside the buttons, it takes its own row. */
 @media (max-width: 60rem) {
   .bar-in { flex-wrap: wrap; }
   .status { order: 3; flex-basis: 100%; align-items: flex-start; }
@@ -553,7 +500,6 @@ html:not(.has-script) .needs-script { visibility: hidden; }
   .fact { grid-template-columns: minmax(0, 1fr); gap: 0.05rem; }
   .foot { padding: 1rem 1rem 2rem; }
 }
-/* On a narrow window the three top-bar controls keep their icons; their names stay for assistive technology. */
 @media (max-width: 34rem) {
   .tools .btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .tools .btn { min-width: 2.75rem; justify-content: center; }
@@ -569,7 +515,6 @@ html:not(.has-script) .needs-script { visibility: hidden; }
   .brand .mark rect { fill: currentColor; }
   .pick[aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .tools .btn[aria-pressed="true"] { background: Highlight; color: HighlightText; border-color: Highlight; }
-  /* The route in use keeps its filled position badge. */
   .route.is-active .pos { background: Highlight; color: HighlightText; border-color: Highlight; }
   .chip-btn[aria-pressed="true"], .view-switch button[aria-pressed="true"], .cat-pill[aria-pressed="true"] { background: Highlight; color: HighlightText; border-color: Highlight; forced-color-adjust: none; }
   .build-pill, .cat-pill, .map-card, .task-card, .task-drawer, .acct-stat, .unconfirmed-badge, .gap-note, .path-inspector, .map-badge-fallback, .list-loop-card, .list-route-row, .loop-route-bar, .loop-route-mgmt, .loop-route-panel, .loop-route-review, .loop-route-result, .loop-route-row, .loop-route-details, .how-advanced, .account-shared-warning, .ladder-armed-pill, .ladder-now-strip, .ladder-info-pop, .ladder-rung, .ladder-placeholder-rung, .ladder-end, .ladder-detail-pop, .ladder-cap-chip, .ladder-budget-chip, .ladder-sim-verdict, .ladder-return-rail, .ladder-handle, .ladder-menu-pop, .ladder-tray, .ladder-tray-item, .ladder-change-bar, .ladder-undo-bar, .ladder-conflict-bar, .ladder-review-dialog, .ladder-diff-row { border: 1px solid CanvasText; }
@@ -593,7 +538,6 @@ html:not(.has-script) .needs-script { visibility: hidden; }
   .edge-badge-text { fill: CanvasText; stroke: none; stroke-width: 0; }
 }
 
-/* The page shown for a used or expired link. It has no session and no script. */
 .notice { max-width: 76rem; margin: 0 auto; padding: 2.5rem 1.5rem 3rem; }
 .notice > * { max-width: 62ch; }
 .notice p { margin: 0.9rem 0 0; color: var(--ink-2); }
@@ -605,8 +549,6 @@ html:not(.has-script) .needs-script { visibility: hidden; }
   .notice { padding: 1.5rem 1rem 2rem; }
 }
 
-/* Changes, on a panel started with --allow-changes: one loop at a time,
-   reviewed before it is confirmed. */
 .change { display: grid; gap: 0.55rem; }
 .change.is-review { border-color: var(--border-ui); background: var(--sunk); }
 .change h2 { margin: 0; }
@@ -625,7 +567,6 @@ html:not(.has-script) .needs-script { visibility: hidden; }
   .btn.is-primary { forced-color-adjust: none; background: ButtonText; color: ButtonFace; }
 }
 
-/* Accounts reuse the panel's typography and native disclosure behavior. */
 .accounts-list { list-style: none; margin: 1.2rem 0; padding: 0; display: grid; gap: 1rem; }
 .account-card { border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; }
 .account-summary { position: relative; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; padding: 1.2rem 1.2rem 1.2rem 2.6rem; cursor: pointer; align-items: start; }
@@ -648,7 +589,6 @@ html:not(.has-script) .needs-script { visibility: hidden; }
 .account-hint { margin: 0; font-size: .8125rem; overflow-wrap: anywhere; }
 .account-command { user-select: all; -webkit-user-select: all; font-family: var(--mono); font-size: .8125rem; }
 .account-summary > *, .account-body dd { overflow-wrap: anywhere; min-width: 0; }
-/* Each account's routes, each with its loops and its own reading. */
 .account-routes { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: .9rem; }
 .account-route { display: grid; gap: .3rem; padding-left: .8rem; border-left: 1px solid var(--line); min-width: 0; }
 .account-route p { margin: 0; max-width: 75ch; }
@@ -665,7 +605,6 @@ html:not(.has-script) .needs-script { visibility: hidden; }
  .account-summary { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
  .account-plan, .quota-compact { border-top: 1px solid var(--line); padding-top: .8rem; }
 }
-/* How to add an account, add a route and change the order: disclosures with commands to copy. Neutral: nothing here is a warning. */
 .how { margin-top: 1rem; background: var(--surface); border: 1px solid var(--border-ui); border-radius: var(--radius); }
 .how-summary { cursor: pointer; display: flex; align-items: baseline; gap: 0.6rem; padding: 0.85rem 1.1rem; font-weight: 620; border-radius: var(--radius); }
 .how-summary::marker { content: ""; }
@@ -681,7 +620,6 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
 .how-step .command { white-space: normal; overflow-wrap: anywhere; font-family: var(--mono); font-size: 0.8125rem; }
 .how-step .btn { white-space: nowrap; }
 .how-terminal { font-weight: 560; }
-/* Inside the loop's routes panel: rules between, not a box in a box. */
 .how-group { margin-top: 1rem; border-top: 1px solid var(--line); }
 .how-group .how { margin: 0; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
 .how-group .how:last-child { border-bottom: 0; }
@@ -701,7 +639,6 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
 .account-remove .btn, .account-remove-result .btn { white-space: normal; max-width: 100%; min-height: 2.75rem; }
 .account-remove-result { margin-top: .9rem; }
 
-/* Configuration uses ordinary labelled controls, retaining drafts on reads. */
 .route-editor { overflow-wrap: anywhere; min-width: 0; }
 .route-editor h3 { margin: 1.6rem 0 .7rem; }
 .route-editor h4 { margin: 1rem 0 .4rem; }
@@ -731,12 +668,10 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
 .route-help h2 { margin: 2rem 0 .75rem; }
 .route-help p { margin: .75rem 0; }
 .route-help pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 1rem; background: var(--sunk); border: 1px solid var(--line); border-radius: var(--radius); }
-/* Unbound route contexts are separate from selected-account cards. */
 .unknown-account-routes { margin-top: 2rem; }
 .unknown-route-context { padding-block: 1rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; min-width: 0; }
 .unknown-route-context > p { margin: 0 0 .5rem; }
 
-/* Saved account quota uses its provider's windows; it is never route evidence. */
 .quota-compact { display: flex; flex-wrap: wrap; gap: .5rem 1rem; min-width: 0; overflow-wrap: anywhere; }
 .quota-compact > .quota-stamp { flex-basis: 100%; margin: 0; }
 .quota-countdown { font-variant-numeric: tabular-nums; }
@@ -752,7 +687,6 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
  .account-summary { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, .7fr) minmax(0, 1.1fr); }
 }
 
-/* Person-started account connections use the existing account row. */
 .account-connect { margin-block: 1.2rem; padding-block-end: 1rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .account-connect h3 { font-size: 1rem; margin: 0 0 .6rem; }
 .account-connect p, .account-connect-another p { max-width: 72ch; }
@@ -767,7 +701,6 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
 .fresh-pending, .fresh-older, .fresh-different, .fresh-refused { font-weight: 600; }
 .fresh-summary { margin: 0.25rem 0 0.75rem; }
 
-/* Read-only Account Router card on the Overview; rendered only when report.router is present. */
 .router-card { margin-top: 0.75rem; padding: 0.75rem 1.05rem; }
 .router-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 0.75rem; }
 .router-title { font-size: 0.95rem; font-weight: 650; }
@@ -784,7 +717,6 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
 .notice-settings { border: 1px solid currentColor; border-radius: 0.5rem; margin: 0.5rem 0; padding: 0.5rem 0.75rem; }
 .notice-kind { display: block; padding: 0.125rem 0; }
 
-/* Overview top health & categorized counts bar (keeps Setup Map above the fold). */
 .overview-health {
   margin-top: 0.7rem;
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.9rem;
@@ -816,7 +748,6 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
 .cat-pill .count-num { font-family: var(--mono); font-weight: 700; }
 .overview-jump { font-size: 0.78rem; color: var(--good); font-weight: 600; text-decoration: underline; text-underline-offset: 0.2em; }
 
-/* Setup Map (3-column interactive topology + accessible List fallback). */
 .setup-map-panel { margin-top: 0.75rem; padding: 0.85rem 0.95rem 0.95rem; }
 .setup-map-panel > * { min-width: 0; max-width: 100%; }
 .setup-map-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.45rem 0.9rem; margin-bottom: 0.55rem; }
@@ -886,7 +817,6 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
 .map-mini-meter > i { display: block; height: 100%; background: var(--good); }
 .map-mini-meter.is-limit > i { background: var(--limit); }
 
-/* SVG orthogonal edges and ports */
 .edge { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .edge-inuse { stroke: var(--good); stroke-width: 2; }
 .edge-current { stroke: var(--ink-3); stroke-width: 1.7; }
@@ -909,7 +839,6 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
 .legend-item { display: inline-flex; align-items: center; gap: 0.35rem; }
 .legend-swatch { width: 1.5rem; height: 0.65rem; flex: none; }
 
-/* List / small-screen Setup Map fallback */
 .list-fallback { display: none; grid-template-columns: minmax(0, 1fr); gap: 0.65rem; min-width: 0; max-width: 100%; }
 .setup-map-panel[data-map-mode="list"] .graph-canvas { display: none; }
 .setup-map-panel[data-map-mode="list"] .list-fallback { display: grid; }
@@ -930,7 +859,6 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
   font-size: 0.79rem; min-width: 0; max-width: 100%; overflow-wrap: anywhere;
 }
 
-/* Compact categorized Attention & Task-Flow section BELOW Setup Map */
 .attn-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.7rem; }
 .attn-group-title { margin: 0.1rem 0 0.35rem; font-size: 0.8rem; font-weight: 670; color: var(--ink-2); }
 .attn-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 0.65rem; min-width: 0; }
@@ -960,7 +888,6 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
 .cli-fold summary { cursor: pointer; }
 .cli-fold-body { margin-top: 0.4rem; display: grid; gap: 0.35rem; }
 
-/* Accounts View enhancements (summary strip, filters, compact density, ended-window disclosure) */
 .acct-summary-strip { margin-top: 0.75rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr)); gap: 0.55rem; }
 .acct-stat { padding: 0.52rem 0.72rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); display: grid; gap: 0.1rem; min-width: 0; }
 .acct-stat .num { font-size: 1.12rem; font-weight: 700; font-family: var(--mono); }
@@ -972,8 +899,6 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
 .acct-cards[data-density="compact"] { gap: 0.65rem; }
 .acct-cards[data-density="compact"] .account-summary { padding: 0.72rem 0.9rem 0.72rem 2.3rem; gap: 0.6rem; }
 .acct-cards[data-density="compact"] .account-summary::before { top: 0.75rem; left: 0.8rem; }
-/* Compact (the default): label, provider and plan, the sign-in line, the quota
-   windows and the one action; the rest is in the card body. */
 .acct-cards[data-density="compact"] { gap: 0.5rem; margin: 0.75rem 0; }
 .acct-cards[data-density="compact"] .account-name { font-size: 1rem; }
 .acct-cards[data-density="compact"] .acct-badge-row { margin-top: 0.1rem; }
@@ -988,13 +913,11 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
 .account-more p, .account-more .account-plan { margin: 0; }
 .account-fix-note { margin-top: 0.8rem; }
 .acct-fix-action { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; min-width: 0; }
-/* Reserved whether or not checks run, so the cards below never move. */
 .account-check-status { min-height: 1.4em; margin: 0.4rem 0 0; }
 .acct-badge-row { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.2rem; }
 .acct-prev { margin-top: 0.5rem; font-size: 0.81rem; }
 .acct-prev summary { cursor: pointer; font-weight: 560; }
 
-/* Accounts mode bar, management-mode guidance panel, and progressive disclosures */
 .acct-mode-bar {
   margin-top: 0.75rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   gap: 0.5rem 0.75rem; padding: 0.65rem 0.85rem; background: var(--sunk);
@@ -1051,7 +974,6 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
   .acct-mode-actions { width: 100%; }
 }
 
-/* Per-loop Preferred routes flow and collapsed advanced Terminal commands */
 .loop-route-flow { margin-top: 1rem; display: grid; gap: 0.75rem; min-width: 0; overflow-wrap: anywhere; scroll-margin-top: 5rem; }
 .loop-route-bar {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
@@ -1154,8 +1076,6 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
   .command { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
 }
 
-/* Display order: a narrow column of move controls beside each card when the
-   panel may save the order. Neutral: moving is not a warning. */
 .acct-cards.is-orderable > .account-card { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; }
 .acct-order { display: flex; flex-direction: column; align-items: center; gap: 0.2rem; padding: 0.45rem 0 0.45rem 0.35rem; }
 .acct-order .btn, .acct-drag { min-width: 2.25rem; min-height: 2.25rem; padding: 0.2rem 0.4rem; line-height: 1; }
@@ -1167,16 +1087,11 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
 .account-card.is-drop-after { box-shadow: 0 3px 0 0 var(--focus); }
 .acct-order-note { margin: 0.4rem 0 0; }
 
-/* The panel stopped answering: one plain notice at the top of the page; the
-   rest stays readable but dimmed, and its change controls are off. */
 .panel-gone { margin: 0 0 1rem; padding: 0.9rem 1rem; border: 1px solid var(--warn-line); background: var(--warn-soft); border-radius: var(--radius); }
 .panel-gone h2 { margin: 0 0 0.35rem; font-size: 1.05rem; color: var(--warn); }
 .panel-gone p { margin: 0.25rem 0; max-width: 70ch; }
 .layout.is-gone #pane > :not(.panel-gone), .layout.is-gone #picker { opacity: 0.55; }
 
-/* Overview counts as tiles: a number and a short label, each opening its
-   loops on the setup map. Flat, 1px uniform borders; a state is said by its
-   word and a tinted fill, never by a coloured side border. */
 .overview-head { margin: 0.25rem 0 1rem; display: grid; gap: 0.45rem; }
 .overview-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr)); gap: 0.5rem; }
 .stat-tile { display: grid; gap: 0.1rem; align-content: start; text-align: start; padding: 0.55rem 0.75rem; min-width: 0; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; text-decoration: none; }
@@ -1195,18 +1110,15 @@ details[open] > .how-summary::before { transform: rotate(45deg); }
 .stat-tile.is-warn .stat-num, .stat-tile.is-warn .stat-label { color: var(--warn); }
 .overview-build { margin: 0; font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
 
-/* This page runs an older build: one plain line with the fix. */
 .page-older { margin: 0 0 0.9rem; padding: 0.5rem 0.75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); font-size: 0.875rem; }
 .page-older code { font-family: var(--mono); font-size: 0.8125rem; }
 
-/* Sidebar: Inactive and Archived loops fold below the live ones. */
 .pick-fold { margin-top: 0.35rem; }
 .pick-fold-summary { cursor: pointer; list-style: none; }
 .pick-fold-summary::-webkit-details-marker { display: none; }
 .pick-fold-summary::before { content: "+"; margin-right: 0.4rem; }
 .pick-fold[open] > .pick-fold-summary::before { content: "\2212"; }
 
-/* Vertical Route Ladder and What-if simulator (View mode). Flat uniform 1px borders; zero left-accent stripes. */
 .ladder-sub-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.35rem 1rem; margin: 0.25rem 0 0.35rem; }
 .ladder-subtitle, .ladder-trigger-note, .ladder-usage-meta { margin: 0; font-size: 0.875rem; }
 .ladder-usage-meta { margin-bottom: 0.75rem; }
@@ -1349,7 +1261,6 @@ button.ladder-armed-pill[aria-pressed="true"] { background: var(--good-soft); bo
   .ladder-status-col { justify-content: flex-start; }
 }
 
-/* Edit mode: Pointer-Events DnD, keyboard grab, menu, sticky Available tray, Review dialog & 30s Undo. */
 .ladder-mode-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; }
 .ladder-edit-badge { font-family: var(--mono); font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--good); background: var(--good-soft); border: 1px solid var(--good-line); border-radius: var(--radius-sm); padding: 0.16rem 0.5rem; }
 .ladder-edit-workspace { display: grid; grid-template-columns: minmax(0, 2fr) minmax(17rem, 1fr); gap: 1rem; align-items: start; }
@@ -1514,7 +1425,6 @@ dialog.ladder-review-dialog::backdrop { background: rgba(17, 21, 27, 0.55); }
 .ladder-review-effect { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.25rem; font-size: 0.875rem; }
 .ladder-review-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; margin-top: 0.25rem; }
 
-/* Per-rung usage bar and aligned 50-100% switch-at slider (Operate mode: calm, uniform 1px borders). */
 .ladder-meter {
   display: grid; gap: 0.35rem; min-width: 0;
   padding: 0.5rem 0.9rem 0.55rem;

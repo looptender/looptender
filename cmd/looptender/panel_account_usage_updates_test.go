@@ -19,7 +19,7 @@ func TestPanelAccountUsageUpdatesReviewedOptInAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.personSession = func(string) bool { return true } // a session a person opened
+	c.personSession = func(string) bool { return true }
 	c.quotaRun = func(context.Context, string, string, []string, string) ([]byte, error) {
 		t.Fatal("settings queried provider")
 		return nil, nil

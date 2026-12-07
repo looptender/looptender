@@ -307,7 +307,6 @@ func TestMemoryRealSourceBridge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Empty canonical WORK is valid but explicitly unknown, never healthy.
 	work := map[string]any{"version": 1, "id": "example_scope", "revision": 1, "binding": nil, "assignmentRecord": nil, "assignmentRevision": nil, "scopeComplete": false, "workSources": []any{}, "authoritySources": []any{}, "items": []any{}}
 	dir := t.TempDir()
 	resolved, err := filepath.EvalSymlinks(dir)
@@ -378,8 +377,6 @@ func TestMemoryInspectionBoundRetainsEveryReference(t *testing.T) {
 	memorySupported(t)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "large.yaml")
-	// A valid base config with large whitespace exercises acquisition limits,
-	// while reusing one exact input avoids unnecessary fixture files.
 	body := "version: 1\nloop:\n  name: example-loop\n  state_dir: state\n  adapter: process\n  process: {status_command: [fictional-status], resume_command: [fictional-resume]}\n  prompt: Example.\n"
 	memoryTestWrite(t, path, []byte(body+strings.Repeat(" ", memoryMax-len(body))))
 	configs := []string{}
@@ -405,7 +402,6 @@ func TestMemoryInspectionBoundRetainsEveryReference(t *testing.T) {
 	}
 }
 
-// Automatic setup roots must never point tests at the user's configurations.
 func isolateMemorySetupHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()

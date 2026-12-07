@@ -81,12 +81,11 @@ func TestRouterServiceSupervisedRefusal(t *testing.T) {
 				t.Fatalf("%s under %s: got %d %q", op, envPair[0], code, stderr)
 			}
 		}
-		// status remains allowed (read-only).
 		if code, _, stderr := runRouterServiceWithHost(h, "status", "--dir", dir, "--json"); code != exitOK {
 			t.Fatalf("status under %s failed: %d %q", envPair[0], code, stderr)
 		}
 	}
-	if len(*calls) != 1 { // only the 2 status calls? actually 2 status calls * 2 print calls each; ensure no bootstrap/bootout
+	if len(*calls) != 1 {
 		for _, c := range *calls {
 			if len(c) > 0 && c[0] != "print" {
 				t.Fatalf("unexpected manager call under supervised refusal: %v", c)
@@ -107,7 +106,6 @@ func TestRouterServiceLaunchdInstallStatusRemoveAndRollback(t *testing.T) {
 		*calls = append(*calls, append([]string(nil), args...))
 		switch args[0] {
 		case "bootstrap":
-			// Determine label from plist path.
 			b, err := os.ReadFile(args[2])
 			if err != nil {
 				return 1, err
@@ -142,7 +140,6 @@ func TestRouterServiceLaunchdInstallStatusRemoveAndRollback(t *testing.T) {
 		return 0, nil
 	}
 
-	// Sibling LaunchAgents and router.json must never be touched.
 	agentsDir := filepath.Join(home, "Library", "LaunchAgents")
 	if err := os.MkdirAll(agentsDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -152,7 +149,6 @@ func TestRouterServiceLaunchdInstallStatusRemoveAndRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Dry run makes zero file changes and zero manager calls.
 	code, stdout, stderr := runRouterServiceWithHost(h, "install", "--dir", dir, "--port", "43123", "--tls", "--dry-run", "--json")
 	if code != exitOK {
 		t.Fatalf("dry-run install = %d %s %s", code, stdout, stderr)
@@ -164,7 +160,6 @@ func TestRouterServiceLaunchdInstallStatusRemoveAndRollback(t *testing.T) {
 		t.Fatalf("dry-run wrote service record")
 	}
 
-	// Real install.
 	code, stdout, stderr = runRouterServiceWithHost(h, "install", "--dir", dir, "--port", "43123", "--tls", "--json")
 	if code != exitOK {
 		t.Fatalf("install = %d %s %s", code, stdout, stderr)
@@ -191,7 +186,6 @@ func TestRouterServiceLaunchdInstallStatusRemoveAndRollback(t *testing.T) {
 		t.Fatalf("unexpected front plist: %s", frontPlist)
 	}
 
-	// Status reports loaded.
 	code, stdout, _ = runRouterServiceWithHost(h, "status", "--dir", dir, "--json")
 	if code != exitOK || json.Unmarshal([]byte(stdout), &rep) != nil {
 		t.Fatalf("status failed: %d %s", code, stdout)
@@ -200,7 +194,6 @@ func TestRouterServiceLaunchdInstallStatusRemoveAndRollback(t *testing.T) {
 		t.Fatalf("unexpected status report: %+v", rep)
 	}
 
-	// Reinstall over an existing installation succeeds and updates definitions.
 	code, stdout, stderr = runRouterServiceWithHost(h, "install", "--dir", dir, "--port", "43124", "--json")
 	if code != exitOK {
 		t.Fatalf("reinstall = %d %s %s", code, stdout, stderr)
@@ -210,7 +203,6 @@ func TestRouterServiceLaunchdInstallStatusRemoveAndRollback(t *testing.T) {
 		t.Fatalf("reinstall did not update front plist: %v %s", err, reinstalledFront)
 	}
 
-	// Failed reinstall restores previous definitions and service-router.json.
 	origRun := h.run
 	h.run = func(ctx context.Context, args ...string) (int, error) {
 		if args[0] == "bootstrap" && strings.Contains(args[2], "router.front.") {
@@ -227,7 +219,6 @@ func TestRouterServiceLaunchdInstallStatusRemoveAndRollback(t *testing.T) {
 	}
 	h.run = origRun
 
-	// Reinstall cleanly so both core and front are loaded, then verify remove preserves files when bootout fails.
 	if code, stdout, stderr = runRouterServiceWithHost(h, "install", "--dir", dir, "--port", "43124", "--json"); code != exitOK {
 		t.Fatalf("reinstall before remove failure test = %d %s %s", code, stdout, stderr)
 	}
@@ -248,7 +239,6 @@ func TestRouterServiceLaunchdInstallStatusRemoveAndRollback(t *testing.T) {
 	}
 	h.run = origRun
 
-	// Dry-run remove changes nothing.
 	code, _, _ = runRouterServiceWithHost(h, "remove", "--dir", dir, "--dry-run")
 	if code != exitOK {
 		t.Fatalf("dry-run remove failed: %d", code)
@@ -257,7 +247,6 @@ func TestRouterServiceLaunchdInstallStatusRemoveAndRollback(t *testing.T) {
 		t.Fatalf("dry-run remove deleted core plist")
 	}
 
-	// Real remove deletes only its own plists and record, leaving unrelated files intact.
 	code, stdout, stderr = runRouterServiceWithHost(h, "remove", "--dir", dir, "--json")
 	if code != exitOK {
 		t.Fatalf("remove = %d %s %s", code, stdout, stderr)
@@ -271,7 +260,6 @@ func TestRouterServiceLaunchdInstallStatusRemoveAndRollback(t *testing.T) {
 		t.Fatalf("unrelated plist modified: %v %q", err, b)
 	}
 
-	// Rollback if front bootstrap fails after core bootstrap succeeds.
 	h.run = func(_ context.Context, args ...string) (int, error) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -348,7 +336,6 @@ func TestRouterServiceSystemdAndValidation(t *testing.T) {
 		t.Fatalf("unexpected systemd front unit: %s", frontUnit)
 	}
 
-	// Status shows loaded + lingering=false without enabling lingering.
 	code, stdout, _ = runRouterServiceWithHost(h, "status", "--dir", dir, "--json")
 	if code != exitOK || json.Unmarshal([]byte(stdout), &rep) != nil {
 		t.Fatalf("systemd status failed: %d", code)
@@ -357,12 +344,10 @@ func TestRouterServiceSystemdAndValidation(t *testing.T) {
 		t.Fatalf("unexpected systemd status report: %+v", rep)
 	}
 
-	// Remove cleans up units and record.
 	if code, _, stderr := runRouterServiceWithHost(h, "remove", "--dir", dir); code != exitOK {
 		t.Fatalf("systemd remove = %d %s", code, stderr)
 	}
 
-	// Usage / platform validation checks.
 	if code, _, _ := runRouterServiceWithHost(h, "status", "--dir", dir, "--dry-run"); code != exitUsage {
 		t.Fatalf("expected usage error for --dry-run on status, got %d", code)
 	}
@@ -389,7 +374,6 @@ func TestRouterServiceSystemdAndValidation(t *testing.T) {
 			t.Fatalf("validateUpstreamURL(%q) = %v, want nil", okURL, err)
 		}
 	}
-	// validateRouterServiceRecord also rejects tampered non-loopback http upstream.
 	canonDir, _ := canonicalFuturePath(dir)
 	rec, err := newRouterServiceRecord(h, canonDir, "", 0, "https://api.anthropic.com", false)
 	if err != nil {
@@ -399,7 +383,6 @@ func TestRouterServiceSystemdAndValidation(t *testing.T) {
 	if err := validateRouterServiceRecord(h, canonDir, rec); err == nil {
 		t.Fatal("expected validateRouterServiceRecord to reject cleartext non-loopback http upstream")
 	}
-	// Symlink target at definition path is refused.
 	if err := os.MkdirAll(h.definitionDir(), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -445,7 +428,6 @@ func TestRouterServiceRegistrationSummary(t *testing.T) {
 		t.Fatalf("expected loaded summary after install, got %q", got)
 	}
 
-	// Only core loaded -> partial; neither loaded -> absent.
 	h.run = func(_ context.Context, args ...string) (int, error) {
 		mu.Lock()
 		*calls = append(*calls, append([]string(nil), args...))

@@ -41,7 +41,6 @@ func waitFor(t *testing.T, cond func() bool, what string) {
 	}
 }
 
-// execHolder starts a child that holds an flock on path until killed.
 func execHolder(t *testing.T, path, ready string) *exec.Cmd {
 	t.Helper()
 	os.MkdirAll(dirOf(path), 0o700)

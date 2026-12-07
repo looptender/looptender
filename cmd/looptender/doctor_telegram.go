@@ -2,8 +2,6 @@ package main
 
 import "github.com/looptender/looptender/internal/telegram"
 
-// This is local setup evidence, not a token validation, delivery test, or
-// poller health check. Never load the token or expose pairing identities.
 func doctorTelegram(r *doctorReport, selectedDirectory string) {
 	dir, err := resolveTelegramDir(selectedDirectory)
 	if err != nil {
@@ -32,8 +30,6 @@ func doctorTelegram(r *doctorReport, selectedDirectory string) {
 	r.add("telegram.delivery", "unavailable", "Telegram delivery and polling health were not checked; no network request was made.", "Use telegram test only when you intend to send a test alert. Polling must be run separately for incoming controls.")
 }
 
-// doctorTelegramPoller says whether a Telegram poller runs, which Resume,
-// Pause and Stop from the phone need.
 func doctorTelegramPoller(r *doctorReport, dir string) {
 	if running, err := telegramPollerRunning(dir); err == nil && running {
 		r.add("telegram.poller", "ok", "A Telegram poller is running, so Resume, Pause and Stop from the phone are read.", "")

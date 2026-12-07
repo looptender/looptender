@@ -8,10 +8,8 @@ import (
 	"time"
 )
 
-// Only allowlisted metadata is decoded. Script text, prompts, paths, error
-// messages, and run output are never inspected or included in the report.
 type bbAutomationStatus struct {
-	State         string     `json:"state"` // registered, unavailable, offline
+	State         string     `json:"state"`
 	ID            string     `json:"id"`
 	ProjectID     string     `json:"projectId"`
 	Enabled       *bool      `json:"enabled,omitempty"`
@@ -86,7 +84,7 @@ func automationTimestamp(ms *int64) (*time.Time, bool) {
 	if ms == nil {
 		return nil, true
 	}
-	if *ms <= 0 || *ms > 253402300799999 { // Positive Unix milliseconds, through year 9999.
+	if *ms <= 0 || *ms > 253402300799999 {
 		return nil, false
 	}
 	t := time.UnixMilli(*ms).UTC()

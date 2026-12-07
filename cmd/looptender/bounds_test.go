@@ -12,12 +12,10 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// The warning is advice only: validate and status keep exit code 0, change no
-// controls or state, call no provider and leave supervision behaving as before.
 func TestUnboundedLoopWarningInValidateAndStatus(t *testing.T) {
 	cases := []struct {
 		name   string
-		limits string // appended under loop:
+		limits string
 		want   []string
 	}{
 		{"no limits", "", []string{}},
@@ -72,7 +70,6 @@ func TestUnboundedLoopWarningInValidateAndStatus(t *testing.T) {
 				t.Fatalf("status: code=%d out=%q err=%q", code, out, errs)
 			}
 
-			// Read-only: no control or runtime record was created, no provider called.
 			if entries, _ := os.ReadDir(f.dir + "/state"); len(entries) != 0 {
 				t.Fatalf("validate/status wrote runtime files: %v", entries)
 			}
@@ -83,8 +80,6 @@ func TestUnboundedLoopWarningInValidateAndStatus(t *testing.T) {
 	}
 }
 
-// An unbounded loop is still supervised exactly as before: the warning applies
-// no cap and creates no hold.
 func TestUnboundedLoopWarningChangesNoBehavior(t *testing.T) {
 	f := newFixture(t)
 	if code, _, errs := f.run("enable"); code != exitOK {
@@ -100,7 +95,6 @@ func TestUnboundedLoopWarningChangesNoBehavior(t *testing.T) {
 	if code != exitOK || json.Unmarshal([]byte(out), &status) != nil || !status.WorkBounds.Unbounded || status.Control.AwaitingUser || status.ControlState != "enabled" {
 		t.Fatalf("status: code=%d out=%q err=%q", code, out, errs)
 	}
-	// Holds do not hide the configuration fact, and stop/pause are unaffected.
 	if code, _, errs := f.run("pause"); code != exitOK {
 		t.Fatal(errs)
 	}

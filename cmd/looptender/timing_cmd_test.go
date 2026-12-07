@@ -13,7 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// ownTimingSwitch points the switch at a file of the test's own.
 func ownTimingSwitch(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), config.TimingSwitchFileName)
@@ -23,8 +22,6 @@ func ownTimingSwitch(t *testing.T) string {
 	return path
 }
 
-// U13: off from anywhere, recorded with who and when; on only from a
-// person's ordinary terminal; a dry run writes nothing.
 func TestTimingSwitchCommand(t *testing.T) {
 	path := ownTimingSwitch(t)
 	t.Setenv("BB_THREAD_ID", "")
@@ -37,7 +34,6 @@ func TestTimingSwitchCommand(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("a dry run wrote the switch: %v", err)
 	}
-	// An agent may turn it off, as it may pause.
 	t.Setenv("BB_THREAD_ID", "thr_example_agent")
 	if code, out, errs = runMain("timing", "off"); code != exitOK || !strings.Contains(out, "Done.") {
 		t.Fatalf("off: %d %s %s", code, out, errs)
@@ -52,7 +48,6 @@ func TestTimingSwitchCommand(t *testing.T) {
 	if code, out, _ = runMain("timing", "off"); code != exitOK || !strings.Contains(out, "already off") {
 		t.Fatalf("again: %d %s", code, out)
 	}
-	// It may not turn it back on; neither may a supervised process.
 	if code, _, errs = runMain("timing", "on"); code != exitUsage || !strings.Contains(errs, timingPersonOnly) {
 		t.Fatalf("on from a thread: %d %s", code, errs)
 	}
@@ -75,7 +70,6 @@ func TestTimingSwitchCommand(t *testing.T) {
 	if s, _ := config.LoadTimingSwitch(path); s.Off || len(s.History) != 2 || s.History[1].From != "off" || s.History[1].Caller != "person" {
 		t.Fatalf("after on: %+v", s)
 	}
-	// show lists the changes newest first, by kind of caller, never the thread.
 	code, out, _ = runMain("timing", "show")
 	if code != exitOK || !strings.Contains(out, "timing switch off → on by a person\n") || !strings.Contains(out, "timing switch on → off by a BB thread\n") || strings.Contains(out, "thr_example_agent") ||
 		strings.Index(out, "off → on") > strings.Index(out, "on → off") {
@@ -86,9 +80,6 @@ func TestTimingSwitchCommand(t *testing.T) {
 	}
 }
 
-// With the switch off, a loop whose own timing is on still validates, and
-// status, validate and timing show say timing is off by the switch and that
-// the loop's own setting is kept.
 func TestTimingSwitchOffIsSaid(t *testing.T) {
 	path := ownTimingSwitch(t)
 	f := newFixture(t)
@@ -103,7 +94,6 @@ func TestTimingSwitchOffIsSaid(t *testing.T) {
 			t.Fatalf("%s: %d %s %s", cmd, code, out, errs)
 		}
 	}
-	// status previews no timing decision while the switch is off.
 	var st statusOut
 	if _, out, _ := f.run("status", "--json"); json.Unmarshal([]byte(out), &st) != nil || st.TimingWould != nil {
 		t.Fatalf("status previews timing with the switch off: %s", out)
@@ -114,9 +104,6 @@ func TestTimingSwitchOffIsSaid(t *testing.T) {
 	}
 }
 
-// U10: set --reserve changes loop.timing.reserve alone, keeping comments;
-// previews with --dry-run; 0% removes the key; refuses a bad value and a
-// loop with no timing section.
 func TestTimingSetReserve(t *testing.T) {
 	f := newFixture(t)
 	base, _ := os.ReadFile(f.cfg)
@@ -155,7 +142,6 @@ func TestTimingSetReserve(t *testing.T) {
 	if c := changes(); len(c) != 1 || c[0].From != 0 || c[0].To != 0.15 || c[0].Caller != "person" || c[0].Via != "command" || c[0].At.IsZero() {
 		t.Fatalf("recorded: %+v", c)
 	}
-	// Lowering it is a person's: refused from a BB thread, which may raise it.
 	t.Setenv("BB_THREAD_ID", "thr_example_agent")
 	if code, _, errs = runMain("timing", "set", "-c", f.cfg, "--reserve", "5%"); code != exitUsage || !strings.Contains(errs, "only a person") {
 		t.Fatalf("lowered from a thread: %d %s", code, errs)
@@ -203,11 +189,6 @@ func TestParseReserve(t *testing.T) {
 	}
 }
 
-// The direction of a reserve change, and so who may make it, is judged
-// against the bytes apply writes over. A reserve saved by someone else after
-// the configuration was loaded makes the review refuse, so a non-person
-// "raise" from 10% to 20% cannot write 20% over a person's 30%. A raise on
-// the bytes as loaded still passes.
 func TestTimingReserveReviewRefusesAChangedFile(t *testing.T) {
 	f := newFixture(t)
 	base, _ := os.ReadFile(f.cfg)
@@ -225,7 +206,6 @@ func TestTimingReserveReviewRefusesAChangedFile(t *testing.T) {
 	if got := loadFixture(t, f.cfg).Loop.Timing.Reserve; got != 0.3 {
 		t.Fatalf("reserve %v", got)
 	}
-	// Read again, the same request is a lowering and a person's.
 	if _, ref := reviewTimingReserve(loadFixture(t, f.cfg), 0.2, false); ref == nil || !strings.Contains(ref.text, "only a person") {
 		t.Fatalf("a non-person lowering: %+v", ref)
 	}

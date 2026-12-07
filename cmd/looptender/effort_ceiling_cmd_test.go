@@ -26,11 +26,6 @@ func useCeiling(t *testing.T) string {
 	return path
 }
 
-// A clean environment is not enough: when this process's parent chain
-// carries an agent identity (an agent that ran env -u BB_THREAD_ID), a
-// raise, clear or replacement of an unreadable file is refused and nothing
-// is written, and a lowering is recorded as an unverified session. With a
-// person's chain the same commands are allowed.
 func TestCeilingCommandChecksTheProcessChain(t *testing.T) {
 	path := useCeiling(t)
 	ceilingChainAgent = func() bool { return true }
@@ -67,8 +62,6 @@ func TestCeilingCommandChecksTheProcessChain(t *testing.T) {
 	}
 }
 
-// ceilingAs runs the command as a person (no BB thread, no supervision
-// marker) or as a BB thread.
 func ceilingAs(t *testing.T, person bool, args ...string) (int, string, string) {
 	t.Helper()
 	lookup := func(k string) (string, bool) {
@@ -82,24 +75,18 @@ func ceilingAs(t *testing.T, person bool, args ...string) (int, string, string) 
 	return code, out.String(), errs.String()
 }
 
-// Lowering is open to any caller; raising, clearing and replacing an
-// unreadable file are a person's. Each change is recorded with the kind of
-// caller, and a refused change writes nothing.
 func TestCeilingCommandLowerOpenRaisePersonOnly(t *testing.T) {
 	path := useCeiling(t)
 	if code, out, _ := ceilingAs(t, false, "show"); code != exitOK || !strings.Contains(out, "No effort ceiling") {
 		t.Fatalf("show with none: %d %s", code, out)
 	}
-	// From none to high is lowering: a BB thread may.
 	if code, out, errs := ceilingAs(t, false, "set", "high"); code != exitOK || !strings.Contains(out, "Done.") {
 		t.Fatalf("agent sets high from none: %d %s %s", code, out, errs)
 	}
-	// high to medium lowers again.
 	if code, _, errs := ceilingAs(t, false, "set", "medium"); code != exitOK {
 		t.Fatalf("agent lowers to medium: %d %s", code, errs)
 	}
 	before, _ := os.ReadFile(path)
-	// Raising and clearing are refused for the agent, and nothing is written.
 	for _, args := range [][]string{{"set", "xhigh"}, {"set", "high"}, {"clear"}} {
 		code, _, errs := ceilingAs(t, false, args...)
 		if code != exitUsage || !strings.Contains(errs, ceilingPersonOnly) {
@@ -109,14 +96,12 @@ func TestCeilingCommandLowerOpenRaisePersonOnly(t *testing.T) {
 			t.Fatalf("agent %v wrote the file", args)
 		}
 	}
-	// A dry run by a person writes nothing.
 	if code, out, _ := ceilingAs(t, true, "set", "xhigh", "--dry-run"); code != exitOK || !strings.Contains(out, "Dry run") {
 		t.Fatalf("dry run: %d %s", code, out)
 	}
 	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
 		t.Fatal("dry run wrote the file")
 	}
-	// A person raises it.
 	if code, _, errs := ceilingAs(t, true, "set", "xhigh"); code != exitOK {
 		t.Fatalf("person raises: %d %s", code, errs)
 	}
@@ -140,7 +125,6 @@ func TestCeilingCommandLowerOpenRaisePersonOnly(t *testing.T) {
 	if strings.Contains(out, "thr_example_lane") {
 		t.Fatal("show names a thread")
 	}
-	// An unreadable file: only a person replaces it, even with a lower level.
 	write(t, path, "not json", 0o600)
 	if code, _, errs := ceilingAs(t, false, "set", "minimal"); code != exitUsage || !strings.Contains(errs, ceilingPersonOnly) {
 		t.Fatalf("agent replaces unreadable: %d %s", code, errs)
@@ -153,10 +137,6 @@ func TestCeilingCommandLowerOpenRaisePersonOnly(t *testing.T) {
 	}
 }
 
-// validate refuses the fixture loop once the ceiling is below a route's
-// effort, naming the rule and the route, and accepts it at the route's
-// effort; doctor reports the same and nothing changes on disk. The fixture's
-// claude-other-account route runs at medium.
 func TestValidateRefusesALoopAboveTheCeiling(t *testing.T) {
 	path := useCeiling(t)
 	f := newFixture(t)
@@ -192,7 +172,6 @@ func TestValidateRefusesALoopAboveTheCeiling(t *testing.T) {
 	if after := snapshotDir(t, filepath.Dir(f.cfg)); after != before {
 		t.Fatal("validate or doctor changed the loop's files")
 	}
-	// An unreadable ceiling refuses too, on the cautious side.
 	write(t, path, "{", 0o600)
 	if code, _, errs := f.run("validate"); code != exitFailed || !strings.Contains(errs, "cannot be read") {
 		t.Fatalf("unreadable: %d %s", code, errs)

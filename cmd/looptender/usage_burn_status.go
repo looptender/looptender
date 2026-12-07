@@ -15,12 +15,8 @@ import (
 	"github.com/looptender/looptender/internal/usageburn"
 )
 
-// usageWatchAccountsDir is the accounts catalog the usage watch reads; empty
-// is the user's own. Tests set it.
 var usageWatchAccountsDir string
 
-// usageWatchQuotaRead is the read a check's usage watch makes: the catalog's
-// quota read of the one entry, with no model request.
 var usageWatchQuotaRead accountQuotaRun = accountQuotaRead
 
 func tickUsageRead(ctx context.Context, account string) (accounts.QuotaView, error) {
@@ -31,13 +27,8 @@ func tickUsageRead(ctx context.Context, account string) (accounts.QuotaView, err
 	return accountQuotaRefresh(ctx, dir, account, nil, usageWatchQuotaRead, os.Environ(), time.Now)
 }
 
-// accountQuotaNow returns wall time for saved account-quota lookups; tests may override it.
 var accountQuotaNow = time.Now
 
-// tickAccountQuota reads the latest saved subscription quota for an accounts
-// catalog ID from local state without spawning any provider CLI or reading
-// credentials. Fails closed (returns false) on missing, unbound, stale,
-// failed, or expired readings.
 func tickAccountQuota(accountID string) (probe.Usage, bool) {
 	if !config.ValidAccountID(accountID) {
 		return probe.Usage{}, false
@@ -62,9 +53,6 @@ func tickAccountQuota(accountID string) (probe.Usage, bool) {
 	return quotaViewToProbeUsage(e.Provider, qv, now)
 }
 
-// quotaViewToProbeUsage converts a reported, non-stale saved QuotaView into a
-// probe.Usage containing only valid, active (non-ended) windows. Fails closed
-// for providers other than claude-code and codex.
 func quotaViewToProbeUsage(provider string, qv accounts.QuotaView, now time.Time) (probe.Usage, bool) {
 	var source string
 	switch provider {
@@ -147,9 +135,6 @@ func quotaViewToProbeUsage(provider string, qv accounts.QuotaView, now time.Time
 	}, true
 }
 
-// usageBurnView is what status and the panel say of the usage watch: shown
-// only while, at the weekly window's rate so far, it runs out before it
-// resets, from a reading no older than twice the watch's interval.
 type usageBurnView struct {
 	Words       string    `json:"words"`
 	UsedPercent int       `json:"usedPercent"`

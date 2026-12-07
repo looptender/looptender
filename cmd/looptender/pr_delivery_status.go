@@ -14,8 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/prready"
 )
 
-// No private source/address/control hashes or owner/caller IDs are displayed.
-// Observed remote IDs/check names are structured diagnostic data, not authority.
 type deliveryView struct {
 	Repo        string               `json:"repo,omitempty"`
 	PR          int                  `json:"pr,omitempty"`
@@ -70,8 +68,6 @@ func deliveryViewOf(r prready.DeliveryRecord, now time.Time, current bool) *deli
 	return v
 }
 
-// Read-only bracket: no lock, gh, creation, repair or source load beyond the
-// caller's captured config. Matching reads do not exclude ABA or later changes.
 func readDeliveryStatus(cfg *config.Config, now time.Time) *deliveryView {
 	return readDeliveryStatusWith(cfg, now, func() {})
 }

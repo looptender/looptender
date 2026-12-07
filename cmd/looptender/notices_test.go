@@ -111,7 +111,6 @@ func TestNoticesQuietLoopsAndEndedConditionsSayNothing(t *testing.T) {
 			t.Errorf("%s with no supervisor is not a surprise: %v", s, ns)
 		}
 	}
-	// A hold that is a request for a person is one notice (needs you), not two.
 	h := noticeLoop("l2", "example-held")
 	since := noticeNow.Add(-time.Hour)
 	h.Hold = dockHoldState{State: "held", Since: &since}
@@ -142,7 +141,6 @@ func TestNoticesGroupManyLoopsStoppedByOneLimit(t *testing.T) {
 	if got := noticeGroupSentence(ns[0].GroupText, 5); got != "5 loops stopped: usage limit." {
 		t.Errorf("%q", got)
 	}
-	// A loop that moved on to its next route is not stopped, and is not grouped with them.
 	moved := loops[0]
 	moved.Away = &dockAway{}
 	if g := reportNotices([]dockLoop{moved}, nil, noticeNow)[0].Group; g == ns[0].Group {
@@ -169,7 +167,6 @@ func TestNoticesAreBounded(t *testing.T) {
 	if len(ns) != maxNotices {
 		t.Errorf("%d", len(ns))
 	}
-	// Worst case: four-byte names, which JSON escapes at twelve bytes a rune.
 	for i := range loops {
 		loops[i].Name = strings.Repeat("\U0001F600", 28)
 	}
@@ -179,9 +176,6 @@ func TestNoticesAreBounded(t *testing.T) {
 	}
 }
 
-// sizeWithoutNotices is a reply's size less its notices, which are held to
-// their own bound here; the rest is what the response-size tests compare with
-// dockResponseMargin.
 func sizeWithoutNotices(t *testing.T, body []byte) int {
 	t.Helper()
 	var v struct {
@@ -194,8 +188,6 @@ func sizeWithoutNotices(t *testing.T, body []byte) int {
 	return len(body) - len(v.Notices)
 }
 
-// allKindsLoops is one loop for each kind of notice, built with the given
-// last-check time, so a test can move the check without moving the condition.
 func allKindsLoops(check time.Time) []dockLoop {
 	since := noticeNow.Add(-3 * time.Hour)
 	reset := time.Date(2026, 11, 28, 4, 0, 0, 0, time.UTC)
@@ -239,7 +231,6 @@ func TestEveryKindHasAnIDThatHoldsAcrossChecks(t *testing.T) {
 	if len(first) < 9 {
 		t.Fatalf("every kind should be present: %v", first)
 	}
-	// Checks keep running while a condition lasts: ten minutes, an hour, a day later.
 	for _, later := range []time.Duration{10 * time.Minute, time.Hour, 24 * time.Hour} {
 		again := noticeIDSet(allKindsLoops(noticeNow.Add(-20*time.Minute+later)), noticeNow.Add(later))
 		for k, id := range first {
@@ -251,9 +242,6 @@ func TestEveryKindHasAnIDThatHoldsAcrossChecks(t *testing.T) {
 }
 
 func TestAConditionThatEndsAndComesBackReadsAsTheSameIDForAReaderThatForgets(t *testing.T) {
-	// A reader diffs each read against the last one, not against every id it
-	// has ever seen (docs/dock.md): so an id that is gone and back is new to
-	// it. That needs the id to be the same for the same condition.
 	a := noticeIDSet(allKindsLoops(noticeNow), noticeNow)
 	gone := reportNotices(nil, nil, noticeNow.Add(time.Hour))
 	if len(gone) != 0 {
@@ -337,7 +325,6 @@ func TestNoticeNameUsesTheDisplayNameAndOnlyDisguisesRealThreadSlugs(t *testing.
 			t.Errorf("%s: %q", slug, got)
 		}
 	}
-	// Real names that merely contain the letters are kept, so loops stay apart.
 	for _, name := range []string{"example-thr-api", "my-thr-loop", "throttle-docs", "example-api"} {
 		l.Name = name
 		if got := noticeName(l); got != name {
@@ -356,11 +343,9 @@ func TestTheLimitIDHoldsForTheSameWindowAndChangesWithANewOne(t *testing.T) {
 	base := time.Date(2026, 11, 28, 4, 55, 10, 0, time.UTC)
 	first := func(l dockLoop) panelNotice { return reportNotices([]dockLoop{l}, nil, noticeNow)[0] }
 	a := first(mk(base, "seven_day"))
-	// The text tells the real minute, not the hour it falls in.
 	if a.Text != "example-api stopped: weekly usage limit until Sat 04:55." || a.GroupText != "{n} loops stopped: weekly usage limit." {
 		t.Errorf("%q / %q", a.Text, a.GroupText)
 	}
-	// A reset read differently by seconds or minutes, even across the top of an hour, is the same limit.
 	for _, drift := range []time.Duration{30 * time.Second, 4 * time.Minute, 6 * time.Minute} {
 		b := first(mk(base.Add(drift), "seven_day"))
 		if b.ID != a.ID || b.Group != a.Group {
@@ -378,10 +363,8 @@ func TestTheLimitIDHoldsForTheSameWindowAndChangesWithANewOne(t *testing.T) {
 	if first(mk(base.Add(7*24*time.Hour), "seven_day")).ID == a.ID || first(mk(base.Add(24*time.Hour), "seven_day")).ID == a.ID {
 		t.Error("a day or a week later is a new limit")
 	}
-	// The action is said in short fixed words by kind, which the record keeps; never its command.
 	l := mk(base, "seven_day")
 	l.UsageLimit.Actions = []usageAction{{Kind: "login_bb_directory", Command: "claude auth login --secret"}}
-	// Said only when the catalog has another account; with none there is nothing to offer.
 	if got := first(l).Text; got != "example-api stopped: weekly usage limit until Sat 04:55." {
 		t.Errorf("no other account, no offer: %q", got)
 	}
@@ -394,7 +377,6 @@ func TestTheLimitIDHoldsForTheSameWindowAndChangesWithANewOne(t *testing.T) {
 	if got := first(l).Text; got != "example-api stopped: weekly usage limit until Sat 04:55." {
 		t.Errorf("an unknown kind says nothing: %q", got)
 	}
-	// Without the new record, the older limit-wait data works the same way.
 	old := noticeLoop("l2", "example-docs")
 	old.State = "waiting_on_limit"
 	old.LimitWait = &dockLimitWait{ResetsAt: &base}

@@ -18,18 +18,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// sessionpipeSinkLine is the exact command the person runs once so that
-// sessionpipe writes the tier-0 events file this target reads.
 func sessionpipeSinkLine(eventsFile string) string {
 	return "sessionpipe sink add " + commandQuote("file:"+eventsFile) + " --tier 0 --name looptender"
 }
 
-// sessionpipeLoopName is the default loop name for a session: "observed-",
-// its harness and the first eight hex digits of the SHA-256 of its id. A
-// digest, not the id's start: time-ordered ids (UUIDv7, as Codex uses) share
-// their first characters for sessions started close together, as a batch of
-// lanes is. The name is stable per session and carries none of the id. It is
-// a valid loop name for any session config.SplitSessionpipeRef accepts.
 func sessionpipeLoopName(session string) string {
 	harness, id, ok := config.SplitSessionpipeRef(session)
 	if !ok {
@@ -43,12 +35,11 @@ func sessionpipeLoopName(session string) string {
 	return name + "-" + hex.EncodeToString(sum[:4])
 }
 
-// initSessionpipeReport is init --json for an observed sessionpipe target.
 type initSessionpipeReport struct {
 	Memory        initMemoryReport `json:"memory"`
 	SchemaVersion int              `json:"schemaVersion"`
 	Version       string           `json:"version"`
-	Outcome       string           `json:"outcome"` // created or dry_run
+	Outcome       string           `json:"outcome"`
 	Loop          string           `json:"loop"`
 	Adapter       string           `json:"adapter"`
 	Observed      bool             `json:"observed"`
@@ -59,15 +50,9 @@ type initSessionpipeReport struct {
 	SinkCommand   string           `json:"sinkCommand"`
 	Next          []string         `json:"next"`
 	Limitations   []string         `json:"limitations"`
-	// IdleSpacing says the key was left out and why: an observed session is
-	// sent nothing, so there is no idle wake to space.
-	IdleSpacing initIdleSpacing `json:"idleSpacing"`
+	IdleSpacing   initIdleSpacing  `json:"idleSpacing"`
 }
 
-// setupSessionpipe sets up a loop on an observed sessionpipe session. It has
-// no task, project or provider: it writes a configuration that reads one
-// tier-0 events file, and prints the one sessionpipe command the person runs.
-// It runs no sessionpipe command and changes nothing in sessionpipe.
 func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io.Reader, visited map[string]bool, asJSON bool) int {
 	fail := func(format string, args ...any) int {
 		if o.memory != nil {
@@ -149,8 +134,6 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 		}
 	}
 	if eventsFile == "" {
-		// Inside the new private setup directory, so only its owner can read
-		// what sessionpipe writes there.
 		eventsFile = filepath.Join(o.directory, "sessionpipe-events.jsonl")
 	}
 	if eventsFile, err = filepath.Abs(eventsFile); err != nil {

@@ -1,7 +1,5 @@
 package main
 
-// Code staging is command-owned and cooperative, not a sandbox against the
-// interpreter, privileged actors or concurrent same-user pathname replacement.
 import (
 	"bytes"
 	"context"
@@ -19,10 +17,6 @@ import (
 
 const memoryBootstrap = "import sys\nif sys.version_info < (3, 9) or sys.platform not in ('darwin', 'linux'): raise SystemExit(2)\nimport runpy\nentry = sys.argv[1]\nsys.argv = sys.argv[1:]\nrunpy.run_path(entry, run_name='__main__')\n"
 
-// Keep the resource path linked into every release executable, including
-// unsupported targets. A compile-time GOOS branch would discard the embedded
-// package on Windows. Refusal still occurs before selection, staging or Python.
-//
 //go:noinline
 func memoryPlatformSupported(platform string) bool {
 	return platform == "darwin" || platform == "linux"
@@ -69,8 +63,6 @@ func memoryAvailability(root string) string {
 	return "embedded_resources_verified_interpreter_unverified"
 }
 
-// A private current-user parent or a root/current-user sticky shared parent is
-// trusted for staging. Ancestors and same-user concurrency are not fenced.
 func memoryParentPolicy(mode os.FileMode, owner, current uint32) bool {
 	if !mode.IsDir() || mode&os.ModeSymlink != 0 {
 		return false
@@ -132,7 +124,6 @@ func newMemoryStage(parent string, members []memoryresources.Member) (*memorySta
 	}
 	s := &memoryStage{root: root, dirs: map[string]os.FileInfo{}, files: map[string][]byte{}, stat: os.Lstat, remove: os.Remove}
 	st, err := os.Lstat(root)
-	// If initial identity is unavailable, leave the unknown pathname untouched.
 	if err != nil || !memoryPrivateDirectory(st) {
 		return nil, errMemory
 	}
@@ -239,8 +230,6 @@ func (s *memoryStage) validate() error {
 	return s.identities()
 }
 
-// Never RemoveAll: unexpected members, replaced/unknown directories and failed
-// cleanup withhold success. Only the exact validated tree is eligible to remove.
 func (s *memoryStage) cleanup() error {
 	if s.validate() != nil {
 		return errMemory
@@ -290,7 +279,6 @@ func memoryBridge(parent context.Context, root, op string, argv []string, budget
 	return memoryRunStaged(ctx, stage, selection, python, root == "", op, argv, budget)
 }
 
-// Retain output until validation and owned cleanup have both completed.
 func memoryRunStaged(ctx context.Context, stage *memoryStage, selection memorySelection, python string, embedded bool, op string, argv []string, budget int) (content []byte, resultErr error) {
 	defer func() {
 		if stage.cleanup() != nil {

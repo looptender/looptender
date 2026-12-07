@@ -9,11 +9,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// workspaceVerdict compares the working directory BB reports for a thread with
-// the loop's configured progress repositories and their registered worktrees.
-// It only warns: an agent may legitimately work elsewhere, so the result never
-// blocks a check, a diagnostic or a transfer. The path itself is never part of
-// the message. Git is asked only to list worktrees, read-only.
 func workspaceVerdict(ctx context.Context, envPath string, repos []string, timeout time.Duration) (status, message string) {
 	if len(repos) == 0 {
 		return "unavailable", "No progress repositories are configured, so the working directory BB reports for this thread was not compared with them."
@@ -34,7 +29,6 @@ func workspaceVerdict(ctx context.Context, envPath string, repos []string, timeo
 			incomplete = true
 			trees = nil
 		}
-		// The configured path counts even when Git cannot list its worktrees.
 		for j, tree := range append([]string{repo}, trees...) {
 			root, err := filepath.EvalSymlinks(tree)
 			if err != nil {

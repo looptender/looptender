@@ -12,9 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Each pair of build labels, the last check's and the panel's, mapped to the
-// exact words shown. Labels are compared whole; "dev" says nothing about
-// which build it is; which is newer is said only for two plain releases.
 func TestDockBuildComparesWholeLabels(t *testing.T) {
 	for _, c := range []struct {
 		recorded, panel     string
@@ -28,14 +25,11 @@ func TestDockBuildComparesWholeLabels(t *testing.T) {
 		{"v0.1.5", "v0.1.5", "same", "", "Its last check ran this panel's build, looptender v0.1.5."},
 		{"26f91db-dirty", "26f91db-dirty", "unknown", "", "Its last check and this panel both ran looptender 26f91db-dirty, built with uncommitted changes, so whether they are the same build is unknown."},
 		{"v0.1.5-dev.26f91db", "v0.1.5-dev.26f91db", "same", "", "Its last check ran this panel's build, looptender v0.1.5-dev.26f91db."},
-		// Two dev builds of one release are different builds, with no order.
 		{"v0.1.5-dev.26f91db", "v0.1.5-dev.ab565b1", "different", "", "Its last check ran looptender v0.1.5-dev.26f91db; this panel is looptender v0.1.5-dev.ab565b1. They are different builds."},
 		{"v0.1.4", "v0.1.5", "different", "older", "Its last check ran looptender v0.1.4, an older release than this panel's v0.1.5."},
 		{"v0.1.10", "v0.1.9", "different", "newer", "Its last check ran looptender v0.1.10, a newer release than this panel's v0.1.9."},
 		{"v1.0.0", "v0.9.9", "different", "newer", "Its last check ran looptender v1.0.0, a newer release than this panel's v0.9.9."},
-		// A release and a dev build of it: different, and no claim of order.
 		{"v0.1.5", "v0.1.5-dev.26f91db", "different", "", "Its last check ran looptender v0.1.5; this panel is looptender v0.1.5-dev.26f91db. They are different builds."},
-		// A dev build of an earlier release is still not "older".
 		{"v0.1.4-dev.26f91db", "v0.1.5", "different", "", "Its last check ran looptender v0.1.4-dev.26f91db; this panel is looptender v0.1.5. They are different builds."},
 		{"dev-26f91db", "26f91db", "different", "", "Its last check ran looptender dev-26f91db; this panel is looptender 26f91db. They are different builds."},
 		{"v0.1.5\nInjected", "v0.1.5", "different", "", "Its last check ran looptender unreadable; this panel is looptender v0.1.5. They are different builds."},
@@ -55,13 +49,10 @@ func TestDockBuildComparesWholeLabels(t *testing.T) {
 	}
 }
 
-// The last check's label comes from state, or, when that check recorded none,
-// from the newest retained check record.
 func TestDockLastBuildIsTheLastChecksLabel(t *testing.T) {
 	tl := &timelineReport{Events: []timelineEntry{
 		{Incident: &incident.Record{Kind: "tick", Build: "v0.1.3"}},
 		{Incident: &incident.Record{Kind: "tick", Build: "v0.1.4"}},
-		// The newest record is a control command, run by another binary.
 		{Incident: &incident.Record{Kind: "control", Build: "v0.1.9"}},
 	}}
 	withVersion := &statusOut{State: state.File{LastCheck: &state.Check{Version: "v0.1.5"}}}
@@ -84,9 +75,6 @@ func TestDockLastBuildIsTheLastChecksLabel(t *testing.T) {
 	}
 }
 
-// A loop whose last check ran another build is listed under "Worth knowing";
-// one on the panel's build is not. Neither is ever a need. The server says
-// which build serves the page.
 func TestDockBuildInTheReportAndTheServerInfo(t *testing.T) {
 	previous := version
 	version = "v0.1.5"
@@ -113,7 +101,6 @@ func TestDockBuildInTheReportAndTheServerInfo(t *testing.T) {
 	}
 }
 
-// The one-line build under a loop's name, and the short form of a label.
 func TestDockBuildLineAndShortLabels(t *testing.T) {
 	for _, c := range []struct{ recorded, panel, want string }{
 		{"", "v0.2.0", "version unknown"},
@@ -124,7 +111,6 @@ func TestDockBuildLineAndShortLabels(t *testing.T) {
 		{"v0.2.0-dev.ccd2310", "v0.2.0", "last check ran v0.2.0-dev.ccd2310 · panel v0.2.0"},
 		{"v0.1.0", "v0.2.0", "last check ran v0.1.0 · panel v0.2.0"},
 		{"v0.2.0", "dev", "last check ran v0.2.0"},
-		// Builds that differ never read the same: lengthened until they do not.
 		{"v0.2.0-dev.ccd2310a1111", "v0.2.0-dev.ccd2310b2222", "last check ran v0.2.0-dev.ccd2310a · panel v0.2.0-dev.ccd2310b"},
 		{"ccd23105e0aa-dirty", "ccd23105e0aa-dirty", "last check ran ccd2310-dirty (built with uncommitted changes)"},
 	} {
@@ -146,8 +132,6 @@ func TestDockBuildLineAndShortLabels(t *testing.T) {
 	}
 }
 
-// The page draws the build line and the footer's build, and an older server
-// that sends neither shows nothing.
 func TestDockPageShowsBuilds(t *testing.T) {
 	js := dockUIText(t, "dock.js")
 	for _, want := range []string{
@@ -160,7 +144,6 @@ func TestDockPageShowsBuilds(t *testing.T) {
 	}
 }
 
-// status --json carries the same two short labels as client status.
 func TestDescribeRuntimeCarriesBuilds(t *testing.T) {
 	chk := &state.Check{Version: "v0.2.0-dev.ccd23105e0aa"}
 	r := describeRuntime(control.File{}, state.File{LastCheck: chk}, true, true, time.Now(), time.Hour, "v0.2.0")

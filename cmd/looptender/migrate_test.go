@@ -21,10 +21,6 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 )
 
-// migrateHome is a user from before the rename: a registry with a loop kept
-// inside the per-user directory and one kept elsewhere, the standard route
-// list, and session claims. It returns the configuration and state
-// directories and the registered loops' IDs.
 type migrateHome struct {
 	config, state     string
 	inside, elsewhere registry.Entry
@@ -37,8 +33,6 @@ func newMigrateHome(t *testing.T) migrateHome {
 	if err := (userdir.Place{Base: config}).CanLink(); err != nil {
 		t.Skip("links cannot be made here")
 	}
-	// Tests run with the registry and claims moved aside; this one is about
-	// the default places.
 	for _, v := range envvar.Locations {
 		t.Setenv(v.Name(), "")
 		t.Setenv(v.Legacy(), "")
@@ -57,8 +51,6 @@ func newMigrateHome(t *testing.T) migrateHome {
 	put(filepath.Join(earlier, "routes.yaml"), "version: 1\nroutes: []\n")
 	put(filepath.Join(earlier, "loops", "example-inside", "keepgoing.yaml"), "fictional")
 	put(filepath.Join(earlier, "loops", "example-inside", "state", "state.json"), "{}")
-	// Windows sidecars travel with their records through move, interrupted
-	// rebase and undo. The full tree comparison below includes these entries.
 	put(filepath.Join(earlier, "loops", "example-inside", "state", "state.json.present"), "")
 	put(filepath.Join(state, "keepgoing", "sessions", "0123456789abcdef0123456789abcdef.holder"), "{}")
 	put(filepath.Join(state, "keepgoing", "sessions", "0123456789abcdef0123456789abcdef.holder.present"), "")
@@ -78,7 +70,6 @@ func newMigrateHome(t *testing.T) migrateHome {
 	return h
 }
 
-// tree lists every entry under the user's directories, links as links.
 func (h migrateHome) tree(t *testing.T) []string {
 	t.Helper()
 	var out []string
@@ -116,9 +107,6 @@ func migrateRun(t *testing.T, args ...string) (int, migrateOutput, string) {
 
 func same(a, b []string) bool { return strings.Join(a, "\n") == strings.Join(b, "\n") }
 
-// The whole journey on this platform's real places: a preview that changes
-// nothing, the move, what the tool then finds, a second run with nothing to
-// do, and the undo, which leaves everything as it was.
 func TestMigrateMovesAndMovesBack(t *testing.T) {
 	h := newMigrateHome(t)
 	before := h.tree(t)
@@ -127,8 +115,6 @@ func TestMigrateMovesAndMovesBack(t *testing.T) {
 		places = 1
 	}
 
-	// Without --apply: what would be done, and nothing done. (migrateRun
-	// runs the command twice, for JSON and for text.)
 	code, out, text := migrateRun(t)
 	if code != exitOK || out.Outcome != "ready" || !out.DryRun || len(out.Places) != places || len(out.Refusals) != 0 {
 		t.Fatalf("preview: %d %+v", code, out)
@@ -145,7 +131,6 @@ func TestMigrateMovesAndMovesBack(t *testing.T) {
 		t.Fatalf("a preview changed something:\n%v\n%v", before, after)
 	}
 
-	// The move. (Its second, text, run finds nothing left to do.)
 	code, out, text = migrateRun(t, "--apply")
 	if code != exitOK || out.Outcome != "done" || out.DryRun || out.References != 1 {
 		t.Fatalf("apply: %d %+v", code, out)
@@ -158,7 +143,6 @@ func TestMigrateMovesAndMovesBack(t *testing.T) {
 			t.Fatalf("no link left in %s: %q %v", base, target, err)
 		}
 	}
-	// The tool now uses the current name, and finds what it had.
 	if userdir.DirName() != "looptender" {
 		t.Fatal("the earlier name is still in use")
 	}
@@ -174,7 +158,6 @@ func TestMigrateMovesAndMovesBack(t *testing.T) {
 	for _, e := range f.Entries {
 		switch e.ID {
 		case h.inside.ID:
-			// Rewritten to where its files resolve to now.
 			if e.ConfigPath != filepath.Join(moved, "keepgoing.yaml") || e.StateDir != filepath.Join(moved, "state") {
 				t.Fatalf("inside: %+v", e)
 			}
@@ -190,7 +173,6 @@ func TestMigrateMovesAndMovesBack(t *testing.T) {
 	if sessions, _, err := session.Dir(); err != nil || sessions != filepath.Join(h.state, "looptender", "sessions") {
 		t.Fatalf("sessions: %q %v", sessions, err)
 	}
-	// Paths recorded with the earlier name still reach the files.
 	if _, err := os.Stat(h.inside.ConfigPath); err != nil {
 		t.Fatalf("the earlier path no longer reaches the loop: %v", err)
 	}
@@ -200,7 +182,6 @@ func TestMigrateMovesAndMovesBack(t *testing.T) {
 		t.Fatalf("doctor: %+v", c)
 	}
 
-	// The undo: a preview, then everything as it was.
 	movedTree := h.tree(t)
 	code, out, text = migrateRun(t, "--undo")
 	if code != exitOK || out.Outcome != "ready" || out.Operation != "undo" || !strings.Contains(text, "--undo --apply") {
@@ -225,9 +206,6 @@ func TestMigrateMovesAndMovesBack(t *testing.T) {
 	}
 }
 
-// Nothing is moved while anything is using the directories or a loop this
-// user runs is being checked or has a daemon. Each refusal says what, and
-// nothing at all is changed.
 func TestMigrateRefusesWhileInUse(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -330,8 +308,6 @@ func TestMigrateRefusesWhileInUse(t *testing.T) {
 					t.Fatalf("%v: a refused move changed something:\n%v\n%v", args, before, after)
 				}
 			}
-			// Once it is no longer in use, the same command goes through
-			// (except where the cause is a file that is still there).
 			release()
 			if tc.code == "in_use" || tc.code == "loop_running" {
 				if code, out, _ := migrateRun(t, "--apply"); code != exitOK || out.Outcome != "done" {
@@ -342,8 +318,6 @@ func TestMigrateRefusesWhileInUse(t *testing.T) {
 	}
 }
 
-// A loop that only ever claimed a session, and is in no registry, is found
-// through the claim records, and its daemon stops the move too.
 func TestMigrateFindsLoopsByTheirSessionRecords(t *testing.T) {
 	h := newMigrateHome(t)
 	unregistered := filepath.Join(filepath.Dir(h.config), "unregistered", "state")
@@ -365,8 +339,6 @@ func TestMigrateFindsLoopsByTheirSessionRecords(t *testing.T) {
 	}
 }
 
-// A computer with no directories, and one that started under the current
-// name, have nothing to move in either direction, and nothing is created.
 func TestMigrateNothingToDo(t *testing.T) {
 	config, state := userHome(t)
 	for _, v := range envvar.Locations {
@@ -407,9 +379,6 @@ func TestMigrateUsage(t *testing.T) {
 	}
 }
 
-// A run stopped after the move and before the registry was rewritten (here:
-// the move done by hand, as a killed run leaves it) is finished by running
-// the same command again, which rewrites what is left, in a preview first.
 func TestMigrateRewritesTheRegistryLeftByAStoppedRun(t *testing.T) {
 	h := newMigrateHome(t)
 	places, err := userdir.Places()
@@ -443,9 +412,6 @@ func TestMigrateRewritesTheRegistryLeftByAStoppedRun(t *testing.T) {
 	}
 }
 
-// The registry's lock taken by another command at the moment of the
-// rewrite: the move is kept, the run says the registry was not updated and
-// to run again, and running again rewrites it.
 func TestMigrateRewriteRetriedAfterAHeldRegistryLock(t *testing.T) {
 	h := newMigrateHome(t)
 	var held *lock.Lock
@@ -478,11 +444,6 @@ func TestMigrateRewriteRetriedAfterAHeldRegistryLock(t *testing.T) {
 	}
 }
 
-// A move back refuses, changing nothing, while a loop's configuration names
-// a path under looptender by its full path, as every loop init creates after
-// the move does: the path would not exist afterwards. It names the file and
-// the path. A configuration elsewhere, found through the registry, counts
-// too.
 func TestMigrateUndoRefusesWhileAConfigurationNamesTheCurrentName(t *testing.T) {
 	for _, where := range []string{"inside", "registered elsewhere"} {
 		t.Run(where, func(t *testing.T) {
@@ -520,7 +481,6 @@ func TestMigrateUndoRefusesWhileAConfigurationNamesTheCurrentName(t *testing.T) 
 			if after := h.tree(t); !same(before, after) {
 				t.Fatal("a refused move back changed something")
 			}
-			// A relative state_dir moves with its configuration: no refusal.
 			if err := os.WriteFile(cfg, []byte("version: 1\nloop:\n  name: example-new\n  state_dir: state\n  prompt: Continue the fictional task.\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -531,9 +491,6 @@ func TestMigrateUndoRefusesWhileAConfigurationNamesTheCurrentName(t *testing.T) 
 	}
 }
 
-// On Unix the locks found free are held through the move: no check, daemon,
-// panel or registry edit can start in the directories while they move, and
-// they are free again afterwards.
 func TestMigrateHoldsTheLocksThroughTheMove(t *testing.T) {
 	if !migrateHoldLocks {
 		t.Skip("locks are only looked at here: an open file keeps a directory from being renamed")
@@ -568,9 +525,6 @@ func TestMigrateHoldsTheLocksThroughTheMove(t *testing.T) {
 	}
 }
 
-// The second place failing after the first was moved: the run says which
-// place was moved and which was not and why, rewrites the moved place's
-// references, and running again finishes.
 func TestMigrateSecondPlaceFails(t *testing.T) {
 	h := newMigrateHome(t)
 	if h.config == h.state {
@@ -601,9 +555,6 @@ func TestMigrateSecondPlaceFails(t *testing.T) {
 	}
 }
 
-// The little things: a marker a stopped run left behind is cleared by a run
-// that finds everything done; a held route list lock is named as such; and
-// a preview says when no link can be made, before anything moves.
 func TestMigrateSmallCases(t *testing.T) {
 	t.Run("a leftover marker", func(t *testing.T) {
 		h := newMigrateHome(t)
@@ -635,7 +586,6 @@ func TestMigrateSmallCases(t *testing.T) {
 	})
 	t.Run("no link can be made", func(t *testing.T) {
 		h := newMigrateHome(t)
-		// Something where the probe link goes makes the probe fail everywhere.
 		if err := os.MkdirAll(filepath.Join(h.config, "keepgoing.linktest", "kept"), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -650,10 +600,6 @@ func TestMigrateSmallCases(t *testing.T) {
 	})
 }
 
-// Only the tool's own lock files are lock files. macOS keeps extended
-// attributes in "._name" files on FAT, exFAT and some network volumes; a
-// "._tick.lock" is not a lock, is never opened, and the move goes ahead.
-// Other names that merely end in ".lock" are not opened either.
 func TestMigrateTakesOnlyTheToolsOwnLockFiles(t *testing.T) {
 	for _, name := range []string{"tick.lock", "daemon.lock", "registry.lock", "inbox.lock", "routes.lock", "panel-server.lock", "panel-open.lock", "menu-notifying.lock", "clients.lock", "0123456789abcdef0123456789abcdef.lock", "0123456789abcdef0123456789abcdef-record.lock"} {
 		if !migrateIsLock(name) {
@@ -670,9 +616,6 @@ func TestMigrateTakesOnlyTheToolsOwnLockFiles(t *testing.T) {
 	if err := os.WriteFile(planted, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Held by another holder: if it were taken for a lock, the preview
-	// would refuse it as in use. (It is let go before the move itself: on
-	// Windows an open file keeps its directory from being renamed.)
 	other, err := lock.HoldFile(planted)
 	if err != nil {
 		t.Fatal(err)
@@ -687,10 +630,6 @@ func TestMigrateTakesOnlyTheToolsOwnLockFiles(t *testing.T) {
 	}
 }
 
-// No lock attempt can wait without end (opening a lock file can, on FAT,
-// exFAT and some network volumes). A lock file that cannot be tried in time
-// is in use as far as the move is concerned: the move is refused, names it,
-// and changes nothing.
 func TestMigrateRefusesALockThatCannotBeTriedInTime(t *testing.T) {
 	h := newMigrateHome(t)
 	slow := filepath.Join(h.inside.StateDir, lock.Tick+".lock")
@@ -737,8 +676,6 @@ func TestMigrateRefusesALockThatCannotBeTriedInTime(t *testing.T) {
 	if after := h.tree(t); !same(before, after) {
 		t.Fatal("something changed")
 	}
-	// Every lock stalls: the first refuses the move, and no others are
-	// tried, so the run takes the bound once, not once per lock.
 	for _, l := range []string{filepath.Join(h.inside.StateDir, lock.Daemon+".lock"), filepath.Join(h.inside.StateDir, lock.Control+".lock"), filepath.Join(h.outsideState, lock.Tick+".lock")} {
 		if err := os.WriteFile(l, nil, 0o600); err != nil {
 			t.Fatal(err)
@@ -764,14 +701,11 @@ func TestMigrateRefusesALockThatCannotBeTriedInTime(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if tried != 2 { // one lock in each of the two runs migrateRun makes
+	if tried != 2 {
 		t.Fatalf("%d locks tried", tried)
 	}
 }
 
-// Every lock file kept in the panel directory is listed, so a move of the
-// per-user directories holds it: a new lock name added to panel code must be
-// added here and to migrateLockNames together.
 func TestMigrateListsEveryPanelDirectoryLock(t *testing.T) {
 	for _, n := range []string{panelOpenLock, panelServerLock, notifyMenuLock, clientsLock} {
 		if !migrateIsLock(n + ".lock") {
@@ -780,8 +714,6 @@ func TestMigrateListsEveryPanelDirectoryLock(t *testing.T) {
 	}
 }
 
-// The actual command must discover the operation lock in a target directory,
-// refuse before moving, and unwind locks it acquired earlier in the same walk.
 func TestMigrateCursorOperationBusyUnwinds(t *testing.T) {
 	h := newMigrateHome(t)
 	target := filepath.Join(h.inside.StateDir, "targets", "primary")
@@ -789,8 +721,6 @@ func TestMigrateCursorOperationBusyUnwinds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Windows locks a byte range even in an empty file. Capture all bytes only
-	// without ownership; do not try to read that range through another handle.
 	if err := operation.Release(); err != nil {
 		t.Fatal(err)
 	}

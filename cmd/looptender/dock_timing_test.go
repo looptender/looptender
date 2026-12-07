@@ -9,9 +9,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// A loop on a step usage-aware timing chose is described from the move on
-// record, not as a departure whose reason is not recorded, and with timing's
-// own return, not "No return has been tried yet".
 func TestDockDescribesALoopOnATimingStep(t *testing.T) {
 	at, resets := dockNow.Add(-90*time.Minute), dockNow.Add(30*time.Minute)
 	chain := &dockChainInput{Candidates: []config.Candidate{{ID: "example-large"}}, TimingOn: true, TimingSteps: []string{"primary", "example-large"}}
@@ -48,7 +45,6 @@ func TestDockDescribesALoopOnATimingStep(t *testing.T) {
 			t.Errorf("%s departure:\n got  %q\n want %q", c.name, got, c.text)
 		}
 	}
-	// A loop a handoff moved is still described from its history.
 	st := &statusOut{TargetConfigured: true, Target: "example-large", State: state.File{ActiveTarget: "example-large", TargetSetBy: state.SetByHandoff,
 		Timing: &state.TimingRecord{LastMove: &state.TimingMove{At: at, From: state.Primary, To: "example-large", Action: "up"}}}}
 	if a := dockAwayOf(st, chain, nil, nil, dockNow); a == nil || a.How == dockLeftTiming {
@@ -56,9 +52,6 @@ func TestDockDescribesALoopOnATimingStep(t *testing.T) {
 	}
 }
 
-// The history's timing causes: a timing move and a repair are timeline kinds
-// of their own, a timing move is the last move, and the panel words them and
-// counts a timing move as a departure from the route it left.
 func TestTimingCausesInTimelineAndPanel(t *testing.T) {
 	a, b := incident.TargetKey(state.Primary), incident.TargetKey("example-large")
 	up := incident.Record{Kind: "tick", Action: "wake", Cause: incident.TimingStepUp, Outcome: "succeeded", TargetKey: a, TargetKeyAfter: b, LimitWaitReport: "none", TurnRetry: "none"}

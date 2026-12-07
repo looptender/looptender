@@ -10,7 +10,6 @@ import (
 	"testing"
 )
 
-// appendFixture splits the fictional fixture into its five record bodies.
 func appendFixture(t *testing.T) []map[string]any {
 	t.Helper()
 	raw, err := os.ReadFile("../../internal/cortexrecords/testdata/feedback.md")
@@ -23,7 +22,6 @@ func appendFixture(t *testing.T) []map[string]any {
 		if err := json.Unmarshal([]byte(m[1]), &obj); err != nil {
 			t.Fatal(err)
 		}
-		// Supplied IDs carry a marker so a leak into default output shows.
 		obj["id"] = "fictional-secret-" + obj["id"].(string)
 		out = append(out, obj)
 	}
@@ -78,9 +76,6 @@ func TestCortexRecordsAppendLifecycle(t *testing.T) {
 	if err := os.WriteFile(target, []byte("# Fictional feedback\n"), 0640); err != nil {
 		t.Fatal(err)
 	}
-	// IDs differ from the fixture, so digests do too; the package test pins
-	// the frozen values. Here a binding is present where the stage has one,
-	// and the reader accepting the file shows each filled binding is current.
 	wantBinding := map[int]bool{2: true, 3: true}
 	wantStatus := map[int]string{1: "untested", 2: "proposed", 3: "proposed", 4: "accepted"}
 	for i := 1; i < 5; i++ {
@@ -89,7 +84,6 @@ func TestCortexRecordsAppendLifecycle(t *testing.T) {
 		if code != 0 || stderr != "" || strings.Contains(out, "fictional-secret") || !strings.HasPrefix(out, "appended feedback record stage=") {
 			t.Fatalf("default append %d: %d %q %q", i, code, out, stderr)
 		}
-		// The private form names what was written; check it against a read.
 		code, out, _ = recordsRun("--file", target, "--file", memory, "--format", "feedback", "--private", "--json")
 		if code != 0 {
 			t.Fatalf("read after append %d: %s", i, out)
@@ -117,7 +111,6 @@ func TestCortexRecordsAppendLifecycle(t *testing.T) {
 			t.Fatalf("temporary file left: %s", e.Name())
 		}
 	}
-	// Queue view: the accepted lifecycle leaves nothing open.
 	code, out, _ := recordsRun("--file", target, "--file", memory, "--format", "queue")
 	if code != 0 || !strings.Contains(out, "feedback_queue open=0 ") {
 		t.Fatalf("queue: %d %q", code, out)

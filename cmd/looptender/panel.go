@@ -31,74 +31,34 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 )
 
-// keepgoing panel opens the page that keepgoing dock serves, without an
-// address to copy. It finds a background server this user already started, or
-// starts one, and opens the browser at a single-use address that the server
-// exchanges for a session cookie. The parts:
-//
-//   - panel-server.lock, held by the server for its whole life. It is the
-//     only evidence that a server is running: a crash releases it, and nothing
-//     else can hold it. A second server cannot start beside the first.
-//   - panel.sock, a local socket in the same private directory that only this
-//     user can reach. The server is found, asked for an opening, asked for its
-//     status and stopped through it, so nothing secret is ever placed in
-//     another program's arguments or environment.
-//   - panel.json: the server's port, process ID, start time, idle limit and
-//     instance ID, for a person to read. It holds no secret and is never
-//     relied on: the server rewrites it when it is missing or wrong.
-//   - panel-open.lock serializes callers, so two concurrent commands end with
-//     one server.
-//
-// Nothing here reads or writes a loop's files beyond the reads the page
-// already makes, and stopping the server never affects supervision.
-
 const (
-	panelRecordName = "panel.json"
-	panelSocketName = "panel.sock"
-	// Both are listed in migrateLockNames (migrate.go), and so is notifyMenuLock
-	// (notify_settings.go); so must any new lock file in the panel directory.
+	panelRecordName  = "panel.json"
+	panelSocketName  = "panel.sock"
 	panelOpenLock    = "panel-open"
 	panelServerLock  = "panel-server"
 	panelDefaultIdle = 30 * time.Minute
 	panelMinIdle     = time.Minute
 	panelMaxIdle     = 24 * time.Hour
-	// panelOpenTTL is how long an opening address can be used, once.
-	panelOpenTTL   = 30 * time.Second
-	panelStartWait = 10 * time.Second
-	// panelOpenerEnv names a program to run instead of the platform's browser
-	// the default web browser. It receives the path of the launch page as its
-	// only argument.
-	panelOpenerEnv = envvar.Prefix + string(envvar.PanelOpener)
+	panelOpenTTL     = 30 * time.Second
+	panelStartWait   = 10 * time.Second
+	panelOpenerEnv   = envvar.Prefix + string(envvar.PanelOpener)
 )
 
-// panelRecord is the runtime record. It carries no token, code or cookie.
 type panelRecord struct {
-	SchemaVersion int       `json:"schemaVersion"`
-	PID           int       `json:"pid"`
-	Port          int       `json:"port"`
-	StartedAt     time.Time `json:"startedAt"`
-	IdleSeconds   int       `json:"idleSeconds"`
-	// Instance identifies one run of the server. The health endpoint returns
-	// it, which is how a record is matched to the server that wrote it.
-	Instance string `json:"instance"`
-	// Registry is the registry directory the server reads.
-	Registry string `json:"registry"`
-	Version  string `json:"version"`
-	// Changes: started with --allow-changes, so every change the page
-	// offers, build replacement, route edits and account sign-in included.
-	// Controls: started in the default mode, so pause, stop and resume only.
-	// Neither: started with --read-only. Since StartedAt, as the mode never
-	// changes while the server runs.
-	Changes        bool   `json:"changes,omitempty"`
-	Controls       bool   `json:"controls,omitempty"`
-	BuildAuthority string `json:"buildAuthority,omitempty"`
-	// Caller is a hash of the BB thread that started the server ("" for a
-	// person outside BB). A panel that can change loops acts as that caller,
-	// so it is opened only for the same caller.
-	Caller string `json:"caller,omitempty"`
+	SchemaVersion  int       `json:"schemaVersion"`
+	PID            int       `json:"pid"`
+	Port           int       `json:"port"`
+	StartedAt      time.Time `json:"startedAt"`
+	IdleSeconds    int       `json:"idleSeconds"`
+	Instance       string    `json:"instance"`
+	Registry       string    `json:"registry"`
+	Version        string    `json:"version"`
+	Changes        bool      `json:"changes,omitempty"`
+	Controls       bool      `json:"controls,omitempty"`
+	BuildAuthority string    `json:"buildAuthority,omitempty"`
+	Caller         string    `json:"caller,omitempty"`
 }
 
-// Panel modes, weakest first.
 const (
 	panelReadOnly = iota
 	panelControlsMode
@@ -115,8 +75,6 @@ func (r panelRecord) mode() int {
 	return panelReadOnly
 }
 
-// panelCallerHash names the BB thread this process runs as, without the
-// thread ID; "" outside BB.
 func panelCallerHash() string {
 	t, marked := os.Getenv("BB_THREAD_ID"), os.Getenv(control.SupervisedLoopVar)
 	if t == "" && marked == "" {
@@ -133,14 +91,10 @@ var (
 	panelLaunchPattern   = regexp.MustCompile(`^open-[0-9a-f]{32}\.html$`)
 )
 
-// panelSupported is false where the background server has never been run.
-// keepgoing panel refuses there and says so; keepgoing dock and panel list
-// work everywhere. A test replaces it.
 var panelSupported = func() bool { return runtime.GOOS != "windows" }
 
 const panelUnsupported = "looptender panel has not been verified on Windows yet, so it does not start there. Run looptender dock and open the address it prints."
 
-// panelSocketLimit is the longest socket path the platform accepts.
 func panelSocketLimit() int {
 	switch runtime.GOOS {
 	case "darwin", "freebsd", "openbsd", "netbsd", "dragonfly":
@@ -150,25 +104,17 @@ func panelSocketLimit() int {
 	}
 }
 
-// The panel's runtime files live under the user's state directory, beside
-// the session claims. Builds before this kept them under the configuration
-// directory, which is a different place on Linux; see panelRetireLegacy.
 var (
 	panelStateBase  = userdir.StateHome
 	panelLegacyBase = userdir.ConfigHome
 )
 
-// panelDirName is the name of the tool's directory under those two places:
-// looptender, or keepgoing on a computer that already has one; see userdir.
 func panelDirName() string {
 	state, _ := panelStateBase()
 	config, _ := panelLegacyBase()
 	return userdir.NameIn(config, state)
 }
 
-// panelDirectory resolves the private directory for the record, the locks and
-// the socket: never a loop's directory and never inside a Git checkout. It
-// creates the directory when missing.
 func panelDirectory(path string) (string, error) {
 	bad := errors.New("the panel directory must be a private path outside Git checkouts")
 	if path == "" {
@@ -177,10 +123,6 @@ func panelDirectory(path string) (string, error) {
 			return "", bad
 		}
 		path = filepath.Join(base, panelDirName(), "panel")
-		// A panel server keeps the directory it was started in. If the name
-		// in use has changed since (see userdir), a server may be running
-		// under the other name: every panel command then uses that server's
-		// directory, and none starts a second one beside it.
 		if other := panelRunningUnderOtherName(base); other != "" {
 			path = other
 		}
@@ -188,9 +130,6 @@ func panelDirectory(path string) (string, error) {
 	return panelPrivateDirectory(path, bad)
 }
 
-// panelRunningUnderOtherName returns the panel directory under the tool's
-// other directory name when a panel server is running there and none is
-// running under the name in use. It creates nothing.
 func panelRunningUnderOtherName(base string) string {
 	name, other := panelDirName(), userdir.LegacyName
 	if name == userdir.LegacyName {
@@ -207,9 +146,6 @@ func panelRunningUnderOtherName(base string) string {
 	return ""
 }
 
-// panelServerUnderOtherName returns the default panel directory under the
-// name that dir is not under, when a panel server is running there and it is
-// a different directory from dir. It creates nothing.
 func panelServerUnderOtherName(dir string) string {
 	base, err := panelStateBase()
 	if err != nil {
@@ -227,10 +163,8 @@ func panelServerUnderOtherName(dir string) string {
 	return ""
 }
 
-// panelSameDefaultRegistry reports whether a and b are both the default
-// registry, under the tool's two directory names.
 func panelSameDefaultRegistry(a, b string) bool {
-	base, err := panelLegacyBase() // the user configuration directory
+	base, err := panelLegacyBase()
 	if err != nil {
 		return false
 	}
@@ -243,13 +177,8 @@ func panelSameDefaultRegistry(a, b string) bool {
 	return defaults[a] && defaults[b]
 }
 
-// panelLegacyNotice is what a read-only command says when it finds a server
-// an earlier build started at the old location. It does not act on it.
 const panelLegacyNotice = "A panel started by an earlier build is running at %s; looptender panel stop ends it."
 
-// panelLegacy returns the directory an earlier build used, when it is a
-// different place from the default one now and is a private directory of
-// this user's. It creates and changes nothing.
 func panelLegacy() (string, bool) {
 	base, err := panelLegacyBase()
 	if err != nil {
@@ -259,21 +188,16 @@ func panelLegacy() (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	// An earlier build only ever used the earlier name. Where that directory
-	// exists, the earlier name is the one in use now as well.
 	legacy := filepath.Join(base, userdir.LegacyName, "panel")
 	if session.CleanPath(legacy) == session.CleanPath(filepath.Join(now, panelDirName(), "panel")) {
-		return "", false // the same place on this platform
+		return "", false
 	}
 	if info, err := os.Lstat(legacy); err != nil || !info.IsDir() || registry.CheckDirectory(legacy) != nil {
-		return "", false // nothing there, or nothing of ours to touch
+		return "", false
 	}
 	return legacy, true
 }
 
-// panelLegacyRunning says whether a server an earlier build started is
-// running at the old location. Read-only: with no lock file there, nothing
-// can hold it, and none is created.
 func panelLegacyRunning() (string, bool) {
 	legacy, ok := panelLegacy()
 	if !ok {
@@ -285,13 +209,6 @@ func panelLegacyRunning() (string, bool) {
 	return legacy, panelServerHeld(legacy)
 }
 
-// panelRetireLegacy deals once with the directory an earlier build used. A
-// panel server that build started is found there and stopped, so it is not
-// left running unseen; then its runtime files and the directory are
-// removed, and it is never looked at again. A server that does not stop is
-// left, and the next command tries again. Only keepgoing panel (opening) and
-// keepgoing panel stop call it; status and list only report what they find.
-// It returns the old directory when it stopped a server there.
 func panelRetireLegacy() (string, bool) {
 	legacy, ok := panelLegacy()
 	if !ok {
@@ -316,7 +233,7 @@ func panelRetireLegacy() (string, bool) {
 	for _, name := range []string{panelOpenLock + ".lock", panelServerLock + ".lock"} {
 		_ = os.Remove(filepath.Join(legacy, name))
 	}
-	_ = os.Remove(legacy) // only if it is now empty
+	_ = os.Remove(legacy)
 	return legacy, stopped
 }
 
@@ -336,16 +253,12 @@ func panelPrivateDirectory(path string, bad error) (string, error) {
 	if registry.CheckDirectory(dir) != nil {
 		return "", bad
 	}
-	// Checked before anything is created.
 	if n, limit := len(filepath.Join(dir, panelSocketName)), panelSocketLimit(); n > limit {
-		// Never fall back to anything weaker than the private socket.
 		return "", fmt.Errorf("the panel directory's path is too long for a local socket (%d characters, at most %d); pass a shorter --panel-directory", n, limit)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", bad
 	}
-	// A directory that already existed with wider access is refused above;
-	// one just created is private.
 	if registry.CheckDirectory(dir) != nil {
 		return "", bad
 	}
@@ -396,45 +309,28 @@ func writePanelRecord(dir string, rec panelRecord) error {
 	return snapshot.Replace(f.Name(), filepath.Join(dir, panelRecordName))
 }
 
-// panelRequest is one message on the private socket.
 type panelRequest struct {
-	CallerKind string `json:"callerKind,omitempty"`
-	// Caller is the opener's caller hash (panelCallerHash): a panel that
-	// changes loops opens only for the caller that started it.
-	Caller string `json:"caller,omitempty"`
-	Op     string `json:"op"` // open, status or stop
-	// Key is the page key of the loop to open; empty opens the overview.
-	Key string `json:"key,omitempty"`
-	// File asks for the opening as a private file to hand to a browser
-	// launcher, so the opening address is in no program's arguments.
-	File bool `json:"file,omitempty"`
-	// At is when the request was made. The server ignores a request that
-	// reaches it late, so one that waited while the server was suspended is
-	// not carried out after the caller was told it had failed.
-	At time.Time `json:"at"`
+	CallerKind string    `json:"callerKind,omitempty"`
+	Caller     string    `json:"caller,omitempty"`
+	Op         string    `json:"op"`
+	Key        string    `json:"key,omitempty"`
+	File       bool      `json:"file,omitempty"`
+	At         time.Time `json:"at"`
 }
 
-// panelRequestMaxAge is how late a request may reach the server, and
-// panelControlWait how long a caller waits for the answer. The wait is the
-// longer of the two on purpose: by the time a caller gives up and reports a
-// failure, the request it sent is already too old to be carried out.
 const (
 	panelRequestMaxAge = 2 * time.Second
 	panelControlWait   = 3 * time.Second
 )
 
 type panelReply struct {
-	OK    bool   `json:"ok"`
-	Error string `json:"error,omitempty"`
-	// Address is the opening address; File is the name, in the panel's
-	// private directory, of a page that goes to it.
-	Address string `json:"address,omitempty"`
-	File    string `json:"file,omitempty"`
-	// Status: the server's own account of itself.
+	OK                   bool         `json:"ok"`
+	Error                string       `json:"error,omitempty"`
+	Address              string       `json:"address,omitempty"`
+	File                 string       `json:"file,omitempty"`
 	Record               *panelRecord `json:"record,omitempty"`
 	IdleRemainingSeconds int          `json:"idleRemainingSeconds,omitempty"`
-	// SinceUseSeconds is how long ago a page last read from the server.
-	SinceUseSeconds int `json:"sinceUseSeconds,omitempty"`
+	SinceUseSeconds      int          `json:"sinceUseSeconds,omitempty"`
 }
 
 func panelControl(ctx context.Context, dir string, req panelRequest) (panelReply, error) {
@@ -464,23 +360,14 @@ func panelControl(ctx context.Context, dir string, req panelRequest) (panelReply
 	return reply, nil
 }
 
-// panelPresence is what is known about a panel server.
 type panelPresence int
 
 const (
-	// panelAbsent: nothing holds the server's lock, so no server is running,
-	// whatever files are left in the directory.
 	panelAbsent panelPresence = iota
-	// panelRunning: a server holds the lock and answered on its socket.
 	panelRunning
-	// panelNotAnswering: a server holds the lock and did not answer: it is
-	// starting, stopping, suspended or stuck.
 	panelNotAnswering
 )
 
-// panelServerHeld reports whether a server holds the lock. The operating
-// system releases the lock when its holder exits, so this cannot be left
-// behind by a crash or imitated by another program.
 func panelServerHeld(dir string) bool {
 	lk, err := lock.AcquireNamed(dir, panelServerLock)
 	if err == nil {
@@ -494,13 +381,7 @@ func validPanelRecord(rec panelRecord) bool {
 	return rec.SchemaVersion == 1 && rec.PID > 0 && rec.Port >= 1 && rec.Port <= 65535 && !rec.StartedAt.IsZero() && rec.IdleSeconds > 0 && panelInstancePattern.MatchString(rec.Instance)
 }
 
-// panelFind says whether a server is running and, when it answers, returns
-// its own account of itself. The record file is not consulted: a missing,
-// stale or forged panel.json changes nothing here.
 func panelFind(ctx context.Context, dir string) (panelPresence, panelRecord) {
-	// The lock is probed by taking it for an instant, so two commands
-	// probing at the same moment can each see the other's hold. A hold with
-	// no answer is therefore looked at again before it is believed.
 	for attempt := 0; ; attempt++ {
 		if !panelServerHeld(dir) {
 			return panelAbsent, panelRecord{}
@@ -516,14 +397,11 @@ func panelFind(ctx context.Context, dir string) (panelPresence, panelRecord) {
 	}
 }
 
-// panelLive returns the running server's account of itself, if one answers.
 func panelLive(ctx context.Context, dir string) (panelRecord, bool) {
 	presence, rec := panelFind(ctx, dir)
 	return rec, presence == panelRunning
 }
 
-// acquirePanelOpenLock waits for the caller lock, so that of two concurrent
-// commands one starts the server and the other finds it running.
 func acquirePanelOpenLock(ctx context.Context, dir string) (*lock.Lock, error) {
 	deadline := time.Now().Add(panelStartWait + 5*time.Second)
 	for {
@@ -539,8 +417,8 @@ func acquirePanelOpenLock(ctx context.Context, dir string) (*lock.Lock, error) {
 }
 
 type panelOptions struct {
-	dir        string // the panel's private directory
-	registry   string // the --directory value, as given
+	dir        string
+	registry   string
 	idle       time.Duration
 	refresh    time.Duration
 	staleAfter time.Duration
@@ -549,14 +427,8 @@ type panelOptions struct {
 	controls   bool
 }
 
-// panelServerEnvironment is everything the background server is given: where
-// the user's files are, the startup BB identity, a fixed search path, and the locale and time zone.
-// Nothing else the caller had in its environment reaches it.
 func panelServerEnvironment() []string {
 	env := []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin"}
-	// The supervised-loop marker too: a panel started by a loop's
-	// supervisor, or anything it started, refuses to resume that loop, as
-	// the command would.
 	for _, name := range []string{"BB_THREAD_ID", control.SupervisedLoopVar, "HOME", "USER", "LOGNAME", "TMPDIR", "TZ", "LANG", "LC_ALL", "LC_CTYPE", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR"} {
 		if v, ok := os.LookupEnv(name); ok {
 			env = append(env, name+"="+v)
@@ -567,11 +439,7 @@ func panelServerEnvironment() []string {
 
 const panelNotAnsweringText = "the panel is running but not answering. Try again in a moment; looptender panel status says whether it has recovered"
 
-// panelEnsure returns a running server, starting one when none is running.
-// The caller holds the panel-open lock.
 func panelEnsure(ctx context.Context, o panelOptions) (panelRecord, bool, error) {
-	// A server that holds the lock and does not answer may be starting or
-	// stopping: give it the time a start is given before saying so.
 	deadline := time.Now().Add(panelStartWait)
 	for {
 		presence, rec := panelFind(ctx, o.dir)
@@ -586,15 +454,11 @@ func panelEnsure(ctx context.Context, o panelOptions) (panelRecord, bool, error)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	// No server holds the lock, so whatever record, socket or launch page is
-	// here belongs to nothing. They are removed, never left for a person.
 	panelRemoveLeftovers(o.dir)
 	exe, err := os.Executable()
 	if err != nil {
 		return panelRecord{}, false, errors.New("cannot find this executable to start the panel")
 	}
-	// The registry directory is passed resolved, so the server does not
-	// depend on the caller's environment or working directory to find it.
 	registryDir, err := registryDirectory(o.registry)
 	if err != nil {
 		return panelRecord{}, false, errors.New("registry directory unavailable")
@@ -612,9 +476,6 @@ func panelEnsure(ctx context.Context, o panelOptions) (panelRecord, bool, error)
 	if err := detachDaemon(cmd); err != nil {
 		return panelRecord{}, false, errors.New("cannot start a background process on this platform")
 	}
-	// A fixed small environment, the private directory as its working
-	// directory, the null device for stdin, stdout and stderr (it keeps no
-	// log), and no other descriptor of this process.
 	cmd.Env = panelServerEnvironment()
 	cmd.Dir = o.dir
 	panelCloseInheritedOnExec()
@@ -626,8 +487,6 @@ func panelEnsure(ctx context.Context, o panelOptions) (panelRecord, bool, error)
 	deadline = time.Now().Add(panelStartWait)
 	for time.Now().Before(deadline) && ctx.Err() == nil {
 		if presence, rec := panelFind(ctx, o.dir); presence == panelRunning {
-			// Another server may have won the lock at the same moment, for
-			// example one started by hand: then that one is reused.
 			return rec, rec.PID == cmd.Process.Pid, nil
 		}
 		select {
@@ -643,8 +502,6 @@ func panelEnsure(ctx context.Context, o panelOptions) (panelRecord, bool, error)
 	return panelRecord{}, false, errors.New("the panel did not answer within 10 seconds")
 }
 
-// panelRemoveLeftovers deletes the runtime files of a server that is gone.
-// Called only when nothing holds the server's lock.
 func panelRemoveLeftovers(dir string) {
 	_ = snapshot.Remove(filepath.Join(dir, panelRecordName))
 	_ = os.Remove(filepath.Join(dir, panelSocketName))
@@ -657,10 +514,6 @@ func panelRemoveLeftovers(dir string) {
 	}
 }
 
-// panelRequestOpening asks the server for an opening and checks the answer before
-// anything is done with it: the socket is trusted to be the server, and its
-// reply is still only ever a loopback opening address for the server's own
-// port, or the name of a launch page inside the private directory.
 func panelRequestOpening(ctx context.Context, dir string, rec panelRecord, key string, asFile bool) (string, error) {
 	if !panelReuseAllowed(rec) {
 		return "", errors.New("caller authority differs: this panel can change loops for whoever started it, and that is not this caller; explicitly stop and restart the panel")
@@ -689,8 +542,6 @@ func panelRequestOpening(ctx context.Context, dir string, rec panelRecord, key s
 	return path, nil
 }
 
-// panelLoopKey resolves --loop to the page's key for that loop. The value may
-// be a loop name, a registration ID or a key printed by panel list.
 func panelLoopKey(registryDir, value string) (string, error) {
 	if panelKeyPattern.MatchString(value) {
 		return value, nil
@@ -812,7 +663,6 @@ func panelCommand(e env, args []string) int {
 	}
 	key := ""
 	if *account != "" {
-		// A catalog ID, or the handle panel list gives the account.
 		key = "a" + panelAccountByIDOrHandle(panelAccountsDir, *account)
 	}
 	if *loop != "" {
@@ -833,8 +683,6 @@ func panelCommand(e env, args []string) int {
 	if restarted {
 		fmt.Fprintln(e.stdout, "Restarted the running panel so the page can change loops: a page already open on it ends; this one replaces it.")
 	}
-	// The browser is found before an opening is made, so that when there is
-	// none nothing is written and nothing is launched.
 	var browser func(page string) []string
 	why := ""
 	if !*noOpen {
@@ -858,11 +706,6 @@ func panelCommand(e env, args []string) int {
 		fmt.Fprintf(e.stdout, why+"Open this address in a browser on this computer within 30 seconds. It works once:\n\n  %s\n\nAnyone who can read this terminal can use it during those 30 seconds. Run looptender panel again for a new one. looptender panel stop ends the panel's background process; supervision is not affected.%s\n", opening, mode)
 		return exitOK
 	}
-	// The browser is given the path of a private page that goes to the
-	// opening address. The server deletes that page when the opening is used
-	// or after 30 seconds. Nothing that can open the panel is in any
-	// program's arguments, and the page is opened by the application that
-	// handles web links, never by whatever opens .html files.
 	argv := browser(opening)
 	cmd := exec.Command(argv[0], argv[1:]...)
 	if err := cmd.Start(); err != nil {
@@ -879,30 +722,19 @@ func panelCommand(e env, args []string) int {
 }
 
 type panelStatus struct {
-	SchemaVersion int `json:"schemaVersion"`
-	// Running: a server holds the lock. Answering: it also answered.
-	Running              bool       `json:"running"`
-	Answering            bool       `json:"answering"`
-	StartedAt            *time.Time `json:"startedAt,omitempty"`
-	Port                 int        `json:"port,omitempty"`
-	IdleSeconds          int        `json:"idleSeconds,omitempty"`
-	IdleRemainingSeconds *int       `json:"idleRemainingSeconds,omitempty"`
-	// InUse: a page read from it within the last minute. A page left open
-	// and visible keeps reading, so the server does not go idle under it.
-	InUse bool `json:"inUse"`
-	// ChangesAllowed: the page can change loops (pause, stop and resume
-	// at least), and has been able to for ChangesAllowedSeconds (since it
-	// started). Mode says how much: read_only, controls (pause, stop and
-	// resume) or all (started with --allow-changes).
-	ChangesAllowed        bool   `json:"changesAllowed"`
-	ChangesAllowedSeconds *int   `json:"changesAllowedSeconds,omitempty"`
-	Mode                  string `json:"mode,omitempty"`
-	// EarlierBuildPanel is the old location when a server an earlier build
-	// started is running there. Reported only; keepgoing panel stop ends it.
-	EarlierBuildPanel string `json:"earlierBuildPanel,omitempty"`
-	// Exposure is what the page's footer says about allowing changes, for a
-	// program that offers to start the panel with them.
-	Exposure string `json:"exposure"`
+	SchemaVersion         int        `json:"schemaVersion"`
+	Running               bool       `json:"running"`
+	Answering             bool       `json:"answering"`
+	StartedAt             *time.Time `json:"startedAt,omitempty"`
+	Port                  int        `json:"port,omitempty"`
+	IdleSeconds           int        `json:"idleSeconds,omitempty"`
+	IdleRemainingSeconds  *int       `json:"idleRemainingSeconds,omitempty"`
+	InUse                 bool       `json:"inUse"`
+	ChangesAllowed        bool       `json:"changesAllowed"`
+	ChangesAllowedSeconds *int       `json:"changesAllowedSeconds,omitempty"`
+	Mode                  string     `json:"mode,omitempty"`
+	EarlierBuildPanel     string     `json:"earlierBuildPanel,omitempty"`
+	Exposure              string     `json:"exposure"`
 }
 
 func panelStatusCommand(e env, args []string) int {
@@ -997,9 +829,6 @@ func panelStopCommand(e env, args []string) int {
 			fmt.Fprintf(e.stdout, "Stopped a panel an earlier build started at %s.\n", legacy)
 		}
 	}
-	// A second server can be running under the tool's other directory name:
-	// one started before the name in use changed, or by a build from before
-	// the rename. Stop means no panel is left running, so it is stopped too.
 	other := ""
 	if *panelDir == "" {
 		other = panelServerUnderOtherName(dir)
@@ -1028,8 +857,6 @@ func panelStopCommand(e env, args []string) int {
 	return exitOK
 }
 
-// panelStopAt stops the panel server in dir and waits for it to finish. It
-// reports whether one was running.
 func panelStopAt(e env, dir string) (bool, error) {
 	lk, err := acquirePanelOpenLock(e.ctx, dir)
 	if err != nil {
@@ -1038,15 +865,12 @@ func panelStopAt(e env, dir string) (bool, error) {
 	defer lk.Release()
 	presence, _ := panelFind(e.ctx, dir)
 	if presence == panelAbsent {
-		// Nothing is running; files a crash left behind are cleared.
 		panelRemoveLeftovers(dir)
 		return false, nil
 	}
 	if _, err := panelControl(e.ctx, dir, panelRequest{Op: "stop"}); err != nil {
 		return true, errors.New(panelNotAnsweringText)
 	}
-	// The server holds its lock until its record and socket are gone, so the
-	// lock being free proves it has finished, not only stopped answering.
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 		if !panelServerHeld(dir) {
 			return true, nil
@@ -1055,54 +879,31 @@ func panelStopAt(e env, dir string) (bool, error) {
 	return true, errors.New("the panel was asked to stop and has not finished")
 }
 
-// panelList is the picker without a server: each loop's name and its state in
-// the page's own words, from the same code that builds the page. It carries
-// no registration ID, thread ID, path or note.
 type panelList struct {
-	AccountQuotas *panelQuotaList         `json:"accountQuotas,omitempty"`
-	AccountUse    []accountuse.AccountUse `json:"accountUse,omitempty"`
-	// UsageLimitWords are the words behind the loops' usageLimit codes, once
-	// per list; absent when no loop has a limit.
-	UsageLimitWords *usageLimitWords `json:"usageLimitWords,omitempty"`
-	SchemaVersion   int              `json:"schemaVersion"`
-	ReadAt          time.Time        `json:"readAt"`
-	Registry        string           `json:"registry"` // available or unavailable
-	Complete        bool             `json:"complete"`
-	AllClear        bool             `json:"allClear"`
-	NeedsYou        int              `json:"needsYou"`
-	Unread          int              `json:"unread"`
-	Omitted         int              `json:"omitted"`
-	// Loops is every loop read, archived ones last (State "archived");
-	// Archived counts those, Inactive counts non-archived 3-day inactive loops.
-	Loops    []panelListLoop `json:"loops"`
-	Archived int             `json:"archived"`
-	Inactive int             `json:"inactive,omitempty"`
-	// Volumes is one notice for each volume holding loops' state that is
-	// filling or nearly full (see dockReport.Volumes).
-	Volumes []dockVolume `json:"volumes,omitempty"`
-	// Notices is the one list of events a person is told about, as the page
-	// has it (notices.go). A reader notifies once for each new ID.
-	// Host is the computer's login session and load.
-	Host    *hostStatus   `json:"host,omitempty"`
-	Notices []panelNotice `json:"notices"`
-	// Notify: as in the dock report.
-	Notify *notifyState `json:"notify,omitempty"`
-	// CanAll is which changes can be made to every loop at once
-	// (client review|apply --all): pause and stop, while any loop can be.
-	CanAll []string `json:"canAll"`
-	// InstalledBuild is the build answering this read, shortened for display;
-	// absent when it has no version (a dev build).
-	InstalledBuild string `json:"installedBuild,omitempty"`
-	// Freshness is the one line about how many supervisors run the installed
-	// build, as the page shows it; absent when no loop's build is known.
-	BuildFreshness *buildFreshnessSummary `json:"buildFreshness,omitempty"`
-	// EarlierBuildPanel: as in panel status.
-	EarlierBuildPanel string `json:"earlierBuildPanel,omitempty"`
+	AccountQuotas     *panelQuotaList         `json:"accountQuotas,omitempty"`
+	AccountUse        []accountuse.AccountUse `json:"accountUse,omitempty"`
+	UsageLimitWords   *usageLimitWords        `json:"usageLimitWords,omitempty"`
+	SchemaVersion     int                     `json:"schemaVersion"`
+	ReadAt            time.Time               `json:"readAt"`
+	Registry          string                  `json:"registry"`
+	Complete          bool                    `json:"complete"`
+	AllClear          bool                    `json:"allClear"`
+	NeedsYou          int                     `json:"needsYou"`
+	Unread            int                     `json:"unread"`
+	Omitted           int                     `json:"omitted"`
+	Loops             []panelListLoop         `json:"loops"`
+	Archived          int                     `json:"archived"`
+	Inactive          int                     `json:"inactive,omitempty"`
+	Volumes           []dockVolume            `json:"volumes,omitempty"`
+	Host              *hostStatus             `json:"host,omitempty"`
+	Notices           []panelNotice           `json:"notices"`
+	Notify            *notifyState            `json:"notify,omitempty"`
+	CanAll            []string                `json:"canAll"`
+	InstalledBuild    string                  `json:"installedBuild,omitempty"`
+	BuildFreshness    *buildFreshnessSummary  `json:"buildFreshness,omitempty"`
+	EarlierBuildPanel string                  `json:"earlierBuildPanel,omitempty"`
 }
 
-// panelWaiting is dockWaiting without its words: Reason is on the row.
-// AtLeast: Since is the last control change, not the hold's own start, so
-// the wait is at least that long.
 type panelWaiting struct {
 	Kind    string     `json:"kind"`
 	By      string     `json:"by"`
@@ -1111,86 +912,37 @@ type panelWaiting struct {
 }
 
 type panelListLoop struct {
-	// ActivityAt orders clients by saved work, not observation freshness.
-	ActivityAt *time.Time `json:"activityAt,omitempty"`
-	// Key is the loop's key on the page; panel --loop accepts it.
-	Key string `json:"key"`
-	// DiskSpace is low or critical when the volume that holds the loop's
-	// state is filling or nearly full.
-	DiskSpace string `json:"diskSpace,omitempty"`
-	Name      string `json:"name"`
-	State     string `json:"state"`
-	Phrase    string `json:"phrase"`
-	NeedsYou  bool   `json:"needsYou"`
-	// Reason is the row's one line: what it waits for, in fixed words (never
-	// the hold's note), or the state's detail when it waits on nothing.
-	Reason string `json:"reason"`
-	// Waiting is what it waits for, set while it waits (dockWaiting): kind
-	// asked, held, limit, checks or unknown; by agent, person, other_thread,
-	// check or unknown; and since when.
-	Waiting *panelWaiting `json:"waiting,omitempty"`
-	// CheckedAt is when the loop's last check ran: the row's facts are as
-	// old as that. Absent when no check is recorded. Supervisor is what this
-	// read found running its checks (dockLoop.Supervisor).
-	CheckedAt  *time.Time `json:"checkedAt,omitempty"`
-	Supervisor string     `json:"supervisor"`
-	// UsageLimit is the provider usage limit on the loop's active target, with
-	// labels and placeholders only: no path, ID or real command
-	// (usageLimitStatus.public).
-	UsageLimit *usageLimitStatus `json:"usageLimit,omitempty"`
-	// NoProgress is the no-progress flag's sentence when it is raised, in
-	// the page's words; empty otherwise. It is never a need.
-	NoProgress string `json:"noProgress,omitempty"`
-	// UsageBurn is the usage watch's words while, at the weekly window's
-	// rate so far, it runs out before it resets: "At this rate the weekly
-	// window is used up in about N h, before it resets."
-	UsageBurn string `json:"usageBurn,omitempty"`
-	// Can is which changes fit the loop's control flags as read, as the
-	// page offers them: pause, stop and resume. Empty when the flags could
-	// not be read. client review and client apply take them.
-	Can []string `json:"can"`
-	// Observed is set when the loop's target is observed, never woken (a
-	// sessionpipe session). Its Can never holds stop: pause and resume change
-	// only whether looptender checks it. ObservedWakes is set with Observed
-	// when the loop opted in with sessionpipe.send: wake_only. ObservedNote is
-	// the fixed sentence that says so, for a row to show beside its reason.
-	Observed      bool   `json:"observed,omitempty"`
-	ObservedWakes bool   `json:"observedWakes,omitempty"`
-	ObservedNote  string `json:"observedNote,omitempty"`
-	// OverdueSince is set when the loop needs a person because its checks
-	// have stopped: the time of its last check. A new value is a new gap, so
-	// a client can tell people once per gap.
-	OverdueSince *time.Time `json:"overdueSince,omitempty"`
-	// RecordedBuild is the build the loop's supervisor last recorded
-	// running, shortened for display; absent when none is recorded or it has
-	// no version. BuildDiffers is set when it is a different build from the
-	// one answering this read; it never says which is newer.
-	RecordedBuild string `json:"recordedBuild,omitempty"`
-	BuildDiffers  bool   `json:"buildDiffers,omitempty"`
-	// Freshness is the loop's supervisor build against the installed one, in
-	// build_freshness.go's words; absent when nothing can be said.
-	BuildFreshness *buildFreshness `json:"buildFreshness,omitempty"`
-	// Provider and Model are the configured labels of the loop's current
-	// target, shown beside its name; absent when not configured. Moved is set
-	// while the loop has been moved to a new thread and not yet checked there.
-	Provider string       `json:"provider,omitempty"`
-	Model    string       `json:"model,omitempty"`
-	Moved    *clientMoved `json:"moved,omitempty"`
-	// Archived: as on the page's loop (when, the hold it had, the note with
-	// identifier-shaped tokens hidden). ArchiveLapsed: a record the loop no
-	// longer honours. Inactive: folded because checks stopped >= 3 days ago.
-	Archived      *archiveView `json:"archived,omitempty"`
-	ArchiveLapsed *archiveView `json:"archiveLapsed,omitempty"`
-	Inactive      bool         `json:"inactive,omitempty"`
-	// Naming is the loop's one display name and what goes with it
-	// (loop_naming.go), the same on every surface; no reader composes its
-	// own. Absent when it is the loop's name and nothing more.
-	Naming *loopNaming `json:"naming,omitempty"`
-	// Lineage: as on the page's loop.
-	Lineage *listLineage `json:"lineage,omitempty"`
-	// Superseded is set when the loop was replaced by a successor (its hold
-	// is superseded or its archive record names a successor).
-	Superseded bool `json:"superseded,omitempty"`
+	ActivityAt     *time.Time        `json:"activityAt,omitempty"`
+	Key            string            `json:"key"`
+	DiskSpace      string            `json:"diskSpace,omitempty"`
+	Name           string            `json:"name"`
+	State          string            `json:"state"`
+	Phrase         string            `json:"phrase"`
+	NeedsYou       bool              `json:"needsYou"`
+	Reason         string            `json:"reason"`
+	Waiting        *panelWaiting     `json:"waiting,omitempty"`
+	CheckedAt      *time.Time        `json:"checkedAt,omitempty"`
+	Supervisor     string            `json:"supervisor"`
+	UsageLimit     *usageLimitStatus `json:"usageLimit,omitempty"`
+	NoProgress     string            `json:"noProgress,omitempty"`
+	UsageBurn      string            `json:"usageBurn,omitempty"`
+	Can            []string          `json:"can"`
+	Observed       bool              `json:"observed,omitempty"`
+	ObservedWakes  bool              `json:"observedWakes,omitempty"`
+	ObservedNote   string            `json:"observedNote,omitempty"`
+	OverdueSince   *time.Time        `json:"overdueSince,omitempty"`
+	RecordedBuild  string            `json:"recordedBuild,omitempty"`
+	BuildDiffers   bool              `json:"buildDiffers,omitempty"`
+	BuildFreshness *buildFreshness   `json:"buildFreshness,omitempty"`
+	Provider       string            `json:"provider,omitempty"`
+	Model          string            `json:"model,omitempty"`
+	Moved          *clientMoved      `json:"moved,omitempty"`
+	Archived       *archiveView      `json:"archived,omitempty"`
+	ArchiveLapsed  *archiveView      `json:"archiveLapsed,omitempty"`
+	Inactive       bool              `json:"inactive,omitempty"`
+	Naming         *loopNaming       `json:"naming,omitempty"`
+	Lineage        *listLineage      `json:"lineage,omitempty"`
+	Superseded     bool              `json:"superseded,omitempty"`
 }
 
 func buildPanelList(r dockReport) panelList {
@@ -1224,7 +976,6 @@ func buildPanelList(r dockReport) panelList {
 		}
 		row := panelListLoop{Key: l.Key, Name: l.Name, DiskSpace: dockDiskLevel(l.DiskSpace), State: l.State, Phrase: l.Phrase, NeedsYou: needs[l.Key], Can: l.Can, Observed: l.Observed, ObservedWakes: l.ObservedWakes, ObservedNote: l.ObservedNote, OverdueSince: overdue[l.Key], Provider: l.Provider, Model: l.Model, Moved: l.Moved,
 			BuildDiffers: l.Build.Availability == "different", BuildFreshness: l.BuildFreshness.public()}
-		// Lengthened with the installed label when the two would read the same.
 		var inst string
 		row.RecordedBuild, inst = shortBuildPair(l.Build.Recorded, version)
 		if len(inst) > len(out.InstalledBuild) {
@@ -1246,17 +997,13 @@ func buildPanelList(r dockReport) panelList {
 			row.Reason = w.Reason
 			row.Waiting = &panelWaiting{Kind: w.Kind, By: w.By, Since: w.Since, AtLeast: w.SinceEvidence == "control_changed"}
 		}
-		// Waiting on a provider usage limit: say which saved account's
-		// directory BB's threads were observed on and which other has quota
-		// left, when that is known; otherwise the row keeps its own words.
 		if l.State == "waiting_on_limit" && r.Accounts != nil {
 			if text := observedLimitReason(l.RouteAccount, l.UsageLimit, r.Accounts.Cards, r.ReadAt); text != "" {
 				row.Reason = text
 			}
 		}
-		// The list carries no note (it never has): when, and the hold.
 		row.Archived, row.ArchiveLapsed, row.Inactive = withoutNote(l.Archived), withoutNote(l.ArchiveLapsed), l.Inactive
-		row.Naming, row.Lineage = l.Naming, l.Lineage // already as lists carry them
+		row.Naming, row.Lineage = l.Naming, l.Lineage
 		row.Superseded = l.Hold.State == "superseded" || (l.Archived != nil && l.Archived.ContinuedIn != nil)
 		if row.Archived != nil {
 			out.Archived++
@@ -1281,7 +1028,6 @@ func panelListCommand(e env, args []string) int {
 		e.errf("panel list: invalid arguments; usage: looptender panel list [--json] [--archived] [--directory private-registry] [--client NAME@VERSION]")
 		return exitUsage
 	}
-	// Recorded after the answer, and never changing it.
 	defer noteClient(*client, "")
 	if _, err := registryDirectory(*directory); err != nil {
 		e.errf("panel list: registry directory unavailable")
@@ -1352,21 +1098,13 @@ func panelListCommand(e env, args []string) int {
 	return exitOK
 }
 
-// This class is captured in the running process record and carried by each
-// socket opening. Missing/old authority never grants a build-capable opening.
 func panelCallerKind() string {
-	// A process its supervisor started (a headless turn has no BB thread)
-	// is an agent too.
 	if os.Getenv("BB_THREAD_ID") != "" || os.Getenv(control.SupervisedLoopVar) != "" {
 		return "agent"
 	}
 	return "person"
 }
 
-// panelReuseAllowed: a running panel that can change loops acts as the
-// caller that started it, so it is opened only for that same caller: the
-// same BB thread, or a person outside BB. One conversation can never open a
-// panel another conversation, or a person, started, and act as them.
 func panelReuseAllowed(rec panelRecord) bool {
 	if rec.mode() == panelReadOnly {
 		return true
@@ -1374,17 +1112,6 @@ func panelReuseAllowed(rec panelRecord) bool {
 	return rec.BuildAuthority == panelCallerKind() && rec.Caller == panelCallerHash()
 }
 
-// panelOpenMode returns a running server of at least the wanted mode for
-// this caller, under the panel-open lock: the running one when it serves
-// this caller in a mode at least as strong; a new one, started after the
-// running one has stopped (so never two), when the running one is weaker
-// and this caller may use it. A panel that changes loops for another caller
-// is refused, as before; so is a read-only panel asked for while one that
-// changes loops runs: weakening, like taking over, is a deliberate stop.
-//
-// A person's opener takes over a panel an agent started, when that panel
-// agrees (panel_takeover.go): it stops, and this caller's own panel starts
-// in its place. The takeover is returned so the caller can say so.
 func panelOpenMode(e env, o panelOptions, want int) (panelRecord, bool, bool, *panelTakeoverRecord, error) {
 	lk, err := acquirePanelOpenLock(e.ctx, o.dir)
 	if err != nil {
@@ -1414,13 +1141,8 @@ func panelOpenMode(e env, o panelOptions, want int) (panelRecord, bool, bool, *p
 	return rec2, started, restarted, nil, err
 }
 
-// panelOpenModeAfter is panelOpenMode for a panel that was already running
-// and is not taken over.
 func panelOpenModeAfter(e env, o panelOptions, want int, rec panelRecord) (panelRecord, bool, bool, error) {
 	var started bool
-	// A server started before the name in use changed (see userdir) serves
-	// the default registry under the other name: it is the running panel
-	// all the same, not one for another registry.
 	if reg, _ := registryDirectory(o.registry); rec.Registry != reg && !panelSameDefaultRegistry(rec.Registry, reg) {
 		return rec, false, false, errors.New("a panel for another registry is already running; run looptender panel stop first")
 	}
@@ -1429,15 +1151,10 @@ func panelOpenModeAfter(e env, o panelOptions, want int, rec panelRecord) (panel
 	case want == panelReadOnly && have > panelReadOnly:
 		return rec, false, false, errors.New("the running panel can change loops; run looptender panel stop first to open a read-only one, or looptender panel to open it as it is")
 	case have > panelReadOnly && !panelReuseAllowed(rec):
-		// It acts with its starting caller's authority, which is not this
-		// caller's: never opened or replaced from here.
 		return rec, false, false, errors.New("caller authority differs: a panel that can change loops is running for another conversation or a person; it is not opened from here. Run looptender panel stop first, or open it as whoever started it")
 	case have >= want:
 		return rec, false, false, nil
 	}
-	// The running panel is weaker than wanted and this caller may use it:
-	// a read-only panel, or this caller's own pause, stop and resume panel
-	// asked for with --allow-changes.
 	if _, err := panelStopAt(e, o.dir); err != nil {
 		return panelRecord{}, false, false, err
 	}

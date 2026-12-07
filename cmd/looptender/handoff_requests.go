@@ -27,36 +27,8 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Pending handoff requests: a bounded, digest-bound queue in the user's private
-// state directory (0600) for handoff operations that require person authority:
-//
-//   1. continue: continuing a loop whose predecessor has a succession hold
-//      (predecessor_held), instead of passing --accept-predecessor-hold from a
-//      terminal or through BB plugin RPC (which never accepts it).
-//   2. archive: archiving a retired or dead predecessor loop whose owning BB
-//      thread can no longer archive it itself.
-//   3. lane-cleanup: freeing the worktrees and caches `looptender lanes
-//      cleanup --request` listed for a loop's finished lanes (lanes_cleanup.go).
-//      The "predecessor" is then the loop whose lanes they are.
-//
-// Filing a request mutates zero loop controls, loop state, or registry entries.
-// Approval and rejection execute only inside the Looptender panel server
-// started outside BB (no BB_THREAD_ID and no LOOPTENDER_SUPERVISED_LOOP),
-// protected by loopback-only binding, Host/Origin/Sec-Fetch-Site checks,
-// HttpOnly Strict session cookie, and HMAC-bound two-step prepare/confirm
-// forms. On approval, the panel re-verifies the request digest and the
-// predecessor's live control digest under the predecessor's locks before
-// executing with person authority.
-//
-// Security boundary note: because an unsandboxed local process running as the
-// same OS user shares filesystem and process privileges with the user, this is
-// a cooperative boundary against agents and BB plugin RPC callers rather than
-// OS-level isolation. Hardware-backed presence confirmation (such as Touch ID
-// .userPresence signing) is a future enhancement.
-
 const (
-	handoffRequestFile = "handoff-requests.json"
-	// handoffRequestLock is listed in migrateLockNames (migrate.go).
+	handoffRequestFile         = "handoff-requests.json"
 	handoffRequestLock         = "handoff-requests"
 	handoffRequestSchema       = 1
 	handoffRequestTTL          = 24 * time.Hour
@@ -67,9 +39,8 @@ const (
 	handoffRequestMaxTaskBytes = 32 << 10
 	handoffRequestMaxNoteRunes = 240
 
-	handoffKindContinue = "continue"
-	handoffKindArchive  = "archive"
-	// handoffKindLaneCleanup frees a loop's finished lanes' worktrees and caches.
+	handoffKindContinue    = "continue"
+	handoffKindArchive     = "archive"
 	handoffKindLaneCleanup = "lane-cleanup"
 
 	handoffStatusPending  = "pending"
@@ -136,10 +107,6 @@ type handoffRequest struct {
 	CreatedRegistryID string               `json:"createdRegistryId,omitempty"`
 }
 
-// handoffDigestPayload holds every immutable field bound into a request's
-// SHA-256 digest. Any edit to the identity, lifetime, requester, target,
-// predecessor binding, hold code, task, or archive note invalidates the digest
-// and causes the panel to refuse it.
 type handoffDigestPayload struct {
 	SchemaVersion int                  `json:"schemaVersion"`
 	ID            string               `json:"id"`
@@ -170,8 +137,6 @@ func (r handoffRequest) ComputeDigest() string {
 	return hex.EncodeToString(sum[:])
 }
 
-// contentDigest hashes the operation-level request parameters so identical
-// repeated requests with distinct IDs/timestamps are deduplicated cleanly.
 func (r handoffRequest) contentDigest() string {
 	b, _ := json.Marshal(handoffDigestPayload{
 		SchemaVersion: handoffRequestSchema,
@@ -217,9 +182,6 @@ func (r handoffRequest) validDigest() bool {
 	if r.Status == handoffStatusPending {
 		return r.Digest != "" && r.Digest == r.ComputeDigest()
 	}
-	// Resolved continue receipts strip Continue.Task so resolving never fails on
-	// the store byte bound; preserve and verify hex digest length there, and still
-	// verify the full digest whenever Task was not stripped (or for archives).
 	if len(r.Digest) != 64 {
 		return false
 	}
@@ -349,8 +311,6 @@ func readHandoffRequestFile(dir string) (handoffRequestStore, error) {
 	return store, nil
 }
 
-// loadPendingHandoffRequests returns unexpired, digest-verified pending
-// requests from dir. Missing files return nil without error.
 func loadPendingHandoffRequests(dir string, now time.Time) []handoffRequest {
 	store, err := readHandoffRequestFile(dir)
 	if err != nil {
@@ -492,8 +452,6 @@ func resolveHandoffRequest(dir, id, expectedDigest, status string, createdLoop, 
 			reqs[i].CreatedLoop = createdLoop
 			reqs[i].CreatedConfigPath = createdConfig
 			reqs[i].CreatedRegistryID = createdRegID
-			// Strip the bulky task body on resolution so resolving never deadlocks
-			// on the 512 KiB store bound.
 			if reqs[i].Continue != nil {
 				specCopy := *reqs[i].Continue
 				specCopy.Task = ""
@@ -538,9 +496,6 @@ func lookupRegisteredPredecessor(regOverride string, predCfg *config.Config, pre
 	return registry.Entry{}, errors.New("predecessor loop is not registered with matching configuration and state directory")
 }
 
-// handoffRequestView is the redacted JSON view printed by `looptender
-// handoff-request create|list|status --json`. Raw filesystem paths are withheld
-// unless --private is passed explicitly.
 type handoffRequestView struct {
 	ID                string    `json:"id"`
 	Kind              string    `json:"kind"`
@@ -713,7 +668,6 @@ func handoffRequestCreateCommand(e env, args []string, input io.Reader, lookPath
 			e.errf("handoff-request create: %v", regErr)
 			return exitFailed
 		}
-		// Validate target init options with planInit without writing anything.
 		o := initOptions{
 			nonInteractive:  true,
 			dryRun:          true,
@@ -755,7 +709,6 @@ func handoffRequestCreateCommand(e env, args []string, input io.Reader, lookPath
 			e.errf("handoff-request create: %s", msg)
 			return exitFailed
 		}
-		// Read the predecessor's control digest and hold under its locks.
 		release, lerr := lockPredecessor(predCfg, false)
 		if lerr != nil {
 			e.errf("handoff-request create: %v", lerr)
@@ -982,8 +935,6 @@ func handoffRequestStatusCommand(e env, args []string, nowFn func() time.Time) i
 	return exitOK
 }
 
-// initOptionsFromHandoffContinue converts a validated continue request spec
-// into initOptions for person-approved execution inside the panel server.
 func initOptionsFromHandoffContinue(r handoffRequest) initOptions {
 	s := r.Continue
 	o := initOptions{

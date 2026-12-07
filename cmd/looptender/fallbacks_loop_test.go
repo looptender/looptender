@@ -13,8 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/registry"
 )
 
-// A fallbacks command names a registered loop with --loop, as the routes
-// commands do, and then acts exactly as with -c and that loop's file.
 func TestFallbacksByLoopName(t *testing.T) {
 	f := newManageFixture(t)
 	cfg, err := config.Load(f.cfg)
@@ -35,7 +33,6 @@ func TestFallbacksByLoopName(t *testing.T) {
 		return code, out.String(), errOut.String()
 	}
 
-	// The positional ID may come before or after the flags.
 	if code, out, errOut := call("fallbacks", "move", "third", "--to", "1", "--loop", "example-loop", "--directory", reg, "--yes"); code != exitOK || !strings.Contains(out, "Moved fallback third to place 1 of 3.") {
 		t.Fatalf("move by name: %d %s %s", code, out, errOut)
 	}
@@ -54,8 +51,6 @@ func TestFallbacksByLoopName(t *testing.T) {
 	if err := os.MkdirAll(f.account("claude-d"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// add looks up agent CLIs on PATH, so it runs with the fixture's lookup
-	// on the arguments --loop resolves to, as the command does.
 	{
 		var out, errOut bytes.Buffer
 		e := env{context.Background(), &out, &errOut}
@@ -91,7 +86,6 @@ func TestFallbacksByLoopName(t *testing.T) {
 		t.Fatal("a refused --loop request changed the loop's files")
 	}
 
-	// A registry that cannot be read is said to be so, without a path.
 	bad := filepath.Join(t.TempDir(), "registry")
 	if err := os.Mkdir(bad, 0o700); err != nil {
 		t.Fatal(err)
@@ -103,8 +97,6 @@ func TestFallbacksByLoopName(t *testing.T) {
 		t.Errorf("unreadable registry: %d %q %q", code, out, errOut)
 	}
 
-	// A configuration moved since it was registered is refused as routes
-	// --loop refuses it: by name, never by its path.
 	moved := f.cfg + ".moved"
 	if err := os.Rename(f.cfg, moved); err != nil {
 		t.Fatal(err)
@@ -118,8 +110,6 @@ func TestFallbacksByLoopName(t *testing.T) {
 	}
 }
 
-// Two registrations with one loop name are ambiguous: the command says so
-// rather than pick one.
 func TestFallbacksByLoopNameTwice(t *testing.T) {
 	a, b := newManageFixture(t), newManageFixture(t)
 	reg := filepath.Join(t.TempDir(), "registry")

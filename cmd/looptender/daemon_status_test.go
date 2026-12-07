@@ -41,7 +41,6 @@ func TestDaemonDiagnosticsRedactAndSeparateLiveFromHistory(t *testing.T) {
 	}
 }
 
-// The helper records any provider access; it never invokes a live provider.
 func TestSnapshotDaemonProviderHelper(t *testing.T) {
 	marker := os.Getenv("EXAMPLE_SNAPSHOT_PROVIDER")
 	if marker == "" {
@@ -132,8 +131,6 @@ func testDaemonSnapshotRecovery(t *testing.T, change string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Changing state_dir must not leave a running daemon outside its lock
-	// and diagnostic endpoint. A control change triggers the reload promptly.
 	other := filepath.Join(f.root, "other-state")
 	if change == "state-dir" {
 		f.loop["state_dir"] = other
@@ -166,8 +163,6 @@ func testDaemonSnapshotRecovery(t *testing.T, change string) {
 	if _, err := os.Stat(other); !os.IsNotExist(err) {
 		t.Fatal("daemon moved to another state directory")
 	}
-	// Repair in place and change control metadata to request an ordinary reload.
-	// The retained stop must win over pause once the target can be verified.
 	f.loop["state_dir"] = f.state
 	f.save(t)
 	if _, err := control.Update(f.state, func(c *control.File) { c.Note = "fictional repair" }); err != nil {
@@ -196,5 +191,4 @@ func testDaemonSnapshotRecovery(t *testing.T, change string) {
 		t.Fatalf("lost control holds: %+v, %v", ctl, err)
 	}
 	cancel()
-	// Deferred cleanup joins the daemon; query absence is checked separately.
 }

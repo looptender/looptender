@@ -11,9 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// The panel's and client review's resume review is refused for the loop's
-// supervised session before anything is offered, and client apply refuses
-// it with the same words.
 func TestResumeReviewRefusesTheSupervisedSession(t *testing.T) {
 	d, byName := clientReviewWorld(t)
 	e := byName["docs-site-refresh"]

@@ -25,8 +25,6 @@ func ownedByAnother(t *testing.T, f *fixture) {
 	t.Setenv("BB_THREAD_ID", "thr_example_caller")
 }
 
-// validate by a thread that does not own the loop still checks the
-// configuration, says so, and changes nothing; it does not advise a take-over.
 func TestValidateByANonOwnerChecksTheConfiguration(t *testing.T) {
 	f := newFixture(t)
 	ownedByAnother(t, f)
@@ -41,7 +39,6 @@ func TestValidateByANonOwnerChecksTheConfiguration(t *testing.T) {
 	if fmt.Sprint(transferFiles(t, filepath.Join(f.dir, "state"))) != before {
 		t.Fatal("validate changed the state directory")
 	}
-	// A broken configuration still fails for the same caller.
 	if err := os.WriteFile(f.cfg, []byte("version: 1\nloop:\n  name: [\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +47,6 @@ func TestValidateByANonOwnerChecksTheConfiguration(t *testing.T) {
 	}
 }
 
-// context says when the caller is not the owner, and not otherwise.
 func TestContextSaysWhenTheCallerIsNotTheOwner(t *testing.T) {
 	f := newFixture(t)
 	ownedByAnother(t, f)
@@ -72,8 +68,6 @@ func TestContextSaysWhenTheCallerIsNotTheOwner(t *testing.T) {
 	}
 }
 
-// validate with a state directory the caller cannot write still checks the
-// configuration and says why the owner was not read.
 func TestValidateWithAnUnwritableStateDirectoryChecksTheConfiguration(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root can write anywhere")

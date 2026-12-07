@@ -25,91 +25,63 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Changes from the panel: pause, stop and resume of one loop at a time. They
-// are offered only by the background panel server, and only when it was
-// started with keepgoing panel --allow-changes; keepgoing dock never offers
-// them. Every change is two requests, prepare then confirm, and runs the same
-// in-process functions as client pause|stop and client prepare-resume and
-// resume, so it takes the same locks, makes the same checks and returns the
-// same issue codes. The page retains the BB caller that started the panel;
-// outside BB it acts as a terminal with no thread identity. Nothing is retried by
-// itself: a new attempt is a new prepare and a new review.
-
 const (
-	panelFormHeader     = "X-Keepgoing-Form"
-	panelMaxBody        = 4 << 10
-	panelMaxForms       = 32
-	panelHoldFormTTL    = 2 * time.Minute
-	panelChangeTimeout  = 20 * time.Second
-	panelChangesPrefix  = "api/v1/loops/"
-	panelChangeOrigin   = "panel"
-	panelPrepareContext = "keepgoing-panel-prepare\x00"
-	// panelControlsExposure is said wherever the default panel's pause,
-	// stop and resume are on.
+	panelFormHeader       = "X-Keepgoing-Form"
+	panelMaxBody          = 4 << 10
+	panelMaxForms         = 32
+	panelHoldFormTTL      = 2 * time.Minute
+	panelChangeTimeout    = 20 * time.Second
+	panelChangesPrefix    = "api/v1/loops/"
+	panelChangeOrigin     = "panel"
+	panelPrepareContext   = "keepgoing-panel-prepare\x00"
 	panelControlsExposure = "Anyone using this window can pause, stop or resume loops, as the conversation or person that started this panel could from a terminal; a resume is refused for a loop its own conversation, or anything its supervisor started, asks to clear. When opened outside BB, it can also approve or reject pending handoff requests and local claim requests. Replacing a loop's build, editing routes and account sign-in need looptender panel --allow-changes. On a panel a person started, resuming and approving a handoff request need a window a person opened: the process that asked for it, and its parents, carry no BB thread or supervisor marker, and so do approving and rejecting a local claim request. Any window can pause, stop or reject a handoff request."
-	// panelExposure is said wherever changes are turned on.
-	panelExposure = "While changes are allowed, anyone using this window can pause, stop or resume loops, replace their check builds with this panel's build, edit routes within the startup caller's authority, review send allowances when opened outside a supervised thread, review unchanged account selections in this panel's environment, start isolated provider sign-in for selected account rows, read selected Codex subscription quota or retrieve supported Claude usage (provider freshness unknown), and when opened outside BB approve or reject pending handoff requests and local claim requests. On a panel a person started, all of this except pause, stop and rejecting a handoff request needs a window a person opened: the process that asked for it, and its parents, carry no BB thread or supervisor marker."
+	panelExposure         = "While changes are allowed, anyone using this window can pause, stop or resume loops, replace their check builds with this panel's build, edit routes within the startup caller's authority, review send allowances when opened outside a supervised thread, review unchanged account selections in this panel's environment, start isolated provider sign-in for selected account rows, read selected Codex subscription quota or retrieve supported Claude usage (provider freshness unknown), and when opened outside BB approve or reject pending handoff requests and local claim requests. On a panel a person started, all of this except pause, stop and rejecting a handoff request needs a window a person opened: the process that asked for it, and its parents, carry no BB thread or supervisor marker."
 )
 
-// panelChanges is the change half of a panel server started with changes
-// allowed. A server without it routes no write request at all.
 type panelChanges struct {
-	ctx          context.Context // the server's lifetime; changes never run on a request's
-	registry     string          // the --directory value, as given
-	routeCatalog string          // optional catalog directory for isolated fixtures
-	caller       string          // immutable startup BB caller; never supplied by the page or a later opening
-	supervised   bool            // immutable startup LOOPTENDER_SUPERVISED_LOOP marker
-	// controlsOnly: the default panel, started without --allow-changes, so
-	// pause, stop, resume and (when opened outside BB) handoff approvals only:
-	// no build replacement, route or send-allowance edits, account selection
-	// review, sign-in or quota reads.
-	controlsOnly bool
-	reader       *dockReader
-	since        time.Time
-	now          func() time.Time
-	secret       []byte // keys the per-session prepare value; never leaves the process
-	lookPath     func(string) (string, error)
-	// personSession: the session came from an opening whose socket peer
-	// the system showed carries no agent identity (panel_peer.go).
+	ctx           context.Context
+	registry      string
+	routeCatalog  string
+	caller        string
+	supervised    bool
+	controlsOnly  bool
+	reader        *dockReader
+	since         time.Time
+	now           func() time.Time
+	secret        []byte
+	lookPath      func(string) (string, error)
 	personSession func(string) bool
 
 	mu              sync.Mutex
 	forms           map[string]panelForm
-	order           []string            // form values, oldest first
-	quotaEnv        []string            // immutable startup context, never browser supplied
-	quotaRun        accountQuotaRun     // tests may substitute a fictional RPC
-	checkRun        accountRun          // tests may substitute a fictional status command runner
-	connectRun      accountConnectRun   // fictional provider fixtures only
-	connectAdmit    accountConnectAdmit // fictional admission fixtures only
+	order           []string
+	quotaEnv        []string
+	quotaRun        accountQuotaRun
+	checkRun        accountRun
+	connectRun      accountConnectRun
+	connectAdmit    accountConnectAdmit
 	connectClosing  bool
 	connectAttempts map[string]*panelAccountConnectAttempt
-	// laneRun and laneRemove: fictional fixtures for an approved lane
-	// cleanup; nil runs BB, GitHub and git worktree remove.
-	laneRun    doctorRun
-	laneRemove func(ctx context.Context, repo, path string) error
+	laneRun         doctorRun
+	laneRemove      func(ctx context.Context, repo, path string) error
 }
 
-// panelForm is one prepared change waiting for its confirmation. The value
-// that names it is single-use and bound to the session, the loop and the
-// action. A resume ticket stays here; it is never sent to the page.
 type panelForm struct {
 	session, key, action, id, loop string
-	digest                         string // the controlDigest of the record reviewed
+	digest                         string
 	expires                        time.Time
-	stop                           *stopChoices // the stop's options the review offered
-	// group: for a change to every loop, each loop it changes and the
-	// record reviewed for it; names, for the result.
-	group     []panelGroupTarget
-	names     map[string]string
-	route     *panelRouteReview
-	quota     *accountQuotaSelection
-	connect   *panelAccountConnectReview
-	selection *panelAccountSelectionReview
-	remove    *panelAccountRemoveReview
-	allowance *panelSendAllowanceReview
-	handoff   *panelHandoffReview
-	enroll    *panelEnrollReview
-	timing    *panelTimingReview
+	stop                           *stopChoices
+	group                          []panelGroupTarget
+	names                          map[string]string
+	route                          *panelRouteReview
+	quota                          *accountQuotaSelection
+	connect                        *panelAccountConnectReview
+	selection                      *panelAccountSelectionReview
+	remove                         *panelAccountRemoveReview
+	allowance                      *panelSendAllowanceReview
+	handoff                        *panelHandoffReview
+	enroll                         *panelEnrollReview
+	timing                         *panelTimingReview
 }
 
 func newPanelChanges(ctx context.Context, registryDir string, reader *dockReader, since time.Time, now func() time.Time) (*panelChanges, error) {
@@ -120,21 +92,12 @@ func newPanelChanges(ctx context.Context, registryDir string, reader *dockReader
 	return &panelChanges{ctx: ctx, registry: registryDir, caller: os.Getenv("BB_THREAD_ID"), supervised: os.Getenv(control.SupervisedLoopVar) != "", reader: reader, since: since, now: now, secret: []byte(secret), forms: map[string]panelForm{}, quotaEnv: os.Environ()}, nil
 }
 
-// prepareValue is the anti-forgery value a session sends with a prepare
-// request. It is derived from the session, so nothing is stored for it, and
-// is handed to the page only by api/v1/server, which needs the session.
 func (c *panelChanges) prepareValue(session string) string {
 	m := hmac.New(sha256.New, c.secret)
 	m.Write([]byte(panelPrepareContext + session))
 	return hex.EncodeToString(m.Sum(nil))
 }
 
-// allowPost is the guard for a change request, stricter than the guard for
-// reads: the Host and Origin of the page exactly (127.0.0.1 and this port,
-// the only address the session cookie is sent to), fetch metadata that says
-// the page itself sent it, a JSON body of bounded size and the anti-forgery
-// header. A browser that sends no fetch metadata can read the page but cannot
-// change anything.
 func panelAllowPost(r *http.Request, port int) bool {
 	host := "127.0.0.1:" + strconv.Itoa(port)
 	if r.Method != http.MethodPost || r.Host != host || r.Header.Get("Origin") != "http://"+host {
@@ -152,11 +115,6 @@ func panelAllowPost(r *http.Request, port int) bool {
 	return r.ContentLength >= 0 && r.ContentLength <= panelMaxBody && r.Header.Get(panelFormHeader) != ""
 }
 
-// panelReadAction reads the only body a change request may carry,
-// {"action": "..."}: one object with exactly that key, spelled exactly so
-// (JSON field matching in Go ignores case), once, and nothing after it.
-// panelChangeRequest is a prepare or confirm request's body. Lanes and
-// Immediately are a stop's options, and are taken only on a confirmation.
 type panelChangeRequest struct {
 	Action      string `json:"action"`
 	Lanes       bool   `json:"lanes,omitempty"`
@@ -174,7 +132,6 @@ func panelReadAction(body io.Reader) (panelChangeRequest, bool) {
 	for d.More() {
 		t, err := d.Token()
 		key, ok := t.(string)
-		// Each key once, spelled exactly: no other key, case or repeat.
 		if err != nil || !ok || seen[key] {
 			return req, false
 		}
@@ -219,41 +176,25 @@ func panelReadAction(body io.Reader) (panelChangeRequest, bool) {
 	return req, panelActions[req.Action] != "" || panelBuildActions[req.Action] != "" || req.Action == panelAccountUsageEnable || req.Action == panelAccountUsageDisable || req.Action == panelAccountQuotaAction || req.Action == panelAccountSelectionAction || req.Action == panelAccountCheckAction || req.Action == panelAccountRemoveAction
 }
 
-// panelPreview is what the page shows before the person confirms. Every
-// sentence is built here from a fresh read.
 type panelPreview struct {
-	AttemptID string     `json:"attemptId,omitempty"`
-	Action    string     `json:"action"`
-	Key       string     `json:"key"`
-	Title     string     `json:"title"`   // "Pause payments-reconciler?"
-	Lines     []dockText `json:"lines"`   // what is recorded now and what the change does
-	Confirm   string     `json:"confirm"` // the confirm button: "Pause payments-reconciler"
-	Form      string     `json:"form"`    // the single-use value for the confirmation
-	ExpiresAt time.Time  `json:"expiresAt"`
-	// Lost is what the page says if the reply to the confirmation never
-	// arrives: whether the change was saved is then unknown. Refused is what
-	// it says if the panel answers the confirmation with a refusal (a 4xx),
-	// which it gives before doing anything.
-	Lost    string `json:"lost"`
-	Refused string `json:"refused"`
-	// Stop is a stop's options, when the CLI can stop the lanes and stop at
-	// once: one button per option, in these words.
-	Stop *stopChoices `json:"stop,omitempty"`
+	AttemptID string       `json:"attemptId,omitempty"`
+	Action    string       `json:"action"`
+	Key       string       `json:"key"`
+	Title     string       `json:"title"`
+	Lines     []dockText   `json:"lines"`
+	Confirm   string       `json:"confirm"`
+	Form      string       `json:"form"`
+	ExpiresAt time.Time    `json:"expiresAt"`
+	Lost      string       `json:"lost"`
+	Refused   string       `json:"refused"`
+	Stop      *stopChoices `json:"stop,omitempty"`
 }
 
-// panelResult is the outcome of a change, or of a prepare that was refused.
-// Outcome is done, refused (nothing was changed), review_again (nothing was
-// changed; prepare and review again) or uncertain (whether it was saved is
-// not known: look at the loop before anything else).
 type panelResult struct {
-	Outcome string `json:"outcome"`
-	Text    string `json:"text"`
-	// Retry: the page may offer to prepare the same change again. It never
-	// does so by itself.
-	Retry bool `json:"retry,omitempty"`
-	// Lines: for a change to every loop, each loop's outcome, the loops that
-	// were not changed first. Outcome is then also partial when some were.
-	Lines []string `json:"lines,omitempty"`
+	Outcome string   `json:"outcome"`
+	Text    string   `json:"text"`
+	Retry   bool     `json:"retry,omitempty"`
+	Lines   []string `json:"lines,omitempty"`
 }
 
 type panelChangeReply struct {
@@ -266,28 +207,12 @@ type panelChangeReply struct {
 var panelActions = map[string]string{"pause": "Pause", "stop": "Stop", "resume": "Resume", "archive": "Archive", "unarchive": "Unarchive"}
 var panelDone = map[string]string{"pause": "paused", "stop": "stopped", "resume": "resumed", "archive": "archived", "unarchive": "unarchived"}
 
-// The page's own JSON says nothing about who opened it, and neither does the
-// caller a client declares on the socket. On a panel a person started, only a
-// session whose opener the system showed is a person's (panel_peer.go) may
-// grant or restore authority, change builds, routes, accounts or allowances,
-// or run a provider request with the person's credentials. Anything that only
-// lessens activity (pause, stop, rejecting a request) stays open to any
-// session, so a person is never locked out of stopping an agent.
-
-// panelAnyCallerActions are the loop changes any session may make.
 var panelAnyCallerActions = map[string]bool{"pause": true, "stop": true}
 
-// panelPersonOnlyPrefixes need a person-opened session on a person-started
-// panel: route, account and allowance edits, provider sign-in, and quota,
-// usage and account checks, which run provider requests with the
-// credentials in this panel's environment.
 var panelPersonOnlyPrefixes = []string{panelSendAllowancePrefix, panelAccountConnectPrefix, panelAccountRemovePrefix, panelRoutesPrefix, panelAccountSelectionPrefix, panelAccountUsagePrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountOrderPrefix}
 
 const panelPersonOnlyRefusal = "refused: this window was not opened by a person. The process that asked for it, or one of its parents, carries a BB thread or supervisor marker, or could not be read. Pause, stop and rejecting a handoff request still work here; open the panel from an ordinary terminal outside BB for the rest."
 
-// personOpened says whether this session may take a person-only action. A
-// panel an agent started acts with that agent's own authority and opens only
-// for that same caller, so the rule adds nothing there.
 func (c *panelChanges) personOpened(session string) bool {
 	if !c.isPersonCaller() {
 		return true
@@ -295,7 +220,6 @@ func (c *panelChanges) personOpened(session string) bool {
 	return c.personSession != nil && c.personSession(session)
 }
 
-// serve answers one change request. rest is the path under the session.
 func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, session string) {
 	if c.controlsOnly {
 		for _, p := range []string{panelAccountUsagePrefix, panelSendAllowancePrefix, panelAccountConnectPrefix, panelRoutesPrefix, panelAccountSelectionPrefix, panelAccountQuotaPrefix, panelAccountCheckPrefix, panelAccountRemovePrefix, panelAccountOrderPrefix} {
@@ -365,7 +289,6 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 		return
 	}
 	req, ok := panelReadAction(http.MaxBytesReader(w, r.Body, panelMaxBody))
-	// A build change is for one loop only, never for every loop at once.
 	if !ok || req.Action == panelAccountUsageEnable || req.Action == panelAccountUsageDisable || req.Action == panelAccountQuotaAction || req.Action == panelAccountSelectionAction || req.Action == panelAccountCheckAction || req.Action == panelAccountRemoveAction || (step == "prepare" && (req.Lanes || req.Immediately || req.DropQueued)) || (key == panelGroupKey && panelBuildActions[req.Action] != "") || (c.controlsOnly && panelBuildActions[req.Action] != "") {
 		http.Error(w, "refused", http.StatusBadRequest)
 		return
@@ -392,8 +315,6 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 	_ = json.NewEncoder(w).Encode(reply)
 }
 
-// entry finds the registration a loop key names. The page never sends a
-// registration ID, ticket or path; only the key, which the server maps.
 func panelEntry(registryDir, key string) (registry.Entry, []registry.Entry, string, bool) {
 	dir, err := registryDirectory(registryDir)
 	if err != nil {
@@ -435,7 +356,6 @@ func (c *panelChanges) prepare(session, key string, action string) panelChangeRe
 	return panelChangeReply{Preview: &p}
 }
 
-// prepareBuild prepares a build change for one loop.
 func (c *panelChanges) prepareBuild(ctx context.Context, session, key, action string) panelChangeReply {
 	entry, all, dir, ok := panelEntry(c.registry, key)
 	if !ok {
@@ -462,7 +382,6 @@ func (c *panelChanges) prepareBuild(ctx context.Context, session, key, action st
 	return panelChangeReply{Preview: &p}
 }
 
-// confirmBuild makes a confirmed build change, bound to what was reviewed.
 func (c *panelChanges) confirmBuild(f panelForm) panelChangeReply {
 	ctx, cancel := context.WithTimeout(c.ctx, buildChangeTimeout)
 	defer cancel()
@@ -476,7 +395,6 @@ func (c *panelChanges) confirmBuild(f panelForm) panelChangeReply {
 	return panelChangeReply{Result: &res}
 }
 
-// prepareGroup prepares a change to every loop: one review, one form.
 func (c *panelChanges) prepareGroup(ctx context.Context, session, action string) panelChangeReply {
 	g, refused := panelGroupReview(ctx, c.registry, c.reader, action, c.now().UTC())
 	if refused != nil {
@@ -499,33 +417,22 @@ func (c *panelChanges) prepareGroup(ctx context.Context, session, action string)
 	return panelChangeReply{Preview: &p}
 }
 
-// panelReviewed is one review and what its confirmation is bound to.
 type panelReviewed struct {
 	preview panelPreview
 	entry   registry.Entry
 	loop    string
-	digest  string // the controlDigest of the record reviewed
+	digest  string
 }
 
-// panelReview reads one loop and words the review of one change. The page's
-// prepare and client review (the menu's review) both call it, so the two can
-// never say different things. refused is set, in the page's words, when no
-// review can be given now.
 func panelReview(ctx context.Context, registryDir string, reader *dockReader, key, action string, now time.Time) (panelReviewed, *panelResult) {
 	return panelReviewForCaller(ctx, registryDir, reader, key, action, "", now)
 }
 
-// panelReviewForCaller also checks the retained panel caller before offering a
-// resume. Confirmation rechecks ownership under the resume locks and binds its
-// private ticket to this same caller. Client apply retains its own caller check.
 func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockReader, key, action, caller string, now time.Time) (panelReviewed, *panelResult) {
 	entry, all, dir, ok := panelEntry(registryDir, key)
 	if !ok {
 		return panelReviewed{}, &panelResult{Outcome: "refused", Text: "This loop is no longer registered. Nothing was changed."}
 	}
-	// The control record, read once under its lock: every fact the review
-	// states about it comes from this one record, and the confirmation is
-	// bound to it, so a change made since is refused as "review again".
 	ctl, why := panelReadControl(entry.StateDir)
 	if why != "" {
 		return panelReviewed{}, &panelResult{Outcome: "refused", Text: why, Retry: true}
@@ -544,7 +451,6 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 			return panelReviewed{}, &panelResult{Outcome: "refused", Text: resumeDeadlineMessage + " Nothing was changed."}
 		}
 	}
-	// The rest of the loop as it is now, read the way the page reads it.
 	loop := panelLoopNow(ctx, reader, dir, entry, all, now)
 	if action == "archive" && loop.Archived != nil {
 		return panelReviewed{}, &panelResult{Outcome: "refused", Text: "This loop is already archived. Nothing was changed."}
@@ -554,8 +460,6 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 	}
 	ttl := panelHoldFormTTL
 	if action == "resume" {
-		// A resume's own ticket is prepared when the person confirms, so
-		// opening a review never cancels one another client prepared.
 		ttl = clientResumeTTL
 	}
 	expires := now.Add(ttl)
@@ -569,8 +473,6 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 	return panelReviewed{preview: p, entry: entry, loop: loop.Name, digest: controlDigest(ctl)}, nil
 }
 
-// keep stores a prepared change, dropping expired ones and, past the cap, the
-// oldest.
 func (c *panelChanges) keep(value string, f panelForm) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -592,7 +494,6 @@ func (c *panelChanges) keep(value string, f panelForm) {
 	c.order = append(c.order, value)
 }
 
-// take spends a form value: it is removed whether or not it matches.
 func (c *panelChanges) take(value string) (panelForm, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -627,23 +528,14 @@ func (c *panelChanges) confirm(session, key, action, value string, opts holdOpti
 		c.reader.forget()
 		return panelChangeReply{Result: &panelResult{Outcome: g.Outcome, Text: g.Text, Retry: g.Retry, Lines: g.Lines}}
 	}
-	// Later openings cannot replace the startup caller.
 	r := panelApply(ctx, c.registry, f.id, action, panelChangeOrigin, c.caller, f.digest, opts)
-	// The next read shows the change, not a cached picture from before it.
 	c.reader.forget()
 	res := panelOutcome(action, r)
 	return panelChangeReply{Result: &res}
 }
 
-// panelApply makes one reviewed change. Each save is refused, inside the
-// control lock, if the control record is not the one reviewed (expect). A
-// resume is refused, as client resume refuses it, when caller (a BB thread,
-// or "" for none) may not resume a loop another thread owns. Pause and stop
-// never check the owner. client apply calls it too, with no origin.
 func panelApply(ctx context.Context, registryDir, id, action, origin, caller, expect string, opts holdOptions) clientHoldReport {
 	if action == "resume" {
-		// The same preparation and resume as client prepare-resume and
-		// resume, with the expect check before the ticket is prepared.
 		prepared, _ := clientResume(ctx, registryDir, id, "prepare-resume", "", false, caller, origin, expect, time.Now, nil)
 		if prepared.Ticket == "" {
 			return prepared.clientHoldReport
@@ -655,8 +547,6 @@ func panelApply(ctx context.Context, registryDir, id, action, origin, caller, ex
 		return applyClientArchive(ctx, registryDir, id, action, origin, caller, expect)
 	}
 	if opts.Now {
-		// Both the page and client apply retain their actual caller for
-		// caller-last ordering in a stop carried out now.
 		opts.CallerThread = caller
 	}
 	r, _ := applyClientHoldWith(ctx, registryDir, id, action, origin, expect, opts)
@@ -711,8 +601,6 @@ func applyClientArchive(ctx context.Context, directory, id, operation, origin, c
 				return fail("already_archived")
 			}
 			if initial.Supervising() {
-				// Pause before archiving so control.ArchiveLoop finds no supervising run;
-				// verify the reviewed digest inside the control lock first.
 				f, uerr := updateControlFrom(entry.StateDir, "pause", origin, func(f *control.File) error {
 					if err := checkLocked(*f); err != nil {
 						return err
@@ -785,8 +673,6 @@ func applyClientArchive(ctx context.Context, directory, id, operation, origin, c
 	return r
 }
 
-// panelReadControl reads a loop's control record under its lock. why is
-// set, in the page's words, when it cannot be read now.
 func panelReadControl(stateDir string) (control.File, string) {
 	var f control.File
 	lk, err := lock.AcquireNamed(stateDir, lock.Control)
@@ -803,7 +689,6 @@ func panelReadControl(stateDir string) (control.File, string) {
 	return f, ""
 }
 
-// panelLoop is what a preview needs of the loop: its projection.
 type panelLoop struct {
 	dockLoop
 }
@@ -818,11 +703,6 @@ func panelLoopNow(ctx context.Context, reader *dockReader, dir string, entry reg
 	return panelLoop{dockLoop: l}
 }
 
-// panelPreviewOf words what is recorded now and what the change does. It
-// claims nothing the records do not show: a saved hold is not the provider
-// acting, and a resume does not turn supervision on or start a turn. What a
-// resume clears comes from clearForResume, the function the resume itself
-// saves with, run on a copy of the record reviewed.
 func panelPreviewOf(action string, l panelLoop, ctl control.File, expires, now time.Time) panelPreview {
 	label := panelActions[action]
 	if l.Observed && (action == "pause" || action == "resume") {
@@ -927,9 +807,6 @@ func panelJoin(words []string) string {
 	return strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1]
 }
 
-// panelOutcome words a change's result from its save evidence alone. A saved
-// hold is not the provider acting; a lost or unconfirmed save is uncertain and
-// is never retried.
 func panelOutcome(action string, r clientHoldReport) panelResult {
 	has := func(code string) bool { return slices.Contains(r.Issues, code) }
 	switch {
@@ -976,7 +853,6 @@ func panelOutcome(action string, r clientHoldReport) panelResult {
 	}
 	why := "It could not be done."
 	if len(r.Issues) > 0 {
-		// The first issue is the reason; later ones are diagnostics.
 		switch code := r.Issues[0]; code {
 		case "deadline_reached":
 			why = resumeDeadlineMessage
@@ -1007,19 +883,14 @@ func panelOutcome(action string, r clientHoldReport) panelResult {
 	return panelResult{Outcome: "refused", Text: why + " Nothing was changed."}
 }
 
-// forget drops the cached report, so the read after a change shows it.
 func (d *dockReader) forget() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.cache = nil
 }
 
-// panelSupervisedSession is said when the session a loop supervises, or a
-// process its supervisor started, asks to resume it.
 const panelSupervisedSession = "This was asked from the session the loop supervises, and supervision never clears its own hold. A person resumes it from an ordinary terminal or a panel started there."
 
-// entryHoldClearer is checkHoldClearer for a registered loop. A configuration
-// that cannot be loaded refuses nothing here: the resume itself then fails.
 func entryHoldClearer(entry registry.Entry, caller string) error {
 	cfg, ok := clientConfig(entry)
 	if !ok {

@@ -13,13 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/probe"
 )
 
-// usageView is a candidate's latest recorded usage reading for display. It is
-// historical: a reading is only as fresh as the probe that carried it.
-//
-// State is "available" when at least one window is still current, "stale"
-// when every window's reset time has passed, and "unavailable" when no
-// reading is recorded for the candidate's current account. Unavailable and
-// stale say nothing about how much quota is used.
 type usageView struct {
 	ID         string            `json:"id,omitempty"`
 	State      string            `json:"state"`
@@ -27,53 +20,34 @@ type usageView struct {
 	AgeSeconds *int64            `json:"ageSeconds,omitempty"`
 	Source     string            `json:"source,omitempty"`
 	Windows    []usageWindowView `json:"windows"`
-	// ProbesOnly says the route's readings come only from its probes. Today
-	// that holds for every route: only probes record readings. BB does not
-	// pass the provider's rate-limit events through, and headless turns do
-	// not record them yet (roadmap Q3); when they do, this narrows per adapter.
-	ProbesOnly bool `json:"readingsFromProbesOnly"`
+	ProbesOnly bool              `json:"readingsFromProbesOnly"`
 }
 
-// usageWindowView adds Stale: the window's reset time is at or before now, so
-// the recorded fraction describes a window that has since reset. Projection is
-// what the recorded readings of this window instance say about its reset.
 type usageWindowView struct {
 	probe.UsageWindow
 	Stale      bool           `json:"stale"`
 	Projection projectionView `json:"projection"`
 }
 
-// projectionView is allowance.Project for display. State is "projected" or
-// "unavailable"; Reason is one of the allowance reason codes when unavailable.
-// UsedAtReset may exceed 1. UsedUpSince is set when the window was already
-// used up. RunsOutAt is set when the fitted rate reaches 100% before the reset
-// for every rate within the readings' rounding; it may be before now.
-// WithinRounding is set when the fit reaches 100% but that rounding allows less.
 type projectionView struct {
-	State          string     `json:"state"`
-	Reason         string     `json:"reason,omitempty"`
-	UsedAtReset    *float64   `json:"usedAtReset,omitempty"`
-	UsedUpSince    *time.Time `json:"usedUpSince,omitempty"`
-	RunsOutAt      *time.Time `json:"runsOutAt,omitempty"`
-	WithinRounding bool       `json:"withinRounding,omitempty"`
-	Readings       int        `json:"readings"`
-	// Ignored counts readings stamped after this clock's time.
-	Ignored         int   `json:"ignoredLaterReadings,omitempty"`
-	SpanSeconds     int64 `json:"spanSeconds"`
-	ResetsInSeconds int64 `json:"resetsInSeconds,omitempty"`
-	// The rules the projection used.
-	MinReadings    int     `json:"minReadings"`
-	MinSpanSeconds int64   `json:"minSpanSeconds"`
-	MaxAgeSeconds  int64   `json:"maxAgeSeconds"`
-	MaxAhead       float64 `json:"maxAheadSpans"`
-	Rounding       float64 `json:"rounding"`
-	// now is when the projection was made, for wording a run-out time that
-	// has already passed.
-	now time.Time
+	State           string     `json:"state"`
+	Reason          string     `json:"reason,omitempty"`
+	UsedAtReset     *float64   `json:"usedAtReset,omitempty"`
+	UsedUpSince     *time.Time `json:"usedUpSince,omitempty"`
+	RunsOutAt       *time.Time `json:"runsOutAt,omitempty"`
+	WithinRounding  bool       `json:"withinRounding,omitempty"`
+	Readings        int        `json:"readings"`
+	Ignored         int        `json:"ignoredLaterReadings,omitempty"`
+	SpanSeconds     int64      `json:"spanSeconds"`
+	ResetsInSeconds int64      `json:"resetsInSeconds,omitempty"`
+	MinReadings     int        `json:"minReadings"`
+	MinSpanSeconds  int64      `json:"minSpanSeconds"`
+	MaxAgeSeconds   int64      `json:"maxAgeSeconds"`
+	MaxAhead        float64    `json:"maxAheadSpans"`
+	Rounding        float64    `json:"rounding"`
+	now             time.Time
 }
 
-// projectionRules are the display rules, with the newest reading no older
-// than the probe TTL.
 func projectionRules(fb *config.Fallbacks) allowance.Rules {
 	var ttl time.Duration
 	if fb != nil {
@@ -82,8 +56,6 @@ func projectionRules(fb *config.Fallbacks) allowance.Rules {
 	return allowance.DisplayRules(ttl)
 }
 
-// usageOf reads the candidate's recorded reading. A reading taken for another
-// account identity (the candidate was repointed) is not shown.
 func usageOf(reg *health.Registry, c config.Candidate, now time.Time, rules allowance.Rules) usageView {
 	v := usageView{ID: c.ID, State: "unavailable", Windows: []usageWindowView{}, ProbesOnly: true}
 	if reg == nil {
@@ -110,8 +82,6 @@ func usageOf(reg *health.Registry, c config.Candidate, now time.Time, rules allo
 	return v
 }
 
-// projectionOf projects the window from the recorded readings of the same
-// window instance: the series with its key whose reset time matches.
 func projectionOf(h *allowance.History, w probe.UsageWindow, readAt, now time.Time, rules allowance.Rules) projectionView {
 	pv := projectionView{State: "unavailable", MinReadings: rules.MinReadings, MinSpanSeconds: int64(rules.MinSpan / time.Second),
 		MaxAgeSeconds: int64(rules.MaxAge / time.Second), MaxAhead: rules.MaxAhead, Rounding: rules.Rounding, now: now}
@@ -132,8 +102,6 @@ func projectionOf(h *allowance.History, w probe.UsageWindow, readAt, now time.Ti
 		pv.Reason = allowance.WindowReset
 		return pv
 	}
-	// With no history of the instance, the latest reading alone can still
-	// say the window is used up; it needs no rate.
 	if s == nil && w.Used >= 1 {
 		used, since := 1.0, readAt.UTC()
 		pv.State, pv.UsedAtReset, pv.UsedUpSince, pv.Readings = "projected", &used, &since, 1
@@ -149,7 +117,6 @@ func projectionOf(h *allowance.History, w probe.UsageWindow, readAt, now time.Ti
 	return pv
 }
 
-// projectionReasons says why there is no projection, in words.
 var projectionReasons = map[string]string{
 	allowance.NoHistory:      "no earlier reading of this window is recorded",
 	allowance.NoResetTime:    "no reset time was reported",
@@ -161,7 +128,6 @@ var projectionReasons = map[string]string{
 	allowance.UsedWentDown:   "a reading is lower than an earlier one",
 }
 
-// usageSpan prints a duration in the largest two useful units.
 func usageSpan(d time.Duration) string {
 	switch {
 	case d < time.Hour:
@@ -172,11 +138,6 @@ func usageSpan(d time.Duration) string {
 	return fmt.Sprintf("%dd %dh", int(d/(24*time.Hour)), int(d%(24*time.Hour)/time.Hour))
 }
 
-// words is one window's projection as parts, without the window's name:
-// strings, and each time as stamp gives it. Status and the panel both word a
-// projection with it, so they say the same.
-// duration words a length of time; status passes usageSpan and the panel its
-// own style, so each reads one way and the sentences are otherwise identical.
 func (p projectionView) words(resetsAt *time.Time, stamp func(time.Time) any, duration func(time.Duration) string) []any {
 	span := func(n int64) string { return duration(time.Duration(n) * time.Second) }
 	over := fmt.Sprintf("%d readings over %s", p.Readings, span(p.SpanSeconds))
@@ -216,7 +177,6 @@ func (p projectionView) words(resetsAt *time.Time, stamp func(time.Time) any, du
 	return []any{fmt.Sprintf("%d%% at reset (%s)", usagePercent(min(1, *p.UsedAtReset)), over)}
 }
 
-// text words one window's projection for status, with times in UTC.
 func (p projectionView) text(key string, resetsAt *time.Time) string {
 	var b strings.Builder
 	b.WriteString(key + " ")
@@ -226,18 +186,12 @@ func (p projectionView) text(key string, resetsAt *time.Time) string {
 	return b.String()
 }
 
-// readingsNote is said once for a route when one of its windows could not be
-// projected for want of readings: a window that has reset needs none.
 const readingsNote = "Readings for this route come only from its probes."
 
-// needsReadings reports whether the projection is missing for want of readings.
 func (p projectionView) needsReadings() bool {
 	return p.State != "projected" && p.Reason != allowance.WindowReset
 }
 
-// projectionText is one route's projected line. When a window cannot be
-// projected for want of readings, it ends by saying once where the route's
-// readings come from.
 func (v usageView) projectionText() string {
 	parts := make([]string, 0, len(v.Windows))
 	note := false
@@ -252,12 +206,10 @@ func (v usageView) projectionText() string {
 	return out
 }
 
-// usagePercent rounds down, so only a full window prints as 100%.
 func usagePercent(used float64) int {
 	return int(math.Floor(used*100 + 1e-9))
 }
 
-// usageAge prints an age in the largest two useful units.
 func usageAge(seconds int64) string {
 	d := time.Duration(seconds) * time.Second
 	switch {
@@ -295,8 +247,6 @@ func (v usageView) text() string {
 	return strings.Join(parts, "; ") + "; observed " + usageAge(*v.AgeSeconds) + " (" + v.Source + ")"
 }
 
-// printUsage prints each reading and, for a reading with windows, what the
-// recorded readings project for each window at its reset.
 func printUsage(w io.Writer, label, projectedLabel string, views []usageView) {
 	for _, v := range views {
 		fmt.Fprintf(w, "%s%s: %s\n", label, v.ID, v.text())

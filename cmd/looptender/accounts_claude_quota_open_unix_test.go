@@ -46,7 +46,6 @@ func TestClaudeQuotaAdmissionRefusesFIFOAndSymlink(t *testing.T) {
 					t.Fatal("admitted special/aliased image")
 				}
 			case <-time.After(200 * time.Millisecond):
-				// Release an old blocking read-open so the negative control never leaks.
 				if kind == "fifo" {
 					fd, err := unix.Open(path, unix.O_WRONLY|unix.O_NONBLOCK, 0)
 					if err == nil {

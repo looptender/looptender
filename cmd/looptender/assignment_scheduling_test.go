@@ -16,9 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// This baseline proves that recorded, acknowledged unfinished work alone does
-// not bypass the existing child-work gate. It must remain true without the new
-// explicit readiness/config opt-in, alongside the future positive journey.
 func assignmentSchedulingFixture(t *testing.T, enabled bool) (*fixture, *config.Config, func(string, any)) {
 	f := newFixture(t)
 	t.Setenv("BB_THREAD_ID", "thr_example_coordinator")
@@ -137,8 +134,6 @@ func TestAssignmentSchedulingFullJourney(t *testing.T) {
 	if r.Version != 2 || w.AttemptedAt == nil || w.ReconciledAt != nil {
 		t.Fatal(w, err)
 	}
-	// Each f.tick reloads config/state/control/assignment and constructs a fresh
-	// adapter. This is restart replay coverage, not reuse of one in-memory tick.
 	for i := 0; i < 2; i++ {
 		if got := f.tick(); got["action"] != "none" {
 			t.Fatal(got)

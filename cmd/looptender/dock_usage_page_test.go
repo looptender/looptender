@@ -18,7 +18,6 @@ func usageI64(n int64) *int64          { return &n }
 func usageAt(h int) time.Time          { return dockNow.Add(time.Duration(-h) * time.Hour) }
 func usageTime(t time.Time) *time.Time { return &t }
 
-// usageCounts builds a count by reason, largest first, as describeSavings does.
 func usageCounts(rs ...savingsReason) savingsCounts {
 	total := 0
 	for _, r := range rs {
@@ -31,7 +30,6 @@ func usageReason(code string, n int) savingsReason {
 	return savingsReason{Reason: code, Count: n, Text: savingsReasonText(code)}
 }
 
-// usageStatus is a BB loop with a context reading and nothing counted.
 func usageStatus() *statusOut {
 	from := time.Date(2026, 11, 11, 0, 0, 0, 0, time.UTC)
 	used, window := int64(48000), int64(200000)
@@ -58,7 +56,6 @@ func usageStatus() *statusOut {
 	return st
 }
 
-// usageBusy is a loop that did a lot: holds, withheld wakes, sends, a reset.
 func usageBusy() *statusOut {
 	st := usageStatus()
 	s := &st.Savings
@@ -75,7 +72,7 @@ func TestDockUsageLoopSentences(t *testing.T) {
 	cases := []struct {
 		name   string
 		status func() *statusOut
-		want   []string // in Did, Window or Brief
+		want   []string
 		absent []string
 		brief  int
 	}{
@@ -209,7 +206,6 @@ func TestDockUsageLoopSentences(t *testing.T) {
 	}
 }
 
-// The day table lists only the period's days, oldest first, already worded.
 func TestDockUsageDaysAreThePeriods(t *testing.T) {
 	l := dockUsageLoopOf(dockUsageInput{Key: "lexample", Name: "example-loop", Status: usageStatus()})
 	if len(l.Days) != 2 || l.Days[0].Day != "Thu 12 Nov" || l.Days[0].Highest != "150,000" || l.Days[1].Window != "200,000" || !l.Days[1].Estimated {
@@ -217,8 +213,6 @@ func TestDockUsageDaysAreThePeriods(t *testing.T) {
 	}
 }
 
-// Reasons with the same wording are joined, a zero count is left out, and
-// past the cap the rest are summed.
 func TestDockUsageBreakdownJoinsCapsAndDropsZeros(t *testing.T) {
 	rs := []savingsReason{usageReason("unavailable", 0), usageReason("weird_one", 5), usageReason("weird_two", 4)}
 	for i, code := range []string{"idle", "active", "child_busy", "paused", "stall", "input"} {
@@ -307,7 +301,6 @@ func TestDockUsagePickerAndTotals(t *testing.T) {
 	}
 }
 
-// The page's context wording claims nothing looptender does not do.
 func TestDockUsageContextWordingClaimsNoMore(t *testing.T) {
 	all := strings.Join(append(append([]string{}, dockUsageContext...), dockUsageChat, dockUsageMechanism, dockUsageLede), " ")
 	for _, want := range []string{"prompt_goal_on_change", "is something a person runs", "is a preview only: this build never resets or compacts", "nobody is woken", "Routes page"} {
@@ -322,8 +315,6 @@ func TestDockUsageContextWordingClaimsNoMore(t *testing.T) {
 	}
 }
 
-// The main report carries only the picker line; the page itself stays out
-// of it and under its own bound for the largest registry.
 func TestDockUsagePageStaysUnderItsBound(t *testing.T) {
 	inputs := make([]dockInput, dockMaxLoops)
 	for i := range inputs {
@@ -386,8 +377,6 @@ func TestDockUsagePageStaysUnderItsBound(t *testing.T) {
 	}
 }
 
-// api/v1/usage answers from the same read under the same session check,
-// refuses what the report refuses, and writes nothing.
 func TestDockUsageEndpointIsReadOnlyAndGuarded(t *testing.T) {
 	base, addr, _ := dockServe(t)
 	resp, body := dockRequest(t, http.MethodGet, base+dockUsagePath, nil)
@@ -415,8 +404,6 @@ func TestDockUsageEndpointIsReadOnlyAndGuarded(t *testing.T) {
 	}
 }
 
-// Reading the page changes nothing on disk, and a fresh report and page
-// come from one read.
 func TestDockUsageReadWritesNothing(t *testing.T) {
 	d, root := dockFixtureReader(t)
 	before := treeDigest(t, root)
@@ -452,9 +439,6 @@ func TestDockUsageReadWritesNothing(t *testing.T) {
 	}
 }
 
-// dockUsageScratch gives one fictional loop of the screenshot registry a
-// week to show on the Usage page: idle checks that sent nothing, a few
-// sends, a session reset and context readings.
 func dockUsageScratch(t *testing.T, stateDir string, now time.Time) {
 	t.Helper()
 	on := &incident.Controls{Enabled: true}
@@ -502,10 +486,6 @@ func dockUsageScratch(t *testing.T, stateDir string, now time.Time) {
 	}
 }
 
-// The page's script: the Usage row comes after Versions with a neutral dot,
-// the route is #/usage, the page reads its own endpoint only with GET, the
-// loop page's block sits after every other panel so loading it moves
-// nothing above it, and the days table is a labelled, scrollable region.
 func TestDockUsagePageScript(t *testing.T) {
 	js, css := dockUIText(t, "dock.js"), dockUIText(t, "dock.css")
 	versions := strings.Index(js, `pickRow("#/versions"`)
@@ -538,7 +518,6 @@ func TestDockUsagePageScript(t *testing.T) {
 	if !strings.Contains(cssRule(t, css, ".table-wrap"), "overflow-x: auto") || !strings.Contains(cssRule(t, css, ".usage-days th, .usage-days td"), "white-space: nowrap") {
 		t.Error("the days table neither scrolls nor keeps its cells on one line")
 	}
-	// Nothing on the page is a warning.
 	page := js[strings.Index(js, "// ---- Usage: what looptender did"):strings.Index(js, "function wantsUsage(")]
 	for _, banned := range []string{"c-warn", "tone-warn", "is-alarm", "dot-warn", "dot-attn", "notice("} {
 		if strings.Contains(page, banned) {
@@ -547,8 +526,6 @@ func TestDockUsagePageScript(t *testing.T) {
 	}
 }
 
-// A Usage read that never answers is abandoned within the refresh
-// interval and takes the failure path, so later reads are not blocked.
 func TestDockUsageReadHasATimeout(t *testing.T) {
 	js := dockUIText(t, "dock.js")
 	load := js[strings.Index(js, "function loadUsage()"):]
@@ -569,8 +546,6 @@ func TestDockUsageReadHasATimeout(t *testing.T) {
 	}
 }
 
-// An unchanged Usage answer does not draw the page again: only a changed
-// answer (its readAt aside) or a change in the failed state does.
 func TestDockUsageRedrawsOnlyOnChange(t *testing.T) {
 	js := dockUIText(t, "dock.js")
 	load := js[strings.Index(js, "function loadUsage()"):]
@@ -591,8 +566,6 @@ func TestDockUsageRedrawsOnlyOnChange(t *testing.T) {
 	}
 }
 
-// Old status producers may still supply a numeric savings estimate. The page
-// must not revive that inference from their otherwise compatible schema.
 func TestDockUsageRejectsLegacyTokenSavings(t *testing.T) {
 	s := usageBusy()
 	got := dockUsageEstimate(s.Savings)

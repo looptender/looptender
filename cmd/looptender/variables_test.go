@@ -9,10 +9,6 @@ import (
 	"github.com/looptender/looptender/internal/envvar"
 )
 
-// The registry variable is still read under its earlier name. The two names
-// set to different directories are refused, naming both: a command that
-// honoured one would not see the loops registered in the other. An explicit
-// --directory is not affected.
 func TestRegistryDirectoryReadsTheEarlierName(t *testing.T) {
 	earlier := envvar.RegistryDir.Legacy()
 	old, current := filepath.Join(t.TempDir(), "registry"), filepath.Join(t.TempDir(), "registry")
@@ -42,8 +38,6 @@ func TestRegistryDirectoryReadsTheEarlierName(t *testing.T) {
 	}
 }
 
-// Doctor says when a variable's two names disagree and which earlier names
-// are in use, and never prints a value.
 func TestDoctorVariables(t *testing.T) {
 	clear := func(t *testing.T) {
 		for _, v := range envvar.Set {
@@ -125,8 +119,6 @@ func TestDoctorVariables(t *testing.T) {
 			t.Fatalf("%+v", found)
 		}
 	})
-	// The session directory's disagreement is reported once, by the check
-	// that says claims cannot be kept.
 	t.Run("the session directory is left to its own check", func(t *testing.T) {
 		clear(t)
 		t.Setenv(envvar.SessionDir.Name(), "/private/example/new")
@@ -149,7 +141,6 @@ func TestDoctorVariables(t *testing.T) {
 	})
 }
 
-// The route list's refusal for two disagreeing names says which variables.
 func TestRoutesNamedTwiceText(t *testing.T) {
 	text := routesProblemText(config.RoutesNamedTwice)
 	if !strings.Contains(text, "LOOPTENDER_ROUTES_FILE") || !strings.Contains(text, "KEEPGOING_ROUTES_FILE") {

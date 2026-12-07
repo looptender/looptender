@@ -13,12 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Through the real CLI and BB adapter against a fake bb, with
-// bb.children.retry_errored on: a lane seen working that then fails with a
-// connection error has its failed turn retried by reference, once. A
-// rate-limited lane and a lane never seen working are left alone. No lane is
-// messaged or stopped, nothing a lane said is kept, and status and timeline
-// show what was done.
 func TestEndToEndFailedLaneIsRetriedByReferenceWhenOptedIn(t *testing.T) {
 	const private = "PRIVATE_LANE_TEXT"
 	lanes := []string{"thr_child_a", "thr_child_b", "thr_child_c"}
@@ -49,7 +43,6 @@ func TestEndToEndFailedLaneIsRetriedByReferenceWhenOptedIn(t *testing.T) {
 			`{"seq":4,"type":"turn/completed","data":{"providerThreadId":"provider_private1","status":"failed"}}]`, private, category, code), 0o600)
 	}
 	outage := func(f *fixture) {
-		// a and b were seen working; c is first seen already in error.
 		child(f, "thr_child_a", "active")
 		child(f, "thr_child_b", "active")
 		child(f, "thr_child_c", "idle")
@@ -92,7 +85,6 @@ func TestEndToEndFailedLaneIsRetriedByReferenceWhenOptedIn(t *testing.T) {
 			t.Fatalf("a lane received %s:\n%s", verb, calls)
 		}
 	}
-	// The lane never seen working was not inspected: its log was never read.
 	if strings.Contains(calls, "thread log thr_child_c") {
 		t.Fatalf("calls:\n%s", calls)
 	}
@@ -100,11 +92,9 @@ func TestEndToEndFailedLaneIsRetriedByReferenceWhenOptedIn(t *testing.T) {
 	if strings.Count(told, "[keepgoing:child-errors count=3 recovering=1]") != 1 || !strings.Contains(told, "keepgoing is recovering 1 of them itself") || !strings.Contains(told, "The other 2 are yours") || strings.Contains(told, "thr_child") || strings.Contains(told, private) {
 		t.Fatalf("told: %q", told)
 	}
-	// Inside the spacing nothing more is asked.
 	if r := f.tick(); r["action"] != "wake" || laneCalls(f, "retry") != 1 {
 		t.Fatalf("%v", r)
 	}
-	// Nothing a lane said, no lane ID and no provider reference is kept.
 	state_ := filepath.Join(f.dir, "state")
 	entries, err := os.ReadDir(state_)
 	if err != nil {
@@ -113,9 +103,6 @@ func TestEndToEndFailedLaneIsRetriedByReferenceWhenOptedIn(t *testing.T) {
 	for _, e := range entries {
 		b, _ := os.ReadFile(filepath.Join(state_, e.Name()))
 		for _, secret := range []string{private, "thr_child_", "provider_private1"} {
-			// The stand-in bb gives each lane a title holding the private text;
-			// lane-titles.json is the one file meant to keep a title, for the
-			// panel's identifier view. It still holds no lane ID or reference.
 			if secret == private && e.Name() == state.LaneTitlesName {
 				continue
 			}
@@ -134,16 +121,11 @@ func TestEndToEndFailedLaneIsRetriedByReferenceWhenOptedIn(t *testing.T) {
 	if code != exitOK || !strings.Contains(out, `"laneRecovery": {`) || !strings.Contains(out, `"enabled": true`) || !strings.Contains(out, `"retried": 1`) {
 		t.Fatalf("status json %d\n%s%s", code, out, errs)
 	}
-	// The saved record holds a hash per lane, keyed with the loop's
-	// lanes.key. status shows the counts and never the record or the key.
 	saved, err := state.Load(state_)
 	key, kerr := os.ReadFile(filepath.Join(state_, state.LaneKeyName))
 	if err != nil || kerr != nil || len(strings.TrimSpace(string(key))) != 64 || saved.Lanes == nil || len(saved.Lanes.Retries) != 2 {
 		t.Fatalf("%+v %v", saved.Lanes, err)
 	}
-	// The lane record is keyed: it does not use the unkeyed hash that the
-	// run graph holds for the same child, and status, which prints the
-	// child-error records, never shows the names the lane record uses.
 	unkeyed := map[string]bool{}
 	for _, id := range lanes {
 		unkeyed[decide.ChildHashes([]string{id})[0]] = true
@@ -175,8 +157,6 @@ func TestEndToEndFailedLaneIsRetriedByReferenceWhenOptedIn(t *testing.T) {
 		t.Fatalf("timeline json %d %s\n%s", code, errs, out)
 	}
 
-	// The same outage with the option left off: lanes are counted and
-	// announced as before, and none is inspected or retried.
 	f = setup(false)
 	outage(f)
 	r = f.tick()

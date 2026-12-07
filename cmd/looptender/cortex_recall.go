@@ -17,16 +17,8 @@ import (
 	"github.com/looptender/looptender/internal/cortexrecall"
 )
 
-// `looptender cortex recall` is an explicit, agent- or person-invoked,
-// read-only command. It reads Markdown files inside the loop's named project
-// memory directory only, never follows a symbolic link, writes nothing and
-// is never run by a check, a tick or supervision, which still only lstat the
-// directory. Output is JSON with fixed failure codes; no path outside the
-// memory directory and no filesystem error text is printed.
-
 const cortexRecallUsage = "usage: looptender cortex recall [-c looptender.yaml] [--query TEXT] [--max-bytes N] [--mcp]"
 
-// cortexRecallStdin is the MCP request stream; tests replace it.
 var cortexRecallStdin io.Reader = os.Stdin
 
 func cortexRecallCommand(e env, args []string) int {
@@ -72,8 +64,6 @@ func writeRecallFailure(w io.Writer, code string) {
 	fmt.Fprintln(w, string(b))
 }
 
-// cortexRecallRun resolves the loop's memory directory afresh, acquires its
-// Markdown files and returns the bounded result, or a fixed failure code.
 func cortexRecallRun(cfgPath, query string, maxBytes int) ([]byte, string) {
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
@@ -105,11 +95,6 @@ func cortexRecallRun(cfgPath, query string, maxBytes int) ([]byte, string) {
 	return out, ""
 }
 
-// acquireCortexRecall walks root without following symbolic links, skipping
-// hidden entries and anything that is not a regular .md file, to MaxDepth.
-// Each file is read with the no-follow reader; an oversize or refused file
-// is counted as skipped. The walk stops at MaxFiles or MaxTotalBytes and
-// says so.
 func acquireCortexRecall(root string) ([]cortexrecall.File, cortexrecall.Acquisition, error) {
 	var files []cortexrecall.File
 	var acq cortexrecall.Acquisition
@@ -172,15 +157,8 @@ func acquireCortexRecall(root string) ([]cortexrecall.File, cortexrecall.Acquisi
 	return files, acq, nil
 }
 
-// MCP: newline-delimited JSON-RPC 2.0 on standard input and output, the
-// stdio transport any MCP host can start. One tool, cortex_recall, scoped to
-// the configuration given at start; each call resolves the memory directory
-// again. Nothing else is served.
-
 const cortexRecallMCPMaxLine = 1 << 20
 
-// MCP protocol versions this server speaks. initialize answers with the
-// client's version when it is one of these, and otherwise with the latest.
 const cortexRecallMCPLatest = "2025-06-18"
 
 var cortexRecallMCPVersions = map[string]bool{"2025-06-18": true, "2025-03-26": true, "2024-11-05": true}
@@ -241,7 +219,7 @@ func cortexRecallServe(e env, cfgPath string, in io.Reader) int {
 			continue
 		}
 		if len(req.ID) == 0 {
-			continue // a notification: no reply
+			continue
 		}
 		resp := mcpResponse{JSONRPC: "2.0", ID: req.ID}
 		switch req.Method {

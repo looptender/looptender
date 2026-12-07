@@ -30,8 +30,6 @@ func (f *fixture) tickAt(at string) map[string]any {
 	return v
 }
 
-// A loop that never sets loop.progress.idle_spacing is woken at every check,
-// exactly as before, and keeps no spacing record.
 func TestIdleSpacingOffWakesEveryCheck(t *testing.T) {
 	f := newFixture(t)
 	f.run("enable")
@@ -50,13 +48,6 @@ func TestIdleSpacingOffWakesEveryCheck(t *testing.T) {
 	}
 }
 
-// The case from a live trial: a coordinator idle and waiting on CI, with no
-// lanes running. Its previous wake's turn ended with nothing to do and no
-// structured fact changed, so the next idle wake is spaced, the wait grows,
-// status says when the next is due and why, a control change or a person's
-// message wakes it at once, and the counts survive in state.json between
-// checks. The fake thread's log records each wake's request and turn, as BB
-// does; only typed events are read.
 func TestIdleSpacingSpacesUnchangedIdleWakes(t *testing.T) {
 	f := newFixture(t)
 	raw, err := os.ReadFile(f.cfg)
@@ -77,10 +68,10 @@ func TestIdleSpacingSpacesUnchangedIdleWakes(t *testing.T) {
 		write(t, filepath.Join(f.bbDir, "thr_primary.log"), "["+strings.Join(events, ",")+"]", 0o600)
 	}
 	steps := []struct{ at, action string }{
-		{"2026-11-16T12:00:00Z", "wake"}, // nothing on record: not spaced
-		{"2026-11-16T12:05:00Z", "none"}, // one unchanged wake: waits 10m
+		{"2026-11-16T12:00:00Z", "wake"},
+		{"2026-11-16T12:05:00Z", "none"},
 		{"2026-11-16T12:10:00Z", "wake"},
-		{"2026-11-16T12:20:00Z", "none"}, // two in a row: waits 20m
+		{"2026-11-16T12:20:00Z", "none"},
 		{"2026-11-16T12:29:00Z", "none"},
 	}
 	for _, s := range steps {
@@ -89,7 +80,7 @@ func TestIdleSpacingSpacesUnchangedIdleWakes(t *testing.T) {
 			t.Fatalf("%s: %v", s.at, r)
 		}
 		if s.action == "wake" {
-			turn("user") // the wake's own request and its turn, which ends
+			turn("user")
 		}
 		if s.action == "none" && !strings.HasPrefix(r["reason"].(string), "idle; previous idle wakes changed nothing") {
 			t.Fatalf("%s: %v", s.at, r)
@@ -109,14 +100,12 @@ func TestIdleSpacingSpacesUnchangedIdleWakes(t *testing.T) {
 		len(s.Days) != 1 || s.Days[0].Day != "2026-11-16" || s.Days[0].Counts["idle_unchanged"] != 3 {
 		t.Fatalf("status: %+v", s)
 	}
-	// The line is judged at the status read time, not the wall clock.
 	if code, out, _ := f.run("status", "--now", "2026-11-16T12:29:30Z"); code != exitOK || !strings.Contains(out, "next idle wake due 2026-11-16T12:30:00Z (idle_unchanged") || strings.Contains(out, "now passed") {
 		t.Fatalf("status text: %s", out)
 	}
 	if code, out, _ := f.run("status", "--now", "2026-11-16T12:30:30Z"); code != exitOK || !strings.Contains(out, "now passed, the next check decides") {
 		t.Fatalf("status text after the due time: %s", out)
 	}
-	// Pause and resume are control changes: the next check wakes at once.
 	f.run("pause")
 	f.run("resume")
 	if r := f.tickAt("2026-11-16T12:31:00Z"); r["action"] != "wake" {
@@ -128,26 +117,18 @@ func TestIdleSpacingSpacesUnchangedIdleWakes(t *testing.T) {
 	if st.IdleSpacing == nil || st.IdleSpacing.Unchanged != 0 || st.IdleSpacing.Wait != "" || st.IdleSpacedTotal() != 3 {
 		t.Fatalf("after resume: %+v %+v", st.IdleSpacing, st.IdleSpacedDays)
 	}
-	// A spaced check sends nothing, so it never spends max_sends.
 	if st.SendsRecorded != 3 {
 		t.Fatalf("sends recorded %d", st.SendsRecorded)
 	}
 	if r := f.tickAt("2026-11-16T12:36:00Z"); r["action"] != "none" {
 		t.Fatalf("after the resumed wake's turn: %v", r)
 	}
-	// A person's message, which looptender did not send, starts the spacing
-	// over: the next check wakes at once.
 	turn("user")
 	if r := f.tickAt("2026-11-16T12:37:00Z"); r["action"] != "wake" {
 		t.Fatalf("after a person's message: %v", r)
 	}
 }
 
-// A loop that never sets the key is woken at every check and status says,
-// from the record of those wakes, how many followed one that changed nothing
-// and how many the rule at its defaults would have made wait. The fake
-// thread's log records each wake's request and turn; only typed events are
-// read. Nothing is withheld, and a dry-run check adds nothing to the record.
 func TestIdleSpacingOffStatusCountsUnchangedWakes(t *testing.T) {
 	f := newFixture(t)
 	if code, _, errs := f.run("enable"); code != exitOK {
@@ -167,12 +148,12 @@ func TestIdleSpacingOffStatusCountsUnchangedWakes(t *testing.T) {
 	}
 	for i, at := range []string{"2026-11-16T12:00:00Z", "2026-11-16T12:05:00Z", "2026-11-16T12:10:00Z", "2026-11-16T12:15:00Z", "2026-11-16T12:20:00Z"} {
 		if i == 3 {
-			turn() // a person's message, which looptender did not send
+			turn()
 		}
 		if r := f.tickAt(at); r["action"] != "wake" || r["reason"] != "idle" {
 			t.Fatalf("%s: %v", at, r)
 		}
-		turn() // the wake's own request and its turn, which ends
+		turn()
 	}
 	if code, out, errs := f.run("tick", "--dry-run", "--now", "2026-11-16T12:25:00Z"); code != exitOK {
 		t.Fatalf("dry run: %s %s", out, errs)
@@ -186,7 +167,6 @@ func TestIdleSpacingOffStatusCountsUnchangedWakes(t *testing.T) {
 		t.Fatalf("status: %d %s %s", code, out, errs)
 	}
 	s := status.IdleSpacing
-	// 12:05 waits, 12:10 is let through, 12:15 follows the message, 12:20 waits.
 	off := s.WhileOff
 	if s.Enabled || s.SpacedTotal != 0 || off == nil || off.Availability != "recorded" || off.Reason != "" || off.Since != "2026-11-16" ||
 		*off.Wakes != 5 || *off.Unchanged != 3 || *off.WouldWait != 2 || off.ReplayFirst != "10m0s" || off.ReplayMax != "2h0m0s" ||
@@ -200,9 +180,6 @@ func TestIdleSpacingOffStatusCountsUnchangedWakes(t *testing.T) {
 	}
 }
 
-// A record that cannot be read, or is another version's, is said to be
-// unavailable in text and JSON, not shown as no wakes; the check counts
-// nothing and leaves the file as it is, and the loop is woken as before.
 func TestIdleSpacingOffStatusSaysAnUnreadableRecord(t *testing.T) {
 	for name, raw := range map[string]string{
 		"malformed":       "{",
@@ -242,8 +219,6 @@ func TestIdleSpacingOffStatusSaysAnUnreadableRecord(t *testing.T) {
 	}
 }
 
-// With the rule on, status shows the rule's own counts and leaves out what
-// was counted while it was off.
 func TestIdleSpacingOnLeavesOutWhatWasCountedWhileOff(t *testing.T) {
 	on := config.Progress{IdleSpacing: &config.IdleSpacing{First: config.Duration{Duration: 10 * time.Minute}, Max: config.Duration{Duration: 2 * time.Hour}}}
 	read := idleRepeatRead{Days: []state.IdleRepeatDay{{Day: "2026-11-16", Wakes: 4, Unchanged: 3, WouldWait: 2}}}
@@ -258,8 +233,6 @@ func TestIdleSpacingOnLeavesOutWhatWasCountedWhileOff(t *testing.T) {
 	}
 }
 
-// status prints one idle spacing line while the rule is off, whatever is on
-// record, and none when nothing is.
 func TestIdleSpacingOffPrintsOneLine(t *testing.T) {
 	spaced := state.File{IdleSpacedDays: []state.IdleSpacedDay{{Day: "2026-11-10", Counts: map[string]int{"idle_unchanged": 3}}}}
 	counted := idleRepeatRead{Days: []state.IdleRepeatDay{{Day: "2026-11-16", Wakes: 4}}}
@@ -314,17 +287,12 @@ func TestIdleRepeatText(t *testing.T) {
 	}
 }
 
-// idle_spacing.hold_after through the built command: after one idle wake
-// that changed nothing, the wake that would follow is replaced by a hold for
-// a person. status says why and what resume does, the history gives the
-// check its own cause, and resume wakes the session at the next check.
 func TestIdleSpacingHoldAfterHoldsAndResumeWakes(t *testing.T) {
 	f := newFixture(t)
 	raw, err := os.ReadFile(f.cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// hold_after needs a tracked repository: without one validate refuses it.
 	write(t, f.cfg, string(raw)+"  progress: {idle_spacing: {first: 10m, max: 2h, hold_after: 1}}\n", 0o600)
 	if code, _, errs := f.run("validate"); code == exitOK || !strings.Contains(errs, "loop.progress.idle_spacing.hold_after needs loop.progress.repositories") {
 		t.Fatalf("validate without repositories: %d %s", code, errs)
@@ -387,8 +355,6 @@ func TestIdleSpacingHoldAfterHoldsAndResumeWakes(t *testing.T) {
 	if code, out, _ := f.run("timeline", "--json"); code != exitOK || !strings.Contains(out, `"idle_unchanged_hold"`) {
 		t.Fatalf("timeline: %s", out)
 	}
-	// The panel says why from the cause the history recorded for the hold
-	// (asserted in the timeline above), and what resume does.
 	need := dockHoldNeed(&status, &dockHold{Cause: "idle_unchanged_hold"}, false)
 	if need.Waiting != "limit" || need.By != "check" || need.Reason != "Idle wakes in a row changed nothing looptender watches." ||
 		need.Action != "See why, then resume, which wakes it again and starts the count over, or mark it finished." {
@@ -397,9 +363,6 @@ func TestIdleSpacingHoldAfterHoldsAndResumeWakes(t *testing.T) {
 	if got := dockReason("idle_unchanged_hold"); got != "idle wakes in a row changed nothing looptender watches" {
 		t.Fatalf("panel cause wording: %q", got)
 	}
-	// The hold is a person's to clear: the supervised session, by its BB
-	// thread or as a process the supervisor started, is refused resume and
-	// complete, and the control record does not change.
 	cfg, _ := config.Load(f.cfg)
 	ctlPath := filepath.Join(cfg.Loop.StateDir, control.FileName)
 	held, _ := os.ReadFile(ctlPath)
@@ -429,16 +392,6 @@ func TestIdleSpacingHoldAfterHoldsAndResumeWakes(t *testing.T) {
 	}
 }
 
-// A lane's completion that BB has already delivered, with a turn of its own,
-// is not news: the session was told by that turn. Before this rule the
-// notice and its turn started the spacing over and the next check woke the
-// session at once, only to repeat what it had just been told. Now that check
-// is spaced, and the session is still woken when the spacing is due. Each
-// case that must not be lost still wakes at once: a lane that failed or was
-// interrupted, a completion queued into another turn rather than delivered
-// with its own, a person's message, and another agent's message. A pending
-// interaction still holds for a person. Only typed events are read; the
-// notices' fictional text never is.
 func TestIdleSpacingAbsorbsADeliveredLaneCompletion(t *testing.T) {
 	f := newFixture(t)
 	raw, err := os.ReadFile(f.cfg)
@@ -488,18 +441,14 @@ func TestIdleSpacingAbsorbsADeliveredLaneCompletion(t *testing.T) {
 	add(wake, "start", "end")
 	tick("2026-11-16T12:02:00Z", "none")
 
-	// The avoided send: one completion, then a batch in which every lane
-	// completed, each delivered with its own turn. Neither wakes the session.
 	add(completed, "start", "end")
 	tick("2026-11-16T12:03:00Z", "none")
 	add(batchDone, "start", "end")
 	tick("2026-11-16T12:05:00Z", "none")
-	// The spacing still wakes the session when it is due.
 	tick("2026-11-16T12:10:00Z", "wake")
 	add(wake, "start", "end")
 	tick("2026-11-16T12:11:00Z", "none")
 
-	// Each must-not-lose case wakes at once, and the spacing starts over.
 	minute := 12
 	mustWake := func(name string, data ...string) {
 		t.Helper()
@@ -513,17 +462,13 @@ func TestIdleSpacingAbsorbsADeliveredLaneCompletion(t *testing.T) {
 	mustWake("a batch with an interrupted lane", batchMix, "start", "end")
 	mustWake("a person's message", person, "start", "end")
 	mustWake("another agent's message", agent, "start", "end")
-	// A retried request counts as a start but not a request. Its start is
-	// not the completion's own turn, so it must not stand in for one.
 	mustWake("a completion followed by a retried request", completed, retried, "start", "end")
 	mustWake("a batch followed by a retried request", batchDone, retried, "start", "end")
-	// A completion queued into the wake's own turn had no turn of its own.
 	tick(fmt.Sprintf("2026-11-16T12:%02d:00Z", minute+10), "wake")
 	add(wake, completed, "start", "end")
 	tick(fmt.Sprintf("2026-11-16T12:%02d:30Z", minute+10), "wake")
 	add(wake, "start", "end")
 
-	// A pending interaction holds for a person whatever the spacing says.
 	add(completed, "start", "end")
 	write(t, filepath.Join(f.bbDir, "thr_primary.interactions"), `[{"threadId":"thr_primary","status":"pending"}]`, 0o600)
 	if r := f.tickAt("2026-11-16T12:59:00Z"); r["action"] != "none" || r["reason"] != "waiting on a person (pending interaction)" {

@@ -9,10 +9,6 @@ import (
 	"testing"
 )
 
-// TestCortexRecordsReviseDryRunAndApply builds a fictional accepted chain
-// with the append command, whose source record supersedes an older fact, and
-// checks that revise proposes a note only where the old wording is, writes
-// nothing without --apply and the reviewed plan digest, and is idempotent.
 func TestCortexRecordsReviseDryRunAndApply(t *testing.T) {
 	dir := appendDir(t)
 	mem := filepath.Join(dir, "memory")
@@ -117,8 +113,6 @@ func TestCortexRecordsReviseDryRunAndApply(t *testing.T) {
 	}
 }
 
-// reviseSetup writes a fictional accepted chain into mem/feedback.md whose
-// old record's sourceRef is ref, and returns the records file path.
 func reviseSetup(t *testing.T, dir, mem, ref string) string {
 	t.Helper()
 	recs := appendFixture(t)
@@ -161,8 +155,6 @@ func TestCortexRecordsReviseRefusesNoteChangedAfterReview(t *testing.T) {
 	if plan == nil {
 		t.Fatalf("no plan: %q", out)
 	}
-	// Same line count, same anchor paragraph, so the diff is unchanged; only
-	// the heading differs from what was reviewed.
 	edited := "# Lane habits, reworded\n\nA lane hands off at about 300k tokens of context.\n"
 	if err := os.WriteFile(habits, []byte(edited), 0600); err != nil {
 		t.Fatal(err)
@@ -175,8 +167,6 @@ func TestCortexRecordsReviseRefusesNoteChangedAfterReview(t *testing.T) {
 	}
 }
 
-// Notes outside the memory directory, behind a symbolic link or under a
-// hidden component are never read or written.
 func TestCortexRecordsReviseStaysInsideMemoryDir(t *testing.T) {
 	stale := "A lane hands off at about 300k tokens of context.\n"
 	for name, tc := range map[string]struct {

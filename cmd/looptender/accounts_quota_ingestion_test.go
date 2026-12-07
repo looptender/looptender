@@ -20,8 +20,6 @@ import (
 	"github.com/looptender/looptender/internal/lock"
 )
 
-// Fictional preinitialized bytes only, not a second validator or a production
-// initializer. The actual facade/store strictly decodes and validates this seed.
 type commandIngestionMemory struct {
 	mu       sync.Mutex
 	dir      string
@@ -93,8 +91,6 @@ func commandIngestionFixture(t *testing.T, reply string, beginAt time.Time) (*ac
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Canonical ordered v1 fixture, using only public catalog IDs and declared
-	// fictional mapping/policy values. No backend or epoch loader is installed.
 	created := beginAt.Add(-time.Second).Format(time.RFC3339Nano)
 	digest := strings.Repeat("1", 64)
 	epoch := fmt.Sprintf(`{"id":"","selectionId":%q,"selectionRevision":%q,"context":%q,"reader":"codex-account-rateLimits-read/v1","mappingRevision":%q,"policyRevision":%q,"account":"fictional-account","allowance":"fictional-allowance","scope":"configured-meter","canonical":%q,"createdAt":%q,"retired":false,"predecessor":null}`, entry.ID, entry.Revision, selected.Bound, digest, digest, entry.ID, created)
@@ -362,8 +358,6 @@ func TestQuotaIngestionDefaultClockAndCommitUncertainty(t *testing.T) {
 		t.Fatal("unknown Commit acknowledged")
 	}
 	mem.setFault("")
-	// A changed display cache does not rewrite historical persistence or rerun a
-	// NEW-operation checker. This retry does not claim current evidence usability.
 	if err := accounts.Update(a.state.dir, func(f *accounts.File) error { f.Entries[0].Revision = commandIngestionID(901); return nil }); err != nil {
 		t.Fatal(err)
 	}

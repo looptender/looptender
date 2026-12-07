@@ -19,17 +19,12 @@ func handoffConfig(threshold int64) *config.Config {
 	return cfg
 }
 
-// handoffState is a primary whose latest reading, reported by BB ten
-// minutes ago, is used tokens of a 1,000,000-token window.
 func handoffState(used int64, estimated bool) state.File {
 	st := state.File{}
 	st.NoteContext(state.Primary, state.ContextReading{UsedTokens: used, WindowTokens: 1_000_000, Estimated: estimated, At: cwNow.Add(-10 * time.Minute)})
 	return st
 }
 
-// Status words and encodes each case from the recorded state alone. The
-// not-configured row is what contextHandoffOf answers; status --json
-// leaves the object out for such a loop (TestContextHandoffOnlyWithTheKey).
 func TestContextHandoffStatus(t *testing.T) {
 	proposed := handoffState(380_000, false)
 	proposed.Context.HandoffProposed = &state.ContextHandoff{Threshold: 350_000, UsedTokens: 352_000, At: cwNow.Add(-2 * time.Hour)}

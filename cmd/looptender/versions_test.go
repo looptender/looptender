@@ -10,8 +10,6 @@ import (
 	"time"
 )
 
-// The plugin's and the menu's versions this build was released with are the
-// ones in their own sources.
 func TestBundledComponentVersions(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("..", "..", "integrations", "bb-plugin-keepgoing", "package.json"))
 	if err != nil {
@@ -29,9 +27,6 @@ func TestBundledComponentVersions(t *testing.T) {
 	}
 }
 
-// Each label against the reference, as words. Whole labels; dev and a shared
-// dirty label say nothing; older only between plain releases; a dev build
-// against a release is a different build whose order is not known.
 func TestVersionWordsCompareWholeLabels(t *testing.T) {
 	for _, c := range []struct{ label, ref, kind, want, text string }{
 		{"", "v0.2.1", "newest_release", "not_recorded", "Not recorded."},
@@ -69,15 +64,9 @@ func TestVersionWordsCompareWholeLabels(t *testing.T) {
 	}
 }
 
-// A report is recorded only for a known name and a plain version, one per
-// client name, without a path, in a private file in a panel directory that
-// already exists; an unchanged report under an hour old is not rewritten;
-// a damaged file is replaced.
 func TestClientReportsAreBoundedAndPrivate(t *testing.T) {
-	// A panel directory short enough for the panel's socket, as the panel requires.
 	dir := filepath.Join(panelShortDir(t), "panel")
 	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
-	// The directory does not exist yet: nothing is recorded, and it is not created.
 	recordClient(dir, "bb-plugin", "0.3.1", now)
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("a report created the panel directory: %v", err)
@@ -96,7 +85,7 @@ func TestClientReportsAreBoundedAndPrivate(t *testing.T) {
 	}
 	recordClient(dir, "bb-plugin", "0.3.1", now)
 	recordClient(dir, "macos-menu", "0.1.0", now.Add(time.Minute))
-	recordClient(dir, "bb-plugin", "0.3.2", now.Add(2*time.Minute)) // one entry per name: replaces the plugin's
+	recordClient(dir, "bb-plugin", "0.3.2", now.Add(2*time.Minute))
 	f, err := loadClients(dir)
 	if err != nil || f == nil || len(f.Clients) != 2 || f.Clients[0].Name != "bb-plugin" || f.Clients[0].ClientVersion != "0.3.2" || f.Clients[1].Name != "macos-menu" {
 		t.Fatalf("%+v %v", f, err)
@@ -113,7 +102,6 @@ func TestClientReportsAreBoundedAndPrivate(t *testing.T) {
 			t.Fatalf("%v %v", info.Mode(), err)
 		}
 	}
-	// The same report within the hour writes nothing; after it, the file is rewritten.
 	recordClient(dir, "macos-menu", "0.1.0", now.Add(30*time.Minute))
 	if again, _ := loadClients(dir); !again.Clients[1].SeenAt.Equal(now.Add(time.Minute)) {
 		t.Errorf("an unchanged report was rewritten within the hour: %+v", again)
@@ -122,7 +110,6 @@ func TestClientReportsAreBoundedAndPrivate(t *testing.T) {
 	if again, _ := loadClients(dir); again.Clients[0].Name != "macos-menu" || !again.Clients[0].SeenAt.Equal(now.Add(2*time.Hour)) {
 		t.Errorf("an hour-old report was not refreshed: %+v", again)
 	}
-	// Two reports for one name are refused.
 	dup := clientsFile{Version: 1, Clients: []clientReport{
 		{Name: "bb-plugin", ClientVersion: "0.3.1", CLIVersion: "v0.2.1", SeenAt: now},
 		{Name: "bb-plugin", ClientVersion: "0.3.0", CLIVersion: "v0.2.0", SeenAt: now},
@@ -134,7 +121,6 @@ func TestClientReportsAreBoundedAndPrivate(t *testing.T) {
 	if _, err := loadClients(dir); err == nil {
 		t.Fatal("two reports for one client loaded")
 	}
-	// A file from before this change, with a path, reads as unavailable and is replaced.
 	if err := os.WriteFile(filepath.Join(dir, clientsName), []byte(`{"version":1,"clients":[{"name":"bb-plugin","clientVersion":"0.3.1","cliPath":"/x","cliVersion":"v0.2.1","seenAt":"2030-01-01T12:00:00Z"}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -147,8 +133,6 @@ func TestClientReportsAreBoundedAndPrivate(t *testing.T) {
 	}
 }
 
-// The view against the newest build, with what to do for each that is
-// older; nothing for a build whose order is unknown.
 func TestVersionsViewAgainstTheNewestBuild(t *testing.T) {
 	previous := version
 	version = "v0.2.1"
@@ -162,7 +146,6 @@ func TestVersionsViewAgainstTheNewestBuild(t *testing.T) {
 		{Name: "bb-plugin", ClientVersion: "0.3.0", CLIVersion: "v0.2.2", SeenAt: now.Add(-5 * time.Minute)},
 	}}
 	v := dockVersionsOf(loops, clients, nil, now)
-	// The plugin's CLI is the newest release here, so the panel is behind too.
 	if v.Newest != "v0.2.2" || v.Reference != "newest_release" || v.Clients != "available" {
 		t.Fatalf("%+v", v)
 	}
@@ -186,13 +169,10 @@ func TestVersionsViewAgainstTheNewestBuild(t *testing.T) {
 	if len(v.Rows) != len(want) || v.Behind != 7 || v.Summary != "7 places need a look" {
 		t.Errorf("%d rows, behind %d, %q", len(v.Rows), v.Behind, v.Summary)
 	}
-	// A loop with nothing recorded is named once, not given a row.
 	v = dockVersionsOf(append(loops, dockLoop{Key: "l3", Name: "example-quiet", Build: dockBuildOf("", version)}), nil, nil, now)
 	if len(v.Unrecorded) != 1 || v.Unrecorded[0].Name != "example-quiet" {
 		t.Errorf("%+v", v.Unrecorded)
 	}
-	// With this panel the newest release, a service on another file is told
-	// to restart, or to take this panel's build only if its file is older.
 	v = dockVersionsOf(loops, nil, nil, now)
 	for _, r := range v.Rows {
 		if r.Title == "example-api: service" && r.Update != "Restart the service, or install it again from this panel's build if its file is older." {
@@ -204,10 +184,6 @@ func TestVersionsViewAgainstTheNewestBuild(t *testing.T) {
 	}
 }
 
-// The review's case: everything here runs one dev build and an old client
-// reported from a release. The old report does not become the reference, no
-// dev row is told to update, nothing is advised toward an older build, and
-// a plugin newer than this build expects is not told to change.
 func TestVersionsWithDevBuildsAndOldReports(t *testing.T) {
 	previous := version
 	version = "v0.2.1-dev.abc1234"
@@ -241,19 +217,10 @@ func TestVersionsWithDevBuildsAndOldReports(t *testing.T) {
 			}
 		}
 	}
-	// Only the service on another file counts; the stale report and the
-	// newer menu count for nothing, and with no newer build known the service
-	// gets no advice.
 	if v.Behind != 1 || v.Summary != "1 place needs a look" {
 		t.Errorf("%d %q", v.Behind, v.Summary)
 	}
-	// A fresh report from a plain release, with dev builds here: a different
-	// build each way, order unknown, and still no advice.
 	fresh := &clientsFile{Version: 1, Clients: []clientReport{{Name: "bb-plugin", ClientVersion: bundledPluginVersion, CLIVersion: "v0.2.0", SeenAt: now.Add(-time.Hour)}}}
-	// Every place seen now on one dev build, and the only release a
-	// client's report: rows say which is newer is not known, the picker does
-	// not count them as needing a look but says how many cannot be ordered,
-	// and the release is "the newest release here".
 	same := []dockLoop{{Key: "l1", Name: "example-docs", Build: dockBuildOf(version, version), Versions: dockLoopVersions{Daemon: version}}}
 	v = dockVersionsOf(same, fresh, nil, now)
 	if v.Newest != "v0.2.0" || v.Behind != 0 || v.Summary != "3 places on another build" {
@@ -275,7 +242,6 @@ func TestVersionsWithDevBuildsAndOldReports(t *testing.T) {
 	}
 }
 
-// The panel's own row is always this panel, even for a dirty or dev build.
 func TestVersionsPanelRowIsThisPanel(t *testing.T) {
 	previous := version
 	t.Cleanup(func() { version = previous })
@@ -292,8 +258,6 @@ func TestVersionsPanelRowIsThisPanel(t *testing.T) {
 	}
 }
 
-// A loop whose daemon runs another build, or whose service runs another
-// file, is listed under "Worth knowing"; never as a need.
 func TestVersionsInWorthKnowingNeverANeed(t *testing.T) {
 	previous := version
 	version = "v0.2.1"
@@ -310,23 +274,18 @@ func TestVersionsInWorthKnowingNeverANeed(t *testing.T) {
 	if !strings.Contains(text, "Its daemon runs looptender v0.2.0; this panel is looptender v0.2.1.") || !strings.Contains(text, "Its service runs a different file from this panel's binary.") {
 		t.Errorf("%q", text)
 	}
-	// The view is not built unless asked for.
 	if r.Versions != nil {
 		t.Errorf("%+v", r.Versions)
 	}
 	if v := dockVersionsOf(r.Loops, nil, nil, dockNow); v.Behind != 2 || v.Newest != "v0.2.1" {
 		t.Errorf("%+v", v)
 	}
-	// The daemon's label stays out of status JSON.
 	b, _ := json.Marshal(in.Daemon)
 	if strings.Contains(string(b), "v0.2.0") {
 		t.Errorf("%s", b)
 	}
 }
 
-// The picker's line says all is on one build only when every row was
-// compared; rows that cannot be ordered or compared are counted, never read
-// as current or as nothing older.
 func TestVersionsSummary(t *testing.T) {
 	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
 	loop := func(key, check, daemon string) dockLoop {
@@ -380,10 +339,6 @@ func TestVersionsSummary(t *testing.T) {
 	}
 }
 
-// An archived or stopped loop runs no checks, so the build its last check
-// ran stays whatever it was. Its rows are shown with that said, and are not
-// counted: after an install, every archived loop on an earlier dev build
-// otherwise counted as a place "on another build" that nothing could update.
 func TestVersionsLeaveRetiredLoopsUncounted(t *testing.T) {
 	previous := version
 	version = "v0.2.1-dev.abc1234"
@@ -415,7 +370,6 @@ func TestVersionsLeaveRetiredLoopsUncounted(t *testing.T) {
 		}
 	}
 
-	// The same loops while still supervised are counted as before.
 	loops[1].Archived, loops[1].State, loops[2].State = nil, "supervising", "supervising"
 	if v := dockVersionsOf(loops, nil, nil, now); v.different+v.Behind == 0 {
 		t.Errorf("live loops on another build not counted: %+v", v)

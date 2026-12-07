@@ -22,12 +22,6 @@ const fixturePolicy = `  model_policy:
       - {provider: example-provider, model: example-model-large, effort: [medium]}
 `
 
-// Through the built command, on the fixture loop: its first route and its
-// Codex route state no model, and its other Claude route runs at an effort
-// the policy does not allow. status and doctor say so, the lanes on record
-// are counted by verdict, and nothing else changes: the configuration and
-// the state directory are as they were. Without the section, neither
-// command says anything about a policy.
 func TestModelPolicyStatusAndDoctor(t *testing.T) {
 	f := newFixture(t)
 	if code, out, _ := f.run("status", "--now", "2030-01-02T12:00:00Z"); code != exitOK || strings.Contains(out, "model policy") {
@@ -124,8 +118,6 @@ func TestModelPolicyStatusAndDoctor(t *testing.T) {
 	}
 }
 
-// snapshotDir lists every file under dir with its content, so a test can
-// tell that nothing was written.
 func snapshotDir(t *testing.T, dir string) string {
 	t.Helper()
 	var b strings.Builder
@@ -146,8 +138,6 @@ func snapshotDir(t *testing.T, dir string) string {
 	return b.String()
 }
 
-// A loop on a route that is no longer in its list has no route marked
-// current; status says so instead of dropping the clause.
 func TestModelPolicyCurrentRouteNotInList(t *testing.T) {
 	cfg, err := config.Parse([]byte("version: 1\nloop:\n  name: example-loop\n  state_dir: state\n  adapter: bb\n  provider: example-provider\n  bb: {thread: thr_example123}\n  prompt: Continue.\n" + fixturePolicy))
 	if err != nil {
@@ -165,7 +155,7 @@ func TestModelPolicyCurrentRouteNotInList(t *testing.T) {
 	if s := describeModelPolicy(cfg, "primary", nil); s.CurrentNotInList != "" || !s.Routes[0].Current {
 		t.Fatalf("on primary: %+v", s)
 	}
-	if s := describeModelPolicy(cfg, "", nil); s.CurrentNotInList != "" { // state unreadable: not known
+	if s := describeModelPolicy(cfg, "", nil); s.CurrentNotInList != "" {
 		t.Fatalf("unknown route: %+v", s)
 	}
 }

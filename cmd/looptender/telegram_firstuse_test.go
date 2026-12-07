@@ -22,8 +22,6 @@ import (
 	"github.com/looptender/looptender/internal/telegram"
 )
 
-// tgStandin is an offline Bot API stand-in: updates are queued, and every
-// sendMessage and answerCallbackQuery is kept. It never reaches Telegram.
 type tgStandin struct {
 	t       *testing.T
 	tok     string
@@ -67,8 +65,6 @@ func newTGStandin(t *testing.T, tok, tgDir, regDir string) *tgStandin {
 	return s
 }
 
-// send queues one update from the paired user and runs one poll cycle,
-// returning what the bot sent in reply.
 func (s *tgStandin) send(u telegram.Update) []tgSentRecord {
 	s.t.Helper()
 	s.mu.Lock()
@@ -111,9 +107,6 @@ func tgButton(t *testing.T, msgs []tgSentRecord, prefix string) string {
 	return ""
 }
 
-// A stopped loop is not started again by the tap that answers a question:
-// the review only asks, the second message asks in its own words, and only
-// its button clears the holds.
 func TestTelegramStopNeedsItsOwnConfirmation(t *testing.T) {
 	const tok = "123456789:EXAMPLE_FIRST_USE_TOKEN"
 	tgDir := setupPairedTelegramDir(t, tok, time.Now().UTC())
@@ -145,7 +138,6 @@ func TestTelegramStopNeedsItsOwnConfirmation(t *testing.T) {
 	}
 }
 
-// Prepare resume is not offered where a resume would leave the loop off.
 func TestTelegramPrepareResumeNotOfferedForOffLoops(t *testing.T) {
 	const tok = "123456789:EXAMPLE_FIRST_USE_TOKEN"
 	for name, setup := range map[string]func(dir string){
@@ -170,11 +162,9 @@ func TestTelegramPrepareResumeNotOfferedForOffLoops(t *testing.T) {
 	}
 }
 
-// A token typed at a terminal would be shown: setup refuses and gives the
-// safe command, before any request.
 func TestTelegramSetupNeverReadsATypedToken(t *testing.T) {
 	t.Setenv(telegram.TokenEnv, "")
-	tty, err := os.Open("/dev/null") // a character device, as a terminal is
+	tty, err := os.Open("/dev/null")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,8 +178,6 @@ func TestTelegramSetupNeverReadsATypedToken(t *testing.T) {
 	}
 }
 
-// The poller service: what is written and run on each platform, never from
-// a BB thread, and gone again on uninstall.
 func TestTelegramServiceInstallStatusUninstall(t *testing.T) {
 	const tok = "123456789:EXAMPLE_FIRST_USE_TOKEN"
 	tgDir := setupPairedTelegramDir(t, tok, time.Now().UTC())
@@ -270,7 +258,6 @@ func TestTelegramStopRequiresRestartConfirmationInHandler(t *testing.T) {
 	if !ok || cb.Action != telegram.ActionRestart {
 		t.Fatalf("expected ActionRestart, got %+v", cb)
 	}
-	// Forge ActionResume directly without tapping ActionRestart first.
 	forged, err := telegram.EncodeControlCallback(telegram.ControlCallback{
 		Action:         telegram.ActionResume,
 		RegistrationID: cb.RegistrationID,
@@ -292,7 +279,6 @@ func TestTelegramRedactsThreadSlugLoopNames(t *testing.T) {
 	const tok = "123456789:EXAMPLE_FIRST_USE_TOKEN"
 	tgDir := setupPairedTelegramDir(t, tok, time.Now().UTC())
 	regDir, entry := clientFixture(t)
-	// Rename loop in both registry and config to a raw bb-thr- thread slug.
 	for _, p := range []string{filepath.Join(regDir, "registry.json"), entry.ConfigPath} {
 		b, err := os.ReadFile(p)
 		if err != nil {
@@ -377,7 +363,6 @@ func TestTelegramDeviceLabelPrivacyAndOverride(t *testing.T) {
 		t.Fatalf("/status leaked OS hostname %q: %s", host, statusMsgs[0].Text)
 	}
 
-	// Configured explicit device label overrides the default across test and /status.
 	rec, ok, err := telegram.LoadPairing(tgDir)
 	if err != nil || !ok {
 		t.Fatalf("LoadPairing: %v", err)
@@ -424,7 +409,6 @@ func TestTelegramRestartConfirmationAtomicAndExpiry(t *testing.T) {
 	if !telegramRestartConfirmed(entry.StateDir, cb.TicketID, now) {
 		t.Fatal("expected fresh restart confirmation to verify")
 	}
-	// Once expired, telegramRestartConfirmed rejects and removes the stale file.
 	if err := saveTelegramRestartConfirmed(entry.StateDir, cb.TicketID, now.Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
@@ -434,7 +418,6 @@ func TestTelegramRestartConfirmationAtomicAndExpiry(t *testing.T) {
 	if _, err := os.Stat(restartPath); !os.IsNotExist(err) {
 		t.Fatalf("expected stale restart confirmation to be cleaned up, err=%v", err)
 	}
-	// Preparing a fresh resume also clears any leftover restart confirmation.
 	if err := saveTelegramRestartConfirmed(entry.StateDir, cb.TicketID, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
@@ -604,7 +587,6 @@ func TestTelegramStatusSurfacesUsageLimitWaitAndOverdue(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// Record 3 usual 10m gaps and a 4h-old check so schedule reads overdue.
 	if err := state.Save(entry.StateDir, state.File{
 		ActiveTarget: state.Primary,
 		CheckedAt:    now.Add(-4 * time.Hour),

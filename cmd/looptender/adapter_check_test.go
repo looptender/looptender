@@ -15,13 +15,11 @@ import (
 	"github.com/looptender/looptender/internal/adapter/conformance"
 )
 
-// The test binary stands in for a wrapper's status command and for an agent
-// CLI, so these tests run natively on every platform.
 const (
-	envCheckStatus = "KEEPGOING_TEST_ADAPTER_STATUS" // what the status command prints
+	envCheckStatus = "KEEPGOING_TEST_ADAPTER_STATUS"
 	envCheckExit   = "KEEPGOING_TEST_ADAPTER_EXIT"
 	envCheckSleep  = "KEEPGOING_TEST_ADAPTER_SLEEP_MS"
-	envCheckTrap   = "KEEPGOING_TEST_ADAPTER_TRAP" // a file that records every start
+	envCheckTrap   = "KEEPGOING_TEST_ADAPTER_TRAP"
 )
 
 func adapterCheckHelper() {
@@ -55,8 +53,6 @@ func put(t *testing.T, path, body string) {
 
 func yamlString(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 
-// checkLoop is a process-adapter loop whose three commands are this binary.
-// trap records every time one of them is started.
 func checkLoop(t *testing.T, status string, extra map[string]string) (cfg, dir, trap string) {
 	t.Helper()
 	t.Setenv("BB_THREAD_ID", "")
@@ -94,11 +90,8 @@ func resultOf(r adapterCheckReport, id string) conformance.Result {
 	return conformance.Result{}
 }
 
-// For a process adapter the check runs the status command once and nothing
-// else: no resume, no stop, and not one byte of the loop's files changes.
 func TestAdapterCheckOnAProcessAdapterOnlyRunsTheStatusCommand(t *testing.T) {
 	cfg, dir, trap := checkLoop(t, `{"state":"idle"}`, nil)
-	// State a check would have left behind, to show it is not touched.
 	state := filepath.Join(dir, "state")
 	put(t, filepath.Join(state, "control.json"), `{"enabled":true}`)
 	before := snapshotTree(t, dir)
@@ -126,7 +119,6 @@ func TestAdapterCheckOnAProcessAdapterOnlyRunsTheStatusCommand(t *testing.T) {
 	if strings.Contains(raw, dir) || strings.Contains(raw, "Continue the fictional task") || strings.Contains(raw, filepath.Base(os.Args[0])) {
 		t.Fatal("the report printed a path, a command or the task prompt")
 	}
-	// The text form says the same and names what was not run.
 	var text, errs bytes.Buffer
 	if code := run(context.Background(), []string{"adapter", "check", "-c", cfg}, &text, &errs); code != exitOK ||
 		!strings.Contains(text.String(), "does not itself write loop state") || !strings.Contains(text.String(), "pass     one-state") {
@@ -134,9 +126,6 @@ func TestAdapterCheckOnAProcessAdapterOnlyRunsTheStatusCommand(t *testing.T) {
 	}
 }
 
-// Every other adapter's status read does something a check relies on, so it
-// is refused with the reason before anything is built: no file changes, the
-// saved BB log position is not moved, and no CLI is started.
 func TestAdapterCheckRefusesAdaptersWhoseStatusReadHasSideEffects(t *testing.T) {
 	for kind, tt := range map[string]struct{ agent, says string }{
 		"bb":     {"  adapter: bb\n  bb:\n    thread: thr_example0001\n", "saved position"},
@@ -146,7 +135,7 @@ func TestAdapterCheckRefusesAdaptersWhoseStatusReadHasSideEffects(t *testing.T) 
 	} {
 		t.Run(kind, func(t *testing.T) {
 			t.Setenv("BB_THREAD_ID", "")
-			t.Setenv("PATH", t.TempDir()) // no bb, claude, codex or agent to find
+			t.Setenv("PATH", t.TempDir())
 			dir := t.TempDir()
 			trap := filepath.Join(t.TempDir(), "started")
 			agent := tt.agent
@@ -155,9 +144,6 @@ func TestAdapterCheckRefusesAdaptersWhoseStatusReadHasSideEffects(t *testing.T) 
 			}
 			cfg := filepath.Join(dir, "keepgoing.yaml")
 			put(t, cfg, "version: 1\nloop:\n  name: example\n  state_dir: state\n"+agent+"  prompt: Continue the fictional task.\n")
-			// What earlier checks left: a finished turn with a session to
-			// save, and the position in a BB thread's log with a notice
-			// the daemon has not taken yet.
 			target := filepath.Join(dir, "state", "targets", "primary")
 			put(t, filepath.Join(target, "run.json"), `{"pid":0,"startedAt":"2026-01-01T00:00:00Z","argv0":"stand-in"}`)
 			put(t, filepath.Join(target, "exit"), "1\n")
@@ -185,8 +171,6 @@ func TestAdapterCheckRefusesAdaptersWhoseStatusReadHasSideEffects(t *testing.T) 
 	}
 }
 
-// What a real wrapper gets wrong is reported in words it can act on, without
-// repeating what the wrapper printed.
 func TestAdapterCheckReportsWhatAWrapperGetsWrong(t *testing.T) {
 	for name, tt := range map[string]struct {
 		status string
@@ -232,7 +216,6 @@ func TestAdapterCheckArgumentsAndContractList(t *testing.T) {
 			t.Fatalf("%v: %d %s %s", args, code, out.String(), errs.String())
 		}
 	}
-	// There is no way to send a prompt, and no argument above ran anything.
 	if started, err := os.ReadFile(trap); err == nil {
 		t.Fatalf("a refused invocation started a command: %s", started)
 	}
@@ -240,7 +223,6 @@ func TestAdapterCheckArgumentsAndContractList(t *testing.T) {
 	if code := run(context.Background(), []string{"adapter"}, &out, &errs); code != exitUsage {
 		t.Fatal(code)
 	}
-	// The contract list needs no configuration and names every case.
 	code, r, raw := adapterCheck(t, "--list")
 	if code != exitOK || len(r.Results) != len(conformance.Cases()) || len(r.Results) < 15 {
 		t.Fatalf("%d %s", code, raw)

@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// Through the real command: status shows the figures from the checks that
-// ran, and reading them calls nothing.
 func TestSavingsThroughStatus(t *testing.T) {
 	f := newFixture(t)
 	f.run("enable")

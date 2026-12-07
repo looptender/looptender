@@ -6,10 +6,6 @@ import (
 	"unicode/utf8"
 )
 
-// G8 (design pass 2): a picker name cut with an ellipsis had its full text
-// only in a title attribute, which keyboard and touch users cannot reach. The
-// single-line-overflow guide keeps the full text in the DOM, reveals it on
-// hover and keyboard focus, and relies on the opened page's heading for touch.
 func TestPickerNamesAreReachableWithoutHoverG8(t *testing.T) {
 	js, css := dockUIText(t, "dock.js"), dockUIText(t, "dock.css")
 	start := strings.Index(js, "function pickRow(")
@@ -34,8 +30,6 @@ func TestPickerNamesAreReachableWithoutHoverG8(t *testing.T) {
 			t.Errorf("dock.css lacks %q", want)
 		}
 	}
-	// The ellipsis stays as the fallback, and the heading of the opened
-	// page wraps instead of cutting the name.
 	if r := cssRule(t, css, ".pick-name"); !strings.Contains(r, "text-overflow: ellipsis") {
 		t.Errorf(".pick-name: %q", r)
 	}
@@ -44,8 +38,6 @@ func TestPickerNamesAreReachableWithoutHoverG8(t *testing.T) {
 	}
 }
 
-// F12: the Versions line is short enough for the narrowest sidebar (about 35
-// characters at 320 px) in every state, so it is never cut.
 func TestVersionsPickerLineFitsWithoutCutting(t *testing.T) {
 	for _, v := range []dockVersions{
 		{Behind: 12},
@@ -63,8 +55,6 @@ func TestVersionsPickerLineFitsWithoutCutting(t *testing.T) {
 	}
 }
 
-// F10: the route brief that says a missing standby leaves the route in use
-// alone is drawn as a plain notice. The page matches the brief's ending.
 func TestNoStandbyBriefIsAPlainNoticeF10(t *testing.T) {
 	js, css := dockUIText(t, "dock.js"), dockUIText(t, "dock.css")
 	if !strings.Contains(js, `var CURRENT_UNAFFECTED = "`+dockCurrentUnaffected+`";`) {
@@ -78,8 +68,6 @@ func TestNoStandbyBriefIsAPlainNoticeF10(t *testing.T) {
 	}
 }
 
-// N4a: the caveats the page keeps are each said once, in plain words. The
-// honesty statements survive, worded as what is true.
 func TestOverviewSaysEachCaveatOnce(t *testing.T) {
 	js := dockUIText(t, "dock.js")
 	for _, gone := range []string{
@@ -95,8 +83,6 @@ func TestOverviewSaysEachCaveatOnce(t *testing.T) {
 	if strings.Contains(html, "keepgoing") || strings.Count(foot, "<p") != 2 {
 		t.Errorf("the footer is not two lines, or names the old product: %s", foot)
 	}
-	// The first loop is the first thing in the card: nothing is appended
-	// between the heading and the list.
 	i := strings.Index(js, `var p = panel("Loops");`)
 	if i < 0 || !strings.HasPrefix(strings.TrimSpace(js[i+len(`var p = panel("Loops");`):]), `var ul = el("ul", "work-tree");`) {
 		t.Error("something sits above the first loop in Loops")
@@ -104,7 +90,6 @@ func TestOverviewSaysEachCaveatOnce(t *testing.T) {
 	if !strings.Contains(js, `(l.lastCheck && l.lastCheck.text) || "Last check unknown"`) {
 		t.Error("each loop must show its last-check age or explicitly say it is unknown")
 	}
-	// The overview says once that it is not live.
 	r := dockReport{Loops: []dockLoop{{State: "supervising"}}}
 	if got := dockLede(r); !strings.Contains(got, "Not live") || strings.Contains(got, "nothing here is a live view") {
 		t.Errorf("lede: %q", got)

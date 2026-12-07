@@ -14,20 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// A new loop's decisions record, chosen at init:
-//
-//   - --decisions-record FILE names an existing file;
-//   - with --create-decisions-record, init creates FILE empty (mode 0600),
-//     only after the setup is written and only if nothing is there; it never
-//     writes the file again;
-//   - with --succeeds and neither, the earlier loop's record is carried over,
-//     and the preview says so; --no-decisions-record declines it.
-//
-// The preview and the setup output show the path, because the person
-// reviewing the setup chose it or inherits it. Nothing about the record
-// sends, holds or refuses anything after setup.
-
-// Sources of a new loop's decisions record.
 const (
 	decisionsNamed     = "named"
 	decisionsCreated   = "created"
@@ -37,20 +23,16 @@ const (
 type initDecisionsPlan struct {
 	Path   string
 	Source string
-	From   string   // the earlier loop, for inherited
-	roots  []string // folders the record may not be in (decisionsForbiddenRoots)
+	From   string
+	roots  []string
 }
 
-// initDecisionsReport is the record in init --json: where it is and how it
-// was chosen.
 type initDecisionsReport struct {
 	Path   string `json:"path"`
 	Source string `json:"source"`
 	From   string `json:"from,omitempty"`
 }
 
-// planInitDecisions checks the flags and the path before anything is
-// written, in the preview too.
 func planInitDecisions(e env, o *initOptions, cfg *config.Config) error {
 	roots := decisionsForbiddenRoots(cfg, o.directory)
 	switch {
@@ -80,7 +62,7 @@ func planInitDecisions(e env, o *initOptions, cfg *config.Config) error {
 	}
 	pred, err := config.Load(o.succeeds)
 	if err != nil {
-		return nil // the succession itself reports this
+		return nil
 	}
 	r, err := control.LoadDecisionsRecord(pred.Loop.StateDir)
 	switch {
@@ -96,11 +78,6 @@ func planInitDecisions(e env, o *initOptions, cfg *config.Config) error {
 	return nil
 }
 
-// checkDecisionsRecordCreate is why setup cannot create the record there:
-// a path that may not be named, an existing entry of any kind, a folder
-// that is not there or is reached through a symbolic link, or a place inside
-// a Git worktree, a loop's state or configuration directory (roots, the new
-// setup's included) or looptender's own.
 func checkDecisionsRecordCreate(path string, roots []string) error {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return errors.New("the path must be absolute, with no . or .. parts")
@@ -136,8 +113,6 @@ func printInitDecisions(w io.Writer, o initOptions) {
 	}
 }
 
-// inheritedDecisionsRecordBase returns the basename of a loop's saved
-// decisions record reference without exposing full paths to the panel.
 func inheritedDecisionsRecordBase(stateDir string) (string, bool) {
 	rec, err := control.LoadDecisionsRecord(stateDir)
 	if err != nil || rec == nil || rec.Path == "" {
@@ -146,8 +121,6 @@ func inheritedDecisionsRecordBase(stateDir string) (string, bool) {
 	return filepath.Base(rec.Path), true
 }
 
-// recordInitDecisions creates the record when asked, then names it for the
-// new loop, returning any error instead of only logging warnings.
 func recordInitDecisions(o initOptions, stateDir string) error {
 	d := o.decisions
 	if d == nil {
@@ -168,9 +141,6 @@ func recordInitDecisions(o initOptions, stateDir string) error {
 	return err
 }
 
-// initRecordDecisions creates the record when asked, then names it for the
-// new loop. Failures are warnings: the setup stands, and the record can be
-// named later with looptender decisions set.
 func initRecordDecisions(e env, o initOptions, stateDir string, tell io.Writer) {
 	d := o.decisions
 	if d == nil {

@@ -48,8 +48,6 @@ func transferApplyFixture(t *testing.T) (string, string) {
 	if _, err := control.Update(dir, func(f *control.File) { f.Completion = completion }); err != nil {
 		t.Fatal(err)
 	}
-	// A real send ledger: a check reads it before any send, limit or not.
-	// The other two are placeholders the transfer must leave alone.
 	if err := os.WriteFile(filepath.Join(dir, "sends.json"), []byte(`{"version":1,"used":7}`), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -142,8 +140,6 @@ func TestTransferApplyAndRecoveryBoundaries(t *testing.T) {
 				t.Fatal("old snapshot/daemon not fenced")
 			}
 			alias := filepath.Join(filepath.Dir(path), "old-copy.yaml")
-			// A separate old config file can still pass its own source check. The
-			// persistent BB binding must refuse it, including identity-free schedulers.
 			b, _ := os.ReadFile(path)
 			b = bytes.ReplaceAll(b, []byte("thr_destination"), []byte("thr_source"))
 			os.WriteFile(alias, b, 0600)
@@ -204,8 +200,6 @@ func TestTransferApplyRefusalsBeforeWrites(t *testing.T) {
 			if kind == "goal_corrupt" {
 				os.WriteFile(filepath.Join(dir, control.GoalName), []byte("PRIVATE-CORRUPT"), 0600)
 			}
-			// Windows byte-range locks also prohibit reads of the lock file.
-			// Snapshot outside the held interval; assert refusal while it is held.
 			before := transferFiles(t, dir)
 			var held *lock.Lock
 			if kind == "tick_lock" || kind == "control_lock" {
@@ -306,7 +300,6 @@ func TestTransferPendingStatusHidesDigests(t *testing.T) {
 	cfg, _ := config.Load(path)
 	var out bytes.Buffer
 	e := env{ctx: context.Background(), stdout: &out, stderr: &out}
-	// Remove unrelated deliberately-invalid ledgers so ordinary status succeeds.
 	os.Remove(filepath.Join(dir, "deliveries.json"))
 	if status(e, cfg, time.Now(), true, time.Hour) != exitOK {
 		t.Fatal("status failed")

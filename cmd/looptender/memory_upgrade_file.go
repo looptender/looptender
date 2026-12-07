@@ -41,9 +41,6 @@ type upgradePath struct {
 	Links    map[string]string
 }
 
-// The init path walker is metadata-only. Its creation plan/recorder is never used
-// for an existing file. Directory size/mtime change when our temp is created;
-// identity, owner, mode, links and checkout markers must nevertheless stay fixed.
 func inspectUpgradePath(path string, private bool) (upgradePath, error) {
 	out := upgradePath{Original: path, Anchors: map[string]upgradeIdentity{}}
 	uid, ok := memoryCurrentUID()
@@ -62,7 +59,6 @@ func inspectUpgradePath(path string, private bool) (upgradePath, error) {
 		if info.Mode()&os.ModeSymlink == 0 && info.Mode().Perm()&0022 != 0 && !(id.UID == 0 && info.IsDir() && info.Mode()&os.ModeSticky != 0) {
 			return out, errMemoryUpgrade
 		}
-		// Exclude mutable directory timestamps from stable proposal identity.
 		id.File.Size = 0
 		id.File.ModNs = 0
 		id.File.Nlink = 0
@@ -173,7 +169,6 @@ func upgradeNotAttempted(reason string) upgradeOutcome {
 	return upgradeOutcome{"not_attempted", "admission", reason, "none"}
 }
 
-// One attempt only. All faults are per-invocation seams, never environment hooks.
 func replaceMemoryUpgrade(ctx context.Context, p upgradePath, proposed []byte, revalidate func() error, readback func() error, ops upgradeFileOps) (out upgradeOutcome) {
 	out = upgradeNotAttempted("transaction_failed")
 	out.Phase = "staging"
@@ -301,7 +296,6 @@ func replaceMemoryUpgrade(ctx context.Context, p upgradePath, proposed []byte, r
 	}
 	owned = id
 	ops.before("before_rename")
-	// Final name/parent checks after the test seam as well as before validation.
 	if !p.current(true) {
 		out.Reason = "path_changed"
 		return
@@ -312,8 +306,6 @@ func replaceMemoryUpgrade(ctx context.Context, p upgradePath, proposed []byte, r
 		out.Reason = "temp_changed"
 		return
 	}
-	// Observe cancellation after all prepublication work and before the first
-	// rename attempt. Cancellation racing the syscall remains an unknown outcome.
 	if ctx.Err() != nil {
 		out.Reason = "cancelled"
 		return
@@ -324,8 +316,6 @@ func replaceMemoryUpgrade(ctx context.Context, p upgradePath, proposed []byte, r
 		out.Reason = "rename_failed"
 		return
 	}
-	// Never remove a name after the rename attempt: an error can have published,
-	// and a successful rename can be followed by somebody else's new temp name.
 	temp = ""
 	if ops.sync(parent) != nil {
 		out.Reason = "directory_sync_failed"

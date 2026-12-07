@@ -1,7 +1,5 @@
 package main
 
-// This unwired collector accounts for explicit source occurrences only. It is
-// not a registry, enrollment mechanism, WORK validator or runtime observation.
 import (
 	"context"
 	"crypto/sha256"
@@ -39,9 +37,9 @@ type memoryInventoryRequest struct {
 	Registries         []memoryInventoryRegistry
 	Explicit           []memoryInventoryExplicit
 	StandardRoutesPath string
-	MaxAcquireBytes    int64 // zero defaults to 12 MiB; only lower limits allowed
-	MaxOutputBytes     int   // zero defaults to 1 MiB; whole report refusal on overflow
-	SetupAdmission     bool  // private/no-follow primary/fallback and strict same-buffer registry JSON
+	MaxAcquireBytes    int64
+	MaxOutputBytes     int
+	SetupAdmission     bool
 }
 type memoryInventorySource struct {
 	Ref      string `json:"ref"`
@@ -50,7 +48,7 @@ type memoryInventorySource struct {
 	SHA256   string `json:"-"`
 	Required bool   `json:"required"`
 	Status   string `json:"status"`
-	Entries  *int   `json:"entries"` // nil means membership unknown, not empty
+	Entries  *int   `json:"entries"`
 }
 type memoryInventoryOccurrence struct {
 	Ref               string                `json:"ref"`
@@ -86,9 +84,6 @@ type memoryInventoryIO struct {
 	config   func(string, config.CaptureOptions) (config.CapturedConfig, error)
 }
 
-// captureMemoryInventory has no environment discovery or command side effects.
-// Private fields remain caller-owned inspection evidence; they must not become
-// runtime authority. No output writer receives a prefix on metadata overflow.
 func captureMemoryInventory(ctx context.Context, req memoryInventoryRequest) (memoryInventoryReport, error) {
 	read := readInventoryRegistry
 	if req.SetupAdmission {
@@ -106,8 +101,6 @@ func inventoryText(s string, max int) bool {
 	return s != "" && len(s) <= max && utf8.ValidString(s) && !strings.ContainsAny(s, "\x00\r\n")
 }
 
-// Require an explicit clean spelling; never normalize a parent check separately
-// from acquisition, especially across symlink/.. aliases.
 func inventoryPath(s string) bool {
 	return inventoryText(s, 4096) && filepath.IsAbs(s) && filepath.Clean(s) == s
 }
@@ -125,8 +118,6 @@ func validateInventoryRequest(req *memoryInventoryRequest) error {
 	if req.StandardRoutesPath != "" && !inventoryPath(req.StandardRoutesPath) {
 		return errMemoryInventory
 	}
-	// Bound encoded metadata incrementally, including escaping, without first
-	// allocating a huge serialized request. No item-count limit or prefix success.
 	budget := inventoryMetadataMax
 	charge := func(v any) bool { b, e := json.Marshal(v); budget -= len(b) + 1; return e == nil && budget >= 0 }
 	if !charge(req.StandardRoutesPath) {
@@ -165,7 +156,7 @@ func collectMemoryInventory(ctx context.Context, req memoryInventoryRequest, acc
 		if n > req.MaxAcquireBytes-report.ReservedBytes {
 			return "budget_unavailable"
 		}
-		report.ReservedBytes += n // charge failures and overflow sentinels, not just successes
+		report.ReservedBytes += n
 		return ""
 	}
 	add := func(source, key, id, loop, path, state string) {
@@ -211,7 +202,6 @@ func collectMemoryInventory(ctx context.Context, req memoryInventoryRequest, acc
 		}
 		report.Sources = append(report.Sources, loc)
 	}
-	// Explicit references remain known even when every acquisition was cancelled.
 	for _, r := range req.Explicit {
 		add(r.SourceID, r.OccurrenceID, "", "", r.ConfigPath, "")
 	}
@@ -249,7 +239,6 @@ func collectMemoryInventory(ctx context.Context, req memoryInventoryRequest, acc
 			r.Status = "mismatch"
 		}
 	}
-	// Group in linear passes. Never collapse occurrences or certify alias meaning.
 	type group struct {
 		first     string
 		signature string
@@ -301,8 +290,6 @@ func collectMemoryInventory(ctx context.Context, req memoryInventoryRequest, acc
 		}
 		if g.changed {
 			r.Reasons = append(r.Reasons, "reference_capture_drift")
-			// Group drift does not change whether this occurrence was acquired,
-			// failed, incomplete, or mismatched its declared registry identity.
 			if r.Status == "captured" {
 				r.Status = "unreconciled"
 			}
@@ -346,9 +333,6 @@ func inventoryOutputFits(r memoryInventoryReport, limit int) bool {
 	return json.NewEncoder(&inventoryCountWriter{limit}).Encode(r) == nil
 }
 
-// Metadata checks are cooperative. The returned descriptor metadata, not only
-// a pre-open path stat, must meet privacy policy. Parent identity is not fenced.
-// NoFollow refuses a final symlink; no universal filesystem deadline is claimed.
 func readInventoryRegistry(dir string) ([]byte, error) {
 	return readInventoryRegistryAdmission(dir, false)
 }

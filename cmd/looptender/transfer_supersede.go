@@ -14,8 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/lock"
 )
 
-// Supersession retires only the source. The successor is an operator-declared
-// reference, not a verified relationship or permission to act on another loop.
 func transferSupersede(e env, args []string) int {
 	fs := flag.NewFlagSet("transfer supersede", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -82,11 +80,9 @@ func transferSupersede(e env, args []string) int {
 	if err != nil {
 		return fail(err)
 	}
-	// The loop on the successor thread, when one is registered, continues
-	// this one: this loop is archived after its first completed check.
 	tell := e
 	if *asJSON {
-		tell.stdout = e.stderr // stdout carries the one JSON object
+		tell.stdout = e.stderr
 	}
 	supersedeSuccession(tell, cfg, *successor, time.Now())
 	if *asJSON {

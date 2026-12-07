@@ -49,8 +49,6 @@ func (f setupFixture) args() []string {
 	return []string{"--non-interactive", "--name", "example-loop", "--agent", "codex", "--project", f.project, "--directory", f.destination, "--task", "Complete and verify the fictional example task."}
 }
 
-// Returning nonexistent executables ensures setup cannot successfully invoke
-// any provider, even accidentally. Only discovery is permitted here.
 func (f setupFixture) lookPath(name string) (string, error) {
 	return filepath.Join(f.root, "not-executable", name), nil
 }
@@ -84,7 +82,6 @@ func TestInitCreatesDisabledPrivateSetup(t *testing.T) {
 	if _, err := os.Stat(cfg.Loop.StateDir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("setup must not start runtime state")
 	}
-	// The prompt file setup wrote follows policy updates until edited.
 	if s, err := promptpkg.DescribePolicy(cfg.Loop); err != nil || s.Source != promptpkg.PolicyFollowing || s.FileVersion != promptpkg.CurrentPolicyVersion() {
 		t.Fatalf("new loop's wake policy: %+v %v", s, err)
 	}
@@ -116,15 +113,12 @@ func TestInitCreatesDisabledPrivateSetup(t *testing.T) {
 			t.Errorf("%s permissions: %v", name, info.Mode())
 		}
 	}
-	// A second invocation must leave the entire existing setup untouched.
 	before, _ := os.ReadFile(cfg.Loop.PromptFile)
 	code, _, _ = f.run(t, append(f.args(), "--task", "Replacement must not be written."), "")
 	after, _ := os.ReadFile(cfg.Loop.PromptFile)
 	if code == 0 || !bytes.Equal(before, after) {
 		t.Fatal("existing setup was replaced")
 	}
-	// Exercise the generated config through independent CLI invocations. Even
-	// enabling a completed loop must never reach the nonexistent provider CLI.
 	for _, cmd := range []string{"complete", "enable", "tick", "tick"} {
 		var errOut bytes.Buffer
 		if code := run(context.Background(), []string{cmd, "-c", filepath.Join(f.destination, config.FileName)}, io.Discard, &errOut); code != 0 {
@@ -139,7 +133,6 @@ func TestInitCreatesDisabledPrivateSetup(t *testing.T) {
 
 func TestInitWizardAndFlagsProduceSameConfiguration(t *testing.T) {
 	f := newSetupFixture(t)
-	// Accept all limits, one account, and the current CLI model; no fallback.
 	input := strings.Join([]string{"example-loop", f.project, "", "Complete and verify the fictional example task.", "no", "codex", "", "", "", "", "", "", "", "", "", "", "", f.destination, ""}, "\n")
 	code, _, errOut := f.run(t, nil, input)
 	if code != 0 {
@@ -160,7 +153,6 @@ func TestInitWizardAndFlagsProduceSameConfiguration(t *testing.T) {
 	}
 	got.Loop.StateDir = want.Loop.StateDir
 	got.Loop.PromptFile = want.Loop.PromptFile
-	// Compare generated settings, not private source snapshots from different files.
 	if want.Version != got.Version || !reflect.DeepEqual(want.Loop, got.Loop) || want.FallbackSet != nil || got.FallbackSet != nil {
 		t.Fatalf("wizard and flags disagree:\n%+v\n%+v", want.Loop, got.Loop)
 	}
@@ -290,7 +282,6 @@ func TestInitRefusesOtherCheckoutAndSymlink(t *testing.T) {
 	if err := os.Mkdir(other, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// A .git file also marks a linked worktree.
 	if err := os.WriteFile(filepath.Join(other, ".git"), []byte("gitdir: example\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -370,8 +361,6 @@ func TestInitCancellationWhileReading(t *testing.T) {
 	}
 }
 
-// init --succeeds records the succession and the inherited name, in the
-// text and the JSON forms; JSON keeps stdout one object.
 func TestInitSucceedsRecordsTheSuccession(t *testing.T) {
 	for _, asJSON := range []bool{false, true} {
 		f := newSetupFixture(t)
@@ -410,10 +399,6 @@ func TestInitSucceedsRecordsTheSuccession(t *testing.T) {
 	}
 }
 
-// init --succeeds from a loop held for a restricted turn is refused before
-// anything is written, in the preview too, with a structured refusal in
-// JSON; a person's --accept-predecessor-hold continues it and is recorded.
-// An allowed preview says that limits, counters and holds start fresh.
 func TestInitSucceedsRefusesARestrictedPredecessor(t *testing.T) {
 	f := newSetupFixture(t)
 	if code, _, errOut := f.run(t, f.args(), ""); code != 0 {
@@ -427,7 +412,6 @@ func TestInitSucceedsRefusesARestrictedPredecessor(t *testing.T) {
 	dest := filepath.Join(f.root, "private", "example-next")
 	base := []string{"--non-interactive", "--name", "example-next", "--agent", "codex", "--project", f.project, "--directory", dest, "--task", "Continue the fictional example task.", "--succeeds", pred}
 
-	// Allowed: the preview says what is not carried over.
 	code, out, errOut := f.run(t, append(append([]string{}, base...), "--dry-run"), "")
 	if code != 0 || !strings.Contains(out, successionFreshText) {
 		t.Fatalf("allowed preview: %d %s %s", code, out, errOut)
@@ -468,11 +452,9 @@ func TestInitSucceedsRefusesARestrictedPredecessor(t *testing.T) {
 			}
 		}
 	}
-	// The flag alone is a usage error.
 	if code, _, _ := f.run(t, append(base[:len(base)-2:len(base)-2], "--accept-predecessor-hold"), ""); code != exitUsage {
 		t.Fatalf("flag without --succeeds: %d", code)
 	}
-	// A person overrides; the record names them.
 	code, out, errOut = f.run(t, append(append([]string{}, base...), "--accept-predecessor-hold"), "")
 	if code != 0 || !strings.Contains(errOut, "recorded as accepted by a person") {
 		t.Fatalf("override: %d %s %s", code, out, errOut)
@@ -486,9 +468,6 @@ func TestInitSucceedsRefusesARestrictedPredecessor(t *testing.T) {
 	}
 }
 
-// init --succeeds takes the earlier loop's tick and control locks before
-// it writes, and keeps them until the succession is recorded: while either
-// is held it creates nothing and says to try again.
 func TestInitSucceedsTakesThePredecessorsLocksBeforeWriting(t *testing.T) {
 	for _, name := range []string{lock.Tick, lock.Control} {
 		f := newSetupFixture(t)
@@ -515,7 +494,6 @@ func TestInitSucceedsTakesThePredecessorsLocksBeforeWriting(t *testing.T) {
 
 func TestInitDisplayNameValidationPreviewAndSave(t *testing.T) {
 	f := newSetupFixture(t)
-	// Control/whitespace-only display name refuses in preview before writing anything.
 	code, _, errOut := f.run(t, append(f.args(), "--display-name", "  \t\n\x07  ", "--dry-run"), "")
 	if code != exitUsage || !strings.Contains(errOut, "display-name must contain printable characters") {
 		t.Fatalf("expected refusal for blank display name, got %d %s", code, errOut)
@@ -525,7 +503,6 @@ func TestInitDisplayNameValidationPreviewAndSave(t *testing.T) {
 	}
 
 	want := "Example · COORDINATOR (Antigravity)"
-	// Preview JSON reports the cleaned display name without writing files.
 	code, out, errOut := f.run(t, append(f.args(), "--display-name", "  "+want+"  ", "--dry-run", "--json"), "")
 	if code != 0 {
 		t.Fatalf("preview failed: %d %s", code, errOut)
@@ -542,13 +519,11 @@ func TestInitDisplayNameValidationPreviewAndSave(t *testing.T) {
 		t.Fatalf("preview = %+v, want displayName %q", preview, want)
 	}
 
-	// Text preview includes Display name line.
 	code, out, errOut = f.run(t, append(f.args(), "--display-name", want, "--dry-run"), "")
 	if code != 0 || !strings.Contains(out, "Display name: "+want) {
 		t.Fatalf("text preview: %d %s %s", code, out, errOut)
 	}
 
-	// Create records DisplayNameSet verbatim and reports it in JSON.
 	code, out, errOut = f.run(t, append(f.args(), "--display-name", want, "--json"), "")
 	if code != 0 {
 		t.Fatalf("create failed: %d %s", code, errOut)
@@ -568,7 +543,6 @@ func TestInitDisplayNameValidationPreviewAndSave(t *testing.T) {
 		t.Fatalf("saved naming = %+v, want %q (set)", n, want)
 	}
 
-	// Explicit --display-name with --succeeds pins the chosen name instead of inheriting.
 	dest := filepath.Join(f.root, "private", "example-next")
 	nextWant := "Example · COORDINATOR (Codex)"
 	args := []string{"--non-interactive", "--name", "example-next", "--display-name", nextWant, "--agent", "codex", "--project", f.project, "--directory", dest, "--task", "Continue the fictional example task.", "--succeeds", filepath.Join(f.destination, config.FileName), "--json"}

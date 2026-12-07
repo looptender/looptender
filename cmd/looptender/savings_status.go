@@ -14,60 +14,31 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// savingsVersion is the layout of the savings object in status --json.
 const savingsVersion = 1
 
-// savingsDays is the length of the savings period: the last seven UTC days,
-// today included, so that it lines up with the context record's day summaries.
 const savingsDays = 7
 
-// savingsBaseline names what "withheld" is compared with. It is the only
-// baseline the savings figures use.
 const savingsBaseline = "compared with a timer that sends at every check"
 
-// savingsStatus is what looptender's restraint amounts to for one loop over
-// the savings period, projected from records it already keeps: the incident
-// history (incidents.json) and the context record in state.json. Every
-// figure is a count of records, except Estimate, which is labelled as one.
-// It never shows money or one headline number, and nothing reads it to
-// decide anything. Version is savingsVersion.
 type savingsStatus struct {
-	Version int           `json:"version"`
-	Period  savingsPeriod `json:"period"`
-	// History is the incident history the counts come from.
-	History savingsHistory `json:"history"`
-	// WithheldWakes are checks that sent nothing while the loop was not
-	// held and the session was observed idle, by fixed reason: a timer's
-	// send at each would have started a turn.
-	WithheldWakes savingsCounts `json:"withheldWakes"`
-	// SpacedWakes are checks at which an idle wake was spaced, by fixed
-	// code, from state.json idleSpacedDays. Unavailable: not_recorded when
-	// that record is absent, record_unreadable when it is malformed. They
-	// are not added to WithheldWakes or to Estimate.
-	SpacedWakes savingsCounts `json:"spacedWakes"`
-	// ChecksSentNothing are all checks that sent nothing, holds included,
-	// by fixed reason.
-	ChecksSentNothing savingsCounts  `json:"checksSentNothing"`
-	Sends             savingsSends   `json:"sends"`
-	ContextNow        savingsContext `json:"contextNow"`
-	Resets            savingsResets  `json:"resets"`
-	// Estimate is the one figure that is not a count of records.
-	Estimate savingsEstimate `json:"estimate"`
-	// Lines are the text lines status prints.
-	Lines []string `json:"lines"`
+	Version           int             `json:"version"`
+	Period            savingsPeriod   `json:"period"`
+	History           savingsHistory  `json:"history"`
+	WithheldWakes     savingsCounts   `json:"withheldWakes"`
+	SpacedWakes       savingsCounts   `json:"spacedWakes"`
+	ChecksSentNothing savingsCounts   `json:"checksSentNothing"`
+	Sends             savingsSends    `json:"sends"`
+	ContextNow        savingsContext  `json:"contextNow"`
+	Resets            savingsResets   `json:"resets"`
+	Estimate          savingsEstimate `json:"estimate"`
+	Lines             []string        `json:"lines"`
 }
 
 type savingsPeriod struct {
-	From time.Time `json:"from"` // start of the first UTC day; it ends at status's readAt
+	From time.Time `json:"from"`
 	Days int       `json:"days"`
 }
 
-// savingsHistory says whether the incident history could be read, and
-// whether it is incomplete for the period: Partial counts are at least the
-// figures shown. PartialReasons are fixed codes: history_pruned (retention
-// removed records from inside the period), history_dropped (an older writer
-// removed records with no time) and collapsed_span (a summary of folded
-// checks began before the period, so its folded checks are not counted).
 type savingsHistory struct {
 	Availability   string   `json:"availability"`
 	Reason         string   `json:"reason,omitempty"`
@@ -75,8 +46,6 @@ type savingsHistory struct {
 	PartialReasons []string `json:"partialReasons"`
 }
 
-// savingsCounts is a count by fixed reason. Total and ByReason are absent
-// when Availability is unavailable.
 type savingsCounts struct {
 	Availability string          `json:"availability"`
 	Reason       string          `json:"reason,omitempty"`
@@ -85,28 +54,20 @@ type savingsCounts struct {
 	Text         string          `json:"text"`
 }
 
-// savingsReason is one fixed cause code from the incident history, its
-// count, and its fixed wording.
 type savingsReason struct {
 	Reason string `json:"reason"`
 	Count  int    `json:"count"`
 	Text   string `json:"text"`
 }
 
-// savingsSends counts sends by kind: wake, nudge, reprompt, turn_retry
-// (BB retried the failed turn instead of a re-prompt), handoff and
-// switch_back. A nudge held back is not a send.
 type savingsSends struct {
-	Availability string        `json:"availability"`
-	Reason       string        `json:"reason,omitempty"`
-	Total        *int          `json:"total,omitempty"`
-	ByKind       []savingsKind `json:"byKind"`
-	Text         string        `json:"text"`
-	// ContextBlocks and ContextBytes count the checks whose sends carried
-	// the supervision context (loop.prompt_context) and its length in bytes,
-	// tag line included. Absent when the history could not be read.
-	ContextBlocks *int   `json:"contextBlocks,omitempty"`
-	ContextBytes  *int64 `json:"contextBytes,omitempty"`
+	Availability  string        `json:"availability"`
+	Reason        string        `json:"reason,omitempty"`
+	Total         *int          `json:"total,omitempty"`
+	ByKind        []savingsKind `json:"byKind"`
+	Text          string        `json:"text"`
+	ContextBlocks *int          `json:"contextBlocks,omitempty"`
+	ContextBytes  *int64        `json:"contextBytes,omitempty"`
 }
 
 type savingsKind struct {
@@ -114,8 +75,6 @@ type savingsKind struct {
 	Count int    `json:"count"`
 }
 
-// savingsContext is the latest context window reading, as the contextWindow object of
-// status has it, with BB's estimated flag and its age.
 type savingsContext struct {
 	Availability string     `json:"availability"`
 	Reason       string     `json:"reason,omitempty"`
@@ -127,9 +86,6 @@ type savingsContext struct {
 	Text         string     `json:"text"`
 }
 
-// savingsResets lists the session resets in the period, oldest first, each
-// with the nearest recorded context reading before and after it, when the
-// context record still holds one.
 type savingsResets struct {
 	Availability string         `json:"availability"`
 	Reason       string         `json:"reason,omitempty"`
@@ -138,19 +94,14 @@ type savingsResets struct {
 }
 
 type savingsReset struct {
-	At time.Time `json:"at"`
-	// By is thread or terminal, never an identity.
+	At     time.Time             `json:"at"`
 	By     string                `json:"by"`
 	Before *state.ContextReading `json:"before,omitempty"`
 	After  *state.ContextReading `json:"after,omitempty"`
 }
 
-// savingsEstimate retains the version-1 shape, but token savings are unavailable.
-// Context occupancy and withheld-check counts cannot establish consumption or
-// allowance savings. LowTokens and HighTokens are deprecated and never emitted.
-// LowestReading and HighestReading remain context diagnostics for the Usage page.
 type savingsEstimate struct {
-	Label          string `json:"label"` // always "estimate"
+	Label          string `json:"label"`
 	Availability   string `json:"availability"`
 	Reason         string `json:"reason,omitempty"`
 	Baseline       string `json:"baseline"`
@@ -163,10 +114,8 @@ type savingsEstimate struct {
 	Text           string `json:"text"`
 }
 
-// savingsSendKinds is the order sends are listed in.
 var savingsSendKinds = []string{"wake", "nudge", "reprompt", "turn_retry", "handoff", "switch_back"}
 
-// savingsReasonTexts words the causes the panel's table does not.
 var savingsReasonTexts = map[string]string{
 	"network_down": "the network was down",
 	"unavailable":  "no reason was recorded",
@@ -183,9 +132,6 @@ func savingsReasonText(cause string) string {
 	return "a reason outside the fixed vocabulary"
 }
 
-// describeSavings projects the savings figures. journal is nil when
-// incidents.json could not be read. ctx is the status context object and
-// rec the context record it came from. It reads nothing and writes nothing.
 func describeSavings(journal *incident.Journal, spaced savingsSpaced, rec *state.ContextRecord, ctx contextStatus, now time.Time) savingsStatus {
 	now = now.UTC()
 	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
@@ -216,9 +162,6 @@ func describeSavings(journal *incident.Journal, spaced savingsSpaced, rec *state
 	return out
 }
 
-// savingsSpaced is state.json's idleSpacedDays as savings reads it: one
-// entry per UTC day with counts by fixed code. Availability is recorded,
-// not_recorded (absent) or record_unreadable (malformed).
 type savingsSpaced struct {
 	Availability string
 	Days         []savingsSpacedDay
@@ -229,13 +172,8 @@ type savingsSpacedDay struct {
 	Counts map[string]int `json:"counts"`
 }
 
-// savingsSpacedLimit bounds the read of state.json for the spacing record.
 const savingsSpacedLimit = 4 << 20
 
-// loadSavingsSpaced reads only idleSpacedDays from state.json, without
-// depending on the writer's types: an absent field is not_recorded, and
-// any entry that is not a UTC day with non-negative counts makes the whole
-// record unreadable. It never writes.
 func loadSavingsSpaced(stateDir string) savingsSpaced {
 	r, err := snapshot.OpenRecord(filepath.Join(stateDir, state.FileName))
 	if err != nil {
@@ -276,12 +214,10 @@ func parseSavingsSpaced(b []byte) savingsSpaced {
 	return savingsSpaced{Availability: "recorded", Days: days}
 }
 
-// savingsSpacedTexts words the spacing codes.
 var savingsSpacedTexts = map[string]string{
 	"idle_unchanged": "the session was idle and nothing had changed",
 }
 
-// savingsSpacedOf sums the period's UTC days by code.
 func savingsSpacedOf(s savingsSpaced, from, now time.Time) savingsCounts {
 	out := savingsCounts{Availability: "unavailable", ByReason: []savingsReason{}}
 	switch s.Availability {
@@ -312,8 +248,6 @@ func savingsSpacedOf(s savingsSpaced, from, now time.Time) savingsCounts {
 	return out
 }
 
-// savingsTally counts the period's records. A dry run executed nothing and
-// is not counted. A check that failed is not counted as sending nothing.
 func savingsTally(j incident.Journal, from, now time.Time, h *savingsHistory) (withheld, nothing, sends map[string]int, resets []savingsReset) {
 	withheld, nothing, sends = map[string]int{}, map[string]int{}, map[string]int{}
 	inPeriod := func(t time.Time) bool { return !t.Before(from) && !t.After(now) }
@@ -368,10 +302,6 @@ func savingsTally(j incident.Journal, from, now time.Time, h *savingsHistory) (w
 	return withheld, nothing, sends, resets
 }
 
-// savingsContextTally adds up the supervision context the period's checks
-// sent: the checks whose sends carried it, and its length in bytes. A check
-// records the length only for sends the adapter did not refuse to start, so
-// a failed check still counts what it sent. A dry run sends nothing.
 func savingsContextTally(j incident.Journal, from, now time.Time) (checks int, bytes int64) {
 	for _, r := range j.Records {
 		if r.Kind != "tick" || r.DryRun || r.ContextBytes <= 0 || r.CheckStartedAt.Before(from) || r.CheckStartedAt.After(now) {
@@ -383,16 +313,10 @@ func savingsContextTally(j incident.Journal, from, now time.Time) (checks int, b
 	return checks, bytes
 }
 
-// savingsObservedIdle says the check observed the session idle, so a
-// timer's send there would have started a turn that reads the whole
-// context. At a working, waiting, failing or unobserved session it would
-// have queued or failed instead, so such a check is not a withheld wake.
 func savingsObservedIdle(o incident.Observation) bool {
 	return o.Availability == "observed" && o.State == "idle"
 }
 
-// savingsHoldCause is a cause that is itself a hold: a timer would not have
-// sent then either, so the check is not counted as a withheld wake.
 func savingsHoldCause(cause string) bool {
 	switch cause {
 	case "disabled", "paused", "awaiting_user", "completed", "stop":
@@ -408,7 +332,6 @@ func savingsPartial(h *savingsHistory, reason string) {
 	}
 }
 
-// savingsCountsOf sorts reasons by count, then code, so the order is stable.
 func savingsCountsOf(m map[string]int, h savingsHistory, qualifier string) savingsCounts {
 	out := savingsCounts{Availability: h.Availability, Reason: h.Reason, ByReason: []savingsReason{}}
 	if h.Availability != "recorded" {
@@ -475,8 +398,6 @@ func savingsContextOf(c contextStatus) savingsContext {
 	return out
 }
 
-// savingsResetsOf pairs each reset with the context readings either side of
-// it. Readings of a target other than the record's are never in the record.
 func savingsResetsOf(resets []savingsReset, rec *state.ContextRecord, h savingsHistory) savingsResets {
 	out := savingsResets{Availability: h.Availability, Reason: h.Reason, Items: []savingsReset{}}
 	if h.Availability != "recorded" {
@@ -515,8 +436,6 @@ func savingsReading(r *state.ContextReading) string {
 	return groupDigits(r.UsedTokens) + " tokens"
 }
 
-// savingsEstimateOf keeps the period's context range separate from consumption.
-// It never multiplies occupancy by checks or borrows readings from another period.
 func savingsEstimateOf(w savingsCounts, _ bool, rec *state.ContextRecord, from, now time.Time) savingsEstimate {
 	out := savingsEstimate{Label: "estimate", Availability: "unavailable", Baseline: savingsBaseline}
 	if w.Total == nil {
@@ -553,8 +472,6 @@ func savingsEstimateOf(w savingsCounts, _ bool, rec *state.ContextRecord, from, 
 	return out
 }
 
-// savingsLines words independent counts and context figures, one per line.
-// Consumption and subscription savings remain explicitly unavailable.
 func savingsLines(s savingsStatus) []string {
 	period := fmt.Sprintf("last %d UTC days", s.Period.Days)
 	lines := []string{

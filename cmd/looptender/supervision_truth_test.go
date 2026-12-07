@@ -16,8 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// backdateControl saves control with its last change at the given time, as
-// a loop enabled, resumed or moved then.
 func setControlAt(t *testing.T, dir string, f control.File, at time.Time) {
 	t.Helper()
 	if err := control.Save(dir, f); err != nil {
@@ -78,10 +76,6 @@ func doctorFinding(r doctorReport, id string) *doctorCheck {
 	return nil
 }
 
-// F1: an enabled, unheld loop with no recorded check and nothing checking
-// it (every loop just moved or transferred has no check record) is loud in
-// status and doctor, measured from its last control change; held, complete
-// and disabled loops are not.
 func TestNeverCheckedLoopIsLoud(t *testing.T) {
 	now := time.Now().UTC()
 	f := newDoctorFixture(t)
@@ -113,15 +107,12 @@ func TestNeverCheckedLoopIsLoud(t *testing.T) {
 			t.Fatalf("%s: doctor error", name)
 		}
 	}
-	// Just enabled: within the grace period.
 	setControlAt(t, f.state, control.File{Enabled: true}, now.Add(-2*time.Minute))
 	if out, _ := statusOf(t, f, now); out.Schedule.Overdue {
 		t.Fatalf("within grace: %+v", out.Schedule)
 	}
 }
 
-// F1 in the panel and the menu's data: the overdue need, dated from the
-// control change, and a phrase that says nothing supervises the loop.
 func TestPanelRaisesANeverCheckedLoop(t *testing.T) {
 	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
 	since := now.Add(-5 * time.Hour)
@@ -139,8 +130,6 @@ func TestPanelRaisesANeverCheckedLoop(t *testing.T) {
 	}
 }
 
-// F3: a loop ticked every ten minutes by something other than a daemon says
-// so, from the recorded checks, instead of "next check unknown".
 func TestTickedLoopSaysItIsCheckedByTicks(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	f := newDoctorFixture(t)
@@ -161,8 +150,6 @@ func TestTickedLoopSaysItIsCheckedByTicks(t *testing.T) {
 		out.FollowsInstalls != "ticks" || !strings.Contains(text, "daemon follows new installs: no daemon to follow them: the loop is checked by ticks") {
 		t.Fatalf("%s", text)
 	}
-	// One sentence for the text, both JSON fields, doctor and the client
-	// status the card and the menu read.
 	const sentence = "not scheduled by a daemon: checks are run by an external scheduler or ticks run by hand; recent checks ran about every 10m, the last 4m ago"
 	if !strings.HasPrefix(out.Daemon.NextCheck, sentence) || out.Runtime.NextCheck != out.Daemon.NextCheck || out.Daemon.CheckedBy != "ticks" || out.Daemon.Cadence != "10m" {
 		t.Fatalf("status JSON: daemon %+v runtime next check %q", out.Daemon, out.Runtime.NextCheck)
@@ -182,7 +169,6 @@ func TestTickedLoopSaysItIsCheckedByTicks(t *testing.T) {
 	if c.Snapshot == nil || !strings.HasPrefix(c.Snapshot.Daemon.NextCheck, sentence) || c.Snapshot.Daemon.CheckedBy != "ticks" || c.Snapshot.Daemon.Cadence != "10m" {
 		t.Fatalf("client status: %+v", c)
 	}
-	// Checks that stopped long ago are not "being checked".
 	if err := state.Save(f.state, state.File{CheckedAt: now.Add(-6 * time.Hour), ScheduleGaps: gaps}); err != nil {
 		t.Fatal(err)
 	}
@@ -194,9 +180,6 @@ func TestTickedLoopSaysItIsCheckedByTicks(t *testing.T) {
 	}
 }
 
-// F2: a supervisor start refused for ownership is recorded where a person
-// looks, without changing control, and the record goes once a supervisor
-// starts.
 func TestRefusedSupervisorStartIsRecorded(t *testing.T) {
 	f := newDoctorFixture(t)
 	if err := os.MkdirAll(f.state, 0o700); err != nil {
@@ -233,7 +216,6 @@ func TestRefusedSupervisorStartIsRecorded(t *testing.T) {
 	if strings.Count(string(runs), `"start_refused"`) != 2 || strings.Contains(string(runs), "thr_") || strings.Count(string(runs), `"loop":"example-loop"`) < 2 {
 		t.Fatalf("runs.jsonl: %s", runs)
 	}
-	// A service restarting into the same refusal: counted, logged once an hour.
 	for i := 0; i < 5; i++ {
 		var o bytes.Buffer
 		run(context.Background(), []string{"daemon", "-c", f.config}, &o, &o)
@@ -249,7 +231,6 @@ func TestRefusedSupervisorStartIsRecorded(t *testing.T) {
 		!strings.Contains(text, "another BB thread owns the loop") || strings.Contains(text, "supervisor start: the last supervisor start (daemon) was refused at "+"x") {
 		t.Fatalf("%s", text)
 	}
-	// Hidden while a daemon answers, and once a check is recorded after it.
 	if currentStartRefusal(f.state, time.Time{}, daemonStatus{State: "responsive"}) != nil {
 		t.Fatal("shown beside a running daemon")
 	}
@@ -259,7 +240,6 @@ func TestRefusedSupervisorStartIsRecorded(t *testing.T) {
 	if _, r := doctorOf(t, f); doctorFinding(r, "supervisor.start_refused") == nil {
 		t.Fatal("doctor does not show the refusal")
 	}
-	// The owner's supervisor starts: the record goes.
 	t.Setenv("BB_THREAD_ID", "thr_owner00001")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -268,15 +248,12 @@ func TestRefusedSupervisorStartIsRecorded(t *testing.T) {
 	if loadStartRefusal(f.state) != nil {
 		t.Fatalf("record kept after a supervisor started: %s", o.String())
 	}
-	// A held lock is not a refusal.
 	t.Setenv("BB_THREAD_ID", "thr_other00001")
 	if code := refusedStart(env{context.Background(), &o, &o}, f.state, "example-loop", "daemon", context.Canceled); code == exitOK || loadStartRefusal(f.state) != nil {
 		t.Fatal("a cancelled start was recorded as refused")
 	}
 }
 
-// F8: status and doctor name the builds, and say whether the daemon will
-// follow new installs, from what is recorded; unknown rather than a guess.
 func TestStatusNamesBuildsAndWhetherTheDaemonFollowsInstalls(t *testing.T) {
 	saved := version
 	version = "v9.0.0-dev.fictional2"
@@ -303,12 +280,9 @@ func TestStatusNamesBuildsAndWhetherTheDaemonFollowsInstalls(t *testing.T) {
 	if answer, got := followsInstalls(daemonStatus{State: "not_recorded", Adoption: "moved_link"}, scheduleStatus{}); answer != "unknown" || got != "unknown: no daemon answers" {
 		t.Fatal(got)
 	}
-	// A loop checked by ticks has no daemon to follow installs; each tick
-	// runs whatever is installed.
 	if answer, got := followsInstalls(daemonStatus{State: "not_recorded"}, scheduleStatus{CheckedBy: "ticks"}); answer != "ticks" || !strings.Contains(got, "each tick runs the build") {
 		t.Fatal(got)
 	}
-	// What a daemon publishes.
 	on, off := true, false
 	cfg := &config.Config{}
 	var none *buildAdopter
@@ -326,7 +300,6 @@ func TestStatusNamesBuildsAndWhetherTheDaemonFollowsInstalls(t *testing.T) {
 	if got := a.followMode(cfg); got != "unavailable: not available on this platform" {
 		t.Fatal(got)
 	}
-	// In status text, with no daemon.
 	f := newDoctorFixture(t)
 	if err := os.MkdirAll(f.state, 0o700); err != nil {
 		t.Fatal(err)
@@ -341,13 +314,12 @@ func TestStatusNamesBuildsAndWhetherTheDaemonFollowsInstalls(t *testing.T) {
 	}
 }
 
-// A recorded check removes a refusal record: something supervises the loop.
 func TestRecordedCheckClearsARefusal(t *testing.T) {
 	f := newDoctorFixture(t)
 	if err := os.MkdirAll(f.state, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := control.Save(f.state, control.File{}); err != nil { // disabled: the check records without the agent
+	if err := control.Save(f.state, control.File{}); err != nil {
 		t.Fatal(err)
 	}
 	noteStartRefused(f.state, "example-loop", "service", control.ErrTransferPending, time.Now().Add(-time.Minute))
@@ -364,7 +336,6 @@ func TestRecordedCheckClearsARefusal(t *testing.T) {
 	}
 }
 
-// The same refusal again is logged after an hour; a new reason at once.
 func TestRepeatedRefusalsAreLoggedSparingly(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Date(2030, 1, 1, 9, 0, 0, 0, time.UTC)

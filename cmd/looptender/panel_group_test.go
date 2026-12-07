@@ -19,7 +19,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// unpaused are the fixture's loops that are not paused, by name, sorted.
 func unpaused(t *testing.T, byName map[string]registry.Entry) []string {
 	t.Helper()
 	var out []string
@@ -32,8 +31,6 @@ func unpaused(t *testing.T, byName map[string]registry.Entry) []string {
 	return out
 }
 
-// The review names each loop with a one-line effect and gives a total; it
-// never repeats a loop's whole review, and stops naming loops after eight.
 func TestPauseAllReviewNamesEachLoopOnceAndTotals(t *testing.T) {
 	d, byName := clientReviewWorld(t)
 	f, err := registry.Load(d.directory)
@@ -79,7 +76,6 @@ func TestPauseAllReviewNamesEachLoopOnceAndTotals(t *testing.T) {
 			t.Errorf("lacks %q:\n%s", want, text)
 		}
 	}
-	// One line per loop, not each loop's whole review.
 	if strings.Contains(text, "Last check:") || strings.Count(text, "will be paused") != min(fitting, panelGroupShown) || (n <= panelGroupShown && !strings.Contains(text, open[0]+" is already paused.")) {
 		t.Errorf("not one line per loop:\n%s", text)
 	}
@@ -88,13 +84,11 @@ func TestPauseAllReviewNamesEachLoopOnceAndTotals(t *testing.T) {
 			t.Errorf("longer than the menu shows: %q", l)
 		}
 	}
-	// A review changes nothing.
 	for _, e := range f.Entries {
 		if !reflect.DeepEqual(before[e.ID], controlOf(t, e)) {
 			t.Errorf("%s changed", e.Loop)
 		}
 	}
-	// Past eight loops: "And N more."
 	var many []panelGroupItem
 	for i := 0; i < 11; i++ {
 		many = append(many, panelGroupItem{Key: fmt.Sprintf("l%012x", i), Name: fmt.Sprintf("example-%02d", i), Fits: true})
@@ -103,21 +97,17 @@ func TestPauseAllReviewNamesEachLoopOnceAndTotals(t *testing.T) {
 	if len(got) != panelGroupShown+1 || got[panelGroupShown] != "And 3 more." || got[0] != "example-00 will be paused." {
 		t.Errorf("%q", got)
 	}
-	// Nothing to pause: refused, with why.
 	for _, e := range f.Entries {
 		applyClientHold(context.Background(), d.directory, e.ID, "pause")
 	}
 	if _, r := panelGroupReview(context.Background(), d.directory, d, "pause", dockNow); r == nil || r.Text != fmt.Sprintf("No loop can be paused now: %d are already paused. Nothing was changed.", n) {
 		t.Errorf("%+v", r)
 	}
-	// Resume is not offered for every loop at once.
 	if _, r := panelGroupReview(context.Background(), d.directory, d, "resume", dockNow); r == nil || r.Outcome != "refused" {
 		t.Errorf("%+v", r)
 	}
 }
 
-// A partial result never reads as success, and names the loops that were not
-// changed first.
 func TestPauseAllResultIsNeverPartialSuccess(t *testing.T) {
 	loops := func(outcomes ...string) panelGroupResult {
 		var r panelGroupResult
@@ -147,7 +137,6 @@ func TestPauseAllResultIsNeverPartialSuccess(t *testing.T) {
 			t.Errorf("%v: a loop that was changed is named before one that was not: %q", x.outcomes, r.Lines)
 		}
 	}
-	// Past eight loops the result stops naming them, after those not changed.
 	var many []string
 	for i := 0; i < 10; i++ {
 		many = append(many, "done")
@@ -159,9 +148,6 @@ func TestPauseAllResultIsNeverPartialSuccess(t *testing.T) {
 	}
 }
 
-// The page: one review for every loop, one confirmation, each loop changed
-// on its own; a loop changed in between needs a new review and the rest are
-// paused.
 func TestPauseAllFromThePage(t *testing.T) {
 	d, byName := clientReviewWorld(t)
 	now := time.Now()
@@ -179,7 +165,6 @@ func TestPauseAllFromThePage(t *testing.T) {
 	if r, code := applyClientHold(context.Background(), d.directory, changed.ID, "stop"); code != 0 || r.ControlSave != "confirmed" {
 		t.Fatalf("%+v", r)
 	}
-	// Another session's confirmation, or another action, is refused.
 	if r := c.confirm("session-b", panelGroupKey, "pause", p.Preview.Form, holdOptions{}); r.Result == nil || r.Result.Outcome != "review_again" {
 		t.Fatalf("%+v", r.Result)
 	}
@@ -191,8 +176,6 @@ func TestPauseAllFromThePage(t *testing.T) {
 	if r, code := applyClientHold(context.Background(), d.directory, changed.ID, "stop"); code != 0 || r.ControlSave != "confirmed" {
 		t.Fatalf("%+v", r)
 	}
-	// Stop was already set, so the record is unchanged: it is still paused
-	// with the rest. Change it for real with a pause from a terminal.
 	if r, code := applyClientHold(context.Background(), d.directory, changed.ID, "pause"); code != 0 || r.ControlSave != "confirmed" {
 		t.Fatalf("%+v", r)
 	}
@@ -209,15 +192,11 @@ func TestPauseAllFromThePage(t *testing.T) {
 			t.Errorf("%s: %q", name, lastOperation(t, e))
 		}
 	}
-	// The form was spent.
 	if again := c.confirm("session-a", panelGroupKey, "pause", p.Preview.Form, holdOptions{}); again.Result == nil || again.Result.Outcome != "review_again" {
 		t.Fatalf("%+v", again.Result)
 	}
 }
 
-// The command: client review pause --all gives each loop its own expect
-// value; client apply pause --all takes them back, and refuses a loop alone
-// when its value is for another loop or has expired.
 func TestPauseAllFromTheCommand(t *testing.T) {
 	d, byName := clientReviewWorld(t)
 	var out, errs bytes.Buffer
@@ -251,7 +230,6 @@ func TestPauseAllFromTheCommand(t *testing.T) {
 		args = append(args, "--expect", l.Key+"="+l.Expect)
 		keys = append(keys, l.Key)
 	}
-	// One value given for another loop is refused for that loop alone.
 	swapped := append([]string(nil), args...)
 	swapped[1] = keys[0] + "=" + strings.SplitN(args[3], "=", 2)[1]
 	code, r := run(append([]string{"apply", "pause", "--all"}, swapped...)...)
@@ -267,7 +245,6 @@ func TestPauseAllFromTheCommand(t *testing.T) {
 	if paused != len(keys)-1 || len(keys) != len(open) {
 		t.Fatalf("%d paused", paused)
 	}
-	// Reviewed again, the rest is paused, and the total says all of them.
 	_, review = run("review", "pause", "--all")
 	args = nil
 	for _, l := range review.Group.Loops {
@@ -278,7 +255,6 @@ func TestPauseAllFromTheCommand(t *testing.T) {
 	if code, r := run(append([]string{"apply", "pause", "--all"}, args...)...); code != exitOK || r.Result.Outcome != "done" || r.Result.Text != "Paused 1 loop." {
 		t.Fatalf("%d %+v", code, r.Result)
 	}
-	// Expired: refused for every loop, and nothing changes.
 	key := keys[0]
 	digest := controlDigest(controlOf(t, byName[func() string {
 		for n, e := range byName {
@@ -292,7 +268,6 @@ func TestPauseAllFromTheCommand(t *testing.T) {
 	if code, r := run("apply", "pause", "--all", "--expect", key+"="+old); code != exitFailed || r.Result.Outcome != "review_again" || !strings.Contains(r.Result.Lines[0], "the review expired") {
 		t.Fatalf("%d %+v", code, r.Result)
 	}
-	// The arguments are exact.
 	for _, bad := range [][]string{
 		{"review", "resume", "--all"}, {"review", "pause", "--all", "--loop", key}, {"apply", "pause", "--all", "--lanes", "--expect", key + "=" + old},
 		{"review", "stop", "--all", "--lanes"}, {"apply", "stop", "--all", "--immediately", "--expect", key + "=" + old}, {"apply", "stop", "--all", "--lanes", "--drop-queued", "--expect", key + "=" + old},
@@ -304,16 +279,12 @@ func TestPauseAllFromTheCommand(t *testing.T) {
 			t.Errorf("%q: %d", bad, code)
 		}
 	}
-	// panel list says pause can be made to every loop while one can be paused.
 	list := buildPanelList(d.read(context.Background(), false))
 	if !reflect.DeepEqual(list.CanAll, []string{"stop"}) {
 		t.Errorf("every loop is paused and none stopped, yet canAll is %q", list.CanAll)
 	}
 }
 
-// Stop all words what it does from each loop's own stop options (#209): at
-// once only where a loop's own review said so, its lanes only where it has
-// them, and never deleting queued messages for every loop at once.
 func TestStopAllReviewUsesEachLoopsOwnOptions(t *testing.T) {
 	two, three := 2, 3
 	withLanes := func(now bool, lanes *int, queued *int) *stopChoices {
@@ -325,8 +296,8 @@ func TestStopAllReviewUsesEachLoopsOwnOptions(t *testing.T) {
 	}
 	items := []panelGroupItem{
 		{Name: "example-api", Fits: true, stop: withLanes(true, &two, &three)},
-		{Name: "example-docs", Fits: true},                                   // no lanes: the plain stop
-		{Name: "example-site", Fits: true, stop: withLanes(false, nil, nil)}, // bb not found from here
+		{Name: "example-docs", Fits: true},
+		{Name: "example-site", Fits: true, stop: withLanes(false, nil, nil)},
 		{Name: "example-old", why: "already"},
 	}
 	c, lines := panelGroupStopReview(items)
@@ -349,30 +320,22 @@ func TestStopAllReviewUsesEachLoopsOwnOptions(t *testing.T) {
 			t.Errorf("longer than the menu shows: %q", l)
 		}
 	}
-	// Each loop's own offer: lanes only where it has them, at once only
-	// where its review said so.
 	if !items[0].lanes() || !items[0].now() || items[1].lanes() || items[1].now() || !items[2].lanes() || items[2].now() {
 		t.Errorf("%v %v %v %v %v %v", items[0].lanes(), items[0].now(), items[1].lanes(), items[1].now(), items[2].lanes(), items[2].now())
 	}
 	if got := panelGroupItemLine(items[0], "Supervising", "stop"); got != "example-api (Supervising) will be stopped; 2 of its lanes are running." {
 		t.Errorf("%q", got)
 	}
-	// No loop with lanes and none at once: no options, the plain stop.
 	c, lines = panelGroupStopReview([]panelGroupItem{{Name: "example-docs", Fits: true}})
 	if c != nil || lines[0] != "Each loop's next check carries out its stop; this review cannot confirm that the sessions stopped." || lines[1] != "This stops each conversation only: no loop here has lanes looptender can stop." {
 		t.Errorf("%+v %q", c, lines)
 	}
-	// Every loop with lanes, none counted.
 	_, lines = panelGroupStopReview([]panelGroupItem{{Name: "a", Fits: true, stop: withLanes(false, nil, nil)}, {Name: "b", Fits: true, stop: withLanes(false, nil, nil)}})
 	if !strings.Contains(strings.Join(lines, "\n"), "Stop Them and Their Lanes also stops each loop's lanes; how many are running could not be counted from here.") {
 		t.Errorf("%q", lines)
 	}
 }
 
-// Stop all through the command: each loop's expect value binds what its own
-// review offered, so a single loop's stop review cannot stand in for it; with
-// --lanes each loop that has lanes asks for them too, and the total says
-// which stops wait for a check.
 func TestStopAllFromTheCommand(t *testing.T) {
 	d, byName := clientReviewWorld(t)
 	var out, errs bytes.Buffer
@@ -412,7 +375,6 @@ func TestStopAllFromTheCommand(t *testing.T) {
 		}
 		args = append(args, "--expect", l.Key+"="+l.Expect)
 	}
-	// A single loop's own stop review does not stand in for the group's.
 	_, single, _ := runClientReview(t, "review", "stop", "--loop", first.Key, "--directory", d.directory, "--json")
 	if code, r := run("apply", "stop", "--all", "--lanes", "--expect", first.Key+"="+single.Preview.Expect); code != exitFailed || r.Result.Outcome != "review_again" {
 		t.Fatalf("%d %+v", code, r.Result)
@@ -431,14 +393,11 @@ func TestStopAllFromTheCommand(t *testing.T) {
 			t.Errorf("%s: %+v %q", name, c, lastOperation(t, e))
 		}
 	}
-	// panel list: stop can no longer be made to every loop.
 	if list := buildPanelList(d.read(context.Background(), false)); slices.Contains(list.CanAll, "stop") {
 		t.Errorf("%q", list.CanAll)
 	}
 }
 
-// Stop all from the page: the group's options are the review's, a lanes
-// choice asks each loop with lanes for them, and the form is bound to it.
 func TestStopAllFromThePage(t *testing.T) {
 	d, byName := clientReviewWorld(t)
 	now := time.Now()
@@ -450,7 +409,6 @@ func TestStopAllFromThePage(t *testing.T) {
 	if p.Preview == nil || p.Preview.Stop == nil || p.Preview.Title != "Stop all loops?" {
 		t.Fatalf("%+v", p.Result)
 	}
-	// Deleting queued messages was not offered, so it is refused.
 	if r := c.confirm("session-a", panelGroupKey, "stop", p.Preview.Form, holdOptions{Lanes: true, DropQueued: true}); r.Result == nil || r.Result.Outcome != "review_again" {
 		t.Fatalf("%+v", r.Result)
 	}
@@ -466,7 +424,6 @@ func TestStopAllFromThePage(t *testing.T) {
 	}
 }
 
-// The total of a stop says what happened: stopped now, or requested.
 func TestStopAllTotalSaysWhatHappened(t *testing.T) {
 	total := func(now ...bool) string {
 		var r panelGroupResult
@@ -491,10 +448,6 @@ func TestStopAllTotalSaysWhatHappened(t *testing.T) {
 	}
 }
 
-// The reviewer's journey: ten loops, each to be stopped at once, each with
-// its check lock held by a running check. Every stop is saved before any is
-// carried out, so the time a change is given only leaves stops to the next
-// check, and never leaves a loop unsaved or "refused".
 func TestStopAllSavesEveryLoopBeforeCarryingAnyOut(t *testing.T) {
 	d, byName := clientReviewWorld(t)
 	var targets []panelGroupTarget
@@ -511,7 +464,6 @@ func TestStopAllSavesEveryLoopBeforeCarryingAnyOut(t *testing.T) {
 	if len(targets) < 10 {
 		t.Fatalf("the fixture has %d loops", len(targets))
 	}
-	// Less time than one loop's wait for its running check.
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	start := time.Now()
@@ -538,8 +490,6 @@ func TestStopAllSavesEveryLoopBeforeCarryingAnyOut(t *testing.T) {
 	}
 }
 
-// Run from a BB thread, the loop of that conversation is carried out last,
-// and said first.
 func TestStopAllCarriesOutTheCallersOwnLoopLast(t *testing.T) {
 	d, byName := clientReviewWorld(t)
 	var targets []panelGroupTarget
@@ -572,8 +522,6 @@ func TestStopAllCarriesOutTheCallersOwnLoopLast(t *testing.T) {
 	}
 }
 
-// What a stop carried out now did to its lanes is said per loop, and a lane
-// stop that did not reach every lane is never a plain "Stopped N loops now".
 func TestStopAllSaysWhatHappenedToTheLanes(t *testing.T) {
 	loop := func(name string, lanes *state.LaneStop) panelLoopTo {
 		l := panelLoopTo{Key: name, Name: name, Outcome: "done", now: true, lanes: lanes != nil, laneR: lanes}
@@ -596,8 +544,6 @@ func TestStopAllSaysWhatHappenedToTheLanes(t *testing.T) {
 	if g.Outcome != "partial" || g.Text != "Stopped 3 loops now. Not every lane was reached for 1 of them; its next check goes on." || !strings.HasPrefix(g.Lines[0], "b:") {
 		t.Errorf("%+v", g)
 	}
-	// A partial result words stopped now and requested apart, and a cut-off
-	// is a stop left to a check, not a refusal.
 	cut := panelLoopTo{Key: "d", Name: "d", Outcome: "done", why: "cancelled"}
 	cut.Text = panelGroupLoopText("d", "stop", panelResult{Outcome: "done"}, cut)
 	again := panelLoopTo{Key: "e", Name: "e", Outcome: "review_again"}
@@ -611,8 +557,6 @@ func TestStopAllSaysWhatHappenedToTheLanes(t *testing.T) {
 	}
 }
 
-// A single loop's stop value binds the options its review offered, as the
-// page does: an option it did not offer is refused.
 func TestClientApplyStopRefusesAnOptionTheReviewDidNotOffer(t *testing.T) {
 	d, byName := clientReviewWorld(t)
 	e := byName["docs-site-refresh"]
@@ -635,7 +579,6 @@ func TestClientApplyStopRefusesAnOptionTheReviewDidNotOffer(t *testing.T) {
 	if code != exitOK || r.Result.Outcome != "done" || controlOf(t, e).StopLanesAt == nil {
 		t.Fatalf("%d %+v", code, r.Result)
 	}
-	// Single-loop and every-loop pause values are not each other's.
 	other := byName["inventory-sync"]
 	_, single, _ := runClientReview(t, "review", "pause", "--loop", dockKey(other.ID), "--directory", d.directory, "--json")
 	var out, errs bytes.Buffer

@@ -24,7 +24,6 @@ func TestBuildReviewPersonPanelRefusesAgentAndUnidentifiedOpenings(t *testing.T)
 	if address, e := panelRequestOpening(context.Background(), w.dir, w.rec, "", false); e == nil || address != "" {
 		t.Fatalf("agent reused person panel: %s %v", address, e)
 	}
-	// The CLI also refuses before requesting a new opening.
 	var out, errs strings.Builder
 	if code := panelCommand(env{context.Background(), &out, &errs}, []string{"--allow-changes", "--no-open", "--panel-directory", w.dir, "--directory", w.root + "/registry"}); code != exitFailed || !strings.Contains(errs.String(), "authority") {
 		t.Fatalf("%d %s %s", code, out.String(), errs.String())
@@ -38,7 +37,6 @@ func TestBuildReviewAgentPanelCannotBecomePersonThroughReuse(t *testing.T) {
 	if w.rec.BuildAuthority != "agent" {
 		t.Fatalf("%+v", w.rec)
 	}
-	// A real socket opening from the agent gets a session, but no build action.
 	_, p := w.post(t, dockKey(e.ID), "prepare", w.form, `{"action":"replace_build"}`, nil)
 	if p.Preview != nil || p.Result == nil || p.Result.Outcome != "refused" {
 		t.Fatalf("%+v", p)
@@ -47,7 +45,6 @@ func TestBuildReviewAgentPanelCannotBecomePersonThroughReuse(t *testing.T) {
 	if address, err := panelRequestOpening(context.Background(), w.dir, w.rec, "", false); err == nil || address != "" {
 		t.Fatalf("person silently reused agent panel: %s %v", address, err)
 	}
-	// Changing the invoking environment does not promote the old agent session.
 	_, p = w.post(t, dockKey(e.ID), "prepare", w.form, `{"action":"replace_build"}`, nil)
 	if p.Preview != nil || p.Result == nil || p.Result.Outcome != "refused" {
 		t.Fatalf("%+v", p)
@@ -86,7 +83,6 @@ func TestBuildReviewStartupAuthoritySurvivesProcessRestartAndReuse(t *testing.T)
 	if code, out, errs := w.run("panel", "stop", "--panel-directory", w.dir); code != exitOK {
 		t.Fatalf("stop: %d %s %s", code, out, errs)
 	}
-	// Only an explicit stop and new person-started process changes the class.
 	if code, out, errs := w.open("--allow-changes", "--no-open"); code != exitOK {
 		t.Fatalf("explicit person restart: %d %s %s", code, out, errs)
 	}

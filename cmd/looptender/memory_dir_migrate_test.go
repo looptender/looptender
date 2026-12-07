@@ -20,10 +20,6 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 )
 
-// isolateTestUserDir redirects all userdir config, state, and registry env vars
-// (macOS HOME, Linux XDG_*, Windows APPDATA/LOCALAPPDATA/USERPROFILE) into root
-// and asserts that userdir.Config() and userdir.State() resolve strictly inside
-// root so tests never touch the live user's configuration or state directories.
 func isolateTestUserDir(t *testing.T, root string) string {
 	t.Helper()
 	home := filepath.Join(root, "home")
@@ -61,10 +57,6 @@ func isolateTestUserDir(t *testing.T, root string) string {
 	if !pathWithin(root, stHome) {
 		t.Fatalf("userdir.State() %q escaped test root %q", stHome, root)
 	}
-	// Tests written before the canonical Cortex root expect the platform
-	// root (projects under userdir.Config()). Pin it, so they keep testing
-	// what they were written for on every platform; cortex_root_test.go
-	// clears the variable to test the resolution order itself.
 	t.Setenv("LOOPTENDER_CORTEX_ROOT", filepath.Join(cfgHome, "projects"))
 	return cfgHome
 }
@@ -111,8 +103,6 @@ func TestInitMemoryDirAndSuccessionCarryForward(t *testing.T) {
 		}
 	}
 
-	// Place project memory dir under the canonical userdir project-memory/<slug>
-	// AND put a decisions.md file inside it to verify both work together.
 	pmBase, err := projectMemoryBaseDir()
 	if err != nil {
 		t.Fatal(err)
@@ -152,7 +142,6 @@ func TestInitMemoryDirAndSuccessionCarryForward(t *testing.T) {
 		t.Fatalf("unexpected pred init JSON: %+v (%v) raw=%s", rep1, err, out)
 	}
 
-	// Successor carries memoryDir forward automatically on --succeeds.
 	predCfgPath := filepath.Join(predDir, config.FileName)
 	succDir := filepath.Join(root, "loops", "loop-two")
 	code, out, errOut = runInit(
@@ -174,7 +163,6 @@ func TestInitMemoryDirAndSuccessionCarryForward(t *testing.T) {
 		t.Fatalf("successor state/memory-dir.json not saved: %+v %v", gotMem, err)
 	}
 
-	// --no-memory-dir declines carry-forward.
 	succ3Dir := filepath.Join(root, "loops", "loop-three")
 	code, out, errOut = runInit(
 		"--name", "loop-three", "--agent", "bb", "--thread", "thr_example_three", "--provider", "codex",
@@ -193,10 +181,6 @@ func TestInitMemoryDirAndSuccessionCarryForward(t *testing.T) {
 	}
 }
 
-// TestInitCombinesMemoryWorkMemoryDirAndSuccession verifies PR #695 and PR 6
-// together: combining --memory-work/--memory-work-id/--memory-dir/--display-name/
-// --decisions-record/--with-goal and carrying loop.memory, memoryDir, and
-// decisionsRecord forward on --succeeds (or declining via --no-memory / --no-memory-dir).
 func TestInitCombinesMemoryWorkMemoryDirAndSuccession(t *testing.T) {
 	memoryInitNative(t)
 	binDir := t.TempDir()
@@ -287,7 +271,6 @@ func TestInitCombinesMemoryWorkMemoryDirAndSuccession(t *testing.T) {
 		t.Fatalf("cfgA memory = %+v %v", cfgA, err)
 	}
 
-	// Successor B inherits loop.memory, memoryDir, and decisionsRecord via --succeeds.
 	succBParent := filepath.Join(root, "loops-b")
 	if err := os.MkdirAll(succBParent, 0o700); err != nil {
 		t.Fatal(err)
@@ -312,7 +295,6 @@ func TestInitCombinesMemoryWorkMemoryDirAndSuccession(t *testing.T) {
 		t.Fatalf("unexpected repB decisionsRecord: %+v", repB.DecisionsRecord)
 	}
 
-	// Successor C declines both inherited loop.memory and memoryDir.
 	succCDir := filepath.Join(root, "loops-c", "loop-c")
 	code, out, errOut = runInit(
 		"--name", "loop-c", "--agent", "codex", "--project", project, "--directory", succCDir,
@@ -352,7 +334,6 @@ func TestMemoryMigrateDryRunApplyConflictsAndManifest(t *testing.T) {
 		return code, out.String(), errBuf.String()
 	}
 
-	// 1. Dry run previews files/hashes/nextFlags without creating destination.
 	code, out, errOut := runMigrate("--from", src1, "--from", src2, "--to", dest, "--dry-run", "--json")
 	if code != exitOK {
 		t.Fatalf("dry-run failed (%d): %s", code, errOut)
@@ -371,7 +352,6 @@ func TestMemoryMigrateDryRunApplyConflictsAndManifest(t *testing.T) {
 		t.Fatalf("unexpected nextFlags: %+v", dryRep.NextFlags)
 	}
 
-	// 2. Apply copies files with 0700/0600 permissions and writes metadata-only manifest.
 	code, out, errOut = runMigrate("--from", src1, "--from", src2, "--to", dest, "--json")
 	if code != exitOK {
 		t.Fatalf("apply failed (%d): %s", code, errOut)
@@ -398,7 +378,6 @@ func TestMemoryMigrateDryRunApplyConflictsAndManifest(t *testing.T) {
 		}
 	}
 
-	// 3. Conflict detection: modifying LEDGER.md in src1 causes fail policy to refuse without overwriting dest.
 	_ = os.WriteFile(filepath.Join(src1, "LEDGER.md"), []byte("DIFFERING_NEWER_CONTENT\n"), 0o600)
 	_ = os.WriteFile(filepath.Join(src1, "extra.md"), []byte("EXTRA_FILE\n"), 0o600)
 	code, out, _ = runMigrate("--from", src1, "--to", dest, "--json")
@@ -410,7 +389,6 @@ func TestMemoryMigrateDryRunApplyConflictsAndManifest(t *testing.T) {
 	if conflictRep.Outcome != "conflicts" || len(conflictRep.Conflicts) != 1 || conflictRep.Conflicts[0].Kind != "destination_conflict" {
 		t.Fatalf("unexpected conflict report: %+v", conflictRep)
 	}
-	// Verify destination LEDGER.md was NOT overwritten and extra.md was NOT copied on fail.
 	gotLedger, _ := os.ReadFile(filepath.Join(dest, "LEDGER.md"))
 	if string(gotLedger) != "PROSE_FROM_SOURCE_1\n" {
 		t.Fatalf("destination LEDGER.md was overwritten on conflict: %q", string(gotLedger))
@@ -419,7 +397,6 @@ func TestMemoryMigrateDryRunApplyConflictsAndManifest(t *testing.T) {
 		t.Fatal("fail policy wrote files despite conflict")
 	}
 
-	// 4. --conflict-policy skip preserves existing LEDGER.md while copying non-conflicting extra.md.
 	code, out, errOut = runMigrate("--from", src1, "--to", dest, "--conflict-policy", "skip", "--json")
 	if code != exitOK {
 		t.Fatalf("skip policy failed (%d): %s", code, errOut)
@@ -432,7 +409,6 @@ func TestMemoryMigrateDryRunApplyConflictsAndManifest(t *testing.T) {
 		t.Fatalf("skip policy did not copy non-conflicting extra.md: %v", err)
 	}
 
-	// 5. Refuses destination inside a Git checkout and refuses symlinks inside source.
 	gitRepo := filepath.Join(root, "git-repo")
 	_ = os.MkdirAll(filepath.Join(gitRepo, ".git"), 0o700)
 	if code, _, errOut := runMigrate("--from", src1, "--to", filepath.Join(gitRepo, "mem")); code != exitUsage || !strings.Contains(errOut, "Git checkout") {
@@ -449,8 +425,6 @@ func TestMemoryMigrateDryRunApplyConflictsAndManifest(t *testing.T) {
 	}
 }
 
-// F1 regression: pre-existing symlinked subdirectory inside --to must never
-// redirect reads or writes outside --to, and a symlinked manifest must refuse.
 func TestMemoryMigrateRefusesDestinationSymlinkSubdir(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -480,7 +454,6 @@ func TestMemoryMigrateRefusesDestinationSymlinkSubdir(t *testing.T) {
 		return code, out.String(), errBuf.String()
 	}
 
-	// Both dry-run and apply must refuse without touching outside files.
 	for _, args := range [][]string{
 		{"--from", src, "--to", dest, "--dry-run"},
 		{"--from", src, "--to", dest},
@@ -497,7 +470,6 @@ func TestMemoryMigrateRefusesDestinationSymlinkSubdir(t *testing.T) {
 		t.Fatalf("escape.md was written outside --to via symlinked subdir")
 	}
 
-	// Pre-existing symlinked manifest inside --to must also be refused.
 	dest2 := filepath.Join(root, "dest2")
 	src2 := filepath.Join(root, "src2")
 	_ = os.MkdirAll(dest2, 0o700)
@@ -519,9 +491,6 @@ func TestMemoryMigrateRefusesDestinationSymlinkSubdir(t *testing.T) {
 	}
 }
 
-// F2 portable regression: verify pathInForbiddenRoots refuses routes.yaml,
-// admission.yaml, sibling folders, and the shared project-memory root while
-// allowing project-memory/<slug> across all platforms (including Windows).
 func TestPathInForbiddenRootsPortable(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -549,8 +518,6 @@ func TestPathInForbiddenRootsPortable(t *testing.T) {
 	}
 }
 
-// F3 regression: case-insensitive filename collisions (WORK.md vs work.md)
-// must be surfaced as explicit conflicts and never silently overwritten.
 func TestMemoryMigrateCaseInsensitiveCollisionDetection(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -571,7 +538,6 @@ func TestMemoryMigrateCaseInsensitiveCollisionDetection(t *testing.T) {
 		return code, out.String(), errBuf.String()
 	}
 
-	// Source-vs-source case collision must fail without creating dest.
 	code, out, _ := runMigrate("--from", src1, "--from", src2, "--to", dest, "--json")
 	if code != exitFailed {
 		t.Fatalf("expected exitFailed on case collision, got %d (%s)", code, out)
@@ -584,7 +550,6 @@ func TestMemoryMigrateCaseInsensitiveCollisionDetection(t *testing.T) {
 		t.Fatal("fail policy created destination despite case collision")
 	}
 
-	// Destination-vs-source case collision must preserve existing file.
 	dest2 := filepath.Join(root, "dest2")
 	_ = os.MkdirAll(dest2, 0o700)
 	_ = os.WriteFile(filepath.Join(dest2, "work.md"), []byte("EXISTING_DEST_WORK\n"), 0o600)
@@ -601,13 +566,8 @@ func TestMemoryMigrateCaseInsensitiveCollisionDetection(t *testing.T) {
 	}
 }
 
-// F5 & F6 regressions: sessionpipe rejects --memory-dir / --no-memory-dir,
-// canonicalFuturePath terminates on nonexistent roots, --from rejects control
-// chars, defaultProjectMemoryDir resolves multi-level symlinked ancestors, and
-// top-level usage documents memory-dir and memory migrate.
 func TestMemoryDirAndMigrateEdgeCases(t *testing.T) {
 	isolateTestUserDir(t, t.TempDir())
-	// Sessionpipe rejects --memory-dir and --no-memory-dir.
 	for _, flagArgs := range [][]string{
 		{"--memory-dir", filepath.Join(t.TempDir(), "mem")},
 		{"--no-memory-dir"},
@@ -620,25 +580,21 @@ func TestMemoryDirAndMigrateEdgeCases(t *testing.T) {
 		}
 	}
 
-	// canonicalFuturePathWith terminates cleanly when even the root does not exist.
 	neverExist := func(string) (os.FileInfo, error) { return nil, os.ErrNotExist }
 	if _, err := canonicalFuturePathWith(filepath.Join(t.TempDir(), "a", "b"), neverExist, filepath.EvalSymlinks); err == nil {
 		t.Fatal("expected error when root path does not exist")
 	}
 
-	// --from rejects non-graphic control characters.
 	var out, errBuf bytes.Buffer
 	badFrom := filepath.Join(t.TempDir(), "bad\ndir")
 	if code := memoryMigrateCommand(env{ctx: context.Background(), stdout: &out, stderr: &errBuf}, []string{"--from", badFrom, "--dry-run"}, time.Now); code != exitUsage || !strings.Contains(errBuf.String(), "graphic") {
 		t.Fatalf("expected graphic-char refusal for --from, got code=%d err=%q", code, errBuf.String())
 	}
 
-	// Top-level help text lists memory-dir and memory migrate.
 	if !strings.Contains(usage, "memory-dir set --path DIR") || !strings.Contains(usage, "memory migrate") {
 		t.Fatalf("top-level usage missing memory-dir or memory migrate")
 	}
 
-	// defaultProjectMemoryDir resolves multi-level symlinked ancestor when project-memory does not yet exist.
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -670,8 +626,6 @@ func TestMemoryDirAndMigrateEdgeCases(t *testing.T) {
 	}
 }
 
-// Static AST proof: tick, daemon, and supervision code never invoke memory
-// migration or open files inside a loop's memory directory.
 func TestSupervisionNeverInvokesMemoryMigrate(t *testing.T) {
 	fset := token.NewFileSet()
 	files := []string{"supervise.go"}

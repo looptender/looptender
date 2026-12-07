@@ -22,8 +22,6 @@ type panelAccountSelectionReview struct {
 	caller    string
 }
 
-// Capture fixed catalog fields and native identities without accepting its old
-// environment binding. Only the explicit reviewed revision below may replace it.
 func accountSelectionForReview(dir, id string, env []string) (accountQuotaSelection, error) {
 	f, err := accounts.Load(dir)
 	if err != nil {

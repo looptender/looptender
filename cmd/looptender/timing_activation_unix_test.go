@@ -14,9 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// The real BB adapter cannot undo a thread update by sending through an old
-// adapter: tell carries no model/effort. A lost update response must leave the
-// wake withheld until a later successful repair restores the recorded route.
 func TestTimingUncertainBBUpdateWaitsForRepair(t *testing.T) {
 	f := newFixture(t)
 	bin := filepath.Join(f.dir, "bin")
@@ -82,7 +79,6 @@ echo '{"ok":true}' ;;
 	if !strings.Contains(out, "wake waits for successful repair") {
 		t.Fatalf("missing pending authority evidence: %s", out)
 	}
-	// Disable fresh steps so the later check tests repair and its ordinary wake.
 	write(t, f.cfg, strings.Replace(body, "  network: {check: off}\n", "", 1)+"  network: {check: off}\n", 0600)
 	tick("2026-11-09T12:10:00Z")
 	st, _ = state.Load(cfg.Loop.StateDir)

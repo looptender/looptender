@@ -20,7 +20,6 @@ func TestChildCompletionRequestsOneEarlyCheck(t *testing.T) {
 		t.Run(status, func(t *testing.T) {
 			f := newFixture(t)
 			f.run("enable")
-			// The normal tick establishes the cursor while child work prevents a wake.
 			write(t, filepath.Join(f.bbDir, "thr_primary.children"), `[{"id":"thr_child"}]`, 0600)
 			write(t, filepath.Join(f.bbDir, "thr_child.show"), `{"thread":{"id":"thr_child","parentThreadId":"thr_primary","status":"active"}}`, 0600)
 			if r := f.tick(); r["action"] != "none" {
@@ -29,9 +28,6 @@ func TestChildCompletionRequestsOneEarlyCheck(t *testing.T) {
 			write(t, filepath.Join(f.bbDir, "thr_child.show"), `{"thread":{"id":"thr_child","parentThreadId":"thr_primary","status":"idle"}}`, 0600)
 			write(t, filepath.Join(f.bbDir, "thr_primary.log"), fmt.Sprintf(`[{"seq":1,"type":"client/turn/requested","data":{"initiator":"system","systemMessageKind":"child-%s","systemMessageSubject":{"kind":"thread","threadId":"thr_child","outcomes":[{"threadId":"thr_child","status":%q}]}}}]`, status, status), 0600)
 			cfg := loadFixture(t, f.cfg)
-			// Exercise the real adapter and its persisted cursor without imposing a
-			// subsecond deadline on its subprocess chain. Timer advancement and
-			// production poll cancellation have separate command-level tests.
 			poll := func() bool {
 				t.Helper()
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -59,8 +55,6 @@ func TestChildCompletionRequestsOneEarlyCheck(t *testing.T) {
 			if got := strings.Count(f.read("calls"), "thread tell thr_primary "); got != 1 {
 				t.Fatalf("parent prompts=%d", got)
 			}
-			// A fresh poll and fresh adapters use the persisted cursor, even with the
-			// fixture parent left idle. No extra check is caused by the same event.
 			if poll() {
 				t.Fatal("notification replayed")
 			}
@@ -117,7 +111,6 @@ func TestDaemonSlowNotificationPollIsBounded(t *testing.T) {
 	if time.Since(start) > time.Second {
 		t.Fatal("poll blocked control handling")
 	}
-	// Lock must be released after cancellation.
 	l, err := lock.Acquire(cfg.Loop.StateDir)
 	if err != nil {
 		t.Fatal(err)

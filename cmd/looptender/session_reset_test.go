@@ -14,13 +14,9 @@ import (
 
 const resetSessionID = "sess_example_0001"
 
-// sessionResetFixture is an enabled loop on an agent defined in
-// configuration that continues a session, with a BB fallback. Its last turn
-// finished and reported a session, which is saved. Nothing is ever run: the
-// executables do not exist.
 func sessionResetFixture(t *testing.T, edit func(string) string) (path, target string) {
 	t.Helper()
-	t.Setenv("BB_THREAD_ID", "") // the loop starts with no owner, whoever runs the test
+	t.Setenv("BB_THREAD_ID", "")
 	dir := t.TempDir()
 	text := `version: 1
 loop:
@@ -78,9 +74,6 @@ func runKeepgoing(args ...string) (int, string, string) {
 	return code, out.String(), errOut.String()
 }
 
-// session reset forgets the saved session on purpose, records who ran it,
-// and clears no hold. The finished turn that reported the session cannot
-// bring it back.
 func TestSessionResetCommand(t *testing.T) {
 	t.Setenv("BB_THREAD_ID", "")
 	path, target := sessionResetFixture(t, nil)
@@ -94,8 +87,6 @@ func TestSessionResetCommand(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(target, "session")); !os.IsNotExist(err) {
 		t.Fatalf("the session is still saved: %v", err)
 	}
-	// The hold is untouched, and a status read (which observes nothing) or a
-	// dry check does not restore the session from the last turn's output.
 	_, status, _ := runKeepgoing("status", "-c", path, "--json")
 	if !strings.Contains(status, `"awaitingUser": true`) {
 		t.Fatalf("the hold was cleared: %s", status)
@@ -105,8 +96,6 @@ func TestSessionResetCommand(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(target, "session")); !os.IsNotExist(err) {
 		t.Fatalf("a check restored the reset session: %v", err)
 	}
-	// Recorded where it survives: the event log with who ran it, and the
-	// timeline in words, without an identity.
 	events, _ := os.ReadFile(filepath.Join(filepath.Dir(path), "state", "runs.jsonl"))
 	if !strings.Contains(string(events), `"event":"session_reset"`) || !strings.Contains(string(events), `"by":"terminal"`) || !strings.Contains(string(events), `"hadSession":true`) {
 		t.Fatalf("event log: %s", events)
@@ -116,7 +105,6 @@ func TestSessionResetCommand(t *testing.T) {
 		t.Fatalf("timeline: %s", timeline)
 	}
 
-	// From a BB thread, as JSON, with nothing saved any more.
 	t.Setenv("BB_THREAD_ID", "thr_example_owner")
 	code, out, errs = runKeepgoing("session", "reset", "-c", path, "--json", "--note", "fictional reason")
 	var report sessionResetReport
@@ -132,7 +120,6 @@ func TestSessionResetCommand(t *testing.T) {
 	}
 }
 
-// Every refusal leaves the saved session exactly as it was.
 func TestSessionResetRefusals(t *testing.T) {
 	saved := func(t *testing.T, target string) {
 		t.Helper()
@@ -146,8 +133,6 @@ func TestSessionResetRefusals(t *testing.T) {
 	t.Run("a turn is running", func(t *testing.T) {
 		t.Setenv("BB_THREAD_ID", "")
 		path, target := sessionResetFixture(t, nil)
-		// Current protocol: even a published exit cannot complete a turn
-		// while its wrapper still owns the turn lock.
 		writeCustom(t, filepath.Join(target, "run.json"), `{"pid":1,"stopKey":"example-key","liveness":"lock","startedAt":"2026-01-01T00:00:00Z","argv0":"absent-example-agent"}`, 0o600)
 		held, err := lock.AcquireNamed(target, "turn")
 		if err != nil {
@@ -184,7 +169,6 @@ func TestSessionResetRefusals(t *testing.T) {
 			t.Fatalf("%d %s", code, errs)
 		}
 		saved(t, target)
-		// The owner may, and so may a terminal with no thread identity.
 		t.Setenv("BB_THREAD_ID", "thr_example_owner")
 		if code, _, errs := runKeepgoing("session", "reset", "-c", path); code != exitOK {
 			t.Fatalf("the owner was refused: %d %s", code, errs)
@@ -215,7 +199,6 @@ func TestSessionResetRefusals(t *testing.T) {
 			saved(t, target)
 		})
 	}
-	// The flag belongs to this command only, and the group needs a subcommand.
 	path, _ := sessionResetFixture(t, nil)
 	if code, _, errs := runKeepgoing("status", "-c", path, "--target", "primary"); code != exitUsage || !strings.Contains(errs, "--target is only supported by session reset") {
 		t.Fatalf("%d %s", code, errs)

@@ -10,20 +10,14 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// diskSpaceStatus is the room left on the volume that holds the loop's
-// state directory, for status and doctor.
 type diskSpaceStatus struct {
-	// Level is ok, low (below the larger of 1 GiB and 2% of the volume),
-	// critical (below 100 MiB) or unknown.
 	Level          string     `json:"level"`
 	MeasuredAt     *time.Time `json:"measuredAt,omitempty"`
 	Source         string     `json:"source"`
 	AvailableBytes uint64     `json:"availableBytes,omitempty"`
 	TotalBytes     uint64     `json:"totalBytes,omitempty"`
 	Message        string     `json:"message,omitempty"`
-	// volume names the volume, for the panel to tell loops on one volume
-	// as one.
-	volume string
+	volume         string
 }
 
 func describeDiskSpace(dir string) diskSpaceStatus {
@@ -31,7 +25,7 @@ func describeDiskSpace(dir string) diskSpaceStatus {
 }
 
 func describeDiskSpaceWithClock(dir string, now func() time.Time) diskSpaceStatus {
-	at := now().UTC() // Capture at the filesystem measurement, never at view construction.
+	at := now().UTC()
 	r := diskspace.Of(dir)
 	var measuredAt *time.Time
 	if r.Known {
@@ -40,13 +34,10 @@ func describeDiskSpaceWithClock(dir string, now func() time.Time) diskSpaceStatu
 	return diskSpaceStatus{MeasuredAt: measuredAt, Source: "filesystem", Level: r.Level(), AvailableBytes: r.Available, TotalBytes: r.Total, Message: r.Sentence(), volume: diskspace.VolumeID(dir)}
 }
 
-// lowDisk says whether the reading is one to show: low or critical.
 func (d diskSpaceStatus) lowDisk() bool {
 	return d.Level == diskspace.Low || d.Level == diskspace.Critical
 }
 
-// doctorDiskSpace adds state.disk_space: a warning when the volume is
-// filling, an error when it is nearly full.
 func doctorDiskSpace(r *doctorReport, dir string) {
 	s := describeDiskSpace(dir)
 	switch s.Level {
@@ -68,29 +59,15 @@ func capitalize(s string) string {
 	return string(s[0]-'a'+'A') + s[1:]
 }
 
-// diskWatch is a daemon's watch on its state directory's volume. An episode
-// begins when the volume falls below the filling threshold and ends only
-// when it is back above it by a margin (diskRecoveryMargin), so free space
-// hovering at a threshold is one episode, not one per crossing. Within an
-// episode each level (filling, nearly full) is recorded in runs.jsonl and
-// reported through the error event at most once, and no two reports are
-// closer than diskReportEvery, except that "nearly full" is told at once;
-// the end of an episode is recorded. A
-// restarted daemon tells again once.
 type diskWatch struct {
-	level      string // the episode's worst level so far; ok outside one
+	level      string
 	told       map[string]bool
 	lastReport time.Time
 	now        func() time.Time
 }
 
-// diskReportEvery is the least time between two disk space reports from one
-// daemon.
 const diskReportEvery = time.Hour
 
-// diskRecoveryMargin is how far above a threshold free space must be before
-// the volume counts as recovered from it: the larger of 256 MiB and 10% of
-// the threshold.
 func diskRecoveryMargin(threshold uint64) uint64 {
 	if m := threshold / 10; m > 256<<20 {
 		return m
@@ -98,8 +75,6 @@ func diskRecoveryMargin(threshold uint64) uint64 {
 	return 256 << 20
 }
 
-// diskLevelWithMargin is the reading's level, except that leaving a worse
-// level needs the margin above its threshold.
 func diskLevelWithMargin(r diskspace.Reading, current string) string {
 	level := r.Level()
 	switch {
@@ -124,7 +99,7 @@ func (w *diskWatch) check(e env, cfg *config.Config) {
 	}
 	r := diskspace.Of(cfg.Loop.StateDir)
 	if !r.Known {
-		return // an unknown reading neither starts nor ends an episode
+		return
 	}
 	level := diskLevelWithMargin(r, w.level)
 	rank := map[string]int{diskspace.OK: 0, diskspace.Low: 1, diskspace.Critical: 2}
@@ -137,11 +112,9 @@ func (w *diskWatch) check(e env, cfg *config.Config) {
 		if rank[level] > rank[w.level] {
 			w.level = level
 		}
-		// "Nearly full" is told at once, even within the hour: it is the one
-		// that cannot wait, and it is told at most once an episode anyway.
 		soon := !w.lastReport.IsZero() && now().Sub(w.lastReport) < diskReportEvery && level != diskspace.Critical
 		if w.told[level] || soon {
-			return // told already, or too soon after the last report
+			return
 		}
 		if w.told == nil {
 			w.told = map[string]bool{}
@@ -159,7 +132,6 @@ func (w *diskWatch) check(e env, cfg *config.Config) {
 	}
 }
 
-// diskEpisode is a disk watch's state, handed across a build switch.
 type diskEpisode struct {
 	Level      string    `json:"level"`
 	Told       []string  `json:"told,omitempty"`
@@ -179,8 +151,6 @@ func (w *diskWatch) episode() *diskEpisode {
 	return e
 }
 
-// watch is the disk watch that carries on the episode; nil when there is
-// none or it cannot be read.
 func (e *diskEpisode) watch() *diskWatch {
 	if e == nil || (e.Level != diskspace.Low && e.Level != diskspace.Critical) {
 		return nil

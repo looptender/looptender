@@ -79,8 +79,6 @@ func TestReviewedAddDigestPinsActualResultAndFrozenInputs(t *testing.T) {
 	if err != nil || after == before {
 		t.Fatal("changed plan did not change digest", err)
 	}
-	// Existing lists ignore the creation-only policy option and internal cap;
-	// CLI creation keeps its historical scheduled default.
 	cli := o
 	cli.panelScheduledDisabled = false
 	cli.panelReviewed = false
@@ -217,7 +215,6 @@ func TestReviewedAddPublicationCleanupAndHistory(t *testing.T) {
 					t.Fatal("failed creation changed config")
 				}
 			}
-			// No history is emitted for an orphan that never became referenced.
 		})
 	}
 }

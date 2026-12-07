@@ -39,16 +39,11 @@ func accountQuotaCapture(dir, id string, env []string) (accountQuotaSelection, e
 	if e.Provider != "codex" && e.Provider != "claude-code" && e.Provider != "antigravity" {
 		return s, nil
 	}
-	// Selection paths must remain canonical: a replacement symlink is not the
-	// executable or directory reviewed, even when it has the same spelling.
 	check := func(path string, wantDir bool) (os.FileInfo, error) {
 		p, err := filepath.EvalSymlinks(path)
 		if err != nil || p != path {
 			return nil, accounts.ErrChanged
 		}
-		// Snapshot metadata captures Windows file IDs through a handle now.
-		// Path-based os.Stat defers identity lookup until SameFile, which can
-		// otherwise inspect a replacement at the old spelling.
 		i, err := snapshot.Lstat(path)
 		if err != nil || i.Mode()&os.ModeSymlink != 0 || i.IsDir() != wantDir || (!wantDir && !i.Mode().IsRegular()) {
 			return nil, accounts.ErrChanged
@@ -95,15 +90,11 @@ func accountQuotaRead(ctx context.Context, provider, cli string, env []string, w
 	}
 }
 
-// accountQuotaRefresh never runs a route probe. CheckGuard prevents parallel
-// same-selection reads; publication independently fences edits during the RPC.
 func accountQuotaRefresh(ctx context.Context, dir, id string, expected *accountQuotaSelection, run accountQuotaRun, env []string, now func() time.Time) (accounts.QuotaView, error) {
 	result, err := accountQuotaRefreshInternal(ctx, dir, id, expected, run, env, now, false, nil)
 	return result.view, err
 }
 
-// This helper explicitly opts into an in-memory receipt. Ordinary refreshes
-// use no carrier or finalization; no receipt is persisted or used for pooling.
 func accountQuotaRefreshReceipt(ctx context.Context, dir, id string, expected *accountQuotaSelection, run accountQuotaRun, env []string, now func() time.Time, clock quotaReceiptClock) (accountQuotaRefreshResult, error) {
 	return accountQuotaRefreshInternal(ctx, dir, id, expected, run, env, now, true, clock)
 }
@@ -143,8 +134,6 @@ func accountQuotaRefreshInternal(ctx context.Context, dir, id string, expected *
 		a.Reason = "unsupported_provider"
 	} else {
 		c, cancel := context.WithTimeout(ctx, 15*time.Second)
-		// Always shadow inherited carriers. A typed nil disables capture for this
-		// invocation; detailed refreshes attach only their own fresh trace.
 		c = context.WithValue(c, quotaReceiptContextKey{}, trace)
 		raw, err := run(c, s.Entry.Provider, s.Entry.CLI, executionEnv, s.Entry.Workdir)
 		cancel()
@@ -228,8 +217,6 @@ func accountQuotaParse(raw []byte, err error) ([]accounts.QuotaWindow, string) {
 			return nil, "unknown_bucket"
 		}
 	}
-	// These documented metadata fields are discarded, including all credits,
-	// plan/model labels and identifiers. Only known quota windows survive.
 	for k := range fields {
 		switch k {
 		case "primary", "secondary", "limitId", "limitName", "credits", "individualLimit", "normalModelSlug", "planType", "rateLimitReachedType", "spendControlReached":
@@ -331,8 +318,6 @@ func accountsUsage(e env, dir, id string, asJSON bool) int {
 	return exitOK
 }
 
-// Historical ObservedAt and RetrievedAt both retain local read completion.
-// Neither field attests to when the provider measured its quota.
 func writeAccountQuotaRetrieval(w io.Writer, v accounts.QuotaView) {
 	at := v.RetrievedAt
 	if at == nil {

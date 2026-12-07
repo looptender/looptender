@@ -201,7 +201,6 @@ func TestMemoryInventoryReferencesCapacityAndRoots(t *testing.T) {
 	}
 	req, access, dir := referenceDirectoryFixture(t, names)
 	req.Roots = []memoryReferenceRoot{{"same-location", filepath.Join(req.ConfigHome, "looptender", "loops"), true}}
-	// Each selected root gets its own observation, not a deduplicated alias.
 	root := filepath.Join(req.ConfigHome, "looptender", "loops")
 	original := access.openDirectory
 	opens := 0
@@ -270,8 +269,6 @@ func TestMemoryInventoryReferencesDescriptorAndSelectionDrift(t *testing.T) {
 	}
 }
 
-// A fixed injected spelling keeps metadata exhaustion independent of temporary
-// directory lengths; native temporary files supply identity metadata only.
 func TestMemoryInventoryReferencesMetadataAdmission(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

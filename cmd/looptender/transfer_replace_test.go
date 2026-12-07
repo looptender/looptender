@@ -18,8 +18,6 @@ import (
 	"github.com/looptender/looptender/internal/supervise"
 )
 
-// fakeMaker is bb for transfer replace-children: children of the loop's
-// thread, their providers and facts, spawns and title lookups.
 type fakeMaker struct {
 	children []bb.ListedChild
 	provider map[string]string
@@ -95,9 +93,6 @@ func runReplace(t *testing.T, path string, args ...string) (int, string, string)
 	return code, out.String(), errs.String()
 }
 
-// The preview counts and creates nothing; apply creates one successor per
-// blocked lane on the loop's provider, parented to the loop's thread, and
-// leaves the loop held.
 func TestTransferReplaceChildrenPreviewAndApply(t *testing.T) {
 	m := newFakeMaker(3, 2)
 	path, dir := replaceFixture(t, m)
@@ -128,18 +123,14 @@ func TestTransferReplaceChildrenPreviewAndApply(t *testing.T) {
 	if st.ChildSuccessorsCreated != 2 || !st.Replaced("thr_lane_00") || !c.AwaitingUser || c.Paused {
 		t.Fatalf("%+v %+v", st.ChildSuccessors, c)
 	}
-	// Run again: nothing more to replace.
 	if code, out, _ := runReplace(t, path, "--model", "example-small-model"); code != exitOK || len(m.spawned) != 2 || !strings.Contains(out, "Created 0") {
 		t.Fatal(code, out)
 	}
-	// --all-old-provider widens it to the remaining lane on the old provider.
 	if code, out, _ := runReplace(t, path, "--model", "example-small-model", "--all-old-provider"); code != exitOK || len(m.spawned) != 3 {
 		t.Fatal(code, out)
 	}
 }
 
-// A loop that names a project memory directory points each successor at
-// Cortex before the earlier thread; one that names none does not.
 func TestTransferReplaceChildrenPointsSuccessorsAtCortexFirst(t *testing.T) {
 	m := newFakeMaker(2, 2)
 	path, dir := replaceFixture(t, m)
@@ -166,8 +157,6 @@ func TestTransferReplaceChildrenPointsSuccessorsAtCortexFirst(t *testing.T) {
 	}
 }
 
-// A successor that cannot be confirmed stops the run with its title; the
-// next run settles it by title and creates nothing twice.
 func TestTransferReplaceChildrenUnsettled(t *testing.T) {
 	m := newFakeMaker(2, 2)
 	path, dir := replaceFixture(t, m)
@@ -186,7 +175,6 @@ func TestTransferReplaceChildrenUnsettled(t *testing.T) {
 	}
 }
 
-// Refused while a transfer is pending or the loop is superseded.
 func TestTransferReplaceChildrenRefusals(t *testing.T) {
 	m := newFakeMaker(1, 1)
 	path, dir := replaceFixture(t, m)
@@ -203,8 +191,6 @@ func TestTransferReplaceChildrenRefusals(t *testing.T) {
 	}
 }
 
-// Review P2-2: a person can discard a successor creation that could not be
-// confirmed; it stays counted, and the next run carries on.
 func TestDiscardPendingSuccessor(t *testing.T) {
 	m := newFakeMaker(2, 2)
 	path, dir := replaceFixture(t, m)
@@ -230,9 +216,6 @@ func TestDiscardPendingSuccessor(t *testing.T) {
 	}
 }
 
-// The preview says which lanes on another provider it is not counting and
-// why, grouped by reason; a lane in error whose log could not be read is
-// not inspected rather than left out. Threads are named only on request.
 func TestTransferReplaceChildrenNamesWhatItDoesNotCount(t *testing.T) {
 	m := newFakeMaker(3, 1)
 	m.facts["thr_lane_02"] = decide.LaneFacts{Verified: true, Errored: true, InputKnown: true}
@@ -253,8 +236,6 @@ func TestTransferReplaceChildrenNamesWhatItDoesNotCount(t *testing.T) {
 	}
 }
 
-// The command's successor maker reads whole lane logs and keeps their
-// summaries in the loop's state directory.
 func TestTransferReplaceChildrenMakerReadsWholeLogs(t *testing.T) {
 	dir := t.TempDir()
 	a, ok := newSuccessorMaker("bb", "thr_source", dir).(*bb.Adapter)

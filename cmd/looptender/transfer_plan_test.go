@@ -10,9 +10,6 @@ import (
 	"testing"
 )
 
-// planFixture is a single-primary loop whose progress repository has a linked
-// worktree, and a stand-in BB where the destination lives in another
-// fictional project and environment at dest, on the same host.
 func planFixture(t *testing.T, repositories bool, extra string) (path string, linked, outside string) {
 	t.Helper()
 	root, repo, linked := workspaceRepo(t)
@@ -85,7 +82,6 @@ func TestTransferPlanAcrossEnvironment(t *testing.T) {
 			}
 		})
 	}
-	// Without progress repositories the destination cannot be confirmed.
 	bare, linked2, outside2 := planFixture(t, false, "")
 	code, r, _ := runTransfer(t, bare, planRunner(t, outside2, linked2, nil), "--across-environment")
 	if code != exitFailed || r.Compatibility != "unavailable" || planCheck(r, "workspace") != "unavailable" {
@@ -125,12 +121,10 @@ func TestTransferPlanProviderChange(t *testing.T) {
 	if !reflect.DeepEqual(before, transferFiles(t, filepath.Dir(path))) {
 		t.Fatal("preview changed files")
 	}
-	// The destination must match the label given, not merely differ.
 	code, r, _ = runTransfer(t, path, planRunner(t, outside, linked, nil), full...)
 	if code != exitFailed || planCheck(r, "provider") != "error" {
 		t.Fatal("destination provider not checked against --provider")
 	}
-	// A probe or timing section names the old provider.
 	for _, extra := range []string{"  probe:\n    kind: codex\n"} {
 		p, l, o := planFixture(t, true, extra)
 		code, r, _ = runTransfer(t, p, planRunner(t, o, l, claude), full...)
@@ -138,7 +132,6 @@ func TestTransferPlanProviderChange(t *testing.T) {
 			t.Fatalf("provider-bound settings not refused: %q", extra)
 		}
 	}
-	// Relabeling without a provider change needs no other flags.
 	if code, r, _ = runTransfer(t, path, planRunner(t, outside, linked, nil), "--across-environment", "--no-model"); code != exitOK || r.Plan.Model == nil || r.Plan.Model.From == nil || *r.Plan.Model.From != "fixture-model" || r.Plan.Model.To != "" || r.Plan.Provider != nil {
 		t.Fatalf("%d %+v", code, r.Plan)
 	}
@@ -162,15 +155,12 @@ func TestTransferPlanArguments(t *testing.T) {
 			t.Fatal("argument echoed")
 		}
 	}
-	// A plain same-environment preview has no plan and keeps apply support.
 	code, r, out := runTransfer(t, path, transferRunner(t, nil))
 	if code != exitOK || r.Plan != nil || !r.ApplySupported || bytes.Contains([]byte(out), []byte(`"plan"`)) {
 		t.Fatalf("%d %+v", code, r.Plan)
 	}
 }
 
-// A configured label that fails the shape check is never printed in a plan:
-// its from value is left out of the JSON and withheld in the text.
 func TestTransferPlanWithholdsMalformedLabels(t *testing.T) {
 	path, linked, outside := planFixture(t, true, "")
 	raw, err := os.ReadFile(path)
@@ -197,8 +187,6 @@ func TestTransferPlanWithholdsMalformedLabels(t *testing.T) {
 	}
 }
 
-// Each label a provider change needs is required on its own, and a timing
-// section is refused like a probe section.
 func TestTransferPlanProviderGuards(t *testing.T) {
 	path, linked, outside := planFixture(t, true, "")
 	claude := func(th map[string]any, _ map[string]any) { th["providerId"] = "claude-code" }
@@ -226,7 +214,6 @@ func TestTransferPlanProviderGuards(t *testing.T) {
 	}
 }
 
-// Only the source thread's provider differs from the configured label.
 func TestTransferPlanSourceProviderMismatch(t *testing.T) {
 	path, _ := transferFixture(t)
 	runner := transferRunner(t, func(id string, v map[string]any) {
@@ -240,8 +227,6 @@ func TestTransferPlanSourceProviderMismatch(t *testing.T) {
 	}
 }
 
-// A preview with a plan says this CLI cannot apply it; one without points to
-// transfer apply.
 func TestTransferPlanApplyMessage(t *testing.T) {
 	path, linked, outside := planFixture(t, true, "")
 	message := func(r transferPreview) string {

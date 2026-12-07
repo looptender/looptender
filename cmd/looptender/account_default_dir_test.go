@@ -38,7 +38,6 @@ func TestAccountExplicitIsDefault(t *testing.T) {
 			}
 		})
 	}
-	// Windows paths compare without regard to case; elsewhere case counts.
 	upper := accounts.Entry{Provider: "claude-code", Mode: "explicit_directory", Directory: `C:\Users\Example\.CLAUDE`}
 	if got, want := accountExplicitIsDefault(upper, `c:\users\example`), runtime.GOOS == "windows"; got != want {
 		t.Errorf("case-different default: got %v, want %v", got, want)
@@ -48,8 +47,6 @@ func TestAccountExplicitIsDefault(t *testing.T) {
 	}
 }
 
-// The default is compared after resolving symlinks, as the entry's directory
-// was when it was selected.
 func TestAccountExplicitIsDefaultResolvesSymlinks(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -81,7 +78,6 @@ func TestAccountsAddWarnsOnExplicitDefaultDirectory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// os.UserHomeDir reads HOME, or USERPROFILE on Windows.
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	cli := filepath.Join(root, "fixture-cli.exe")
@@ -112,7 +108,6 @@ func TestAccountsAddWarnsOnExplicitDefaultDirectory(t *testing.T) {
 		t.Fatalf("the warning refused an entry: %v %d", err, len(f.Entries))
 	}
 
-	// update warns the same way, and still saves.
 	var out, errOut bytes.Buffer
 	e := env{ctx: context.Background(), stdout: &out, stderr: &errOut}
 	second := f.Entries[1]
@@ -157,7 +152,6 @@ func TestDoctorWarnsOnExplicitDefaultDirectory(t *testing.T) {
 		t.Errorf("doctor printed a directory: %+v", c)
 	}
 
-	// A missing catalog adds nothing and stops nothing.
 	var none doctorReport
 	doctorAccountDefaultDirectories(&none, filepath.Join(root, "absent"), "/example/home")
 	if len(none.Checks) != 0 {

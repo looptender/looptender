@@ -32,8 +32,6 @@ var clientTicketID = regexp.MustCompile(`^resume_[0-9a-f]{32}$`)
 var clientBindingHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var errClientResume = errors.New("resume evidence unavailable")
 
-// Private comparison metadata only; neither the digest nor source material is
-// sent to the client. One slot bounds storage and supersedes earlier previews.
 type clientResumeTicket struct {
 	Version   int       `json:"version"`
 	ID        string    `json:"id"`
@@ -70,7 +68,6 @@ func clientResumeCommand(e env, args []string) int {
 		e.errf("client: prepare-resume requires --id; resume requires --id and --ticket; --private is for preparation only")
 		return exitUsage
 	}
-	// The CLI acts as the BB thread it runs in, or as nobody outside BB.
 	r, code := clientResume(e.ctx, *dir, *id, args[0], *ticket, *private, os.Getenv("BB_THREAD_ID"), "", "", time.Now, nil)
 	if *asJSON {
 		if json.NewEncoder(e.stdout).Encode(r) != nil {
@@ -80,7 +77,6 @@ func clientResumeCommand(e env, args []string) int {
 		fmt.Fprintf(e.stdout, "Registration %s: %s; control save %s\n", r.RegistrationID, r.Operation, r.ControlSave)
 		if r.Ticket != "" {
 			fmt.Fprintf(e.stdout, "Prepared ticket: %s (expires %s)\n", r.Ticket, r.ExpiresAt.Format(time.RFC3339))
-			// Preserve the same complete structured projection for review in text mode.
 			b, _ := json.MarshalIndent(r.Snapshot, "", "  ")
 			fmt.Fprintf(e.stdout, "Snapshot to review:\n%s\n", b)
 			fmt.Fprintln(e.stdout, "Resume explicitly clears pause, stop, awaiting-user and completion, and when the hold was raised because re-prompts or nudges were spent it starts a new error episode: those counts start over. Loop-wide limits are unchanged. It does not enable or start supervision.")
@@ -95,29 +91,20 @@ func clientResumeCommand(e env, args []string) int {
 	return code
 }
 
-// resumeEffect is what a registered resume does to a control record: each
-// hold it clears, the note, the recorded open question, and whether it starts
-// a new error episode (when the hold was raised because a per-episode
-// allowance was spent).
 type resumeEffect struct {
 	Paused, Stop, AwaitingUser, Completed, Note, OpenQuestion, NewEpisode bool
 }
 
-// clearForResume applies a registered resume to f and says what it changed.
-// client resume saves its result; the panel's review runs it on a copy, so
-// the review says exactly what the save will do.
 func clearForResume(f *control.File) resumeEffect {
 	e := resumeEffect{Paused: f.Paused, Stop: f.Stop, AwaitingUser: f.AwaitingUser, Completed: f.Completed,
 		Note: f.Note != "", OpenQuestion: f.OpenQuestion != nil, NewEpisode: f.EpisodeHold}
 	f.Paused, f.Stop, f.AwaitingUser, f.Completed = false, false, false, false
 	f.StopLanesAt, f.StopLanesDropQueued = nil, false
 	f.Note, f.EpisodeHold, f.OpenQuestion, f.BriefHold = "", false, nil, nil
-	f.Question = nil // a resume ends the open question; the check that follows honours it
+	f.Question = nil
 	return e
 }
 
-// controlDigest identifies one saved control record, so a change reviewed
-// against it can be refused when the record has changed since.
 func controlDigest(f control.File) string {
 	b, err := json.Marshal(f)
 	if err != nil {
@@ -170,9 +157,6 @@ func saveClientTicket(dir string, t clientResumeTicket) error {
 	return nil
 }
 
-// Caller holds tick + control locks. Bind full parsed records deliberately:
-// even ordinary tick history changes require a new preview. This favors stale
-// action rejection over keeping a preview valid across background checks.
 func clientResumeBinding(entry registry.Entry, cfg *config.Config, caller string) (string, control.File, error) {
 	var ctl control.File
 	var st state.File
@@ -204,13 +188,6 @@ func clientResumeBinding(entry registry.Entry, cfg *config.Config, caller string
 	return hex.EncodeToString(h[:]), ctl, nil
 }
 
-// caller is the BB thread the request acts as, "" for none; the ticket is
-// bound to it. origin is where the change comes from, as in updateControlFrom.
-// expect, when set, is the controlDigest of the control record a person
-// reviewed; the resume is refused as observation_changed if the record is not
-// that one when it is saved. afterConsume is nil in production; tests simulate process exit
-// at the durable consume-before-save boundary. There is deliberately no
-// automatic recovery.
 func clientResume(ctx context.Context, directory, id, operation, ticket string, private bool, caller, origin, expect string, now func() time.Time, afterConsume func() error) (clientResumeReport, int) {
 	r := clientResumeReport{clientHoldReport: clientHoldReport{SchemaVersion: 1, RegistrationID: id, Operation: operation, ControlSave: "not_attempted", Issues: []string{}}}
 	reject := errors.New("client resume rejected")
@@ -236,13 +213,9 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 			return err
 		}
 		defer tick.Release()
-		// Supervision never clears a hold: neither a ticket nor a resume for
-		// the loop's own session or anything its supervisor started. Under
-		// the check lock, so no handoff can change the target in between.
 		if checkHoldClearer(cfg, caller) != nil {
 			return fail("supervised_session")
 		}
-		// This check happens under both locks for each branch below.
 		binding := func() (string, control.File, error) {
 			current, ok := clientEntry(dir, id)
 			if !ok || current != entry {
@@ -270,8 +243,6 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 			if a, aerr := control.LoadArchive(entry.StateDir); (a != nil || aerr != nil) && !checked.Supervising() {
 				return fail("archived")
 			}
-			// A reviewed resume (expect) is refused before its ticket would
-			// replace one another client prepared.
 			if expect != "" && !expectDigestMatches(controlDigest(checked), expect) {
 				return fail("observation_changed")
 			}
@@ -300,7 +271,6 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 			r.Snapshot = snapshot.Snapshot
 			return nil
 		}
-		// Bound and reject malformed controls before UpdateChecked's ordinary load.
 		var initial control.File
 		if readTransferRecord(entry.StateDir, control.FileName, &initial) != nil {
 			return fail("resume_evidence_unavailable")
@@ -326,7 +296,6 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 			if resumeDeadlineRefusal(cfg, at) != nil {
 				return fail("deadline_reached")
 			}
-			// A crash after this save sacrifices the ticket, never resumes implicitly.
 			t.Consumed = true
 			if saveClientTicket(entry.StateDir, t) != nil {
 				return fail("ticket_consumption_unconfirmed")
@@ -336,8 +305,6 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 					return fail("interrupted_after_consumption")
 				}
 			}
-			// Recheck external changes/cancellation even after consumption. A failure
-			// leaves holds intact and requires a new preparation.
 			again, _, err := binding()
 			if err != nil || again != current {
 				return fail("observation_changed")
@@ -349,9 +316,6 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 			if resumeDeadlineRefusal(cfg, at) != nil {
 				return fail("deadline_reached")
 			}
-			// Before the holds are cleared: if the counts cannot be reset the
-			// resume fails with the holds intact, like any failure after the
-			// ticket was consumed.
 			if a, aerr := control.LoadArchive(entry.StateDir); (a != nil || aerr != nil) && !f.Supervising() {
 				return fail("archived")
 			}

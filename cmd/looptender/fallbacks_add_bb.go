@@ -19,8 +19,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// bbLookup runs one read-only bb listing and returns its stdout. The wizard
-// calls it only after the user agrees; nothing is sent to any thread.
 type bbLookup func(ctx context.Context, cli string, args ...string) ([]byte, error)
 
 const (
@@ -28,13 +26,10 @@ const (
 	bbListPage    = 9
 )
 
-// bbLookupTimeout bounds one listing; tests shorten it.
 var bbLookupTimeout = 20 * time.Second
 
 var bbReasoningLevels = []string{"low", "medium", "high", "xhigh", "max"}
 
-// runBBLookup bounds a listing in time and size. stderr is discarded: only
-// the structured stdout is ever interpreted.
 func runBBLookup(ctx context.Context, cli string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, bbLookupTimeout)
 	defer cancel()
@@ -51,7 +46,6 @@ func runBBLookup(ctx context.Context, cli string, args ...string) ([]byte, error
 	return out.buf.Bytes(), nil
 }
 
-// bbLimitedBuffer has no ReadFrom, so every byte passes through Write.
 type bbLimitedBuffer struct {
 	buf  bytes.Buffer
 	over bool
@@ -60,7 +54,7 @@ type bbLimitedBuffer struct {
 func (b *bbLimitedBuffer) Write(p []byte) (int, error) {
 	if b.over || b.buf.Len()+len(p) > bbLookupLimit {
 		b.over = true
-		return len(p), nil // keep draining so bb can exit
+		return len(p), nil
 	}
 	return b.buf.Write(p)
 }
@@ -93,8 +87,6 @@ func (m bbModel) levels() []string {
 	return out
 }
 
-// bbThreads lists threads a candidate could use: live, visible, with a
-// usable ID. An error envelope or any other shape is "unavailable".
 func bbThreads(ctx context.Context, bb bbLookup, cli string) ([]bbThread, error) {
 	raw, err := bb(ctx, cli, "thread", "list", "--json")
 	if err != nil {
@@ -124,8 +116,6 @@ func bbModels(ctx context.Context, bb bbLookup, cli, provider string) ([]bbModel
 	}
 	var out []bbModel
 	for _, m := range all {
-		// A listed model is written to configuration, so it must be clean as
-		// given, not merely printable after cleaning.
 		if m.Model != "" && fallbackAddModelName("model", m.Model) == nil && len(m.Model) <= 128 {
 			out = append(out, m)
 		}
@@ -133,15 +123,10 @@ func bbModels(ctx context.Context, bb bbLookup, cli, provider string) ([]bbModel
 	return out, nil
 }
 
-// bbUnprintable reports characters that must never reach a terminal from
-// bb's output: C0/C1 controls (which include escape and CSI), format
-// characters such as bidirectional overrides, and line/paragraph separators.
 func bbUnprintable(r rune) bool {
 	return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r)
 }
 
-// bbLabel makes text that came from bb safe and short for one terminal
-// column. Everything printed from a listing passes through it.
 func bbLabel(s string, max int) string {
 	s = strings.Map(func(r rune) rune {
 		switch {
@@ -171,7 +156,6 @@ func bbReasoningLevel(s string) error {
 	return fmt.Errorf("The reasoning level must be one of: %s.", strings.Join(bbReasoningLevels, ", "))
 }
 
-// bbProbeKind maps a BB provider to the local CLI that can probe it.
 func bbProbeKind(provider string) (string, error) {
 	if spec, ok := runner.SpecForProvider(provider); ok {
 		return spec.Name, nil
@@ -194,7 +178,6 @@ func bbCLI(cfg *config.Config, lookPath func(string) (string, error)) (string, e
 	return filepath.Abs(cli)
 }
 
-// bbUse describes how a thread is already used by the loop.
 type bbUse struct {
 	owner, provider, model string
 }
@@ -202,7 +185,7 @@ type bbUse struct {
 func bbThreadUses(cfg *config.Config, thread string) []bbUse {
 	var out []bbUse
 	if thread == "" {
-		return nil // a fallback that starts a new thread shares no conversation
+		return nil
 	}
 	if cfg.Loop.BB != nil && cfg.Loop.BB.Thread == thread {
 		out = append(out, bbUse{"the primary", cfg.Loop.Provider, cfg.Loop.BB.Model})
@@ -217,10 +200,6 @@ func bbThreadUses(cfg *config.Config, thread string) []bbUse {
 	return out
 }
 
-// bbSameThread refuses a second entry for a thread unless its model differs
-// from every existing use, which is the only thing a handoff would change.
-// Model names are compared without regard to case. A thread has one provider,
-// so a different provider for a thread the loop already uses is a mistake.
 func bbSameThread(cfg *config.Config, thread, provider, model string) error {
 	for _, u := range bbThreadUses(cfg, thread) {
 		if provider != "" && u.provider != "" && provider != u.provider {
@@ -236,7 +215,6 @@ func bbSameThread(cfg *config.Config, thread, provider, model string) error {
 	return nil
 }
 
-// bbModelInUse names the model a same-thread fallback must differ from.
 func bbModelInUse(cfg *config.Config, thread string) string {
 	var known []string
 	for _, u := range bbThreadUses(cfg, thread) {
@@ -248,13 +226,12 @@ func bbModelInUse(cfg *config.Config, thread string) string {
 	return "It must differ from " + strings.Join(known, " and ")
 }
 
-// fallbackAddBBDetail is what the preview and report say about a BB candidate.
 type fallbackAddBBDetail struct {
-	relation     string // same_as_primary, same_as_fallback, new_thread or other
-	title        string // from a listing; empty when the thread was given by ID
-	thread       string // printed only with --show-ids
-	modelListed  bool   // chosen from BB's model list
-	probeAccount string // explicit probe account directory, or empty
+	relation     string
+	title        string
+	thread       string
+	modelListed  bool
+	probeAccount string
 	showIDs      bool
 }
 
@@ -276,8 +253,6 @@ func fallbackAddBBDetailOf(cfg *config.Config, o fallbackAddOptions, a config.Ag
 	return d
 }
 
-// fallbackAddBBTarget builds a BB candidate. It runs nothing: the thread,
-// provider and model are taken as given.
 func fallbackAddBBTarget(cfg *config.Config, o fallbackAddOptions, lookPath func(string) (string, error)) (config.Agent, config.Probe, []string, error) {
 	fail := func(err error) (config.Agent, config.Probe, []string, error) {
 		return config.Agent{}, config.Probe{}, nil, err
@@ -326,8 +301,6 @@ func fallbackAddBBTarget(cfg *config.Config, o fallbackAddOptions, lookPath func
 	if err != nil {
 		return fail(err)
 	}
-	// The probe is a local CLI turn; without that CLI the candidate could
-	// never be confirmed and so never used.
 	if _, err := lookPath(kind); err != nil {
 		return fail(fmt.Errorf("The %s CLI was not found on PATH. A BB fallback is checked with\n  that local CLI before any handoff, so it must be installed and signed in.", kind))
 	}
@@ -341,7 +314,6 @@ func fallbackAddBBTarget(cfg *config.Config, o fallbackAddOptions, lookPath func
 	}
 	agent := config.Agent{Adapter: "bb", Provider: provider, Group: group, BB: &config.BB{Thread: thread, NewThread: o.newThread, PermissionMode: o.permission, CLI: cli, Model: o.model, Reasoning: o.reasoning}}
 
-	// One short line each: the preview is read before a yes/no.
 	var warnings []string
 	if o.newThread {
 		max := cfg.Loop.Limits.MaxNewThreads
@@ -377,8 +349,6 @@ func fallbackAddBBTarget(cfg *config.Config, o fallbackAddOptions, lookPath func
 	return agent, probe, warnings, nil
 }
 
-// bbDefaultGroup suggests the model's name, since a second model on a known
-// account is the commonest BB fallback, and otherwise the provider.
 func bbDefaultGroup(cfg *config.Config, provider, model string) string {
 	base := fallbackAddSlug(model)
 	if base == "" {
@@ -390,7 +360,6 @@ func bbDefaultGroup(cfg *config.Config, provider, model string) string {
 	return fallbackAddFreeGroup(cfg, base)
 }
 
-// collectBB is steps 2 and 3 for a BB candidate: the thread, then the model.
 func (w *fallbackAddWizard) collectBB() error {
 	out, cfg, o := w.e.stdout, w.cfg, w.o
 	cli, err := bbCLI(cfg, w.lookPath)
@@ -422,7 +391,7 @@ func (w *fallbackAddWizard) collectBB() error {
 	}
 	same := bbThreadUses(cfg, o.thread)
 	if len(same) > 0 && same[0].provider != "" && !o.set["provider"] {
-		o.provider = same[0].provider // a thread has one provider; the loop already records it
+		o.provider = same[0].provider
 	}
 	if _, known := bbProbeKind(o.provider); known != nil || o.set["provider"] {
 		err = w.askValid("provider", "Provider of that thread (claude-code/codex)", "", &o.provider, func(s string) error {
@@ -468,7 +437,6 @@ func (w *fallbackAddWizard) collectBB() error {
 	})
 }
 
-// bbPermissionMode checks a new thread's permission mode; blank is the default.
 func bbPermissionMode(s string) error {
 	switch s {
 	case "", "accept-edits", "auto", "full":
@@ -487,11 +455,6 @@ func bbPermissionMeaning(mode string) string {
 	return "the new thread asks before anything but file edits, so it may wait on a person."
 }
 
-// collectBBNewThread asks what a new-thread fallback needs: a provider, a
-// model and the same quota-group and check answers as any BB fallback. No
-// thread is chosen, listed or created.
-// asked is the answer already given to "ask BB for the lists?", or nil when
-// that question has not been put.
 func (w *fallbackAddWizard) collectBBNewThread(cli string, asked *bool) error {
 	out, cfg, o := w.e.stdout, w.cfg, w.o
 	err := w.askValid("provider", "Provider for the new thread (claude-code/codex)", "", &o.provider, func(s string) error {
@@ -558,8 +521,6 @@ func (w *fallbackAddWizard) pickBBThread(cli string, lookup bool) error {
 			threads = nil
 		}
 	}
-	// This loop's own conversation first: continuing it on another model is
-	// the commonest BB fallback.
 	if cfg.Loop.BB != nil {
 		for i, t := range threads {
 			if t.ID == cfg.Loop.BB.Thread {
@@ -583,7 +544,7 @@ func (w *fallbackAddWizard) pickBBThread(cli string, lookup bool) error {
 			}
 			row := fmt.Sprintf("  %d.\t%s\t%s\t%s\t%s", i+1, bbLabel(title, 30), bbLabel(t.Provider, 14), bbLabel(t.Status, 10), note)
 			if ids {
-				row += "\t" + t.ID // matched against the thread-ID pattern when listed
+				row += "\t" + t.ID
 			}
 			fmt.Fprintln(tw, row)
 		}
@@ -603,7 +564,6 @@ func (w *fallbackAddWizard) pickBBThread(cli string, lookup bool) error {
 		fmt.Fprintln(out, "  Type ids to show thread IDs.")
 		more()
 	}
-	// --provider must agree with what BB lists for a picked thread.
 	conflict := func(t bbThread) bool {
 		if o.set["provider"] && t.Provider != "" && t.Provider != o.provider {
 			fmt.Fprintf(out, "  ! BB lists this thread's provider as %s, but --provider says %s.\n    Pick another thread, or run again without --provider.\n", bbLabel(t.Provider, 24), bbLabel(o.provider, 24))
@@ -618,7 +578,7 @@ func (w *fallbackAddWizard) pickBBThread(cli string, lookup bool) error {
 		}
 		switch {
 		case s == "new":
-			o.newThread = true // a handoff starts the thread; nothing is created here
+			o.newThread = true
 			return nil
 		case s == "more" && shown < len(threads):
 			show(shown, min(shown+bbListPage, len(threads)))
@@ -626,7 +586,7 @@ func (w *fallbackAddWizard) pickBBThread(cli string, lookup bool) error {
 			continue
 		case s == "ids" && len(threads) > 0:
 			ids = true
-			show(0, shown) // keep the place in the list
+			show(0, shown)
 			more()
 			continue
 		}
@@ -783,8 +743,6 @@ func (w *fallbackAddWizard) pickBBModel(cli string, lookup, sameThread bool) err
 	})
 }
 
-// printBBCandidate is the preview's "New fallback" block for a BB thread.
-// Rows that would only repeat a default are left out to keep it short.
 func printBBCandidate(w io.Writer, p *fallbackAddPlan) {
 	c, d := p.candidate, p.bb
 	tw := tabwriter.NewWriter(w, 2, 4, 2, ' ', 0)
@@ -846,7 +804,6 @@ func printBBCandidate(w io.Writer, p *fallbackAddPlan) {
 	tw.Flush()
 }
 
-// bbChanges names what a handoff changes on the thread before its message.
 func bbChanges(c config.Candidate) string {
 	switch {
 	case c.Model() != "" && c.BB.Reasoning != "":

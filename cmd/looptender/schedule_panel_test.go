@@ -6,8 +6,6 @@ import (
 	"time"
 )
 
-// An overdue loop is a panel need, which the menu's badge counts, unless
-// something else about the loop already needs the person.
 func TestPanelRaisesAnOverdueLoopAsANeed(t *testing.T) {
 	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
 	last := now.Add(-3 * time.Hour)

@@ -8,9 +8,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// spendSends counts n attempts against a send allowance without recording
-// an intended send, for tests that start from a spent allowance. It writes
-// sends.json as the ledger does.
 func spendSends(dir string, max int64) error {
 	l, err := state.LoadLedger(dir)
 	if err != nil {

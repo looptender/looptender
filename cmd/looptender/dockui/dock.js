@@ -1,36 +1,18 @@
 "use strict";
-// looptender panel page. Reads bounded versioned JSON relative to this
-// page and renders it with DOM text nodes only; no data is parsed as HTML.
-// Ages come from the report's read time, never this browser's clock, so the
-// page reads the same wherever it is opened. Every sentence about a loop or a
-// route is sent by the report, which the Go tests check word for word; the
-// page only shows its times in this browser's time zone.
 (function () {
-  // The header buttons and the reading lines are shown only once this runs;
-  // without a script the page says so instead (index.html, noscript).
   document.documentElement.classList.add("has-script");
   var SCHEMA = 1;
-  // How long reads may fail before the page asks a person to look (G4).
   var FAIL_LONG_MS = 120000;
   var API = "api/v1/dock";
   var SERVER = "api/v1/server";
   var SAVED_ACCOUNTS = "api/v1/saved-accounts";
-  // previous keeps the last snapshot that was read, with the identifier view
-  // it was read for, so a periodic read redraws the same cards in place
-  // until its own snapshot arrives instead of emptying the page. A person's
-  // change (quota read, selection review, removal) forgets it.
   var savedAccounts = { reference: "", status: "", data: null, serial: 0, abort: null, previous: null };
   function savedAccountsShown() {
     if (savedAccounts.status === "ready" && savedAccounts.data && savedAccounts.identifiers === state.identifiers) return savedAccounts.data;
     var p = savedAccounts.previous;
     return savedAccounts.status !== "failed" && p && p.identifiers === state.identifiers ? p.data : null;
   }
-  // The end of the route brief that says a missing standby does not touch the
-  // route in use; the line is then a plain notice, not a warning. Kept in step
-  // with dockCurrentUnaffected in dock_view.go (a test checks).
   var CURRENT_UNAFFECTED = "its current route is unaffected";
-  // What looptender did: worded by the same read as API, served on its own
-  // for its size, and read only for the Usage page and a loop's page.
   var USAGE = "api/v1/usage";
   var ROUTE_PLAN = "api/routes/plan";
   var state = { data: null, identifiers: false, paused: false, timer: 0, busy: false, again: false, missed: false, lastOk: null, failed: false, failedSince: 0, failedLong: false, notice: "", pending: false, said: "", server: null, treeOpen: Object.create(null), accountOpen: Object.create(null), accountDetailsOpen: Object.create(null), ruleOpen: Object.create(null), advRoutesOpen: Object.create(null), routesAdvOpen: false, routeSim: Object.create(null), routeLoopPlan: Object.create(null), routeLadderInfo: Object.create(null), routeLadderDetail: Object.create(null), usage: null, usageText: "", usageFailed: false, usageBusy: false, accountRemove: null, acctMgmt: null, acctHelpOpen: false, acctCliHelpOpen: false, mapMode: "map", mapQuery: "", mapFilter: "all", mapShowRetired: false, mapSelected: null, activeDrawer: null, issueStaleNotice: "", changeSerial: 0, supersededChangeResult: null, retainedNeeds: [], retainedLoops: Object.create(null), acctFilter: "all", acctDensity: "compact", handoffChange: null, handoffChangeSerial: 0, enrollChange: null, enrollChangeSerial: 0 };
@@ -80,7 +62,6 @@
     supervising: "good", waiting_for_you: "attn", waiting_on_limit: "limit", waiting_on_network: "limit", checks_failing: "warn",
     not_checked_recently: "warn", outside_hours: "calm", recovering: "calm", paused: "calm", stopped: "calm", finished: "calm", off: "calm", unknown: "unknown"
   };
-  // Icons: one 20px grid, one stroke weight.
   var ICONS = {
     good: '<circle cx="10" cy="10" r="3.2" fill="currentColor" stroke="none"/><circle cx="10" cy="10" r="6.5" opacity=".35"/>',
     attn: '<circle cx="10" cy="10" r="7"/><path d="M10 6.2v4.6"/><path d="M10 13.6v.1"/>',
@@ -110,7 +91,7 @@
     var s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     s.setAttribute("viewBox", "0 0 20 20");
     s.setAttribute("aria-hidden", "true");
-    s.innerHTML = ICONS[name] || ICONS.unknown; // fixed markup above, never data
+    s.innerHTML = ICONS[name] || ICONS.unknown;
     return s;
   }
   function tag(kind, text) { return el("span", "tag tag-" + kind, text); }
@@ -121,15 +102,7 @@
   }
   function list(v) { return Array.isArray(v) ? v : []; }
 
-  // Time. Every sentence comes from the report as parts: literal text, or a
-  // time shown here in this browser's own time zone. Ages and countdowns are
-  // generally text, computed against the report's read time, so the page reads
-  // the same wherever it is opened. A time that does not parse is said to be
-  // unknown; it never throws. Accounts clocks separately advance below.
   function readTime() { var t = state.data ? Date.parse(state.data.readAt) : NaN; return isNaN(t) ? Date.now() : t; }
-  // A saved quota percentage for display: at most one decimal, none when whole,
-  // and never rounded to an end it is not at ("<0.1%", "99.9%"). The same rule
-  // as the Go summary text and the menu.
   function pct(v) {
     if (typeof v !== "number" || !isFinite(v)) return "";
     if (v > 0 && v < 0.05) return "<0.1%";
@@ -153,9 +126,6 @@
   var dateYearFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
   var secFmt = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
   var YEAR = 365 * 24 * 3600 * 1000, CLOCK = 18 * 3600 * 1000;
-  // date: "Thu 12 Nov"; datetime: "Wed 18 Nov, 19:12"; clock: a time of day
-  // within 18 hours of the read, otherwise date and time. The year is added
-  // when the time is more than a year from the read.
   function when(p) {
     var t = Date.parse(p.at);
     if (isNaN(t)) return "an unknown time";
@@ -175,8 +145,6 @@
     row.appendChild(el("dt", null, label));
     var dd = el("dd");
     if (typeof value === "string") {
-      // Label and value: a trailing "(as of …)" note is kept, short, as
-      // "· not current" when it says so, with the whole text as the tooltip.
       var m = /^(.+?) \((as of [^)]*)\)$/.exec(value);
       if (m) { dd.textContent = m[1] + (/not current/.test(m[2]) ? " \u00B7 not current" : ""); dd.title = value; }
       else dd.textContent = value;
@@ -195,9 +163,6 @@
     return f;
   }
 
-  // Routing: "#/" is the overview, "#/loop/<key>" one loop, "#/routes" every
-  // route and "#/routes/<key>" every route, at that one; "#/usage" is what
-  // looptender did.
   function route() {
     var h = location.hash.replace(/^#\/?/, "");
     var m = /^routes(?:\/(r[0-9a-f]+))?$/.exec(h);
@@ -305,28 +270,19 @@
   function loopByKey(key) { return list(state.data.loops).filter(function (l) { return l.key === key; })[0]; }
   function needFor(key) { return effectiveNeeds(state.data).filter(function (n) { return n.key === key; })[0]; }
 
-  // ---- Small pieces shared by the views ----
-
   function lastCheck(c) {
     if (c.availability === "never" || c.availability === "unknown" || !c.text) return unknown(c.text);
     var f = frag();
-    // The age is said in plain words, with no badge: a loop that is on and
-    // not checked for longer than it should be has its own state, "Not
-    // checked recently"; for a paused or held loop an old check is expected.
     f.appendChild(document.createTextNode(c.text));
     if (c.failed) f.appendChild(el("div", "sub", c.failed));
     return f;
   }
-  // How a loop is checked, as a label: the server's sentence is the tooltip.
-  // A daemon that stopped keeps its whole sentence: it says what to do.
   function checkedByShort(cb) {
     return ({ service: "Checked by its daemon (service)", daemon: "Checked by its daemon", ticks: "Checked by ticks", unknown: "Scheduler did not answer", service_stopped: "Service refused and stopped" })[cb.kind] || cb.text;
   }
   function nextCheck(n) {
     if (n.availability === "known") return document.createTextNode(say(n.text));
     if (n.availability === "in_progress") return document.createTextNode(n.phrase);
-    // The reason, cut to its first clause ("the last check ran 3 min ago");
-    // the rest (cadence, which scheduler) is the tooltip.
     var why = n.detail ? el("span", "sub", String(n.detail).split(/[,.;]/)[0]) : null;
     if (why) why.title = n.detail;
     return joinParts([unknown("Unknown"), why]);
@@ -350,8 +306,6 @@
     return f;
   }
 
-  // Usage windows as meters. A stale window is drawn empty and hatched: it
-  // says nothing about how much is used now.
   function meters(t) {
     var f = frag();
     list(t.windows).forEach(function (w) {
@@ -366,10 +320,8 @@
       row.appendChild(m);
       row.appendChild(el("span", "pct", w.stale ? "—" : w.usedPercent + "%"));
       if (list(w.reset).length) row.appendChild(el("span", "meter-reset", say(w.reset)));
-      // A projection is shown when there is one; "can't project" is the row's tooltip.
       var proj = list(w.projection).length ? say(w.projection) : "";
       if (proj && !/^can.t project/i.test(proj)) {
-        // What it projects; how many readings it rests on is the tooltip.
         var projEl = el("span", "meter-projection", proj.replace(/ \([^)]*readings?[^)]*\)$/, ""));
         projEl.title = proj;
         row.appendChild(projEl);
@@ -400,10 +352,6 @@
   }
   function notesOf(notes) { return list(notes).map(function (n) { return { tone: n.tone, text: say(n.text) }; }); }
 
-  // The route component: one route (a model on an account at an effort
-  // level). It leads with what is recorded against it, then readiness tied to
-  // its test, then what the route is. A loop's routes and the view across
-  // loops both render it. Its data-route is the opaque route key.
   var READY_TONE = { ready: "good", ready_overdue: "calm", not_ready: "warn", not_probed: "unknown", disabled: "calm", unknown: "unknown" };
   function routeItem(o) {
     var li = el("li", "route" + (o.active ? " is-active" : "") + (o.off ? " is-off" : ""));
@@ -466,8 +414,6 @@
     return b;
   }
 
-  // A hold's note is always shown. Without identifiers, parts shaped like an
-  // identifier read "[hidden]" and the card offers to show them.
   function showNotesButton() {
     var b = el("button", "linkish", "Show identifiers");
     b.setAttribute("data-focus", "show-notes");
@@ -475,9 +421,6 @@
     b.addEventListener("click", function () { if (!state.identifiers) $("identifiers").click(); });
     return b;
   }
-  // What a loop waits for and who set it, in words, from the report's kind and
-  // by. by is a role the journal records, not proof of who: it is never said as
-  // "you".
   var WAIT_WORDS = {
     asked: { owner_thread: "Its own thread asked for a person", check: "A check found it waiting on a question", other_thread: "Another BB thread asked for a person", terminal: "A question was left from a terminal", client: "A question was left from a local client", unknown: "Waiting on a question" },
     held: { terminal: "Held from a terminal", client: "Held from a local client, such as the menu", other_thread: "Held by another BB thread", owner_thread: "Held by its own thread", unknown: "Held; who set it is not recorded" },
@@ -486,8 +429,6 @@
     unreadable: { unknown: "Its records cannot be read" },
     unknown: { unknown: "Reason not recorded" }
   };
-  // Own keys only: a kind or by that is the name of something every object has
-  // ("constructor", "toString", "__proto__") must not find it.
   function own(o, key) {
     return Object.prototype.hasOwnProperty.call(o, key) ? o[key] : undefined;
   }
@@ -496,7 +437,6 @@
     if (!k) return "";
     return own(k, by) || own(k, "unknown") || own(k, "check") || "";
   }
-  // The page's own span words, as the server says them (dockSpan).
   function spanWords(ms) {
     var s = Math.floor(Math.abs(ms) / 1000), m = Math.floor((Math.abs(ms) + 30000) / 60000);
     if (s < 45) return "under a minute";
@@ -506,8 +446,6 @@
     var days = Math.floor(h / 24), hh = h % 24;
     return hh > 0 ? days + " days " + hh + " h" : days + " days";
   }
-  // "for 3 days 18 h", or "for at least ..." when only the last control change
-  // is known. Empty when the report gives no start.
   function waitingFor(w, readAt) {
     if (!w || !w.since || !readAt) return "";
     var ms = Date.parse(readAt) - Date.parse(w.since);
@@ -521,8 +459,6 @@
     var when = withTime ? waitingFor(w, readAt) : "";
     return el("span", "waits", when ? words + " \u00B7 " + when : words);
   }
-  // Questions an agent asked first, then deliberate holds, then limits and
-  // checks that stopped; a server that sends no kind keeps the flat list.
   var NEED_GROUPS = [
     { label: "Questions an agent asked", kinds: ["asked"] },
     { label: "Deliberate holds", kinds: ["held"] },
@@ -538,8 +474,6 @@
     });
     return out.filter(function (g) { return g.needs.length; });
   }
-  // A loop whose recorded supervisor did not answer says how old its last check
-  // is, since that check is all that is known.
   function supervisorAge(l) {
     if (l.supervisor !== "not_answering" || !l.lastCheck || l.lastCheck.ageSeconds == null) return "";
     return "\u00B7 last check " + spanWords(l.lastCheck.ageSeconds * 1000) + " ago";
@@ -566,12 +500,8 @@
     var verStr = state.server && typeof state.server.version === "string" ? state.server.version : "";
     if (!verStr && !d) { pillEl.hidden = true; return; }
     var shownVer = (!verStr || verStr === "dev") ? "Build unknown (dev)" : verStr;
-    // The panel's own version only, calm: what runs elsewhere is said in
-    // Versions, with the step that brings each up to date.
     pillEl.hidden = false;
     pillEl.textContent = shownVer;
-    // The installed build and how many supervisors run it are the tooltip;
-    // the badge opens Versions, which says it in full.
     var installedTxt = d && d.buildFreshness && d.buildFreshness.text && list(d.loops).length ? d.buildFreshness.text : (d && d.versions && d.versions.summary) || "";
     pillEl.title = "This panel: " + shownVer + (installedTxt ? " \u00B7 " + installedTxt : "") + ". Open Versions.";
     pillEl.setAttribute("aria-label", "Version " + shownVer + ", open Versions");
@@ -613,8 +543,6 @@
     }
     return "";
   }
-  // Deduplicates shared_near_limit warnings strictly per shared account group
-  // (at most one item per shared account, never one per loop).
   function sharedAccountWarnings(d) {
     if (!d) return [];
     var seen = Object.create(null), out = [];
@@ -665,7 +593,6 @@
     return out;
   }
   function categorizeNeeds(d) {
-    // An archived loop never counts as needing the person.
     var archivedKeys = Object.create(null);
     list(d && d.loops).forEach(function (l) { if (l.state === "archived") archivedKeys[l.key] = true; });
     var items = effectiveNeeds(d).filter(function (n) { return !archivedKeys[n.key]; }), dec = [], chk = [], unr = [];
@@ -678,7 +605,6 @@
     var loopsArr = list(d && d.loops);
     var activeLoops = [], retiredLoops = [], atLimitLoops = [];
     loopsArr.forEach(function (loopObj) {
-      // Archived loops are listed only in their own section, never on the map.
       if (loopObj.state === "archived") return;
       if (isLoopRetired(loopObj)) retiredLoops.push(loopObj);
       else activeLoops.push(loopObj);
@@ -1067,18 +993,11 @@
     return taskCard(n, onOverview, state.data ? effectiveLoopByKey(state.data, n.key) : null);
   }
 
-  // ---- Level 1: the picker ----
-  // The needs-you line and the Routes view stay put; only the loop list
-  // scrolls, so neither can scroll out of reach.
   function pickRow(href, dotClass, name, sub, current) {
     var a = el("a", "pick");
     a.href = href;
     if (current) a.setAttribute("aria-current", "page");
     a.appendChild(el("span", "dot " + dotClass));
-    // The full text stays in the link, so it is the accessible name and what
-    // find and copy see; the ellipsis is only how it is drawn. A cut name is
-    // read in full by focusing or hovering the row (see dock.css), and by
-    // opening it: the page heading shows it whole.
     var n = el("span", "pick-name");
     n.appendChild(el("span", null, name));
     a.appendChild(n);
@@ -1145,8 +1064,6 @@
       li.appendChild(row);
       return li;
     }
-    // Live loops in the list; Inactive and Archived each fold below it, open
-    // when the loop shown is in them.
     var pickInactive = [], pickArchived = [];
     list(d.loops).forEach(function (l) {
       if (l.state === "archived") pickArchived.push(l);
@@ -1179,10 +1096,6 @@
     nav.appendChild(foot);
     fitPickerRows();
   }
-  // The loop list scrolls inside the sidebar, and its edge used to cut a row in
-  // half. When it overflows, size it to a whole number of rows; the leftover
-  // space (less than one row) stays empty below it. Scrolling, wheel, keyboard
-  // and focus are the browser's own.
   function fitPickerRows() {
     var box = document.querySelector("#picker .pick-scroll");
     if (!box) return;
@@ -1210,13 +1123,11 @@
     var head = el("div", "pane-head");
     var h = el("h1", null, title);
     h.id = "pane-title";
-    // Focus lands here after a change of view or the skip link.
     h.tabIndex = -1;
     head.appendChild(h);
     if (pill) head.appendChild(pill);
     return head;
   }
-  // The view's heading takes focus; the pane only when there is none.
   function focusPaneTitle(scroll) {
     ($("pane-title") || $("pane")).focus({ preventScroll: !scroll });
   }
@@ -1240,18 +1151,12 @@
     return b;
   }
 
-  // ---- Overview: what needs you, then what else is not routine ----
-  // Pause all and stop all: each offered while any loop can have it; the
-  // server reviews every loop and words the review, its options and the
-  // outcome.
   function groupBox(d) {
     var can = ["pause", "stop"].filter(function (a) {
       return list(d.loops).some(function (l) { return list(l.can).indexOf(a) >= 0; });
     });
     return changeBox({ key: "all", can: can }, true);
   }
-  // How fresh a supervisor's build is, in the server's words (it comes from
-  // one place in Go, which the menu reads too). Visible text, never a title only.
   function freshnessChip(l) {
     var f = l.buildFreshness;
     if (!f || !f.text) return null;
@@ -1260,12 +1165,6 @@
     return chip;
   }
 
-  // ---- Notifications: the one list of events the server derives (`notices`),
-  // the same one the macOS menu reads. The page keeps the ids it has seen: its
-  // first read is a baseline and says nothing, a later read adds each new id
-  // once, and an id that goes away from a complete read has ended. Many that
-  // begin together and share a group are one line. Nothing leaves this
-  // browser; browser notifications only after the person clicks "Notify me".
   var NOTICE_KINDS = [
     ["needs_you", "A loop needs you"], ["limit", "A usage limit is hit"], ["supervisor_gone", "A supervisor stops answering"],
     ["lane_failed", "A lane fails"], ["hold", "A hold is set or lifted"], ["install", "An install is adopted or refused"],
@@ -1275,10 +1174,6 @@
   var NOTICE_RECENT = 10;
   state.notices = { seen: Object.create(null), baselined: false, log: [], unread: 0, open: false };
 
-  // The choices are the shared ones the server keeps in one place (the macOS
-  // menu reads them too): they arrive with each read as `notify`, and a change
-  // is saved to the server, so they survive a reload. The page itself stores
-  // nothing in the browser (a test holds it to that).
   function noticeSetting(kind) {
     var n = state.data && state.data.notify;
     if (n && n.kinds && typeof n.kinds[kind] === "boolean") return n.kinds[kind];
@@ -1289,7 +1184,6 @@
     var n = state.data && state.data.notify;
     return !!(n && n.browser === true) && typeof Notification !== "undefined" && Notification.permission === "granted";
   }
-  // Saves one choice: {kind, on} or {browser}. The reply is the new shared state.
   function saveNotify(body) {
     var form = state.server && state.server.notifyForm;
     if (!form) return Promise.resolve(null);
@@ -1307,8 +1201,6 @@
     state.notices.unread = state.notices.log.filter(function (x) { return x.unread; }).length;
   }
 
-  // Takes one read's notices; returns what to push as browser notifications:
-  // {text, loop}. A group's count is its real total in this read.
   function noticeStep(d) {
     var st = state.notices, ns = d && Array.isArray(d.notices) ? d.notices : null;
     if (!ns) return [];
@@ -1328,7 +1220,6 @@
         var m = groups[g];
         push.push(m.length === 1 && total[g] === 1 ? { text: m[0].text, loop: m[0].loop } : { text: String(m[0].groupText).replace("{n}", String(Math.max(m.length, total[g] || 0))), loop: "" });
       });
-      // The list opens when something new arrives, and is never closed for the person.
       if (st.unread > before) st.open = true;
     }
     if (complete) st.seen = cur; else Object.keys(cur).forEach(function (id) { st.seen[id] = cur[id]; });
@@ -1336,17 +1227,13 @@
     return push;
   }
 
-  // Browser notifications: only after the person's click (saved in the shared
-  // settings), never while the menu on this computer is already notifying (it
-  // pushes every kind that is on, so a second banner would repeat it), and a
-  // click on one focuses this page on the loop.
   function postBrowserNotices(items) {
     if (!browserNoticesOn() || menuNotifying()) return;
     items.forEach(function (it) {
       try {
         var n = new Notification("looptender", { body: it.text });
-        n.onclick = function () { try { window.focus(); } catch (e) { /* nothing to focus */ } if (it.loop) window.location.hash = "#/loop/" + it.loop; if (n.close) n.close(); };
-      } catch (e) { /* the browser refused it */ }
+        n.onclick = function () { try { window.focus(); } catch (e) { } if (it.loop) window.location.hash = "#/loop/" + it.loop; if (n.close) n.close(); };
+      } catch (e) { }
     });
   }
 
@@ -1453,9 +1340,6 @@
     return wrap;
   }
 
-  // The overview's numbers as tiles: each is a count and a short label, and
-  // choosing one shows the setup map filtered to the loops it counts, so a
-  // tile's number is always the length of the list it opens.
   function overviewTiles(d, cats) {
     var loops = list(d.loops);
     var counts = {
@@ -1487,7 +1371,6 @@
       b.appendChild(el("span", "stat-label", t[2]));
       b.addEventListener("click", function () {
         if (t[0] === "archived") {
-          // Archived loops are not on the map: open their own section.
           state.treeOpen["archived-folded"] = true;
           render(false, true);
           var sec = document.querySelector('#pane .work-older[data-section="archived-folded"]');
@@ -1505,7 +1388,6 @@
       row.appendChild(b);
     });
     if (d.laneDisk) {
-      // From pending lane cleanup requests: a measurement, not a live reading.
       var ld = d.laneDisk, measured = "Measured " + when({ at: ld.measuredAt }) + " by looptender lanes cleanup --request" + (ld.loops > 1 ? ", across " + ld.loops + " loops" : "") + ". Approve or reject the request below.";
       var used = el("span", "stat-tile is-static");
       used.title = measured;
@@ -1539,8 +1421,6 @@
     }
     return row;
   }
-  // The caveat for the tiles' tooltip: the page shows each loop as its last
-  // check recorded it; supervisors that answered this read are named.
   function overviewAsOfText(d) {
     var answering = list(d.loops).filter(function (l) { return l.supervisor === "answering"; }).length;
     return "As of each loop's last check, not live" + (answering ? " \u00B7 " + answering + (answering === 1 ? " supervisor answered just now" : " supervisors answered just now") : "");
@@ -1634,7 +1514,6 @@
             rRec.bindingNote = ca.check.replace(/_/g, " ");
           }
         }
-        // A BB route that states no account: what was observed, never a claim.
         var oa = entryItem.observedAccount;
         if (rRec.bindingKind === "none" && oa) {
           var oaSeen = oa.seen ? " (" + oa.seen + ")" : "";
@@ -1957,9 +1836,6 @@
       }
     }
 
-    // Left to right, as the work flows: account → route → loop. A route shared
-    // by many loops leaves from one port and splits, so each arrowhead lands
-    // on its own loop card instead of piling onto the route.
     var col1 = canvasEl.querySelector("#col-accounts"), col2 = canvasEl.querySelector("#col-routes"), col3 = canvasEl.querySelector("#col-loops");
     if (!col1 || !col2 || !col3) return;
     var c1R = col1.getBoundingClientRect().right - cBox.left, c2L = col2.getBoundingClientRect().left - cBox.left;
@@ -1980,8 +1856,6 @@
       });
     });
 
-    // Accounts to routes: one arrow into each route; an account with several
-    // routes fans out from evenly spaced ports.
     var raList = [], outCountByAcct = Object.create(null);
     topo.routes.forEach(function (rRec) {
       if (topo.sel && (!topo.selRoutes[rRec.key] || !topo.selAccts[rRec.accountId])) return;
@@ -2001,9 +1875,6 @@
       ortho(p1, p2, chX, eCls, mkId, "", rRec.bindingKind === "mismatch" ? "is-attn" : "is-neutral", false);
     });
 
-    // Routes to loops: from the route's one port to each loop. A loop with
-    // several routes (a traced chain) takes them at spaced points, each with
-    // its #position badge beside the loop.
     var maxBadgeW = 22;
     if (topo.sel) {
       lrList.forEach(function (it) {
@@ -2052,37 +1923,27 @@
     return hit ? hit.edges.length : 0;
   }
 
-  // Short card lines: a label and a value, with the full sentence kept as the
-  // tooltip (and, for loops and routes, in their own pages). The long forms
-  // repeated on every card said the same thing each time.
   function metaLine(short, full) {
     var div = el("div", "map-card-meta", short);
     if (full && full !== short) div.title = full;
     return div;
   }
-  // Where a loop runs: its current route's tool ("BB thread", "Codex CLI"),
-  // with the BB thread's short id when identifiers are shown. The panel has
-  // no address for a thread, so this is a label, not a link.
   function loopWhere(l) {
     var cr = l && l.currentRoute, tool = cr && cr.availability === "known" ? (cr.tool || cr.provider || "") : "";
     var thr = state.identifiers && l.identifiers && l.identifiers.thread ? String(l.identifiers.thread) : "";
     if (!tool) return thr ? "BB thread \u00B7 " + thr.slice(0, 14) : "";
     return thr && /BB thread/.test(tool) ? tool + " \u00B7 " + thr.slice(0, 14) : tool;
   }
-  // "Checked 3 min ago": the age from the last check's line.
   function loopCheckedShort(l) {
     var t = l && l.lastCheck && l.lastCheck.text;
     if (!t) return "";
     var age = /(\d[^\u00B7]*\bago|just now)\s*$/.exec(t);
     return age ? "Checked " + age[1].trim() : t;
   }
-  // Which computer, without restating the check age the next part gives.
   function deviceShort(dev) {
     if (!dev) return "";
     return dev.hostname || dev.name || dev.text || "";
   }
-  // "account group codex · provider x · effort medium" → "codex · x · medium
-  // effort"; an unset effort is left to the tooltip.
   function routeMetaShort(meta) {
     return list(meta).map(function (m) {
       if (typeof m !== "string") return "";
@@ -2096,18 +1957,13 @@
   var USAGE_UPDATE_SHORT = { enabled: "Updates on", off: "Updates off", backoff: "Fetch failed \u00B7 retrying", waiting: "Updates paused \u00B7 scheduler not running",
     default_pending: "Updates on by default \u00B7 not started yet", paused: "Updates paused \u00B7 selection changed", unavailable: "Update settings unavailable",
     stopped: "Updates stopped after failed reads" };
-  // Why updates are off or not running, in a few words. "Updates off" is
-  // kept for an off a person chose; anything else says what is missing.
   var USAGE_UPDATE_WHY = { device_off: "Updates off \u00B7 this device", account_off: "Updates off \u00B7 turned off here",
     no_usage_reader: "No usage reading \u00B7 provider has none", paid_probe_only: "Not read \u00B7 only a paid probe here",
     unsupported_provider: "No free usage reading here", opt_in_provider: "Not read \u00B7 not on by default",
     unsupported: "Not read \u00B7 sign-in not checked", needs_review: "Updates not running \u00B7 needs review",
     selection_unverifiable: "Updates not running \u00B7 program not verified", not_signed_in: "Updates not running \u00B7 not signed in",
     not_checked: "Updates not running \u00B7 check sign-in once", check_failed: "Updates not running \u00B7 sign-in check failed" };
-  // Readers that do not exist here: no button offers to turn them on.
   var USAGE_NO_FREE_READER = ["no_usage_reader", "paid_probe_only", "unsupported_provider"];
-  // usageUpdateShort is the short label for a card's usage updates. A read
-  // that worked but got no quota from the provider is not a failed fetch.
   function usageUpdateShort(u) {
     if (!u) return "";
     if (u.state === "backoff" && u.reason === "quota_unavailable") return "No quota from the CLI \u00B7 retrying";
@@ -2234,8 +2090,6 @@
       cTop.appendChild(uiBadge(lTone === "unknown" ? "plain" : lTone, loopObj.phrase));
       cardBtn.appendChild(cTop);
 
-      // Where it runs, then how long ago it was checked; which computer and
-      // the check's own sentence are the tooltip.
       var whereTxt = loopWhere(loopObj);
       if (whereTxt) cardBtn.appendChild(metaLine(whereTxt, whereTxt + (loopObj.currentRoute && loopObj.currentRoute.model ? " \u00B7 " + loopObj.currentRoute.model : "")));
       var m1Tail = vItem.need && vItem.need.waited ? vItem.need.waited : loopCheckedShort(loopObj);
@@ -2308,7 +2162,6 @@
       }
 
       if (ac.unbound) {
-        // The caveat stops a wrong conclusion, so it stays on the card, short.
         cardBtn.appendChild(metaLine("No account assigned \u00B7 may share a subscription", "No account assigned \u2014 separate routes do not prove separate subscriptions."));
       } else if (cardData) {
         var qs = accountQuotaSummary(cardData);
@@ -2327,8 +2180,6 @@
           var freshStr = (qs.provenance || qs.retrievedAt)
             ? (isOlder ? "Retrieved (older \u00B7 provider freshness unknown)" : "Retrieved (provider freshness unknown)")
             : (isOlder ? "Older local read (provider freshness unknown)" : "Local read (provider freshness unknown)");
-          // The reading and its age; how fresh the provider's own figure is
-          // stays unknown, said in the tooltip and on the account's page.
           var readWord = (qs.provenance || qs.retrievedAt) ? "retrieved" : "read";
           var ageWord = isFinite(qsAtMs) && qsAtMs <= nowMs ? readWord + " " + span((nowMs - qsAtMs) / 1000) + " ago" : readWord + ", time unknown";
           cardBtn.appendChild(metaLine(allEnded ? "Window ended \u00B7 current unknown \u00B7 " + ageWord : (firstW ? pct(firstW.usedPercent) + " used \u00B7 " : "") + ageWord, freshStr + (allEnded ? " \u00B7 Window ended \u00B7 current unknown" : firstW ? " \u00B7 " + pct(firstW.usedPercent) + " used" : "")));
@@ -2352,7 +2203,6 @@
       colAccts.appendChild(cardBtn);
     });
 
-    // Accounts on the left: work flows account → route → loop.
     cols.appendChild(colAccts); cols.appendChild(colRoutes); cols.appendChild(colLoops);
     canvas.appendChild(cols);
     sec.appendChild(canvas);
@@ -2513,9 +2363,6 @@
     return li;
   }
 
-  // Local claim requests. Granting authority is a person's click here
-  // (prepare, then confirm with a single-use value only this page holds);
-  // where the system has a password or Touch ID check, the panel asks it too.
   function enrollApprovalsOn() {
     return !!(changesOn() && state.server && state.server.localEnrollApprovals);
   }
@@ -2715,7 +2562,6 @@
         li.appendChild(el("p", "reason", cFix === "review" ? "Selection saved under a different shell, context, or CLI path. Prior quota stays withheld until reviewed." : ACCOUNT_FIX[cFix].text));
         var acts = el("div", "task-actions");
         if (cFix !== "review") {
-          // Checks and quota reads run from the account's own page.
         } else if (changesOn() && state.server && state.server.accountSelectionReview) {
           acts.appendChild(button("Review selection\u2026", "drift-review-" + cItem.id, "is-primary", function () {
             window.location.hash = "#/accounts/" + cItem.id;
@@ -2789,7 +2635,6 @@
     var head = el("section", "overview-head");
     head.setAttribute("aria-label", "Loop counts and build");
     var tiles = overviewTiles(d, cats);
-    // "As of each loop's last check" is the tiles' tooltip, not a line.
     tiles.title = overviewAsOfText(d);
     head.appendChild(tiles);
     pane.appendChild(head);
@@ -2804,16 +2649,11 @@
     pane.appendChild(recentAcrossLoops(d));
   }
 
-  // What a review level means, for a label's tooltip.
   function reviewLevelTitle(level) {
     var low = level === "light" ? "Low and nit findings are listed for follow-up" : level === "thorough" ? "Low and nit findings block until fixed" : "Low findings block until fixed or answered; nits are listed";
     return "Review level " + level + ": " + low + ". Independent review, green checks and security or privacy findings always block.";
   }
 
-  // The existing feed verifies direct lanes at a check, not an entire live
-  // descendant tree. Keep each registered loop visible independently, even
-  // when a lane links to it: its own control state may differ from the
-  // parent's observation. No relationship is inferred from names or order.
   function workBranch(l, d, retainedOpen, folded) {
     var quiet = folded || l.inactive || l.state === "archived" || (l.state === "paused" && !l.alsoWaiting) || l.state === "stopped" || l.state === "finished" || l.state === "off";
     var inlineActive = folded && state.change && state.change.key === l.key;
@@ -2824,10 +2664,8 @@
     var summary = el("summary", "work-summary");
     summary.setAttribute("data-focus", "tree-" + l.key);
     var name = el("span", "work-name", l.name);
-    // The glossary's role: its last verified listing has lanes.
     if (l.lanes && l.lanes.role === "coordinator") name.appendChild(el("span", "work-role", "coordinator"));
     if (l.provider) { var chip = el("span", "work-role", l.provider + (l.model ? " \u00B7 " + l.model : "")); chip.title = "Configured provider and model"; name.appendChild(chip); }
-    // The review level, only when it is not the default.
     if (l.reviewLevel && l.reviewLevel !== "standard") { var rvChip = el("span", "work-role", "review: " + l.reviewLevel); rvChip.title = reviewLevelTitle(l.reviewLevel); name.appendChild(rvChip); }
     if (l.observed) name.appendChild(el("span", "work-role work-observed", observedLabel(l)));
     if (l.inactive) name.appendChild(el("span", "work-role work-inactive", "inactive 3d+"));
@@ -2851,7 +2689,6 @@
     if (rowWaits) { rowWaits.classList.add("sub", "work-waits"); status.appendChild(rowWaits); }
     summary.appendChild(status);
     if (l.lanes && l.lanes.summary) summary.appendChild(el("span", "sub work-observation", "Lanes: " + l.lanes.summary));
-    // Age in plain words, as for usage readings; see lastCheck().
     summary.appendChild(el("span", "sub work-age", (l.lastCheck && l.lastCheck.text) || "Last check unknown"));
     var mr = l.migrationReview;
     if (mr && mr.availability === "available" && mr.counts && mr.counts.unfinished > 0) {
@@ -2904,8 +2741,6 @@
     var p = panel("Loops");
     var ul = el("ul", "work-tree");
     var retainedOpen = Object.create(null);
-    // Live loops first; then Inactive (no check for 3 days or more) and
-    // Archived, each its own collapsed section with its count.
     var active = [], inactive = [], archived = [];
     list(d.loops).forEach(function (l) {
       if (l.state === "archived") archived.push(l);
@@ -2937,8 +2772,6 @@
     return p;
   }
 
-  // Merge only the bounded, already-projected events. This is a recent
-  // sample, not a complete chronology or a persisted "while away" cursor.
   function recentAcrossLoops(d) {
     var p = panel("Recent activity");
     var intro = el("p", "sub", "");
@@ -2976,7 +2809,6 @@
     return p;
   }
 
-  // Last decision, hold and route: short answers under the loop's name.
   function cortexNowItem(c) {
     if (!c || !c.state) return null;
     var tone = "plain";
@@ -3061,26 +2893,20 @@
     else if (h.state === "none") card("Hold", "None");
     else card("Hold", h.phrase, h.sub);
     if (l.away) card("Route", say(l.away.short), say(l.away.why));
-    // The no-progress flag informs; it is never a need.
     if (l.noProgress && l.noProgress.availability === "flagged") card("Progress", "No progress", l.noProgress.text.replace(/^No progress: /, ""));
     var cx = cortexNowItem(l.cortex);
     if (cx) dl.appendChild(cx);
     return dl;
   }
 
-  // Each lane of the last verified listing: its state, then what it is (its
-  // title when one is recorded, otherwise its number).
   function laneBox(l, overview) {
     var c = l.children, lanes = l.lanes, rows = list(lanes && lanes.lanes);
     var b = el("div", "lanes is-wide");
-    // "… · as of the check that held it, 2 h ago" is the tooltip; the
-    // label keeps "not current" when the listing is not.
     var lanesHead = (lanes && lanes.heading) || "This loop's lanes";
     var lanesLabel = el("span", "lanes-label", lanesHead.replace(/ \u00B7 as of [^\u00B7]*$/, /not current/.test(lanesHead) ? " \u00B7 not current" : ""));
     if (lanesLabel.textContent !== lanesHead) lanesLabel.title = lanesHead;
     b.appendChild(lanesLabel);
     if (!rows.length) {
-      // An unknown answer carries its reason in the phrase: "Unknown: …".
       b.appendChild(!c || !c.phrase ? unknown() : c.availability === "unknown" ? unknown(c.phrase) : el("span", "sub", c.phrase));
       return b;
     }
@@ -3091,7 +2917,6 @@
       var what = el("span", "lane-what");
       var laneTitle = state.identifiers ? x.title : "";
       what.appendChild(el("span", "lane-title", laneTitle || "Lane " + x.number));
-      // A recorded title is the person's own text: shown with identifiers only.
       if (!laneTitle && (x.titleEvidence === "withheld" || x.titleEvidence === "recorded" || (!state.identifiers && x.title))) what.appendChild(el("span", "sub", " \u00B7 title withheld"));
       if (x.loop) {
         what.appendChild(document.createTextNode(" · also a registered loop: "));
@@ -3109,8 +2934,6 @@
       xs.forEach(function (x) { ul.appendChild(row(x)); });
       return ul;
     }
-    // On the overview, a long listing shows the lanes waiting for an answer
-    // and folds the rest into one details element.
     var shown = rows, rest = [];
     if (overview && rows.length > 8) {
       shown = rows.filter(function (x) { return x.state === "waiting"; });
@@ -3134,7 +2957,6 @@
     return b;
   }
 
-  // The newest retained history entries, newest first.
   function eventsPanel(ev) {
     var p = panel("Recent activity", [el("span", "sub", "from the retained history; newest first")]);
     if (ev.availability === "unknown") { p.appendChild(unknown("Unknown: the history could not be read.")); return p; }
@@ -3158,12 +2980,10 @@
     return p;
   }
 
-  // ---- Level 2: one loop, shown through its routes ----
   function observedLabel(l) {
     if (!l || !l.observed) return "";
     return l.observedWakes ? "Observed, woken only when idle" : "Observed, never woken";
   }
-  // One explicit, ephemeral local observation, never part of aggregate state.
   var prDelivery = { key: "", serial: 0, disabled: false, expired: false, abort: null, busy: false, data: null, message: "", shown: false };
   function prKeys(v, keys) {
     return !!v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === keys.length && keys.every(function (k) { return Object.prototype.hasOwnProperty.call(v, k); });
@@ -3177,7 +2997,6 @@
     if (typeof v !== "string" || v.length > 30) return false;
     var m = /^([2-9][0-9]{3})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.([0-9]{1,9}))?Z$/.exec(v);
     if (!m || (m[7] && /0$/.test(m[7]))) return false;
-    // Calendar validation only: never Date.parse or a freshness calculation.
     var y = +m[1], mo = +m[2], day = +m[3];
     var days = [31, y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
     return mo >= 1 && mo <= 12 && day >= 1 && day <= days[mo - 1] && +m[4] <= 23 && +m[5] <= 59 && +m[6] <= 59;
@@ -3233,7 +3052,6 @@
     else prDelivery.serial++;
     prDelivery.abort = null; prDelivery.busy = false; prDelivery.data = null; prDelivery.key = ""; prDelivery.message = ""; prDelivery.shown = false;
     if (expired) prDelivery.expired = true;
-    // Privacy wins even if the ordinary render is deferred by text selection.
     var box = document.getElementById("saved-pr-observation");
     if (box) box.replaceChildren(el("summary", null, "Saved PR observation"), el("p", "sub", expired ? "Session unavailable; reopen the panel to read saved evidence." : "Saved observation cleared."));
   }
@@ -3253,8 +3071,6 @@
     var serial = prDelivery.serial, ctl = prDelivery.abort, settled = false, timer = null;
     function current() { return !settled && serial === prDelivery.serial && prDelivery.key === key && prSelected(key); }
     render(false, true);
-    // The native disabled button is replaced during this read. Restore its
-    // place only if the initiating focus has not since been moved or abandoned.
     var retainFocus = initiatedWithFocus;
     function movedFocus() { retainFocus = false; }
     function movedByKey(e) { if (e.key === "Tab" || e.key === "Escape") movedFocus(); }
@@ -3364,14 +3180,11 @@
       pane.appendChild(emptyBox("This loop is no longer registered.", "Pick another from the list."));
       return;
     }
-    // A paused loop that is still waiting for a person reads as one that needs
-    // a person: the tone and icon follow what is waited for, not only the word.
     var stState = l.alsoWaiting ? "waiting_for_you" : l.state;
     var st = el("span", "state tone-" + (TONES[stState] || "unknown"));
     st.appendChild(icon(STATE_ICON[stState] || "unknown"));
     st.appendChild(document.createTextNode(l.phrase));
     var pills = st;
-    // A failed lane or observed target is said beside the supervision state, in words.
     if (l.lanesFailed || l.observed) {
       pills = el("span", "pane-pills");
       pills.appendChild(st);
@@ -3379,19 +3192,10 @@
       if (l.lanesFailed) pills.appendChild(tag("needs", l.lanesFailed));
     }
     pane.appendChild(paneHead(l.name, pills));
-    // The provider and model the loop now targets, from its configuration, so
-    // its name is not the only cue. Nothing when an older server sends none.
     if (l.provider) pane.appendChild(el("p", "sub build-line", "Configured provider: " + l.provider + " \u00B7 " + (l.model ? "model " + l.model : "model not configured")));
-    // The review level when the loop has one; standard otherwise, unsaid.
     if (l.reviewLevel) { var rvLine = el("p", "sub build-line", "Review: " + l.reviewLevel); rvLine.title = reviewLevelTitle(l.reviewLevel); pane.appendChild(rvLine); }
-    // How the loop is checked (daemon, service, ticks, nothing), whatever its
-    // holds; nothing from an older server that sends none.
     if (l.checkedBy && l.checkedBy.text) { var cbLine = el("p", "sub build-line checked-by", checkedByShort(l.checkedBy)); cbLine.title = l.checkedBy.text; pane.appendChild(cbLine); }
-    // The build its last check ran; "version unknown" when none is recorded.
-    // An older server sends no line, and then nothing is shown.
     if (l.build && l.build.line) pane.appendChild(el("p", "sub build-line", l.build.line));
-    // The supervisor's build against the installed one, with its detail and,
-    // for an older daemon, the command a person would run. Nothing here acts.
     if (l.buildFreshness && l.buildFreshness.text) {
       var fresh = el("p", "sub build-line fresh-line");
       fresh.appendChild(freshnessChip(l));
@@ -3436,15 +3240,11 @@
       pane.appendChild(nb);
     }
     pane.appendChild(nowRow(l));
-    // A limit wait, with what status says about it (the reset falls after the
-    // loop's deadline; a held loop's wait is from before the hold), shown with
-    // the state and not only in the diagnostics. A passed wait is not news.
     if (l.limitWait && !l.limitWait.passed && (list(l.limitWait.note).length || l.state === "paused" || l.state === "stopped" || l.state === "waiting_for_you")) {
       var lwBox = el("p", "detail limit-wait", say(l.limitWait.text));
       if (list(l.limitWait.note).length) lwBox.appendChild(document.createTextNode(" " + say(l.limitWait.note)));
       pane.appendChild(lwBox);
     }
-    // The standing wake policy, when status warns about it. Names no path.
     if (list(l.wakePolicy).length) pane.appendChild(el("p", "detail wake-policy", say(l.wakePolicy)));
     if (l.permissionHistory === "permission_observed") pane.appendChild(el("p", "detail permission-history", "The runner saw a permission request during this turn. No request is saved for a reply. Cancellation delivery and the turn result are unknown."));
     if (l.permissionHistory === "unavailable") pane.appendChild(el("p", "detail permission-history", "Permission history for this turn is unavailable."));
@@ -3462,7 +3262,6 @@
       pane.appendChild(assignmentPanel(l.assignments));
     }
 
-    // Ordered preferred routes / per-loop Route Ladder.
     var c = l.chain, entries = list(c.entries);
     var loopPlanEntry = state.routeLoopPlan[l.key] || null;
     var loopPlan = loopPlanEntry && loopPlanEntry.data ? loopPlanEntry.data : null;
@@ -3538,7 +3337,6 @@
     }
     if (!loopPlan && !entries.some(function (eItem) { return eItem.current; })) routing.appendChild(laneBox(l));
     else if (loopPlan) routing.appendChild(laneBox(l));
-    // Per-loop preferred routes controls/editor, plus collapsed advanced Terminal commands.
     if (c.availability !== "unknown") {
       routing.appendChild(loopRouteFlowBox(l));
       var adv = el("details", "how-advanced");
@@ -3572,8 +3370,6 @@
       var np = l.noProgress, pf = frag();
       pf.appendChild(np.availability === "not_available" ? unknown(np.text) : el("span", null, np.text));
       list(np.lines).forEach(function (s) { pf.appendChild(el("div", "sub", s)); });
-      // A reached no-progress limit beside a clear flag: the loop is held, so
-      // the flag is not judged and the limit is the last check's.
       var npReached = list(l.limits).some(function (x) { return x.reached && /progress/i.test(x.label || ""); });
       if (npReached && np.availability !== "flagged") pf.appendChild(el("div", "sub", "The no-progress limit is reached" + (l.hold && l.hold.state !== "none" ? "; the loop is held, so the flag is not judged now." : ".")));
       dl.appendChild(fact("Progress", pf));
@@ -3653,9 +3449,6 @@
     return p;
   }
 
-  // ---- Usage: what looptender did, in counted sentences ----
-  // The server words every sentence from the loop's recorded figures; the
-  // page only lays them out. Nothing here is a warning.
   function usageFor(key) { return state.usage ? list(state.usage.loops).filter(function (x) { return x.key === key; })[0] : null; }
   function usagePending() {
     return state.usageFailed ? "What looptender did could not be read. It is read again with the next update." : "Reading what looptender did…";
@@ -3664,7 +3457,6 @@
     var ul = el("ul", "usage-lines");
     list(items).forEach(function (s) {
       var li = el("li");
-      // A configuration key in the sentence is set as code.
       if (keys) String(s).split(/\b([a-z]+(?:_[a-z]+)+(?:\.[a-z_]+)?)\b/).forEach(function (part, i) { li.appendChild(i % 2 ? el("code", null, part) : document.createTextNode(part)); });
       else li.textContent = s;
       ul.appendChild(li);
@@ -3684,7 +3476,6 @@
   function daysTable(x) {
     var id = "usage-days-" + x.key;
     var wrap = el("div", "table-wrap");
-    // Keyboard users can scroll it when it is wider than the page.
     wrap.tabIndex = 0;
     wrap.setAttribute("role", "region");
     wrap.setAttribute("aria-labelledby", id);
@@ -3754,13 +3545,6 @@
     });
   }
   function wantsUsage(r) { return r.view === "usage" || r.view === "loop"; }
-  // Read on its own after the report, at low priority on a loop's page
-  // where it is not the main content. A failure leaves the last answer.
-  // A read that does not answer within usageTimeout() is abandoned and
-  // counts as failed, so a stalled request never stops later reads. The
-  // page is drawn again only when the answer (apart from its readAt) or
-  // the failed state changed, so an unchanged answer does not redraw a
-  // loop's page a second time after each read.
   function usageTimeout() { return Math.min(20000, Math.max(3000, refreshSeconds() * 1000 - 2000)); }
   function loadUsage() {
     if (state.usageBusy) return;
@@ -3773,8 +3557,6 @@
       .then(function (text) {
         var u = JSON.parse(text);
         if (!u || u.schemaVersion !== SCHEMA || !Array.isArray(u.loops)) throw new Error("schema");
-        // Every read has its own readAt, which the page does not show; the
-        // rest of the answer is what is compared.
         var same = JSON.stringify(Object.assign({}, u, { readAt: null }));
         if (same !== state.usageText) { state.usage = u; state.usageText = same; }
         state.usageFailed = false;
@@ -3788,18 +3570,11 @@
       });
   }
 
-  // The command that opens a loop's BB thread, to copy and run yourself.
-  // Nothing is sent or run from the page; BB documents no link format, so
-  // there is no link. The command stays visible and selectable, and the
-  // button appears only where the browser can copy.
   var THREAD_ID = /^thr_[A-Za-z0-9_]+$/;
   function threadCommand(id) {
     if (typeof id !== "string" || !THREAD_ID.test(id)) return null;
     return copyCommand("dd", "bb thread open " + id, "copy-thread-command");
   }
-  // A command to copy and run yourself, with a copy button where the
-  // browser can copy. The page runs nothing.
-  // describedBy names what the command is for when a page has several.
   function copyCommand(tagName, text, focus, describedBy) {
     var dd = el(tagName, "copy");
     dd.appendChild(el("code", "command", text));
@@ -3809,7 +3584,6 @@
       b.dataset.focus = focus;
       if (describedBy) b.setAttribute("aria-describedby", describedBy);
       b.addEventListener("click", function () {
-        // Cleared first, so a second press is announced again.
         state.said = "";
         $("live").textContent = "";
         navigator.clipboard.writeText(text).then(function () {
@@ -3823,19 +3597,10 @@
     return dd;
   }
 
-  // ---- Changes: pause, stop and resume, on a panel started with --allow-changes ----
-  // Every sentence comes from the server. Each change is prepared, shown,
-  // and only then confirmed; nothing is retried by itself.
   var ACTION_LABEL = { pause: "Pause", stop: "Stop", resume: "Resume", archive: "Archive", unarchive: "Unarchive" };
   var OBSERVED_ACTION_LABEL = { pause: "Pause checking", resume: "Resume checking" };
-  // A page whose panel stopped answering offers nothing that would send a
-  // change: every change control renders as unavailable until a read works.
   function changesOn() { return !panelGone() && !!(state.server && state.server.changes === "on" && state.server.form); }
-  // The panel has stopped answering: three reads failed in a row, or reads
-  // have failed for FAIL_LONG_MS. One failed read is not this.
   function panelGone() { return !!(state.failed && state.data && state.failedKind !== "schema" && (state.failedLong || state.failCount >= 3)); }
-  // One line when this page itself runs an older build than the newest in
-  // use (the Versions comparison says so): the fix is to reopen the panel.
   function pageOlderLine(d) {
     var v = d && d.versions, rows = list(v && v.rows);
     var me = rows.filter(function (x) { return x.kind === "panel"; })[0];
@@ -3858,8 +3623,6 @@
     return p;
   }
   function goneBox() {
-    // No live role of its own: the page has one polite live region, and
-    // render() announces the stop through it once.
     var box = el("section", "panel-gone");
     box.appendChild(el("h2", null, served() === "panel" ? "The panel has stopped" : "The page has stopped reading"));
     var p = el("p", null, "Nothing on this page is current: it shows what was read at " + fmt(secFmt, state.data.readAt) + ", and its buttons are off. ");
@@ -3927,8 +3690,6 @@
     }).then(function (d) { return allowanceReply(d, key, step); })
       .finally(function () { clearTimeout(timer); });
   }
-  // Usage-aware timing: the owner's switch and the loop's reserve, through
-  // the same review and confirmation as every other change.
   var TIMING_ACTIONS = { timing_off: true, timing_on: true, set_timing_reserve: true };
   function timingReply(d, key, action, step) {
     function text(v) { return typeof v === "string" && v.trim().length > 0 && v.length <= 16384; }
@@ -3959,7 +3720,6 @@
     }).then(function (d) { return timingReply(d, key, action, step); })
       .finally(function () { clearTimeout(timer); });
   }
-  // changePost sends a prepare or confirm to the endpoint the action uses.
   function changePost(key, action, step, form, body, amount) {
     if (action === "set_send_allowance") return allowancePost(key, step, form, amount);
     if (TIMING_ACTIONS[action]) return timingPost(key, action, step, form, amount);
@@ -3996,8 +3756,6 @@
         else if (state.change.result) { focusOn("change-result"); announce(state.change.result.text); }
       });
   }
-  // A stop's review may offer options (stop the lanes too, carry it out at
-  // once). Each is one button, in the server's words; the body says which.
   function confirmChange(option) {
     var c = state.change, p = c && c.preview;
     if (!p || c.busy) return;
@@ -4038,8 +3796,6 @@
         }
         state.change = { key: c.key, action: c.action, result: d.result };
       })
-      // A refusal (4xx) comes before anything is done. Anything else, or no
-      // reply: whether it was saved is not known, and it is not sent again.
       .catch(function (err) {
         var refused = err && err.status >= 400 && err.status < 500;
         var res = refused ? { outcome: "refused", retry: c.action !== "set_send_allowance" && c.action !== "set_timing_reserve", text: p.refused } : { outcome: "uncertain", text: p.lost };
@@ -4076,7 +3832,6 @@
     b.addEventListener("click", onClick);
     return b;
   }
-  // all: the change to every loop at once (key "all"), on the overview.
   function changeBox(l, all, inlineOnly) {
     var c = state.change && state.change.key === l.key ? state.change : null;
     if (!changesOn() && !c) return null;
@@ -4138,7 +3893,6 @@
       r.tabIndex = -1;
       r.setAttribute("data-focus", "change-result");
       box.appendChild(r);
-      // A change to every loop: each loop's outcome, those not changed first.
       if (list(c.result.lines).length) {
         var ul = el("ul", "change-lines");
         list(c.result.lines).forEach(function (line) { ul.appendChild(el("li", "change-line", line)); });
@@ -4155,7 +3909,6 @@
       return box;
     }
     var can = list(l.can);
-    // The build change, for one loop only, labelled by the server.
     var bc = !all && l.buildChange && l.buildChange.action ? l.buildChange : null;
     var allowance = !all && changesOn() && state.server.sendAllowanceEdit === true;
     if (!can.length && !bc && !allowance) return c ? box : null;
@@ -4172,8 +3925,6 @@
     return box;
   }
 
-  // The loop's usage-aware timing: numbers and short labels, with what they
-  // rest on in tooltips. Changes go through changeBox's review.
   var TIMING_CALLER = { person: "person", bb_thread: "BB thread", supervised_session: "supervised session", unverified_session: "unverified session", unknown: "not recorded" };
   function timingCell(dl, label, value, tip, sub) {
     var d = el("div");
@@ -4272,12 +4023,7 @@
     return box;
   }
 
-  // ---- Versions: where each build runs ----
   var versionDots = { current: "dot-good", same_file: "dot-good", newer: "dot-good", older: "dot-limit", different: "dot-limit", different_file: "dot-limit", stale: "dot-calm" };
-  // Age is information: "Checked 3 h ago" in plain words, never a badge.
-  // An observation older than a day adds a quiet hint to check again.
-  // sameCheck leaves out the age and source when the login above already
-  // says them for the same check.
   function accountEvidence(e, sameCheck) {
     e = e || {};
     var wrap = el("div", "account-evidence");
@@ -4299,8 +4045,6 @@
     command_unavailable: "could not run the selected CLI",
     status_unavailable: "returned no recognized login result"
   };
-  // When and why the latest check failed. The login and plan shown are then
-  // the last good check, or unavailable when there was none.
   function failedCheckLine(c) {
     return "Last check" + (c.failedCheckAt ? " " + fmt(secFmt, c.failedCheckAt) : "") + " " + (failedChecks[c.reason] || "did not complete") + "." +
       (c.attention === "context_changed"
@@ -4310,11 +4054,6 @@
         : "");
   }
   var ACCOUNT_STATE_NEEDS = { needs_review: true, not_signed_in: true, check_failed: true };
-  // The card's one plain line: state, the one action that changes it, and
-  // when and by what the login was last reported. Quota is shown separately
-  // and only from a reading.
-  // With more, the action's explanation and the local login note go there
-  // (a compact card's body) and the line keeps the state and its age.
   function accountStateLine(c, more) {
     var s = c.status, wrap = el("div", "account-state"), extra = more || wrap;
     wrap.dataset.state = s.state;
@@ -4334,16 +4073,10 @@
     }
     return wrap;
   }
-  // What on a card needs a person, in words; the warning style is kept for
-  // these and never used for age alone. A failed check or a changed context
-  // is said once, by failedCheckLine.
   var ACCOUNT_ATTENTION = {
     no_login: "No login reported. Sign in with the provider's own tool, then check again."
   };
-  // The connection ID appears only with identifiers, as other identifiers on
-  // the page do; otherwise a placeholder to replace.
   function accountId(c) { return state.identifiers && c ? c.id : "CONNECTION_ID"; }
-  // The explicit check command to copy, for card c, or with the placeholder.
   function accountCheckCommand(c) {
     return el("code", "account-command", "looptender accounts check --id " + accountId(c) + " --json");
   }
@@ -4354,8 +4087,6 @@
     p.appendChild(document.createTextNode(state.identifiers ? "" : " (Show identifiers to fill in the ID)"));
     return p;
   }
-  // Whether a route names the entry, from the routes the report read; the
-  // account card that lists them is later work.
   function accountRoutes(c) {
     if (c.routes === "named") return "A route names this account. See Routes.";
     if (c.routes !== "none") return "Not known: not every route could be read.";
@@ -4365,8 +4096,6 @@
     f.appendChild(document.createTextNode(" to a route to link it (see docs/accounts.md)."));
     return f;
   }
-  // A route bound to a catalog entry, as the loop page names it: the
-  // person's label and that the binding is theirs, never a verified identity.
   var ASSIGNED = "assigned by you · identity not verified";
   var ASSIGNED_BB = "assigned by you · not verified for BB threads (account set per project)";
   function dockCapital(t) { return t ? t.charAt(0).toUpperCase() + t.slice(1) : t; }
@@ -4375,8 +4104,6 @@
     return a.label + " · " + (a.check === "not_verified" ? ASSIGNED_BB : ASSIGNED);
   }
   var SELECTIONS = { inherited: "Inherited context", explicit_directory: "Selected directory", bb_thread: "BB thread (account set per project)", externally_managed: "External context" };
-  // The reading of a route by its key: the routes view's, else the first
-  // loop's chain entry on it (a route past the routes view's cap).
   function routeUsage(d, key) {
     var r = list(d.routes).filter(function (x) { return x.key === key; })[0];
     if (r) return r.usage;
@@ -4386,14 +4113,10 @@
     });
     return u;
   }
-  // The routes that use an account, each with the loops that use it and its
-  // own reading. Readings are never merged.
   function accountRouteList(d, use, named) {
     var names = Object.create(null);
     list(d.loops).forEach(function (l) { names[l.key] = l.name; });
     var wrap = frag();
-    // A route whose check found a mismatch says what the check says in
-    // place of "assigned by you".
     if (list(use.routes).some(function (r) { return !r.bbThread && !r.checkText; }) && named) wrap.appendChild(el("p", "sub", ASSIGNED));
     var ul = el("ul", "account-routes");
     list(use.routes).forEach(function (r) {
@@ -4418,12 +4141,9 @@
     if (use.omitted) wrap.appendChild(el("p", "more", use.omitted + (use.omitted === 1 ? " more route is" : " more routes are") + " not shown."));
     return wrap;
   }
-  // The newest reading among an account's routes, in the summary. Being out
-  // is information here, not a warning.
   function accountReading(use) {
     return list(use && use.reading).length ? el("span", "sub account-reading", say(use.reading)) : null;
   }
-  // Missing route bindings are not evidence of additional accounts.
   function unknownAccountSection(d, contexts) {
     var section = el("section", "unknown-account-routes");
     var heading = el("h2", null, "Routes with unknown accounts");
@@ -4440,8 +4160,6 @@
     });
     return section;
   }
-  // Explicit subscription-quota reads have their own review and never run from
-  // a page poll. This state cannot be mistaken for a loop or route action.
   function accountQuotaReply(d, id, step, recovery) {
     function text(v) { return typeof v === "string" && v.trim().length > 0 && v.length <= 16384; }
     if (!d || d.schemaVersion !== 1 || (!!d.preview === !!d.result)) throw new Error("quota reply");
@@ -4533,9 +4251,6 @@
     var s = c && c.quota && c.quota.summary;
     return !!(s && typeof s === "object" && !Array.isArray(s) && Object.prototype.hasOwnProperty.call(s, "provenance") && !accountQuotaSummary(c));
   }
-  // Clock labels update independently of saved reads, without replacing a
-  // focused disclosure/input or making a provider request. Wall time, rather
-  // than timer ticks, also handles background throttling and device sleep.
   function accountSignInNeeded(c) {
     var auth = c.auth || {};
     return auth.state === "reported_absent" || (auth.state === "unchecked" && (c.localAuth === "file_expired" || c.localAuth === "file_missing"));
@@ -4614,8 +4329,6 @@
         if (request.result) announce(request.result.text);
         if (confirm) {
           if (recovery && typeof accountChecks !== "undefined") delete accountChecks.attempted[c.id];
-          // After a person's change the earlier cards are not redrawn while
-          // the next snapshot loads: their selection and quota no longer apply.
           if (typeof savedAccounts !== "undefined") { savedAccounts.previous = null; savedAccounts.status = ""; savedAccounts.data = null; }
           clearTimeout(state.timer); load(true);
         }
@@ -4626,22 +4339,14 @@
     return changesOn() && !!(state.server && state.server.accountCheck) && (!c || c.provider === "claude-code" || c.provider === "codex" || c.provider === "cursor" || (c.provider === "antigravity" && accountFix(c) === "check"));
   }
   function accountCheckEligible(c) {
-    // A check recorded in another environment, with the binding holding here,
-    // is cleared by a check here, for any provider with a binding: for
-    // Antigravity no CLI is asked and only the binding is recorded.
     if (c && (accountFix(c) === "update" || accountFix(c) === "review")) return false;
     if (c && accountFix(c) === "check") return c.provider === "claude-code" || c.provider === "codex" || c.provider === "antigravity" || c.provider === "cursor";
     if (!c || (c.provider !== "claude-code" && c.provider !== "codex" && c.provider !== "cursor")) return false;
-    // A Cursor entry checked by an earlier build was recorded as unsupported.
     if (c.attention === "context_changed" || c.reason === "context_changed" || (c.reason === "unsupported" && c.provider !== "cursor")) return false;
     return true;
   }
   function accountNeedsAutoCheck(c) {
-    // A context mismatch is checked only when the person clicks Check again,
-    // as before: opening Accounts never runs it.
     if (accountFix(c)) return false;
-    // Cursor's check runs whichever agent is on PATH, with no pinned build,
-    // so it runs only when a person asks.
     if (c.provider === "cursor") return false;
     if (!accountCheckEligible(c)) return false;
     if (c.auth && c.auth.state === "unchecked") return true;
@@ -4678,8 +4383,6 @@
         if (manual && lastText) accountChecks.notice = queue.length === 1 ? lastText : "Checked " + accountChecks.done + " of " + accountChecks.total + " accounts.";
         render(false, true);
         if (accountChecks.done > 0) { savedAccounts.status = ""; savedAccounts.data = null; clearTimeout(state.timer); load(true); }
-        // previous stays: a check changes login evidence only, and the next
-        // snapshot replaces it in place.
         return;
       }
       accountCheckPost(queue[i].id, state.server.form)
@@ -4706,8 +4409,6 @@
       timeout: "The quota read timed out.", cancelled: "The quota read was cancelled.", status_unavailable: "Codex could not provide a quota reading.", schema_unavailable: "The quota response was not recognized.",
       no_windows: "Codex reported no subscription windows.", unknown_bucket: "Codex did not report the supported subscription bucket.", unknown_windows: "Codex reported an unsupported quota window shape." })[reason] || "Subscription quota is unavailable.";
   }
-  // Connecting is a person-started provider sign-in, never a consequence of
-  // polling saved quota. Each attempt stays bound to one selected account.
   var accountConnections = Object.create(null), accountConnectionLabels = Object.create(null);
   function panelAccountMode() {
     var s = state.server || {};
@@ -4716,22 +4417,9 @@
         list(s.accountConnectProviders).length || s.routeChanges === "person" || s.routeChanges === "bb_caller") return "full";
     return "controls";
   }
-  // The one step that clears a card's context mismatch, and only that step.
-  // The server's status says whether the binding holds in this reader's
-  // environment (accounts.cardStatus): only an unbound selection needs a
-  // review. With the binding holding, a check recorded elsewhere clears with
-  // a check here, and quota saved under an earlier revision (every review
-  // makes a new one) clears with a quota refresh. Reviewing again in those
-  // cases makes yet another revision and never clears anything.
-  //   "review": the selection is not bound to this environment.
-  //   "check":  the last check ran elsewhere, or the binding awaits its
-  //             one-time rebinding by a check.
-  //   "quota":  saved quota predates the current revision.
-  // A reply without status (older builds) keeps the earlier rule: review.
   function accountFix(c) {
     if (!c) return "";
     var q = c.quota || {}, s = c.status;
-    // Paths that no longer exist refuse a check and a review alike.
     if (c.contextMissing && (c.provider === "claude-code" || c.provider === "codex" || c.provider === "antigravity")) return "update";
     if (!s || !s.state) {
       return (c.attention === "context_changed" || c.reason === "context_changed" ||
@@ -4753,14 +4441,10 @@
       text: "Saved quota was read before this selection's latest revision, so it is not shown. Refresh quota to replace it. No review is needed." }
   };
   function accountNeedsSelectionReview(c) { return accountFix(c) === "review"; }
-  // Whether saved quota is withheld until the fix is done: always for a
-  // review or a quota refresh; for a check only while the binding awaits it.
   function fixWithholdsQuota(c, fix) {
     var qr = c.quota && c.quota.reason;
     return fix === "review" || fix === "quota" || ((fix === "check" || fix === "update") && (qr === "selection_review_required" || (fix === "update" && qr === "context_changed")));
   }
-  // The one control that clears a "check" or "quota" mismatch, or the
-  // command to run when this panel cannot. where names the focus key's place.
   function accountFixAction(c, fix, where) {
     var wrap = el("span", "acct-fix-action"), key = "account-fix-" + fix + "-" + where + "-" + c.id;
     function cmd(verb) {
@@ -4799,8 +4483,6 @@
     }
     return wrap;
   }
-  // Display names for provider IDs. The provider ID cursor stays as it is;
-  // the product it names is now Grok Build, and prose says so.
   function accountProviderLabel(provider) {
     if (provider === "claude-code") return "Claude Code";
     if (provider === "codex") return "Codex";
@@ -5080,9 +4762,6 @@
         review.appendChild(controls);
       } else if (current.result) {
         var result = el("p", null, current.result.text); result.tabIndex = -1; result.setAttribute("data-focus", "quota-result-" + c.id); review.appendChild(result);
-        // A review makes a new revision, so quota saved before it no longer
-        // applies: offer the refresh that replaces it as the next step. It
-        // contacts the provider, so it keeps its own review.
         if (current.recovery && current.result.outcome === "done" && changesOn() && accountQuotaSupported(c)) {
           review.appendChild(button("Refresh quota now\u2026", "quota-after-review-" + c.id, "is-primary", function () { accountQuotaRequest(c, false); }));
         }
@@ -5167,8 +4846,6 @@
     var change = state.accountQuotaChange, current = change && change.id === c.id ? change : null;
     if (appendAccountReviewControls(c, box, current, needsSelectionReview)) return box;
     if ((fix === "check" || fix === "update") && fixFirst) {
-      // The binding awaits the check that rebinds it, or the paths a check
-      // needs are gone; a refresh before that would be refused.
       if (!current) box.appendChild(accountFixAction(c, fix, "quota"));
       return box;
     }
@@ -5270,10 +4947,6 @@
     return box;
   }
 
-  // Display order: the person's own order for the Accounts page, saved beside
-  // the catalog (accounts order). It never changes a route's order, a loop,
-  // or an entry's revision or binding. pending holds the order just asked
-  // for, so the cards move at once and stay put until a read shows it.
   var accountOrder = { pending: null, busy: false, dragging: "" };
   function accountOrderSupported() {
     return changesOn() && !!(state.server && state.server.accountOrder);
@@ -5287,7 +4960,6 @@
     named.sort(function (x, y) { return rank[x.id] - rank[y.id]; });
     return named.concat(rest);
   }
-  // Saves ids as the order. focusKey is focused again once the cards move.
   function accountOrderSave(ids, focusKey, said) {
     if (!accountOrderSupported() || accountOrder.busy) return;
     accountOrder.pending = ids.slice();
@@ -5305,8 +4977,6 @@
       })
       .then(function () {
         accountOrder.busy = false;
-        // The next snapshot carries the saved order; until it arrives the
-        // pending order and the kept cards hold the page where it is.
         clearTimeout(state.timer); load(true);
         render(false, true);
         if (focusKey) focusOn(focusKey);
@@ -5319,10 +4989,6 @@
     ids.splice(to, 0, id);
     return ids;
   }
-  // The move controls of one card: a drag handle that also moves with the
-  // Move up / Move down buttons, for keyboard, screen readers and touch.
-  // The move buttons a card at place `to` of n will have enabled: focus goes
-  // to the one asked for, or to the other when the move disables it.
   function accountOrderFocusKey(id, to, n, want) {
     if (want === "up" && to === 0) want = "down";
     if (want === "down" && to === n - 1) want = "up";
@@ -5335,11 +5001,6 @@
       var ids = accountOrderMove(cards, c.id, to);
       if (ids) accountOrderSave(ids, accountOrderFocusKey(c.id, to, cards.length, word), c.label + " moved " + word + ", to place " + (to + 1) + " of " + cards.length + ".");
     }
-    // The handle is a pointer-only drag grip, so it is hidden from assistive
-    // technology and takes no focus: the buttons below do the same moves. It
-    // is a span, since some browsers start no drag from a button, and it is
-    // the drag source itself, so the card stays undraggable, text in it stays
-    // selectable and a press without a drag changes nothing.
     var handle = el("span", "acct-drag", "\u2195");
     handle.setAttribute("aria-hidden", "true");
     handle.dataset.dragFor = c.id;
@@ -5350,8 +5011,6 @@
     up.setAttribute("aria-label", "Move " + c.label + " up"); up.title = "Move up";
     var down = button("\u2193", "acct-move-down-" + c.id, "acct-move", function () { moveCard(at + 1, "down"); }, at === cards.length - 1);
     down.setAttribute("aria-label", "Move " + c.label + " down"); down.title = "Move down";
-    // While an order is saved the buttons stay focusable, so focus does not
-    // fall to the page; they say they are unavailable and do nothing.
     if (accountOrder.busy) [up, down].forEach(function (b) { if (!b.disabled) b.setAttribute("aria-disabled", "true"); });
     wrap.appendChild(up); wrap.appendChild(down);
     handle.addEventListener("dragstart", function (event) {
@@ -5407,8 +5066,6 @@
         : acctMode === "read_only"
           ? "Saved evidence only. Account actions require Full mode."
           : "Saved evidence only. Start a panel in Full mode to manage accounts.";
-    // The mode as a badge; what it allows is its tooltip, and a mode that
-    // limits actions keeps one short line saying so.
     var modeBadge = uiBadge(modeBadgeTone, modeBadgeText);
     modeBadge.title = modeDescText;
     modeMeta.appendChild(modeBadge);
@@ -5434,9 +5091,6 @@
       var failed = savedAccounts.reference === d.accountsReference && savedAccounts.status === "failed";
       var pending = emptyBox(failed ? "Saved accounts unavailable" : "Reading saved accounts", failed ? "This saved snapshot could not be read. Use Read now to try the current panel snapshot. Missing quota is not zero; no provider refresh was made." : "Reading the saved selections and quota evidence for this panel snapshot. No provider is queried.");
       pending.setAttribute("role", "status"); pane.appendChild(pending);
-      // A saved-only read after confirmation temporarily replaces the cards.
-      // Keep its non-sensitive outcome and focus target through that gap;
-      // old selection fields and quota rows remain withheld.
       var outcome = state.accountQuotaChange;
       if (outcome && outcome.result) {
         var feedback = el("p", null, outcome.result.text);
@@ -5466,7 +5120,6 @@
       return;
     }
     var cards = list(a.cards), uses = list(d.accountUses), byCard = Object.create(null);
-    // A pending order is dropped once a read shows it, or the cards changed.
     if (accountOrder.pending && !accountOrder.busy && (cards.map(function (c) { return c.id; }).join() === accountOrder.pending.join() || cards.length !== accountOrder.pending.length)) accountOrder.pending = null;
     cards = accountOrderApply(cards);
     uses.forEach(function (u) { if (u.card) byCard[u.card] = u; });
@@ -5598,8 +5251,6 @@
       });
       pane.appendChild(add);
     } else pane.appendChild(addAccountBox(!cards.length));
-    // One line kept in place whether or not checks run, so the cards below
-    // do not move when a check starts or ends.
     var checkLine = el("p", "sub account-check-status", accountChecks.active
       ? "Checking local account status (" + Math.min(accountChecks.done + 1, accountChecks.total) + " of " + accountChecks.total + ")…"
       : accountChecks.notice || "");
@@ -5608,8 +5259,6 @@
     if (!d.complete || (d.registry || {}).availability !== "available") pane.appendChild(el("p", "sub", "Not every loop could be read, so some routes may be missing here."));
     var ul = el("ul", "accounts-list acct-cards"), retained = Object.create(null), retainedDet = Object.create(null);
     ul.dataset.density = state.acctDensity;
-    // Moving is offered on the whole list only: a filtered list hides the
-    // neighbours a move would pass.
     var ordering = accountOrderSupported() && visibleAccts.length === cards.length && cards.length > 1;
     if (ordering) {
       ul.classList.add("is-orderable");
@@ -5628,7 +5277,6 @@
       identity.appendChild(el("span", "sub", accountProviderLabel(c.provider) + " \u00B7 " + (compactCards && planShort ? planShort + " plan" : ctxLabel)));
       var badgeWrap = el("span", "acct-badge-row"), fix = accountFix(c);
       var acctUse = accountUseForCard(d, c);
-      // Severity is said by a badge in words, never by colour alone.
       if (fix === "update") badgeWrap.appendChild(uiBadge("attn", "Update needed \u2014 selected paths no longer exist"));
       else if (fix === "review") badgeWrap.appendChild(uiBadge("attn", "Context review needed \u2014 not a quota limit"));
       else if (fix === "check") badgeWrap.appendChild(uiBadge("attn", "Check again \u2014 not a quota limit"));
@@ -5654,12 +5302,9 @@
       }
       if (badgeWrap.childNodes.length) identity.appendChild(badgeWrap);
       summary.appendChild(identity);
-      // In compact cards, what is not the state, the quota or the one action
-      // moves into the card body, read when the card is opened.
       var more = el("div", "account-more");
       var status = el("span", "account-status");
       if (c.status && c.status.state) {
-        // One plain line from the server: the state and the one action.
         status.appendChild(accountStateLine(c, compactCards ? more : null));
       } else if (c.auth && c.auth.state === "unchecked" && c.localAuth) {
         var localWrap = el("div", "account-evidence");
@@ -5669,11 +5314,8 @@
       } else {
         status.appendChild(accountEvidence(c.auth));
       }
-      // The login and plan shown are the last good check; say when and why the
-      // latest one failed, once, with the warning when it needs a person.
       var failed = c.attention === "check_failed" || c.attention === "context_changed" || !!c.failedCheckAt;
       if (c.status && c.status.state) {
-        // Said once by the state line.
       } else if (c.needsPerson) {
         var need = el("span", "account-attention");
         need.appendChild(tag("hold", "Needs you"));
@@ -5700,9 +5342,6 @@
       var needsSignInAction = bucketKind !== "drift" && (c.provider === "codex" || c.provider === "claude-code") && accountSignInNeeded(c);
       var hasQuotaBlock = false;
       if ((fix === "check" || fix === "quota" || fix === "update") && fixWithholdsQuota(c, fix)) {
-        // The binding holds here: the step that clears this is a check or a
-        // quota refresh, never another selection review. Saved quota from
-        // before it stays withheld.
         compact.appendChild(el("strong", null, ACCOUNT_FIX[fix].short));
         compact.appendChild(accountFixAction(c, fix, "summary"));
       } else if (bucketKind === "drift" && changesOn() && state.server && state.server.accountSelectionReview && accountSelectionReviewSupported(c)) {
@@ -5802,13 +5441,9 @@
         }
         compact.appendChild(signInWrap);
       }
-      // A check recorded elsewhere does not touch saved quota: the quota above
-      // stays, with the check that clears the mismatch after it.
       if ((fix === "check" || fix === "update") && !fixWithholdsQuota(c, fix)) compact.appendChild(accountFixAction(c, fix, "summary"));
       if (c.usageUpdating) {
         var updatingLabel = usageUpdateShort(c.usageUpdating);
-        // States a person may act on stay on the compact card itself;
-        // default_pending only waits for the scheduler, so it is in the body.
         var updatingNeedsLook = c.usageUpdating.state === "backoff" || c.usageUpdating.state === "waiting" || c.usageUpdating.state === "paused";
         if (updatingLabel) (compactCards && !updatingNeedsLook ? more : compact).appendChild(el("span", "sub" + (updatingNeedsLook ? " account-updating-attn" : ""), updatingLabel));
       } else {
@@ -5900,7 +5535,6 @@
         input.addEventListener("input", function () { accountConnectionLabels[c.id] = input.value; input.setCustomValidity(""); });
         advBody.appendChild(another);
       }
-      // A changed context is updated before it is checked again, so it gets no check command.
       if (fix !== "review" && (fix === "check" || c.needsPerson || (c.auth && c.auth.checkAgain) || (c.plan && c.plan.checkAgain))) advBody.appendChild(accountCheckHint(c));
       advDetails.appendChild(advBody);
       advDetails.addEventListener("toggle", function () { if (advDetails.isConnected) state.accountDetailsOpen[c.id] = advDetails.open; });
@@ -5917,7 +5551,6 @@
     if (unnamed.length) pane.appendChild(unknownAccountSection(d, unnamed));
     if (d.accountUsesOmitted) pane.appendChild(el("p", "more", d.accountUsesOmitted + " more account entries or route contexts are not shown."));
     if (!cards.length) return;
-    // One folded CLI footnote for the page, naming the manual command.
     var cliFold = el("details", "acct-help-fold acct-cli-fold");
     cliFold.open = !!state.acctCliHelpOpen;
     cliFold.appendChild(el("summary", "acct-help-summary", "Manual CLI check command"));
@@ -5934,15 +5567,10 @@
     maybeAutoCheckAccounts(cards);
   }
 
-  // ---- How to add an account, add a route and change the order ----
-  // Text and commands to copy, for a person to run in Terminal. The page
-  // runs nothing and changes nothing. A value the page does not know is a
-  // placeholder in capitals, with one line saying what to put there.
   var IN_TERMINAL = "Run in Terminal, not in a BB agent thread.";
   var NAMES_ONLY = "This names the account. It does not put it in any loop. To use it, add it to a loop's order.";
   var FIRST_RUN = "An account is a sign-in you already have, with a name you choose. A route is one model on one of your accounts. Each loop works down its own order of routes: it uses the first that has room, moves to the next when one runs out, and moves back up when it can.";
   var ROUTE_ADD_FIELDS = "Put a new ID in place of ROUTE_ID (lowercase letters, digits and hyphens), claude-code or codex for PROVIDER, the model for MODEL, the usage limit it draws on for GROUP, and same_conversation, new_conversation or headless for ENTER.";
-  // Whether each disclosure is open, by its key, kept across re-renders.
   var howOpen = Object.create(null);
   function howBox(key, title, open) {
     var d = el("details", "how");
@@ -5953,8 +5581,6 @@
     d.addEventListener("toggle", function () { if (d.isConnected) howOpen[key] = d.open; });
     return d;
   }
-  // One command: what it does, which also describes its copy button, the
-  // command, and the line that says what to put in place of a placeholder.
   function howStep(focus, what, command, fill, describedBy) {
     var w = el("div", "how-step");
     var p = el("p", null, what);
@@ -5964,14 +5590,11 @@
     if (fill) w.appendChild(el("p", "sub", fill));
     return w;
   }
-  // Every block ends with where to run its commands.
   function howEnd(box, body) {
     body.appendChild(el("p", "how-terminal", IN_TERMINAL));
     box.appendChild(body);
     return box;
   }
-  // "--loop NAME" with the name the server quoted for a shell, or a
-  // placeholder when the name is too long to put in a command.
   function loopArg(l) { return l.loopArg || "--loop LOOP_NAME"; }
   var LOOP_NAME_FILL = "Put this loop's name in place of LOOP_NAME, in quotes if it has a space.";
   function withLoopFill(l, fill) { return l.loopArg ? fill : [fill, LOOP_NAME_FILL].filter(Boolean).join(" "); }
@@ -5999,13 +5622,10 @@
       body.appendChild(h);
       body.appendChild(howStep("copy-account-" + c[0], c[2], c[3], c[4], h.id));
     });
-    // Said once, after the three cases.
     body.appendChild(el("p", null, NAMES_ONLY));
     return howEnd(box, body);
   }
 
-  // The loop page: add a route to this loop, and change its order. A loop
-  // that follows the standard route list changes that list instead.
   function addRouteBox(l) {
     var c = l.chain || {}, arg = loopArg(l);
     var box = howBox("how-route-" + l.key, "Add a route to this loop"), body = el("div", "how-body");
@@ -6050,10 +5670,6 @@
     }
     return howEnd(box, body);
   }
-  // The Routes page: add a route to the standard list, then have a loop
-  // follow it.
-  // Route configuration is kept apart from background report refreshes.
-  // Draft values are captured on input; a review is immutable server state.
   var retainedRouteEditor = null;
   var routeEdit = { data: null, draft: {}, models: [], busy: false, reply: null, message: "" };
   var loopRouteEdit = {
@@ -6188,8 +5804,6 @@
     if (r && r.form) {
       box.appendChild(routeButton("Save reviewed change", "route-save", function () {
         var op = r.changes[0].op;
-        // Spend the local confirmation before sending; a lost response is
-        // an unknown outcome, never an automatic retry.
         var form = r.form; routeEdit.reply = null;
         routeRequest("confirm", { op: op }, form).then(function () { routeEdit.data = null; render(false, true); });
       }));
@@ -6350,7 +5964,6 @@
     var view = loopRouteView(ed, key);
     if (!view || view.problem || view.listUnreadable || view.canReason === "list_unreadable" || !Array.isArray(view.routes)) return null;
     if (view.list !== "own" && view.list !== "none" && view.list !== "standard") return null;
-    // An unrelated standard-list failure does not invalidate an own-list read.
     if (view.list === "standard" && (!ed.standard || ed.standard.problem ||
         (ed.standard.state !== "ok" && ed.standard.state !== "missing"))) return null;
     return view;
@@ -6407,7 +6020,6 @@
       var limit = draft.limitChoice && draft.limitChoice !== "new" ? draft.limitChoice : (draft.limit || "").trim();
       for (var i = 0; i < accts.length; i++) {
         if (accts[i].id !== draft.account) continue;
-        // Collapse only the complete known producer line. New suffixes stay visible.
         var accountLine = "Account selection: " + accts[i].label + " (" + accts[i].provider +
           "). Model: " + (draft.model || "").trim() + ". Recorded limit label: " + limit + ".";
         if (lnText === accountLine) return true;
@@ -6703,7 +6315,6 @@
       acts.appendChild(loopRouteButton(confirmLabel, "loop-route-save", "btn is-primary", function () {
         var token = res.form;
         var opName = (res.changes && res.changes[0] && res.changes[0].op) || loopRouteEdit.pendingOp;
-        // Clear the single-use preview before sending; never retry automatically.
         loopRouteEdit.reply = null;
         loopRouteRequest("confirm", { op: opName, loop: l.key }, token, l.key, "loop-route-feedback");
       }, loopRouteEdit.busy));
@@ -6881,7 +6492,6 @@
     heading.id = "loop-route-add-heading";
     formEl.appendChild(heading);
 
-    // 1. Account selection
     var acctDiv = el("div", "loop-route-field");
     var acctLbl = el("label", null, "Account selection");
     acctLbl.htmlFor = "loop-route-account";
@@ -6922,7 +6532,6 @@
     loopRouteSyncFieldErr(acctDiv, acctSel, "account", hasGroups);
     formEl.appendChild(acctDiv);
 
-    // 2. Model (manual input or optional BB listing)
     var modelDiv = el("div", "loop-route-field");
     var modelLbl = el("label", null, "Model");
     modelLbl.htmlFor = "loop-route-model";
@@ -6988,7 +6597,6 @@
     loopRouteSyncFieldErr(modelDiv, modelCtrl, "model", hasGroups);
     formEl.appendChild(modelDiv);
 
-    // 3. Position in fallback order (at)
     var atDiv = el("div", "loop-route-field");
     var atLbl = el("label", null, "Order position");
     atLbl.htmlFor = "loop-route-at";
@@ -7012,7 +6620,6 @@
     atDiv.appendChild(atSel);
     formEl.appendChild(atDiv);
 
-    // 4. Recorded limit label
     if (hasGroups) {
       var lcDiv = el("div", "loop-route-field");
       var lcLbl = el("label", null, "Limit relationship");
@@ -7553,9 +7160,6 @@
     var hadSoft = ladderHasAnySoftThreshold(ladderEdit.draftSwitchAt, ladderEdit.draftOrder);
     var grewFromSolo = isAdd && prevActiveCount <= 1 && activeIds.length >= 2;
     var shrankToSolo = isRemove && activeIds.length <= 1;
-    // Preserve existing all-100% ladders on reorder-only edits; apply smart defaults
-    // when growing from a solo rung (1 -> 2+), adding/reordering in a ladder that
-    // already uses soft thresholds, or shrinking back to a solo rung.
     if (!grewFromSolo && !hadSoft && !shrankToSolo) return;
     var byId = ladderSavedById();
     activeIds.forEach(function (rid, aIdx) {
@@ -7774,8 +7378,6 @@
     ladderEdit.sliderDragging = false;
     if (ladderEdit.pendingRenderAfterDrag) {
       if (ladderEdit.sliderRenderTimer) clearTimeout(ladderEdit.sliderRenderTimer);
-      // Defer post-drag redraw by one macrotask so the native range input receives
-      // its synchronous `change` event before being replaced in the DOM.
       ladderEdit.sliderRenderTimer = setTimeout(function () {
         ladderEdit.sliderRenderTimer = 0;
         if (!ladderEdit.active || !ladderEdit.pendingRenderAfterDrag || ladderEdit.sliderDragging) return;
@@ -9881,7 +9483,6 @@
 
     if (!ladderPlan && editable) pane.appendChild(routeEditorBox());
 
-    // Loops on the route, one per line with their state.
     function loopLines(items) {
       var uEl = el("ul");
       items.forEach(function (xItem) {
@@ -9892,8 +9493,6 @@
       });
       return uEl;
     }
-    // Loops that only keep it on standby, grouped by which choice it is for
-    // them, since the order is the point of preferred routes.
     function byChoice(groups) {
       var wEl = el("div");
       groups.forEach(function (gItem) {
@@ -9975,16 +9574,11 @@
     pane.appendChild(advFold);
   }
 
-  // ---- Reading, rendering, and what a screen reader is told ----
   function renderReadline() {
     var r = $("readline");
     if (!state.lastOk) { r.textContent = state.failed ? "Could not read yet" : "Reading…"; return; }
     var every = refreshSeconds();
-    // This is when the panel read its records, not how new they are: the
-    // oldest usage reading shown is named when one is past stale-after.
     var old = state.data.oldestUsageAgeSeconds;
-    // Label and value: when it was read, how often, and an old usage reading
-    // only when there is one; the whole sentence is the tooltip.
     var full = "Saved records read at " + fmt(secFmt, state.data.readAt) + (state.paused ? " · updates paused" : " · read again every " + (every >= 60 ? span(every) : every + " s")) +
       (old != null ? " · oldest usage reading " + span(old) + " old" : "") +
       (state.failed ? " · the last read failed" : "");
@@ -9994,16 +9588,11 @@
     r.classList.toggle("is-stale", state.failedLong);
     r.title = full;
   }
-  // Only what changes for a person is announced: the needs-you line, and a
-  // read that failed. The time of each read is not.
   function announce(text) {
     if (text === state.said) return;
     state.said = text;
     $("live").textContent = text;
   }
-  // A focusable element is found again after a redraw by a key that does
-  // not change when its text does (an age, a count): its tag, its link
-  // target, its id or data-focus name, and which of those it was in order.
   var FOCUSABLE = "a[href], button, input, select, textarea, summary, [tabindex]";
   function signature(n) { return n.tagName + "|" + (n.getAttribute("href") || "") + "|" + (n.id || "") + "|" + (n.getAttribute("data-focus") || ""); }
   function focusKey(node, root) {
@@ -10032,13 +9621,10 @@
       pane.contains(active) && active.id === "allowance-input";
   }
 
-  // force redraws even while text is selected: hiding identifiers must not wait.
   function render(navigated, force) {
     prReconcile();
     var d = state.data;
     if (!d) return;
-    // Text someone is selecting is not replaced under them; the next read,
-    // or the end of the selection, brings the page up to date.
     if (!navigated && !force && selecting()) { state.pending = true; renderReadline(); return; }
     state.pending = false;
     var r = route(), pane = $("pane");
@@ -10051,8 +9637,6 @@
     if (!navigated && !force && r.view === "routes" && pane.contains(document.activeElement) && document.activeElement.matches("input, select, textarea")) { state.pending = true; renderReadline(); return; }
     if (!navigated && !force && r.view === "loop" && pane.contains(document.activeElement) && document.activeElement.closest && document.activeElement.closest(".loop-route-flow") && document.activeElement.matches("input, select, textarea")) { state.pending = true; renderReadline(); return; }
     if (!navigated && !force && r.view === "home" && pane.contains(document.activeElement) && document.activeElement.matches("input.map-search")) { state.pending = true; renderReadline(); return; }
-    // Keep the live input (including caret and selection) while typing through
-    // periodic reads. Explicit privacy/navigation/capability changes still win.
     if (!navigated && !force && editingAllowanceInput(r, pane)) { state.pending = true; renderReadline(); return; }
     var top = navigated ? 0 : window.scrollY;
     if (state.mapObserver) { state.mapObserver.disconnect(); state.mapObserver = null; }
@@ -10060,7 +9644,6 @@
     var active = document.activeElement, inPane = pane.contains(active), inPicker = $("picker").contains(active);
     var key = inPane ? focusKey(active, pane) : inPicker ? focusKey(active, $("picker")) : null;
     retainedRouteEditor = !navigated && !force && r.view === "routes" && routeEdit.data && changesOn() && state.server.routeChanges === "person" ? pane.querySelector(".route-editor") : null;
-    // Before the page is drawn, so the list it shows includes this read.
     if (state.noticeRead !== d) { state.noticeRead = d; postBrowserNotices(noticeStep(d)); }
     try {
       $("layout").dataset.view = r.view;
@@ -10092,35 +9675,24 @@
       pane.insertBefore(goneBox(), pane.firstChild);
       announce(served() === "panel" ? "The panel has stopped. Run looptender panel to reopen it." : "The page has stopped reading.");
     }
-    // A render that worked ends the failure banner an earlier render left.
     if (state.notice.indexOf("render") === 0) notice("render", "");
     renderReadline();
     updateTitle();
-    // The needs-you line is announced when it changes, not on every read, so
-    // a read does not talk over the outcome of a change.
     var needsSaid = (d.needsLine || "Needs you: unknown") + ".";
     if (needsSaid !== state.needsSaid) { state.needsSaid = needsSaid; announce(needsSaid); }
     window.scrollTo(0, top);
     if (navigated) {
-      // A link to one route lands on that route; any other lands on the
-      // view's heading. A read that is not a change of view moves nothing.
       var at = r.view === "routes" && r.key ? $("route-" + r.key) : null;
       if (at) { at.focus({ preventScroll: true }); at.scrollIntoView({ block: "start" }); }
       else focusPaneTitle();
       var cur = $("picker").querySelector('.pick-scroll [aria-current="page"]');
       if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: "nearest" });
     } else if (key) {
-      // Keep the keyboard where it was: the same link or button, rebuilt.
       var again = findKey(key, inPane ? pane : $("picker"));
       if (again) again.focus({ preventScroll: true });
     }
   }
 
-  // The banner sits over the foot of the window, so it never moves what is
-  // being read. It is neutral while the page recovers on its own and turns
-  // to a warning only once a person is needed (alarm). It has no live role:
-  // the polite region says each episode once, when it starts and when it
-  // turns into an alarm, not on every read that fails again.
   function notice(key, text, alarm) {
     var b = $("banner");
     b.hidden = !text;
@@ -10138,33 +9710,23 @@
     return n >= 5 && n <= 3600 ? n : 15;
   }
 
-  // Which command serves this page: "dock" until the server says otherwise.
   function served() { return state.server && state.server.servedBy === "panel" ? "panel" : "dock"; }
 
   function put(node, parts) {
     parts.forEach(function (part) { node.appendChild(typeof part === "string" ? document.createTextNode(part) : part); });
   }
 
-  // The footer's first line: whether this page can change anything.
   function renderServed() {
     var m = $("changes");
     if (!m || !state.server) return;
-    // The line's own words, kept from the first call so a repeat never stacks.
     if (m.getAttribute("data-base") === null) m.setAttribute("data-base", m.textContent);
     var base = list(state.server.changesText).length ? say(state.server.changesText) : m.getAttribute("data-base");
-    // The build serving this page leads the same line; nothing when an older
-    // server sends none.
     var v = typeof state.server.versionText === "string" ? state.server.versionText : "";
     m.textContent = v ? v + " " + base : base;
     renderBuildPill(state.data);
   }
 
-  // How long one read may take: a little under the refresh interval, from 4
-  // to 30 seconds, so a read that never answers cannot stop the updates. A
-  // read that runs out of time fails like any other failed read.
   function readTimeoutMs() { return Math.min(30, Math.max(4, refreshSeconds() - 2)) * 1000; }
-  // Validate raw dock/saved-accounts payloads before JSON.parse collapses duplicate
-  // or escaped-equivalent keys in accounts/cards/quota/summary/provenance.
   function parseDockQuotaJSON(rawText) {
     if (typeof rawText !== "string" || rawText.length > 16777216) throw new Error("schema");
     var parsedObj = JSON.parse(rawText);
@@ -10429,9 +9991,6 @@
     return false;
   }
 
-  // A bounded companion to the current main read on Accounts, Home, and empty Routes. No
-  // independent timer or provider refresh. A new snapshot or privacy view
-  // invalidates both successful and delayed replies from the previous read.
   function loadSavedAccounts(retry) {
     var d = state.data;
     if (!wantsSavedAccounts(d, route())) return;
@@ -10472,7 +10031,7 @@
         if (ladderEdit.active && !ladderIsEditable()) ladderClearEdit(false);
         if ((changesOn() !== was || allowanceWas !== (d.sendAllowanceEdit === true) || editWas !== ladderIsEditable()) && state.data) render(false, true);
       })
-      .catch(function () { /* the page works without it */ });
+      .catch(function () { });
   }
 
   function schedule() {
@@ -10528,13 +10087,8 @@
 
   function load(byHand) {
     if (state.busy) { state.again = true; return; }
-    // A hidden tab reads nothing, not even what serves the page: any read
-    // keeps the panel from stopping by itself when idle. It reads once when
-    // it is shown again.
     if (document.hidden && !byHand) { state.missed = true; return; }
     state.missed = false;
-    // What serves the page and whether it allows changes, read again with
-    // every read so the footer's ages stay current.
     if (state.data) loadServer();
     state.busy = true;
     var btn = $("refresh");
@@ -10543,8 +10097,6 @@
     getJSON(API + (asked ? "?identifiers=1" : ""))
       .then(function (d) {
         if (!d || d.schemaVersion !== SCHEMA || !d.registry || !Array.isArray(d.loops)) throw new Error("schema");
-        // Identifiers were turned on or off while this read was out: the
-        // reply is for the other view, so it is dropped and read again.
         if (asked !== state.identifiers) { state.again = true; return; }
         if (savedAccounts.reference !== d.accountsReference && savedAccounts.abort) { savedAccounts.abort.abort(); ++savedAccounts.serial; }
         if (d.accountsReference && savedAccounts.reference === d.accountsReference && savedAccounts.status === "ready") d.accounts = savedAccounts.data;
@@ -10601,8 +10153,6 @@
         state.failCount = (state.failCount || 0) + 1;
         state.failedKind = err && err.message === "schema" ? "schema" : "read";
         if (!state.failedSince) state.failedSince = Date.now();
-        // A read can fail for a moment and recover by itself; only reads
-        // failing for FAIL_LONG_MS need a person.
         state.failedLong = Date.now() - state.failedSince >= FAIL_LONG_MS;
         var schema = err && err.message === "schema";
         var cmd = "keepgoing " + served();
@@ -10611,14 +10161,12 @@
           !state.data ? "Could not read from " + cmd + ". It may have stopped; " + again :
           state.failedLong ? "Reads have failed since " + secFmt.format(new Date(state.failedSince)) + ", so what you see is out of date. " + cmd + " may have stopped; if so, " + again :
           "The last read failed, so what you see may be out of date. " + cmd + " may have stopped; it tries again shortly.";
-        // A stopped panel is said once, by the notice at the top of the page.
         if (panelGone()) text = "";
         notice(schema ? "schema" : "failed", text, schema || state.failedLong);
         if (!state.data) {
           $("picker").replaceChildren(el("p", "placeholder", "Nothing could be read."));
           $("pane").replaceChildren(paneHead("Could not read"), emptyBox("Nothing could be read from " + cmd + ".", "It may have stopped; " + again));
         } else {
-          // Once the panel is gone the page says so at once, even mid-selection.
           render(false, panelGone());
           syncTaskUnconfirmedDOM();
         }
@@ -10646,13 +10194,10 @@
       state.identifiers = !state.identifiers;
       this.setAttribute("aria-pressed", String(state.identifiers));
       if (!state.identifiers) scrubRetainedForHiddenIds();
-      // Hide (or keep hidden) at once from the data in hand: identifiers and
-      // unmasked notes never stay on screen waiting for a read that is slow or failing.
       render(false, true);
       clearTimeout(state.timer);
       load(true);
     });
-    // The skip link moves focus to the details without changing the view.
     document.querySelector("a.skip").addEventListener("click", function (ev) {
       ev.preventDefault();
       focusPaneTitle(true);

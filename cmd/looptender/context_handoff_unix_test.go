@@ -13,10 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// A loop without propose_handoff_at_tokens has no contextHandoff in
-// status --json and no line in status, so its output is unchanged. With
-// the key, an estimated reading from the stand-in bb at or above the
-// threshold proposes, labelled as BB's estimate.
 func TestContextHandoffOnlyWithTheKey(t *testing.T) {
 	f := newFixture(t)
 	f.run("enable")
@@ -57,9 +53,6 @@ func TestContextHandoffOnlyWithTheKey(t *testing.T) {
 	}
 }
 
-// The check that takes a reading at or above the threshold records the
-// crossing, and status, reading that state, proposes for that same
-// reading. A later reading still at or above it reads already_proposed.
 func TestContextHandoffCheckAndStatusAgree(t *testing.T) {
 	f := newFixture(t)
 	cfg, err := os.ReadFile(f.cfg)
@@ -94,9 +87,6 @@ func TestContextHandoffCheckAndStatusAgree(t *testing.T) {
 	if c := handoff(); !c.Propose || c.Reason != "propose_handoff" || c.ProposedAt == nil || !c.ProposedAt.Equal(h.At) || !c.ReadingAt.Equal(h.At) {
 		t.Fatalf("status after the recording check: %+v", c)
 	}
-	// A later reading, still above the threshold, as the next check
-	// would record it: the crossing moves a minute back rather than the
-	// reading forward, which status would refuse as a time in the future.
 	h.At = h.At.Add(-time.Minute)
 	st.Context.Latest.UsedTokens = 52_000
 	if err := state.Save(filepath.Join(f.dir, "state"), st); err != nil {

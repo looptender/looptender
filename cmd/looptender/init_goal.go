@@ -11,8 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/textfile"
 )
 
-// A setup goal points at one private task snapshot. The goal store remains the
-// sole owner of identity and revisions; the wake scaffold contains only policy.
 func setupGoalSpec(o initOptions) *control.GoalSpec {
 	if !o.withGoal {
 		return nil
@@ -55,8 +53,6 @@ type initGoalReport struct {
 	Record              *control.GoalSummary `json:"record,omitempty"`
 }
 
-// Task-file admission is independent of whether setup records a goal. Keep
-// validation separate from transformation: accepted task bytes are unchanged.
 func readSetupTask(path string) ([]byte, error) {
 	b, err := textfile.ReadRegular(path, initTaskLimit)
 	switch {

@@ -15,9 +15,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Paths are never authorized by lexical containment alone. Every acquisition
-// opens all ancestors with O_NOFOLLOW, then opens relative to acquired parents.
-// No filesystem snapshot or wall-clock I/O deadline is promised.
 type skillScanner struct {
 	roots                 []cortexskills.Root
 	obs                   []cortexskills.Observation
@@ -118,9 +115,6 @@ func (s *skillScanner) resolve(f *os.File, target, code, path string, hops int) 
 	if hops != 0 {
 		return nil, path, "link_chain_unknown", hops
 	}
-	// Cleaning an interior parent step could erase a symlink component and
-	// invent a different target. Permit only leading relative parent steps;
-	// every remaining component is then acquired with no-follow protection.
 	normal := false
 	for _, part := range strings.Split(target, string(filepath.Separator)) {
 		if part == ".." && (normal || filepath.IsAbs(target)) {
@@ -152,8 +146,6 @@ func (s *skillScanner) resolve(f *os.File, target, code, path string, hops int) 
 	return f, resolved, code, 1
 }
 
-// Missing describes only initial selected-root acquisition. Once a directory
-// has been enumerated, a vanished entry is a detected change, not an absent root.
 func skillScanFailure(code string) string {
 	if code == "missing" {
 		return "changed_during_scan"
@@ -161,8 +153,6 @@ func skillScanFailure(code string) string {
 	return code
 }
 
-// Retain the first root-level failure; later traversal cannot erase a limit or
-// turn a known incomplete scan into a successful missing-root observation.
 func (s *skillScanner) incomplete(root int, code string) {
 	if s.roots[root].Code == "observed" {
 		s.roots[root].Code = skillScanFailure(code)
@@ -244,8 +234,6 @@ func (s *skillScanner) walk(root int, dir *os.File, physical, display, link stri
 	s.entries += len(entries)
 	s.roots[root].Entries += len(entries)
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
-	// A skill directory ends traversal: bundled scripts and resources are not
-	// opened, interpreted or compared. Only its SKILL.md is acquired.
 	for _, entry := range entries {
 		if entry.Name() == "SKILL.md" {
 			if !validSkillPath(filepath.Join(physical, "SKILL.md")) || !validSkillPath(filepath.Join(display, "SKILL.md")) {
@@ -267,8 +255,6 @@ func (s *skillScanner) walk(root int, dir *os.File, physical, display, link stri
 		}
 	}
 	for _, entry := range entries {
-		// Inspect without following links, including on filesystems where directory
-		// entry type hints are unavailable. Ordinary assets are never opened.
 		var entryStat unix.Stat_t
 		if err := s.statEntry(int(dir.Fd()), entry.Name(), &entryStat, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 			s.incomplete(root, skillReadCode(err))
@@ -313,8 +299,6 @@ func scanCortexSkills(roots []cortexskills.Root) ([]cortexskills.Root, []cortexs
 	return scanCortexSkillsWithStat(roots, unix.Fstatat)
 }
 
-// Per-scan dependency permits deterministic filesystem-race fixtures without
-// global hooks or changing the native acquisition implementation.
 func scanCortexSkillsWithStat(roots []cortexskills.Root, statEntry func(int, string, *unix.Stat_t, int) error) ([]cortexskills.Root, []cortexskills.Observation) {
 	s := skillScanner{roots: roots, statEntry: statEntry}
 	for i, r := range roots {

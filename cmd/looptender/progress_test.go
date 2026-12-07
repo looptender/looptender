@@ -33,7 +33,6 @@ func TestNoProgressCLIHoldResumeStatus(t *testing.T) {
 	if code != 0 || json.Unmarshal([]byte(out), &st) != nil || st.ProgressAllowance == nil || !st.ProgressAllowance.BaselinePending {
 		t.Fatalf("%s %s", out, errs)
 	}
-	// A historical fixture baseline lets the real CLI prove expiry without sleeping.
 	repos := state.ProgressRepositories(cfg.Loop.Progress.Repositories)
 	fp, err := state.Fingerprint(repos)
 	if err != nil {
@@ -64,7 +63,6 @@ func TestNoProgressCLIHoldResumeStatus(t *testing.T) {
 	if string(before) != string(after) {
 		t.Fatal("status wrote evidence")
 	}
-	// Increasing the duration retains the hold until explicit resume.
 	write(t, f.cfg, strings.Replace(text, "1h", "4h", 1), 0600)
 	if got := f.tick(); got["reason"] != "awaiting user" {
 		t.Fatalf("%v", got)

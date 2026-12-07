@@ -120,8 +120,6 @@ func TestAccountAntigravityQuotaParseResetTimezone(t *testing.T) {
 	}
 }
 
-// The shape agy 1.5.20 returns when the partner-model buckets were never
-// used: remaining 1 with the Unix epoch as the reset time. Values are fictional.
 const antigravityUnusedBucketsFixture = `{
   "conversation_id": "",
   "status": "SUCCESS",
@@ -164,8 +162,6 @@ func TestAccountAntigravityQuotaParseUnusedBucketsHaveNoReset(t *testing.T) {
 		}
 	}
 
-	// The saved record still validates, and the summary shows no date and
-	// no ended window for the unused buckets.
 	if !accounts.ValidQuotaDetails(d) {
 		t.Fatal("details do not validate")
 	}
@@ -197,8 +193,6 @@ func TestAccountAntigravityQuotaParseEpochOnlyForUnusedBucket(t *testing.T) {
 	}{
 		{"epoch unused", "1", "1970-01-01T00:00:00Z", true},
 		{"epoch unused with offset", "1", "1970-01-01T02:00:00+02:00", true},
-		// A bucket with use has a window running, so the epoch cannot mean
-		// "not started"; the reply is contradictory and is refused.
 		{"epoch with use", "0.9", "1970-01-01T00:00:00Z", false},
 		{"epoch used up", "0", "1970-01-01T00:00:00Z", false},
 		{"one second after epoch", "1", "1970-01-01T00:00:01Z", false},

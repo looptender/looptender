@@ -16,8 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/lock"
 )
 
-// On a platform without adoption the daemon keeps its build: nothing is
-// probed, run or recorded, whatever is installed.
 func TestAdoptionIsOffWithoutPlatformSupport(t *testing.T) {
 	if adoptSupported {
 		if runtime.GOOS == "windows" {
@@ -63,9 +61,7 @@ func TestBuildAdoptionStatusWords(t *testing.T) {
 		d          daemonStatus
 		supervised bool
 		words      []string
-		// endpoint, when set, is when the daemon record was written,
-		// relative to the change.
-		endpoint time.Duration
+		endpoint   time.Duration
 	}{
 		{adoptRecord{Outcome: adoptAdopted, At: now, From: old, To: installed}, answering, true, []string{"switched from v9.0.0-dev.fictional1 (aaaaaaaaaaaa) to the installed v9.0.0-dev.fictional2 (bbbbbbbbbbbb)", "holds, owner"}, 0},
 		{adoptRecord{Outcome: adoptSwitching, At: now.Add(-time.Minute), From: old, To: installed}, silent, true, []string{"began switching"}, 0},
@@ -74,20 +70,12 @@ func TestBuildAdoptionStatusWords(t *testing.T) {
 		{adoptRecord{Outcome: adoptRefused, At: now, From: old, To: installed, Reason: "the installed build does not validate this loop's configuration"}, answering, true, []string{"stays on v9.0.0-dev.fictional1", "does not validate"}, 0},
 		{adoptRecord{Outcome: adoptReturned, At: now, From: installed, To: old, Reason: "the installed build changed during the switch"}, answering, true, []string{"returned to v9.0.0-dev.fictional1"}, 0},
 		{adoptRecord{Outcome: adoptFailed, At: now, From: old, To: installed, Reason: "x; no supervisor is running, start supervision again"}, silent, false, []string{"failed", "no supervisor"}, 0},
-		// The build switched to never came up: the recorded daemon is the
-		// one from before the change, and it does not answer. Loud.
 		{adoptRecord{Outcome: adoptAdopted, At: now.Add(-time.Hour), From: old, To: installed}, dead, false, []string{"switched from", "no supervisor may be running"}, -time.Minute},
 		{adoptRecord{Outcome: adoptReturned, At: now.Add(-time.Hour), From: installed, To: old}, dead, false, []string{"returned to", "no supervisor may be running"}, -time.Minute},
-		// It came up and stopped later (a crash, a reboot): not the switch's.
 		{adoptRecord{Outcome: adoptAdopted, At: now.Add(-time.Hour), From: old, To: installed}, dead, true, []string{"switched from"}, time.Minute},
-		// One that ended on purpose removed its record: quiet.
 		{adoptRecord{Outcome: adoptAdopted, At: now.Add(-time.Hour), From: old, To: installed}, silent, true, []string{"switched from"}, 0},
-		// Just switched: not yet.
 		{adoptRecord{Outcome: adoptAdopted, At: now.Add(-time.Second), From: old, To: installed}, dead, true, []string{"switched from"}, -time.Minute},
-		// The build came up but could not publish its diagnostics: it holds
-		// the daemon lock, so it is up. (held marks the case.)
 		{adoptRecord{Outcome: adoptAdopted, At: now.Add(-time.Hour), From: old, To: installed, Mode: "held"}, dead, true, []string{"switched from"}, -time.Minute},
-		// The owner changed during the switch: the daemon exited as at any check.
 		{adoptRecord{Outcome: adoptHandedOff, At: now.Add(-time.Hour), From: old, To: installed}, silent, true, []string{"handed off"}, 0},
 	} {
 		if err := saveAdoptRecord(dir, c.r); err != nil {
@@ -156,7 +144,6 @@ func TestAdoptPayloadMustBeComplete(t *testing.T) {
 		}
 	}
 	var out bytes.Buffer
-	// The configuration path after the descriptor is optional; nothing else is.
 	for _, args := range [][]string{nil, {"--handover-fd"}, {"--handover-fd", "x"}, {"-c", "/x"}, {"--handover-fd", "x", "-c", "/x"},
 		{"-c", "/x", "--handover-fd", "5"}, {"--handover-fd", "5", "-c", "relative.yaml"}, {"--handover-fd", "5", "--config", "/x"}, {"--handover-fd", "5", "-c"}} {
 		if code := adoptBuildCommand(env{context.Background(), &out, &out}, args); code != exitUsage {
@@ -165,10 +152,6 @@ func TestAdoptPayloadMustBeComplete(t *testing.T) {
 	}
 }
 
-// The candidate's probe and validate run without the BB_THREAD_ID of the
-// thread that started the daemon: after a handoff the supervisor made, that
-// thread no longer owns the loop, and validating as it refused every
-// installed build.
 func TestAdoptCommandEnvDropsTheStartingThread(t *testing.T) {
 	got := adoptCommandEnv([]string{"PATH=/example/bin", "BB_THREAD_ID=thr_example_left", "HOME=/example/home", "BB_THREAD_ID_OTHER=kept"})
 	want := []string{"PATH=/example/bin", "HOME=/example/home", "BB_THREAD_ID_OTHER=kept"}

@@ -22,8 +22,6 @@ func TestRoutesFollowStandardThenOwnChangeOnlyTheRoutesLines(t *testing.T) {
 	r := newRoutesFixture(t)
 	write(t, r.list, routesStandardList, 0o600)
 	stateDir := filepath.Join(r.own.dir, "state")
-	// A check result recorded under an id the standard list also uses, for
-	// another route: it must not count for the standard one.
 	reg := &health.Registry{Candidates: map[string]*health.Entry{}}
 	reg.Record("large-same", probe.Result{OK: true, At: time.Now().UTC()})
 	if err := reg.Save(stateDir); err != nil {
@@ -59,7 +57,6 @@ func TestRoutesFollowStandardThenOwnChangeOnlyTheRoutesLines(t *testing.T) {
 	if code, v, _ = r.change("follow-standard", "--loop", "example-loop", "--yes"); code != 0 || v.Outcome != "unchanged" {
 		t.Fatalf("again: %d %+v", code, v)
 	}
-	// A following loop is not offered own while its list cannot be read.
 	os.Chmod(r.list, 0o644)
 	_, lists, _, _ := r.list_("--json")
 	if l := loopView(t, lists, "example-loop"); len(l.Can) != 0 || l.CanReason != "list_unreadable" {
@@ -67,7 +64,6 @@ func TestRoutesFollowStandardThenOwnChangeOnlyTheRoutesLines(t *testing.T) {
 	}
 	os.Chmod(r.list, 0o600)
 
-	// Back to a list of its own: the routes as they resolve now, copied.
 	if code, v, _ = r.change("own", "--loop", "example-loop", "--yes"); code == 0 || v.Refusal == nil || v.Refusal.Code != "file_exists" {
 		t.Fatalf("existing file: %d %+v", code, v)
 	}
@@ -105,7 +101,6 @@ func TestRoutesOwnDropsRoutesAllowAndFollowRefusesOffTheFirstRoute(t *testing.T)
 	if c, ok := cfg.FallbackSet.Find("codex-new"); !ok || c.BB == nil || !c.BB.NewThread {
 		t.Fatalf("copied route: %+v", cfg.FallbackSet)
 	}
-	// A loop on one of its fallbacks is moved back before it follows.
 	if err := state.Save(filepath.Join(filepath.Dir(r.follower), "state"), state.File{ActiveTarget: "codex-new"}); err != nil {
 		t.Fatal(err)
 	}
@@ -116,9 +111,7 @@ func TestRoutesOwnDropsRoutesAllowAndFollowRefusesOffTheFirstRoute(t *testing.T)
 	if after, _ := os.ReadFile(r.follower); string(after) != string(before) {
 		t.Fatal("written after a refusal")
 	}
-	// And the list says what each loop may do.
 	_, list, _, _ := r.list_("--json")
-	// The loop is on a fallback, so following the list is not offered.
 	if strings.Join(loopView(t, list, "follower-loop").Can, ",") != "move,remove,off,on" {
 		t.Fatalf("can: %+v", loopView(t, list, "follower-loop"))
 	}
@@ -131,7 +124,6 @@ func TestInitOffersTheStandardListOnlyWhenAsked(t *testing.T) {
 	if err := os.Mkdir(filepath.Dir(list), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// A script follows the list only with --routes standard, even when one is written.
 	write(t, list, routesStandardList, 0o600)
 	if code, _, errOut := f.run(t, f.args(), ""); code != 0 {
 		t.Fatalf("script: %d %s", code, errOut)
@@ -158,7 +150,6 @@ func TestInitOffersTheStandardListOnlyWhenAsked(t *testing.T) {
 	if code, _, errOut = f.run(t, append(f.args(), "--directory", filepath.Join(f.root, "both"), "--routes", "standard", "--fallback", "claude"), ""); code == 0 || !strings.Contains(errOut, "exclude each other") {
 		t.Fatalf("both: %d %s", code, errOut)
 	}
-	// Asked, the default is yes; and the fallback questions are not asked.
 	wizard := filepath.Join(f.root, "wizard")
 	input := strings.Join([]string{"example-loop", f.project, "", "Complete and verify the fictional example task.", "no", "codex", "", "", "", "", "", "", "", "", "", "", "", wizard, ""}, "\n")
 	code, out, errOut = f.run(t, nil, input)
@@ -168,19 +159,16 @@ func TestInitOffersTheStandardListOnlyWhenAsked(t *testing.T) {
 	if cfg := loadFixture(t, filepath.Join(wizard, config.FileName)); !cfg.Loop.FollowsStandard() {
 		t.Fatal("wizard default did not follow")
 	}
-	// An empty list is refused too.
 	write(t, list, "version: 1\nroutes: []\n", 0o600)
 	if code, _, errOut = f.run(t, append(f.args(), "--directory", filepath.Join(f.root, "empty"), "--routes", "standard"), ""); code == 0 || !strings.Contains(errOut, "has no routes yet") {
 		t.Fatalf("empty list: %d %s", code, errOut)
 	}
-	// The JSON says the handoff setting that is written, even when no route applies yet.
 	write(t, list, "version: 1\nroutes:\n  - {id: elsewhere, provider: claude-code, model: example-large, group: claude-large, enter: same_conversation}\n", 0o600)
 	code, out, errOut = f.run(t, append(f.args(), "--directory", filepath.Join(f.root, "none-apply"), "--routes", "standard", "--json"), "")
 	rep = initReport{}
 	if err := json.Unmarshal([]byte(out), &rep); code != 0 || err != nil || len(rep.Fallbacks) != 0 || strings.Join(rep.Limits.FailoverOn, ",") != "rate_limit" {
 		t.Fatalf("none apply: %d %v %s %s", code, err, out, errOut)
 	}
-	// Without a usable list, --routes standard is refused rather than leave a loop with no routes.
 	os.Remove(list)
 	if code, _, errOut = f.run(t, append(f.args(), "--directory", filepath.Join(f.root, "none"), "--routes", "standard"), ""); code == 0 || !strings.Contains(errOut, "no standard route list has been written") {
 		t.Fatalf("no list: %d %s", code, errOut)
@@ -191,7 +179,6 @@ func TestRoutesFollowAndFallbacksAddHandoffShareTheOwnListRule(t *testing.T) {
 	r := newRoutesFixture(t)
 	write(t, r.list, routesStandardList, 0o600)
 	before, _ := os.ReadFile(r.own.cfg)
-	// An agent, on a loop with no recorded owner, is refused everywhere.
 	t.Setenv("BB_THREAD_ID", "thr_fictional_agent")
 	if code, v, _ := r.change("follow-standard", "--loop", "example-loop", "--yes"); code == 0 || v.Refusal == nil || v.Refusal.Code != "agent_identity" {
 		t.Fatalf("follow-standard: %d %+v", code, v)
@@ -208,7 +195,6 @@ func TestRoutesFollowAndFallbacksAddHandoffShareTheOwnListRule(t *testing.T) {
 	if after, _ := os.ReadFile(r.own.cfg); string(after) != string(before) {
 		t.Fatal("written after a refusal")
 	}
-	// A person: a reviewed no-op is review_again, and each change is in the timeline.
 	t.Setenv("BB_THREAD_ID", "")
 	var out, errb bytes.Buffer
 	if code := run(context.Background(), []string{"fallbacks", "handoff", "off", "--yes", "-c", r.own.cfg}, &out, &errb); code != 0 {
@@ -227,7 +213,6 @@ func TestRoutesFollowAndFallbacksAddHandoffShareTheOwnListRule(t *testing.T) {
 
 func TestRoutesFollowStandardClearsEveryListedIDWhateverItsSkipReason(t *testing.T) {
 	r := newRoutesFixture(t)
-	// The loop's own conversation runs example-medium.
 	raw, _ := os.ReadFile(r.own.cfg)
 	write(t, r.own.cfg, strings.Replace(string(raw), "bb: {thread: thr_primary, cli:", "bb: {thread: thr_primary, model: example-medium, cli:", 1), 0o600)
 	write(t, r.list, `version: 1
@@ -282,9 +267,6 @@ func TestRoutesOwnRefusesACopyTheLoopCouldNotLoad(t *testing.T) {
 	if cfg := loadFixture(t, r.follower); !cfg.Loop.FollowsStandard() {
 		t.Fatal("the following loop should load, with a warning")
 	}
-	// A check directory left by a killed own, holding a copy of the
-	// configuration, is removed by the next own.
-	// One another own is using now (changed just now) is left alone.
 	leftover := filepath.Join(filepath.Dir(r.follower), ".routes-own-12345")
 	os.Mkdir(leftover, 0o700)
 	write(t, filepath.Join(leftover, "keepgoing.yaml"), withTimeout, 0o600)
@@ -318,7 +300,6 @@ func TestRoutesOwnRefusesACopyTheLoopCouldNotLoad(t *testing.T) {
 			t.Fatalf("left behind: %s", e.Name())
 		}
 	}
-	// When the check cannot run, the refusal says so, and names no path.
 	os.Chmod(dir, 0o500)
 	defer os.Chmod(dir, 0o700)
 	code, v, _ = r.change("own", "--loop", "follower-loop", "--dry-run")
@@ -327,9 +308,6 @@ func TestRoutesOwnRefusesACopyTheLoopCouldNotLoad(t *testing.T) {
 	}
 }
 
-// A dry run of follow-standard or own by a thread that does not own the loop
-// writes nothing, so it is shown and says who can make the change; the real
-// change is still refused to that thread.
 func TestRoutesSourceDryRunByAThreadThatDoesNotOwnTheLoop(t *testing.T) {
 	r := newRoutesFixture(t)
 	write(t, r.list, routesStandardList, 0o600)

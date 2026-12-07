@@ -52,8 +52,6 @@ func oldReader(t *testing.T, f *fixture, args ...string) int {
 	return 0
 }
 
-// Exact frozen v0.2.0 config.UnboundedWarning, emitted by validate. Do not
-// derive this allowance from current production wording or allow a substring.
 const frozenUnboundedDiagnostic = "warning: no loop-wide limit is configured (loop.limits deadline, max_sends or no_progress_timeout); automatic sends repeat until complete, stop, pause or a hold\n"
 
 func frozenSuccessfulOutput(command string, code int, output string, truncated bool) bool {
@@ -133,9 +131,8 @@ func TestFrozenReaderCanonicalAndSidecar(t *testing.T) {
 				t.Fatal(err)
 			}
 			original, _ := os.ReadFile(path)
-			raw := append(append([]byte{}, original...), byte('{')) // undecodable but preserves all unknown evidence
+			raw := append(append([]byte{}, original...), byte('{'))
 			envelope := freezeEnvelope(t, raw)
-			// Crash-before-publication: original damage stays canonical, staging has no authority.
 			os.WriteFile(path, raw, 0600)
 			staged := filepath.Join(dir, ".fictional-stage")
 			os.WriteFile(staged, envelope, 0600)
@@ -143,7 +140,6 @@ func TestFrozenReaderCanonicalAndSidecar(t *testing.T) {
 				t.Fatal("damaged old reader acted")
 			}
 			before := f.read("calls")
-			// Exercise the production Pause, not just the proposed wire shape.
 			if code, _, err := f.run("pause"); code != 0 {
 				t.Fatal(err)
 			}
@@ -167,7 +163,6 @@ func TestFrozenReaderCanonicalAndSidecar(t *testing.T) {
 			if f.read("calls") != before {
 				t.Fatal("envelope queried provider")
 			}
-			// Sidecar cannot protect old readers after arbitrary valid restore.
 			os.WriteFile(filepath.Join(dir, "fictional-emergency-fence.json"), envelope, 0600)
 			os.WriteFile(path, original, 0600)
 			code := oldReader(t, f, "validate")
@@ -181,7 +176,6 @@ func TestFrozenReaderCanonicalAndSidecar(t *testing.T) {
 					t.Fatal("valid restore lost original target/retirement fence")
 				}
 			}
-			// Restore a valid but older enabled copy: metadata freshness is unprovable.
 			old := control.File{Enabled: true}
 			if err := control.Save(dir, old); err != nil {
 				t.Fatal(err)
@@ -241,8 +235,6 @@ func TestFrozenDaemonAlreadyLoadedControl(t *testing.T) {
 	done := make(chan struct{})
 	var runErr error
 	go func() { runErr = cmd.Wait(); close(done) }()
-	// Release the owned wrapper even when an assertion fails before Observe.
-	// Its independent loop bound also survives loss of this test process.
 	t.Cleanup(func() {
 		os.WriteFile(released, nil, 0600)
 		cancel()
@@ -277,7 +269,6 @@ func TestFrozenDaemonAlreadyLoadedControl(t *testing.T) {
 		l.Release()
 		t.Fatal("cannot claim drain while old daemon is observing")
 	}
-	// Deliberately unsafe publication: demonstrates the need to drain first.
 	path := filepath.Join(dir, control.FileName)
 	raw, _ := os.ReadFile(path)
 	os.WriteFile(path, freezeEnvelope(t, raw), 0600)

@@ -16,9 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// New owner steering is explicit evidence, not text inferred from a thread.
-// Reviewing changed authorization must retire an older person-park declaration
-// without dropping its obligation or clearing any actual runtime hold.
 func TestAssignmentNewOwnerDirectionReconcilesParkedLane(t *testing.T) {
 	f := newFixture(t)
 	t.Setenv("BB_THREAD_ID", "thr_example_coordinator")
@@ -80,7 +77,6 @@ func TestAssignmentNewOwnerDirectionReconcilesParkedLane(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Owner explicitly activates the same unfinished task under a newer direction.
 	spec.AuthorizationRefs = []string{"PRIVATE-NEW-OWNER-DIRECTION"}
 	save(plan, map[string]any{"assignments": []control.AssignmentSpec{spec}})
 	mutate("review", plan)
@@ -92,7 +88,6 @@ func TestAssignmentNewOwnerDirectionReconcilesParkedLane(t *testing.T) {
 	if s := assignmentStatus(cfg, mustAssignmentControl(t, cfg)); s.Counts == nil || s.Counts.Unknown != 1 || s.Counts.Unfinished != 1 || s.Counts.PersonBlocked != 0 {
 		t.Fatal(s)
 	}
-	// A replayed old declaration cannot re-establish the superseded person gate.
 	r = get()
 	if code, _, _ := f.run("assignment", "handoff", "--file", handoff, "--id", r.ID, "--revision", strconv.Itoa(len(r.Revisions))); code == 0 {
 		t.Fatal("old assignment revision replayed")

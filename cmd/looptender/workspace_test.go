@@ -12,8 +12,6 @@ import (
 	"time"
 )
 
-// workspaceGit runs git for a fixture with a fixed fictional identity and no
-// user or system configuration.
 func workspaceGit(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-c", "user.name=Example", "-c", "user.email=example@example.com", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"}, args...)...)
@@ -24,8 +22,6 @@ func workspaceGit(t *testing.T, dir string, args ...string) {
 	}
 }
 
-// workspaceRepo makes a repository with one commit and one linked worktree
-// outside the repository's directory, as a hand-made worktree would be.
 func workspaceRepo(t *testing.T) (root, repo, linked string) {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
@@ -118,7 +114,6 @@ func TestDoctorWorkspaceWarnsOnly(t *testing.T) {
 	if code, r, _ = f.run(t, workspaceRunner(linked)); code != exitOK || doctorCheckByID(t, r, "agent.primary.workspace").Status != "ok" {
 		t.Fatal("worktree not recognised")
 	}
-	// No path in the response, an unverified thread, and offline mode never compare.
 	if _, r, _ = f.run(t, func(context.Context, string, []string, map[string]string, string) ([]byte, error) {
 		return []byte(`{"thread":{"id":"thr_example"}}`), nil
 	}); doctorCheckByID(t, r, "agent.primary.workspace").Status != "unavailable" {
@@ -172,7 +167,6 @@ func TestTransferPreviewWorkspaceNeverBlocks(t *testing.T) {
 			t.Fatal("path exposed")
 		}
 	}
-	// Offline previews never run git or report a comparison.
 	_, r, _ := runTransfer(t, path, nil, "--offline")
 	for _, c := range r.Checks {
 		if strings.HasPrefix(c.ID, "workspace.") {

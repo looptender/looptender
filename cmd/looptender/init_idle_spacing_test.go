@@ -45,8 +45,6 @@ func TestSetupIdleSpacingValues(t *testing.T) {
 			}
 		})
 	}
-	// What the person is told with the key: the cap, why, and that the
-	// saving is unmeasured; and how to leave it out.
 	for _, want := range []string{"first 10m0s, max 50m0s", "assumed one-hour prompt-cache lifetime", "the saving is unmeasured", "--no-idle-spacing"} {
 		if !strings.Contains(setupIdleSpacingOn, want) {
 			t.Errorf("the plan line lacks %q", want)
@@ -59,19 +57,14 @@ func TestSetupIdleSpacingValues(t *testing.T) {
 	}
 }
 
-// A new setup writes progress.idle_spacing at first 10m, max 50m, with no
-// hold, says so in the plan before anything is written, and the written
-// configuration validates and reads back as spaced. Non-interactive and
-// interactive setups write the same.
 func TestInitWritesIdleSpacingForANewLoop(t *testing.T) {
 	for _, mode := range []string{"non-interactive", "interactive"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newSetupFixture(t)
 			args, input := f.args(), ""
 			if mode == "interactive" {
-				args, input = args[1:], strings.Repeat("\n", 60) // every question answered with its default
+				args, input = args[1:], strings.Repeat("\n", 60)
 			}
-			// The dry-run plan shows the line and writes nothing.
 			code, out, errOut := f.run(t, append(append([]string{}, args...), "--dry-run"), input)
 			if code != 0 || !strings.Contains(out, setupIdleSpacingOn+"\n") || !strings.Contains(out, "Dry run: no files written.") {
 				t.Fatalf("dry run %d: %s %s", code, out, errOut)
@@ -109,8 +102,6 @@ func TestInitWritesIdleSpacingForANewLoop(t *testing.T) {
 	}
 }
 
-// --no-idle-spacing leaves the key and the comment out, and says so. The
-// loop then behaves as every loop did before: no spacing.
 func TestInitLeavesIdleSpacingOutWhenDeclined(t *testing.T) {
 	f := newSetupFixture(t)
 	code, out, errOut := f.run(t, append(f.args(), "--no-idle-spacing"), "")
@@ -137,8 +128,6 @@ func TestInitLeavesIdleSpacingOutWhenDeclined(t *testing.T) {
 	}
 }
 
-// The JSON a client reads: what was written, or why not, in the preview and
-// after creation.
 func TestInitJSONReportsIdleSpacing(t *testing.T) {
 	for _, c := range []struct {
 		name   string
@@ -174,9 +163,6 @@ func TestInitJSONReportsIdleSpacing(t *testing.T) {
 	}
 }
 
-// A session looptender only observes is sent nothing, so there is no idle
-// wake to space: the key is left out and the reason is stated, with or
-// without the flag.
 func TestInitLeavesIdleSpacingOutForAnObservedSession(t *testing.T) {
 	for _, extra := range [][]string{nil, {"--no-idle-spacing"}} {
 		dir := filepath.Join(t.TempDir(), "setup")
@@ -205,8 +191,6 @@ func TestInitLeavesIdleSpacingOutForAnObservedSession(t *testing.T) {
 	}
 }
 
-// The key's own defaults are not setup's values: idle_spacing: {} is still
-// first 10m, max 2h, and a configuration without the key is still off.
 func TestSetupIdleSpacingDoesNotChangeTheKeysDefaults(t *testing.T) {
 	if config.DefaultIdleSpacingFirst != 10*time.Minute || config.DefaultIdleSpacingMax != 2*time.Hour {
 		t.Fatalf("defaults moved: %v %v", config.DefaultIdleSpacingFirst, config.DefaultIdleSpacingMax)
@@ -216,10 +200,6 @@ func TestSetupIdleSpacingDoesNotChangeTheKeysDefaults(t *testing.T) {
 	}
 }
 
-// Every kind of target init wakes gets the key at setup's values and no
-// hold, and none of them gets it with --no-idle-spacing: headless Claude
-// Code, Codex, Cursor and Antigravity, a BB thread, and a BB thread with a
-// takeover into a new conversation. Each written file validates.
 func TestInitWritesIdleSpacingForEveryWokenTargetKind(t *testing.T) {
 	for _, c := range []struct {
 		name    string

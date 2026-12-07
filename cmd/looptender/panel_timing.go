@@ -11,14 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/registry"
 )
 
-// The panel's timing controls: the owner's switch (U13) and a loop's
-// reserve (U10), each through the same review and apply steps as
-// looptender timing off|on and timing set --reserve, and recorded with the
-// kind of caller and "panel". Turning the switch off is open to any session,
-// as a pause is: it only lessens activity. Turning it on and lowering a
-// reserve, which let timing spend more, need a session a person opened on a
-// panel a person started. Raising a reserve follows the loop's ownership,
-// as a route change does. A panel started with controls only offers off.
 const panelTimingPrefix = "api/v1/timing/"
 
 const (
@@ -27,7 +19,6 @@ const (
 	panelTimingReserve = "set_timing_reserve"
 )
 
-// panelTimingReview is a reviewed timing change, kept with its form.
 type panelTimingReview struct {
 	entry   registry.Entry
 	who     config.TimingChanger
@@ -35,7 +26,6 @@ type panelTimingReview struct {
 	reserve *timingReserveReview
 }
 
-// timingWho is who a timing change from this session is recorded as.
 func (c *panelChanges) timingWho(session string) config.TimingChanger {
 	switch {
 	case c.caller != "":
@@ -48,8 +38,6 @@ func (c *panelChanges) timingWho(session string) config.TimingChanger {
 	return config.TimingChanger{By: "panel session", Caller: "unverified_session", Via: "panel"}
 }
 
-// panelReadTiming reads a timing request body: exactly the action, and for
-// a reserve's prepare a whole percentage from 0 to 99.
 func panelReadTiming(body io.Reader, prepare bool) (action string, percent int64, ok bool) {
 	d := json.NewDecoder(body)
 	d.UseNumber()
@@ -110,7 +98,6 @@ func (c *panelChanges) serveTiming(w http.ResponseWriter, r *http.Request, rest,
 		http.Error(w, "refused", http.StatusBadRequest)
 		return
 	}
-	// Controls only: pause, stop, resume, and turning timing off.
 	if c.controlsOnly && action != panelTimingOff {
 		http.Error(w, "refused", http.StatusForbidden)
 		return

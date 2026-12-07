@@ -16,15 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/envvar"
 )
 
-// The launch page is an .html file, and the application a computer opens
-// .html files with is not always a browser: for many developers it is an
-// editor, which would show the page's source, opening code included, and
-// open nothing. So the file association is never used. The launch page is
-// handed to the application that handles http links: the default browser.
-// When that cannot be determined, nothing is launched.
-
-// panelLookup runs one lookup command and returns its trimmed output. Tests
-// replace it with a stand-in for each lookup.
 var panelLookup = func(ctx context.Context, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -40,11 +31,8 @@ var panelLookup = func(ctx context.Context, name string, args ...string) (string
 	return strings.TrimSpace(out.String()), nil
 }
 
-// panelPlatform is runtime.GOOS; tests set it to exercise each lookup.
 var panelPlatform = runtime.GOOS
 
-// panelDesktopDirectories lists where desktop entries live, most specific
-// first, following the XDG base directory rules.
 var panelDesktopDirectories = func() []string {
 	home, _ := os.UserHomeDir()
 	data := os.Getenv("XDG_DATA_HOME")
@@ -70,15 +58,10 @@ var panelDesktopDirectories = func() []string {
 	return out
 }
 
-// The LaunchServices question "which application opens an http link",
-// asked through the system's scripting bridge. It prints the application's
-// path, or nothing.
 const panelMacBrowserScript = `ObjC.import("AppKit"); var u = $.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL($.NSURL.URLWithString("http://127.0.0.1/")); u.isNil() ? "" : u.path.js`
 
 var panelDesktopID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\.desktop$`)
 
-// panelBrowser returns a function that builds the command to show a page in
-// the default web browser, or an error saying why no browser is known.
 func panelBrowser(ctx context.Context) (func(page string) []string, error) {
 	if custom := envvar.PanelOpener.Get(); custom != "" {
 		return func(page string) []string { return []string{custom, page} }, nil
@@ -89,24 +72,19 @@ func panelBrowser(ctx context.Context) (func(page string) []string, error) {
 		if err != nil || !filepath.IsAbs(app) || !strings.HasSuffix(app, ".app") || strings.ContainsAny(app, "\n\r\x00") {
 			return nil, errors.New("the application that opens web links could not be determined")
 		}
-		// -a names the application; the file association is not consulted.
 		return func(page string) []string { return []string{"/usr/bin/open", "-a", app, page} }, nil
 	case "windows":
 		return nil, errors.New(panelUnsupported)
 	}
 	id, err := panelLookup(ctx, "xdg-settings", "get", "default-web-browser")
 	if err != nil || !panelDesktopID.MatchString(id) {
-		// The handler for the http scheme, never the one for text/html.
 		id, err = panelLookup(ctx, "xdg-mime", "query", "default", "x-scheme-handler/http")
 	}
 	if err != nil || !panelDesktopID.MatchString(id) {
 		return nil, errors.New("the default web browser could not be determined")
 	}
 	for _, dir := range panelDesktopDirectories() {
-		// Flatpak and others nest entries; the ID's dashes can be folders.
 		for _, name := range []string{id, strings.ReplaceAll(id, "-", "/")} {
-			// Turning dashes into folders must not leave the directory:
-			// "a-..-..-x.desktop" would.
 			if !filepath.IsLocal(name) || strings.Contains(name, "..") {
 				continue
 			}
@@ -122,10 +100,6 @@ func panelBrowser(ctx context.Context) (func(page string) []string, error) {
 	return nil, errors.New("the default web browser's desktop entry could not be read")
 }
 
-// panelDesktopExec returns the words of the Exec line of a desktop entry's
-// main group, split by the desktop entry rules: words are separated by
-// spaces, and a word in double quotes may contain spaces and escaped
-// characters. Nothing is given to a shell.
 func panelDesktopExec(entry string) []string {
 	inMain := false
 	for _, line := range strings.Split(entry, "\n") {
@@ -171,9 +145,6 @@ func panelDesktopExec(entry string) []string {
 	return nil
 }
 
-// panelFillExec puts the page where the entry's field code asks for a file
-// or an address, drops the other field codes, and appends the page when the
-// entry has no place for one.
 func panelFillExec(argv []string, page string) []string {
 	out := []string{}
 	placed := false

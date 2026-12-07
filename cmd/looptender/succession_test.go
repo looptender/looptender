@@ -17,8 +17,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// successionWorld is the fixture's loop as the successor and a second loop,
-// enabled and held, as its predecessor.
 func successionWorld(t *testing.T) (*fixture, string, *config.Config, *config.Config) {
 	t.Helper()
 	f := newFixture(t)
@@ -26,8 +24,6 @@ func successionWorld(t *testing.T) (*fixture, string, *config.Config, *config.Co
 	if code, _, errs := runWith("display-name", "-c", old, "Example line of work"); code != exitOK {
 		t.Fatal(errs)
 	}
-	// Held as a coordinator that handed off holds itself: its owner
-	// thread's own await-user, which a succession may archive.
 	handOff(t, old)
 	if code, _, errs := f.run("enable", "--allow-second-loop"); code != exitOK {
 		t.Fatal(errs)
@@ -43,9 +39,6 @@ func successionWorld(t *testing.T) (*fixture, string, *config.Config, *config.Co
 	return f, old, oldCfg, newCfg
 }
 
-// A declared succession names the successor by the line of work's name at
-// once, archives the predecessor only after the successor's first completed
-// check, and records each in the other's status.
 func TestDeclaredSuccessionArchivesThePredecessorAfterTheFirstCheck(t *testing.T) {
 	f, old, oldCfg, newCfg := successionWorld(t)
 	code, out, errs := runWith("archive", "-c", old, "--succeeded-by", f.cfg)
@@ -58,7 +51,6 @@ func TestDeclaredSuccessionArchivesThePredecessorAfterTheFirstCheck(t *testing.T
 	if n := namingOf(newCfg.Loop, ""); n.DisplayName != "Example line of work" || n.NameSource != state.DisplayNameInherited {
 		t.Fatalf("name: %+v", n)
 	}
-	// A check that completes: the predecessor is archived, naming its successor.
 	if r := f.tick(); r["outcome"] == "failed" {
 		t.Fatalf("tick: %v", r)
 	}
@@ -81,7 +73,6 @@ func TestDeclaredSuccessionArchivesThePredecessorAfterTheFirstCheck(t *testing.T
 	if _, text, _ := runWith("status", "-c", old); !strings.Contains(text, "continued in: loop example-loop") {
 		t.Fatalf("predecessor status: %s", text)
 	}
-	// A later title read never renames the line of work.
 	if err := state.NoteThreadTitle(newCfg.Loop.StateDir, "thr_primary", "Something else", nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -90,9 +81,6 @@ func TestDeclaredSuccessionArchivesThePredecessorAfterTheFirstCheck(t *testing.T
 	}
 }
 
-// A predecessor that still supervises is not archived: the record waits and
-// says why, and neither loop is hidden. A thread that does not own the
-// predecessor cannot declare a succession.
 func TestSuccessionWaitsForAHeldPredecessorAndNeedsItsOwner(t *testing.T) {
 	f, old, oldCfg, _ := successionWorld(t)
 	if code, _, errs := runWith("resume", "-c", old); code != exitOK {
@@ -109,7 +97,6 @@ func TestSuccessionWaitsForAHeldPredecessorAndNeedsItsOwner(t *testing.T) {
 	if !strings.Contains(text, "continues: loop example-old") || !strings.Contains(text, "not archived yet: the predecessor is still supervising") {
 		t.Fatalf("status: %s", text)
 	}
-	// Owned by a thread: another thread may not declare.
 	g := newFixture(t)
 	older := secondLoop(t, g, "example-older", nil)
 	t.Setenv("BB_THREAD_ID", "thr_exampleowner")
@@ -124,8 +111,6 @@ func TestSuccessionWaitsForAHeldPredecessorAndNeedsItsOwner(t *testing.T) {
 	}
 }
 
-// transfer supersede records the succession on the one registered loop that
-// supervises the successor thread.
 func TestSupersedeRecordsTheSuccessorLoop(t *testing.T) {
 	f, old, oldCfg, newCfg := successionWorld(t)
 	dir := os.Getenv(registryDirEnv)
@@ -142,8 +127,6 @@ func TestSupersedeRecordsTheSuccessorLoop(t *testing.T) {
 	}
 }
 
-// Lists carry a count and the predecessor's key; an archived predecessor
-// names its successor by key only.
 func TestListsCarryOnlyTheLineageCountAndKey(t *testing.T) {
 	at := dockNow.Add(-time.Hour)
 	succ := dockEvidence{controls: &clientControls{Enabled: true}}.input()
@@ -174,8 +157,6 @@ func notArchived(t *testing.T, c *config.Config) {
 	}
 }
 
-// A record the predecessor never agreed to (no mark in its own directory)
-// archives nothing, and is cancelled.
 func TestForgedSuccessionRecordArchivesNothing(t *testing.T) {
 	f, _, oldCfg, newCfg := successionWorld(t)
 	if err := control.SaveSuccession(newCfg.Loop.StateDir, control.Succession{From: control.LoopRef{Loop: "example-old", StateDir: oldCfg.Loop.StateDir, At: time.Now()},
@@ -189,7 +170,6 @@ func TestForgedSuccessionRecordArchivesNothing(t *testing.T) {
 	}
 }
 
-// The predecessor's owner changing after the declaration cancels it.
 func TestSuccessionIsCancelledWhenThePredecessorsOwnerChanges(t *testing.T) {
 	f, old, oldCfg, newCfg := successionWorld(t)
 	if code, _, errs := runWith("archive", "-c", old, "--succeeded-by", f.cfg); code != exitOK {
@@ -207,9 +187,6 @@ func TestSuccessionIsCancelledWhenThePredecessorsOwnerChanges(t *testing.T) {
 	}
 }
 
-// A person who resumes the predecessor after declaring has decided not to
-// switch: pausing it again later archives nothing; the succession is
-// cancelled with the person's hold named, and status says so.
 func TestSuccessionIsCancelledWhenThePredecessorIsResumed(t *testing.T) {
 	f, old, oldCfg, newCfg := successionWorld(t)
 	if code, _, errs := runWith("archive", "-c", old, "--succeeded-by", f.cfg); code != exitOK {
@@ -222,8 +199,6 @@ func TestSuccessionIsCancelledWhenThePredecessorIsResumed(t *testing.T) {
 	}
 	f.tick()
 	notArchived(t, oldCfg)
-	// The pause is a person's hold, which the earlier loop's own thread
-	// could not clear: the guard names it, and this loop is held as well.
 	if s := successionOf(t, newCfg); s.CancelledAt == nil || !strings.Contains(s.Cancelled, "no person overrode that hold (paused)") {
 		t.Fatalf("%+v", s)
 	}
@@ -236,7 +211,6 @@ func TestSuccessionIsCancelledWhenThePredecessorIsResumed(t *testing.T) {
 	}
 }
 
-// A succession that waits longer than its bound is cancelled.
 func TestPendingSuccessionExpires(t *testing.T) {
 	f, old, oldCfg, newCfg := successionWorld(t)
 	if code, _, errs := runWith("resume", "-c", old); code != exitOK {
@@ -257,7 +231,6 @@ func TestPendingSuccessionExpires(t *testing.T) {
 	}
 }
 
-// No cycle, and one successor per loop.
 func TestSuccessionRefusesACycleAndASecondSuccessor(t *testing.T) {
 	f, old, oldCfg, _ := successionWorld(t)
 	if code, _, errs := runWith("archive", "-c", old, "--succeeded-by", f.cfg); code != exitOK {
@@ -280,7 +253,6 @@ func TestSuccessionRefusesACycleAndASecondSuccessor(t *testing.T) {
 	if code, _, errs := runWith("archive", "-c", old, "--succeeded-by", third); code != exitFailed || !strings.Contains(errs, "already continued in loop example-loop") {
 		t.Fatalf("second successor: %d %s", code, errs)
 	}
-	// And the archive itself refuses another successor.
 	if _, _, err := control.ArchiveLoopFor(oldCfg.Loop.StateDir, "", time.Now(), nil, &control.LoopRef{Loop: "example-third", StateDir: "/fictional/other"}); err != control.ErrContinuedElsewhere {
 		t.Fatalf("re-archive for another successor: %v", err)
 	}
@@ -307,15 +279,11 @@ func TestAutoInheritedNameFollowsSuccessorTitle(t *testing.T) {
 	if n := namingOf(newCfg.Loop, "thr_primary"); n.DisplayName != "Successor task (Codex)" || n.NameSource != state.DisplayNameThreadTitle {
 		t.Fatalf("successor %+v", n)
 	}
-	// The previous thread's model label must not be presented on a new target.
 	if n := namingOf(newCfg.Loop, "thr_another"); n.DisplayName != "Example task" || n.NameSource != state.DisplayNameInheritedTitle || n.ThreadTitle != "" {
 		t.Fatalf("wrong target %+v", n)
 	}
 }
 
-// Automatic inheritance must parse complete source qualifiers before the
-// 80-rune display bound. Pinned names are already display names, not titles
-// whose suffixes may be removed.
 func TestAutoInheritanceStripsQualifiersBeforeDisplayBound(t *testing.T) {
 	task := "Validate fictional parser boundaries and verify recovery behavior"
 	for _, tc := range []struct{ name, task, suffix string }{
@@ -340,7 +308,6 @@ func TestAutoInheritanceStripsQualifiersBeforeDisplayBound(t *testing.T) {
 				if err := state.NoteThreadTitle(cfg.Loop.StateDir, "thr_primary", title, nil, time.Now()); err != nil {
 					t.Fatal(err)
 				}
-				// Cover both an absent display record and every supported provenance.
 				if source == "" {
 					if err := os.Remove(filepath.Join(cfg.Loop.StateDir, state.DisplayNameName)); err != nil {
 						t.Fatal(err)
@@ -358,8 +325,6 @@ func TestAutoInheritanceStripsQualifiersBeforeDisplayBound(t *testing.T) {
 				if got != want || gotSource != wantSource {
 					t.Fatalf("inherited %q (%s), want %q (%s)", got, gotSource, want, wantSource)
 				}
-				// Current-title presentation stays bounded as written; inheritance is
-				// the only path that strips predecessor route qualifiers.
 				if current := namingForConfig(cfg); current.DisplayName != state.CleanDisplayName(title) {
 					t.Fatalf("current title changed: %+v", current)
 				}
@@ -368,9 +333,6 @@ func TestAutoInheritanceStripsQualifiersBeforeDisplayBound(t *testing.T) {
 	}
 }
 
-// A loop whose succession was cancelled continues no earlier loop. Lists and
-// the panel said "Continues earlier loop (0 prior)" with a link to it, while
-// status said the succession was cancelled and nothing was archived.
 func TestListLineageLeavesOutACancelledSuccession(t *testing.T) {
 	at := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 	from := &continuedFromView{lineageStep: lineageStep{Loop: "example-earlier", Key: "l0123456789ab"}}

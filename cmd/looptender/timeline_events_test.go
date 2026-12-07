@@ -11,9 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// eventLogFixture retains a fictional journey: the primary waits days for a
-// limit with failover disabled, another owner takes the loop, a person
-// retargets to a fallback, and a later check switches back.
 func eventLogFixture(t *testing.T) (string, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -26,21 +23,21 @@ func eventLogFixture(t *testing.T) (string, string) {
 		Observation: incident.Observation{Availability: "observed", State: "error", ErrorClass: "rate_limit", Source: "bb_rate_limits"},
 		Decisions: incident.Decisions{Availability: "captured", Evaluations: []incident.Evaluation{{Stage: "normal", Action: "none", Cause: "limit_failover_disabled",
 			Input: incident.DecisionInput{State: "error", ErrorClass: "rate_limit", ResetIn: 72 * time.Hour}}}}}
-	appendTimelineRecord(t, dir, wait) // 1
+	appendTimelineRecord(t, dir, wait)
 	wait.CheckStartedAt = now.Add(-40 * time.Hour)
 	wait.Decisions.Evaluations[0].Input.ResetIn = 32 * time.Hour
-	appendTimelineRecord(t, dir, wait) // 2
+	appendTimelineRecord(t, dir, wait)
 	appendTimelineRecord(t, dir, incident.Record{Kind: "control", Build: "v0.1.5", CheckStartedAt: now.Add(-10 * time.Hour), ControlBefore: enabled, ControlAfter: enabled,
-		ControlChange: &incident.ControlChange{Operation: "daemon_takeover", SaveObservedAt: now.Add(-10 * time.Hour), OwnerPresentBefore: true, OwnerPresentAfter: true, OwnershipChanged: true}}) // 3
-	appendTimelineRecord(t, dir, incident.Record{Kind: "retarget", Build: "v0.1.5", CheckStartedAt: now.Add(-9 * time.Hour), TargetKey: primary, TargetKeyAfter: fallback}) // 4
+		ControlChange: &incident.ControlChange{Operation: "daemon_takeover", SaveObservedAt: now.Add(-10 * time.Hour), OwnerPresentBefore: true, OwnerPresentAfter: true, OwnershipChanged: true}})
+	appendTimelineRecord(t, dir, incident.Record{Kind: "retarget", Build: "v0.1.5", CheckStartedAt: now.Add(-9 * time.Hour), TargetKey: primary, TargetKeyAfter: fallback})
 	wake := incident.Record{Kind: "tick", Build: "v0.1.5", Adapter: "bb", TargetKey: fallback, TargetKeyAfter: fallback, CheckStartedAt: now.Add(-8 * time.Hour),
 		Action: "wake", Outcome: "succeeded", Cause: "idle", ControlBefore: enabled, ControlAfter: enabled, Observation: incident.Observation{Availability: "observed", State: "idle"}, Decisions: incident.Decisions{Availability: "captured"}}
 	wake.Probes.Add("fictional-other-candidate", "scheduled", false, "auth")
-	appendTimelineRecord(t, dir, wake) // 5
+	appendTimelineRecord(t, dir, wake)
 	back := wake
 	back.CheckStartedAt, back.Action, back.TargetKeyAfter, back.Probes = now.Add(-time.Hour), "switch_back", primary, incident.Probes{}
 	back.Probes.Add(state.Primary, "exact", true, "")
-	appendTimelineRecord(t, dir, back) // 6
+	appendTimelineRecord(t, dir, back)
 	return dir, fallback
 }
 
@@ -75,7 +72,6 @@ func TestTimelineFiltersByKindTargetAndTime(t *testing.T) {
 			t.Fatalf("event %d kinds %v, want %v", i+1, e.Kinds, wantKinds[i])
 		}
 	}
-	// Filters never narrow the summaries.
 	for _, tc := range []struct {
 		args []string
 		want []uint64
@@ -108,7 +104,6 @@ func TestTimelineFiltersByKindTargetAndTime(t *testing.T) {
 	if !reflect.DeepEqual(moves.Filter.Kinds, timelineMoveKinds) || moves.Filter.Excluded != 3 {
 		t.Fatalf("%+v", moves.Filter)
 	}
-	// The typed alias is hashed before it is reported or printed.
 	code, out, errs := timelineCLI(t, dir, "--json", "--target", "fictional-fallback")
 	if code != exitOK || strings.Contains(out+errs, "fictional-fallback") || !strings.Contains(out, `"targetKey": "`+fallback+`"`) {
 		t.Fatalf("alias echoed or key missing: %d %s", code, errs)
@@ -151,7 +146,6 @@ func TestTimelineReportsAnOngoingLimitWaitAndLegacyTargets(t *testing.T) {
 	enabled := &incident.Controls{Enabled: true}
 	r := incident.Record{Kind: "tick", Adapter: "bb", TargetKey: incident.TargetKey(state.Primary), CheckStartedAt: now.Add(-time.Minute), Action: "none", Outcome: "succeeded", Cause: "limit_no_fallback", ControlBefore: enabled, ControlAfter: enabled,
 		Observation: incident.Observation{Availability: "observed", State: "error", ErrorClass: "rate_limit"}}
-	// A record without a post-check target stands in for pre-schema-5 history.
 	appendTimelineRecord(t, dir, r)
 	got := timelineJSON(t, dir)
 	if got.Summary.LimitWaitChecks != 1 || got.Summary.LastTargetMove != nil || !strings.Contains(strings.Join(got.NextSteps, "\n"), "waiting for a provider limit to reset") {
@@ -165,7 +159,6 @@ func TestTimelineReportsAnOngoingLimitWaitAndLegacyTargets(t *testing.T) {
 			t.Fatalf("%+v", l)
 		}
 	}
-	// A dry run that proposed a handoff is neither a move nor a send.
 	r.DryRun, r.Outcome, r.Action, r.Cause, r.TargetKeyAfter = true, "dry_run", "handoff", "other", r.TargetKey
 	appendTimelineRecord(t, dir, r)
 	got = timelineJSON(t, dir, "--kind", "dry_run")
@@ -175,8 +168,6 @@ func TestTimelineReportsAnOngoingLimitWaitAndLegacyTargets(t *testing.T) {
 	if moves := timelineJSON(t, dir, "--kind", "moves"); len(moves.Events) != 0 {
 		t.Fatalf("%+v", moves.Events)
 	}
-	// A dry run that would have waited is the latest check, but it is not a
-	// wait: the count, the summary and the next step all agree.
 	r.Action, r.Cause = "none", "limit_no_fallback"
 	appendTimelineRecord(t, dir, r)
 	got = timelineJSON(t, dir)
@@ -192,19 +183,15 @@ func TestTimelineDoesNotCountAFailedHandoffAsAMove(t *testing.T) {
 	primary, fallback := incident.TargetKey(state.Primary), incident.TargetKey("fictional-fallback")
 	r := incident.Record{Kind: "tick", Adapter: "bb", TargetKey: primary, TargetKeyAfter: fallback, Probes: incident.Probes{Availability: "captured"}, CheckStartedAt: now.Add(-5 * time.Minute),
 		Action: "handoff", Outcome: "succeeded", Cause: "other", ControlBefore: enabled, ControlAfter: enabled, Observation: incident.Observation{Availability: "observed", State: "error", ErrorClass: "rate_limit"}}
-	appendTimelineRecord(t, dir, r) // 1: a real move
-	// 2: the handoff errored and the target stayed where it was.
+	appendTimelineRecord(t, dir, r)
 	r.CheckStartedAt, r.Outcome, r.TargetKeyAfter = now.Add(-4*time.Minute), "failed", primary
 	appendTimelineRecord(t, dir, r)
-	// 3: the target changed even though a later step of the check failed.
 	r.CheckStartedAt, r.TargetKeyAfter = now.Add(-3*time.Minute), fallback
 	appendTimelineRecord(t, dir, r)
-	// 4 and 5: pre-schema-5 records have no second target; only a succeeded outcome counts.
 	r.CheckStartedAt, r.TargetKeyAfter, r.Probes, r.Action = now.Add(-2*time.Minute), "", incident.Probes{}, "switch_back"
 	appendTimelineRecord(t, dir, r)
 	r.CheckStartedAt, r.Outcome = now.Add(-time.Minute), "succeeded"
 	appendTimelineRecord(t, dir, r)
-	// 6: a later failed handoff must not replace the last real move.
 	r.CheckStartedAt, r.Outcome, r.TargetKeyAfter, r.Action = now, "failed", primary, "handoff"
 	appendTimelineRecord(t, dir, r)
 	got := timelineJSON(t, dir, "--kind", "moves")

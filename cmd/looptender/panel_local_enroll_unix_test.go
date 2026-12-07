@@ -39,9 +39,6 @@ func postEnrollPanel(t *testing.T, w panelChangeWorld, key, digest, step, form, 
 	return resp, reply
 }
 
-// enrollPanel registers the fictional coordinator and starts a panel the
-// way a person does: outside BB, no supervisor marker, opened by a process
-// the peer check shows is a person's.
 func enrollPanel(t *testing.T, c localCoordinator) (panelChangeWorld, string) {
 	t.Helper()
 	withPeer(t, false)
@@ -79,12 +76,10 @@ func enrollPanelAs(t *testing.T, c localCoordinator, wantApprovals bool) (panelC
 
 func TestPanelLocalEnrollGrantIsAPersonClick(t *testing.T) {
 	c := unenrolledCoordinator(t)
-	withPresence(t, noPresence{}) // a build that pins no presence helper
+	withPresence(t, noPresence{})
 	digest := c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
 	w, key := enrollPanel(t, c)
 
-	// Without the presence check nothing grants: not the command line, not
-	// the dock (R1, fail closed).
 	if code, _, _ := c.run(t, "local", "enroll", "--approve", digest); code == exitOK {
 		t.Fatal("command line granted without a presence check")
 	}
@@ -96,7 +91,6 @@ func TestPanelLocalEnrollGrantIsAPersonClick(t *testing.T) {
 	}
 	withPresence(t, fakePresence{available: true, ok: true})
 
-	// The dock lists the request without paths or incarnations.
 	_, dockBody := dockRequest(t, http.MethodGet, w.page+dockAPIPath, withCookie(w.cookie))
 	var report dockReport
 	if err := json.Unmarshal([]byte(dockBody), &report); err != nil {
@@ -106,12 +100,10 @@ func TestPanelLocalEnrollGrantIsAPersonClick(t *testing.T) {
 		t.Fatalf("dock projection: %+v", report.LocalEnrollRequests)
 	}
 
-	// A prepare without the session's prepare value is refused.
 	if resp, _ := postEnrollPanel(t, w, key, digest, "prepare", "forged", "approve"); resp.StatusCode != http.StatusForbidden {
 		t.Fatal("prepare with a forged value", resp.StatusCode)
 	}
 	before := c.control(t)
-	// A foreign token: one prepared for another action does not confirm this one.
 	_, rej := postEnrollPanel(t, w, key, digest, "prepare", w.form, "reject")
 	if rej.Preview == nil {
 		t.Fatalf("prepare reject: %+v", rej.Result)
@@ -119,7 +111,6 @@ func TestPanelLocalEnrollGrantIsAPersonClick(t *testing.T) {
 	if _, r := postEnrollPanel(t, w, key, digest, "confirm", rej.Preview.Form, "approve"); r.Result == nil || r.Result.Outcome != "review_again" {
 		t.Fatalf("foreign token confirmed: %+v", r.Result)
 	}
-	// A guessed token is refused.
 	if _, r := postEnrollPanel(t, w, key, digest, "confirm", strings.Repeat("a", 64), "approve"); r.Result == nil || r.Result.Outcome != "review_again" {
 		t.Fatalf("guessed token confirmed: %+v", r.Result)
 	}
@@ -139,7 +130,6 @@ func TestPanelLocalEnrollGrantIsAPersonClick(t *testing.T) {
 	if o.Generation != 1 || !strings.Contains(conf.Result.Text, o.Incarnation) {
 		t.Fatalf("enrolled claim %+v", o)
 	}
-	// A stale (spent) token cannot be replayed.
 	adv := c.file(t, "--advance")
 	if _, r := postEnrollPanel(t, w, key, adv, "confirm", prep.Preview.Form, "approve"); r.Result == nil || r.Result.Outcome != "review_again" {
 		t.Fatalf("spent token reused: %+v", r.Result)
@@ -164,7 +154,6 @@ func TestPanelLocalEnrollAsksPresenceWhereAvailable(t *testing.T) {
 	if conf.Result == nil || conf.Result.Outcome != "refused" || asked != 1 || string(c.control(t)) != string(before) {
 		t.Fatalf("denied presence check granted: %+v asked=%d", conf.Result, asked)
 	}
-	// The check is asked again at confirm: one that is gone by then refuses.
 	withPresence(t, fakePresence{available: true, ok: true, asked: &asked})
 	_, prep = postEnrollPanel(t, w, key, digest, "prepare", w.form, "approve")
 	withPresence(t, noPresence{})
@@ -178,7 +167,6 @@ func TestPanelLocalEnrollAsksPresenceWhereAvailable(t *testing.T) {
 	if conf.Result == nil || conf.Result.Outcome != "done" || asked != 2 {
 		t.Fatalf("confirmed presence check: %+v asked=%d", conf.Result, asked)
 	}
-	// Withdrawal in the dock asks nothing.
 	withPresence(t, fakePresence{available: true, ok: false, asked: &asked})
 	wd := c.file(t, "--withdraw")
 	_, prep = postEnrollPanel(t, w, key, wd, "prepare", w.form, "approve")
@@ -226,8 +214,6 @@ func TestPanelLocalEnrollRefusedFromBB(t *testing.T) {
 
 }
 
-// R2: a person-started panel still refuses the grant to a session whose
-// opener the system shows is an agent, whatever the client declared.
 func TestPanelLocalEnrollRefusesAgentPeer(t *testing.T) {
 	c := unenrolledCoordinator(t)
 	digest := c.file(t, "--principal", "example-coordinator", "--enrollment-ref", "example:decision")
@@ -241,9 +227,6 @@ func TestPanelLocalEnrollRefusesAgentPeer(t *testing.T) {
 	}
 }
 
-// N5, N7, N8, N9: the confirmation value is bound to its session, its loop
-// and request, used once, and expires. Each refusal must be the binding's
-// own review_again, not a later check.
 func TestPanelLocalEnrollConfirmationBindings(t *testing.T) {
 	asPerson(t)
 	now := time.Date(2026, 1, 2, 3, 0, 0, 0, time.UTC)

@@ -186,7 +186,6 @@ func TestCortexRecordsScopePacket(t *testing.T) {
 		}
 	}
 
-	// The compact form carries the same records and decodes to the packet bytes.
 	code, compact, stderr := recordsRun("--file", p, "--private", "--format", "packet-compact", "--scope", scope)
 	_, packet, _ := recordsRun(args...)
 	decoded, derr := cortexrecords.DecodeCompactPacket([]byte(compact))
@@ -251,7 +250,6 @@ func TestCortexRecordsFeedbackStaleAllModes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Mutate source bytes inside a normalized record, retaining all old receipts.
 	stale := strings.Replace(string(raw), "Retain the project exception.", "Changed source revision.", 1)
 	p := recordsInput(t, stale)
 	for _, format := range []string{"summary", "handoff", "packet", "feedback"} {
@@ -266,8 +264,6 @@ func TestCortexRecordsFeedbackStaleAllModes(t *testing.T) {
 			if format == "packet" {
 				args = append(args, "--scope", "example/project")
 			}
-			// The evaluation whose binding went stale is named, and only
-			// under --private: record IDs are supplied text.
 			want := `{"code":"stale_feedback_binding"}`
 			if private {
 				want = `{"code":"stale_feedback_binding","recordId":"evaluation-1"}`
@@ -278,7 +274,6 @@ func TestCortexRecordsFeedbackStaleAllModes(t *testing.T) {
 			}
 		}
 	}
-	// Text output names the record the same way, only under --private.
 	if code, _, stderr := recordsRun("--file", p, "--format", "feedback", "--private"); code != 1 || strings.TrimSpace(stderr) != "cortex records: stale_feedback_binding (record evaluation-1)" {
 		t.Fatalf("text private: %d %q", code, stderr)
 	}
@@ -287,14 +282,11 @@ func TestCortexRecordsFeedbackStaleAllModes(t *testing.T) {
 	}
 }
 
-// A refusal about one relation names the record that holds it under
-// --private; a file-level refusal names none.
 func TestCortexRecordsRefusalNamesRecordPrivately(t *testing.T) {
 	raw, err := os.ReadFile("../../internal/cortexrecords/testdata/feedback.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The disposition points at an evaluation that does not exist.
 	dangling := strings.Replace(string(raw), `"evaluationId": "evaluation-1"`, `"evaluationId": "evaluation-absent"`, 1)
 	if dangling == string(raw) {
 		t.Fatal("fixture changed: no evaluationId to retarget")
@@ -308,7 +300,6 @@ func TestCortexRecordsRefusalNamesRecordPrivately(t *testing.T) {
 	if code != 1 || strings.TrimSpace(out) != `{"code":"dangling_reference"}` {
 		t.Fatalf("dangling default: %d %s", code, out)
 	}
-	// Malformed JSON is not about one validated record: no ID, even private.
 	p = recordsInput(t, "```cortex-record\n{not json\n```\n")
 	code, out, _ = recordsRun("--file", p, "--private", "--json")
 	if code != 1 || strings.Contains(out, "recordId") {
@@ -316,8 +307,6 @@ func TestCortexRecordsRefusalNamesRecordPrivately(t *testing.T) {
 	}
 }
 
-// An out-of-scope open obligation is named in the private packet's omittedOpen
-// section; packet output still requires --private and refusals print no claim.
 func TestCortexRecordsPacketOmittedOpen(t *testing.T) {
 	rec := func(id, kind, scope, status, claim string) string {
 		return "```cortex-record\n{\"schemaVersion\":1,\"id\":\"" + id + "\",\"kind\":\"" + kind + "\",\"scope\":\"" + scope + "\",\"claim\":\"" + claim + "\",\"status\":\"" + status + "\",\"observedAt\":\"2026-01-01T00:00:00Z\",\"provenance\":{\"kind\":\"agent_claim\",\"sourceRef\":\"example-ledger\"}}\n```\n"
@@ -348,9 +337,6 @@ func TestCortexRecordsPacketOmittedOpen(t *testing.T) {
 	}
 }
 
-// A fictional WORK file written one record per item exceeds 256 records. The
-// whole set validates and a packet of the few in-scope records succeeds; a
-// packet that would include too many refuses with record_bound_exceeded.
 func TestCortexRecordsPacketLargeWorkFile(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("# Fictional work ledger\n\n")
@@ -369,7 +355,6 @@ func TestCortexRecordsPacketLargeWorkFile(t *testing.T) {
 		IncludedIDs []string          `json:"includedIds"`
 		OmittedOpen []json.RawMessage `json:"omittedOpen"`
 	}
-	// The 300 resolved history items are omitted and not open, so not listed.
 	if code != 0 || errOut != "" || json.Unmarshal([]byte(out), &packet) != nil || len(packet.IncludedIDs) != 5 || packet.OmittedOpen == nil || len(packet.OmittedOpen) != 0 {
 		t.Fatalf("large work file refused: code %d out %.200q err %q", code, out, errOut)
 	}

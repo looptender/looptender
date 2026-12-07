@@ -8,18 +8,13 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// Caps on the account route lists, so the largest registry stays inside the
-// response bound. The rest are counted.
 const (
-	dockMaxAccountUses   = 32  // accounts listed with their routes
-	dockMaxAccountRoutes = 8   // routes listed under one account
-	dockMaxAccountLoops  = 8   // loops listed under one route of an account
-	dockMaxAccountDir    = 512 // bytes of a directory sent with identifiers
+	dockMaxAccountUses   = 32
+	dockMaxAccountRoutes = 8
+	dockMaxAccountLoops  = 8
+	dockMaxAccountDir    = 512
 )
 
-// dockAccountFacts is what a route's configuration says about its account
-// context, kept for the account route lists and never sent: the directory is
-// a path.
 type dockAccountFacts struct {
 	provider, selection, dir, group string
 }
@@ -29,17 +24,9 @@ func dockAccountFactsOf(a config.Agent) dockAccountFacts {
 	return dockAccountFacts{provider: a.Provider, selection: selection, dir: dir, group: a.Group}
 }
 
-// dockAccountUse is a selected catalog entry (Card), or a configuration
-// context for routes with no explicit catalog binding (Context). A context
-// does not identify an account or establish a separate subscription. It is
-// built from loop configurations and the catalog only: nothing on the computer is searched and nothing is adopted.
 type dockAccountUse struct {
-	Card    string `json:"card,omitempty"`
-	Context string `json:"context,omitempty"`
-	// For an unnamed context: what its routes state. Selection is
-	// inherited, explicit_directory, bb_thread or externally_managed.
-	// Directory is sent only with identifiers. Add is the accounts add
-	// command that would name it; it changes no route.
+	Card      string             `json:"card,omitempty"`
+	Context   string             `json:"context,omitempty"`
 	Provider  string             `json:"provider,omitempty"`
 	Selection string             `json:"selection,omitempty"`
 	Group     string             `json:"group,omitempty"`
@@ -48,30 +35,19 @@ type dockAccountUse struct {
 	Title     string             `json:"title,omitempty"`
 	Routes    []dockAccountRoute `json:"routes"`
 	Omitted   int                `json:"omitted,omitempty"`
-	// Reading is from the newest recorded reading among its routes only;
-	// Out is true when that reading has a window used up.
-	Reading dockText `json:"reading"`
-	Out     bool     `json:"out,omitempty"`
+	Reading   dockText           `json:"reading"`
+	Out       bool               `json:"out,omitempty"`
 }
 
-// dockAccountRoute is one route of an account, by its key in the report's
-// routes, with the loops that use it by their keys.
 type dockAccountRoute struct {
-	Route    string `json:"route"`
-	Title    string `json:"title"`
-	BBThread bool   `json:"bbThread,omitempty"`
-	// CheckText is set when the route names this entry but its check found
-	// a mismatch (accounts.RouteCheckText). Its reading is then left out of
-	// the account's summary.
+	Route     string   `json:"route"`
+	Title     string   `json:"title"`
+	BBThread  bool     `json:"bbThread,omitempty"`
 	CheckText string   `json:"checkText,omitempty"`
 	Loops     []string `json:"loops"`
 	Omitted   int      `json:"omitted,omitempty"`
 }
 
-// dockAccountUses lists each catalog card with the routes that name it, then
-// each account context that routes use without naming an entry. f is the
-// catalog, nil when unread. Usage comes from the report's routes, falling
-// back to a chain entry's own reading for a route past the routes cap.
 func dockAccountUses(r dockReport, v accounts.View, f *accounts.File, identifiers bool, now time.Time) ([]dockAccountUse, int) {
 	type acc struct {
 		use    dockAccountUse
@@ -108,8 +84,6 @@ func dockAccountUses(r dockReport, v accounts.View, f *accounts.File, identifier
 			x := byKey[k]
 			if x == nil {
 				if a.Assigned == "by_you" {
-					// A stated entry the catalog does not hold: the route's
-					// own check says so.
 					continue
 				}
 				x = &acc{use: dockAccountUse{Context: a.Context, Routes: []dockAccountRoute{}}, facts: e.acct, routes: map[string]int{}}
@@ -170,7 +144,6 @@ func dockAccountUses(r dockReport, v accounts.View, f *accounts.File, identifier
 		u.Reading, u.Out = dockAccountReading(readings, len(u.Routes)+u.Omitted, now)
 		if u.Context != "" {
 			u.Provider, u.Selection, u.Group = clip(x.facts.provider, dockMaxText), x.facts.selection, clip(x.facts.group, dockMaxText)
-			// A directory too long to send is left as the placeholder.
 			show := identifiers && len(x.facts.dir) <= dockMaxAccountDir
 			if show {
 				u.Directory = x.facts.dir
@@ -183,17 +156,11 @@ func dockAccountUses(r dockReport, v accounts.View, f *accounts.File, identifier
 	return out, omitted
 }
 
-// dockRouteReading is one route's own reading, with the route's title.
 type dockRouteReading struct {
 	title string
 	usage dockUsageTarget
 }
 
-// dockAccountReading is an account's summary line. If any route's reading
-// has a window used up that has not ended, it says the newest such reading,
-// naming the route when the account has more than one; otherwise whether
-// the newest reading was out. Readings are never merged. routes counts
-// every route of the account, listed or not.
 func dockAccountReading(rs []dockRouteReading, routes int, now time.Time) (dockText, bool) {
 	if routes == 0 {
 		return nil, false
@@ -220,7 +187,6 @@ func dockAccountReading(rs []dockRouteReading, routes int, now time.Time) (dockT
 			s = txt(out.title + ": ")
 		}
 		if outWin == nil {
-			// The used-up window is past the cap of windows shown.
 			return txt(s, out.usage.UsedUp), true
 		}
 		s = txt(s, dockCapital(outWin.Name)+" allowance was out when read "+read)
@@ -239,8 +205,6 @@ func dockAccountReading(rs []dockRouteReading, routes int, now time.Time) (dockT
 	return txt("Not out when read " + dockAgo(now, *newest.usage.ObservedAt)), false
 }
 
-// dockUsedUpWindow is the first window of a reading that was used up and
-// has not ended since, or nil.
 func dockUsedUpWindow(u dockUsageTarget) *dockUsageWindow {
 	for i, w := range u.Windows {
 		if !w.Stale && w.UsedPercent >= 100 {
@@ -250,9 +214,6 @@ func dockUsedUpWindow(u dockUsageTarget) *dockUsageWindow {
 	return nil
 }
 
-// dockAccountAddCommand is the accounts add command that would name an
-// unnamed context, from the facts its routes state. The label is the
-// person's to choose. The directory is filled in only with identifiers.
 func dockAccountAddCommand(f dockAccountFacts, identifiers bool) string {
 	s := "looptender accounts add --label ACCOUNT_LABEL"
 	switch {
@@ -278,7 +239,6 @@ func dockAccountAddCommand(f dockAccountFacts, identifiers bool) string {
 	return s
 }
 
-// dockAccountTitle describes routes without asserting an account identity.
 func dockAccountTitle(provider string) string {
 	return strings.TrimSpace(accountProviderLabel(provider) + " routes (account unknown)")
 }

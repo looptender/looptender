@@ -18,8 +18,6 @@ import (
 
 const laneSecret = "PRIVATE-LANE-TITLE"
 
-// laneFixture is a loop whose BB thread has three direct children: one with
-// a title, one whose title carries a control character, one with none.
 func laneTitleFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := newFixture(t)
@@ -31,9 +29,6 @@ func laneTitleFixture(t *testing.T) *fixture {
 	return f
 }
 
-// Through a real check against the stand-in bb: the titles are kept in the
-// private file only, cleaned, keyed by the lanes' hashed keys, and dated by
-// the listing they came from; nothing else carries them.
 func TestLaneTitlesAreRecordedPrivatelyAndNowhereElse(t *testing.T) {
 	f := laneTitleFixture(t)
 	f.tick()
@@ -58,15 +53,11 @@ func TestLaneTitlesAreRecordedPrivatelyAndNowhereElse(t *testing.T) {
 	if len(got) != len(want) || got[childKeyOf("thr_child_a")] != want[childKeyOf("thr_child_a")] || got[childKeyOf("thr_child_b")] != want[childKeyOf("thr_child_b")] {
 		t.Fatalf("%v", got)
 	}
-	// No command's output holds a title.
 	for _, args := range [][]string{{"status"}, {"status", "--json"}, {"timeline"}, {"timeline", "--json"}, {"runs"}, {"runs", "--json"}} {
 		if _, out, errs := f.run(args...); strings.Contains(out+errs, laneSecret) {
 			t.Errorf("%v shows a lane title", args)
 		}
 	}
-	// Nor does any file but lane-titles.json, anywhere keepgoing wrote: state,
-	// history, registry, sessions. Only the stand-in bb's own replies, the
-	// titles' source, are skipped.
 	if err := filepath.WalkDir(f.dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -90,9 +81,6 @@ func TestLaneTitlesAreRecordedPrivatelyAndNowhereElse(t *testing.T) {
 	}
 }
 
-// The panel shows a recorded title only with identifiers, as hold notes;
-// by default a lane says one is withheld. A file written by another check
-// than the listing shown gives no titles.
 func TestLaneTitlesAreWithheldByDefaultInThePanel(t *testing.T) {
 	f := laneTitleFixture(t)
 	f.tick()
@@ -127,7 +115,6 @@ func TestLaneTitlesAreWithheldByDefaultInThePanel(t *testing.T) {
 	if err != nil || !bytes.Contains(withIDs, []byte("Fix the login form "+laneSecret)) || !bytes.Contains(withIDs, []byte(`"titleEvidence":"recorded"`)) {
 		t.Fatalf("identifier view: %v", err)
 	}
-	// A file from another check than the listing shown is not used.
 	dir := filepath.Join(f.dir, "state")
 	titles, _ := state.LoadLaneTitles(dir)
 	if err := state.SaveLaneTitles(dir, titles.CheckedAt.Add(-1), map[string]string{childKeyOf("thr_child_a"): "an older title"}); err != nil {
@@ -146,21 +133,17 @@ func run2(f *fixture, args ...string) (int, string, string) {
 	return code, out.String(), errb.String()
 }
 
-// An incomplete listing leaves the titles of the last complete one, dated by
-// it; removing the file changes no decision.
 func TestLaneTitlesChangeNoDecision(t *testing.T) {
 	f := laneTitleFixture(t)
 	f.tick()
 	dir := filepath.Join(f.dir, "state")
 	first, _ := state.LoadLaneTitles(dir)
-	// The listing fails: the file is left as it was.
 	write(t, filepath.Join(f.bbDir, "thr_primary.children"), `not json`, 0o600)
 	f.tick()
 	if again, _ := state.LoadLaneTitles(dir); again == nil || !again.CheckedAt.Equal(first.CheckedAt) || len(again.Titles) != len(first.Titles) {
 		t.Fatalf("an incomplete listing changed the titles: %+v", again)
 	}
 	write(t, filepath.Join(f.bbDir, "thr_primary.children"), `[{"id":"thr_child_a"},{"id":"thr_child_b"},{"id":"thr_child_c"}]`, 0o600)
-	// The same check twice from the same records, with and without the file.
 	backup := t.TempDir()
 	copyTree(t, dir, backup)
 	a := f.tick()

@@ -12,7 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// onePass runs a daemon pass's phases on the server: it begins, then ends.
 func onePass(t *testing.T, s *daemoninfo.Server) {
 	t.Helper()
 	s.Update("checking", nil)
@@ -21,10 +20,6 @@ func onePass(t *testing.T, s *daemoninfo.Server) {
 	s.Update("waiting", &next)
 }
 
-// The daemon says when its latest completed pass began and ended, status
-// reads both, and the overdue rule takes a pass that began after the last
-// check finished, and recorded nothing, for checks running but not recorded.
-// A check that finished after the pass began was that pass's own: slept.
 func TestDaemonStatusSaysWhenItsLastPassBegan(t *testing.T) {
 	dir := t.TempDir()
 	s, err := daemoninfo.Start(dir, version, false)
@@ -41,23 +36,16 @@ func TestDaemonStatusSaysWhenItsLastPassBegan(t *testing.T) {
 	loop := config.Loop{StateDir: dir}
 	ctl := control.File{Enabled: true}
 	gaps := []time.Duration{10 * time.Minute, 10 * time.Minute, 10 * time.Minute}
-	// The pass that recorded the last check, its reports running on after
-	// the save for longer than any slack: the computer slept since.
 	own := state.File{CheckedAt: *d.LastPassStartedAt, CheckFinishedAt: d.LastPassStartedAt.Add(time.Millisecond), ScheduleGaps: gaps}
 	if sch := describeSchedule(&loop, own, ctl, &d, time.Now().Add(4*time.Hour)); sch.NotRecorded || !sch.Slept {
 		t.Fatalf("its own pass: %+v", sch)
 	}
-	// A pass that began after the last check finished recorded nothing,
-	// from a daemon started since that check too (after an upgrade, say).
 	earlier := state.File{CheckedAt: started.Add(-time.Hour), CheckFinishedAt: started.Add(-time.Hour), ScheduleGaps: gaps}
 	if sch := describeSchedule(&loop, earlier, ctl, &d, time.Now().Add(4*time.Hour)); !sch.NotRecorded || sch.Slept || !sch.Overdue {
 		t.Fatalf("a later pass: %+v", sch)
 	}
 }
 
-// The daemon hands each pass what it knows of itself, and the pass's check
-// gets it: when the daemon started and when its last completed pass began
-// and ended.
 func TestDaemonHandsItsPassesToItsChecks(t *testing.T) {
 	dir := t.TempDir()
 	s, err := daemoninfo.Start(dir, version, false)
@@ -66,7 +54,7 @@ func TestDaemonHandsItsPassesToItsChecks(t *testing.T) {
 	}
 	defer s.Close()
 	onePass(t, s)
-	s.Update("checking", nil) // the next pass begins
+	s.Update("checking", nil)
 	e := env{ctx: daemonPassContext(context.Background(), s), stdout: io.Discard, stderr: io.Discard}
 	opts := tickOptions(e, &config.Config{Loop: config.Loop{StateDir: dir}}, false)
 	if opts.Daemon.StartedAt.IsZero() || opts.Daemon.LastPassStartedAt.IsZero() || !opts.Daemon.LastPassStartedAt.Equal(s.LastPassStartedAt()) || !opts.Daemon.LastPassAt.Equal(s.LastPassAt()) {
@@ -77,9 +65,6 @@ func TestDaemonHandsItsPassesToItsChecks(t *testing.T) {
 	}
 }
 
-// A control change during a pass starts the next pass at once, and the pass
-// that saw it has ended: a daemon that never ends a pass reads as a computer
-// asleep, and is never overdue.
 func TestAControlChangeDuringAPassEndsThePass(t *testing.T) {
 	dir := t.TempDir()
 	s, err := daemoninfo.Start(dir, version, false)

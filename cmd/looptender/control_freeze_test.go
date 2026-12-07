@@ -32,7 +32,7 @@ func TestControlFreezeDamagedPause(t *testing.T) {
 				t.Fatal(err)
 			}
 			calls := f.read("calls")
-			t.Setenv("BB_THREAD_ID", "thr_fictional_other") // restrictive policy unchanged
+			t.Setenv("BB_THREAD_ID", "thr_fictional_other")
 			code, out, err := f.run("pause")
 			if code != 0 || !strings.Contains(out, "restrictive freeze persisted") {
 				t.Fatalf("pause failed: %d %s %s", code, out, err)
@@ -420,7 +420,7 @@ func TestControlFreezeOrdinaryNullableCompatibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctl.Stop = true
-	ctl.Question = &control.Question{} // existing writer emits null slice members
+	ctl.Question = &control.Question{}
 	if err := control.Save(dir, ctl); err != nil {
 		t.Fatal(err)
 	}
@@ -451,7 +451,6 @@ func TestControlFreezeOrdinaryReplacementUnderLock(t *testing.T) {
 			if handled, _ := pauseDamagedControl(env{context.Background(), &out, &errs}, cfg); handled {
 				t.Fatal("healthy preflight unexpectedly handled")
 			}
-			// A real cooperating writer replaces the record after preflight finishes.
 			guard, err := lock.AcquireNamed(cfg.Loop.StateDir, lock.Control)
 			if err != nil {
 				t.Fatal(err)

@@ -23,31 +23,12 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 )
 
-// Person-authenticated approval and rejection of pending handoff requests in
-// the Looptender panel. Only a panel started outside BB (no BB_THREAD_ID and
-// no LOOPTENDER_SUPERVISED_LOOP) can prepare or confirm handoff approvals; a
-// read-only panel or a panel started from a BB thread refuses both steps.
-//
-// Every approval is two POST requests (prepare, then confirm), guarded by
-// loopback-only Host/Origin, Sec-Fetch-Site: same-origin, HttpOnly Strict
-// session cookie, and HMAC-bound / single-use X-Keepgoing-Form tokens. Before
-// executing, confirm re-verifies the request's SHA-256 digest and the
-// predecessor's live control digest under the predecessor's locks.
-//
-// Cooperative boundary: this stops BB plugin RPC callers and supervised agents
-// from overriding a predecessor hold or archiving another thread's loop, but it
-// does not isolate against an unsandboxed process running as the same OS user.
-// Hardware-backed presence confirmation (e.g. Touch ID .userPresence signing)
-// is a future enhancement.
-
 const (
 	panelHandoffRequestPrefix = "api/v1/handoff-requests/"
 	panelHandoffApprove       = "approve"
 	panelHandoffReject        = "reject"
 )
 
-// dockHandoffRequest is the panel's read-only projection of one pending
-// handoff approval request. Raw filesystem paths are never exposed here.
 type dockHandoffRequest struct {
 	ID              string    `json:"id"`
 	Kind            string    `json:"kind"`
@@ -221,8 +202,6 @@ func (c *panelChanges) serveHandoffRequests(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "refused", http.StatusBadRequest)
 		return
 	}
-	// Approving continues or archives a loop with person authority; a
-	// rejection only removes the request, so any session may make it.
 	if action != panelHandoffReject && !c.personOpened(session) {
 		http.Error(w, panelPersonOnlyRefusal, http.StatusForbidden)
 		return
@@ -706,7 +685,6 @@ func (c *panelChanges) executeHandoffArchive(ctx context.Context, dir string, re
 		if !expectDigestMatches(controlDigest(f), expect) {
 			return fail("The loop's controls changed after you reviewed this request. Nothing was changed.")
 		}
-		// Person authority: caller is "" (outside BB).
 		if err := control.CheckOwner(f, "", false); err != nil {
 			return fail("The panel's caller cannot archive this loop. Nothing was changed.")
 		}

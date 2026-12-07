@@ -16,14 +16,11 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Bounds for one inventory. Hitting one makes the result incomplete; nothing
-// is dropped silently.
 const (
 	inventoryMaxLanes     = 200
 	inventoryMaxWorktrees = 500
 	inventoryDeadline     = 2 * time.Minute
-	// inventoryListLimit bounds the child listing's output.
-	inventoryListLimit = 1 << 20
+	inventoryListLimit    = 1 << 20
 )
 
 type inventoryThread struct {
@@ -36,41 +33,30 @@ type inventoryThread struct {
 	Environment string `json:"environment,omitempty"`
 	Host        string `json:"host,omitempty"`
 	Path        string `json:"path,omitempty"`
-	// Workspace: inside, outside or unavailable, against the progress
-	// repositories' registered worktrees.
-	Workspace  string `json:"workspace"`
-	Repository int    `json:"repository,omitempty"` // 1-based, when inside
-	Worktree   string `json:"worktree,omitempty"`   // the worktree it is inside
+	Workspace   string `json:"workspace"`
+	Repository  int    `json:"repository,omitempty"`
+	Worktree    string `json:"worktree,omitempty"`
 }
 
 type inventoryWorktree struct {
-	Path     string `json:"path"`
-	Branch   string `json:"branch,omitempty"`
-	Detached bool   `json:"detached,omitempty"`
-	Head     string `json:"head,omitempty"`
-	Prunable bool   `json:"prunable,omitempty"`
-	Locked   bool   `json:"locked,omitempty"`
-	Dirty    *int   `json:"dirty,omitempty"` // tracked files changed; nil when unavailable
-	Ahead    *int   `json:"ahead,omitempty"` // commits not in the base; nil when unavailable
-	// Merged: no commits beyond the base and no tracked changes. Nil when
-	// either is unknown.
-	Merged *bool `json:"merged,omitempty"`
-	// Threads are the target and lanes whose BB working directory is inside
-	// this worktree. None means unattributed: no guess is made from names.
+	Path         string   `json:"path"`
+	Branch       string   `json:"branch,omitempty"`
+	Detached     bool     `json:"detached,omitempty"`
+	Head         string   `json:"head,omitempty"`
+	Prunable     bool     `json:"prunable,omitempty"`
+	Locked       bool     `json:"locked,omitempty"`
+	Dirty        *int     `json:"dirty,omitempty"`
+	Ahead        *int     `json:"ahead,omitempty"`
+	Merged       *bool    `json:"merged,omitempty"`
 	Threads      []string `json:"threads"`
 	Unattributed bool     `json:"unattributed"`
 }
 
 type inventoryBase struct {
-	Ref    string `json:"ref"`
-	Commit string `json:"commit"`
-	// RemoteTracking is true for a reference under refs/remotes, which
-	// moves when a person fetches from or pushes to that remote. A local
-	// branch says nothing about the remote.
-	RemoteTracking bool `json:"remoteTracking"`
-	// UpdatedAt is when the reference last moved, from its reflog; absent
-	// when there is no reflog entry.
-	UpdatedAt *time.Time `json:"refUpdatedAt,omitempty"`
+	Ref            string     `json:"ref"`
+	Commit         string     `json:"commit"`
+	RemoteTracking bool       `json:"remoteTracking"`
+	UpdatedAt      *time.Time `json:"refUpdatedAt,omitempty"`
 }
 
 type inventoryRepository struct {
@@ -99,13 +85,6 @@ type transferInventory struct {
 
 var inventoryStatuses = map[string]bool{"pending": true, "idle": true, "starting": true, "active": true, "stopping": true, "error": true}
 
-// transferInventory lists, read-only, what a person would have to move with a
-// loop: its BB target, the target's direct child threads from BB metadata, and
-// the worktrees of the configured progress repositories. It never reads
-// events, interactions or message text, never fetches, never takes a lock and
-// never writes. Paths are printed here and nowhere else.
-// run answers thread show; listRun answers the child listing, which needs a
-// larger output limit.
 func transferInventoryCommand(e env, args []string, run, listRun doctorRun) int {
 	fs := flag.NewFlagSet("transfer inventory", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -157,9 +136,6 @@ func transferInventoryCommand(e env, args []string, run, listRun doctorRun) int 
 	return exitOK
 }
 
-// collectTransferInventory reads the inventory for a loop whose primary is a
-// BB thread; the caller has checked that. It is read-only, as described on
-// transferInventoryCommand, and also serves the lane disk inventory.
 func collectTransferInventory(ctx context.Context, cfg *config.Config, base string, timeout time.Duration, run, listRun doctorRun) transferInventory {
 	a := cfg.Loop.Agent
 	timeoutValue := timeout
@@ -173,8 +149,6 @@ func collectTransferInventory(ctx context.Context, cfg *config.Config, base stri
 		}
 		r.Notes = append(r.Notes, note)
 	}
-	// treesComplete is false when any repository's worktrees are missing from
-	// the listing; a thread found in none of them is then not called outside.
 	treesComplete := true
 	var ctl control.File
 	if readTransferRecord(cfg.Loop.StateDir, control.FileName, &ctl) != nil || control.CheckOwner(ctl, "", false) != nil {
@@ -218,10 +192,6 @@ func collectTransferInventory(ctx context.Context, cfg *config.Config, base stri
 		root string
 		ref  treeRef
 	}
-	// The configured path itself counts even when Git cannot list its
-	// worktrees (the same rule as doctor's workspace check). Tree -1 marks
-	// such a root; listed worktrees win a tie because only a strictly
-	// longer root replaces a match.
 	var configured []struct {
 		root string
 		ref  treeRef
@@ -288,8 +258,6 @@ func collectTransferInventory(ctx context.Context, cfg *config.Config, base stri
 				}
 				qcancel()
 			}
-			// Merged needs both: no commits beyond the base, and no
-			// uncommitted tracked work that a person could lose.
 			if w.Ahead != nil && w.Dirty != nil {
 				merged := *w.Ahead == 0 && *w.Dirty == 0
 				w.Merged = &merged
@@ -306,8 +274,6 @@ func collectTransferInventory(ctx context.Context, cfg *config.Config, base stri
 	}
 
 	roots = append(roots, configured...)
-	// Attribute each thread to the deepest worktree containing its BB working
-	// directory. Nothing else attributes a worktree.
 	attribute := func(t *inventoryThread) {
 		if !t.Available || t.Path == "" {
 			t.Workspace = "unavailable"
@@ -333,7 +299,6 @@ func collectTransferInventory(ctx context.Context, cfg *config.Config, base stri
 		}
 		ref := roots[best].ref
 		if ref.tree < 0 {
-			// Inside the configured path, whose worktrees were not listed.
 			t.Workspace, t.Repository, t.Worktree = "inside", ref.repo+1, cfg.Loop.Progress.Repositories[ref.repo]
 			return
 		}
@@ -460,9 +425,6 @@ func short(commit string) string {
 	return commit
 }
 
-// inventoryShow reads one thread's identity, provider, status and environment
-// from `bb thread show --json`. Other fields, including title and any message
-// content, are ignored.
 func inventoryShow(ctx context.Context, cli, id string, timeout time.Duration, run doctorRun) inventoryThread {
 	t := inventoryThread{Thread: id, Workspace: "unavailable"}
 	qctx, cancel := context.WithTimeout(ctx, timeout)
@@ -504,9 +466,6 @@ func inventoryShow(ctx context.Context, cli, id string, timeout time.Duration, r
 	return t
 }
 
-// inventoryChildren lists the direct child threads of parent, with the same
-// listing and bounds the BB adapter uses. complete is false for anything that
-// is not a bounded bare array of valid IDs.
 func inventoryChildren(ctx context.Context, cli, parent string, timeout time.Duration, run doctorRun) (ids []string, complete bool) {
 	qctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

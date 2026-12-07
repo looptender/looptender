@@ -14,8 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// A held loop is not called "not held": the child-error record is from the
-// last check before the hold.
 func TestChildErrorReportOnAHeldLoopDoesNotSayItIsNotHeld(t *testing.T) {
 	at := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	s := childReportStatus{State: "not_subscribed", DetectedAt: &at, ErroredChildren: 2, ListingComplete: true}
@@ -30,7 +28,6 @@ func TestChildErrorReportOnAHeldLoopDoesNotSayItIsNotHeld(t *testing.T) {
 	}
 }
 
-// A reset after the loop's own deadline is pointed out, held or not.
 func TestLimitWaitSaysWhenTheResetFallsAfterTheDeadline(t *testing.T) {
 	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	rec := &state.LimitWaitReport{Target: "primary", ResetsAt: now.Add(100 * time.Hour), DetectedAt: now.Add(-time.Hour), Outcome: state.LimitWaitNotSubscribed, Reason: "limit_no_fallback"}
@@ -55,7 +52,6 @@ func TestLimitWaitSaysWhenTheResetFallsAfterTheDeadline(t *testing.T) {
 	}
 }
 
-// doctor mentions a recorded wait on a held loop, as information.
 func TestDoctorMentionsAWaitRecordedOnAHeldLoop(t *testing.T) {
 	f := newDoctorFixture(t)
 	cfg, err := config.Load(f.config)
@@ -84,8 +80,6 @@ func TestDoctorMentionsAWaitRecordedOnAHeldLoop(t *testing.T) {
 	}
 }
 
-// A disabled loop is not judged: a stale check or another build label is
-// information, not a warning; an enabled loop still gets the warnings.
 func TestDoctorDoesNotWarnAboutADisabledLoopsChecksOrBuild(t *testing.T) {
 	st := state.File{CheckedAt: time.Now().Add(-48 * time.Hour)}
 	level := func(r *doctorReport, id string) string {
@@ -110,8 +104,6 @@ func TestDoctorDoesNotWarnAboutADisabledLoopsChecksOrBuild(t *testing.T) {
 	}
 }
 
-// A hand-edited prompt with no `Task:` line is told what apply needs, not
-// offered a command that would refuse.
 func TestHandEditedPromptWithoutATaskLineIsToldWhatApplyNeeds(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "prompt.md")
@@ -130,8 +122,6 @@ func TestHandEditedPromptWithoutATaskLineIsToldWhatApplyNeeds(t *testing.T) {
 	}
 }
 
-// Dev build labels with a suffix (such as -agy) are shortened like the rest,
-// so every surface shows the same length.
 func TestShortBuildLabelHandlesASuffix(t *testing.T) {
 	for in, want := range map[string]string{
 		"v0.2.0-dev.3f8c4d7ccc37-agy":   "v0.2.0-dev.3f8c4d7-agy",
@@ -144,7 +134,6 @@ func TestShortBuildLabelHandlesASuffix(t *testing.T) {
 	}
 }
 
-// `--version` prints the version like `version`.
 func TestDashDashVersionPrintsTheVersion(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := run(context.Background(), []string{"--version"}, &out, &errb); code != 0 || strings.TrimSpace(out.String()) != version {
@@ -152,7 +141,6 @@ func TestDashDashVersionPrintsTheVersion(t *testing.T) {
 	}
 }
 
-// A completed or disabled loop is not warned that a limit can stop its work.
 func TestSingleRouteWarningIsNotShownForACompletedOrDisabledLoop(t *testing.T) {
 	f := newDoctorFixture(t)
 	cfg, err := config.Load(f.config)

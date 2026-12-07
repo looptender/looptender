@@ -24,15 +24,11 @@ import (
 	"github.com/looptender/looptender/internal/lock"
 )
 
-// panelShortDir returns a private directory whose path is short enough for a
-// local socket: the usual test directory on macOS is not.
 func panelShortDir(t *testing.T) string {
 	t.Helper()
-	// Avoid t.TempDir's test-name component on Windows too: a long test
-	// name can exceed the same bounded local-socket path checked by fixtures.
 	root := "/tmp"
 	if runtime.GOOS == "windows" {
-		root = "" // the platform temporary directory
+		root = ""
 	}
 	dir, err := os.MkdirTemp(root, "kgp")
 	if err != nil {
@@ -46,22 +42,16 @@ func panelShortDir(t *testing.T) string {
 	return real
 }
 
-// panelServeInProcess runs the background server in this process against the
-// fixture registry and returns its private directory, its own account of
-// itself and the fixture tree's root.
 func panelServeInProcess(t *testing.T, idle time.Duration) (string, panelRecord, string) {
 	t.Helper()
 	return panelServeInProcessWith(t, idle, false)
 }
 
-// panelServeInProcessWith starts the server with or without --allow-changes.
 func panelServeInProcessWith(t *testing.T, idle time.Duration, changes bool) (string, panelRecord, string) {
 	t.Helper()
 	return panelServeInProcessMode(t, idle, changes, false)
 }
 
-// panelServeInProcessMode serves a panel in this process: every change
-// (changes), the default pause, stop and resume (controls), or read-only.
 func panelServeInProcessMode(t *testing.T, idle time.Duration, changes, controls bool) (string, panelRecord, string) {
 	t.Helper()
 	root := t.TempDir()
@@ -110,8 +100,6 @@ func panelOpenAddress(t *testing.T, dir string, rec panelRecord, key string) str
 
 var panelRefreshTarget = regexp.MustCompile(`<meta http-equiv="refresh" content="0; url=([^"]+)">`)
 
-// panelRedeem loads an opening address as a browser would and returns where
-// the answer sends it and the session cookie it set.
 func panelRedeem(t *testing.T, address string) (string, *http.Cookie) {
 	t.Helper()
 	resp, body := dockRequest(t, http.MethodGet, address, nil)
@@ -122,8 +110,6 @@ func panelRedeem(t *testing.T, address string) (string, *http.Cookie) {
 	return m[1], resp.Cookies()[0]
 }
 
-// panelSession redeems a fresh opening address and returns the page address
-// and the session cookie.
 func panelSession(t *testing.T, dir string, rec panelRecord) (string, *http.Cookie) {
 	t.Helper()
 	target, c := panelRedeem(t, panelOpenAddress(t, dir, rec, ""))
@@ -143,7 +129,6 @@ func TestPanelOpeningAddressWorksOnceAndBecomesASessionCookie(t *testing.T) {
 	address := panelOpenAddress(t, dir, rec, "l0123456789ab")
 	base := "http://127.0.0.1:" + strconv.Itoa(rec.Port)
 
-	// A HEAD request, as a link preview might send, does not spend it.
 	if resp, _ := dockRequest(t, http.MethodHead, address, nil); resp.StatusCode != http.StatusMethodNotAllowed || len(resp.Cookies()) != 0 {
 		t.Fatalf("HEAD: %d", resp.StatusCode)
 	}
@@ -170,13 +155,10 @@ func TestPanelOpeningAddressWorksOnceAndBecomesASessionCookie(t *testing.T) {
 			t.Fatalf("cookie %q lacks %s", raw[0], want)
 		}
 	}
-	// Neither the address nor the page that sends the browser on carries
-	// the session.
 	if strings.Contains(address, c.Value) || strings.Contains(body, c.Value) {
 		t.Fatal("the session value appears in an address or a page")
 	}
 
-	// A second use, and a code that never existed, get the same plain page.
 	var pages []string
 	for _, used := range []string{address, base + "/open/" + strings.Repeat("0", 64), base + "/open/"} {
 		resp, body := dockRequest(t, http.MethodGet, used, nil)
@@ -189,21 +171,17 @@ func TestPanelOpeningAddressWorksOnceAndBecomesASessionCookie(t *testing.T) {
 		t.Fatal("a used code and an unknown code get different pages")
 	}
 
-	// The cookie reads the page, its assets and the data endpoint.
 	for path, want := range map[string]string{"": "<!doctype html>", "dock.css": "", "dock.js": "", dockAPIPath: `"schemaVersion":1`} {
 		resp, body := dockRequest(t, http.MethodGet, base+pagePath+path, withCookie(c))
 		if resp.StatusCode != http.StatusOK || !strings.Contains(strings.ToLower(body), strings.ToLower(want)) {
 			t.Fatalf("%q with the session: %d", path, resp.StatusCode)
 		}
 	}
-	// Without it, with another value, with two, or under another path,
-	// nothing is read.
 	other := *c
 	other.Value = strings.Repeat("a", 64)
 	refusedCookies := map[string]func(*http.Request){
-		"no cookie":    nil,
-		"wrong cookie": withCookie(&other),
-		// The first of two would be the forged one: both orders are refused.
+		"no cookie":               nil,
+		"wrong cookie":            withCookie(&other),
 		"two cookies, real first": func(r *http.Request) { r.AddCookie(c); r.AddCookie(&other) },
 		"two cookies, real last":  func(r *http.Request) { r.AddCookie(&other); r.AddCookie(c) },
 		"the real cookie twice":   func(r *http.Request) { r.AddCookie(c); r.AddCookie(c) },
@@ -253,8 +231,6 @@ func TestPanelOpeningAddressExpiresAndIsBounded(t *testing.T) {
 	if _, ok := s.redeem(code(second)); ok {
 		t.Fatal("accepted at its expiry")
 	}
-	// Expired codes do not accumulate, pending ones are capped, and a key
-	// that is not a page key is refused.
 	for i := 0; i < panelMaxOpenings; i++ {
 		mint()
 	}
@@ -271,8 +247,6 @@ func TestPanelOpeningAddressExpiresAndIsBounded(t *testing.T) {
 			t.Fatalf("minted for key %q", bad)
 		}
 	}
-	// A launch page is a private file that names the address and is gone as
-	// soon as the code is used, or when the code expires unused.
 	listing := func() []string {
 		entries, _ := os.ReadDir(s.dir)
 		var names []string
@@ -304,7 +278,7 @@ func TestPanelOpeningAddressExpiresAndIsBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 	now = now.Add(panelOpenTTL)
-	mint() // any later opening clears what expired
+	mint()
 	if got := listing(); len(got) != 0 {
 		t.Fatalf("launch page left after expiry: %v", got)
 	}
@@ -315,7 +289,6 @@ func TestPanelOpeningAddressExpiresAndIsBounded(t *testing.T) {
 	if got := listing(); len(got) != 0 {
 		t.Fatalf("launch page left at exit: %v", got)
 	}
-	// Sessions are capped; the oldest is dropped.
 	firstSession, _ := s.newSession()
 	for i := 0; i < panelMaxSessions; i++ {
 		_, _ = s.newSession()
@@ -348,7 +321,6 @@ func TestPanelKeepsEveryNetworkCheck(t *testing.T) {
 		r.Header.Set("Sec-Fetch-Mode", "navigate")
 		r.Header.Set("Sec-Fetch-Dest", "document")
 	}
-	// Refused on every route, the opening address included.
 	refused := map[string]func(*http.Request){
 		"foreign host":       func(r *http.Request) { session(r); r.Host = "evil.example.com" },
 		"rebound host":       func(r *http.Request) { session(r); r.Host = "evil.example.com:" + strconv.Itoa(rec.Port) },
@@ -357,9 +329,7 @@ func TestPanelKeepsEveryNetworkCheck(t *testing.T) {
 		"cross-site fetch":   func(r *http.Request) { session(r); r.Header.Set("Sec-Fetch-Site", "cross-site") },
 		"same-site fetch":    func(r *http.Request) { session(r); r.Header.Set("Sec-Fetch-Site", "same-site") },
 		"another port's tab": func(r *http.Request) { session(r); r.Header.Set("Origin", "http://127.0.0.1:1") },
-		// What another site can make a browser send, short of a plain
-		// top-level navigation.
-		"cross-site frame": func(r *http.Request) { session(r); navigation(r); r.Header.Set("Sec-Fetch-Dest", "iframe") },
+		"cross-site frame":   func(r *http.Request) { session(r); navigation(r); r.Header.Set("Sec-Fetch-Dest", "iframe") },
 		"cross-site image": func(r *http.Request) {
 			session(r)
 			navigation(r)
@@ -379,8 +349,6 @@ func TestPanelKeepsEveryNetworkCheck(t *testing.T) {
 			headers(resp, name)
 		}
 	}
-	// A cross-site top-level navigation is accepted for an opening address
-	// and for nothing else: it is what the launch page does.
 	for _, url := range []string{page, page + dockAPIPath, page + dockServerPath, base + "/panel.css", base + "/expired.js"} {
 		if resp, _ := dockRequest(t, http.MethodGet, url, func(r *http.Request) { session(r); navigation(r) }); resp.StatusCode != http.StatusForbidden {
 			t.Fatalf("cross-site navigation to %s: %d", url, resp.StatusCode)
@@ -393,14 +361,11 @@ func TestPanelKeepsEveryNetworkCheck(t *testing.T) {
 			}
 		}
 	}
-	// None of that spent the opening address, and a navigation from the
-	// launch page redeems it.
 	resp, body := dockRequest(t, http.MethodGet, fresh, navigation)
 	if resp.StatusCode != http.StatusOK || len(resp.Cookies()) != 1 || panelRefreshTarget.FindStringSubmatch(body) == nil {
 		t.Fatalf("the opening address was spent by a refused request, or a navigation was refused: %d", resp.StatusCode)
 	}
 	headers(resp, "opening")
-	// The two static files are the only things served without a session.
 	sheet, _ := dockUI.ReadFile("dockui/dock.css")
 	script, _ := dockUI.ReadFile("dockui/expired.js")
 	for path, want := range map[string]string{"/panel.css": string(sheet), "/expired.js": string(script)} {
@@ -458,9 +423,6 @@ func TestPanelFilesHoldNoSecretAndArePrivate(t *testing.T) {
 	}
 }
 
-// The server's held lock, not its record, says whether a server is running.
-// The record can be deleted, replaced or forged without changing the answer,
-// and the server puts its own back.
 func TestPanelIsFoundByItsLockNotItsRecord(t *testing.T) {
 	dir, rec, _ := panelServeInProcess(t, time.Hour)
 	record := filepath.Join(dir, panelRecordName)
@@ -478,11 +440,9 @@ func TestPanelIsFoundByItsLockNotItsRecord(t *testing.T) {
 		if code, out := status(); code != exitOK || !strings.Contains(out, fmt.Sprintf("port %d", rec.Port)) {
 			t.Fatalf("%s: status %d %s", what, code, out)
 		}
-		// Asked for its status, the server restored its own record.
 		if onDisk, ok := readPanelRecord(dir); !ok || onDisk != rec {
 			t.Fatalf("%s: record on disk %+v %v", what, onDisk, ok)
 		}
-		// And an opening still works.
 		if _, c := panelSession(t, dir, rec); c == nil {
 			t.Fatalf("%s: no session", what)
 		}
@@ -496,8 +456,6 @@ func TestPanelIsFoundByItsLockNotItsRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("record unreadable")
-	// A record naming another program that answers on its port: the forged
-	// instance ID and port are never believed.
 	other, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -521,9 +479,6 @@ func TestPanelWithNoServerClearsLeftoversAndSaysNotAnswering(t *testing.T) {
 		code := panelCommand(env{context.Background(), &out, &errs}, append(args, "--panel-directory", dir))
 		return code, out.String() + errs.String()
 	}
-	// A record, a socket file and a launch page left by a crash, and a live
-	// program answering on the recorded port: nothing holds the lock, so no
-	// server is running.
 	other, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -550,8 +505,6 @@ func TestPanelWithNoServerClearsLeftoversAndSaysNotAnswering(t *testing.T) {
 			t.Fatalf("%s was left for a person to delete: %v", name, err)
 		}
 	}
-	// Something holds the server's lock and nothing answers on the socket:
-	// that is "running but not answering", never "not running".
 	held, err := lock.AcquireNamed(dir, panelServerLock)
 	if err != nil {
 		t.Fatal(err)
@@ -576,9 +529,6 @@ func TestPanelWithNoServerClearsLeftoversAndSaysNotAnswering(t *testing.T) {
 	}
 }
 
-// Whatever answers on the socket, the reply is used only if it is an opening
-// for this panel: a loopback address on the server's port, or a launch page
-// inside the private directory.
 func TestPanelRefusesAnOpeningThatIsNotItsOwn(t *testing.T) {
 	dir, err := panelDirectory(filepath.Join(panelShortDir(t), "panel"))
 	if err != nil {
@@ -671,7 +621,6 @@ func TestPanelDirectoryRefusesALongPathAndACheckout(t *testing.T) {
 	if code := panelCommand(env{context.Background(), &out, &errs}, []string{"status", "--panel-directory", long}); code != exitUsage || !strings.Contains(errs.String(), "too long for a local socket") {
 		t.Fatalf("status with a long path: %d %s", code, errs.String())
 	}
-	// Refused before anything was created.
 	if _, err := os.Lstat(long); !os.IsNotExist(err) {
 		t.Fatalf("the refused directory was created: %v", err)
 	}
@@ -734,7 +683,6 @@ func TestPanelListUsesThePagesWordsAndWithholdsIdentifiers(t *testing.T) {
 	if code := panelCommand(env{context.Background(), &out, &errs}, []string{"list", "--directory", d.directory, "--offline"}); code != exitOK || !strings.Contains(out.String(), ": "+report.Loops[0].Phrase) {
 		t.Fatalf("text list: %d %s", code, out.String())
 	}
-	// Each loop's key opens its page; a name, an ID and a key all resolve.
 	key, err := panelLoopKey(d.directory, report.Loops[0].Name)
 	if err != nil || key != report.Loops[0].Key {
 		t.Fatal(key, err)
@@ -747,16 +695,10 @@ func TestPanelListUsesThePagesWordsAndWithholdsIdentifiers(t *testing.T) {
 	}
 }
 
-// The executables the process tests share: the keepgoing binary and a
-// stand-in browser launcher. Each is created once per test binary and run
-// once before any test uses it, because macOS can refuse the first launch of
-// a new executable under load (it is ended by a signal as it starts).
 var (
-	panelToolsOnce sync.Once
-	panelToolsDir  string
-	panelToolsErr  error
-	// panelToolsRefused is set when an executable is still refused after
-	// several tries: an environment failure, reported as a skip.
+	panelToolsOnce    sync.Once
+	panelToolsDir     string
+	panelToolsErr     error
 	panelToolsRefused string
 )
 
@@ -768,7 +710,6 @@ func panelTestCleanup() {
 	}
 }
 
-// warmUp runs an executable until it starts without being ended by a signal.
 func warmUp(path string, args ...string) bool {
 	for attempt := 0; attempt < 8; attempt++ {
 		cmd := exec.Command(path, args...)
@@ -804,9 +745,6 @@ func panelTools(t *testing.T) (binary, launcher string) {
 			panelToolsErr = fmt.Errorf("build: %v %s", err, out)
 			return
 		}
-		// One short line per call, so concurrent calls cannot interleave.
-		// With a second argument of "slow" in the environment it lingers, so
-		// a test can look at the process list while it runs.
 		script := "#!/bin/sh\nprintf '%s %s\\n' \"$#\" \"$*\" >> \"$" + panelOpenedEnv + "\"\nif [ -n \"$KEEPGOING_TEST_PANEL_LINGER\" ]; then sleep \"$KEEPGOING_TEST_PANEL_LINGER\"; fi\n"
 		if err := os.WriteFile(filepath.Join(panelToolsDir, "launcher"), []byte(script), 0o700); err != nil {
 			panelToolsErr = err
@@ -827,15 +765,13 @@ func panelTools(t *testing.T) (binary, launcher string) {
 	return filepath.Join(panelToolsDir, "keepgoing"), filepath.Join(panelToolsDir, "launcher")
 }
 
-// panelProcessWorld is a fixture registry, a private panel directory and a
-// stand-in browser launcher that records exactly what it was given.
 type panelProcessWorld struct {
 	t        *testing.T
 	bin      string
-	root     string // the fixture tree: registry and every loop's files
+	root     string
 	registry string
 	dir      string
-	opened   string // file the stand-in launcher appends its arguments to
+	opened   string
 	env      []string
 }
 
@@ -888,8 +824,6 @@ func (w *panelProcessWorld) open(extra ...string) (int, string, string) {
 	return w.run(append([]string{"panel", "--panel-directory", w.dir, "--directory", w.registry, "--offline"}, extra...)...)
 }
 
-// launched waits for the stand-in launcher to have been called want times and
-// returns what it was given, requiring exactly one argument per call.
 func (w *panelProcessWorld) launched(want int) []string {
 	w.t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -916,8 +850,6 @@ func (w *panelProcessWorld) launched(want int) []string {
 	}
 }
 
-// launchAddress reads the opening address out of a launch page, as a browser
-// handed that file would.
 func (w *panelProcessWorld) launchAddress(page string) string {
 	w.t.Helper()
 	if filepath.Dir(page) != w.dir || !panelLaunchPattern.MatchString(filepath.Base(page)) {
@@ -970,7 +902,6 @@ func TestPanelCommandStartsOneServerReusesItAndStops(t *testing.T) {
 		t.Fatalf("first open: %d %s %s", code, out, errs)
 	}
 	first := w.record()
-	// The second call reuses it: same process, same port, same instance.
 	if code, out, errs := w.open(); code != exitOK || !strings.HasPrefix(out, "Opened the looptender panel") {
 		t.Fatalf("second open: %d %s %s", code, out, errs)
 	}
@@ -981,7 +912,6 @@ func TestPanelCommandStartsOneServerReusesItAndStops(t *testing.T) {
 	if pages[0] == pages[1] {
 		t.Fatalf("launcher calls: %q", pages)
 	}
-	// The launcher got a file in the private directory, never an address.
 	prefix := fmt.Sprintf("http://127.0.0.1:%d/open/", first.Port)
 	addresses := []string{w.launchAddress(pages[0]), w.launchAddress(pages[1])}
 	for i, a := range addresses {
@@ -993,8 +923,6 @@ func TestPanelCommandStartsOneServerReusesItAndStops(t *testing.T) {
 		}
 	}
 
-	// Use one address as a browser would. Its launch page is gone at once;
-	// then look for the session anywhere another program could see it.
 	target, c := panelRedeem(t, addresses[0])
 	if _, err := os.Lstat(pages[0]); !os.IsNotExist(err) {
 		t.Fatalf("the launch page outlived its use: %v", err)
@@ -1017,8 +945,6 @@ func TestPanelCommandStartsOneServerReusesItAndStops(t *testing.T) {
 			}
 		}
 	}
-	// The server writes no log: its private directory holds the record, the
-	// socket, the two lock files and the one launch page still pending.
 	names := []string{}
 	entries, _ := os.ReadDir(w.dir)
 	for _, e := range entries {
@@ -1036,8 +962,6 @@ func TestPanelCommandStartsOneServerReusesItAndStops(t *testing.T) {
 		t.Fatalf("private directory holds: %s", got)
 	}
 
-	// --no-open prints an address, says who can use it, and starts no
-	// browser; --loop opens that loop's page.
 	list := buildPanelList((&dockReader{directory: w.registry, refresh: dockDefaultRefresh, staleAfter: defaultStaleAfter, query: inspectDaemon}).read(context.Background(), false))
 	code, out, errs = w.open("--no-open", "--loop", list.Loops[0].Name)
 	if code != exitOK || !strings.Contains(out, prefix) || !strings.Contains(out, "within 30 seconds") || !strings.Contains(out, "Anyone who can read this terminal can use it") || len(w.launched(2)) != 2 {
@@ -1052,7 +976,6 @@ func TestPanelCommandStartsOneServerReusesItAndStops(t *testing.T) {
 		t.Fatalf("unknown loop: %d %s", code, errs)
 	}
 
-	// Status names the port and says it is in use, never a secret.
 	code, out, _ = w.run("panel", "status", "--panel-directory", w.dir)
 	if code != exitOK || !strings.Contains(out, fmt.Sprintf("port %d", first.Port)) || !strings.Contains(out, "In use: a page read from it in the last minute") || !strings.Contains(out, "30m0s after the last page stops reading") || strings.Contains(out, "/open/") {
 		t.Fatalf("status: %d %s", code, out)
@@ -1068,8 +991,6 @@ func TestPanelCommandStartsOneServerReusesItAndStops(t *testing.T) {
 		t.Fatalf("status json: %s", out)
 	}
 
-	// Stop ends the server and removes its record, socket and launch pages.
-	// Nothing in any loop's files changed at any point.
 	if code, out, errs := w.run("panel", "stop", "--panel-directory", w.dir); code != exitOK || !strings.Contains(out, "Stopped the looptender panel") {
 		t.Fatalf("stop: %d %s %s", code, out, errs)
 	}
@@ -1095,8 +1016,6 @@ func TestPanelCommandStartsOneServerReusesItAndStops(t *testing.T) {
 	}
 }
 
-// While the launcher is running, nothing that can open the panel is in any
-// process's arguments: not the opening code, and not the session it becomes.
 func TestPanelPutsNothingRedeemableInAnyProcessArguments(t *testing.T) {
 	w := newPanelProcessWorld(t)
 	w.env = append(w.env, "KEEPGOING_TEST_PANEL_LINGER=3")
@@ -1110,7 +1029,6 @@ func TestPanelPutsNothingRedeemableInAnyProcessArguments(t *testing.T) {
 	if !panelCodePattern.MatchString(code) {
 		t.Fatalf("launch page goes to %q", address)
 	}
-	// The launcher is still running, with the launch page as its argument.
 	during := processCommandLines(t)
 	if !strings.Contains(during, page) {
 		t.Fatalf("the launcher is not in the process list while it runs")
@@ -1125,17 +1043,10 @@ func TestPanelPutsNothingRedeemableInAnyProcessArguments(t *testing.T) {
 	}
 }
 
-// Every needle is specific to this panel: random per opening, or carrying
-// this panel's own port. The process list is the whole machine's, which holds
-// other test runs, real panels and browsers, so a generic "/open/" would judge
-// their arguments. The address needle leaves the host out, so 127.0.0.1,
-// localhost and [::1] forms of this panel's opening address are all caught.
 func panelArgumentNeedles(port int, code, session, segment string) map[string]string {
 	return map[string]string{"opening code": code, "session": session, "page path segment": segment, "an opening address": fmt.Sprintf(":%d/open/", port)}
 }
 
-// panelArgumentLeak names the first needle found in a process list and the
-// process line holding it, with every needle redacted from the line.
 func panelArgumentLeak(ps string, needles map[string]string) (what, line string) {
 	for what, needle := range needles {
 		if !strings.Contains(ps, needle) {
@@ -1170,9 +1081,6 @@ func TestPanelArgumentLeakJudgesOnlyThisPanel(t *testing.T) {
 	}
 }
 
-// The background server gets a small fixed environment, the private directory
-// as its working directory, the null device for its three standard streams,
-// and none of the caller's other descriptors.
 func TestPanelServerInheritsNothingFromItsCaller(t *testing.T) {
 	w := newPanelProcessWorld(t)
 	marker := filepath.Join(panelShortDir(t), "inherited-descriptor")
@@ -1183,7 +1091,7 @@ func TestPanelServerInheritsNothingFromItsCaller(t *testing.T) {
 	defer held.Close()
 	cmd, out, errs := w.command("panel", "--panel-directory", w.dir, "--directory", w.registry, "--offline")
 	cmd.Env = append(cmd.Env, "KEEPGOING_TEST_SECRET_MARKER=fictional-secret-value", "AWS_SECRET_ACCESS_KEY=fictional-secret-value")
-	cmd.ExtraFiles = []*os.File{held} // descriptor 3 in the caller, as a shell redirection would leave it
+	cmd.ExtraFiles = []*os.File{held}
 	cmd.Dir = w.root
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("open: %v %s %s", err, out, errs)
@@ -1270,25 +1178,17 @@ func TestPanelConcurrentCommandsEndWithOneServer(t *testing.T) {
 			t.Fatalf("an address for another server: %s", a)
 		}
 	}
-	// A server started by hand beside it gives way.
 	if code, _, _ := w.run("__panel-server", "--panel-directory", w.dir, "--directory", w.registry); code == exitOK {
 		t.Fatal("a second server ran beside the first")
 	}
 	if again := w.record(); again != rec {
 		t.Fatal("the second server replaced the record")
 	}
-	// The internal server command bounds its idle limit as the public one does.
 	if code, _, _ := w.run("__panel-server", "--panel-directory", w.dir+"-other", "--directory", w.registry, "--idle", "48h"); code != exitUsage {
 		t.Fatalf("an idle limit above a day was accepted: %d", code)
 	}
 }
 
-// The real background process exits by itself when nothing uses it, with a
-// clean exit, its record and socket removed and no loop file changed. Which
-// requests count as use, and the 30-minute rule itself, are tested on the
-// server's own clock in TestPanelIdleRuleOnAFakeClock: a real process has
-// only wall time, so this test makes no request at all once the server is
-// up, and nothing in it races the idle limit.
 func TestPanelServerExitsWhenIdleAndLeavesLoopsAlone(t *testing.T) {
 	w := newPanelProcessWorld(t)
 	before := treeDigest(t, w.root)
@@ -1298,9 +1198,6 @@ func TestPanelServerExitsWhenIdleAndLeavesLoopsAlone(t *testing.T) {
 	}
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
-	// Ready by its own signal: it holds its lock and answers on its socket.
-	// Under heavy load it may even go idle and exit before that is seen;
-	// then the exit is checked the same way.
 	var exitErr error
 	ended := false
 	for deadline := time.Now().Add(30 * time.Second); !ended; time.Sleep(20 * time.Millisecond) {
@@ -1340,10 +1237,6 @@ func TestPanelServerExitsWhenIdleAndLeavesLoopsAlone(t *testing.T) {
 	}
 }
 
-// The 30-minute rule on the server's own clock: it exits 30 minutes after the
-// last use, use resets the count, status requests, static files and refused
-// requests do not, and on exit the record and the socket are gone and no loop
-// file has changed.
 func TestPanelIdleRuleOnAFakeClock(t *testing.T) {
 	root := t.TempDir()
 	registryDir := dockScratch(t, root, dockNow)
@@ -1375,10 +1268,6 @@ func TestPanelIdleRuleOnAFakeClock(t *testing.T) {
 	if rec.IdleSeconds != 1800 || !rec.StartedAt.Equal(now) {
 		t.Fatalf("record: %+v", rec)
 	}
-	// tick asks the idle question once. The check runs only when told, so
-	// each answer is about the fake clock alone: after a tick that must not
-	// end the server, it is asked a second time, which it can take only once
-	// it has finished the first.
 	tick := func() bool {
 		t.Helper()
 		for i := 0; i < 2; i++ {
@@ -1393,7 +1282,6 @@ func TestPanelIdleRuleOnAFakeClock(t *testing.T) {
 		}
 		return false
 	}
-	// exits waits for the exit a tick has caused.
 	exits := func() bool {
 		t.Helper()
 		select {
@@ -1421,7 +1309,7 @@ func TestPanelIdleRuleOnAFakeClock(t *testing.T) {
 		return reply
 	}
 	base := fmt.Sprintf("http://127.0.0.1:%d", rec.Port)
-	page, c := panelSession(t, dir, rec) // use, at 09:00
+	page, c := panelSession(t, dir, rec)
 	advance(29*time.Minute + 59*time.Second)
 	if tick() {
 		t.Fatal("exited one second before 30 minutes without use")
@@ -1429,7 +1317,6 @@ func TestPanelIdleRuleOnAFakeClock(t *testing.T) {
 	if s := status(); s.IdleRemainingSeconds != 1 || s.SinceUseSeconds != 1799 {
 		t.Fatalf("status says %d seconds left, %d since use", s.IdleRemainingSeconds, s.SinceUseSeconds)
 	}
-	// Reading the page is use: the 30 minutes start again.
 	if resp, _ := dockRequest(t, http.MethodGet, page+dockAPIPath, withCookie(c)); resp.StatusCode != http.StatusOK {
 		t.Fatalf("page read: %d", resp.StatusCode)
 	}
@@ -1437,9 +1324,6 @@ func TestPanelIdleRuleOnAFakeClock(t *testing.T) {
 		t.Fatalf("after use, status says %d seconds left", s.IdleRemainingSeconds)
 	}
 	advance(29 * time.Minute)
-	// None of these is use: asking for status, the stylesheet and script the
-	// expired page loads, a page request without a session, a wrong opening
-	// address, a refused host, and a path that is not there.
 	dockRequest(t, http.MethodGet, base+"/panel.css", nil)
 	dockRequest(t, http.MethodGet, base+"/expired.js", nil)
 	dockRequest(t, http.MethodGet, page+dockAPIPath, nil)
@@ -1452,7 +1336,6 @@ func TestPanelIdleRuleOnAFakeClock(t *testing.T) {
 	if tick() {
 		t.Fatal("exited 29 minutes after the last use")
 	}
-	// A new opening address is use too.
 	panelOpenAddress(t, dir, rec, "")
 	advance(29*time.Minute + 59*time.Second)
 	if tick() {
@@ -1478,7 +1361,6 @@ func TestPanelIdleRuleOnAFakeClock(t *testing.T) {
 	}
 }
 
-// The page is told which command serves it, and nothing else.
 func TestPanelAndDockSayWhichCommandServesThePage(t *testing.T) {
 	dir, rec, _ := panelServeInProcess(t, 45*time.Minute)
 	page, c := panelSession(t, dir, rec)
@@ -1498,8 +1380,6 @@ func TestPanelAndDockSayWhichCommandServesThePage(t *testing.T) {
 		!strings.HasPrefix(got.ChangesText.render(time.Now()), "Read-only: this page cannot change loops or accounts. Separately authorized automatic usage reads may still run.") {
 		t.Fatalf("dock: %d %s", resp.StatusCode, body)
 	}
-	// The expired page shows no button until its script runs, and that
-	// script is plain.
 	own, _ := dockUI.ReadFile("dockui/expired.js")
 	if !strings.Contains(panelExpiredPage, `id="copy-row" hidden`) || !strings.Contains(panelExpiredPage, `<script src="/expired.js" defer></script>`) || strings.Contains(panelExpiredPage, "onclick") {
 		t.Fatal("the expired page's copy button is not hidden by default or uses inline script")
@@ -1509,7 +1389,6 @@ func TestPanelAndDockSayWhichCommandServesThePage(t *testing.T) {
 			t.Fatalf("expired.js contains %q", banned)
 		}
 	}
-	// Neither page that carries an address has a script.
 	for name, text := range map[string]string{"launch page": panelLaunchPage, "opened page": panelOpenedPage} {
 		if strings.Contains(text, "<script") || strings.Contains(text, "style=") {
 			t.Fatalf("the %s has script or inline style", name)
@@ -1531,15 +1410,12 @@ func TestPanelRefusesWhereItIsUnverified(t *testing.T) {
 	if code := panelServerCommand(env{context.Background(), io.Discard, io.Discard}, []string{"--panel-directory", t.TempDir()}); code != exitUsage {
 		t.Fatalf("the server started: %d", code)
 	}
-	// Listing needs no server and works everywhere.
 	var out, errs bytes.Buffer
 	if code := panelCommand(env{context.Background(), &out, &errs}, []string{"list", "--directory", d.directory, "--offline"}); code != exitOK {
 		t.Fatalf("list: %d %s", code, errs.String())
 	}
 }
 
-// A command probes the server's lock by taking it for an instant. A server
-// that starts at that instant waits for it; it does not give up.
 func TestPanelServerStartsWhileItsLockIsBeingProbed(t *testing.T) {
 	root := t.TempDir()
 	registryDir := dockScratch(t, root, dockNow)
@@ -1576,8 +1452,6 @@ func TestPanelServerStartsWhileItsLockIsBeingProbed(t *testing.T) {
 	}
 }
 
-// A server removes only the socket it created, and exits when the lock it
-// holds is no longer the file at its path.
 func TestPanelServerRemovesOnlyItsOwnSocketAndExitsWithoutItsLock(t *testing.T) {
 	root := t.TempDir()
 	registryDir := dockScratch(t, root, dockNow)
@@ -1599,15 +1473,12 @@ func TestPanelServerRemovesOnlyItsOwnSocketAndExitsWithoutItsLock(t *testing.T) 
 			t.Fatal("the server did not start")
 		}
 	}
-	// A check with the lock in place changes nothing.
 	ticks <- time.Now()
 	select {
 	case code := <-done:
 		t.Fatalf("exited with its lock in place: %d", code)
 	case <-time.After(150 * time.Millisecond):
 	}
-	// Another server's files take the place of this one's: a new lock file,
-	// a socket and a record that are not its own.
 	lockPath, socket := filepath.Join(dir, panelServerLock+".lock"), filepath.Join(dir, panelSocketName)
 	if err := os.Remove(lockPath); err != nil {
 		t.Fatal(err)
@@ -1642,8 +1513,6 @@ func TestPanelServerRemovesOnlyItsOwnSocketAndExitsWithoutItsLock(t *testing.T) 
 	}
 }
 
-// The bases stubbed apart, as on Linux, where the configuration directory
-// (the old location) and the state directory (the new one) differ.
 func panelTwoLocations(t *testing.T) (registryDir, legacy, current string) {
 	t.Helper()
 	root := t.TempDir()
@@ -1661,8 +1530,6 @@ func panelTwoLocations(t *testing.T) (registryDir, legacy, current string) {
 	return registryDir, legacy, filepath.Join(newBase, "keepgoing", "panel")
 }
 
-// panelServeAt runs a panel server in dir, as a build would have, and waits
-// for it to answer. The channel gets its exit code.
 func panelServeAt(t *testing.T, dir, registryDir string, changes ...bool) chan int {
 	t.Helper()
 	done := make(chan int, 1)
@@ -1691,10 +1558,6 @@ func panelStoppedWithin(t *testing.T, done chan int, what string) {
 	}
 }
 
-// A read-only command never stops a process: panel status and panel list
-// report a server an earlier build started at the old location, and leave it
-// running. keepgoing panel stop then stops it, removes the old directory, and
-// it is never looked at again.
 func TestPanelStatusAndListReportTheOldLocationAndStopRetiresIt(t *testing.T) {
 	registryDir, legacy, _ := panelTwoLocations(t)
 	done := panelServeAt(t, legacy, registryDir)
@@ -1719,7 +1582,6 @@ func TestPanelStatusAndListReportTheOldLocationAndStopRetiresIt(t *testing.T) {
 	if code, text := run("list", "--json", "--offline", "--directory", registryDir); code != exitOK || !strings.Contains(text, `"earlierBuildPanel":"`+legacy+`"`) {
 		t.Fatalf("list --json: %d %s", code, text)
 	}
-	// None of them acted on it.
 	select {
 	case code := <-done:
 		t.Fatalf("a read-only command stopped the old server (exit %d)", code)
@@ -1728,7 +1590,6 @@ func TestPanelStatusAndListReportTheOldLocationAndStopRetiresIt(t *testing.T) {
 	if _, ok := panelLive(context.Background(), legacy); !ok {
 		t.Fatal("the old server no longer answers")
 	}
-	// Stop ends it and retires the old location.
 	if code, text := run("stop"); code != exitOK || !strings.Contains(text, "Stopped a panel an earlier build started at "+legacy+".") {
 		t.Fatalf("stop: %d %s %s", code, text, errs.String())
 	}
@@ -1736,14 +1597,12 @@ func TestPanelStatusAndListReportTheOldLocationAndStopRetiresIt(t *testing.T) {
 	if _, err := os.Lstat(legacy); !os.IsNotExist(err) {
 		t.Fatalf("the old directory is still there: %v", err)
 	}
-	// Nothing is reported, and nothing at the old place is created again.
 	if code, text := run("status"); code != exitOK || strings.Contains(text, "earlier build") {
 		t.Fatalf("%d %s", code, text)
 	}
 	if _, err := os.Lstat(legacy); !os.IsNotExist(err) {
 		t.Fatal("the old directory came back")
 	}
-	// A read-only command creates nothing at an old place with no server.
 	if err := os.MkdirAll(legacy, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -1752,7 +1611,6 @@ func TestPanelStatusAndListReportTheOldLocationAndStopRetiresIt(t *testing.T) {
 	if entries, _ := os.ReadDir(legacy); len(entries) != 0 {
 		t.Fatalf("a read-only command wrote to the old location: %v", entries)
 	}
-	// A directory that is not private is not touched, even by stop.
 	if err := os.Chmod(legacy, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -1765,9 +1623,6 @@ func TestPanelStatusAndListReportTheOldLocationAndStopRetiresIt(t *testing.T) {
 	}
 }
 
-// Opening the panel (keepgoing panel) retires the old location too: a server
-// an earlier build started there is stopped, and the panel at the new
-// location is opened.
 func TestPanelOpeningRetiresTheOldLocation(t *testing.T) {
 	registryDir, legacy, current := panelTwoLocations(t)
 	old := panelServeAt(t, legacy, registryDir)

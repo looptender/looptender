@@ -15,9 +15,7 @@ type promptSendStatus struct {
 	Last                  *state.PromptSend `json:"last,omitempty"`
 	CurrentGoalComparison string            `json:"currentGoalComparison"`
 	Delivery              string            `json:"delivery"`
-	// GoalCopy is the latest full goal copy that returned, which lets
-	// prompt_goal_on_change send the short line. Diagnostic only.
-	GoalCopy *state.GoalCopy `json:"goalCopy,omitempty"`
+	GoalCopy              *state.GoalCopy   `json:"goalCopy,omitempty"`
 }
 
 func describePromptSend(last *state.PromptSend, goal *control.GoalSummary) promptSendStatus {
@@ -68,34 +66,18 @@ func printPromptSend(w io.Writer, r promptSendStatus) {
 	fmt.Fprintln(w, "  saved after adapter return; delivery and execution unverified; queued messages may retain older revisions")
 }
 
-// wakePolicyStatus says where the loop's standing wake policy comes from:
-// this build, for a prompt file recorded as following policy updates, or the
-// loop's own text, which then receives no policy updates.
 type wakePolicyStatus struct {
 	prompt.PolicyState
-	// CommandPrefix says what the commands in a prompt file that reads as a
-	// wording setup wrote would run, against the program running now:
-	// installed, other_build, missing or unknown. Absent for any other prompt.
-	CommandPrefix string `json:"commandPrefix,omitempty"`
-	// CommandPrograms lists the other programs the prompt text names for the
-	// loop's commands, anywhere in it, when they are not the one running now.
-	CommandPrograms []promptCommandFinding `json:"commandPrograms,omitempty"`
-	// CommandProgramsMore counts programs found past the bounds of one scan
-	// (at most 16 are listed); CommandProgramsUnchecked says the scan was cut
-	// short or the prompt was longer than the 1 MiB read.
-	// CommandProgramsNotLooked counts programs the prompt names that were not
-	// looked at (past 64, or a same-size file not compared); with no findings
-	// it still means the result is not an all-clear.
-	CommandProgramsNotLooked int    `json:"commandProgramsNotLooked,omitempty"`
-	CommandProgramsMore      int    `json:"commandProgramsMore,omitempty"`
-	CommandProgramsUnchecked bool   `json:"commandProgramsUnchecked,omitempty"`
-	Message                  string `json:"message"`
+	CommandPrefix            string                 `json:"commandPrefix,omitempty"`
+	CommandPrograms          []promptCommandFinding `json:"commandPrograms,omitempty"`
+	CommandProgramsNotLooked int                    `json:"commandProgramsNotLooked,omitempty"`
+	CommandProgramsMore      int                    `json:"commandProgramsMore,omitempty"`
+	CommandProgramsUnchecked bool                   `json:"commandProgramsUnchecked,omitempty"`
+	Message                  string                 `json:"message"`
 }
 
 const wakePolicyOptIn = "Run `looptender prompt-policy apply -c CONFIG` to follow them: it rewrites the text above the line `Task:` to the current wording, keeps the task, keeps the previous file beside it, and records the new file."
 
-// wakePolicyNeedsTask is said instead when the file has no such line, which
-// apply refuses to guess at.
 const wakePolicyNeedsTask = "To follow them, first put the task after a line reading exactly `Task:`: `looptender prompt-policy apply -c CONFIG` refuses a file without one and writes nothing."
 
 func describeWakePolicy(l config.Loop, cfgPath ...string) *wakePolicyStatus {
@@ -135,7 +117,6 @@ func describeWakePolicy(l config.Loop, cfgPath ...string) *wakePolicyStatus {
 	default:
 		s.Message = fmt.Sprintf("Follows policy updates: the prompt file holds version %d of the wording; each wake sends this build's version %d followed by the file's task. The file is not rewritten.", s.FileVersion, s.CurrentVersion)
 	}
-	// Any prompt, generated or not: the programs its text names.
 	text, skip := string(raw), ""
 	if l.PromptFile != "" {
 		if m, ok := prompt.MatchPolicy(text); ok {
@@ -159,9 +140,6 @@ func printWakePolicy(w io.Writer, s *wakePolicyStatus) {
 	}
 }
 
-// prefixSentence says what the commands in a wake prompt would run when that
-// is not this installation's program: a prompt that follows policy updates
-// has current wording but keeps the commands it was written with.
 func prefixSentence(verdict, program string) string {
 	switch verdict {
 	case prefixOtherBuild:
@@ -172,8 +150,6 @@ func prefixSentence(verdict, program string) string {
 	return ""
 }
 
-// prefixProgram is the program path of a command prefix, "" when it is not a
-// plain quoted path.
 func prefixProgram(prefix string) string {
 	p, _ := promptPrefixProgram(prefix)
 	return p

@@ -18,7 +18,7 @@ func TestChooseInitRepositories(t *testing.T) {
 	cases := []struct {
 		name         string
 		given, pred  []string
-		want         string // path:inProject:from, comma-separated
+		want         string
 		errorMention string
 	}{
 		{"default: the project", nil, nil, "/work/new-project:true:project", ""},

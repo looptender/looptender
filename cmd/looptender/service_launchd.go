@@ -27,7 +27,7 @@ type serviceHost struct {
 
 func localServiceHost() serviceHost {
 	home, _ := os.UserHomeDir()
-	exe, _ := launchExecutable() // a link to the installed build stays a link
+	exe, _ := launchExecutable()
 	h := serviceHost{platform: runtime.GOOS, home: home, executable: exe, searchPath: os.Getenv("PATH"), uid: os.Getuid(), run: launchctlRun, configHome: os.Getenv("XDG_CONFIG_HOME"), query: systemctlQuery}
 	if h.platform == "linux" {
 		h.run = func(ctx context.Context, args ...string) (int, error) {
@@ -38,7 +38,6 @@ func localServiceHost() serviceHost {
 	return h
 }
 
-// Only numeric exit status is consumed; launchctl output may contain private values.
 func launchctlRun(ctx context.Context, args ...string) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -69,7 +68,7 @@ type servicePlan struct {
 	BudgetMax     int    `json:"budgetMax,omitempty"`
 	BudgetWindow  int64  `json:"budgetWindow,omitempty"`
 	BudgetEpoch   string `json:"budgetEpoch,omitempty"`
-	SearchPath    string `json:"searchPath"` // private record only; never in reports
+	SearchPath    string `json:"searchPath"`
 }
 
 func serviceIdentity(dir string) string {
@@ -104,8 +103,6 @@ func validateServicePlan(h serviceHost, dir string, p servicePlan) error {
 			return errors.New("service paths and PATH must not contain control characters")
 		}
 	}
-	// systemd rejects these characters in the executable itself even when the
-	// unit text quotes them correctly. They remain valid in argument values.
 	if p.Backend == "systemd" && strings.ContainsAny(p.Executable, "\"'\\") {
 		return errors.New("systemd executable path must not contain quotes or backslashes; install the binary at a stable path")
 	}
@@ -150,8 +147,6 @@ func serviceRegistration(ctx context.Context, h serviceHost, p servicePlan) stri
 	if err == nil && code == 0 {
 		return "loaded"
 	}
-	// Observed launchctl service-not-found code. Confirm the GUI domain is
-	// accessible; all other errors remain unknown, never assumed absent.
 	if err == nil && code == 113 {
 		code, err = h.run(ctx, "print", p.domain())
 		if err == nil && code == 0 {

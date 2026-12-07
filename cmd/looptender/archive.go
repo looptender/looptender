@@ -13,31 +13,14 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Archiving puts a loop that is not supervising out of the way: it is listed
-// apart, counts in no "needs you", gets no resume offer and no group pause or
-// stop, and cannot be resumed or enabled until it is unarchived. A daemon
-// still running it exits at its next check. Nothing else changes: holds,
-// owner, note, task and records are as they were, and unarchiving resumes
-// nothing. The record is archive.json beside control.json (see
-// control.ArchiveFileName for why it is a file of its own).
-
-// archiveView is what every surface says of an archive record: status JSON
-// (archived, or archiveLapsed), client status, the panel and the dock.
 type archiveView struct {
-	At   time.Time `json:"at"`
-	Note string    `json:"note,omitempty"`
-	// Hold is the hold the loop had when it was archived; a record that
-	// could not be read has none, and Unreadable set.
-	Hold       string `json:"hold,omitempty"`
-	Unreadable bool   `json:"unreadable,omitempty"`
-	// ContinuedIn is the loop that continues this one, when a succession
-	// archived it; in lists only its key.
+	At          time.Time     `json:"at"`
+	Note        string        `json:"note,omitempty"`
+	Hold        string        `json:"hold,omitempty"`
+	Unreadable  bool          `json:"unreadable,omitempty"`
 	ContinuedIn *continuedRef `json:"continuedIn,omitempty"`
 }
 
-// loopArchive reads the loop's archive record against its control record:
-// archived when the record is there and the loop does not supervise, lapsed
-// when the loop supervises again. Both nil when there is no record.
 func loopArchive(stateDir string, ctl control.File) (archived, lapsed *archiveView) {
 	a, err := control.LoadArchive(stateDir)
 	if a == nil && err == nil {
@@ -54,7 +37,6 @@ func loopArchive(stateDir string, ctl control.File) (archived, lapsed *archiveVi
 	return nil, v
 }
 
-// archivedRefusal refuses enable and resume of an archived loop.
 func archivedRefusal(cfg *config.Config, cmd string, f control.File) error {
 	a, err := control.LoadArchive(cfg.Loop.StateDir)
 	if (a == nil && err == nil) || f.Supervising() {
@@ -68,8 +50,6 @@ func archivedRefusal(cfg *config.Config, cmd string, f control.File) error {
 		cmd, cfg.Loop.Name, since, shellQuote(cfg.Path()), cmd, control.ErrArchived)
 }
 
-// archivedNow reports whether the loop is archived now, from its records; an
-// unreadable control record is not read as archived.
 func archivedNow(stateDir string) (*archiveView, bool) {
 	ctl, err := control.Load(stateDir)
 	if err != nil {
@@ -81,7 +61,7 @@ func archivedNow(stateDir string) (*archiveView, bool) {
 
 type archiveOut struct {
 	Loop     string       `json:"loop"`
-	Outcome  string       `json:"outcome"` // archived, unarchived, not_archived, refused
+	Outcome  string       `json:"outcome"`
 	Archived *archiveView `json:"archived,omitempty"`
 	Hold     string       `json:"hold,omitempty"`
 	Text     string       `json:"text"`
@@ -151,8 +131,6 @@ func unarchiveCmd(e env, cfg *config.Config, asJSON bool) int {
 	return exitOK
 }
 
-// archiveSince is "since TIME (note)", or for an unreadable record what is
-// known of it.
 func archiveSince(a *archiveView) string {
 	if a.Unreadable {
 		return "unreadable (archive.json could not be read; it counts as archived)"
@@ -167,7 +145,6 @@ func archiveSince(a *archiveView) string {
 	return s
 }
 
-// displayNameCmd shows the loop's display name, or sets it to name.
 func displayNameCmd(e env, cfg *config.Config, name string, set bool, now time.Time) int {
 	if set {
 		clean := state.CleanDisplayName(name)
@@ -187,7 +164,6 @@ func displayNameCmd(e env, cfg *config.Config, name string, set bool, now time.T
 	return exitOK
 }
 
-// withoutNote is a copy of a, nil for nil, with no note.
 func withoutNote(a *archiveView) *archiveView {
 	if a == nil {
 		return nil
@@ -195,7 +171,6 @@ func withoutNote(a *archiveView) *archiveView {
 	c := *a
 	c.Note = ""
 	if r := a.ContinuedIn; r != nil {
-		// A list names the successor by its key only.
 		c.ContinuedIn = nil
 		if r.Key != "" {
 			c.ContinuedIn = &continuedRef{Key: r.Key}
@@ -204,9 +179,6 @@ func withoutNote(a *archiveView) *archiveView {
 	return &c
 }
 
-// archiveOwnerCheck refuses archive and unarchive from a BB thread that does
-// not own the loop, as resume is refused: either would change what its
-// owner can do. A person outside BB (no BB_THREAD_ID) is not refused.
 func archiveOwnerCheck(cmd string) func(control.File) error {
 	caller := os.Getenv("BB_THREAD_ID")
 	return func(f control.File) error {
@@ -217,9 +189,6 @@ func archiveOwnerCheck(cmd string) func(control.File) error {
 	}
 }
 
-// unarchivedRunAgain says, after an unarchive, that supervision is not
-// running and how to start it: the daemon exited when the loop was
-// archived, and a service does not restart a daemon that exited cleanly.
 func unarchivedRunAgain(cfg *config.Config, path string) string {
 	if _, exists, _ := readServicePlan(localServiceHost(), cfg.Loop.StateDir); exists {
 		return fmt.Sprintf("Supervision is not running: its service's daemon exited when the loop was archived, and the service does not restart a daemon that exits cleanly. To run it again, resume it (looptender resume -c %s), then start the service again: looptender service remove -c %s, then looptender service install -c %s (or log out and in). Do not use start for a loop with a service: its daemon would hold the lock the service needs.", path, path, path)

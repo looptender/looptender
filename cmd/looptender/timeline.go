@@ -20,8 +20,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Timeline is an offline diagnostic projection. It never runs an adapter,
-// acquires a writer lock, or uses history to authorize supervision.
 type timelineReport struct {
 	SchemaVersion int               `json:"schemaVersion"`
 	ReadAt        time.Time         `json:"readAt"`
@@ -45,38 +43,25 @@ type timelineControl struct {
 	UpdatedAt    *time.Time         `json:"updatedAt,omitempty"`
 }
 
-// A filter narrows displayed events only. Summaries, sources and layers always
-// describe all retained evidence. The target is reported as its key, never the
-// alias typed on the command line.
 type timelineFilter struct {
-	Kinds     []string   `json:"kinds"`
-	TargetKey string     `json:"targetKey,omitempty"`
-	Since     *time.Time `json:"since,omitempty"`
-	Until     *time.Time `json:"until,omitempty"`
-	Matched   int        `json:"matched"`
-	Excluded  int        `json:"excluded"`
-	// ReachesPrunedHistory is true when the selected time range extends to or
-	// before records that retention removed: an empty result there is unknown.
-	ReachesPrunedHistory bool `json:"reachesPrunedHistory"`
+	Kinds                []string   `json:"kinds"`
+	TargetKey            string     `json:"targetKey,omitempty"`
+	Since                *time.Time `json:"since,omitempty"`
+	Until                *time.Time `json:"until,omitempty"`
+	Matched              int        `json:"matched"`
+	Excluded             int        `json:"excluded"`
+	ReachesPrunedHistory bool       `json:"reachesPrunedHistory"`
 }
 
-// Retention reports what incidents.json no longer holds in full, so a gap is
-// never read as "nothing happened". Collapsed checks are summarized on a
-// retained record; pruned records are gone.
 type timelineRetention struct {
-	MaxRecords int            `json:"maxRecords"`
-	MaxBytes   int            `json:"maxBytes"`
-	Tiers      []timelineTier `json:"tiers"`
-	// CollapsedChecks are summarized on retained records. CollapsedPruned were
-	// summarized on records that were later pruned.
-	CollapsedChecks uint64 `json:"collapsedChecks"`
-	CollapsedPruned uint64 `json:"collapsedPruned"`
-	// UntieredPruned were dropped by an older writer, with no tier or time.
-	UntieredPruned uint64 `json:"untieredPruned"`
+	MaxRecords      int            `json:"maxRecords"`
+	MaxBytes        int            `json:"maxBytes"`
+	Tiers           []timelineTier `json:"tiers"`
+	CollapsedChecks uint64         `json:"collapsedChecks"`
+	CollapsedPruned uint64         `json:"collapsedPruned"`
+	UntieredPruned  uint64         `json:"untieredPruned"`
 }
 
-// Reserved is room other tiers cannot take; a tier may hold more while the
-// journal has room to spare.
 type timelineTier struct {
 	Tier          string     `json:"tier"`
 	Reserved      int        `json:"reserved"`
@@ -85,11 +70,8 @@ type timelineTier struct {
 	PrunedThrough *time.Time `json:"prunedThrough,omitempty"`
 }
 
-// Event kinds are a fixed vocabulary derived from typed records. An event can
-// carry several: a handoff check is also a check and usually a probe.
 var timelineKindNames = []string{"daemon_start", "daemon_stop", "check_refused", "check", "dry_run", "wake", "nudge", "reprompt", "handoff", "switch_back", "return", "timing_move", "timing_repair", "retarget", "ownership", "probe", "hold", "stop", "limit_wait", "limit_wait_report", "turn_retry", "child_retry", "route_list", "route_change", "refusal", "collapsed", "control", "notification"}
 
-// moves selects every recorded change of who has the loop.
 var timelineMoveKinds = []string{"handoff", "switch_back", "return", "timing_move", "retarget", "ownership"}
 
 type timelineSource struct {
@@ -118,8 +100,6 @@ type timelineEntry struct {
 	Delivery    *report.Delivery `json:"delivery,omitempty"`
 }
 
-// References point into retained sources, even when --limit hides an event.
-// Latest means append/start sequence order within a source, not maximum time.
 type timelineRef struct {
 	Source      string    `json:"source"`
 	Sequence    uint64    `json:"sequence"`
@@ -146,7 +126,7 @@ type timelineSummary struct {
 
 func timelineCommand(e env, args []string) int {
 	fs := flag.NewFlagSet("timeline", flag.ContinueOnError)
-	fs.SetOutput(io.Discard) // Never echo parser/config values in this redacted view.
+	fs.SetOutput(io.Discard)
 	path := fs.String("c", "", configFlagHelp("configuration used only to locate state_dir"))
 	dir := fs.String("state-dir", "", "read this directory without loading configuration")
 	asJSON := fs.Bool("json", false, "print the versioned diagnostic report")
@@ -205,8 +185,6 @@ func timelineCommand(e env, args []string) int {
 	} else {
 		printTimeline(e.stdout, r)
 	}
-	// Historical failures and holds are valid diagnostic results. Unreadable
-	// evidence is partial success, printed before returning a nonzero status.
 	if r.Control.Availability == "unavailable" {
 		return exitFailed
 	}
@@ -218,8 +196,6 @@ func timelineCommand(e env, args []string) int {
 	return exitOK
 }
 
-// parseTimelineFilter never echoes its arguments: a target alias is hashed and
-// rejected values are reported only by the fixed usage text.
 func parseTimelineFilter(kind, target, since, until string, now time.Time) (timelineFilter, bool) {
 	f := timelineFilter{Kinds: []string{}}
 	seen := map[string]bool{}
@@ -280,8 +256,6 @@ func containsString(list []string, s string) bool {
 }
 
 func (f timelineFilter) matches(e timelineEntry) bool {
-	// A record that summarizes collapsed checks stands for their whole span,
-	// whichever way the clock moved between them.
 	first, last := e.At, e.At
 	if e.Incident != nil && e.Incident.Collapsed != nil {
 		if c := e.Incident.Collapsed; c.FirstAt.Before(first) {
@@ -306,7 +280,6 @@ func (f timelineFilter) matches(e timelineEntry) bool {
 	if f.TargetKey == "" {
 		return true
 	}
-	// Control saves and deliveries record no target, so a target filter hides them.
 	if e.Incident == nil || e.Incident.Kind == "control" {
 		return false
 	}
@@ -327,14 +300,10 @@ func (f timelineFilter) matches(e timelineEntry) bool {
 	return false
 }
 
-// timelineReturned reports a check that returned the loop to the primary. A
-// return is recorded only once it is saved, so the check's outcome does not
-// matter, and a dry run, which saves its state, counts too.
 func timelineReturned(r incident.Record) bool {
 	return r.Kind == "tick" && r.Returned != nil
 }
 
-// timelineReturnReasons words why a check returned the loop to the primary.
 var timelineReturnReasons = map[string]string{
 	incident.ReturnRemoved:         "is no longer configured",
 	incident.ReturnDisabled:        "is disabled",
@@ -345,9 +314,6 @@ func timelineLimitWait(cause string) bool {
 	return cause == "limit_wait" || cause == "limit_no_fallback" || cause == "limit_failover_disabled" || cause == "limit_refusal_unrecovered"
 }
 
-// timelineKinds labels a record from its typed fields. A dry run decided an
-// action without executing it, so it is never labelled as a send, and as a
-// move only for the return to the primary it saves.
 func timelineKinds(r incident.Record) []string {
 	var kinds []string
 	entered := !r.DryRun && r.Outcome != "dry_run" && enteredTimelineHold(r.ControlBefore, r.ControlAfter)
@@ -360,7 +326,6 @@ func timelineKinds(r incident.Record) []string {
 	case "tick":
 		kinds = append(kinds, "check")
 		if r.DryRun || r.Outcome == "dry_run" {
-			// The one move a dry run makes: it saves a return to the primary.
 			if timelineReturned(r) {
 				kinds = append(kinds, "return")
 			}
@@ -370,8 +335,6 @@ func timelineKinds(r incident.Record) []string {
 		case "wake", "nudge", "reprompt", "stop":
 			kinds = append(kinds, r.Action)
 		case "handoff", "switch_back":
-			// A move needs evidence that the target changed. Schema-5 records carry
-			// both targets; older ones can only offer a succeeded outcome.
 			moved := r.TargetKeyAfter != r.TargetKey
 			if r.TargetKeyAfter == "unavailable" {
 				moved = r.Outcome == "succeeded"
@@ -380,8 +343,6 @@ func timelineKinds(r incident.Record) []string {
 				kinds = append(kinds, r.Action)
 			}
 		}
-		// Usage-aware timing changed the thread: a step that moved the loop,
-		// or a repair setting the thread to the route on record.
 		switch r.Cause {
 		case incident.TimingStepUp, incident.TimingStepDown, incident.TimingReturn:
 			if r.TargetKeyAfter != "unavailable" && r.TargetKeyAfter != r.TargetKey {
@@ -393,7 +354,6 @@ func timelineKinds(r incident.Record) []string {
 		if timelineReturned(r) {
 			kinds = append(kinds, "return")
 		}
-		// A summary stands for the probes folded into it as well as its own.
 		if len(r.Probes.Results) > 0 || (r.Collapsed != nil && r.Collapsed.PassedProbes+r.Collapsed.FailedProbes > 0) {
 			kinds = append(kinds, "probe")
 		}
@@ -439,8 +399,6 @@ func timelineKinds(r incident.Record) []string {
 	return kinds
 }
 
-// timelineTarget names the fixed primary alias and shortens any other key. It
-// cannot recover a fallback's configured alias from its hash.
 func timelineTarget(key string) string {
 	switch {
 	case len(key) != 64:
@@ -476,7 +434,6 @@ func readTimeline(dir string, now time.Time, stale time.Duration, limit int, fil
 			targetRecords++
 		}
 		if rec.Kind == "tick" {
-			// Matches the limit_wait kind and count: a dry run is not a wait.
 			latestCheckWaits = containsString(entry.Kinds, "limit_wait")
 		}
 		for _, k := range entry.Kinds {
@@ -510,7 +467,6 @@ func readTimeline(dir string, now time.Time, stale time.Duration, limit int, fil
 				if state := timelineGate(rec.ControlBefore); state != "enabled" && state != "unavailable" {
 					r.Summary.HeldChecks++
 					if rec.Collapsed != nil {
-						// Collapsed checks are identical to the record that summarizes them.
 						r.Summary.HeldChecks += int(rec.Collapsed.Count)
 					}
 				}
@@ -534,8 +490,6 @@ func readTimeline(dir string, now time.Time, stale time.Duration, limit int, fil
 			r.Summary.NotificationWarnings++
 		}
 	}
-	// Cross-file order is a presentation aid, not a causal link. Equal timestamps
-	// sort by source then sequence for reproducible output.
 	sort.SliceStable(r.Events, func(i, j int) bool {
 		a, b := r.Events[i], r.Events[j]
 		if !a.At.Equal(b.At) {
@@ -556,7 +510,6 @@ func readTimeline(dir string, now time.Time, stale time.Duration, limit int, fil
 	if j.Collapsed > r.Retention.CollapsedChecks {
 		r.Retention.CollapsedPruned = j.Collapsed - r.Retention.CollapsedChecks
 	}
-	// Legacy drops carry no time, so any range may reach them.
 	r.Filter.ReachesPrunedHistory = r.Retention.UntieredPruned > 0
 	for _, tier := range r.Retention.Tiers {
 		if tier.Pruned > 0 && (filter.Since == nil || tier.PrunedThrough == nil || !filter.Since.After(*tier.PrunedThrough)) {
@@ -670,8 +623,6 @@ func timelineGate(c *incident.Controls) string {
 	}
 }
 
-// The normal control file contains private notes/ownership. Bound the read and
-// project only flags/time; never emit raw errors or forward its other fields.
 func readTimelineControl(dir string) timelineControl {
 	unavailable := timelineControl{Availability: "unavailable", State: "unavailable"}
 	p := filepath.Join(dir, control.FileName)
@@ -683,7 +634,6 @@ func readTimelineControl(dir string) timelineControl {
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxControlBytes {
 		return unavailable
 	}
-	// Never block a concurrent control or state save (Windows).
 	f, err := snapshot.OpenRecord(p)
 	if err != nil {
 		return unavailable

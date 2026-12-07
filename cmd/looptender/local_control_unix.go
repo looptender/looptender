@@ -54,10 +54,6 @@ func localEntryMatches(dir int, name string, held *os.File) bool {
 	return err == nil && e == nil && os.SameFile(a, b)
 }
 
-// Controls and locks must already exist. Every leaf open and the final rename
-// are relative to the retained directory. A swapped ancestor cannot redirect
-// publication. Rechecking names fences cooperating writers and detects observed
-// replacements; arbitrary concurrent filesystem edits are not transactional.
 func saveLocalHold(ctx context.Context, r localHoldRequest, beforePublish func()) error {
 	return saveLocalHoldWith(ctx, r, beforePublish, localPublicationOps())
 }
@@ -75,8 +71,6 @@ func localPublicationOps() localPublication {
 	return localPublication{localOpenAt, unix.Fstat, (*os.File).Write, (*os.File).Close, unix.Renameat, (*os.File).Sync}
 }
 
-// Inspect the entry without opening another descriptor: cleanup can still run
-// when reopening the staging file failed because the descriptor table was full.
 func removeLocalStage(dir int, name string, owned *unix.Stat_t) error {
 	var entry unix.Stat_t
 	err := unix.Fstatat(dir, name, &entry, unix.AT_SYMLINK_NOFOLLOW)
@@ -182,8 +176,6 @@ func saveLocalHoldWith(ctx context.Context, r localHoldRequest, beforePublish fu
 	tmp := os.NewFile(uintptr(stageFD), name)
 	var staged *os.File
 	var owned *unix.Stat_t
-	// Install cleanup before the first Stat or reopen. Keep the creating
-	// descriptor, or its verified reader, alive until cleanup finishes.
 	writerClosed := false
 	defer func() {
 		if err := removeLocalStage(fd, name, owned); err != nil {
@@ -241,7 +233,6 @@ func saveLocalHoldWith(ctx context.Context, r localHoldRequest, beforePublish fu
 	if err := ops.syncDir(dir); err != nil {
 		return err
 	}
-	// Confirm publication in the requested directory, including the held lock.
 	if !directoryMatches() || !localEntryMatches(fd, "control.lock", lk) || !localEntryMatches(fd, control.FileName, staged) || !sameContent() {
 		return control.ErrLocalControl
 	}

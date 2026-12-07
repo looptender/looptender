@@ -14,8 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// Real control commands and fresh command/report instances, absent provider
-// executables, fictional receiver. Reporting must never infer release of a hold.
 func TestSessionpipeReportTestRetainsControlAndStream(t *testing.T) {
 	for _, command := range []string{"await-user", "complete"} {
 		t.Run(command, func(t *testing.T) {

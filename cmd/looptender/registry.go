@@ -89,8 +89,6 @@ func registryCommand(e env, args []string) int {
 			output.Entries = append(output.Entries, summary)
 		}
 	case "add":
-		// Preserve the config spelling so relative paths keep the same meaning
-		// as ordinary CLI commands, including through aliased parent directories.
 		path, err := filepath.Abs(*cfgPath)
 		if err != nil {
 			return fail(errors.New("config unavailable; inspect it privately"))
@@ -107,8 +105,6 @@ func registryCommand(e env, args []string) int {
 		if err != nil {
 			return fail(errors.New("runtime path unavailable"))
 		}
-		// Progress roots can be projects without .git yet. Do not write registry
-		// metadata into any explicitly configured repository, either.
 		for _, repo := range cfg.Loop.Progress.Repositories {
 			root, err := canonicalFuturePath(repo)
 			if err != nil || pathWithin(root, dir) {
@@ -148,23 +144,13 @@ func registryCommand(e env, args []string) int {
 	return exitOK
 }
 
-// registryDirEnv names a private registry to use when no --directory is
-// given. It is how tests keep every command away from the person's own
-// registry; it changes nothing else. The variable's earlier name,
-// KEEPGOING_REGISTRY_DIR, is still read; see envvar.
 const registryDirEnv = envvar.Prefix + string(envvar.RegistryDir)
 
-// errUserConfigUnavailable is what a registry in the default place reports
-// when the operating system's user configuration directory cannot be found:
-// APPDATA on Windows, HOME or XDG_CONFIG_HOME elsewhere. Windows does not use
-// USERPROFILE for it.
 var errUserConfigUnavailable = errors.New("the user configuration directory is not defined (on Windows APPDATA, elsewhere HOME or XDG_CONFIG_HOME); set it, or choose a registry with --directory or LOOPTENDER_REGISTRY_DIR")
 
 func registryDirectory(path string) (string, error) {
 	bad := errors.New("registry directory must be a private path outside Git checkouts")
 	if path == "" {
-		// The two names set to different directories are refused: a command
-		// that honoured one would not see the loops registered in the other.
 		var err error
 		if path, _, err = envvar.RegistryDir.Path(); err != nil {
 			return "", err
@@ -173,8 +159,6 @@ func registryDirectory(path string) (string, error) {
 	if path == "" {
 		var err error
 		if path, err = userdir.Config("registry"); err != nil {
-			// Say why: "private path outside Git checkouts" would send a
-			// person looking at the wrong thing.
 			return "", errUserConfigUnavailable
 		}
 	}
@@ -196,10 +180,6 @@ func registryDirectory(path string) (string, error) {
 	return dir, nil
 }
 
-// registriesUnderBothNames returns the registry commands use and, when that
-// is the default one, the registry under the tool's other directory name if
-// it exists. The second is only ever read, to find loops: see userdir for
-// when the name in use can change.
 func registriesUnderBothNames() []string {
 	dir, err := registryDirectory("")
 	if err != nil {
@@ -207,7 +187,7 @@ func registriesUnderBothNames() []string {
 	}
 	dirs := []string{dir}
 	if named, _, err := envvar.RegistryDir.Path(); err != nil || named != "" {
-		return dirs // a registry a person chose has no other name
+		return dirs
 	}
 	base, err := userdir.ConfigHome()
 	if err != nil {
@@ -227,13 +207,10 @@ func registriesUnderBothNames() []string {
 
 const registryPublicationWarning = "warning: supervision changed, but its dock/panel reference could not be saved; use registry add with this configuration to repair visibility"
 
-// publishEnabledLoop records discovery metadata only after an explicit enable
-// or start succeeds. Failure must not undo or replay that lifecycle operation.
 func publishEnabledLoop(e env, cfg *config.Config) bool {
 	var why bytes.Buffer
 	if cfg.CheckSources() != nil || registryCommand(env{e.ctx, io.Discard, &why}, []string{"add", "-c", cfg.Path()}) != exitOK {
 		e.errf("%s", registryPublicationWarning)
-		// The registry command's own one-line reason, never provider output.
 		if line := strings.TrimSpace(strings.SplitN(why.String(), "\n", 2)[0]); strings.HasPrefix(line, "registry: ") {
 			e.errf("%s", line)
 		}

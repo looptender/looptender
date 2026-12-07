@@ -243,8 +243,6 @@ func runTelegramPoller(e env, cfg telegramPollConfig) int {
 			if u.UpdateID > rec.LastUpdateOffset {
 				rec.LastUpdateOffset = u.UpdateID
 				rec.UpdatedAt = cfg.Now().UTC()
-				// Persist offset atomically before acting so a crash or restart
-				// never replays a remote control button tap.
 				if err := telegram.SavePairing(cfg.Dir, rec); err != nil {
 					e.errf("telegram poll: failed to persist update offset: %v", err)
 					return exitFailed
@@ -264,8 +262,6 @@ func sendTelegramReply(ctx context.Context, client *telegram.Client, req telegra
 	if err != nil && req.MessageThreadID > 0 {
 		var apiErr *telegram.APIError
 		if errors.As(err, &apiErr) && apiErr.HTTPStatus == http.StatusBadRequest {
-			// If the forum topic was deleted or topics were disabled, fall back
-			// cleanly to the paired single private DM so the reply is not lost.
 			req.MessageThreadID = 0
 			return client.SendMessage(ctx, req)
 		}
@@ -285,11 +281,9 @@ func handleTelegramUpdate(e env, cfg telegramPollConfig, prior, current telegram
 	device := pollerDeviceLabel(cfg, current)
 	if u.Message != nil {
 		if !telegram.AuthorizeMessage(prior, u, now, 0) {
-			return // not from the paired chat: never answered
+			return
 		}
 		if !telegram.AuthorizeMessage(prior, u, now, cfg.StaleAfter) {
-			// From the paired chat but too old to act on (sent while this
-			// computer slept or was offline): say so, act on nothing.
 			_, _ = sendTelegramReply(e.ctx, cfg.Client, telegram.SendMessageRequest{
 				ChatID:             current.AllowedChatID,
 				MessageThreadID:    u.Message.MessageThreadID,
@@ -333,7 +327,6 @@ func handleTelegramUpdate(e env, cfg telegramPollConfig, prior, current telegram
 	}
 
 	if u.CallbackQuery != nil {
-		// Silently drop unauthorized senders, bots, wrong chats, or replayed offsets.
 		if !telegram.AuthorizeCallback(prior, u) {
 			return
 		}
@@ -458,8 +451,6 @@ func handleTelegramUpdate(e env, cfg telegramPollConfig, prior, current telegram
 			return
 
 		case telegram.ActionRestart:
-			// The first tap for a stopped or finished loop asks again, in its
-			// own words, with the same ticket; nothing is cleared here.
 			text, markup, ok := telegramRestartQuestion(cfg, device, action, loopName)
 			toast := "Start again?"
 			if !ok {
@@ -612,8 +603,6 @@ func readTelegramStatusItem(ctx context.Context, cfg telegramPollConfig, entry r
 				item.CanPause = true
 			}
 		}
-		// Not offered where a resume would leave the loop off: superseded,
-		// disabled, or archived (refused anyway).
 		archived := st.Snapshot != nil && st.Snapshot.Archived != nil
 		if (ctl.Paused || ctl.Stop || ctl.AwaitingUser || ctl.Completed) && ctl.Enabled && ctl.SupersededBy == "" && !archived {
 			item.CanResume = true
@@ -686,8 +675,6 @@ func formatTelegramResumeOutcome(r clientResumeReport, code int) (toast, summary
 	return "Resume refused", "Resume could not be saved; inspect loop status locally."
 }
 
-// telegramRestartQuestion is the second message for a stopped or finished
-// loop: false when the ticket is gone, used or expired.
 func telegramRestartQuestion(cfg telegramPollConfig, device string, action telegram.ControlCallback, loopName string) (string, *telegram.InlineKeyboardMarkup, bool) {
 	entry, found := clientEntry(cfg.RegistryDir, action.RegistrationID)
 	if !found {
@@ -776,9 +763,6 @@ func clearPollerExit(dir string) {
 	_ = os.Remove(filepath.Join(dir, telegramPollerLastErrorFile))
 }
 
-// holdSetters says who set each hold now in force, from the newest history
-// record that turned it on: the role the journal records for a control
-// change, or a check. Fixed words only.
 func holdSetters(stateDir string) map[string]string {
 	j, err := incident.Load(stateDir)
 	if err != nil {

@@ -11,18 +11,11 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// updateDaemonConfiguration runs after stop handling. It changes diagnostic
-// metadata only, under the tick lock; it never observes or messages an agent.
-// Saving the attempt before delivery favors a missed report over duplicates.
 func updateDaemonConfiguration(e env, cfg *config.Config, loaded, dryRun bool, lease *ownerLease, since *time.Time) *time.Time {
 	since, _ = updateDaemonConfigurationDeferred(e, cfg, loaded, dryRun, lease, since)
 	return since
 }
 
-// updateDaemonConfigurationDeferred also reports whether recording or sending
-// the diagnostic was put off only because the tick lock was busy. The daemon
-// retries at its next control poll then, not after a whole interval: the
-// diagnostic is already visible, and its single report must not wait behind it.
 func updateDaemonConfigurationDeferred(e env, cfg *config.Config, loaded, dryRun bool, lease *ownerLease, since *time.Time) (*time.Time, bool) {
 	if since == nil && cfg.UnreadableSources() {
 		at := time.Now().UTC()
@@ -80,9 +73,6 @@ func updateDaemonConfigurationDeferred(e env, cfg *config.Config, loaded, dryRun
 	return since, false
 }
 
-// reportPending reads the saved episode without the tick lock: true until the
-// episode's one report has been attempted, so a long outage whose report was
-// already sent does not make the daemon poll at the control rate.
 func reportPending(cfg *config.Config) bool {
 	st, err := state.Load(cfg.Loop.StateDir)
 	return err == nil && (st.DaemonConfigUnavailable == nil || !st.DaemonConfigUnavailable.ReportAttempted)

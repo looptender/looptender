@@ -12,9 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Menu and panel list both consume the same offline client naming contract.
-// A cached rename must repair legacy frozen automatic names without writing
-// records or querying BB, including while controls prevent observation.
 func TestOfflineHeldSnapshotsUseLatestCachedBBTitle(t *testing.T) {
 	for _, hold := range []string{"paused", "off", "awaiting", "stopped", "completed", "custom", "legacy-inherited"} {
 		t.Run(hold, func(t *testing.T) {
@@ -39,8 +36,6 @@ func TestOfflineHeldSnapshotsUseLatestCachedBBTitle(t *testing.T) {
 			if err := state.NoteThreadTitle(entry.StateDir, "thr_example", "Example task (Codex)", nil, now); err != nil {
 				t.Fatal(err)
 			}
-			// Model a cache written by an older build: current thread title, frozen
-			// first display name. Reading the current snapshot must repair the view.
 			if err := state.SaveDisplayName(entry.StateDir, "Old task", state.DisplayNameTitleTrimmed, now.Add(-time.Hour)); err != nil {
 				t.Fatal(err)
 			}

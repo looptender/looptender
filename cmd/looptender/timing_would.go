@@ -13,9 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/timing"
 )
 
-// timingWould is what usage-aware timing would do at the loop's next turn
-// boundary, from the records status reads: the decision the next check
-// makes unless something changes before then.
 type timingWould struct {
 	Action   string     `json:"action"`
 	To       string     `json:"to,omitempty"`
@@ -26,14 +23,7 @@ type timingWould struct {
 	Text     string     `json:"text"`
 }
 
-// timingWouldOf decides as timing.Decide would at the next turn boundary,
-// from the same records a check builds its input from. Status cannot see a
-// turn end, so it assumes one; the gates it can read from records (holds, an
-// error or unknown last observation, a route the failover rules or a person
-// chose) apply as they would then.
 func timingWouldOf(cfg *config.Config, st state.File, ctl control.File, reg *health.Registry, now time.Time) *timingWould {
-	// The observed lifecycle state cannot establish which model a failed
-	// update left on the thread. The pending-record line supplies that evidence.
 	if st.ReapplyRoute || st.Timing != nil && st.Timing.Pending != nil {
 		return nil
 	}
@@ -48,8 +38,6 @@ func timingWouldOf(cfg *config.Config, st state.File, ctl control.File, reg *hea
 	in.TurnEnded = true
 	in.Held = !ctl.Enabled || ctl.Paused || ctl.Stop || ctl.AwaitingUser || ctl.Completed
 	in.RefusalOrUnknown = true
-	// The next-boundary assumption does not supply missing observation
-	// evidence. Only known idle/active observations can reach a move rule.
 	if c := st.LastCheck; c != nil {
 		in.Held = in.Held || c.AwaitingInput
 		switch decide.State(c.ObservedState) {
@@ -73,8 +61,6 @@ func timingWouldOf(cfg *config.Config, st state.File, ctl control.File, reg *hea
 		Text: "timing at the next turn boundary: " + d.Text(usageSpan)}
 }
 
-// timingResetAfter is the reset of the first named window in the latest
-// reading of the first route's account that is still to come, or nil.
 func timingResetAfter(cfg *config.Config, now time.Time) *time.Time {
 	if cfg.Loop.Timing == nil {
 		return nil
@@ -99,9 +85,6 @@ func timingResetAfter(cfg *config.Config, now time.Time) *time.Time {
 	return nil
 }
 
-// timingRecordLines are status lines from timing's record: its last move,
-// with its window's reset as it stands now, a step it stopped trying, a move
-// it keeps retrying, a step not yet settled, and a route reapplied.
 func timingRecordLines(st state.File, now time.Time) []string {
 	var out []string
 	if st.ReapplyRoute {

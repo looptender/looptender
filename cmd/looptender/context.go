@@ -14,10 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/supervise"
 )
 
-// contextCmd prints the loop's supervision context. It reads the loop's
-// configuration and records only: it writes nothing, takes no lock, and
-// queries neither a provider nor the daemon. It exits 1 when control.json
-// or state.json could not be read, after printing what could be.
 func contextCmd(e env, cfg *config.Config, cfgPath string, now time.Time, asJSON bool) int {
 	v := loopcontext.Build(readContextInput(cfg, cfgPath, now))
 	if asJSON {
@@ -32,7 +28,6 @@ func contextCmd(e env, cfg *config.Config, cfgPath string, now time.Time, asJSON
 	return exitOK
 }
 
-// readContextInput loads what loopcontext.Build reads.
 func readContextInput(cfg *config.Config, cfgPath string, now time.Time) loopcontext.Input {
 	l := cfg.Loop
 	if abs, err := filepath.Abs(cfgPath); err == nil {

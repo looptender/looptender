@@ -80,7 +80,6 @@ func TestRoutesAddCreatesAPrivateListAndNeverReusesAnID(t *testing.T) {
 	if got := r.read(); got != want {
 		t.Fatalf("list:\n%s", got)
 	}
-	// A route added at a place, and with a probe login, stays one line.
 	code, v, errs = r.change("add", "--id", "codex-headless", "--provider", "codex", "--model", "example-codex", "--group", "codex-main", "--enter", "headless", "--account-dir", "/fictional/private/account with space", "--probe-model", "example-codex-small", "--at", "1", "--yes")
 	if code != 0 || v.Outcome != "changed" || strings.Join(v.After, ",") != "codex-headless,large-same" {
 		t.Fatalf("add at 1: %d %+v %s", code, v, errs)
@@ -88,7 +87,6 @@ func TestRoutesAddCreatesAPrivateListAndNeverReusesAnID(t *testing.T) {
 	if lines := strings.Split(strings.TrimSpace(r.read()), "\n"); len(lines) != 4 || !strings.HasPrefix(lines[2], "  - {id: codex-headless,") {
 		t.Fatalf("list:\n%s", r.read())
 	}
-	// An id in the list, or one used before, is refused.
 	if code, v, _ = r.change("add", "--id", "large-same", "--provider", "codex", "--model", "example-codex", "--group", "codex-b", "--enter", "headless", "--yes"); code == 0 || v.Refusal == nil || v.Refusal.Code != "id_taken" {
 		t.Fatalf("taken id: %d %+v", code, v)
 	}
@@ -99,19 +97,16 @@ func TestRoutesAddCreatesAPrivateListAndNeverReusesAnID(t *testing.T) {
 	if code, v, _ = r.change("add", "--id", "codex-headless", "--provider", "codex", "--model", "example-codex", "--group", "codex-main", "--enter", "headless", "--yes"); code == 0 || v.Refusal == nil || v.Refusal.Code != "id_used_before" || r.read() != before {
 		t.Fatalf("reused id: %d %+v", code, v)
 	}
-	// The history names every change, by a person, from the command line.
 	hist, err := os.ReadFile(filepath.Join(filepath.Dir(r.list), routesHistoryName))
 	if err != nil || strings.Count(string(hist), "\n") != 3 || !strings.Contains(string(hist), `"op":"remove","route":"codex-headless"`) || !strings.Contains(string(hist), `"by":"person","source":"cli"`) {
 		t.Fatalf("history: %s %v", hist, err)
 	}
-	// An unreadable history refuses a new id instead of assuming it is new.
 	if err := os.Chmod(filepath.Join(filepath.Dir(r.list), routesHistoryName), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if code, v, _ = r.change("add", "--id", "brand-new", "--provider", "codex", "--model", "example-codex", "--group", "codex-b", "--enter", "headless", "--yes"); code == 0 || v.Refusal == nil || v.Refusal.Code != "history_unreadable" {
 		t.Fatalf("open history: %d %+v", code, v)
 	}
-	// An invalid route is refused with the reason and nothing is written.
 	os.Chmod(filepath.Join(filepath.Dir(r.list), routesHistoryName), 0o600)
 	if code, v, _ = r.change("add", "--id", "Bad_ID", "--provider", "codex", "--model", "example-codex", "--group", "codex-b", "--enter", "headless", "--yes"); code == 0 || v.Refusal == nil || v.Refusal.Code != "invalid_route" || !strings.Contains(v.Refusal.Text, "id must be") || r.read() != before {
 		t.Fatalf("invalid: %d %+v", code, v)
@@ -130,7 +125,6 @@ func TestRoutesMoveRemoveOffOnKeepEveryOtherLine(t *testing.T) {
 	if got := r.read(); got != want {
 		t.Fatalf("after move:\n%s", got)
 	}
-	// Off on a block entry adds one line; on turns the flow entry's value.
 	if code, v, _ = r.change("off", "codex-new", "--yes"); code != 0 || v.Outcome != "changed" {
 		t.Fatalf("off: %d %+v", code, v)
 	}
@@ -154,7 +148,6 @@ func TestRoutesMoveRemoveOffOnKeepEveryOtherLine(t *testing.T) {
 	if !strings.Contains(r.read(), "enter: same_conversation, disabled: true}\n\n  - id: codex-new") {
 		t.Fatalf("after off of a flow entry:\n%s", r.read())
 	}
-	// Remove takes the entry and its comment, and nothing else.
 	if code, v, _ = r.change("remove", "spare", "--yes"); code != 0 || v.Outcome != "changed" {
 		t.Fatalf("remove: %d %+v", code, v)
 	}
@@ -186,7 +179,6 @@ func TestRoutesStandardListChangesArePersonOnlyAndBoundToTheReview(t *testing.T)
 	if strings.Join(list.Standard.Can, ",") != "add,move,remove,off,on" || strings.Join(loopView(t, list, "follower-loop").Can, ",") != "own" || strings.Join(loopView(t, list, "example-loop").Can, ",") != "move,remove,off,on,follow_standard" {
 		t.Fatalf("person can: %+v", list)
 	}
-	// A preview, then the list changes: the reviewed apply writes nothing.
 	_, v, _ = r.change("move", "codex-new", "--to", "1", "--dry-run")
 	changed := strings.Replace(routesStandardList, "model: example-codex, group: codex-main, enter: new_conversation", "model: example-codex-2, group: codex-main, enter: new_conversation", 1)
 	write(t, r.list, changed, 0o600)
@@ -194,7 +186,6 @@ func TestRoutesStandardListChangesArePersonOnlyAndBoundToTheReview(t *testing.T)
 	if code != exitSkipped || again.Outcome != "review_again" || r.read() != changed {
 		t.Fatalf("stale review: %d %+v", code, again)
 	}
-	// So does a change to a following loop's current route.
 	_, v, _ = r.change("move", "codex-new", "--to", "1", "--dry-run")
 	if err := state.Save(filepath.Join(filepath.Dir(r.follower), "state"), state.File{ActiveTarget: "large-same"}); err != nil {
 		t.Fatal(err)
@@ -202,7 +193,6 @@ func TestRoutesStandardListChangesArePersonOnlyAndBoundToTheReview(t *testing.T)
 	if code, again, _ = r.change("move", "codex-new", "--to", "1", "--yes", "--expect", v.Expect); code != exitSkipped || again.Outcome != "review_again" {
 		t.Fatalf("loop moved: %d %+v", code, again)
 	}
-	// The preview says what happens to the loop on a route being taken out.
 	_, v, _ = r.change("off", "large-same", "--dry-run")
 	if len(v.Loops) != 1 {
 		t.Fatalf("loops: %+v", v)
@@ -264,7 +254,6 @@ func TestRoutesOwnListChangesGoThroughTheLoop(t *testing.T) {
 	if code, v, _ = r.change("move", "codex-main", "--to", "1", "--loop", "example-loop", "--yes"); code != 0 || v.Outcome != "changed" || strings.Join(v.After, ",") != "codex-main,claude-other-account" {
 		t.Fatalf("move %d %+v", code, v)
 	}
-	// The loop is on a fallback: it cannot be switched off under it.
 	if err := state.Save(filepath.Join(r.own.dir, "state"), state.File{ActiveTarget: "claude-other-account"}); err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +313,6 @@ func TestRoutesTimelineNotesAListChangeOnce(t *testing.T) {
 	if code, v, _ := r.change("move", "codex-headless", "--to", "1", "--yes"); code != 0 || v.Outcome != "changed" {
 		t.Fatalf("%d %+v", code, v)
 	}
-	// A dry run records nothing, and leaves the note to the next check.
 	out.Reset()
 	if code := run(context.Background(), []string{"tick", "--dry-run", "-c", r.follower}, &out, &errb); code != 0 {
 		t.Fatalf("dry run: %s", &errb)
@@ -340,7 +328,6 @@ func TestRoutesTimelineNotesAListChangeOnce(t *testing.T) {
 	if v := tick(); v["routes"] != nil {
 		t.Fatalf("noted twice: %v", v)
 	}
-	// The note is in the record of the check and in the timeline, once.
 	stateDir := filepath.Join(filepath.Dir(r.follower), "state")
 	runs, err := os.ReadFile(filepath.Join(stateDir, "runs.jsonl"))
 	if err != nil || strings.Count(string(runs), `"listChanged":true`) != 1 {
@@ -371,7 +358,6 @@ func TestRoutesTimelineNotesAListChangeOnce(t *testing.T) {
 func TestRoutesEditStagesBeforeRecordingAndRefusesUnsafeLinks(t *testing.T) {
 	r := newRoutesFixture(t)
 	history := filepath.Join(filepath.Dir(r.list), routesHistoryName)
-	// A link into a directory that cannot be written: nothing is recorded.
 	locked := filepath.Join(t.TempDir(), "locked")
 	os.Mkdir(locked, 0o700)
 	write(t, filepath.Join(locked, "routes.yaml"), routesStandardList, 0o600)
@@ -386,13 +372,11 @@ func TestRoutesEditStagesBeforeRecordingAndRefusesUnsafeLinks(t *testing.T) {
 	if _, err := os.Stat(history); !os.IsNotExist(err) {
 		t.Fatalf("a failed write was recorded: %v", err)
 	}
-	// A dangling link is refused while planning, and adds nothing.
 	os.Remove(r.list)
 	os.Symlink(filepath.Join(t.TempDir(), "missing.yaml"), r.list)
 	if code, v, _ := r.change("add", "--id", "new-route", "--provider", "codex", "--model", "example-codex", "--group", "codex-b", "--enter", "headless", "--dry-run"); code == 0 || v.Refusal == nil || v.Refusal.Code != "dangling_link" {
 		t.Fatalf("dangling: %d %+v", code, v)
 	}
-	// A link into a Git checkout is read, never written.
 	checkout := filepath.Join(t.TempDir(), "dotfiles")
 	os.MkdirAll(filepath.Join(checkout, ".git"), 0o700)
 	write(t, filepath.Join(checkout, "routes.yaml"), routesStandardList, 0o600)
@@ -425,7 +409,6 @@ func TestRoutesHistoryToleratesATornRecordAndLoopRecordsKeepIDs(t *testing.T) {
 	if code, v, _ = r.change("add", "--id", "old-route", "--provider", "codex", "--model", "example-codex", "--group", "codex-b", "--enter", "headless", "--yes"); code == 0 || v.Refusal.Code != "id_used_before" {
 		t.Fatalf("old id: %d %+v", code, v)
 	}
-	// A torn line in the middle is not skipped.
 	write(t, history, "not a record\n"+string(b), 0o600)
 	if code, v, _ = r.change("add", "--id", "other-route", "--provider", "codex", "--model", "example-codex", "--group", "codex-b", "--enter", "headless", "--yes"); code == 0 || v.Refusal.Code != "history_unreadable" || !strings.Contains(v.Refusal.Text, "move routes-history.jsonl aside") {
 		t.Fatalf("torn middle: %d %+v", code, v)
@@ -435,7 +418,6 @@ func TestRoutesHistoryToleratesATornRecordAndLoopRecordsKeepIDs(t *testing.T) {
 		t.Fatalf("can without a readable history: %+v", list.Standard.Can)
 	}
 	os.Remove(history)
-	// An id removed by hand, still in a following loop's records, is refused.
 	reg := &health.Registry{Candidates: map[string]*health.Entry{}}
 	reg.Record("hand-removed", probe.Result{OK: true, At: time.Now().UTC()})
 	if err := reg.Save(filepath.Join(filepath.Dir(r.follower), "state")); err != nil {
@@ -444,7 +426,6 @@ func TestRoutesHistoryToleratesATornRecordAndLoopRecordsKeepIDs(t *testing.T) {
 	if code, v, _ = r.change("add", "--id", "hand-removed", "--provider", "codex", "--model", "example-codex", "--group", "codex-b", "--enter", "headless", "--dry-run"); code == 0 || v.Refusal.Code != "id_in_loop_records" || !strings.Contains(v.Refusal.Text, "follower-loop") {
 		t.Fatalf("loop records: %d %+v", code, v)
 	}
-	// An empty list offers only add.
 	write(t, r.list, "version: 1\nroutes: # the routes, most preferred first\n", 0o600)
 	if _, list, _, _ = r.list_("--json"); strings.Join(list.Standard.Can, ",") != "add" {
 		t.Fatalf("can on an empty list: %+v", list.Standard.Can)
@@ -479,19 +460,16 @@ routes:
 	if got := r.read(); got != want {
 		t.Fatalf("heading and commented key moved:\n%s", got)
 	}
-	// A reviewed apply of a no-op, or of a plan now refused, is review_again.
 	if code, v, _ := r.change("on", "two", "--yes", "--expect", "stale"); code != exitSkipped || v.Outcome != "review_again" {
 		t.Fatalf("no-op: %d %+v", code, v)
 	}
 	if code, v, _ := r.change("remove", "missing", "--yes", "--expect", "stale"); code != exitSkipped || v.Outcome != "review_again" {
 		t.Fatalf("refusal: %d %+v", code, v)
 	}
-	// Who may change the list is settled before --like looks anything up.
 	t.Setenv("BB_THREAD_ID", "thr_fictional_agent")
 	if code, v, _ := r.change("add", "--like", "no-such-loop:x", "--yes"); code == 0 || v.Refusal.Code != "agent_identity" {
 		t.Fatalf("like as an agent: %d %+v", code, v)
 	}
-	// An agent may not change a loop's own list while the loop has no owner.
 	if code, v, _ := r.change("off", "codex-main", "--loop", "example-loop", "--yes"); code == 0 || v.Refusal == nil || v.Refusal.Code != "agent_identity" {
 		t.Fatalf("unowned loop: %d %+v", code, v)
 	}
@@ -503,7 +481,6 @@ routes:
 	if l := loopView(t, lists, "example-loop"); len(l.Can) != 0 || l.CanReason != "agent_identity" {
 		t.Fatalf("can: %+v", l)
 	}
-	// The owning thread may, and the change is in the loop's timeline.
 	if code := run(context.Background(), []string{"enable", "-c", r.own.cfg}, &out, &errb); code != 0 {
 		t.Fatal(errb.String())
 	}
@@ -529,8 +506,6 @@ routes:
 
 func TestRoutesEditRefusesADirectoryLinkIntoACheckout(t *testing.T) {
 	r := newRoutesFixture(t)
-	// GNU Stow folds a directory: the whole keepgoing directory is a link
-	// into a dotfiles checkout.
 	checkout := filepath.Join(t.TempDir(), "dotfiles")
 	folded := filepath.Join(checkout, "keepgoing")
 	os.MkdirAll(filepath.Join(checkout, ".git"), 0o700)
@@ -544,7 +519,6 @@ func TestRoutesEditRefusesADirectoryLinkIntoACheckout(t *testing.T) {
 	if code, v, _ := r.change("move", "codex-new", "--to", "1", "--yes"); code == 0 || v.Refusal == nil || v.Refusal.Code != config.RoutesInsideCheckout {
 		t.Fatalf("folded directory: %d %+v", code, v)
 	}
-	// Nor is a first list added there.
 	os.Remove(filepath.Join(folded, config.RoutesFileName))
 	if code, v, _ := r.change("add", "--id", "new-route", "--provider", "codex", "--model", "example-codex", "--group", "codex-b", "--enter", "headless", "--account-dir", "/fictional/private/account", "--yes"); code == 0 || v.Refusal == nil || v.Refusal.Code != config.RoutesInsideCheckout {
 		t.Fatalf("first add: %d %+v", code, v)
@@ -563,7 +537,6 @@ func TestRoutesAddRefusesTheIDALoopIsOnOrCannotBeChecked(t *testing.T) {
 		code, v, _ := r.change(append([]string{"add", "--id", id, "--provider", "codex", "--model", "example-codex", "--group", "codex-b", "--enter", "headless"}, extra...)...)
 		return code, v
 	}
-	// Put there by retarget, then the route removed by hand.
 	if err := state.Save(stateDir, state.File{ActiveTarget: "on-it"}); err != nil {
 		t.Fatal(err)
 	}
@@ -574,13 +547,10 @@ func TestRoutesAddRefusesTheIDALoopIsOnOrCannotBeChecked(t *testing.T) {
 	if code, v := add("recorded-only", "--dry-run"); code == 0 || v.Refusal == nil || !strings.Contains(v.Refusal.Text, "the record of the route it is on") {
 		t.Fatalf("record: %d %+v", code, v)
 	}
-	// Records that cannot be read refuse the id.
 	write(t, filepath.Join(stateDir, health.FileName), "not json", 0o600)
 	if code, v := add("fresh-id", "--dry-run"); code == 0 || v.Refusal == nil || v.Refusal.Code != "loop_records_unreadable" {
 		t.Fatalf("unreadable: %d %+v", code, v)
 	}
-	// A loop whose configuration cannot be loaded is checked through the
-	// state directory the registry records.
 	os.Remove(filepath.Join(stateDir, health.FileName))
 	write(t, r.follower, "not: [a valid configuration\n", 0o600)
 	if code, v := add("on-it", "--dry-run"); code == 0 || v.Refusal == nil || v.Refusal.Code != "id_in_loop_records" || !strings.Contains(v.Refusal.Text, "follower-loop") {
@@ -614,7 +584,6 @@ func TestRoutesHistoryRefusesTrailingContentAndReadsSpacedTornRecords(t *testing
 
 func TestRoutesOwnListExpectAndFixedOwnerWording(t *testing.T) {
 	r := newRoutesFixture(t)
-	// A reviewed apply whose plan is now refused is review_again.
 	if code, v, _ := r.change("remove", "no-such-fallback", "--loop", "example-loop", "--yes", "--expect", "stale"); code != exitSkipped || v.Outcome != "review_again" {
 		t.Fatalf("own-list expect: %d %+v", code, v)
 	}

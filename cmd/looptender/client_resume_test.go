@@ -113,8 +113,6 @@ func TestClientResumeRejectsChangedEvidence(t *testing.T) {
 		t.Run(change, func(t *testing.T) {
 			f := newResumeFixture(t)
 			if change == "repeated_pause" {
-				// Model a clock rollback without sleeping or relying on platform
-				// clock resolution. A repeated pause must advance this loaded time.
 				ctl, err := control.Load(f.entry.StateDir)
 				if err != nil {
 					t.Fatal(err)
@@ -410,9 +408,6 @@ func TestClientResumeExpiryDuringConsumption(t *testing.T) {
 	}
 }
 
-// The command acts as the BB thread in its environment, exactly as before the
-// caller became an argument: a ticket it prepares is bound to that thread, a
-// request as anyone else is refused, and the same thread resumes.
 func TestClientResumeCommandActsAsItsEnvironmentsThread(t *testing.T) {
 	f := newResumeFixture(t)
 	var out, errs bytes.Buffer
@@ -439,9 +434,6 @@ func TestClientResumeCommandActsAsItsEnvironmentsThread(t *testing.T) {
 	}
 }
 
-// The registered resume, used by local clients, is the same explicit act:
-// it starts a new episode for a hold keepgoing raised for a spent allowance,
-// and for no other.
 func TestClientResumeStartsANewErrorEpisode(t *testing.T) {
 	for _, episodeHold := range []bool{true, false} {
 		f := newResumeFixture(t)
@@ -473,9 +465,6 @@ func TestClientResumeStartsANewErrorEpisode(t *testing.T) {
 	}
 }
 
-// If the counts cannot be saved the registered resume fails with
-// new_episode_unconfirmed and the holds intact. The ticket is spent, as after
-// any failure once it was consumed.
 func TestClientResumeFailsWithHoldsIntactWhenTheEpisodeCannotBeSaved(t *testing.T) {
 	f := newResumeFixture(t)
 	if _, err := control.Update(f.entry.StateDir, func(c *control.File) { c.EpisodeHold = true }); err != nil {

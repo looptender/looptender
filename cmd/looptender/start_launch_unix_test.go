@@ -26,16 +26,8 @@ import (
 	"github.com/looptender/looptender/internal/testexec"
 )
 
-// launchStandIns writes stand-ins for launchctl, systemd-run and systemctl
-// that record their arguments and start the job detached and with an empty
-// environment, as the service manager would: launchctl bootstrap runs the
-// script its property list names, systemd-run the command after --. They
-// keep a copy of the environment file the daemon is given, for the test to
-// read. LAUNCH_FAIL=1 makes the launch fail.
 func launchStandIns(t *testing.T, dir, record string) string {
 	t.Helper()
-	// The record's path is written in: the job, its script and its
-	// launchctl bootout run with an empty environment.
 	script := `#!/bin/sh
 LAUNCH_RECORD=` + record + `
 echo "$(basename "$0") $*" >> "$LAUNCH_RECORD"
@@ -77,24 +69,14 @@ exit 0
 			t.Fatal(err)
 		}
 	}
-	// No lingering: the user's systemd stops at logout.
 	if err := os.WriteFile(filepath.Join(dir, "loginctl"), []byte("#!/bin/sh\necho Linger=no\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return dir
 }
 
-// Started inside a BB thread, a background daemon is handed to the
-// platform's service manager (stand-ins here) as a one-off job, so it is no
-// longer BB's child; its stopped record says which signal ended it, and on
-// macOS it removes its own job so launchd does not start it again. When the
-// manager refuses, it starts as before, with a warning.
 func TestStartBackgroundInABBThreadOutlivesBB(t *testing.T) {
 	dir := t.TempDir()
-	// Whatever happens to the test, nothing it launched outlives it: every
-	// process whose command line names this test's directory (the job
-	// scripts and the daemons they run) is ended. Registered first, so it
-	// runs last, after any other cleanup, even when the test fails.
 	t.Cleanup(func() { endLaunchedUnder(t, dir) })
 	tools, err := testexec.NewDir(dir)
 	if err != nil {
@@ -194,25 +176,21 @@ loop:
 	if lingers := strings.Contains(errs, "lingering is off"); lingers != (runtime.GOOS == "linux") {
 		t.Fatalf("linger warning on %s: %s", runtime.GOOS, errs)
 	}
-	// The looptender variables it does not pass are named, never their values.
 	if !strings.Contains(errs, "does not get LOOPTENDER_TELEGRAM_BOT_TOKEN from this environment") || !strings.Contains(errs, "secret_file") || strings.Contains(errs, "fictional") {
 		t.Fatalf("dropped names: %s", errs)
 	}
-	// status says which job the daemon runs in.
 	var st struct {
 		LaunchJob *launchJob `json:"launchJob"`
 	}
 	for deadline := time.Now().Add(30 * time.Second); st.LaunchJob == nil && time.Now().Before(deadline); time.Sleep(25 * time.Millisecond) {
 		status := exec.Command(bin, "status", "--json", "-c", cfg)
-		status.Env = append(os.Environ(), "PATH="+fake+":"+os.Getenv("PATH")) // the stand-in has the job
+		status.Env = append(os.Environ(), "PATH="+fake+":"+os.Getenv("PATH"))
 		out, _ := status.Output()
 		_ = json.Unmarshal(out, &st)
 	}
 	if st.LaunchJob == nil || st.LaunchJob.Label != job || st.LaunchJob.Kind != kind {
 		t.Fatalf("status: %+v", st.LaunchJob)
 	}
-	// The environment the daemon was given has what it needs and no token
-	// or thread ID of the starting command.
 	env, err := os.ReadFile(record + ".env")
 	if err != nil || strings.Contains(string(env), "fictional-secret") || strings.Contains(string(env), "thr_example_launch") || !strings.Contains(string(env), `"PATH=`) ||
 		!strings.Contains(string(env), `"LOOPTENDER_NTFY_TOKEN=fictional-report-token"`) {
@@ -227,7 +205,6 @@ loop:
 		t.Fatalf("launch record %q", b)
 	}
 	if runtime.GOOS == "darwin" {
-		// The job is removed once its daemon ended, after the record.
 		bootout := fmt.Sprintf("launchctl bootout user/%d/%s", os.Getuid(), job)
 		for deadline := time.Now().Add(5 * time.Second); !strings.Contains(string(b), bootout) && time.Now().Before(deadline); time.Sleep(25 * time.Millisecond) {
 			b, _ = os.ReadFile(record)
@@ -246,7 +223,6 @@ loop:
 		t.Fatalf("launch files left behind: %v", entries)
 	}
 
-	// The service manager refuses: started as BB's child, with the warning.
 	v, errs = start("LAUNCH_FAIL=1")
 	if v["launch"] != nil || !strings.Contains(errs, "did not take the daemon") || !strings.Contains(errs, "stops when BB quits") || !strings.Contains(errs, "looptender service install") {
 		t.Fatalf("fallback: %v %s", v, errs)
@@ -254,8 +230,6 @@ loop:
 	end(v)
 }
 
-// launchd's job script boots its job out and removes its files however the
-// daemon ends, including when the launch path no longer exists.
 func TestLaunchJobScriptRemovesItsJobWhateverTheProgramDoes(t *testing.T) {
 	record := filepath.Join(t.TempDir(), "record")
 	fake := launchStandIns(t, t.TempDir(), record)
@@ -288,9 +262,6 @@ func TestLaunchJobScriptRemovesItsJobWhateverTheProgramDoes(t *testing.T) {
 	}
 }
 
-// status shows a launch job only while it is running: launchd has it and
-// it has a process. A record left by a daemon killed outright, or a job its
-// script was killed in, is not shown.
 func TestStatusShowsALaunchJobOnlyWhileItRuns(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, launchJobName), []byte(`{"kind":"launchd","label":"dev.looptender.loop.example","target":"user/501/dev.looptender.loop.example","since":"2026-03-04T12:00:00Z"}`), 0o600); err != nil {
@@ -317,9 +288,6 @@ func TestStatusShowsALaunchJobOnlyWhileItRuns(t *testing.T) {
 	}
 }
 
-// staleLaunchDir is a state directory with launch files of this loop's own
-// labels, old enough to be stale, and stand-ins for launchctl print and
-// bootout: print answers from outputs by label suffix.
 func staleLaunchDir(t *testing.T, outputs map[string]string, suffixes ...string) (dir string, labels map[string]string, booted *[]string) {
 	t.Helper()
 	dir = t.TempDir()
@@ -366,10 +334,6 @@ func launchFilesOf(dir, label string) int {
 	return n
 }
 
-// A start first clears what an earlier launch left when its job script was
-// killed before its last lines: its job, booted out only when launchctl
-// positively says it is not running, its files and its record. A running
-// job, or one whose state cannot be read, is left alone.
 func TestStartClearsStaleLaunches(t *testing.T) {
 	dir, labels, booted := staleLaunchDir(t, map[string]string{
 		"stale":      "\tstate = not running\n",
@@ -393,9 +357,6 @@ func TestStartClearsStaleLaunches(t *testing.T) {
 	}
 }
 
-// Nothing is touched while the loop's daemon lock is held, whatever
-// launchctl says, nor files young enough to belong to a start still
-// waiting for its acknowledgement.
 func TestStaleLaunchClearingWaitsForALiveOrStartingDaemon(t *testing.T) {
 	dir, labels, booted := staleLaunchDir(t, map[string]string{"stale": "\tstate = not running\n"}, "stale")
 	l, err := lock.AcquireNamed(dir, lock.Daemon)
@@ -407,7 +368,6 @@ func TestStaleLaunchClearingWaitsForALiveOrStartingDaemon(t *testing.T) {
 	if len(*booted) != 0 || launchFilesOf(dir, labels["stale"]) != 2 {
 		t.Fatalf("cleared under a held daemon lock: %v", *booted)
 	}
-	// Files from a launch a moment ago are a start still in progress.
 	clearStaleLaunches(dir, 501, time.Now().Add(-time.Hour).Add(launchAckWait/2))
 	if len(*booted) != 0 || launchFilesOf(dir, labels["stale"]) != 2 {
 		t.Fatalf("cleared a launch still waiting for its acknowledgement: %v", *booted)
@@ -418,9 +378,6 @@ func TestStaleLaunchClearingWaitsForALiveOrStartingDaemon(t *testing.T) {
 	}
 }
 
-// A label not of this loop's own shape is never used: not a traversal from
-// a forged record, not another loop's hash, so nothing outside the state
-// directory is removed and no other job is booted out.
 func TestStaleLaunchClearingTakesOnlyThisLoopsLabels(t *testing.T) {
 	dir, _, booted := staleLaunchDir(t, map[string]string{}, "none")
 	outside := filepath.Join(filepath.Dir(dir), "org.keepgoing.loop.example.plist")
@@ -453,10 +410,6 @@ func TestStaleLaunchClearingTakesOnlyThisLoopsLabels(t *testing.T) {
 	}
 }
 
-// endLaunchedUnder ends every process whose command line names dir: what a
-// test launched through the stand-in service managers. SIGTERM first, so a
-// daemon writes its records and its job script runs its last lines, then
-// SIGKILL for anything still there.
 func endLaunchedUnder(t *testing.T, dir string) {
 	t.Helper()
 	find := func() []int {
@@ -496,8 +449,6 @@ func endLaunchedUnder(t *testing.T, dir string) {
 	}
 }
 
-// The cleanup ends what a test launched, even a process that ignores
-// SIGTERM, and leaves everything else alone.
 func TestEndLaunchedUnderEndsOnlyTheTestsProcesses(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "stubborn.sh")

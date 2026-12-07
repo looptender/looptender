@@ -11,8 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// soonerLoop is a loop whose daemon waits an hour between passes and polls
-// its controls every few milliseconds, with its connectivity check replaced.
 func soonerLoop(t *testing.T, online func(context.Context) bool) *config.Config {
 	t.Helper()
 	cfg := &config.Config{Loop: config.Loop{StateDir: t.TempDir()}}
@@ -27,8 +25,6 @@ func soonerLoop(t *testing.T, online func(context.Context) bool) *config.Config 
 
 func noWake(context.Context) bool { return false }
 
-// wait runs the daemon's wait and says how long it took to end, failing the
-// test if it ran to its two-second limit.
 func wait(t *testing.T, cfg *config.Config) time.Duration {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -40,9 +36,6 @@ func wait(t *testing.T, cfg *config.Config) time.Duration {
 	return time.Since(start)
 }
 
-// While the last check found the network down, the daemon's wait checks
-// connectivity, no more often than its bound, and the next pass starts as
-// soon as it passes, not at the end of the interval.
 func TestDaemonChecksAsSoonAsTheNetworkIsBack(t *testing.T) {
 	var calls atomic.Int32
 	back := time.Now().Add(150 * time.Millisecond)
@@ -51,34 +44,28 @@ func TestDaemonChecksAsSoonAsTheNetworkIsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	took := wait(t, cfg)
-	// Down for 150ms, checked every 20ms at most: a handful of checks, the
-	// last of them passing, and the pass started within a poll or two.
 	if n := calls.Load(); n < 2 || n > 10 || took > time.Second {
 		t.Fatalf("%d connectivity checks, %s", n, took)
 	}
 }
 
-// With the network up at the last check, the wait makes no connectivity
-// check at all; while it stays down, no more than one per networkRecheck.
 func TestDaemonChecksConnectivityOnlyWhileDown(t *testing.T) {
 	var calls atomic.Int32
 	cfg := soonerLoop(t, func(context.Context) bool { calls.Add(1); return false })
 	cfg.Loop.Daemon.Interval.Duration = 300 * time.Millisecond
-	wait(t, cfg) // the network was not down: the interval ends the wait
+	wait(t, cfg)
 	if n := calls.Load(); n != 0 {
 		t.Fatalf("%d connectivity checks with the network up", n)
 	}
 	if err := state.Save(cfg.Loop.StateDir, state.File{NetworkDownSince: time.Now().Add(-time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
-	wait(t, cfg) // still down: the interval ends it
+	wait(t, cfg)
 	if n := calls.Load(); n < 5 || n > 16 {
 		t.Fatalf("%d connectivity checks in 300ms at most one per 20ms", n)
 	}
 }
 
-// A connectivity check is made under the tick lock: while a check holds it,
-// none is made, and none passes.
 func TestDaemonConnectivityCheckWaitsForTheTickLock(t *testing.T) {
 	var calls atomic.Int32
 	cfg := soonerLoop(t, func(context.Context) bool { calls.Add(1); return true })
@@ -97,16 +84,8 @@ func TestDaemonConnectivityCheckWaitsForTheTickLock(t *testing.T) {
 	}
 }
 
-// A provider limit the last check waited on, with a structured reset inside
-// the interval, ends the wait at that reset. One beyond the interval, or in
-// the past, changes nothing.
 func TestDaemonChecksAtAKnownLimitReset(t *testing.T) {
 	cfg := soonerLoop(t, nil)
-	// The reset is a time on the clock, so the wait is judged against it,
-	// not against when the wait began: on a busy machine saving the record
-	// takes part of the 100 ms. A save so slow that the reset has nearly
-	// passed is made again with a later reset, up to 50 times, since a reset
-	// already past when the wait begins is ignored, as it should be.
 	var reset time.Time
 	for try := 1; ; try++ {
 		if try > 50 {

@@ -14,36 +14,22 @@ type daemonStatus struct {
 	processID              int
 	invocationID           string
 	ConfigUnavailableSince *time.Time `json:"configUnavailableSince,omitempty"`
-	State                  string     `json:"state"` // responsive, not_recorded, unavailable, skipped
+	State                  string     `json:"state"`
 	Message                string     `json:"message"`
 	Phase                  string     `json:"phase,omitempty"`
 	StartedAt              *time.Time `json:"startedAt,omitempty"`
-	// BuildStartedAt, after a switch to a new build in place, is when the
-	// running build took over; StartedAt stays the process's start.
-	BuildStartedAt    *time.Time `json:"buildStartedAt,omitempty"`
-	ObservedAt        *time.Time `json:"observedAt,omitempty"`
-	NextCheckAt       *time.Time `json:"nextCheckAt,omitempty"`
-	LastPassAt        *time.Time `json:"lastPassAt,omitempty"`
-	LastPassStartedAt *time.Time `json:"lastPassStartedAt,omitempty"`
-	NextCheck         string     `json:"nextCheck"`
-	// CheckedBy is "ticks" when no daemon answers and recent checks show
-	// the loop is ticked by an external scheduler or by hand; Cadence is
-	// how often recent checks ran (past checks, not a forecast). Both are
-	// set only then (noteTickCadence).
-	CheckedBy        string `json:"checkedBy,omitempty"`
-	Cadence          string `json:"cadence,omitempty"`
-	BinaryComparison string `json:"binaryComparison"`
-	// version is the build label the daemon reported, made safe to show.
-	// Status JSON carries only the comparison for the daemon's label; the
-	// panel's Versions view reads the label. The last recorded check's label
-	// and the installed build's are in runtime.recordedBuild and
-	// runtime.installedBuild, in every mode including client status and
-	// private mode, after a shape check (see shortBuildLabel).
-	version string
-	DryRun  bool `json:"dryRun"`
-	// Adoption is what the daemon said about following new installs
-	// (daemoninfo.Snapshot.Adoption); empty from an older daemon.
-	Adoption string `json:"adoption,omitempty"`
+	BuildStartedAt         *time.Time `json:"buildStartedAt,omitempty"`
+	ObservedAt             *time.Time `json:"observedAt,omitempty"`
+	NextCheckAt            *time.Time `json:"nextCheckAt,omitempty"`
+	LastPassAt             *time.Time `json:"lastPassAt,omitempty"`
+	LastPassStartedAt      *time.Time `json:"lastPassStartedAt,omitempty"`
+	NextCheck              string     `json:"nextCheck"`
+	CheckedBy              string     `json:"checkedBy,omitempty"`
+	Cadence                string     `json:"cadence,omitempty"`
+	BinaryComparison       string     `json:"binaryComparison"`
+	version                string
+	DryRun                 bool   `json:"dryRun"`
+	Adoption               string `json:"adoption,omitempty"`
 }
 
 func inspectDaemon(ctx context.Context, dir, current string, offline bool) daemonStatus {
@@ -54,8 +40,6 @@ func inspectDaemon(ctx context.Context, dir, current string, offline bool) daemo
 	}
 	s, err := daemoninfo.Query(ctx, dir)
 	if err != nil && !errors.Is(err, os.ErrNotExist) && ctx.Err() == nil {
-		// One miss can be a loaded machine or a build handover: a daemon is
-		// said not to answer only when it misses twice.
 		select {
 		case <-ctx.Done():
 		case <-time.After(250 * time.Millisecond):

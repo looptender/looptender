@@ -100,9 +100,6 @@ func TestCortexAllowlistAndForbiddenRoots(t *testing.T) {
 	}
 }
 
-// TestForbiddenRootsCaseVariant: on a case-insensitive volume another
-// spelling of looptender's own directory names the same folder and is
-// refused, including inside the project-memory exception.
 func TestForbiddenRootsCaseVariant(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -167,7 +164,6 @@ func TestCortexInitAndRegistryPortable(t *testing.T) {
 		return code, out.String(), errBuf.String()
 	}
 
-	// 1. Default init redacts raw filesystem paths in JSON.
 	code, out, errOut := runCortex("init", "--project", repoA, "--json")
 	if code != exitOK {
 		t.Fatalf("cortex init failed (%d): %s", code, errOut)
@@ -183,7 +179,6 @@ func TestCortexInitAndRegistryPortable(t *testing.T) {
 		t.Fatalf("unexpected init report: %+v", initRep)
 	}
 
-	// Verify directory & registry exist with private permissions and repoA is untouched.
 	wantMem := filepath.Join(cfgHome, "projects", "my-app", "memory")
 	wantReg := filepath.Join(cfgHome, "projects", "registry.json")
 	if info, err := os.Lstat(wantMem); err != nil || !info.IsDir() {
@@ -200,7 +195,6 @@ func TestCortexInitAndRegistryPortable(t *testing.T) {
 		t.Fatalf("cortex init must never write inside repoA: entries=%v err=%v", entries, err)
 	}
 
-	// 2. Idempotent re-run with --private exposes paths and preserves createdAt.
 	t0 = t0.Add(time.Hour)
 	code, out, errOut = runCortex("init", "--project", repoA, "--private", "--json")
 	if code != exitOK {
@@ -214,24 +208,20 @@ func TestCortexInitAndRegistryPortable(t *testing.T) {
 		t.Fatalf("unexpected second init report: %+v", initRep2)
 	}
 
-	// 3. Refuse hijacking an existing slug for a different repo (derived or explicit).
 	if code, _, errOut := runCortex("init", "--project", repoB); code != exitUsage || !strings.Contains(errOut, "already bound") {
 		t.Fatalf("expected slug collision refusal for repoB, got code=%d err=%q", code, errOut)
 	}
 	if code, _, errOut := runCortex("init", "--project", repoB, "--slug", "my-app"); code != exitUsage || !strings.Contains(errOut, "already bound") {
 		t.Fatalf("expected explicit slug collision refusal for repoB, got code=%d err=%q", code, errOut)
 	}
-	// Distinct explicit slug succeeds for repoB.
 	if code, _, errOut := runCortex("init", "--project", repoB, "--slug", "my-app-other"); code != exitOK {
 		t.Fatalf("expected distinct slug to succeed for repoB, got code=%d err=%q", code, errOut)
 	}
 
-	// 4. Refuse rebinding an already-registered project to a different slug.
 	if code, _, errOut := runCortex("init", "--project", repoA, "--slug", "renamed-slug"); code != exitUsage || !strings.Contains(errOut, "already registered") {
 		t.Fatalf("expected rebind refusal, got code=%d err=%q", code, errOut)
 	}
 
-	// 5. Refuse invalid slugs and --project inside looptender config/state dirs.
 	for _, badSlug := range []string{"UPPER", "-leading", "a/b", "has space", strings.Repeat("a", 49)} {
 		if code, _, _ := runCortex("init", "--project", repoA, "--slug", badSlug); code != exitUsage {
 			t.Fatalf("expected refusal for invalid slug %q, got %d", badSlug, code)
@@ -241,7 +231,6 @@ func TestCortexInitAndRegistryPortable(t *testing.T) {
 		t.Fatalf("expected refusal for --project inside config dir, got code=%d err=%q", code, errOut)
 	}
 
-	// 6. Status by --slug resolves registered project from anywhere.
 	code, out, errOut = runCortex("status", "--slug", "my-app", "--json")
 	if code != exitOK {
 		t.Fatalf("status by --slug failed (%d): %s", code, errOut)
@@ -254,7 +243,6 @@ func TestCortexInitAndRegistryPortable(t *testing.T) {
 		t.Fatalf("status leaked paths without --private: %s", out)
 	}
 
-	// 7. Top-level usage documents cortex.
 	if !strings.Contains(usage, "cortex init|status|link|unlink|manifest") {
 		t.Fatalf("top-level usage missing cortex command")
 	}
@@ -324,7 +312,6 @@ func TestCortexRegistryLockingAndConcurrency(t *testing.T) {
 	repoLocked := filepath.Join(root, "repo-locked")
 	_ = os.MkdirAll(repoLocked, 0o700)
 
-	// 1. Holding cortex-projects.lock causes cortex init to return exitSkipped without leaking paths.
 	held, err := lock.AcquireNamed(projectsBase, cortexProjectsLock)
 	if err != nil {
 		t.Fatalf("acquire lock: %v", err)
@@ -339,7 +326,6 @@ func TestCortexRegistryLockingAndConcurrency(t *testing.T) {
 		t.Fatalf("locked error leaked host path: %q", errBuf.String())
 	}
 
-	// 2. Concurrent cortex init across distinct repos never loses entries or races.
 	const n = 6
 	repos := make([]string, n)
 	for i := 0; i < n; i++ {
@@ -382,7 +368,6 @@ func TestCortexRegistryLockingAndConcurrency(t *testing.T) {
 		t.Fatalf("expected %d registered projects, got %d", n, len(reg.Projects))
 	}
 
-	// 3. Two goroutines racing for the same slug on different repos: at most one wins.
 	raceA := filepath.Join(root, "race-a")
 	raceB := filepath.Join(root, "race-b")
 	_ = os.MkdirAll(raceA, 0o700)

@@ -16,10 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// fakeSessionpipe stands in for the sessionpipe command: the test binary is
-// the executable doctor resolves (on every platform), and these answers are
-// what it "prints". It records every argument list, so the test can show
-// doctor ran only its read-only commands.
 type fakeSessionpipe struct {
 	version string
 	status  string
@@ -77,7 +73,6 @@ func TestDoctorSessionpipeTarget(t *testing.T) {
 	file := filepath.Join(dir, "FICTIONAL-events.jsonl")
 	s := &config.Sessionpipe{Session: "claude-code:8c132906-8c3f-4814-870a-afc3d05e1d2e", EventsFile: file, CLI: os.Args[0]}
 
-	// Before the sink exists.
 	f := &fakeSessionpipe{version: "0.18.2", status: sessionpipeStatusJSON("file:/elsewhere/events.jsonl", 0, "null", "null", "current")}
 	c := doctorSessionpipeChecks(t, s, false, f)
 	if got := c["agent.primary.observed"]; got.Status != "ok" || !strings.Contains(got.Message, "never sends to, wakes, re-prompts or stops") {
@@ -124,13 +119,11 @@ func TestDoctorSessionpipeTarget(t *testing.T) {
 		})
 	}
 
-	// Offline, nothing runs.
 	f = &fakeSessionpipe{}
 	c = doctorSessionpipeChecks(t, s, true, f)
 	if len(f.calls) != 0 || c["agent.primary.version"].Status != "unavailable" || c["agent.primary.sink"].Status != "unavailable" {
 		t.Errorf("offline ran %v: %+v", f.calls, c)
 	}
-	// Without the command, the file is still checked.
 	missing := *s
 	missing.CLI = filepath.Join(dir, "absent-sessionpipe")
 	c = doctorSessionpipeChecks(t, &missing, false, &fakeSessionpipe{})
@@ -177,8 +170,6 @@ func TestSessionpipePathsAndVersions(t *testing.T) {
 	}
 }
 
-// The whole doctor command runs on an observed target's configuration,
-// which has no prompt, and says it is observed.
 func TestDoctorCommandOnAnObservedTarget(t *testing.T) {
 	dir := t.TempDir()
 	cfg := filepath.Join(dir, "looptender.yaml")
@@ -223,16 +214,12 @@ func TestDoctorSessionpipeAskStatus(t *testing.T) {
 	}
 }
 
-// A wake still running shows in status and doctor, with how long it has been
-// outstanding; a long one is a warning.
 func TestSessionpipeOutstandingWakeShows(t *testing.T) {
 	stateDir := t.TempDir()
 	target := filepath.Join(stateDir, "targets", "primary")
 	if err := os.MkdirAll(target, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// This test process stands in for the running ask: alive, and its start
-	// time unrecorded (so only the process ID is compared).
 	write := func(started time.Time, outcome string) {
 		b, _ := json.Marshal(map[string]any{"pid": os.Getpid(), "startedAt": started, "outcome": outcome})
 		if err := os.WriteFile(filepath.Join(target, "sessionpipe-ask.json"), b, 0o600); err != nil {
@@ -266,8 +253,6 @@ func TestSessionpipeOutstandingWakeShows(t *testing.T) {
 	}
 }
 
-// After a wake that did not get through, status and doctor say the next is
-// held, why and until when.
 func TestSessionpipeHeldWakeShows(t *testing.T) {
 	stateDir := t.TempDir()
 	target := filepath.Join(stateDir, "targets", "primary")
@@ -395,7 +380,6 @@ func TestSessionpipeWakeHoldRuntimeDisplayParity(t *testing.T) {
 			cfg.Loop.Agent = config.Agent{Adapter: config.SessionpipeAdapter, Sessionpipe: &target}
 			cfg.Loop.Adapter = config.SessionpipeAdapter
 			cfg.Loop.Progress.MinWakeInterval.Duration = time.Hour
-			// Read-record helpers do not reobserve or touch this input.
 			if err := os.Remove(events); err != nil {
 				t.Fatal(err)
 			}

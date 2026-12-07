@@ -9,8 +9,6 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 )
 
-// Only the structured quota method is used: no reserve experiment capability,
-// reset-credit consumption, model call, login, account switch or Claude RPC.
 func accountQuotaDetailsParse(raw []byte, err error) (*accounts.QuotaDetails, string) {
 	if err != nil {
 		_, reason := accountCodexPlan(nil, err)
@@ -19,8 +17,6 @@ func accountQuotaDetailsParse(raw []byte, err error) (*accounts.QuotaDetails, st
 	if len(raw) > 64<<10 || !accounts.QuotaJSONUnique(raw) {
 		return nil, "schema_unavailable"
 	}
-	// Protocol metadata may grow, but aliases of consumed fields must not
-	// silently overwrite canonical values through encoding/json case folding.
 	var top map[string]json.RawMessage
 	if json.Unmarshal(raw, &top) != nil || top == nil {
 		return nil, "schema_unavailable"
@@ -65,7 +61,6 @@ func accountQuotaDetailsParse(raw []byte, err error) (*accounts.QuotaDetails, st
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	// Keep the ordinary Codex bucket first without treating it as exhaustive.
 	for i, k := range keys {
 		if k == "codex" {
 			keys = append([]string{k}, append(keys[:i], keys[i+1:]...)...)
@@ -89,8 +84,6 @@ func accountQuotaDetailsParse(raw []byte, err error) (*accounts.QuotaDetails, st
 			continue
 		}
 		b := accounts.QuotaBucket{Key: key, Windows: []accounts.QuotaMeter{}}
-		// limitName, normalModelSlug, planType and identifiers are not public
-		// account/model identity. Never include raw display names or banners.
 		for k := range fields {
 			switch k {
 			case "primary", "secondary", "limitId", "limitName", "normalModelSlug", "credits", "individualLimit", "spendControlReached", "planType", "rateLimitReachedType":

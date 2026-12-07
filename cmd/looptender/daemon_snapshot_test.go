@@ -21,8 +21,6 @@ func TestDaemonWaitSnapshotAllowsReplacementDuringSignature(t *testing.T) {
 			return nil, err
 		}
 		opened++
-		// Hold the exact production read handle while the writer replaces the
-		// record, then let hashing continue on that older opened generation.
 		if err := control.Save(dir, control.File{Enabled: true, Paused: true}); err != nil {
 			_ = file.Close()
 			t.Fatalf("polling reader blocked pause: %v", err)

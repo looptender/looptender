@@ -15,8 +15,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// setupCatalogFixture writes a private accounts catalog holding entries and
-// makes init and fallbacks add read it. It returns the entries' IDs in order.
 func setupCatalogFixture(t *testing.T, entries ...accounts.Entry) []string {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -49,9 +47,6 @@ func setupCatalogFixture(t *testing.T, entries ...accounts.Entry) []string {
 	return ids
 }
 
-// addCatalog is a catalog for an add fixture: a Claude Code subscription in
-// its own directory, a Codex account in its own directory, and a Codex
-// account on the normal login.
 func addCatalog(t *testing.T, f addFixture) (claude, codex, codexInherited string) {
 	t.Helper()
 	ids := setupCatalogFixture(t,
@@ -91,7 +86,6 @@ func TestFallbacksAddNamesAnAccount(t *testing.T) {
 func TestFallbacksAddJSONReportsTheNamedAccount(t *testing.T) {
 	f := newAddFixture(t)
 	_, codex, _ := addCatalog(t, f)
-	// An entry on the normal login is named without a directory.
 	code, out, errOut := f.add(t, "", "--non-interactive", "--agent", "codex", "--account", codex, "--dry-run", "--json")
 	if code != exitOK {
 		t.Fatalf("%d %s", code, errOut)
@@ -157,8 +151,6 @@ func TestFallbacksAddRefusesAnAccountThatDoesNotMatch(t *testing.T) {
 func TestFallbacksAddWizardOffersNamedAccounts(t *testing.T) {
 	f := newAddFixture(t)
 	claude, _, _ := addCatalog(t, f)
-	// agent, a number out of range, the first account, group (default),
-	// model, probe model, handoff, confirmation
 	input := "claude\n4\n1\n\n\n\nno\nyes\n"
 	code, out, errOut := f.add(t, input)
 	if code != exitOK {
@@ -181,8 +173,6 @@ func TestFallbacksAddWizardOffersNamedAccounts(t *testing.T) {
 	}
 }
 
-// A directory typed in place of a number states no account, even when it
-// is an entry's directory: looptender never derives the statement.
 func TestFallbacksAddWizardDirectoryStatesNoAccount(t *testing.T) {
 	f := newAddFixture(t)
 	addCatalog(t, f)
@@ -232,7 +222,6 @@ func TestInitNamesTheFirstRoutesAccount(t *testing.T) {
 		t.Fatalf("loop: account %q group %q env %v", cfg.Loop.Account, cfg.Loop.Group, cfg.Loop.Codex.Env)
 	}
 
-	// Another provider's entry is refused, and nothing is written.
 	g := newSetupFixture(t)
 	if code, _, errOut := g.run(t, append(g.args(), "--account", ids[1]), ""); code == exitOK || !strings.Contains(errOut, "another provider") {
 		t.Fatalf("provider mismatch: %d %s", code, errOut)
@@ -266,7 +255,6 @@ func TestInitWizardOffersNamedAccountsForAThread(t *testing.T) {
 		accounts.Entry{Label: "team codex", Provider: "codex", Mode: "inherited"},
 	)
 	args := []string{"--name", "example-loop", "--agent", "bb", "--thread", "thr_example", "--provider", "claude-code", "--project", f.project, "--directory", f.destination, "--task", "Complete and verify the fictional example task.", "--with-goal=false", "--routes", "own"}
-	// the account (second offered), then defaults for group and limits
 	input := "2\n\n\n\n\n\n\n\n\n\n"
 	code, out, errOut := f.run(t, args, input)
 	if code != exitOK {
@@ -287,8 +275,6 @@ func TestInitWizardOffersNamedAccountsForAThread(t *testing.T) {
 	}
 }
 
-// A BB thread's account is chosen by BB per project, so a named account on
-// a BB thread fallback is the person's statement, not compared.
 func TestFallbacksAddNamesAnAccountForABBThread(t *testing.T) {
 	f := newAddFixture(t)
 	ids := setupCatalogFixture(t, accounts.Entry{Label: "bb-home", Provider: "bb", Mode: "externally_managed"})
@@ -305,8 +291,6 @@ func TestFallbacksAddNamesAnAccountForABBThread(t *testing.T) {
 	}
 }
 
-// validatesAs runs validate's account comparison on what setup wrote, with
-// the catalog setup read, and returns its output.
 func validatesAs(t *testing.T, cfgPath string) string {
 	t.Helper()
 	cfg, err := config.Load(cfgPath)
@@ -337,8 +321,6 @@ func TestSetupWritesWhatValidateAccepts(t *testing.T) {
 	}
 }
 
-// An entry on the normal login does not fit a route that names its own
-// directory, and the refusal names the entries that do.
 func TestSetupRefusesANormalLoginEntryForARouteWithADirectory(t *testing.T) {
 	f := newAddFixture(t)
 	_, _, inherited := addCatalog(t, f)
@@ -352,8 +334,6 @@ func TestSetupRefusesANormalLoginEntryForARouteWithADirectory(t *testing.T) {
 	}
 }
 
-// A BB thread route fits only an entry for BB or for the thread's provider,
-// the entries the guided questions offer.
 func TestSetupRefusesAnotherProvidersEntryForABBThread(t *testing.T) {
 	f := newAddFixture(t)
 	ids := setupCatalogFixture(t,
@@ -374,8 +354,6 @@ func TestSetupRefusesAnotherProvidersEntryForABBThread(t *testing.T) {
 	}
 }
 
-// The init guide offers named accounts for each fallback it asks about,
-// and what it writes is what validate accepts.
 func TestInitWizardOffersNamedAccountsForAFallback(t *testing.T) {
 	f := newSetupFixture(t)
 	dir := filepath.Join(f.root, "accounts", "claude-b")
@@ -387,8 +365,6 @@ func TestInitWizardOffersNamedAccountsForAFallback(t *testing.T) {
 		accounts.Entry{Label: "team codex", Provider: "codex", Mode: "inherited"},
 	)
 	args := []string{"--name", "example-loop", "--agent", "codex", "--account-dir", "", "--project", f.project, "--directory", f.destination, "--task", "Complete and verify the fictional example task.", "--with-goal=false", "--routes", "own", "--group", "codex-main"}
-	// model (default), a fallback on claude, the first named account, its group (default),
-	// no more fallbacks, then defaults for the limits
 	input := "\n\nclaude\n1\n\n\n\n\n\n\n\n\n\n\n"
 	code, out, errOut := f.run(t, args, input)
 	if code != exitOK {
@@ -414,8 +390,6 @@ func TestInitWizardOffersNamedAccountsForAFallback(t *testing.T) {
 	}
 }
 
-// A long name is shown bounded, and the list's second column lines up by
-// characters, not bytes.
 func TestSetupPickListBoundsAndAlignsNames(t *testing.T) {
 	long := strings.Repeat("ö", 60)
 	setupCatalogFixture(t,
@@ -437,8 +411,6 @@ func TestSetupPickListBoundsAndAlignsNames(t *testing.T) {
 	}
 }
 
-// A Cursor route fits a Cursor entry, and a refusal names the Cursor
-// entries rather than saying none fits.
 func TestSetupNamesCursorEntriesForACursorRoute(t *testing.T) {
 	ids := setupCatalogFixture(t,
 		accounts.Entry{Label: "example-cursor", Provider: "cursor", Mode: "externally_managed"},

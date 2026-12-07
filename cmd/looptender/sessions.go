@@ -16,41 +16,18 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Two loops on one session would both prompt it. A check's session claim
-// stops them acting at the same moment (see internal/session); this file is
-// the other half: enable, start and init refuse to turn on a second loop on a
-// session another enabled loop supervises, and status and validate say when
-// loops share a session, a working directory or a repository.
-//
-// Other loops are found in the registry and in the session directory's
-// supervisors records, which every enable and every check writes, so loops
-// that were never registered are found too once they have been enabled or
-// checked. A loop counts only while its configuration still loads, names the
-// state directory it was found with, and its control record says enabled.
-
-// maxOtherLoops bounds how many other loops are looked at.
 const maxOtherLoops = 192
 
-// otherLoop is another enabled loop and what it shares with this one.
 type otherLoop struct {
 	Loop     string
 	Config   string
 	StateDir string
-	// Primary is set when its primary session is this loop's primary.
-	Primary bool
-	// Shares lists, in words, what else is shared.
-	Shares []string
-	// Held names the hold on it (paused, stopped, completed or awaiting a
-	// person), or is empty while it supervises: enabled is a flag, not
-	// activity.
-	Held string
-	// Archived: the loop is archived, so it is neither called enabled nor
-	// supervising, whatever its flag says.
+	Primary  bool
+	Shares   []string
+	Held     string
 	Archived bool
 }
 
-// loopSessions are the sessions a loop acts on: its primary and each
-// fallback with a fixed session.
 func loopSessions(cfg *config.Config) (primary session.Identity, havePrimary bool, all map[session.Identity]string) {
 	all = map[session.Identity]string{}
 	primary, havePrimary = session.Of(cfg.Loop.Agent)
@@ -72,7 +49,6 @@ func loopSessions(cfg *config.Config) (primary session.Identity, havePrimary boo
 	return primary, havePrimary, all
 }
 
-// activeAgent is the agent a loop's records name as current.
 func activeAgent(cfg *config.Config) config.Agent {
 	st, err := state.Load(cfg.Loop.StateDir)
 	fb := effectiveRoutes(cfg, st)
@@ -89,8 +65,6 @@ func activeAgent(cfg *config.Config) config.Agent {
 	return c.Agent
 }
 
-// findOtherLoops returns the other enabled loops that share anything with
-// this one. It reads only; nothing it finds is changed.
 func findOtherLoops(cfg *config.Config) []otherLoop {
 	self := session.CleanPath(cfg.Loop.StateDir)
 	type found struct{ loop, config, stateDir string }
@@ -104,9 +78,6 @@ func findOtherLoops(cfg *config.Config) []otherLoop {
 		seen[key] = true
 		candidates = append(candidates, found{loop, configPath, key})
 	}
-	// The registry in use and, when the default one has a counterpart under
-	// the tool's other directory name, that one too: a loop registered
-	// before the name in use changed is still another loop.
 	for _, dir := range registriesUnderBothNames() {
 		if f, err := registry.Load(dir); err == nil {
 			for _, e := range f.Entries {
@@ -170,8 +141,6 @@ func findOtherLoops(cfg *config.Config) []otherLoop {
 	return out
 }
 
-// secondLoopConflict returns the other enabled loop whose primary session is
-// this loop's, or nil.
 func secondLoopConflict(cfg *config.Config, others []otherLoop) *otherLoop {
 	if _, ok := session.Of(cfg.Loop.Agent); !ok {
 		return nil
@@ -184,9 +153,6 @@ func secondLoopConflict(cfg *config.Config, others []otherLoop) *otherLoop {
 	return nil
 }
 
-// refuseSecondLoop returns the refusal for turning on this loop, or "" when
-// no other enabled loop has the same primary session. The message is for a
-// person: it names the other loop, its configuration and how to proceed.
 func refuseSecondLoop(cfg *config.Config, others []otherLoop, command string) string {
 	o := secondLoopConflict(cfg, others)
 	if o == nil {
@@ -205,9 +171,6 @@ func refuseSecondLoop(cfg *config.Config, others []otherLoop, command string) st
 	return fmt.Sprintf("%s: loop %s (%s) is %s for %s. This registration blocks a second loop; it does not prove current activity. %sTo reuse it, a person must review its task, routes, limits and holds, then explicitly resume from the panel or a terminal outside BB (resume clears other holds too). For a fresh attachment, disable that loop first, then preview and attach the new one. Pause or archive alone does not release this guard. --allow-second-loop explicitly permits dual registrations and is not routine reuse", command, o.Loop, o.Config, status, primary.Describe(), reuse)
 }
 
-// refusedResult is what init --json and start --json print when they refuse:
-// the reason as a code and the other loop's name, never its path, so a
-// program can show it without parsing prose.
 type refusedResult struct {
 	SchemaVersion int            `json:"schemaVersion"`
 	Outcome       string         `json:"outcome"`
@@ -215,12 +178,10 @@ type refusedResult struct {
 }
 
 type sessionRefusal struct {
-	Code      string `json:"code"`
-	OtherLoop string `json:"otherLoop"`
-	Held      string `json:"held,omitempty"`
-	Archived  bool   `json:"archived,omitempty"`
-	// SuccessionHold is set with code predecessor_held: why the loop this
-	// setup continues needs a person first (control.SuccessionHold).
+	Code           string `json:"code"`
+	OtherLoop      string `json:"otherLoop"`
+	Held           string `json:"held,omitempty"`
+	Archived       bool   `json:"archived,omitempty"`
 	SuccessionHold string `json:"successionHold,omitempty"`
 }
 
@@ -230,13 +191,10 @@ func printSecondLoopRefusal(e env, other *otherLoop) {
 	_ = json.NewEncoder(e.stdout).Encode(refusedResult{SchemaVersion: 1, Outcome: "refused", Refusal: sessionRefusal{Code: refusalSecondLoop, OtherLoop: other.Loop, Held: other.Held, Archived: other.Archived}})
 }
 
-// sharedLoopWarnings are the warnings status, validate and enable print.
 func sharedLoopWarnings(cfg *config.Config, others []otherLoop) []string {
 	primary, _ := session.Of(cfg.Loop.Agent)
 	var out []string
 	for _, o := range others {
-		// A held loop sends nothing until a person lifts its hold: say so,
-		// so it does not read as a second live supervisor.
 		state := "is enabled and supervising"
 		if o.Held != "" {
 			until := "it sends nothing while it is " + o.Held
@@ -264,8 +222,6 @@ func sharedLoopWarnings(cfg *config.Config, others []otherLoop) []string {
 	return out
 }
 
-// noteSupervisor records this loop as a supervisor of its primary session,
-// so other loops' enable and status can name it. Best effort.
 func noteSupervisor(cfg *config.Config) {
 	id, ok := session.Of(cfg.Loop.Agent)
 	if !ok || cfg.Path() == "" {
@@ -278,9 +234,6 @@ func noteSupervisor(cfg *config.Config) {
 	_ = session.Note(dir, id, session.Supervisor{Loop: cfg.Loop.Name, Config: cfg.Path(), StateDir: cfg.Loop.StateDir, SeenAt: time.Now().UTC()}, 2*time.Second)
 }
 
-// checkSecondLoop is run by enable and start before they turn a loop on. It
-// prints the warnings, and returns false after printing the refusal: always
-// for people on stderr, and with asJSON also as a refusedResult on stdout.
 func checkSecondLoop(e env, cfg *config.Config, command string, allow bool, asJSON ...bool) bool {
 	others := findOtherLoops(cfg)
 	if msg := refuseSecondLoop(cfg, others, command); msg != "" && !allow {
@@ -296,9 +249,6 @@ func checkSecondLoop(e env, cfg *config.Config, command string, allow bool, asJS
 	return true
 }
 
-// sessionClaimText says who holds this loop's primary session claim, when it
-// is not this process. Status reads the holder's details and never takes the
-// claim itself.
 func sessionClaimText(cfg *config.Config, now time.Time) string {
 	id, ok := session.Of(cfg.Loop.Agent)
 	if !ok {
@@ -322,8 +272,6 @@ func sessionClaimText(cfg *config.Config, now time.Time) string {
 	return fmt.Sprintf("being checked by loop %s (pid %d) since %s", h.Loop, h.PID, h.Since.Local().Format("15:04:05"))
 }
 
-// sessionDirectoryCheck describes the claim directory for doctor and status,
-// by its real cause. It returns no status when there is nothing to say.
 func sessionDirectoryCheck() (status, message, fix string) {
 	dir, _, err := session.Dir()
 	var undetermined *session.UndeterminedError

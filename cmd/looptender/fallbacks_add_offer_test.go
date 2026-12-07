@@ -41,7 +41,6 @@ func TestFallbacksAddOffersTheStandardListAndTurnsHandoffOn(t *testing.T) {
 		}
 	}
 	after, _ := os.ReadFile(f.cfg)
-	// routes: standard goes below loop.name, at its indentation.
 	nameLine := ""
 	for _, line := range strings.SplitAfter(string(before), "\n") {
 		if strings.TrimSpace(line) == "name: example-loop" {
@@ -68,7 +67,6 @@ func TestFallbacksAddOfferDeclinedChangesNothingAndContinues(t *testing.T) {
 	if code == exitOK || !strings.Contains(out, "Follow your standard route list") || !strings.Contains(out, "Not following the standard route list") || f.files(t) != before {
 		t.Fatalf("declined: %d\n%s", code, out)
 	}
-	// The wizard went on to its own questions, then ran out of input.
 	if i := strings.Index(out, "Follow your standard route list"); !strings.Contains(out[i:], "?") || len(out[i:]) < 200 {
 		t.Fatalf("the wizard did not continue:\n%s", out)
 	}
@@ -98,7 +96,6 @@ func TestFallbacksAddMakesNoOfferWhenNothingApplies(t *testing.T) {
 	if strings.Contains(out, "standard route list") {
 		t.Fatalf("offered with nothing to apply:\n%s", out)
 	}
-	// Nor in a script.
 	if err := os.WriteFile(os.Getenv(config.RoutesFileEnv), []byte(addOfferList), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +149,6 @@ func TestFallbacksAddMakesNoOfferWhenTheCommandLineDescribesAFallback(t *testing
 func TestFallbacksAddSaysWhyTheListIsNotOfferedForABlockFailoverOn(t *testing.T) {
 	f := newAddOfferFixture(t)
 	raw, _ := os.ReadFile(f.cfg)
-	// A flow list over two lines cannot be changed line by line.
 	block := strings.Replace(string(raw), "failover_on: []", "failover_on: [\n        ]", 1)
 	if err := os.WriteFile(f.cfg, []byte(block), 0o600); err != nil {
 		t.Fatal(err)

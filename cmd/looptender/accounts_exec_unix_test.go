@@ -45,8 +45,6 @@ func TestAccountsRefreshNeverRunsStandIn(t *testing.T) {
 	}
 }
 func TestAccountsCLIDirectoryAndExplicitSelection(t *testing.T) {
-	// Covered by the regular CLI tests as well; shell fixture makes fixed argv,
-	// explicit context and no implicit login/model command observable end to end.
 	t.Setenv("BB_THREAD_ID", "thr_example_actual")
 	dir, e := accountFixture(t, "claude-code")
 	account := filepath.Join(e.Workdir, "selected")
@@ -71,7 +69,6 @@ func TestAccountsCLIDirectoryAndExplicitSelection(t *testing.T) {
 	if f.Entries[0].Attempt.Auth != "reported_present" {
 		t.Fatal("fixed status command failed")
 	}
-	// A checkout destination is refused by the same canonical guards as registry.
 	checkout := filepath.Join(t.TempDir(), "repo")
 	_ = os.Mkdir(checkout, 0700)
 	_ = os.Mkdir(filepath.Join(checkout, ".git"), 0700)

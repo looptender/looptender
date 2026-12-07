@@ -106,7 +106,7 @@ func TestStartRefusesBeforeEnabling(t *testing.T) {
 			case "owner":
 				t.Setenv("BB_THREAD_ID", "thr_conflicting")
 			case "task":
-				cfg.Loop.PromptFile = f.dir // non-regular file, never read
+				cfg.Loop.PromptFile = f.dir
 			case "cli":
 				cfg.Loop.BB.CLI = filepath.Join(f.dir, "absent")
 			case "workdir", "account":
@@ -191,7 +191,6 @@ func TestStartForegroundRecordsRoutineOpeningAndChildForwards(t *testing.T) {
 		t.Fatalf("start run routine: %#v", g.Runs)
 	}
 
-	// Background child path forwards --routine through __start-background.
 	f2 := newFixture(t)
 	ctx2, cancel2 := context.WithCancel(context.Background())
 	defer cancel2()

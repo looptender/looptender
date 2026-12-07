@@ -43,7 +43,7 @@ func transferRunner(t *testing.T, mutate func(string, map[string]any)) doctorRun
 			if _, ok := ctx.Deadline(); !ok {
 				t.Fatal("unbounded query")
 			}
-			return []byte("[]"), nil // the source has no child threads
+			return []byte("[]"), nil
 		}
 		if len(args) != 4 || args[0] != "thread" || args[1] != "show" || args[3] != "--json" || env != nil || workdir != "" {
 			t.Fatalf("unexpected query: %v", args)
@@ -168,7 +168,6 @@ func TestTransferPreviewMissingStateAndOffline(t *testing.T) {
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatal("preview created runtime directory or locks")
 	}
-	// Apply requires explicit source and destination through the public dispatcher.
 	var out bytes.Buffer
 	if code := run(context.Background(), []string{"transfer", "apply", "-c", path}, &out, &out); code != exitUsage {
 		t.Fatal("apply accepted")

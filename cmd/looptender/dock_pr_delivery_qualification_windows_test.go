@@ -13,13 +13,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Finite measurement only. Enumeration remains the acceptance oracle. Opening,
-// retaining and closing these diagnostic handles can affect the observation;
-// therefore no-handler and guarded-GET fixtures use the identical schedule.
-// Sources: Microsoft CreateFileW (BACKUP_SEMANTICS / OPEN_REPARSE_POINT),
-// GetFileInformationByHandle; Go1.26.11 os File.Stat vs DirEntry.Info.
-// https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew
-// https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getfileinformationbyhandle
 type dockPRWindowsHandle struct {
 	file     *os.File
 	relative string
@@ -29,8 +22,6 @@ func dockPRWindowsNow() string { return time.Now().UTC().Format(time.RFC3339Nano
 
 func dockPRWindowsOpen(t *testing.T, root, relative string) dockPRWindowsHandle {
 	t.Helper()
-	// Owned, freshly constructed fixture only: reject reparse points at every
-	// component below root. No hostile namespace/atomic no-follow claim.
 	parts := strings.Split(filepath.FromSlash(relative), string(filepath.Separator))
 	path := root
 	for _, part := range append([]string{""}, parts...) {
@@ -80,8 +71,6 @@ func dockPRWindowsHandleInfo(t *testing.T, h dockPRWindowsHandle) dockPRWindowsM
 	if err != nil {
 		t.Fatalf("%q handle metadata unavailable", h.relative)
 	}
-	// Native identity and File.Stat are separately queried on the same held
-	// object, not an atomic metadata snapshot. Refuse inconsistent mtimes.
 	if i.ModTime().UnixNano() != native.LastWriteTime.Nanoseconds() {
 		t.Fatalf("%q handle metadata reads disagree", h.relative)
 	}
@@ -140,7 +129,6 @@ func TestDockPRDeliveryWindowsMetadataQualification(t *testing.T) {
 			var phases []dockPRWindowsPhase
 			var handles []dockPRWindowsHandle
 			filesystem := "unqualified"
-			// Always emit completed phases, including on errors or failed acceptance.
 			defer func() {
 				for _, h := range handles {
 					if err := h.file.Close(); err != nil {
@@ -187,8 +175,6 @@ func TestDockPRDeliveryWindowsMetadataQualification(t *testing.T) {
 					t.Errorf("guarded GET state=%s want=cached", got.View.State)
 				}
 			case "directory-mtime-mutation":
-				// This separate positive control deliberately writes one owned directory
-				// timestamp. os.Chtimes closes its writer before returning; no sleeps.
 				if h0.Handles[1].Mtime == target.UnixNano() {
 					t.Fatal("mutation precondition failed")
 				}
@@ -217,8 +203,6 @@ func TestDockPRDeliveryWindowsMetadataQualification(t *testing.T) {
 			phases = append(phases, closePhase)
 			phases = append(phases, dockPRWindowsInventories(t, root, s.reader.directory, "E-after-close"))
 			e2 := phases[len(phases)-1]
-			// Preserve raw historical enumeration evidence. Only the documented
-			// directory-mtime divergence may be classified; arbitrary drift still fails.
 			for n, a := range h0.Handles {
 				b := h1.Handles[n]
 				a.At = ""

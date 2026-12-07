@@ -1,7 +1,5 @@
 package main
 
-// New setup only. The invocation owns a finite creation plan, never an existing
-// loop or predecessor. Checks are cooperative, not hostile-path fencing.
 import (
 	"crypto/sha256"
 	"errors"
@@ -34,7 +32,7 @@ type initCreation struct {
 	original, dir string
 	anchors       map[string]os.FileInfo
 	links         map[string]string
-	planned       map[string]bool // true is directory
+	planned       map[string]bool
 	initial       map[string][32]byte
 	sizes         map[string]int64
 	made          map[string]*initCreated
@@ -43,14 +41,11 @@ type initCreation struct {
 	stat          func(string) (os.FileInfo, error)
 	remove        func(string) error
 	open          func(string) (*os.File, error)
-	// Per-invocation test seams; no CLI/global/environment hook.
-	before    func(snapshot.CreationStep, []string)
-	release   func(*lock.Lock) error
-	closeFile func(*os.File) error
+	before        func(snapshot.CreationStep, []string)
+	release       func(*lock.Lock) error
+	closeFile     func(*os.File) error
 }
 
-// Resolve components with explicit traversal/link bounds, preserving every link
-// and target ancestor. Existing final leaves are inspected, never followed here.
 func initCreationPath(original string) (string, map[string]os.FileInfo, map[string]string, error) {
 	p := original
 	if !filepath.IsAbs(p) {
@@ -101,8 +96,6 @@ func initCreationPath(original string) (string, map[string]os.FileInfo, map[stri
 				return "", nil, nil, snapshot.ErrCreation
 			}
 			links[current] = target
-			// Resolve target components before interpreting ..; lexical cleaning
-			// would change the meaning of a target containing another symlink.
 			if filepath.IsAbs(target) {
 				current = string(filepath.Separator)
 			} else {
@@ -154,7 +147,6 @@ func planInitCreation(original string, files map[string][]byte, withGoal bool) (
 		}
 		_ = p
 	}
-	// New parents are individually reserved under an existing private directory.
 	for p := dir; ; p = filepath.Dir(p) {
 		if st, ok := anchors[p]; ok {
 			if !memoryPrivateDirectory(st) {
@@ -274,7 +266,6 @@ func (s *initCreation) verify(skip string) error {
 			return s.fail()
 		}
 	}
-	// Only recorded directories are enumerated, with one excess entry as refusal.
 	for p, rec := range s.made {
 		if rec.info.IsDir() && s.members(p, skip) != nil {
 			return s.fail()
@@ -288,8 +279,6 @@ func (s *initCreation) verifyBytes(p string, rec *initCreated) error {
 		return snapshot.ErrCreation
 	}
 	st, e := f.Stat()
-	// Before the first Read: reject a substituted acquired descriptor, even if
-	// private and the same length. Never read an appeared file as our evidence.
 	if e != nil || !sameInitIdentity(rec.info, st) || st.Size() != rec.size || rec.size < 0 || rec.size > initCreationMaxBytes {
 		_ = s.closeFile(f)
 		return snapshot.ErrCreation
@@ -505,8 +494,6 @@ func (s *initCreation) cleanup() error {
 	return nil
 }
 
-// Default callers retain the original writer. Memory setup passes the plan
-// made before publication; it never re-resolves an altered destination.
 func writeInitWithCreation(dir string, files map[string][]byte, spec *control.GoalSpec, s *initCreation) (goal *control.Goal, err error) {
 	if s == nil {
 		return writeInitDefault(dir, files, spec)
@@ -651,14 +638,10 @@ func initMemoryAdmission(o *initOptions, visited map[string]bool, platform strin
 	if m.Validate() != nil || !filepath.IsAbs(m.WorkFile) || (m.PreviousFile != nil && !filepath.IsAbs(*m.PreviousFile)) {
 		return errors.New("memory flags require a valid ID and absolute nonempty resource paths")
 	}
-	// No resource read, home/shell expansion or WORK creation.
 	o.memory = m
 	return nil
 }
 
-// inheritInitMemory carries over the predecessor loop's loop.memory binding
-// on init --succeeds unless explicit memory flags were given or --no-memory
-// declined it. Paths and WORK IDs are never printed in diagnostics.
 func inheritInitMemory(e env, o *initOptions, platform string) {
 	if o.memory != nil || o.succeeds == "" || o.noMemory {
 		return

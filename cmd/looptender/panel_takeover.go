@@ -12,42 +12,19 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// A panel that changes loops opens only for the caller that started it. A
-// panel an agent started would then keep a person's own panel (the menu
-// app, or looptender panel from a terminal) out until it idled away. A
-// takeover lets the person in: a person's opener asks the running panel to
-// yield, and the panel stops cleanly when all of these hold, decided by the
-// server itself:
-//
-//   - it can change loops and an agent started it (a person's panel is never
-//     taken over, by anyone);
-//   - the system shows the process that asked carries no agent identity, as
-//     for a person's window (panel_peer.go); the caller a client declares is
-//     not trusted;
-//   - nothing is in flight: no change request is being answered and no
-//     provider sign-in is running. New change requests are refused from the
-//     moment the takeover is accepted.
-//
-// Before stopping it records what happened in takeover.json in its private
-// directory; the opener then starts the person's panel and reports it. A
-// takeover that cannot be recorded does not happen.
-
 const panelTakeoverName = "takeover.json"
 
-// panelTakeoverRecord is the last takeover in a panel directory.
 type panelTakeoverRecord struct {
-	SchemaVersion int       `json:"schemaVersion"`
-	At            time.Time `json:"at"`
-	// By is who took over; only "person" is ever written.
-	By string `json:"by"`
-	// Replaced is the panel that stopped: an agent's.
-	Replaced panelTakeoverReplaced `json:"replaced"`
+	SchemaVersion int                   `json:"schemaVersion"`
+	At            time.Time             `json:"at"`
+	By            string                `json:"by"`
+	Replaced      panelTakeoverReplaced `json:"replaced"`
 }
 
 type panelTakeoverReplaced struct {
 	Instance       string    `json:"instance"`
 	StartedAt      time.Time `json:"startedAt"`
-	Mode           string    `json:"mode"` // controls or all
+	Mode           string    `json:"mode"`
 	BuildAuthority string    `json:"buildAuthority"`
 	Version        string    `json:"version,omitempty"`
 }
@@ -60,14 +37,8 @@ const (
 	panelTakeoverUnrecorded  = "refused: the takeover could not be recorded, so the panel keeps running"
 )
 
-// panelBeginGap, when set by a test, runs between counting a change
-// request and reading closing: the window where a takeover may arrive.
 var panelBeginGap func()
 
-// beginChange counts a change request in flight unless a takeover was
-// accepted; the caller ends it with inFlight.Add(-1). The request is counted
-// before closing is read, and panelYield sets closing before it reads the
-// count, so whichever comes second sees the other.
 func (s *panelState) beginChange() bool {
 	s.inFlight.Add(1)
 	if panelBeginGap != nil {
@@ -80,14 +51,10 @@ func (s *panelState) beginChange() bool {
 	return true
 }
 
-// panelMayTakeOver says whether this caller may ask the running panel to
-// yield. The server decides again from what the system shows.
 func panelMayTakeOver(rec panelRecord, callerKind string) bool {
 	return rec.mode() > panelReadOnly && rec.BuildAuthority == "agent" && callerKind == "person"
 }
 
-// panelYield is the server's answer to a takeover request. On true the
-// panel has recorded the takeover, refuses new changes and must stop.
 func panelYield(state *panelState, rec panelRecord, peerAgent bool, busy func() bool, dir string) (bool, string) {
 	switch {
 	case rec.mode() == panelReadOnly:
@@ -97,8 +64,6 @@ func panelYield(state *panelState, rec panelRecord, peerAgent bool, busy func() 
 	case peerAgent:
 		return false, panelTakeoverAgentPeer
 	}
-	// closing is set before in-flight work is counted; a change request
-	// counts itself before it reads closing (panelHandler.ServeHTTP).
 	if state.closing.Swap(true) {
 		return false, panelTakeoverBusy
 	}
@@ -141,7 +106,6 @@ func writePanelTakeover(dir string, t panelTakeoverRecord) error {
 	return snapshot.Replace(f.Name(), filepath.Join(dir, panelTakeoverName))
 }
 
-// readPanelTakeover reads the last takeover recorded in dir.
 func readPanelTakeover(dir string) (panelTakeoverRecord, bool) {
 	var t panelTakeoverRecord
 	path := filepath.Join(dir, panelTakeoverName)
@@ -161,8 +125,6 @@ func readPanelTakeover(dir string) (panelTakeoverRecord, bool) {
 	return t, true
 }
 
-// connecting says whether a provider sign-in this panel started is still
-// running.
 func (c *panelChanges) connecting() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -176,9 +138,6 @@ func (c *panelChanges) connecting() bool {
 	return false
 }
 
-// panelTakeOverAt asks the agent-started panel in dir to yield to this
-// person's opener and waits until it has finished. It returns the recorded
-// takeover. Under the panel-open lock, like a stop.
 func panelTakeOverAt(e env, dir string) (panelTakeoverRecord, error) {
 	lk, err := acquirePanelOpenLock(e.ctx, dir)
 	if err != nil {

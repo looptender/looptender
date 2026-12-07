@@ -14,9 +14,6 @@ import (
 	"time"
 )
 
-// A server that is suspended holds its lock and does not answer. Status says
-// exactly that, the commands fail with a plain message and no file to delete,
-// and everything works again when it resumes.
 func TestPanelSuspendedServerIsRunningButNotAnswering(t *testing.T) {
 	w := newPanelProcessWorld(t)
 	if code, out, errs := w.open(); code != exitOK {
@@ -45,8 +42,6 @@ func TestPanelSuspendedServerIsRunningButNotAnswering(t *testing.T) {
 	if code, _, errs := w.run("panel", "stop", "--panel-directory", w.dir); code != exitFailed || !strings.Contains(errs, "running but not answering") || strings.Contains(errs, "delete") {
 		t.Fatalf("stop while suspended: %d %s", code, errs)
 	}
-	// The stop was reported as failed, so it must not happen later: resumed
-	// at once, the server finds that request too old and keeps running.
 	if err := process.Signal(syscall.SIGCONT); err != nil {
 		t.Fatal(err)
 	}
@@ -77,11 +72,8 @@ func TestPanelSuspendedServerIsRunningButNotAnswering(t *testing.T) {
 	}
 }
 
-// The control socket is private from the instant it exists, whatever the
-// process's umask was: it takes its mode at bind, and is not made private
-// afterwards.
 func TestPanelSocketIsPrivateAtBind(t *testing.T) {
-	previous := syscall.Umask(0) // the most permissive a caller could leave
+	previous := syscall.Umask(0)
 	defer syscall.Umask(previous)
 	path := filepath.Join(panelShortDir(t), "panel.sock")
 	l, info, err := panelListenPrivate(path)
@@ -92,26 +84,17 @@ func TestPanelSocketIsPrivateAtBind(t *testing.T) {
 	if info.Mode().Perm()&0o077 != 0 || info.Mode()&os.ModeSocket == 0 {
 		t.Fatalf("socket created as %v", info.Mode())
 	}
-	// The process's umask is put back, so nothing else it creates changes.
 	if now := syscall.Umask(0); now != 0 {
 		t.Fatalf("umask left at %o", now)
 	}
-	// Closing does not remove the file by name; the server does that itself,
-	// and only for a socket it created.
 	_ = l.Close()
 	if _, err := os.Lstat(path); err != nil {
 		t.Fatalf("closing removed the socket file: %v", err)
 	}
 }
 
-// Deleting the lock file under a running server lets a second one start. The
-// two must not persist, and the first must not take the second's socket with
-// it when it goes.
 func TestPanelServerWhoseLockFileIsDeletedExitsAndLeavesTheNewOneWorking(t *testing.T) {
 	w := newPanelProcessWorld(t)
-	// Own the first process so Wait proves it exited and reaps it. A
-	// detached process can remain a zombie after its command line disappears;
-	// signal(0) still succeeds then and does not prove a server is running.
 	cmd, firstOut, firstErrs := w.command("__panel-server", "--panel-directory", w.dir, "--directory", w.registry, "--offline")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -155,8 +138,6 @@ func TestPanelServerWhoseLockFileIsDeletedExitsAndLeavesTheNewOneWorking(t *test
 	if second.PID == first.PID || second.Instance == first.Instance {
 		t.Fatalf("no second server: %+v", second)
 	}
-	// The first notices within its next check that its lock is not the file
-	// at that path any more, and exits without touching the second's files.
 	select {
 	case <-firstDone:
 		if firstErr != nil {

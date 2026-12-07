@@ -10,25 +10,14 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// modelPolicyStatus is the loop's configured model and effort policy and
-// how its configured routes, and the lanes on record, stand against it. It
-// is read from configuration and lane-models.json only. Nothing acts on it:
-// no route, thread, lane or wake changes because of it.
 type modelPolicyStatus struct {
-	Label string `json:"label,omitempty"`
-	// Revision is a short hash of the policy's content, stored nowhere.
-	Revision string            `json:"revision"`
-	Routes   []policyRouteView `json:"routes"`
-	// CurrentNotInList names the route the loop is on when it is not in the
-	// loop's list any more (status marks such a route), so not compared.
-	CurrentNotInList string `json:"currentNotInList,omitempty"`
-	// LanesOnRecord is absent when the policy lists no lanes entries or
-	// there is no readable lane record.
-	LanesOnRecord *policyLanesView `json:"lanesOnRecord,omitempty"`
+	Label            string            `json:"label,omitempty"`
+	Revision         string            `json:"revision"`
+	Routes           []policyRouteView `json:"routes"`
+	CurrentNotInList string            `json:"currentNotInList,omitempty"`
+	LanesOnRecord    *policyLanesView  `json:"lanesOnRecord,omitempty"`
 }
 
-// policyRouteView is one configured route, or the successor lanes a
-// new-conversation route starts (role lanes).
 type policyRouteView struct {
 	ID       string `json:"id"`
 	Role     string `json:"role"`
@@ -36,13 +25,10 @@ type policyRouteView struct {
 	Model    string `json:"model,omitempty"`
 	Effort   string `json:"effort,omitempty"`
 	Disabled bool   `json:"disabled,omitempty"`
-	// Current marks the route the loop is on.
-	Current bool   `json:"current,omitempty"`
-	Verdict string `json:"verdict"`
+	Current  bool   `json:"current,omitempty"`
+	Verdict  string `json:"verdict"`
 }
 
-// policyLanesView counts the direct lanes on record by verdict, with the
-// outside ones by provider, model and effort.
 type policyLanesView struct {
 	CheckedAt time.Time        `json:"checkedAt"`
 	Inside    int              `json:"inside"`
@@ -81,7 +67,6 @@ func describeModelPolicy(cfg *config.Config, target string, lanes *laneModelsSta
 	return out
 }
 
-// policyRouteName words a route for the status line.
 func policyRouteName(r policyRouteView) string {
 	s := r.ID
 	if r.Role == config.PolicyRoleLanes {
@@ -147,8 +132,6 @@ func verdictWords(v string) string {
 	return "not constrained by the policy"
 }
 
-// doctorModelPolicy reports the policy and warns for each configured route,
-// or successor lanes, outside it. It reads configuration only.
 func doctorModelPolicy(r *doctorReport, cfg *config.Config) {
 	p := cfg.Loop.ModelPolicy
 	if p == nil {

@@ -12,20 +12,14 @@ import (
 	"github.com/looptender/looptender/internal/registry"
 )
 
-// routeCheckOut is the result of checking the standard list: whether it can
-// be used, and if not the fixed reason and, for an invalid list, what is
-// wrong. It runs nothing: probes of a loop's routes are routes check --loop.
 type routeCheckOut struct {
-	SchemaVersion int    `json:"schemaVersion"`
-	Kind          string `json:"kind"`  // route_check
-	State         string `json:"state"` // ok, missing or unreadable
-	Problem       string `json:"problem,omitempty"`
-	// Errors are the validation errors of an invalid list. They name no path.
-	Errors []string `json:"errors"`
-	Routes int      `json:"routes"`
-	// Loops are the registered loops that follow the list, with the routes
-	// that apply to each and those that do not, with why.
-	Loops []routeCheckLoop `json:"loops"`
+	SchemaVersion int              `json:"schemaVersion"`
+	Kind          string           `json:"kind"`
+	State         string           `json:"state"`
+	Problem       string           `json:"problem,omitempty"`
+	Errors        []string         `json:"errors"`
+	Routes        int              `json:"routes"`
+	Loops         []routeCheckLoop `json:"loops"`
 }
 
 type routeCheckLoop struct {

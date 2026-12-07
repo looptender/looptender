@@ -11,42 +11,23 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// limitWaitStatus shows the long limit wait recorded by the last observed
-// check, if any. It is historical: a held or stopped supervisor does not
-// refresh it, and the record is cleared only by a check that observes the
-// target no longer waiting on a limit.
 type limitWaitStatus struct {
-	State           string     `json:"state"` // none, reported, report_failed, not_subscribed
-	Target          string     `json:"target,omitempty"`
-	ResetsAt        *time.Time `json:"resetsAt,omitempty"`
-	ResetPassed     bool       `json:"resetPassed,omitempty"`
-	DetectedAt      *time.Time `json:"detectedAt,omitempty"`
-	ReportWaitAfter string     `json:"reportWaitAfter"`
-	Subscribed      bool       `json:"subscribed"`
-	Receipt         string     `json:"receipt,omitempty"`
-	// Reports counts report attempts in this wait; at most three are made.
-	Reports int `json:"reports,omitempty"`
-	// Reason is why no handoff was possible, as the check recorded it:
-	// limit_failover_disabled, limit_no_fallback, limit_refusal_unrecovered,
-	// or unavailable for a record saved by an earlier build.
-	Reason string `json:"reason,omitempty"`
-	// ReportConfigured says whether the loop had a report section when the
-	// wait was recorded; absent for a record saved by an earlier build.
-	// Without one nobody was told about the wait.
-	ReportConfigured *bool `json:"reportConfigured,omitempty"`
-	// ResetIn is how long is left until the reported reset, when it is ahead.
-	ResetIn string `json:"resetIn,omitempty"`
-	// Held is the hold on the loop now (stopped, completed, awaiting a
-	// person, paused, disabled, or control unreadable), or empty. A held
-	// loop observes nothing, so the record is from before the hold.
-	Held string `json:"held,omitempty"`
-	// ResetAfterDeadline is set when the reported reset falls after the
-	// loop's own deadline, so the wait cannot end before the loop is held by
-	// the deadline.
-	ResetAfterDeadline bool `json:"resetAfterDeadline,omitempty"`
+	State              string     `json:"state"`
+	Target             string     `json:"target,omitempty"`
+	ResetsAt           *time.Time `json:"resetsAt,omitempty"`
+	ResetPassed        bool       `json:"resetPassed,omitempty"`
+	DetectedAt         *time.Time `json:"detectedAt,omitempty"`
+	ReportWaitAfter    string     `json:"reportWaitAfter"`
+	Subscribed         bool       `json:"subscribed"`
+	Receipt            string     `json:"receipt,omitempty"`
+	Reports            int        `json:"reports,omitempty"`
+	Reason             string     `json:"reason,omitempty"`
+	ReportConfigured   *bool      `json:"reportConfigured,omitempty"`
+	ResetIn            string     `json:"resetIn,omitempty"`
+	Held               string     `json:"held,omitempty"`
+	ResetAfterDeadline bool       `json:"resetAfterDeadline,omitempty"`
 }
 
-// loopHeld names the hold on a loop, or "" when it is supervising.
 func loopHeld(c control.File, unreadable bool) string {
 	switch {
 	case unreadable:
@@ -96,7 +77,6 @@ func describeLimitWait(r *state.LimitWaitReport, loop config.Loop, held string, 
 	return out
 }
 
-// humanDuration is a duration for people: "5d 12h", "7h 5m", "12m".
 func humanDuration(d time.Duration) string {
 	d = d.Round(time.Minute)
 	days, hours, minutes := int(d/(24*time.Hour)), int(d%(24*time.Hour)/time.Hour), int(d%time.Hour/time.Minute)
@@ -109,7 +89,6 @@ func humanDuration(d time.Duration) string {
 	return fmt.Sprintf("%dm", minutes)
 }
 
-// limitWaitReasonText says why no handoff was possible, in words.
 func limitWaitReasonText(reason string) string {
 	switch reason {
 	case "limit_failover_disabled":
@@ -122,10 +101,6 @@ func limitWaitReasonText(reason string) string {
 	return "the reason was not recorded by the build that saw it"
 }
 
-// limitWaitTold says, in one sentence, what was done to tell a person.
-// Only a wait recorded with no report section, or with limit_wait not
-// subscribed, is said to have told nobody: a failed report may still have
-// been delivered.
 func limitWaitTold(s limitWaitStatus) string {
 	switch {
 	case s.State == "reported":
@@ -140,7 +115,6 @@ func limitWaitTold(s limitWaitStatus) string {
 	return "No limit_wait report was sent for this wait (it was not subscribed when the wait was recorded)."
 }
 
-// limitWaitWayOut is the advice for a long wait with no handoff.
 const limitWaitWayOut = "To continue before the reset: add a route that can take over (looptender fallbacks add; --new-thread starts a conversation on another provider), or follow the standard route list (looptender routes follow-standard); keep rate_limit in errors.failover_on; or retarget by hand."
 
 func printLimitWait(w io.Writer, s limitWaitStatus) {
@@ -156,7 +130,6 @@ func printLimitWait(w io.Writer, s limitWaitStatus) {
 		fmt.Fprintln(w, "  the reset falls after this loop's deadline: the loop will be held by the deadline on its first check after it, before this wait can end.")
 	}
 	if s.Held != "" {
-		// A held loop observes nothing: the record is from before the hold.
 		fmt.Fprintf(w, "  the loop is held (%s), so it observes and sends nothing; this record is from the last check before the hold and may be out of date.\n", s.Held)
 		return
 	}
@@ -182,8 +155,6 @@ func printLimitWait(w io.Writer, s limitWaitStatus) {
 	}
 }
 
-// turnRetryStatus shows the last recovery made by retrying a failed turn by
-// reference. It is saved with a completed check and is historical.
 type turnRetryStatus struct {
 	Availability string           `json:"availability"`
 	Last         *state.TurnRetry `json:"last,omitempty"`
@@ -232,19 +203,13 @@ func printTurnRetry(w io.Writer, r turnRetryStatus) {
 	}
 }
 
-// lanesStatus shows the lane recovery record: counts and times only, from
-// the last check that did lane work. It is historical.
 type lanesStatus struct {
-	Enabled bool             `json:"enabled"`
-	Last    *state.LaneCheck `json:"last,omitempty"`
-	// Tracked is how many lanes have a retry record, and GivenUp how many of
-	// those were given up.
-	Tracked int `json:"tracked"`
-	GivenUp int `json:"givenUp"`
-	// EpisodeRetries is how many retries this failure has used of the
-	// episode limit.
-	EpisodeRetries int `json:"episodeRetries"`
-	EpisodeLimit   int `json:"episodeLimit"`
+	Enabled        bool             `json:"enabled"`
+	Last           *state.LaneCheck `json:"last,omitempty"`
+	Tracked        int              `json:"tracked"`
+	GivenUp        int              `json:"givenUp"`
+	EpisodeRetries int              `json:"episodeRetries"`
+	EpisodeLimit   int              `json:"episodeLimit"`
 }
 
 func describeLanes(l *state.LaneRecovery, bb *config.BB) lanesStatus {

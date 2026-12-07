@@ -9,23 +9,12 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// A loop that continues another (init --succeeds, or the panel's Continue
-// existing) takes the earlier loop's review level when that is standard or
-// thorough: the same or higher scrutiny than the default needs no person.
-// light is not carried: a person lowered it for the earlier loop, and a
-// successor starts at standard until a person lowers it again. An
-// unreadable record carries nothing, as the earlier loop's wakes already
-// reviewed at standard. Every case that is not "no record" is said in the
-// setup preview.
-
 type reviewLevelCarryPlan struct {
 	From  string
-	Level control.ReviewLevel // "" when nothing is carried
+	Level control.ReviewLevel
 	Text  string
 }
 
-// reviewLevelCarryFrom is what a successor of loop name (state in dir)
-// takes; nil when that loop has no record.
 func reviewLevelCarryFrom(name, dir string) *reviewLevelCarryPlan {
 	r, err := control.LoadReviewLevel(dir)
 	switch {
@@ -39,9 +28,6 @@ func reviewLevelCarryFrom(name, dir string) *reviewLevelCarryPlan {
 	return &reviewLevelCarryPlan{From: name, Level: r.Level, Text: fmt.Sprintf("Review level: %s, carried over from loop %s.", r.Level, name)}
 }
 
-// planReviewLevelCarry is the plan for init --succeeds CONFIG; nil without
-// one, or when the earlier loop's configuration cannot be read (the
-// succession itself reports that).
 func planReviewLevelCarry(succeeds string) *reviewLevelCarryPlan {
 	if succeeds == "" {
 		return nil
@@ -59,7 +45,6 @@ func printReviewLevelCarry(w io.Writer, p *reviewLevelCarryPlan) {
 	}
 }
 
-// recordReviewLevelCarry saves the carried level for the new loop.
 func recordReviewLevelCarry(p *reviewLevelCarryPlan, stateDir string) error {
 	if p == nil || p.Level == "" {
 		return nil
@@ -67,8 +52,6 @@ func recordReviewLevelCarry(p *reviewLevelCarryPlan, stateDir string) error {
 	return control.SaveReviewLevel(stateDir, control.ReviewLevelRecord{Level: p.Level, By: "setup", SetAt: time.Now().UTC()})
 }
 
-// initRecordReviewLevel is recordReviewLevelCarry for init; a failure is a
-// warning, and the new loop reviews at standard.
 func initRecordReviewLevel(e env, o initOptions, stateDir string) {
 	if err := recordReviewLevelCarry(o.reviewCarry, stateDir); err != nil {
 		e.errf("init: warning: the review level was not carried over: %v; this loop reviews at standard until it is set with looptender review-level set", err)

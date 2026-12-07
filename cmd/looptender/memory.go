@@ -1,7 +1,5 @@
 package main
 
-// This command is a manual diagnostic bridge with binary-owned resources. It neither discovers executable
-// code in loop directories nor changes config, controls, WORK or schedules.
 import (
 	"bytes"
 	"context"
@@ -138,9 +136,6 @@ func memoryCommandWithConfig(e env, args []string, deps memoryConfigDeps) int {
 	return exitOK
 }
 
-// The explicit source checkout and interpreter are trusted executable inputs,
-// not an isolation boundary for hostile code. Source files are bracketed for
-// cooperative drift detection, not cross-device fencing or an atomic snapshot.
 func memorySource(root string) (string, map[string][32]byte, error) {
 	if !filepath.IsAbs(root) {
 		return "", nil, errMemory
@@ -182,8 +177,6 @@ func memoryReadLimited(path string, private bool, limit int) ([]byte, error) {
 	return raw, nil
 }
 
-// Reject duplicate keys, trailing data and excessive nesting before decoding
-// typed envelopes. Canonical semantic validation stays in the Python core.
 func memoryJSON(raw []byte) error {
 	if !utf8.Valid(raw) {
 		return errMemory
@@ -246,7 +239,6 @@ func memoryContent(raw []byte, op string, budget int) ([]byte, error) {
 	if memoryJSON(raw) != nil {
 		return nil, errMemory
 	}
-	// Required keys are compared separately: absent false/zero fields are invalid.
 	var keys map[string]json.RawMessage
 	if json.Unmarshal(raw, &keys) != nil || len(keys) != 10 {
 		return nil, errMemory
@@ -316,8 +308,6 @@ func memoryContent(raw []byte, op string, budget int) ([]byte, error) {
 	return []byte(r.Content), nil
 }
 
-// Structural adapter checks only; findings, bindings and authority predicates
-// are produced and validated by the canonical Python layer, never re-decided here.
 func memoryReportShape(report map[string]json.RawMessage) bool {
 	fields := []string{"version", "verdict", "objectiveComplete", "assessability", "evidence", "findings", "missingInputs", "limitations"}
 	if _, full := report["items"]; full {

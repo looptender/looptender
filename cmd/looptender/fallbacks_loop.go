@@ -8,21 +8,13 @@ import (
 	"github.com/looptender/looptender/internal/registry"
 )
 
-// fallbacksLoopFlagHelp is said in each fallbacks command's help.
 const fallbacksLoopFlagHelp = `Name a registered loop with --loop NAME instead of -c, as the routes commands
 do (--directory DIR selects another private registry). The command then runs
 exactly as with -c and that loop's configuration file.
 `
 
-// errFallbacksLoopUsage is a malformed --loop request.
 var errFallbacksLoopUsage = errors.New("usage")
 
-// fallbacksByLoop replaces --loop NAME, and --directory DIR with it, by -c and
-// the configuration path the loop registry holds for NAME, so a person (or a
-// page that never shows paths) can name a loop as the routes commands do.
-// Every other argument is kept, in order, and the command then runs as with
-// -c: the same checks, owner rules and records. Without --loop the arguments
-// are returned unchanged.
 func fallbacksByLoop(e env, sub string, args []string) ([]string, int, bool) {
 	var out []string
 	var name, dir string
@@ -76,7 +68,6 @@ func fallbacksByLoop(e env, sub string, args []string) ([]string, int, bool) {
 		e.errf("fallbacks %s: pass either --loop NAME or -c FILE, not both", sub)
 		return nil, exitUsage, false
 	}
-	// Messages name no path: the person named the loop, not its files.
 	path, err := registryDirectory(dir)
 	var f registry.File
 	if err == nil {
@@ -97,14 +88,10 @@ func fallbacksByLoop(e env, sub string, args []string) ([]string, int, bool) {
 		e.errf("fallbacks %s: no registered loop named %q (looptender registry list)", sub, bbLabel(name, 40))
 		return nil, exitUsage, false
 	case 1:
-		// A configuration moved or deleted since it was registered is
-		// refused as routes --loop refuses it, without the path.
 		if _, err := config.Load(found[0].ConfigPath); err != nil {
 			e.errf("fallbacks %s: refused, nothing written.\n  Loop %s's configuration cannot be loaded; inspect it with looptender validate.", sub, bbLabel(name, 40))
 			return nil, exitUsage, false
 		}
-		// After the leading positional arguments (move ID, handoff on), which
-		// the commands read before their flags.
 		pos, rest := splitPositional(out)
 		return append(append(pos, "-c", found[0].ConfigPath), rest...), exitOK, true
 	default:

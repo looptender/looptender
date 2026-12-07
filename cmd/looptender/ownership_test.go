@@ -42,8 +42,6 @@ func TestOwnerConflictsAndExplicitTransfer(t *testing.T) {
 	before, _ := os.ReadFile(filepath.Join(f.dir, "state", control.FileName))
 	calls := f.read("calls")
 	t.Setenv("BB_THREAD_ID", "thr_second")
-	// validate only reads: a non-owner gets the configuration checked and a
-	// line saying what is refused for it, and nothing changes.
 	if code, out, errs := f.run("validate"); code != 0 || !strings.Contains(out, "this caller is not the owner") || strings.Contains(out+errs, "thr_first") {
 		t.Fatalf("validate: code=%d out=%s error=%s", code, out, errs)
 	}
@@ -80,7 +78,6 @@ func TestOwnerConflictsAndExplicitTransfer(t *testing.T) {
 	if code, out, _ := f.run("status"); code != 0 || !strings.Contains(out, "thr_second") || !strings.Contains(out, "handed_off") {
 		t.Fatal(out)
 	}
-	// Restrictive controls remain available from any thread.
 	t.Setenv("BB_THREAD_ID", "thr_first")
 	for _, cmd := range []string{"pause", "stop", "complete", "await-user", "disable"} {
 		if code, _, e := f.run(cmd); code != 0 {
@@ -142,7 +139,6 @@ func TestOwnerSharedStateAliasesAndLocks(t *testing.T) {
 		t.Fatal("takeover bypassed tick lock")
 	}
 	l.Release()
-	// A second config path sharing state has the same owner.
 	copyPath := filepath.Join(f.dir, "second.yaml")
 	b, _ := os.ReadFile(f.cfg)
 	write(t, copyPath, string(b), 0600)
@@ -150,7 +146,6 @@ func TestOwnerSharedStateAliasesAndLocks(t *testing.T) {
 	if code := run(context.Background(), []string{"enable", "-c", copyPath}, io.Discard, &errs); code != exitFailed {
 		t.Fatalf("alias accepted: %s", errs.String())
 	}
-	// Directory symlinks share the OS locks and the ownership record.
 	alias := filepath.Join(f.dir, "alias-state")
 	if err := os.Symlink(cfg.Loop.StateDir, alias); err != nil {
 		t.Fatal(err)
@@ -224,7 +219,6 @@ func TestRunningDaemonExitsAfterOwnershipTransfer(t *testing.T) {
 				time.Sleep(10 * time.Millisecond)
 			}
 			t.Setenv("BB_THREAD_ID", "thr_second")
-			// A daemon takeover cannot steal the existing process lock or change owner.
 			if code, _, _ := f.run("daemon", "--take-over"); code != exitSkipped {
 				t.Fatal("second daemon bypassed process lock")
 			}
@@ -367,9 +361,6 @@ func TestEnableTakeoverPreservesDisabled(t *testing.T) {
 	}
 }
 
-// takeoverFixture is a loop owned by thr_first, with the check lock held
-// by this test as the old owner's supervisor holds it during a check, and
-// the caller switched to thr_second.
 func takeoverFixture(t *testing.T) (*fixture, *lock.Lock) {
 	t.Helper()
 	f := newFixture(t)
@@ -387,8 +378,6 @@ func takeoverFixture(t *testing.T) (*fixture, *lock.Lock) {
 	return f, held
 }
 
-// enable --take-over waits for the check lock instead of being skipped:
-// the lock is released while it waits, and the takeover happens.
 func TestTakeoverWaitsForTheCheckLock(t *testing.T) {
 	f, held := takeoverFixture(t)
 	waits := 0
@@ -405,8 +394,6 @@ func TestTakeoverWaitsForTheCheckLock(t *testing.T) {
 	}
 }
 
-// A lock held for the whole wait ends it: exit 75, nothing taken over, and
-// the message says the old supervisor is busy and to run it again.
 func TestTakeoverGivesUpOnALockHeldForTheWholeWait(t *testing.T) {
 	f, _ := takeoverFixture(t)
 	old := takeoverLockWait
@@ -424,8 +411,6 @@ func TestTakeoverGivesUpOnALockHeldForTheWholeWait(t *testing.T) {
 	}
 }
 
-// Only a takeover waits: an ordinary enable or resume is still skipped at
-// once while a check holds the lock.
 func TestOnlyATakeoverWaitsForTheCheckLock(t *testing.T) {
 	f, _ := takeoverFixture(t)
 	t.Setenv("BB_THREAD_ID", "thr_first")
@@ -455,24 +440,19 @@ func TestSupervisedSessionCannotClearItsOwnHold(t *testing.T) {
 			t.Fatalf("%s %v: code=%d error=%s", why, args, code, errs)
 		}
 	}
-	// The target's own BB thread, with no owner recorded.
 	t.Setenv("BB_THREAD_ID", "thr_primary")
 	refused("target thread", "resume")
 	refused("target thread", "retarget", "primary")
-	// A process this loop's supervisor started.
 	t.Setenv("BB_THREAD_ID", "")
 	t.Setenv(control.SupervisedLoopVar, state)
 	refused("supervised process", "resume")
 	refused("supervised process", "retarget", "primary")
-	// Another loop's marker is no reason to refuse; a person at a terminal resumes.
 	t.Setenv(control.SupervisedLoopVar, t.TempDir())
 	if code, _, e := f.run("resume"); code != 0 {
 		t.Fatal(e)
 	}
 	t.Setenv(control.SupervisedLoopVar, "")
 
-	// The target thread also owns the loop: still refused, and a person
-	// at a terminal still resumes.
 	t.Setenv("BB_THREAD_ID", "thr_primary")
 	if c, _, e := f.run("enable"); c != 0 {
 		t.Fatal(e)
@@ -485,7 +465,6 @@ func TestSupervisedSessionCannotClearItsOwnHold(t *testing.T) {
 		t.Fatal(e)
 	}
 
-	// An operator thread that is not the target resumes as before.
 	t.Setenv("BB_THREAD_ID", "thr_operator")
 	if c, _, e := f.run("enable", "--take-over"); c != 0 {
 		t.Fatal(e)
@@ -516,9 +495,6 @@ func TestCheckMarksWhatItStartsAsSupervised(t *testing.T) {
 	}
 }
 
-// Between checks too, a daemon carries its loop's marker, so what it starts
-// outside a check (control polls, a stop from the last configuration) is
-// marked; it puts the caller's environment back when it ends.
 func TestDaemonMarksItselfForItsLifetime(t *testing.T) {
 	f := newFixture(t)
 	t.Setenv(control.SupervisedLoopVar, "")
@@ -574,7 +550,6 @@ func TestResumeOwnerConflictGivesPersonRecoveryWithoutTransfer(t *testing.T) {
 	if code != exitFailed || !strings.Contains(errs, "BB_THREAD_ID") || !strings.Contains(errs, "review Resume") || strings.Contains(errs, "--take-over") || !bytes.Equal(before, after) {
 		t.Fatalf("conflicting resume: code=%d error=%s changed=%t", code, errs, !bytes.Equal(before, after))
 	}
-	// An ordinary person terminal can resume without transferring the claim.
 	t.Setenv("BB_THREAD_ID", "")
 	if code, _, errs := f.run("resume"); code != exitOK {
 		t.Fatal(errs)
@@ -585,8 +560,6 @@ func TestResumeOwnerConflictGivesPersonRecoveryWithoutTransfer(t *testing.T) {
 	}
 }
 
-// followSupervisorMove changes control.json as a check does when ownership
-// follows a handoff the supervisor made itself.
 func followSupervisorMove(t *testing.T, f *fixture, from, to string) {
 	t.Helper()
 	_, err := control.UpdateChecked(filepath.Join(f.dir, "state"), func(c *control.File) error {
@@ -601,11 +574,6 @@ func followSupervisorMove(t *testing.T, f *fixture, from, to string) {
 	}
 }
 
-// A running daemon keeps supervising when ownership follows a handoff the
-// supervisor made, and still exits when ownership is then taken explicitly.
-// The thread that lost ownership is refused control commands with a message
-// naming the handoff, while checks it starts (a scheduler carrying its
-// identity) still run.
 func TestDaemonFollowsSupervisorMadeOwnershipMove(t *testing.T) {
 	f := newFixture(t)
 	t.Setenv("BB_THREAD_ID", "thr_first")
@@ -637,7 +605,6 @@ func TestDaemonFollowsSupervisorMadeOwnershipMove(t *testing.T) {
 		t.Fatalf("daemon exited after a supervisor-made move: %d", code)
 	case <-time.After(time.Second):
 	}
-	// The thread that lost ownership: control refused and named, checks run.
 	if code, _, e := f.run("resume"); code == 0 {
 		t.Fatalf("old owner resume: %s", e)
 	}
@@ -649,7 +616,6 @@ func TestDaemonFollowsSupervisorMadeOwnershipMove(t *testing.T) {
 	if code, _, e := f.run("tick"); code != 0 && code != exitSkipped {
 		t.Fatalf("check from a superseded owner: %d %s", code, e)
 	}
-	// An explicit claim ends the run: the daemon exits as before.
 	t.Setenv("BB_THREAD_ID", "thr_person_choice")
 	for {
 		code, _, e := f.run("enable", "--take-over")
@@ -673,16 +639,12 @@ func TestDaemonFollowsSupervisorMadeOwnershipMove(t *testing.T) {
 	if o := ownerControl(t, f).Ownership; o.ThreadID != "thr_person_choice" || o.Followed != nil || !ownerControl(t, f).Completed {
 		t.Fatalf("%+v", o)
 	}
-	// The superseded threads are refused like any non-owner now.
 	t.Setenv("BB_THREAD_ID", "thr_successor")
 	if code, _, _ := f.run("tick"); code == 0 {
 		t.Fatal("check from a thread outside the current run was accepted")
 	}
 }
 
-// A thread that no longer owns the loop is refused by name even while the
-// supervisor holds the check lock, which enable takes first. (resume keeps its
-// own person-recovery wording, decided later.)
 func TestNonOwnerEnableIsRefusedByNameWhileCheckLockIsHeld(t *testing.T) {
 	f := newFixture(t)
 	t.Setenv("BB_THREAD_ID", "thr_first")
@@ -697,7 +659,6 @@ func TestNonOwnerEnableIsRefusedByNameWhileCheckLockIsHeld(t *testing.T) {
 	if code == 0 || code == exitSkipped || !strings.Contains(e, "with the supervisor's handoff") || !strings.Contains(e, "thr_successor") {
 		t.Fatalf("old owner enable with the check lock held: %d %s", code, e)
 	}
-	// The owner itself still meets the held lock as a skipped command.
 	t.Setenv("BB_THREAD_ID", "thr_successor")
 	if code, _, e := f.run("enable"); code != exitSkipped {
 		t.Fatalf("owner enable with the check lock held: %d %s", code, e)

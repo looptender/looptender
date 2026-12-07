@@ -59,7 +59,6 @@ func TestTimelineOfflineSummaryChronologyAndRedaction(t *testing.T) {
 	r.Observation = incident.Observation{Availability: "not_observed"}
 	r.Decisions = incident.Decisions{Availability: "captured"}
 	appendTimelineRecord(t, dir, r)
-	// Unknown diagnostic strings are normalized by the incident storage reader.
 	r.CheckStartedAt = now.Add(-6 * time.Minute)
 	r.Build = "PRIVATE_TIMELINE_MARKER"
 	r.Cause = "PRIVATE_TIMELINE_MARKER"
@@ -67,7 +66,6 @@ func TestTimelineOfflineSummaryChronologyAndRedaction(t *testing.T) {
 	if err := control.Save(dir, control.File{Enabled: true, AwaitingUser: true, Note: "PRIVATE_TIMELINE_MARKER"}); err != nil {
 		t.Fatal(err)
 	}
-	// Record a real local rejection; no raw request content belongs in the view.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(400) }))
 	defer srv.Close()
 	t.Setenv("TIMELINE_URL", srv.URL)
@@ -126,7 +124,6 @@ func TestTimelineOfflineSummaryChronologyAndRedaction(t *testing.T) {
 	if !reflect.DeepEqual(before, timelineFiles(t, dir)) {
 		t.Fatal("timeline changed runtime files")
 	}
-	// Display limiting does not hide warnings or change source-wide summaries.
 	limited := readTimeline(dir, time.Now().UTC(), time.Hour, 1, timelineFilter{Kinds: []string{}})
 	if limited.Omitted != 5 || len(limited.Events) != 1 || limited.Summary.NotificationWarnings != 1 || limited.Summary.LastHoldEntry.Sequence != 3 {
 		t.Fatal(limited)
@@ -204,7 +201,6 @@ func TestTimelineClockOrderingDryRunsAndControlPrecedence(t *testing.T) {
 	r.Action = "wake"
 	r.ControlAfter = &incident.Controls{Enabled: true, AwaitingUser: true}
 	appendTimelineRecord(t, dir, r)
-	// Append-order latest is older by clock; retain both kinds of evidence.
 	r.CheckStartedAt = now.Add(-2 * time.Hour)
 	r.Observation = incident.Observation{Availability: "not_observed"}
 	r.DryRun = false
@@ -223,7 +219,6 @@ func TestTimelineClockOrderingDryRunsAndControlPrecedence(t *testing.T) {
 	if got.Summary.HeldChecks != 1 {
 		t.Fatal(got.Summary)
 	}
-	// Holds remain current even when observation timestamps are old or future.
 	for _, tc := range []struct {
 		flags incident.Controls
 		want  string
@@ -267,12 +262,10 @@ func TestTimelineRetentionAndLegacyEvidence(t *testing.T) {
 	for i := 0; i < incident.MaxRecords+1; i++ {
 		appendTimelineRecord(t, dir, incident.Record{Kind: "tick", CheckStartedAt: at.Add(time.Duration(i) * time.Second), Action: "none", Outcome: "succeeded"})
 	}
-	// Identical checks collapse into the run's first and latest record; none is pruned.
 	got := readTimeline(dir, at, time.Hour, 1, timelineFilter{Kinds: []string{}})
 	if got.Sources[0].Dropped != 0 || got.Sources[0].Retained != 2 || got.Omitted != 1 || len(got.Events) != 1 || got.Retention.CollapsedChecks != incident.MaxRecords-1 || got.Events[0].Sequence != incident.MaxRecords+1 {
 		t.Fatal(got.Sources, got.Omitted, got.Retention)
 	}
-	// Version-1 loading does not fabricate source/decision metadata or mutate it.
 	legacy := t.TempDir()
 	j := incident.Journal{SchemaVersion: 1, NextSequence: 2, Records: []incident.Record{{Sequence: 1, CheckStartedAt: at, Action: "none", Observation: incident.Observed(decide.Observation{State: decide.Active}, "bb", false)}}}
 	b, _ := json.Marshal(j)

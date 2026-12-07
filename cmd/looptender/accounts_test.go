@@ -175,8 +175,6 @@ func TestAccountsRefreshDoesNotExecuteSelectedCLI(t *testing.T) {
 	reader, root := dockFixtureReader(t)
 	dir, e := accountFixture(t, "claude-code")
 	reader.accountsDir = dir
-	// A non-executable selected path would make any provider call fail. Reads
-	// still expose only the retained selection and never invoke a status runner.
 	_ = e
 	_ = root
 	a := reader.read(context.Background(), false)
@@ -211,7 +209,6 @@ func TestAccountsCLIRefusesUnknownFlagsAndRecordsCaller(t *testing.T) {
 	}
 }
 
-// Opt-in fictional browser fixture; no production runtime paths or provider calls.
 func TestAccountsBrowserFixture(t *testing.T) {
 	destination := os.Getenv("LOOPTENDER_ACCOUNT_BROWSER_FIXTURE")
 	if destination == "" {
@@ -255,7 +252,6 @@ func TestAccountsBrowserFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := reader.read(context.Background(), false)
-	// Exercise the existing destination's stale-window and unknown-reading UI.
 	if len(r.Routes) < 3 || len(r.Routes[2].Usage.Windows) == 0 {
 		t.Fatal("usage fixture missing")
 	}
@@ -368,7 +364,6 @@ func TestAccountsAddCheckAcrossToolInvocations(t *testing.T) {
 	}
 }
 
-// setSession sets every caller-session variable to a fictional per-session value.
 func setSession(t *testing.T, session string) {
 	t.Helper()
 	for _, name := range envvar.SupervisorSession {
@@ -400,7 +395,6 @@ func TestAccountsCheckAcrossAgentSessionsKeepsTheObservation(t *testing.T) {
 	if a := f.Entries[0].Attempt; a == nil || a.Reason != "" || a.Auth != "reported_present" {
 		t.Fatal("another agent session read as a changed context")
 	}
-	// A real change still refuses to run, and the card keeps the last good check.
 	t.Setenv("ANTHROPIC_API_KEY", "other-fictional-key")
 	later := time.Now().UTC()
 	if err := accountCheck(context.Background(), dir, e.ID, "thr_example_actual", func(context.Context, string, []string, []string, string) ([]byte, error) {
@@ -423,8 +417,6 @@ func TestAccountsCheckAcrossAgentSessionsKeepsTheObservation(t *testing.T) {
 func TestAccountsCheckRebindsAnEarlierBuildsContext(t *testing.T) {
 	dir, e := accountFixture(t, "claude-code")
 	first := time.Now().UTC().Add(-time.Hour)
-	// An earlier build's binding: a plain 32-byte digest that this build
-	// cannot recompute, with a good check recorded under it.
 	if err := accounts.Update(dir, func(f *accounts.File) error {
 		x := &f.Entries[0]
 		x.Context = strings.Repeat("5a", 32)
@@ -448,7 +440,6 @@ func TestAccountsCheckRebindsAnEarlierBuildsContext(t *testing.T) {
 	if entry.Last == nil || !entry.Last.At.Equal(first) || entry.Last.Plan != "pro" || entry.Last.Context != entry.Context {
 		t.Fatal("previous observation lost while rebinding")
 	}
-	// From now on the binding compares exactly.
 	t.Setenv("ANTHROPIC_API_KEY", "other-fictional-key")
 	if err := accountCheck(context.Background(), dir, e.ID, "thr_example_actual", timeout, time.Now().UTC()); err != nil {
 		t.Fatal(err)
@@ -486,7 +477,6 @@ func TestAccountsRemoveCLIFlowAndReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Missing --id is usage error; unknown --revision fails without modifying catalog.
 	var out, errs bytes.Buffer
 	if code := accountsCommand(env{context.Background(), &out, &errs}, []string{"remove", "--directory", dir}, accountExec); code != exitUsage {
 		t.Fatalf("missing --id: exit %d (%s)", code, errs.String())
@@ -499,7 +489,6 @@ func TestAccountsRemoveCLIFlowAndReferences(t *testing.T) {
 	out.Reset()
 	errs.Reset()
 
-	// accountsRemove surfaces loop route references in text and JSON while touching zero files on disk.
 	refs := []string{"loop example-loop, route spare"}
 	code := accountsRemove(env{context.Background(), &out, &errs}, dir, second.ID, second.Revision, false, func(_, _ string) ([]string, bool) {
 		return refs, true
@@ -514,7 +503,6 @@ func TestAccountsRemoveCLIFlowAndReferences(t *testing.T) {
 		t.Fatalf("provider directory/file must not be modified: err=%v bytes=%q", err, b)
 	}
 
-	// JSON output for removing the remaining entry.
 	out.Reset()
 	errs.Reset()
 	code = accountsRemove(env{context.Background(), &out, &errs}, dir, first.ID, first.Revision, true, func(_, _ string) ([]string, bool) {

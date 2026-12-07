@@ -37,8 +37,6 @@ func TestAssignmentSchedulingOrdinaryWakeCannotLeakGrantThroughOtherHandoff(t *t
 	if e != nil {
 		t.Fatal(e)
 	}
-	// Expire only ordinary send cadence in disposable diagnostic state; the
-	// assignment/grant record and all authorization declarations stay intact.
 	st.LastSendAttemptAt = time.Now().Add(-2 * time.Minute)
 	if e = state.Save(cfg.Loop.StateDir, st); e != nil {
 		t.Fatal(e)

@@ -1,7 +1,5 @@
 package main
 
-// Unconsumed fixture-only bridge. No command, scheduler or runtime path constructs
-// this association; a ticket or supplied checkpoint grants no provider authority.
 import (
 	"bytes"
 	"context"
@@ -46,7 +44,6 @@ func newAccountQuotaIngestion(dir string, catalog accounts.File, selected accoun
 		return nil, accounts.ErrChanged
 	}
 	s := &accountQuotaIngestionState{dir: dir, salt: catalog.Salt, env: append([]string(nil), env...), selected: selected, binding: checkpoint, bridge: bridge}
-	// Immutable copies, never a callback into association state/locks.
 	check := accountQuotaIngestionCheck(dir, catalog.Salt, selected, append([]string(nil), env...), checkpoint, nil)
 	begin, err := bridge.PrepareBegin(spec, check)
 	if err != nil {
@@ -88,8 +85,6 @@ func accountQuotaIngestionCheck(dir, salt string, selected accountQuotaSelection
 				return accounts.ErrChanged
 			}
 		}
-		// Last local check before the cooperating ingestion replacement. No RPC,
-		// publisher or nested acquisition of the accounts/store lock is allowed.
 		fresh, err = accountQuotaCapture(dir, selected.Entry.ID, env)
 		if err != nil || !selected.same(fresh) {
 			return accounts.ErrChanged
@@ -129,7 +124,6 @@ func (a *accountQuotaIngestion) applyBegin() (accounts.IngestionResult, error) {
 	if ticket != nil && s.ticket == nil {
 		s.ticket, s.beginRevision = ticket, result.AppliedRevision
 	}
-	// Recovered handles never reset the claim or replace the original ticket.
 	s.mu.Unlock()
 	return result, nil
 }
@@ -144,7 +138,6 @@ func (a *accountQuotaIngestion) acquire(ctx context.Context, authorize func() er
 	if !eligible {
 		return accounts.QuotaView{}, accounts.ErrChanged
 	}
-	// Supplied permission check is separate from tickets and outside all locks.
 	if err := authorize(); err != nil {
 		return accounts.QuotaView{}, err
 	}
@@ -153,7 +146,7 @@ func (a *accountQuotaIngestion) acquire(ctx context.Context, authorize func() er
 		s.mu.Unlock()
 		return accounts.QuotaView{}, accounts.ErrChanged
 	}
-	s.claimed, s.busy = true, true // irreversible, even on pre-transport refusal
+	s.claimed, s.busy = true, true
 	s.mu.Unlock()
 	defer s.finish()
 	result, err := accountQuotaRefreshReceipt(ctx, s.dir, s.selected.Entry.ID, &s.selected, run, s.env, now, clock)
@@ -164,7 +157,7 @@ func (a *accountQuotaIngestion) acquire(ctx context.Context, authorize func() er
 		return result.view, accounts.ErrChanged
 	}
 	s.mu.Lock()
-	s.receipt = result.receipt // only this invocation's return; no import setter
+	s.receipt = result.receipt
 	s.mu.Unlock()
 	return result.view, nil
 }
@@ -191,7 +184,7 @@ func (a *accountQuotaIngestion) prepareCommit(spec accounts.IngestionOperationSp
 		return accounts.ErrChanged
 	}
 	want := s.binding
-	want.ExpectedRevision = revision // original durable Begin revision, not new candidate revision
+	want.ExpectedRevision = revision
 	check := accountQuotaIngestionCheck(s.dir, s.salt, s.selected, s.env, want, original)
 	op, err := s.bridge.PrepareCommit(ticket, accounts.IngestionSample{ReceiptID: hex.EncodeToString(r.id[:]), Reader: r.reader,
 		StartedAt: r.startedAt, CompletedAt: r.completedAt, Elapsed: r.elapsed, Parsed: parsed,

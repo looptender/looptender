@@ -15,11 +15,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Through the CLI's real checks against the stand-in bb: every answer BB can
-// give to a turn retry, and what the flag then counts, from the run graph and
-// incident history those checks wrote. A message is what bb received: a
-// prompt it was told, or a retry it accepted. The graph marks every turn
-// retry "returned" whatever BB answered, so it cannot be counted from there.
 func TestNoProgressCountsWhatBBReceived(t *testing.T) {
 	for name, tc := range map[string]struct {
 		answer    string
@@ -50,8 +45,6 @@ func TestNoProgressCountsWhatBBReceived(t *testing.T) {
 			f.tick()
 		}
 		dir := filepath.Join(f.dir, "state")
-		// What bb received: the prompts it was told, and the retries it
-		// accepted (by the checks' recorded answers).
 		j, err := incident.Load(dir)
 		if err != nil {
 			t.Fatal(err)

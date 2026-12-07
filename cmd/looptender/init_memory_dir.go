@@ -12,20 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// A new loop's project memory directory pointer, chosen at init:
-//
-//   - --memory-dir DIR names an existing private directory outside any Git
-//     worktree and outside loop state/config directories;
-//   - --no-memory-dir declines both predecessor carry-over and automatic
-//     Cortex binding;
-//   - with --succeeds and no --memory-dir, the earlier loop's project memory
-//     directory is carried over automatically;
-//   - otherwise, if tracked repositories match a single registered Cortex
-//     project, its canonical memory directory is bound automatically.
-//
-// looptender only lstats the directory and never opens or reads any file
-// inside it.
-
 const (
 	memoryDirNamed     = "named"
 	memoryDirInherited = "inherited"
@@ -78,7 +64,6 @@ func planInitMemoryDir(e env, o *initOptions, cfg *config.Config) error {
 			o.memoryDir = &initMemoryDirPlan{Path: r.Path, Source: memoryDirInherited, From: pred.Loop.Name, roots: roots}
 			return nil
 		}
-		// Predecessor had no memory-dir.json; fall through to Cortex auto-bind.
 	}
 
 	ent, projectsBase, ambiguous, err := lookupCortexForRepos(cfg.Loop.Progress.Repositories)

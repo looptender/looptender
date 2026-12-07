@@ -42,30 +42,25 @@ func TestDockLoopRoutesUIStaticInvariants(t *testing.T) {
 			t.Errorf("%s uses forbidden word node/nodes", fn)
 		}
 	}
-	// Model discovery must never run on page load or form open automatically.
 	flowBody := funcBody(t, js, "loopRouteFlowBox")
 	if strings.Contains(flowBody, `"models"`) {
 		t.Error("loopRouteFlowBox triggers models lookup on render/open")
 	}
-	// Confirm for selected loop add sends strictly op and loop.
 	fbBody := funcBody(t, js, "loopRouteFeedbackCard")
 	if !strings.Contains(fbBody, `loopRouteRequest("confirm", { op: opName, loop: l.key }`) {
 		t.Error("confirm payload does not match strict { op, loop } contract")
 	}
-	// Request lifetime counters and unresolved save tracking exist in dock.js.
 	reqBody := funcBody(t, js, "loopRouteRequest")
 	for _, tok := range []string{"editorSeq", "reqSeq", "modelSeq", "unresolvedSave"} {
 		if !strings.Contains(reqBody, tok) && !strings.Contains(js, tok) {
 			t.Errorf("dock.js missing lifetime/reconciliation guard %q", tok)
 		}
 	}
-	// Progressive disclosure summaries and boilerplate partitioning exist in dock.js.
 	for _, tok := range []string{"loop-route-details", "How headless routes and limit labels work", "Policy and verification details", "loopRoutePartitionLines"} {
 		if !strings.Contains(js, tok) {
 			t.Errorf("dock.js missing P1 progressive disclosure element %q", tok)
 		}
 	}
-	// Terminal commands remain collapsed inside .how-advanced.
 	if !strings.Contains(js, `el("details", "how-advanced")`) || !strings.Contains(js, `Terminal commands (advanced)`) {
 		t.Error("dock.js missing collapsed Terminal commands (advanced) wrapper")
 	}
@@ -205,7 +200,6 @@ routes:
 	regDir := filepath.Join(root, "registry")
 	_ = os.MkdirAll(regDir, 0o700)
 
-	// Loop 1: first-file loop with no fallbacks.yaml yet
 	firstDir := filepath.Join(root, "loops", "first-loop")
 	_ = os.MkdirAll(firstDir, 0o700)
 	firstCfgPath := filepath.Join(firstDir, config.FileName)
@@ -234,7 +228,6 @@ loop:
 		t.Fatal(err)
 	}
 
-	// Loop 2: own fallbacks.yaml with 2 standby routes (current set to primary, plus standby active test)
 	ownDir := filepath.Join(root, "loops", "own-loop")
 	_ = os.MkdirAll(ownDir, 0o700)
 	ownCfgPath := filepath.Join(ownDir, config.FileName)
@@ -285,7 +278,6 @@ loop:
 	if err := control.Save(ownCfg.Loop.StateDir, control.File{Enabled: true, Paused: true}); err != nil {
 		t.Fatal(err)
 	}
-	// Mark standby-claude as currently active in state.json to verify Turn-off protection in Manage order.
 	if err := state.Save(ownCfg.Loop.StateDir, state.File{ActiveTarget: "standby-claude"}); err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +286,6 @@ loop:
 		t.Fatal(err)
 	}
 
-	// Loop 3: follows standard route list
 	stdDir := filepath.Join(root, "loops", "std-loop")
 	_ = os.MkdirAll(stdDir, 0o700)
 	stdCfgPath := filepath.Join(stdDir, config.FileName)
@@ -322,7 +313,6 @@ loop:
 		t.Fatal(err)
 	}
 
-	// Loop 4: dedicated fictional loop for P1/P2 async lifetime and unknown-save regressions
 	edgeDir := filepath.Join(root, "loops", "edge-loop")
 	_ = os.MkdirAll(edgeDir, 0o700)
 	edgeCfgPath := filepath.Join(edgeDir, config.FileName)
@@ -977,7 +967,6 @@ console.log("LOOP_ROUTES_JSDOM_OK");
 		t.Fatalf("missing ok marker: %s", out)
 	}
 
-	// Verify disk persistence invariants on first-loop after panel headless add:
 	firstAfter := loadFixture(t, firstCfgPath)
 	if firstAfter.FallbackSet == nil || len(firstAfter.FallbackSet.Candidates) != 1 {
 		t.Fatalf("expected 1 added candidate in first-loop, got %+v", firstAfter.FallbackSet)
@@ -993,13 +982,11 @@ console.log("LOOP_ROUTES_JSDOM_OK");
 		t.Fatalf("panel add must never enable automatic handoff, got %v", firstAfter.Loop.Errors.FailoverOn)
 	}
 
-	// Verify Move earlier persisted on own-loop (standby-codex moved before standby-claude), and stale Remove did not remove anything.
 	ownAfter := loadFixture(t, ownCfgPath)
 	if ids := candidateIDs(ownAfter.FallbackSet); len(ids) != 2 || ids[0] != "standby-codex" || ids[1] != "standby-claude" {
 		t.Fatalf("expected moved order [standby-codex standby-claude], got %v", ids)
 	}
 
-	// Verify edge-loop persisted exactly once (lost confirm never replayed, stale prepare never wrote).
 	edgeAfter := loadFixture(t, edgeCfgPath)
 	if edgeAfter.FallbackSet == nil || len(edgeAfter.FallbackSet.Candidates) != 1 {
 		t.Fatalf("expected exactly 1 candidate in edge-loop (no confirm replay), got %+v", edgeAfter.FallbackSet)

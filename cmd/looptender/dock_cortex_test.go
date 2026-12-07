@@ -133,7 +133,6 @@ func TestDockCortexStatOnlyStatesAndNoPathLeak(t *testing.T) {
 		}
 	}
 
-	// 1. Linked loop: registered Cortex + memory-dir matches canonical + both Claude targets linked.
 	repoLinked := filepath.Join(root, "work", "app-linked")
 	_ = os.MkdirAll(repoLinked, 0o700)
 	runCortex("init", "--project", repoLinked)
@@ -143,7 +142,6 @@ func TestDockCortexStatOnlyStatesAndNoPathLeak(t *testing.T) {
 	cfgLinked, stateLinked := registerTestLoopForRepo(t, root, regDir, "loop-linked", repoLinked)
 	saveMem(stateLinked, canonLinked)
 
-	// 2. Drifted loop: registered Cortex + memory-dir matches canonical + default linked, extra has unlinked_data.
 	repoDrifted := filepath.Join(root, "work", "app-drifted")
 	_ = os.MkdirAll(repoDrifted, 0o700)
 	runCortex("init", "--project", repoDrifted)
@@ -156,7 +154,6 @@ func TestDockCortexStatOnlyStatesAndNoPathLeak(t *testing.T) {
 	cfgDrifted, stateDrifted := registerTestLoopForRepo(t, root, regDir, "loop-drifted", repoDrifted)
 	saveMem(stateDrifted, canonDrifted)
 
-	// 3. Bound (non-Cortex) loop: present memory-dir outside Cortex registry.
 	repoBound := filepath.Join(root, "work", "app-bound")
 	_ = os.MkdirAll(repoBound, 0o700)
 	plainMem := filepath.Join(root, "plain-memory-folder")
@@ -164,13 +161,11 @@ func TestDockCortexStatOnlyStatesAndNoPathLeak(t *testing.T) {
 	cfgBound, stateBound := registerTestLoopForRepo(t, root, regDir, "loop-bound", repoBound)
 	saveMem(stateBound, plainMem)
 
-	// 4. Unlinked loop: repo registered in Cortex, loop has no memory-dir.json yet.
 	repoUnlinked := filepath.Join(root, "work", "app-unlinked")
 	_ = os.MkdirAll(repoUnlinked, 0o700)
 	runCortex("init", "--project", repoUnlinked)
 	cfgUnlinked, _ := registerTestLoopForRepo(t, root, regDir, "loop-unlinked", repoUnlinked)
 
-	// 5. Missing loop: memory-dir.json points to a folder that was removed.
 	repoMissing := filepath.Join(root, "work", "app-missing")
 	_ = os.MkdirAll(repoMissing, 0o700)
 	goneMem := filepath.Join(root, "deleted-memory-folder")
@@ -179,12 +174,10 @@ func TestDockCortexStatOnlyStatesAndNoPathLeak(t *testing.T) {
 	saveMem(stateMissing, goneMem)
 	_ = os.RemoveAll(goneMem)
 
-	// 6. Unused loop: neither memory-dir nor Cortex project -> nil.
 	repoUnused := filepath.Join(root, "work", "app-unused")
 	_ = os.MkdirAll(repoUnused, 0o700)
 	cfgUnused, _ := registerTestLoopForRepo(t, root, regDir, "loop-unused", repoUnused)
 
-	// Direct unit check on dockCortexOf for all 6 cases.
 	loadCfg := func(p string) *config.Config {
 		t.Helper()
 		c, err := config.Load(p)
@@ -218,8 +211,6 @@ func TestDockCortexStatOnlyStatesAndNoPathLeak(t *testing.T) {
 		t.Fatalf("expected nil for unused loop, got %+v", vUnused)
 	}
 
-	// End-to-end dockReader JSON check: verify all 6 loops serialize with expected
-	// cortex states and ZERO host paths or file prose anywhere in the JSON payload.
 	reader := &dockReader{
 		ctx:           context.Background(),
 		directory:     regDir,

@@ -15,29 +15,16 @@ import (
 	"time"
 )
 
-// The notification settings the menu, the panel and (later) BB push share, and
-// the menu's heartbeat, which lets the panel say when the menu already
-// notifies on this computer. Both are small private files in the panel
-// directory; the panel server and the `panel notify` commands are what write
-// them, so there is one writer and one set of rules. Nothing here is a loop
-// control: it changes what is shown to a person, never what a loop does.
-
 const (
 	notifySettingsFile = "notify-settings.json"
 	notifyMenuFile     = "menu-notifying.json"
-	// notifyMenuFresh is how long a heartbeat counts: the menu reads every
-	// minute (five when reads fail) and beats after each.
-	notifyMenuFresh = 6 * time.Minute
-	notifyPath      = "api/v1/notify"
-	// notifyMenuLock is the lock file around the heartbeat's ownership check
-	// and write. It is listed in migrateLockNames (migrate.go), as every lock
-	// file in the panel directory must be.
-	notifyMenuLock = "menu-notifying"
+	notifyMenuFresh    = 6 * time.Minute
+	notifyPath         = "api/v1/notify"
+	notifyMenuLock     = "menu-notifying"
 )
 
 type notifySettings struct {
-	Version int `json:"version"`
-	// Kinds holds only the kinds somebody chose; the rest follow noticeDefaultOn.
+	Version   int             `json:"version"`
 	Kinds     map[string]bool `json:"kinds,omitempty"`
 	Browser   bool            `json:"browser,omitempty"`
 	UpdatedAt time.Time       `json:"updatedAt,omitempty"`
@@ -47,15 +34,9 @@ type notifyMenuBeat struct {
 	Version   int       `json:"version"`
 	At        time.Time `json:"at"`
 	Notifying bool      `json:"notifying"`
-	// PID is the menu process that wrote it. A menu that is quitting says it is
-	// not notifying only if the file is still its own, so a late write from the
-	// old menu never overwrites the first beat of the menu that replaced it.
-	PID int `json:"pid,omitempty"`
+	PID       int       `json:"pid,omitempty"`
 }
 
-// notifyState is what a reader needs: the resolved settings and whether the
-// menu is notifying now. LastRunningAt is when the menu last beat, which a
-// menu starting up reads to find what began while it was down.
 type notifyState struct {
 	Kinds   map[string]bool `json:"kinds"`
 	Browser bool            `json:"browser"`
@@ -111,8 +92,6 @@ func notifyWrite(dir, name string, v any) error {
 	return os.Rename(tmp.Name(), filepath.Join(dir, name))
 }
 
-// readNotifyState resolves the settings (a missing or unreadable file is the
-// defaults) and the menu's heartbeat against now.
 func readNotifyState(dir string, now time.Time) *notifyState {
 	var s notifySettings
 	notifyRead(dir, notifySettingsFile, &s)
@@ -133,7 +112,6 @@ func readNotifyState(dir string, now time.Time) *notifyState {
 	return st
 }
 
-// setNotifyKind records one kind on or off, or the browser choice.
 func setNotify(dir, kind string, browser *bool, on bool, now time.Time) error {
 	var s notifySettings
 	notifyRead(dir, notifySettingsFile, &s)
@@ -152,10 +130,6 @@ func setNotify(dir, kind string, browser *bool, on bool, now time.Time) error {
 	return notifyWrite(dir, notifySettingsFile, s)
 }
 
-// notifyBeatLock is held around reading the heartbeat's writer and writing it,
-// so a new menu's first beat cannot land between a quitting menu's ownership
-// check and its write. It waits briefly for another writer, and gives up (the
-// beat is not written, and the caller is told) rather than write unguarded.
 func notifyBeatLock(dir string) (*lock.Lock, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -180,14 +154,12 @@ func notifyBeat(dir string, notifying bool, pid int, now time.Time) error {
 	if !notifying && pid > 0 {
 		var cur notifyMenuBeat
 		if notifyRead(dir, notifyMenuFile, &cur) && cur.PID != 0 && cur.PID != pid {
-			return nil // another menu has written since: it is not this one's to retract
+			return nil
 		}
 	}
 	return notifyWrite(dir, notifyMenuFile, notifyMenuBeat{Version: 1, At: now.UTC(), Notifying: notifying, PID: pid})
 }
 
-// panelNotifyCommand is `panel notify set|heartbeat`, the menu's way to write
-// the shared files (it runs only the looptender commands it is allowed).
 func panelNotifyCommand(e env, args []string) int {
 	usage := func() int {
 		e.errf("panel notify: usage: looptender panel notify set --kind KIND (--on|--off) | heartbeat [--notifying=true|false]")
@@ -228,11 +200,6 @@ func panelNotifyCommand(e env, args []string) int {
 	}
 	return exitOK
 }
-
-// ---- the panel server's route: the page saves its choices here. It is not a
-// loop change, so it is available on a read-only panel, behind the same guard
-// (host, origin, fetch metadata, JSON, the session) and its own anti-forgery
-// value.
 
 const notifyContext = "keepgoing-panel-notify\x00"
 

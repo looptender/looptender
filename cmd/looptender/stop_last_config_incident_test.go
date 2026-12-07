@@ -21,10 +21,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// A daemon's stop-only path has its own admission guards. Each refused pass
-// appends exactly one diagnostic record without changing operational state,
-// the bound owner lease, or the previous completed check. An unavailable journal
-// preserves the refusal and all existing bytes, with one fixed warning.
 func TestLastConfigStopAdmissionRefusalEvents(t *testing.T) {
 	cases := []struct {
 		name, reason string

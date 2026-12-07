@@ -173,7 +173,6 @@ func (privateInitReader) Read([]byte) (int, error) { return 0, errors.New("ficti
 func TestInitJSONWriteFailureDoesNotReportCreated(t *testing.T) {
 	f := newSetupFixture(t)
 	var out, errOut bytes.Buffer
-	// Simulate another creator winning after validation but before writeInit.
 	lookup := func(name string) (string, error) {
 		if err := os.MkdirAll(f.destination, 0o700); err != nil {
 			t.Fatal(err)
@@ -316,10 +315,6 @@ func TestInitBBPreservesExplicitNonClaudeProvider(t *testing.T) {
 			if r.Primary.Agent.Adapter != "bb" || r.Primary.Agent.Provider != provider || r.Primary.Agent.Group != provider || len(r.Fallbacks) != 0 || r.NewThreadOffer != nil {
 				t.Fatalf("unexpected report for %s: %+v", provider, r)
 			}
-			// Look for the word in what setup decided about the agent, not in
-			// the whole report: its paths and commands carry the temporary
-			// directory and the test binary's location, which may contain the
-			// word (a CI workspace or a sandbox named after the tool does).
 			decided, err := json.Marshal(struct {
 				Primary   initTarget
 				Routes    string
