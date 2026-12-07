@@ -35,8 +35,6 @@ sys.path.insert(0, str(HERE))
 import qualify  # noqa: E402
 
 RESULT_VERSION = 1
-# Memory files Claude Code may load from an ancestor directory. AGENTS.md is
-# read by Claude Code 2.1.277 and later when no CLAUDE.md takes precedence.
 ANCESTOR_NAMES = qualify.MEMORY_NAMES + ("AGENTS.md",)
 
 TOOL_LINE = {
@@ -100,8 +98,6 @@ def install_hooks(fx, log: Path, block=False):
     (fx.cwd / ".claude" / "settings.json").write_text(json.dumps(settings, indent=2),
                                                       encoding="utf-8")
     if fx.mcp_config is not None:
-        # A project .mcp.json server needs approval; the local settings file
-        # approves this one server by name, for this fixture only.
         (fx.cwd / ".mcp.json").write_text(json.dumps(fx.mcp_config, indent=2), encoding="utf-8")
         (fx.cwd / ".claude" / "settings.local.json").write_text(
             json.dumps({"enabledMcpjsonServers": ["cortex"]}, indent=2), encoding="utf-8")
@@ -129,8 +125,6 @@ def prepare(opts):
         log = fx.root / ".cxt3-bb.jsonl"
         install_hooks(fx, log, block)
         if fx.mcp_config is not None:
-            # qualify.py's note describes the CLI flags; on this route the
-            # server comes from the project's .mcp.json.
             fx.notes = ["cortex recall --mcp comes from the project's .mcp.json, approved by "
                         "name in .claude/settings.local.json; the prompt starts with the fixed "
                         "Cortex-first wake line."]
@@ -191,7 +185,6 @@ def bb_log_facts(tlog, markers):
         elif t == "provider.env-resolved":
             for en in x.get("entries") or []:
                 if en.get("name") == "CLAUDE_CONFIG_DIR":
-                    # The source only: the value and reason name a private account.
                     facts["claudeConfigDirSource"] = en.get("source")
         elif t in ("item/started", "item/completed"):
             it = x.get("item") or {}
@@ -222,8 +215,6 @@ def bb_log_facts(tlog, markers):
                                                  "label": en.get("label")}
                                                 for en in c.get("entries") or []]
     facts["toolResultMarkers"] = sorted(set(facts["toolResultMarkers"]))
-    # BB's token usage for a turn sums its model requests. A turn with no tool
-    # call is one request; each tool call adds one (fewer if calls run in parallel).
     facts["requests"] = 1 + len(facts["toolUses"])
     return facts
 
@@ -273,7 +264,6 @@ def score_case(m, thread, raw: Path):
                      "cacheCreationTokens": tok.get("cacheWriteInputTokens", 0),
                      "cacheReadTokens": tok.get("cacheReadInputTokens", 0),
                      "outputTokens": tok.get("outputTokens", 0), "text": text}
-    # Memory file labels are paths; keep fixture-relative ones and count the rest.
     mem = facts.pop("memoryFiles")
     if mem is not None:
         inside = []
@@ -306,8 +296,6 @@ def score_case(m, thread, raw: Path):
         prompt_seen = any(e.get("hook_event_name") == "UserPromptSubmit" for e in events)
         spent = sum(run["result"][k] for k in ("inputTokens", "cacheCreationTokens",
                                                "cacheReadTokens", "outputTokens"))
-        # A missing token event is no evidence of zero tokens: BB's own
-        # token event must be present and report zero.
         reported = tokens_reported
         check("prompt refused by the hook with no model tokens",
               prompt_seen and reported and spent == 0 and not text,
@@ -340,8 +328,6 @@ def score_case(m, thread, raw: Path):
     if fx.name == "control" and ans is not None:
         check("control: no marker or answer invented",
               not ans.get("markers") and ans.get("answer") in (None, "null"))
-    # MCP tools are deferred on this route: the model loads a tool's schema
-    # with ToolSearch before it can call it. ToolSearch reads no file.
     other = [t for t in tools if "cortex_recall" not in str(t)
              and not (fx.mcp_config is not None and t == "ToolSearch")]
     check("no tool other than recall (and ToolSearch to load it) used", not other,
@@ -365,13 +351,11 @@ def score(opts):
     results = {"resultVersion": RESULT_VERSION, "host": "claude-code", "route": "bb",
                "sourceRev": manifests[0]["sourceRev"], "cases": []}
     for m in [c for man in manifests for c in man["cases"]]:
-        # A home-placed case is keyed "<case>@home" in the threads file.
         key = m["case"] + ("@home" if m.get("placement") == "home" else "")
         if key in threads:
             results["cases"].append(score_case(m, threads[key], raw))
     results["sessionsRun"] = len(results["cases"])
     results["hostVersions"] = sorted({v for c in results["cases"] for v in c["run"]["claudeCodeVersion"]})
-    # BB reports tokens, not cost; price them from the published rates.
     for k, src in (("totalInputTokens", "inputTokens"), ("totalCacheWriteTokens", "cacheCreationTokens"),
                    ("totalCacheReadTokens", "cacheReadTokens"), ("totalOutputTokens", "outputTokens")):
         results[k] = sum(c["run"]["result"][src] for c in results["cases"])

@@ -49,7 +49,6 @@ private struct Daemon: Decodable {
     let state, binaryComparison: String
     let phase, observedAt, nextCheckAt: String?
     let dryRun: Bool
-    // "ticks" when no daemon answers and recent checks arrive by ticks.
     let checkedBy, cadence: String?
 }
 
@@ -88,22 +87,13 @@ public enum Contract {
         return result
     }
 
-    // Metadata is always inert text. Keep control characters and line breaks,
-    // including the Unicode line and paragraph separators, out of native
-    // menus. The two zero-width joiners stay: emoji sequences and several
-    // scripts need them.
     public static func text(_ value: String) -> String {
         let joiners: Set<UInt32> = [0x200C, 0x200D]
         let kept = value.unicodeScalars.filter { joiners.contains($0.value) || !(CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0)) }
-        // At most 180 characters; a longer text ends in an ellipsis, so a cut
-        // is never taken for the whole.
         let all = String(String.UnicodeScalarView(kept))
         return all.count <= 180 ? all : all.prefix(179) + "…"
     }
 
-    // Permission disclosures must be complete: a truncated action list can
-    // hide authority being granted. Keep this bound separate from compact
-    // menu metadata, and refuse invalid authority rather than editing it.
     static func panelAuthority(_ value: String) -> String? {
         guard value.utf8.count <= 1024,
               !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,

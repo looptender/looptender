@@ -12,7 +12,6 @@ MAX_BYTES = 256 * 1024
 MAX_ATTEMPTS = 128
 
 
-# Select the neighboring bootstrap by filename, without changing module caches.
 import importlib.util as _continuity_util
 import json as _continuity_json
 from pathlib import Path as _ContinuityPath
@@ -105,7 +104,6 @@ class Journal:
         validate(state)
         raw = json.dumps(state, sort_keys=True, separators=(",", ":")).encode()
         require(len(raw) <= MAX_BYTES, "journal_full")
-        # Refuse malformed existing bytes instead of overwriting them as repair.
         if self.path.exists() or self.path.is_symlink():
             prior = decode(private_read(self.path))
             validate(prior)
@@ -168,7 +166,6 @@ def next_task(grant, state, snapshot):
     resources.update(r for t in grant["tasks"] if t["id"] in existing for r in t["resources"])
     candidates = [t for t in grant["tasks"] if t["id"] not in used and not t["personGate"] and grant["direction"] > t["parkedAt"] and all(d in state["completed"] for d in t["dependsOn"]) and not resources.intersection(t["resources"])]
     base = {"blocked": blocked, "independentReady": [t["id"] for t in candidates], "completed": len(state["completed"]), "attempted": len(attempts)}
-    # Unknown includes lost mapping publication, never just lost spawn replies.
     if any(a["state"] in {"unknown", "mapping_pending"} for a in attempts):
         return None, dict(base, action="reconcile_unknown_attempt")
     if len(attempts) >= grant["maxAttempts"]:
@@ -186,9 +183,6 @@ def settle(state, snapshot, receipts, verify_artifacts):
         if attempt["state"] == "owned":
             row = rows.get(attempt["task"])
             require(row and row["spec"]["lane"] == attempt["child"], "owned_mapping_changed_reconcile")
-    # A verified historical receipt is not permission to ignore a reopened row.
-    # This release has no automatic reopen/reassignment migration: preserve the
-    # ledger and require explicit coordinator reconciliation before more writes.
     for task, verified in state["completed"].items():
         row = rows.get(task)
         h = row.get("handoff") if row else None

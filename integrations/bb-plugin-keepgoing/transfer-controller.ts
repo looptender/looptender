@@ -43,9 +43,6 @@ class PolicyError extends Error {}
 
 export function createTransferController(d: TransferDependencies) {
   const tickets = new Map<string, { intent: MoveIntent; preview: z.infer<typeof previewSchema>; expires: number }>();
-  // A recovery the person was offered: bound to one saved move (its setup
-  // and destination), single-use and short-lived. The app form's recover
-  // marker must name it.
   const recoveries = new Map<string, { recordId: string; destination: string; expires: number }>();
   const offerRecovery = (r: TransferResult, i: MoveIntent): TransferResult => {
     if (!r.canRecover || r.moved) return r;
@@ -76,9 +73,6 @@ export function createTransferController(d: TransferDependencies) {
   };
   const summary = (i: MoveIntent, p: z.infer<typeof previewSchema>) => ({ loop: i.record.loop, from: i.record.threadId, to: i.destination.threadId, provider: i.destination.provider, holds: p.controls, ...(p.owner ? { owner: p.owner } : {}), ...(p.goal ? { goal: p.goal } : {}) });
   const inspect = async (i: MoveIntent, publication?: Publication): Promise<TransferResult> => {
-    // A lost apply response may already have committed. Only verified held
-    // destination state can repair the plugin reference; never infer success
-    // from an exit code or repeat apply automatically.
     if (!equal(await d.target(i.destination.threadId), i.destination)) throw new PolicyError("Destination metadata changed. Inspect this move on its host before proceeding.");
     const r = await d.command(i.bin, { ...i.record, ...i.destination }, "status");
     const p = statusSchema.safeParse(r.data);
@@ -118,8 +112,6 @@ export function createTransferController(d: TransferDependencies) {
       if (pending.bin !== await d.binary()) throw new PolicyError("The looptender binary setting changed. Restore it before recovering this saved request.");
       const result = await inspect(pending);
       if (input.action !== "recover" || result.moved || !result.canRecover) return offerRecovery(result, pending);
-      // Recovery completes a move: the same marker rule as apply, bound to
-      // the recovery this saved move was offered (app-form.ts).
       if (!fromAppForm(input.appForm, "recover") || !recoveryFor(pending, input.appForm?.ticket)) return offerRecovery({ ...result, ok: false, message: moveByPerson(pending.record.configPath, pending.record.threadId, pending.destination.threadId, true) }, pending);
       await validateTargets(pending);
       const status = await d.command(pending.bin, { ...pending.record, ...pending.destination }, "status");
@@ -153,21 +145,16 @@ export function createTransferController(d: TransferDependencies) {
       tickets.set(ticket, { intent, preview: p, expires: Date.now() + 300_000 });
       return { ok: true, ticket, summary: summary(intent, p), message: "Moving transfers loop ownership and adds an awaiting-user hold. Model and account identity are unverified. No thread or timer is created or stopped." };
     }
-    // A move asserts the destination's consent to take ownership, which the
-    // plugin cannot verify: without the app form's cooperative marker for
-    // this ticket, nothing is asserted and the ticket stays usable.
     if (!fromAppForm(input.appForm, "move", input.ticket ?? "")) return { ok: false, message: moveByPerson(record.configPath, record.threadId, intent.destination.threadId, false) };
     const ticket = tickets.get(input.ticket ?? "");
     tickets.delete(input.ticket ?? "");
     if (!ticket || ticket.expires < Date.now() || !equal(ticket.intent, intent)) throw new PolicyError("The preview expired or the setup changed. Preview again.");
     const p = await preview(intent);
     if (!equal(p, ticket.preview)) throw new PolicyError("The target, controls, goal or configured labels changed. Review a fresh preview.");
-    // Persist first. Reload/lost responses must leave a visible recovery path.
     await d.saveIntents([...intents, intent]);
     d.changed();
     const applied = await d.transfer(intent, "apply", undefined, VIA_APP_FORM);
     if (applied.tooOld) {
-      // The CLI refused the arguments before doing anything: no move began.
       await d.saveIntents((await d.intents()).filter(x => x.record.id !== intent.record.id));
       d.changed();
       return { ok: false, message: tooOldToMove };

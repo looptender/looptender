@@ -56,8 +56,6 @@ def disposition(id, evaluation_id, binding, outcome):
         'outcome': outcome})
 
 
-# Test-only transcription of the reference's queue table; QueueRoutingTests
-# checks it against the table rows in the reference itself.
 TABLE = {
     'CLI refusal, missing file or truncated output': 'refused: reconcile',
     'Exit 0, no feedback rows': 'no rows in the named files',

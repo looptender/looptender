@@ -1,6 +1,5 @@
 import type { ContinuityBinding } from "./continuity-observer.ts";
 
-/** Explicit enrollment only; paths do not establish permission to read them. */
 export type ContinuityPaths = Readonly<{ work: string; context?: string; assignments?: string; previous?: string }>;
 export type ContinuityEnrollment = Readonly<{ binding: ContinuityBinding; paths: ContinuityPaths }>;
 export type ContinuitySessionIdentity = Readonly<{ threadId: string; projectId: string; environmentId: string; hostId: string }>;
@@ -17,7 +16,6 @@ const text = (v: unknown): v is string => typeof v === "string" && v.length > 0 
 const exact = (v: Record<string, unknown>, fields: readonly string[]) =>
   Object.keys(v).length === fields.length && fields.every(k => Object.hasOwn(v, k));
 
-/** Whole-value validation. A refused replacement leaves the caller's previous registry intact. */
 export function decodeContinuityEnrollments(value: unknown): readonly ContinuityEnrollment[] {
   if (!Array.isArray(value)) throw new Error("invalid_continuity_enrollments");
   const ids = new Set<string>(), threads = new Set<string>();
@@ -36,12 +34,10 @@ export function decodeContinuityEnrollments(value: unknown): readonly Continuity
     const paths = Object.freeze(Object.fromEntries(Object.entries(p))) as ContinuityPaths;
     return Object.freeze({ binding, paths });
   });
-  // BB KV rows are bounded. Refuse the whole value; never retain a prefix or rewrite WORK.
   if (new TextEncoder().encode(JSON.stringify(enrollments)).length > 256 * 1024) throw new Error("continuity_enrollment_storage_bound");
   return Object.freeze(enrollments);
 }
 
-/** Select only the exact registered tuple. Parentage, names and plugin metadata are irrelevant. */
 export function selectContinuitySession(enrollments: readonly ContinuityEnrollment[], identity: ContinuitySessionIdentity): ContinuitySessionSelection {
   const enrollment = enrollments.find(({ binding: b }) => b.threadId === identity.threadId && b.projectId === identity.projectId &&
     b.environmentId === identity.environmentId && b.hostId === identity.hostId);
@@ -56,7 +52,6 @@ export function selectContinuitySession(enrollments: readonly ContinuityEnrollme
     `Host-local file references (JSON): ${JSON.stringify(paths)}`,
     "Automatic observations are advisory and may be unavailable. Reading this pointer does not prove the files were read or the project was fully recovered."
   ].join("\n");
-  // The SDK truncates instructions at 4096 UTF-16 code units. Never let it clip a file reference.
   if (instructions.length > 4096) return Object.freeze({ state: "unavailable", reason: "instruction_too_large", bindingId: b.id, revision: b.revision });
   return Object.freeze({ state: "bound", bindingId: b.id, revision: b.revision, instructions });
 }

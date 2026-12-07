@@ -1,5 +1,3 @@
-// Local fixture only. No provider, account, GUI or external receiver is used.
-// Usage: node scripts/sessionpipe-demo.mjs /path/to/keepgoing /path/to/sessionpipe/packages/core
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -53,7 +51,6 @@ try {
   await writeFile(config, `version: 1\nloop:\n  name: private-demo-loop\n  state_dir: ${JSON.stringify(join(dir, 'state'))}\n  adapter: bb\n  bb: {thread: thr_example123}\n  prompt: private-demo-prompt\n  report:\n    format: sessionpipe\n    scheme: bearer\n    url_env: EXAMPLE_SESSIONPIPE_ORIGIN\n    secret_env: EXAMPLE_SESSIONPIPE_TOKEN\n`, {mode:0o600});
   const env = { ...process.env, EXAMPLE_SESSIONPIPE_ORIGIN: `http://127.0.0.1:${server.address().port}`, EXAMPLE_SESSIONPIPE_TOKEN: 'fictional-token' };
   const run = promisify(execFile);
-  // Separate CLI processes prove persistence, rather than one in-memory reporter.
   for (let i = 0; i < 2; i++) {
     let result; try { result = await run(binary, ['report', 'test', '-c', config], {env, timeout:20000, maxBuffer:65536}); } catch (err) { throw server.fixtureError ?? err; }
     assert.match(result.stdout, /report accepted by transport; receipt unverified/);

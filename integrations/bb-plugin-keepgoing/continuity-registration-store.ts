@@ -41,7 +41,6 @@ function decode(raw: unknown): ContinuityRegistry {
 export function createContinuityRegistry(db: Database) {
   db.exec("CREATE TABLE IF NOT EXISTS continuity_registration_v1 (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)");
   db.prepare("INSERT OR IGNORE INTO continuity_registration_v1(id,value) VALUES(1,?)").run(JSON.stringify({ version: 2, namespace: randomUUID(), epoch: 0, enrollments: [], history: [], pending: [], consumed: [] }));
-  // Update the authoritative row, so an older strict reader cannot ignore receipt fences.
   db.transaction(() => {
     const raw = (db.prepare("SELECT value FROM continuity_registration_v1 WHERE id=1").get() as { value: string }).value;
     if (typeof raw !== "string" || Buffer.byteLength(raw) > 256 * 1024) throw Error("continuity_storage_bound");

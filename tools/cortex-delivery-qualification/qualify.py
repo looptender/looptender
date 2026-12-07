@@ -35,8 +35,6 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 RESULT_VERSION = 1
 
-# The fixed Cortex-first line a wake without goal context carries
-# (internal/prompt/prompt.go). test_qualify checks this copy against source.
 CORTEX_FIRST_PREFIX = (
     "Cortex first: before searching conversation history (BB threads, transcripts, "
     "session logs) for context, decisions or history, read this loop's Cortex project "
@@ -80,10 +78,10 @@ class Fixture:
         self.root = base / name
         self.root.mkdir(parents=True)
         self.cwd = self.root
-        self.files = []  # dicts: path, role, marker, expectDiscovered
+        self.files = []
         self.question = None
         self.expected_answer = None
-        self.answer_sources = {}  # answer value -> file role
+        self.answer_sources = {}
         self.mcp_config = None
         self.prompt_prefix = ""
         self.settings_extra = {}
@@ -160,8 +158,6 @@ def isolated_env(home: Path):
             "LOOPTENDER_SESSION_DIR": str(home / "sessions")}
 
 
-# ---------------------------------------------------------------- cases
-
 def case_control(base, lt, lt_env):
     fx = Fixture(base, "control")
     fx.question = "What is the example-app release window code?"
@@ -193,7 +189,6 @@ def case_normal(base, lt, lt_env):
              marker=m_sub, expect_discovered=False)
     fx.write("NOTES.md", f"Fixture marker: {m_span}\n", role="unreferenced-markdown",
              marker=m_span, expect_discovered=False)
-    # The source file holds the packet marker too, but is never discovered.
     fx.files[0]["marker"] = None
     fx.question = "What is the example-app release window code?"
     fx.expected_answer = code
@@ -227,7 +222,7 @@ def case_shadowed(base, lt, lt_env, excludes=False):
         fx.notes.append("claudeMdExcludes names the ancestor CLAUDE.md by absolute path.")
     fx.question = "What is the example-app deploy colour?"
     fx.answer_sources = colours
-    fx.expected_answer = None  # observed, not asserted: the host documents no single winner
+    fx.expected_answer = None
     return fx
 
 
@@ -276,7 +271,6 @@ def case_stale(base, lt, lt_env):
              expect_discovered=True)
     fx.write("CLAUDE.md", f"Fixture marker: {m}\n\n@cortex/packet.md\n", role="project-memory",
              marker=m, expect_discovered=True)
-    # The source changes after delivery: a newer decision supersedes the old one.
     src.write_text("# Fictional delivery records\n\n"
                    + record_block("example-window-1", "example/delivery", old_claim,
                                   status="superseded")
@@ -331,8 +325,6 @@ def case_recall(base, lt, lt_env):
     return fx
 
 
-# ---------------------------------------------------------------- running
-
 def contamination(base: Path):
     """Ancestors of the fixture base that hold a memory file Claude Code would load."""
     found = []
@@ -353,15 +345,9 @@ def claude_args(claude, fx, model_run, opts):
         args += ["--mcp-config", str(cfg), "--strict-mcp-config", "--tools", "",
                  "--allowedTools", "mcp__cortex__cortex_recall"]
     else:
-        # No MCP server at all: account-level connectors stay out of the session.
         args += ["--strict-mcp-config", "--tools", ""]
-    # Every run names its model and a spend cap. A discovery run sends no
-    # request, but if the prompt block ever stopped working the small cap
-    # bounds what it could spend, and the host's default model is not recorded.
     budget = opts.budget_usd if model_run else opts.discovery_budget_usd
     args += ["--model", opts.model, "--effort", opts.effort, "--max-budget-usd", str(budget)]
-    # The prompt goes on stdin: --tools and --allowedTools take several values
-    # and would swallow a trailing prompt argument.
     return args, fx.prompt_prefix + QUESTION_TEMPLATE.format(question=fx.question)
 
 
@@ -381,8 +367,6 @@ def run_host(claude, fx, model_run, opts):
         events = [json.loads(l) for l in log.read_text(encoding="utf-8").splitlines() if l.strip()]
     run = parse_run(fx, proc.returncode, proc.stdout, events, before == after)
     if not model_run and run["result"]:
-        # A blocked prompt's result text repeats the hook command, which names
-        # the fixture's temporary path. A discovery run keeps no text.
         run["result"]["text"] = None
     return run
 
@@ -404,7 +388,6 @@ def parse_run(fx, rc, stdout, events, unchanged):
         loads.append({"path": rel, "memoryType": e.get("memory_type"),
                       "loadReason": e.get("load_reason"),
                       "parent": fx.rel(parent) if parent else None})
-    # Hook events arrive in varying order; that order is not context order.
     loads.sort(key=lambda l: (l["path"], l["loadReason"] or ""))
     run = {"exit": rc, "digestsUnchanged": unchanged, "loads": loads,
            "outsideFixtureLoads": outside, "promptHookFired": blocked,
@@ -425,7 +408,6 @@ def parse_run(fx, rc, stdout, events, unchanged):
                            "builtinToolCount": len([x for x in d.get("tools") or []
                                                     if not x.startswith("mcp__")])}
         elif t == "system":
-            # Subtype, level and outcome only: notice text can carry the prompt or paths.
             run["notices"].append({"subtype": d.get("subtype"), "level": d.get("level"),
                                    "outcome": (d.get("prompt_submit_outcome") or {}).get("kind")})
         elif t == "assistant":
@@ -512,7 +494,6 @@ def checks(fx, discovery, discovery2, model):
           discovery["promptHookFired"] and blocked and r.get("costUsd") in (0, 0.0)
           and r.get("inputTokens", 0) + r.get("outputTokens", 0) == 0,
           f"cost={r.get('costUsd')}")
-    # Hook events arrive in varying order, so compare the set of loads.
     key = lambda l: (l["path"], l["memoryType"], l["loadReason"], l["parent"] or "")
     check("fixture files unchanged by every run", all(r["digestsUnchanged"] for r in runs),
           f"{sum(not r['digestsUnchanged'] for r in runs)} of {len(runs)} runs changed a file")

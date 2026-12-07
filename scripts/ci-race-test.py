@@ -29,8 +29,6 @@ class PartitionTests(unittest.TestCase):
             self.assertEqual(sum(name in g for g in groups), 1)
 
     def test_every_count_and_weight_covers_each_test_exactly_once(self):
-        # A test in no partition, or in two, must be impossible whatever the
-        # weights file says (stale, missing or odd entries only change balance).
         names = [f'Test{i}' for i in range(200)]
         for count in (1, 2, 3, 5, 8):
             for weights in [(0.25, {}), (0.25, {'Test3': 99.0, 'Test4': 0.0, 'Gone': 5.0}), (1.0, {n: 1.0 for n in names})]:
@@ -60,7 +58,6 @@ class PartitionTests(unittest.TestCase):
     def test_the_early_guard_tests_are_not_all_in_one_partition(self):
         guards = ['TestDockHiddenTabReadsNothingG1', 'TestDockReadsTimeOutG2', 'TestDockQuotaOnlyReadsAfterExplicitReview']
         default, known = race.load_weights()
-        # The source's own test functions stand in for the binary's inventory.
         source = Path(__file__).resolve().parents[1] / 'cmd/looptender'
         names = sorted({m for f in source.glob('*_test.go')
                         for m in re.findall(r'^func (Test\w+)\(\w+ \*testing\.T\)', f.read_text(), re.M)})
@@ -92,7 +89,6 @@ class PartitionTests(unittest.TestCase):
         self.assertIn('630s of its 600s budget', text)
         self.assertIn('still running: TestStuck (30s so far)', text)
         self.assertIn('slowest finished: TestSlow 20.0s, TestFast 1.0s', text)
-        # A stuck test keeps counting to the moment of the stop, not to its last output.
         self.assertIn('still running: TestStuck (600s so far)', later)
 
     def test_deadline_message_comes_from_the_partition_not_a_generic_string(self):
@@ -159,7 +155,6 @@ class PartitionTests(unittest.TestCase):
             self.assertIn('fixture started', job.log.read_text())
 
     def test_cleanup_escalates_for_descendant_even_after_leader_exit(self):
-        # A child in our owned group ignores TERM; do not signal its recorded PID.
         for parent_waits in [True, False]:
             with self.subTest(parent_waits=parent_waits), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
@@ -182,7 +177,7 @@ class PartitionTests(unittest.TestCase):
                     time.sleep(1.1)
                     self.assertFalse((root / 'survived').exists())
                     self.assertIsNotNone(job.process.poll())
-                    job.stop()  # must not signal a group again after releasing it
+                    job.stop()
                 finally:
                     job.stop(grace=.1)
 
@@ -247,7 +242,6 @@ class PartitionTests(unittest.TestCase):
                 signal.signal(signal.SIGTERM, previous)
 
     def test_native_go_examples_fuzz_and_test2json_failure(self):
-        # A tiny standalone module verifies Go's real -list/-run/test2json contract.
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root / 'go.mod').write_text('module example.com/partitionfixture\n\ngo 1.24\n')

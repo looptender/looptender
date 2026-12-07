@@ -4,7 +4,6 @@ import { JSDOM } from "jsdom";
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "https://example.com" });
 Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
 Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true });
-// A phone: the query that says a finger or a narrow screen matches.
 let phone = true;
 Object.defineProperty(globalThis, "matchMedia", { value: () => ({ matches: phone }), configurable: true, writable: true });
 const { cleanup, within } = await import("@testing-library/react");
@@ -30,7 +29,6 @@ test("the collapsed chip says the state and, when a person is needed, the reason
     [loop({}, { sends: { max: 40, used: 40, remaining: 0, reached: true } }), "looptender: enabled · send limit reached"],
     [loop({}, { limitWait: { state: "waiting", reason: "limit_no_fallback", resetsAt: "2099-01-01T00:00:00Z", resetPassed: false } }), "looptender: enabled · waiting on a usage limit"],
     [loop({}), "looptender: enabled"],
-    // One reason, the one that matters most now: a limit before a passed deadline before a build difference.
     [loop({ controlState: "paused" }, { deadline: { at: "2026-01-01T00:00:00Z", reached: true }, limitWait: { state: "waiting", reason: "limit_no_fallback", resetsAt: "2099-01-01T00:00:00Z", resetPassed: false }, runtime: { ...base.runtime, recordedBuild: "v0.2.0-dev.1111111", binaryComparison: "different" } }), "looptender: paused · deadline passed"],
     [loop({ controlState: "paused" }, { sends: { max: 40, used: 40, remaining: 0, reached: true }, deadline: { at: "2026-01-01T00:00:00Z", reached: true }, disk: { level: "low", message: "x" } }), "looptender: paused · send limit reached"],
     [loop({ controlState: "paused" }, { disk: { level: "low", message: "x" }, limitWait: { state: "waiting", reason: "limit_no_fallback", resetsAt: "2099-01-01T00:00:00Z", resetPassed: false } }), "looptender: paused · waiting on a usage limit"],
@@ -43,7 +41,6 @@ test("the collapsed chip says the state and, when a person is needed, the reason
     try {
       const chip = await ui.summary.findByRole("button", { name: text });
       assert.ok((chip.textContent ?? "").length <= 64, `chip stays short: ${chip.textContent}`);
-      // Short enough to sit beside BB's own chips: no version, which the details carry.
       assert.equal(/v0\.2\.0/.test(chip.textContent ?? ""), false);
     } finally { done(ui.summary, ui.details); }
   }
@@ -84,7 +81,6 @@ test("expanded banner: reason and Pause first, full-width under the text; the re
     assert.equal((section.querySelector("details") as HTMLDetailsElement).open, false);
     const order = [...section.querySelectorAll("[aria-label=Why], .kg-actions, :scope > details")].map(e => e.tagName === "DETAILS" ? "details" : e.getAttribute("aria-label") ?? e.className);
     assert.deepEqual(order, ["Why", "kg-actions", "details"]);
-    // Pause is not beside the text in a flex row.
     assert.equal((section as HTMLElement).style.display, "grid");
     assert.ok(section.querySelector(".kg-actions button")?.textContent === "Pause…");
   } finally { done(narrow.summary, narrow.details); }
@@ -120,7 +116,6 @@ test("long names, versions and paths wrap: every text container allows a break a
     const sentence = section.querySelector(".kg-actions .kg-t") as HTMLElement;
     assert.match(sentence.textContent ?? "", /^Held for you\. Resume it from the looptender panel \(looptender panel\), or from a terminal outside BB with looptender resume\./);
     assert.equal(sentence.style.overflowWrap, "anywhere"); assert.equal(sentence.style.minWidth, "0px");
-    // The command, a long path, is in Details, in a list that may break anywhere.
     assert.equal((section.querySelector("details code") as HTMLElement).textContent?.startsWith("looptender resume -c "), true);
     assert.equal((section.querySelector("details ul") as HTMLElement).style.overflowWrap, "anywhere");
   } finally { done(ui.summary, ui.details); }

@@ -1,16 +1,10 @@
 #!/usr/bin/env bash
-# Table test for the file rules of scripts/check-contributions.sh: a change
-# may not add or change a file that is larger than 1 MB or begins like a
-# compiled executable, or a text file with git conflict markers, unless its
-# path is allowlisted. Run from the
-# repository root. It works in a scratch repository and touches nothing here.
 set -u
 root=$(pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 fail=0
 
-# A scratch repository with its own copy of the script and allowlist.
 repo="$tmp/repo"
 mkdir -p "$repo/scripts"
 cp "$root/scripts/check-contributions.sh" "$repo/scripts/"
@@ -26,12 +20,10 @@ echo "base" > README.md
 git add -A && git commit -q -s -m "test: base"
 base=$(git rev-parse HEAD)
 
-bytes() { # bytes N: N bytes of text
+bytes() {
 	head -c "$1" /dev/zero | tr '\0' 'a'
 }
 
-# expect NAME WANT_EXIT WANT_TEXT: commit whatever is staged or changed, run
-# the check against the base, compare, then go back to the base.
 expect() {
 	local name=$1 want=$2 text=$3 out code
 	git add -A && git commit -q -s -m "test: $name"
@@ -43,7 +35,7 @@ expect() {
 		fail=1
 	fi
 	git reset -q --hard "$base"
-	mkdir -p docs fixtures bin # the reset removes directories it emptied
+	mkdir -p docs fixtures bin
 }
 
 mkdir -p docs fixtures bin
@@ -100,7 +92,6 @@ bytes 1048577 > docs/big.txt
 printf '\x7fELF rest' > bin/elf
 expect "two offenders are both named" 1 "bin/elf (9 bytes)"
 
-# Conflict markers: lines a merge committed unresolved leaves behind.
 printf 'intro\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> origin/main\nend\n' > docs/merged.md
 expect "an unresolved merge fails, naming the lines" 1 "docs/merged.md has git conflict markers at line 2,4,6"
 printf 'a\n<<<<<<< HEAD\nb\n' > docs/start.md
@@ -120,14 +111,11 @@ expect "an allowlisted file with markers passes" 0 ""
 printf '<<<<<<< HEAD\n' > fixtures/merge-example.txt.orig
 expect "the marker allowlist is exact" 1 "fixtures/merge-example.txt.orig has git conflict markers"
 
-# A file that becomes too large when changed.
 echo "small" > docs/grows.txt
 git add -A && git commit -q -s -m "test: small file on the base" && base=$(git rev-parse HEAD)
 bytes 1048577 > docs/grows.txt
 expect "a file changed to over 1 MB fails" 1 "docs/grows.txt (1048577 bytes) is larger than 1 MB"
 
-# A large file already on the base is not charged to a change that leaves it alone,
-# and removing it passes.
 bytes 1048577 > docs/already-there.bin
 git add -A && git commit -q -s -m "test: large file already on the base" && base=$(git rev-parse HEAD)
 echo "another note" > docs/other.md
@@ -135,7 +123,6 @@ expect "a large file the change does not touch passes" 0 ""
 git rm -q docs/already-there.bin
 expect "deleting a large file passes" 0 ""
 
-# The whole-tree scan finds it, and conflict markers too.
 printf 'a\n=======\nb\n' > docs/scanned.md
 git add -A && git commit -q -s -m "test: markers for the scan"
 out=$(scripts/check-contributions.sh --scan-tree HEAD 2>&1); code=$?
@@ -144,7 +131,6 @@ if [ "$code" != 1 ] || ! grep -qF "docs/already-there.bin (1048577 bytes) is lar
 fi
 git reset -q --hard HEAD~1
 
-# The older rules still hold beside the new one.
 echo "unsigned" > docs/unsigned.md
 git add -A && git commit -q -m "test: no sign-off"
 out=$(scripts/check-contributions.sh "$base" HEAD 2>&1); code=$?
@@ -153,7 +139,6 @@ if [ "$code" != 1 ] || ! grep -qF "needs a sign-off matching its author" <<<"$ou
 fi
 git reset -q --hard "$base"
 
-# Unknown revisions must fail before an empty commit/file list can pass.
 for args in "missing-base HEAD" "HEAD missing-head" "--scan-tree missing-tree"; do
 	out=$(scripts/check-contributions.sh $args 2>&1); code=$?
 	if [ "$code" != 1 ] || ! grep -qF "is not a commit" <<<"$out"; then
@@ -166,10 +151,7 @@ if scripts/check-contributions.sh "$unrelated" HEAD >/dev/null 2>&1; then
 	echo "FAIL: revisions without a common ancestor passed"; fail=1
 fi
 
-# The pull request title and body: BB thread IDs and home paths. Each case
-# checks the text alone (no commits), as the workflow passes it: title, a
-# literal backslash-n, then the body.
-text_case() { # text_case NAME WANT_EXIT WANT_TEXT PR_TEXT
+text_case() {
 	local name=$1 want=$2 text=$3 out code
 	out=$(PR_TEXT=$4 scripts/check-contributions.sh "$base" "$base" 2>&1)
 	code=$?
@@ -211,8 +193,6 @@ text_case "home inside a list of names is not a path" 0 "" 'fix: x\nfour entries
 text_case "a credit still fails beside the new rules" 1 "tool attribution credit" 'fix: x\nIntro.\nGenerated with Claude Code'
 text_case "a credit first in the body, after the joining backslash-n, fails" 1 "tool attribution credit" 'fix: x\nGenerated with Claude Code'
 
-# Changelog entries: a line under Unreleased is refused; a fragment in
-# changelog.d/ is the way, and must be well formed.
 mkdir -p changelog.d
 printf '# Changelog\n\n## Unreleased\n\n- An entry from before fragments.\n\n## 0.1.0 (2026-01-01)\n\n- The first release.\n' > CHANGELOG.md
 printf '# Fragments\n\nOne file per change.\n' > changelog.d/README.md
@@ -259,18 +239,14 @@ expect "a fragment that is not .md fails" 1 "changelog.d/entry.txt"
 printf '# Fragments\n\nChanged.\n' > changelog.d/README.md
 expect "the README is not a fragment" 0 ""
 
-# The release script gathers fragments, newest first, above the old entries,
-# and its result passes the check.
 echo "- Older fragment." > changelog.d/older.md
 git add -A && git commit -q -s -m "test: older fragment"
 echo "- Newer fragment." > changelog.d/newer.md
 GIT_COMMITTER_DATE="2030-01-01T00:00:00Z" git add -A
 GIT_COMMITTER_DATE="2030-01-01T00:00:00Z" git commit -q -s -m "test: newer fragment"
 pre=$(git rev-parse HEAD)
-# Use a non-default mode so restoring a hard-coded 0644 also fails.
 chmod 640 CHANGELOG.md
 scripts/changelog-release.sh 0.2.0 2026-02-02 >/dev/null || { echo "FAIL: the release script failed"; fail=1; }
-# -perm works with both BSD and GNU find.
 if [ "$(find CHANGELOG.md -perm 0640 -print)" != CHANGELOG.md ]; then
 	echo "FAIL: release script changed CHANGELOG.md permissions"; fail=1
 fi

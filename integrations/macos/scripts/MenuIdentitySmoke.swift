@@ -1,6 +1,5 @@
 import Foundation
 
-/// Fictional metadata and saved readings only; no app, CLI or provider is started.
 @main struct MenuIdentitySmoke {
     static func main() throws {
         let now = Contract.date("2030-03-04T12:00:00Z")!

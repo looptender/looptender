@@ -1,7 +1,5 @@
 import { spawn } from "node:child_process";
 
-// Internal process seam. Protocol admission and the fixed argv belong to the
-// host handler; this adapter neither discovers a binary nor retries ENOENT.
 type Completion = (error: Error | null) => void;
 type Output = {
   on(event: "data", listener: (chunk: Buffer) => void): unknown;
@@ -23,9 +21,6 @@ const launch: SharedPathsLaunch = (bin, args, done) => {
     kill:()=>child.exitCode===null && child.signalCode===null ? child.kill() : false };
 };
 
-/** Bounded raw bytes, accepted only after the owned process callback settles.
- * A timeout/abort can return unavailable before physical settlement. No output
- * from that attempt can subsequently become available, and there is no retry. */
 export async function runSharedPathsProcess(
   bin: string, args: readonly string[], input: Buffer, remainingMs: () => number,
   signal: AbortSignal, start: SharedPathsLaunch = launch, stdoutLimit: 1024 | 131072 = 131072,
@@ -48,9 +43,8 @@ export async function runSharedPathsProcess(
     };
     const abort = () => {
       if (finished) return;
-      // Never signal after the completion callback has reaped this child.
-      finish(); // Latch refusal before kill can synchronously settle the adapter.
-      if (!settled && child) { try { child.kill(); } catch { /* unavailable regardless */ } }
+      finish();
+      if (!settled && child) { try { child.kill(); } catch { } }
     };
     signal.addEventListener("abort", abort, { once: true });
     timer = setTimeout(abort, remaining);
@@ -74,7 +68,7 @@ export async function runSharedPathsProcess(
       child.stderr.on("data", chunk => {
         if (finished) return;
         if (!Buffer.isBuffer(chunk) || chunk.length > 64 * 1024 - stderrBytes) { abort(); return; }
-        stderrBytes += chunk.length; // Diagnostics are counted, never retained or exposed.
+        stderrBytes += chunk.length;
       });
       child.stdout.once("error", abort);
       child.stderr.once("error", abort);
@@ -85,8 +79,6 @@ export async function runSharedPathsProcess(
 }
 
 import { requestSchemas, sharedPathsResponse, unavailable, type SharedPathsMode } from "./shared-paths-contract.ts";
-/** Called only through an explicitly targeted enrolled host worker. The raw
- * command itself is diagnostic, not proof of host enrollment. */
 export async function sharedPathsOnHost(mode: SharedPathsMode, input: unknown, signal: AbortSignal,
   run = runSharedPathsProcess, now = () => performance.now(), platform = process.platform) {
   const started = now();

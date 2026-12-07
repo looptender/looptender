@@ -1,5 +1,3 @@
-// Run against server.py only, using a DevBrowser page already at its fixture URL.
-// All API responses are fictional; Go endpoint tests exercise actual writers.
 const p=await browser.getPage('main');
 if (!await p.$eval('body',e=>e.dataset.fictionalRouteFixture==='true')) throw new Error('This is not the fictional route-editor fixture; no controls were used.');
 const origin=await p.$eval('body',()=>location.origin);

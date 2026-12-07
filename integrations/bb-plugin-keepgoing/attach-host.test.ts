@@ -76,11 +76,9 @@ test("host matchThread discovers a single eligible registered loop for the exact
     });
     assert.equal(JSON.stringify(found).includes(f.root), false);
 
-    // Excluding the already-known config path yields no attachable match.
     const excluded = await attachmentOnHost({ bin: "keepgoing", target: f.target, matchThread: true, excludeConfigPaths: [f.entry.configPath] }, undefined, f.run);
     assert.equal(excluded.matched, undefined);
 
-    // Archived or superseded loops are not suggested for one-click attach.
     f.status.archived = { at: "2030-01-02T00:00:00Z" };
     const archived = await attachmentOnHost({ bin: "keepgoing", target: f.target, matchThread: true }, undefined, f.run);
     assert.equal(archived.matched, undefined);
@@ -96,7 +94,6 @@ test("host matchThread discovers a single eligible registered loop for the exact
     assert.equal(supersededState.matched, undefined);
     f.status.controlState = "enabled";
 
-    // Ambiguous (two registered loops bound to the same thread) returns no one-click match.
     const secondConfig = join(f.root, "private", "loop-two.yaml");
     const secondState = join(f.root, "private", "state-two");
     await mkdir(secondState, { recursive: true });

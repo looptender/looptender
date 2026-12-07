@@ -1,7 +1,5 @@
 import Foundation
 
-/// Packaging metadata captured once at startup, never re-read through `current`.
-/// A deployment folder label is not a substitute for source provenance.
 public struct MenuBuildStamp: Equatable {
     public let version: String
     public let revision: String?

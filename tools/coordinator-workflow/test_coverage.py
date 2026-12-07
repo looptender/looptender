@@ -108,7 +108,6 @@ class CoverageTests(unittest.TestCase):
         self.i["items"][2]["dependsOn"] = []
         self.i["items"][2]["personGate"] = {"state": "held", "refs": ["example:merge-only-gate"]}
         self.assertEqual(self.run_projection()["verdict"], "declared_wait_supported")
-        # A gate on delivery never creates one on visibility.
         self.i["items"][1]["personGate"] = self.i["items"][2]["personGate"]
         self.i["items"][2]["personGate"] = {"state": "none", "refs": []}
         self.assertEqual(self.run_projection()["verdict"], "continue_authorized_work")
@@ -143,7 +142,7 @@ class CoverageTests(unittest.TestCase):
         report = self.run_projection()
         self.assertIn("item_acceptance_unavailable", self.codes(report))
         self.assertEqual(report["verdict"], "continue_authorized_work")
-        self.i["items"][2]["state"] = "closed"  # commit/green CI alone is no mapping
+        self.i["items"][2]["state"] = "closed"
         report = self.run_projection()
         self.assertEqual(report["verdict"], "cannot_assess")
         self.assertFalse(report["objectiveComplete"])
@@ -216,7 +215,7 @@ class CoverageTests(unittest.TestCase):
     def test_objective_acceptance_is_not_derived_from_assignment_or_ci(self):
         self.c["objectiveAcceptance"] = {"goal": "goal_example", "goalRevision": 1, "scopeRevision": 1, "inventoryDigest": coverage.digest(self.i), "accepted": True, "evidenceRefs": ["example:explicit-objective-mapping"]}
         report = self.run_projection()
-        self.assertEqual(report["assessability"]["objectiveAcceptance"], "cannot_assess")  # open work contradicts acceptance
+        self.assertEqual(report["assessability"]["objectiveAcceptance"], "cannot_assess")
         for row in self.i["items"]:
             row["state"] = "closed"
             row["acceptance"] = {"accepted": True, "itemRevision": row["revision"], "workSourceRevision": 1, "workSourceDigest": row["workSource"]["sha256"], "evidenceRefs": ["example:explicit-item-mapping"]}
@@ -242,7 +241,6 @@ class CoverageTests(unittest.TestCase):
         args = [sys.executable, "-B", str(SCRIPTS / "coordinator_coverage.py"), "--inventory", str(paths[0]), "--context", str(paths[1]), "--assignments", str(paths[2])]
         env = isolated_environment(self.root / "isolated")
         before_files = {str(p.relative_to(self.root)): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
-        # PATH has no BB/gh/provider. The command has no such subprocess path.
         p = subprocess.run(args, capture_output=True, text=True, env=env, timeout=5)
         self.assertEqual(p.returncode, 1, p.stderr)
         report = json.loads(p.stdout)
@@ -295,9 +293,6 @@ class CoverageTests(unittest.TestCase):
         paths = self.write_inputs()
         entry = [sys.executable, "-B", str(SCRIPTS / "coordinator_coverage.py")]
         args = ["--inventory", str(paths[0]), "--context", str(paths[1]), "--assignments", str(paths[2])]
-        # Run the actual CLI in an owned child with no FIFO writer. The race
-        # variant swaps the path immediately before acquisition, defeating any
-        # pre-open path-type check while still exercising descriptor validation.
         race = """import os,runpy,sys
 sys.dont_write_bytecode = True
 script, target = sys.argv[1:3]

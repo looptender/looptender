@@ -1,7 +1,6 @@
 import XCTest
 @testable import KeepgoingMenuCore
 
-/// The brand guide's menu order and the quota wording that goes with it.
 final class BrandOrderTests: XCTestCase {
     let now = Contract.date("2030-03-04T12:00:00Z")!
 

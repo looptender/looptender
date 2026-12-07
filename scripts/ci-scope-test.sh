@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Table test for scripts/ci-scope.sh. Run from the repository root.
 set -u
 fail=0
-check() { # check WANT PATH...
+check() {
 	local want=$1 got
 	shift
 	got=$(printf '%s\n' "$@" | scripts/ci-scope.sh --classify 2>/dev/null)
@@ -12,7 +11,6 @@ check() { # check WANT PATH...
 	fi
 }
 
-# Documentation.
 check docs README.md
 check docs CHANGELOG.md AGENTS.md CONTRIBUTING.md SECURITY.md
 check docs docs/roadmap.md docs/assets/example.png docs/releases/v0.1.5.md
@@ -20,7 +18,6 @@ check docs LICENSE
 check docs LICENSES/Example-1.0.txt LICENSING NOTICE LICENSE.txt
 check docs integrations/macos/README.md "docs/café-项目.md"
 
-# Anything else runs everything.
 check full ""
 check full cmd/looptender/main.go
 check full README.md internal/decide/decide.go
@@ -46,8 +43,6 @@ check full LICENSE.d/build.sh NOTICE.d/x
 check full '"docs/odd\nname.md"'
 check full README.md Makefile
 
-# The event decides before any file is looked at.
-# A queued merge is checked in full: the queue runs every job on the tree that lands.
 for event in push schedule merge_group ""; do
 	got=$(EVENT=$event scripts/ci-scope.sh 2>/dev/null)
 	[ "$got" = "scope=full" ] || { echo "FAIL: event '$event' gave $got"; fail=1; }

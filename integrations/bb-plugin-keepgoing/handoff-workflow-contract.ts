@@ -25,10 +25,6 @@ export const handoffStepStatusSchema = z.enum([
 ]);
 export type HandoffStepStatus = z.infer<typeof handoffStepStatusSchema>;
 
-/**
- * Bounded, path-free summary of one direct child thread whose Git worktree has
- * uncommitted or untracked changes. Never carries filesystem paths or diffs.
- */
 export const dirtyChildWorktreeSchema = z.object({
   threadId: threadIdSchema,
   title: z.string().max(120).optional(),
@@ -40,12 +36,10 @@ export const worktreeCheckResultSchema = z.object({
   verdict: z.enum(["clean", "dirty", "unverified"]),
   checkedWorktrees: z.number().int().nonnegative().max(64),
   dirtyChildren: z.array(dirtyChildWorktreeSchema).max(32),
-  /** Fixed safe summary when verdict is "unverified"; never raw paths or stderr. */
   reason: z.string().max(240).optional(),
 });
 export type WorktreeCheckResult = z.infer<typeof worktreeCheckResultSchema>;
 
-/** Host-level worktree cleanliness check (server-only paths, never from browser). */
 export const worktreeHostInput = z.object({
   paths: z.array(configPathText).min(1).max(64),
 });
@@ -102,11 +96,6 @@ export type HandoffWorkflowResult = z.infer<typeof handoffWorkflowResult>;
 const GENERIC_OR_CONTINUE_TITLE = /^(?:continue from\b|new thread$|untitled$)/i;
 const RETIRED_SUFFIX = /\s*\(retired\)\s*$/i;
 
-/**
- * True when the new thread's current BB title is missing, generic
- * ("New thread", "Untitled"), or starts with "Continue from", so Step 1
- * ("Rename new thread") should be checked by default.
- */
 export function shouldDefaultRenameNew(currentTitle: string | null | undefined, targetTitle: string | null | undefined): boolean {
   const target = cleanDisplayName(targetTitle);
   if (!target) return false;
@@ -115,10 +104,6 @@ export function shouldDefaultRenameNew(currentTitle: string | null | undefined, 
   return GENERIC_OR_CONTINUE_TITLE.test(current);
 }
 
-/**
- * Build the retired title for a predecessor thread without duplicating
- * "(retired)" if already present.
- */
 export function retiredThreadTitle(
   currentTitle: string | null | undefined,
   fallbackName: string,
@@ -137,11 +122,6 @@ export interface ContinuityPointerItem {
   detail: string;
 }
 
-/**
- * Read-only summary of inherited memory and decisions pointers from structured
- * CLI plan / candidate metadata. Never reads transcript or memory file contents
- * and never exposes raw private paths when only a state indicator is present.
- */
 export function continuityPointersSummary(
   plan: SetupPlan | undefined,
   candidate: ContinuationCandidate | undefined,

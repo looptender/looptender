@@ -1,6 +1,5 @@
 import Foundation
 
-/// Compile with core sources and ManagementModeFixture.swift; no app/CLI is run.
 @main struct ManagementModeSmoke {
     static func main() {
         do {

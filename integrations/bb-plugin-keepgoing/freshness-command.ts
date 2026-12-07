@@ -1,15 +1,11 @@
 import { z } from "zod";
 
-// Whole-command display budget, in UTF-8 bytes. Even worst-case JSON escaping
-// is at most 24 KiB before its envelope, within the existing 1 MiB status capture; no transport limit
-// is raised. This is not a shell parser or permission to execute the command.
 export const FRESHNESS_COMMAND_MAX_BYTES = 4096;
 export const commandUnavailableSchema = z.enum(["too_large", "invalid"]);
 type CommandUnavailable = z.infer<typeof commandUnavailableSchema>;
 
 export function freshnessCommandProblem(value: unknown): CommandUnavailable | undefined {
   if (typeof value !== "string" || !value.trim() || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) return "invalid";
-  // TextEncoder would replace lone surrogates, so refuse instead of changing bytes.
   for (const character of value) {
     const point = character.codePointAt(0)!;
     if (point >= 0xd800 && point <= 0xdfff) return "invalid";

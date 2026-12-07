@@ -15,8 +15,6 @@ spec.loader.exec_module(inv)
 
 def validate_task_file_selection(workflow):
     commands = inv.steps(workflow)
-    # Selecting only Windows-named tests misses the shared descriptor/read/
-    # close and regular-file replacement fixtures. Run the whole package.
     assert any('./internal/textfile' in packages and pattern is None
                for packages, pattern in commands), 'textfile must run as a whole package'
     path = inv.ROOT / 'cmd/looptender/init_task_file_test.go'
@@ -95,7 +93,6 @@ class InventoryTests(unittest.TestCase):
         tests = [('./pkg/a', 'TestWindowsOne', 'f'), ('./pkg/a', 'TestRenamed', 'f'), ('./pkg/b', 'TestWindowsTwo', 'f')]
         commands = [(['./pkg/a', './pkg/c'], '^TestWindows'), (['./pkg/b'], None)]
         self.assertEqual([t[1] for t in inv.uncovered(tests, commands)], ['TestRenamed'])
-        # A pattern listed for another package does not cover this one.
         self.assertEqual(len(inv.uncovered([('./pkg/a', 'TestWindowsOne', 'f')], [(['./pkg/b'], '^TestWindows')])), 1)
 
     def test_real_workflow_parses_and_covers_the_real_tests(self):

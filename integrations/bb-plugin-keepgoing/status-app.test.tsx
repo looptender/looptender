@@ -23,7 +23,6 @@ test("card shows completion and evidence; failed refresh labels retained data an
     assert.match(title, /Loop completion: declared for this loop; project and current thread work are not independently verified/);
     assert.match(title, /Current target: thr_example/); assert.match(title, /Last recorded action: wake · failed/);
     assert.match(title, /running supervisor not confirmed/); assert.match(title, /Last send attempt: unavailable/);
-    // A held loop says where a person resumes it; the plugin offers no Resume.
     assert.ok(ui.getByText(/^Completion declared for this loop\. Project and current thread work are not verified; new messages do not clear this hold\./)); assert.equal(ui.queryByRole("button", { name: "Resume" }), null);
     assert.ok(ui.getByText('looptender resume -c "/private/example/keepgoing.yaml"'));
     phase = "lost"; await ui.behavior.emitRealtime("changed", {});
@@ -110,7 +109,6 @@ test("the status label keeps the state word first and adds the running build, an
     const label = await b.findByText("looptender: enabled v0.1.0 · build differs");
     assert.match(label.closest("[title]")?.getAttribute("title") ?? "", /Build: last check ran v0\.1\.0 · installed v0\.2\.0/);
   } finally { b.lifecycle.unmount(); cleanup(); }
-  // An older looptender, or a build with no version, keeps the plain label.
   const c = render(withBuild({}), "thr_build_unknown");
   try { assert.ok(await c.findByText("looptender: enabled")); } finally { c.lifecycle.unmount(); cleanup(); }
 });

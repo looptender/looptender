@@ -1,8 +1,6 @@
 import Foundation
 import Darwin
 
-/// An owned child, never a service. Closing its private stdin lease cancels
-/// provider work even when the menu exits without applicationWillTerminate.
 public protocol UsageWorkerChild: AnyObject {
     var isRunning: Bool { get }
     func stop()
@@ -13,9 +11,6 @@ public final class MenuUsageWorker {
     private var child: UsageWorkerChild?
     private var retryAt = Date.distantPast
     public init(launch: @escaping () throws -> UsageWorkerChild) { self.launch = launch }
-    /// Called on the menu's main queue after a successful saved list read. A
-    /// refused/crashed child is restarted at most once per five minutes; provider
-    /// cadence and backoff are separately persisted by the CLI.
     public func update(eligible: Bool, suspended: Bool, now: Date) {
         guard eligible && !suspended else { stop(); return }
         if child?.isRunning == true || now < retryAt { return }
@@ -36,8 +31,6 @@ private final class OwnedUsageWorker: UsageWorkerChild {
         guard let lease else { return }
         self.lease = nil
         try? lease.close()
-        // Escalation targets only this owned Process, never discovery or a
-        // runtime pid file. Normal EOF cancellation exits before either timer.
         let owned = process
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 3) { if owned.isRunning { owned.terminate() } }
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) { if owned.isRunning { Darwin.kill(owned.processIdentifier, SIGKILL) } }
@@ -46,8 +39,6 @@ private final class OwnedUsageWorker: UsageWorkerChild {
 }
 
 extension LocalClient {
-    /// One fixed child command, separate from the short-lived read/apply calls.
-    /// The CLI revalidates explicit grants before starting and on every tick.
     public func startUsageWorker() throws -> UsageWorkerChild {
         guard executable.isFileURL, executable.path.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: executable.path) else { throw ClientFailure.unavailable }
         let process = Process(), input = Pipe()

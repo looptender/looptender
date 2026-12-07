@@ -1,7 +1,6 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { SetupRecord } from "./setup-contract.ts";
 
-// Internal SDK observation seam, not the pending shared host wire protocol.
 export type SharedPathsSDK = {
   threads: Pick<BbPluginApi["sdk"]["threads"], "list" | "get">;
   environments: Pick<BbPluginApi["sdk"]["environments"], "get">;
@@ -21,8 +20,6 @@ function identity(x: unknown): Identity {
 }
 const compare = (a: { threadId: string }, b: { threadId: string }) => Buffer.compare(Buffer.from(a.threadId), Buffer.from(b.threadId));
 
-/** Each public SDK query has a bounded signal AND a caller-local wait deadline.
- * A timed-out SDK request may still settle remotely; never retry it here. */
 export async function sharedPathsQuery<T>(call: (signal: AbortSignal) => Promise<T>, remainingMs: () => number, signal: AbortSignal): Promise<T> {
   const remaining = remainingMs();
   if (signal.aborted || !Number.isFinite(remaining) || remaining <= 0) refuse();
@@ -65,7 +62,7 @@ export async function observeSharedPathsMembership(sdk: SharedPathsSDK, record: 
         seen.add(row.threadId); listed.push(row);
         if (listed.length > 200) refuse();
       }
-      offset += page.length; // A short page is not EOF.
+      offset += page.length;
     }
   }
   const members: ObservedMember[] = [], excluded: ObservedExclusion[] = [];
@@ -80,9 +77,6 @@ export async function observeSharedPathsMembership(sdk: SharedPathsSDK, record: 
     const env = obj(await query(s => sdk.environments.get({ environmentId: row.environmentId!, signal: s })));
     if (env.id !== row.environmentId || env.projectId !== record.projectId || env.hostId !== record.hostId || env.status !== "ready" || obj(env.lifecycle).phase !== "active" || env.hostLifecycle !== "active" || env.isGitRepo !== true) refuse();
     const path = text(env.path);
-    // record.project is supplied saved/configured project metadata, not proof
-    // that the primary worktree is the repository root. The host collector
-    // establishes physical association; exact SDK environment/host IDs bind here.
     members.push({ threadId: row.threadId, parentThreadId: row.parentThreadId, projectId: row.projectId, environmentId: row.environmentId, hostId: record.hostId, path, role: row === primary ? "primary" : "child", status: "open" });
   }
   return { members, excluded };
@@ -120,7 +114,6 @@ function parseCLI(args:readonly string[]):Choice {
     (describe?(values.has("--identifiers")||values.has("--describe-token")||values.has("--sources")||bases.length>0):(!/^[0-9a-f]{64}$/.test(values.get("--describe-token")??"")||values.get("--describe-token")?.length!==64||!/^[0-9a-f]{64}$/.test(values.get("--sources")??"")||values.get("--sources")?.length!==64||bases.length<1||bases.some((b,i)=>b.repo!==i+1))))throw Error("invalid_request");
   return {record:values.get("--record")!,host:values.get("--host")!,describe,identifiers:values.has("--identifiers"),token:values.get("--describe-token"),sources:values.get("--sources"),bases};
 }
-/** One explicit invocation. No retries, cache, settings paths or server-local IO. */
 export async function sharedPathsCLI(deps:SharedPathsDependencies,args:readonly string[]) {
   const now=deps.now??(()=>performance.now()), start=now(), remaining=()=>20000-(now()-start);
   let choice:Choice;try{choice=parseCLI(args);}catch{return {exitCode:2,stdout:JSON.stringify(unavailable("invalid_request"))+"\n"};}
@@ -142,7 +135,6 @@ export async function sharedPathsCLI(deps:SharedPathsDependencies,args:readonly 
     const call=async(mode:SharedPathsMode,extra:Record<string,unknown>={})=>{
       check(); const request=requestSchemas[mode].parse({...base,...extra,budgetMs:Math.floor(remaining())});
       const encoded=Buffer.from(JSON.stringify(request));if(encoded.length>262144)throw Error("resource_limit");
-      // Host work gets the remaining total, not the per-SDK-query two-second cap.
       const promise=deps.call(mode,request,{hostId:choice.host,signal});
       let onAbort:()=>void=()=>{};
       let value:unknown;

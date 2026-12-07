@@ -28,7 +28,6 @@ test("move panel shows targets and holds, requires preview and move clicks, neve
     assert.ok(!calls.includes("apply"));
     fireEvent.click(ui.getByRole("button", { name: "Move and keep held" }));
     await ui.findByText("Moved; awaiting explicit resume"); assert.deepEqual(calls, ["list", "preview", "apply"]);
-    // The app form's cooperative marker, bound to the ticket, on apply only.
     assert.deepEqual(markers, [undefined, undefined, { form: "move", ticket: "ticket" }]);
     assert.equal(ui.queryByRole("button", { name: "Move and keep held" }), null);
   } finally { cleanup(); }

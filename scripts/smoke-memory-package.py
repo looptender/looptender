@@ -92,7 +92,7 @@ class PackagedMemory(unittest.TestCase):
         self.bin = self.base / 'bin'
         self.bin.mkdir()
         (self.bin / 'python3').symlink_to(Path(sys.executable).resolve())
-        self.env['PATH'] = str(self.bin)  # No BB, provider, package manager or git.
+        self.env['PATH'] = str(self.bin)
         self.cwd = self.base / 'cwd'
         self.cwd.mkdir()
         self.data = self.base / 'evidence'
@@ -160,8 +160,6 @@ class PackagedMemory(unittest.TestCase):
         self.capture['tasks']['independent']['outcome'] = 'unknown'
         capture = self.save('capture.json', json.dumps(self.capture).encode())
         args = ['inspect', '--work', self.wp, '--capture', capture, '--private']
-        # Observation times differ between processes. Compare the complete rule
-        # and evidence fingerprints, then assert the retained semantics directly.
         first = self.call(args)
         second = self.call(args, source=True)
         self.assertEqual((first.returncode, second.returncode), (0, 0))
@@ -276,7 +274,6 @@ class PackagedMemory(unittest.TestCase):
             return trees
 
         def opaque(*parts):
-            # Identity contract: SHA256 of the compact UTF-8 JSON string array.
             return hashlib.sha256(json.dumps(parts, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
 
         registry_id = 'registry:0:' + hashlib.sha256(str(registry).encode()).hexdigest()
@@ -301,7 +298,6 @@ class PackagedMemory(unittest.TestCase):
         references = v['referenceInventory']
         self.assertEqual(references['status'], 'observed')
         expected = []
-        # os.UserConfigDir ignores XDG_CONFIG_HOME on native macOS.
         config_home = (Path(self.env['HOME']) / 'Library' / 'Application Support'
                        if sys.platform == 'darwin' else Path(self.env['XDG_CONFIG_HOME']))
         for i, (name, role) in enumerate((('looptender', 'current_setup_root'),
@@ -332,9 +328,6 @@ class PackagedMemory(unittest.TestCase):
         self.assertNotIn(str(admitted), r.stdout.decode())
         self.assertEqual(snapshot(), before, 'setup changed fixture or runtime files')
 
-        # Explicit unsafe-ancestor refusal control: a group/other-writable
-        # ancestor (e.g. Linux /tmp 1777) must cause ancestor_unavailable
-        # rather than absent_optional.
         unsafe = admitted / 'unsafe-ancestor'
         unsafe.mkdir(mode=0o755)
         self.addCleanup(lambda: unsafe.exists() and os.chmod(unsafe, 0o700))

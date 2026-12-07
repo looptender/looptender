@@ -1,4 +1,3 @@
-// Run only on server.py's marked fictional page with Browser Automation.
 const p = await browser.getPage("main");
 if (!await p.$eval("body", e => e.dataset.fictionalMigrationFixture === "true")) throw new Error("Not the fictional migration fixture");
 const origin = await p.$eval("body", () => location.origin);

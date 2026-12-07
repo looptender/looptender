@@ -7,8 +7,6 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// Every code the CLI's succession guard gives (control.SuccessionHold),
-// written out here so dropping one from the plugin fails these tests.
 const guardHoldCodes = ["unavailable", "restricted", "refused", "refusal_unrecovered", "unknown_outcome", "error", "deadline", "send_limit", "no_progress", "pending_transfer", "stopped", "paused", "completed", "waiting", "awaiting_person", "hold_origin_unknown"] as const;
 
 export function fixture() {
@@ -44,7 +42,6 @@ test("preview, disabled create, diagnostics, and explicit start remain separate"
   assert.ok(!f.calls.includes("start"));
   const started = await f.controller.call({ action: "start", threadId: "thr_example" });
   assert.equal(started.ok, true); assert.equal(started.started, true); assert.equal(started.canStart, false); assert.equal(f.calls.filter(x => x === "start").length, 1);
-  // A second start is declined by the re-check: ok, and explicitly not a start.
   f.state.controlState = "paused";
   const declined = await f.controller.call({ action: "start", threadId: "thr_example" });
   assert.equal(declined.ok, true); assert.notEqual(declined.started, true); assert.equal(f.calls.filter(x => x === "start").length, 1);
@@ -55,7 +52,6 @@ test("loop-wide bounds given at preview are passed to every init and cannot be d
   const f = fixture();
   const seen: unknown[] = [];
   const init = f.d.init;
-  // The CLI reports the limits it was asked for, as it does.
   f.d.init = async (bin, target, name, task, dry, goal, options) => {
     const bounds = options?.bounds;
     seen.push(bounds);
@@ -156,7 +152,6 @@ test("keepgoing's refusal to set up a second loop is shown in plain words with t
     const f = fixture();
     const init = f.d.init;
     f.d.init = async (bin, target, name, task, dry, goal, options) => {
-      // Refused at preview, or only when creation re-checks (another loop was enabled in between).
       if ((at === "preview" && dry) || (at === "create" && !dry)) { f.calls.push(dry ? "preview" : "create"); return { refused }; }
       return init(bin, target, name, task, dry, goal, options);
     };
@@ -185,7 +180,6 @@ test("keepgoing's refusal to start is shown with the other loop's name and is no
   assert.match(r.message, /^looptender refused to start this loop: loop other-loop is registered and enabled; current activity is unverified/);
   assert.match(r.message, /Nothing was started\./);
   assert.equal(f.calls.filter(c => c === "start").length, 1);
-  // A start failure without a structured reason keeps the existing wording.
   f.d.command = async (bin, record, op) => op === "start" ? { code: 1, data: null } : command(bin, record, op);
   const plain = await f.controller.call({ action: "start", threadId: "thr_example" });
   assert.equal(plain.refused, undefined); assert.match(plain.message, /Start could not be confirmed/);
@@ -210,7 +204,6 @@ test("start gets --json only when the preview it was created from advertised it,
     assert.equal(created.ok, true, tc.name);
     assert.equal(f.records()[0].startJson, tc.advertised ? true : undefined, tc.name);
     f.d.binary = async () => tc.laterBin;
-    // The fixture's target check does not depend on the binary.
     await f.controller.call({ action: "start", threadId: "thr_example" });
     assert.deepEqual(seen, [tc.json ? true : undefined], tc.name);
   }
@@ -264,14 +257,11 @@ test("following the standard list is offered only when available, bound to the p
   const call = (action: "preview" | "create", followStandard?: boolean, ticket?: string) => f.controller.call({ action, threadId: "thr_example", name: "example-loop", task: "Fictional private task", ticket, ...(followStandard ? { followStandard } : {}) });
   const p = await call("preview", true);
   assert.equal(p.ok, true); assert.deepEqual(p.plan?.routes, routes); assert.match(p.message, /hands off to it on a rate limit/);
-  // The choice cannot be dropped at creation.
   assert.equal((await call("create", false, p.ticket)).ok, false);
   const again = await call("preview", true);
   const created = await call("create", true, again.ticket);
   assert.equal(created.ok, true, created.message); assert.equal(f.records()[0].followsStandard, true);
   assert.ok(seen.every(x => x === true), JSON.stringify(seen));
-  // A following loop reports its routes' redundancy; that is not a mismatch for it.
-  // Its status says it follows the list, which is what decides.
   Object.assign(f.state, { redundancy: { healthy: [], eligible: [], distinct: 0, min: 1, span: "provider", meets: false }, routes: { source: "standard" }, target: "codex-large" });
   assert.equal((await f.controller.call({ action: "inspect", threadId: "thr_example" })).ok, true);
 });
@@ -280,7 +270,6 @@ test("a preview that does not come back with the route choice asked for is refus
   const f = fixture();
   const asked = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", followStandard: true });
   assert.equal(asked.ok, false); assert.equal(asked.ticket, undefined);
-  // A single-agent setup whose status reports other routes is still refused.
   const p = await f.preview(); await f.create(p.ticket);
   (f.state as Record<string, unknown>).redundancy = { healthy: [], min: 1 };
   assert.equal((await f.controller.call({ action: "inspect", threadId: "thr_example" })).canStart, false);
@@ -324,11 +313,9 @@ test("Keep this conversation going sends the fixed task plus an optional one-lin
   const preview = (note?: string) => f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", mode: "conversation", ...(note === undefined ? {} : { note }) });
   const p = await preview();
   assert.equal(p.ok, true); assert.equal(p.task, KEEP_GOING_TASK); assert.equal(sent[0], KEEP_GOING_TASK);
-  // The task says what to do, and what to do when there is nothing to continue.
   assert.match(KEEP_GOING_TASK, /most recent instructions/); assert.match(KEEP_GOING_TASK, /limits or approvals/);
   assert.match(KEEP_GOING_TASK, /mark the loop complete/); assert.match(KEEP_GOING_TASK, /await-user when what remains needs the person/);
   assert.match(KEEP_GOING_TASK, /no task to continue/);
-  // Create must carry the same mode and note; a different note invalidates the preview.
   const created = await f.controller.call({ action: "create", threadId: "thr_example", ticket: p.ticket, mode: "conversation" });
   assert.equal(created.ok, true); assert.equal(sent.at(-1), KEEP_GOING_TASK);
   const g = fixture();
@@ -338,7 +325,6 @@ test("Keep this conversation going sends the fixed task plus an optional one-lin
   const changed = await g.controller.call({ action: "create", threadId: "thr_example", ticket: noted.ticket, mode: "conversation", note: "Something else" });
   assert.equal(changed.ok, false); assert.match(changed.message, /preview expired or its task/);
   assert.equal(g.records().length, 0);
-  // One line only; the typed task is not used in this mode.
   const multi = await g.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", mode: "conversation", note: "a\nb" });
   assert.equal(multi.ok, false);
   const h = fixture(); h.d.init = f.d.init;
@@ -391,7 +377,6 @@ test("an enabled loop nothing supervises can still be started: that error is wha
   f.exit.doctor = 1;
   const started = await f.controller.call({ action: "start", threadId: "thr_example" });
   assert.equal(started.ok, true); assert.equal(started.started, true); assert.equal(f.calls.filter(x => x === "start").length, 1);
-  // Any other error still blocks it.
   const g = fixture(); await g.create((await g.preview()).ticket); g.calls.length = 0;
   g.state.controlState = "enabled";
   g.doctor.checks.push({ id: "supervisor.schedule", status: "error", message: "Unsupervised" }, { id: "config", status: "error", message: "Fixture failure" });
@@ -424,7 +409,6 @@ test("a takeover the CLI offers is off by default, can be opted into, and binds 
       assert.equal(p.plan?.takeover, undefined);
       assert.equal(p.plan?.takeoverOffer, undefined);
     }
-    // Created with the previewed choice, never re-detected; a changed choice is refused.
     assert.equal((await f.controller.call({ action: "create", threadId: "thr_example", ticket: p.ticket, task: "Fictional private task", takeover: takeover === "on" ? "off" : "on" })).ok, false);
     const again = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", takeover });
     if (takeover === "on") {
@@ -448,7 +432,6 @@ test("inspect and preview surface threadMeta from BB metadata and fall back safe
   const preview = await f.preview();
   assert.deepEqual(preview.threadMeta, inspected.threadMeta);
 
-  // A threadMeta lookup error falls back to target.provider without leaking error text.
   f.d.threadMeta = async () => { throw new Error("PRIVATE-META-ERROR"); };
   const fallback = await f.controller.call({ action: "inspect", threadId: "thr_example" });
   assert.deepEqual(fallback.threadMeta, { provider: "acp-antigravity" });
@@ -500,7 +483,6 @@ test("continuationCandidates and threadTitle are surfaced on inspect; succeeds i
   assert.equal(inspected.threadTitle, "Fix token refresh (Claude 4)");
   assert.deepEqual(inspected.continuationCandidates, candidates);
 
-  // Arbitrary browser-supplied configPath not in continuationCandidates is refused.
   const bad = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: "/private/unknown/looptender.yaml", appForm: form });
   assert.equal(bad.ok, false);
   assert.match(bad.message, /not registered or configured/);
@@ -511,7 +493,6 @@ test("continuationCandidates and threadTitle are surfaced on inspect; succeeds i
   assert.deepEqual(p.plan?.succeeds, { configPath: candidates[0]!.configPath, loop: "example-prev", displayName: "Example Work", held: true });
   assert.deepEqual(candidateQueries, [undefined, "/private/unknown/looptender.yaml", candidates[0]!.configPath], "inspect lists all; preview queries only the selected succeeds path");
 
-  // Changing or dropping succeeds invalidates the preview ticket.
   const mismatched = await f.controller.call({ action: "create", threadId: "thr_example", ticket: p.ticket, task: "Fictional private task" });
   assert.equal(mismatched.ok, false);
 
@@ -595,7 +576,6 @@ test("a Continue preview or create refused because the earlier loop is held for 
       return init(bin, target, name, task, dry, goal, options);
     };
     const request = { threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: candidates[0]!.configPath };
-    // As the app's form sends it (app-form.ts).
     const p = await f.controller.call({ action: "preview", ...request, appForm: { form: "continue" } });
     const r = at === "preview" ? p : await f.controller.call({ action: "create", ...request, ticket: p.ticket, appForm: { form: "continue", ticket: p.ticket! } });
     assert.equal(r.ok, false, at); assert.deepEqual(r.refused, held);
@@ -621,7 +601,6 @@ test("a decisions record choice binds the preview, is passed through every init 
   const choice = { path, create: true };
   const p = await f.controller.call({ ...request, action: "preview", decisionsRecord: choice });
   assert.equal(p.plan?.decisionsRecord?.path, path);
-  // Dropping or changing it at creation invalidates the preview.
   for (const changed of [undefined, { path, create: false }, "decline" as const]) {
     const again = await f.controller.call({ ...request, action: "preview", decisionsRecord: choice });
     const r = await f.controller.call({ ...request, action: "create", ticket: again.ticket, ...(changed ? { decisionsRecord: changed } : {}) });
@@ -641,10 +620,6 @@ test("the decisions record path must be absolute and printable before it is ever
   for (const bad of ["decisions.md", "/private/a\nb.md", "/private/a\u001b[2Jb.md", "/private/a\u202eb.md", "/" + "a".repeat(1100)]) assert.ok(!decisionsRecordPathSchema.safeParse(bad).success, JSON.stringify(bad));
 });
 
-// Every code the succession guard can give, and one from a newer looptender,
-// reaches the Continue form as a refusal with the guard's reason, through
-// the host's parsing of init's JSON: nothing is created, no preview is shown,
-// and no override is offered.
 test("each succession hold code, and an unknown future one, comes back from the host as the guard's reason, never as a failed setup", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "keepgoing-plugin-holds-")));
   try {
@@ -661,11 +636,9 @@ test("each succession hold code, and an unknown future one, comes back from the 
       f.d.init = async (bin, target, name, task, dry, _goal, options) => {
         const succeeds = options?.succeeds;
         f.calls.push(dry ? "preview" : "create");
-        // What the host returns for init's structured refusal on stdout.
         return setupOnHost({ bin, target: { ...target, project: root }, name, task, dryRun: dry, ...(succeeds ? { succeeds } : {}) }, undefined,
           async () => ({ code: 1, data: { schemaVersion: 1, outcome: "refused", refusal: { code: "predecessor_held", otherLoop: "example-prev", successionHold: hold } } }));
       };
-      // As the app's form sends it (app-form.ts).
       const r = await f.controller.call({ action: "preview", threadId: "thr_example", name: "example-loop", task: "Fictional private task", succeeds: candidates[0]!.configPath, appForm: { form: "continue" } });
       assert.equal(r.ok, false, hold);
       assert.deepEqual(r.refused, { code: "predecessor_held", otherLoop: "example-prev", successionHold: hold }, hold);
@@ -693,7 +666,6 @@ test("displayName is cleaned, bound to the preview ticket, and forwarded to init
     return { plan: { ...f.plan, ...(options?.displayName ? { displayName: options.displayName } : {}) } };
   };
   const request = { threadId: f.target.threadId, name: "example-loop", displayName: "Example · COORDINATOR (Antigravity)", task: "Fictional private task" };
-  // Whitespace/control-only displayName is refused before calling init.
   const bad = await f.controller.call({ ...request, displayName: "  \t  ", action: "preview" });
   assert.equal(bad.ok, false);
   assert.match(bad.message, /readable loop name/);
@@ -703,12 +675,10 @@ test("displayName is cleaned, bound to the preview ticket, and forwarded to init
   assert.equal(p.ok, true, p.message);
   assert.equal(p.plan?.displayName, "Example · COORDINATOR (Antigravity)");
 
-  // Changing displayName after preview invalidates the ticket.
   const stale = await f.controller.call({ ...request, displayName: "Other Name", action: "create", ticket: p.ticket });
   assert.equal(stale.ok, false);
   assert.equal(f.records().length, 0);
 
-  // Changing slug name after preview invalidates the ticket.
   const pSlug = await f.controller.call({ ...request, action: "preview" });
   assert.equal(pSlug.ok, true);
   const staleName = await f.controller.call({ ...request, name: "other-loop", action: "create", ticket: pSlug.ticket });
@@ -716,7 +686,6 @@ test("displayName is cleaned, bound to the preview ticket, and forwarded to init
   assert.match(staleName.message, /\bname\b/);
   assert.equal(f.records().length, 0);
 
-  // Matching displayName succeeds across re-check and create.
   const p2 = await f.controller.call({ ...request, action: "preview" });
   assert.equal(p2.ok, true);
   const c = await f.controller.call({ ...request, action: "create", ticket: p2.ticket });

@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Build a self-contained test bundle for another OS, for machines or VMs
-# without a Go toolchain. It writes bundle.tar.gz (or bundle.zip for
-# Windows) next to the unpacked tree. The bundle holds the source tree (tests read
-# fixtures relative to their package), one compiled test binary per package,
-# the keepgoing binary, and a runner.
-#   scripts/build-test-bundle.sh linux arm64 out/dir
-#   scripts/build-test-bundle.sh windows arm64 out/dir
 set -euo pipefail
 goos=${1:?GOOS}; goarch=${2:?GOARCH}; out=${3:?output directory}
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -59,7 +52,6 @@ Get-ChildItem -Path $root -Recurse -Filter *.test.exe | Where-Object { $_.Name -
 exit $fail
 RUN
 chmod +x "$out/src/run-tests.sh"
-# Archive without macOS metadata files.
 if [ "$goos" = windows ]; then
   (cd "$out" && rm -f bundle.zip && zip -qrX bundle.zip src -x '*/._*' '*.DS_Store')
 else

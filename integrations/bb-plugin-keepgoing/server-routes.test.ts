@@ -5,9 +5,6 @@ import plugin from "./server.ts";
 import { hostContract } from "./host-contract.ts";
 import { setupResult } from "./setup-contract.ts";
 
-// A setup that follows the standard route list, through server.ts and the
-// SDK's fake host: offered, created, controlled, and inspected after it has
-// handed off to one of its routes.
 test("a following setup is offered, created, paused, resumed and inspected through the server", async () => {
   const thread = makeThreadResponse({ id: "thr_example", environmentId: "env_example", projectId: "proj_example", providerId: "codex" });
   const host = makeHostResponse({ id: "host_example", status: "connected" });
@@ -15,7 +12,6 @@ test("a following setup is offered, created, paused, resumed and inspected throu
   const operations: string[] = [];
   const agent = { adapter: "bb", provider: "codex", bbThread: thread.id };
   const routes = { list: "standard" as const, handoffOn: "rate_limit" as const, apply: [{ id: "codex-large", model: "example-large", group: "codex-large" }] };
-  // The loop has handed off to a standard route: this thread on another model.
   const state = { loop: "example-loop", target: "codex-large", controlState: "paused", control: {}, window: "open", state: {}, primaryAgent: agent, targetAgent: agent, daemon: { state: "not_recorded" }, routes: { source: "standard" }, redundancy: { healthy: [], eligible: [], distinct: 0, min: 1, span: "provider", meets: false } };
   let followSeen = 0;
   const { bb, harness } = createFakePluginHost({
@@ -42,16 +38,13 @@ test("a following setup is offered, created, paused, resumed and inspected throu
     const created = setupResult.parse(await harness.behavior.callRpc("setup", { action: "create", threadId: thread.id, ticket: preview.ticket, task: "Fictional task", followStandard: true }));
     assert.equal(created.ok, true, created.message); assert.equal(created.record?.followsStandard, true);
     assert.equal(followSeen, 3, "preview, the fresh check and the creation all followed the list");
-    // Inspected while on a standard route: verifiable.
     assert.ok(created.checks?.length, created.message);
-    // Pause and stop reach the CLI with the target moved; resume never does.
     for (const action of ["pause", "stop"] as const) {
       const r = await harness.behavior.callRpc("control", { configPath: created.record!.configPath, managedId: created.record!.id, action, expectedThreadId: thread.id }) as { ok: boolean; message: string };
       assert.equal(r.ok, true, `${action}: ${r.message}`); assert.ok(operations.includes(action), action);
     }
     const resumed = await harness.behavior.callRpc("control", { configPath: created.record!.configPath, managedId: created.record!.id, action: "resume", expectedThreadId: thread.id }) as { ok: boolean; message: string };
     assert.equal(resumed.ok, false); assert.ok(!operations.includes("resume"));
-    // An older plugin build dropped the flag; this one restores it from status.
     const saved = await bb.storage.kv.get("setups.v1") as Record<string, unknown>[];
     await bb.storage.kv.set("setups.v1", saved.map(({ followsStandard: _f, ...r }) => r));
     const reloaded = await harness.lifecycle.reload(plugin);
@@ -59,15 +52,12 @@ test("a following setup is offered, created, paused, resumed and inspected throu
     const inspected = setupResult.parse(await active.behavior.callRpc("setup", { action: "inspect", threadId: thread.id }));
     assert.equal(inspected.ok, true, inspected.message); assert.equal(inspected.record?.followsStandard, true);
     assert.equal(((await reloaded.bb.storage.kv.get("setups.v1")) as { followsStandard?: true }[])[0].followsStandard, true);
-    // A single-agent loop on another target is still refused.
     state.routes = undefined as never; state.redundancy = undefined as never;
     const refused = setupResult.parse(await active.behavior.callRpc("setup", { action: "inspect", threadId: thread.id }));
     assert.equal(refused.canStart, false);
   } finally { await active.lifecycle.dispose(); }
 });
 
-// Only thread metadata decides: a thread BB reports as pending has had no
-// turn; any other thread is "unknown", never read for content.
 test("setup inspect reports no turn for a pending thread and unknown otherwise", async () => {
   const environment = { id: "env_example", projectId: "proj_example", hostId: "host_example", path: "/projects/example", isGitRepo: true, status: "ready", hostLifecycle: "active", lifecycle: { phase: "active" } };
   const host = makeHostResponse({ id: "host_example", status: "connected" });

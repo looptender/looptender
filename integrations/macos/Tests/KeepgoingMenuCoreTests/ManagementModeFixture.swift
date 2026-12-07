@@ -3,8 +3,6 @@ import Foundation
 @testable import KeepgoingMenuCore
 #endif
 
-/// Fictional wire statuses/menu models only. Never opens a panel or runs a CLI.
-/// Shared with the standalone smoke on hosts without XCTest.
 enum ManagementModeFixture {
     static let exposure = "While changes are allowed, anyone who can use this browser window can pause, stop and resume loops, replace the file that runs a loop's checks with this panel's build, edit preferred routes and their account selections, and read selected-context Codex subscription quota."
     static let id = "0123456789abcdef0123456789abcdef"
@@ -21,8 +19,6 @@ enum ManagementModeFixture {
         return try Contract.panelStatus(JSONSerialization.data(withJSONObject: object), exit: 0)
     }
     static func run() throws {
-        // Actual current wire all is the only full mode; aliases/legacy/null do
-        // not inherit management from changesAllowed, which also means controls.
         for mode: Any? in [nil, NSNull(), "read_only", "controls", "all", "full", "ALL", "", " all", "all ", "future_mode"] {
             for running in [false, true] {
                 for changes: Any? in [nil, false, true] {
@@ -62,8 +58,6 @@ enum ManagementModeFixture {
         try require(!account.title.contains("reconnect") && account.detail == "Quota unavailable", "Unavailable quota is not sign-in evidence")
         try require(MenuBuilder.arguments(.openAccountWithChanges(id: id)) == ["panel", "--allow-changes", "--account", id], "Scoped full-mode opener changed")
         try require(MenuBuilder.arguments(.openAccountWithChanges(id: "../example")) == nil, "Invalid account ID accepted")
-        // A real successful stand-in makes this fail if the intent is ever
-        // admitted to direct execution; current behavior rejects before launch.
         let client = LocalClient(executable: URL(fileURLWithPath: "/usr/bin/true"), menuVersion: nil)
         var rejected = false
         do { try client.open(.connectAccount(id: id)) } catch { rejected = true }

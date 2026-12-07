@@ -18,7 +18,6 @@ export const continuityInspectionSchema = z.union([
 export const continuityHostInput = z.object({ attempt: continuityAttemptSchema, enrollment: continuityEnrollmentSchema }).strict();
 export const continuityHostOutput = z.object({ attempt: continuityAttemptSchema, settled: z.literal(true), inspection: continuityInspectionSchema }).strict();
 
-// Prospective execution evidence; it grants neither inspection nor loop authority.
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 export const continuityRequestSchema = z.object({ version: z.literal(2), namespace: continuityAttemptSchema,
   attempt: continuityAttemptSchema, binding: continuityBindingSchema, enrollmentDigest: digest, helperDigest: digest, requestDigest: digest }).strict();
