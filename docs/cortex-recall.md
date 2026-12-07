@@ -117,6 +117,49 @@ The wake does not include Cortex content. Supervision never opens memory files
 read path in supervision. That is a design change, and it is not part of this
 change. The wake points at the command instead, and the agent runs it.
 
+## Checking a proposed lesson: `looptender cortex lesson probe`
+
+```sh
+looptender cortex lesson probe -c /private/example-loop/looptender.yaml --proposal example-release-tag-wait
+looptender cortex lesson probe -c /private/example-loop/looptender.yaml --mcp
+```
+
+The first slice of the [lessons design](design/cortex-lessons.md). A lesson
+proposal is two files in the memory directory's hidden `.proposals/` folder,
+which recall never scans: `NAME.md`, the lesson as it would be accepted, with
+exactly one `cortex-record` block of kind `person_decision` or `fact`, and
+`NAME.probes.json`, written before the lesson:
+
+```json
+{"v": 1, "positive": ["release hold owner", "tag the example release"], "negative": ["rename invoice template header", "fix flaky ci test"], "topK": 3}
+```
+
+- The command reads the memory directory with recall's scan, adds the lesson
+  as `NAME.md` in memory only, and ranks each probe with recall's own search.
+- **Positive probes** (2 to 8): the lesson must rank within `topK` (default 3,
+  at most 10). **Negative probes** (2 to 8): it must not rank first. A
+  keyword-stuffed lesson passes its positives and fails here.
+- **Writing rules.** One of the claim's first eight terms of four or more
+  letters appears in a positive probe (`trigger_not_leading`); claim at most
+  200 bytes, description 160, body outside the record block 1,500
+  (`bound_exceeded`); no `appliesTo` pattern covering a whole project such as
+  `example/*` (`applies_to_too_broad`).
+- **Result.** JSON with each probe's rank and the files ranked above it,
+  `pass`, `code` (the first failed rule) and `failed` (all of them). Exit 0
+  on pass, 1 on a failed rule or a refusal. Refusals are one fixed code:
+  recall's memory-directory codes, `invalid_proposal_name`,
+  `proposal_unreadable`, `probes_unreadable`, `probes_invalid`,
+  `candidate_invalid` (no single valid record), `kind_not_allowed`
+  (`control_note`, `coordinator_identity`, `lane_obligation`, `work_artifact`
+  or `control_reference` provenance), and `name_in_use` (a memory file of that
+  name exists).
+- **Read-only.** It writes nothing and records nothing. Proposal files are
+  read with the same no-follow reader as records. The MCP tool
+  `cortex_lesson_probe` takes `proposal` only.
+
+A pass shows that recall's ranking finds the lesson for the chosen words. It
+does not show that an agent searches for it, reads it or follows it.
+
 ## What this does not establish
 
 Delivering a line or a tool does not show that an agent used it or read
