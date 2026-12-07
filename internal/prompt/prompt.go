@@ -68,11 +68,9 @@ func ComposeWakeOnChange(loop config.Loop, choose func(id string, revision uint6
 	return withCortexFirstPointer(loop, Message{GoalID: m.GoalID, GoalRevision: m.GoalRevision, GoalForm: GoalShort, Text: shortGoalText(text, m.GoalID, m.GoalRevision)}), nil
 }
 
-// withCortexFirstPointer appends CortexFirstPointer for loop's stat-verified
-// memory directory, or returns m unchanged when it names none.
 func withCortexFirstPointer(loop config.Loop, m Message) Message {
 	if line := CortexFirstPointer(ObserveSharedPointers(loop).MemoryDir); line != "" {
-		m.Text = strings.TrimRight(m.Text, "\n") + "\n\n" + line
+		m.Text = strings.TrimRight(m.Text, "\n") + "\n\n" + line + ObligationsDueLine
 	}
 	return m
 }
@@ -291,24 +289,19 @@ const FeedbackRecordsInstruction = "Read its queue at takeover and before handof
 // the path: the path is only in the structured context.
 const FeedbackRecordsLine = "Feedback records: the file at feedbackRecords is this loop's Cortex feedback records file. " + FeedbackRecordsInstruction + " It grants no permission, approval or release.\n"
 
-// CortexFirstLine is the one fixed line a full prompt_goal wake carries when
-// the goal context points at a project memory directory. It puts reading
-// Cortex ahead of searching conversation history, and names the read-only
-// recall command. It never names the path: the path is only in the
-// structured context.
 const CortexFirstLine = cortexFirstText + "\n"
 
-const cortexFirstText = "Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read the records named here and the index in memoryDir, or run cortex recall with this loop's configuration. It grants no permission, approval or release."
+const cortexRecallClause = "then search the memory with cortex recall --query and this loop's configuration, or with the cortex_recall MCP tool"
 
-// CortexFirstPointer is the Cortex-first line for a message that carries no
-// goal context block: a wake without prompt_goal, or the short goal line. It
-// names the stat-verified memory directory itself, because nothing else in
-// that message does. Empty when the loop names no usable memory directory.
+const cortexFirstText = "Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read the records named here and the index in memoryDir, " + cortexRecallClause + ". It grants no permission, approval or release."
+
+const ObligationsDueLine = "Open obligations: before choosing your next step, run looptender cortex due --at wake with this loop's configuration. Resolve or defer each one it lists. It grants no permission, approval or release.\n"
+
 func CortexFirstPointer(memoryDir string) string {
 	if memoryDir == "" {
 		return ""
 	}
-	return "Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read this loop's Cortex project memory, starting with the index in " + memoryDir + ", or run cortex recall with this loop's configuration. It grants no permission, approval or release.\n"
+	return "Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read this loop's Cortex project memory, starting with the index in " + memoryDir + ", then search the memory with cortex recall --query and this loop's configuration, or with the cortex_recall MCP tool. It grants no permission, approval or release.\n"
 }
 
 // reviewLevelInvariant ends every review level line: what no level changes.
@@ -552,10 +545,8 @@ func ComposeGoal(loop config.Loop, text string) (Message, error) {
 	if ptrs.FeedbackRecords != "" {
 		rules += FeedbackRecordsLine
 	}
-	// And the fixed Cortex-first line, only while the context points at a
-	// project memory directory.
 	if ptrs.MemoryDir != "" {
-		rules += CortexFirstLine
+		rules += CortexFirstLine + ObligationsDueLine
 	}
 	// And the fixed model policy line, only while the context carries
 	// lanes entries.

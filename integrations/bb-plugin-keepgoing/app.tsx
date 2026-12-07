@@ -406,7 +406,6 @@ function ToggleButton({ loop, threadId, onDone }: { loop: LoopView; threadId: st
       });
   };
   return <>
-    {}
     {paused
       ? <ResumeNote loop={loop} />
       : askFirst && confirming
@@ -602,7 +601,6 @@ function CardLoop({ loop, name, threadId, starting, refresh, failed, created, sh
     {!failed && <BuildFreshness loop={loop} />}
     <div style={{ fontSize: 12 }}>{observationAge(loop)}</div>
     <Reasons loop={loop} failed={failed} />
-    {}
     <LoopDetails {...splitDetails(loop, reasonLines(loop.controlState, loop.note, loop.details, failed, loop.imported))} />
   </section>;
 }
@@ -804,7 +802,6 @@ function BannerDetails({ threadId, isExpanded, onToggle }: { threadId: string; i
           <BuildFreshness loop={l} />
           {reasons.length > 0 && <ul aria-label="Why" style={{ ...plainList, paddingTop: 4 }}>{reasons.map((line, i) => <li key={i}>{line}</li>)}</ul>}
         </div>
-        {}
         {!failed && !(l === loop && created === KEEPING_GOING) && <div className="kg-actions" style={actionsStyle}><StartChecksButton loop={l} threadId={threadId} starting={isStarting} onDone={refresh} /><ToggleButton loop={l} threadId={threadId} onDone={refresh} /></div>}
         <LoopDetails {...split} padding="0" />
       </section>;

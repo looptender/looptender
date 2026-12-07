@@ -11,3 +11,11 @@ func readCortexRecordFile(string, int64) ([]byte, error) {
 func replaceCortexRecordFile(string, []byte, []byte) error {
 	return errors.New("file_write_refused")
 }
+
+func readCortexDeferrals(string) ([]byte, error) {
+	return nil, errors.New("deferral_file_unreadable")
+}
+
+func appendCortexDeferral(string, func([]byte) ([]byte, error)) error {
+	return errors.New("deferral_file_unwritable")
+}
