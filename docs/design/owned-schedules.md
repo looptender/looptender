@@ -1,0 +1,250 @@
+# Owned schedules: contract for the first slice
+
+Status: approved by the owner on 2026-12-07 (decisions 1-3 below). Nothing
+here is implemented until the slice-1 pull request lands, and nothing is
+enabled by it.
+
+This is the concrete contract the
+[unified scheduling track](orchestration-policy.md#unified-automation-management-and-scheduling-planned)
+asks for before runtime work, for the **Looptender-owned** side only. A
+Looptender-owned schedule is a job that Looptender itself fires, on any
+operating system, without BB automations, launchd, systemd timers or cron.
+Federated management of existing external schedules is a separate track; this
+contract never reads, imports, moves, disables or adopts one.
+
+## What a schedule is
+
+A schedule is a person-created job definition:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Stable identity, `sch_` plus 12 random hex characters. Never reused. |
+| `name` | A label of at most 80 printable characters. Not an identity. |
+| `route` | The `id` of a route in the person's [standard route list](../routes.md). The schedule never stores a model, an effort or an account directory of its own; the route list remains the one place those are configured. |
+| `prompt_file` | Absolute path to a regular file of at most 256 KiB. Its SHA-256 is part of the revision. |
+| `workdir` | Absolute path to an existing directory. The agent runs there. |
+| `trigger` | Either `cron` (five fields) with a named IANA `timezone`, or `every` (a duration) with an `anchor` (a UTC instant). |
+| `missed` | `coalesce` (default) or `skip`. See [missed runs](#missed-runs-after-sleep-or-downtime). |
+| `timeout` | Wall-time limit for one attempt; default 30m, at most 4h. |
+| `revision` | `r` plus the first 16 hex characters of a SHA-256 over the name, prompt file path, the prompt file's SHA-256, working directory, trigger, missed policy, timeout, and the route as resolved now (provider, model, effort, account directory). Not over `id` or the revision fields. |
+| `enabled_revision` | The revision a person or coordinator enabled, or empty. |
+
+The route must be a headless-capable provider the runner already supports
+(`claude-code` or `codex` today). The schedule uses the route's `model`,
+`effort` and `account_dir` exactly as the person configured them, and adds no
+permission, safety or budget setting of its own.
+
+## Commands
+
+```text
+looptender schedule add --name NAME --route ROUTE --prompt-file PATH --workdir DIR
+                        (--cron "M H DOM MON DOW" --timezone Area/City | --every 6h [--anchor RFC3339])
+                        [--missed coalesce|skip] [--timeout 30m] [--json]
+looptender schedule list [--json]
+looptender schedule show ID [--json]
+looptender schedule enable ID --revision REV
+looptender schedule disable ID
+looptender schedule run-now ID --revision REV [--key KEY]
+looptender schedule history ID [--limit N] [--json]
+looptender schedule reconcile ID --occurrence OCC --outcome succeeded|failed|abandoned
+looptender schedule tick      # one evaluation pass, then exit
+looptender schedule daemon    # evaluate about once a minute until stopped
+```
+
+- `add` validates everything, prints the revision, the route it resolved and
+  the next three fire times in UTC and in the schedule's time zone, and saves the
+  schedule **disabled**. There is no flag to create it enabled.
+- `show` prints what the revision covers: the route's provider, model, effort
+  and account directory as resolved now, and the prompt file's size and
+  SHA-256.
+- `enable` takes the revision the caller reviewed. It refuses when the current
+  revision differs (the prompt file changed, for example), so enabling always
+  binds what was shown. Enabling is a person's or coordinator's explicit action;
+  nothing enables a schedule on its own.
+- `disable` stops future fires. It does not cancel an attempt already running.
+- `run-now` records one manual occurrence, `requested`, bound to the given
+  revision; the executor runs it at its next pass, before scheduled work. The
+  optional key makes it idempotent: the same key twice is one occurrence
+  while that occurrence is still in history. It is refused while the schedule
+  is held or already has a requested or running occurrence, waits while the
+  15-minute spacing is not yet met, and works on a disabled schedule.
+- `reconcile` is the only way to clear an unknown outcome (below).
+- `tick` and `daemon` are the executor. `tick` lets any external scheduler that
+  a person already runs drive owned schedules; `daemon` needs none. Registering
+  `schedule daemon` with launchd, systemd or Windows services is a later,
+  optional helper, as for the loop daemon.
+
+## Timing
+
+**Cron.** Five fields, minute hour day-of-month month day-of-week, with `*`,
+lists, ranges and `/step`; day-of-week 0–7 with 0 and 7 both Sunday; when both
+day fields are restricted, either may match (the usual cron rule). No names,
+no `@daily` shortcuts, no seconds field in slice 1. A time zone is required;
+`Local` and abbreviations such as `PST` are refused, so a schedule never
+depends on the device's zone.
+
+Times are evaluated on the wall clock of the named zone:
+
+- **DST gap.** A wall time that does not exist on that day (02:30 on a
+  spring-forward night) does not fire that day. It is not moved.
+- **DST overlap.** A wall time that occurs twice fires once, at its first
+  instant.
+
+**Interval.** `every` is at least 15 minutes. Fires are `anchor + k × every`
+in absolute time, so time zones and DST do not move them. The anchor defaults
+to the moment of `add`, rounded down to the minute.
+
+**Spacing.** Any two consecutive fires must be at least 15 minutes apart. A
+cron expression that fires more often is refused at `add`. A schedule fires at
+most 96 times in any 24 hours.
+
+## Occurrences and attempts
+
+Each fire is an **occurrence** with a durable ID derived from what it is, not
+from when it was observed:
+
+- scheduled: `<id>@<slot>`, where the slot is the fire instant in UTC
+  (`sch_0123456789ab@20261208T0900Z`);
+- manual: `<id>@manual-<key>`; without `--key` the key is the UTC minute of
+  the request plus 4 random hex characters.
+
+Each attempt to execute an occurrence is `<occurrence>#<n>`. Slice 1 makes at
+most one attempt per occurrence and never retries.
+
+Because a slot's ID is its instant, a repeated trigger, a second `tick`, a
+restart or a clock rolled back cannot fire the same slot twice: an occurrence
+already recorded is never recorded again.
+
+Occurrence states and what they mean:
+
+| State | Meaning |
+| --- | --- |
+| `requested` | A `run-now` waiting for the executor's next pass. |
+| `admitted` | Recorded durably (written and flushed) before anything is started. |
+| `running` | The process started; its process ID is recorded. |
+| `succeeded` | The process exited 0 and the provider's structured result reports a completed turn. Not evidence of useful work. |
+| `failed` | Non-zero exit, a structured error, an unclassified result, or the timeout. |
+| `held` | The provider refused or the account is restricted: the schedule holds for a person. Never moves to another route. |
+| `unknown` | The executor was gone while the occurrence was `admitted` or `running`, or the executor was stopped (a signal to `tick` or `daemon`) and ended the agent mid-turn. |
+| `missed` | A slot passed while the executor was not running and the policy did not fire it. |
+| `skipped` | A slot was not fired: overlap, an unknown outcome or a hold outstanding, a revision mismatch, or the 15-minute spacing. The reason is recorded. Slots that pass while a schedule is disabled are not recorded. |
+| `reconciled` | A person settled an `unknown` occurrence with `reconcile`; the stated outcome is kept beside the original state. |
+
+History keeps the last 200 occurrences per schedule. Records hold IDs, times,
+exit code, structured error class and a reason code; never prompt text or
+agent output.
+
+## Concurrency and overlap
+
+- **One device, one executor.** `tick` and `daemon` take an exclusive file lock
+  in the schedule state directory for the whole pass, including the run. A
+  second executor finds the lock held and does nothing. That is also how an
+  executor that died is detected: an occurrence still `admitted` or `running`
+  while the lock is free becomes `unknown`.
+- **One run at a time per device** in slice 1. Due work waits for the current
+  run to finish and is then judged by the missed-run policy. The agent runs in
+  its own process group, so it can outlive an executor that died. While an
+  `unknown` occurrence's recorded process is still alive, no schedule admits
+  any work; once it has ended, or a person reconciles the occurrence, admission
+  resumes. On Windows slice 1 cannot check the process, so this guard does not
+  apply there.
+- **No overlap.** A slot that falls due while an earlier occurrence of the same
+  schedule is running is recorded `skipped` (`overlap`), not queued.
+
+## Missed runs after sleep or downtime
+
+On every pass the executor compares the slots due since its last evaluation
+with the current time. A slot is **on time** when it is less than 10 minutes
+old.
+
+- `coalesce` (default): the most recent due slot fires, even if late, and every
+  earlier slot in the range is recorded `missed` with a pointer to the one that
+  fired. One run, not a burst.
+- `skip`: only an on-time slot fires; late slots are recorded `missed`.
+
+At most 20 `missed` records are written per pass; beyond that a single record
+carries the count. No bounded catch-up policy is offered in slice 1.
+
+A newly enabled schedule starts from the moment it is enabled: slots before
+that are never missed or fired.
+
+## Unknown outcomes and holds
+
+- An `unknown` occurrence **holds the schedule**: later slots are recorded
+  `skipped` (`unknown_outcome`) until a person runs `reconcile`. Nothing is
+  retried, replayed or run elsewhere. Reconciling records the outcome and
+  releases the hold; it does not run anything.
+- A `held` occurrence (refusal, account restriction) holds the schedule the
+  same way, and is released by `reconcile`.
+- If the current revision no longer matches `enabled_revision` (the prompt file
+  changed, the route was removed or changed), due slots are recorded `skipped`
+  (`revision_changed`) and nothing runs until the schedule is enabled again at
+  its new revision.
+- A failed or timed-out occurrence does not hold; the next slot runs.
+
+## How the executor runs a job
+
+For each due occurrence, in order:
+
+1. Load the route list and resolve the route. A missing route or an
+   unsupported provider records `skipped` with the reason.
+2. Recompute the revision and compare with `enabled_revision` (manual runs:
+   with the revision passed to `run-now`).
+3. Record the occurrence `admitted` and flush it to disk.
+4. Start the provider's headless command through the runner's existing
+   provider specification, in `workdir`, with the prompt on standard input or
+   as a private file as that provider expects, and the route's account
+   directory in the provider's own account variable. A fresh session each
+   time; nothing is resumed.
+5. Record `running` with the process ID, wait for exit or the timeout (then
+   stop the process group), read the outcome from the exit code and the
+   provider's structured result only, and record the final state.
+
+Each run is a new headless agent session. This is the one new kind of
+conversation this contract creates; see [decision 1](#decisions-approved-by-the-owner-2026-12-07).
+
+## Where it lives
+
+State is a separate versioned file, never a field in a loop's `state.json`:
+`schedules/schedules.json` in the user state directory (`version: 1`),
+written atomically with mode 0600, beside a lock file. An older build ignores
+it. `LOOPTENDER_SCHEDULES_DIR` (absolute) moves it, for tests and portable
+setups.
+
+## Status and the panel
+
+- `schedule list` is the management view: per schedule, name, enabled versus
+  enabled-at-revision, trigger and time zone, next fire with its basis, last
+  occurrence and outcome, and any hold or unknown with the action that clears
+  it. `--json` is the stable shape the panel reads.
+- The executor writes a heartbeat (`last pass` time) to the same file, so a
+  list can say "no executor has run for N minutes" instead of implying health.
+- Slice 2 adds a Schedules card to the panel (from `schedule list --json`), a
+  line in `looptender status` when any schedule is enabled, held or has no
+  live executor, and an optional service helper for `schedule daemon`.
+
+## What slice 1 does not do
+
+No import, adoption or transfer of BB automations, launchd jobs or any other
+external schedule; no BB thread creation; no lanes; no retries; no bounded
+catch-up; no cross-device dispatch; no service registration; no panel card.
+It installs nothing and enables nothing.
+
+## Decisions (approved by the owner, 2026-12-07)
+
+1. **A new kind of conversation.** AGENTS.md said Looptender creates a
+   conversation in exactly one case (an opted-in handoff). An owned schedule
+   starts a fresh headless agent session on every occurrence. Proposed: amend
+   that rule to add owned schedules as a second case, under the same terms it
+   already sets for anything that creates a conversation: opt-in (created
+   disabled, explicit enable bound to a revision), capped (96 a day, one at a
+   time per device), spaced (15 minutes) and holding on an unknown outcome.
+   AGENTS.md carries that amendment.
+2. **The job names a route, not a loop.** The roadmap's earlier scheduled-run
+   items bind a run to an existing loop. This contract binds a job to a route
+   from the standard route list plus a prompt file and a working directory, as
+   the 2026-12-07 direction describes, and keeps the route list as the only
+   place a model or account is chosen. Loop-bound runs stay a separate item.
+3. **Defaults:** `coalesce` for missed runs, no overlap, 10-minute on-time
+   window, 15-minute minimum spacing, 30-minute default timeout (4h maximum),
+   200 occurrences of history.
