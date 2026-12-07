@@ -1,6 +1,6 @@
 module github.com/looptender/looptender
 
-go 1.24.0
+go 1.26.6
 
 require (
 	github.com/looptender/looptender-studio v0.0.0-20261207104817-c6fdcbeabc0c
@@ -12,3 +12,5 @@ require (
 )
 
 require golang.org/x/xerrors v0.0.0-20200804184101-5ec99f83aff1 // indirect
+
+godebug default=go1.24
