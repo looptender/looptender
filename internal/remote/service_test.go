@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/remote/remotetest"
 )
 
 const testHost = "example-studio.example-tailnet.ts.net"
@@ -32,7 +34,7 @@ func newTestService(t *testing.T) (*Service, *clock, string) {
 
 func present() error { return nil }
 
-func pair(t *testing.T, s *Service, k *softKey, name string) Device {
+func pair(t *testing.T, s *Service, k *remotetest.SoftKey, name string) Device {
 	t.Helper()
 	code, err := s.StartPairing(name)
 	if err != nil {
@@ -42,7 +44,7 @@ func pair(t *testing.T, s *Service, k *softKey, name string) Device {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmp, err := s.PairFinish(phone, code, "Example Browser", bytes.NewReader(k.create(creation)))
+	cmp, err := s.PairFinish(phone, code, "Example Browser", bytes.NewReader(k.Create(creation)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,13 +55,13 @@ func pair(t *testing.T, s *Service, k *softKey, name string) Device {
 	return d
 }
 
-func signIn(t *testing.T, s *Service, k *softKey) *Session {
+func signIn(t *testing.T, s *Service, k *remotetest.SoftKey) *Session {
 	t.Helper()
 	id, a, err := s.SignInBegin(phone)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ss, err := s.SignInFinish(phone, id, bytes.NewReader(k.get(a)))
+	ss, err := s.SignInFinish(phone, id, bytes.NewReader(k.Get(a)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,9 +70,9 @@ func signIn(t *testing.T, s *Service, k *softKey) *Session {
 
 func TestPairSignInAndConfirm(t *testing.T) {
 	s, _, dir := newTestService(t)
-	k := newSoftKey(t, testHost)
+	k := remotetest.New(t, testHost)
 	d := pair(t, s, k, "Example phone")
-	if d.Name != "Example phone" || !bytes.Equal(d.CredentialID, k.id) {
+	if d.Name != "Example phone" || !bytes.Equal(d.CredentialID, k.ID) {
 		t.Fatalf("device %+v", d)
 	}
 	fi, err := os.Stat(filepath.Join(dir, DevicesFile))
@@ -85,7 +87,7 @@ func TestPairSignInAndConfirm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.ConfirmFinish(ss.ID, phone, cid, strings.Repeat("a", 64), "example-loop", "resume", bytes.NewReader(k.get(a)))
+	got, err := s.ConfirmFinish(ss.ID, phone, cid, strings.Repeat("a", 64), "example-loop", "resume", bytes.NewReader(k.Get(a)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,13 +111,13 @@ func TestPairSignInAndConfirm(t *testing.T) {
 
 func TestConfirmRefusesWrongBindingReplayAndExpiry(t *testing.T) {
 	s, c, _ := newTestService(t)
-	k := newSoftKey(t, testHost)
+	k := remotetest.New(t, testHost)
 	pair(t, s, k, "Example phone")
 	ss := signIn(t, s, k)
 	digest := strings.Repeat("b", 64)
 
 	cid, a, _ := s.ConfirmBegin(ss.ID, phone, digest, "example-loop", "resume")
-	body := k.get(a)
+	body := k.Get(a)
 	if _, err := s.ConfirmFinish(ss.ID, phone, cid, strings.Repeat("c", 64), "example-loop", "resume", bytes.NewReader(body)); !errors.Is(err, ErrBinding) {
 		t.Fatalf("wrong digest: %v", err)
 	}
@@ -124,26 +126,26 @@ func TestConfirmRefusesWrongBindingReplayAndExpiry(t *testing.T) {
 	}
 
 	cid, a, _ = s.ConfirmBegin(ss.ID, phone, digest, "example-loop", "resume")
-	if _, err := s.ConfirmFinish(ss.ID, phone, cid, digest, "other-loop", "resume", bytes.NewReader(k.get(a))); !errors.Is(err, ErrBinding) {
+	if _, err := s.ConfirmFinish(ss.ID, phone, cid, digest, "other-loop", "resume", bytes.NewReader(k.Get(a))); !errors.Is(err, ErrBinding) {
 		t.Fatalf("wrong loop: %v", err)
 	}
 
 	cid, a, _ = s.ConfirmBegin(ss.ID, phone, digest, "example-loop", "resume")
 	c.advance(ChallengeTTL)
-	if _, err := s.ConfirmFinish(ss.ID, phone, cid, digest, "example-loop", "resume", bytes.NewReader(k.get(a))); !errors.Is(err, ErrNoChallenge) {
+	if _, err := s.ConfirmFinish(ss.ID, phone, cid, digest, "example-loop", "resume", bytes.NewReader(k.Get(a))); !errors.Is(err, ErrNoChallenge) {
 		t.Fatalf("expired: %v", err)
 	}
 
 	sign := signIn(t, s, k)
 	cid, a, _ = s.ConfirmBegin(sign.ID, phone, digest, "example-loop", "resume")
-	if _, err := s.ConfirmFinish(ss.ID, phone, cid, digest, "example-loop", "resume", bytes.NewReader(k.get(a))); !errors.Is(err, ErrBinding) {
+	if _, err := s.ConfirmFinish(ss.ID, phone, cid, digest, "example-loop", "resume", bytes.NewReader(k.Get(a))); !errors.Is(err, ErrBinding) {
 		t.Fatalf("other session: %v", err)
 	}
 }
 
 func TestConfirmOnlyForPasskeyActions(t *testing.T) {
 	s, _, _ := newTestService(t)
-	k := newSoftKey(t, testHost)
+	k := remotetest.New(t, testHost)
 	pair(t, s, k, "Example phone")
 	ss := signIn(t, s, k)
 	for _, action := range []string{"pause", "enroll", "routes", "grant"} {
@@ -160,41 +162,41 @@ func TestConfirmOnlyForPasskeyActions(t *testing.T) {
 
 func TestConfirmFromAnotherDeviceRefused(t *testing.T) {
 	s, _, _ := newTestService(t)
-	k1 := newSoftKey(t, testHost)
-	k2 := newSoftKey(t, testHost)
+	k1 := remotetest.New(t, testHost)
+	k2 := remotetest.New(t, testHost)
 	pair(t, s, k1, "Example phone")
 	pair(t, s, k2, "Example tablet")
 	ss := signIn(t, s, k1)
 	cid, a, _ := s.ConfirmBegin(ss.ID, phone, strings.Repeat("a", 64), "example-loop", "resume")
-	if _, err := s.ConfirmFinish(ss.ID, phone, cid, strings.Repeat("a", 64), "example-loop", "resume", bytes.NewReader(k2.get(a))); err == nil {
+	if _, err := s.ConfirmFinish(ss.ID, phone, cid, strings.Repeat("a", 64), "example-loop", "resume", bytes.NewReader(k2.Get(a))); err == nil {
 		t.Fatal("a second device confirmed for the first device's session")
 	}
 }
 
 func TestNotUserVerifiedRefused(t *testing.T) {
 	s, _, _ := newTestService(t)
-	k := newSoftKey(t, testHost)
+	k := remotetest.New(t, testHost)
 	pair(t, s, k, "Example phone")
-	k.noUV = true
+	k.NoUV = true
 	id, a, _ := s.SignInBegin(phone)
-	if _, err := s.SignInFinish(phone, id, bytes.NewReader(k.get(a))); err == nil {
+	if _, err := s.SignInFinish(phone, id, bytes.NewReader(k.Get(a))); err == nil {
 		t.Fatal("sign-in without user verification")
 	}
 
 	s2, _, _ := newTestService(t)
-	k2 := newSoftKey(t, testHost)
-	k2.noUV = true
+	k2 := remotetest.New(t, testHost)
+	k2.NoUV = true
 	code, _ := s2.StartPairing("Example phone")
 	creation, _ := s2.PairBegin(phone, code)
-	if _, err := s2.PairFinish(phone, code, "", bytes.NewReader(k2.create(creation))); err == nil {
+	if _, err := s2.PairFinish(phone, code, "", bytes.NewReader(k2.Create(creation))); err == nil {
 		t.Fatal("pairing without user verification")
 	}
 }
 
 func TestSignatureCounter(t *testing.T) {
 	s, _, _ := newTestService(t)
-	synced := newSoftKey(t, testHost)
-	synced.step, synced.synced = 0, true
+	synced := remotetest.New(t, testHost)
+	synced.Step, synced.Synced = 0, true
 	d := pair(t, s, synced, "Example synced phone")
 	if !d.Synced {
 		t.Fatal("synced flag not kept")
@@ -202,19 +204,19 @@ func TestSignatureCounter(t *testing.T) {
 	signIn(t, s, synced)
 	signIn(t, s, synced)
 
-	counting := newSoftKey(t, testHost)
+	counting := remotetest.New(t, testHost)
 	pair(t, s, counting, "Example key")
 	signIn(t, s, counting)
-	counting.count -= 2
+	counting.Count -= 2
 	id, a, _ := s.SignInBegin(phone)
-	if _, err := s.SignInFinish(phone, id, bytes.NewReader(counting.get(a))); !errors.Is(err, ErrCounter) {
+	if _, err := s.SignInFinish(phone, id, bytes.NewReader(counting.Get(a))); !errors.Is(err, ErrCounter) {
 		t.Fatalf("a counter that did not move forward: %v", err)
 	}
 }
 
 func TestPairingRules(t *testing.T) {
 	s, c, _ := newTestService(t)
-	k := newSoftKey(t, testHost)
+	k := remotetest.New(t, testHost)
 	code, _ := s.StartPairing("Example phone")
 	if _, err := s.PairBegin(phone, "wrong"); !errors.Is(err, ErrNoPairing) {
 		t.Fatalf("wrong code: %v", err)
@@ -223,13 +225,13 @@ func TestPairingRules(t *testing.T) {
 	if _, err := s.PairBegin(phone, code); !errors.Is(err, ErrPairingState) {
 		t.Fatalf("reused code: %v", err)
 	}
-	if _, err := s.PairFinish(phone, code, "", bytes.NewReader(k.create(creation))); !errors.Is(err, ErrNoPairing) {
+	if _, err := s.PairFinish(phone, code, "", bytes.NewReader(k.Create(creation))); !errors.Is(err, ErrNoPairing) {
 		t.Fatalf("after reuse: %v", err)
 	}
 
 	code, _ = s.StartPairing("Example phone")
 	creation, _ = s.PairBegin(phone, code)
-	cmp, _ := s.PairFinish(phone, code, "", bytes.NewReader(k.create(creation)))
+	cmp, _ := s.PairFinish(phone, code, "", bytes.NewReader(k.Create(creation)))
 	if _, err := s.ApprovePairing(cmp, nil); !errors.Is(err, ErrNeedsPresence) {
 		t.Fatalf("no presence: %v", err)
 	}
@@ -259,7 +261,7 @@ func TestPairingRules(t *testing.T) {
 
 func TestSessionsEnd(t *testing.T) {
 	s, c, _ := newTestService(t)
-	k := newSoftKey(t, testHost)
+	k := remotetest.New(t, testHost)
 	d := pair(t, s, k, "Example phone")
 
 	ss := signIn(t, s, k)
@@ -306,7 +308,7 @@ func TestPeersAndLimits(t *testing.T) {
 	if err := s.AllowPeer(Peer{Login: phone.Login, Tagged: true}); !errors.Is(err, ErrNotAllowed) {
 		t.Fatalf("tagged: %v", err)
 	}
-	k := newSoftKey(t, testHost)
+	k := remotetest.New(t, testHost)
 	pair(t, s, k, "Example phone")
 	c.advance(time.Minute)
 	var limited bool

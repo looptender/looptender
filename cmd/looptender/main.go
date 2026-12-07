@@ -102,6 +102,7 @@ Local client discovery:
                            --apply moves them and leaves a link, --undo --apply moves them back
   dock                     Serve the read-only looptender panel for every registered loop on 127.0.0.1
   panel                    Open the looptender panel in your browser, starting it when needed; also status, stop, list
+  studio remote            Reach Studio from your own devices over your tailnet with passkeys: enable, serve, pair, devices, revoke, off, forget, status
 
 Goal metadata:
   assignment inventory|review|handoff|acknowledge|ready|reconcile-wake|show  Explicit BB assignment evidence (opt-in; no dispatch)
@@ -374,6 +375,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return dockCommand(e, rest)
 	case "panel":
 		return panelCommand(e, rest)
+	case "studio":
+		return studioCommand(e, rest)
 	case "__panel-server":
 		return panelServerCommand(e, rest)
 	case "telegram":

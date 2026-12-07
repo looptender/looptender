@@ -408,7 +408,7 @@ func controlsSupervising(c *incident.Controls) bool {
 
 func isRestrictiveHoldOp(op string) bool {
 	switch op {
-	case "pause", "panel_pause", "telegram_pause", "await-user", "panel_await-user", "telegram_await-user":
+	case "pause", "panel_pause", "telegram_pause", "studio_remote_pause", "await-user", "panel_await-user", "telegram_await-user":
 		return true
 	}
 	return false

@@ -453,6 +453,7 @@ func clean(r Record) Record {
 			c.Operation = oneOf(c.Operation, "unavailable", "enable", "disable", "pause", "resume", "stop", "complete", "await-user", "start", "daemon_takeover", "transfer_begin", "transfer_finish", "supersede",
 				"panel_pause", "panel_stop", "panel_resume",
 				"telegram_pause", "telegram_stop", "telegram_resume",
+				"studio_remote_pause", "studio_remote_stop", "studio_remote_resume",
 				"bb_plugin_form_transfer_begin", "bb_plugin_form_transfer_finish", "bb_plugin_transfer_begin", "bb_plugin_transfer_finish",
 				"question_raised", "question_answered", "question_withdrawn",
 				"panel_replace_build", "panel_undo_replace_build", "session_reset_by_thread", "session_reset_by_terminal",
@@ -460,7 +461,7 @@ func clean(r Record) Record {
 				"wait", "wait_cleared", "wait_expired", "await-user_withdrawn", "completion_renewal",
 				"succession_override")
 			c.Caller = oneOf(c.Caller, "unavailable", "owner_thread", "other_thread", "terminal", "client")
-			c.NewEpisode = c.NewEpisode && (c.Operation == "resume" || c.Operation == "panel_resume")
+			c.NewEpisode = c.NewEpisode && (c.Operation == "resume" || c.Operation == "panel_resume" || c.Operation == "studio_remote_resume")
 			if !questionIDPattern.MatchString(c.QuestionID) {
 				c.QuestionID = ""
 			}
