@@ -547,7 +547,7 @@ This editor cannot remove the limit or set zero. It requires a readable existing
 
 Preparation and confirmation use the panel's existing same-origin/session/anti-forgery guards at `api/v1/send-allowance/<key>/{prepare,confirm}`. Confirmation is single-use and binds the registration, loaded configuration, controls, send ledger and requested total. A running check or changed evidence requires another review. Publication holds the tick and control locks, rechecks the configuration and uses a same-directory temporary file. Arbitrary external configuration writers do not participate in these locks; stop such writers before editing. The immutable panel startup caller must be outside a supervised thread; agents cannot use this feature to extend their own allowance.
 
-If a confirmation reply is lost, read the loop and inspect its configuration before making a new review. The page never retries the confirmation. Native menu/client commands do not edit the allowance directly; use **Open Panel with Controls…**. Covered by fictional HTTP/browser fixtures; installed and native-platform acceptance remain separate.
+If a confirmation reply is lost, read the loop and inspect its configuration before making a new review. The page never retries the confirmation. Native menu/client commands do not edit the allowance directly; start the panel with `looptender panel --allow-changes`. Covered by fictional HTTP/browser fixtures; installed and native-platform acceptance remain separate.
 
 ## Timing: the switch and the reserve
 
@@ -623,8 +623,8 @@ keepgoing dock --directory /private/example-scratch/registry
 Unreadiness, sign-in, and mode limits appear before click on `#/accounts`:
 Accounts clarity cleanup (v0.4.0) shows a pre-click mode bar (`Full mode`,
 `Controls mode`, `Read-only mode`, or `Read-only dock`), replaces non-full-mode
-dead-end sign-in buttons with management-mode guidance (**Open Management
-Panel…** / **Manage Account in Panel…** on macOS and copyable terminal restart
+dead-end sign-in buttons with management-mode guidance (**Manage Account in
+Panel…** in an account's macOS menu submenu and copyable terminal restart
 commands), renders mode/device-appropriate sign-in actions independently alongside
 retained active, ended, or rejected historical quota without discarding cached
 readings or provenance, folds top help and manual CLI footnotes into disclosures, keeps
