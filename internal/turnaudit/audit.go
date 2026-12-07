@@ -37,6 +37,9 @@ type Finding struct {
 	Kind              string `json:"kind"`
 	Claim             string `json:"claim"`
 	Cue               string `json:"cue"`
+	Standing          bool   `json:"standing"`
+	Covered           bool   `json:"coveredByMemory"`
+	CoveredBy         string `json:"coveredBy,omitempty"`
 	CaughtByCheckTurn bool   `json:"caughtByCheckTurn"`
 	Proposal          string `json:"proposal,omitempty"`
 }
@@ -54,6 +57,7 @@ type verdict struct {
 	ID         string `json:"id"`
 	Commitment bool   `json:"commitment"`
 	Correction bool   `json:"correction"`
+	Standing   bool   `json:"standing"`
 	Claim      string `json:"claim"`
 	Cue        string `json:"cue"`
 }
@@ -61,7 +65,8 @@ type verdict struct {
 const SystemPrompt = `You review excerpts of conversations between a person and a coding agent. For each turn, decide two things.
 commitment: the agent's own text makes a standing promise about how it will work from now on, beyond the current task (for example "from now on I'll run the linter before every push"). A step it will take in this task, a plan, or a promise about one file, branch or pull request is not a standing commitment.
 correction: the person's message corrects how the agent works, in a way that should change its behaviour in future sessions (for example "why did you push without asking", "stop asking me to run things", "I told you to keep replies short"). A question, a new request, a bug report about software, or approval is not a correction.
-Answer with only a JSON array. Include only turns where commitment or correction is true: [{"id":"…","commitment":true|false,"correction":true|false,"claim":"one sentence stating the rule to remember, in the imperative","cue":"the shortest exact words that signal it"}]. Answer [] when no turn qualifies.`
+For each turn you include, also check standing: true only when the rule should still apply in later sessions and other tasks. false when, on a second look, it is one-off after all: it is about the current task, one file, branch, pull request, run, lane or message, or it ends when that work ends.
+Answer with only a JSON array. Include only turns where commitment or correction is true: [{"id":"…","commitment":true|false,"correction":true|false,"standing":true|false,"claim":"one sentence stating the rule to remember, in the imperative","cue":"the shortest exact words that signal it"}]. Answer [] when no turn qualifies.`
 
 func Run(ctx context.Context, judge Judge, candidates []Candidate, maxCostUSD float64) Outcome {
 	var out Outcome
@@ -177,6 +182,7 @@ func findings(batch []Candidate, verdicts []verdict) []Finding {
 				SessionID:         c.SessionID,
 				Start:             c.Start.UTC().Format("2006-01-02T15:04:05Z"),
 				Kind:              kind,
+				Standing:          v.Standing,
 				Claim:             clip(oneLine(v.Claim), maxClaimBytes),
 				Cue:               clip(oneLine(v.Cue), maxCueBytes),
 				CaughtByCheckTurn: caught,
