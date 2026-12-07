@@ -53,6 +53,9 @@ looptender schedule daemon    # evaluate about once a minute until stopped
 - `add` validates everything, prints the revision, the route it resolved and
   the next three fire times in UTC and in the schedule's time zone, and saves the
   schedule **disabled**. There is no flag to create it enabled.
+- `show` prints what the revision covers: the route's provider, model, effort
+  and account directory as resolved now, and the prompt file's size and
+  SHA-256.
 - `enable` takes the revision the caller reviewed. It refuses when the current
   revision differs (the prompt file changed, for example), so enabling always
   binds what was shown. Enabling is a person's or coordinator's explicit action;
@@ -60,7 +63,8 @@ looptender schedule daemon    # evaluate about once a minute until stopped
 - `disable` stops future fires. It does not cancel an attempt already running.
 - `run-now` records one manual occurrence, `requested`, bound to the given
   revision; the executor runs it at its next pass, before scheduled work. The
-  optional key makes it idempotent: the same key twice is one occurrence. It is
+  optional key makes it idempotent: the same key twice is one occurrence while that occurrence is still in
+  history. It is
   refused while the schedule is held or already has a requested or running
   occurrence, waits while the 15-minute spacing is not yet met, and works on a
   disabled schedule.
@@ -121,7 +125,7 @@ Occurrence states and what they mean:
 | `succeeded` | The process exited 0 and the provider's structured result reports a completed turn. Not evidence of useful work. |
 | `failed` | Non-zero exit, a structured error, an unclassified result, or the timeout. |
 | `held` | The provider refused or the account is restricted: the schedule holds for a person. Never moves to another route. |
-| `unknown` | The executor was gone while the occurrence was `admitted` or `running`. |
+| `unknown` | The executor was gone while the occurrence was `admitted` or `running`, or the executor was stopped (a signal to `tick` or `daemon`) and ended the agent mid-turn. |
 | `missed` | A slot passed while the executor was not running and the policy did not fire it. |
 | `skipped` | A slot was not fired: overlap, an unknown outcome or a hold outstanding, a revision mismatch, or the 15-minute spacing. The reason is recorded. Slots that pass while a schedule is disabled are not recorded. |
 | `reconciled` | A person settled an `unknown` occurrence with `reconcile`; the stated outcome is kept beside the original state. |
@@ -138,7 +142,12 @@ agent output.
   executor that died is detected: an occurrence still `admitted` or `running`
   while the lock is free becomes `unknown`.
 - **One run at a time per device** in slice 1. Due work waits for the current
-  run to finish and is then judged by the missed-run policy.
+  run to finish and is then judged by the missed-run policy. The agent runs in
+  its own process group, so it can outlive an executor that died. While an
+  `unknown` occurrence's recorded process is still alive, no schedule admits
+  any work; once it has ended, or a person reconciles the occurrence, admission
+  resumes. On Windows slice 1 cannot check the process, so this guard does not
+  apply there.
 - **No overlap.** A slot that falls due while an earlier occurrence of the same
   schedule is running is recorded `skipped` (`overlap`), not queued.
 
