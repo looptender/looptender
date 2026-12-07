@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"sort"
 	"time"
+
+	"github.com/looptender/looptender/internal/lock"
 )
 
 const (
@@ -22,6 +24,9 @@ const (
 	MaxLineBytes     = 64 << 10
 	MaxQueryBytes    = 512
 	MaxIDs           = 64
+	LockName         = "cortex-usage"
+	lockWait         = 2 * time.Second
+	lockRetry        = 20 * time.Millisecond
 )
 
 const (
@@ -38,7 +43,27 @@ const (
 	ViaRead = "read"
 )
 
-var ErrUnsafePath = errors.New("cortex usage path is a symbolic link or not a regular file")
+var (
+	ErrUnsafePath = errors.New("cortex usage path is a symbolic link or not a regular file")
+	ErrBusy       = errors.New("cortex usage log is busy")
+)
+
+func acquire(dir string) (*lock.Lock, error) {
+	deadline := time.Now().Add(lockWait)
+	for {
+		l, err := lock.AcquireNamed(dir, LockName)
+		if err == nil {
+			return l, nil
+		}
+		if !errors.Is(err, lock.ErrHeld) || time.Now().After(deadline) {
+			if errors.Is(err, lock.ErrHeld) {
+				return nil, ErrBusy
+			}
+			return nil, err
+		}
+		time.Sleep(lockRetry)
+	}
+}
 
 type Event struct {
 	Version  int       `json:"v"`
@@ -210,35 +235,71 @@ func Append(dir string, ev Event, lim Limits) error {
 	if err := ensurePrivateDir(dir); err != nil {
 		return err
 	}
-	p := filepath.Join(dir, LogFileName)
-	before, err := lstatRegularOrMissing(p)
+	l, err := acquire(dir)
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(p, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	defer l.Release()
+	size, err := appendLine(dir, line)
 	if err != nil {
 		return err
+	}
+	if (lim.MaxBytes > 0 && size > lim.MaxBytes) || oldestPastAge(dir, ev.At, lim) {
+		return pruneLocked(dir, ev.At, lim)
+	}
+	return nil
+}
+
+func appendLine(dir string, line []byte) (int64, error) {
+	p := filepath.Join(dir, LogFileName)
+	before, err := lstatRegularOrMissing(p)
+	if err != nil {
+		return 0, err
+	}
+	f, err := os.OpenFile(p, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	if err != nil {
+		return 0, err
 	}
 	after, err := f.Stat()
 	if err != nil || (before != nil && !os.SameFile(before, after)) || !after.Mode().IsRegular() {
 		f.Close()
-		return ErrUnsafePath
+		return 0, ErrUnsafePath
 	}
 	if err := f.Chmod(0o600); err != nil {
 		f.Close()
-		return err
+		return 0, err
 	}
 	if _, err := f.Write(append(line, '\n')); err != nil {
 		f.Close()
-		return err
+		return 0, err
 	}
 	if err := f.Close(); err != nil {
-		return err
+		return 0, err
 	}
-	if lim.MaxBytes > 0 && after.Size()+int64(len(line))+1 > lim.MaxBytes {
-		return Prune(dir, ev.At, lim)
+	return after.Size() + int64(len(line)) + 1, nil
+}
+
+func oldestPastAge(dir string, now time.Time, lim Limits) bool {
+	if lim.MaxAge <= 0 {
+		return false
 	}
-	return nil
+	f, err := os.Open(filepath.Join(dir, LogFileName))
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 4096), MaxLineBytes)
+	if !sc.Scan() {
+		return false
+	}
+	var first struct {
+		At time.Time `json:"at"`
+	}
+	if json.Unmarshal(sc.Bytes(), &first) != nil {
+		return true
+	}
+	return first.At.Before(now.Add(-lim.MaxAge))
 }
 
 type ReadStats struct {
@@ -302,6 +363,15 @@ func decode(r io.Reader, st *ReadStats) ([]Event, ReadStats, error) {
 }
 
 func Prune(dir string, now time.Time, lim Limits) error {
+	l, err := acquire(dir)
+	if err != nil {
+		return err
+	}
+	defer l.Release()
+	return pruneLocked(dir, now, lim)
+}
+
+func pruneLocked(dir string, now time.Time, lim Limits) error {
 	events, _, err := Read(dir)
 	if err != nil {
 		return err

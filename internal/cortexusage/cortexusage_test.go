@@ -2,10 +2,12 @@ package cortexusage
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -266,5 +268,67 @@ func TestNeverRetrievedUsesItsOwnWindow(t *testing.T) {
 	r := BuildReport(events, []string{"fresh.md", "old.md"}, now, ReportOptions{NeverDays: 30, Since: now.Add(-2 * time.Hour)})
 	if !r.NeverRetrieved.WindowCovered || strings.Join(r.NeverRetrieved.Records, ",") != "old.md" {
 		t.Fatalf("never %+v", r.NeverRetrieved)
+	}
+}
+
+func TestAppendPrunesOldEventsInASmallLog(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), DirName)
+	old := Event{At: t0.Add(-120 * 24 * time.Hour), Kind: KindRecall, Query: "fictional old query", Session: "old"}
+	if err := Append(dir, old, Limits{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Append(dir, Event{At: t0, Kind: KindIndexRead, Session: "new"}, DefaultLimits()); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Session != "new" {
+		t.Fatalf("got %+v, want only the new event", got)
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, LogFileName))
+	if strings.Contains(string(raw), "fictional old query") {
+		t.Fatal("expired query text kept")
+	}
+}
+
+func TestConcurrentAppendsSurvivePrunes(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), DirName)
+	keepAll := Limits{MaxBytes: 1 << 30}
+	const writers, each = 6, 40
+	var wg sync.WaitGroup
+	errs := make(chan error, writers*each+each)
+	for w := 0; w < writers; w++ {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			for i := 0; i < each; i++ {
+				if err := Append(dir, Event{At: t0, Kind: KindOpen, IDs: []string{fmt.Sprintf("w%d-%d.md", w, i)}, Hits: 1}, keepAll); err != nil {
+					errs <- err
+				}
+			}
+		}(w)
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < each; i++ {
+			if err := Prune(dir, t0, keepAll); err != nil && !os.IsNotExist(err) {
+				errs <- err
+			}
+		}
+	}()
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	got, _, err := Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != writers*each {
+		t.Fatalf("kept %d of %d events", len(got), writers*each)
 	}
 }

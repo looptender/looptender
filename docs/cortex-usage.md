@@ -45,9 +45,14 @@ and linked agent folders never see it. The Cortex root is outside every Git
 checkout (see [where Cortex lives](project-work.md#where-cortex-lives)).
 Nothing here goes into a loop's `state.json`, and nothing is sent anywhere.
 
-The log is bounded. When an append takes it past 2 MiB, it is rewritten
-without events older than 90 days and then trimmed, oldest first, to half the
-limit. A symbolic link in place of the log or its directory is refused. Lines
+The log is bounded by age and size. Every append checks the oldest event:
+when it is older than 90 days, or when the log has passed 2 MiB, the log is
+rewritten without events older than 90 days, and then trimmed, oldest first,
+to half the size limit. A small log therefore keeps nothing, query text
+included, for more than 90 days after its next append. Appends and rewrites
+hold a lock file, `cortex-usage.lock` in the same directory, so a rewrite never
+loses a concurrent append. A hook that cannot take the lock within two seconds
+drops its event rather than delay the tool call. A symbolic link in place of the log or its directory is refused. Lines
 from a newer format version are skipped and counted, not rewritten by
 `report`; a prune by this build drops them.
 
@@ -60,7 +65,9 @@ looptender cortex usage disable --slug example-svc
 ```
 
 `--project DIR` works in place of `--slug`. The project must already be
-registered with `cortex init`. Disabling stops recording and keeps the log.
+registered with `cortex init`. Disabling stops recording and keeps the log. To
+delete what was recorded, remove `cortex-usage.v1.jsonl` from the project's
+`usage` directory; the next recorded event starts a new log.
 
 ## Hooks: how events reach the log
 
@@ -135,7 +142,7 @@ that has a usage setting. For each project:
 The log shows tool calls the hook saw. It does not show what an agent read
 inside its context from other sources, whether it used what it read, or why a
 query found nothing. A session that reads history through a route without the
-hook, or reads memory without a tool call, is not observed. Two processes
-appending while a prune rewrites the log can lose an event. The report
+hook, or reads memory without a tool call, is not observed. An event the
+hook could not lock in time is not recorded. The report
 measures; it changes no memory file, and promoting, merging or dropping a
 record stays a person's or a reviewed agent's decision.
