@@ -1,0 +1,150 @@
+package accounts
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/looptender/looptender/internal/config"
+)
+
+func TestValidReservePercent(t *testing.T) {
+	for _, ok := range []int{0, 5, 10, 15, 25, 50} {
+		if !ValidReservePercent(ok) {
+			t.Fatalf("ValidReservePercent(%d) = false, want true", ok)
+		}
+	}
+	for _, bad := range []int{-5, -1, 1, 3, 12, 55, 100} {
+		if ValidReservePercent(bad) {
+			t.Fatalf("ValidReservePercent(%d) = true, want false", bad)
+		}
+	}
+}
+
+func TestAccountReservesLifecycleAndGuards(t *testing.T) {
+	dir, ids := orderFixture(t, 1)
+	accountID := ids[0]
+	now := time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)
+	rf, err := LoadReserves(dir)
+	if err != nil || rf.SchemaVersion != 1 || len(rf.Reserves) != 0 {
+		t.Fatalf("LoadReserves empty: %+v, %v", rf, err)
+	}
+	person := ReserveChanger{By: "person", Caller: "person", Via: "panel"}
+	agent := ReserveChanger{By: "thread thr_example", Caller: "bb_thread", Via: "panel"}
+
+	before, after, err := SetReserve(dir, accountID, 20, false, agent, now)
+	if err != nil || before != 0 || after != 20 {
+		t.Fatalf("raise by agent: got %d->%d err=%v", before, after, err)
+	}
+
+	if _, _, err := SetReserve(dir, accountID, 10, false, agent, now.Add(time.Minute)); !errors.Is(err, ErrPersonRequired) {
+		t.Fatalf("lowering by non-person: got %v, want ErrPersonRequired", err)
+	}
+
+	before, after, err = SetReserve(dir, accountID, 10, true, person, now.Add(2*time.Minute))
+	if err != nil || before != 20 || after != 10 {
+		t.Fatalf("lower by person: got %d->%d err=%v", before, after, err)
+	}
+
+	before, after, err = SetReserve(dir, accountID, 0, true, person, now.Add(3*time.Minute))
+	if err != nil || before != 10 || after != 0 {
+		t.Fatalf("clear by person: got %d->%d err=%v", before, after, err)
+	}
+
+	rf, err = LoadReserves(dir)
+	if err != nil {
+		t.Fatalf("LoadReserves after: %v", err)
+	}
+	if _, exists := rf.Reserves[accountID]; exists {
+		t.Fatalf("zero reserve should be omitted from map: %+v", rf.Reserves)
+	}
+	if len(rf.History) != 3 {
+		t.Fatalf("history len = %d, want 3", len(rf.History))
+	}
+
+	if _, _, err := SetReserve(dir, "0123456789abcdef0123456789abcdef", 15, true, person, now); !errors.Is(err, ErrChanged) {
+		t.Fatalf("unknown account: got %v, want ErrChanged", err)
+	}
+	if _, _, err := SetReserve(dir, accountID, 17, true, person, now); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("non-step percent: got %v, want ErrInvalid", err)
+	}
+	if _, _, err := SetReserve(dir, accountID, 55, true, person, now); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("over-max percent: got %v, want ErrInvalid", err)
+	}
+}
+
+func TestAccountReservesCorruptAndHistoryCap(t *testing.T) {
+	dir, ids := orderFixture(t, 1)
+	accountID := ids[0]
+	now := time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)
+	person := ReserveChanger{By: "person", Caller: "person", Via: "panel"}
+	for i := 0; i < 25; i++ {
+		pct := 5
+		if i%2 == 1 {
+			pct = 10
+		}
+		if _, _, err := SetReserve(dir, accountID, pct, true, person, now.Add(time.Duration(i)*time.Minute)); err != nil {
+			t.Fatalf("SetReserve %d: %v", i, err)
+		}
+	}
+	rf, err := LoadReserves(dir)
+	if err != nil {
+		t.Fatalf("LoadReserves: %v", err)
+	}
+	if len(rf.History) != ReserveHistoryLimit {
+		t.Fatalf("history len = %d, want %d", len(rf.History), ReserveHistoryLimit)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ReservesFileName), []byte(`{"schemaVersion":1,"reserves":{},"extra":1}`), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	if _, err := LoadReserves(dir); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("unknown field should fail: got %v", err)
+	}
+}
+
+func TestAccountRoutingToggle(t *testing.T) {
+	dir, _ := orderFixture(t, 1)
+	now := time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)
+	rf, err := LoadRouting(dir)
+	if err != nil || rf.DefaultRouteOrder {
+		t.Fatalf("default LoadRouting: %+v, %v", rf, err)
+	}
+	person := ReserveChanger{By: "person", Caller: "person", Via: "panel"}
+	before, after, err := SetDefaultRouteOrder(dir, true, person, now)
+	if err != nil || before || !after {
+		t.Fatalf("enable: %v->%v err=%v", before, after, err)
+	}
+	rf, err = LoadRouting(dir)
+	if err != nil || !rf.DefaultRouteOrder || rf.Caller != "person" {
+		t.Fatalf("loaded after enable: %+v, %v", rf, err)
+	}
+	before, after, err = SetDefaultRouteOrder(dir, false, person, now.Add(time.Minute))
+	if err != nil || !before || after {
+		t.Fatalf("disable: %v->%v err=%v", before, after, err)
+	}
+}
+
+func TestProjectRouteOrder(t *testing.T) {
+	acctA := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	acctB := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	acctC := "cccccccccccccccccccccccccccccccc"
+	routes := []config.Route{
+		{ID: "a-large", Account: acctA},
+		{ID: "unbound-1"},
+		{ID: "a-small", Account: acctA},
+		{ID: "b-main", Account: acctB},
+		{ID: "c-main", Account: acctC},
+		{ID: "unbound-2"},
+	}
+	got := ProjectRouteOrder([]string{acctC, acctB, acctA}, routes)
+	want := []string{"c-main", "unbound-1", "b-main", "a-large", "a-small", "unbound-2"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("ProjectRouteOrder = %v, want %v", got, want)
+	}
+	if got := ProjectRouteOrder([]string{acctA}, nil); got != nil {
+		t.Fatalf("empty routes = %v, want nil", got)
+	}
+}

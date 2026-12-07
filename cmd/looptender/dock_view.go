@@ -74,8 +74,11 @@ type dockReport struct {
 	Versions              *dockVersions            `json:"versions,omitempty"`
 	BuildFreshness        *buildFreshnessSummary   `json:"buildFreshness,omitempty"`
 	UsagePicker           string                   `json:"usagePicker"`
-	Router                *routerSummary           `json:"router,omitempty"`
-	usage                 dockUsagePage
+	Router                   *routerSummary `json:"router,omitempty"`
+	usage                    dockUsagePage
+	accountOrder             []string
+	accountDefaultRouteOrder bool
+	accountReserves          map[string]int
 }
 
 type dockRoutesLine struct {

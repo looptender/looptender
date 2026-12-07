@@ -20,8 +20,10 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/` | `Info` |
 | `/s/<segment>/api/v2/snapshot` | `Snapshot` |
 | `/s/<segment>/api/v2/events` | server-sent events (below) |
-| `/s/<segment>/api/v2/loops/<key>/prepare` | `POST`: prepare a change, returns a review |
-| `/s/<segment>/api/v2/loops/<key>/confirm` | `POST`: carry out a reviewed change, once |
+| `/s/<segment>/api/v2/loops/<key>/prepare` | `POST`: prepare a loop change (`pause`, `stop`, `resume`, `follow_standard`, `own`), returns a review |
+| `/s/<segment>/api/v2/loops/<key>/confirm` | `POST`: carry out a reviewed loop change, once |
+| `/s/<segment>/api/v2/accounts/prepare` | `POST`: prepare an Accounts routing or personal reserve change, returns a review |
+| `/s/<segment>/api/v2/accounts/confirm` | `POST`: carry out a reviewed Accounts routing or personal reserve change, once |
 | `/s/<segment>/api/v2/memory/…` | read-only memory documents ([below](#memory-read-only)) |
 | `/s/<segment>/studio/` | Looptender Studio (below) |
 
@@ -209,6 +211,33 @@ conversation, or anything its supervisor started, asks to clear its hold. The
 confirm is refused if the loop's control record changed since the review.
 Grants (raising authority) are not in version 2 schema 1; they keep failing
 closed until the presence helper is wired in.
+
+### Accounts default routing, loop pin, and personal usage reserves
+
+With `--allow-changes` (`Info.changes: "all"`), Studio API v2 also supports the
+[Accounts-first default routing](accounts-default-routing.md) controls through
+the same two-step `prepare` / `confirm` flow and single-use `X-Keepgoing-Form`:
+
+- **Snapshot fields.** `accounts.defaultRouteOrder` reports whether the
+  Accounts priority order is linked to `routes.yaml`; `accounts.items` appear
+  in the saved order with optional `reservePercent` (0–50 in 5% steps); each
+  loop carries optional `routeMode` (`standard`, `own`, `none`) and `routeCan`
+  (`follow_standard`, `own`).
+- **`POST api/v2/accounts/prepare` and `confirm`:**
+  - `{"action": "set_default_route_order", "enabled": true|false}` — person-only;
+    toggles `account-routing.json` and, when enabling, previews and projects the
+    current account order onto `routes.yaml` for bound routes.
+  - `{"action": "set_account_order", "ids": [...]}` — person-only; saves
+    `display-order.json` and, while `defaultRouteOrder` is enabled, atomically
+    previews and updates `routes.yaml` with affected following loops listed.
+  - `{"action": "set_account_reserve", "account": "<handle>", "reservePercent": 0..50}` —
+    saves per-account personal usage reserves (5% steps) in
+    `account-reserves.json` with a bounded 20-entry audit trail; lowering a
+    reserve is person-only, while raising is permitted in `--allow-changes` mode.
+- **`POST api/v2/loops/<key>/prepare` and `confirm`:**
+  - `{"action": "own"}` and `{"action": "follow_standard"}` — person-only;
+    switches a loop between its own `fallbacks.yaml` and `loop.routes: standard`
+    using the existing `routes own` / `routes follow-standard` rules.
 
 Remote devices (planned, not in schema 1): `prepare` adds a `challenge`
 bound to the review's digest, session, loop key and action, and `confirm`
