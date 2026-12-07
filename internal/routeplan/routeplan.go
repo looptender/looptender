@@ -1,9 +1,3 @@
-// Package routeplan computes the ordered Route Ladder view, single worst-state
-// badge per rung, Armed summary, and What-if failover simulation from saved
-// structured route, account, probe, limit, and loop-budget inputs.
-//
-// It is pure and side-effect-free: it reads no files, spawns no commands,
-// makes no network calls, and never mutates configuration or loop controls.
 package routeplan
 
 import (
@@ -15,27 +9,21 @@ import (
 	"time"
 )
 
-// SchemaVersion is the JSON contract version emitted by Plan.
 const SchemaVersion = 1
 
-// Scope values for PlanInput and PlanResult.
 const (
 	ScopeStandard = "standard"
 	ScopeLoop     = "loop"
 )
 
-// TriggersOnlyUsageLimits states the invariant that failover happens only on
-// provider usage limits, never on refusals, policy blocks, or unknown errors.
 const TriggersOnlyUsageLimits = "usage_limits_only"
 
-// Takeover modes describing how a rung receives a loop.
 const (
 	TakeoverSameThread = "same_thread"
 	TakeoverNewThread  = "new_thread"
 	TakeoverHeadless   = "headless"
 )
 
-// Probe statuses for a rung.
 const (
 	ProbeOK      = "ok"
 	ProbeFailed  = "failed"
@@ -43,7 +31,6 @@ const (
 	ProbeRunning = "running"
 )
 
-// Health statuses for a rung.
 const (
 	HealthOK               = "ok"
 	HealthSignedOut        = "signed_out"
@@ -51,14 +38,12 @@ const (
 	HealthModelUnavailable = "model_unavailable"
 )
 
-// Limit evidence sources.
 const (
 	LimitSourceHeader   = "header"
 	LimitSourceEstimate = "estimate"
 	LimitSourceRecorded = "recorded"
 )
 
-// Resolved single worst-state badges, in strict precedence order (worst wins).
 const (
 	BadgeSignedOut        = "signed_out"
 	BadgeRestricted       = "restricted"
@@ -76,7 +61,6 @@ const (
 	BadgeReady            = "ready"
 )
 
-// Badge tones for calm UI rendering (Ready is neutral, never green).
 const (
 	ToneRed     = "red"
 	ToneAmber   = "amber"
@@ -84,7 +68,6 @@ const (
 	ToneNeutral = "neutral"
 )
 
-// Armed summary states computed solely by the planner.
 const (
 	ArmedReady    = "armed"
 	ArmedPartial  = "partial"
@@ -92,14 +75,12 @@ const (
 	ArmedPaused   = "paused"
 )
 
-// Simulation outcomes.
 const (
 	OutcomeTakesOver    = "takes_over"
 	OutcomePauses       = "pauses"
 	OutcomeStopsRefusal = "stops_refusal"
 )
 
-// Simulation step actions.
 const (
 	ActionSameThread = "same_thread"
 	ActionNewThread  = "new_thread"
@@ -109,7 +90,6 @@ const (
 	ActionPauses     = "pauses"
 )
 
-// Simulation step reasons.
 const (
 	ReasonLimited                 = "limited"
 	ReasonSwitchAt                = "switch_at"
@@ -128,8 +108,6 @@ const (
 	ReasonEligible                = "eligible"
 )
 
-// BadgePrecedence defines the exact worst-state-wins ordering across all 14
-// rung badge states. Lower index wins.
 var BadgePrecedence = []string{
 	BadgeSignedOut,
 	BadgeRestricted,
@@ -147,21 +125,18 @@ var BadgePrecedence = []string{
 	BadgeReady,
 }
 
-// ProbeState summarizes the latest saved probe for a rung.
 type ProbeState struct {
-	Status string     `json:"status"` // ok, failed, none, running
+	Status string     `json:"status"`
 	At     *time.Time `json:"at,omitempty"`
 	Reason string     `json:"reason,omitempty"`
 }
 
-// LimitState summarizes whether a rung is currently at a usage limit.
 type LimitState struct {
 	Active   bool       `json:"active"`
 	ResetsAt *time.Time `json:"resetsAt,omitempty"`
-	Source   string     `json:"source,omitempty"` // header, estimate, recorded
+	Source   string     `json:"source,omitempty"`
 }
 
-// NewThreadsBudget summarizes a loop's opt-in new-thread allowance and spacing.
 type NewThreadsBudget struct {
 	Enabled       bool       `json:"enabled"`
 	Max           int        `json:"max"`
@@ -169,15 +144,11 @@ type NewThreadsBudget struct {
 	NextAllowedAt *time.Time `json:"nextAllowedAt,omitempty"`
 }
 
-// UsageSummary counts loops following standard routes vs custom orders.
 type UsageSummary struct {
 	Loops  int `json:"loops"`
 	Custom int `json:"custom"`
 }
 
-// RungInput is one configured route fed into the pure planner. Sensitive
-// comparison keys (LoginFingerprint, ConfigDirKey) are used internally to
-// compute SameLoginAs and are never emitted in PlanResult.
 type RungInput struct {
 	ID               string
 	Provider         string
@@ -199,7 +170,6 @@ type RungInput struct {
 	UsedPercent      *float64
 }
 
-// Draft describes an unsaved Edit-mode preview mutation applied in memory only.
 type Draft struct {
 	Order             []string           `json:"order,omitempty"`
 	Disabled          []string           `json:"disabled,omitempty"`
@@ -207,7 +177,6 @@ type Draft struct {
 	SwitchAt          map[string]float64 `json:"switchAt,omitempty"`
 }
 
-// PlanInput is the complete pure input to Plan.
 type PlanInput struct {
 	Scope        string
 	LoopKey      string
@@ -224,7 +193,6 @@ type PlanInput struct {
 	Now          time.Time
 }
 
-// Rung is one resolved rung in the ordered route ladder.
 type Rung struct {
 	ID            string     `json:"id"`
 	Rank          int        `json:"rank"`
@@ -255,10 +223,8 @@ type Rung struct {
 	SkipReason    string     `json:"skipReason,omitempty"`
 }
 
-// ArmedSummary is the single planner-computed answer to whether failover is
-// ready right now.
 type ArmedSummary struct {
-	State       string     `json:"state"` // armed, partial, not_armed, paused
+	State       string     `json:"state"`
 	Label       string     `json:"label"`
 	ReadyCount  int        `json:"readyCount"`
 	TotalCount  int        `json:"totalCount"`
@@ -268,7 +234,6 @@ type ArmedSummary struct {
 	ResumesAt   *time.Time `json:"resumesAt,omitempty"`
 }
 
-// SimStep is one hop or stop along a simulated failover path.
 type SimStep struct {
 	From     string `json:"from"`
 	To       string `json:"to"`
@@ -279,12 +244,11 @@ type SimStep struct {
 	Label    string `json:"label"`
 }
 
-// Simulation is the step-by-step trace of a What-if usage-limit query.
 type Simulation struct {
 	LimitedRanks []int      `json:"limitedRanks"`
 	LimitedIDs   []string   `json:"limitedIds"`
 	Steps        []SimStep  `json:"steps"`
-	Outcome      string     `json:"outcome"` // takes_over, pauses, stops_refusal
+	Outcome      string     `json:"outcome"`
 	WinnerID     string     `json:"winnerId,omitempty"`
 	WinnerRank   int        `json:"winnerRank,omitempty"`
 	ReturnsAt    *time.Time `json:"returnsAt,omitempty"`
@@ -292,7 +256,6 @@ type Simulation struct {
 	FixHint      string     `json:"fixHint,omitempty"`
 }
 
-// PlanResult is the complete JSON payload returned by Plan and /api/routes/plan.
 type PlanResult struct {
 	SchemaVersion int              `json:"schemaVersion"`
 	Scope         string           `json:"scope"`
@@ -309,10 +272,6 @@ type PlanResult struct {
 	Simulation    *Simulation      `json:"simulation,omitempty"`
 }
 
-// ApplyDraft validates and applies an unsaved Edit-mode draft to a copy of the
-// saved rungs and new-thread budget. When draft.Order is provided it must be an
-// exact permutation of saved rung IDs (no omissions, duplicates, or unknown
-// IDs). In loop scope, "primary" is pinned to rank 1 and cannot be disabled.
 func ApplyDraft(scope string, saved []RungInput, budget NewThreadsBudget, draft Draft) ([]RungInput, NewThreadsBudget, error) {
 	byID := make(map[string]RungInput, len(saved))
 	hasPrimary := false
@@ -407,8 +366,6 @@ func ApplyDraft(scope string, saved []RungInput, budget NewThreadsBudget, draft 
 	return out, nextBudget, nil
 }
 
-// Plan computes the ordered Route Ladder, resolved worst-state badges, Armed
-// summary, and optional What-if simulation from input.
 func Plan(in PlanInput) PlanResult {
 	scope := in.Scope
 	if scope != ScopeLoop {
@@ -487,10 +444,6 @@ func normalizeHealth(h string) string {
 	}
 }
 
-// detectSameLogin checks whether rung idx shares a provider and verified login
-// fingerprint (or account handle, or shared config directory key) with an
-// earlier enabled rung in the ladder. Disabled earlier rungs are ignored so
-// disabling #1 in a draft does not falsely mark enabled #2 as same_login.
 func detectSameLogin(rungs []RungInput, idx int) (string, int) {
 	cur := rungs[idx]
 	if cur.Provider == "" {
@@ -693,10 +646,6 @@ func describeCapability(r Rung, budget NewThreadsBudget) string {
 	}
 }
 
-// backupSkipReason returns the structured skip reason if lower rung r cannot
-// take over right now, or "" if it is eligible. When ignoreLimit is true,
-// live Limit.Active is ignored (used to tell "all reachable routes at limit"
-// apart from structurally unreachable routes).
 func backupSkipReason(r Rung, hostIsChat bool, budget NewThreadsBudget, now time.Time, ignoreLimit bool) string {
 	if r.Disabled {
 		return ReasonSkippedDisabled
@@ -747,10 +696,6 @@ func rungNeedsAction(r Rung) bool {
 	}
 }
 
-// earliestReset returns the earliest known limit reset among reachable rungs
-// (#1 when enabled and healthy, plus lower rungs that have no non-limit
-// blocking condition). Disabled and structurally unreachable rungs are excluded
-// so they cannot corrupt ResumesAt or ReturnsAt.
 func earliestReset(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, now time.Time) *time.Time {
 	var earliest *time.Time
 	for i, r := range ladder {
@@ -857,7 +802,6 @@ func computeArmed(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, now t
 		}
 	}
 
-	// Primary restricted: refusal/restriction never fails over.
 	if !primary.Disabled && primary.Health == HealthRestricted {
 		return ArmedSummary{
 			State:       ArmedNotArmed,
@@ -870,7 +814,6 @@ func computeArmed(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, now t
 		}
 	}
 
-	// All reachable routes (primary + every otherwise-eligible backup) are currently at limit.
 	if !primary.Disabled && primary.Limit.Active && backupReachable == 0 && backupIgnoringLimit > 0 {
 		resumes := earliestReset(ladder, hostIsChat, budget, now)
 		return ArmedSummary{
@@ -999,7 +942,6 @@ func simulate(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, limitedRa
 
 	primary := ladder[0]
 
-	// Invariant: refusal/restriction on an active primary rung NEVER fails over.
 	if !primary.Disabled && primary.Health == HealthRestricted {
 		sim.Outcome = OutcomeStopsRefusal
 		sim.Steps = append(sim.Steps, SimStep{
@@ -1015,8 +957,6 @@ func simulate(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, limitedRa
 		return sim
 	}
 
-	// If #1 is disabled (e.g. in a Standard draft preview), it cannot remain
-	// active: record the disabled skip and evaluate lower rungs.
 	primaryAtThreshold := !primary.Disabled && rungThresholdReached(primary)
 	if primary.Disabled {
 		sim.Steps = append(sim.Steps, SimStep{
@@ -1029,7 +969,6 @@ func simulate(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, limitedRa
 			Label:    "skipped · disabled",
 		})
 	} else if !isLimited[primary.ID] && !primary.Limit.Active && !primaryAtThreshold {
-		// #1 is enabled and neither simulated-limited, at limit, nor at switch_at.
 		sim.Outcome = OutcomeTakesOver
 		sim.WinnerID = primary.ID
 		sim.WinnerRank = primary.Rank
@@ -1048,8 +987,6 @@ func simulate(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, limitedRa
 	for i := 1; i < len(ladder); i++ {
 		r := ladder[i]
 
-		// If a restricted rung is explicitly simulated as active/failing, stop
-		// rather than stepping down past a refusal.
 		if !r.Disabled && r.Health == HealthRestricted && isLimited[r.ID] {
 			sim.Outcome = OutcomeStopsRefusal
 			sim.Steps = append(sim.Steps, SimStep{
@@ -1065,7 +1002,6 @@ func simulate(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, limitedRa
 			return sim
 		}
 
-		// Evaluate eligibility strictly in engine order.
 		reason := backupSkipReason(r, hostIsChat, budget, now, true)
 		if reason == "" {
 			if r.Limit.Active || isLimited[r.ID] {
@@ -1091,7 +1027,6 @@ func simulate(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, limitedRa
 			continue
 		}
 
-		// Eligible backup takes over!
 		action := r.Takeover
 		sim.Steps = append(sim.Steps, SimStep{
 			From:     prevID,
@@ -1122,7 +1057,6 @@ func simulate(ladder []Rung, hostIsChat bool, budget NewThreadsBudget, limitedRa
 		return sim
 	}
 
-	// Exhaustive ladder: no hidden fallback tail.
 	sim.Steps = append(sim.Steps, SimStep{
 		From:     prevID,
 		To:       "end_of_ladder",

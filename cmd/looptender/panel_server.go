@@ -366,6 +366,11 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "refused", http.StatusForbidden)
 			return
 		}
+		if strings.HasPrefix(rest, studioMemoryPrefix) {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "refused: memory is read-only", http.StatusMethodNotAllowed)
+			return
+		}
 		if strings.HasPrefix(rest, studioLoopsPrefix) {
 			mapped, ok := studioChangePath(r, rest)
 			if !ok {
@@ -701,6 +706,7 @@ func runPanelServer(parent context.Context, c panelServerConfig) int {
 		return exitFailed
 	}
 	defer handler.studio.close()
+	handler.studio.mount(handler)
 	rec := panelRecord{SchemaVersion: 1, PID: os.Getpid(), Port: port, StartedAt: c.now().UTC().Truncate(time.Second), IdleSeconds: int(c.idle / time.Second),
 		Instance: state.instance, Registry: registryDir, Version: version, Changes: c.changes, Controls: c.controls, BuildAuthority: panelCallerKind(), Caller: panelCallerHash()}
 	if c.changes || c.controls {

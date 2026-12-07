@@ -11,13 +11,13 @@ func TestCeilingDirection(t *testing.T) {
 	for _, tc := range []struct{ from, to, want string }{
 		{"", "", CeilingSame},
 		{"high", "high", CeilingSame},
-		{"", "max", CeilingLower}, // any ceiling is more restrictive than none
+		{"", "max", CeilingLower},
 		{"", "high", CeilingLower},
 		{"high", "medium", CeilingLower},
 		{"high", "minimal", CeilingLower},
 		{"high", "xhigh", CeilingRaise},
 		{"low", "max", CeilingRaise},
-		{"high", "", CeilingRaise}, // clearing
+		{"high", "", CeilingRaise},
 		{"unreadable", "minimal", CeilingRaise},
 		{"unreadable", "", CeilingRaise},
 	} {
@@ -68,8 +68,6 @@ func TestEffortCeilingFile(t *testing.T) {
 	}
 }
 
-// Every configured route and the lanes a new-conversation route starts are
-// compared; a switched-off route too; an unstated effort is not refused.
 func TestEffortCeilingRoutes(t *testing.T) {
 	cfg := &Config{}
 	cfg.Loop.Agent = Agent{Adapter: "bb", Provider: "claude-code", BB: &BB{Thread: "thr_example", Model: "claude-fable-5-1", Reasoning: "high"}}
@@ -100,7 +98,6 @@ func TestEffortCeilingRoutes(t *testing.T) {
 			t.Errorf("%s: refused %v", r.ID, r.Refused())
 		}
 	}
-	// One step higher, only the max lanes and the off-scale route remain.
 	refused := 0
 	for _, r := range cfg.EffortCeilingRoutes("xhigh") {
 		if r.Refused() {

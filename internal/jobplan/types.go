@@ -1,10 +1,7 @@
-// Package jobplan assesses one caller-supplied job observation. It has no reader,
-// persistence, scheduler or authority-bearing consumer. Reports are private data.
 package jobplan
 
 import "time"
 
-// State describes evidence, never verified source truth. Absent is the zero value.
 type State string
 
 const (
@@ -14,8 +11,6 @@ const (
 	Contradictory State = "contradictory"
 )
 
-// Field distinguishes missing evidence from an explicitly supplied zero/false.
-// Only Supplied may carry a nonzero Value; other states carry no value.
 type Field[T comparable] struct {
 	State State
 	Value T
@@ -86,7 +81,7 @@ type Selection struct {
 type Observation struct {
 	Profile              Profile
 	Identity             Field[Key]
-	Label                string // Display only; never used for identity or echoed by this preview.
+	Label                string
 	RetrievedAt          Field[time.Time]
 	Enabled              Field[bool]
 	Definition           Field[string]
@@ -97,11 +92,9 @@ type Observation struct {
 	LastRunAt, NextRunAt Field[time.Time]
 	LastResult           Field[Result]
 	Capabilities         []CapabilityClaim
-	References           []string // Opaque private declarations, not authenticated grants.
+	References           []string
 }
 
-// Restrictions has explicit evidence for every independent control. A missing
-// inventory or field is unknown, never a declaration that no holds exist.
 type Restrictions struct {
 	Enabled, Paused, Stop, Completed, AwaitingUser, Refused        Field[bool]
 	AccountRestricted, UnknownOutcome, Superseded, PendingTransfer Field[bool]
@@ -111,7 +104,7 @@ type Context struct {
 	MaxAge       time.Duration
 	Relationship Field[Relationship]
 	Controls     Field[Restrictions]
-	Intensity    string // low/medium/high/unleashed; never changes controls or effects.
+	Intensity    string
 }
 
 type Facts struct {
@@ -129,8 +122,6 @@ type Facts struct {
 
 type EffectAvailability struct{ State, Reason string }
 
-// Report is a private projection. Copied keys/references remain unverified and
-// must not be published merely because diagnostics use fixed codes.
 type Report struct {
 	Selection        Selection
 	SuppliedNow      time.Time
@@ -138,7 +129,7 @@ type Report struct {
 	Confidence       string
 	Effects          EffectAvailability
 	Assessability    map[string]State
-	Reasons          []string // Fixed codes only, in deterministic order. Never raw input/errors.
+	Reasons          []string
 	Restrictions     []string
 	Recommendation   string
 	Facts            Facts

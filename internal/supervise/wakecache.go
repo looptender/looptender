@@ -6,10 +6,6 @@ import (
 	"github.com/looptender/looptender/internal/wakecache"
 )
 
-// loadWakeCache returns the record for the loop's configured cache lifetime:
-// the saved one, a new one when there is none or the saved one was made with
-// another lifetime, and nil when the saved one cannot be read (it is then
-// left as it is and nothing is counted).
 func (t *tick) loadWakeCache() *state.WakeCache {
 	lifetime := t.loop.Progress.CacheLifetime()
 	f, err := state.LoadWakeCache(t.loop.StateDir)
@@ -28,11 +24,6 @@ func (t *tick) saveWakeCache(f *state.WakeCache) {
 	}
 }
 
-// recordWakeCache runs once the adapter accepted an ordinary idle wake. It
-// labels the wake from the time the previous turn ended, when the adapter
-// knows it, and counts it in state.WakeCacheName. The wake has been sent:
-// nothing here can withhold, move or change it, and no decision reads the
-// record. A dry run counts nothing.
 func (t *tick) recordWakeCache(a adapter.Adapter) {
 	if t.opts.DryRun {
 		return
@@ -53,11 +44,6 @@ func (t *tick) recordWakeCache(a adapter.Adapter) {
 	t.saveWakeCache(f)
 }
 
-// relabelWakeCache replaces the latest idle wake's label with one made from
-// the token counts of the turn that wake started, when those counts have a
-// shape wakecache.ByTokens reads. u is a turn this check recorded for the
-// first time. It is that wake's turn only when the wake was sent at an
-// earlier check and nothing has been sent since, which lastSend says.
 func (t *tick) relabelWakeCache(u adapter.TurnUsage) {
 	label := wakecache.ByTokens(u.Input, u.CachedInput, u.CacheWriteInput)
 	if t.opts.DryRun || label == wakecache.Unknown {

@@ -5,16 +5,13 @@ import (
 	"regexp"
 )
 
-// PendingBBTransfer is a roll-forward intent. Digests bind config bytes without
-// copying prompts. They are private and must be omitted from diagnostic output.
 type PendingBBTransfer struct {
-	Version int    `json:"version"`
-	ID      string `json:"id"`
-	From    string `json:"from"`
-	To      string `json:"to"`
-	Before  string `json:"before,omitempty"`
-	After   string `json:"after,omitempty"`
-	// Version 2 explicitly records a provider change and destination labels.
+	Version      int    `json:"version"`
+	ID           string `json:"id"`
+	From         string `json:"from"`
+	To           string `json:"to"`
+	Before       string `json:"before,omitempty"`
+	After        string `json:"after,omitempty"`
 	FromProvider string `json:"fromProvider,omitempty"`
 	ToProvider   string `json:"toProvider,omitempty"`
 	Model        string `json:"model,omitempty"`
@@ -41,8 +38,6 @@ func CheckTransferReady(f File) error {
 
 var ErrSuperseded = errors.New("loop is superseded; use the successor loop after explicitly reviewing its task and holds")
 
-// BindBBTarget permanently rejects stale config copies after a move. Ownership
-// generation changes even if the destination had already claimed this loop.
 func BindBBTarget(f *File, to string) error {
 	if !ownerID.MatchString(to) {
 		return errors.New("invalid BB transfer target")
@@ -56,7 +51,7 @@ func BindBBTarget(f *File, to string) error {
 	}
 	if same {
 		f.Ownership.Generation++
-		f.Ownership.Followed = nil // an explicit move ends any supervisor-made run
+		f.Ownership.Followed = nil
 	}
 	f.BBTarget = to
 	return nil

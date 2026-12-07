@@ -6,10 +6,9 @@ import (
 	"unsafe"
 )
 
-// bootTime works out when the machine started from the time it has been up.
 func bootTime() (time.Time, bool) {
 	if unsafe.Sizeof(uintptr(0)) < 8 {
-		return time.Time{}, false // the count would be cut to 32 bits
+		return time.Time{}, false
 	}
 	proc := syscall.NewLazyDLL("kernel32.dll").NewProc("GetTickCount64")
 	if proc.Find() != nil {

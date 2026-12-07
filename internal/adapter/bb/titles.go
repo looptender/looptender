@@ -10,10 +10,6 @@ import (
 
 var inheritedTitle = regexp.MustCompile(`^From “(.*)” · keepgoing: .+ \(continued, [a-f0-9]{8}\)$`)
 
-// ContinuationTitle reads only the explicitly continued thread's display
-// metadata. The caller saves the result before spawning so uncertain creation
-// recovery uses exactly the title BB received. Failure leaves the unique
-// loop-based title intact; naming never changes a supervision decision.
 func (a *Adapter) ContinuationTitle(ctx context.Context, source, fallback string) string {
 	if !childIDPattern.MatchString(source) {
 		return fallback
@@ -37,8 +33,6 @@ func (a *Adapter) ContinuationTitle(ctx context.Context, source, fallback string
 		if parts := inheritedTitle.FindStringSubmatch(title); parts != nil {
 			title = parts[1]
 		}
-		// These are continuation scaffolding, not useful task names. Do not
-		// copy our own decorated title again on a later handoff.
 		if title == "" || strings.HasPrefix(title, "Continue from ") || strings.HasPrefix(title, "keepgoing: ") || strings.HasPrefix(title, "From “") {
 			continue
 		}
@@ -49,8 +43,6 @@ func (a *Adapter) ContinuationTitle(ctx context.Context, source, fallback string
 		if len(runes) > 120 {
 			title = string(runes[:120]) + "…"
 		}
-		// Attribute the old title rather than claiming its identity/model
-		// for the successor. Provider/model selection stays in SpawnRequest.
 		return "From “" + title + "” · " + fallback
 	}
 	return fallback

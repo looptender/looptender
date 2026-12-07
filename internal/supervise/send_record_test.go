@@ -14,9 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// unsaved records an intended send the way a check does before making it,
-// and then leaves state.json as it was: the check that made it was killed,
-// before or after the send, or could not save what happened.
 func unsaved(t *testing.T, w *world, at time.Time, action, target string) {
 	t.Helper()
 	st, err := state.Load(w.dir)
@@ -32,9 +29,6 @@ func unsaved(t *testing.T, w *world, at time.Time, action, target string) {
 	}
 }
 
-// The kill points. Each case is a check that recorded a send and was then
-// killed (before or after making it: the next check cannot tell), and says
-// what the next check does.
 func TestASendRecordedWithoutAnOutcomeAtEachKillPoint(t *testing.T) {
 	t.Run("turn retry or re-prompt: counted once, the backoff waited out", func(t *testing.T) {
 		w := newWorld(t, true, false)
@@ -47,7 +41,6 @@ func TestASendRecordedWithoutAnOutcomeAtEachKillPoint(t *testing.T) {
 		if r = runTick(t, w, t0.Add(2*time.Minute)); r.Reason != "backing off after error" {
 			t.Fatalf("counted twice? %+v", r)
 		}
-		// The cap reached with an unconfirmed attempt says so.
 		runTick(t, w, t0.Add(11*time.Minute))
 		r = runTick(t, w, t0.Add(22*time.Minute))
 		if r.Action != "await_user" || !strings.Contains(r.Reason, "1 of them were recorded but could not be confirmed as sent") {
@@ -67,7 +60,7 @@ func TestASendRecordedWithoutAnOutcomeAtEachKillPoint(t *testing.T) {
 		w := newWorld(t, true, false)
 		p := w.primary(decide.Observation{State: decide.Active})
 		unsaved(t, w, t0, "stop", state.Primary)
-		runTick(t, w, t0.Add(time.Minute)) // not a stop: the loop was resumed
+		runTick(t, w, t0.Add(time.Minute))
 		control.Update(w.dir, func(f *control.File) { f.Stop = true })
 		if r := runTick(t, w, t0.Add(2*time.Minute)); r.Action != "stop" || p.stopped != 1 {
 			t.Fatalf("%s (%s) stopped=%d", r.Action, r.Reason, p.stopped)
@@ -105,7 +98,7 @@ func TestASendRecordedWithoutAnOutcomeAtEachKillPoint(t *testing.T) {
 		w, _, fallbacks := rejectingWorld(t, false)
 		unsaved(t, w, t0, "handoff", "claude-other")
 		control.Update(w.dir, func(f *control.File) { f.Paused = true })
-		runTick(t, w, t0.Add(time.Minute)) // held: does not read the records
+		runTick(t, w, t0.Add(time.Minute))
 		control.Update(w.dir, func(f *control.File) { f.Paused = false })
 		if r := runTick(t, w, t0.Add(2*time.Minute)); r.Action != "await_user" || !strings.HasPrefix(r.Reason, "a handoff brief to claude-other") {
 			t.Fatalf("%s (%s)", r.Action, r.Reason)
@@ -136,7 +129,7 @@ func TestASendRecordedWithoutAnOutcomeAtEachKillPoint(t *testing.T) {
 	t.Run("a stop requested after the hold stops every conversation it names", func(t *testing.T) {
 		w, p, fallbacks := rejectingWorld(t, false)
 		unsaved(t, w, t0, "handoff", "claude-other")
-		runTick(t, w, t0.Add(time.Minute)) // holds; nothing is stopped
+		runTick(t, w, t0.Add(time.Minute))
 		if p.stopped != 0 {
 			t.Fatal("stopped before a stop was asked for")
 		}
@@ -153,8 +146,6 @@ func TestASendRecordedWithoutAnOutcomeAtEachKillPoint(t *testing.T) {
 	t.Run("killed after the hold was saved, before state: resume still settles", func(t *testing.T) {
 		w, _, fallbacks := rejectingWorld(t, false)
 		unsaved(t, w, t0, "handoff", "claude-other")
-		// The hold was saved, then the check was killed: state.json does not
-		// say the record is settled. A person resumes (what resume does).
 		st, _ := state.Load(w.dir)
 		st.ResumedBriefs = []state.Brief{{Action: "handoff", Target: "claude-other"}}
 		st.SkipHandoffOnce = true
@@ -188,17 +179,14 @@ func TestASendRecordedWithoutAnOutcomeAtEachKillPoint(t *testing.T) {
 		}
 	})
 	t.Run("a deleted sends.json does not reuse settled numbers", func(t *testing.T) {
-		w := newWorld(t, true, false) // backoff 10m
+		w := newWorld(t, true, false)
 		p := w.primary(decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown})
-		runTick(t, w, t0) // re-prompt 1, record 1 settled
+		runTick(t, w, t0)
 		os.Remove(filepath.Join(w.dir, state.SendsName))
 		unsaved(t, w, t0.Add(11*time.Minute), "reprompt", state.Primary)
 		if l, _ := state.LoadLedger(w.dir); l.Seq != 2 {
 			t.Fatalf("numbering restarted: %+v", l)
 		}
-		// Counted, so the next check does not send (here it is the second
-		// of two allowed, so the loop holds); if it were taken as settled, a
-		// fresh re-prompt would be sent.
 		if r := runTick(t, w, t0.Add(12*time.Minute)); r.Action == "reprompt" || len(p.sent) != 1 {
 			t.Fatalf("an interrupted re-prompt after the file was deleted was not counted: %s (%s), sends %d", r.Action, r.Reason, len(p.sent))
 		}
@@ -217,7 +205,6 @@ func TestASendRecordedWithoutAnOutcomeAtEachKillPoint(t *testing.T) {
 		if l, _ := state.LoadLedger(w.dir); l.Settled != 0 {
 			t.Fatalf("%+v", l)
 		}
-		// The deadline is moved and the loop resumed: the record is counted.
 		w.cfg.Loop.Limits.Deadline = ""
 		control.Update(w.dir, func(f *control.File) { f.AwaitingUser = false })
 		if r := runTick(t, w, t0.Add(2*time.Minute)); r.Reason != "backing off after error" || len(p.sent) != 0 {
@@ -225,7 +212,7 @@ func TestASendRecordedWithoutAnOutcomeAtEachKillPoint(t *testing.T) {
 		}
 	})
 	t.Run("a stop with an unsettled switch-back stops both conversations", func(t *testing.T) {
-		w, p, fb := switchBackWorld(t) // the loop is on claude-other
+		w, p, fb := switchBackWorld(t)
 		after := t0.Add(2*time.Hour + time.Minute)
 		unsaved(t, w, after, "switch_back", state.Primary)
 		control.Update(w.dir, func(f *control.File) { f.Stop = true })
@@ -273,9 +260,7 @@ func TestASendRecordedWithoutAnOutcomeAtEachKillPoint(t *testing.T) {
 	t.Run("after a brief hold is resumed, no route is briefed on the next check", func(t *testing.T) {
 		w, _, fallbacks := rejectingWorld(t, false)
 		unsaved(t, w, t0, "handoff", "claude-other")
-		runTick(t, w, t0.Add(time.Minute)) // holds
-		// What resume does (cmd/looptender resumeEpisode): the brief counted
-		// as delivered and not taken, one handoff skipped, the hold cleared.
+		runTick(t, w, t0.Add(time.Minute))
 		st, _ := state.Load(w.dir)
 		st.HandoffBriefs = map[string]state.BriefRecord{"claude-other": {Failed: 1, LastAt: t0.Add(2 * time.Minute)}}
 		st.SkipHandoffOnce = true
@@ -318,11 +303,9 @@ func TestASendRecordedWithoutAnOutcomeAtEachKillPoint(t *testing.T) {
 		}
 	})
 	t.Run("a record the state already covers is not counted", func(t *testing.T) {
-		// state.json written by an older binary drops sendsRecorded; a check
-		// that saved at or after the send's time recorded its outcome.
 		w := newWorld(t, true, false)
 		w.primary(decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown})
-		runTick(t, w, t0) // re-prompts and records it
+		runTick(t, w, t0)
 		st, _ := state.Load(w.dir)
 		st.SendsRecorded = 0
 		if err := state.Save(w.dir, st); err != nil {
@@ -335,11 +318,8 @@ func TestASendRecordedWithoutAnOutcomeAtEachKillPoint(t *testing.T) {
 	})
 }
 
-// Without max_sends a handoff brief and a switch-back brief are still
-// recorded before they are made.
 func TestBriefsAreRecordedWithoutASendLimit(t *testing.T) {
-	w, p, _ := switchBackWorld(t) // made a handoff to claude-other
-	// Each send gets a numbered record, settled once the check saves.
+	w, p, _ := switchBackWorld(t)
 	l, err := state.LoadLedger(w.dir)
 	if err != nil || l.Seq != 1 || l.Settled != 1 || *l.Used != 0 {
 		t.Fatalf("handoff: %+v %v", l, err)

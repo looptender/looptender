@@ -8,7 +8,6 @@ import (
 	"github.com/looptender/looptender/internal/textfile"
 )
 
-// PromptFileMaxBytes bounds stored prompt files, not composed messages or provider input.
 const PromptFileMaxBytes = 4 << 20
 
 var (
@@ -16,7 +15,6 @@ var (
 	ErrPromptEmpty = errors.New("prompt file is empty")
 )
 
-// ValidatePromptFileBytes checks the whole raw file without changing its bytes.
 func ValidatePromptFileBytes(raw []byte) error {
 	if len(raw) > PromptFileMaxBytes {
 		return textfile.ErrTooLarge
@@ -41,7 +39,6 @@ func ReadPromptFile(path string) ([]byte, error) {
 	return raw, nil
 }
 
-// PromptFileProblem is a fixed diagnostic category, never a path or raw error.
 func PromptFileProblem(err error) string {
 	switch {
 	case err == nil:

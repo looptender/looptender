@@ -29,9 +29,6 @@ func gitArgs(s *scratch, r *repository, args ...string) []string {
 	return append(p, args...)
 }
 
-// The callback returns only after its deferred pipe/kqueue closure. Settlement
-// may require effort after expiry, but cannot extend the admitted result's
-// deadline. Keeping this outer fence avoids checking before deferred cleanup.
 func withCommandBudget(ctx context.Context, enclosing budget, run func(budget) (commandResult, error)) (commandResult, error) {
 	if enclosing.check() != nil || ctx.Err() != nil {
 		return commandResult{code: -1}, errUnavailable

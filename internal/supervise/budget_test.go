@@ -18,33 +18,23 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// outage is a world with no usable network: every probe runs until its
-// timeout and every webhook report until the report timeout. Time is a fake
-// wall clock that those calls advance, so a check's total duration is exact.
 type outage struct {
 	*world
-	clock       time.Time
-	probeUp     map[string]bool
-	probeFast   map[string]bool // fails at once instead of hanging
-	probeCalls  []string
-	observeTime time.Duration
-	// fingerprintTime and sendTime model slow Git and a slow send.
+	clock           time.Time
+	probeUp         map[string]bool
+	probeFast       map[string]bool
+	probeCalls      []string
+	observeTime     time.Duration
 	fingerprintTime time.Duration
 	sendTime        time.Duration
-	// activateTime and yieldTime model a slow model switch and yield command.
-	activateTime time.Duration
-	yieldTime    time.Duration
-	// checkNetwork configures a connectivity check; offline makes it run to
-	// its timeout and fail.
-	checkNetwork bool
-	offline      bool
-	// threads, when set, creates and finds BB threads for new-thread handoffs.
-	threads ThreadCreator
-	// observeLimit is the time the latest observation was allowed.
-	observeLimit time.Duration
+	activateTime    time.Duration
+	yieldTime       time.Duration
+	checkNetwork    bool
+	offline         bool
+	threads         ThreadCreator
+	observeLimit    time.Duration
 }
 
-// reportTime is a webhook that fails slowly: two attempts of report.timeout.
 const reportTime = 40 * time.Second
 
 func newOutage(t *testing.T, candidates int) *outage {
@@ -64,7 +54,6 @@ func newOutage(t *testing.T, candidates int) *outage {
 func (o *outage) Report(ctx context.Context, e report.Event) error {
 	limit := reportTime
 	if d, ok := ctx.Deadline(); ok {
-		// The context's deadline is on the real clock; only its length matters.
 		limit = min(limit, time.Until(d).Round(time.Second))
 	}
 	o.clock = o.clock.Add(limit)
@@ -79,7 +68,6 @@ type slowAdapter struct {
 
 func (s slowAdapter) Observe(ctx context.Context) (decide.Observation, error) {
 	if d, ok := ctx.Deadline(); ok {
-		// The deadline is on the real clock; only its length matters.
 		s.o.observeLimit = time.Until(d).Round(time.Second)
 	}
 	s.o.clock = s.o.clock.Add(s.o.observeTime)
@@ -175,11 +163,6 @@ func (o *outage) next(t *testing.T, i int) (Result, time.Duration) {
 	return r, took
 }
 
-// With the network down, four due fallbacks each ran a 90-second probe and a
-// 20-second failure report before the session was even considered: over
-// seven minutes for one check, which an external scheduler with a five-minute
-// timeout killed before any tick line was written. The budget keeps every
-// check inside its limit, still wakes the idle session, and records it.
 func TestTickBudgetBoundsProbesDuringAnOutage(t *testing.T) {
 	o := newOutage(t, 4)
 	p := o.primary(decide.Observation{State: decide.Idle})
@@ -189,9 +172,6 @@ func TestTickBudgetBoundsProbesDuringAnOutage(t *testing.T) {
 		if took > 3*time.Minute {
 			t.Fatalf("check %d took %s, over the default budget", i, took)
 		}
-		// One probe fits per check. It runs for its whole timeout, so it is a
-		// real failure: recorded, reported, and not due again at once. The
-		// others wait their turn; none is run twice.
 		want := fmt.Sprintf("fallback-%d:scheduled:1m30s", i+1)
 		if notRun, cut, ran := skipped(r); ran != 1 || cut != 0 || notRun != 3-i || len(o.probeCalls) != 1 || o.probeCalls[0] != want {
 			t.Fatalf("check %d: ran=%d notRun=%d cut=%d calls=%v", i, ran, notRun, cut, o.probeCalls)
@@ -213,10 +193,6 @@ func TestTickBudgetBoundsProbesDuringAnOutage(t *testing.T) {
 	}
 }
 
-// One fallback that hangs must not starve the others. With the first
-// candidate hanging and the rest healthy, an earlier version shortened its
-// probe on every check, never recorded the timeout, and re-ran it first each
-// time: the healthy ones were never probed and handoffs stayed refused.
 func TestHungFallbackDoesNotStarveScheduledProbes(t *testing.T) {
 	o := newOutage(t, 4)
 	for _, id := range []string{"fallback-2", "fallback-3", "fallback-4"} {
@@ -251,8 +227,6 @@ func TestHungFallbackDoesNotStarveScheduledProbes(t *testing.T) {
 	}
 }
 
-// healthyThenHung confirms every fallback healthy, then makes the listed ones
-// hang, with all of them due again while still listed healthy.
 func healthyThenHung(t *testing.T, o *outage, hung ...string) int {
 	t.Helper()
 	for _, c := range o.cfg.FallbackSet.Candidates {
@@ -265,25 +239,17 @@ func healthyThenHung(t *testing.T, o *outage, hung ...string) int {
 		o.probeUp[id] = false
 	}
 	o.probeCalls = nil
-	return 5 * 6 // five hours on, in ten-minute checks: probes due, results still fresh
+	return 5 * 6
 }
 
-// A handoff must reach a working fallback even when others hang. Before, an
-// exact probe stopped early by the budget ended the attempt, so with a
-// hanging fallback listed first the working one was never tried: six checks
-// in a row did nothing and reported nothing.
 func TestHandoffReachesAWorkingFallbackPastHangingOnes(t *testing.T) {
 	o := newOutage(t, 3)
-	o.cfg.FallbackSet.Redundancy.MinHealthy = 1 // one confirmed fallback is enough to move
+	o.cfg.FallbackSet.Redundancy.MinHealthy = 1
 	p := o.primary(decide.Observation{State: decide.Idle})
 	first := healthyThenHung(t, o, "fallback-1", "fallback-2")
 	sends := len(p.sent)
 	p.obs = decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit}
 
-	// Check 1: the due scheduled probe of fallback-1 hangs for its full
-	// timeout and is recorded. The exact probe of fallback-2 gets what is
-	// left, is stopped early and is not held against it; nothing is left for
-	// fallback-3. The handoff is put off, through the decision engine.
 	r, took := o.next(t, first)
 	st, _ := state.Load(o.dir)
 	if r.Action != "none" || !strings.HasPrefix(r.Reason, decide.HandoffDeferredReason) || took > 3*time.Minute || len(p.sent) != sends || st.Reprompts != 0 || st.HandoffDeferrals != 1 || st.ExactCut["fallback-2"] != 1 {
@@ -298,7 +264,6 @@ func TestHandoffReachesAWorkingFallbackPastHangingOnes(t *testing.T) {
 		t.Fatalf("deferral not in incident history: %+v cause=%s", last.Decisions.Evaluations, last.Cause)
 	}
 
-	// Check 2: the working fallback is tried and takes over.
 	r, took = o.next(t, first+1)
 	if r.Action != "handoff" || r.Target != "fallback-3" || took > 3*time.Minute {
 		t.Fatalf("the working fallback was not reached: %+v took=%s", r, took)
@@ -308,9 +273,6 @@ func TestHandoffReachesAWorkingFallbackPastHangingOnes(t *testing.T) {
 	}
 }
 
-// When no fallback can be confirmed, deferral is bounded. After the cap the
-// hanging fallbacks are recorded as failed and the ordinary error rules act
-// on the current target: re-prompts, then a hold. It never waits forever.
 func TestHandoffDeferralIsBounded(t *testing.T) {
 	o := newOutage(t, 2)
 	p := o.primary(decide.Observation{State: decide.Idle})
@@ -343,15 +305,13 @@ func TestHandoffDeferralIsBounded(t *testing.T) {
 	}
 }
 
-// A handoff needs an exact probe. When the check has no time left for one,
-// nothing is spent: no re-prompt, no hold, no move. The next check hands off.
 func TestHandoffWaitsForTheNextCheckWhenTheBudgetIsSpent(t *testing.T) {
 	o := newOutage(t, 2)
 	p := o.primary(decide.Observation{State: decide.Idle})
 	healthyThenHung(t, o)
 	sends := len(p.sent)
 	p.obs = decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit}
-	o.observeTime = 175 * time.Second // a slow observation uses the budget
+	o.observeTime = 175 * time.Second
 	r, _ := o.next(t, 1)
 	st, _ := state.Load(o.dir)
 	ctl, _ := control.Load(o.dir)
@@ -367,8 +327,6 @@ func TestHandoffWaitsForTheNextCheckWhenTheBudgetIsSpent(t *testing.T) {
 	}
 }
 
-// Stop and pause do not depend on the budget: they are handled even when the
-// check has already used all of it.
 func TestStopAndPauseAreHonoredWithNoBudgetLeft(t *testing.T) {
 	for _, kind := range []string{"stop", "pause"} {
 		t.Run(kind, func(t *testing.T) {
@@ -392,8 +350,6 @@ func TestStopAndPauseAreHonoredWithNoBudgetLeft(t *testing.T) {
 	}
 }
 
-// A report is part of recording the check: it is still attempted after the
-// budget is spent, but only briefly.
 func TestReportAfterTheBudgetIsBrief(t *testing.T) {
 	o := newOutage(t, 0)
 	o.cfg.FallbackSet = nil
@@ -406,22 +362,11 @@ func TestReportAfterTheBudgetIsBrief(t *testing.T) {
 	}
 }
 
-// The hard limit, tested. A check must end within loop.tick_timeout plus 90
-// seconds whatever is slow. Every step is charged its maximum or almost
-// nothing, independently: the yield command (10s), the observation (90s),
-// the fingerprint (60s), every probe (its timeout), the model switch and the
-// send (30s each) and every report (two attempts, 40s). Each combination is
-// run against every kind of session, with and without fallbacks that were
-// healthy before, for several checks. Before the steps were accounted
-// together, a quick observation followed by a hung probe, two slow reports,
-// a slow fingerprint and a slow send ran to 4m21s at the defaults and 4m51s
-// with a two-minute probe timeout, and the yield and the model switch came
-// on top.
 func TestCheckEndsWithinItsHardLimitInEveryCombination(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		probeTimeout time.Duration
-		budget       time.Duration // as config.Load would set it
+		budget       time.Duration
 	}{
 		{"defaults", 90 * time.Second, 3 * time.Minute},
 		{"probe timeout 2m, budget grown to 3m30s", 2 * time.Minute, 3*time.Minute + 30*time.Second},
@@ -432,9 +377,6 @@ func TestCheckEndsWithinItsHardLimitInEveryCombination(t *testing.T) {
 			var worst time.Duration
 			var where string
 			runs := 0
-			// The connectivity check is configured throughout. For a few
-			// combinations the network is also down, so the check runs to its
-			// own timeout as well.
 			for n := 0; n < 32+4; n++ {
 				mask, offline := n, n >= 32
 				if offline {
@@ -463,7 +405,7 @@ func TestCheckEndsWithinItsHardLimitInEveryCombination(t *testing.T) {
 						o.cfg.Loop.Errors.ReportWaitAfter = config.Duration{Duration: time.Hour}
 						o.cfg.Loop.Yield = &config.Yield{BusyCommand: []string{"x"}}
 						for i := range o.cfg.FallbackSet.Candidates {
-							o.cfg.FallbackSet.Candidates[i].BB.Model = "example-model" // so a handoff switches the model
+							o.cfg.FallbackSet.Candidates[i].BB.Model = "example-model"
 						}
 						p := o.primary(decide.Observation{State: decide.Idle})
 						first := 0
@@ -496,23 +438,18 @@ func TestCheckEndsWithinItsHardLimitInEveryCombination(t *testing.T) {
 	}
 }
 
-// A handoff that is due comes before routine probing. With one fallback due
-// for a scheduled probe and hanging, and another confirmed healthy, the
-// budget used to go to the hanging probe first, leaving the healthy fallback
-// too little time. The exact probe now runs first and the handoff happens in
-// the same check; the scheduled probe stays due.
 func TestDueHandoffRunsBeforeScheduledProbes(t *testing.T) {
 	o := newOutage(t, 2)
 	o.cfg.FallbackSet.Redundancy.MinHealthy = 1
 	p := o.primary(decide.Observation{State: decide.Idle})
-	o.probeUp["fallback-2"] = true // fallback-1 never answers
-	o.next(t, 0)                   // fallback-1 times out, recorded
+	o.probeUp["fallback-2"] = true
+	o.next(t, 0)
 	if r, _ := o.next(t, 1); r.Redundancy == nil || !r.Redundancy.Meets {
 		t.Fatalf("fallback-2 not confirmed: %+v", r)
 	}
 	o.probeCalls = nil
 	p.obs = decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit}
-	r, took := o.next(t, 5*6) // five hours on: fallback-1 is due again
+	r, took := o.next(t, 5*6)
 	if r.Action != "handoff" || r.Target != "fallback-2" || took > time.Minute {
 		t.Fatalf("%+v took=%s", r, took)
 	}
@@ -520,28 +457,19 @@ func TestDueHandoffRunsBeforeScheduledProbes(t *testing.T) {
 		t.Fatalf("a scheduled probe ran before the handoff: %v", o.probeCalls)
 	}
 
-	// When the handoff does not happen after all, the scheduled probes it was
-	// put ahead of still run in that check.
 	o2 := newOutage(t, 2)
 	o2.cfg.FallbackSet.Redundancy.MinHealthy = 1
 	p2 := o2.primary(decide.Observation{State: decide.Idle})
 	first := healthyThenHung(t, o2)
 	p2.obs = decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit, ResetsAt: t0.Add(5*time.Hour + 20*time.Minute)}
-	r, _ = o2.next(t, first) // the limit resets within wait_if_reset_within: a wait, not a handoff
+	r, _ = o2.next(t, first)
 	if r.Action != "none" || len(o2.probeCalls) != 2 || !strings.Contains(strings.Join(o2.probeCalls, " "), ":scheduled:") {
 		t.Fatalf("%+v probes=%v", r, o2.probeCalls)
 	}
 }
 
-// Handoffs put off for lack of time end with the error episode, not with any
-// check that happens to see the session active. A session alternating between
-// error and active under a slow observation used to clear the count on every
-// active check, so thirty checks in a row did nothing.
 func TestDeferralCountSurvivesActiveChecks(t *testing.T) {
 	o := newOutage(t, 2)
-	// Keep the fallbacks' earlier results valid for the whole test. Otherwise
-	// they expire partway, the handoff is refused for want of redundancy and
-	// the ordinary rules act for that reason instead.
 	o.cfg.FallbackSet.Probe.TTL = config.Duration{Duration: 1000 * time.Hour}
 	o.cfg.FallbackSet.Probe.Every = config.Duration{Duration: 1000 * time.Hour}
 	p := o.primary(decide.Observation{State: decide.Idle})
@@ -565,7 +493,6 @@ func TestDeferralCountSurvivesActiveChecks(t *testing.T) {
 	if !strings.HasSuffix(got, "await_user") || len(actions) > 16 || len(p.sent) == sends {
 		t.Fatalf("still doing nothing after %d checks: %s (deferrals %d, sends %d)", len(actions), got, st.HandoffDeferrals, len(p.sent)-sends)
 	}
-	// The episode's end does clear it.
 	o3 := newOutage(t, 2)
 	p3 := o3.primary(decide.Observation{State: decide.Idle})
 	first = healthyThenHung(t, o3)
@@ -588,9 +515,6 @@ func TestDeferralCountSurvivesActiveChecks(t *testing.T) {
 	}
 }
 
-// Reports cannot extend a check without limit. Once the budget is spent,
-// routine reports are not sent and at most three essential ones are, for ten
-// seconds each.
 func TestReportsAreBoundedOnceTheBudgetIsSpent(t *testing.T) {
 	o := newOutage(t, 0)
 	o.cfg.FallbackSet = nil
@@ -613,8 +537,6 @@ func TestReportsAreBoundedOnceTheBudgetIsSpent(t *testing.T) {
 	}
 }
 
-// Registered worktrees that are gone from disk are reported, and do not stop
-// the check from acting or count as progress.
 func TestMissingWorktreesAreReportedAndDoNotBlockAWake(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.cfg.Loop.Progress.Repositories = []string{"/example/project"}
@@ -640,31 +562,27 @@ func TestMissingWorktreesAreReportedAndDoNotBlockAWake(t *testing.T) {
 	if err != nil || r.Action != "wake" || len(p.sent) != 2 || r.MissingWorktrees != 1 || !strings.Contains(strings.Join(r.Warnings, "\n"), "git worktree prune") {
 		t.Fatalf("%+v %v", r, err)
 	}
-	// Losing the worktree, and getting it back, is not progress.
 	if !progressAt().Equal(baseline) {
 		t.Fatal("a missing worktree counted as progress")
 	}
 	if _, err := tick(20, all, false); err != nil || !progressAt().Equal(baseline) {
 		t.Fatalf("a returning worktree counted as progress: %v", err)
 	}
-	// A real change in a worktree that stayed is.
 	if _, err := tick(30, "kg3|m=0|aaaaaaaaaaaaaaaa=100.c.9999|bbbbbbbbbbbbbbbb=100.c.2222", false); err != nil || !progressAt().Equal(t0.Add(30*time.Minute)) {
 		t.Fatalf("progress was lost: %v", err)
 	}
-	// A worktree seen for the first time is progress only when it shows work
-	// of its own: a commit newer than any seen before, or changed files.
 	const changed = "kg3|m=0|aaaaaaaaaaaaaaaa=100.c.9999|bbbbbbbbbbbbbbbb=100.c.2222"
 	for i, tc := range []struct {
 		added    string
 		progress bool
 	}{
-		{"|cccccccccccccccc=100.c.3333", false}, // a fresh checkout of a commit already seen
-		{"|cccccccccccccccc=50.c.3333", false},  // an older commit
-		{"|cccccccccccccccc=101.c.3333", true},  // a new commit made there
-		{"|cccccccccccccccc=100.d.3333", true},  // uncommitted work there
+		{"|cccccccccccccccc=100.c.3333", false},
+		{"|cccccccccccccccc=50.c.3333", false},
+		{"|cccccccccccccccc=101.c.3333", true},
+		{"|cccccccccccccccc=100.d.3333", true},
 	} {
 		at := 40 + 20*i
-		if _, err := tick(at, changed, false); err != nil { // the worktree is not there
+		if _, err := tick(at, changed, false); err != nil {
 			t.Fatal(err)
 		}
 		before := progressAt()
@@ -672,7 +590,6 @@ func TestMissingWorktreesAreReportedAndDoNotBlockAWake(t *testing.T) {
 			t.Fatalf("new worktree %s: progress=%t, want %t (%v)", tc.added, !progressAt().Equal(before), tc.progress, err)
 		}
 	}
-	// A repository that cannot be read at all still fails closed.
 	sent := len(p.sent)
 	r, err = tick(200, "", true)
 	if err == nil || r.Action != "none" || len(p.sent) != sent || !r.Recorded || r.Outcome != "failed" {
@@ -680,15 +597,10 @@ func TestMissingWorktreesAreReportedAndDoNotBlockAWake(t *testing.T) {
 	}
 }
 
-// With min_healthy 2, fallback A confirmed healthy and fallback B confirmed
-// healthy but due for its scheduled probe: B's earlier result is still inside
-// probe.ttl, so the redundancy rule is met and a due handoff goes to A
-// without waiting for B's refresh. Evidence inside its ttl counts; a due
-// scheduled probe is a refresh, not a precondition.
 func TestHandoffReliesOnEvidenceInsideItsTTL(t *testing.T) {
 	o := newOutage(t, 2)
 	p := o.primary(decide.Observation{State: decide.Idle})
-	first := healthyThenHung(t, o, "fallback-2") // B is now down, and due again five hours on
+	first := healthyThenHung(t, o, "fallback-2")
 	p.obs = decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit}
 	r, _ := o.next(t, first)
 	if r.Action != "handoff" || r.Target != "fallback-1" || len(o.probeCalls) != 1 {
@@ -696,21 +608,14 @@ func TestHandoffReliesOnEvidenceInsideItsTTL(t *testing.T) {
 	}
 }
 
-// When the confirmed fallback fails its exact probe and others were held
-// back, those are probed in the same check and no re-prompt is spent before
-// the next check has seen the result. The redundancy picture and the degraded
-// report follow the late probes.
 func TestFailedHandoffProbesHeldBackFallbacksBeforeReprompting(t *testing.T) {
 	o := newOutage(t, 3)
 	o.cfg.FallbackSet.Redundancy.MinHealthy = 1
 	p := o.primary(decide.Observation{State: decide.Idle})
 	o.probeUp["fallback-1"] = true
-	o.next(t, 0) // fallback-1 healthy; 2 and 3 time out one per check
+	o.next(t, 0)
 	o.next(t, 1)
 	sends := len(p.sent)
-	// Five hours on: fallback-1 has gone down, fallback-2 has come up, and
-	// every scheduled probe is due again.
-	// fallback-1 now refuses at once (a revoked login, say).
 	o.probeUp["fallback-1"], o.probeUp["fallback-2"], o.probeFast["fallback-1"] = false, true, true
 	o.probeCalls = nil
 	p.obs = decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit}
@@ -724,7 +629,6 @@ func TestFailedHandoffProbesHeldBackFallbacksBeforeReprompting(t *testing.T) {
 	if !strings.HasPrefix(calls, "fallback-1:exact:") || !strings.Contains(calls, "fallback-2:scheduled:") {
 		t.Fatalf("probes: %s", calls)
 	}
-	// The result reflects the late probes: fallback-2 is healthy now.
 	if r.Redundancy == nil || len(r.Redundancy.Healthy) != 1 || r.Redundancy.Healthy[0] != "fallback-2" {
 		t.Fatalf("redundancy not re-evaluated: %+v", r.Redundancy)
 	}
@@ -733,7 +637,6 @@ func TestFailedHandoffProbesHeldBackFallbacksBeforeReprompting(t *testing.T) {
 	}
 }
 
-// droppingReporter keeps the delivery record of reports that were not sent.
 type droppingReporter struct {
 	*outage
 	dropped []string
@@ -744,10 +647,6 @@ func (d *droppingReporter) Dropped(e report.Event) error {
 	return nil
 }
 
-// A report that cannot be sent for lack of time does not use up an
-// at-most-once attempt: the limit-wait and child-error reports are left for
-// the next check, with nothing recorded and no request made. A routine
-// report that is not sent is noted in the delivery records.
 func TestReportsWithoutTimeAreLeftForTheNextCheck(t *testing.T) {
 	o := newOutage(t, 0)
 	o.cfg.FallbackSet = nil
@@ -772,18 +671,14 @@ func TestReportsWithoutTimeAreLeftForTheNextCheck(t *testing.T) {
 		}
 		return r
 	}
-	// No time left at all, and the three late slots are not available to
-	// these two: use them up first with a deadline in the past.
 	o.observeTime = time.Hour
 	o.clock = t0
 	r := check(t0)
 	st, _ := state.Load(o.dir)
-	// Both are essential, so with slots free they are sent even now.
 	if o.reportTypes() != "limit_wait,child_error" || st.LimitWaitReport == nil || st.ChildErrorReport == nil {
 		t.Fatalf("essential reports were not sent with late slots free: %q %+v", o.reportTypes(), r.Warnings)
 	}
 
-	// With the late slots spent, they wait: nothing recorded, nothing sent.
 	o2 := newOutage(t, 0)
 	o2.cfg.FallbackSet = nil
 	o2.cfg.Loop.Report = o.cfg.Loop.Report
@@ -802,7 +697,6 @@ func TestReportsWithoutTimeAreLeftForTheNextCheck(t *testing.T) {
 	if n := strings.Count(strings.Join(tk.res.Warnings, "\n"), "put off to the next check"); n != 2 {
 		t.Fatalf("warnings: %v", tk.res.Warnings)
 	}
-	// A routine report with no time is noted in the delivery records.
 	rep.dropped = nil
 	tk.report("wake", "example", nil)
 	if len(rep.dropped) != 1 || rep.dropped[0] != "wake" {

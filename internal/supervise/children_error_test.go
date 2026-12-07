@@ -15,8 +15,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// childWork is what a check can see of a parent's children without any of
-// them waiting on a person.
 var childWork = map[string]func(*decide.Observation){
 	"working": func(o *decide.Observation) {
 		o.ActiveChildren, o.ActiveChildIDs = 2, []string{"thr_child_a", "thr_child_b"}
@@ -27,15 +25,12 @@ var childWork = map[string]func(*decide.Observation){
 	"scan failed": func(o *decide.Observation) { o.ChildrenUnverified = true },
 }
 
-// wantBrief is what the handoff brief says for each childWork case.
 var wantBrief = map[string]string{
 	"working":                       "2 child conversations started by the previous conversation were still working",
 	"one failed beside one working": "1 child conversation started by the previous conversation was still working",
 	"scan failed":                   "could not list them, so their number is unknown",
 }
 
-// A candidate in the conversation being left continues it, so its brief says
-// nothing about children; any other candidate is told.
 func TestChildrenLeftAppliesOnlyToADifferentConversation(t *testing.T) {
 	obs := decide.Observation{State: decide.Error, ActiveChildren: 3, ChildrenUnverified: true}
 	from := config.Agent{Adapter: "bb", BB: &config.BB{Thread: "thr_primary"}}
@@ -59,10 +54,6 @@ func TestChildrenLeftAppliesOnlyToADifferentConversation(t *testing.T) {
 	}
 }
 
-// The live failure: the supervised conversation reached its usage limit while
-// conversations it had started were working. A confirmed fallback was
-// configured and rate limits were set to hand off, yet every check recorded
-// "child work running" and the loop stalled until a person acted.
 func TestErroredParentIsRecoveredWhileChildrenWork(t *testing.T) {
 	healthy := func(w *world) {
 		reg := &health.Registry{Candidates: map[string]*health.Entry{}}
@@ -92,13 +83,10 @@ func TestErroredParentIsRecoveredWhileChildrenWork(t *testing.T) {
 			if r := lastIncident(t, w); r.Action != "handoff" || r.TargetKey == r.TargetKeyAfter {
 				t.Fatalf("incident: %+v", r)
 			}
-			// The brief tells the fallback what was left working, from the
-			// count alone: no child is named.
 			brief := strings.Join(w.adapters["claude-other"].sent, "\n")
 			if !strings.Contains(brief, wantBrief[name]) || !strings.Contains(brief, "not supervised by this loop") || strings.Contains(brief, "thr_child") {
 				t.Fatalf("brief with children %s:\n%s", name, brief)
 			}
-			// The limited conversation is sent nothing, and nobody is asked to act.
 			if len(p.sent) != 0 {
 				t.Fatalf("the limited parent was sent %d messages", len(p.sent))
 			}
@@ -107,8 +95,6 @@ func TestErroredParentIsRecoveredWhileChildrenWork(t *testing.T) {
 			}
 		})
 		t.Run("waits while the network is down/"+name, func(t *testing.T) {
-			// Recovery includes the network gate: nothing is probed, sent or
-			// moved while offline, with or without children.
 			w := newWorld(t, true, true)
 			obs := limited
 			kids(&obs)
@@ -141,7 +127,6 @@ func TestErroredParentIsRecoveredWhileChildrenWork(t *testing.T) {
 			for i := 0; i < 5; i++ {
 				actions = append(actions, runTick(t, w, t0.Add(time.Duration(i)*time.Hour)).Action)
 			}
-			// Two re-prompts (the configured cap), then the owner is asked once.
 			if got := strings.Join(actions, " "); got != "reprompt reprompt await_user none none" || len(p.sent) != 2 {
 				t.Fatalf("children %s: %s, %d sent", name, got, len(p.sent))
 			}
@@ -159,8 +144,6 @@ func TestErroredParentIsRecoveredWhileChildrenWork(t *testing.T) {
 	}
 }
 
-// The other half of the rule is unchanged: a parent that is not in error is
-// never moved or woken while its children work, whatever else is configured.
 func TestChildWorkStillHoldsAHealthyParentWithFallbacksConfigured(t *testing.T) {
 	for name, kids := range childWork {
 		for _, parent := range []decide.State{decide.Idle, decide.Active} {
@@ -175,8 +158,6 @@ func TestChildWorkStillHoldsAHealthyParentWithFallbacksConfigured(t *testing.T) 
 				if res.Action == "handoff" || res.Action == "reprompt" || res.Target != state.Primary || len(p.sent) > 1 {
 					t.Fatalf("%s parent, children %s, check %d: %+v (%d sent)", parent, name, i, res, len(p.sent))
 				}
-				// The only message a held parent may get is the single notice
-				// that a child failed.
 				if len(p.sent) == 1 && !res.ChildErrorNote && i == 0 {
 					t.Fatalf("%s parent, children %s: woken: %+v", parent, name, res)
 				}
@@ -185,10 +166,6 @@ func TestChildWorkStillHoldsAHealthyParentWithFallbacksConfigured(t *testing.T) 
 	}
 }
 
-// A failed turn of a parent whose children are working is retried by
-// reference when the provider allows it, exactly as without children, and
-// waits while the network is down. The only text sent is the short notice
-// about a newly failed child, where a re-prompt would have carried it.
 func TestErroredParentWithChildrenIsRetriedByReference(t *testing.T) {
 	for name, kids := range childWork {
 		for _, class := range []decide.ErrorClass{decide.ErrNetwork, decide.ErrUnknown} {
@@ -218,10 +195,9 @@ func TestErroredParentWithChildrenIsRetriedByReference(t *testing.T) {
 			if res.Action != "reprompt" || res.Recovery != "turn_retry" || w.a.retries != 1 || strings.Contains(res.Reason, "child") {
 				t.Fatalf("%s, children %s: %+v, %d retries", class, name, res, w.a.retries)
 			}
-			// The task prompt is never sent again.
 			wantSent := 0
 			if name == "one failed beside one working" {
-				wantSent = 1 // the notice alone
+				wantSent = 1
 			}
 			if len(w.a.sent) != wantSent || (wantSent == 1 && (!strings.Contains(w.a.sent[0], "[keepgoing:child-errors count=1 running=1]") || strings.Contains(w.a.sent[0], "keep going"))) {
 				t.Fatalf("%s, children %s: sent %q", class, name, w.a.sent)

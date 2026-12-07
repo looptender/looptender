@@ -16,11 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// These run the example definition through the journeys the built-in
-// runners' fixtures run (runner_test.go), with the same stand-in helpers: a
-// script in place of the agent, a real detached turn, and the files a turn
-// leaves. Each test names the built-in fixture it follows.
-
 func exampleRunner(t *testing.T, script string, edit func(*config.Custom)) (*Headless, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -35,7 +30,6 @@ func exampleLine(status, extra string) string {
 	return `{"type":"result","status":"` + status + `","session":"` + exampleSessionToken + `"` + extra + `}`
 }
 
-// Follows TestClaudeTurnLifecycle.
 func TestDefinedAgentTurnLifecycle(t *testing.T) {
 	var dir string
 	h, dir := exampleRunner(t, `printf '%s\n' "$@" > "$PWD/args"; cat > "$PWD/got-prompt"; sleep 0.3; echo '`+exampleLine("ok", "")+`'`, nil)
@@ -62,7 +56,6 @@ func TestDefinedAgentTurnLifecycle(t *testing.T) {
 	if args, _ := os.ReadFile(filepath.Join(dir, "args")); string(args) != "run\n--json\n--model\nexample-model\n" {
 		t.Errorf("first turn args = %q", args)
 	}
-	// Second turn resumes the saved session.
 	if err := h.Send(ctx, "second turn", adapter.ModeAuto); err != nil {
 		t.Fatal(err)
 	}
@@ -70,14 +63,12 @@ func TestDefinedAgentTurnLifecycle(t *testing.T) {
 	if args, _ := os.ReadFile(filepath.Join(dir, "args")); string(args) != "run\n--json\n--model\nexample-model\n--session\n"+exampleSessionToken+"\n" {
 		t.Errorf("second turn args = %q", args)
 	}
-	// The prompt never reaches argv or the turn record.
 	record, _ := os.ReadFile(filepath.Join(dir, "target", "run.json"))
 	if strings.Contains(string(record), "second turn") {
 		t.Errorf("prompt in the turn record: %s", record)
 	}
 }
 
-// Follows TestClaudeErrorClassification.
 func TestDefinedAgentErrorClassification(t *testing.T) {
 	for _, tc := range []struct {
 		out, exit string
@@ -101,8 +92,6 @@ func TestDefinedAgentErrorClassification(t *testing.T) {
 	}
 }
 
-// Follows TestStopKillsTurnAndCrashIsUnknown, and adds that an agent whose
-// definition does not declare it can be stopped is not signalled.
 func TestDefinedAgentStop(t *testing.T) {
 	h, _ := exampleRunner(t, "sleep 30", nil)
 	if err := h.Send(context.Background(), "go", adapter.ModeAuto); err != nil {
@@ -137,11 +126,9 @@ func TestDefinedAgentStop(t *testing.T) {
 	if st, _ := undeclared.dir.Status(); st.Phase != Running {
 		t.Errorf("the turn was ended: %s", st.Phase)
 	}
-	// Clean up through the wrapper's own request, which the test owns.
 	undeclared.dir.Stop()
 }
 
-// Follows TestAccountEnvironmentOnFreshAndResumedTurns.
 func TestDefinedAgentEnvironmentOnFreshAndResumedTurns(t *testing.T) {
 	t.Setenv("EXAMPLE_HOME", "/fictional/default")
 	t.Setenv("KEEPGOING_TEST_INHERITED", "parent")
@@ -174,10 +161,6 @@ func TestDefinedAgentEnvironmentOnFreshAndResumedTurns(t *testing.T) {
 	}
 }
 
-// Follows TestCodexLimitCheckUsesTurnAccount and
-// TestCodexTurnLimitClassifiedFromAppServerNotProse: an unclassified failure
-// is asked about through the definition's lookup, in the turn's environment,
-// and only then.
 func TestDefinedAgentLimitLookup(t *testing.T) {
 	script := `test "$EXAMPLE_HOME" = /fictional/account-b || exit 9
 if [ "$1" = limits ]; then
@@ -210,15 +193,11 @@ fi`
 	if obs, lookups := run("false", exampleLine("failed", "")); obs.ErrorClass != decide.ErrUnknown || !obs.ResetsAt.IsZero() || lookups != 1 {
 		t.Fatalf("not blocked: %+v lookups=%d", obs, lookups)
 	}
-	// A failure with a declared code is not asked about.
 	if obs, lookups := run("true", exampleLine("failed", `,"error":{"code":"unauthorized"}`)); obs.ErrorClass != decide.ErrAuth || lookups != 0 {
 		t.Fatalf("classified: %+v lookups=%d", obs, lookups)
 	}
 }
 
-// A turn that ends waiting on a person raises a hold once. After the
-// supervisor has saved it, the same turn stops raising it, and the next send
-// continues the session.
 func TestDefinedAgentWaitingRaisesOneHold(t *testing.T) {
 	h, dir := exampleRunner(t, `cat > /dev/null; printf '%s\n' "$@" > "$PWD/args"; echo '`+exampleLine("needs_input", "")+`'; exit 2`, nil)
 	ctx := context.Background()
@@ -227,7 +206,7 @@ func TestDefinedAgentWaitingRaisesOneHold(t *testing.T) {
 	}
 	waitPhase(t, h.dir, Finished)
 	var adopter adapter.InteractionAdopter = h
-	for i := 0; i < 3; i++ { // reported until adopted, including after a restart
+	for i := 0; i < 3; i++ {
 		if obs, err := h.Observe(ctx); err != nil || !obs.DeferredInteraction || obs.AwaitingInput {
 			t.Fatalf("check %d: %+v %v", i, obs, err)
 		}
@@ -239,7 +218,6 @@ func TestDefinedAgentWaitingRaisesOneHold(t *testing.T) {
 	if err != nil || obs.DeferredInteraction || obs.State != decide.Error {
 		t.Fatalf("after the hold was saved: %+v %v", obs, err)
 	}
-	// The next send continues the same session and can wait again.
 	if err := h.Send(ctx, "go on", adapter.ModeAuto); err != nil {
 		t.Fatal(err)
 	}
@@ -252,8 +230,6 @@ func TestDefinedAgentWaitingRaisesOneHold(t *testing.T) {
 	}
 }
 
-// With prompt: file the agent is given the private prompt file and an empty
-// standard input, and the prompt is still not an argument.
 func TestDefinedAgentPromptFile(t *testing.T) {
 	h, dir := exampleRunner(t, `cat > "$PWD/stdin"; printf '%s\n' "$@" > "$PWD/args"
 for a in "$@"; do case "$a" in --prompt-file=*) cat "${a#--prompt-file=}" > "$PWD/got-prompt";; esac; done
@@ -262,7 +238,7 @@ echo '`+exampleLine("ok", "")+`'`, func(c *config.Custom) {
 		c.Definition.Start = append(c.Definition.Start, config.Arg{Parts: []string{"--prompt-file={prompt_file}"}})
 		c.Definition.Resume = append(c.Definition.Resume, config.Arg{Parts: []string{"--prompt-file={prompt_file}"}})
 	})
-	t.Setenv("KEEPGOING_RUN_TURN_STDIN", "prompt") // an inherited value cannot change it
+	t.Setenv("KEEPGOING_RUN_TURN_STDIN", "prompt")
 	if err := h.Send(context.Background(), "a private task", adapter.ModeAuto); err != nil {
 		t.Fatal(err)
 	}
@@ -278,8 +254,6 @@ echo '`+exampleLine("ok", "")+`'`, func(c *config.Custom) {
 	}
 }
 
-// A built-in agent still gets its prompt on standard input when the variable
-// that says otherwise is set in the supervisor's or the loop's environment.
 func TestStdinCannotBeTakenAwayByEnvironment(t *testing.T) {
 	t.Setenv("KEEPGOING_RUN_TURN_STDIN", "none")
 	dir := t.TempDir()
@@ -294,18 +268,11 @@ func TestStdinCannotBeTakenAwayByEnvironment(t *testing.T) {
 	}
 }
 
-// Output over the definition's limit is not read at all: nothing is
-// concluded from part of it, however healthy the part that fits looks. The
-// turn is an unclassified failed turn; no session is taken from it, so an
-// explicit reset is needed before another fresh attempt.
 func TestDefinedAgentOutputBound(t *testing.T) {
 	h, _ := exampleRunner(t, `cat > /dev/null; head -c 3000 /dev/zero | tr '\0' 'x'; echo; echo '`+exampleLine("ok", "")+`'`, func(c *config.Custom) { c.Definition.Output.MaxBytes = config.MinCustomOutput })
 	if err := h.Send(context.Background(), "go", adapter.ModeAuto); err != nil {
 		t.Fatal(err)
 	}
-	// The exit file appears before the publisher releases turn.lock. Wait for
-	// finalized publication without loading the deliberately oversized output.
-	// Status() would read it and fail before Observe can classify the turn.
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		st, err := h.dir.statusWithOutputLimit(skipOutput)
@@ -327,12 +294,9 @@ func TestDefinedAgentOutputBound(t *testing.T) {
 	if h.dir.Session() != "" {
 		t.Fatalf("a session was taken from unread output: %q", h.dir.Session())
 	}
-	// Stop needs only the turn's record, so it does not read the output.
 	if st, err := h.dir.statusWithOutputLimit(skipOutput); err != nil || st.Phase != Finished || st.Stdout != nil {
 		t.Fatalf("%+v %v", st, err)
 	}
-	// Unread output grants no identity or authority for a fresh retry. An
-	// explicit reset permits it without deleting or parsing the output.
 	if !obs.SessionLost {
 		t.Fatal("unread identity did not require recovery")
 	}
@@ -348,20 +312,12 @@ func TestDefinedAgentOutputBound(t *testing.T) {
 	if h.dir.Session() != "" {
 		t.Fatalf("the send took a session from unread output: %q", h.dir.Session())
 	}
-	// The new turn ends at once, so it may already be finished: it started.
 	if st, err := h.dir.Status(); err != nil || (st.Phase != Running && st.Phase != Finished) {
 		t.Fatalf("the turn after oversize output reads as %+v %v", st, err)
 	}
-	// Let that turn's wrapper finish before the directory is removed: one
-	// still publishing its exit code makes the removal fail.
 	waitPhase(t, h.dir, Finished)
 }
 
-// A saved session is checked again when it is read. One that is not a
-// token the definition would have saved (the file was changed or damaged) is
-// never passed to the agent, and no new conversation is started in its
-// place: the loop is held for a person, as it is when a built-in agent
-// cannot resume. A finished turn that reported its session repairs it.
 func TestDefinedAgentLostSessionHoldsInsteadOfStartingAnother(t *testing.T) {
 	ctx := context.Background()
 	damage := func(h *Headless, content string) {
@@ -370,8 +326,6 @@ func TestDefinedAgentLostSessionHoldsInsteadOfStartingAnother(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// The last turn failed without reporting a session, and the file is
-	// damaged: nothing says which conversation to continue.
 	h, dir := exampleRunner(t, `cat > /dev/null; echo x >> "$PWD/turns"; echo '{"type":"result","status":"failed"}'; exit 1`, func(c *config.Custom) { c.Definition.Limits = nil })
 	if err := h.Send(ctx, "go", adapter.ModeAuto); err != nil {
 		t.Fatal(err)
@@ -393,7 +347,6 @@ func TestDefinedAgentLostSessionHoldsInsteadOfStartingAnother(t *testing.T) {
 	if turns, _ := os.ReadFile(filepath.Join(dir, "turns")); strings.Count(string(turns), "x") != 1 {
 		t.Fatalf("turns started: %q", turns)
 	}
-	// A person restores the actual identifier. Deletion alone grants no reset.
 	damage(h, exampleSessionToken)
 	if obs, _ := h.Observe(ctx); obs.SessionLost || !strings.Contains(strings.Join(h.Args(), "\n"), exampleSessionToken) {
 		t.Fatalf("restored: %+v %q", obs, h.Args())
@@ -403,7 +356,6 @@ func TestDefinedAgentLostSessionHoldsInsteadOfStartingAnother(t *testing.T) {
 		t.Fatalf("removed: %+v %q", obs, h.Args())
 	}
 
-	// The last turn did report its session: observing it saves it again.
 	h, _ = exampleRunner(t, `cat > /dev/null; echo '`+exampleLine("ok", "")+`'`, nil)
 	if err := h.Send(ctx, "go", adapter.ModeAuto); err != nil {
 		t.Fatal(err)
@@ -414,8 +366,6 @@ func TestDefinedAgentLostSessionHoldsInsteadOfStartingAnother(t *testing.T) {
 		t.Fatalf("%+v %v session %q", obs, err, h.dir.Session())
 	}
 
-	// Without exact resume there is no session to lose, and the built-in
-	// agents keep their own rule: whatever was saved is used.
 	bare, _ := exampleRunner(t, "cat > /dev/null", func(c *config.Custom) {
 		d := &c.Definition
 		d.Session, d.Resume = nil, nil
@@ -434,9 +384,6 @@ func TestDefinedAgentLostSessionHoldsInsteadOfStartingAnother(t *testing.T) {
 	}
 }
 
-// A person resets the session on purpose: the saved session is forgotten,
-// the turn that reported it cannot bring it back, and the next turn starts a
-// new conversation. Nothing is reset while a turn is running.
 func TestSessionResetStartsANewConversationOnPurpose(t *testing.T) {
 	ctx := context.Background()
 	h, dir := exampleRunner(t, `cat > /dev/null; printf '%s\n' "$@" > "$PWD/args"; echo '`+exampleLine("ok", "")+`'`, nil)
@@ -457,12 +404,9 @@ func TestSessionResetStartsANewConversationOnPurpose(t *testing.T) {
 	if !had || err != nil || h.dir.Session() != "" {
 		t.Fatalf("had=%v %v session %q", had, err, h.dir.Session())
 	}
-	// The next send starts a new conversation, so a goal copy goes in full.
 	if key, known := h.ConversationKey(); key != "" || !known {
 		t.Fatalf("conversation key after the reset: %q %v", key, known)
 	}
-	// The finished turn still says which session it was; observing it, any
-	// number of times, does not save it again.
 	for i := 0; i < 3; i++ {
 		if obs, err := h.Observe(ctx); err != nil || obs.State != decide.Idle || obs.SessionLost || h.dir.Session() != "" {
 			t.Fatalf("check %d: %+v %v session %q", i, obs, err, h.dir.Session())
@@ -475,12 +419,10 @@ func TestSessionResetStartsANewConversationOnPurpose(t *testing.T) {
 	if args, _ := os.ReadFile(filepath.Join(dir, "args")); strings.Contains(string(args), "--session") {
 		t.Fatalf("the reset session was resumed: %q", args)
 	}
-	// The new turn's session is saved as usual, and the one after resumes it.
 	if obs, _ := h.Observe(ctx); obs.State != decide.Idle || h.dir.Session() != exampleSessionToken {
 		t.Fatalf("after the new turn: %+v session %q", obs, h.dir.Session())
 	}
 
-	// It is the way out of a lost session.
 	if err := os.WriteFile(filepath.Join(string(h.dir), "session"), []byte("--not-a-session\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -500,7 +442,6 @@ func TestSessionResetStartsANewConversationOnPurpose(t *testing.T) {
 	}
 	waitPhase(t, h.dir, Finished)
 
-	// While a turn runs, nothing is reset.
 	running, _ := exampleRunner(t, "sleep 30", nil)
 	running.dir.SaveSession(exampleSessionToken)
 	if err := running.Send(ctx, "go", adapter.ModeAuto); err != nil {

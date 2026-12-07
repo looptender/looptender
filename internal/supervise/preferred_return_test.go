@@ -29,11 +29,6 @@ func probeCount(probes []string, what string) int {
 	return n
 }
 
-// The loop lands on its third route; the second becomes available before
-// the primary's reset, so the loop returns to the second, and later to the
-// primary, each at a turn boundary.
-// thirdRouteWorld hands the loop off from the primary (reset in five hours)
-// past claude-other, whose probe fails, to codex-main.
 func thirdRouteWorld(t *testing.T) (*world, *fakeAdapter) {
 	w := newWorld(t, true, true)
 	w.cfg.Loop.SwitchBack = returnPolicy()
@@ -57,7 +52,6 @@ func thirdRouteWorld(t *testing.T) (*world, *fakeAdapter) {
 func TestReturnToTheMostPreferredAvailableRoute(t *testing.T) {
 	w, p := thirdRouteWorld(t)
 
-	// Within min_on_route nothing above is probed.
 	before := probeCount(w.probes, "claude-other:exact")
 	if res := runTick(t, w, t0.Add(20*time.Minute)); res.Target != "codex-main" || res.Action == "switch_back" {
 		t.Fatalf("min_on_route: %+v", res)
@@ -66,7 +60,6 @@ func TestReturnToTheMostPreferredAvailableRoute(t *testing.T) {
 		t.Fatalf("probed within min_on_route: %v", w.probes)
 	}
 
-	// claude-other recovers while the primary's reset is hours away.
 	w.probeOK["claude-other"] = true
 	var res Result
 	for at := t0.Add(time.Hour); at.Before(t0.Add(2 * time.Hour)); at = at.Add(5 * time.Minute) {
@@ -92,8 +85,6 @@ func TestReturnToTheMostPreferredAvailableRoute(t *testing.T) {
 		t.Fatalf("return records: %+v", st.Returns)
 	}
 
-	// The primary resets just after that return: min_on_route keeps the
-	// loop on claude-other for 30 minutes, and a turn is never interrupted.
 	returned := res.At
 	st.PrimaryResetsAt = returned.Add(5 * time.Minute)
 	if err := state.Save(w.dir, st); err != nil {
@@ -131,8 +122,6 @@ func allExactProbes(probes []string) int {
 	return n
 }
 
-// Routes that keep failing are probed on a growing interval, and never more
-// than the daily cap across routes.
 func TestReturnProbesBackOffAndStopAtTheDailyCap(t *testing.T) {
 	w, _, _ := switchBackWorld(t)
 	w.cfg.Loop.SwitchBack = returnPolicy()
@@ -155,7 +144,6 @@ func TestReturnProbesBackOffAndStopAtTheDailyCap(t *testing.T) {
 	if len(primaryAt) < 2 || primaryAt[1].Sub(primaryAt[0]) < 30*time.Minute {
 		t.Fatalf("primary probes at %v: want at least two, spaced by retry_every", primaryAt)
 	}
-	// A day after the first probe the cap has room again.
 	n := allExactProbes(w.probes)
 	runTick(t, w, primaryAt[0].Add(24*time.Hour+time.Minute))
 	if allExactProbes(w.probes) != n+1 {
@@ -163,7 +151,6 @@ func TestReturnProbesBackOffAndStopAtTheDailyCap(t *testing.T) {
 	}
 }
 
-// With no cap a day of failures is still bounded by the backoff alone.
 func TestReturnProbesBackOffWithoutACap(t *testing.T) {
 	w, _, _ := switchBackWorld(t)
 	w.cfg.Loop.SwitchBack = returnPolicy()
@@ -186,8 +173,6 @@ func TestReturnProbesBackOffWithoutACap(t *testing.T) {
 	}
 }
 
-// Early: a limit lifted before its reported reset is noticed; without it the
-// reset is waited for, as before.
 func TestEarlyReturnProbeBeforeTheReportedReset(t *testing.T) {
 	for _, early := range []bool{false, true} {
 		w, p, _ := switchBackWorld(t)
@@ -202,8 +187,6 @@ func TestEarlyReturnProbeBeforeTheReportedReset(t *testing.T) {
 	}
 }
 
-// A fallback the provider refuses is not returned to, but that stops
-// neither the return to the primary nor anything else.
 func TestADeclinedFallbackProbeStopsOnlyThatRoute(t *testing.T) {
 	w, p := thirdRouteWorld(t)
 	w.probeClass = map[string]string{"claude-other": "restricted", "same-account": "rate_limit"}
@@ -227,7 +210,6 @@ func TestADeclinedFallbackProbeStopsOnlyThatRoute(t *testing.T) {
 	}
 }
 
-// A disabled fallback above the current route is never probed for a return.
 func TestADisabledFallbackIsNotReturnedTo(t *testing.T) {
 	w, _ := thirdRouteWorld(t)
 	for i := range w.cfg.FallbackSet.Candidates {
@@ -247,14 +229,12 @@ func TestADisabledFallbackIsNotReturnedTo(t *testing.T) {
 	}
 }
 
-// State written before per-route records: the primary's saved reset and
-// last attempt still govern the return.
 func TestReturnReadsStateFromBeforePerRouteRecords(t *testing.T) {
 	w, p, _ := switchBackWorld(t)
 	w.cfg.Loop.SwitchBack = returnPolicy()
 	st, _ := state.Load(w.dir)
 	st.Returns, st.ReturnProbes = nil, nil
-	st.LastSwitchBackTry = t0.Add(2*time.Hour + 10*time.Minute) // a failed attempt
+	st.LastSwitchBackTry = t0.Add(2*time.Hour + 10*time.Minute)
 	if err := state.Save(w.dir, st); err != nil {
 		t.Fatal(err)
 	}
@@ -268,9 +248,6 @@ func TestReturnReadsStateFromBeforePerRouteRecords(t *testing.T) {
 	}
 }
 
-// A return never starts a conversation: a bb.new_thread fallback above the
-// current route is never probed, briefed or created, while the primary above
-// it is still returned to.
 func TestANewThreadFallbackIsNeverReturnedTo(t *testing.T) {
 	w, p := thirdRouteWorld(t)
 	for i := range w.cfg.FallbackSet.Candidates {
@@ -298,8 +275,6 @@ func TestANewThreadFallbackIsNeverReturnedTo(t *testing.T) {
 	}
 }
 
-// A fallback that keeps rejecting switch-back briefs stops returns to itself
-// alone, with one report saying so.
 func TestAFallbackRejectingBriefsStopsItsReturnsWithOneReport(t *testing.T) {
 	w, p := thirdRouteWorld(t)
 	w.probeOK["claude-other"] = true

@@ -18,9 +18,6 @@ func returnTick(n int, outcome string) Record {
 	return r
 }
 
-// A return to the primary, recorded only once saved, is a move whatever the
-// check's outcome: it is kept in the key tier, and a run of identical checks
-// around it never folds it away.
 func TestAReturnToThePrimaryIsAKeyEventAndIsNeverFolded(t *testing.T) {
 	for _, outcome := range []string{"succeeded", "dry_run", "failed"} {
 		if tier := clean(returnTick(0, outcome)).Tier; tier != TierKey {
@@ -28,11 +25,11 @@ func TestAReturnToThePrimaryIsAKeyEventAndIsNeverFolded(t *testing.T) {
 		}
 	}
 	m := newMemJournal()
-	m.add(t, retentionTick(0)) // 1
-	m.add(t, retentionTick(1)) // 2
+	m.add(t, retentionTick(0))
+	m.add(t, retentionTick(1))
 	m.add(t, returnTick(2, "succeeded"))
-	m.add(t, retentionTick(3)) // 4
-	m.add(t, retentionTick(4)) // 5
+	m.add(t, retentionTick(3))
+	m.add(t, retentionTick(4))
 	j := m.flush(t)
 	if !hasSequence(j, 3) {
 		t.Fatalf("the return was folded: %+v", j.Records)
@@ -45,14 +42,11 @@ func TestAReturnToThePrimaryIsAKeyEventAndIsNeverFolded(t *testing.T) {
 			t.Fatalf("a return was attached to another check: %+v", r)
 		}
 	}
-	// Two identical returns are two moves, not one folded run.
 	if repeatable(returnTick(5, "dry_run")) {
 		t.Fatal("a return is repeatable")
 	}
 }
 
-// Nothing but the hashed alias and a fixed reason crosses the storage
-// boundary, and only a check can carry a return.
 func TestReturnIsCleanedToItsVocabulary(t *testing.T) {
 	r := returnTick(0, "succeeded")
 	r.Returned = &Return{FromKey: "fictional-fallback", Reason: "PRIVATE reason text"}
@@ -73,7 +67,6 @@ func TestReturnIsCleanedToItsVocabulary(t *testing.T) {
 			t.Fatalf("%s kept a return: %+v", kind, got)
 		}
 	}
-	// Cleaning copies: the caller's record is not changed.
 	r.Returned = &Return{FromKey: "x", Reason: "y"}
 	clean(r)
 	if r.Returned.FromKey != "x" || r.Returned.Reason != "y" {
@@ -86,14 +79,11 @@ func manualProbe(results ...ProbeResult) Record {
 		Probes: Probes{Availability: "captured", Results: results}}
 }
 
-// A manual `fallbacks check` is recorded as its own kind with only its probe
-// results. A failure is a condition; a check that passed is activity.
 func TestManualProbeRecords(t *testing.T) {
 	pass := ProbeResult{TargetKey: TargetKey("fictional-a"), Tier: "manual", OK: true, ErrorClass: "none"}
 	fail := ProbeResult{TargetKey: TargetKey("fictional-b"), Tier: "exact", ErrorClass: "rate_limit"}
 	dir := t.TempDir()
 	r := manualProbe(pass, fail)
-	// Fields a probe record cannot have are dropped at the boundary.
 	r.Action, r.Cause, r.Adapter, r.TargetKey, r.Observation = "handoff", "limit_wait", "bb", TargetKey("primary"), Observation{Availability: "observed", State: "error"}
 	r.LimitWaitReport, r.Lanes, r.Returned = "requested", LaneWork{Retried: 1}, &Return{Reason: ReturnRemoved}
 	mustAppend(t, dir, r)
@@ -114,7 +104,6 @@ func TestManualProbeRecords(t *testing.T) {
 	if j.Records[1].Tier != TierActivity {
 		t.Fatalf("a passing manual check: %+v", j.Records[1])
 	}
-	// A record of no probes is not a manual check.
 	if err := Append(dir, manualProbe()); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("empty probe record appended: %v", err)
 	}
@@ -125,11 +114,9 @@ func TestManualProbeRecords(t *testing.T) {
 	}
 }
 
-// Manual probe records are capped, oldest out first, so a schedule of manual
-// checks cannot fill a tier: other records are untouched.
 func TestManualProbeRecordsAreCapped(t *testing.T) {
 	m := newMemJournal()
-	m.add(t, retentionTick(0)) // 1
+	m.add(t, retentionTick(0))
 	for i := 1; i <= MaxProbeRecords+5; i++ {
 		r := manualProbe(ProbeResult{TargetKey: TargetKey("fictional-a"), Tier: "manual", ErrorClass: "rate_limit"})
 		r.CheckStartedAt = retentionStart.Add(time.Duration(i) * time.Hour)
@@ -147,8 +134,6 @@ func TestManualProbeRecordsAreCapped(t *testing.T) {
 	}
 }
 
-// Schema 13 (returns and manual probes) added the two; a schema 12 journal
-// has neither, and one that claims either is not trusted for the new one.
 func TestSchemaThirteenAddsReturnsAndManualProbes(t *testing.T) {
 	current := fmt.Sprintf(`"schemaVersion":%d`, SchemaVersion)
 	dir := t.TempDir()
@@ -157,8 +142,6 @@ func TestSchemaThirteenAddsReturnsAndManualProbes(t *testing.T) {
 	if err != nil || !strings.Contains(string(b), current) {
 		t.Fatalf("%s %v", b, err)
 	}
-	// Written as schema 12, a return is dropped on load, as the older writer
-	// never recorded one.
 	old := strings.Replace(string(b), current, `"schemaVersion":12`, 1)
 	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(old), 0o600); err != nil {
 		t.Fatal(err)
@@ -167,7 +150,6 @@ func TestSchemaThirteenAddsReturnsAndManualProbes(t *testing.T) {
 	if len(j.Records) != 1 || j.Records[0].Returned != nil {
 		t.Fatalf("%+v", j.Records)
 	}
-	// A schema 12 journal holding a manual probe record is unavailable.
 	dir = t.TempDir()
 	mustAppend(t, dir, manualProbe(ProbeResult{TargetKey: TargetKey("fictional-a"), Tier: "manual", OK: true}))
 	b, _ = os.ReadFile(filepath.Join(dir, FileName))
@@ -180,9 +162,6 @@ func TestSchemaThirteenAddsReturnsAndManualProbes(t *testing.T) {
 	}
 }
 
-// Schema 14 (supervision context in sends) adds contextBytes on tick
-// records. A schema 13 journal has none, so a length in one is dropped on
-// load, and a negative length is never kept.
 func TestSchemaFourteenAddsContextBytes(t *testing.T) {
 	current := fmt.Sprintf(`"schemaVersion":%d`, SchemaVersion)
 	dir := t.TempDir()

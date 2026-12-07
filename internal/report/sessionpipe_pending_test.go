@@ -78,7 +78,6 @@ func TestSessionpipePendingUpgradeAndAccepted(t *testing.T) {
 	if bytes.Contains(r.raw, []byte("FICTIONAL_PRIVATE_NOTE")) {
 		t.Fatal("privacy")
 	}
-	// An older/default sender must refuse even an empty v2 before discovery.
 	w.cfg.Delivery = ""
 	w.client = &http.Client{Transport: pipeGateTransport(func(*http.Request) (*http.Response, error) { t.Fatal("downgrade network"); return nil, nil })}
 	if e := w.Report(context.Background(), Event{Type: "complete"}); e == nil {
@@ -188,7 +187,6 @@ func TestSessionpipePendingUnpersistedResponseRestartsUnknown(t *testing.T) {
 			if p.Phase != "uncertain" || p.Auth || p.Protocol || !noPendingStage(w.stateDir) {
 				t.Fatalf("unpersisted response claimed durable %+v", p)
 			}
-			// New receiver object simulates restart: no process-local block survives.
 			fresh, e := New(w.cfg)
 			if e != nil {
 				t.Fatal(e)
@@ -257,7 +255,6 @@ func TestSessionpipePendingAcceptedClearFailureNeverPOSTs(t *testing.T) {
 	if *posts != 1 || r.journal.Pending.Phase != "accepted" {
 		t.Fatal("accepted evidence missing")
 	}
-	// Even restrictive legacy gate and expiry/attempt limits cannot resend it.
 	savePipeGate(w.stateDir, "unauthorized")
 	*now = now.Add(48 * time.Hour)
 	w.pendingIO = nil
@@ -287,8 +284,6 @@ func TestSessionpipePendingConsumedStageErrorReconciles(t *testing.T) {
 	if r.journal.Version != 2 || r.journal.Generation != 1 || !noPendingStage(w.stateDir) {
 		t.Fatal("committed upgrade not observable")
 	}
-	// An interrupted upgrade has no pending event to replay; later new Report
-	// can enqueue normally. A consumed prepared commit is explicitly flushable.
 	w.pendingIO = nil
 	pendingUnknown(t, w)
 	*now = now.Add(3 * time.Second)

@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// Only this cause suppresses retries/redirects; ordinary errors retain their
-// established two-attempt delivery policy.
 func TestConfigurationErrorHasOneAttemptWithoutChangingOtherErrors(t *testing.T) {
 	for _, special := range []bool{true, false} {
 		t.Run(map[bool]string{true: "configuration", false: "ordinary"}[special], func(t *testing.T) {

@@ -48,7 +48,6 @@ func TestBuildManifestDeterministicAndCanonical(t *testing.T) {
 		}
 	}
 
-	// Verify exact canonical TreeSHA256 formula: "<rel>\x00<sha256>\x00<bytes>\n".
 	canonical := "MEMORY.md\x00" + e2.SHA256 + "\x006\n" +
 		"decisions.md\x00" + e3.SHA256 + "\x009\n" +
 		"notes/plan.md\x00" + e1.SHA256 + "\x004\n"
@@ -56,7 +55,6 @@ func TestBuildManifestDeterministicAndCanonical(t *testing.T) {
 		t.Fatalf("TreeSHA256 = %s, want %s", m1.TreeSHA256, wantTree)
 	}
 
-	// Empty manifest encodes entries as [] rather than null.
 	emptyM, err := BuildManifest("empty-app", now, nil)
 	if err != nil {
 		t.Fatalf("empty BuildManifest failed: %v", err)
@@ -196,7 +194,6 @@ func TestDiffTable(t *testing.T) {
 	caseLocal := Entry{RelativePath: "WORK.md", SHA256: digestOf("same-work"), Bytes: 9, ModTime: now}
 	caseRemote := Entry{RelativePath: "work.md", SHA256: digestOf("same-work"), Bytes: 9, ModTime: now}
 
-	// 1. Identical manifests -> inSync true.
 	mSameA, _ := BuildManifest("app", now, []Entry{shared})
 	mSameB, _ := BuildManifest("app", now.Add(time.Minute), []Entry{shared})
 	resSame := Diff(mSameA, mSameB)
@@ -204,7 +201,6 @@ func TestDiffTable(t *testing.T) {
 		t.Fatalf("expected in-sync diff, got %+v", resSame)
 	}
 
-	// 2. Mixed unchanged, local_only, remote_only, diverged (content), and diverged (case collision).
 	mLocal, err := BuildManifest("app", now, []Entry{shared, localOnly, divLocal, caseLocal})
 	if err != nil {
 		t.Fatal(err)
@@ -237,7 +233,6 @@ func TestDiffTable(t *testing.T) {
 			t.Errorf("diff[%q] = %q, want %q", k, gotKinds[k], want)
 		}
 	}
-	// Verify deterministic sorted order.
 	for i := 1; i < len(res.Items); i++ {
 		if res.Items[i-1].RelativePath > res.Items[i].RelativePath {
 			t.Fatalf("items not sorted: %+v", res.Items)

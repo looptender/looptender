@@ -137,7 +137,7 @@ func TestCortexUsageHookSettings(t *testing.T) {
 		t.Fatalf("settings: %v %s", err, out.String())
 	}
 	h := s.Hooks.PostToolUse[0]
-	if h.Matcher != "Read|Bash|mcp__.*__cortex_recall|mcp__.*__cortex_due" || h.Hooks[0].Command != "looptender cortex usage hook --slug example-svc" {
+	if h.Matcher != "Read|Bash|mcp__.*__cortex_recall|mcp__.*__cortex_due" || h.Hooks[0].Command != "looptender cortex usage hook --slug example-svc 2>/dev/null || true" {
 		t.Fatalf("hook %+v", h)
 	}
 	if code := cortexUsageCommand(e, []string{"hook-settings", "--slug", "Bad Slug"}, time.Now); code != exitUsage {

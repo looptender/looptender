@@ -44,8 +44,6 @@ func TestFileInfoStatFailure(t *testing.T) {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
-	// A closed descriptor is a private fault fixture, not a legitimate Lock
-	// lifecycle. No OS lock was acquired and there is nothing left to release.
 	l := &Lock{f: f}
 	if info, err := l.FileInfo(); info != nil || !errors.Is(err, os.ErrClosed) {
 		t.Fatalf("stat failure: info=%v err=%v", info, err)

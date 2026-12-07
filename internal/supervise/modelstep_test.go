@@ -14,7 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// steppingAdapter can change its model and retry a failed turn.
 type steppingAdapter struct {
 	*retryingAdapter
 	models []string
@@ -52,10 +51,6 @@ func modelLimit(key string, reset time.Time) decide.Observation {
 	return o
 }
 
-// At one model's weekly limit, with step-down on, the conversation goes on
-// with the next model of the order on the same account: its model is
-// changed and its failed turn retried by reference, with no text sent. It
-// steps back once that window has reset and the session is between turns.
 func TestModelStepDownAndBack(t *testing.T) {
 	reset := t0.Add(30 * time.Hour)
 	w, s := steppingWorld(t, modelLimit("seven_day_opus", reset))
@@ -70,16 +65,13 @@ func TestModelStepDownAndBack(t *testing.T) {
 	if err != nil || rec == nil || rec.From != "claude-opus-example" || rec.To != "claude-sonnet-example" || !rec.ResetsAt.Equal(reset) {
 		t.Fatalf("%+v %v", rec, err)
 	}
-	// Running on the weaker model: nothing more.
 	s.obs = decide.Observation{State: decide.Active}
 	if res := stepTick(t, w, s, t0.Add(time.Hour)); res.ModelStep != "" || len(s.models) != 1 {
 		t.Fatalf("%+v %v", res, s.models)
 	}
-	// Reset passed, but mid-turn: not yet.
 	if res := stepTick(t, w, s, reset.Add(time.Minute)); res.ModelStep != "" || len(s.models) != 1 {
 		t.Fatalf("stepped back mid-turn: %+v", res)
 	}
-	// The agent is told with its next message, once.
 	s.obs = decide.Observation{State: decide.Idle, TurnModel: "claude-sonnet-example"}
 	if res := stepTick(t, w, s, t0.Add(2*time.Hour)); res.Action != "wake" || len(s.sent) != 1 || !strings.Contains(s.sent[0], "[keepgoing:model-step to=claude-sonnet-example from=claude-opus-example") {
 		t.Fatalf("%+v %q", res, s.sent)
@@ -87,7 +79,6 @@ func TestModelStepDownAndBack(t *testing.T) {
 	if n, _ := state.LoadModelStepNote(w.dir); n != nil {
 		t.Fatal("the line was kept after it was sent")
 	}
-	// Between turns, still on the weaker model: back to the stronger one.
 	if res := stepTick(t, w, s, reset.Add(2*time.Minute)); res.ModelStep != "stepped_back" || len(s.models) != 2 || s.models[1] != "claude-opus-example" {
 		t.Fatalf("%+v %v", res, s.models)
 	}
@@ -96,9 +87,6 @@ func TestModelStepDownAndBack(t *testing.T) {
 	}
 }
 
-// Nothing is stepped for the all-models window, the 5-hour window, a model
-// not in the order or the last one, a dry run, a held loop, or with the
-// setting off.
 func TestModelStepOnlyForAModelWindowItCanLeave(t *testing.T) {
 	reset := t0.Add(30 * time.Hour)
 	order := &state.ModelStepSetting{Models: []string{"claude-opus-example", "claude-sonnet-example"}, SetAt: t0}
@@ -138,9 +126,6 @@ func TestModelStepOnlyForAModelWindowItCanLeave(t *testing.T) {
 	}
 }
 
-// After the reset the conversation is moved back only if it is still on the
-// model it was stepped down to and step-down is on; otherwise the record is
-// cleared and the model left as it is.
 func TestModelStepBackStandsDownForAPersonsChoice(t *testing.T) {
 	reset := t0.Add(30 * time.Hour)
 	for name, c := range map[string]struct {
@@ -162,15 +147,12 @@ func TestModelStepBackStandsDownForAPersonsChoice(t *testing.T) {
 		if res.ModelStep != "stood_down" || len(s.models) != 0 || !strings.Contains(strings.Join(res.Warnings, " "), "stays on the model it is on") {
 			t.Fatalf("%s: %+v %v", name, res, s.models)
 		}
-		// The record says it stayed, for status and the notice.
 		if rec, _ := state.LoadModelStep(w.dir); rec == nil || !rec.StoodDown {
 			t.Fatalf("%s: %+v", name, rec)
 		}
 	}
 }
 
-// A model change that fails spends no send and is not tried again in the
-// same window; the usual limit handling goes on.
 func TestFailedModelStepIsNotRetriedEachCheck(t *testing.T) {
 	reset := t0.Add(30 * time.Hour)
 	w, s := steppingWorld(t, modelLimit("seven_day_opus", reset))
@@ -194,8 +176,6 @@ func TestFailedModelStepIsNotRetriedEachCheck(t *testing.T) {
 	}
 }
 
-// An order holds one model per weekly-limit family, and a window's model is
-// matched to the family exactly.
 func TestModelStepOrderHasOneModelPerFamily(t *testing.T) {
 	for _, bad := range [][]string{{"claude-opus-5-5", "claude-opus-4"}, {"claude-opus-example"}, {"claude-sonnet-x", "5-5"}} {
 		if (state.ModelStepSetting{Models: bad}).Valid() {
@@ -210,9 +190,6 @@ func TestModelStepOrderHasOneModelPerFamily(t *testing.T) {
 	}
 }
 
-// The order may name a model by its family ("sonnet") where BB reports the
-// full id: they are compared by family. When BB reports no model, nothing
-// is changed and the record is kept until it can be confirmed.
 func TestModelStepBackComparesFamiliesAndWaitsWhenUnknown(t *testing.T) {
 	reset := t0.Add(30 * time.Hour)
 	for name, c := range map[string]struct {
@@ -238,8 +215,6 @@ func TestModelStepBackComparesFamiliesAndWaitsWhenUnknown(t *testing.T) {
 	}
 }
 
-// When BB never reports a model, the step back waits a day past the reset,
-// then stands down saying it could not confirm the model.
 func TestModelStepBackStandsDownADayWithoutAModel(t *testing.T) {
 	reset := t0.Add(30 * time.Hour)
 	w, s := steppingWorld(t, decide.Observation{State: decide.Idle})
@@ -257,7 +232,6 @@ func TestModelStepBackStandsDownADayWithoutAModel(t *testing.T) {
 	if res.ModelStep != "stood_down" || len(s.models) != 0 || rec == nil || !rec.StoodDown || !strings.Contains(rec.StoodDownWhy, "could not confirm") {
 		t.Fatalf("%+v %+v", res, rec)
 	}
-	// Asked no more.
 	if res := stepTick(t, w, s, reset.Add(state.UnconfirmedFor+time.Hour)); res.ModelStep != "" {
 		t.Fatalf("%+v", res)
 	}

@@ -7,10 +7,6 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// The incident of 2026-12-01: a job held this computer's load at 150 and
-// every loop kept waking its idle session. At load 150 an idle session with
-// no lanes running receives at most the one per-episode overload notice, and
-// subsequent overloaded checks send nothing.
 func TestNoWakeAtLoad150(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle})

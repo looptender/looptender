@@ -13,9 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/testexec"
 )
 
-// The progress check's git runs without the session the supervisor was
-// started from: a repository's configuration can name programs git runs.
-// A stand-in git on PATH reports the names it received, never values.
 func TestGitRunsWithoutTheSupervisorsSession(t *testing.T) {
 	for _, n := range envvar.SupervisorSession {
 		t.Setenv(n, "fictional")

@@ -14,8 +14,6 @@ type usage struct {
 	known    bool
 }
 
-// fileUsage is a file's allocated bytes (512-byte blocks, so a sparse or
-// compressed file counts what it takes), its link count and its identity.
 func fileUsage(info fs.FileInfo) usage {
 	st, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {

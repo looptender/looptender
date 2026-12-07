@@ -8,9 +8,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// A check that finds the active target at a usage limit records which
-// window, until when, and the Claude directory it ran under; the next check
-// that finds the target past it clears the record.
 func TestCheckRecordsTheUsageLimitWindow(t *testing.T) {
 	w := newWorld(t, true, false)
 	dir := t.TempDir()
@@ -34,10 +31,6 @@ func TestCheckRecordsTheUsageLimitWindow(t *testing.T) {
 	}
 }
 
-// Lanes lane recovery inspected are counted for the child-error notice when
-// they are at a usage limit with a reset ahead, with the latest reset and its
-// window. Lanes in error for another reason, or whose reset has passed, are
-// not.
 func TestLaneLimitsAreCountedFromLaneRecovery(t *testing.T) {
 	at := func(h int) time.Time { return t0.Add(time.Duration(h) * time.Hour) }
 	tk := &tick{now: t0}

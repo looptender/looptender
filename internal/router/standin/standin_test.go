@@ -9,7 +9,6 @@ import (
 	"testing"
 )
 
-// A record describes a credential and never holds it, or any header value.
 func TestRecordHoldsNoValues(t *testing.T) {
 	const login = "sk-ant-oat01-made-up-login-value"
 	up := &Upstream{}
@@ -70,8 +69,6 @@ func TestShapeOf(t *testing.T) {
 	}
 }
 
-// A credential sent with no scheme never ends up in the record, and the
-// name it is kept under differs from one stand-in to the next.
 func TestSchemelessCredentialIsNotRecorded(t *testing.T) {
 	const login = "sk-ant-oat01-MADE-UP-login"
 	a, b := &Upstream{}, &Upstream{}

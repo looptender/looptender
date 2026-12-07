@@ -5,9 +5,6 @@ import (
 	"time"
 )
 
-// A resume that starts a new episode counts the sends it settles as the
-// agent's, so it moves the time of the last send. A lane stop is not one:
-// neither it nor the stop report moves it.
 func TestSettleIntoEpisodeDoesNotCountLaneStops(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Date(2030, 3, 4, 12, 0, 0, 0, time.UTC)
@@ -25,7 +22,6 @@ func TestSettleIntoEpisodeDoesNotCountLaneStops(t *testing.T) {
 	}
 }
 
-// The lane key is made once, kept private, and read back the same.
 func TestLaneKeyIsMadeOnceAndReadBack(t *testing.T) {
 	dir := t.TempDir()
 	k1, err := LaneKey(dir)
@@ -41,8 +37,6 @@ func TestLaneKeyIsMadeOnceAndReadBack(t *testing.T) {
 	}
 }
 
-// A brief record is never dropped when the pending records are trimmed, and
-// lane stops go first.
 func TestTrimmingPendingRecordsKeepsBriefs(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Date(2030, 3, 4, 12, 0, 0, 0, time.UTC)
@@ -65,7 +59,6 @@ func TestTrimmingPendingRecordsKeepsBriefs(t *testing.T) {
 	if l.Pending[0].Action != "handoff" || l.Pending[1].Action != "wake" || l.Pending[len(l.Pending)-1].Action != "switch_back" {
 		t.Fatalf("%v %v %v", l.Pending[0].Action, l.Pending[1].Action, l.Pending[len(l.Pending)-1].Action)
 	}
-	// With nothing but other sends, the oldest of those go, and briefs stay.
 	dir = t.TempDir()
 	reserve("handoff")
 	for i := 0; i < 2*maxPending; i++ {
@@ -77,8 +70,6 @@ func TestTrimmingPendingRecordsKeepsBriefs(t *testing.T) {
 	}
 }
 
-// A resume that settles an unsettled lane retry counts it for that lane, as
-// a check would, and does not take it for a send to the supervised session.
 func TestSettleIntoEpisodeCountsALaneRetryForItsLane(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Date(2030, 3, 4, 12, 0, 0, 0, time.UTC)
@@ -93,7 +84,6 @@ func TestSettleIntoEpisodeCountsALaneRetryForItsLane(t *testing.T) {
 	if !f.LastSendAttemptAt.IsZero() || f.SendsRecorded != 1 || r.Attempts != 2 || r.DayRetries != 1 || !r.LastAt.Equal(at) || f.Lanes.EpisodeRetries != 1 {
 		t.Fatalf("%v %d %+v %d", f.LastSendAttemptAt, f.SendsRecorded, r, f.Lanes.EpisodeRetries)
 	}
-	// With lane recovery off (no record), it is settled and counts for nothing.
 	dir = t.TempDir()
 	Reserve(dir, 0, 0, SendIntent{At: at, Action: LaneRetryAction, Target: Primary, Key: "lanehash"})
 	var g File

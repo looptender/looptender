@@ -13,8 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Before attempts were counted, each of these sessions was sent to on every
-// check (20 of 20 re-prompts with max_reprompts 2) and never reached a hold.
 func TestFailedAndUnsupportedSendsSpendCapsAndSpacing(t *testing.T) {
 	sendErrs := map[string]error{
 		"failed":      errors.New("uncertain delivery"),
@@ -31,7 +29,6 @@ func TestFailedAndUnsupportedSendsSpendCapsAndSpacing(t *testing.T) {
 	}{
 		{"reprompt", decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown}, time.Minute, 20,
 			[]time.Duration{0, 10 * time.Minute}, 11 * time.Minute, "error persisted after re-prompts"},
-		// The first check only records the Git baseline; the turn stalls after 30m.
 		{"nudge", decide.Observation{State: decide.Active}, 10 * time.Minute, 20,
 			[]time.Duration{30 * time.Minute, 90 * time.Minute}, 150 * time.Minute, "no progress after 2 nudges"},
 	}
@@ -40,7 +37,7 @@ func TestFailedAndUnsupportedSendsSpendCapsAndSpacing(t *testing.T) {
 			t.Run(tc.name+" "+kind, func(t *testing.T) {
 				w := newWorld(t, true, false)
 				w.cfg.Loop.Progress.Repositories = []string{"/example/repo"}
-				w.cfg.Loop.Progress.MaxNudges = 2 // newWorld sets max_reprompts 2, backoff 10m, min_wake_interval 1h
+				w.cfg.Loop.Progress.MaxNudges = 2
 				p := w.primary(tc.obs)
 				p.sendErr = sendErr
 				check := func(at time.Duration) Result {
@@ -80,7 +77,6 @@ func TestFailedAndUnsupportedSendsSpendCapsAndSpacing(t *testing.T) {
 				if n := strings.Count(w.reportTypes(), "await_user"); n != 1 {
 					t.Fatalf("await_user reports=%d (%s)", n, w.reportTypes())
 				}
-				// Stop still reaches the session after the hold.
 				if _, err := control.Update(w.dir, func(f *control.File) { f.Stop = true }); err != nil {
 					t.Fatal(err)
 				}
@@ -93,10 +89,6 @@ func TestFailedAndUnsupportedSendsSpendCapsAndSpacing(t *testing.T) {
 	}
 }
 
-// A failed attempt is persisted as spent. Pause and stop then win before any cap
-// is reached and leave the count alone, and a session whose turn then ends
-// without an error starts a fresh count. The pause and stop outcomes themselves are unchanged
-// behavior; the persisted count is what the earlier code did not record.
 func TestHoldsAndRecoveryBetweenFailedAttempts(t *testing.T) {
 	for _, hold := range []string{"pause", "stop", "recovers"} {
 		t.Run(hold, func(t *testing.T) {
@@ -119,8 +111,6 @@ func TestHoldsAndRecoveryBetweenFailedAttempts(t *testing.T) {
 			}
 			spent(1, t0)
 			if hold == "recovers" {
-				// Seeing the session active is not yet a recovery: the re-prompt
-				// itself makes it active. A turn that ends without an error is.
 				p.obs, p.sendErr = decide.Observation{State: decide.Active}, nil
 				tick(5 * time.Minute)
 				spent(1, t0)
@@ -158,8 +148,6 @@ func TestHoldsAndRecoveryBetweenFailedAttempts(t *testing.T) {
 	}
 }
 
-// A wake whose adapter call fails may still have started a turn, so its time is
-// recorded and the next stall nudge is spaced from it.
 func TestFailedWakeRecordsLastSendAndSpacesTheNextNudge(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.cfg.Loop.Progress.Repositories = []string{"/example/repo"}
@@ -180,7 +168,6 @@ func TestFailedWakeRecordsLastSendAndSpacesTheNextNudge(t *testing.T) {
 	if st.LastCheck == nil || st.LastCheck.Outcome != "failed" || st.LastPromptSend == nil || st.LastPromptSend.Outcome != "adapter_error" {
 		t.Fatalf("check=%+v send=%+v", st.LastCheck, st.LastPromptSend)
 	}
-	// The turn did start. It is stalled after 30m, but min_wake_interval is 1h.
 	p.obs, p.sendErr = decide.Observation{State: decide.Active}, nil
 	if res, err := tick(40 * time.Minute); err != nil || res.Action != "none" || len(p.sent) != 1 {
 		t.Fatalf("nudged inside the wake interval: %+v %v", res, err)
@@ -190,8 +177,6 @@ func TestFailedWakeRecordsLastSendAndSpacesTheNextNudge(t *testing.T) {
 	}
 }
 
-// An unsupported send is also recorded as an attempt, but the check itself
-// succeeds: only the prompt-send record and the warning show it.
 func TestUnsupportedSendIsRecordedOnASucceededCheck(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown})

@@ -44,7 +44,6 @@ func TestSessionpipeAmbiguousStatePreservesBytesAndPreventsPOST(t *testing.T) {
 			if err := os.WriteFile(path, []byte(bad), 0600); err != nil {
 				t.Fatal(err)
 			}
-			// Fresh reporters must keep refusing the same evidence after restart.
 			for range 2 {
 				r, err := NewRecorded(c, dir)
 				if err != nil {
@@ -79,7 +78,6 @@ func TestSessionpipeValidStateRestartAndSequenceBoundary(t *testing.T) {
 			c := pipeConfig(t, srv.URL)
 			dir := t.TempDir()
 			path := filepath.Join(dir, sessionpipeFile)
-			// Field order and whitespace are not ambiguity; retain compatibility.
 			body := fmt.Sprintf(" {\n\"next\":%d,\"id\":%q,\"version\":1} \n", next, id)
 			if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 				t.Fatal(err)

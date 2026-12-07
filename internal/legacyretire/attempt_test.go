@@ -191,7 +191,6 @@ func TestPublicationFailures(t *testing.T) {
 			}
 		})
 	}
-	// Failure before publication dispatches nothing, retains prepared evidence.
 	t.Run("before-consume-link", func(t *testing.T) {
 		ticket, g := ready(t)
 		if e := run(t, ticket, g, hooks{before: func(at string) error {
@@ -399,7 +398,6 @@ func TestFIFORefusesWithinDeadline(t *testing.T) {
 					t.Fatal(e, g.sent)
 				}
 			case <-time.After(200 * time.Millisecond):
-				// Failure cleanup unblocks only our FIFO; no process or target operation.
 				fd, e := unix.Open(path, unix.O_RDWR|unix.O_NONBLOCK, 0)
 				if e != nil {
 					t.Fatal(e)
@@ -432,8 +430,6 @@ func TestCancelledAttemptDoesNotAcquireOrConsume(t *testing.T) {
 	}
 }
 
-// This adapter models ordinary reuse of a mutable argument buffer, not a native
-// identity forgery. It must not rewrite the prepared comparison baseline.
 type aliasGuard struct {
 	*fakeGuard
 	mutateArm     bool

@@ -1,105 +1,52 @@
-// Package contract is the runner contract (roadmap K1) as data: for each
-// registered adapter, one declaration of how a turn starts and resumes, how
-// the prompt is passed, where completion, waiting on a person, error classes
-// and limit resets are read from, how a turn is stopped, what the agent does
-// itself, and which continuity and transfer operations it supports.
-//
-// A declaration is a statement about code that already exists. It grants no
-// authority and changes no behaviour: nothing in the supervisor reads it to
-// decide. Tests in internal/adapter/conformance tie every declaration to the
-// adapter it describes (runner.Spec, the capability matrix and the adapter
-// conformance suite), so a declaration that drifts from the code fails.
-//
-// The package imports nothing from looptender, so a runner, a definition
-// (K2) or a protocol transport (K4) can depend on it.
 package contract
 
 import "sort"
 
-// Transport is how looptender reaches the agent.
 type Transport string
 
 const (
-	// TurnPerProcess: one detached process per turn, owned by a looptender
-	// wrapper (Claude Code, Codex, Cursor, agents defined in configuration).
-	TurnPerProcess Transport = "turn-per-process"
-	// ProtocolSession: one owned protocol exchange per turn over stdio
-	// (Agent Client Protocol: Antigravity).
+	TurnPerProcess  Transport = "turn-per-process"
 	ProtocolSession Transport = "protocol-session"
-	// HostThread: a conversation a host application runs and exposes through
-	// its own command-line interface (BB).
-	HostThread Transport = "host-thread"
-	// StatusCommands: three commands the person configured (generic process).
-	StatusCommands Transport = "status-commands"
-	// ObservedEvents: a structured event file another tool writes; read only
-	// (Sessionpipe).
-	ObservedEvents Transport = "observed-events"
+	HostThread      Transport = "host-thread"
+	StatusCommands  Transport = "status-commands"
+	ObservedEvents  Transport = "observed-events"
 )
 
-// Resume is how a later turn continues the same conversation.
 type Resume string
 
 const (
-	// ResumeExactSession: the identity the agent reported is saved in the
-	// state directory and passed back; never "the most recent".
 	ResumeExactSession Resume = "exact-session"
-	// ResumeHostThread: the configured thread is the conversation; every send
-	// goes to that thread ID and nothing is saved to continue it.
-	ResumeHostThread Resume = "host-thread"
-	// ResumeByCommand: the person's resume command owns session identity.
-	ResumeByCommand Resume = "by-command"
-	// ResumeDeclared: an agent defined in configuration declares it.
-	ResumeDeclared Resume = "declared-by-definition"
-	// ResumeNone: looptender never continues the conversation itself.
-	ResumeNone Resume = "none"
+	ResumeHostThread   Resume = "host-thread"
+	ResumeByCommand    Resume = "by-command"
+	ResumeDeclared     Resume = "declared-by-definition"
+	ResumeNone         Resume = "none"
 )
 
-// Prompt is how a send passes its prompt. It is never in argv or the
-// environment (the conformance case send-once enforces it).
 type Prompt string
 
 const (
-	PromptStdin Prompt = "stdin" // from a private file, on standard input
-	PromptFile  Prompt = "file"  // the path of a private 0600 file
-	// PromptProtocol: inside a protocol request written to the owned
-	// process's standard input (ACP session/prompt).
+	PromptStdin    Prompt = "stdin"
+	PromptFile     Prompt = "file"
 	PromptProtocol Prompt = "protocol"
-	// PromptDeclared: standard input or a private file, as an agent defined
-	// in configuration declares.
 	PromptDeclared Prompt = "declared-by-definition"
-	// PromptNone: the adapter never sends a prompt of its own.
-	PromptNone Prompt = "none"
+	PromptNone     Prompt = "none"
 )
 
-// Stop is how a running turn is stopped.
 type Stop string
 
 const (
-	// StopOwnedProcess: only a process looptender started and still owns,
-	// through its live wrapper; a saved PID never authorizes a signal.
-	StopOwnedProcess Stop = "owned-process"
-	// StopHostCommand: the host's own stop for the configured thread.
-	StopHostCommand Stop = "host-command"
-	// StopConfiguredCommand: the person's stop command, when configured.
+	StopOwnedProcess      Stop = "owned-process"
+	StopHostCommand       Stop = "host-command"
 	StopConfiguredCommand Stop = "configured-command"
-	// StopDeclared: the owned process, only when an agent defined in
-	// configuration declares that it can be stopped.
-	StopDeclared Stop = "declared-by-definition"
-	// StopNone: looptender cannot stop it.
-	StopNone Stop = "none"
+	StopDeclared          Stop = "declared-by-definition"
+	StopNone              Stop = "none"
 )
 
-// Source says where one kind of evidence is read from. Structured false means
-// "not established", not "known absent": nothing may rely on it, and the
-// evidence it would give is unknown.
 type Source struct {
 	Structured bool
-	// From names the structured fields or events, or says why there are none.
-	From string
+	From       string
 }
 
-// Itself is what the agent does on its own. Retries, FailsOver and Schedules
-// describe a self-supervising agent (K3); no registered agent declares them.
 type Itself struct {
 	Retries   bool
 	FailsOver bool
@@ -107,58 +54,36 @@ type Itself struct {
 	ChildWork bool
 }
 
-// Support is a continuity operation's status for one adapter.
 type Support string
 
 const (
 	Supported      Support = "supported"
-	Unsupported    Support = "unsupported"     // explicitly not available
-	NotEstablished Support = "not-established" // no evidence either way
+	Unsupported    Support = "unsupported"
+	NotEstablished Support = "not-established"
 )
 
-// Continuity declares the continuity and transfer operations separately, as
-// the roadmap's K1 asks. A Supported operation is still bound by the loop's
-// controls, holds, budgets and ownership; it grants nothing.
 type Continuity struct {
-	// SameSession: a later turn continues the same conversation.
-	SameSession Support
-	// AttachExisting: supervise a conversation looptender did not start.
-	AttachExisting Support
-	// ExplicitTransfer: supervision of the target's conversation can be moved
-	// by an explicit transfer with one owner at a time (`transfer`, BB only).
+	SameSession      Support
+	AttachExisting   Support
 	ExplicitTransfer Support
-	// SuccessorLink: a structured link from a conversation to the one that
-	// carries its work on (a handoff into a new conversation).
-	SuccessorLink Support
-	// HostCoordination: the host reports the conversation's own lanes in a
-	// structured form (count, state, retry, stop).
+	SuccessorLink    Support
 	HostCoordination Support
 }
 
-// Conformance says whether the adapter conformance suite runs this adapter
-// against a stand-in, and if not, why.
 type Conformance struct {
 	Runs bool
 	Why  string
 }
 
-// Contract is one adapter's runner contract.
 type Contract struct {
-	Adapter   string
-	Transport Transport
-	// Start is how a fresh turn or conversation begins.
-	Start  string
-	Resume Resume
-	Prompt Prompt
-	// Completion is where a finished, healthy turn is read from.
+	Adapter    string
+	Transport  Transport
+	Start      string
+	Resume     Resume
+	Prompt     Prompt
 	Completion Source
-	// Waiting is where waiting on a person is read from.
-	Waiting Source
-	// Errors is where an error class is read from. Prose and standard error
-	// never classify.
-	Errors Source
-	// Limits is where a usage limit's reset time or window is read from. The
-	// rate_limit class itself is an error class (Errors).
+	Waiting    Source
+	Errors     Source
 	Limits     Source
 	Stop       Stop
 	Itself     Itself
@@ -166,12 +91,10 @@ type Contract struct {
 	Suite      Conformance
 }
 
-// Declared is what the conformance suite checks a subject against.
 type Declared struct {
 	ExactResume, Stoppable, StructuredErrors, StructuredWaiting bool
 }
 
-// Declared derives the conformance declarations from the contract.
 func (c Contract) Declared() Declared {
 	return Declared{
 		ExactResume:       c.Resume == ResumeExactSession,
@@ -181,13 +104,11 @@ func (c Contract) Declared() Declared {
 	}
 }
 
-// For returns the contract of a registered adapter.
 func For(adapter string) (Contract, bool) {
 	c, ok := contracts[adapter]
 	return c, ok
 }
 
-// Adapters lists every adapter with a contract, sorted.
 func Adapters() []string {
 	out := make([]string, 0, len(contracts))
 	for id := range contracts {
@@ -254,9 +175,7 @@ var contracts = map[string]Contract{
 		Limits:     Source{From: "quota is read by accounts usage, not by a turn"},
 		Stop:       StopOwnedProcess,
 		Continuity: Continuity{SameSession: Supported, AttachExisting: Unsupported, ExplicitTransfer: Unsupported, SuccessorLink: NotEstablished, HostCoordination: Unsupported},
-		// The stand-in cannot stage a permission request yet, so the waiting
-		// declaration is reported as unchecked by declared-matches.
-		Suite: Conformance{Runs: true},
+		Suite:      Conformance{Runs: true},
 	},
 	"bb": {
 		Adapter:    "bb",

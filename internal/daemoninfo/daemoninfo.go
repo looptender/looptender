@@ -1,8 +1,3 @@
-// Package daemoninfo exposes bounded, loopback-only diagnostics and an optional
-// authenticated shutdown transport for a daemon.
-// The private endpoint record contains a random key, not process identity.
-// A fresh challenge proves that a responder owns that key; stale records alone
-// never establish liveness. No task, account, or provider data is exchanged.
 package daemoninfo
 
 import (
@@ -35,44 +30,26 @@ type endpoint struct {
 	Key     string `json:"key"`
 }
 
-// Snapshot is a response from a running daemon, not a persisted heartbeat.
 type Snapshot struct {
-	ShutdownID   string `json:"shutdownID,omitempty"`
-	Shutdown     bool   `json:"shutdown,omitempty"`
-	ProcessID    int    `json:"processID,omitempty"`
-	InvocationID string `json:"invocationID,omitempty"`
-	StateID      string `json:"stateID"` // binds the response to its state directory without exposing the path
-	Version      string `json:"version"`
-	// StartedAt is when the daemon process started. A daemon that switched
-	// to a new build in place keeps the time the earlier build had
-	// (Continue); BuildStartedAt is then when the running build took over.
-	StartedAt      time.Time  `json:"startedAt"`
-	BuildStartedAt *time.Time `json:"buildStartedAt,omitempty"`
-	ObservedAt     time.Time  `json:"observedAt"`
-	Phase          string     `json:"phase"`
-	NextCheckAt    *time.Time `json:"nextCheckAt,omitempty"`
-	// LastPassAt is when the daemon's latest completed pass ended, and
-	// LastPassStartedAt when it began, whether or not it recorded a check.
-	// A pass that began after a check finished is not that check's pass.
+	ShutdownID             string     `json:"shutdownID,omitempty"`
+	Shutdown               bool       `json:"shutdown,omitempty"`
+	ProcessID              int        `json:"processID,omitempty"`
+	InvocationID           string     `json:"invocationID,omitempty"`
+	StateID                string     `json:"stateID"`
+	Version                string     `json:"version"`
+	StartedAt              time.Time  `json:"startedAt"`
+	BuildStartedAt         *time.Time `json:"buildStartedAt,omitempty"`
+	ObservedAt             time.Time  `json:"observedAt"`
+	Phase                  string     `json:"phase"`
+	NextCheckAt            *time.Time `json:"nextCheckAt,omitempty"`
 	LastPassAt             *time.Time `json:"lastPassAt,omitempty"`
 	LastPassStartedAt      *time.Time `json:"lastPassStartedAt,omitempty"`
 	DryRun                 bool       `json:"dryRun"`
 	ConfigUnavailableSince *time.Time `json:"configUnavailableSince,omitempty"`
-	// Adoption says whether this daemon will switch to a new build
-	// installed at the path it was started from: moved_link, any_install,
-	// off, or unavailable followed by ": " and why. Empty from a daemon
-	// built before it could switch.
-	Adoption string `json:"adoption,omitempty"`
-	// Owner is the ownership claim the daemon is bound to, so a command that
-	// changes ownership can say whether the daemon follows or stops. Nil from
-	// an older daemon.
-	Owner *Owner `json:"owner,omitempty"`
+	Adoption               string     `json:"adoption,omitempty"`
+	Owner                  *Owner     `json:"owner,omitempty"`
 }
 
-// Owner is the claim a daemon is bound to. It carries no thread ID: Bound
-// says whether the claim names a thread, and Identity is a short hash of the
-// BB_THREAD_ID the daemon runs with (empty when it has none), which a caller
-// compares with the hash of its own.
 type Owner struct {
 	Bound      bool   `json:"bound"`
 	Generation uint64 `json:"generation"`
@@ -84,8 +61,6 @@ type response struct {
 	MAC      string          `json:"mac"`
 }
 
-// Server must be started while the caller holds the daemon lock and closed
-// before that lock is released. Diagnostics do not acquire the daemon lock.
 type Server struct {
 	lease    *lock.DaemonLease
 	listener net.Listener
@@ -93,7 +68,7 @@ type Server struct {
 	endpoint endpoint
 	done     chan struct{}
 	mu       sync.Mutex
-	passAt   time.Time // when the pass under way began
+	passAt   time.Time
 	snapshot Snapshot
 	shutdown func(ShutdownRequest) error
 }
@@ -102,8 +77,6 @@ func Start(stateDir, version string, dryRun bool) (*Server, error) {
 	return StartWithLease(stateDir, version, dryRun, nil)
 }
 
-// StartWithLease optionally exposes a separate acquisition sample. Legacy Start,
-// responsiveness and shutdown behavior stay unchanged. No capability is inferred.
 func StartWithLease(stateDir, version string, dryRun bool, lease *lock.DaemonLease) (*Server, error) {
 	identity, err := stateIdentity(stateDir)
 	if err != nil {
@@ -145,7 +118,6 @@ func StartWithLease(stateDir, version string, dryRun bool, lease *lock.DaemonLea
 	return s, nil
 }
 
-// StartedAt is when this daemon started; zero for a nil server.
 func (s *Server) StartedAt() time.Time {
 	if s == nil {
 		return time.Time{}
@@ -155,11 +127,6 @@ func (s *Server) StartedAt() time.Time {
 	return s.snapshot.StartedAt
 }
 
-// Continue carries what an earlier build of the same daemon process knew of
-// itself across a switch to this build: when the process started and when
-// its last completed pass began and ended. Zero or future times are
-// ignored, as is a start later than this server's own; the time this build
-// took over is kept as BuildStartedAt.
 func (s *Server) Continue(startedAt, lastPassStartedAt, lastPassAt time.Time) {
 	if s == nil {
 		return
@@ -181,8 +148,6 @@ func (s *Server) Continue(startedAt, lastPassStartedAt, lastPassAt time.Time) {
 	}
 }
 
-// LastPassAt is when this daemon's latest pass ended; zero before the first
-// or for a nil server.
 func (s *Server) LastPassAt() time.Time {
 	if s == nil {
 		return time.Time{}
@@ -195,8 +160,6 @@ func (s *Server) LastPassAt() time.Time {
 	return *s.snapshot.LastPassAt
 }
 
-// LastPassStartedAt is when this daemon's latest completed pass began; zero
-// before the first or for a nil server.
 func (s *Server) LastPassStartedAt() time.Time {
 	if s == nil {
 		return time.Time{}
@@ -218,10 +181,10 @@ func (s *Server) Update(phase string, next *time.Time) {
 	now := time.Now().UTC()
 	switch {
 	case phase == "checking":
-		s.passAt = now // a pass begins
+		s.passAt = now
 	case s.snapshot.Phase == "checking" && phase == "waiting":
 		ended := now
-		s.snapshot.LastPassAt = &ended // a pass has just ended
+		s.snapshot.LastPassAt = &ended
 		if !s.passAt.IsZero() {
 			began := s.passAt
 			s.snapshot.LastPassStartedAt = &began
@@ -240,7 +203,6 @@ func (s *Server) Close() {
 	}
 	s.listener.Close()
 	<-s.done
-	// Preserve a record replaced by another writer instead of deleting it.
 	if ep, err := readEndpoint(s.path); err == nil && ep == s.endpoint {
 		_ = snapshot.Remove(s.path)
 	}
@@ -253,7 +215,6 @@ func (s *Server) serve() {
 		if err != nil {
 			return
 		}
-		// Serial and bounded: a local caller cannot create unbounded goroutines.
 		_ = c.SetDeadline(time.Now().Add(200 * time.Millisecond))
 		nonce, err := bufio.NewReader(io.LimitReader(c, 8192)).ReadString('\n')
 		if err == nil && validKey(strings.TrimSuffix(nonce, "\n")) {
@@ -274,7 +235,6 @@ func (s *Server) serve() {
 	}
 }
 
-// ValidInvocationID accepts the canonical nonzero systemd runtime-cycle ID.
 func ValidInvocationID(s string) bool {
 	if len(s) != 32 || s == strings.Repeat("0", 32) {
 		return false
@@ -348,8 +308,6 @@ func readEndpoint(path string) (endpoint, error) {
 	return ep, nil
 }
 
-// Query never creates state. The caller supplies a deadline; all failures stay
-// unverified. The key is not sent over the socket or exposed in errors.
 func Query(ctx context.Context, stateDir string) (Snapshot, error) {
 	var snap Snapshot
 	ep, err := readEndpoint(filepath.Join(stateDir, FileName))
@@ -385,8 +343,6 @@ func Query(ctx context.Context, stateDir string) (Snapshot, error) {
 	if json.Unmarshal(reply.Snapshot, &snap) != nil || snap.StartedAt.IsZero() || snap.ObservedAt.IsZero() || (snap.Phase != "checking" && snap.Phase != "waiting") {
 		return Snapshot{}, errors.New("invalid daemon snapshot")
 	}
-	// Older daemons omit identity. Invalid optional metadata must not create a
-	// service binding, but need not discard otherwise valid responsiveness.
 	if snap.ProcessID < 1 || snap.ProcessID > 2147483647 {
 		snap.ProcessID = 0
 	}
@@ -400,7 +356,6 @@ func Query(ctx context.Context, stateDir string) (Snapshot, error) {
 	return snap, nil
 }
 
-// SetConfigUnavailable publishes only a dated configuration diagnostic.
 func (s *Server) SetConfigUnavailable(since *time.Time) {
 	if s == nil {
 		return
@@ -414,8 +369,6 @@ func (s *Server) SetConfigUnavailable(since *time.Time) {
 	}
 }
 
-// SetAdoption publishes whether the daemon will follow new installs.
-// SetOwner records the ownership claim the daemon is bound to.
 func (s *Server) SetOwner(o Owner) {
 	if s == nil {
 		return

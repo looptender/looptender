@@ -7,7 +7,6 @@ import (
 	"github.com/looptender/looptender/internal/snapshot/snapshottest"
 )
 
-// status reads health.json while a tick saves probe evidence.
 func TestHealthSnapshotSavesWhileReadersPoll(t *testing.T) {
 	dir := t.TempDir()
 	r, err := Load(dir)

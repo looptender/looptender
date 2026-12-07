@@ -80,10 +80,6 @@ func pending(f *os.File) (bool, error) {
 	return false, nil
 }
 
-// leafInfo must capture identity now, not when a later SameFile call reopens
-// this path. Windows os.Lstat may defer loading the volume/file index until
-// then; a replacement could make both comparisons describe the new object.
-// File.Stat uses GetFileInformationByHandle and captures the identity eagerly.
 func leafInfo(path string) (os.FileInfo, error) {
 	return metadataInfo(path, openMetadata, (*os.File).Close)
 }

@@ -38,7 +38,6 @@ func TestArchiveIsRefusedWhileSupervisingAndChangesNoHold(t *testing.T) {
 		if !bytes.Equal(before, after) {
 			t.Fatalf("control.json changed:\n%s\n%s", before, after)
 		}
-		// Again: the first time is kept, the note replaced.
 		if a2, _, err := ArchiveLoop(d, "second", now.Add(time.Hour), nil); err != nil || !a2.At.Equal(now) || a2.Note != "second" {
 			t.Fatalf("again: %+v %v", a2, err)
 		}
@@ -54,7 +53,6 @@ func TestArchivedLoopCannotBeResumedOrEnabledUntilUnarchived(t *testing.T) {
 	if _, _, err := ArchiveLoop(dir, "", now, nil); err != nil {
 		t.Fatal(err)
 	}
-	// Changes that keep it held are allowed; lifting the last hold is not.
 	if _, err := Update(dir, func(f *File) { f.Stop = true }); err != nil {
 		t.Fatalf("a further hold was refused: %v", err)
 	}
@@ -65,7 +63,6 @@ func TestArchivedLoopCannotBeResumedOrEnabledUntilUnarchived(t *testing.T) {
 	if got, _ := Load(dir); !got.Paused || !got.Stop || !got.AwaitingUser {
 		t.Fatalf("saved: %+v", got)
 	}
-	// Unarchiving resumes nothing; then resuming works.
 	a, err := UnarchiveLoop(dir, nil)
 	if err != nil || a == nil {
 		t.Fatalf("unarchive: %+v %v", a, err)
@@ -79,7 +76,6 @@ func TestArchivedLoopCannotBeResumedOrEnabledUntilUnarchived(t *testing.T) {
 	if _, err := Update(dir, func(f *File) { f.Paused, f.Stop, f.AwaitingUser = false, false, false }); err != nil {
 		t.Fatalf("resume after unarchive: %v", err)
 	}
-	// Enabling a disabled archived loop is refused too.
 	d := t.TempDir()
 	if _, _, err := ArchiveLoop(d, "", now, nil); err != nil {
 		t.Fatal(err)
@@ -89,9 +85,6 @@ func TestArchivedLoopCannotBeResumedOrEnabledUntilUnarchived(t *testing.T) {
 	}
 }
 
-// A build from before archiving does not know archive.json and can resume
-// the loop: the record then lapses. The loop reads as it is, other changes
-// are not refused, and a hold makes the record count again.
 func TestArchiveLapsesWhenTheLoopSupervisesAgain(t *testing.T) {
 	dir := t.TempDir()
 	if err := Save(dir, File{Enabled: true, Paused: true}); err != nil {
@@ -100,7 +93,6 @@ func TestArchiveLapsesWhenTheLoopSupervisesAgain(t *testing.T) {
 	if _, _, err := ArchiveLoop(dir, "", time.Now(), nil); err != nil {
 		t.Fatal(err)
 	}
-	// What an earlier build's resume writes: control.json alone.
 	raw, _ := os.ReadFile(filepath.Join(dir, FileName))
 	var old map[string]any
 	if err := json.Unmarshal(raw, &old); err != nil {
@@ -128,8 +120,6 @@ func TestArchiveLapsesWhenTheLoopSupervisesAgain(t *testing.T) {
 	}
 }
 
-// An archive record that cannot be read counts as archived: nothing resumes
-// the loop while it is there.
 func TestUnreadableArchiveFailsClosed(t *testing.T) {
 	dir := t.TempDir()
 	if err := Save(dir, File{Enabled: true, Paused: true}); err != nil {

@@ -5,10 +5,6 @@ import (
 	"time"
 )
 
-// Child work suppresses wakes, nudges and switch-backs of a parent that is not
-// in error, and never overrides a control. An errored parent is recovered
-// whatever its children do; TestErroredParentIsRecoveredWhateverItsChildrenDo
-// has the full table.
 func TestChildrenDoNotOverrideControlsOrPermitWakes(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

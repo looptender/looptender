@@ -75,17 +75,14 @@ func TestParseInstall(t *testing.T) {
 	if in.Problem != "" || in.Pointer != "builds/444444444444" || in.Commit != build || !in.Since.Equal(want) || in.ContainsMerge != NotChecked {
 		t.Fatalf("install %+v", in)
 	}
-	// An absolute link target and no switch log keep the pointer's prefix.
 	in = ParseInstall("/example/looptender/builds/444444444444", nil)
 	if in.Problem != "" || in.Commit != "444444444444" || !in.Since.IsZero() {
 		t.Fatalf("install %+v", in)
 	}
-	// A commit in the log that does not start with the pointed build is ignored.
 	in = ParseInstall("builds/444444444444", []byte("x -> builds/444444444444 commit "+other))
 	if in.Commit != "444444444444" {
 		t.Fatalf("mismatched log commit used: %+v", in)
 	}
-	// A longer build name that starts with the pointer's is another build.
 	in = ParseInstall("builds/444444444444", []byte("x -> builds/4444444444445 commit 4444444444445555555555555555555555555555"))
 	if in.Commit != "444444444444" || !in.Since.IsZero() {
 		t.Fatalf("another build's line used: %+v", in)

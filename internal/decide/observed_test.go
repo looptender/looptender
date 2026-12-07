@@ -7,9 +7,6 @@ import (
 	"time"
 )
 
-// An observed target (a sessionpipe session) is never sent to, re-prompted,
-// nudged, stopped or moved, whatever its state and whatever else would ask
-// for it. A gone target still holds for a person.
 func TestObservedTargetIsNeverWoken(t *testing.T) {
 	h := time.Hour
 	for _, tc := range []struct {
@@ -45,7 +42,6 @@ func TestObservedTargetIsNeverWoken(t *testing.T) {
 		if d.Action == None && !strings.Contains(d.Reason, "observed") && d.Reason != "paused" {
 			t.Errorf("%s: the reason %q does not say the session is observed", tc.name, d.Reason)
 		}
-		// The same input on an ordinary target acts, so the rule is what holds it.
 		if tc.name == "idle" {
 			in.ObservedOnly = false
 			if d := Decide(in); d.Action != Wake {
@@ -58,8 +54,6 @@ func TestObservedTargetIsNeverWoken(t *testing.T) {
 	}
 }
 
-// With sessionpipe.send: wake_only, an idle observed session is woken by the
-// ordinary rules; everything else stays held, and the holds still apply.
 func TestObservedTargetWithWakeOnly(t *testing.T) {
 	h := time.Hour
 	for _, tc := range []struct {
@@ -93,7 +87,6 @@ func TestObservedTargetWithWakeOnly(t *testing.T) {
 			t.Errorf("%s: %s (%q), want %s", tc.name, d.Action, d.Reason, tc.want)
 		}
 	}
-	// Without ObservedOnly the flag means nothing.
 	in := base()
 	in.ObservedWake, in.Obs.State, in.ProgressTracked, in.UnchangedFor, in.StallAfter = true, Active, true, 24*h, h
 	if d := Decide(in); d.Action != Nudge {
@@ -101,8 +94,6 @@ func TestObservedTargetWithWakeOnly(t *testing.T) {
 	}
 }
 
-// Only the ordinary idle wake reaches an observed session that opted in;
-// every other kind of wake, including any added later, is held by default.
 func TestObservedWakeIsAnAllowList(t *testing.T) {
 	if !OrdinaryIdleWake(Decision{Action: Wake, Reason: "idle", IdleWake: true}) {
 		t.Fatal("the ordinary idle wake is not allowed")
@@ -110,7 +101,6 @@ func TestObservedWakeIsAnAllowList(t *testing.T) {
 	if OrdinaryIdleWake(Decision{Action: Wake}) || OrdinaryIdleWake(Decision{Action: Nudge, IdleWake: true}) {
 		t.Fatal("a wake that is not the idle rule's, or a nudge, is allowed")
 	}
-	// Every other flag named ...Wake, set with IdleWake, holds it.
 	rt := reflect.TypeOf(Decision{})
 	flags := 0
 	for i := 0; i < rt.NumField(); i++ {
@@ -128,7 +118,6 @@ func TestObservedWakeIsAnAllowList(t *testing.T) {
 	if flags < 4 {
 		t.Fatalf("found %d wake kinds; expected at least ChildErrorWake, AssignmentWake, UsageWarningWake and HostOverloadWake", flags)
 	}
-	// And each notice wake the rules make is held for an observed target.
 	for name, mut := range map[string]func(*Input){
 		"child errors": func(i *Input) {
 			i.Obs.ErroredChildren, i.UnannouncedErroredChildren, i.MaxChildErrorNotices = []string{"c"}, 1, 3
@@ -151,8 +140,6 @@ func TestObservedWakeIsAnAllowList(t *testing.T) {
 	}
 }
 
-// A wake that sets IdleWake but is not the idle rule's own (another reason)
-// is held: the reason is part of the allow-list.
 func TestOrdinaryIdleWakeNeedsTheIdleReason(t *testing.T) {
 	if OrdinaryIdleWake(Decision{Action: Wake, Reason: "some future wake", IdleWake: true}) {
 		t.Fatal("a wake with IdleWake and another reason is allowed")

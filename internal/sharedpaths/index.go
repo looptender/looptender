@@ -12,9 +12,6 @@ type indexEntry struct {
 	mode uint32
 }
 
-// parseIndex deliberately supports only SHA1 DIRCv2, stage zero, ordinary
-// entries, and the understood TREE cache extension. It runs BEFORE Git can
-// follow any split-index reference. The checksum is integrity, not authority.
 func parseIndex(raw []byte) ([]indexEntry, error) {
 	if len(raw) < 32 || len(raw) > maxIndex || string(raw[:4]) != "DIRC" || binary.BigEndian.Uint32(raw[4:8]) != 2 {
 		return nil, errUnavailable
@@ -80,8 +77,6 @@ func parseIndex(raw []byte) ([]indexEntry, error) {
 	return out, nil
 }
 
-// TREE is a preorder tree: name NUL entry-count SP child-count LF [20-byte oid].
-// Negative entry count is exactly -1 (invalid cache); child counts still bind.
 func validCacheTree(raw []byte) bool {
 	pos := 0
 	remaining := 1

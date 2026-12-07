@@ -24,8 +24,6 @@ func TestUnixAcquisitionFlagsAndReplacement(t *testing.T) {
 				if name != p || flags != unix.O_RDONLY|unix.O_NONBLOCK|unix.O_CLOEXEC || mode != 0 {
 					t.Fatal("unsafe acquisition flags")
 				}
-				// Replace the path at acquisition, never open a special file. The fake
-				// descriptor cases separately model a pipe/device substitution.
 				if e := os.Remove(name); e != nil {
 					t.Fatal(e)
 				}

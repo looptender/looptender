@@ -1,5 +1,3 @@
-// Package prbacklog acquires bounded, read-only GitHub evidence and evaluates a
-// configured WIP policy. It never decides whether a repository may be changed.
 package prbacklog
 
 import (
@@ -23,7 +21,6 @@ const Timeout = 5 * time.Second
 
 var repoPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9_.-]{1,100}$`)
 
-// Policy has no defaults: callers apply and validate their own configuration.
 type Policy struct {
 	Repo            string        `json:"repo"`
 	MaxOpen         int           `json:"maxOpen"`
@@ -63,8 +60,6 @@ func (p Policy) Binding() string {
 	return hex.EncodeToString(s[:])
 }
 
-// Row withholds titles, bodies, names, labels and branch names. DependsOn is
-// only a same-repository base-to-head match among the observed open PRs.
 type Row struct {
 	Number     int       `json:"number"`
 	CreatedAt  time.Time `json:"createdAt"`
@@ -122,7 +117,6 @@ type Report struct {
 	Rows                      []Row     `json:"rows"`
 }
 
-// Query returns stdout only; errors and raw output are never exposed in reports.
 type Query func(context.Context, ...string) ([]byte, error)
 
 const query = `query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){nameWithOwner pullRequests(first:100,after:$cursor,states:OPEN,orderBy:{field:CREATED_AT,direction:ASC}){totalCount pageInfo{hasNextPage endCursor} nodes{number createdAt updatedAt additions deletions changedFiles isDraft baseRefName headRefName headRepository{nameWithOwner} mergeStateStatus reviewDecision labels(first:100){totalCount nodes{name}}}}}}`
@@ -159,8 +153,6 @@ type page struct {
 	}
 }
 
-// Collect performs at most five sequential pages, with no retries and a shared
-// five-second deadline. Page churn, errors and caps never become an all-clear.
 func Collect(ctx context.Context, run Query, p Policy, now func() time.Time) Report {
 	r := Report{HeldLabelConfigured: p.HeldLabel != "", SupersededLabelConfigured: p.SupersededLabel != "", Version: 1, Repo: p.Repo, StartedAt: now().UTC(), Rows: []Row{}}
 	finish := func(code string) Report { r.FinishedAt = now().UTC(); r.Failure = code; return r }
@@ -313,8 +305,6 @@ func knownMerge(s string) string {
 	return "unknown"
 }
 
-// Notice is fixed wording and aggregate evidence only. A current observation is
-// not proof of landing readiness, branch permission or a verified override.
 func Notice(p Policy, c *Cache, now time.Time) (string, string) {
 	status := "unknown"
 	summary := "No complete current inventory is available."
@@ -347,7 +337,6 @@ func Notice(p Policy, c *Cache, now time.Time) (string, string) {
 		advice = "The observed count is below the WIP threshold; this grants no permission to start work."
 	}
 	text := fmt.Sprintf("\n\n[looptender:pr-backlog status=%s max_open=%d]\n%s %s GitHub evidence is an interval observation, not an atomic snapshot or landing readiness. Looptender has not changed or merged any repository.\n", status, p.MaxOpen, summary, advice)
-	// Do not repeat solely because the observation timestamp or PR ages advance.
 	var sem *Summary
 	if c != nil && c.Valid(p, now) && c.Good != nil {
 		v := *c.Good

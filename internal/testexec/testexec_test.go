@@ -29,7 +29,6 @@ func TestScriptRunsBodyNormallyAndNeverDuringInstallation(t *testing.T) {
 		t.Run(install.name, func(t *testing.T) {
 			dir := t.TempDir()
 			marker := filepath.Join(dir, "ran")
-			// Unique content per run, so a shared copy from an earlier run cannot hide a first installation.
 			content := "#!/bin/sh\necho \"$1\" >> " + marker + "\necho body \"$1\"\n"
 			path := filepath.Join(dir, "fake")
 			removeShared(t, content)
@@ -40,7 +39,6 @@ func TestScriptRunsBodyNormallyAndNeverDuringInstallation(t *testing.T) {
 			if out := run(t, path, "first"); out != "body first\n" {
 				t.Fatalf("output %q", out)
 			}
-			// A second fixture gets the same behaviour and its own path.
 			second := filepath.Join(dir, "second")
 			install.fn(t, second, content)
 			if out := run(t, second, "second"); out != "body second\n" {
@@ -49,8 +47,6 @@ func TestScriptRunsBodyNormallyAndNeverDuringInstallation(t *testing.T) {
 			if b, _ := os.ReadFile(marker); string(b) != "first\nsecond\n" {
 				t.Fatalf("marker %q", b)
 			}
-			// Replacing one fixture's script must not change another's, even
-			// when both were hard links to one shared file.
 			Script(t, second, "#!/bin/sh\necho replaced\n")
 			if out := run(t, second); out != "replaced\n" {
 				t.Fatalf("replacement output %q", out)
@@ -58,7 +54,6 @@ func TestScriptRunsBodyNormallyAndNeverDuringInstallation(t *testing.T) {
 			if out := run(t, path, "third"); out != "body third\n" {
 				t.Fatalf("replacement changed another fixture: %q", out)
 			}
-			// A later installation of the original content is unaffected too.
 			third := filepath.Join(dir, "third")
 			install.fn(t, third, content)
 			if out := run(t, third, "fourth"); out != "body fourth\n" {
@@ -74,8 +69,6 @@ func TestSharedIgnoresATamperedSharedCopy(t *testing.T) {
 	first := filepath.Join(dir, "first")
 	removeShared(t, content)
 	Shared(t, first, content)
-	// Writing through a link changes the shared file; the next fixture must
-	// not inherit that.
 	if err := os.WriteFile(first, []byte("#!/bin/sh\necho tampered\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +79,6 @@ func TestSharedIgnoresATamperedSharedCopy(t *testing.T) {
 	}
 }
 
-// These tests use content unique to one run; do not leave its shared copy.
 func removeShared(t *testing.T, content string) {
 	t.Helper()
 	_, master := sharedPath(guarded(t, content))
@@ -112,7 +104,6 @@ func TestScriptRequiresShellInterpreterLine(t *testing.T) {
 	}
 }
 
-// fakeTB records a failure instead of ending the test.
 type fakeTB struct{ failed string }
 
 func (f *fakeTB) Helper() {}
@@ -120,14 +111,11 @@ func (f *fakeTB) Fatalf(format string, args ...any) {
 	f.failed = fmt.Sprintf(format, args...)
 }
 
-// A script whose first run ends on its own with a failure is broken, and
-// installing it says so; only a launch ended by a signal is retried.
 func TestAWarmRunThatFailsIsCaughtAtInstallation(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("scripts are run at installation on macOS only")
 	}
 	path := filepath.Join(t.TempDir(), "broken")
-	// Written directly, without the guard, so the first run fails.
 	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 3\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}

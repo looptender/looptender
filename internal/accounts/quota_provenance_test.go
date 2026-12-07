@@ -102,7 +102,6 @@ func TestQuotaProvenanceLegacyStorageFailureResetAndBinding(t *testing.T) {
 			if !bytes.Equal(raw, after) {
 				t.Fatal("projection rewrote old storage")
 			}
-			// Crossing reset or refreshing a view cannot fabricate new availability/time.
 			v = QuotaViews(dir, f, env, reset.Add(time.Second))[e.ID]
 			if !v.Summary.Rows[0].Ended || *v.Summary.Rows[0].UsedPercent != 100 || !v.Summary.Provenance.RetrievedAt.Equal(at) || v.Summary.Provenance.ProviderObservedAt != nil {
 				t.Fatalf("reset restored capacity: %+v", v)
@@ -114,7 +113,6 @@ func TestQuotaProvenanceLegacyStorageFailureResetAndBinding(t *testing.T) {
 			if v.FailedRefreshAt == nil || !v.Summary.Provenance.RetrievedAt.Equal(at) {
 				t.Fatal("failure rewrote success")
 			}
-			// A collector clock behind the attempted read remains unavailable.
 			v = QuotaViews(dir, f, env, at.Add(-time.Second))[e.ID]
 			if v.State != "unavailable" || v.Summary.Provenance != nil {
 				t.Fatal("future clock manufactured provenance")

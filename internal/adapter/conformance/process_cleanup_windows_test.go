@@ -34,11 +34,6 @@ func (owned *fixtureProcesses) capture(process *os.Process) error {
 }
 
 func (owned *fixtureProcesses) captureRole(process *os.Process, role string) error {
-	// At wrapper spawn, cmd.Start owns the process until this callback
-	// returns. At crash staging, the still-live wrapper owns its blocked
-	// stand-in child until the fixture deliberately kills that wrapper. Windows reserves the PID until that handle closes, even
-	// if the child already exited. This lookup is bound to that owned lifetime;
-	// it never consults a saved record or reopens a PID during cleanup.
 	h, err := syscall.OpenProcess(0x1000|syscall.SYNCHRONIZE, false, uint32(process.Pid))
 	owned.Lock()
 	defer owned.Unlock()
@@ -94,8 +89,6 @@ func trackFixtureWrappers(t *testing.T, project string) func(int) error {
 			owned.capture(process)
 		}
 	})
-	// Registered after TempDir: this runs first. Removal drains captures before
-	// joining, so no delayed callback can add a handle after cleanup concludes.
 	t.Cleanup(func() {
 		remove()
 		for _, err := range owned.join() {
@@ -105,8 +98,6 @@ func trackFixtureWrappers(t *testing.T, project string) func(int) error {
 	return func(pid int) error { return owned.captureRole(&os.Process{Pid: pid}, "crash-agent") }
 }
 
-// The original process reference remains owned even after OS exit and before
-// cmd.Wait. Capturing at that boundary must work, and every handle must close.
 func TestFixtureProcessCaptureAfterExitAndMultipleHandles(t *testing.T) {
 	owned := &fixtureProcesses{}
 	var handles []syscall.Handle
@@ -116,8 +107,6 @@ func TestFixtureProcessCaptureAfterExitAndMultipleHandles(t *testing.T) {
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		// This temporary owned handle establishes process exit without releasing
-		// cmd.Process (the callback's real ownership window).
 		h, err := syscall.OpenProcess(syscall.SYNCHRONIZE, false, uint32(cmd.Process.Pid))
 		if err != nil {
 			t.Fatal(err)
@@ -184,8 +173,6 @@ func TestFixtureProcessWaitErrorStillClosesRemainingHandles(t *testing.T) {
 	}
 }
 
-// Crash staging intentionally orphans its blocked stand-in. Finished markers
-// and wrapper death do not join that agent; retain its handle before the kill.
 func TestCrashedFixtureRetainsAgentUntilActualExit(t *testing.T) {
 	s := subject(t, "claude")
 	r := s.Rig.(turnRig).rig

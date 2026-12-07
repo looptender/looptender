@@ -9,10 +9,6 @@ import (
 	"time"
 )
 
-// A stand-in bb self-signals during a read. The check keeps the read
-// unverified, sends nothing, raises no hold, and warns about the signal with
-// unknown source/cause. The next check carries on without another warning.
-// This explicitly opts out of the harness's unexpected-termination check.
 func TestScenarioSignalTerminatedCommand(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("a process cannot be ended by a signal on Windows")
@@ -26,11 +22,9 @@ func TestScenarioSignalTerminatedCommand(t *testing.T) {
 	w.Advance(time.Minute)
 	s := w.Tick()
 	w.Check(s, "first wake", action(s, "wake"))
-	// The turn fails and BB gives up on it.
 	w.Advance(2 * time.Minute)
 	primary.NetworkError(false)
 
-	// The stand-in self-signals during the next read of the thread log.
 	if err := os.WriteFile(filepath.Join(w.world, "kill.next"), []byte("log"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +35,6 @@ func TestScenarioSignalTerminatedCommand(t *testing.T) {
 		w.Failf(s, "the check did not report a signal with unknown source/cause: warnings %v", s.Tick["warnings"])
 	}
 
-	// Nothing was spent: the next check recovers the turn as usual.
 	w.Advance(time.Minute)
 	s = w.Tick()
 	w.Check(s, "the next check recovers the turn", all(action(s, "reprompt"), sentTo(s, primaryThread, Send{Kind: "retry", Thread: primaryThread}), holds(s)))

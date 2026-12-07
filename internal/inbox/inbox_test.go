@@ -76,7 +76,6 @@ func TestClaimDeduplicationCooldownAndConcurrentObservers(t *testing.T) {
 		Severity:    SeverityWarning,
 	}
 
-	// Sequential & concurrent observers contend for the same episode: exactly one wins.
 	const observers = 6
 	var wins atomic.Int32
 	var wg sync.WaitGroup
@@ -106,11 +105,9 @@ func TestClaimDeduplicationCooldownAndConcurrentObservers(t *testing.T) {
 		t.Fatalf("expected 1 winning claim across %d observers, got %d", observers, wins.Load())
 	}
 
-	// Within cooldown, another claim deduplicates cleanly.
 	if res, err := Claim(dir, req, ClaimOptions{Now: t0.Add(DefaultCooldown - time.Minute), WantNotify: true}); err != nil || res.Recorded || res.Notify {
 		t.Fatalf("expected deduplicated claim within cooldown, got res=%+v err=%v", res, err)
 	}
-	// After cooldown expires, a fresh reminder claim succeeds.
 	res2, err := Claim(dir, req, ClaimOptions{Now: t0.Add(DefaultCooldown + time.Minute), WantNotify: true})
 	if err != nil || !res2.Recorded || !res2.Notify || res2.Item.ID == "" {
 		t.Fatalf("expected new claim after cooldown, got res=%+v err=%v", res2, err)
@@ -130,7 +127,6 @@ func TestClearOnRecoveryAndRapidReOverdue(t *testing.T) {
 	dir := isolateInboxUserDir(t, root)
 	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 
-	// Missing inbox.jsonl: Clear returns false without creating files or locks.
 	if cleared, err := Clear(dir, KindPeerOverdue, "loop_0123456789abcdef0123456789abcdef", t0, "observer-a", "peer-one", t0); err != nil || cleared {
 		t.Fatalf("expected no-op clear on missing inbox, got cleared=%v err=%v", cleared, err)
 	}
@@ -157,12 +153,10 @@ func TestClearOnRecoveryAndRapidReOverdue(t *testing.T) {
 	}
 	item := res.Item
 
-	// Older checkedAt does NOT clear the active episode.
 	if cleared, err := Clear(dir, KindPeerOverdue, key, t0.Add(-time.Minute), "observer-a", "peer-one", t0.Add(time.Minute)); err != nil || cleared {
 		t.Fatalf("older check must not clear active item: cleared=%v err=%v", cleared, err)
 	}
 
-	// Fresh checkedAt strictly after item.At clears the episode.
 	resumedAt := item.At.Add(2 * time.Minute)
 	if cleared, err := Clear(dir, KindPeerOverdue, key, resumedAt, "observer-b", "peer-one", t0.Add(3*time.Minute)); err != nil || !cleared {
 		t.Fatalf("fresh check must clear episode: cleared=%v err=%v", cleared, err)
@@ -174,7 +168,6 @@ func TestClearOnRecoveryAndRapidReOverdue(t *testing.T) {
 		t.Fatalf("expected 1 cleared item in history, got %+v err=%v", all, err)
 	}
 
-	// Subsequent overdue episode after clearing claims immediately even inside DefaultCooldown.
 	res2, err := Claim(dir, ClaimRequest{
 		Kind:        KindPeerOverdue,
 		Key:         key,
@@ -188,7 +181,6 @@ func TestClearOnRecoveryAndRapidReOverdue(t *testing.T) {
 		t.Fatalf("expected new claim after clear: res=%+v err=%v", res2, err)
 	}
 
-	// Rapid recovery + second overdue without intervening Clear: EpisodeFrom > prev.At wins.
 	res3, err := Claim(dir, ClaimRequest{
 		Kind:        KindPeerOverdue,
 		Key:         key,
@@ -211,7 +203,6 @@ func TestInboxPruningAndMalformedResilience(t *testing.T) {
 	dir := isolateInboxUserDir(t, root)
 	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 
-	// Write > MaxItems alternating cleared + open items to verify bounded pruning preserves active items.
 	for i := 0; i < MaxItems+12; i++ {
 		key := fmt.Sprintf("loop_%032x", i)
 		req := ClaimRequest{
@@ -249,7 +240,6 @@ func TestInboxPruningAndMalformedResilience(t *testing.T) {
 		t.Fatalf("expected all 12 active items retained after pruning oldest cleared items, got %d (err=%v)", len(active), err)
 	}
 
-	// Malformed lines in inbox.jsonl are ignored while valid records stay protected.
 	f, err := os.OpenFile(filepath.Join(dir, FileName), os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		t.Fatal(err)
@@ -293,7 +283,6 @@ func TestInboxValidationAndUnsafeFileRejection(t *testing.T) {
 		}
 	}
 
-	// Symlinked inbox.jsonl refuses without following or writing target.
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +310,6 @@ func TestInboxValidationAndUnsafeFileRejection(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Symlinked state directory refuses cleanly.
 	symDir := filepath.Join(root, "sym-dir")
 	realTarget := filepath.Join(root, "real-dir")
 	_ = os.MkdirAll(realTarget, 0o700)
@@ -350,8 +338,6 @@ func TestProjectPreservesClearedAtAfterSubsequentOpenEpisode(t *testing.T) {
 	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	key := "loop_0123456789abcdef0123456789abcdef"
 
-	// Claim and clear an initial episode, then compact so inbox.jsonl stores a
-	// pre-compacted Cleared:true item record with its original ClearedAt.
 	res1, err := Claim(dir, ClaimRequest{
 		Kind:        KindPeerOverdue,
 		Key:         key,
@@ -368,7 +354,6 @@ func TestProjectPreservesClearedAtAfterSubsequentOpenEpisode(t *testing.T) {
 	if cleared, err := Clear(dir, KindPeerOverdue, key, t0.Add(2*time.Minute), "observer-a", "peer-one", clearAt1); err != nil || !cleared {
 		t.Fatalf("Clear 1: cleared=%v err=%v", cleared, err)
 	}
-	// Claim a second episode on the same key and clear it at a later time.
 	res2, err := Claim(dir, ClaimRequest{
 		Kind:        KindPeerOverdue,
 		Key:         key,
@@ -415,34 +400,29 @@ func TestClaimSeparatesRecordingFromNotification(t *testing.T) {
 		Severity:    SeverityWarning,
 	}
 
-	// Non-reporting observer records the episode without consuming Notify.
 	r1, err := Claim(dir, req, ClaimOptions{Now: t0, WantNotify: false})
 	if err != nil || !r1.Recorded || r1.Notify || r1.Item.Notified {
 		t.Fatalf("expected Recorded=true Notify=false on WantNotify=false, got %+v err=%v", r1, err)
 	}
 
-	// Second non-reporting observer deduplicates without consuming Notify.
 	req.SourceLoop = "observer-unsubscribed-2"
 	r2, err := Claim(dir, req, ClaimOptions{Now: t0.Add(time.Minute), WantNotify: false})
 	if err != nil || r2.Recorded || r2.Notify {
 		t.Fatalf("expected deduplicated non-notifying claim, got %+v err=%v", r2, err)
 	}
 
-	// Subscribed observer claims notification on the open unnotified episode.
 	req.SourceLoop = "observer-subscribed"
 	r3, err := Claim(dir, req, ClaimOptions{Now: t0.Add(2 * time.Minute), WantNotify: true})
 	if err != nil || r3.Recorded || !r3.Notify || !r3.Item.Notified || r3.Item.ID != r1.Item.ID {
 		t.Fatalf("expected existing episode notification win, got %+v err=%v", r3, err)
 	}
 
-	// Another subscribed observer in the same episode does not double-notify.
 	req.SourceLoop = "observer-subscribed-2"
 	r4, err := Claim(dir, req, ClaimOptions{Now: t0.Add(3 * time.Minute), WantNotify: true})
 	if err != nil || r4.Recorded || r4.Notify {
 		t.Fatalf("expected second subscribed observer to deduplicate, got %+v err=%v", r4, err)
 	}
 
-	// After cooldown expires, superseding reminder starts unnotified until WantNotify:true.
 	r5, err := Claim(dir, req, ClaimOptions{Now: t0.Add(DefaultCooldown + time.Minute), WantNotify: false})
 	if err != nil || !r5.Recorded || r5.Notify || r5.Item.Notified || r5.Item.ID == r1.Item.ID {
 		t.Fatalf("expected unnotified reminder episode after cooldown, got %+v err=%v", r5, err)

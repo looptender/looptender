@@ -12,19 +12,12 @@ import (
 	"time"
 )
 
-// MaxPoolStatusBytes caps the JSON accepted from `sessionpipe pool --json`.
 const MaxPoolStatusBytes = 1 << 20
 
-// MaxSettingsBytes caps the settings file bytes read to check whether a
-// Claude Code directory points at sessionpipe's pool.
 const MaxSettingsBytes = 1 << 20
 
-// maxPoolResetHorizon discards reset timestamps far in the future (clock jump
-// or malformed payload).
 const maxPoolResetHorizon = 30 * 24 * time.Hour
 
-// PoolHealth classifies what `sessionpipe pool --json` reports without exposing
-// account identifiers, emails, paths or secrets.
 type PoolHealth string
 
 const (
@@ -36,15 +29,10 @@ const (
 	PoolReady     PoolHealth = "ready"
 )
 
-// ErrPoolStatus reports unreadable or unrecognized `sessionpipe pool --json` output.
 var ErrPoolStatus = errors.New("unrecognized sessionpipe pool status")
 
-// ErrSettingsJSON reports unreadable or malformed Claude settings JSON.
 var ErrSettingsJSON = errors.New("unrecognized settings JSON")
 
-// PoolSummary is the redacted, read-only view of sessionpipe's pool. It retains
-// counts, listening state, port and sanitized reset timing, and intentionally
-// omits account labels, emails, UUIDs, file paths and credentials.
 type PoolSummary struct {
 	Health           PoolHealth `json:"health"`
 	On               bool       `json:"on"`
@@ -61,8 +49,6 @@ type PoolSummary struct {
 	EarliestReset    *time.Time `json:"earliestReset,omitempty"`
 }
 
-// ParsePoolStatus parses `sessionpipe pool --json` under size and schema guards
-// and produces a privacy-redacted summary.
 func ParsePoolStatus(raw []byte, now time.Time) (PoolSummary, error) {
 	if len(raw) == 0 || len(raw) > MaxPoolStatusBytes {
 		return PoolSummary{}, ErrPoolStatus
@@ -163,9 +149,6 @@ func ParsePoolStatus(raw []byte, now time.Time) (PoolSummary, error) {
 	return out, nil
 }
 
-// SettingsUsesPoolPort inspects Claude settings JSON read-only and reports
-// whether env.ANTHROPIC_BASE_URL points at loopback on port. Credentials and
-// all other environment values are ignored and never retained.
 func SettingsUsesPoolPort(raw []byte, port int) (bool, error) {
 	if port < 1 || port > 65535 {
 		return false, nil
@@ -201,8 +184,6 @@ func SettingsUsesPoolPort(raw []byte, port int) (bool, error) {
 	return isLoopbackPortURL(base, port), nil
 }
 
-// SettingsFileUsesPoolPort checks path read-only without blocking on non-regular
-// files or reading beyond MaxSettingsBytes. A missing file reports (false, nil).
 func SettingsFileUsesPoolPort(path string, port int) (bool, error) {
 	if port < 1 || port > 65535 {
 		return false, nil

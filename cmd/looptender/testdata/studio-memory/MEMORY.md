@@ -1,0 +1,3 @@
+- [Calm by default](calm-by-default.md) — owner 2030-01-02: brand blue for facts; amber only when you must act
+- [Preferred routes](notes/preferred-routes.md) — work goes on while any route can take it
+- [Outside the store](/elsewhere/outside.md) — not part of this store

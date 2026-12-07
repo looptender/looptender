@@ -14,8 +14,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// full makes every write of the named records fail as on a full disk (a
-// short write, then ENOSPC) until the returned function is called.
 func full(t *testing.T, records ...string) func() {
 	t.Helper()
 	snapshot.InjectWriteFaults(func(path string) (int, error) {
@@ -36,8 +34,6 @@ func tickErr(w *world, now time.Time) (Result, error) {
 	return Tick(context.Background(), w.cfg, w.opts(now))
 }
 
-// The record of a send cannot be saved: nothing is sent, and the check
-// says why. Once the disk has room, the next check sends.
 func TestFullDiskBeforeASendSendsNothing(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle})
@@ -56,8 +52,6 @@ func TestFullDiskBeforeASendSendsNothing(t *testing.T) {
 	}
 }
 
-// A re-prompt was made, but state.json cannot be saved after it: the next
-// check counts it as made, waits out its backoff and does not repeat it.
 func TestFullDiskAfterASendDoesNotRepeatIt(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown})
@@ -79,11 +73,8 @@ func TestFullDiskAfterASendDoesNotRepeatIt(t *testing.T) {
 	}
 }
 
-// A hold the check raises (the re-prompt cap reached) cannot be saved: the
-// check fails and settles nothing; the next check with room raises it.
 func TestFullDiskWhileAHoldIsSaved(t *testing.T) {
 	obs := decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown}
-	// Where the hold comes, with room.
 	ref := newWorld(t, true, false)
 	ref.primary(obs)
 	at := -1
@@ -114,8 +105,6 @@ func TestFullDiskWhileAHoldIsSaved(t *testing.T) {
 	}
 }
 
-// No record is ever left cut short or empty by a full disk: each is the
-// old one, so the next check never reads a loop as new.
 func TestFullDiskLeavesEveryRecordWholeOrOld(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.primary(decide.Observation{State: decide.Idle})
@@ -128,7 +117,7 @@ func TestFullDiskLeavesEveryRecordWholeOrOld(t *testing.T) {
 	}
 	full(t, records...)
 	_, _ = tickErr(w, t0.Add(2*time.Hour))
-	control.Update(w.dir, func(f *control.File) { f.Paused = true }) // a write that fails too
+	control.Update(w.dir, func(f *control.File) { f.Paused = true })
 	for _, r := range records {
 		b, _ := os.ReadFile(filepath.Join(w.dir, r))
 		if string(b) != old[r] {
@@ -147,9 +136,6 @@ func TestFullDiskLeavesEveryRecordWholeOrOld(t *testing.T) {
 	}
 }
 
-// The record of a move of child threads cannot be saved: no child is
-// moved, since moves made with no record could not be continued after a
-// crash.
 func TestFullDiskMovesNoChildWithoutItsRecord(t *testing.T) {
 	w, p, f := newThreadWorld(t)
 	childrenOf(f, "thr_primary", 4, 0)
@@ -158,7 +144,7 @@ func TestFullDiskMovesNoChildWithoutItsRecord(t *testing.T) {
 	snapshot.InjectWriteFaults(func(path string) (int, error) {
 		if strings.HasPrefix(filepath.Base(path), "."+state.FileName+"-") {
 			writes++
-			if writes > 1 { // the new thread's intent is saved; nothing after
+			if writes > 1 {
 				return 0, snapshot.ENOSPC
 			}
 		}

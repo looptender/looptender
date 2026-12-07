@@ -87,8 +87,7 @@ proposal's cue is a candidate wording for the phrase list.
 
 Nothing schedules the audit, and looptender never starts a model call on its
 own. To run it every day, use any scheduler you already have, or an
-owned schedule, which is
-[in review](https://github.com/looptender/looptender/pull/865). An owned schedule runs an
+[owned schedule](schedules.md). An owned schedule runs an
 agent with a prompt file rather than a bare command, so its prompt asks the
 agent to run the audit and report the summary line:
 
@@ -101,7 +100,9 @@ looptender schedule add --name "Turn audit" --route example-small \
 ```
 
 The schedule is saved disabled and runs only once you enable it at the
-revision you reviewed. The agent session it starts costs more than the audit
+revision you reviewed, and only while `looptender schedule daemon` or a
+scheduler running `looptender schedule tick` is running ([run the
+executor](schedules.md#run-the-executor)). The agent session it starts costs more than the audit
 itself; a plain scheduler that runs the command directly does not.
 
 ## Boundaries

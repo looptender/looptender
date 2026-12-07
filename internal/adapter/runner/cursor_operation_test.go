@@ -109,8 +109,6 @@ func TestCursorOperationExcludesBothMethodsThroughPublication(t *testing.T) {
 			case <-time.After(10 * time.Second):
 				t.Fatal("owner did not reach interleaving")
 			}
-			// Only identity/provenance records are stable while a live wrapper may
-			// write stdout/exit. The second adapter must not change any of these.
 			before := map[string]string{}
 			for _, name := range []string{"run.json", "session", cursorTurnVersionName} {
 				b, err := os.ReadFile(c.dir.path(name))
@@ -178,8 +176,6 @@ func TestCursorOperationExcludesBothMethodsThroughPublication(t *testing.T) {
 	}
 }
 
-// Only post-admission owner Send cases use this allowance. The real functions
-// and clock are copied unchanged; this is not a production timing assertion.
 func postAdmissionOwner(t *testing.T, c *Cursor) {
 	t.Helper()
 	io := c.coordinationIO()
@@ -326,7 +322,6 @@ func TestCursorOperationGenerationReplacementRefuses(t *testing.T) {
 						t.Fatalf("version replacement preceded query: %v", err)
 					}
 				}
-				// Intentionally bypass operation ownership to test defensive detection.
 				if err := os.MkdirAll(string(c.dir), 0700); err != nil {
 					t.Fatal(err)
 				}
@@ -453,8 +448,6 @@ func TestCursorOperationStopAvailableDuringFinalPublication(t *testing.T) {
 			}
 			done, finished := make(chan error, 1), make(chan struct{})
 			t.Cleanup(func() {
-				// Unblock only our owned fixtures even when a negative control
-				// fails before Stop or settlement. Never leave Send behind.
 				releaseTermination()
 				_ = os.WriteFile(c.cfg.Env["KEEPGOING_CURSOR_FIXTURE_WAIT"], nil, 0600)
 				release()
@@ -485,7 +478,6 @@ func TestCursorOperationStopAvailableDuringFinalPublication(t *testing.T) {
 			case <-time.After(10 * time.Second):
 				t.Fatal("turn not started")
 			}
-			// Start's wrapper handshake is not an agent-delivery receipt.
 			deadlineDelivery := time.Now().Add(10 * time.Second)
 			for deliveryCount(t, deliveries) == 0 {
 				if time.Now().After(deadlineDelivery) {
@@ -518,9 +510,6 @@ func TestCursorOperationStopAvailableDuringFinalPublication(t *testing.T) {
 					t.Fatal("acknowledgement incorrectly required settled exit", st, err)
 				}
 			}
-			// Acknowledgement is acceptance, not termination. Let the owned
-			// stop proceed, then require actual settlement while A/O and final
-			// publication remain blocked. Do not retry Stop or enlarge its wait.
 			releaseTermination()
 			deadline := time.Now().Add(10 * time.Second)
 			for {
@@ -678,7 +667,6 @@ func TestCursorOperationFailuresReleaseAndPreserveEvidence(t *testing.T) {
 				turn.Release()
 			}
 			operationFree(t, c)
-			// Reconstruction can observe an error, but never a leaked busy guard.
 			_, err = NewCursor(c.cfg, string(c.dir)).Observe(context.Background())
 			if errors.Is(err, errCursorOperationBusy) {
 				t.Fatal("reconstruction stuck busy")

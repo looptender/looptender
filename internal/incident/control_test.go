@@ -41,7 +41,6 @@ func TestOldJournalsUpgradeAsTicksWithoutControlBackfill(t *testing.T) {
 		dir := t.TempDir()
 		r := sample()
 		r.Sequence = 4
-		// Legacy schemas cannot claim that control changes were captured.
 		r.Kind = "control"
 		r.ControlChange = &ControlChange{Operation: "pause", SaveObservedAt: r.CheckStartedAt}
 		r.Decisions = Decisions{Availability: "captured"}
@@ -85,10 +84,6 @@ func TestIncompleteControlRecordIsRefused(t *testing.T) {
 	}
 }
 
-// Schema 9: a control record says who saved it, as a role, and whether a
-// resume started a new error episode. An identity never crosses the storage
-// boundary, only resume can start an episode, and an older journal claims
-// neither.
 func TestControlRecordCallerAndNewEpisode(t *testing.T) {
 	record := func(operation, caller string, episode bool) Record {
 		r := sample()

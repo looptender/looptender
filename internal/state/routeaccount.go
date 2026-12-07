@@ -17,56 +17,31 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// RouteAccountFileName is the record of which account directory a loop's BB
-// routes were observed to run under. It is a separate file, like
-// usage-limit.json, so the state format does not rise and a build that
-// predates it leaves it alone. Nothing decides on it: it is what status, the
-// panel and the menu say. It holds no path: a directory is kept only as a
-// digest keyed with the record's own random key.
 const RouteAccountFileName = "route-account.json"
 
 const maxRouteAccountBytes = 16 << 10
 
 const routeAccountDefinition = "looptender route account directory v1"
 
-// Sources of an observation.
 const (
-	// RouteAccountFromSupervisor: the environment a supervisor was started
-	// with, from a BB thread of the provider. A process's environment is
-	// fixed when it starts, so this is as old as the supervisor: weak.
 	RouteAccountFromSupervisor = "supervisor_environment"
-	// RouteAccountFromThread: a command run in a BB thread of the provider,
-	// at one of its turns.
-	RouteAccountFromThread = "thread_command"
+	RouteAccountFromThread     = "thread_command"
 )
 
-// RouteAccountObservation is what was seen for one provider, in a thread of
-// that provider.
 type RouteAccountObservation struct {
-	Provider string `json:"provider"`
-	// Selection is explicit_directory: the provider's directory variable
-	// was set. An unset variable is not recorded: it does not show which
-	// login BB uses.
-	Selection string `json:"selection"`
-	// DirectoryDigest is RouteDirectoryDigest of the directory.
-	DirectoryDigest string `json:"directoryDigest"`
-	// ObservedAt is when the environment was captured: the start of the
-	// supervisor, or the moment of the command. It is never moved forward
-	// by a later check of the same process.
-	ObservedAt time.Time `json:"observedAt"`
-	Source     string    `json:"source"`
+	Provider        string    `json:"provider"`
+	Selection       string    `json:"selection"`
+	DirectoryDigest string    `json:"directoryDigest"`
+	ObservedAt      time.Time `json:"observedAt"`
+	Source          string    `json:"source"`
 }
 
-// RouteAccount is the record: at most one observation per provider.
 type RouteAccount struct {
-	SchemaVersion int `json:"schemaVersion"`
-	// Key is the random key directories are digested with, in hexadecimal.
-	// It means nothing outside this record.
-	Key          string                    `json:"key"`
-	Observations []RouteAccountObservation `json:"observations"`
+	SchemaVersion int                       `json:"schemaVersion"`
+	Key           string                    `json:"key"`
+	Observations  []RouteAccountObservation `json:"observations"`
 }
 
-// For returns the observation for provider, if there is one.
 func (r *RouteAccount) For(provider string) (RouteAccountObservation, bool) {
 	if r == nil {
 		return RouteAccountObservation{}, false
@@ -79,10 +54,6 @@ func (r *RouteAccount) For(provider string) (RouteAccountObservation, bool) {
 	return RouteAccountObservation{}, false
 }
 
-// RouteDirectoryDigest digests a directory under the record's key. The
-// directory is cleaned and, when it can be, resolved through symbolic links,
-// so two names for one directory digest alike. "" when the key or directory
-// is unusable.
 func RouteDirectoryDigest(key, provider, dir string) string {
 	k, err := hex.DecodeString(key)
 	if err != nil || len(k) < 16 || dir == "" || !filepath.IsAbs(dir) || len(dir) > 4096 {
@@ -120,9 +91,6 @@ func validRouteAccount(r *RouteAccount) bool {
 	return true
 }
 
-// LoadRouteAccount reads the record; nil, nil when there is none. A record
-// that is not understood, is not a regular file, or that others may read
-// is an error, never a guess.
 func LoadRouteAccount(stateDir string) (*RouteAccount, error) {
 	path := filepath.Join(stateDir, RouteAccountFileName)
 	info, err := os.Lstat(path)
@@ -151,22 +119,8 @@ func LoadRouteAccount(stateDir string) (*RouteAccount, error) {
 	return &out, nil
 }
 
-// routeAccountClockSlack is how far ahead of now a stored capture may be
-// dated and still count as taken: the same minute a reader allows.
 const routeAccountClockSlack = time.Minute
 
-// NoteRouteAccount records that provider's directory variable named dir in
-// an environment captured at capturedAt. It reports whether the file was
-// written. The newest capture wins: an observation is never replaced by one
-// captured earlier or at the same time, so a long-running supervisor, whose
-// environment is as old as its start, writes once and never makes its
-// observation look newer, and never overwrites one taken in a thread since.
-// An unset variable (dir "") is refused: nothing is recorded for it. A
-// record that cannot be read is replaced.
-//
-// now is the present, used to tell captures dated in the future (more than
-// a minute ahead): an incoming future-dated capture is ignored, and a stored
-// one is replaced by any valid capture.
 func NoteRouteAccount(stateDir, provider, dir, source string, capturedAt, now time.Time) (bool, error) {
 	if dir == "" {
 		return false, fmt.Errorf("%s: no directory was named", RouteAccountFileName)
@@ -192,9 +146,6 @@ func NoteRouteAccount(stateDir, provider, dir, source string, capturedAt, now ti
 			kept = append(kept, have)
 			continue
 		}
-		// A stored capture dated after this one stands, unless it is dated
-		// in the future of now: a clock that jumped forward and was put back
-		// must not block every later capture until real time passes it.
 		if !o.ObservedAt.After(have.ObservedAt) && !have.ObservedAt.After(now.Add(routeAccountClockSlack)) {
 			return false, nil
 		}

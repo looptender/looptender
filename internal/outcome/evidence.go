@@ -12,13 +12,10 @@ import (
 	"unicode/utf8"
 )
 
-// MaxBytes bounds every evidence input read by the command layer.
 const MaxBytes = 256 << 10
 
-// MaxVerifications bounds the records read from one verification file.
 const MaxVerifications = 200
 
-// Query is the single read-only GraphQL query for one pull request.
 const Query = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number state isDraft headRefOid mergeCommit{oid} latestReviews(first:100){totalCount nodes{state commit{oid}}} reviewThreads(first:100){totalCount nodes{isResolved}} commits(last:1){nodes{commit{oid statusCheckRollup{contexts(first:100){totalCount nodes{__typename ... on CheckRun{name status conclusion} ... on StatusContext{context state}}}}}}}}}}`
 
 type oid struct {
@@ -75,8 +72,6 @@ type ghResponse struct {
 
 var ErrGitHub = errors.New("github response unusable")
 
-// DecodePR reads the response to Query. Anything it cannot place is an
-// error, never an empty all-clear; partial lists mark their stage incomplete.
 func DecodePR(raw []byte, number int) (*PR, error) {
 	if len(raw) > MaxBytes {
 		return nil, ErrGitHub
@@ -122,7 +117,6 @@ func DecodePR(raw []byte, number int) (*PR, error) {
 		p.ChecksCommit = c.OID
 		switch {
 		case c.Rollup == nil:
-			// No checks or statuses at all on this commit.
 			p.ChecksComplete = true
 		case c.Rollup.Contexts != nil && c.Rollup.Contexts.Nodes != nil:
 			ctx := c.Rollup.Contexts
@@ -170,12 +164,6 @@ var (
 	logCommitRE = regexp.MustCompile("commit `?([0-9a-f]{40})`?")
 )
 
-// ParseInstall reads an install directory's evidence: the target of its
-// install pointer (a `current` link or the text of a current.txt, naming
-// builds/<commit prefix>) and, optionally, its switch log. The switch log is
-// a plain record kept by whoever installs; a line that names a switch to the
-// pointed build and carries a full `commit <sha>` supplies the full commit
-// and the time of that switch. Lines it cannot read are skipped.
 func ParseInstall(pointer string, switchLog []byte) Install {
 	pointer = strings.TrimSpace(pointer)
 	base := path.Base(strings.TrimRight(strings.ReplaceAll(pointer, "\\", "/"), "/"))
@@ -183,8 +171,6 @@ func ParseInstall(pointer string, switchLog []byte) Install {
 		return Install{Problem: "install pointer unreadable"}
 	}
 	in := Install{Pointer: "builds/" + base, Commit: base, ContainsMerge: NotChecked}
-	// The build name must end where the pointer's does, so builds/<base>5
-	// is another build.
 	pointed := regexp.MustCompile(`builds/` + base + `(?:[^0-9a-f]|$)`)
 	if len(switchLog) > MaxBytes || !utf8.Valid(switchLog) {
 		return in
@@ -201,8 +187,6 @@ func ParseInstall(pointer string, switchLog []byte) Install {
 		if m == nil || !strings.HasPrefix(m[1], base) {
 			continue
 		}
-		// The latest line wins: a build switched to twice was installed
-		// at the later time.
 		in.Commit = m[1]
 		in.Since = time.Time{}
 		if t := logTimeRE.FindStringSubmatch(line); t != nil {
@@ -225,9 +209,6 @@ func parseLogTime(s string) time.Time {
 
 var ErrVerification = errors.New("verification file unusable")
 
-// DecodeVerifications reads a verification file: {"records":[...]}, each
-// with a commit, a result of pass or fail, an RFC 3339 time and a short scope.
-// One bad record makes the whole file unusable rather than silently dropped.
 func DecodeVerifications(raw []byte) ([]Verification, error) {
 	if len(raw) > MaxBytes {
 		return nil, ErrVerification

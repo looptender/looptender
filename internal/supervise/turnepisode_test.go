@@ -16,12 +16,6 @@ func failedTurn(turn string, output bool) decide.Observation {
 	return decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, ErrorTurn: turn, ErrorTurnOutput: output}
 }
 
-// A session that worked between two checks and failed again starts a new
-// error episode: a turn the previous errored check did not see, that produced
-// agent output before it failed. The re-prompt count starts over, the backoff
-// after the latest re-prompt is kept, and only one such restart is made until
-// the episode ends on recovery evidence, so a session that keeps answering a
-// little and failing still reaches its hold. max_reprompts is 2, backoff 10m.
 func TestWorkedTurnBetweenChecksStartsANewEpisodeOnce(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(failedTurn("thr_example/bb-turn-1", false))
@@ -33,11 +27,11 @@ func TestWorkedTurnBetweenChecksStartsANewEpisodeOnce(t *testing.T) {
 		newEpisode string
 	}{
 		{0, failedTurn("thr_example/bb-turn-1", false), "reprompt", 1, ""},
-		{5, failedTurn("thr_example/bb-turn-4", true), "none", 0, NewEpisodeTurnWorked}, // worked, failed again; backoff kept
-		{8, failedTurn("thr_example/bb-turn-4", true), "none", 0, ""},                   // the same turn again: nothing new
+		{5, failedTurn("thr_example/bb-turn-4", true), "none", 0, NewEpisodeTurnWorked},
+		{8, failedTurn("thr_example/bb-turn-4", true), "none", 0, ""},
 		{10, failedTurn("thr_example/bb-turn-4", true), "reprompt", 1, ""},
-		{15, decide.Observation{State: decide.Active}, "none", 1, ""},      // our re-prompt made it active: not recovery
-		{20, failedTurn("thr_example/bb-turn-9", true), "reprompt", 2, ""}, // a second worked turn: no second restart
+		{15, decide.Observation{State: decide.Active}, "none", 1, ""},
+		{20, failedTurn("thr_example/bb-turn-9", true), "reprompt", 2, ""},
 		{30, failedTurn("thr_example/bb-turn-12", true), "await_user", 2, ""},
 	} {
 		p.obs = c.obs
@@ -53,11 +47,6 @@ func TestWorkedTurnBetweenChecksStartsANewEpisodeOnce(t *testing.T) {
 	}
 }
 
-// Ambiguous evidence keeps the current episode. Each case re-prompts once at
-// an errored check and then, five minutes later inside the backoff, sees the
-// session in error again; only a named new turn with agent output, after a
-// named turn on the previous errored check, starts the count over. A merely
-// active check in between keeps both the count and the earlier turn.
 func TestOnlyANamedNewTurnWithOutputStartsANewEpisode(t *testing.T) {
 	refused := failedTurn("thr_example/bb-turn-4", true)
 	refused.ErrorClass = decide.ErrRefused
@@ -104,8 +93,6 @@ func TestOnlyANamedNewTurnWithOutputStartsANewEpisode(t *testing.T) {
 	}
 }
 
-// Recovery evidence ends the episode and with it the one-restart limit, so a
-// later episode can start over once on its own worked turn.
 func TestRecoveryAllowsTheNextEpisodeItsOwnRestart(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(failedTurn("thr_example/bb-turn-1", false))
@@ -114,10 +101,10 @@ func TestRecoveryAllowsTheNextEpisodeItsOwnRestart(t *testing.T) {
 		obs    decide.Observation
 	}{
 		{0, failedTurn("thr_example/bb-turn-1", false)},
-		{5, failedTurn("thr_example/bb-turn-4", true)}, // restart
-		{10, decide.Observation{State: decide.Idle}},   // a clean turn end: the episode ends
+		{5, failedTurn("thr_example/bb-turn-4", true)},
+		{10, decide.Observation{State: decide.Idle}},
 		{20, failedTurn("thr_example/bb-turn-9", false)},
-		{40, failedTurn("thr_example/bb-turn-12", true)}, // restart in the new episode, then a re-prompt past the backoff
+		{40, failedTurn("thr_example/bb-turn-12", true)},
 	}
 	for _, s := range steps {
 		p.obs = s.obs
@@ -129,12 +116,6 @@ func TestRecoveryAllowsTheNextEpisodeItsOwnRestart(t *testing.T) {
 	}
 }
 
-// The record lives outside state.json, which keeps the format an earlier
-// build reads. Going back to such a build and forward again is safe: the
-// earlier build leaves the record alone and never restarts an episode, and
-// on return an unreadable record, or one from another version, gives no
-// earlier turn, which keeps the episode; a restart whose mark cannot be
-// saved is not made, so the one-restart bound cannot be lost.
 func TestTurnEpisodeRecordFailsClosed(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -153,7 +134,7 @@ func TestTurnEpisodeRecordFailsClosed(t *testing.T) {
 		{"a directory in the record's place", func(t *testing.T, dir string) {
 			p := filepath.Join(dir, state.TurnEpisodeFileName)
 			os.Remove(p)
-			if err := os.Mkdir(p, 0o700); err != nil { // neither read nor replaced
+			if err := os.Mkdir(p, 0o700); err != nil {
 				t.Fatal(err)
 			}
 		}},
@@ -161,7 +142,7 @@ func TestTurnEpisodeRecordFailsClosed(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWorld(t, true, false)
 			p := w.primary(failedTurn("thr_example/bb-turn-1", false))
-			runTick(t, w, t0) // re-prompt; the record names turn 1
+			runTick(t, w, t0)
 			tc.prepare(t, w.dir)
 			p.obs = failedTurn("thr_example/bb-turn-4", true)
 			r := runTick(t, w, t0.Add(5*time.Minute))
@@ -172,12 +153,10 @@ func TestTurnEpisodeRecordFailsClosed(t *testing.T) {
 	}
 }
 
-// A restart whose mark cannot be saved is not made: otherwise a record that
-// keeps failing to save would lose the one-restart bound at every check.
 func TestNoRestartWithoutASavedMark(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(failedTurn("thr_example/bb-turn-1", false))
-	runTick(t, w, t0) // re-prompt; the record names turn 1
+	runTick(t, w, t0)
 	saveTurnEpisode = func(string, state.TurnEpisode) error { return errors.New("fictional write failure") }
 	t.Cleanup(func() { saveTurnEpisode = state.SaveTurnEpisode })
 	p.obs = failedTurn("thr_example/bb-turn-4", true)
@@ -187,9 +166,6 @@ func TestNoRestartWithoutASavedMark(t *testing.T) {
 	}
 }
 
-// An unreadable record must not refund the one-restart bound: it is replaced
-// by one that counts the episode as already started over. Recovery ends the
-// episode and replaces it too, so the next episode gets its own restart.
 func TestUnreadableRecordKeepsTheOneRestartBound(t *testing.T) {
 	corrupt := func(t *testing.T, dir string) {
 		if err := os.WriteFile(filepath.Join(dir, state.TurnEpisodeFileName), []byte(`{"version":2}`), 0o600); err != nil {
@@ -207,12 +183,12 @@ func TestUnreadableRecordKeepsTheOneRestartBound(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWorld(t, true, false)
 			p := w.primary(failedTurn("thr_example/bb-turn-1", false))
-			runTick(t, w, t0)                                 // re-prompt
-			p.obs = failedTurn("thr_example/bb-turn-4", true) // worked: the one restart
+			runTick(t, w, t0)
+			p.obs = failedTurn("thr_example/bb-turn-4", true)
 			if r := runTick(t, w, t0.Add(5*time.Minute)); r.NewEpisode != NewEpisodeTurnWorked {
 				t.Fatalf("no first restart: %+v", r)
 			}
-			runTick(t, w, t0.Add(10*time.Minute)) // re-prompt again
+			runTick(t, w, t0.Add(10*time.Minute))
 			corrupt(t, w.dir)
 			at := 20 * time.Minute
 			if tc.recover {
@@ -220,10 +196,10 @@ func TestUnreadableRecordKeepsTheOneRestartBound(t *testing.T) {
 				runTick(t, w, t0.Add(at))
 				at += 10 * time.Minute
 				p.obs = failedTurn("thr_example/bb-turn-9", false)
-				runTick(t, w, t0.Add(at)) // a new episode's first re-prompt
+				runTick(t, w, t0.Add(at))
 			} else {
 				p.obs = failedTurn("thr_example/bb-turn-9", false)
-				runTick(t, w, t0.Add(at)) // names turn 9 in the replacement record
+				runTick(t, w, t0.Add(at))
 			}
 			p.obs = failedTurn("thr_example/bb-turn-12", true)
 			r := runTick(t, w, t0.Add(at+5*time.Minute))

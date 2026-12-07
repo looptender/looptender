@@ -11,9 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// A check that begins on a fallback the loop can no longer use returns it to
-// the primary before anything else. The history records which fallback it was
-// on, by its hashed alias, and why; the check itself is the primary's.
 func TestIncidentRecordsAReturnToThePrimary(t *testing.T) {
 	primary, from := incident.TargetKey(state.Primary), incident.TargetKey("claude-other")
 	check := func(t *testing.T, w *world, reason string, tick func() Result) {
@@ -60,8 +57,6 @@ func TestIncidentRecordsAReturnToThePrimary(t *testing.T) {
 	})
 }
 
-// A check on a usable target records no return, and neither does a check
-// that starts on the primary.
 func TestIncidentRecordsNoReturnWhenTheTargetIsUsable(t *testing.T) {
 	for _, target := range []string{state.Primary, "claude-other"} {
 		w := newWorld(t, true, true)
@@ -77,8 +72,6 @@ func TestIncidentRecordsNoReturnWhenTheTargetIsUsable(t *testing.T) {
 	}
 }
 
-// A dry run sends nothing, but it saves its state, and with it the return:
-// that is a move, kept in the key tier like any other.
 func TestADryRunRecordsTheReturnItSaves(t *testing.T) {
 	w := newWorld(t, true, true)
 	for i := range w.cfg.FallbackSet.Candidates {
@@ -104,9 +97,6 @@ func TestADryRunRecordsTheReturnItSaves(t *testing.T) {
 	}
 }
 
-// A return is recorded once state.json holding it is saved, whatever the
-// check's outcome: a check that then fails still moved the loop. A check
-// whose save fails moved nothing, and records no return.
 func TestAReturnIsRecordedOnlyOnceItIsSaved(t *testing.T) {
 	disabled := func(t *testing.T) *world {
 		w := newWorld(t, true, true)
@@ -136,7 +126,6 @@ func TestAReturnIsRecordedOnlyOnceItIsSaved(t *testing.T) {
 	w = disabled(t)
 	p := w.primary(decide.Observation{State: decide.Idle})
 	p.onSend = func() {
-		// state.json cannot be replaced by the save at the end of the check.
 		path := filepath.Join(w.dir, state.FileName)
 		if err := os.Remove(path); err != nil {
 			t.Fatal(err)

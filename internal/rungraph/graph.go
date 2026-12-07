@@ -1,9 +1,3 @@
-// Package rungraph persists a loop's run references in its state directory.
-// It stores what internal/rundiscovery defines: the durable loop identity,
-// runs, send attempts and the recorded links from a run to provider
-// chats/sessions, goal revisions and routine invocations. It is diagnostic
-// history. It never authorizes a send, changes a control or decides anything,
-// and every caller must treat a failed write as a missing record only.
 package rungraph
 
 import (
@@ -13,52 +7,40 @@ import (
 	rd "github.com/looptender/looptender/internal/rundiscovery"
 )
 
-// childKey is the short hash decide.ChildHashes produces.
 var childKey = regexp.MustCompile(`^[0-9a-f]{24}$`)
 
-// FileName of the graph record inside the state directory.
 const FileName = "graph.json"
 
-// SchemaVersion written by this build. Version 2 adds the waiting record.
-// Version 3 adds an attempt's supervision context length (contextBytes).
-// Older files are read and upgraded by their next write; a build that only
-// knows an older version reports a newer file as unsupported and leaves it.
 const SchemaVersion = 3
 
-// oldestSchemaVersion is the oldest version this build reads.
 const oldestSchemaVersion = 1
 
-// Bounds. The oldest closed runs go first, with their attempts and links.
 const (
-	MaxBytes         = 256 * 1024
-	MaxRuns          = 32
-	MaxAttempts      = 128
-	MaxLinks         = 256
-	MaxRegistrations = 16
-	MaxUnrecorded    = 16
-	// MaxTriggersPerRun bounds trigger links separately from every other
-	// link: a run keeps its first trigger and its newest ones.
+	MaxBytes          = 256 * 1024
+	MaxRuns           = 32
+	MaxAttempts       = 128
+	MaxLinks          = 256
+	MaxRegistrations  = 16
+	MaxUnrecorded     = 16
 	MaxTriggersPerRun = 8
-	// MaxChildren matches the most direct children a check will inspect.
-	MaxChildren = 200
-	maxTarget   = 128
+	MaxChildren       = 200
+	maxTarget         = 128
 )
 
-// Source says which structured input produced a record. None is a transcript.
 type Source string
 
 const (
-	SourceControl     Source = "control_command"     // an accepted control operation
-	SourceReconciled  Source = "control_state"       // saved control state seen by a later check
-	SourceAdapter     Source = "adapter_call"        // a send intent and its returned call
-	SourceConfigured  Source = "configured_target"   // the target's configured chat ID
-	SourceRunnerFile  Source = "runner_session_file" // a headless runner's saved resume ID
-	SourceCreated     Source = "created_thread"      // a BB thread keepgoing created for a handoff
-	SourceGoal        Source = "goal_record"         // the loop's goal.json
-	SourceRegistered  Source = "registered_control"  // a control operation made through a registry reference
-	SourceRegistryAdd Source = "registry_add"        // registry add found an existing graph; no control operation used the reference
-	SourceExternal    Source = "external"            // supplied by a structured integration
-	SourceChildren    Source = "child_listing"       // a check's verified listing of the target's direct child threads
+	SourceControl     Source = "control_command"
+	SourceReconciled  Source = "control_state"
+	SourceAdapter     Source = "adapter_call"
+	SourceConfigured  Source = "configured_target"
+	SourceRunnerFile  Source = "runner_session_file"
+	SourceCreated     Source = "created_thread"
+	SourceGoal        Source = "goal_record"
+	SourceRegistered  Source = "registered_control"
+	SourceRegistryAdd Source = "registry_add"
+	SourceExternal    Source = "external"
+	SourceChildren    Source = "child_listing"
 )
 
 func (s Source) valid() bool {
@@ -69,7 +51,6 @@ func (s Source) valid() bool {
 	return false
 }
 
-// Graph is the whole record. Slices are ordered oldest first.
 type Graph struct {
 	SchemaVersion int            `json:"schemaVersion"`
 	LoopID        string         `json:"loopId"`
@@ -81,57 +62,37 @@ type Graph struct {
 	Attempts      []Attempt      `json:"attempts"`
 	Links         []Link         `json:"links"`
 	Unrecorded    []Unrecorded   `json:"unrecorded"`
-	// Waiting is what the newest check that observed the target's child
-	// threads found. It is replaced whole and cleared when the run closes.
-	Waiting *Waiting `json:"waiting,omitempty"`
-	Dropped Dropped  `json:"dropped"`
+	Waiting       *Waiting       `json:"waiting,omitempty"`
+	Dropped       Dropped        `json:"dropped"`
 
 	index map[string]*Node
 }
 
-// Dropped counts records removed by the retention bounds.
 type Dropped struct {
 	Runs          uint64 `json:"runs"`
 	Attempts      uint64 `json:"attempts"`
 	Links         uint64 `json:"links"`
 	Registrations uint64 `json:"registrations"`
 	Unrecorded    uint64 `json:"unrecorded"`
-	// Triggers counts routine trigger links dropped by their own bound. They
-	// are never counted in Links and never cause another record to be dropped.
-	Triggers uint64 `json:"triggers"`
+	Triggers      uint64 `json:"triggers"`
 }
 
-// Child statuses. Active and awaiting-input children hold the parent: a check
-// sends it nothing while they exist. An errored child is not running work and
-// does not hold the parent; it is listed because the check reported it.
 const (
 	ChildActive   = "active"
 	ChildAwaiting = "awaiting_input"
 	ChildErrored  = "error"
 )
 
-// Child listings.
 const (
-	// ListingComplete: every direct child was verified, so the children
-	// listed are all of them.
-	ListingComplete = "complete"
-	// ListingIncomplete: discovery could not establish the whole picture.
-	// No child is stored, because a partial list would read as the answer.
+	ListingComplete   = "complete"
 	ListingIncomplete = "incomplete"
 )
 
-// Child is one direct child thread of the observed target. Key is a short
-// hash of its thread ID, the same one state.json uses; the ID itself is never
-// stored here.
 type Child struct {
 	Key    string `json:"key"`
 	Status string `json:"status"`
 }
 
-// Waiting records the child threads one check verified for the open run's
-// target. CheckedAt is that check's time, which is also the time state.json
-// records for it: a reader treats the record as current only when the two are
-// equal, so a later check that could not refresh it leaves it visibly stale.
 type Waiting struct {
 	Run       string    `json:"run"`
 	Target    string    `json:"target"`
@@ -141,15 +102,10 @@ type Waiting struct {
 	Source    Source    `json:"source"`
 }
 
-// Holds reports whether a child status keeps the parent from being prompted.
 func Holds(status string) bool { return status == ChildActive || status == ChildAwaiting }
 
-// ReasonSessionID: the target's chat/session identifier is outside the
-// characters the contract accepts, so no session link can be stored for it.
 const ReasonSessionID = "session_id_not_recordable"
 
-// Unrecorded says that evidence existed for a run but could not be stored. It
-// keeps the gap explicit without storing the rejected value.
 type Unrecorded struct {
 	Run        string    `json:"run"`
 	Target     string    `json:"target"`
@@ -157,8 +113,6 @@ type Unrecorded struct {
 	RecordedAt time.Time `json:"recordedAt"`
 }
 
-// Registration records a registry loop_ reference that was used to control
-// this durable loop.
 type Registration struct {
 	ID         string    `json:"id"`
 	RecordedAt time.Time `json:"recordedAt"`
@@ -182,18 +136,14 @@ type Run struct {
 	Routine      *Routine  `json:"routine,omitempty"`
 }
 
-// Attempt with outcome "intent" was recorded before a send whose return was
-// never recorded. It is unconfirmed, not evidence that anything was sent.
 type Attempt struct {
-	ID           string `json:"id"`
-	Run          string `json:"run"`
-	Target       string `json:"target"`
-	Action       string `json:"action"`
-	Mode         string `json:"mode"`
-	GoalID       string `json:"goalId,omitempty"`
-	GoalRevision uint64 `json:"goalRevision,omitempty"`
-	// ContextBytes is the length of the supervision context block the send
-	// carried (loop.prompt_context), zero when it carried none.
+	ID           string     `json:"id"`
+	Run          string     `json:"run"`
+	Target       string     `json:"target"`
+	Action       string     `json:"action"`
+	Mode         string     `json:"mode"`
+	GoalID       string     `json:"goalId,omitempty"`
+	GoalRevision uint64     `json:"goalRevision,omitempty"`
 	ContextBytes int        `json:"contextBytes,omitempty"`
 	RecordedAt   time.Time  `json:"recordedAt"`
 	Outcome      rd.Outcome `json:"outcome"`
@@ -201,8 +151,6 @@ type Attempt struct {
 	Source       Source     `json:"source"`
 }
 
-// Link is one run-to-identity relationship. Target is the configured target
-// alias a session was recorded for; it does not say that target is current.
 type Link struct {
 	Run          string      `json:"run"`
 	Kind         rd.LinkKind `json:"kind"`
@@ -254,7 +202,6 @@ func (g *Graph) run(id string) *Run {
 	return nil
 }
 
-// state rebuilds the contract's lifecycle value from the stored record.
 func (g *Graph) state() rd.State {
 	s := rd.State{LoopID: g.LoopID, Completed: g.Completed}
 	if r := g.run(g.CurrentRun); r != nil {
@@ -263,8 +210,6 @@ func (g *Graph) state() rd.State {
 	return s
 }
 
-// carriesContext says an attempt records a supervision context length, which
-// only a version 3 writer records.
 func (g *Graph) carriesContext() bool {
 	for _, a := range g.Attempts {
 		if a.ContextBytes != 0 {
@@ -274,15 +219,12 @@ func (g *Graph) carriesContext() bool {
 	return false
 }
 
-// valid checks the whole record against the contract. A record that fails is
-// reported as corrupt and never rewritten.
 func (g *Graph) valid() bool {
 	if g.SchemaVersion < oldestSchemaVersion || g.SchemaVersion > SchemaVersion || g.LoopID == "" || g.UpdatedAt.IsZero() || (g.SchemaVersion < 2 && g.Waiting != nil) || (g.SchemaVersion < 3 && g.carriesContext()) ||
 		len(g.Runs) > MaxRuns || len(g.Attempts) > MaxAttempts || len(g.Links) > MaxLinks ||
 		len(g.Registrations) > MaxRegistrations || len(g.Unrecorded) > MaxUnrecorded {
 		return false
 	}
-	// The current run is always the newest record; trim relies on that order.
 	if (g.CurrentRun != "" && (len(g.Runs) == 0 || g.Runs[len(g.Runs)-1].ID != g.CurrentRun)) || !g.state().Valid() {
 		return false
 	}
@@ -340,11 +282,7 @@ func (g *Graph) valid() bool {
 	return true
 }
 
-// trim applies the retention bounds. A run leaves with its attempts and links,
-// so no retained record refers to a dropped run except a reopen predecessor.
 func (g *Graph) trim() {
-	// Trigger links go first, oldest first, and are counted on their own. They
-	// never push out a run, a chat/session link or a goal link.
 	for i := 0; len(g.Links) > MaxLinks && i < len(g.Links); {
 		if g.Links[i].Kind != rd.InvocationLink {
 			i++
@@ -387,7 +325,6 @@ func (g *Graph) trim() {
 			g.Unrecorded = unrecorded
 			continue
 		}
-		// Only the current run is left: drop its oldest attempts and links.
 		if len(g.Attempts) > MaxAttempts {
 			g.Attempts = g.Attempts[1:]
 			g.Dropped.Attempts++

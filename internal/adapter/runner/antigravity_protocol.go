@@ -11,15 +11,8 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// This protocol foundation is intentionally not a registered adapter. In
-// particular, headless SUCCESS does not prove that requested tools were allowed:
-// Antigravity can soft-deny permissions while returning a successful response.
-
 const antigravityProtocolLimit = 4 * 1024 * 1024
 
-// EncodeAntigravityInput encodes one prompt for --input-format stream-json.
-// The caller must close stdin after this envelope and use --output-format
-// stream-json. No prompt belongs in argv, and -p must not accompany this mode.
 func EncodeAntigravityInput(prompt string) ([]byte, error) {
 	if !utf8.ValidString(prompt) || len(prompt) > antigravityProtocolLimit {
 		return nil, errors.New("antigravity input exceeds the supported text format")
@@ -41,18 +34,12 @@ func EncodeAntigravityInput(prompt string) ([]byte, error) {
 	return append(b, '\n'), nil
 }
 
-// AntigravityOutcome retains only lifecycle metadata, never response/error prose,
-// model-produced structured_output, tool arguments or tool output.
 type AntigravityOutcome struct {
 	ConversationID string
 	HasResult      bool
-	// Status is a documented terminal token, or empty for an unknown token.
-	Status string
+	Status         string
 }
 
-// TerminalObservation interprets an exited turn, not a live process. Incomplete
-// or unavailable exit evidence stays unknown. SUCCESS means the provider returned
-// a response; it does not establish task completion or permission success.
 func (o AntigravityOutcome) TerminalObservation(exitKnown bool, exitCode int) decide.Observation {
 	unknown := decide.Observation{State: decide.Unknown, ErrorClass: decide.ErrUnknown}
 	if !exitKnown || exitCode < 0 || !o.HasResult || !sessionIDPattern.MatchString(o.ConversationID) {
@@ -68,16 +55,11 @@ func (o AntigravityOutcome) TerminalObservation(exitKnown bool, exitCode int) de
 		return decide.Observation{State: decide.Pending, ErrorClass: decide.ErrNone, AwaitingInput: true}
 	case "ERROR", "CANCELED", "INTERRUPTED", "INVALID":
 		return decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown}
-	default: // RUNNING after exit and unrecognized statuses are not live evidence.
+	default:
 		return unknown
 	}
 }
 
-// ParseAntigravityEvents parses the documented one-turn stream-json protocol.
-// expectedConversation binds a resumed turn to its saved ID; empty means a new
-// conversation. A valid init without a result preserves the ID but is incomplete.
-// Malformed, conflicting or unsupported evidence returns no usable outcome.
-// The limit bounds parser work; a future adapter must also bound stdout reads.
 func ParseAntigravityEvents(stdout []byte, expectedConversation string) (AntigravityOutcome, error) {
 	invalid := func() (AntigravityOutcome, error) {
 		return AntigravityOutcome{}, errors.New("antigravity lifecycle evidence is unavailable or unsupported")
@@ -151,8 +133,6 @@ func ParseAntigravityEvents(stdout []byte, expectedConversation string) (Antigra
 	return out, nil
 }
 
-// antigravityObject rejects duplicate keys instead of accepting a last-wins
-// lifecycle field. Values remain raw JSON, so strings containing JSON are text.
 func antigravityObject(b []byte) (map[string]json.RawMessage, error) {
 	d := json.NewDecoder(bytes.NewReader(b))
 	tok, err := d.Token()
@@ -190,7 +170,6 @@ func antigravityObject(b []byte) (map[string]json.RawMessage, error) {
 func antigravityString(obj map[string]json.RawMessage, key string) (string, bool) {
 	var s string
 	b := obj[key]
-	// json.Unmarshal(null, &string) succeeds; null is not a typed string.
 	if len(b) == 0 || b[0] != '"' || json.Unmarshal(b, &s) != nil {
 		return "", false
 	}

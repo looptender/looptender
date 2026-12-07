@@ -15,10 +15,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// The test binary stands in for the sessionpipe command: run with
-// FAKE_SESSIONPIPE set, it acts as `sessionpipe ask` would in that situation
-// and writes what it was given to FAKE_SESSIONPIPE_LOG. No real sessionpipe
-// runs, and nothing reaches a real session.
 func TestMain(m *testing.M) {
 	if mode := os.Getenv("FAKE_SESSIONPIPE"); mode != "" {
 		os.Exit(fakeSessionpipe(mode))
@@ -36,8 +32,6 @@ func fakeSessionpipe(mode string) int {
 		strings.Join(os.Args[1:], " "), in, chained, fromSession, testSwitch, token, os.Getenv("HOME") != "")), 0o600)
 	switch {
 	case mode == "deliver":
-		// Accepted; the agent takes a while; then its answer, which must
-		// never be read.
 		time.Sleep(1500 * time.Millisecond)
 		fmt.Println("FICTIONAL-ANSWER-TEXT")
 		return 0
@@ -55,7 +49,6 @@ func fakeSessionpipe(mode string) int {
 		fmt.Fprintln(os.Stderr, "sessionpipe ask: no control daemon is answering on this machine. The person runs `sessionpipe ask on` once at its terminal.")
 		return 1
 	case mode == "chatty":
-		// Far more stderr than is ever kept, then a refusal line at the end.
 		fmt.Fprint(os.Stderr, strings.Repeat("FICTIONAL progress words\n", 20000))
 		fmt.Fprintln(os.Stderr, "sessionpipe ask: refused (busy): late")
 		return 1
@@ -75,8 +68,6 @@ func newWakeFixture(t *testing.T, mode string) *wakeFixture {
 	t.Helper()
 	f := newFixture(t)
 	log := filepath.Join(t.TempDir(), "fake.log")
-	// The stand-in's switches are given through extraEnv: the ask's own
-	// environment is an allow-list, which drops them like any other name.
 	t.Setenv("SESSIONPIPE_ASK_CHAIN", "claude-code:outer")
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "fictional-supervisor-session")
 	t.Setenv("LOOPTENDER_TEST_FICTIONAL", "1")
@@ -88,9 +79,6 @@ func newWakeFixture(t *testing.T, mode string) *wakeFixture {
 	return &wakeFixture{fixture: f, log: log}
 }
 
-// outcome waits for the wake's record to reach a final outcome: the stand-in
-// is this test binary run again, which can take a while to start on a busy
-// machine.
 func (w *wakeFixture) outcome(t *testing.T) askRecord {
 	t.Helper()
 	var rec askRecord
@@ -138,7 +126,6 @@ func TestWakeIsDeliveredThroughAskAndTheAnswerIsNeverRead(t *testing.T) {
 	if since, pending := PendingWake(w.a.dir, time.Now()); !pending || !since.Equal(rec.StartedAt) {
 		t.Fatalf("PendingWake while delivering: %v %v", since, pending)
 	}
-	// A record whose process ID now names another process is not pending.
 	if rec.ProcStart != "" {
 		other := rec
 		other.ProcStart = "fictional:another-start"
@@ -153,11 +140,9 @@ func TestWakeIsDeliveredThroughAskAndTheAnswerIsNeverRead(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// One wake at a time.
 	if err := w.a.Send(t.Context(), "again", adapter.ModeAuto); !errors.As(err, new(adapter.ErrNotStarted)) {
 		t.Fatalf("a second wake while the first is answered: %v", err)
 	}
-	// The detached ask finishes; its answer went nowhere.
 	if rec := w.outcome(t); rec.Outcome != "answered" || rec.PID != 0 {
 		t.Fatalf("record after the answer: %+v", rec)
 	}
@@ -180,7 +165,6 @@ func TestWakeRefusalsSendNothingAndKeepOnlyTheCode(t *testing.T) {
 	} {
 		t.Run(mode, func(t *testing.T) {
 			w := newWakeFixture(t, mode)
-			// A refusal is told within the window; give a slow start room.
 			w.a.ackWindow = 10 * time.Second
 			err := w.a.Send(t.Context(), "Fictional wake text.", adapter.ModeAuto)
 			var ns adapter.ErrNotStarted
@@ -196,8 +180,6 @@ func TestWakeRefusalsSendNothingAndKeepOnlyTheCode(t *testing.T) {
 			}
 		})
 	}
-	// Stderr past the cap is read and discarded: a refusal line after it is
-	// not seen, so the ask counts as failed, not as refused.
 	w0 := newWakeFixture(t, "chatty")
 	w0.a.ackWindow = 10 * time.Second
 	if err := w0.a.Send(t.Context(), "Fictional wake text.", adapter.ModeAuto); err == nil || errors.As(err, new(adapter.ErrNotStarted)) {
@@ -206,14 +188,12 @@ func TestWakeRefusalsSendNothingAndKeepOnlyTheCode(t *testing.T) {
 	if entries, _ := os.ReadDir(w0.a.dir); len(entries) > 2 {
 		t.Fatalf("files beside the records: %v", entries)
 	}
-	// A failure without a refusal code may have reached the session.
 	w := newWakeFixture(t, "fail")
 	w.a.ackWindow = 10 * time.Second
 	err := w.a.Send(t.Context(), "Fictional wake text.", adapter.ModeAuto)
 	if err == nil || errors.As(err, new(adapter.ErrNotStarted)) || strings.Contains(err.Error(), "FICTIONAL") {
 		t.Fatalf("a failure: %v", err)
 	}
-	// An answer within the window is a delivered wake.
 	w = newWakeFixture(t, "answer")
 	if err := w.a.Send(t.Context(), "Fictional wake text.", adapter.ModeAuto); err != nil {
 		t.Fatalf("a quick answer: %v", err)
@@ -249,8 +229,6 @@ func TestWakeOnlyWhenOptedInAndNeverQueued(t *testing.T) {
 	}
 }
 
-// A start time that cannot be read at check time, while the process is
-// alive, leaves the wake pending; another start time means another process.
 func TestPendingWakeWhenTheStartTimeCannotBeRead(t *testing.T) {
 	dir := t.TempDir()
 	a := &Adapter{dir: dir}
@@ -276,9 +254,6 @@ func TestPendingWakeWhenTheStartTimeCannotBeRead(t *testing.T) {
 	}
 }
 
-// A wake that did not get through holds the next until the session's next
-// turn event or the interval, whichever comes first; an answered one never
-// holds.
 func TestWakeHoldAfterAWakeThatDidNotGetThrough(t *testing.T) {
 	f := newFixture(t)
 	dir := f.a.dir
@@ -296,13 +271,11 @@ func TestWakeHoldAfterAWakeThatDidNotGetThrough(t *testing.T) {
 			t.Fatalf("%s: held after the interval", outcome)
 		}
 	}
-	// The session's next turn ends the hold before the interval.
 	f.append(line("turn.ended", 1, at.Add(5*time.Minute), map[string]any{"reason": "stop"}))
 	f.observe(at.Add(5 * time.Minute))
 	if held, _, _, _ := WakeHold(dir, config.Sessionpipe{Session: harness + ":" + session}, at.Add(10*time.Minute), time.Hour); held {
 		t.Fatal("held after the session's next turn")
 	}
-	// An answered wake, or none at all, holds nothing.
 	if err := a.saveAsk(askRecord{StartedAt: at, Outcome: "answered"}); err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +287,6 @@ func TestWakeHoldAfterAWakeThatDidNotGetThrough(t *testing.T) {
 	}
 }
 
-// The reader keeps the time of the session's last turn event.
 func TestObserveKeepsTheLastTurnTime(t *testing.T) {
 	f := newFixture(t)
 	f.append(line("session.started", 1, t0, nil), line("turn.started", 2, t0.Add(time.Minute), nil), line("session.heartbeat", 3, t0.Add(2*time.Minute), nil))
@@ -324,7 +296,6 @@ func TestObserveKeepsTheLastTurnTime(t *testing.T) {
 	}
 }
 
-// A wake recorded after now (the clock was set back) holds nothing.
 func TestWakeHoldIgnoresAWakeRecordedInTheFuture(t *testing.T) {
 	dir := t.TempDir()
 	a := &Adapter{dir: dir}
@@ -337,8 +308,6 @@ func TestWakeHoldIgnoresAWakeRecordedInTheFuture(t *testing.T) {
 	}
 }
 
-// Cancelling the check context mid-wake still records the refusal once the
-// ask command exits, so the next check holds back rather than retrying blindly.
 func TestSendContextCancelledStillRecordsOutcome(t *testing.T) {
 	w := newWakeFixture(t, "slow-nodaemon")
 	w.a.ackWindow = 2 * time.Second
@@ -356,8 +325,6 @@ func TestSendContextCancelledStillRecordsOutcome(t *testing.T) {
 	}
 }
 
-// PendingWake ignores future-dated records (clock jump backward) as well as
-// corrupt or oversized records.
 func TestPendingWakeIgnoresFutureClockAndBadFiles(t *testing.T) {
 	dir := t.TempDir()
 	a := &Adapter{dir: dir}
@@ -376,8 +343,6 @@ func TestPendingWakeIgnoresFutureClockAndBadFiles(t *testing.T) {
 	}
 }
 
-// A late background completion from an earlier wake never overwrites a newer
-// wake already recorded in sessionpipe-ask.json.
 func TestLateEndedDoesNotOverwriteNewerWake(t *testing.T) {
 	dir := t.TempDir()
 	a := &Adapter{dir: dir}
@@ -395,9 +360,6 @@ func TestLateEndedDoesNotOverwriteNewerWake(t *testing.T) {
 	}
 }
 
-// The ceiling applies to the whole composed wake, counted in bytes. The fake
-// command records stdin so Unicode, whitespace and escaping cannot be clipped
-// or rewritten unnoticed at this boundary.
 func TestWakeByteLimitPreservesAcceptedStdin(t *testing.T) {
 	for _, tc := range []struct{ name, text string }{
 		{"ascii_at_limit", strings.Repeat("x", 20000)},

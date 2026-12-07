@@ -13,8 +13,6 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// BBConcurrencyFileName holds the latest read-only BB host concurrency limit
-// reading recorded by an active tick or online doctor check.
 const BBConcurrencyFileName = "bb-concurrency.json"
 
 const (
@@ -24,8 +22,6 @@ const (
 
 var safeBBHostToken = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
-// BBConcurrency is the persisted snapshot of BB's host concurrency limit for
-// status display without spawning a provider CLI.
 type BBConcurrency struct {
 	CheckedAt            time.Time `json:"checkedAt"`
 	HostID               string    `json:"hostId,omitempty"`
@@ -65,8 +61,6 @@ func sanitizeBBConcurrency(in BBConcurrency) (BBConcurrency, bool) {
 	return in, true
 }
 
-// LoadBBConcurrency reads the cached BB host concurrency snapshot, returning
-// nil, nil when absent. Corrupt, oversized, or out-of-range files return an error.
 func LoadBBConcurrency(stateDir string) (*BBConcurrency, error) {
 	if stateDir == "" {
 		return nil, nil
@@ -97,8 +91,6 @@ func LoadBBConcurrency(stateDir string) (*BBConcurrency, error) {
 	return &clean, nil
 }
 
-// SaveBBConcurrency atomically replaces bb-concurrency.json with 0600 mode, or
-// removes it when c is nil. Never creates stateDir.
 func SaveBBConcurrency(stateDir string, c *BBConcurrency) error {
 	if stateDir == "" {
 		return nil

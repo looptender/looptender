@@ -7,9 +7,6 @@ import (
 	"testing"
 )
 
-// crossScopeWork is a fictional memory shaped like the selection test: the
-// requested scope holds a work item, and a sibling scope holds an obligation
-// that governs closing it. appliesTo is spliced into the obligation when set.
 func crossScopeWork(appliesTo string) []MarkdownFile {
 	extra := ""
 	if appliesTo != "" {
@@ -21,8 +18,6 @@ func crossScopeWork(appliesTo string) []MarkdownFile {
 		omittedRecord("fact-ops", "fact", "example/ops", "active", `"Ops fact."`, ""))}}
 }
 
-// The control: the same cross-scope obligation is left out of an exact-scope
-// packet without appliesTo (only listed in omittedOpen) and included with it.
 func TestScopePacketAppliesToControl(t *testing.T) {
 	req := PacketRequest{[]string{"example/shelf-loads"}, MaxPacketBytes, true}
 
@@ -61,9 +56,9 @@ func TestScopePacketAppliesToPatterns(t *testing.T) {
 	}{
 		{`["example/*"]`, []string{"example/shelf-loads"}, true, []string{"example/shelf-loads"}},
 		{`["other/*","example/*"]`, []string{"example/shelf-loads"}, true, []string{"example/shelf-loads"}},
-		{`["example/shelf-loads"]`, []string{"example/ops", "example/shelf-loads"}, true, nil}, // own scope requested
+		{`["example/shelf-loads"]`, []string{"example/ops", "example/shelf-loads"}, true, nil},
 		{`["example/shelf-loads"]`, []string{"example/fixtures"}, false, nil},
-		{`["exam/*"]`, []string{"example/shelf-loads"}, false, nil}, // a prefix stops at "/"
+		{`["exam/*"]`, []string{"example/shelf-loads"}, false, nil},
 	} {
 		f := crossScopeWork(tc.appliesTo)
 		if tc.scopes[0] == "example/fixtures" {
@@ -85,14 +80,11 @@ func TestScopePacketAppliesToPatterns(t *testing.T) {
 			t.Fatalf("%s for %v: matched = %v", tc.appliesTo, tc.scopes, matched)
 		}
 	}
-	// A pattern never matches its bare prefix scope.
 	if appliesMatch("example/*", "example") || appliesMatch("example/*", "example/") || !appliesMatch("example/*", "example/a/b") {
 		t.Fatal("pattern boundary")
 	}
 }
 
-// A requested scope no record has is known only when an appliesTo entry names
-// it exactly; a pattern does not make a mistyped scope known.
 func TestScopePacketAppliesToKnownScopes(t *testing.T) {
 	req := PacketRequest{[]string{"example/new-area"}, MaxPacketBytes, true}
 	p := decodePacket(t, crossScopeWork(`["example/new-area"]`), req)
@@ -105,7 +97,6 @@ func TestScopePacketAppliesToKnownScopes(t *testing.T) {
 	}
 }
 
-// Records included through appliesTo count toward the packet's record bound.
 func TestScopePacketAppliesToCountsTowardBound(t *testing.T) {
 	f := largeWork(MaxPacketRecords, 1)
 	f[0].Content = []byte(strings.ReplaceAll(string(f[0].Content), `"scope":"example/history"`, `"scope":"example/history","appliesTo":["example/shelf-loads"]`))
@@ -140,7 +131,6 @@ func TestAppliesToValidation(t *testing.T) {
 			t.Fatalf("%s refused: %v", v, e)
 		}
 	}
-	// Absent appliesTo adds nothing to existing records' encoding.
 	r, e := evaluateText(fence(basic()))
 	if e != nil {
 		t.Fatal(e)

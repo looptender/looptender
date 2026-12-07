@@ -19,7 +19,6 @@ func TestProbeOnline(t *testing.T) {
 	slow := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
 	defer slow.Close()
 	ctx := context.Background()
-	// Any HTTP response means the network works, whatever its status.
 	if !(Probe{URL: up.URL}).Online(ctx) {
 		t.Fatal("an answering server counted as offline")
 	}
@@ -40,13 +39,10 @@ func TestProbeOnline(t *testing.T) {
 		if (Probe{Command: []string{"keepgoing-no-such-command-example"}}).Online(ctx) {
 			t.Fatal("a missing command counted as online")
 		}
-		// A command wins over a URL.
 		if (Probe{URL: up.URL, Command: []string{"false"}}).Online(ctx) {
 			t.Fatal("the URL was used although a command is set")
 		}
 	}
-	// The default target honors the probe's own timeout, shorter or longer
-	// than net-retry's eight seconds.
 	t.Setenv("LOOPTENDER_NET_PROBE", "")
 	t.Setenv("LOOPTENDER_NET_PROBE_URL", slow.URL)
 	start = time.Now()
@@ -59,7 +55,6 @@ func TestProbeOnline(t *testing.T) {
 	if (Probe{Timeout: 100 * time.Millisecond}).Online(ctx) || !(Probe{Timeout: 5 * time.Second}).Online(ctx) {
 		t.Fatal("the default target did not follow the configured timeout")
 	}
-	// With neither set the environment decides, as for net-retry.
 	t.Setenv("LOOPTENDER_NET_PROBE_URL", up.URL)
 	t.Setenv("LOOPTENDER_NET_PROBE", "")
 	if !(Probe{}).Online(ctx) {
@@ -67,10 +62,6 @@ func TestProbeOnline(t *testing.T) {
 	}
 }
 
-// Behind a captive portal the target does not answer the request itself. A
-// redirect, to another host or within the same name, a 511, and a TLS
-// handshake presented with a certificate this machine does not trust all read
-// as offline. Any other status from the target is online.
 func TestCaptivePortalReadsAsOffline(t *testing.T) {
 	ctx := context.Background()
 	serve := func(h http.HandlerFunc) string {

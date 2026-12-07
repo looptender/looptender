@@ -47,7 +47,6 @@ func TestDeliveryOutcomesAndExistingAttemptPolicy(t *testing.T) {
 				defer target.Close()
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					calls.Add(1)
-					// Before a request reaches the receiver, its intent is already durable.
 					h, err := LoadDeliveries(dir)
 					if err != nil || len(h.Records) != 1 || h.Records[0].Outcome != "attempt_started" {
 						t.Errorf("before response: %+v %v", h, err)
@@ -130,7 +129,6 @@ func TestDeliveryTransportPreparationAndSetupFailures(t *testing.T) {
 	if d := history(t, dir).Records[1]; d.Outcome != "setup_failed" || len(d.Attempts) != 0 {
 		t.Fatal(d)
 	}
-	// A filtered event must not be misrepresented as a successful delivery.
 	if err = bad.Report(context.Background(), Event{Type: "wake"}); err != nil {
 		t.Fatal(err)
 	}
@@ -180,8 +178,6 @@ func TestDeliveryHistoryFailureNeverSuppressesOrRetriesSend(t *testing.T) {
 				t.Fatal("changed single attempt policy")
 			}
 			if failure == "finish_locked" {
-				// Simulates losing the final diagnostic write after HTTP acceptance.
-				// A fresh reader sees unconfirmed intent, never a fabricated success.
 				s := InspectDeliveries(dir)
 				if len(s.Warnings) != 1 || s.Warnings[0].Outcome != "attempt_started" {
 					t.Fatal(s)
@@ -220,7 +216,6 @@ func TestDeliveryHistoryRetentionValidationAndReadOnly(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(dir, DeliveryFile)); err != nil || info.Size() > MaxDeliveryBytes || (info.Mode().Perm() != 0600 && os.PathSeparator == '/') {
 		t.Fatalf("stat=%v err=%v", info, err)
 	}
-	// Finishing an evicted record cannot overwrite a newer attempt.
 	d.Sequence = 1
 	if _, err := saveDelivery(dir, d); err == nil {
 		t.Fatal("updated evicted record")
@@ -246,8 +241,6 @@ func TestDeliveryHistoryConcurrentReportsKeepSeparateRecords(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- r.Report(context.Background(), Event{Type: "complete"}) }()
 	<-entered
-	// The diagnostic lock must be released during HTTP. Another declaration can
-	// write its own record without corrupting the first pending record.
 	now := time.Now().UTC()
 	_, err := saveDelivery(dir, Delivery{Event: "stop", StartedAt: now, UpdatedAt: now, Outcome: "setup_failed", Receipt: "unverified", Attempts: []Attempt{}})
 	close(release)
@@ -277,9 +270,6 @@ func TestDeliveryHistoryRefusesAliasedFile(t *testing.T) {
 	}
 }
 
-// A report the caller decided not to send, for lack of time in a check, is
-// kept beside the deliveries with no request and no attempt, and shows as a
-// warning. Events the loop does not subscribe to leave no record.
 func TestDroppedReportIsRecordedWithoutARequest(t *testing.T) {
 	dir := t.TempDir()
 	var calls atomic.Int32

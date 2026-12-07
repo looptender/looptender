@@ -99,14 +99,12 @@ func TestMigrationReviewHistoryAndInputBounds(t *testing.T) {
 			t.Fatal("invalid plan accepted")
 		}
 	}
-	// The record limit applies before decoding, not only after a trusted write.
 	if err := os.WriteFile(filepath.Join(dir, MigrationReviewName), []byte(strings.Repeat(" ", MigrationReviewLimit+1)), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := LoadMigrationReview(dir); err == nil {
 		t.Fatal("oversized record accepted")
 	}
-	// A truncated or unsupported history is unavailable, never a fresh create.
 	for _, value := range []any{map[string]any{"version": 99}, nil} {
 		b, _ := json.Marshal(value)
 		if err := os.WriteFile(filepath.Join(dir, MigrationReviewName), b, 0600); err != nil {

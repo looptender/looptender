@@ -17,8 +17,6 @@ func setHost(t *testing.T, sessionOK bool, load float64) {
 	setHostConsole(t, sessionOK, true, load)
 }
 
-// setHostConsole sets the readers: whether the keychain can be read, whether
-// someone is at the console, and the load. It forgets any console user seen.
 func setHostConsole(t *testing.T, keychainOK, console bool, load float64) {
 	t.Helper()
 	old := hostcheck.System
@@ -38,10 +36,6 @@ func setHostConsole(t *testing.T, keychainOK, console bool, load float64) {
 	hostcheck.PinForTests(r)
 }
 
-// "Not logged in" while this computer's login session is gone for
-// background processes is not a sign-out: nothing is sent, nothing is held
-// for a person, and the check says why. When the session is back, the error
-// is the outage's and is re-prompted; a sign-in failure after that is real.
 func TestASignInFailureWhileTheSessionIsGoneHoldsNothingAndSaysWhy(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Error, ErrorClass: decide.ErrAuth})
@@ -67,8 +61,6 @@ func TestASignInFailureWhileTheSessionIsGoneHoldsNothingAndSaysWhy(t *testing.T)
 	}
 }
 
-// An overloaded computer while the session's children run: one count-only
-// notice per overload, no action on the lanes.
 func TestAnOverloadIsToldOncePerEpisodeWithACountOnly(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle, ActiveChildren: 3})
@@ -92,9 +84,6 @@ func TestAnOverloadIsToldOncePerEpisodeWithACountOnly(t *testing.T) {
 	_ = hostcheck.LoadOverloaded
 }
 
-// A console that belongs to root from the start, with a keychain that can be
-// read, is a headless computer or one at the login window: a sign-in failure
-// there is real, and is held as usual.
 func TestARootConsoleFromTheStartIsNotAnOutage(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.primary(decide.Observation{State: decide.Error, ErrorClass: decide.ErrAuth})
@@ -104,8 +93,6 @@ func TestARootConsoleFromTheStartIsNotAnOutage(t *testing.T) {
 	}
 }
 
-// A console user seen at an earlier check and gone now is the session
-// ending, even while the keychain still answers.
 func TestAConsoleUserWhoLeavesIsAnOutage(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle})
@@ -121,8 +108,6 @@ func TestAConsoleUserWhoLeavesIsAnOutage(t *testing.T) {
 	}
 }
 
-// The quiet state is bounded: after 45 minutes the sign-in failure is held
-// for a person, saying both things it may be.
 func TestALostSessionIsWaitedOutForAtMost45Minutes(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.primary(decide.Observation{State: decide.Error, ErrorClass: decide.ErrAuth})
@@ -138,8 +123,6 @@ func TestALostSessionIsWaitedOutForAtMost45Minutes(t *testing.T) {
 	}
 }
 
-// Only sends and handoffs are held back; every other decision on that check
-// stands: a deadline, a send limit, a stop, any other hold.
 func TestTheGateHoldsOnlySendsAndHandoffs(t *testing.T) {
 	w := newWorld(t, true, false)
 	tk := &tick{ctx: context.Background(), loop: w.cfg.Loop, now: t0, res: &Result{}}
@@ -163,11 +146,6 @@ func TestTheGateHoldsOnlySendsAndHandoffs(t *testing.T) {
 	}
 }
 
-// A host-overload wake is notice-only and carries nothing else: a pending
-// model-step line is neither sent with it nor consumed, and goes with the
-// next ordinary wake. (A pending usage warning is decided before an
-// overload, as its own wake, so it never meets one; the send path still
-// records it as told only when it went out.)
 func TestAnOverloadWakeCarriesNoOtherNotice(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle, ActiveChildren: 3})
@@ -193,9 +171,6 @@ func TestAnOverloadWakeCarriesNoOtherNotice(t *testing.T) {
 	}
 }
 
-// An idle coordinator with zero lanes running also receives the one
-// per-episode overload notice while load admission records its deferral and
-// blocks subsequent ordinary wakes until the load drops.
 func TestAnIdleSessionWithZeroLanesIsToldOncePerOverload(t *testing.T) {
 	w := newWorld(t, true, false)
 	p := w.primary(decide.Observation{State: decide.Idle})

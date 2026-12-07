@@ -9,32 +9,19 @@ import (
 )
 
 const (
-	// ActionPause is the restrictive pause callback action.
-	ActionPause = "pause"
-	// ActionStop is the restrictive stop callback action.
-	ActionStop = "stop"
-	// ActionPrepareResume mints a short-lived single-use resume ticket and sends a review summary.
+	ActionPause         = "pause"
+	ActionStop          = "stop"
 	ActionPrepareResume = "prepare_resume"
-	// ActionResume consumes a single-use prepared resume ticket bound to the reviewed state.
-	ActionResume = "resume"
-	// ActionRestart is the first of two taps for a loop that was stopped or
-	// marked finished: it consumes nothing and sends a second, separately
-	// worded confirmation carrying the same ticket as ActionResume.
-	ActionRestart = "restart"
+	ActionResume        = "resume"
+	ActionRestart       = "restart"
 
-	// MaxCallbackDataBytes is Telegram's hard byte limit for inline button callback_data.
 	MaxCallbackDataBytes = 64
 
-	// ExpectDigestPrefixLen is the fixed hex prefix length (64 bits) carried in
-	// compact Telegram control callbacks to detect concurrent control changes.
 	ExpectDigestPrefixLen = 16
 
 	maxStatusButtonLoops = 16
 )
 
-// ControlCallback identifies a remote inline-button control action bound to
-// a registered loop and either an optional control-digest prefix (pause/stop/
-// prepare_resume) or a single-use prepared resume ticket (resume).
 type ControlCallback struct {
 	Action         string
 	RegistrationID string
@@ -42,10 +29,6 @@ type ControlCallback struct {
 	TicketID       string
 }
 
-// EncodeControlCallback encodes cb into a compact callback_data payload within
-// Telegram's 64-byte limit:
-//   - pause/stop/prepare_resume: "<p|s|pr>:<loop_<32hex>>[:<16hex>]" (<=57 bytes)
-//   - resume: "r:<b64url(16-byte loop)>:<b64url(16-byte ticket)>" (47 bytes, lossless)
 func EncodeControlCallback(cb ControlCallback) (string, error) {
 	if !validRegistrationID(cb.RegistrationID) {
 		return "", fmt.Errorf("%w: invalid registration id", ErrInvalidConfig)
@@ -102,8 +85,6 @@ func EncodeControlCallback(cb ControlCallback) (string, error) {
 	return out, nil
 }
 
-// DecodeControlCallback parses and strictly validates callback_data produced by
-// EncodeControlCallback. Pure function.
 func DecodeControlCallback(data string) (ControlCallback, bool) {
 	if len(data) == 0 || len(data) > MaxCallbackDataBytes {
 		return ControlCallback{}, false
@@ -193,9 +174,6 @@ func isLowerHex(s string) bool {
 	return true
 }
 
-// ParseCommand parses a Telegram slash command from message text, returning the
-// lowercase command name without the leading slash and any trailing arguments.
-// Commands addressed to another bot (@other_bot) are rejected.
 func ParseCommand(text, botUsername string) (cmd, args string, ok bool) {
 	trimmed := strings.TrimSpace(text)
 	if !strings.HasPrefix(trimmed, "/") {
@@ -230,8 +208,6 @@ func ParseCommand(text, botUsername string) (cmd, args string, ok bool) {
 	return name, args, true
 }
 
-// CallbackStale reports whether a callback query's underlying message timestamp
-// is missing or older than maxAge relative to now.
 func CallbackStale(u Update, now time.Time, maxAge time.Duration) bool {
 	if maxAge <= 0 {
 		return false
@@ -243,14 +219,10 @@ func CallbackStale(u Update, now time.Time, maxAge time.Duration) bool {
 	return now.UTC().Sub(sentAt) > maxAge
 }
 
-// AuthorizeCallbackAt reports whether an inline callback comes from the paired
-// user/chat, is newer than rec.LastUpdateOffset, and is within maxAge.
 func AuthorizeCallbackAt(rec PairingRecord, u Update, now time.Time, maxAge time.Duration) bool {
 	return AuthorizeCallback(rec, u) && !CallbackStale(u, now, maxAge)
 }
 
-// LoopStatusItem holds strictly redacted supervision metadata for one
-// registered loop in a Telegram /status reply (never paths, prompts, notes, or secrets).
 type LoopStatusItem struct {
 	RegistrationID string
 	Loop           string
@@ -274,8 +246,6 @@ type LoopStatusItem struct {
 	CanResume      bool
 }
 
-// FormatStatusMessage renders a bounded, redacted /status summary and matching
-// Pause/Stop/Prepare-resume inline keyboard buttons for registered loops.
 func FormatStatusMessage(device string, items []LoopStatusItem, now time.Time) (string, *InlineKeyboardMarkup) {
 	dev := sanitizeInline(device)
 	var header string
@@ -409,9 +379,6 @@ func FormatStatusMessage(device string, items []LoopStatusItem, now time.Time) (
 	return TruncateRunes(strings.Join(lines, "\n"), MaxMessageRunes), markup
 }
 
-// ResumeReview holds strictly redacted metadata for a prepared single-use
-// Telegram resume confirmation message. Never includes prompts, notes, paths,
-// or secrets.
 type ResumeReview struct {
 	Device         string
 	Loop           string
@@ -426,16 +393,10 @@ type ResumeReview struct {
 	Freshness      string
 	LastAction     string
 	LastOutcome    string
-	// SetBy is who set each hold, in fixed words (HoldSetter*), by hold:
-	// paused, stop, awaiting-user, completed. A hold missing here is said
-	// as set by someone the records do not show.
-	SetBy map[string]string
-	// HasNote: the hold has a note. It is never sent: the message says to
-	// read it on the computer.
-	HasNote bool
+	SetBy          map[string]string
+	HasNote        bool
 }
 
-// Who set a hold, in the words a review uses.
 const (
 	HoldSetterPerson  = "a person"
 	HoldSetterAgent   = "the loop's own agent"
@@ -445,7 +406,6 @@ const (
 	HoldSetterUnknown = "someone the records do not show"
 )
 
-// holdLines are the review's lines for the holds, each with who set it.
 func (r ResumeReview) holdLines() []string {
 	var out []string
 	add := func(on bool, key, words string) {
@@ -465,12 +425,8 @@ func (r ResumeReview) holdLines() []string {
 	return out
 }
 
-// Restarts reports whether the review clears a stop or a completion, which
-// takes its own confirmation.
 func (r ResumeReview) Restarts() bool { return r.Stop || r.Completed }
 
-// FormatRestartConfirmMessage is the second tap for a stopped or finished
-// loop: its own question, and the Confirm button carrying the ticket.
 func FormatRestartConfirmMessage(r ResumeReview) (string, *InlineKeyboardMarkup, error) {
 	data, err := EncodeControlCallback(ControlCallback{Action: ActionResume, RegistrationID: r.RegistrationID, TicketID: r.TicketID})
 	if err != nil {
@@ -493,12 +449,10 @@ func FormatRestartConfirmMessage(r ResumeReview) (string, *InlineKeyboardMarkup,
 	return TruncateRunes(strings.Join(lines, "\n"), MaxMessageRunes), &InlineKeyboardMarkup{InlineKeyboard: [][]InlineKeyboardButton{{{Text: "Yes, start " + label + " again", CallbackData: data}}}}, nil
 }
 
-// FormatResumeReviewMessage renders a redacted review summary for a prepared
-// single-use resume ticket and its Confirm resume inline button.
 func FormatResumeReviewMessage(r ResumeReview) (string, *InlineKeyboardMarkup, error) {
 	action := ActionResume
 	if r.Restarts() {
-		action = ActionRestart // a stop or a completion has its own confirmation
+		action = ActionRestart
 	}
 	data, err := EncodeControlCallback(ControlCallback{
 		Action:         action,
@@ -528,7 +482,6 @@ func FormatResumeReviewMessage(r ResumeReview) (string, *InlineKeyboardMarkup, e
 		lines = append(lines, "Holds to clear: none")
 	}
 	if r.HasNote {
-		// The note is free text and the Bot API is not end-to-end encrypted.
 		lines = append(lines, "The hold has a note: see it on your computer (looptender status).")
 	}
 	if f := sanitizeInline(r.Freshness); f != "" {
@@ -561,7 +514,6 @@ func FormatResumeReviewMessage(r ResumeReview) (string, *InlineKeyboardMarkup, e
 	return TruncateRunes(strings.Join(lines, "\n"), MaxMessageRunes), markup, nil
 }
 
-// FormatHelpMessage renders concise, redacted command help for the paired user.
 func FormatHelpMessage(mode string) string {
 	m := sanitizeInline(mode)
 	if m == "" {

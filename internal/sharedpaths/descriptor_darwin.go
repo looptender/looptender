@@ -12,8 +12,6 @@ import (
 	"github.com/looptender/looptender/internal/control"
 )
 
-// A descriptor is a bounded observation of supplied configuration and existing
-// control, not SDK identity authentication or a claim of ownership.
 type admittedDescriptor struct {
 	sources string
 	roots   []string
@@ -25,7 +23,6 @@ func captureDescriptor(r Request, a *acquisition) (admittedDescriptor, string) {
 	if !cleanAbsolute(r.Record.ConfigPath) || r.Record.FollowsStandard {
 		return zero, "unavailable_sources"
 	}
-	// Inspect supplied source paths before the captured parser opens dependencies.
 	primary, e := descriptorRead(a, r.Record.ConfigPath, int(config.CaptureMaxBytes))
 	if e != nil {
 		return zero, "unavailable_sources"
@@ -80,8 +77,6 @@ func captureDescriptor(r Request, a *acquisition) (admittedDescriptor, string) {
 	if e != nil {
 		return zero, "unavailable_owner"
 	}
-	// Reject duplicate/case-aliased top-level fields before the standard control
-	// decoder. Unknown fields refuse; observations never repair a control record.
 	value, e := parseBindingValue(raw)
 	if e != nil {
 		return zero, "unavailable_owner"
@@ -123,9 +118,6 @@ func captureDescriptor(r Request, a *acquisition) (admittedDescriptor, string) {
 	return admittedDescriptor{cfg.SourcesDigest(), append([]string(nil), l.Progress.Repositories...), raw}, ""
 }
 
-// Metadata-only admission precedes content acquisition; the second opened
-// descriptor must retain that exact stamp and private mode. Parents are checked
-// by acquisition, and the retained observation participates in closing equality.
 func descriptorRead(a *acquisition, path string, limit int) ([]byte, error) {
 	_, before, e := a.observe(path, 0, false)
 	if e != nil || before.absent || before.meta.mode&0077 != 0 {

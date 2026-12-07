@@ -16,9 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/testexec"
 )
 
-// Exercise the real configured process deadline through the built CLI. A TCP
-// handshake proves status started; EOF proves that command no longer owns its
-// connection. The helper has no descendants and a finite independent lifetime.
 func TestScenarioProcessStatusTimeout(t *testing.T) {
 	d, err := testexec.NewDir(filepath.Join(t.TempDir(), "bin"))
 	if err != nil {
@@ -90,8 +87,6 @@ func TestScenarioProcessStatusTimeout(t *testing.T) {
 	done := make(chan Result, 1)
 	finished := make(chan struct{})
 	go func() { defer close(finished); done <- tick() }()
-	// On any assertion failure, close the handshake, then wait for the exact
-	// CLI we started. No PID scans, process groups or broad kill operations.
 	defer func() {
 		select {
 		case <-finished:
@@ -148,8 +143,6 @@ func TestScenarioProcessStatusTimeout(t *testing.T) {
 		t.Fatalf("healthy follow-up did not resume primary: %+v JSON=%v calls=%q", r, v, calls())
 	}
 
-	// Same setup, different structured observation: a real rate limit must
-	// exercise the opted-in fallback, so a broken setup cannot pass suppression.
 	mode("limit")
 	w.Advance(10 * time.Minute)
 	r = tick()

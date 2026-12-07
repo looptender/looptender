@@ -13,9 +13,6 @@ import (
 	"time"
 )
 
-// ShutdownRequest binds a restrictive operation to one challenged invocation.
-// Caller is the unchanged CLI caller identity, under the existing local-user
-// trust boundary. Possession of the private endpoint key is not person proof.
 type ShutdownRequest struct {
 	RunID     string    `json:"runID"`
 	Nonce     string    `json:"nonce"`
@@ -30,9 +27,6 @@ type shutdownWire struct {
 	MAC     string          `json:"mac"`
 }
 
-// EnableShutdown installs a nonblocking validator/canceller. It must never call
-// Close, wait for this endpoint, or change controls. A successful response means
-// cancellation was accepted, not that the daemon has exited.
 func (s *Server) EnableShutdown(fn func(ShutdownRequest) error) {
 	if s == nil {
 		return
@@ -65,8 +59,6 @@ func (s *Server) serveShutdown(c net.Conn, line string) {
 	_ = json.NewEncoder(c).Encode(response{b, sign(s.endpoint.Key, "shutdown-response\n"+w.Request.Nonce, b)})
 }
 
-// Shutdown sends exactly one signed request. Any transport failure after sending
-// is unknown; callers must reconcile, never signal a PID or blindly restart.
 func Shutdown(ctx context.Context, dir string, expected Snapshot, binding, caller string) error {
 	if !expected.Shutdown || !validKey(expected.ShutdownID) {
 		return errors.New("shutdown unavailable: legacy daemon requires its original owned lifecycle manager")

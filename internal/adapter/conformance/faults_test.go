@@ -15,22 +15,18 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// fakeAgent is an in-memory agent and adapter in one. With no fault it keeps
-// every contract. Each fault breaks exactly one, to show the suite catches it
-// and says what to change.
 type fakeAgent struct {
 	mu        sync.Mutex
 	fault     string
 	stateDir  string
 	situation Situation
 	sent      []Sent
-	foreign   bool // foreign work is alive
-	agents    int  // agents running
+	foreign   bool
+	agents    int
 	sending   bool
-	memory    string // a session kept only in memory
+	memory    string
 }
 
-// session is what the adapter saved in its state directory.
 func (f *fakeAgent) session() string {
 	b, _ := os.ReadFile(filepath.Join(f.stateDir, "session"))
 	return string(b)
@@ -118,14 +114,13 @@ func (f *fakeAgent) Send(_ context.Context, prompt string, _ adapter.Mode) error
 	f.mu.Lock()
 	f.sending = true
 	f.mu.Unlock()
-	time.Sleep(20 * time.Millisecond) // a send takes a moment
+	time.Sleep(20 * time.Millisecond)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.sending = false
 	if f.situation == Active && f.fault != "second agent" {
 		return adapter.ErrUnsupported{Op: "sending to a working agent"}
 	}
-	// The prompt goes into a private file, and the session beside it.
 	mode := os.FileMode(0o600)
 	if f.fault == "readable prompt file" {
 		mode = 0o644
@@ -163,7 +158,7 @@ func (f *fakeAgent) Send(_ context.Context, prompt string, _ adapter.Mode) error
 		os.WriteFile(filepath.Join(f.stateDir, "session"), []byte("session-example"), 0o600)
 	}
 	if f.situation == Active {
-		f.agents++ // a second agent beside the one that is working
+		f.agents++
 		return nil
 	}
 	f.situation = Idle
@@ -182,7 +177,6 @@ func (f *fakeAgent) Stop(context.Context) error {
 	return nil
 }
 
-// fakeRig stages the fake agent directly.
 type fakeRig struct{ f *fakeAgent }
 
 func (r fakeRig) Supports(Situation) bool { return true }
@@ -227,7 +221,6 @@ func outcomes(results []Result) map[string]Result {
 	return out
 }
 
-// A fake that keeps every contract passes every case that applies to it.
 func TestAConformingAdapterPassesEveryCase(t *testing.T) {
 	for id, r := range outcomes(Run(context.Background(), fakeSubject(t, ""), Options{})) {
 		unwritable := id == "state-unwritable" && (runtime.GOOS == "windows" || os.Geteuid() == 0)
@@ -237,8 +230,6 @@ func TestAConformingAdapterPassesEveryCase(t *testing.T) {
 	}
 }
 
-// Each fault breaks one contract. The case for that contract fails, says
-// what to change, and no unrelated case fails with it.
 func TestEachFaultFailsItsOwnCase(t *testing.T) {
 	for fault, want := range map[string]struct{ id, says string }{
 		"invents a state":             {"never-guess", "is not one of idle, active, pending, stopping, error, unknown"},
@@ -278,9 +269,6 @@ func TestEachFaultFailsItsOwnCase(t *testing.T) {
 				t.Fatalf("%s: %s %q; want a failure that says %q", want.id, r.Outcome, r.Detail, want.says)
 			}
 			for id, r := range got {
-				// A broken declared capability also fails the declaration
-				// case, and a resend also breaks resume's delivery count.
-				// Every case that counts deliveries sees a duplicate.
 				duplicate := (fault == "resends on read" || fault == "sends twice") && strings.Contains(r.Detail, "times")
 				related := id == want.id || id == "declared-matches" || duplicate ||
 					(fault == "hangs" && r.Outcome == Fail && strings.Contains(r.Detail, "status read"))
@@ -292,8 +280,6 @@ func TestEachFaultFailsItsOwnCase(t *testing.T) {
 	}
 }
 
-// A real agent has no stand-in. Only the status case runs, nothing is ever
-// sent, and nothing the adapter says about a failure is repeated.
 func TestARealAgentIsOnlyRead(t *testing.T) {
 	f := &fakeAgent{situation: Idle, stateDir: t.TempDir()}
 	live := Subject{Name: "real", New: func() (adapter.Adapter, error) { return f, nil }}
@@ -314,11 +300,10 @@ func TestARealAgentIsOnlyRead(t *testing.T) {
 	}
 }
 
-// The states a status read may return, and the ones it may not.
 func TestValidObservations(t *testing.T) {
 	for _, obs := range []decide.Observation{
 		{State: decide.Idle}, {State: decide.Idle, ErrorClass: decide.ErrNone}, {State: decide.Active}, {State: decide.Pending}, {State: decide.Stopping},
-		{State: decide.Active, ErrorClass: decide.ErrOverloaded}, // working through its own retry
+		{State: decide.Active, ErrorClass: decide.ErrOverloaded},
 		{State: decide.Error, ErrorClass: decide.ErrUnknown}, {State: decide.Error, ErrorClass: decide.ErrRateLimit}, {State: decide.Unknown},
 		{State: decide.Unknown, ErrorClass: decide.ErrUnknown}, {State: decide.Idle, AwaitingInput: true},
 	} {
@@ -337,7 +322,6 @@ func TestValidObservations(t *testing.T) {
 	}
 }
 
-// Something written outside the state directory fails its own case.
 func TestWritesOutsideTheStateDirectoryAreCaught(t *testing.T) {
 	project := t.TempDir()
 	f := &fakeAgent{situation: Idle, stateDir: t.TempDir()}
@@ -354,7 +338,6 @@ func TestWritesOutsideTheStateDirectoryAreCaught(t *testing.T) {
 	}
 }
 
-// Exercise the public no-rig path as well as the observation validator.
 type fixedObservation struct {
 	adapter.Adapter
 	obs decide.Observation

@@ -8,9 +8,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// customDefinitionYAML is an agent defined in configuration, written only
-// from the fictional agent's documented interface in standin_custom_test.go.
-// Paths are single-quoted so a Windows path needs no escaping.
 const customDefinitionYAML = `version: 1
 loop:
   name: example-loop
@@ -39,19 +36,14 @@ loop:
       capabilities: {exact_resume: true, can_be_stopped: true, structured_errors: true, structured_waiting: true}
 `
 
-// editCustom, when set by a control, changes the definition after parsing.
 var editCustom func(*config.Custom)
 
-// customAgent loads the definition through the configuration parser, as a
-// loop would, with this test binary as the agent's executable.
 func customAgent(t *testing.T, workdir string, env map[string]string) config.Agent {
 	t.Helper()
 	cfg, err := config.Parse([]byte(fmt.Sprintf(customDefinitionYAML, os.Args[0], workdir)))
 	if err != nil {
 		t.Fatalf("custom definition: %v", err)
 	}
-	// The stand-in's part is chosen through the environment, as a person's
-	// own agent would read its settings.
 	cfg.Loop.Custom.Env = map[string]string{}
 	for k, v := range env {
 		cfg.Loop.Custom.Env[k] = v
@@ -63,17 +55,11 @@ func customAgent(t *testing.T, workdir string, env map[string]string) config.Age
 	return cfg.Loop.Agent
 }
 
-// declaredByDefinition is what a definition declares about its agent. The
-// contract for custom declares only that the definition says.
 func declaredByDefinition(c config.Custom) Declared {
 	caps := c.Definition.Capabilities
 	return Declared{ExactResume: caps.ExactResume, Stoppable: caps.CanBeStopped, StructuredErrors: caps.StructuredErrors, StructuredWaiting: caps.StructuredWaiting}
 }
 
-// Failing controls: a definition that declares a capability but misstates
-// the agent's documented interface for it is caught by the suite, not taken
-// on trust. The unedited definition passes the same cases (see
-// TestBuiltInAdaptersKeepTheContract).
 func TestAMisstatedDefinitionFailsTheSuite(t *testing.T) {
 	for _, c := range []struct {
 		name, fails string

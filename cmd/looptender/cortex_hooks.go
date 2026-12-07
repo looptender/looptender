@@ -28,6 +28,19 @@ func claudeCodeHookSettings(event, matcher, command string) map[string]any {
 	return map[string]any{"hooks": map[string]any{event: []any{entry}}}
 }
 
+func mergeClaudeCodeHookSettings(all ...map[string]any) map[string]any {
+	events := map[string]any{}
+	for _, settings := range all {
+		hooks, _ := settings["hooks"].(map[string]any)
+		for event, entries := range hooks {
+			list, _ := events[event].([]any)
+			more, _ := entries.([]any)
+			events[event] = append(list, more...)
+		}
+	}
+	return map[string]any{"hooks": events}
+}
+
 func writeClaudeCodeHookSettings(e env, settings map[string]any) int {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)

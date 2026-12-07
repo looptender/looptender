@@ -16,10 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// lastCheckBeforeAGap records a loop that has shown its usual interval (ten
-// minutes) and was last checked at `at`, by a check that was then killed
-// with a send recorded but not settled: the case a gap most often follows,
-// because a check killed mid-send is what makes a scheduler give up.
 func lastCheckBeforeAGap(t *testing.T, w *world, at time.Time, startedBy *state.Routine) {
 	t.Helper()
 	st, err := state.Load(w.dir)
@@ -39,9 +35,6 @@ func subscribe(w *world, subscribed bool, events ...string) {
 	w.cfg.Loop.Report = &config.Report{Events: events}
 }
 
-// After a four-hour gap, a send recorded before the gap is handled exactly
-// as main handles it, whether check_gap is subscribed or not, and check_gap
-// is sent once, after the check that handled it was saved.
 func TestCheckGapLeavesRecordedSendsToTheRules(t *testing.T) {
 	gap := 4 * time.Hour
 	type outcome struct {
@@ -106,7 +99,7 @@ func TestCheckGapLeavesRecordedSendsToTheRules(t *testing.T) {
 			lastCheckBeforeAGap(t, w, t0, nil)
 			unsaved(t, w, t0, "handoff", "claude-other")
 			control.Update(w.dir, func(f *control.File) { f.Paused = true })
-			runTick(t, w, t0.Add(gap)) // held: does not read the records
+			runTick(t, w, t0.Add(gap))
 			control.Update(w.dir, func(f *control.File) { f.Paused = false })
 			r := runTick(t, w, t0.Add(gap+time.Minute))
 			ctl, _ := control.Load(w.dir)
@@ -128,7 +121,6 @@ func TestCheckGapLeavesRecordedSendsToTheRules(t *testing.T) {
 			if with != without {
 				t.Fatalf("check_gap changed the outcome:\nwith    %+v\nwithout %+v", with, without)
 			}
-			// A paused loop is not judged, so its gap is not reported.
 			want := 1
 			if strings.Contains(tc.name, "paused") {
 				want = 0
@@ -140,9 +132,6 @@ func TestCheckGapLeavesRecordedSendsToTheRules(t *testing.T) {
 	}
 }
 
-// savedAtDelivery reports into the world and keeps state.json as it was on
-// disk when check_gap was delivered: what a check killed at that moment
-// leaves.
 type savedAtDelivery struct {
 	w     *world
 	saved *state.File
@@ -157,9 +146,6 @@ func (r savedAtDelivery) Report(ctx context.Context, e report.Event) error {
 	return r.w.Report(ctx, e)
 }
 
-// check_gap is sent after the check that marks the gap reported is saved.
-// A check killed while delivering it has already saved the mark and its own
-// time, so no later check sends it again, however many are killed.
 func TestCheckGapIsNotRepeatedAfterAKillAtDelivery(t *testing.T) {
 	w := newWorld(t, true, false)
 	subscribe(w, true)
@@ -175,7 +161,6 @@ func TestCheckGapIsNotRepeatedAfterAKillAtDelivery(t *testing.T) {
 	if !saved.CheckedAt.Equal(at) {
 		t.Fatalf("delivered before this check was saved: checked %v", saved.CheckedAt)
 	}
-	// Killed there: the next checks start from that saved state.
 	if err := state.Save(w.dir, saved); err != nil {
 		t.Fatal(err)
 	}
@@ -190,8 +175,6 @@ func TestCheckGapIsNotRepeatedAfterAKillAtDelivery(t *testing.T) {
 	}
 }
 
-// A dry run reports nothing and keeps the gap for the next real check, with
-// the identity of the check before the gap; the next real check reports it.
 func TestCheckGapAfterADryRun(t *testing.T) {
 	w := newWorld(t, true, false)
 	subscribe(w, true)
@@ -226,9 +209,6 @@ func TestCheckGapAfterADryRun(t *testing.T) {
 	}
 }
 
-// A loop held by a person, paused or declared complete may have had its
-// scheduler stopped on purpose: resuming it sends no check_gap. A requested
-// stop is not a hold.
 func TestCheckGapIsNotReportedForAHeldLoop(t *testing.T) {
 	for _, hold := range []string{"paused", "awaiting", "completed"} {
 		w := newWorld(t, true, false)
@@ -245,16 +225,12 @@ func TestCheckGapIsNotReportedForAHeldLoop(t *testing.T) {
 	}
 }
 
-// check_gap is an essential report: it may take the time reserved for those
-// when the check's own budget is spent.
 func TestCheckGapIsAnEssentialReport(t *testing.T) {
 	if !essentialReports[checkGapEvent] {
 		t.Fatal("check_gap is not essential")
 	}
 }
 
-// A daemon that ran the last check and is still running was running through
-// the gap: the computer slept, and no check_gap is sent.
 func TestCheckGapIsNotReportedWhenTheSameDaemonSlept(t *testing.T) {
 	w := newWorld(t, true, false)
 	subscribe(w, true)
@@ -270,8 +246,6 @@ func TestCheckGapIsNotReportedWhenTheSameDaemonSlept(t *testing.T) {
 	}
 }
 
-// Checks turned away by an earlier check that still holds the lock: the
-// report says a check may have hung, not that the scheduler stopped.
 func TestCheckGapAfterTurnedAwayChecksBlamesTheHungCheck(t *testing.T) {
 	w := newWorld(t, true, false)
 	subscribe(w, true)

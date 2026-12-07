@@ -16,13 +16,8 @@ import (
 	"github.com/looptender/looptender/internal/window"
 )
 
-// DefaultCommandPrefix runs the command when the caller names no build of it.
 const DefaultCommandPrefix = "looptender"
 
-// ContextInput is what loopcontext.Build reads, from records the caller has
-// loaded: ctl and st are nil when they could not be read. It reads the send
-// count and the progress baseline itself, when the limits that use them are
-// set. prefix and cfgArg are already quoted for the shell.
 func ContextInput(cfg *config.Config, prefix, cfgArg string, ctl *control.File, st *state.File, now time.Time) loopcontext.Input {
 	l := cfg.Loop
 	in := loopcontext.Input{Loop: l, CommandPrefix: prefix, ConfigArg: cfgArg, Control: ctl, State: st, Now: now}
@@ -70,12 +65,6 @@ func ContextInput(cfg *config.Config, prefix, cfgArg string, ctl *control.File, 
 	return in
 }
 
-// contextDigest is a digest of the context's content without the figures
-// that move with every send or with the clock (counts used and remaining,
-// time remaining, whether a limit is reached, whether the window is open
-// now), and of the time of the last saved control change, so any control
-// save (enable, resume, a change of owner, a hold) makes the next send
-// carry the context again.
 func contextDigest(v loopcontext.View, controlAt time.Time) string {
 	v.Bounds.Limits = append([]loopcontext.Bound(nil), v.Bounds.Limits...)
 	for i := range v.Bounds.Limits {
@@ -91,11 +80,6 @@ func contextDigest(v loopcontext.View, controlAt time.Time) string {
 	return hex.EncodeToString(sum[:12])
 }
 
-// newConversation says target's next turn starts a new conversation that
-// looptender knows of: a headless target whose agent does not continue a
-// saved session, so every turn is new, or one with a session reset waiting.
-// For BB, the generic process and Cursor it is always false: looptender
-// cannot see from here which conversation they reach.
 func (t *tick) newConversation(target string) bool {
 	agent := t.loop.Agent
 	if target != state.Primary {
@@ -112,17 +96,9 @@ func (t *tick) newConversation(target string) bool {
 	return !spec.Capabilities.ExactResume || runner.Dir(filepath.Join(t.loop.StateDir, "targets", target)).ResetPending()
 }
 
-// withContext appends the supervision context to a message for target when
-// it is due, and returns the record to save once the adapter call returns
-// without error; nil when nothing was added. The caller checks the key and
-// leaves out a notice-only message. A brief always carries it: it is the
-// first message to that conversation for this move. Any other send carries
-// it when no record exists, when the content or the last control save
-// differs from the record, or when the target's next turn starts a new
-// conversation.
 func (t *tick) withContext(m prompt.Message, target, action string) (prompt.Message, *state.ContextSent) {
 	st := t.st
-	st.ActiveTarget = target // the context of the conversation this goes to
+	st.ActiveTarget = target
 	prefix := t.opts.CommandPrefix
 	if prefix == "" {
 		prefix = DefaultCommandPrefix

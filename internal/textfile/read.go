@@ -1,6 +1,3 @@
-// Package textfile reads bounded regular files without transforming their bytes.
-// Callers own text validation and user-facing policy. A successful read is not an
-// immutable snapshot of a file another process may be changing in place.
 package textfile
 
 import (
@@ -10,9 +7,6 @@ import (
 	"runtime"
 )
 
-// Errors contain neither the input path nor underlying filesystem error text.
-// Callers can distinguish failures with errors.Is, including a close failure
-// accompanying another failure.
 var (
 	ErrInvalidLimit = errors.New("invalid file read limit")
 	ErrUnsupported  = errors.New("regular file reader unsupported on this platform")
@@ -33,25 +27,14 @@ type inputFile interface {
 	Close() error
 }
 
-// ReadRegular follows symlinks to regular files and reads at most maxBytes+1
-// bytes. Every failure returns nil bytes, never a usable prefix. Unix opens are
-// nonblocking so a FIFO substitution cannot wait for a writer at open. This is
-// not a deadline for device, filesystem, metadata or regular-file I/O.
 func ReadRegular(path string, maxBytes int64) ([]byte, error) {
 	return readRegular(path, maxBytes, openRegular)
 }
 
-// ReadRegularNoFollow refuses a final-component symlink and returns metadata
-// from the same acquired descriptor. It does not authenticate parent directories
-// or prevent another writer from changing/replacing the file after this read.
 func ReadRegularNoFollow(path string, maxBytes int64) ([]byte, os.FileInfo, error) {
 	return readRegularInfo(path, maxBytes, openRegularNoFollow)
 }
 
-// ReadPrivateRegularNoFollow additionally checks descriptor permissions before
-// reading and refuses observed descriptor/path drift afterward. It is supported
-// on macOS/Linux only; POSIX mode bits do not establish Windows ACL privacy.
-// This is cooperative observation, not parent fencing or an atomic snapshot.
 func ReadPrivateRegularNoFollow(path string, maxBytes int64) ([]byte, os.FileInfo, error) {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		return nil, nil, ErrUnsupported
@@ -59,7 +42,6 @@ func ReadPrivateRegularNoFollow(path string, maxBytes int64) ([]byte, os.FileInf
 	return readRegularInfoChecked(path, maxBytes, openRegularNoFollow, &privateReadChecks{os.Lstat, os.SameFile})
 }
 
-// Per-call seams permit injected descriptor failures without opening devices.
 type privateReadChecks struct {
 	lstat    func(string) (os.FileInfo, error)
 	sameFile func(os.FileInfo, os.FileInfo) bool
@@ -82,7 +64,6 @@ func readRegularInfo(path string, maxBytes int64, open func(string) (inputFile, 
 }
 
 func readRegularInfoChecked(path string, maxBytes int64, open func(string) (inputFile, error), private *privateReadChecks) (data []byte, info os.FileInfo, err error) {
-	// Leave room for the sentinel byte in both int64 and the allocation's int.
 	if maxBytes <= 0 || maxBytes >= int64(^uint(0)>>1) {
 		return nil, nil, ErrInvalidLimit
 	}

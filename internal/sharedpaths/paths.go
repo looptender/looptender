@@ -49,8 +49,6 @@ func mode(s string) bool {
 	return false
 }
 
-// rawPaths accepts only the fixed --raw -z --no-renames --no-abbrev shape.
-// Byte-exact UTF-8 paths (including tabs and newlines) are never line-split.
 func rawPaths(raw []byte, roots []string) (map[string]struct{}, error) {
 	if len(raw) > maxOutput {
 		return nil, errUnavailable
@@ -78,7 +76,6 @@ func rawPaths(raw []byte, roots []string) (map[string]struct{}, error) {
 		if _, ok := out[p]; ok {
 			return nil, errUnavailable
 		}
-		// Endpoint-union roots, not a receipt of changed submodules.
 		if f[0][1:] == "160000" || f[1] == "160000" || excluded(p, roots) {
 			continue
 		}

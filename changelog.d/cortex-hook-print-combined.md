@@ -1,0 +1,1 @@
+- New: `looptender cortex hook print claude-code` prints one Claude Code settings snippet with both Cortex hooks: the check-turn `Stop` hook and the usage log `PostToolUse` hook, for the project named by `--slug` or the registered project of the working directory. It only prints and never writes settings.

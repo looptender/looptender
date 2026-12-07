@@ -19,8 +19,6 @@ func TestWindowsCheckExecutableMarkedAbsenceIsUnavailable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The metadata reader is portable even though Windows cannot record a
-	// running image identity or replace a build through the panel.
 	if err := saveAllowance(dir, CheckExecutableName, data); err != nil {
 		t.Fatal(err)
 	}

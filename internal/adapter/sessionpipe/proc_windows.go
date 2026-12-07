@@ -13,8 +13,6 @@ const (
 	stillActive            = 259
 )
 
-// detach starts the ask in its own process group, so a console interrupt to
-// the supervisor does not end a delivery under way.
 func detach(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNewProcessGroup}
 }

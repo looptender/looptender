@@ -45,8 +45,6 @@ func invalid(t *testing.T, s Selection, o Observation, c Context) {
 	}
 }
 
-// 1: The current BB doctor-like shape is useful without supplying authority or
-// inventing the revision, ownership, occurrence or loop binding it cannot supply.
 func TestSelectedScriptFactsAndUnsupportedProfile(t *testing.T) {
 	s, o, c := fixture()
 	r := Preview(s, o, c)
@@ -72,8 +70,6 @@ func TestSelectedScriptFactsAndUnsupportedProfile(t *testing.T) {
 	}
 }
 
-// 2: Tuple components, case and delimiters remain exact. Display labels never
-// repair or merge different source/project/native identities.
 func TestExactSelectionIdentityAndAliasSafety(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		t.Run(strconv.Itoa(i), func(t *testing.T) {
@@ -112,7 +108,6 @@ func TestExactSelectionIdentityAndAliasSafety(t *testing.T) {
 	}
 }
 
-// 3: Explicit false/none is different from missing; contradictions stay visible.
 func TestPresenceAndOwnershipDimensions(t *testing.T) {
 	s, o, c := fixture()
 	o.Enabled = supplied(false)
@@ -165,8 +160,6 @@ func TestPresenceAndOwnershipDimensions(t *testing.T) {
 	}
 }
 
-// 4: No acquired time and no due/execution inference. Freshness is only relative
-// to supplied time/policy; reported outcome never grants useful-work acceptance.
 func TestRetrievalAndReportedTimeBoundaries(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -225,8 +218,6 @@ func TestRetrievalAndReportedTimeBoundaries(t *testing.T) {
 	}
 }
 
-// 5: Only explicit expected-vs-observed revisions, never action history or
-// generation allocation. Recency changes cannot invent/change native identity.
 func TestExplicitExpectedRevisionComparisons(t *testing.T) {
 	for _, dimension := range []string{"definition", "owner"} {
 		for _, mode := range []string{"match", "changed", "missing", "contradictory"} {
@@ -277,8 +268,6 @@ func TestExplicitExpectedRevisionComparisons(t *testing.T) {
 	}
 }
 
-// 6: Every independent restriction and the complete set coexist with source
-// facts. Neither intensity nor green-evidence references clear anything.
 func TestEveryRestrictionSurvives(t *testing.T) {
 	names := []string{"disabled", "paused", "stop", "completed", "awaiting_user", "refused", "account_restricted", "unknown_outcome", "superseded", "pending_transfer"}
 	for i, name := range names {
@@ -304,7 +293,6 @@ func TestEveryRestrictionSurvives(t *testing.T) {
 	if !reflect.DeepEqual(r.Restrictions, names) {
 		t.Fatal(r.Restrictions)
 	}
-	// A malformed unrelated input must not hide known restrictions.
 	o.Label = strings.Repeat("x", MaxStringBytes+1)
 	r = Preview(s, o, c)
 	if !reflect.DeepEqual(r.Restrictions, names) || !has(r.Reasons, "invalid_input") {
@@ -312,8 +300,6 @@ func TestEveryRestrictionSurvives(t *testing.T) {
 	}
 }
 
-// 7: Independent of missing-evidence refusals: every optional claim populated
-// and every claimed effect supported still cannot create an executable output.
 func TestFullyPopulatedClaimsNeverEnableEffects(t *testing.T) {
 	s, o, c := fixture()
 	s.ExpectedDefinition = supplied("definition-example")
@@ -339,8 +325,6 @@ func TestFullyPopulatedClaimsNeverEnableEffects(t *testing.T) {
 	}
 }
 
-// 8: Implementation caps, invalid states/optional combinations, fixed reasons,
-// deep copies and production-import/time-acquisition constraints.
 func TestBoundsEnumsAndPrivateDiagnostics(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		for _, n := range []int{0, MaxStringBytes, MaxStringBytes + 1} {
@@ -487,8 +471,6 @@ func TestProductionHasNoIOOrClockAcquisition(t *testing.T) {
 }
 
 func TestStringAndFreshnessExactCapsAndNoRawContradictions(t *testing.T) {
-	// All opaque optional revisions/bindings can reach the fixed cap, but never
-	// carry a hidden value when their state declares absence or contradiction.
 	setters := []func(*Selection, *Observation, string){
 		func(s *Selection, o *Observation, v string) { s.ExpectedDefinition = supplied(v) },
 		func(s *Selection, o *Observation, v string) { s.ExpectedOwnerRevision = supplied(v) },

@@ -236,7 +236,6 @@ func TestResumeCallbackCodecAndReviewFormat(t *testing.T) {
 	const ticketID = "resume_fedcba9876543210fedcba9876543210"
 	const prefix = "abcdef0123456789"
 
-	// Prepare-resume round trip.
 	prData, err := EncodeControlCallback(ControlCallback{
 		Action:         ActionPrepareResume,
 		RegistrationID: regID,
@@ -253,7 +252,6 @@ func TestResumeCallbackCodecAndReviewFormat(t *testing.T) {
 		t.Fatalf("decode prepare_resume: got %+v (%v)", gotPR, ok)
 	}
 
-	// Confirm-resume lossless 47-byte round trip.
 	rData, err := EncodeControlCallback(ControlCallback{
 		Action:         ActionResume,
 		RegistrationID: regID,
@@ -270,13 +268,11 @@ func TestResumeCallbackCodecAndReviewFormat(t *testing.T) {
 		t.Fatalf("decode resume: got %+v (%v)", gotR, ok)
 	}
 
-	// Invalid resume payloads must fail closed.
 	invalid := []string{
 		"r:",
 		"r:short:short",
 		"r:AAAAAAAAAAAAAAAAAAAAAA:BBBBBBBBBBBBBBBBBBBBBB:extra",
 		"r:!!!!!!!!!!!!!!!!!!!!!!:!!!!!!!!!!!!!!!!!!!!!!",
-		// Non-canonical trailing bits in 22-char base64url (last char 'B' has non-zero unused bits).
 		"r:AAAAAAAAAAAAAAAAAAAAAB:AAAAAAAAAAAAAAAAAAAAAA",
 	}
 	for _, raw := range invalid {
@@ -294,7 +290,6 @@ func TestResumeCallbackCodecAndReviewFormat(t *testing.T) {
 		t.Fatal("expected TicketID on ActionPause to be rejected")
 	}
 
-	// FormatResumeReviewMessage renders redacted review and Confirm resume button.
 	exp := time.Date(2026, 11, 20, 12, 5, 0, 0, time.UTC)
 	text, markup, err := FormatResumeReviewMessage(ResumeReview{
 		Device:         "example-host",
@@ -332,8 +327,6 @@ func TestResumeCallbackCodecAndReviewFormat(t *testing.T) {
 	}
 }
 
-// A stopped or finished loop takes two taps: the review's button only asks,
-// and the second message, worded on its own, carries the ticket.
 func TestStopOrCompletionHasItsOwnConfirmation(t *testing.T) {
 	regID := "loop_0123456789abcdef0123456789abcdef"
 	ticketID := "resume_fedcba9876543210fedcba9876543210"

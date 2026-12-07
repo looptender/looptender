@@ -8,9 +8,6 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// At a usage limit on a route that states its account, the check asks for
-// that account's login check; never on a dry run, never for a route that
-// states none, and never when the target is not at a limit.
 func TestLimitAsksForTheStatedAccountsLoginCheck(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.cfg.Loop.Agent.Account = "example-claude-a"

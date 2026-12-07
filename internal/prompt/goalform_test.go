@@ -72,7 +72,7 @@ func TestComposeWakeOnChangeOffIsByteIdentical(t *testing.T) {
 	if err != nil || got != want || called {
 		t.Fatalf("off: %q %v called=%v, want %q", got.Text, err, called, want.Text)
 	}
-	loop.PromptGoal, loop.PromptGoalOnChange = false, true // rejected by config validation; still never short
+	loop.PromptGoal, loop.PromptGoalOnChange = false, true
 	if got, err := ComposeWakeOnChange(loop, func(string, uint64) bool { return true }); err != nil || got.Text != loop.Prompt || got.GoalForm != "" {
 		t.Fatalf("without prompt_goal: %+v %v", got, err)
 	}

@@ -10,13 +10,10 @@ import (
 	"time"
 )
 
-// Worktree is one entry of `git worktree list --porcelain`, as Git reports
-// it. It is for read-only inventories; the progress fingerprint keeps its own
-// stricter reading.
 type Worktree struct {
 	Path     string
-	Head     string // full commit ID, "" for a bare or empty entry
-	Branch   string // short branch name, "" when detached
+	Head     string
+	Branch   string
 	Detached bool
 	Bare     bool
 	Prunable bool
@@ -25,8 +22,6 @@ type Worktree struct {
 
 var commitID = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 
-// ListWorktrees lists every registered worktree of repo, the main one first.
-// It runs one read-only Git command and never prunes or repairs anything.
 func ListWorktrees(ctx context.Context, repo string) ([]Worktree, error) {
 	out, err := git(ctx, repo, "worktree", "list", "--porcelain")
 	if err != nil {
@@ -38,7 +33,6 @@ func ListWorktrees(ctx context.Context, repo string) ([]Worktree, error) {
 		for _, line := range strings.Split(entry, "\n") {
 			switch {
 			case strings.HasPrefix(line, "worktree "):
-				// Git writes forward slashes on Windows too.
 				w.Path = filepath.FromSlash(strings.TrimPrefix(line, "worktree "))
 			case strings.HasPrefix(line, "HEAD "):
 				w.Head = strings.TrimPrefix(line, "HEAD ")
@@ -68,9 +62,6 @@ func ListWorktrees(ctx context.Context, repo string) ([]Worktree, error) {
 	return list, nil
 }
 
-// DirtyCount is how many tracked files differ from HEAD in tree, by the same
-// definition as the progress fingerprint: untracked files are not counted.
-// Optional Git locks are off, so the index is not refreshed on disk.
 func DirtyCount(ctx context.Context, tree string) (int, error) {
 	out, err := git(ctx, tree, "status", "--porcelain", "--untracked-files=no")
 	if err != nil {
@@ -82,9 +73,6 @@ func DirtyCount(ctx context.Context, tree string) (int, error) {
 	return len(strings.Split(out, "\n")), nil
 }
 
-// ChangedCount is how many tracked and untracked files differ from HEAD in
-// tree. Unlike DirtyCount it counts untracked files, which `git worktree
-// remove` would refuse to delete; ignored files are not counted.
 func ChangedCount(ctx context.Context, tree string) (int, error) {
 	out, err := git(ctx, tree, "status", "--porcelain", "--untracked-files=normal")
 	if err != nil {
@@ -96,22 +84,15 @@ func ChangedCount(ctx context.Context, tree string) (int, error) {
 	return len(strings.Split(out, "\n")), nil
 }
 
-// BaseRef is the reference a repository's worktrees are compared with: the
-// name given, or the remote's default branch when name is "".
 type BaseRef struct {
-	Name   string
-	Commit string
-	// RemoteTracking is true when Name is a reference under refs/remotes.
+	Name           string
+	Commit         string
 	RemoteTracking bool
-	// UpdatedAt is when the reference last moved, from its own reflog; zero
-	// when it has none. A remote-tracking reference moves on a fetch from, or
-	// a push to, its remote.
-	UpdatedAt time.Time
+	UpdatedAt      time.Time
 }
 
 var refName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
 
-// ResolveBase resolves the comparison reference in repo without fetching.
 func ResolveBase(ctx context.Context, repo, name string) (BaseRef, error) {
 	if name == "" {
 		out, err := git(ctx, repo, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD")
@@ -131,8 +112,6 @@ func ResolveBase(ctx context.Context, repo, name string) (BaseRef, error) {
 	full, err := git(ctx, repo, "rev-parse", "--symbolic-full-name", name)
 	if err == nil && strings.HasPrefix(full, "refs/") {
 		b.RemoteTracking = strings.HasPrefix(full, "refs/remotes/")
-		// The reference's own reflog, unlike FETCH_HEAD, belongs to this
-		// reference and is shared by every worktree.
 		if out, err := git(ctx, repo, "reflog", "show", "-1", "--format=%ct", full, "--"); err == nil {
 			if sec, err := strconv.ParseInt(out, 10, 64); err == nil {
 				b.UpdatedAt = time.Unix(sec, 0).UTC()
@@ -142,7 +121,6 @@ func ResolveBase(ctx context.Context, repo, name string) (BaseRef, error) {
 	return b, nil
 }
 
-// Ahead is how many commits head has that base does not.
 func Ahead(ctx context.Context, repo, base, head string) (int, error) {
 	if !commitID.MatchString(base) || !commitID.MatchString(head) {
 		return 0, errors.New("unsupported commit ID")

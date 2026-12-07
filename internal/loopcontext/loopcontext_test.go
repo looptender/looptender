@@ -320,8 +320,6 @@ func TestBuild(t *testing.T) {
 			tc.edit(&in)
 			v := Build(in)
 			tc.check(t, v)
-			// The JSON form never has null lists, so a reader can range
-			// over every list without a check.
 			b, err := json.Marshal(v)
 			if err != nil {
 				t.Fatal(err)
@@ -341,8 +339,6 @@ func TestBuild(t *testing.T) {
 	}
 }
 
-// Build reads only its input: the same input gives the same context, and
-// the input is not changed.
 func TestBuildIsPure(t *testing.T) {
 	in := base()
 	in.Control.Ownership = &control.Ownership{ThreadID: "thr_owner1", Generation: 1}
@@ -408,10 +404,6 @@ authority:
 	}
 }
 
-// Each fixed sentence is pinned word for word. Every one must hold in every
-// configuration: a lane sentence that depends on lane recovery, or a claim
-// that only a person clears a hold, which nothing enforces, does not belong
-// here.
 func TestFixedSentences(t *testing.T) {
 	if CallerIdentity != "Caller identity is taken from BB_THREAD_ID, which is checked only for its form and not with BB. A command run without it has no caller identity and is treated as an ordinary terminal." {
 		t.Fatalf("caller identity %q", CallerIdentity)
@@ -432,8 +424,6 @@ func TestFixedSentences(t *testing.T) {
 	if laneStop != "looptender stops a lane only for stop --lanes, which is for a person. looptender does not enforce this." || laneRetryOff != "Lane recovery is off: looptender does not retry a lane's failed turn." {
 		t.Fatalf("lanes %q %q", laneStop, laneRetryOff)
 	}
-	// The sentences said in both lane configurations must not deny the
-	// retry that lane recovery makes.
 	for _, s := range []string{laneNotSupervised, laneStop} {
 		if strings.Contains(s, "wake") || strings.Contains(s, "retry") {
 			t.Fatalf("%q depends on lane recovery", s)

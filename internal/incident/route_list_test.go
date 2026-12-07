@@ -5,8 +5,6 @@ import (
 	"time"
 )
 
-// A check that read a changed standard list is never folded into a run of
-// identical checks, so the note survives the run.
 func TestRouteListChangedCheckIsNeverFolded(t *testing.T) {
 	dir := t.TempDir()
 	for i := range 6 {
@@ -29,8 +27,6 @@ func TestRouteListChangedCheckIsNeverFolded(t *testing.T) {
 	}
 }
 
-// List edits have their own cap inside the key tier: a run of them never
-// pushes out the loop's moves.
 func TestRouteChangesAreCappedWithinTheKeyTier(t *testing.T) {
 	dir := t.TempDir()
 	for i := range 10 {
@@ -56,7 +52,6 @@ func TestRouteChangesAreCappedWithinTheKeyTier(t *testing.T) {
 	if changes != RouteChangeCap || moves != 10 || j.Pruned.Key.Count != 9 {
 		t.Fatalf("changes %d moves %d pruned %+v", changes, moves, j.Pruned)
 	}
-	// The newest edits are the ones kept.
 	if last := j.Records[len(j.Records)-1]; !last.CheckStartedAt.Equal(retentionStart.Add(time.Hour + time.Duration(RouteChangeCap+8)*time.Minute)) {
 		t.Fatalf("newest edit lost: %+v", last)
 	}

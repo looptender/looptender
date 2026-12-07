@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-// turn-episode.json round-trips, is empty when absent, and is refused when it
-// is not this build's: another version, a turn that is not a key, too large.
 func TestTurnEpisodeRecord(t *testing.T) {
 	dir := t.TempDir()
 	if r, err := LoadTurnEpisode(dir); err != nil || r.Version != TurnEpisodeVersion || r.Episodes != 0 {

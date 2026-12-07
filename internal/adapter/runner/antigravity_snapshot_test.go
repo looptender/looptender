@@ -13,8 +13,6 @@ func TestAntigravityTurnSnapshotReplacement(t *testing.T) {
 	if err := d.saveAntigravityTurn(oldTurn); err != nil {
 		t.Fatal(err)
 	}
-	// Publication occurs synchronously while the production content handle is
-	// still open. There are no scheduling or timing assumptions in this test.
 	fields, err := d.readAntigravityObjectOpened(antigravityTurnName, 2, func() {
 		if err := d.saveAntigravityTurn(newTurn); err != nil {
 			t.Fatalf("replacement while production reader is open: %v", err)
@@ -40,7 +38,7 @@ func TestAntigravityTurnSnapshotMissing(t *testing.T) {
 	}
 	if runtime.GOOS != "windows" {
 		return
-	} // Persistent markers are Windows-only.
+	}
 	if err := d.saveAntigravityTurn("1111111111111111111111111111111111111111111111111111111111111111"); err != nil {
 		t.Fatal(err)
 	}

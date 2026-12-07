@@ -105,8 +105,6 @@ func TestIngestionEveryMutationDurabilityAndUnknownRecovery(t *testing.T) {
 					t.Fatal("fixture did not publish unknown whole record")
 				}
 				b.fault = ""
-				// Same process/immutable operation: either retry absent mutation with same
-				// CAS, or confirm its exact historical status; no new operation/RPC.
 				ack, err = s.apply(op)
 				if err != nil {
 					t.Fatal("same operation recovery", err)
@@ -125,8 +123,6 @@ func TestIngestionEveryMutationDurabilityAndUnknownRecovery(t *testing.T) {
 				if err != nil || !status.Historical || status.Ticket != nil {
 					t.Fatal("status reconstructed ticket", status, err)
 				}
-				// Restart can only inspect historical status; it cannot apply a surviving
-				// old process operation or transition its owned pending intent.
 				other := &quotaIngestionStore{backend: b, session: ingestionTestID(999)}
 				historical, err := other.status(f.StoreID, in.OperationID, op.digest)
 				if err != nil || !historical.Historical || historical.Ticket != nil {
@@ -167,7 +163,6 @@ func TestIngestionLostAcknowledgementAndHistoricalRevision(t *testing.T) {
 	if !bytes.Equal(before, b.data) {
 		t.Fatal("conflicting identity overwrote history")
 	}
-	// Lost Begin ack followed by unrelated revision: no recovered usable ticket.
 	s, b = ingestionTestStore(t)
 	f = ingestionRead(t, s)
 	begin := s.prepare(ingestionInput{Kind: "begin", OperationID: ingestionTestID(300), IntentID: ingestionTestID(301), StoreID: f.StoreID, ExpectedRevision: f.Revision, At: f.WallHighWater, Epoch: f.Epochs[0].ID}, nil)
@@ -246,7 +241,6 @@ func TestIngestionConcurrentBeginAndNoAliasing(t *testing.T) {
 	if len(ingestionRead(t, s).Requests) != 1 {
 		t.Fatal("lost/duplicate exclusion")
 	}
-	// Input is frozen at prepare, including nested receipt values/publication.
 	s, _ = ingestionTestStore(t)
 	_, ticket := ingestionTestBegin(t, s, 300)
 	f = ingestionRead(t, s)
@@ -276,8 +270,6 @@ func TestIngestionRestartSameSessionDoesNotReconstructBegin(t *testing.T) {
 		t.Fatal("ack loss missing")
 	}
 	b.fault = ""
-	// Even copying the old session/operation IDs cannot recreate process-local
-	// attempted-operation association in a new store instance.
 	restarted := &quotaIngestionStore{backend: b, session: s.session}
 	copied := restarted.prepare(in, nil)
 	a, err := restarted.apply(copied)
@@ -305,8 +297,6 @@ func TestIngestionOldProofSnapshotAndFailedHistory(t *testing.T) {
 	if len(f.Receipts) != 1 || !bytes.Equal(ingestionJSON(before), ingestionJSON(f.Receipts[0])) || f.Receipts[0].RecordSHA256 != r.RecordSHA256 {
 		t.Fatal("failure rewrote historical success")
 	}
-	// Explicitly assert the distinction: offline store validates a supplied hash,
-	// not the genuine provider/cache event behind the original publication proof.
 	if f.Requests[1].Reason != "failedRead" {
 		t.Fatal("failure not separate")
 	}

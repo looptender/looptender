@@ -1,7 +1,5 @@
 package accounts
 
-// This facade is unconsumed trusted-process plumbing over the offline store.
-// It neither authenticates arbitrary imports nor initializes a live catalog.
 import (
 	"bytes"
 	"crypto/sha256"
@@ -11,8 +9,6 @@ import (
 	"time"
 )
 
-// ErrIngestionMutationUnknown preserves the existing fixed diagnostic while
-// allowing the command association to fence cleanup without parsing error text.
 var ErrIngestionMutationUnknown = errors.New("quota ingestion: mutationUnknown")
 
 type IngestionBackend interface {
@@ -134,8 +130,6 @@ func (b *IngestionBridge) PrepareCommit(t *IngestionTicket, sample IngestionSamp
 	if !b.validTicket(t) || check == nil || !ingestionID(in.OperationID) || !ingestionTime(in.At) {
 		return nil, ingestionError("associationUnavailable")
 	}
-	// Bound before copying/decoding. Canonical typed bytes preserve -0 and
-	// optional fields; neither display rounding nor the latest cache is proof.
 	if !ingestionID(sample.ReceiptID) || sample.Reader != t.binding.Reader || !ingestionReader(sample.Reader) ||
 		len(sample.OriginalAttempt) == 0 || len(sample.OriginalAttempt) > MaxBytes || len(sample.Parsed) == 0 || len(sample.Parsed) > ingestionMaxEnvelope ||
 		!QuotaJSONUnique(sample.OriginalAttempt) || !ingestionTime(sample.StartedAt) || !ingestionTime(sample.CompletedAt) || !ingestionTime(sample.ConfirmedAt) ||

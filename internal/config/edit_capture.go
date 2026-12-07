@@ -2,9 +2,6 @@ package config
 
 import "path/filepath"
 
-// EditCapture retains one complete acquisition for a primary-only edit. Paths,
-// options and dependency bytes are private and cannot be replaced by a caller.
-// Replay establishes parsing facts, never freshness or filesystem authority.
 type EditCapture struct {
 	path    string
 	options CaptureOptions
@@ -17,8 +14,6 @@ type editSource struct {
 	raw  []byte
 }
 
-// CaptureForEdit uses exactly LoadCaptured's bounded acquisition policy. It
-// refuses incomplete captures, including warning-only unavailable standard lists.
 func CaptureForEdit(path string, options CaptureOptions) (*EditCapture, error) {
 	return captureForEdit(path, options, captureReader(options))
 }
@@ -45,7 +40,6 @@ func captureForEdit(path string, options CaptureOptions, read captureRead) (*Edi
 	return edit, nil
 }
 
-// Primary returns a detached copy of the original primary bytes.
 func (e *EditCapture) Primary() []byte {
 	if e == nil || len(e.sources) == 0 {
 		return nil
@@ -53,11 +47,8 @@ func (e *EditCapture) Primary() []byte {
 	return append([]byte(nil), e.sources[0].raw...)
 }
 
-// Capture returns detached parse/capture facts for the original buffers.
 func (e *EditCapture) Capture() (CapturedConfig, error) { return e.Replay(e.Primary()) }
 
-// Replay substitutes only the primary buffer. It preserves the original path,
-// acquisition options and copied dependencies, with no filesystem fallback.
 func (e *EditCapture) Replay(primary []byte) (CapturedConfig, error) {
 	if e == nil || len(e.sources) == 0 {
 		return CapturedConfig{}, ErrCaptureUnavailable

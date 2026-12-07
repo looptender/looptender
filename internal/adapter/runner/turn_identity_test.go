@@ -34,8 +34,6 @@ func TestStoppedTurnReadAdmission(t *testing.T) {
 }
 
 func TestTurnIdentityAdmissionPolicies(t *testing.T) {
-	// A non-directory parent proves nil policy does not inspect metadata or impose
-	// Cursor's UUID rules on custom identifiers. Admission also never publishes.
 	parent := filepath.Join(t.TempDir(), "not-a-directory")
 	if err := os.WriteFile(parent, nil, 0600); err != nil {
 		t.Fatal(err)
@@ -67,7 +65,6 @@ func TestTurnIdentityAdmissionPolicies(t *testing.T) {
 	}
 }
 
-// No provider program is needed for stopped-turn observations/refused sends.
 func identityStoppedFixture(t *testing.T, output string, finished bool) Dir {
 	t.Helper()
 	dir := Dir(t.TempDir())
@@ -191,8 +188,6 @@ func TestCursorStoppedIdentityEvidenceAndNoRewrite(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Reconstruction and repeated reads retain the exact identity and do not
-		// replace a matching session file, including terminal output after a crash.
 		again := NewCursor(config.Cursor{}, string(dir))
 		if got, err := again.Observe(context.Background()); err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("reconstructed: %+v %v", got, err)

@@ -163,7 +163,6 @@ func TestEnsureLoopTopicsCreatesPersistsAndHandlesPartialFailure(t *testing.T) {
 	if len(res.Failed) != 1 || res.Failed["broken-loop"] == nil {
 		t.Fatalf("expected broken-loop failure recorded, got %v", res.Failed)
 	}
-	// Verify persistence on disk.
 	persisted, ok, err := LoadPairing(dir)
 	if err != nil || !ok {
 		t.Fatalf("LoadPairing: ok=%v err=%v", ok, err)

@@ -13,7 +13,6 @@ func TestSpawnObserverRemovalDrainsWithoutRegistryLock(t *testing.T) {
 	go observeSpawnForTest(&os.Process{}, "fictional-project")
 	<-entered
 	go func() { remove(); close(removed) }()
-	// Another observer can be installed/removed while the first callback is held.
 	other := ObserveSpawnsForTest(func(*os.Process, string) {})
 	other()
 	select {
@@ -27,8 +26,8 @@ func TestSpawnObserverRemovalDrainsWithoutRegistryLock(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("removal did not finish")
 	}
-	remove()                                                // idempotent
-	observeSpawnForTest(&os.Process{}, "fictional-project") // removed callback cannot run again
+	remove()
+	observeSpawnForTest(&os.Process{}, "fictional-project")
 }
 
 func TestSpawnObserversConcurrentInstallRemove(t *testing.T) {

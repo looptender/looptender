@@ -12,19 +12,11 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// AdmissionFileName holds the deferral of new provider work by this
-// computer's load, while the loop's checks defer it. It is its own record,
-// not a field of state.json, so adding it changes no state format and an
-// older build neither reads nor rewrites it. It is removed by the first check
-// that admits work again. Nothing decides on it: it is what status, the
-// panel and the menu say.
 const AdmissionFileName = "admission.json"
 
 const maxAdmissionBytes = 16 << 10
 
-// Deferral is new provider work deferred by this computer's load.
 type Deferral struct {
-	// Since is the first check of this deferral; CheckedAt the latest.
 	Since     time.Time `json:"since"`
 	CheckedAt time.Time `json:"checkedAt"`
 	Level     string    `json:"level"`
@@ -35,7 +27,6 @@ type Deferral struct {
 	Reason    string    `json:"reason"`
 }
 
-// LoadDeferral reads the record; nil, nil when there is none.
 func LoadDeferral(stateDir string) (*Deferral, error) {
 	r, err := snapshot.OpenRecord(filepath.Join(stateDir, AdmissionFileName))
 	if errors.Is(err, os.ErrNotExist) {
@@ -59,7 +50,6 @@ func LoadDeferral(stateDir string) (*Deferral, error) {
 	return &d, nil
 }
 
-// SaveDeferral replaces the record, or removes it when d is nil.
 func SaveDeferral(stateDir string, d *Deferral) error {
 	path := filepath.Join(stateDir, AdmissionFileName)
 	if d == nil {

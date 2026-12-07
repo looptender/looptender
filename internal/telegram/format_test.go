@@ -64,8 +64,6 @@ func TestDeviceLabelPrivacyAndSanitization(t *testing.T) {
 	}
 }
 
-// A hold note and a local error name fictional local paths; the alert keeps
-// the loop, reason code and file base name and drops the directories.
 func TestFormatAlertMasksLocalPaths(t *testing.T) {
 	got := FormatAlert(AlertSummary{
 		Loop:       "example-loop",

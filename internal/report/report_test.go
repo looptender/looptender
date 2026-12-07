@@ -24,7 +24,6 @@ func cfg(url string) config.Report {
 	return config.Report{URLEnv: "KG_TEST_URL", SecretEnv: "KG_TEST_SECRET", Source: "example-loop", Scheme: "standard-webhooks", Format: "standard", Events: config.DefaultReportEvents, Timeout: config.Duration{Duration: 5 * time.Second}}
 }
 
-// Known-answer test from the Standard Webhooks reference vectors.
 func TestSignKnownVector(t *testing.T) {
 	h, err := Sign("whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw", "msg_p5jXN8AQM9LWM0D4loKWxJek", time.Unix(1614265330, 0), []byte(`{"test": 2432232314}`))
 	if err != nil {
@@ -119,10 +118,6 @@ func TestNewRejectsBadSettings(t *testing.T) {
 	}
 }
 
-// With no names configured, the URL and secret are LOOPTENDER_WEBHOOK_URL
-// and LOOPTENDER_WEBHOOK_SECRET, each also read under its earlier name: the
-// environment before the file, and within each the current name first. A
-// name the configuration chose is read exactly as written.
 func TestDefaultNamesAreReadUnderBothNames(t *testing.T) {
 	const (
 		url, secret       = "LOOPTENDER_WEBHOOK_URL", "LOOPTENDER_WEBHOOK_SECRET"
@@ -139,7 +134,7 @@ func TestDefaultNamesAreReadUnderBothNames(t *testing.T) {
 		name       string
 		env        map[string]string
 		file       []string
-		url, token string // "" url: refused
+		url, token string
 	}{
 		{name: "the current names", env: map[string]string{url: "https://new.example.com/hook", secret: "new-token"}, url: "https://new.example.com/hook", token: "new-token"},
 		{name: "the earlier names", env: map[string]string{oldURL: "https://old.example.com/hook", oldSecret: "old-token"}, url: "https://old.example.com/hook", token: "old-token"},
@@ -171,8 +166,6 @@ func TestDefaultNamesAreReadUnderBothNames(t *testing.T) {
 		})
 	}
 
-	// A configuration that names the earlier variables itself reads only
-	// them, and one that names its own reads no other.
 	for _, n := range []string{url, secret, oldURL, oldSecret} {
 		t.Setenv(n, "")
 	}
@@ -186,8 +179,6 @@ func TestDefaultNamesAreReadUnderBothNames(t *testing.T) {
 	}
 }
 
-// The generic webhook masks fictional local paths in its text and string data
-// values; codes and non-string values stay.
 func TestWebhookBodyMasksLocalPaths(t *testing.T) {
 	t.Setenv("KG_TEST_SECRET", secret)
 	t.Setenv("KG_TEST_URL", "http://127.0.0.1:9/hook")

@@ -86,8 +86,6 @@ func TestRoutineReferencesAreValidated(t *testing.T) {
 	}
 }
 
-// A restart is modelled as the caller reloading the same recorded values and
-// applying Restart. Durable storage of those values is not exercised here.
 func TestRestartAndRetryKeepTheRunAndNeverMergeAttempts(t *testing.T) {
 	s := openState()
 	first, err := BeginAttempt(s, intent())
@@ -112,7 +110,6 @@ func TestRestartAndRetryKeepTheRunAndNeverMergeAttempts(t *testing.T) {
 			t.Fatalf("%s resolved the earlier intent", kind)
 		}
 	}
-	// Repeated wakes of one run are separate attempts, never separate runs.
 	wakes := []Attempt{first}
 	for _, id := range []string{"attempt_88888888888888888888888888888888", "attempt_99999999999999999999999999999999"} {
 		a := intent()
@@ -152,8 +149,8 @@ func TestRunsAndSessionsAreManyToManyWithoutParentage(t *testing.T) {
 	withAttempt.AttemptID = attempt
 	record(first, sessionLink(run, chatA))
 	record(first, withAttempt)
-	record(first, sessionLink(run, chatA))  // recorded twice, listed once
-	record(closed, sessionLink(run, chatB)) // late evidence for the completed current run
+	record(first, sessionLink(run, chatA))
+	record(closed, sessionLink(run, chatB))
 	record(second, sessionLink(nextRun, chatA))
 
 	if got := Sessions(run, links); len(got) != 2 || got[0] != chatA || got[1] != chatB {
@@ -165,12 +162,9 @@ func TestRunsAndSessionsAreManyToManyWithoutParentage(t *testing.T) {
 	if got := Sessions("run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", links); got != nil {
 		t.Fatalf("unrelated run listed sessions: %#v", got)
 	}
-	// Recording a session changes no lifecycle state and adds no run-to-run
-	// edge: the only predecessor reference is the explicit reopen.
 	if first != openState() || second.Current.Reopens != run || second.Current.Origin != Reopened {
 		t.Fatal("session links changed run identity")
 	}
-	// A stale or invalid record is skipped by the projection.
 	links = append(links, Link{RunID: run, Kind: SessionLink, Session: SessionRef{Provider: "example-chat"}, RecordedAt: recorded})
 	if got := Sessions(run, links); len(got) != 2 {
 		t.Fatalf("invalid link listed: %#v", got)
@@ -199,7 +193,6 @@ func TestGoalRevisionAndTransferKeepTheRunAndAddHistory(t *testing.T) {
 		}
 		links = append(links, got)
 	}
-	// Source and destination both remain recorded; neither is marked current.
 	if got := Sessions(run, links); len(got) != 2 || got[0] != chatA || got[1] != chatB {
 		t.Fatalf("transfer history lost: %#v", got)
 	}
@@ -265,8 +258,6 @@ func TestRegistrationIsAnExplicitReferenceNotLoopIdentity(t *testing.T) {
 	if err != nil || got != want {
 		t.Fatalf("got %#v, %v", got, err)
 	}
-	// Re-registering yields a different removable reference; the durable
-	// identity and run are untouched, and only an explicit call links them.
 	again, err := Register(openState(), "loop_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", recorded)
 	if err != nil || again.LoopID != got.LoopID || again.RegistrationID == got.RegistrationID {
 		t.Fatalf("got %#v, %v", again, err)

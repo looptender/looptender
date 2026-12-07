@@ -21,12 +21,9 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// laneAdapter is a fake provider whose lanes can be inspected and retried.
-// Every call on a lane is recorded, so a test can assert that nothing else
-// was ever done to one.
 type laneAdapter struct {
 	*fakeAdapter
-	facts     map[string]decide.LaneFacts // per lane; absent means a retryable network failure
+	facts     map[string]decide.LaneFacts
 	answer    func(id string) (adapter.TurnRetry, error)
 	inspected []string
 	retried   []string
@@ -73,15 +70,13 @@ func laneIDs(n int) []string {
 	return ids
 }
 
-// newLaneWorld is a loop with lane recovery on, max 3 attempts per lane ten
-// minutes apart, whose session is working.
 func newLaneWorld(t *testing.T) *laneWorld {
 	t.Helper()
 	w := newWorld(t, true, false)
 	w.cfg.Loop.Errors.MaxReprompts = 3
 	w.cfg.Loop.Report = &config.Report{Events: []string{"all"}}
 	w.cfg.Loop.Agent.BB.Children = &config.BBChildren{RetryErrored: true}
-	w.cfg.Loop.Limits.MaxSends = 1000 // sends are counted only under a limit
+	w.cfg.Loop.Limits.MaxSends = 1000
 	f := w.primary(decide.Observation{State: decide.Active})
 	return &laneWorld{world: w, a: &laneAdapter{fakeAdapter: f, facts: map[string]decide.LaneFacts{}}}
 }
@@ -107,7 +102,6 @@ func (w *laneWorld) tick(t *testing.T, at time.Time) Result {
 	return res
 }
 
-// working shows the lanes active on one check; failed puts them in error.
 func (w *laneWorld) working(t *testing.T, at time.Time, ids ...string) {
 	t.Helper()
 	w.a.obs.ActiveChildren, w.a.obs.ActiveChildIDs, w.a.obs.ErroredChildren = len(ids), ids, nil
@@ -123,8 +117,6 @@ func (w *laneWorld) lanes(t *testing.T) *state.LaneRecovery {
 	return savedState(t, w.dir).Lanes
 }
 
-// laneReports are the child_recovery reports sent so far. The world also
-// receives the child_error report that says children are in error at all.
 func (w *laneWorld) laneReports() []report.Event {
 	var out []report.Event
 	for _, e := range w.reports {
@@ -135,8 +127,6 @@ func (w *laneWorld) laneReports() []report.Event {
 	return out
 }
 
-// Off by default: with children in error after an outage nothing is
-// inspected, retried or remembered. Switching the option off again forgets.
 func TestLaneRecoveryIsOffUnlessConfigured(t *testing.T) {
 	for _, children := range []*config.BBChildren{nil, {}, {MaxPerCheck: 5, MaxPerEpisode: 20}} {
 		w := newLaneWorld(t)
@@ -149,7 +139,6 @@ func TestLaneRecoveryIsOffUnlessConfigured(t *testing.T) {
 			t.Fatalf("%+v: %v %v %+v", children, w.a.inspected, w.a.retried, res.Lanes)
 		}
 		sendsUsed(t, w.world, 0)
-		// A loop that never opts in writes nothing an older build cannot read.
 		if g, _ := rungraph.Load(w.dir); len(g.Attempts) != 0 || w.a.forgotten != 0 {
 			t.Fatalf("%+v: graph attempts %+v, forgotten %d", children, g.Attempts, w.a.forgotten)
 		}
@@ -174,30 +163,25 @@ func TestLaneRecoveryIsOffUnlessConfigured(t *testing.T) {
 	}
 }
 
-// A lane is retried only if an earlier check, with the option on, saw it
-// working. A lane already in error when the loop first sees it is left alone,
-// including when the option is switched on in the middle of an outage.
 func TestLaneMustHaveBeenSeenWorkingFirst(t *testing.T) {
 	w := newLaneWorld(t)
 	w.cfg.Loop.Agent.BB.Children = nil
 	ids := laneIDs(3)
-	w.working(t, t0, ids...) // seen working, but with the option off: not remembered
+	w.working(t, t0, ids...)
 	w.failed(ids...)
 	w.tick(t, t0.Add(time.Minute))
-	w.cfg.Loop.Agent.BB.Children = &config.BBChildren{RetryErrored: true} // switched on mid-outage
+	w.cfg.Loop.Agent.BB.Children = &config.BBChildren{RetryErrored: true}
 	for i := 2; i < 30; i += 11 {
 		if res := w.tick(t, t0.Add(time.Duration(i)*time.Minute)); res.Lanes != nil || len(w.a.inspected) != 0 {
 			t.Fatalf("a lane never seen working was touched: %+v %v", res.Lanes, w.a.inspected)
 		}
 	}
-	// One of them is retried by its owner and seen working, then fails again.
 	w.working(t, t0.Add(40*time.Minute), ids[1])
 	w.failed(ids...)
 	res := w.tick(t, t0.Add(41*time.Minute))
 	if res.Lanes == nil || res.Lanes.Retried != 1 || strings.Join(w.a.retried, ",") != ids[1] {
 		t.Fatalf("%+v %v", res.Lanes, w.a.retried)
 	}
-	// A lane that leaves the listing is forgotten; coming back in error it is new.
 	w.a.obs.ErroredChildren = ids[:1]
 	w.tick(t, t0.Add(42*time.Minute))
 	if _, kept := w.lanes(t).SeenActive[laneName(t, w.world, ids[1])]; kept {
@@ -205,8 +189,6 @@ func TestLaneMustHaveBeenSeenWorkingFirst(t *testing.T) {
 	}
 }
 
-// Six lanes fail together. Five are asked per check; each lane gets three
-// attempts ten minutes apart; then it is given up and reported once, by count.
 func TestLaneRetriesAreBoundedPerCheckPerLaneAndReportedOnce(t *testing.T) {
 	w := newLaneWorld(t)
 	ids := laneIDs(6)
@@ -219,14 +201,14 @@ func TestLaneRetriesAreBoundedPerCheckPerLaneAndReportedOnce(t *testing.T) {
 		givenUp        int
 	}{
 		{1 * m, 5, 5, 0},
-		{2 * m, 1, 6, 0},  // the sixth; the first five are inside their spacing
-		{3 * m, 0, 6, 0},  // all inside their spacing
-		{10 * m, 0, 6, 0}, // nine minutes: still inside
+		{2 * m, 1, 6, 0},
+		{3 * m, 0, 6, 0},
+		{10 * m, 0, 6, 0},
 		{11 * m, 5, 11, 0},
 		{12 * m, 1, 12, 0},
 		{21 * m, 5, 17, 0},
 		{22 * m, 1, 18, 0},
-		{31 * m, 0, 18, 5}, // three attempts each, the spacing has passed: given up
+		{31 * m, 0, 18, 5},
 		{32 * m, 0, 18, 1},
 		{45 * m, 0, 18, 0},
 		{24 * 60 * m, 0, 18, 0},
@@ -252,7 +234,6 @@ func TestLaneRetriesAreBoundedPerCheckPerLaneAndReportedOnce(t *testing.T) {
 			t.Fatalf("%s was retried %d times", id, perLane[id])
 		}
 	}
-	// One report when the first lanes are given up, one for the rest, no more.
 	reports := w.laneReports()
 	if len(reports) != 2 {
 		t.Fatal(w.reportTypes())
@@ -261,7 +242,6 @@ func TestLaneRetriesAreBoundedPerCheckPerLaneAndReportedOnce(t *testing.T) {
 	if e.Data["givenUp"] != 6 || e.Data["rateLimited"] != 0 || e.Data["authFailed"] != 0 || !strings.Contains(e.Text, "6 direct child thread(s) of the supervised thread were given up (a lane gets at most 3 retries, and one failure at most 20 across all lanes)") || !strings.Contains(e.Text, "has not messaged, stopped or created any child thread") {
 		t.Fatalf("%+v", e)
 	}
-	// Each retry spent one send from the loop's allowance; nothing was sent or stopped.
 	sendsUsed(t, w.world, 18)
 	if len(w.a.sent) != 0 || w.a.stopped != 0 {
 		t.Fatalf("sent=%v stopped=%d", w.a.sent, w.a.stopped)
@@ -272,7 +252,6 @@ func TestLaneRetriesAreBoundedPerCheckPerLaneAndReportedOnce(t *testing.T) {
 	if kept := everythingKept(t, w.world); strings.Contains(kept, "thr_lane_") {
 		t.Fatal("a lane ID was kept or reported")
 	}
-	// The incident history and the saved record say what was done.
 	j, err := incident.Load(w.dir)
 	if err != nil {
 		t.Fatal(err)
@@ -284,8 +263,6 @@ func TestLaneRetriesAreBoundedPerCheckPerLaneAndReportedOnce(t *testing.T) {
 	if retried != 18 || givenUp != 6 {
 		t.Fatalf("history: %d retried, %d given up", retried, givenUp)
 	}
-	// Every lane is given up, so the episode is over: its count starts again
-	// for the next failure, and the given-up lanes stay given up.
 	l := w.lanes(t)
 	if l.EpisodeRetries != 0 || len(l.Retries) != 6 {
 		t.Fatalf("%+v", l)
@@ -295,8 +272,6 @@ func TestLaneRetriesAreBoundedPerCheckPerLaneAndReportedOnce(t *testing.T) {
 			t.Fatalf("%s: %+v", h, r)
 		}
 	}
-	// What was recorded as sent: eighteen lane retries, each a child_retry
-	// against the loop's own target, with no lane named.
 	g, availability := rungraph.Load(w.dir)
 	laneSends := 0
 	for _, a := range g.Attempts {
@@ -309,7 +284,6 @@ func TestLaneRetriesAreBoundedPerCheckPerLaneAndReportedOnce(t *testing.T) {
 	}
 }
 
-// The episode cap bounds the whole failure: forty lanes, twenty retries.
 func TestLaneRetriesAreBoundedPerEpisode(t *testing.T) {
 	w := newLaneWorld(t)
 	w.cfg.Loop.Agent.BB.Children.MaxPerCheck = 20
@@ -322,14 +296,10 @@ func TestLaneRetriesAreBoundedPerEpisode(t *testing.T) {
 	if len(w.a.retried) != 20 {
 		t.Fatalf("%d retries in one episode", len(w.a.retried))
 	}
-	// Lanes the spent episode will not retry are given up and reported, not
-	// left in error unmentioned.
 	reports := w.laneReports()
 	if len(reports) == 0 || len(reports) > laneMaxReports || reports[len(reports)-1].Data["givenUp"] != 40 {
 		t.Fatalf("%d reports: %+v", len(reports), reports)
 	}
-	// The lanes recover and stay healthy for min_wake_interval (one hour): a
-	// later failure is a new episode.
 	w.working(t, t0.Add(2*time.Hour), ids...)
 	w.working(t, t0.Add(3*time.Hour+time.Minute), ids...)
 	w.failed(ids[:2]...)
@@ -338,8 +308,6 @@ func TestLaneRetriesAreBoundedPerEpisode(t *testing.T) {
 	}
 }
 
-// A lane that fails again straight after a retry spends the same attempts:
-// its record is kept until it has stayed out of error for min_wake_interval.
 func TestLaneThatFailsAgainSpendsTheSameAttempts(t *testing.T) {
 	w := newLaneWorld(t)
 	id := laneIDs(1)
@@ -348,15 +316,13 @@ func TestLaneThatFailsAgainSpendsTheSameAttempts(t *testing.T) {
 		at := t0.Add(time.Duration(i*22+1) * time.Minute)
 		w.failed(id...)
 		w.tick(t, at)
-		w.working(t, at.Add(11*time.Minute), id...) // the retry worked for a while
+		w.working(t, at.Add(11*time.Minute), id...)
 	}
 	if len(w.a.retried) != 3 {
 		t.Fatalf("%d retries of a lane that keeps failing", len(w.a.retried))
 	}
 }
 
-// With too little of the check's time left, the remaining lanes are put off,
-// recorded as deferred and taken first on the next check.
 func TestLanesAreDeferredWhenTheCheckIsShortOfTime(t *testing.T) {
 	w := newLaneWorld(t)
 	ids := laneIDs(12)
@@ -385,12 +351,11 @@ func TestLanesAreDeferredWhenTheCheckIsShortOfTime(t *testing.T) {
 		t.Fatalf("%+v %v", res.Lanes, next)
 	}
 	name := func(id string) string { return laneName(t, w.world, id) }
-	for i, h := range deferred { // the deferred lanes lead the next check, in order
+	for i, h := range deferred {
 		if name(next[i]) != h {
 			t.Fatalf("deferred lanes were not taken first: %v then %v", deferred, next)
 		}
 	}
-	// One lane that uses up the check leaves the rest for the next one.
 	w2 := newLaneWorld(t)
 	w2.working(t, t0, ids...)
 	w2.failed(ids...)
@@ -402,9 +367,6 @@ func TestLanesAreDeferredWhenTheCheckIsShortOfTime(t *testing.T) {
 	}
 }
 
-// An outage of any length: nothing is asked of BB and nothing is spent while
-// the network is down, no hold is raised, and the first check after it
-// returns retries each lane once.
 func TestLanesWaitOutAnOutageOfAnyLength(t *testing.T) {
 	for _, outage := range []time.Duration{20 * time.Minute, 4 * time.Hour, 3 * 24 * time.Hour, 21 * 24 * time.Hour} {
 		w := newLaneWorld(t)
@@ -440,9 +402,6 @@ func TestLanesWaitOutAnOutageOfAnyLength(t *testing.T) {
 	}
 }
 
-// A turn that failed long ago may no longer be retryable. BB then answers
-// that there is nothing to retry: the lane is not prompted instead, no
-// attempt or send is spent, and it is not asked again inside the spacing.
 func TestLaneWithNothingToRetryIsLeftAlone(t *testing.T) {
 	w := newLaneWorld(t)
 	id := laneIDs(1)
@@ -452,7 +411,6 @@ func TestLaneWithNothingToRetryIsLeftAlone(t *testing.T) {
 		w.a.answer = func(string) (adapter.TurnRetry, error) { return adapter.TurnRetry{Outcome: outcome}, nil }
 		at := t0.Add(time.Duration(i*11+1) * time.Minute)
 		res := w.tick(t, at)
-		// It is not asked again inside the spacing.
 		if again := w.tick(t, at.Add(9*time.Minute)); again.Lanes != nil || len(w.a.retried) != i+1 {
 			t.Fatalf("%s: asked again inside the spacing: %+v", outcome, again.Lanes)
 		}
@@ -464,14 +422,12 @@ func TestLaneWithNothingToRetryIsLeftAlone(t *testing.T) {
 	if l := w.lanes(t); l.EpisodeRetries != 0 || len(w.a.sent) != 0 || len(w.laneReports()) != 0 {
 		t.Fatalf("%+v sent=%v reports=%s", l, w.a.sent, w.reportTypes())
 	}
-	// A refused or unreadable answer may have been acted on: it is counted.
 	w.a.answer = func(string) (adapter.TurnRetry, error) { return adapter.TurnRetry{}, fmt.Errorf("exit status 1") }
 	res := w.tick(t, t0.Add(30*time.Minute))
 	if res.Lanes.NotRetried[turnRetryRefused] != 1 || w.lanes(t).EpisodeRetries != 1 {
 		t.Fatalf("%+v", res.Lanes)
 	}
 	sendsUsed(t, w.world, 1)
-	// A provider version without the command stops lane work for the check.
 	w2 := newLaneWorld(t)
 	ids := laneIDs(4)
 	w2.working(t, t0, ids...)
@@ -485,10 +441,6 @@ func TestLaneWithNothingToRetryIsLeftAlone(t *testing.T) {
 	sendsUsed(t, w2.world, 0)
 }
 
-// Only a lane whose every fact is established is retried. A lane waiting on
-// a person, already queued, retrying on its own, or of unknown state is left
-// alone silently; a rate-limited one and one that needs a login are left
-// alone and named, by count only, in one owner report.
 func TestOnlyALaneWithEveryFactEstablishedIsRetried(t *testing.T) {
 	w := newLaneWorld(t)
 	ids := laneIDs(11)
@@ -528,7 +480,6 @@ func TestOnlyALaneWithEveryFactEstablishedIsRetried(t *testing.T) {
 	if e.Data["rateLimited"] != 1 || e.Data["authFailed"] != 1 || e.Data["declined"] != 2 || e.Data["givenUp"] != 0 || e.Data["retried"] != 1 || !strings.Contains(e.Text, "1 were not retried because they are rate limited, 1 because they need a login and 2 because the provider restricted them") {
 		t.Fatalf("%+v", e)
 	}
-	// However long they stay that way they are never retried, and reported once.
 	for i := 2; i < 200; i += 11 {
 		w.tick(t, t0.Add(time.Duration(i)*time.Minute))
 	}
@@ -537,7 +488,7 @@ func TestOnlyALaneWithEveryFactEstablishedIsRetried(t *testing.T) {
 			t.Fatalf("%s was retried", id)
 		}
 	}
-	if len(w.laneReports()) != 2 { // the second: the first lane given up
+	if len(w.laneReports()) != 2 {
 		t.Fatal(w.reportTypes())
 	}
 	if kept := everythingKept(t, w.world); strings.Contains(kept, "thr_lane_") {
@@ -545,8 +496,6 @@ func TestOnlyALaneWithEveryFactEstablishedIsRetried(t *testing.T) {
 	}
 }
 
-// Stop, pause, a hold, a dry run and a check outside the window all win:
-// no lane is inspected or retried.
 func TestStopPauseHoldsAndDryRunWinOverLaneRecovery(t *testing.T) {
 	for name, block := range map[string]func(w *laneWorld){
 		"stop":     func(w *laneWorld) { control.Update(w.dir, func(f *control.File) { f.Stop = true }) },
@@ -587,8 +536,6 @@ func TestStopPauseHoldsAndDryRunWinOverLaneRecovery(t *testing.T) {
 	}
 }
 
-// After the loop moves to a different conversation no lane of the old one is
-// retried: not on the check that moves it, and not afterwards.
 func TestNoLaneOfTheOldConversationIsRetriedAfterAMove(t *testing.T) {
 	w := newLaneWorld(t)
 	fb := newWorld(t, true, true)
@@ -599,7 +546,6 @@ func TestNoLaneOfTheOldConversationIsRetriedAfterAMove(t *testing.T) {
 	}
 	ids := laneIDs(3)
 	w.working(t, t0, ids...)
-	// The session hits its limit while its lanes are in error: the loop moves.
 	w.failed(ids...)
 	w.a.obs.State, w.a.obs.ErrorClass = decide.Error, decide.ErrRateLimit
 	res := w.tick(t, t0.Add(time.Minute))
@@ -609,8 +555,6 @@ func TestNoLaneOfTheOldConversationIsRetriedAfterAMove(t *testing.T) {
 	if len(w.a.inspected)+len(w.a.retried) != 0 || w.lanes(t) != nil {
 		t.Fatalf("the moving check touched lanes: %v %v %+v", w.a.inspected, w.a.retried, w.lanes(t))
 	}
-	// On the new conversation, which has no lanes of its own, the old lanes
-	// stay in error on the old one. Nothing reaches them.
 	for i := 2; i < 60; i += 11 {
 		res := w.tick(t, t0.Add(time.Duration(i)*time.Minute))
 		if res.Target == state.Primary || res.Lanes != nil {
@@ -622,9 +566,6 @@ func TestNoLaneOfTheOldConversationIsRetriedAfterAMove(t *testing.T) {
 	}
 }
 
-// The session is told only about lanes keepgoing will not act on. Ten lanes
-// fail together and five are retried per check: the other five are waiting
-// their turn, not the session's to restart, so nothing is announced.
 func TestLanesWaitingTheirTurnAreNotHandedToTheSession(t *testing.T) {
 	w := newLaneWorld(t)
 	ids := laneIDs(10)
@@ -637,8 +578,6 @@ func TestLanesWaitingTheirTurnAreNotHandedToTheSession(t *testing.T) {
 			t.Fatalf("check %d: %+v retried=%d sent=%q", i, res, len(w.a.retried), w.a.sent[i])
 		}
 	}
-	// A lane whose log is too long to read in one check is unknown at first.
-	// It is still keepgoing's to recover, so it is not announced either.
 	w = newLaneWorld(t)
 	w.working(t, t0, ids[:2]...)
 	w.failed(ids[:2]...)
@@ -651,8 +590,6 @@ func TestLanesWaitingTheirTurnAreNotHandedToTheSession(t *testing.T) {
 	}
 }
 
-// When some lanes are keepgoing's and some are not, the notice says how many
-// of each, and never which.
 func TestNoticeSaysHowManyLanesAreBeingRecovered(t *testing.T) {
 	w := newLaneWorld(t)
 	w.cfg.Loop.Agent.BB.Children.MaxPerCheck = 20
@@ -676,17 +613,14 @@ func TestNoticeSaysHowManyLanesAreBeingRecovered(t *testing.T) {
 	if strings.Contains(text, "thr_lane_") {
 		t.Fatalf("the notice names a lane:\n%s", text)
 	}
-	sendsUsed(t, w.world, 6) // five retries and the wake
-	// Nothing new is said while those five are retried again.
+	sendsUsed(t, w.world, 6)
 	if res := w.tick(t, t0.Add(12*time.Minute)); res.ChildErrorNote || len(w.a.retried) != 10 {
 		t.Fatalf("%+v", res)
 	}
 }
 
-// The supervised session comes first. Lane retries never use the sends its
-// own recovery needs (errors.max_reprompts and one notice), and raise no hold.
 func TestLaneRetriesLeaveTheSessionItsSends(t *testing.T) {
-	w := newLaneWorld(t) // max_reprompts 3: four sends are kept back
+	w := newLaneWorld(t)
 	w.cfg.Loop.Limits.MaxSends = 6
 	ids := laneIDs(4)
 	w.working(t, t0, ids...)
@@ -696,8 +630,6 @@ func TestLaneRetriesLeaveTheSessionItsSends(t *testing.T) {
 		t.Fatalf("%+v retried=%v inspected=%v", res.Lanes, w.a.retried, w.a.inspected)
 	}
 	sendsUsed(t, w.world, 2)
-	// With two sends left and the session itself in error, the session is
-	// recovered and no lane is: before, the lanes took both and the loop held.
 	w = newLaneWorld(t)
 	w.cfg.Loop.Limits.MaxSends = 10
 	w.working(t, t0, ids...)
@@ -715,15 +647,11 @@ func TestLaneRetriesLeaveTheSessionItsSends(t *testing.T) {
 	if ctl, _ := control.Load(w.dir); ctl.AwaitingUser {
 		t.Fatal("the loop was held")
 	}
-	// The lanes cannot be recovered for now, so they are the session's: the
-	// re-prompt carries the ordinary notice for all four.
 	if !strings.Contains(w.a.sent[0], "[keepgoing:child-errors count=4]") {
 		t.Fatalf("%q", w.a.sent[0])
 	}
 }
 
-// Counters survive a restart (every check here loads its state from disk),
-// and state written before lane recovery existed loads with nothing remembered.
 func TestLaneRecordPersistsAndLegacyStateLoads(t *testing.T) {
 	w := newLaneWorld(t)
 	legacy := `{"activeTarget":"primary","lastState":"active","reprompts":1}`
@@ -758,8 +686,6 @@ func TestLaneRecordPersistsAndLegacyStateLoads(t *testing.T) {
 	}
 }
 
-// A lane keepgoing is recovering is not announced to the session: there is
-// nothing for it to do yet. The session hears of it once it is given up.
 func TestLaneBeingRecoveredIsAnnouncedOnlyWhenGivenUp(t *testing.T) {
 	w := newLaneWorld(t)
 	ids := laneIDs(2)
@@ -776,7 +702,6 @@ func TestLaneBeingRecoveredIsAnnouncedOnlyWhenGivenUp(t *testing.T) {
 			noted = append(noted, i)
 		}
 	}
-	// Retried at minutes 1, 12 and 23; given up at minute 34, and announced then.
 	if len(w.a.retried) != 6 || len(noted) != 1 || noted[0] != 34 {
 		t.Fatalf("retries %d, notices at %v", len(w.a.retried), noted)
 	}
@@ -787,8 +712,6 @@ func TestLaneBeingRecoveredIsAnnouncedOnlyWhenGivenUp(t *testing.T) {
 	}
 }
 
-// A lane the provider restricted is never retried, and the session is told
-// about it at once, as it is about a lane that needs a login.
 func TestRestrictedLaneIsAnnouncedAtOnceAndNeverRetried(t *testing.T) {
 	for _, class := range []decide.ErrorClass{decide.ErrRestricted} {
 		w := newLaneWorld(t)
@@ -819,8 +742,6 @@ func TestRestrictedLaneIsAnnouncedAtOnceAndNeverRetried(t *testing.T) {
 	}
 }
 
-// With lane recovery on, a refused lane is retried by reference, within the
-// lane's own caps, like a lane that lost its connection.
 func TestRefusedLaneIsRetriedWithinItsCaps(t *testing.T) {
 	w := newLaneWorld(t)
 	ids := laneIDs(1)
@@ -843,9 +764,6 @@ func TestRefusedLaneIsRetriedWithinItsCaps(t *testing.T) {
 	}
 }
 
-// BB answering "nothing to retry" or "already queued" is not repeated for
-// ever. After three such answers in a row the lane is given up and reported,
-// and none of them is recorded as a send.
 func TestLaneNoOpAnswersAreBoundedAndNotRecordedAsSends(t *testing.T) {
 	for _, outcome := range []adapter.TurnRetryOutcome{adapter.TurnRetryNothing, adapter.TurnRetryAlreadyQueued} {
 		w := newLaneWorld(t)
@@ -870,9 +788,6 @@ func TestLaneNoOpAnswersAreBoundedAndNotRecordedAsSends(t *testing.T) {
 	}
 }
 
-// One lane that is given up and stays in error does not keep the episode
-// open: lanes that fail on later days get their own retries, however many
-// retries there have been before.
 func TestGivenUpLaneDoesNotKeepTheEpisodeOpen(t *testing.T) {
 	w := newLaneWorld(t)
 	abandoned := "thr_lane_abandoned"
@@ -911,12 +826,8 @@ func TestGivenUpLaneDoesNotKeepTheEpisodeOpen(t *testing.T) {
 	}
 }
 
-// A lane that works for more than min_wake_interval after each retry and
-// then fails again is a new failure each time, with new attempts. Its
-// retries are still bounded per day: twice errors.max_reprompts, then it is
-// given up and reported.
 func TestLaneThatKeepsFailingAgainIsBoundedPerDay(t *testing.T) {
-	w := newLaneWorld(t) // max_reprompts 3: six retries a day
+	w := newLaneWorld(t)
 	id := laneIDs(1)
 	w.working(t, t0, id...)
 	at := t0
@@ -924,7 +835,6 @@ func TestLaneThatKeepsFailingAgainIsBoundedPerDay(t *testing.T) {
 		w.failed(id...)
 		at = at.Add(time.Minute)
 		w.tick(t, at)
-		// The retry works: the lane is seen working, and again 61 minutes later.
 		at = at.Add(time.Minute)
 		w.working(t, at, id...)
 		at = at.Add(61 * time.Minute)
@@ -936,7 +846,6 @@ func TestLaneThatKeepsFailingAgainIsBoundedPerDay(t *testing.T) {
 	if reports := w.laneReports(); len(reports) != 1 || reports[0].Data["givenUp"] != 1 {
 		t.Fatalf("%+v", reports)
 	}
-	// A new day, and a lane that has been healthy: it is recoverable again.
 	at = at.Add(24 * time.Hour)
 	w.working(t, at, id...)
 	w.failed(id...)
@@ -945,8 +854,6 @@ func TestLaneThatKeepsFailingAgainIsBoundedPerDay(t *testing.T) {
 	}
 }
 
-// Stop or pause requested while a check is working through its lanes is seen
-// before the next lane: nothing more is retried in that check.
 func TestStopDuringACheckEndsLaneWorkAtOnce(t *testing.T) {
 	for name, ask := range map[string]func(f *control.File){
 		"stop":  func(f *control.File) { f.Stop = true },
@@ -970,8 +877,6 @@ func TestStopDuringACheckEndsLaneWorkAtOnce(t *testing.T) {
 	}
 }
 
-// A report that could not be sent when lanes were given up, because the loop
-// was not subscribed or the network was down, is sent by a later check.
 func TestLaneReportPutOffIsSentLater(t *testing.T) {
 	w := newLaneWorld(t)
 	w.cfg.Loop.Report = &config.Report{Events: []string{"await_user"}}
@@ -999,8 +904,6 @@ func TestLaneReportPutOffIsSentLater(t *testing.T) {
 	}
 }
 
-// laneName is a lane's name in the loop's records: its ID hashed with the
-// loop's lanes.key.
 func laneName(t *testing.T, w *world, id string) string {
 	t.Helper()
 	key, err := state.LaneKey(w.dir)
@@ -1010,9 +913,6 @@ func laneName(t *testing.T, w *world, id string) string {
 	return state.LaneHash(key, id)
 }
 
-// plantLaneRetry records a lane retry the way a check does just before it
-// asks BB, and leaves it unsettled: the check was killed before it could
-// save what happened.
 func plantLaneRetry(t *testing.T, w *laneWorld, id string, at time.Time) {
 	t.Helper()
 	if _, err := state.Reserve(w.dir, w.cfg.Loop.Limits.MaxSends, 0, state.SendIntent{At: at, Action: laneRetryAction, Target: state.Primary, Key: laneName(t, w.world, id)}); err != nil {
@@ -1020,13 +920,8 @@ func plantLaneRetry(t *testing.T, w *laneWorld, id string, at time.Time) {
 	}
 }
 
-// A check that recorded a lane retry and was killed before it saved what
-// happened. The next check counts that retry once, as made: one attempt,
-// one for the day and the episode, and the spacing from when it was
-// recorded. It does not retry that lane again in that check; the lane that
-// was not reached is retried as usual.
 func TestRecordedLaneRetryIsCountedOnceAfterAKilledCheck(t *testing.T) {
-	w := newLaneWorld(t) // three attempts, ten minutes apart
+	w := newLaneWorld(t)
 	ids := laneIDs(2)
 	w.working(t, t0, ids...)
 	w.failed(ids...)
@@ -1044,14 +939,10 @@ func TestRecordedLaneRetryIsCountedOnceAfterAKilledCheck(t *testing.T) {
 	if !strings.Contains(strings.Join(res.Warnings, "\n"), "a lane retry was recorded at") {
 		t.Fatalf("%v", res.Warnings)
 	}
-	// Counted once: the next check, inside the spacing, neither retries it
-	// nor counts the record again.
 	w.tick(t, killedAt.Add(5*time.Minute))
 	if len(w.a.retried) != 1 || w.lanes(t).Retries[laneName(t, w.world, ids[0])].Attempts != 1 || w.lanes(t).EpisodeRetries != 2 {
 		t.Fatalf("retried %v, %+v", w.a.retried, w.lanes(t))
 	}
-	// Ten minutes after it was recorded, its second attempt (the other lane's
-	// spacing has run out too, and it gets its second).
 	w.tick(t, killedAt.Add(11*time.Minute))
 	first := 0
 	for _, id := range w.a.retried {
@@ -1064,8 +955,6 @@ func TestRecordedLaneRetryIsCountedOnceAfterAKilledCheck(t *testing.T) {
 	}
 }
 
-// With lane recovery switched off since the killed check, its record counts
-// for nothing: no lane record, no warning, and not a send to the session.
 func TestRecordedLaneRetryCountsForNothingOnceSwitchedOff(t *testing.T) {
 	w := newLaneWorld(t)
 	ids := laneIDs(1)
@@ -1085,8 +974,6 @@ func TestRecordedLaneRetryCountsForNothingOnceSwitchedOff(t *testing.T) {
 	}
 }
 
-// 1. Another loop's lane, by its session record or by its live claim, is
-// that loop's: it is never retried here, and it is counted.
 func TestAnotherLoopsLaneIsNeverRetried(t *testing.T) {
 	for name, plant := range map[string]func(t *testing.T, w *laneWorld, id string) func(){
 		"recorded for another loop": func(t *testing.T, w *laneWorld, id string) func() {
@@ -1122,9 +1009,6 @@ func TestAnotherLoopsLaneIsNeverRetried(t *testing.T) {
 	}
 }
 
-// 2. A stop that covers the lanes forgets what lane recovery knew of them.
-// After a resume, a lane still in error is not retried until a check has
-// seen it working again.
 func TestStopWithLanesThenResumeDoesNotRestartALane(t *testing.T) {
 	w := newLaneWorld(t)
 	id := laneIDs(1)
@@ -1151,7 +1035,6 @@ func TestStopWithLanesThenResumeDoesNotRestartALane(t *testing.T) {
 	if len(w.a.retried) != 1 {
 		t.Fatalf("a lane was restarted after the stop: %v", w.a.retried)
 	}
-	// Seen working again, then failing: recoverable as before.
 	w.working(t, t0.Add(70*time.Minute), id...)
 	w.failed(id...)
 	w.tick(t, t0.Add(71*time.Minute))
@@ -1160,8 +1043,6 @@ func TestStopWithLanesThenResumeDoesNotRestartALane(t *testing.T) {
 	}
 }
 
-// 3. A stop saved while a lane is being inspected ends lane work before
-// that lane's retry.
 func TestStopSavedDuringInspectionStopsThatRetry(t *testing.T) {
 	w := newLaneWorld(t)
 	id := laneIDs(1)

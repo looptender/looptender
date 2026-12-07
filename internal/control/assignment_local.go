@@ -8,9 +8,6 @@ import (
 	"path/filepath"
 )
 
-// LoadLocalOwner returns the owner of a tagged local claim. A missing or
-// ordinary (BB or ownerless) control record returns nil without error; a
-// tagged record that does not decode is an error, never an ownerless loop.
 func LoadLocalOwner(dir string) (*LocalOwner, error) {
 	f, err := OpenSnapshot(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -35,10 +32,6 @@ func LoadLocalOwner(dir string) (*LocalOwner, error) {
 	return &o, nil
 }
 
-// LocalAssignmentBindingFor binds assignment evidence to a tagged local
-// claim's owner and generation. The claim must name this runtime and the
-// canonical configuration; the caller separately checks the configuration
-// sources and the presented incarnation.
 func LocalAssignmentBindingFor(dir, path, loop string, o LocalOwner) (AssignmentBinding, error) {
 	b := AssignmentBinding{Loop: loop, LocalPrincipal: o.Principal, LocalIncarnation: o.Incarnation, Generation: o.Generation}
 	if !o.valid() {
@@ -62,9 +55,6 @@ func LocalAssignmentBindingFor(dir, path, loop string, o LocalOwner) (Assignment
 	return b, nil
 }
 
-// CheckLocalOwner compares a local binding with the claim on disk. Callers
-// hold the control lock, so a replaced claim, a new incarnation or a later
-// generation refuses the write.
 func CheckLocalOwner(dir string, b AssignmentBinding) error {
 	o, err := LoadLocalOwner(dir)
 	if err != nil || o == nil || !b.Local() {

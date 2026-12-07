@@ -6,10 +6,6 @@ import (
 	"time"
 )
 
-// Invariant from the #784 review: the control-lock owner check compares
-// incarnation and generation only, so no enrollment step may rewrite a
-// claim's owner fields while keeping both. Reown, the only owner rewrite,
-// requires a higher generation.
 func TestReownNeverKeepsIncarnationAndGeneration(t *testing.T) {
 	owner := LocalOwner{Kind: "local", Principal: "example-coordinator", Incarnation: strings.Repeat("1", 32), Generation: 1, EnrollmentRef: "example:decision",
 		Coordinator: LocalCoordinator{SelectedConfig: "/example/loop/coordinator.yaml", CanonicalConfig: "/example/loop/coordinator.yaml", Runtime: "/example/loop/runtime", Target: "primary", Sources: strings.Repeat("a", 64)}}

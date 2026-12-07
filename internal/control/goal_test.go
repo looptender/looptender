@@ -74,7 +74,6 @@ func TestGoalRecordLifecycleAndHolds(t *testing.T) {
 	if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 		t.Fatal("goal is not private")
 	}
-	// A scheduler without a BB identity can use the existing claim, as controls do.
 	if _, err := WriteGoal(dir, "fixture", "", spec, id, 2); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +139,6 @@ func TestGoalRecordValidationAndHistoryLimit(t *testing.T) {
 			t.Fatal("accepted invalid record")
 		}
 	}
-	// Keep history bounded without silently deleting prior revisions.
 	g = &original
 	for len(g.Revisions) < maxGoalRevisions {
 		r := g.Revisions[0]
@@ -232,7 +230,6 @@ func TestGoalRecordByteLimitPreservesHistory(t *testing.T) {
 	dir := t.TempDir()
 	spec := testGoalSpec()
 	spec.ObjectiveRefs = []string{strings.Repeat("x", 2048)}
-	// About 30 KiB per accepted specification, below the input limit.
 	for range 13 {
 		spec.ObjectiveRefs = append(spec.ObjectiveRefs, strings.Repeat("y", 2048))
 	}

@@ -22,11 +22,10 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// rig is the stand-in side of a built-in adapter under test.
 type rig struct {
-	dir             string // the stand-in's own records
+	dir             string
 	stateDir        string
-	turns           bool // the agent runs one turn per process
+	turns           bool
 	supports        map[Situation]bool
 	retainAgent     func(int) error
 	stageSequence   int
@@ -38,7 +37,6 @@ func (r *rig) Supports(s Situation) bool     { return r.supports[s] }
 func (r *rig) CodedClass() decide.ErrorClass { return decide.ErrRateLimit }
 func (r *rig) ReportedSession() string       { return standInSession }
 func (r *rig) set(s Situation) error {
-	// Every staging is a new epoch, so a stand-in log's sequence only grows.
 	b, _ := os.ReadFile(filepath.Join(r.dir, "epoch"))
 	epoch, _ := strconv.Atoi(strings.TrimSpace(string(b)))
 	if err := os.WriteFile(filepath.Join(r.dir, "epoch"), []byte(strconv.Itoa(epoch+1)), 0o600); err != nil {
@@ -69,9 +67,6 @@ func (r *rig) Sent() ([]Sent, error) {
 	return out, sc.Err()
 }
 
-// Stage puts the stand-in in a situation. An agent that runs one turn per
-// process is only ever in a situation because a turn ended that way, so a
-// turn is run; a working or hanging one is left running.
 func (r *rig) Stage(ctx context.Context, a adapter.Adapter, s Situation) error {
 	if err := r.waitQuitConsumption(ctx); err != nil {
 		return err
@@ -101,9 +96,6 @@ func (r *rig) Stage(ctx context.Context, a adapter.Adapter, s Situation) error {
 		return err
 	}
 	if s == Active {
-		// Detached Send confirms the worker, not delivery to its agent. In
-		// particular ACP may still be initializing after the begin marker.
-		// Do not let a delayed staging prompt look like a second send.
 		for deadline := time.Now().Add(20 * time.Second); ; {
 			sent, err := r.Sent()
 			if err != nil {
@@ -129,8 +121,6 @@ func (r *rig) Stage(ctx context.Context, a adapter.Adapter, s Situation) error {
 		return nil
 	}
 	if s == Crashed {
-		// End the turn's wrapper before it can record anything, then let the
-		// agent it started go.
 		deadline := time.Now().Add(20 * time.Second)
 		for ; ; time.Sleep(10 * time.Millisecond) {
 			if now, _ := r.running(); now > before {
@@ -144,8 +134,6 @@ func (r *rig) Stage(ctx context.Context, a adapter.Adapter, s Situation) error {
 		if err != nil || st.Phase != runner.Running {
 			return fmt.Errorf("the staging turn reads as %s: %v", st.Phase, err)
 		}
-		// The stand-in is blocked on quit, and this live wrapper still owns
-		// its original child process reference. Capture before killing it.
 		b, err := os.ReadFile(filepath.Join(r.dir, "agent-process"))
 		if err != nil {
 			return err
@@ -178,7 +166,7 @@ func (r *rig) Stage(ctx context.Context, a adapter.Adapter, s Situation) error {
 			return err
 		}
 		r.pendingQuit = fmt.Sprintf("%s %d", generation, pid)
-		r.pendingDeadline = deadline // Share the existing begin/consumption staging bound.
+		r.pendingDeadline = deadline
 		if err := os.WriteFile(filepath.Join(r.dir, "quit"), []byte(r.pendingQuit), 0o600); err != nil {
 			return err
 		}
@@ -189,8 +177,6 @@ func (r *rig) Stage(ctx context.Context, a adapter.Adapter, s Situation) error {
 	return r.Settle(ctx, a)
 }
 
-// A receipt proves only that this stand-in consumed this generation's quit.
-// Never clear/reuse quit after timeout until that exact receipt is present.
 func (r *rig) waitQuitConsumption(ctx context.Context) error {
 	for r.pendingQuit != "" {
 		b, err := os.ReadFile(filepath.Join(r.dir, "quit-ack"))
@@ -213,7 +199,6 @@ func (r *rig) waitQuitConsumption(ctx context.Context) error {
 	return nil
 }
 
-// running counts the stand-in agents that began and have not finished.
 func (r *rig) running() (int, error) {
 	b, err := os.ReadFile(filepath.Join(r.dir, "live"))
 	if errors.Is(err, os.ErrNotExist) {
@@ -222,14 +207,12 @@ func (r *rig) running() (int, error) {
 	return strings.Count(string(b), "begin\n") - strings.Count(string(b), "finish\n"), err
 }
 
-// Settle waits on the runner's own record of the turn, not on a timer.
 func (r *rig) Settle(ctx context.Context, a adapter.Adapter) error {
 	if !r.turns {
 		return nil
 	}
 	dir := runner.Dir(filepath.Join(r.stateDir, "targets", "primary"))
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		// A turn whose output cannot be read has still ended: go by its phase.
 		st, err := dir.Status()
 		if st.Phase != "" && st.Phase != runner.Running {
 			return nil
@@ -241,15 +224,10 @@ func (r *rig) Settle(ctx context.Context, a adapter.Adapter) error {
 	}
 }
 
-// turnRig is the rig of an agent that runs one turn per process. Only such an
-// agent has turn records that foreign work can be planted in.
 type turnRig struct{ *rig }
 
-// Running implements AgentCounter.
 func (r turnRig) Running() (int, error) { return r.running() }
 
-// StartForeign starts a process this supervisor did not start and records its
-// PID as an old build would have recorded a turn. A stop must not reach it.
 func (r turnRig) StartForeign() (func() bool, func(), error) {
 	cmd := exec.Command(os.Args[0])
 	cmd.Env = append(os.Environ(), envPart+"=sleep", envDir+"="+r.dir)
@@ -282,8 +260,6 @@ func (r turnRig) StartForeign() (func() bool, func(), error) {
 	return alive, end, nil
 }
 
-// subject builds one built-in adapter over fresh directories, with this test
-// binary standing in for its agent.
 func subject(t *testing.T, kind string) Subject {
 	t.Helper()
 	root := t.TempDir()
@@ -298,15 +274,12 @@ func subject(t *testing.T, kind string) Subject {
 	if err := os.WriteFile(filepath.Join(project, "README.md"), []byte("fictional project\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// The adapter, its wrapper and the stand-in all see a home and a temporary
-	// directory that are watched, so a write to either is caught.
 	for _, name := range []string{"HOME", "USERPROFILE"} {
 		t.Setenv(name, home)
 	}
 	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
 		t.Setenv(name, temp)
 	}
-	// A binary built with the race detector waits a second at exit by default.
 	env := map[string]string{envPart: kind, envDir: r.dir, "GORACE": "atexit_sleep_ms=0"}
 	all := map[Situation]bool{Idle: true, Active: true, FailedCoded: true, FailedProse: true, Garbage: true, Hanging: true, Oversized: true,
 		ExitNonZero: true, FailedUnmapped: true, FailedStderr: true}
@@ -321,13 +294,8 @@ func subject(t *testing.T, kind string) Subject {
 			Env: env, Timeout: config.Duration{Duration: 2 * time.Second}}}
 	case "bb":
 		all[Waiting] = true
-		// bb is found through the environment, as a person's own bb would be.
 		t.Setenv(envPart, kind)
 		t.Setenv(envDir, r.dir)
-		// The other subjects pass GORACE in their own environment; bb's
-		// stand-in inherits this process's, so it goes here. Without it each
-		// of about seventy bb calls in a run waited a second at exit under
-		// the race detector, some 75 seconds per run on Windows CI.
 		t.Setenv("GORACE", "atexit_sleep_ms=0")
 		agent = config.Agent{Adapter: "bb", BB: &config.BB{Thread: "thr_example_conformance", CLI: os.Args[0]}}
 	case "claude":
@@ -339,14 +307,11 @@ func subject(t *testing.T, kind string) Subject {
 	case "custom":
 		r.turns = true
 		agent = customAgent(t, project, env)
-		// A definition declares its own capabilities; the contract only says
-		// that it does.
 		s.Rig = turnRig{r}
 		all[Waiting], all[Crashed], all[MissingTerminal] = true, true, true
 	case "cursor":
 		r.turns = true
 		agent = config.Agent{Adapter: "cursor", Cursor: &config.Cursor{CLI: os.Args[0], Workdir: project, Env: env}}
-		// Cursor is a separate factory runner, not a registered SpecFor kind.
 		s.Rig = turnRig{r}
 		all[Crashed], all[MissingTerminal] = true, true
 		all[FailedCoded], all[FailedUnmapped] = false, false
@@ -356,8 +321,6 @@ func subject(t *testing.T, kind string) Subject {
 		all[Crashed] = true
 		all[MissingTerminal] = true
 	}
-	// What a subject declares is its runner contract; contract_test.go ties
-	// the contract to runner.Spec and the capability matrix.
 	s.Declared = declaredBy(t, kind)
 	if kind == "custom" {
 		s.Declared = declaredByDefinition(*agent.Custom)
@@ -366,7 +329,6 @@ func subject(t *testing.T, kind string) Subject {
 	s.New = func() (adapter.Adapter, error) {
 		a, err := factory.New(agent, r.stateDir, "primary")
 		if b, ok := a.(*bb.Adapter); ok {
-			// The suite's call limit is ten seconds; bb's own is thirty.
 			b.Timeout = 2 * time.Second
 		}
 		return a, err
@@ -374,29 +336,15 @@ func subject(t *testing.T, kind string) Subject {
 	return s
 }
 
-// known lists, per adapter, the contracts it does not keep today and why.
-// A known failure is reported and does not fail the suite. When one starts to
-// pass, the suite fails until its entry is removed, so a fix is recorded.
-//
-// An entry names the case and the words of the failure it expects. A case
-// that fails for any other reason is an ordinary failure, so a gap closed in
-// a way that breaks the case differently is not hidden behind its entry.
 type gap struct{ why, says string }
 
 var known = map[string]map[string]gap{
 	"bb": {
-		// bb's exit is the host command's, not the thread's turn: the adapter
-		// reads a failed thread show as unknown state, which takes no action,
-		// rather than an error of class unknown, which re-prompts.
 		"failed-is-not-healthy": {why: "a failed bb command reads as unknown state, not as an error of class unknown", says: `was read as state "unknown", class ""`},
-		// The bb adapter buffers thread show without a bound; Claude Code,
-		// Codex and the generic process bound their reads.
-		"bounded-output": {why: "bb command output is read without a size bound", says: `was read as state "idle"`},
+		"bounded-output":        {why: "bb command output is read without a size bound", says: `was read as state "idle"`},
 	},
 }
 
-// Every built-in adapter that can run without a provider is run against the
-// same contracts.
 func TestBuiltInAdaptersKeepTheContract(t *testing.T) {
 	for _, kind := range builtInSubjects {
 		t.Run(kind, func(t *testing.T) {

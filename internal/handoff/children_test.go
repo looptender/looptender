@@ -10,14 +10,12 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// A brief sent to a different conversation says how many child conversations
-// were left working, from a count alone, and that nobody supervises them.
 func TestBriefSaysWhatChildrenWereLeftWorking(t *testing.T) {
 	const always = "They are not supervised by this loop and were not moved to you."
 	for _, tc := range []struct {
 		name     string
 		children ChildrenLeft
-		want     string // "" means the brief says nothing about children
+		want     string
 	}{
 		{"none, listing complete", ChildrenLeft{}, ""},
 		{"one", ChildrenLeft{Working: 1}, "1 child conversation started by the previous conversation was still working"},
@@ -38,7 +36,6 @@ func TestBriefSaysWhatChildrenWereLeftWorking(t *testing.T) {
 				t.Fatalf("line is not the bounded single sentence group: %q", line)
 			}
 			facts := Facts{Loop: "example-loop", At: time.Date(2026, 11, 9, 3, 0, 0, 0, time.UTC), From: "primary", To: "codex-main", Reason: "rate_limit", Children: tc.children}
-			// Generated brief: the line is its own paragraph, before the steps.
 			got, err := Brief(config.Loop{Name: "example-loop", Prompt: "Ship the fictional feature."}, facts)
 			if err != nil {
 				t.Fatal(err)
@@ -49,8 +46,6 @@ func TestBriefSaysWhatChildrenWereLeftWorking(t *testing.T) {
 			if line != "" && !strings.Contains(got, "moments ago.\n\n"+line+"\n\nBefore anything else:") {
 				t.Fatalf("line is not its own paragraph:\n%s", got)
 			}
-			// A handoff file written in advance cannot hold this fact: the line
-			// follows its text, which is otherwise unchanged.
 			p := filepath.Join(t.TempDir(), "HANDOFF.md")
 			if err := os.WriteFile(p, []byte("Custom brief for the fictional loop.\n"), 0o600); err != nil {
 				t.Fatal(err)

@@ -97,7 +97,7 @@ func TestAssignmentAgeIncludesInitialAndOptionalObservation(t *testing.T) {
 	for _, exception := range []bool{true, false} {
 		t.Run(map[bool]string{true: "busy-exception", false: "ordinary-task"}[exception], func(t *testing.T) {
 			w := newWorld(t, true, false)
-			clock := t0.Add(55 * time.Second) // initial observation, before ready expiry
+			clock := t0.Add(55 * time.Second)
 			children := &decide.DirectChildren{Complete: true, States: map[string]decide.ChildState{"thr_example_docs": {Execution: "idle"}, "thr_example_ci": {Execution: "active"}}}
 			r := &control.AssignmentRecord{Revisions: []control.AssignmentRevision{{Inventory: control.AssignmentInventory{Lanes: []control.AssignmentLane{{Thread: "thr_example_docs"}, {Thread: "thr_example_ci"}}}, Rows: []control.AssignmentRow{{Spec: control.AssignmentSpec{ID: "docs", Lane: "thr_example_docs"}}}, Wake: &control.AssignmentWake{Selections: []control.AssignmentWakeSelection{{Assignment: "docs"}}}}}}
 			check := tick{now: t0, startClock: t0, ctx: context.Background(), cfg: w.cfg, loop: w.cfg.Loop, opts: Options{Clock: func() time.Time { return clock }}, res: &Result{}, deadline: t0.Add(reserveSend + reserveReports + 2*time.Minute), reserve: reserveSend + reserveReports, assignment: &assignmentDelivery{record: r, count: 1, expiresAt: t0.Add(time.Minute)}}

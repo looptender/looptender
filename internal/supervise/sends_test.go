@@ -28,7 +28,7 @@ func sendsUsed(t *testing.T, w *world, want int64) {
 func TestSendLimitAcrossTurnsAndResume(t *testing.T) {
 	w := newWorld(t, true, false)
 	w.cfg.Loop.Limits.MaxSends = 2
-	for i := 0; i < 2; i++ { // Repeated idle observations, no in-memory counter survives Tick.
+	for i := 0; i < 2; i++ {
 		if got := runTick(t, w, t0); got.Action != "wake" {
 			t.Fatalf("%+v", got)
 		}
@@ -121,7 +121,7 @@ func TestHandoffSendLimitWithinOneTick(t *testing.T) {
 
 func TestSwitchBackSendLimit(t *testing.T) {
 	for _, failed := range []bool{false, true} {
-		w, p, fb := switchBackWorld(t) // Setup handoff happened before accounting was enabled.
+		w, p, fb := switchBackWorld(t)
 		prior := len(fb.sent)
 		w.cfg.Loop.Limits.MaxSends = 1
 		w.probeOK["primary"] = true
@@ -201,8 +201,6 @@ func TestSendAllowancePreflightAndStopPrecedence(t *testing.T) {
 	}
 }
 
-// A crash after delivery but before diagnostic state is recorded must not refund
-// the attempt. Panic models that boundary without starting any real provider.
 type crashSend struct {
 	fakeAdapter
 	t   *testing.T
@@ -268,7 +266,6 @@ func TestSendReservationFailureCannotDeliverOrTryAnotherTarget(t *testing.T) {
 		factory := opts.NewAdapter
 		opts.NewAdapter = func(a config.Agent, dir, target string) (adapter.Adapter, error) {
 			made, err := factory(a, dir, target)
-			// Preflight succeeded, but the reservation destination is no longer writable.
 			if !handoff || target == "claude-other" {
 				if err := os.Mkdir(filepath.Join(w.dir, state.SendsName), 0700); err != nil {
 					t.Fatal(err)
@@ -291,9 +288,6 @@ func TestSendReservationFailureCannotDeliverOrTryAnotherTarget(t *testing.T) {
 	}
 }
 
-// spendSends counts n attempts against a send allowance without recording
-// an intended send, for tests that start from a spent allowance. It writes
-// sends.json as the ledger does.
 func spendSends(dir string, max int64) error {
 	l, err := state.LoadLedger(dir)
 	if err != nil {

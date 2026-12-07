@@ -9,8 +9,6 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-// A full disk while a session ID is saved leaves the one saved before, never
-// an empty or cut-short ID that a later turn would resume.
 func TestFullDiskKeepsTheSavedSession(t *testing.T) {
 	d := Dir(t.TempDir())
 	if err := d.SaveSession("session-fictional-0001"); err != nil {

@@ -11,12 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// TestUsageLimitIsItsOwnRecord pins that the usage limit needs no state
-// format change: state.json has no field for it, a state.json written
-// without one loads as before, and a build that knows only state.json
-// (Load then Save, as every older build does on each check) leaves the
-// usage-limit record exactly as it was. After a rollback the record is
-// therefore kept, unread, and the next newer check replaces or removes it.
 func TestUsageLimitIsItsOwnRecord(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Date(2026, 1, 5, 9, 0, 0, 0, time.UTC)
@@ -29,7 +23,6 @@ func TestUsageLimitIsItsOwnRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// An older build's state.json, with no usage limit anywhere in it.
 	old := []byte(`{"lastCheck":{"at":"2026-01-05T08:55:00Z"},"agentId":"thr_example1"}` + "\n")
 	if err := os.WriteFile(filepath.Join(dir, "state.json"), old, 0o600); err != nil {
 		t.Fatal(err)

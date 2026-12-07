@@ -11,8 +11,6 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// recorded is what U1 records from a fixture: its history with its latest
-// reading added the way every reading is.
 func recorded(in Input) *allowance.History {
 	if in.Usage == nil {
 		return in.History
@@ -20,9 +18,6 @@ func recorded(in Input) *allowance.History {
 	return allowance.Add(in.History, in.Usage)
 }
 
-// On the same records, the preview decides as U4 does: for every row of the
-// decision table, the reading and history the preview rebuilds from what is
-// recorded give Decide's action, step, rule and reason.
 func TestPreviewMatchesDecideOnU4Records(t *testing.T) {
 	rows := decideRows()
 	for _, c := range rows {
@@ -42,9 +37,6 @@ func TestPreviewMatchesDecideOnU4Records(t *testing.T) {
 	}
 }
 
-// A replay of U4's fixtures moves where Decide does, by the same rule and
-// reason, at the first check after the reading that shows it (a reading is
-// stamped during the check that takes it), and returns at the reset.
 func TestPreviewReplaysU4Fixtures(t *testing.T) {
 	type move struct {
 		at           time.Time
@@ -53,14 +45,10 @@ func TestPreviewReplaysU4Fixtures(t *testing.T) {
 		until        *time.Time
 	}
 	at := func(n float64) *time.Time { x := h(n); return &x }
-	check := 5.0 / 60 // the replay's check interval, in hours
+	check := 5.0 / 60
 	nearHistory := recorded(with(nearWeek))
 	risingHistory := recorded(with(risingWeek))
-	// five_hour's readings start after seven_day's: its earlier windows reset.
 	gapHistory := allowance.Add(allowance.Add(nil, reading(3, win{"seven_day", 0.60, 2})), reading(0.5, win{"seven_day", 0.62, 2}, win{"five_hour", 0.10, 4}))
-	// Stepped up 11.5 h before a reset, with near_reset 12h; the readings
-	// since then project it running out, so back early; and still 26% unused
-	// near the reset, but no second step up for the same window instance.
 	early := cfg()
 	early.NearReset, early.MinOnStep = dur(12), dur(0.05)
 	var earlyHistory *allowance.History
@@ -119,7 +107,6 @@ func TestPreviewReplaysU4Fixtures(t *testing.T) {
 		}
 	}
 
-	// The moves match U4's own rows for these fixtures.
 	for _, r := range decideRows() {
 		var p PreviewResult
 		switch r.name {
@@ -136,8 +123,6 @@ func TestPreviewReplaysU4Fixtures(t *testing.T) {
 	}
 }
 
-// Readings dropped from a full window leave every move until its newest
-// reading marked: a check then had more readings to project from.
 func TestPreviewMarksMovesWhileOldestDropped(t *testing.T) {
 	var hist *allowance.History
 	for i := 0; i <= allowance.MaxSamples; i++ {
@@ -147,15 +132,11 @@ func TestPreviewMarksMovesWhileOldestDropped(t *testing.T) {
 	if len(p.Gaps) != 2 || p.Gaps[1].Reason != GapOldestDropped || p.Gaps[1].Newest == nil || !p.Gaps[1].Newest.Equal(h(-6)) {
 		t.Fatalf("gaps %+v", p.Gaps)
 	}
-	// Up at the check after the reading 8 h ago, before the newest; back at
-	// the reset, after it.
 	if len(p.Moves) != 2 || !reflect.DeepEqual(p.Moves[0].Unknown, []string{"seven_day"}) || p.Moves[1].Unknown != nil {
 		t.Fatalf("moves %+v", p.Moves)
 	}
 }
 
-// A full window whose kept readings start after the period does is both not
-// kept before its first reading and marked until its newest.
 func TestPreviewFullWindowStartingLater(t *testing.T) {
 	hist := allowance.Add(allowance.Add(nil, reading(40, win{"seven_day", 0.10, 100})), reading(35, win{"seven_day", 0.11, 100}))
 	for i := 0; i <= allowance.MaxSamples; i++ {
@@ -172,7 +153,6 @@ func TestPreviewFullWindowStartingLater(t *testing.T) {
 	}
 }
 
-// A check interval under a minute is replayed every minute.
 func TestPreviewEveryHasAFloor(t *testing.T) {
 	p := Preview(PreviewInput{Timing: cfg(), ProbeTTL: 6 * time.Hour, History: recorded(with(nearWeek)), Since: h(-1), Now: h(1), Every: time.Second})
 	if len(p.Moves) != 1 || !p.Moves[0].At.Equal(h(-1.0/3).Add(MinPreviewEvery)) {
@@ -180,7 +160,6 @@ func TestPreviewEveryHasAFloor(t *testing.T) {
 	}
 }
 
-// Settings the preview cannot replay say why, before any reading is read.
 func TestPreviewCantTellSettings(t *testing.T) {
 	hist := recorded(with(nearWeek))
 	for _, c := range []struct {
@@ -204,7 +183,6 @@ func TestPreviewCantTellSettings(t *testing.T) {
 	}
 }
 
-// The preview in words, word for word.
 func TestPreviewLines(t *testing.T) {
 	when := func(x time.Time) string { return fmt.Sprintf("%+gh", x.Sub(now).Hours()) }
 	span := func(d time.Duration) string { return fmt.Sprintf("%dm", int(d.Round(time.Minute).Minutes())) }
@@ -241,7 +219,6 @@ func TestPreviewLines(t *testing.T) {
 	}
 }
 
-// The preview reads only its input: the history it was given is unchanged.
 func TestPreviewLeavesItsInputAlone(t *testing.T) {
 	hist := recorded(with(risingWeek))
 	before := fmt.Sprintf("%+v", *hist)

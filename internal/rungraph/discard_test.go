@@ -7,9 +7,6 @@ import (
 	rd "github.com/looptender/looptender/internal/rundiscovery"
 )
 
-// Only a lane-retry intent that has no outcome can be discarded: the one case
-// where the provider answered that it did nothing. Every other attempt, and
-// one whose call has returned, stays in the graph.
 func TestDiscardRemovesOnlyAnUnfinishedLaneRetryIntent(t *testing.T) {
 	dir := t.TempDir()
 	sync(t, dir, enabled, "start", 1)
@@ -23,7 +20,7 @@ func TestDiscardRemovesOnlyAnUnfinishedLaneRetryIntent(t *testing.T) {
 	begin(2, "child_retry", "turn_retry")
 	begin(3, "child_retry", "turn_retry")
 	update(t, dir, func(g *Graph) (bool, error) { return g.Finish(id("attempt_", 3), rd.AdapterReturned, at) })
-	for _, n := range []int{1, 3, 9} { // a wake, a returned lane retry, an unknown ID
+	for _, n := range []int{1, 3, 9} {
 		err := Update(dir, at, func(g *Graph) (bool, error) { return g.Discard(id("attempt_", n)) })
 		if !errors.Is(err, rd.ErrInvalid) {
 			t.Fatalf("attempt %d was discarded: %v", n, err)

@@ -20,10 +20,6 @@ import (
 
 const superviseAGYSession = "session-example/supervise-1"
 
-// runSuperviseAntigravityStandIn is a minimal fictional ACP peer used only by
-// TestAntigravityRunnerSupervise* tests. It reads one ACP handshake, session
-// setup and prompt from stdin and behaves according to the mode file in its
-// fixture directory.
 func runSuperviseAntigravityStandIn() {
 	fixtureDir := os.Getenv("KEEPGOING_SUPERVISE_AGY_DIR")
 	modeBytes, _ := os.ReadFile(filepath.Join(fixtureDir, "mode"))
@@ -109,7 +105,6 @@ func runSuperviseAntigravityStandIn() {
 						},
 					},
 				})
-				// Wait for session/cancel + cancelled reply, then return cancelled.
 				for sc.Scan() {
 					var next struct {
 						ID     any    `json:"id"`
@@ -167,8 +162,6 @@ func newAGYSuperviseWorld(t *testing.T, withFallback bool) *agySuperviseWorld {
 		targetDir:  filepath.Join(w.dir, "targets", "primary"),
 		workDir:    workDir,
 	}
-	// Stop and settle the owned worker before either TempDir is removed,
-	// including when a test assertion aborts after starting a turn.
 	t.Cleanup(func() {
 		if err := a.newRunner(t).Stop(context.Background()); err != nil {
 			t.Errorf("stop fixture worker: %v", err)
@@ -311,7 +304,6 @@ func TestAntigravityRunnerSupervisePermissionHoldAndResume(t *testing.T) {
 		t.Fatalf("expected DeferredInteraction after permission request, got %+v", obs1)
 	}
 
-	// Next tick observes DeferredInteraction, saves hold, and adopts it.
 	res2, err := w.tick(t, t0.Add(10*time.Minute))
 	if err != nil || res2.Action != string(decide.AwaitUser) || res2.Reason != decide.DeferredInteractionReason {
 		t.Fatalf("tick 2: res=%+v err=%v", res2, err)
@@ -321,7 +313,6 @@ func TestAntigravityRunnerSupervisePermissionHoldAndResume(t *testing.T) {
 		t.Fatalf("control after hold: %+v err=%v", ctl, err)
 	}
 
-	// Repeated tick while held must not send.
 	beforeCount := len(w.readLog(t))
 	res3, err := w.tick(t, t0.Add(20*time.Minute))
 	if err != nil || res3.Action != string(decide.None) {
@@ -331,7 +322,6 @@ func TestAntigravityRunnerSupervisePermissionHoldAndResume(t *testing.T) {
 		t.Fatalf("sent while held: log grew from %d to %d", beforeCount, got)
 	}
 
-	// Explicit operator resume clears hold and lets next turn resume the saved conversation.
 	w.setMode(t, "ok")
 	if _, err := control.Update(w.dir, func(f *control.File) { f.AwaitingUser = false }); err != nil {
 		t.Fatal(err)
@@ -367,9 +357,6 @@ func TestAntigravityRunnerSuperviseUnknownErrorNeverFailsOver(t *testing.T) {
 	if res2.Action == string(decide.Handoff) || res2.Target != "primary" {
 		t.Fatalf("unknown error must never trigger failover: res=%+v", res2)
 	}
-	// The second tick can start a re-prompt on primary. Observe that turn's
-	// completion too; returning here used to race TempDir cleanup with its
-	// ACP record publication.
 	if obs := w.waitNotRunning(t); obs.ErrorClass != decide.ErrUnknown {
 		t.Fatalf("after retry: expected unknown error class, got %+v", obs)
 	}

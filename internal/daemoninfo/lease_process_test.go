@@ -65,7 +65,6 @@ func TestLeaseOwnedProcess(t *testing.T) {
 	if _, err := QueryLease(ctx, dir); err != nil {
 		t.Fatal(err)
 	}
-	// Abruptly end only this owned child; stale locator cannot authenticate after exit.
 	c.Process.Kill()
 	c.Wait()
 	waited = true

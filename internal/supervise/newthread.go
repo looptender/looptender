@@ -16,13 +16,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-// Creating a BB thread is the single exception to "keepgoing never creates a
-// conversation". It happens only here, only for a handoff to a fallback
-// candidate that opted in with bb.new_thread, at most once per handoff and at
-// most loop.limits.max_new_threads times per loop. The conversation being
-// left is never stopped, archived or messaged.
-
-// ThreadCreator is the part of the BB adapter that creates and finds threads.
 type ThreadCreator interface {
 	PlaceOf(ctx context.Context, thread string) (bb.Place, error)
 	FindByTitle(ctx context.Context, p bb.Place, title string) ([]string, error)
@@ -33,8 +26,6 @@ type ThreadCreator interface {
 
 func bbThreads(cli string) ThreadCreator { return bb.New(config.BB{CLI: cli}) }
 
-// continuationTitle is display metadata only. Older/custom makers keep their
-// generated title; the BB adapter optionally carries the source's task name.
 func continuationTitle(ctx context.Context, maker any, source, fallback string) string {
 	if namer, ok := maker.(interface {
 		ContinuationTitle(context.Context, string, string) string
@@ -44,9 +35,6 @@ func continuationTitle(ctx context.Context, maker any, source, fallback string) 
 	return fallback
 }
 
-// newThreadTitle is what a created thread is called, so a person can tell
-// keepgoing started it. The token makes the title unique, which is how a
-// creation interrupted before it was recorded is found again.
 func newThreadTitle(loop string) (string, error) {
 	b := make([]byte, 4)
 	if _, err := rand.Read(b); err != nil {
@@ -55,30 +43,18 @@ func newThreadTitle(loop string) (string, error) {
 	return fmt.Sprintf("keepgoing: %s (continued, %s)", loop, hex.EncodeToString(b)), nil
 }
 
-// Time for creating a thread. It takes the place of the model switch and send
-// of an ordinary handoff, so its three bb commands together stay within the
-// time a check reserves for those (reserveSend). The lookup made for an
-// unsettled creation at the start of a check comes out of the observation's
-// time instead.
 const (
-	newThreadPlaceTime = 10 * time.Second // read place and optional source title metadata
-	newThreadSpawnTime = 30 * time.Second // bb thread spawn
-	newThreadFindTime  = 20 * time.Second // look the thread up by its title
+	newThreadPlaceTime = 10 * time.Second
+	newThreadSpawnTime = 30 * time.Second
+	newThreadFindTime  = 20 * time.Second
 )
 
-// isNewThread reports whether a candidate starts a new thread at handoff.
 func isNewThread(c config.Candidate) bool {
 	return c.Adapter == "bb" && c.BB != nil && c.BB.NewThread
 }
 
-// errNewThreadUnsettled means a thread may exist and could not be found: the
-// loop must be held for a person, and nothing else may be tried.
 var errNewThreadUnsettled = errors.New("a new thread may have been created and could not be found")
 
-// beginNewThread saves the intent to create a thread, and counts the attempt,
-// in one write to state.json ahead of the rest of the check's state. From
-// here on the attempt counts against the cap unless it is proven never to
-// have reached BB.
 func (t *tick) beginNewThread(in *state.NewThreadIntent) error {
 	saved, err := state.Load(t.loop.StateDir)
 	if err != nil {
@@ -92,7 +68,6 @@ func (t *tick) beginNewThread(in *state.NewThreadIntent) error {
 	return nil
 }
 
-// refundNewThread drops an attempt that provably never reached BB.
 func (t *tick) refundNewThread(previous time.Time) {
 	t.st.NewThreadIntent, t.st.LastNewThreadAt = nil, previous
 	if t.st.NewThreadsCreated > 0 {
@@ -104,9 +79,6 @@ func (t *tick) refundNewThread(previous time.Time) {
 	}
 }
 
-// ownershipNote is fixed wording appended to the first prompt of a created
-// thread. When the conversation being left owns the loop, ownership follows
-// the handoff once it is recorded; otherwise the owner is unchanged.
 func ownershipNote(loop string, follows bool) string {
 	if follows {
 		return "\n\nLoop ownership: once keepgoing records this handoff, this conversation owns the \"" + loop + "\" loop, moved from the conversation it continues. " +
@@ -118,12 +90,6 @@ func ownershipNote(loop string, follows bool) string {
 		"Do not run keepgoing resume or enable, and do not use --take-over, unless a person asks you to.\n"
 }
 
-// createThread creates the thread for a handoff to c, with the brief as its
-// first prompt. The intent is on disk, and counted, before bb is asked. After
-// any failure the thread is looked for by its title: found, it is the thread.
-// Not found, the attempt is treated as "nothing was created" only when the bb
-// CLI also reported rejecting the invocation and ended on its own; otherwise
-// errNewThreadUnsettled.
 func (t *tick) createThread(from string, fromAgent config.Agent, c config.Candidate, brief prompt.Message, reason string) (string, error) {
 	creator := t.opts.Threads(c.BB.CLI)
 	place := bb.Place{Project: c.BB.Project, Environment: c.BB.Environment}
@@ -161,13 +127,12 @@ func (t *tick) createThread(from string, fromAgent config.Agent, c config.Candid
 		return "", errors.New("could not record the intent to create a thread; nothing was created")
 	}
 	if _, err := t.reserveSend("new_thread", c.ID); err != nil {
-		t.refundNewThread(previous) // nothing was asked of bb
+		t.refundNewThread(previous)
 		return "", err
 	}
-	t.graphSessionOf(from) // the end of the move that is being left
+	t.graphSessionOf(from)
 	text := brief.Text
 	if continues != "" {
-		// BB's documented way to reference the source of a handoff.
 		text += "\n\nContinue from @thread:" + continues + ". keepgoing started this conversation for the handoff; the earlier one was left as it was.\n"
 	}
 	text += ownershipNote(t.loop.Name, t.ownerWillFollow(continues))
@@ -176,8 +141,6 @@ func (t *tick) createThread(from string, fromAgent config.Agent, c config.Candid
 	}
 	var sentContext *state.ContextSent
 	if t.loop.PromptContext {
-		// After everything else, as on any other send. A created thread has
-		// no wake header: the brief is its first message.
 		var m prompt.Message
 		m, sentContext = t.withContext(prompt.Message{Text: text}, c.ID, "handoff")
 		text, brief.ContextBytes = m.Text, m.ContextBytes
@@ -196,7 +159,7 @@ func (t *tick) createThread(from string, fromAgent config.Agent, c config.Candid
 		GoalID: brief.GoalID, GoalRevision: brief.GoalRevision, ContextBytes: brief.ContextBytes, Bytes: len(text), GoalForm: brief.GoalForm}
 	started := outcome
 	if errors.Is(err, bb.ErrSpawnNotStarted) {
-		started = "not_started" // recorded as adapter_error above, as before
+		started = "not_started"
 	}
 	t.sentContext(sentContext, brief.ContextBytes, started, err)
 	t.noteGoalCopy(brief, c.ID, prompt.ConversationHash(thread), err == nil)
@@ -204,26 +167,21 @@ func (t *tick) createThread(from string, fromAgent config.Agent, c config.Candid
 		t.adoptThread(intent, thread)
 		return thread, nil
 	}
-	// Whatever bb reported, the thread is looked for before anything is
-	// concluded: BB may have created it and failed after, and a refusal is
-	// taken at its word only when the listing agrees.
 	intent.NotStarted = errors.Is(err, bb.ErrSpawnNotStarted)
 	ctx, cancel = context.WithTimeout(t.ctx, newThreadFindTime)
 	ids, findErr := creator.FindByTitle(ctx, place, title)
 	cancel()
 	switch {
 	case findErr == nil && len(ids) == 1:
-		t.adoptThread(intent, ids[0]) // created, whatever bb went on to report
+		t.adoptThread(intent, ids[0])
 		return ids[0], nil
 	case findErr == nil && len(ids) == 0 && errors.Is(err, bb.ErrSpawnRefused):
-		t.refundNewThread(previous) // refused, and no such thread is listed
+		t.refundNewThread(previous)
 		return "", err
 	}
 	return "", errNewThreadUnsettled
 }
 
-// adoptThread records a created thread as its candidate's thread. The attempt
-// was counted when it was begun.
 func (t *tick) adoptThread(in *state.NewThreadIntent, thread string) {
 	if t.st.NewThreads == nil {
 		t.st.NewThreads = map[string]state.CreatedThread{}
@@ -233,10 +191,8 @@ func (t *tick) adoptThread(in *state.NewThreadIntent, thread string) {
 	t.incidentNewThread = true
 }
 
-// moveToCreated makes a created thread's candidate the active target, as a
-// handoff to an existing thread would.
 func (t *tick) moveToCreated(in *state.NewThreadIntent, thread string, note *HandoffNote) {
-	t.st.ClearBriefs() // a new target, a new episode
+	t.st.ClearBriefs()
 	t.st.ClearChildErrors()
 	note.To, note.NewThread, note.Continues = in.Candidate, thread, in.Continues
 	t.st.ActiveTarget, t.st.LastHandoffAt, t.st.LastSendAttemptAt = in.Candidate, t.now, t.now
@@ -251,8 +207,6 @@ func (t *tick) moveToCreated(in *state.NewThreadIntent, thread string, note *Han
 		map[string]any{"from": in.From, "to": in.Candidate, "reason": in.Reason, "tried": note.Tried, "newThread": true})
 }
 
-// unsettledReason is the hold raised when a thread may exist and cannot be
-// found. It names the title so a person can look for it.
 func unsettledReason(in *state.NewThreadIntent) string {
 	const settle = "Nothing else was created or handed off. Look for it in BB; if it exists under another title, stop or archive it. " +
 		"Then resume to look again, or choose where the loop continues with retarget (add --discard-pending-thread when BB does not list the thread) and resume"
@@ -263,8 +217,6 @@ func unsettledReason(in *state.NewThreadIntent) string {
 	return fmt.Sprintf("keepgoing asked BB to create a thread titled %q for a handoff and cannot tell whether it exists (it may have been renamed or archived, or BB could not be asked). "+settle, in.Title)
 }
 
-// holdForNewThread asks a person. The pending creation stays on record and
-// stays counted; a later check, or retarget, looks for the thread again.
 func (t *tick) holdForNewThread() {
 	d := decide.Decision{Action: decide.AwaitUser, Reason: unsettledReason(t.st.NewThreadIntent)}
 	t.res.Action, t.res.Reason = string(d.Action), d.Reason
@@ -273,14 +225,6 @@ func (t *tick) holdForNewThread() {
 	}
 }
 
-// reconcileNewThread settles a creation whose outcome was never recorded: the
-// supervisor stopped between asking bb and saving the answer, or a person
-// resumed a loop held for it. It looks for the intent's unique title. Exactly
-// one match is the thread, and the handoff is completed. Anything else is not
-// proof that nothing was created (the thread may have been renamed, archived
-// or not listed yet), so the loop is held again: no spawn is retried and the
-// loop is handed to nothing else. moved says the loop was moved to the
-// thread; held says the hold was raised and the check should end.
 func (t *tick) reconcileNewThread() (moved, held bool) {
 	in := t.st.NewThreadIntent
 	if in == nil || t.opts.DryRun {
@@ -294,8 +238,6 @@ func (t *tick) reconcileNewThread() (moved, held bool) {
 	if configured && c.BB != nil {
 		cli = c.BB.CLI
 	}
-	// The lookup's time is taken from the observation that follows, so the
-	// check's hard limit is unchanged.
 	started := t.opts.Clock()
 	ctx, cancel := context.WithTimeout(t.ctx, newThreadFindTime)
 	ids, err := t.opts.Threads(cli).FindByTitle(ctx, bb.Place{Project: in.Project, Environment: in.Environment}, in.Title)
@@ -307,8 +249,6 @@ func (t *tick) reconcileNewThread() (moved, held bool) {
 	}
 	thread := ids[0]
 	if !configured || c.Disabled || !isNewThread(c) || t.st.Target() != in.From {
-		// The thread exists, but the handoff it was created for no longer
-		// applies. Record it and leave supervision where it is.
 		t.adoptThread(in, thread)
 		t.warn("new thread for %s was created earlier but the loop has since moved or the candidate changed; supervision was not moved to it", in.Candidate)
 		return false, false
@@ -320,14 +260,12 @@ func (t *tick) reconcileNewThread() (moved, held bool) {
 	return true, false
 }
 
-// newThreadGate says why a new-thread candidate cannot be offered a handoff
-// right now, or "".
 func (t *tick) newThreadGate(c config.Candidate) string {
 	if !isNewThread(c) {
 		return ""
 	}
 	if t.st.NewThreadIntent != nil {
-		return "new_thread_pending" // an earlier creation is still unsettled
+		return "new_thread_pending"
 	}
 	v := decide.NewThreadGate(t.st.NewThreadsCreated, t.loop.Limits.MaxNewThreads, t.now.Sub(t.st.LastNewThreadAt), config.MinNewThreadInterval, !t.st.LastNewThreadAt.IsZero())
 	switch v {
@@ -339,27 +277,19 @@ func (t *tick) newThreadGate(c config.Candidate) string {
 	return string(v)
 }
 
-// unrecordedCreation is a thread keepgoing may have created and not
-// recorded: the thread for a handoff, or a successor lane for a blocked
-// child (childsuccessor.go), whose creation was asked of bb.
 type unrecordedCreation struct {
-	candidate string // the fallback whose bb CLI and agent reach it
-	// primary: the creation's coordinator is the loop's own thread (a
-	// person's transfer replace-children), so the loop's own BB agent
-	// reaches it, not a fallback's.
-	primary bool
-	title   string
-	place   bb.Place
-	what    string // "the thread created for a handoff", "a successor lane"
+	candidate string
+	primary   bool
+	title     string
+	place     bb.Place
+	what      string
 }
 
-// unrecordedCreations lists what a stop must look for.
 func (t *tick) unrecordedCreations() []unrecordedCreation {
 	var out []unrecordedCreation
 	if in := t.st.NewThreadIntent; in != nil {
 		out = append(out, unrecordedCreation{candidate: in.Candidate, title: in.Title, place: bb.Place{Project: in.Project, Environment: in.Environment}, what: "the thread created for a handoff"})
 	}
-	// A successor never asked of bb cannot exist; one asked may.
 	if r := t.st.ChildSuccessors; r != nil && r.Intent != nil && r.Intent.Asked {
 		u := unrecordedCreation{title: r.Intent.Title, place: bb.Place{Project: r.Intent.Project, Environment: r.Intent.Environment}, what: "a successor lane"}
 		if a := t.loop.Agent; a.Adapter == "bb" && a.BB != nil && a.BB.Thread == r.Coordinator {
@@ -375,21 +305,6 @@ func (t *tick) unrecordedCreations() []unrecordedCreation {
 	return out
 }
 
-// stopUnrecordedThreads carries a stop to each thread keepgoing may have
-// created and not recorded: the thread created for a handoff whose outcome
-// was never recorded (the supervisor stopped between asking bb
-// and saving the answer, or a person was asked to settle it). That thread
-// may be running the task, and stop wins. Under the hold nothing is settled:
-// the thread is looked up by the intent's unique title, read-only, and
-// stopped; it is not recorded, the target, owner and children stay where
-// they are, and the intent stays for the first check after a resume. Every
-// thread listed under the title is stopped: the title's random token was
-// written by this handoff alone, so each may have the task, and a second
-// stop is harmless. None listed is not guessed at: a person is told to stop
-// it by hand. A lookup that fails is an error, so the next check looks
-// again. A thread the stop command runs in is returned in late, to be
-// stopped last. A successor lane asked of bb and not recorded is looked for
-// and stopped the same way: it may be running a lane's work.
 func (t *tick) stopUnrecordedThreads(in []unrecordedCreation, stopOne func(string, adapter.Adapter), errs []error) (late []func(), _ []error) {
 	for _, u := range in {
 		late, errs = t.stopUnrecorded(u, stopOne, late, errs)
@@ -398,8 +313,6 @@ func (t *tick) stopUnrecordedThreads(in []unrecordedCreation, stopOne func(strin
 }
 
 func (t *tick) stopUnrecorded(u unrecordedCreation, stopOne func(string, adapter.Adapter), late []func(), errs []error) ([]func(), []error) {
-	// The agent that reaches the creation, its bb CLI, and the target its
-	// stop is recorded for.
 	var base config.Agent
 	target := u.candidate
 	if u.primary {

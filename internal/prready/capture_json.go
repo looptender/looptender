@@ -10,9 +10,6 @@ import (
 	"unicode/utf8"
 )
 
-// External extension values are skipped, still under byte/depth/token bounds.
-// Only exact supported member names contribute evidence. Owned records instead
-// reject every unknown member. Presence survives as missing versus nil versus value.
 type captureObject map[string]any
 type captureSchema map[string]captureSchema
 

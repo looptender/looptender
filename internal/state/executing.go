@@ -10,9 +10,6 @@ import (
 	"time"
 )
 
-// ExecutableImage binds a process's startup pathname to the opened image.
-// Keeping the handle prevents its inode from being recycled during the process.
-// A check must never discover a fresh pathname identity and attach its old label.
 type ExecutableImage struct {
 	Path     string
 	Identity FileIdentity
@@ -85,8 +82,6 @@ func executableDigest(f *os.File) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// ExecutableReader is a borrowed read-only view. Close never closes the
-// retained process handle, which stays live until process exit.
 type ExecutableReader struct{ file *os.File }
 
 func (r *ExecutableReader) ReadAt(p []byte, off int64) (int, error) { return r.file.ReadAt(p, off) }
@@ -111,8 +106,6 @@ func (image *ExecutableImage) OpenReader() (*ExecutableReader, error) {
 	return &ExecutableReader{file: image.file}, nil
 }
 
-// Digest is the SHA-256 of the image, in hex, as read when it was captured;
-// "" for a nil image.
 func (image *ExecutableImage) Digest() string {
 	if image == nil {
 		return ""

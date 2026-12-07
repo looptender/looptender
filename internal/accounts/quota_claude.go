@@ -8,11 +8,6 @@ import (
 	"time"
 )
 
-// This separate file has its own strict schema. Old binaries ignore it, and a
-// Claude refresh cannot promote, overwrite or invalidate the Codex cache. Native
-// get_usage strips cache age/error/seed provenance: timestamps are retrievals,
-// never provider observations. Source/freshness are fixed by this codec, not
-// trusted from a persisted string.
 type claudeQuotaAttempt struct {
 	Details     *QuotaDetails `json:"details,omitempty"`
 	RetrievedAt time.Time     `json:"retrievedAt"`

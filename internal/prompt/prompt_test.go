@@ -40,7 +40,6 @@ func TestCurrentGoalIsOptInAndReread(t *testing.T) {
 	if string(before) != string(after) {
 		t.Fatal("render changed goal state")
 	}
-	// Missing reference files succeed: references are never dereferenced.
 	if !strings.Contains(current, "missing-objective.md") {
 		t.Fatal("reference omitted")
 	}
@@ -96,8 +95,6 @@ func TestWithChildErrorsIsFixedWording(t *testing.T) {
 	}
 }
 
-// The wake that errored children cause carries the notice alone: no task
-// prompt and no goal, and it says other children are still running.
 func TestChildErrorsOnlyIsFixedWordingWithoutATaskPrompt(t *testing.T) {
 	got := ChildErrorsOnly(2, 3)
 	want := "[keepgoing:child-errors count=2 running=3]\n" +
@@ -150,8 +147,6 @@ func TestChildNoticesSeparateExecutionFromObligations(t *testing.T) {
 	}
 }
 
-// Lanes at a usage limit are one line in the child-error notice, with the
-// window and the reset, and nothing when none is.
 func TestWithLimitedLanes(t *testing.T) {
 	at := time.Date(2026, 11, 28, 4, 0, 0, 0, time.UTC)
 	m := WithLimitedLanes(Message{Text: "x"}, 16, at, "weekly limit (all models)")
@@ -163,8 +158,6 @@ func TestWithLimitedLanes(t *testing.T) {
 	}
 }
 
-// A decisions record is carried as a pointer in the goal context, only with
-// prompt_goal, and an unreadable reference never stops a wake.
 func TestGoalContextCarriesDecisionsRecordPointer(t *testing.T) {
 	loop := config.Loop{Name: "example-loop", StateDir: t.TempDir(), Prompt: "Continue the fictional task."}
 	spec := control.GoalSpec{Title: "fictional", ObjectiveRefs: []string{"o.md"}, AcceptanceRefs: []string{"a.md"}}
@@ -185,19 +178,15 @@ func TestGoalContextCarriesDecisionsRecordPointer(t *testing.T) {
 	if err != nil || !strings.Contains(text, `"decisionsRecord": "`+record+`"`) {
 		t.Fatalf("with prompt_goal: %v %s", err, text)
 	}
-	// A missing record is still pointed at: the agent may create it.
 	if text, _ := Wake(loop); !strings.Contains(text, `"decisionsRecord": "`+record+`"`) {
 		t.Fatalf("missing: %s", text)
 	}
-	// An unsupported record is not: the wake says only that one is
-	// configured and cannot be used.
 	os.Mkdir(filepath.Join(folder, ".git"), 0o700)
 	os.WriteFile(record, nil, 0o600)
 	text, err = Wake(loop)
 	if err != nil || strings.Contains(text, record) || !strings.Contains(text, `"decisionsRecordUnusable": "a decisions record is configured but cannot be used (unsupported)"`) {
 		t.Fatalf("unsupported: %v %s", err, text)
 	}
-	// The command's observer decides, when it sets one.
 	previous := DecisionsRecordObserver
 	DecisionsRecordObserver = func(config.Loop, string) control.DecisionsRecordObservation {
 		return control.DecisionsRecordObservation{State: control.DecisionsRecordUnsupported, Reason: "probe-reason"}
