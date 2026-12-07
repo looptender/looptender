@@ -45,7 +45,7 @@ enum ManagementModeFixture {
         let list = try Contract.panelList(Data(listJSON.utf8), exit: 0)
         let now = Contract.date("2030-03-04T12:00:00Z")!
         let withAuthority = MenuBuilder.build(.read(list, at: now), now: now, panel: try status(mode: "controls"))
-        try require(withAuthority.rows.first?.command == .openPanel, "Ordinary loop-controls entry removed")
+        try require(withAuthority.rows.first?.command == .openStudio, "Ordinary loop-controls entry removed")
         try require(withAuthority.rows.filter { $0.command == .openPanelWithChanges }.map(\.title) == ["Open Management Panel…"], "Management entry absent/ambiguous")
         for missing in [nil, try status(disclosure: nil)] {
             let menu = MenuBuilder.build(.read(list, at: now), now: now, panel: missing)

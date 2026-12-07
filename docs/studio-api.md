@@ -83,14 +83,17 @@ scoped to `/s/<segment>/`, obtained once from the one-time opening address.
   "loops": [
     { "key": "k1", "name": "example-api", "state": "waiting_for_you",
       "phrase": "Waiting for you", "reason": "…", "needsYou": true,
-      "provider": "claude-code", "model": "claude-opus-5-5",
+      "provider": "claude-code", "providerName": "Claude Code",
+      "model": "claude-opus-5-5",
       "checkedAt": "2026-12-07T08:59:00Z", "supervisor": "answering",
       "can": ["resume", "stop"],
       "sends": { "used": 141, "max": 200 },
       "lanes": { "availability": "available", "omitted": 0,
                  "usage": "not_reported",
                  "items": [ { "number": 1, "state": "working", "phrase": "Working",
-                              "title": "docs page" } ] },
+                              "title": "docs page" },
+                            { "number": 2, "state": "failed", "phrase": "Failed",
+                              "reason": "Its conversation reported an error at the loop's last check." } ] },
       "account": "claude-a",
       "usageBurn": "At this rate the weekly window is used up in about 4 h, before it resets.",
       "inactive": false, "archived": false }
@@ -99,6 +102,7 @@ scoped to `/s/<segment>/`, obtained once from the one-time opening address.
     "state": "available", "complete": true,
     "items": [
       { "id": "a1", "label": "claude-a", "provider": "claude-code",
+        "providerName": "Claude Code",
         "state": "reported", "text": "…", "freshness": "fresh",
         "observedAt": "2026-12-07T08:58:00Z",
         "loops": ["example-api"],
@@ -142,6 +146,20 @@ Rules:
   carries `usageBurn`. `lanes.usage` is `not_reported` while no harness reports
   a lane's own use in a structured form; a later schema adds per-lane figures
   where one does, never estimated ones.
+- **Names.** `provider` is the identifier (`claude-code`, `codex`,
+  `antigravity`, `cursor`); `providerName` is what a surface shows ("Claude
+  Code", "Codex", "Antigravity", "Grok Build"). Every saved account is listed,
+  with or without a reading. An account of `cursor` whose label is the old
+  default name ("Cursor") is labelled "Grok Build"; any other label is the
+  person's own and is shown as saved.
+- **Lanes.** `lanes.availability` is `available` for the loop's last check,
+  `stale` when the list was recorded before the loop was held (its lanes may
+  have finished since), `unavailable` when it could not be read and `none`
+  without lanes. A lane's `title` is its conversation's recorded title, sent
+  only on a read with identifiers shown, as on the panel. Studio cannot show
+  identifiers yet, so its snapshot withholds titles. `reason` is a short fixed
+  sentence for a lane that failed, waits for an answer, has an unrecognised status or comes from a stale list.
+  Surfaces may fold failed lanes and lanes of a `stale` list behind a count.
 - No paths, transcript text, prompt text, thread IDs or hold notes.
 - Lists are capped; `omitted` says how many were left out.
 
