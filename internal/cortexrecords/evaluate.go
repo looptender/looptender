@@ -110,22 +110,23 @@ func evaluate(files []MarkdownFile) (Result, error) {
 	for i := range r.Records {
 		rec := &r.Records[i]
 		for k, refs := range [][]string{rec.Supersedes, rec.ConflictsWith} {
+			field := []string{"supersedes", "conflictsWith"}[k]
 			seen := map[string]bool{}
 			for _, id := range refs {
 				if id == rec.ID {
-					return r, recordFailure(RefusalSelfReference, rec.ID)
+					return r, fieldFailure(RefusalSelfReference, rec.ID, field)
 				}
 				if seen[id] {
-					return r, recordFailure(RefusalDuplicateReference, rec.ID)
+					return r, fieldFailure(RefusalDuplicateReference, rec.ID, field)
 				}
 				seen[id] = true
 				j, ok := byID[id]
 				if !ok {
-					return r, recordFailure(RefusalDanglingReference, rec.ID)
+					return r, fieldFailure(RefusalDanglingReference, rec.ID, field)
 				}
 				peer := &r.Records[j]
 				if rec.Scope != peer.Scope {
-					return r, recordFailure(RefusalInvalidScope, rec.ID)
+					return r, fieldFailure(RefusalInvalidScope, rec.ID, field)
 				}
 				if k == 0 {
 					peer.AssertedSupersededBy = append(peer.AssertedSupersededBy, rec.ID)
