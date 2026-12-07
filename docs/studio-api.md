@@ -162,12 +162,18 @@ Rules:
   `exhausted`, `stable`, `not_enough_readings` or `unavailable`; with
   `projected`, `percentPerHour` is the rate from recent readings, `exhaustsAt`
   when the window runs out at that rate, and `beforeReset` whether that comes
-  before `resetsAt`. `loops` names the loops that use the account and
-  `warning` is set when several share a window that is running out. A loop
-  names its `account` (absent when unknown) and, with the usage watch on,
-  carries `usageBurn`. `lanes.usage` is `not_reported` while no harness reports
-  a lane's own use in a structured form; a later schema adds per-lane figures
-  where one does, never estimated ones.
+  before `resetsAt`. When an account reports duplicate window names (such as
+  Antigravity's per-model buckets), Studio selects the most constrained active
+  window per kind (preferring non-ended windows, higher `usedPercent`, and
+  earlier `resetsAt`) and labels up to two buckets `primary` and `secondary`.
+  `loops` names the loops that use the account and `warning` is set when
+  several share a window that is running out. A loop names its `account`
+  (absent when unknown; when an active, non-archived loop has no explicit
+  attribution and there is exactly one saved account for its canonical
+  provider, Studio attributes the loop to that account for display) and, with
+  the usage watch on, carries `usageBurn`. `lanes.usage` is `not_reported`
+  while no harness reports a lane's own use in a structured form; a later
+  schema adds per-lane figures where one does, never estimated ones.
 - **Names.** `provider` is the identifier (`claude-code`, `codex`,
   `antigravity`, `cursor`); `providerName` is what a surface shows ("Claude
   Code", "Codex", "Antigravity", "Grok Build"). Every saved account is listed,
@@ -177,9 +183,13 @@ Rules:
 - **Lanes.** `lanes.availability` is `available` for the loop's last check,
   `stale` when the list was recorded before the loop was held (its lanes may
   have finished since), `unavailable` when it could not be read and `none`
-  without lanes. A lane's `title` is its conversation's recorded title, sent
-  only on a read with identifiers shown, as on the panel. Studio cannot show
-  identifiers yet, so its snapshot withholds titles. `reason` is a short fixed
+  without lanes. A lane's `title` is its conversation's recorded title (falling
+  back to the linked loop name when untitled). `GET api/v2/snapshot` and
+  `GET api/v2/events` withhold lane titles and native lane `route` names by
+  default and include them when `?identifiers=1` is passed; the embedded local
+  Studio on loopback requests `identifiers=true` so local Studio displays
+  recorded lane titles and native lane routes, while Ask reads with
+  `identifiers=false` and never receives them. `reason` is a short fixed
   sentence for a lane that failed, waits for an answer, has an unrecognised status or comes from a stale list.
   Surfaces may fold failed lanes and lanes of a `stale` list behind a count.
 - No paths, transcript text, prompt text, thread IDs or hold notes.
@@ -190,9 +200,12 @@ Rules:
   from its lane record (`kind` `native`, `state` `running`, `settled`,
   `no_handoff`, `error` or `unknown`, `outcome` from a valid handoff,
   `errorClass` for an error) and its BB child lanes (`kind` `bb`, known by
-  number and state only). A lane's route, repository and branch names are
-  withheld, as route names and lane titles are while identifiers are off
-  ([dock](dock.md)); branch names can carry conversation IDs. `availability` is `partial` when some loop's lane record could not be
+  number and state only unless identifiers are requested). Repository and
+  branch names are always withheld (branch names can carry conversation IDs);
+  native lane `route` names and BB lane titles are withheld on default API
+  reads and included when `?identifiers=1` is passed (and on embedded local
+  Studio). `api/v2/work/<key>/lanes/<lane>` still withholds `route`.
+  `availability` is `partial` when some loop's lane record could not be
   read and `unavailable` when the registry could not. `usage` stays
   `not_reported` and `pullRequests` stays `not_looked_up` until later schemas
   add structured figures; surfaces show a dash, never a zero.
@@ -246,9 +259,10 @@ closed until the presence helper is wired in.
 
 ### Accounts default routing, loop pin, and personal usage reserves
 
-With `--allow-changes` (`Info.changes: "all"`), Studio API v2 also supports the
-[Accounts-first default routing](accounts-default-routing.md) controls through
-the same two-step `prepare` / `confirm` flow and single-use `X-Keepgoing-Form`:
+With `--allow-changes` (`Info.changes: "all"`), Studio API v2 also supports
+Accounts-first default routing ([accounts](accounts.md), [routes](routes.md))
+controls through the same two-step `prepare` / `confirm` flow and single-use
+`X-Keepgoing-Form`:
 
 - **Snapshot fields.** `accounts.defaultRouteOrder` reports whether the
   Accounts priority order is linked to `routes.yaml`; `accounts.items` appear
@@ -266,6 +280,8 @@ the same two-step `prepare` / `confirm` flow and single-use `X-Keepgoing-Form`:
     saves per-account personal usage reserves (5% steps) in
     `account-reserves.json` with a bounded 20-entry audit trail; lowering a
     reserve is person-only, while raising is permitted in `--allow-changes` mode.
+    Slice 1 stores, previews and updates reserves through this API; runtime
+    supervision enforcement of personal reserves is not yet merged.
 - **`POST api/v2/loops/<key>/prepare` and `confirm`:**
   - `{"action": "own"}` and `{"action": "follow_standard"}` — person-only;
     switches a loop between its own `fallbacks.yaml` and `loop.routes: standard`
@@ -289,13 +305,16 @@ All five are `GET` only, behind the same guard and session as the rest of
 `api/v2`; a `POST` to any of them is a `405`. None writes, and none returns a path, transcript text or prompt
 text; `file` is a name within the store.
 
-Which store: the paths take no loop key, and a core serves one store, the
-Cortex memory directory that the loops it lists name. When every loop that
-names a directory names the same one, that is the store. When no loop names
-one, or loops name different ones, every memory path answers `404` with a
-short text saying which ("No memory store is named." or "Loops name different
-memory stores."), and Studio shows that text on its Memory page. Serving
-several stores, for example with a `store` parameter, is a later addition.
+Which store: the core collects every distinct, stat-present Cortex memory
+directory named across registered loops, derives a deterministic slug (deduped
+with `-2`, `-3`, …) and display name, and never returns host paths.
+`GET api/v2/memory/index` includes `store.slug` and `stores` (`[{slug, name},
+…]`) so Studio can switch between project memory stores. Every memory path
+accepts `?project=<slug>` (or `?slug=<slug>`), defaulting to the first project
+in sorted slug order when omitted. An unknown or invalid slug returns `404`
+("No such memory store."); when no loop names a readable store, every memory
+path returns `404` ("No memory store is named."). Ask's memory tools read the
+default (first sorted) store when multiple projects exist.
 
 Record ids follow `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` (`memoryRecordId` in
 the schema). A request for `record/<id>` with any other id, including one

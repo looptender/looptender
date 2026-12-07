@@ -1,0 +1,1 @@
+- Cortex obligations and record refusals: `fireOn.notBefore` holds an obligation until its UTC timestamp, and Cortex record validation refusals name the refused field.

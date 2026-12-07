@@ -1,6 +1,10 @@
 # Studio remote access, slice 1: private network and passkeys
 
-Status: decided on 2026-12-07; not built yet. It refines
+Status: decided on 2026-12-07. Core passkey pairing, sign-in, per-action
+confirmation, rate limits, policy and audit (`internal/remote`) are merged in
+source ([#903](https://github.com/looptender/looptender/pull/903),
+fixture-tested); the remote listener, embedded tailnet transport (`tsnet`),
+CLI and Studio UI are not yet wired. It refines
 [Remote access in the Studio design](own-interface.md#remote-access) into a
 first slice. Every decision at the end was taken as recommended, option (a)
 in each case.
