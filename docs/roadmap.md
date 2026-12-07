@@ -311,6 +311,14 @@ offline fixture does not close installed/live consumption or outcome acceptance.
 - [ ] **CXT4 — Controlled selection/application evaluation.** After CXT1 and qualified delivery, compare the same available evidence with a competent baseline, frozen hidden grading, superseded-decision/project-exception cases and one changed factor per comparison. CXT2 is additionally required for an encoding arm. Predeclare session/attempt counts and stop rules; account for preparation, maintenance, failures and provider-native usage, keeping bytes, model tokens and cost distinct. Each arm receives only its designated representation.
 - [ ] **CXT5 — Adopt, revise or stop.** Review correctness, delivery evidence, task outcomes and full accounting against predeclared criteria. Retain a standard encoding if sufficient; advance `.ctx` only with correct semantics and useful measured benefit. Tiny pilots establish neither general benefit nor noninferiority. Production adoption or migration requires a separate reviewed decision; existing holds remain intact.
 
+### Cortex self-improvement (in progress)
+
+Improve project memory within the default delivery, the short `MEMORY.md`
+index plus `cortex recall`. Step 1 is measurement.
+
+- [ ] **Step 1 — Usage log and read report.** In source: an opt-in, private, bounded [usage log](cortex-usage.md) per project, fed by a Claude Code `PostToolUse` hook (`cortex usage hook`) on both CXT3 routes, and a read-only `cortex usage report`: Cortex-first versus history-first sessions, zero-hit recall queries (text only with `--private`), most and least retrieved records, records never retrieved in N days, and obligations surfaced versus resolved. Fictional fixture tests only; no live session has written a log yet.
+- [ ] **Step 2 — Lessons loop.** Design: findable lessons, index promotion and demotion, graduation to checks, guardrails. Self-tuning waits for the next outcome test.
+
 ### Cortex memory pack (planned)
 
 An optional starter set of rules and working practices that a new project can
