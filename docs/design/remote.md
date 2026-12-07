@@ -20,7 +20,7 @@ one passkey registered for such a device.
 | Part | In slice 1 |
 | --- | --- |
 | Pairing | Enable remote, pair a device with a passkey, list and revoke paired devices, from a local person session |
-| Transport | HTTPS on the person's tailnet through `tailscale serve`; detection and status of Tailscale; no public exposure |
+| Transport | HTTPS on the person's tailnet through an embedded tailnet node, with `tailscale serve` as the fallback; no public exposure |
 | Sessions | Passkey sign-in gives a remote session; person-only actions need a fresh passkey check each time |
 | Safety | Threat model below, rate limits, an audit record of every remote action |
 | Phone layout | Layout A's bottom tabs at 390 px |
@@ -32,14 +32,16 @@ machines in one view.
 
 ## How it fits the core
 
-The core stays on loopback. Studio's local address keeps working exactly as it
-does today. Remote adds a **second loopback listener**, the remote listener,
-which is the only thing `tailscale serve` forwards to.
+Studio's local address stays on loopback and keeps working exactly as it
+does today. Remote adds a **remote listener**, separate from it. By default
+the remote listener is an HTTPS listener on Looptender's own tailnet node,
+embedded in the core (see [Transport](#transport)); in the fallback it is a
+second loopback port that `tailscale serve` forwards to.
 
 - Every request on the remote listener is remote, whoever sends it. A process
-  on the machine that connects to it directly is treated like any tailnet
-  peer: it needs a passkey session, and a person-only action needs a fresh
-  passkey check. This is what makes forged forwarding headers worthless.
+  on the machine that reaches it is treated like any tailnet peer: it needs a
+  passkey session, and a person-only action needs a fresh passkey check. In
+  the fallback this is what makes forged forwarding headers worthless.
 - The local one-time open link, the local person session and the local
   presence helper are never available on the remote listener, and a remote
   session cookie is never accepted on the local listener.
@@ -54,7 +56,8 @@ directory:
 
 | File | Holds |
 | --- | --- |
-| `remote.json` | enabled, the remote listener port, the public host name (the passkey relying party), the allowed tailnet logins |
+| `remote.json` | enabled, the transport (`node` or `serve`), the fallback's loopback port, the public host name (the passkey relying party), the allowed tailnet logins |
+| `remote-node-v1/` | the embedded tailnet node's own state (its keys and login), directory mode `0700`, files `0600`; removed by Forget |
 | `remote-devices.json` | for each paired device: its name, credential ID, public key, signature counter, whether the passkey is synced, when it was paired, last used and revoked |
 | `remote-audit.jsonl` | one line per remote action, appended, rotated by size |
 
@@ -107,32 +110,77 @@ next time.
 
 ## Transport
 
-- **Detection.** The core reads `tailscale status --json` (its structured
-  output only): whether Tailscale is installed and running, this machine's
-  MagicDNS name, whether HTTPS certificates are enabled for the tailnet, and
-  the login that owns the machine. Each missing step is shown with the exact
-  thing to do. An unreadable answer is "unknown", never "ready".
-- **Serving.** The person runs the one command Studio shows, for example:
+Two transports, one at a time. Both serve the same remote listener rules.
 
-  ```sh
-  tailscale serve --bg --https=443 http://127.0.0.1:47613
-  ```
+### Default: Looptender's own tailnet node
 
-  Tailscale terminates TLS with the tailnet's certificate and forwards to the
-  remote listener. Looptender does not run this command itself: exposing the
-  machine is the person's act, as installing and starting looptender are.
-- **No public exposure.** The core reads `tailscale serve status --json` and
-  shows whether the remote listener is served. If the serve configuration
-  for that port has Funnel (public internet) on, the remote listener refuses
-  every request with a page that says so, until Funnel is off.
-- **Who may connect.** `tailscale serve` adds the tailnet login of the person
-  connecting. The remote listener refuses a request whose login is not in the
-  allowed list, which starts as the machine owner's login. This only narrows
-  who reaches the sign-in page on a shared tailnet; it is not trusted for
-  anything else, because a local process could set the same header.
-- **Host and origin.** The remote listener answers only for the public host
-  name, and every state-changing request must carry `Origin:
-  https://<public host>`.
+The core embeds a tailnet node with the `tailscale.com/tsnet` library. It
+joins the person's tailnet as its own machine, named for example
+`looptender-example-machine`, and listens for HTTPS on that node only. Nothing
+listens on a local interface or the internet, and the Tailscale app is not
+needed on the machine (the phone still needs it).
+
+- **First run.** In a local person session the person presses Connect, which
+  asks for the local presence check. The node starts and Studio shows the
+  Tailscale login link it reports; the person signs in to their tailnet there.
+  An auth key, pasted into the same local screen after the presence check,
+  is the alternative for a machine without a browser; it is passed to the
+  node once and not kept by Looptender. The node never reads its settings from
+  the environment: the core sets the coordination address and key itself and
+  refuses to start the node while a `TS_` login or control variable is set,
+  so nothing outside Studio can join it to another tailnet.
+- **Name and certificate.** The node's MagicDNS name,
+  `<node>.<tailnet>.ts.net`, is the public host name and the passkey relying
+  party. Its certificate comes from the tailnet's HTTPS certificates, fetched
+  and renewed by the node. The tailnet needs MagicDNS and HTTPS certificates
+  turned on; Studio names the missing one.
+- **Who may connect.** For each connection the core asks the node who the
+  peer is (WhoIs) and gets the tailnet login and machine from the
+  coordination service, not from a header. The allow-list of decision 8 is
+  therefore identity-based: a peer whose login is not listed, or a tagged
+  machine, is refused before any page. A local process cannot forge it.
+- **No public exposure.** The core never asks the node for Funnel, so the
+  remote listener is never public.
+- **With the Tailscale app also installed and signed in.** The node runs in
+  user space beside it, with its own keys and state, and the app's settings
+  are untouched. The tailnet shows two machines, the computer and the
+  Looptender node, and the node counts toward the tailnet's device limit.
+- **Off, Forget and revoke.** Turning remote off stops the node; it stays
+  signed in and shows as offline. **Forget** signs the node out (its key is
+  expired at the coordination service) and deletes `remote-node-v1/`, so the
+  next Connect is a new machine. The person can also remove the node in their
+  tailnet's admin console at any time; the core then sees it signed out and
+  remote stays off until Connect.
+
+### Fallback: `tailscale serve`
+
+For a person who prefers the Tailscale app to serve it, or a build without the
+node. The core detects Tailscale from `tailscale status --json` (structured
+output only), shows the one command for the person to run, for example
+`tailscale serve --bg --https=443 http://127.0.0.1:47613`, and never runs it
+itself. It reads `tailscale serve status --json` and refuses every remote
+request while Funnel is on for that port. Here the allow-list uses the login
+header `tailscale serve` adds, which narrows who reaches the sign-in page but
+is not trusted for anything else, because a local process could set it.
+
+### What the spike measured
+
+A time-boxed spike on 2026-12-07, against an in-process test coordination
+service with fictional machines and logins, not a real tailnet:
+
+| Question | Result |
+| --- | --- |
+| Binary size | Stripped `darwin/arm64` core: 23.6 MB without the node, 39.9 MB with it (+16.3 MB, +69%); 30 more modules. |
+| Go version | The current library release needs a newer `go` line in `go.mod`; a pinned older release may avoid that, to check in the build. |
+| First run | The node reported `NeedsLogin` with a login link; after sign-in it was `Running`. |
+| Name and certificates | It reported its MagicDNS name, its certificate domain and MagicDNS on; the TLS listener opened. A real certificate was not issued (no real tailnet). |
+| WhoIs | A second fictional machine's request was attributed to its login and machine name. |
+| State | `tailscaled.state` at `0600` and two `0700` directories inside the chosen directory; nothing elsewhere once the directory is set. The library logs to standard error unless its loggers are set, so the build sets both. |
+| Sign-out | After sign-out the node reported `NeedsLogin`. |
+
+Not verified: a real tailnet, a real certificate, a phone, and a machine with
+the Tailscale app signed in at the same time. These stay open until a person
+connects a real tailnet.
 
 ## Sessions
 
@@ -183,8 +231,8 @@ claim more for a phone. Allowing them is a later decision.
 | A lost or stolen device | The passkey needs the device's own unlock (user verification). Revoke from local Studio, another paired device or the terminal. | A synced passkey also lives on the person's other devices with the same account; revoking it removes it from all of them for Looptender. |
 | Replay | Challenges are single use, expire in two minutes and are bound to the session; an approval challenge is also bound to the review's digest, loop and action. The signature counter must increase when the authenticator uses one. | Many synced passkeys always report a counter of 0; for those the counter adds nothing and the single-use challenge carries the weight. |
 | Cross-site request forgery | `SameSite=Strict`, an exact `Origin` check, a per-session form token in every server-rendered form, no state change on GET. | None known. |
-| A tailnet peer that is not the person | The allowed-login list, then a passkey. | A peer under the person's own login (for example a shared family machine) reaches the sign-in page; it still needs a paired passkey. |
-| Public exposure by mistake | Funnel is detected and the remote listener refuses everything while it is on. | A person who forwards the port some other way is outside slice 1; the documentation says not to. |
+| A tailnet peer that is not the person | The allowed-login list, checked by WhoIs on the node (by header in the fallback), then a passkey. | A peer under the person's own login (for example a shared family machine) reaches the sign-in page; it still needs a paired passkey. |
+| Public exposure by mistake | The node never asks for Funnel. In the fallback, Funnel is detected and the remote listener refuses everything while it is on. | A person who forwards the port some other way is outside slice 1; the documentation says not to. |
 | A misleading page | Studio's code reaches the phone over the tailnet's TLS from the core, unaltered. | A browser extension on the phone could alter the page; that is the phone owner's trust boundary. |
 | Guessing a pairing code | 128 bits, single use, five minutes, one at a time, and a local presence check to finish. | None known. |
 
@@ -249,6 +297,10 @@ button that runs `tailscale serve`.
    listener, recommended: the core never binds a network interface or holds a
    certificate key. (b) The core listens on the Tailscale address with a
    certificate from `tailscale cert`, renewing it itself.
+   Changed after the spike above, on 2026-12-07: the default is Looptender's
+   own tailnet node, which makes the allow-list identity-based and needs no
+   command from the person; (a) stays as the fallback. The cost is a larger
+   binary.
 2. **Who runs `tailscale serve`.** (a) Studio shows the exact command and
    checks the result, recommended: exposing the machine stays the person's act.
    (b) A button in a local person session runs it, after a presence check.
@@ -293,7 +345,12 @@ The build pull requests (core, and Studio for the screens) are accepted when:
 - A local person session cookie is refused on the remote listener and the
   other way round; a forged tailnet login header on the remote listener gains
   nothing.
-- Funnel on the served port makes the remote listener refuse everything.
+- Funnel on the served port makes the fallback's remote listener refuse
+  everything; the node never requests Funnel.
+- The node refuses to start with a `TS_` login or control variable set, keeps
+  all its state in `remote-node-v1/`, and Forget removes it.
+- A WhoIs login outside the allow-list, or a tagged machine, is refused before
+  any page.
 - Every remote action appears once in the audit, with nothing secret in it.
 - The phone layout passes at 390 px and 320 px in the Studio browser tests.
 - A person signs in from a real phone over a real tailnet and approves one

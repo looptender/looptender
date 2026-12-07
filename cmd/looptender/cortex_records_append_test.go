@@ -136,14 +136,15 @@ func TestCortexRecordsAppendRefusalLeavesFileUnchanged(t *testing.T) {
 		name   string
 		record map[string]any
 		code   string
+		field  string
 	}{
-		{"stale binding", stale, "stale_feedback_binding"},
-		{"disposition out of order", recs[4], "dangling_reference"},
+		{"stale binding", stale, "stale_feedback_binding", "feedback.proposalBinding"},
+		{"disposition out of order", recs[4], "dangling_reference", "feedback.evaluationId"},
 	}
 	for _, c := range cases {
 		rec := writeRecordJSON(t, dir, c.record)
 		code, out, stderr := recordsRun("append", "--file", target, "--record", rec)
-		if code != 1 || out != "" || stderr != "cortex records append: "+c.code+"\n" {
+		if code != 1 || out != "" || stderr != "cortex records append: "+c.code+" (field "+c.field+")\n" {
 			t.Fatalf("%s: %d %q %q", c.name, code, out, stderr)
 		}
 		code, out, _ = recordsRun("append", "--file", target, "--record", rec, "--private", "--json")

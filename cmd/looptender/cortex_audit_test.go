@@ -14,13 +14,17 @@ import (
 )
 
 type auditStubJudge struct {
-	reply   string
-	cost    float64
-	prompts []string
+	reply      string
+	coverReply string
+	cost       float64
+	prompts    []string
 }
 
-func (s *auditStubJudge) Judge(_ context.Context, _, prompt string, _ float64) (turnaudit.Reply, error) {
+func (s *auditStubJudge) Judge(_ context.Context, system, prompt string, _ float64) (turnaudit.Reply, error) {
 	s.prompts = append(s.prompts, prompt)
+	if system == turnaudit.CoverageSystemPrompt {
+		return turnaudit.Reply{Text: s.coverReply, CostUSD: s.cost}, nil
+	}
 	return turnaudit.Reply{Text: s.reply, CostUSD: s.cost}, nil
 }
 
@@ -83,20 +87,39 @@ func TestCortexAuditTurns(t *testing.T) {
 		t.Fatal("a dry run must write nothing")
 	}
 
+	code, out, errOut = runAuditAt(now, "--since", "24h", "--until", now.Add(-18*time.Hour-30*time.Minute).Format(time.RFC3339), "--project", f.repo, "--transcripts", transcripts, "--dry-run", "--json")
+	if code != exitOK || errOut != "" || !strings.Contains(out, `"turnsScanned":2`) {
+		t.Fatalf("until: %d %q %q", code, out, errOut)
+	}
+
+	note := filepath.Join(f.memoryDir, "example-notes-length.md")
+	if err := os.WriteFile(note, []byte("---\nname: example-notes-length\ndescription: Example notes stay short\n---\n\nKeep example notes to three lines.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	ids := strings.Split(stubTurnIDs(t, f, transcripts, now), ",")
-	stub.reply = `[{"id":"` + ids[0] + `","correction":true,"claim":"Run the example review before merging.","cue":"why did you skip"},{"id":"` + ids[1] + `","correction":true,"claim":"Keep example notes short.","cue":"too long again"}]`
+	stub.reply = `[{"id":"` + ids[0] + `","correction":true,"standing":true,"claim":"Run the example review before merging.","cue":"why did you skip"},` +
+		`{"id":"` + ids[1] + `","correction":true,"standing":true,"claim":"Keep example notes short.","cue":"too long again"},` +
+		`{"id":"` + ids[2] + `","commitment":true,"standing":false,"claim":"Run the example linter.","cue":"From now on"}]`
+	stub.coverReply = `[{"id":"1","covered":true,"path":"example-notes-length.md"}]`
+	code, out, errOut = runAuditAt(now, "--since", "24h", "--project", f.repo, "--transcripts", transcripts, "--no-write")
+	if code != exitOK || errOut != "" || !strings.Contains(out, "in memory: example-notes-length.md") || !strings.Contains(out, "one-off") {
+		t.Fatalf("no-write: %d %q %q", code, out, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(f.memoryDir, ".proposals")); !os.IsNotExist(err) {
+		t.Fatal("--no-write must write nothing")
+	}
 	code, out, errOut = runAuditAt(now, "--since", "24h", "--project", f.repo, "--transcripts", transcripts)
 	if code != exitOK || errOut != "" {
 		t.Fatalf("audit: %d %q", code, errOut)
 	}
-	if !strings.Contains(out, "scanned 4 turns") || !strings.Contains(out, "2 findings (0 commitments, 2 corrections), 1 caught by check-turn, misses 1") || !strings.Contains(out, "cost $0.0100 of $0.50") {
+	if !strings.Contains(out, "scanned 4 turns") || !strings.Contains(out, "3 findings (1 commitments, 2 corrections), 1 one-off, 1 already in memory, 1 unsaved: 1 caught by check-turn, misses 0, miss rate 0%") || !strings.Contains(out, "in 2 calls") || !strings.Contains(out, "cost $0.0200 of $0.50") {
 		t.Fatalf("summary %q", out)
 	}
 	if strings.Contains(stub.prompts[0], "please add the example endpoint") {
 		t.Fatal("a turn with no cue must not be sent")
 	}
 	entries, err := os.ReadDir(filepath.Join(f.memoryDir, ".proposals", "turn-audit"))
-	if err != nil || len(entries) != 3 {
+	if err != nil || len(entries) != 2 {
 		t.Fatalf("proposals: %v %d", err, len(entries))
 	}
 	var notes []string
@@ -108,12 +131,12 @@ func TestCortexAuditTurns(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(notes, ",") != "example-note.md" {
+	if strings.Join(notes, ",") != "example-note.md,example-notes-length.md" {
 		t.Fatalf("the audit must not write memory records: %v", notes)
 	}
 
 	code, out, _ = runAuditAt(now, "--since", "24h", "--project", f.repo, "--transcripts", transcripts, "--json")
-	if code != exitOK || !strings.Contains(out, `"proposalsAlreadyPresent":2`) || !strings.Contains(out, `"proposalsWritten":0`) {
+	if code != exitOK || !strings.Contains(out, `"proposalsAlreadyPresent":1`) || !strings.Contains(out, `"proposalsWritten":0`) {
 		t.Fatalf("rerun: %d %q", code, out)
 	}
 
@@ -123,6 +146,9 @@ func TestCortexAuditTurns(t *testing.T) {
 		{"--since", "24h", "--max-cost-usd", "50"},
 		{"--since", "yesterday"},
 		{"--since", "24h", "-c", "x.yaml", "--project", "y"},
+		{"--since", "24h", "--dry-run", "--no-write"},
+		{"--since", "2h", "--until", now.Add(-3 * time.Hour).Format(time.RFC3339)},
+		{"--since", "24h", "--until", "tomorrow"},
 	} {
 		if code, _, _ := runAuditAt(now, args...); code != exitUsage {
 			t.Fatalf("%v: want usage exit, got %d", args, code)
@@ -132,9 +158,9 @@ func TestCortexAuditTurns(t *testing.T) {
 
 func stubTurnIDs(t *testing.T, f checkTurnFixture, transcripts string, now time.Time) string {
 	t.Helper()
-	turns := projectTurns([]string{transcripts}, now.Add(-24*time.Hour), f.memoryDir)
+	turns := projectTurns([]string{transcripts}, now.Add(-24*time.Hour), now, f.memoryDir)
 	if len(turns) != 4 {
 		t.Fatalf("project turns %d", len(turns))
 	}
-	return turnaudit.TurnID(turns[1]) + "," + turnaudit.TurnID(turns[2])
+	return turnaudit.TurnID(turns[1]) + "," + turnaudit.TurnID(turns[2]) + "," + turnaudit.TurnID(turns[3])
 }

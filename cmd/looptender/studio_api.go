@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -20,22 +21,25 @@ import (
 )
 
 const (
-	studioAPIPrefix     = "api/v2/"
-	studioSnapshotPath  = "api/v2/snapshot"
-	studioEventsPath    = "api/v2/events"
-	studioLoopsPrefix   = "api/v2/loops/"
-	studioPagePrefix    = "studio/"
-	studioOpenKey       = "studio"
-	studioSchemaVersion = 1
-	studioMaxStreams    = 8
-	studioKeepAlive     = 25 * time.Second
-	studioCacheFor      = 2 * time.Second
-	studioMaxLanes      = 20
-	studioMaxAccounts   = 32
-	studioMaxWindows    = 8
+	studioAPIPrefix        = "api/v2/"
+	studioSnapshotPath     = "api/v2/snapshot"
+	studioEventsPath       = "api/v2/events"
+	studioLoopsPrefix      = "api/v2/loops/"
+	studioAccountsPrefix   = "api/v2/accounts/"
+	studioLoopRoutesPrefix = "api/v2/loop-routes/"
+	studioPagePrefix       = "studio/"
+	studioOpenKey          = "studio"
+	studioSchemaVersion    = 2
+	studioMaxStreams       = 8
+	studioKeepAlive        = 25 * time.Second
+	studioCacheFor         = 2 * time.Second
+	studioMaxLanes         = 20
+	studioMaxAccounts      = 32
+	studioMaxWindows       = 8
 )
 
 var studioAction = map[string]bool{"pause": true, "stop": true, "resume": true}
+var studioLoopRouteAction = map[string]bool{"follow_standard": true, "own": true}
 
 type studioSummary struct {
 	Loops    int `json:"loops"`
@@ -92,6 +96,8 @@ type studioLoop struct {
 	CheckedAt    *time.Time   `json:"checkedAt,omitempty"`
 	Supervisor   string       `json:"supervisor"`
 	Can          []string     `json:"can"`
+	RouteMode    string       `json:"routeMode,omitempty"`
+	RouteCan     []string     `json:"routeCan,omitempty"`
 	Sends        *studioSends `json:"sends,omitempty"`
 	UsageBurn    string       `json:"usageBurn,omitempty"`
 	Lanes        studioLanes  `json:"lanes"`
@@ -118,24 +124,26 @@ type studioWindow struct {
 }
 
 type studioAccount struct {
-	ID           string         `json:"id,omitempty"`
-	Label        string         `json:"label"`
-	Provider     string         `json:"provider"`
-	ProviderName string         `json:"providerName"`
-	State        string         `json:"state"`
-	Text         string         `json:"text,omitempty"`
-	Freshness    string         `json:"freshness,omitempty"`
-	ObservedAt   *time.Time     `json:"observedAt,omitempty"`
-	Loops        []string       `json:"loops"`
-	Warning      string         `json:"warning,omitempty"`
-	Windows      []studioWindow `json:"windows"`
+	ID             string         `json:"id,omitempty"`
+	Label          string         `json:"label"`
+	Provider       string         `json:"provider"`
+	ProviderName   string         `json:"providerName"`
+	State          string         `json:"state"`
+	Text           string         `json:"text,omitempty"`
+	Freshness      string         `json:"freshness,omitempty"`
+	ObservedAt     *time.Time     `json:"observedAt,omitempty"`
+	Loops          []string       `json:"loops"`
+	Warning        string         `json:"warning,omitempty"`
+	ReservePercent int            `json:"reservePercent,omitempty"`
+	Windows        []studioWindow `json:"windows"`
 }
 
 type studioAccounts struct {
-	State    string          `json:"state"`
-	Complete bool            `json:"complete"`
-	Items    []studioAccount `json:"items"`
-	Omitted  int             `json:"omitted,omitempty"`
+	State             string          `json:"state"`
+	Complete          bool            `json:"complete"`
+	DefaultRouteOrder bool            `json:"defaultRouteOrder,omitempty"`
+	Items             []studioAccount `json:"items"`
+	Omitted           int             `json:"omitted,omitempty"`
 }
 
 type studioSnapshot struct {
@@ -147,6 +155,7 @@ type studioSnapshot struct {
 	NeedsYou      []studioNeed   `json:"needsYou"`
 	Loops         []studioLoop   `json:"loops"`
 	Accounts      studioAccounts `json:"accounts"`
+	Work          studioWork     `json:"work"`
 }
 
 type studioInfo struct {
@@ -203,7 +212,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	for _, l := range r.Loops {
 		row := studioLoop{Key: l.Key, Name: studioLoopName(l), State: l.State, Phrase: l.Phrase, Reason: l.Detail, NeedsYou: needs[l.Key],
 			Provider: l.Provider, ProviderName: studioProviderName(l.Provider), Model: l.Model, Account: accountOf[l.Name], CheckedAt: l.LastCheck.At, Supervisor: l.Supervisor,
-			Can: studioCan(l.Can), Sends: studioSendsOf(l), Inactive: l.Inactive, Archived: l.Archived != nil}
+			Can: studioCan(l.Can), RouteMode: studioLoopRouteMode(l), RouteCan: studioLoopRouteCan(l), Sends: studioSendsOf(l), Inactive: l.Inactive, Archived: l.Archived != nil}
 		if w := l.Waiting; w != nil && w.Reason != "" {
 			row.Reason = w.Reason
 		}
@@ -244,23 +253,81 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 		out.NeedsYou = append(out.NeedsYou, studioNeed{Key: n.Key, Loop: n.Loop, Kind: n.Kind, Waiting: n.Waiting, By: n.By, Reason: n.Reason, Since: n.Since, Actions: actions})
 	}
 	out.Summary.NeedsYou = len(out.NeedsYou)
-	out.Accounts = studioAccountsOf(r.AccountUse)
+	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves)
+	out.Work = buildStudioWork(r, studioNativeLanes{})
 	return out
 }
 
-func studioAccountsOf(uses []accountuse.AccountUse) studioAccounts {
-	out := studioAccounts{State: "unavailable", Items: []studioAccount{}}
+func studioLoopRouteMode(l dockLoop) string {
+	switch {
+	case l.Chain.Standard:
+		return "standard"
+	case len(l.Chain.Entries) > 1:
+		return "own"
+	case l.Chain.Availability == "available":
+		return "none"
+	default:
+		return ""
+	}
+}
+
+func studioLoopRouteCan(l dockLoop) []string {
+	if l.Archived != nil || l.State == "archived" {
+		return nil
+	}
+	switch studioLoopRouteMode(l) {
+	case "standard":
+		return []string{"own"}
+	case "own", "none":
+		if l.Provider == "claude-code" || l.Provider == "codex" || l.Provider == "bb" {
+			return []string{"follow_standard"}
+		}
+	}
+	return nil
+}
+
+func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRouteOrder bool, reserves map[string]int) studioAccounts {
+	out := studioAccounts{State: "unavailable", DefaultRouteOrder: defaultRouteOrder, Items: []studioAccount{}}
 	if uses == nil {
 		return out
 	}
+	ordered := uses
+	if len(order) > 0 && len(uses) > 1 {
+		rank := make(map[string]int, len(order))
+		for i, id := range order {
+			rank[id] = i
+		}
+		accountRank := func(a accountuse.AccountUse) int {
+			best := len(order)
+			if r, ok := rank[a.Handle]; ok && r < best {
+				best = r
+			}
+			for _, e := range a.Entries {
+				if r, ok := rank[e.Handle]; ok && r < best {
+					best = r
+				}
+			}
+			return best
+		}
+		ordered = append([]accountuse.AccountUse(nil), uses...)
+		sort.SliceStable(ordered, func(i, j int) bool {
+			return accountRank(ordered[i]) < accountRank(ordered[j])
+		})
+	}
 	out.State, out.Complete = "available", true
-	for i, a := range uses {
+	for i, a := range ordered {
 		if i >= studioMaxAccounts {
-			out.Omitted = len(uses) - i
+			out.Omitted = len(ordered) - i
 			out.Complete = false
 			break
 		}
-		row := studioAccount{ID: a.Handle, Label: studioAccountLabel(a.Label, a.Provider), Provider: a.Provider, ProviderName: studioProviderName(a.Provider), State: a.QuotaState, Text: a.QuotaText, Freshness: a.Freshness, ObservedAt: a.ReadAt, Loops: []string{}, Windows: []studioWindow{}}
+		reserve := reserves[a.Handle]
+		for _, e := range a.Entries {
+			if r := reserves[e.Handle]; r > reserve {
+				reserve = r
+			}
+		}
+		row := studioAccount{ID: a.Handle, Label: studioAccountLabel(a.Label, a.Provider), Provider: a.Provider, ProviderName: studioProviderName(a.Provider), State: a.QuotaState, Text: a.QuotaText, Freshness: a.Freshness, ObservedAt: a.ReadAt, Loops: []string{}, ReservePercent: reserve, Windows: []studioWindow{}}
 		for _, lu := range a.Loops {
 			if lu.Basis != "unknown" {
 				row.Loops = append(row.Loops, lu.Loop)
@@ -296,6 +363,7 @@ type studioAPI struct {
 	root    *os.Root
 
 	memory *studioMemory
+	work   *studioWorkReader
 	skills *studioSkillSource
 	pages  http.Handler
 	touch  func()
@@ -337,7 +405,9 @@ func (s *studioAPI) snapshot(ctx context.Context) ([]byte, error) {
 		return nil, ctx.Err()
 	}
 	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(buildStudioSnapshot(report, dockBuildLabel(version))); err != nil {
+	snap := buildStudioSnapshot(report, dockBuildLabel(version))
+	snap.Work = buildStudioWork(report, readStudioNativeLanes(s.reader.directory))
+	if err := json.NewEncoder(&buf).Encode(snap); err != nil {
 		return nil, err
 	}
 	if buf.Len() > dockMaxResponse {
@@ -396,6 +466,7 @@ func (s *studioAPI) serveGet(w http.ResponseWriter, r *http.Request, h *panelHan
 	case strings.HasPrefix(rest, studioPagePrefix):
 		s.servePage(w, r, strings.TrimPrefix(rest, studioPagePrefix))
 	case s.serveMemory(w, r, rest):
+	case s.serveWork(w, r, rest):
 	case s.serveSkills(w, r, rest):
 	default:
 		return false
@@ -529,9 +600,15 @@ func studioChangePath(r *http.Request, rest string) (string, bool) {
 	var req struct {
 		Action string `json:"action"`
 	}
-	if json.Unmarshal(body, &req) != nil || !studioAction[req.Action] {
+	if json.Unmarshal(body, &req) != nil {
 		return "", false
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
-	return panelChangesPrefix + key + "/" + step, true
+	if studioAction[req.Action] {
+		return panelChangesPrefix + key + "/" + step, true
+	}
+	if studioLoopRouteAction[req.Action] {
+		return studioLoopRoutesPrefix + key + "/" + step, true
+	}
+	return "", false
 }

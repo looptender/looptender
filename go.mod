@@ -4,7 +4,7 @@ go 1.26.6
 
 require (
 	github.com/go-webauthn/webauthn v0.18.2
-	github.com/looptender/looptender-studio v0.0.0-20261207104817-c6fdcbeabc0c
+	github.com/looptender/looptender-studio v0.0.0-20261207114932-c7f50a7259aa
 	github.com/makiuchi-d/gozxing v0.1.1
 	github.com/piglig/go-qr/v2 v2.7.0
 	golang.org/x/sys v0.48.0

@@ -307,7 +307,7 @@ func TestCortexRecallReaderIsOnlyTheCommand(t *testing.T) {
 		return nil
 	})
 	sort.Strings(found)
-	want := []string{"cortex.go:cortexRecallCommand(", "cortex_lesson.go:acquireCortexRecall(", "cortex_recall.go:acquireCortexRecall(", "cortex_recall.go:cortexRecallCommand(", "cortex_recall.go:cortexRecallRun(", "studio_memory.go:acquireCortexRecall("}
+	want := []string{"cortex.go:cortexRecallCommand(", "cortex_audit.go:acquireCortexRecall(", "cortex_lesson.go:acquireCortexRecall(", "cortex_recall.go:acquireCortexRecall(", "cortex_recall.go:cortexRecallCommand(", "cortex_recall.go:cortexRecallRun(", "studio_memory.go:acquireCortexRecall("}
 	if strings.Join(found, " ") != strings.Join(want, " ") {
 		t.Fatalf("recall reader referenced from %v, want only %v", found, want)
 	}

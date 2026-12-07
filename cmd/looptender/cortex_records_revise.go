@@ -41,24 +41,10 @@ func cortexRecordsReviseCommand(e env, args []string) int {
 		e.errf("cortex records revise: invalid_arguments")
 		return exitUsage
 	}
-	failRecord := func(code, recordID string) int {
-		if !*private {
-			recordID = ""
-		}
-		if *asJSON {
-			b, _ := json.Marshal(struct {
-				Code     string `json:"code"`
-				RecordID string `json:"recordId,omitempty"`
-			}{code, recordID})
-			fmt.Fprintln(e.stdout, string(b))
-		} else if recordID != "" {
-			e.errf("cortex records revise: %s (record %s)", code, recordID)
-		} else {
-			e.errf("cortex records revise: %s", code)
-		}
-		return 1
+	failRecord := func(f cortexRecordsFailure) int {
+		return writeCortexRecordsFailure(e, "cortex records revise", *asJSON, *private, f)
 	}
-	fail := func(code string) int { return failRecord(code, "") }
+	fail := func(code string) int { return failRecord(cortexRecordsFailure{Code: code}) }
 
 	var inputs []cortexrecords.MarkdownFile
 	total := 0
@@ -82,7 +68,7 @@ func cortexRecordsReviseCommand(e env, args []string) int {
 	if err != nil {
 		var refusal *cortexrecords.RefusalError
 		if errors.As(err, &refusal) {
-			return failRecord(string(refusal.Code), refusal.RecordID)
+			return failRecord(cortexRecordsRefusal(refusal))
 		}
 		return fail("record_input_refused")
 	}

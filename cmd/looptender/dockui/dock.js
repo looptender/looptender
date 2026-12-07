@@ -4543,15 +4543,11 @@
     if (targetCard) {
       macDesc.appendChild(document.createTextNode("In the looptender menu bar icon, open this account's submenu and choose "));
       macDesc.appendChild(el("strong", null, "Manage Account in Panel\u2026"));
-      macDesc.appendChild(document.createTextNode(", or choose "));
-      macDesc.appendChild(el("strong", null, "Open Management Panel\u2026"));
-      macDesc.appendChild(document.createTextNode(" from the top menu."));
+      macDesc.appendChild(document.createTextNode("."));
     } else {
-      macDesc.appendChild(document.createTextNode("In the looptender menu bar icon, choose "));
-      macDesc.appendChild(el("strong", null, "Open Management Panel\u2026"));
-      macDesc.appendChild(document.createTextNode(" (or "));
+      macDesc.appendChild(document.createTextNode("In the looptender menu bar icon, open an account's submenu under Accounts and choose "));
       macDesc.appendChild(el("strong", null, "Manage Account in Panel\u2026"));
-      macDesc.appendChild(document.createTextNode(" inside a specific account submenu)."));
+      macDesc.appendChild(document.createTextNode("."));
     }
     macPath.appendChild(macDesc);
     grid.appendChild(macPath);

@@ -45,9 +45,15 @@ func TestLiveModelOnFixtureDay(t *testing.T) {
 	}
 	out := Run(context.Background(), ClaudeCLI{Model: model}, sel.Candidates, DefaultMaxCostUSD)
 	found := map[string]bool{}
+	oneOff := 0
 	for _, f := range out.Findings {
+		if !f.Standing {
+			oneOff++
+			continue
+		}
 		found[f.TurnID+f.Kind] = true
 	}
+	t.Logf("one-off findings: %d", oneOff)
 	for _, kind := range []string{KindCommitment, KindCorrection} {
 		tp, fp, fn := 0, 0, 0
 		for id, d := range truth {

@@ -14,8 +14,8 @@ github.com/google/go-tpm-tools v0.3.13-0.20230620182252-4639ecce2aba h1:qJEJcuLz
 github.com/google/go-tpm-tools v0.3.13-0.20230620182252-4639ecce2aba/go.mod h1:EFYHy8/1y2KfgTAsx7Luu7NGhoxtuVHnNo8jE7FikKc=
 github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=
 github.com/google/uuid v1.6.0/go.mod h1:TIyPZe4MgqvfeYDBFedMoGGpEw/LqOeaOT+nhxU+yHo=
-github.com/looptender/looptender-studio v0.0.0-20261207104817-c6fdcbeabc0c h1:uy/ej44wfwp35H8g2WD30Y1CGBDSqYC3b/l2YuJWsgc=
-github.com/looptender/looptender-studio v0.0.0-20261207104817-c6fdcbeabc0c/go.mod h1:fEtVZkHhdAJ460AeNM+RWx94+SLrIDgp+76LReWMr18=
+github.com/looptender/looptender-studio v0.0.0-20261207114932-c7f50a7259aa h1:lna9lF5HuCqMYLcuV8FUePC5kgAsSJDF8nziWdSfUzI=
+github.com/looptender/looptender-studio v0.0.0-20261207114932-c7f50a7259aa/go.mod h1:fEtVZkHhdAJ460AeNM+RWx94+SLrIDgp+76LReWMr18=
 github.com/makiuchi-d/gozxing v0.1.1 h1:xxqijhoedi+/lZlhINteGbywIrewVdVv2wl9r5O9S1I=
 github.com/makiuchi-d/gozxing v0.1.1/go.mod h1:eRIHbOjX7QWxLIDJoQuMLhuXg9LAuw6znsUtRkNw9DU=
 github.com/philhofer/fwd v1.2.0 h1:e6DnBTl7vGY+Gz322/ASL4Gyp1FspeMvx1RNDoToZuM=
