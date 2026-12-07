@@ -7,7 +7,10 @@ carries a pointer line only. Supervision quoting obligations in the wake was
 not chosen. Part 3's Stage 1 is approved (50 tasks, Opus 5.5, Packet against
 Search). The full protocol and every later stage are separate decisions that
 wait for Stage 1's results. Part 2 runs under the standing bounded batch
-approval. Nothing here is implemented yet.
+approval. Part 1 slices 1 to 4 are implemented in source, without the wake
+policy version 15 paragraph (the fixed line composed by code is in); see
+[obligations that fire](../cortex-obligations.md). Slice 5 (hook examples)
+and the follow-up pilot are not done.
 
 Starting points:
 

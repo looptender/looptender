@@ -42,7 +42,11 @@ create per-project policies or new supervisor authority.
   without `prompt_goal` and on short goal wakes, in replaced child lanes'
   first prompts and after briefs dispatched by the coordinator workflow is in
   source and fixture-tested, not installed; it adds no tick and no read of
-  memory files.
+  memory files. [Obligations that fire](cortex-obligations.md) (`fireOn`
+  cues, the read-only `cortex due` with `--mcp`, `cortex obligation resolve`
+  and `defer` with a separate versioned deferral file, and the fixed
+  obligations pointer line in wakes) are in source and fixture-tested, not
+  installed; whether agents act on them is the design's follow-up pilot.
 - [ ] Demonstrate useful repeated application with accepted code quality and
   measured recurrence, preparation, review, rework and maintenance effort.
   Reuse existing work/Cortex records and bounded authorized evaluations; output
@@ -310,6 +314,18 @@ offline fixture does not close installed/live consumption or outcome acceptance.
 - [x] **CXT3 — Independent one-host delivery qualification.** Pin the installed route/version and qualify supported discovery, overrides, import and context budgets with fictional project-local normal, shadowed, oversized and stale cases. Distinguish file written, loaded, request inclusion and correctly applied; unobservable stages remain unknown. This work can proceed independently of codec results and grants no global provider-file writes or configuration changes. Claude Code 2.1.337, run directly as a CLI, is [qualified](cortex-delivery-qualification.md) with project-local hooks: discovery is seen at no model cost, and six fictional model sessions show inclusion and application for normal, shadowed, oversized, stale and `cortex recall --mcp` cases. The BB-launched route is [qualified](cortex-delivery-qualification.md#the-bb-launched-route) with the same fixtures as seven single-turn BB threads (one discovery-only, no model tokens): project hooks run, discovery and answers match the CLI run, and on that route a packet shares the request with about 33,000 tokens of host context and with any `CLAUDE.md` or `.claude/CLAUDE.md` above the worktree. Context order and exact request bytes remain unobservable.
 - [ ] **CXT4 — Controlled selection/application evaluation.** After CXT1 and qualified delivery, compare the same available evidence with a competent baseline, frozen hidden grading, superseded-decision/project-exception cases and one changed factor per comparison. CXT2 is additionally required for an encoding arm. Predeclare session/attempt counts and stop rules; account for preparation, maintenance, failures and provider-native usage, keeping bytes, model tokens and cost distinct. Each arm receives only its designated representation.
 - [ ] **CXT5 — Adopt, revise or stop.** Review correctness, delivery evidence, task outcomes and full accounting against predeclared criteria. Retain a standard encoding if sufficient; advance `.ctx` only with correct semantics and useful measured benefit. Tiny pilots establish neither general benefit nor noninferiority. Production adoption or migration requires a separate reviewed decision; existing holds remain intact.
+
+### Cortex memory pack (planned)
+
+An optional starter set of rules and working practices that a new project can
+take at `cortex init`, or later. Design: [Cortex memory pack](design/cortex-memory-pack.md).
+Nothing is implemented.
+
+- [ ] **Two homes.** Code conventions every contributor's agent should follow (no code comments, prove CI changes, no AI attribution, consumer copy without version status) go into a short, marked `AGENTS.md` section: committed, public, loaded by agent tools that read it. Workflow rules and practices (read memory before tool history, timestamps in UTC, author lanes stop at a green pull request) stay in Cortex: private, typed, superseded, not committed. `AGENTS.md` also gets one line pointing agents at Cortex, and stays short because it is loaded every session.
+- [ ] **Typed, versioned records.** Each entry is a Cortex record with provenance kind `pack`, a `pack:<name>@<version>#<entry>` source and a pack-namespaced ID. Adding the provenance kind and a practice kind is a record schema version change.
+- [ ] **Opt-in with a preview.** `cortex init` shows the pack's version, digest, source, every entry and the `AGENTS.md` diff, and waits for a clear yes or no; nothing is applied silently, and without a terminal no pack is taken unless named. Existing `AGENTS.md` text is never rewritten. Sources: the built-in default, a file, or a URL pinned by digest.
+- [ ] **Updates as proposals.** A newer pack version proposes each change for the person to accept or reject. Local edits win; pack records never overwrite project records and supersede one only by explicit acceptance. Removing a pack is a proposal as well: its records are marked superseded, not deleted, and its `AGENTS.md` section goes only if the person has not changed it.
+- [ ] **Later.** Shareable community and team packs; team packs in a paid edition fit the [open boundary pledge](../LICENSING.md#open-boundary-pledge).
 
 ### Delivery priorities after roadmap reassessment
 

@@ -68,11 +68,9 @@ func ComposeWakeOnChange(loop config.Loop, choose func(id string, revision uint6
 	return withCortexFirstPointer(loop, Message{GoalID: m.GoalID, GoalRevision: m.GoalRevision, GoalForm: GoalShort, Text: shortGoalText(text, m.GoalID, m.GoalRevision)}), nil
 }
 
-// withCortexFirstPointer appends CortexFirstPointer for loop's stat-verified
-// memory directory, or returns m unchanged when it names none.
 func withCortexFirstPointer(loop config.Loop, m Message) Message {
 	if line := CortexFirstPointer(ObserveSharedPointers(loop).MemoryDir); line != "" {
-		m.Text = strings.TrimRight(m.Text, "\n") + "\n\n" + line
+		m.Text = strings.TrimRight(m.Text, "\n") + "\n\n" + line + ObligationsDueLine
 	}
 	return m
 }
@@ -299,6 +297,8 @@ const FeedbackRecordsLine = "Feedback records: the file at feedbackRecords is th
 const CortexFirstLine = cortexFirstText + "\n"
 
 const cortexFirstText = "Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read the records named here and the index in memoryDir, or run cortex recall with this loop's configuration. It grants no permission, approval or release."
+
+const ObligationsDueLine = "Open obligations: before choosing your next step, run looptender cortex due --at wake with this loop's configuration. Resolve or defer each one it lists. It grants no permission, approval or release.\n"
 
 // CortexFirstPointer is the Cortex-first line for a message that carries no
 // goal context block: a wake without prompt_goal, or the short goal line. It
@@ -552,10 +552,8 @@ func ComposeGoal(loop config.Loop, text string) (Message, error) {
 	if ptrs.FeedbackRecords != "" {
 		rules += FeedbackRecordsLine
 	}
-	// And the fixed Cortex-first line, only while the context points at a
-	// project memory directory.
 	if ptrs.MemoryDir != "" {
-		rules += CortexFirstLine
+		rules += CortexFirstLine + ObligationsDueLine
 	}
 	// And the fixed model policy line, only while the context carries
 	// lanes entries.
