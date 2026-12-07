@@ -36,10 +36,14 @@ model finds as proposals. It never writes a memory record.
 4. **Asks a small model.** It sends only the person's message (up to 1,500
    bytes) and the agent's matching sentences (up to 1,500 bytes) of each
    selected turn, a few turns per call, to `claude -p --model
-   claude-haiku-5-5`. The call uses the person's Claude Code login and never
-   an API key (`ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are removed from
-   its environment), runs in an empty temporary directory with no tools, no
-   settings, hooks or MCP servers, and saves no session. The model answers
+   claude-haiku-5-5` (`--model` names another). Each turn is labelled with a
+   short hash of its start time and message, not a path, session ID or project
+   name. The call uses the person's Claude Code login and never an API key or
+   a cloud-provider route (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
+   `CLAUDE_CODE_USE_BEDROCK` and `CLAUDE_CODE_USE_VERTEX` are removed from its
+   environment), runs in an empty temporary directory that is removed
+   afterwards, with no tools, no settings, hooks or MCP servers, and saves no
+   session. The model answers
    which turns hold a standing commitment or a correction, with a one-line
    claim and the words that signal it.
 5. **Writes proposals.** Each finding becomes one file in

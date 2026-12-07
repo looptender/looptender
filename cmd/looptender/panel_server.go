@@ -371,6 +371,11 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "refused: memory is read-only", http.StatusMethodNotAllowed)
 			return
 		}
+		if rest == studioSkillsPath {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "refused: skills are read-only", http.StatusMethodNotAllowed)
+			return
+		}
 		if strings.HasPrefix(rest, studioLoopsPrefix) {
 			mapped, ok := studioChangePath(r, rest)
 			if !ok {

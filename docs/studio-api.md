@@ -83,14 +83,17 @@ scoped to `/s/<segment>/`, obtained once from the one-time opening address.
   "loops": [
     { "key": "k1", "name": "example-api", "state": "waiting_for_you",
       "phrase": "Waiting for you", "reason": "…", "needsYou": true,
-      "provider": "claude-code", "model": "claude-opus-5-5",
+      "provider": "claude-code", "providerName": "Claude Code",
+      "model": "claude-opus-5-5",
       "checkedAt": "2026-12-07T08:59:00Z", "supervisor": "answering",
       "can": ["resume", "stop"],
       "sends": { "used": 141, "max": 200 },
       "lanes": { "availability": "available", "omitted": 0,
                  "usage": "not_reported",
                  "items": [ { "number": 1, "state": "working", "phrase": "Working",
-                              "title": "docs page" } ] },
+                              "title": "docs page" },
+                            { "number": 2, "state": "failed", "phrase": "Failed",
+                              "reason": "Its conversation reported an error at the loop's last check." } ] },
       "account": "claude-a",
       "usageBurn": "At this rate the weekly window is used up in about 4 h, before it resets.",
       "inactive": false, "archived": false }
@@ -99,6 +102,7 @@ scoped to `/s/<segment>/`, obtained once from the one-time opening address.
     "state": "available", "complete": true,
     "items": [
       { "id": "a1", "label": "claude-a", "provider": "claude-code",
+        "providerName": "Claude Code",
         "state": "reported", "text": "…", "freshness": "fresh",
         "observedAt": "2026-12-07T08:58:00Z",
         "loops": ["example-api"],
@@ -142,6 +146,20 @@ Rules:
   carries `usageBurn`. `lanes.usage` is `not_reported` while no harness reports
   a lane's own use in a structured form; a later schema adds per-lane figures
   where one does, never estimated ones.
+- **Names.** `provider` is the identifier (`claude-code`, `codex`,
+  `antigravity`, `cursor`); `providerName` is what a surface shows ("Claude
+  Code", "Codex", "Antigravity", "Grok Build"). Every saved account is listed,
+  with or without a reading. An account of `cursor` whose label is the old
+  default name ("Cursor") is labelled "Grok Build"; any other label is the
+  person's own and is shown as saved.
+- **Lanes.** `lanes.availability` is `available` for the loop's last check,
+  `stale` when the list was recorded before the loop was held (its lanes may
+  have finished since), `unavailable` when it could not be read and `none`
+  without lanes. A lane's `title` is its conversation's recorded title, sent
+  only on a read with identifiers shown, as on the panel. Studio cannot show
+  identifiers yet, so its snapshot withholds titles. `reason` is a short fixed
+  sentence for a lane that failed, waits for an answer, has an unrecognised status or comes from a stale list.
+  Surfaces may fold failed lanes and lanes of a `stale` list behind a count.
 - No paths, transcript text, prompt text, thread IDs or hold notes.
 - Lists are capped; `omitted` says how many were left out.
 
@@ -272,6 +290,69 @@ Example `memory/index`:
 In-process, a core that serves these also implements Studio's optional
 `MemoryBackend` interface (`MemoryIndex`, `MemoryRecall(q)`, `MemoryDue`,
 `MemoryDecisions`, `MemoryRecord(id)`), each returning the document's JSON.
+
+## Skills (read-only)
+
+`GET api/v2/skills` is the document behind Studio's Skills page: the agent
+skills installed in each harness's skill folder, grouped by name. The panel
+reads them with the [skill inventory](cortex-skills.md) code that `looptender
+cortex skills inventory` uses, over the five user layouts (`~/.claude/skills`,
+`~/.codex/skills`, `~/.gemini/skills`, `~/.gemini/antigravity-cli/skills`,
+`~/.agents/skills`) and the same layouts in up to four projects from the Cortex
+project registry, in slug order.
+
+```json
+{
+  "schemaVersion": 1, "readAt": "2026-12-07T09:00:00Z",
+  "coverage": "complete_selected_scope", "discovery": "not_verified",
+  "ownership": "unknown", "comparison": "skill_md_bytes_only",
+  "identifiers": false,
+  "roots": [ { "harness": "Claude Code", "scope": "user", "state": "observed" },
+             { "harness": "Codex", "scope": "project", "project": "example-app",
+               "state": "missing" } ],
+  "skills": [
+    { "name": "deploy", "nameDeclared": true, "duplicate": true,
+      "conflict": true, "broken": 0,
+      "installations": [
+        { "harness": "Claude Code", "scope": "user", "state": "observed",
+          "description": "Ship the example app to staging.",
+          "digest": "sha256:3f2a9c0d41be" },
+        { "harness": "Agents", "scope": "user", "state": "observed",
+          "description": "Ship the example app to staging.",
+          "digest": "sha256:91c4e07a2d55" } ] }
+  ],
+  "omitted": 0
+}
+```
+
+Rules:
+
+- **Never a body.** Each installation's `SKILL.md` is untrusted text. The
+  document carries its frontmatter `name`, its `description` as one plain line
+  of at most 280 characters, and `digest`, the first 12 hex digits of the
+  SHA-256 of its `SKILL.md` bytes, which is enough to tell two copies apart.
+  Nothing else from a skill's files is returned.
+- **Groups.** Installations are grouped by the declared `name`. One without a
+  readable name is grouped by its folder name with `nameDeclared: false`.
+  `duplicate` means more than one installation; `conflict` means their
+  `SKILL.md` bytes differ (it proves nothing about behaviour); `broken` counts
+  installations whose link points at nothing (`state` `broken_link`). A link
+  that leaves the selected folders (`external_link_unknown`) or was not
+  followed (`link_chain_unknown`) is not counted: its target may well exist.
+- **Paths are identifiers.** `path` (with the home directory written `~`) and
+  `linkTarget` are sent only for `?identifiers=1`, the same rule as lane
+  titles and the panel's data; Studio asks for them once it can show
+  identifiers (roadmap S6). Without them, `harness`, `scope` and `project`
+  say where a skill lives.
+- `discovery: not_verified` and `ownership: unknown` hold for every entry:
+  being in a folder does not prove a harness loads the skill.
+- Read-only: a `POST` is refused. Nothing here installs, moves, copies, syncs,
+  deletes or enables a skill.
+- At most 200 groups; `omitted` counts the rest.
+
+In-process, a core that serves this also implements Studio's optional
+`SkillsBackend` interface, `Skills(ctx, identifiers bool)`, returning the
+same JSON.
 
 ## Errors
 

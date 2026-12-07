@@ -78,7 +78,7 @@ wrong types, unsupported schemas and trailing JSON are refused.
 | `verification` | Optional opaque `ref`; no hash field or comparison |
 | `supersedes`, `conflictsWith` | Optional arrays of exact record IDs from this invocation |
 | `appliesTo` | Optional nonempty array of other scopes the record also applies to: an exact scope, or a prefix pattern ending in `/*` ([packets](#cross-scope-records-appliesto)) |
-| `fireOn` | Optional cue on `lane_obligation` and `person_decision` records: `wake`, `paths`, `commands` ([obligations that fire](cortex-obligations.md)) |
+| `fireOn` | Optional cue on `lane_obligation` and `person_decision` records: `wake`, `paths`, `commands`, and an optional `notBefore` time ([obligations that fire](cortex-obligations.md)) |
 
 `person_decision` and `recorded_person_statement` require a nonempty
 `verbatimStatement`. This is a recording convention, not authentication: any file

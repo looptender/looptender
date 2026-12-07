@@ -302,3 +302,53 @@ func Build(roots []Root, obs []Observation, private bool) Report {
 	}
 	return r
 }
+
+const MaxDescriptionRunes = 280
+
+func Description(data []byte) string {
+	if _, code := Metadata(data); code != "supplied_name" {
+		return ""
+	}
+	rest := bytes.SplitN(data, []byte{'\n'}, 2)[1]
+	end := 0
+	for _, line := range bytes.Split(rest, []byte{'\n'}) {
+		if strings.TrimSuffix(string(line), "\r") == "---" {
+			break
+		}
+		end += len(line) + 1
+	}
+	var doc yaml.Node
+	if yaml.Unmarshal(rest[:min(end, len(rest))], &doc) != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+		return ""
+	}
+	m := doc.Content[0]
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		k, v := m.Content[i], m.Content[i+1]
+		if k.Value == "description" && v.Kind == yaml.ScalarNode && v.Tag == "!!str" {
+			return plainLine(v.Value)
+		}
+	}
+	return ""
+}
+
+func plainLine(s string) string {
+	var b strings.Builder
+	space := false
+	n := 0
+	for _, c := range s {
+		if !unicode.IsGraphic(c) || unicode.IsSpace(c) {
+			space = b.Len() > 0
+			continue
+		}
+		if n >= MaxDescriptionRunes {
+			return strings.TrimSpace(b.String()) + "…"
+		}
+		if space {
+			b.WriteByte(' ')
+			space = false
+		}
+		b.WriteRune(c)
+		n++
+	}
+	return b.String()
+}
