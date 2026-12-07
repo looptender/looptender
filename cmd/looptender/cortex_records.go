@@ -170,6 +170,9 @@ func cortexRecordsCommand(e env, args []string) int {
 	}
 	s := result.Summary
 	summary := fmt.Sprintf("%s; runtime_authority=none\nfiles=%d plain_markdown_files=%d records=%d asserted_superseded=%d conflict_pairs=%d unknown=%d review_needed=%d\n", s.TrustBoundary, s.ScannedFiles, s.PlainMarkdownFiles, s.RecordCount, s.AssertedSupersededCount, s.UnresolvedConflictPairs, s.UnknownCount, s.ReviewNeededCount)
+	if n := s.WarningCounts[cortexrecords.WarnObligationWithoutCue]; n > 0 {
+		summary += fmt.Sprintf("warning: %s=%d (an active lane obligation with neither fireOn nor appliesTo reaches an agent only if it happens to read it; add a cue, and name the work that triggers it in the claim)\n", cortexrecords.WarnObligationWithoutCue, n)
+	}
 	n, err := io.WriteString(e.stdout, summary)
 	if err != nil || n != len(summary) {
 		return 1

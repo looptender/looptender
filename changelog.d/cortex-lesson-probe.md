@@ -1,0 +1,1 @@
+- Add `looptender cortex lesson probe` (unreleased source): a read-only check that a proposed lesson in the memory directory's hidden `.proposals/` folder is found by `cortex recall` for the work it governs and is not ranked first for unrelated work, with byte bounds and refusals for control records. It writes nothing.

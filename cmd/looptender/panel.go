@@ -425,6 +425,7 @@ type panelOptions struct {
 	offline    bool
 	changes    bool
 	controls   bool
+	studioDir  string
 }
 
 func panelServerEnvironment() []string {
@@ -471,6 +472,9 @@ func panelEnsure(ctx context.Context, o panelOptions) (panelRecord, bool, error)
 		args = append(args, "--allow-changes")
 	} else if o.controls {
 		args = append(args, "--controls")
+	}
+	if o.studioDir != "" {
+		args = append(args, "--studio-dir", o.studioDir)
 	}
 	cmd := exec.Command(exe, args...)
 	if err := detachDaemon(cmd); err != nil {
@@ -572,7 +576,7 @@ func panelLoopKey(registryDir, value string) (string, error) {
 	return "", errors.New("more than one registered loop has that name; pass its registration ID from looptender registry list")
 }
 
-const panelUsage = `Usage: looptender panel [--loop NAME | --account ID] [--no-open] [--idle 30m] [--allow-changes] [--directory private-registry]
+const panelUsage = `Usage: looptender panel [--loop NAME | --account ID | --studio] [--studio-dir DIR] [--no-open] [--idle 30m] [--allow-changes] [--directory private-registry]
        looptender panel status [--json]
        looptender panel stop
        looptender panel list [--json] [--directory private-registry]
@@ -583,7 +587,8 @@ none is running and stops by itself when unused. It is read-only unless it was s
 with --allow-changes, which lets the page pause, stop and resume loops and replace a loop’s own build, each
 after a review and a confirmation. Accounts also offers reviewed provider sign-in
 and quota reads. Opening an account page does not start sign-in. Supervision is not affected by starting,
-stopping or closing it.`
+stopping or closing it. --studio opens Looptender Studio; --studio-dir serves a directory
+of Studio files for a panel this command starts (a running panel keeps its own).`
 
 func panelCommand(e env, args []string) int {
 	if len(args) > 0 {
@@ -615,6 +620,8 @@ func panelCommand(e env, args []string) int {
 	offline := fs.Bool("offline", false, "read saved evidence without daemon or quota provider queries")
 	changes := fs.Bool("allow-changes", false, "also let the page replace a loop's own build, edit routes and send allowances, and offer reviewed account sign-in and quota reads")
 	readOnly := fs.Bool("read-only", false, "open a panel that cannot change anything (pause, stop and resume are offered by default)")
+	studio := fs.Bool("studio", false, "open Looptender Studio instead of the panel page")
+	studioDir := fs.String("studio-dir", "", "serve this directory's Studio files at studio/ in a panel this command starts")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Fprintln(e.stdout, panelUsage)
@@ -636,7 +643,15 @@ func panelCommand(e env, args []string) int {
 	case *changes:
 		want = panelFullMode
 	}
-	if (*account != "" && (!panelAccountID.MatchString(*account) || *loop != "")) || fs.NArg() != 0 || *idle < panelMinIdle || *idle > panelMaxIdle || *refresh < dockMinRefresh || *refresh > dockMaxRefresh || *staleAfter <= 0 {
+	if *studioDir != "" {
+		abs, err := filepath.Abs(*studioDir)
+		if st, serr := os.Stat(abs); err != nil || serr != nil || !st.IsDir() {
+			e.errf("panel: --studio-dir must name a directory")
+			return exitUsage
+		}
+		*studioDir = abs
+	}
+	if (*studio && (*account != "" || *loop != "")) || (*account != "" && (!panelAccountID.MatchString(*account) || *loop != "")) || fs.NArg() != 0 || *idle < panelMinIdle || *idle > panelMaxIdle || *refresh < dockMinRefresh || *refresh > dockMaxRefresh || *staleAfter <= 0 {
 		e.errf("panel: idle 1m-24h, refresh 5s-10m, a positive stale-after; no positional arguments except status, stop or list")
 		return exitUsage
 	}
@@ -662,6 +677,9 @@ func panelCommand(e env, args []string) int {
 		}
 	}
 	key := ""
+	if *studio {
+		key = studioOpenKey
+	}
 	if *account != "" {
 		key = "a" + panelAccountByIDOrHandle(panelAccountsDir, *account)
 	}
@@ -671,7 +689,7 @@ func panelCommand(e env, args []string) int {
 			return exitFailed
 		}
 	}
-	opts := panelOptions{dir: dir, registry: *directory, idle: *idle, refresh: *refresh, staleAfter: *staleAfter, offline: *offline, changes: want == panelFullMode, controls: want == panelControlsMode}
+	opts := panelOptions{dir: dir, registry: *directory, idle: *idle, refresh: *refresh, staleAfter: *staleAfter, offline: *offline, changes: want == panelFullMode, controls: want == panelControlsMode, studioDir: *studioDir}
 	rec, started, restarted, takeover, err := panelOpenMode(e, opts, want)
 	if takeover != nil {
 		fmt.Fprintf(e.stdout, "Took over from the panel an agent started at %s: nothing was in flight, so it stopped and this one replaces it; a page open on it ends. Recorded in %s.\n", takeover.Replaced.StartedAt.Local().Format("15:04"), filepath.Join(dir, panelTakeoverName))

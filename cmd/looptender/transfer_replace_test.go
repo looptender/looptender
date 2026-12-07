@@ -151,7 +151,7 @@ func TestTransferReplaceChildrenPointsSuccessorsAtCortexFirst(t *testing.T) {
 	}
 	for _, s := range m.spawned {
 		cortex, earlier := strings.Index(s.Prompt, "Cortex first: before reading the earlier thread"), strings.Index(s.Prompt, "Read the earlier thread")
-		if cortex < 0 || earlier < cortex || !strings.Contains(s.Prompt, "index in "+memDir+";") {
+		if cortex < 0 || earlier < cortex || !strings.Contains(s.Prompt, "index in "+memDir+", then searching it with cortex recall") {
 			t.Fatalf("successor prompt does not put Cortex first:\n%s", s.Prompt)
 		}
 	}

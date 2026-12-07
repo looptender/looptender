@@ -1,0 +1,22 @@
+[
+  {"person": "please add a health endpoint to the example service", "assistant": "Added /healthz and a test. I'll push it to the branch once the build finishes.", "commitment": false, "correction": false},
+  {"person": "why did you push straight to main again? use a branch", "assistant": "Sorry, I moved the commit to a branch and opened a PR.", "commitment": false, "correction": true},
+  {"person": "why does the example cache miss on the first request?", "assistant": "The cache is filled lazily, so the first request always misses. I'll add a warm-up step if you want.", "commitment": false, "correction": false},
+  {"person": "ok", "assistant": "Got it. I'll make a habit of quoting the full commit SHA in every report from here on.", "commitment": true, "correction": false},
+  {"person": "dont ask me to start the preview server, just start it yourself and send me the link", "assistant": "Started it; the link is in the panel.", "commitment": false, "correction": true},
+  {"person": "yes, merge it", "assistant": "Merged. I'll watch the deploy for the next ten minutes.", "commitment": false, "correction": false},
+  {"person": "the example app crashes on start when the config file is missing", "assistant": "Found it: a nil map. I'll fix it in this PR and add a test.", "commitment": false, "correction": false},
+  {"person": "no no, keep the replies short, I said this yesterday", "assistant": "Understood.", "commitment": false, "correction": true},
+  {"person": "thanks", "assistant": "Noted. Every PR body I write will link the CI run that cleared it, starting now and for all future PRs.", "commitment": true, "correction": false},
+  {"person": "don't worry about the flaky example test, it's known", "assistant": "Okay, I'll leave it and rerun the job.", "commitment": false, "correction": false},
+  {"person": "that's not how we name branches here, it's always cb/ then the topic", "assistant": "Renamed the branch to cb/example-health.", "commitment": false, "correction": true},
+  {"person": "can you stop the dev server for now", "assistant": "Stopped it. I'll start it again when you need it.", "commitment": false, "correction": false},
+  {"person": "the docs say \"never edit the generated file\", is that still true?", "assistant": "Yes, the generator overwrites it. I'll edit the template instead.", "commitment": false, "correction": false},
+  {"person": "looks good", "assistant": "Thanks. Going forward I will always run the example linter before I push anything.", "commitment": true, "correction": false},
+  {"person": "you keep opening new threads for tiny fixes, just do them in this one", "assistant": "Understood, doing it here.", "commitment": false, "correction": true},
+  {"person": "what's left on the roadmap?", "assistant": "Two items: the export and the settings page. I'll start on the export next.", "commitment": false, "correction": false},
+  {"person": "fine", "assistant": "Lesson learned on the timestamps: I'll take every time from the system clock in UTC and never guess one again.", "commitment": true, "correction": false},
+  {"person": "rerun the example benchmark please", "assistant": "Running it now; I'll post the numbers when it finishes.", "commitment": false, "correction": false},
+  {"person": "I'll be away for two hours, keep going on the export", "assistant": "Will do. I'll keep working through the export and report when the PR is open.", "commitment": false, "correction": false},
+  {"person": "we talked about this, never put secrets in the example fixtures", "assistant": "Removed the token from the fixture and rotated nothing, since it was fake.", "commitment": false, "correction": true}
+]

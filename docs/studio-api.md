@@ -1,0 +1,304 @@
+# Studio API, version 2
+
+The local API that Looptender Studio, IDE add-ons, the MCP server and, later,
+Studio's remote path all use. Bodies are JSON and described by
+[studio-api.schema.json](studio-api.schema.json) (JSON Schema 2020-12). No
+surface gets a resource, field or word the others cannot get. The core
+produces every label and value; surfaces lay them out.
+
+Status: version 2, schema 1. Served by the panel process (`looptender panel`)
+on `127.0.0.1` only. The older `api/v1/*` endpoints and `panel list --json`
+are unchanged.
+
+## Where it is served
+
+Everything sits under the panel's session path, `/s/<segment>/`, which only a
+browser session opened through `looptender panel` can reach:
+
+| Path | What |
+| --- | --- |
+| `/s/<segment>/api/v2/` | `Info` |
+| `/s/<segment>/api/v2/snapshot` | `Snapshot` |
+| `/s/<segment>/api/v2/events` | server-sent events (below) |
+| `/s/<segment>/api/v2/loops/<key>/prepare` | `POST`: prepare a change, returns a review |
+| `/s/<segment>/api/v2/loops/<key>/confirm` | `POST`: carry out a reviewed change, once |
+| `/s/<segment>/api/v2/memory/…` | proposed read-only memory documents ([below](#memory-proposed-read-only)) |
+| `/s/<segment>/studio/` | Looptender Studio (below) |
+
+Studio's pages call the API with relative URLs (`../api/v2/snapshot` from
+`/s/<segment>/studio/`), so they never need to know the segment.
+
+## Request guard
+
+Every request passes the panel's guard before any handler: `Host` must be
+`127.0.0.1:<port>` or `localhost:<port>`; a browser request must be
+same-origin (`Sec-Fetch-Site` of `same-origin` or `none`, and an `Origin`, when
+sent, equal to the page's own); `GET` and `HEAD` only, except the two `POST`
+paths, which add their own stricter check and a form value. Responses carry
+`no-store`, `nosniff`, frame denial and a content security policy, and never a
+cross-origin header. The session is an `HttpOnly`, `SameSite=Strict` cookie
+scoped to `/s/<segment>/`, obtained once from the one-time opening address.
+
+## Info
+
+`GET api/v2/` returns:
+
+```json
+{
+  "schemaVersion": 1,
+  "build": "v0.5.0",
+  "changes": "controls",
+  "person": true,
+  "presence": false,
+  "form": "…"
+}
+```
+
+- `changes`: `off` (a `--read-only` panel), `controls` (pause, stop and
+  resume, the default) or `all` (a panel started with `--allow-changes`).
+- `person`: whether this session was opened by a person (no agent identity on
+  the opening process), which resume needs on a panel a person started.
+- `presence`: whether an OS presence check (Touch ID or password) is available
+  for grants.
+- `form`: the session's value for the `X-Keepgoing-Form` header of a
+  `prepare`; absent when `changes` is `off`.
+
+## Snapshot
+
+`GET api/v2/snapshot` returns one read of everything slice 1 shows:
+
+```json
+{
+  "schemaVersion": 1,
+  "readAt": "2026-12-07T09:00:00Z",
+  "complete": true,
+  "build": "v0.5.0",
+  "summary": { "loops": 3, "working": 2, "needsYou": 1, "atLimit": 0,
+               "lanes": 4, "inactive": 1, "archived": 2 },
+  "needsYou": [
+    { "key": "k1", "loop": "example-api", "kind": "waiting", "waiting": "asked",
+      "by": "agent", "reason": "Its own thread asked for a person",
+      "since": "2026-12-05T16:00:00Z", "actions": ["resume", "stop"] }
+  ],
+  "loops": [
+    { "key": "k1", "name": "example-api", "state": "waiting_for_you",
+      "phrase": "Waiting for you", "reason": "…", "needsYou": true,
+      "provider": "claude-code", "model": "claude-opus-5-5",
+      "checkedAt": "2026-12-07T08:59:00Z", "supervisor": "answering",
+      "can": ["resume", "stop"],
+      "sends": { "used": 141, "max": 200 },
+      "lanes": { "availability": "available", "omitted": 0,
+                 "usage": "not_reported",
+                 "items": [ { "number": 1, "state": "working", "phrase": "Working",
+                              "title": "docs page" } ] },
+      "account": "claude-a",
+      "usageBurn": "At this rate the weekly window is used up in about 4 h, before it resets.",
+      "inactive": false, "archived": false }
+  ],
+  "accounts": {
+    "state": "available", "complete": true,
+    "items": [
+      { "id": "a1", "label": "claude-a", "provider": "claude-code",
+        "state": "reported", "text": "…", "freshness": "fresh",
+        "observedAt": "2026-12-07T08:58:00Z",
+        "loops": ["example-api"],
+        "warning": "2 loops share this account and its weekly window runs out before it resets.",
+        "windows": [
+          { "name": "5h", "kind": "five_hour", "usedPercent": 64,
+            "resetsAt": "2026-12-07T11:00:00Z",
+            "burn": { "state": "projected", "percentPerHour": 9.0,
+                      "exhaustsAt": "2026-12-07T13:00:00Z", "beforeReset": false } },
+          { "name": "week", "kind": "weekly", "usedPercent": 38,
+            "resetsAt": "2026-12-10T00:00:00Z",
+            "burn": { "state": "projected", "percentPerHour": 1.2,
+                      "exhaustsAt": "2026-12-09T12:00:00Z", "beforeReset": true } } ] }
+    ]
+  }
+}
+```
+
+Rules:
+
+- `name` is the loop's one display name, the same on every surface.
+- Missing evidence is never a zero: `sends` is absent when the loop has no
+  send bound or it could not be read; `usedPercent` is absent without a
+  reading; `lanes.availability` is `available`, `partial`, `stale`,
+  `unavailable` or `none`.
+- `needsYou[].actions` and `loops[].can` list the changes the loop's control
+  record allows now. Whether this session may carry them out is decided at
+  `prepare` (resume needs a person's session on a panel a person started).
+- `state` values are the panel's existing loop states (`supervising`,
+  `waiting_for_you`, `paused`, `waiting_on_limit`, `not_checked_recently`,
+  `off`, `finished`, `archived` and the others listed in the schema). Surfaces
+  colour by `needsYou` and by the state groups in the schema, never by
+  parsing text.
+- **Usage burn.** Each account window carries `burn`: `state` is `projected`,
+  `exhausted`, `stable`, `not_enough_readings` or `unavailable`; with
+  `projected`, `percentPerHour` is the rate from recent readings, `exhaustsAt`
+  when the window runs out at that rate, and `beforeReset` whether that comes
+  before `resetsAt`. `loops` names the loops that use the account and
+  `warning` is set when several share a window that is running out. A loop
+  names its `account` (absent when unknown) and, with the usage watch on,
+  carries `usageBurn`. `lanes.usage` is `not_reported` while no harness reports
+  a lane's own use in a structured form; a later schema adds per-lane figures
+  where one does, never estimated ones.
+- No paths, transcript text, prompt text, thread IDs or hold notes.
+- Lists are capped; `omitted` says how many were left out.
+
+## Events
+
+`GET api/v2/events` is a server-sent event stream:
+
+- `event: snapshot`, `data:` a `Snapshot`, sent at once and again whenever
+  the snapshot changes. The server reads at the panel's refresh interval
+  (15 seconds by default) while at least one stream is open, and sends only
+  when something other than `readAt` changed.
+- A comment line (`: keep-alive`) every 25 seconds.
+- `retry: 5000`. A client reconnects by itself; there is no event ID to
+  resume from, because the first frame is always the whole snapshot.
+
+A stream keeps the panel process from stopping for idleness, as an open page
+does today.
+
+## Changes
+
+Two steps, the same review and rules as the panel's existing changes.
+
+1. `POST api/v2/loops/<key>/prepare` with header `X-Keepgoing-Form: <Info.form>`
+   and body `{"action": "pause"}` (`pause`, `stop` or `resume`). Returns
+   `{"schemaVersion": 1, "preview": Preview}` or, when refused,
+   `{"schemaVersion": 1, "result": Result}`.
+2. `POST api/v2/loops/<key>/confirm` with header
+   `X-Keepgoing-Form: <Preview.form>` and the same body. Returns
+   `{"schemaVersion": 1, "result": Result}`.
+
+`Preview` has `action`, `key`, `title`, `lines` (each line a list of parts:
+`{ "t": "text" }`, or a time `{ "at": "…", "f": "clock" }` that the page formats),
+`confirm` (the button's words), `form` (single use) and `expiresAt` (two
+minutes). `Result` has `outcome` (`done`, `refused`, `review_again`,
+`succeeded`, `failed`, `unavailable`, `uncertain`), `text`, and `retry` when a
+fresh review may succeed.
+
+Who may do what:
+
+| Action | Any session | A person's session on a panel a person started |
+| --- | --- | --- |
+| pause, stop | yes | yes |
+| resume ("approve" in the Needs-you list) | no | yes |
+
+A resume is refused, as `client resume` refuses it, for a loop whose own
+conversation, or anything its supervisor started, asks to clear its hold. The
+confirm is refused if the loop's control record changed since the review.
+Grants (raising authority) are not in version 2 schema 1; they keep failing
+closed until the presence helper is wired in.
+
+Remote devices (planned, not in schema 1): `prepare` adds a `challenge`
+bound to the review's digest, session, loop key and action, and `confirm`
+must carry a user-verified WebAuthn assertion over it from a passkey
+registered in a local session. See
+[presence-bound approvals](design/own-interface.md#presence-bound-approvals).
+
+## Memory (proposed, read-only)
+
+Proposed additions for the Memory page of Looptender Studio. Nothing here is
+served yet: the core implements none of these paths, and this section changes
+no existing document. Studio's fixture core serves them so the page and these
+shapes can be reviewed together.
+
+All five are `GET` only, behind the same guard and session as the rest of
+`api/v2`. None writes, and none returns a path, transcript text or prompt
+text; `file` is a name within the store.
+
+Which store: the paths take no loop key, and a core serves one store, the
+Cortex memory directory that the loops it lists name. When every loop that
+names a directory names the same one, that is the store. When no loop names
+one, or loops name different ones, every memory path answers `404` with a
+short text saying which ("No memory store is named." or "Loops name different
+memory stores."), and Studio shows that text on its Memory page. Serving
+several stores, for example with a `store` parameter, is a later addition.
+
+Record ids follow `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` (`memoryRecordId` in
+the schema). A request for `record/<id>` with any other id, including one
+containing `/` or starting with `.`, is a `404` and never reaches the file
+system, so `..` cannot name a file outside the store.
+
+| Path | Document | What |
+| --- | --- | --- |
+| `/s/<segment>/api/v2/memory/index` | `memoryIndex` | the store's name, record count and reach, and the `MEMORY.md` index lines |
+| `/s/<segment>/api/v2/memory/recall?q=…` | `memoryRecall` | records ranked as `cortex recall` ranks them, with kind, status (`current` or `superseded`), summary, file and time |
+| `/s/<segment>/api/v2/memory/due` | `memoryDue` | obligations as `cortex due` lists them: `state` `due` or `upcoming`, a short `label`, the `trigger` in words, `firedAt`, and the `actions` a person could confirm |
+| `/s/<segment>/api/v2/memory/decisions` | `memoryDecisions` | the most recent current decisions, newest first |
+| `/s/<segment>/api/v2/memory/record/<id>` | `memoryRecord` | one record: claim, the person's words, provenance (source, time, author, file, digest), what it supersedes, what supersedes it, and related records |
+
+Example `memory/index`:
+
+```json
+{
+  "schemaVersion": 1,
+  "readAt": "2026-12-07T09:00:00Z",
+  "store": { "name": "example-project", "records": 7, "reach": "loopback" },
+  "file": "MEMORY.md",
+  "entries": [
+    { "id": "calm-by-default", "title": "Calm by default", "line": "owner 2026-12-01: brand blue for facts; amber only when you must act" }
+  ],
+  "omitted": 0
+}
+```
+
+- `store.reach` is `loopback` while memory can only be read on the device
+  itself. A remote read would need a passkey sign-in and would say `remote`.
+- An unknown record id is a `404`. A `q` longer than 200 bytes may be cut on a
+  character boundary.
+- Lists are capped; `omitted` says how many were left out.
+- `actions` on a due item (`resolve`, `defer`) are listed, not offered: there
+  is no `POST` for them. Until the core has a person-confirmed action for a
+  memory change, Studio shows them as "confirm on your device" and changes
+  nothing.
+
+In-process, a core that serves these also implements Studio's optional
+`MemoryBackend` interface (`MemoryIndex`, `MemoryRecall(q)`, `MemoryDue`,
+`MemoryDecisions`, `MemoryRecord(id)`), each returning the document's JSON.
+
+## Errors
+
+A refused request is `403` with a short plain-text body; an unknown path is
+`404`; a malformed body is `400`. A refused change is a `200` with a `Result`
+whose `outcome` is `refused` or `review_again`, so the page can show its text.
+
+## Looptender Studio inside the core
+
+Studio is a Go module, `github.com/looptender/looptender-studio`, that exports
+an `http.Handler` with its templates and assets embedded. The core imports it
+and mounts it at `/s/<segment>/studio/` behind the guard and session above, so
+Studio never handles authentication, cookies or the listener.
+
+Recommended: **in-process**, through a narrow interface that Studio declares
+and the core implements, with the JSON of this contract as the payload:
+
+```go
+// In looptender-studio (the core satisfies it; Studio never imports the core).
+type Backend interface {
+    Info(ctx context.Context, session string) (json.RawMessage, error)
+    Snapshot(ctx context.Context) (json.RawMessage, error)
+    // Subscribe delivers each new Snapshot until ctx ends.
+    Subscribe(ctx context.Context) (<-chan json.RawMessage, error)
+    Prepare(ctx context.Context, session, key string, body json.RawMessage, form string) (json.RawMessage, error)
+    Confirm(ctx context.Context, session, key string, body json.RawMessage, form string) (json.RawMessage, error)
+}
+func New(b Backend) http.Handler
+```
+
+Why in-process rather than Studio calling `api/v2` over loopback HTTP: no
+second listener or token, no import cycle (Studio declares the interface; the
+core imports Studio), one guard and one session, and the payloads are still
+exactly this JSON, so Studio is tested against recorded fixtures of it. The
+browser side of Studio may also call `../api/v2/*` directly; both paths return
+the same bytes.
+
+Until the Studio module exists, `looptender panel --studio-dir DIR` serves a
+directory of static files at the same path, for development and fixtures, and
+`looptender panel --studio` opens a session that lands on `studio/`. Anything
+that can write to that directory runs its script in the session, so on a panel
+serving Studio files from a directory no session counts as opened by a person:
+pause and stop work, and resume and every other person-only change are
+refused. A mounted, embedded Studio is not affected.
