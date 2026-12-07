@@ -88,7 +88,6 @@ def main():
         if st == "D":
             (work / path).unlink(missing_ok=True)
         else:
-            blob = sh(["git", "show", f"{task['merge']}:{path}"], cwd=clone).stdout
             (work / path).parent.mkdir(parents=True, exist_ok=True)
             (work / path).write_bytes(subprocess.run(["git", "show", f"{task['merge']}:{path}"], cwd=clone, capture_output=True).stdout)
     res = run_tests(slug, work, task["test_files"], str(gw / "grade")) if applied else {}
