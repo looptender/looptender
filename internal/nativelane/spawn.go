@@ -145,11 +145,11 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 		if err := os.Mkdir(laneDir, 0o700); err != nil {
 			return false, fmt.Errorf("native lanes: lane directory: %w", err)
 		}
-		if err := os.WriteFile(filepath.Join(laneDir, promptName), []byte(prompt), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(laneDir, PromptName), []byte(prompt), 0o600); err != nil {
 			return false, err
 		}
 		if err := d.Git(ctx, r.Repo, "worktree", "add", "-b", r.Branch, "--", worktree, r.Base); err != nil {
-			_ = os.Remove(filepath.Join(laneDir, promptName))
+			_ = os.Remove(filepath.Join(laneDir, PromptName))
 			_ = os.Remove(laneDir)
 			return false, fmt.Errorf("native lanes: git worktree add: %w", err)
 		}

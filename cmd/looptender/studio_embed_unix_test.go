@@ -18,6 +18,7 @@ import (
 	"github.com/looptender/looptender-studio/studio"
 	"github.com/looptender/looptender-studio/test/contract"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/registry"
 )
 
@@ -71,6 +72,17 @@ func TestStudioEmbeddedInThePanelEndToEnd(t *testing.T) {
 	dir, rec, root := panelServeInProcessMode(t, time.Hour, false, true)
 	memory := copyStudioMemoryFixture(t)
 	nameStudioMemory(t, filepath.Join(root, "registry"), memory, 1)
+	reg, err := registry.Load(filepath.Join(root, "registry"))
+	if err != nil || len(reg.Entries) == 0 {
+		t.Fatalf("registry: %v", err)
+	}
+	laneEntry := reg.Entries[0]
+	writeStudioLanes(t, laneEntry.StateDir, []nativelane.Lane{{ID: "docs-page", Loop: laneEntry.Loop, Route: "claude-b", Adapter: "claude-code",
+		Backend: nativelane.BackendHeadless, Repo: "/private/example/app", Base: "origin/main", Branch: "lt/docs-page", Worktree: "/private/example/wt",
+		SpawnedAt: time.Now().UTC().Add(-time.Hour), State: nativelane.Settled, Outcome: "complete", SettledAt: &[]time.Time{time.Now().UTC()}[0]}})
+	writeStudioLaneFile(t, laneEntry.StateDir, "docs-page", nativelane.PromptName, "Fictional brief.\n")
+	writeStudioLaneFile(t, laneEntry.StateDir, "docs-page", nativelane.ReportName, "Fictional report.\n")
+	laneKey := dockKey(laneEntry.ID)
 	withPeer(t, true)
 	page, cookie := panelSession(t, dir, rec)
 	origin := "http://127.0.0.1:" + strconv.Itoa(rec.Port)
@@ -184,11 +196,31 @@ func TestStudioEmbeddedInThePanelEndToEnd(t *testing.T) {
 		}
 	}
 
+	for rest, def := range map[string]string{
+		"snapshot":                                    "snapshot",
+		"work/" + laneKey + "/lanes/docs-page":        "laneDoc",
+		"work/" + laneKey + "/lanes/docs-page/report": "laneReport",
+	} {
+		resp, body := get("api/v2/"+rest, nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %d %s", rest, resp.StatusCode, body)
+		}
+		if err := schema.Validate(def, []byte(body)); err != nil {
+			t.Errorf("%s does not match %s: %v", rest, def, err)
+		}
+	}
+	if resp, body := get("studio/work?loop="+laneKey+"&lane=docs-page&report=1", nil); resp.StatusCode != http.StatusOK || !strings.Contains(body, "Fictional report.") || strings.Contains(body, "Fictional brief.") {
+		t.Errorf("Studio work page: %d", resp.StatusCode)
+	}
+	if resp, _ := get("api/v2/work/"+laneKey+"/lanes/missing", nil); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("unknown lane: %d", resp.StatusCode)
+	}
+
 	var info studioInfo
 	if resp, body := get("api/v2/", nil); resp.StatusCode != http.StatusOK || json.Unmarshal([]byte(body), &info) != nil || info.Person {
 		t.Fatalf("info: %d %s", resp.StatusCode, body)
 	}
-	for _, rest := range []string{"memory/index", "memory/record/calm-by-default", "memory/due"} {
+	for _, rest := range []string{"memory/index", "memory/record/calm-by-default", "memory/due", "work/" + laneKey + "/lanes/docs-page"} {
 		if resp, _ := post("api/v2/"+rest, `{"action":"resolve"}`, info.Form, cookie); resp.StatusCode != http.StatusMethodNotAllowed {
 			t.Errorf("POST %s: %d", rest, resp.StatusCode)
 		}
@@ -220,6 +252,9 @@ func TestStudioEmbeddedInThePanelEndToEnd(t *testing.T) {
 		t.Errorf("a change without a session: %d", resp.StatusCode)
 	}
 	var backend studioBackend
+	if _, ok := any(backend).(studio.WorkBackend); !ok {
+		t.Error("the in-process backend does not serve lane documents")
+	}
 	if _, err := backend.Prepare(context.Background(), "", key, json.RawMessage(`{"action":"pause"}`), info.Form); err == nil {
 		t.Error("the in-process Prepare carried out a change")
 	}

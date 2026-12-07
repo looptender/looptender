@@ -15,7 +15,7 @@ The [Homebrew formula](https://github.com/looptender/homebrew-tap) installs a pr
 
 Or download a [release archive](https://github.com/looptender/looptender/releases/tag/v0.4.0) for macOS, Linux or Windows and verify it against the published SHA-256 `checksums.txt` ([how](releases/v0.4.0.md#unsigned-archives-and-the-checksum)). The archives are unsigned and not notarized, and the executable inside is named `keepgoing`. The [package verification record](release-verification.md) identifies the paths tested; not every OS/architecture has had a native installation walkthrough.
 
-With Go 1.24 or newer:
+With Go 1.26.6 or newer:
 
 ```sh
 go install github.com/looptender/looptender/cmd/looptender@v0.4.0

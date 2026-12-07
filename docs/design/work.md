@@ -1,8 +1,8 @@
 # Studio Work tab: start and run coordinators and lanes (design)
 
 Status: design, decided 2026-12-07. The owner accepted all eight decisions
-below as recommended, except decision 6, which they changed. Nothing here is
-built. The owner's request on 2026-12-07 was a way to start coordinators and
+below as recommended, except decision 6, which they changed. Slice 1, the read-only
+list and detail, is in source and unreleased; nothing else is built. The owner's request on 2026-12-07 was a way to start coordinators and
 lanes from Looptender. This page describes a **Work** tab in
 [Looptender Studio](own-interface.md), the core work behind it, its safety
 rules and the decisions taken.
@@ -284,9 +284,12 @@ items except decision 6, which they changed as written below.
 
 ## Not covered and not verified
 
-- Nothing is built. The screenshots are static mockups with fictional data,
-  rendered at 1440px and 390px only. They have not been tested at 200% zoom
-  or with forced colours.
+- Slice 1 (read-only Work) is in source, unreleased, and tested with
+  fictional fixtures and browser checks at 1440px and 390px, light and dark.
+  It withholds route, repository and branch names while identifiers are off,
+  and shows no usage or pull requests yet. Nothing else is built. The
+  screenshots here are static mockups with fictional data and have not been
+  tested at 200% zoom or with forced colours.
 - No real lane or coordinator has been started by any path described here.
 - Launching from another device depends on passkey approvals, which are
   designed and not built.

@@ -196,7 +196,7 @@ func TestStudioAPIGuardsAndChanges(t *testing.T) {
 	}
 	rec = w.request(http.MethodGet, studioSnapshotPath, "", nil)
 	var snap studioSnapshot
-	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &snap) != nil || snap.SchemaVersion != 1 || len(snap.Loops) == 0 {
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &snap) != nil || snap.SchemaVersion != studioSchemaVersion || len(snap.Loops) == 0 {
 		t.Fatalf("snapshot: %d %s", rec.Code, rec.Body)
 	}
 	for name, mutate := range map[string]func(*http.Request){
@@ -313,7 +313,7 @@ func TestStudioEventsSendTheSnapshotFirst(t *testing.T) {
 	}()
 	<-done
 	var snap studioSnapshot
-	if event != "snapshot" || json.Unmarshal([]byte(data), &snap) != nil || snap.SchemaVersion != 1 {
+	if event != "snapshot" || json.Unmarshal([]byte(data), &snap) != nil || snap.SchemaVersion != studioSchemaVersion {
 		t.Fatalf("first frame: %q %q", event, data)
 	}
 	if got := rec.Header().Get("Content-Type"); got != "text/event-stream" {
