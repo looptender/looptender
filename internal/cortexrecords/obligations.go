@@ -269,3 +269,5 @@ func appendRecordBlock(old []byte, rec Record) ([]byte, error) {
 	content.WriteString("\n```\n")
 	return content.Bytes(), nil
 }
+
+func IsOpenObligation(rec EvaluatedRecord) bool { return openObligation(rec) }

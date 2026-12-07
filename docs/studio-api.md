@@ -22,7 +22,7 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/events` | server-sent events (below) |
 | `/s/<segment>/api/v2/loops/<key>/prepare` | `POST`: prepare a change, returns a review |
 | `/s/<segment>/api/v2/loops/<key>/confirm` | `POST`: carry out a reviewed change, once |
-| `/s/<segment>/api/v2/memory/…` | proposed read-only memory documents ([below](#memory-proposed-read-only)) |
+| `/s/<segment>/api/v2/memory/…` | read-only memory documents ([below](#memory-read-only)) |
 | `/s/<segment>/studio/` | Looptender Studio (below) |
 
 Studio's pages call the API with relative URLs (`../api/v2/snapshot` from
@@ -198,15 +198,16 @@ must carry a user-verified WebAuthn assertion over it from a passkey
 registered in a local session. See
 [presence-bound approvals](design/own-interface.md#presence-bound-approvals).
 
-## Memory (proposed, read-only)
+## Memory (read-only)
 
-Proposed additions for the Memory page of Looptender Studio. Nothing here is
-served yet: the core implements none of these paths, and this section changes
-no existing document. Studio's fixture core serves them so the page and these
-shapes can be reviewed together.
+The documents behind the Memory page of Looptender Studio. The panel serves
+them from the existing Cortex code: the files are read as `cortex recall`
+reads them, search ranks files as `cortex recall --query` does, typed records
+are evaluated as `cortex records` evaluates them, and `due` uses `cortex due`
+at a wake. Nothing here adds search or writes.
 
 All five are `GET` only, behind the same guard and session as the rest of
-`api/v2`. None writes, and none returns a path, transcript text or prompt
+`api/v2`; a `POST` to any of them is a `405`. None writes, and none returns a path, transcript text or prompt
 text; `file` is a name within the store.
 
 Which store: the paths take no loop key, and a core serves one store, the
@@ -229,6 +230,19 @@ system, so `..` cannot name a file outside the store.
 | `/s/<segment>/api/v2/memory/due` | `memoryDue` | obligations as `cortex due` lists them: `state` `due` or `upcoming`, a short `label`, the `trigger` in words, `firedAt`, and the `actions` a person could confirm |
 | `/s/<segment>/api/v2/memory/decisions` | `memoryDecisions` | the most recent current decisions, newest first |
 | `/s/<segment>/api/v2/memory/record/<id>` | `memoryRecord` | one record: claim, the person's words, provenance (source, time, author, file, digest), what it supersedes, what supersedes it, and related records |
+
+What the store holds: each Markdown note without typed records is one record,
+with the id of its path inside the store (`/` becomes `.`, `.md` dropped, so
+`notes/preferred-routes.md` is `notes.preferred-routes`), its front matter
+`name`, `description` and `type` as title, summary and kind (`note` when
+there is no type), and its file's modification time. Each typed
+`cortex-record` is one record with its own id; a `person_decision` is shown
+with kind `decision`, and a record is `superseded` when its status says so or
+a later record supersedes it. `decisions` lists current `person_decision`
+records. `due` lists open obligations that fire at a wake as `due`, and open
+obligations that fire on a path or command as `upcoming`. Index lines are the
+`MEMORY.md` links that name a note inside the store; links elsewhere are left
+out.
 
 Example `memory/index`:
 
@@ -272,15 +286,14 @@ an `http.Handler` with its templates and assets embedded. The core imports it
 and mounts it at `/s/<segment>/studio/` behind the guard and session above, so
 Studio never handles authentication, cookies or the listener.
 
-Recommended: **in-process**, through a narrow interface that Studio declares
-and the core implements, with the JSON of this contract as the payload:
+The core serves it **in-process**, through a narrow interface that Studio
+declares and the core implements, with the JSON of this contract as the
+payload:
 
 ```go
-// In looptender-studio (the core satisfies it; Studio never imports the core).
 type Backend interface {
     Info(ctx context.Context, session string) (json.RawMessage, error)
     Snapshot(ctx context.Context) (json.RawMessage, error)
-    // Subscribe delivers each new Snapshot until ctx ends.
     Subscribe(ctx context.Context) (<-chan json.RawMessage, error)
     Prepare(ctx context.Context, session, key string, body json.RawMessage, form string) (json.RawMessage, error)
     Confirm(ctx context.Context, session, key string, body json.RawMessage, form string) (json.RawMessage, error)
@@ -288,17 +301,28 @@ type Backend interface {
 func New(b Backend) http.Handler
 ```
 
+`Subscribe` delivers each changed snapshot until its context ends, and counts
+against the same limit of open streams as `api/v2/events`. The core's
+`Prepare` and `Confirm` always refuse: Studio's handler answers `GET` and
+`HEAD` only, and its pages carry out a change by calling the two `POST` paths
+above, so every change passes the same guard, session, form value and
+person-only checks as any other client. Studio counts as opened by a person
+exactly when its session does.
+
 Why in-process rather than Studio calling `api/v2` over loopback HTTP: no
 second listener or token, no import cycle (Studio declares the interface; the
 core imports Studio), one guard and one session, and the payloads are still
 exactly this JSON, so Studio is tested against recorded fixtures of it. The
-browser side of Studio may also call `../api/v2/*` directly; both paths return
+browser side of Studio also calls `../api/v2/*` directly; both paths return
 the same bytes.
 
-Until the Studio module exists, `looptender panel --studio-dir DIR` serves a
-directory of static files at the same path, for development and fixtures, and
-`looptender panel --studio` opens a session that lands on `studio/`. Anything
-that can write to that directory runs its script in the session, so on a panel
-serving Studio files from a directory no session counts as opened by a person:
-pause and stop work, and resume and every other person-only change are
-refused. A mounted, embedded Studio is not affected.
+The panel listens on `127.0.0.1` only. Reaching Studio from another device
+(passkeys, with a private network or a relay) is later work and is off.
+
+`looptender panel --studio` opens a session that lands on `studio/`.
+`looptender panel --studio-dir DIR` still serves a directory of static files
+at the same path instead of the embedded Studio, for development and
+fixtures. Anything that can write to that directory runs its script in the
+session, so on a panel serving Studio files from a directory no session
+counts as opened by a person: pause and stop work, and resume and every other
+person-only change are refused. The embedded Studio is not affected.
