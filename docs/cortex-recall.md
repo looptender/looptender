@@ -150,5 +150,6 @@ change. The wake points at the command instead, and the agent runs it.
 
 Delivering a line or a tool does not show that an agent used it or read
 Cortex before conversation history. That needs observed sessions. The command
-records no read receipt. Measuring the order of reads from session transcripts
+records no read receipt; the opt-in [usage log](cortex-usage.md) records recall
+calls and index reads through a host hook instead. Measuring the order of reads from session transcripts
 is evaluation work outside looptender.
