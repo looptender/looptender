@@ -53,7 +53,6 @@ type dockLane struct {
 	Loop          string `json:"loop,omitempty"`
 	LoopKey       string `json:"loopKey,omitempty"`
 	Key           string `json:"key,omitempty"`
-	studioTitle   string
 }
 
 type dockLanes struct {
@@ -344,7 +343,6 @@ func dockLaneList(r runsLoop, known bool, identifiers bool, current bool, titles
 			l.Key = key
 		}
 		if title, ok := byKey[key]; ok {
-			l.studioTitle = clip(title, dockMaxText)
 			l.TitleEvidence = "withheld"
 			if identifiers {
 				l.Title, l.TitleEvidence = clip(title, dockMaxText), "recorded"

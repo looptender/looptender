@@ -93,7 +93,6 @@ scoped to `/s/<segment>/`, obtained once from the one-time opening address.
                  "items": [ { "number": 1, "state": "working", "phrase": "Working",
                               "title": "docs page" },
                             { "number": 2, "state": "failed", "phrase": "Failed",
-                              "title": "release notes",
                               "reason": "Its conversation reported an error at the loop's last check." } ] },
       "account": "claude-a",
       "usageBurn": "At this rate the weekly window is used up in about 4 h, before it resets.",
@@ -156,9 +155,10 @@ Rules:
 - **Lanes.** `lanes.availability` is `available` for the loop's last check,
   `stale` when the list was recorded before the loop was held (its lanes may
   have finished since), `unavailable` when it could not be read and `none`
-  without lanes. A lane's `title` is its conversation's recorded title when
-  there is one; `reason` is a short fixed sentence for a lane that failed,
-  waits for an answer, has an unrecognised status or comes from a stale list.
+  without lanes. A lane's `title` is its conversation's recorded title, sent
+  only on a read with identifiers shown, as on the panel. Studio cannot show
+  identifiers yet, so its snapshot withholds titles. `reason` is a short fixed
+  sentence for a lane that failed, waits for an answer, has an unrecognised status or comes from a stale list.
   Surfaces may fold failed lanes and lanes of a `stale` list behind a count.
 - No paths, transcript text, prompt text, thread IDs or hold notes.
 - Lists are capped; `omitted` says how many were left out.

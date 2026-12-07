@@ -216,7 +216,7 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 				row.Lanes.Omitted += len(l.Lanes.Lanes) - i
 				break
 			}
-			row.Lanes.Items = append(row.Lanes.Items, studioLane{Number: ln.Number, State: ln.State, Phrase: ln.Phrase, Title: firstNonEmptyString(ln.Title, ln.studioTitle), Reason: studioLaneReason(ln.State, row.Lanes.Availability)})
+			row.Lanes.Items = append(row.Lanes.Items, studioLane{Number: ln.Number, State: ln.State, Phrase: ln.Phrase, Title: ln.Title, Reason: studioLaneReason(ln.State, row.Lanes.Availability)})
 		}
 		can[l.Key] = row.Can
 		switch {

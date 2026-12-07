@@ -94,7 +94,7 @@ func TestStudioSnapshotNamesProvidersAndLanes(t *testing.T) {
 	r := dockReport{ReadAt: dockNow, Complete: true,
 		Loops: []dockLoop{
 			{Key: "l000000000001", Name: "example-held", State: "paused", Provider: "cursor",
-				Lanes: dockLanes{Availability: "before_hold", Lanes: []dockLane{{Number: 1, State: "failed", Phrase: "Had failed", studioTitle: "fix the docs build"}}}},
+				Lanes: dockLanes{Availability: "before_hold", Lanes: []dockLane{{Number: 1, State: "failed", Phrase: "Had failed", TitleEvidence: "withheld"}}}},
 			{Key: "l000000000002", Name: "example-live", State: "supervising", Provider: "antigravity",
 				Lanes: dockLanes{Availability: "current", Lanes: []dockLane{{Number: 1, State: "working", Phrase: "Working"}}}},
 			{Key: "l000000000003", Name: "example-unread", State: "supervising", Lanes: dockLanes{Availability: "unknown"}},
@@ -121,15 +121,15 @@ func TestStudioSnapshotNamesProvidersAndLanes(t *testing.T) {
 		t.Errorf("availability: %q %q %q", held.Lanes.Availability, live.Lanes.Availability, unread.Lanes.Availability)
 	}
 	lane := held.Lanes.Items[0]
-	if lane.Title != "fix the docs build" || !strings.Contains(lane.Reason, "before this loop was held") {
+	if lane.Title != "" || !strings.Contains(lane.Reason, "before this loop was held") {
 		t.Errorf("held lane: %+v", lane)
 	}
 	if w := live.Lanes.Items[0]; w.Reason != "" || w.Title != "" {
 		t.Errorf("working lane: %+v", w)
 	}
 	body, _ := json.Marshal(s)
-	if strings.Contains(string(body), "studioTitle") {
-		t.Errorf("internal field leaked: %s", body)
+	if strings.Contains(string(body), "withheld") {
+		t.Errorf("title evidence leaked: %s", body)
 	}
 }
 

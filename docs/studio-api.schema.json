@@ -221,7 +221,7 @@
         },
         "title": {
           "type": "string",
-          "description": "The lane conversation's recorded title, when there is one."
+          "description": "The lane conversation's recorded title; only on a read with identifiers shown, so absent from Studio's snapshot today."
         },
         "reason": {
           "type": "string",
