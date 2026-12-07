@@ -3,6 +3,7 @@ package cortexrecords
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"sort"
@@ -17,6 +18,34 @@ func recordFailure(code RefusalCode, id string) error {
 	e := refuse(code, "record input refused", "")
 	e.RecordID = id
 	return e
+}
+
+func fieldFailure(code RefusalCode, id, field string) error {
+	e := refuse(code, "record input refused", "")
+	e.RecordID = id
+	e.Field = field
+	return e
+}
+
+func withField(err error, field string) error {
+	var r *RefusalError
+	if errors.As(err, &r) && r.Field == "" {
+		r.Field = field
+	}
+	return err
+}
+
+func inSection(err error, section string) error {
+	var r *RefusalError
+	if !errors.As(err, &r) {
+		return err
+	}
+	if r.Field == "" {
+		r.Field = section
+	} else {
+		r.Field = section + "." + r.Field
+	}
+	return err
 }
 
 func Evaluate(files []MarkdownFile) (Result, error) {
@@ -261,46 +290,58 @@ func identifier(s string, max int) bool {
 	return true
 }
 func validate(r Record) error {
-	if !identifier(r.ID, MaxIDBytes) || !identifier(r.Scope, MaxScopeBytes) || !validText(r.Claim, MaxClaimBytes, true) || !validText(r.Provenance.SourceRef, MaxSourceRefBytes, false) {
-		return failure(RefusalInvalidField)
+	invalid := func(field string) error { return fieldFailure(RefusalInvalidField, r.ID, field) }
+	switch {
+	case !identifier(r.ID, MaxIDBytes):
+		return fieldFailure(RefusalInvalidField, "", "id")
+	case !identifier(r.Scope, MaxScopeBytes):
+		return invalid("scope")
+	case !validText(r.Claim, MaxClaimBytes, true):
+		return invalid("claim")
+	case !validText(r.Provenance.SourceRef, MaxSourceRefBytes, false):
+		return invalid("provenance.sourceRef")
 	}
 	switch r.Kind {
 	case KindCoordinatorIdentity, KindLaneObligation, KindWorkArtifact, KindControlNote, KindPersonDecision, KindFact:
 	default:
-		return failure(RefusalInvalidField)
+		return invalid("kind")
 	}
 	switch r.Status {
 	case StatusActive, StatusSuperseded, StatusResolved, StatusUnknown, StatusConflict, StatusNeedsReview:
 	default:
-		return failure(RefusalInvalidField)
+		return invalid("status")
 	}
 	switch r.Provenance.Kind {
 	case ProvenanceAgentClaim, ProvenanceRecordedPersonStatement, ProvenanceControlReference, ProvenanceArtifactReceipt:
 	default:
-		return failure(RefusalInvalidField)
+		return invalid("provenance.kind")
 	}
 	for _, f := range []struct {
+		name      string
 		s         string
 		n         int
 		multiline bool
-	}{{r.Provenance.RecordedBy, MaxRecordedByBytes, false}, {r.Provenance.VerbatimStatement, MaxStatementBytes, true}} {
+	}{{"provenance.recordedBy", r.Provenance.RecordedBy, MaxRecordedByBytes, false}, {"provenance.verbatimStatement", r.Provenance.VerbatimStatement, MaxStatementBytes, true}} {
 		if f.s != "" && !validText(f.s, f.n, f.multiline) {
-			return failure(RefusalInvalidField)
+			return invalid(f.name)
 		}
 	}
 	if (r.Kind == KindPersonDecision || r.Provenance.Kind == ProvenanceRecordedPersonStatement) && r.Provenance.VerbatimStatement == "" {
-		return failure(RefusalMissingVerbatim)
+		return fieldFailure(RefusalMissingVerbatim, r.ID, "provenance.verbatimStatement")
 	}
 	if !validAppliesTo(r.AppliesTo, r.Scope) {
-		return failure(RefusalInvalidField)
+		return invalid("appliesTo")
 	}
 	if r.FireOn != nil && !validFireOn(*r.FireOn, r.Kind) {
-		return failure(RefusalInvalidField)
+		return invalid("fireOn")
 	}
-	for _, refs := range [][]string{r.Supersedes, r.ConflictsWith} {
-		for _, s := range refs {
+	for _, refs := range []struct {
+		name string
+		ids  []string
+	}{{"supersedes", r.Supersedes}, {"conflictsWith", r.ConflictsWith}} {
+		for _, s := range refs.ids {
 			if !identifier(s, MaxIDBytes) {
-				return failure(RefusalInvalidField)
+				return invalid(refs.name)
 			}
 		}
 	}
@@ -308,10 +349,10 @@ func validate(r Record) error {
 		switch r.Verification.Kind {
 		case EvidenceNone, EvidenceSupervisorIdle, EvidenceSupervisorCompleted, EvidenceLaneCompleted, EvidenceTransferReceipt, EvidenceMergedPR, EvidenceControlSnapshot, EvidenceTestRun, EvidencePersonConfirmation:
 		default:
-			return failure(RefusalInvalidField)
+			return invalid("verification.kind")
 		}
 		if r.Verification.Ref != "" && !validText(r.Verification.Ref, MaxEvidenceRefBytes, false) {
-			return failure(RefusalInvalidField)
+			return invalid("verification.ref")
 		}
 	}
 	return nil

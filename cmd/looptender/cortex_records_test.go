@@ -264,9 +264,9 @@ func TestCortexRecordsFeedbackStaleAllModes(t *testing.T) {
 			if format == "packet" {
 				args = append(args, "--scope", "example/project")
 			}
-			want := `{"code":"stale_feedback_binding"}`
+			want := `{"code":"stale_feedback_binding","field":"feedback.proposalBinding"}`
 			if private {
-				want = `{"code":"stale_feedback_binding","recordId":"evaluation-1"}`
+				want = `{"code":"stale_feedback_binding","recordId":"evaluation-1","field":"feedback.proposalBinding"}`
 			}
 			code, out, stderr := recordsRun(args...)
 			if code != 1 || strings.TrimSpace(out) != want || stderr != "" {
@@ -274,7 +274,7 @@ func TestCortexRecordsFeedbackStaleAllModes(t *testing.T) {
 			}
 		}
 	}
-	if code, _, stderr := recordsRun("--file", p, "--format", "feedback", "--private"); code != 1 || strings.TrimSpace(stderr) != "cortex records: stale_feedback_binding (record evaluation-1)" {
+	if code, _, stderr := recordsRun("--file", p, "--format", "feedback", "--private"); code != 1 || strings.TrimSpace(stderr) != "cortex records: stale_feedback_binding (field feedback.proposalBinding, record evaluation-1)" {
 		t.Fatalf("text private: %d %q", code, stderr)
 	}
 	if code, _, stderr := recordsRun("--file", p); code != 1 || strings.Contains(stderr, "evaluation-1") || !strings.Contains(stderr, "stale_feedback_binding") {
@@ -293,17 +293,33 @@ func TestCortexRecordsRefusalNamesRecordPrivately(t *testing.T) {
 	}
 	p := recordsInput(t, dangling)
 	code, out, _ := recordsRun("--file", p, "--private", "--json", "--format", "feedback")
-	if code != 1 || strings.TrimSpace(out) != `{"code":"dangling_reference","recordId":"review-1"}` {
+	if code != 1 || strings.TrimSpace(out) != `{"code":"dangling_reference","recordId":"review-1","field":"feedback.evaluationId"}` {
 		t.Fatalf("dangling: %d %s", code, out)
 	}
 	code, out, _ = recordsRun("--file", p, "--json")
-	if code != 1 || strings.TrimSpace(out) != `{"code":"dangling_reference"}` {
+	if code != 1 || strings.TrimSpace(out) != `{"code":"dangling_reference","field":"feedback.evaluationId"}` {
 		t.Fatalf("dangling default: %d %s", code, out)
 	}
 	p = recordsInput(t, "```cortex-record\n{not json\n```\n")
 	code, out, _ = recordsRun("--file", p, "--private", "--json")
 	if code != 1 || strings.Contains(out, "recordId") {
 		t.Fatalf("malformed: %d %s", code, out)
+	}
+}
+
+func TestCortexRecordsRefusalNamesTheField(t *testing.T) {
+	p := recordsInput(t, "```cortex-record\n"+`{"schemaVersion":1,"id":"example-bad-kind","kind":"fact","scope":"example/project","claim":"Fictional claim.","status":"active","observedAt":"2030-01-01T00:00:00Z","provenance":{"kind":"owner_said_so","sourceRef":"example-ledger"}}`+"\n```\n")
+	code, out, _ := recordsRun("--file", p, "--json")
+	if code != 1 || strings.TrimSpace(out) != `{"code":"invalid_field","field":"provenance.kind"}` {
+		t.Fatalf("json: %d %s", code, out)
+	}
+	code, out, _ = recordsRun("--file", p, "--json", "--private")
+	if code != 1 || strings.TrimSpace(out) != `{"code":"invalid_field","recordId":"example-bad-kind","field":"provenance.kind"}` {
+		t.Fatalf("json private: %d %s", code, out)
+	}
+	code, _, stderr := recordsRun("--file", p)
+	if code != 1 || strings.TrimSpace(stderr) != "cortex records: invalid_field (field provenance.kind)" || strings.Contains(stderr, "owner_said_so") {
+		t.Fatalf("text: %d %q", code, stderr)
 	}
 }
 

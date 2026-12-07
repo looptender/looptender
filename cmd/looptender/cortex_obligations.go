@@ -80,12 +80,13 @@ type cortexFailure struct {
 	Code     string `json:"code"`
 	Refusal  string `json:"refusal,omitempty"`
 	RecordID string `json:"recordId,omitempty"`
+	Field    string `json:"field,omitempty"`
 }
 
 func refusalFailure(err error, fallback string) cortexFailure {
 	var r *cortexrecords.RefusalError
 	if errors.As(err, &r) {
-		return cortexFailure{Code: fallback, Refusal: string(r.Code), RecordID: r.RecordID}
+		return cortexFailure{Code: fallback, Refusal: string(r.Code), RecordID: r.RecordID, Field: r.Field}
 	}
 	return cortexFailure{Code: fallback}
 }

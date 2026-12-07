@@ -89,7 +89,8 @@ walk as [`cortex recall`](cortex-recall.md), keeps the Markdown files that
 contain a `cortex-record` block, and validates them as one set. If any file
 cannot be read or a bound cuts the walk short, it fails with
 `memory_scan_incomplete`; if the set fails validation, it prints
-`{"code":"records_refused","refusal":"<code>","recordId":"<id>"}`. In both
+`{"code":"records_refused","refusal":"<code>","recordId":"<id>","field":"<field>"}`,
+with `field` the schema path of the refused field when one field is at fault. In both
 cases it lists nothing: it never fires part of a set.
 
 It takes exactly one cue: `--at wake`, `--path` or `--command`. `--scope`,
