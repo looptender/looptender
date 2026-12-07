@@ -1,10 +1,5 @@
 package main
 
-// The Studio API, version 2 (docs/studio-api.md, docs/studio-api.schema.json).
-// It is served by the panel process under the session path, behind the same
-// guard and session as the panel page, and adds no new authority: its changes
-// go through the panel's existing review, confirm and person-only rules.
-
 import (
 	"bytes"
 	"context"
@@ -30,7 +25,7 @@ const (
 	studioEventsPath    = "api/v2/events"
 	studioLoopsPrefix   = "api/v2/loops/"
 	studioPagePrefix    = "studio/"
-	studioOpenKey       = "studio" // the opening key that lands on Studio
+	studioOpenKey       = "studio"
 	studioSchemaVersion = 1
 	studioMaxStreams    = 8
 	studioKeepAlive     = 25 * time.Second
@@ -40,7 +35,6 @@ const (
 	studioMaxWindows    = 8
 )
 
-// studioAction is a change the Studio API offers in schema 1.
 var studioAction = map[string]bool{"pause": true, "stop": true, "resume": true}
 
 type studioSummary struct {
@@ -161,7 +155,6 @@ type studioInfo struct {
 	Form          string `json:"form,omitempty"`
 }
 
-// studioLoopName is the loop's one display name, the same on every surface.
 func studioLoopName(l dockLoop) string {
 	if l.Naming != nil && strings.TrimSpace(l.Naming.DisplayName) != "" {
 		return l.Naming.DisplayName
@@ -169,8 +162,6 @@ func studioLoopName(l dockLoop) string {
 	return l.Name
 }
 
-// studioSendsOf reads the send bound from the loop's limits: absent when the
-// loop has none or its use is unknown, never a zero.
 func studioSendsOf(l dockLoop) *studioSends {
 	for _, lim := range l.Limits {
 		if lim.Label == "Messages sent" && lim.Used != nil && lim.Max != nil && !lim.Unknown {
@@ -190,8 +181,6 @@ func studioCan(can []string) []string {
 	return out
 }
 
-// buildStudioSnapshot projects one dock report into the Studio snapshot. It
-// is pure: every word and number comes from the report.
 func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	out := studioSnapshot{SchemaVersion: studioSchemaVersion, ReadAt: r.ReadAt, Complete: r.Complete, Build: build,
 		NeedsYou: []studioNeed{}, Loops: []studioLoop{}}
@@ -286,8 +275,6 @@ func studioAccountsOf(uses []accountuse.AccountUse) studioAccounts {
 			}
 			sw := studioWindow{Name: w.Name, Kind: w.Kind, ResetsAt: w.ResetsAt, Ended: w.Ended,
 				Burn: studioBurn{State: w.Projection.State, Text: w.Projection.Text, PercentPerHour: w.Projection.PercentPerHour, ExhaustsAt: w.Projection.ExhaustsAt, BeforeReset: w.Projection.BeforeReset}}
-			// A reported reading carries its percentages; any other state
-			// leaves them absent rather than zero.
 			if a.QuotaState == "reported" {
 				used, remaining := w.UsedPercent, w.RemainingPercent
 				sw.UsedPercent, sw.RemainingPercent = &used, &remaining
@@ -302,16 +289,11 @@ func studioAccountsOf(uses []accountuse.AccountUse) studioAccounts {
 	return out
 }
 
-// studioAPI serves version 2 for one panel process.
 type studioAPI struct {
 	reader  *dockReader
 	refresh time.Duration
-	// dir is a directory of static Studio files served at studio/ until the
-	// Studio module is mounted; "" serves nothing there. root holds it open.
-	dir  string
-	root *os.Root
-	// page, when set, is the mounted Studio handler; it wins over dir.
-	page http.Handler
+	dir     string
+	root    *os.Root
 
 	mu      sync.Mutex
 	at      time.Time
@@ -337,8 +319,6 @@ func (s *studioAPI) close() {
 	}
 }
 
-// snapshot returns the encoded snapshot from a read of the last two seconds,
-// or from a new read.
 func (s *studioAPI) snapshot(ctx context.Context) ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -362,8 +342,6 @@ func (s *studioAPI) snapshot(ctx context.Context) ([]byte, error) {
 	return s.body, nil
 }
 
-// studioSameApartFromReadAt reports whether two encoded snapshots differ only
-// in when they were read.
 func studioSameApartFromReadAt(a, b []byte) bool {
 	strip := func(body []byte) []byte {
 		var m map[string]json.RawMessage
@@ -391,8 +369,6 @@ func studioInfoFor(h *panelHandler, session string) studioInfo {
 	return info
 }
 
-// serveGet answers a GET or HEAD under the session path that is the Studio
-// API's or Studio's. False when rest is neither.
 func (s *studioAPI) serveGet(w http.ResponseWriter, r *http.Request, h *panelHandler, rest, session string) bool {
 	switch {
 	case rest == studioAPIPrefix:
@@ -418,7 +394,6 @@ func (s *studioAPI) serveGet(w http.ResponseWriter, r *http.Request, h *panelHan
 	return true
 }
 
-// serveEvents streams the snapshot: once at once, then whenever it changes.
 func (s *studioAPI) serveEvents(w http.ResponseWriter, r *http.Request, touch func()) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "refused", http.StatusMethodNotAllowed)
@@ -438,15 +413,14 @@ func (s *studioAPI) serveEvents(w http.ResponseWriter, r *http.Request, touch fu
 		s.mu.Unlock()
 	}()
 	rc := http.NewResponseController(w)
-	// The server's write timeout is for ordinary answers; a stream lives as
-	// long as the page keeps it open.
-	_ = rc.SetWriteDeadline(time.Time{})
+	_ = rc.SetWriteDeadline(time.Now().Add(2 * studioKeepAlive))
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.WriteHeader(http.StatusOK)
 	if _, err := io.WriteString(w, "retry: 5000\n\n"); err != nil {
 		return
 	}
 	ctx := r.Context()
+	deadline := func() { _ = rc.SetWriteDeadline(time.Now().Add(2 * studioKeepAlive)) }
 	var last []byte
 	send := func() bool {
 		body, err := s.snapshot(ctx)
@@ -457,6 +431,7 @@ func (s *studioAPI) serveEvents(w http.ResponseWriter, r *http.Request, touch fu
 			return true
 		}
 		last = body
+		deadline()
 		if _, err := fmt.Fprintf(w, "event: snapshot\ndata: %s\n\n", bytes.TrimRight(body, "\n")); err != nil {
 			return false
 		}
@@ -479,6 +454,7 @@ func (s *studioAPI) serveEvents(w http.ResponseWriter, r *http.Request, touch fu
 				return
 			}
 		case <-alive.C:
+			deadline()
 			if _, err := io.WriteString(w, ": keep-alive\n\n"); err != nil || rc.Flush() != nil {
 				return
 			}
@@ -486,13 +462,7 @@ func (s *studioAPI) serveEvents(w http.ResponseWriter, r *http.Request, touch fu
 	}
 }
 
-// servePage serves Studio: the mounted handler, else the configured
-// directory's files, read through an os.Root so no path leaves it.
 func (s *studioAPI) servePage(w http.ResponseWriter, r *http.Request, name string) {
-	if s.page != nil {
-		http.StripPrefix(strings.TrimSuffix(r.URL.Path, name), s.page).ServeHTTP(w, r)
-		return
-	}
 	if s.root == nil {
 		http.Error(w, "Looptender Studio is not installed in this panel. Start the panel with --studio-dir.", http.StatusNotFound)
 		return
@@ -537,9 +507,6 @@ func (s *studioAPI) servePage(w http.ResponseWriter, r *http.Request, name strin
 	http.ServeContent(w, r, "", st.ModTime(), f)
 }
 
-// studioChangePath maps a version 2 change path to the panel's version 1
-// path, after checking the body names an action schema 1 offers. The body is
-// put back for the change handler to read.
 func studioChangePath(r *http.Request, rest string) (string, bool) {
 	tail := strings.TrimPrefix(rest, studioLoopsPrefix)
 	key, step, ok := strings.Cut(tail, "/")

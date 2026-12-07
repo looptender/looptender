@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,10 +20,6 @@ import (
 
 func studioFloat(v float64) *float64 { return &v }
 
-// The snapshot takes every word and number from the report: one name per
-// loop, the send bound only when known, the account each loop uses, and
-// usage burn per account window, with no zero standing in for a missing
-// reading.
 func TestStudioSnapshotProjection(t *testing.T) {
 	now := dockNow
 	used, max := int64(141), int64(200)
@@ -82,7 +79,6 @@ func TestStudioSnapshotProjection(t *testing.T) {
 	if g := s.Accounts.Items[1].Windows[0]; g.UsedPercent != nil || g.Burn.State != "unavailable" {
 		t.Errorf("an unreported reading shows no percentage: %+v", g)
 	}
-	// Nothing private: no registration ID, path or note field.
 	body, _ := json.Marshal(s)
 	for _, bad := range []string{"loop_", "/private", "note"} {
 		if strings.Contains(string(body), bad) {
@@ -102,7 +98,6 @@ type studioWorld struct {
 
 func newStudioWorld(t *testing.T, studioDir string) (studioWorld, *dockReader) {
 	t.Helper()
-	// A person-started panel: no BB thread or supervisor marker.
 	t.Setenv("BB_THREAD_ID", "")
 	t.Setenv(control.SupervisedLoopVar, "")
 	d, _ := clientReviewWorld(t)
@@ -111,12 +106,14 @@ func newStudioWorld(t *testing.T, studioDir string) (studioWorld, *dockReader) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	state.filesServed = studioDir != ""
 	session, _ := state.newSession()
 	h := &panelHandler{state: state, guard: newDockGuard(port), page: newDockServer(port, state, d)}
 	if h.changes, err = newPanelChanges(context.Background(), d.directory, d, dockNow, func() time.Time { return dockNow }); err != nil {
 		t.Fatal(err)
 	}
 	h.changes.controlsOnly = true
+	h.changes.personSession = state.personSession
 	if h.studio, err = newStudioAPI(d, dockMinRefresh, studioDir); err != nil {
 		t.Fatal(err)
 	}
@@ -143,9 +140,6 @@ func (w studioWorld) request(method, rest, body string, mutate func(*http.Reques
 	return rec
 }
 
-// The API answers only a same-origin request with a session, and its
-// changes are the panel's own: the same form value, review and person-only
-// rule.
 func TestStudioAPIGuardsAndChanges(t *testing.T) {
 	w, _ := newStudioWorld(t, "")
 	rec := w.request(http.MethodGet, studioAPIPrefix, "", nil)
@@ -167,7 +161,6 @@ func TestStudioAPIGuardsAndChanges(t *testing.T) {
 			t.Errorf("%s: %d", name, rec.Code)
 		}
 	}
-	// Find a loop that can be paused.
 	var key string
 	for _, l := range snap.Loops {
 		for _, a := range l.Can {
@@ -198,13 +191,11 @@ func TestStudioAPIGuardsAndChanges(t *testing.T) {
 	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &reply) != nil || reply.Result == nil || reply.Result.Outcome != "done" {
 		t.Fatalf("confirm: %d %s", rec.Code, rec.Body)
 	}
-	// Resume needs a person's session; this one was not opened by a person.
 	if rec := w.request(http.MethodPost, studioLoopsPrefix+key+"/prepare", `{"action":"resume"}`, withForm(info.Form)); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "not opened by a person") {
 		t.Errorf("resume from a session no person opened: %d %s", rec.Code, rec.Body)
 	}
 }
 
-// Studio's files are served only from inside the configured directory.
 func TestStudioPageStaysInsideItsDirectory(t *testing.T) {
 	outside := t.TempDir()
 	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("outside"), 0o600); err != nil {
@@ -240,7 +231,6 @@ func TestStudioPageStaysInsideItsDirectory(t *testing.T) {
 	}
 }
 
-// The event stream sends the whole snapshot first.
 func TestStudioEventsSendTheSnapshotFirst(t *testing.T) {
 	w, _ := newStudioWorld(t, "")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -284,7 +274,51 @@ func TestStudioEventsSendTheSnapshotFirst(t *testing.T) {
 	}
 }
 
-// An opening can land on Studio, and on nothing else that is not a page key.
+func TestStudioFilesFromADirectoryNeverActAsAPerson(t *testing.T) {
+	prepareResume := func(w studioWorld) (studioInfo, int) {
+		rec := w.request(http.MethodGet, studioAPIPrefix, "", nil)
+		var info studioInfo
+		_ = json.Unmarshal(rec.Body.Bytes(), &info)
+		snap := w.request(http.MethodGet, studioSnapshotPath, "", nil)
+		var sn studioSnapshot
+		_ = json.Unmarshal(snap.Body.Bytes(), &sn)
+		key := sn.Loops[0].Key
+		res := w.request(http.MethodPost, studioLoopsPrefix+key+"/prepare", `{"action":"resume"}`, func(r *http.Request) { r.Header.Set(panelFormHeader, info.Form) })
+		return info, res.Code
+	}
+	plain, _ := newStudioWorld(t, "")
+	plain.session, _ = plain.h.state.newSessionFor(true)
+	if info, code := prepareResume(plain); !info.Person || code == http.StatusForbidden {
+		t.Fatalf("a person's session on a panel without Studio files: person %v, resume %d", info.Person, code)
+	}
+	files, _ := newStudioWorld(t, t.TempDir())
+	files.session, _ = files.h.state.newSessionFor(true)
+	if info, code := prepareResume(files); info.Person || code != http.StatusForbidden {
+		t.Errorf("Studio files from a directory: person %v, resume %d", info.Person, code)
+	}
+	snap := files.request(http.MethodGet, studioSnapshotPath, "", nil)
+	var sn studioSnapshot
+	_ = json.Unmarshal(snap.Body.Bytes(), &sn)
+	info := studioInfoFor(files.h, files.session)
+	for _, l := range sn.Loops {
+		if slices.Contains(l.Can, "pause") {
+			rec := files.request(http.MethodPost, studioLoopsPrefix+l.Key+"/prepare", `{"action":"pause"}`, func(r *http.Request) { r.Header.Set(panelFormHeader, info.Form) })
+			if rec.Code != 200 {
+				t.Errorf("pause still works: %d %s", rec.Code, rec.Body)
+			}
+			break
+		}
+	}
+}
+
+func TestStudioEventsAreCapped(t *testing.T) {
+	w, _ := newStudioWorld(t, "")
+	w.h.studio.streams = studioMaxStreams
+	if rec := w.request(http.MethodGet, studioEventsPath, "", nil); rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("stream over the cap: %d", rec.Code)
+	}
+}
+
 func TestStudioOpeningKey(t *testing.T) {
 	state, err := newPanelState(54330, time.Hour, time.Now)
 	if err != nil {
@@ -300,8 +334,6 @@ func TestStudioOpeningKey(t *testing.T) {
 
 func ioPipe() (*io.PipeReader, *io.PipeWriter) { return io.Pipe() }
 
-// studioStreamRecorder copies what a handler writes to a pipe, so a test can
-// read a stream while it is open.
 type studioStreamRecorder struct {
 	*httptest.ResponseRecorder
 	out *io.PipeWriter

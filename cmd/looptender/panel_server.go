@@ -142,6 +142,7 @@ type panelState struct {
 	sessions []string // newest last
 	// personSessions: sessions opened through a person-verified opening.
 	personSessions map[string]bool
+	filesServed    bool
 	last           atomic.Int64
 	// inFlight counts change requests being answered; closing, once a
 	// takeover is accepted, refuses new ones (panel_takeover.go).
@@ -311,6 +312,9 @@ func (s *panelState) newSessionFor(person bool) (string, error) {
 func (s *panelState) personSession(value string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.filesServed {
+		return false
+	}
 	for v := range s.personSessions {
 		if len(v) == len(value) && subtle.ConstantTimeCompare([]byte(v), []byte(value)) == 1 {
 			return true
@@ -373,9 +377,7 @@ type panelHandler struct {
 	// changes is set only on a server started with --allow-changes. Without
 	// it no write request is routed at all.
 	changes *panelChanges
-	// studio serves the Studio API (version 2) and Studio itself under the
-	// session path; nil serves neither.
-	studio *studioAPI
+	studio  *studioAPI
 	// notifySecret keys the notification form value; notifyDir is where the
 	// shared notification files are.
 	notifySecret []byte
@@ -431,8 +433,6 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "refused", http.StatusForbidden)
 			return
 		}
-		// A Studio API change is the panel's own change under another path:
-		// the same review, form value and person-only rules.
 		if strings.HasPrefix(rest, studioLoopsPrefix) {
 			mapped, ok := studioChangePath(r, rest)
 			if !ok {
@@ -695,10 +695,8 @@ type panelServerConfig struct {
 	// changes: started with --allow-changes, so the page may make every
 	// change it offers; controls: pause, stop and resume only. Neither
 	// changes while the server runs.
-	changes  bool
-	controls bool
-	// studioDir: a directory of static Studio files served at studio/; ""
-	// serves none.
+	changes   bool
+	controls  bool
 	studioDir string
 	now       func() time.Time
 	ticks     <-chan time.Time
@@ -771,6 +769,7 @@ func runPanelServer(parent context.Context, c panelServerConfig) int {
 		return exitFailed
 	}
 	state.dir = dir
+	state.filesServed = c.studioDir != ""
 	defer state.removeLaunchPages()
 	// The lock proves no server owns a socket file left here.
 	socket := filepath.Join(dir, panelSocketName)

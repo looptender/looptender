@@ -547,7 +547,7 @@ type panelOptions struct {
 	offline    bool
 	changes    bool
 	controls   bool
-	studioDir  string // absolute; "" serves no Studio files
+	studioDir  string
 }
 
 // panelServerEnvironment is everything the background server is given: where

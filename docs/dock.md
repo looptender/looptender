@@ -156,7 +156,7 @@ Two panel processes cannot persist. Each removes only the socket and the record 
 | --- | --- | --- |
 | `--loop NAME` | none | Open that loop's page. A name shared by two loops is refused; pass the registration ID. |
 | `--studio` | off | Open Looptender Studio at `studio/` under the session path instead of the panel page. |
-| `--studio-dir DIR` | none | Serve this directory's Studio files at `studio/` in a panel this command starts; a running panel keeps its own. Files are read through a root that no path or link can leave; names starting with a dot are not served. |
+| `--studio-dir DIR` | none | Serve this directory's Studio files at `studio/` in a panel this command starts; a running panel keeps its own. Files are read through a root that no path or link can leave; names starting with a dot are not served. Because anything that can write to that directory runs its script in your session, no session on such a panel counts as opened by a person: pause and stop work, resume and other person-only changes are refused. |
 | `--no-open` | off | Print the opening address. It still works once, within 30 seconds. |
 | `--idle 30m` | `30m` | Idle limit for a panel this command starts. A running panel keeps its own. |
 | `--directory DIR` | the default registry | A non-default private registry. A running panel for another registry is refused; stop it first. |
