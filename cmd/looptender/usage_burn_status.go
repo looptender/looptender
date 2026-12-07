@@ -53,6 +53,25 @@ func tickAccountQuota(accountID string) (probe.Usage, bool) {
 	return quotaViewToProbeUsage(e.Provider, qv, now)
 }
 
+func tickAccountReserve(accountID string) (int, bool) {
+	if !config.ValidAccountID(accountID) {
+		return 0, false
+	}
+	dir, err := accountsDirectory(usageWatchAccountsDir)
+	if err != nil {
+		return 0, false
+	}
+	rf, err := accounts.LoadReserves(dir)
+	if err != nil {
+		return 0, false
+	}
+	pct, ok := rf.Reserves[accountID]
+	if !ok || pct <= 0 || !accounts.ValidReservePercent(pct) {
+		return 0, false
+	}
+	return pct, true
+}
+
 func quotaViewToProbeUsage(provider string, qv accounts.QuotaView, now time.Time) (probe.Usage, bool) {
 	var source string
 	switch provider {

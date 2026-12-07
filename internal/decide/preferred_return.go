@@ -9,6 +9,7 @@ type ReturnRoute struct {
 	ResetsAt time.Time
 	Failed   int
 	LastTry  time.Time
+	Reserve  ReturnReserve
 }
 
 type ReturnPolicy struct {
@@ -64,6 +65,16 @@ func ReturnDue(p ReturnPolicy, onRouteSince time.Time, r ReturnRoute) time.Time 
 	if left.IsZero() {
 		left = onRouteSince
 	}
+	if reserveClearedAfterLeft(r.Reserve, left) {
+		due := left
+		if r.Failed > 0 && !r.LastTry.IsZero() {
+			retry := r.LastTry.Add(ReturnBackoff(p, r.Failed))
+			if retry.After(due) {
+				due = retry
+			}
+		}
+		return due
+	}
 	due := left.Add(p.MinAfter)
 	if !r.ResetsAt.IsZero() && (!p.Early || r.ResetsAt.Before(due)) {
 		due = r.ResetsAt
@@ -88,7 +99,7 @@ func ChooseReturn(in ReturnInput) ReturnChoice {
 	var next time.Time
 	usable := false
 	for _, r := range in.Routes {
-		if r.Skip != "" {
+		if r.Skip != "" || ReserveBlocksReturn(r.Reserve) {
 			continue
 		}
 		usable = true

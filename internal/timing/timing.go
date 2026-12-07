@@ -176,7 +176,10 @@ func Decide(in Input) Decision {
 			since = m.At
 		}
 		p := in.project(key, since)
-		if p == nil || p.UsedAtReset < t.DownAt && !t.intoReserve(p.UsedAtReset) {
+		overDown := p != nil && p.UsedAtReset >= t.DownAt
+		projReserve := p != nil && t.intoReserve(p.UsedAtReset)
+		nowReserve := t.intoReserve(w.Used) && in.freshUsage()
+		if !overDown && !projReserve && !nowReserve {
 			continue
 		}
 		at := *w.ResetsAt
@@ -186,10 +189,10 @@ func Decide(in Input) Decision {
 			d.Reason = AtFloor
 		case tooSoon:
 			d.Reason = TooSoon
-		case p.UsedAtReset < t.DownAt:
-			d.Reason, d.Action, d.To = ProjectedIntoReserve, Down, t.Steps[cur-1]
-		default:
+		case overDown:
 			d.Reason, d.Action, d.To = ProjectedOverDownAt, Down, t.Steps[cur-1]
+		default:
+			d.Reason, d.Action, d.To = ProjectedIntoReserve, Down, t.Steps[cur-1]
 		}
 		return d
 	}
@@ -295,6 +298,18 @@ func (in Input) project(key string, since time.Time) *allowance.Projection {
 		return nil
 	}
 	return &p
+}
+
+func (in Input) freshUsage() bool {
+	if in.Usage == nil || in.Usage.At.IsZero() {
+		return false
+	}
+	maxAge := in.ProbeTTL
+	if maxAge <= 0 {
+		maxAge = config.DefaultProbeTTL
+	}
+	age := in.Now.Sub(in.Usage.At)
+	return age >= 0 && age <= maxAge
 }
 
 const reserveEpsilon = 1e-9
