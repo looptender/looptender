@@ -284,7 +284,8 @@ func TestMemoryDirLoadedOnlyInCheckedFiles(t *testing.T) {
 	assertLoaderOnlyInCheckedFiles(t, "LoadMemoryDir(",
 		filepath.Join("..", "..", "cmd", "looptender", "cortex_recall.go"),
 		filepath.Join("..", "..", "cmd", "looptender", "cortex_obligations.go"),
-		filepath.Join("..", "..", "cmd", "looptender", "cortex_dedupe.go"))
+		filepath.Join("..", "..", "cmd", "looptender", "cortex_dedupe.go"),
+		filepath.Join("..", "..", "cmd", "looptender", "studio_memory.go"))
 }
 
 func TestCortexObligationsReaderIsOnlyTheCommand(t *testing.T) {
@@ -341,7 +342,7 @@ func TestCortexRecallReaderIsOnlyTheCommand(t *testing.T) {
 		return nil
 	})
 	sort.Strings(found)
-	want := []string{"cortex.go:cortexRecallCommand(", "cortex_lesson.go:acquireCortexRecall(", "cortex_recall.go:acquireCortexRecall(", "cortex_recall.go:cortexRecallCommand(", "cortex_recall.go:cortexRecallRun("}
+	want := []string{"cortex.go:cortexRecallCommand(", "cortex_lesson.go:acquireCortexRecall(", "cortex_recall.go:acquireCortexRecall(", "cortex_recall.go:cortexRecallCommand(", "cortex_recall.go:cortexRecallRun(", "studio_memory.go:acquireCortexRecall("}
 	if strings.Join(found, " ") != strings.Join(want, " ") {
 		t.Fatalf("recall reader referenced from %v, want only %v", found, want)
 	}
