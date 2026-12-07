@@ -44,6 +44,10 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
   service install|remove|status|budget  Manage a macOS/Linux user service
   daemon                   Run passes on an interval; control changes act within seconds
   daemon-shutdown          Shut down only the owned supervisor; preserve loop controls
+  schedule add|list|show|enable|disable|run-now|history|reconcile
+                           Owned schedules: a route, a prompt file and a working directory
+                           on a cron or interval trigger; created disabled
+  schedule tick|daemon     Run owned schedules once, or about once a minute until stopped
   legacy-retire prepare|execute|reconcile  Explicit Darwin legacy supervisor retirement; no replacement
   status                   Show control, active target, window, and fallback health
   context                  Show what a supervised session may know about its loop: owner, holds,
@@ -339,6 +343,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return promptPolicyCommand(e, rest)
 	case "service":
 		return serviceCommand(e, rest, localServiceHost())
+	case "schedule":
+		return scheduleCommand(e, rest)
 	case "router":
 		return routerCommand(e, rest)
 	case "__router-run":

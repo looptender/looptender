@@ -72,24 +72,30 @@ func writeRecallFailure(w io.Writer, code string) {
 	fmt.Fprintln(w, string(b))
 }
 
-// cortexRecallRun resolves the loop's memory directory afresh, acquires its
-// Markdown files and returns the bounded result, or a fixed failure code.
-func cortexRecallRun(cfgPath, query string, maxBytes int) ([]byte, string) {
+func resolveCortexMemoryDir(cfgPath string) (string, string) {
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
-		return nil, "config_unavailable"
+		return "", "config_unavailable"
 	}
 	ref, err := control.LoadMemoryDir(cfg.Loop.StateDir)
 	if err != nil {
-		return nil, "memory_dir_unavailable"
+		return "", "memory_dir_unavailable"
 	}
 	if ref == nil {
-		return nil, "memory_dir_not_named"
+		return "", "memory_dir_not_named"
 	}
 	if o := observeMemoryDir(ref.Path, memoryDirForbiddenRoots(cfg)); o.State != control.MemoryDirPresent {
-		return nil, "memory_dir_" + o.State
+		return "", "memory_dir_" + o.State
 	}
-	files, acq, err := acquireCortexRecall(ref.Path)
+	return ref.Path, ""
+}
+
+func cortexRecallRun(cfgPath, query string, maxBytes int) ([]byte, string) {
+	dir, code := resolveCortexMemoryDir(cfgPath)
+	if code != "" {
+		return nil, code
+	}
+	files, acq, err := acquireCortexRecall(dir)
 	if err != nil {
 		return nil, "read_refused"
 	}

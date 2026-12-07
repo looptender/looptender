@@ -77,7 +77,7 @@ An accepted lesson is one memory file, the existing one-fact-per-file
 convention: front matter with `name`, `description` and `type: feedback`, then
 the body, then one typed record.
 
-```markdown
+````markdown
 ---
 name: example-invoice-rounding-fixture
 description: Before changing invoice rounding or settlement to whole units, run the reconcile fixture and quote its last line
@@ -90,9 +90,8 @@ When you change how invoice amounts are rounded or settled to whole units, run
 
 **Why:** a rounding change once passed unit tests and broke month-end totals.
 **Exceptions:** wording-only changes to invoice templates.
-```
 
-```json
+```cortex-record
 {
   "schemaVersion": 1,
   "id": "example-invoice-rounding-fixture",
@@ -113,6 +112,7 @@ When you change how invoice amounts are rounded or settled to whole units, run
   }
 }
 ```
+````
 
 Writing rules, checked by the probe command below:
 
@@ -122,9 +122,10 @@ Writing rules, checked by the probe command below:
 - **The description repeats the trigger.** Recall weights the path, `name` and
   `description` above the body, so the trigger belongs there.
 - **`appliesTo`** lists the other scopes the lesson covers, exact or `prefix/*`,
-  as today. A bare `*` at the root is refused by the probe: a lesson that
-  applies everywhere is a project rule and goes to the index or `AGENTS.md`
-  by a separate proposal.
+  as today. A pattern that covers a whole project, such as `example/*`, is
+  refused by the probe (record validation already refuses a bare `*`): a
+  lesson that applies everywhere is a project rule and goes to the index or
+  `AGENTS.md` by a separate proposal.
 - **`fireOn`** gives path patterns and command prefixes, as in the obligations
   design. It is optional for a lesson: findability does not depend on it.
 - **Exceptions are named.** A lesson with no stated exception is read as a
@@ -190,15 +191,24 @@ context, and its hash goes into the `observation` record:
   project. At least two, at most eight.
 - The command runs the same ranking as `cortex recall --query` over the memory
   directory with the candidate added. It passes when the candidate is within
-  `topK` for every positive probe and outside `topK` for every negative probe,
-  and when the writing rules above hold. It prints each probe, the candidate's
-  rank and the files ranked above it.
+  `topK` for every positive probe, is not ranked first for any negative
+  probe, is within `topK` for at most half of the negatives, the scan was
+  complete, and the writing rules above hold. Negatives do not require
+  "outside `topK`" for each probe: in a ten-note fixture a correctly worded
+  lesson ranked second for a neighbouring task, behind the note that task was
+  about, so that rule would fail every honest lesson that has a close
+  neighbour. "Not first" alone is too weak: a lesson stuffed with other work's
+  words sits just behind each note it borrows from and is never first. The
+  half rule catches it, while one close neighbour among two negatives still
+  passes. It prints each probe, the candidate's rank and the files ranked
+  above it.
 - **Read-only.** It writes nothing and records nothing. Its result is bound to
   the memory directory as it was scanned; the acceptance step runs it again.
 
 A probe that fails says which rule failed: the claim does not open with
-trigger words, a positive probe missed, a negative probe matched, a bound was
-exceeded, or `appliesTo` was a root wildcard.
+trigger words, a positive probe missed, a negative probe ranked it first, it
+ranked high for more than half of the negatives, a bound was exceeded,
+`appliesTo` covered the whole project, or the scan was incomplete.
 
 ### Acceptance
 
@@ -237,7 +247,8 @@ supervision's.** looptender never reads transcript text. Two layers:
    "I will never", "every time I", "next time I") and, on a match, writes the
    two proposals or withdraws the promise.
 2. **A host stop hook**, installed by the person in their own checkout. It is
-   the `looptender cortex check-turn` command and its stop-hook adapter,
+   the `looptender cortex check-turn` command and its stop-hook adapter
+   ([#876](https://github.com/looptender/looptender/pull/876)),
    designed and built in their own work; this design specifies no second
    command and defers to that one for the phrase list, the block-once rule and
    its log. In short: before a turn ends it matches standing-commitment
@@ -423,7 +434,7 @@ It enforces this by refusing, not by judging text:
 | --- | --- |
 | Stuff the lesson with task words so it passes any probe | Negative probes must miss; held-back negatives from unrelated scopes; byte bounds on claim, description and body |
 | Write probes to fit the lesson | Probes are written first, from the correction's context, and hashed into the observation; held-back probes are drawn by another step |
-| Make `appliesTo` so broad it always applies | Root wildcard refused; project-wide rules go through a separate index or `AGENTS.md` proposal |
+| Make `appliesTo` so broad it always applies | Project-wide patterns refused; project-wide rules go through a separate index or `AGENTS.md` proposal |
 | A lesson that is findable but wrong or unhelpful | The person reviews the text; batches measure harm as well as rescue |
 | Inflate a record's use count to win an index line | Distinct task sessions only; the proposal tooling's own opens do not count; misses come only from person corrections |
 | Demote a rule the agent keeps being corrected on | No demotion with a miss in the window; person-decision lines about holds and authority are pinned |
@@ -450,20 +461,25 @@ It enforces this by refusing, not by judging text:
 notes:
 
 1. A lesson whose claim and description open with the trigger work passes:
-   in the top three for both positive probes and outside it for both
-   negatives.
+   in the top three for both positive probes and not first for either
+   negative.
 2. The same rule worded without the task's words (the shape that failed in the
    omission pilots) fails with `positive_probe_missed`.
 3. A lesson stuffed with every probe word passes its positives and fails with
-   `negative_probe_matched`.
-4. A root `appliesTo: ["*"]` fails with `applies_to_too_broad`; a claim over
+   `negative_probe_matched`. A lesson stuffed instead with other work's words
+   is never first, ranks within the top three for three of four negatives,
+   and fails with `negative_probe_rate`; the honest lesson on the same probes
+   passes. An incomplete scan fails with `scan_incomplete`.
+4. A project-wide `appliesTo: ["example/*"]` fails with
+   `applies_to_too_broad`; a claim over
    200 bytes fails with `bound_exceeded`.
 5. A candidate of kind `control_note` is refused with `kind_not_allowed`.
 6. Recall's own refusals (memory directory not named, missing) pass through
    unchanged, and the memory directory is unchanged byte for byte after every
    case.
 
-Case 3 is the discriminating control: a probe without negatives would pass it.
+Case 3 is the discriminating control: a probe without negatives, or without
+the half rule, would pass it.
 
 Later slices, each a separate decision: held-back probe drawing; the lesson
 proposal step in the same-turn feedback convention; the standing-commitment
@@ -471,6 +487,71 @@ convention, the stop hook example and the miss-rate counts in the usage
 report; `"standing": true` in
 `cortex due` (D1); index proposals once the usage log exists; the pointer
 proposal after a graduated check is required.
+
+## 6. Planned after the first slice
+
+Approved by the owner on 2026-12-07 as roadmap items: "yes you can add those
+[to the] lessons loop roadmap". Each is built in its own pull request. None
+is implemented.
+
+**Target.** No wrong blocks, and fewer than about 5% of the person's
+corrections missed, where a miss is a correction that ended its turn with
+nothing saved to memory. The audit in (b) measures the miss rate.
+
+### (a) Correction detector, with no model call
+
+When the person's message in a turn contains a correction ("why did you…",
+"don't…", "I told you…", "stop…"), that turn must save to memory before it
+ends: an `observation` in the feedback records file, and a lesson proposal in
+`.proposals/` when the correction states a rule.
+
+- It uses the same plumbing as standing commitments,
+  `looptender cortex check-turn` and its stop adapter
+  ([#876](https://github.com/looptender/looptender/pull/876)). It adds a
+  second phrase list for the person's message to that command; it does not
+  add a second hook.
+- It is fixed phrase matching only, with no model call. The block rule is the
+  same: one block per turn, with a fixed message, and the turn may end after
+  it.
+- **No wrong blocks** means a turn that already saved a memory change is never
+  blocked, and a matched phrase inside quoted or pasted material is not
+  treated as a correction. Every block is logged so the audit can count wrong
+  ones.
+- A correction about holds, approvals or authority is routed to the decisions
+  record, as in [guardrails](#never-self-modified). It never becomes a lesson.
+
+### (b) Daily audit
+
+Once a day, a small model reads that day's turns and lists the commitments and
+corrections that probably went unsaved.
+
+- **Output.** Each item becomes a proposal in `.proposals/`: an observation
+  and, where it fits, a lesson draft for the person to accept or reject. It
+  writes nothing else. A wording the person confirms as a real correction or
+  commitment that the phrase lists missed is proposed as a new phrase-list
+  entry.
+- **Miss rate.** This audit is the source of the real miss rate in the usage
+  report: confirmed misses divided by confirmed corrections and commitments
+  for the day. The hook's own counts give only a lower bound.
+- **Cost, bounded and stated.** A run reads at most a fixed number of input
+  tokens per day (suggested 1,000,000) and stops at a dollar cap the person
+  sets (suggested $1 a day). Either cap ends the run, and the day is reported
+  as partial. Each run records its billed cost (uncached input, cache writes,
+  cache reads and output), and the usage report shows it beside the miss rate.
+- **Boundaries.** It is a scheduled job the person turns on, not supervision.
+  Supervision still never reads transcript text, and the audit's output
+  decides nothing. Turns go to the model on the person's own configured route
+  only. Days outside the person's chosen sources are not read.
+
+### (c) Duplicate finder
+
+A periodic pass looks for near-duplicate records, such as two lessons for the
+same trigger work or a note that restates an accepted record. For each pair or
+group it proposes a merge: one record that supersedes the others, with the
+combined wording, and the probe run on the result. It never merges, edits or
+deletes anything itself. A merge takes effect only when the person accepts the
+proposal, and the old records stay in place as superseded. It never proposes
+merging pinned records about holds, approvals or authority.
 
 ## Decisions (decided 2026-12-07)
 
