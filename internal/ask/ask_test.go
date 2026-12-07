@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -415,7 +416,7 @@ func TestRetentionAndClear(t *testing.T) {
 		t.Fatalf("clear removed %d", n)
 	}
 	info, _ := os.Stat(filepath.Join(dir, conversationsDir))
-	if info.Mode().Perm() != 0o700 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
 		t.Fatalf("dir mode %v", info.Mode().Perm())
 	}
 }
