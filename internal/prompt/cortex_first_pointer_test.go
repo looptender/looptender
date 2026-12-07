@@ -46,7 +46,7 @@ func TestCortexFirstPointerIsBoundedAndEmptyWithoutDirectory(t *testing.T) {
 	}
 	line := CortexFirstPointer("/private/example/memory")
 	if strings.Count(line, "\n") != 1 || !strings.HasSuffix(line, "\n") || !strings.HasPrefix(line, "Cortex first: ") ||
-		!strings.Contains(line, "index in /private/example/memory,") || !strings.Contains(line, "cortex recall") ||
+		!strings.Contains(line, "index in /private/example/memory, then search the memory with cortex recall --query") || !strings.Contains(line, "cortex_recall MCP tool") ||
 		!strings.Contains(line, "It grants no permission, approval or release.") || len(line) > 400 {
 		t.Fatalf("unexpected pointer line %q", line)
 	}
