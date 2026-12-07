@@ -28,15 +28,28 @@ func wordForms(w string) []string {
 	if base, ok := strings.CutSuffix(w, "s"); ok && !strings.HasSuffix(base, "s") {
 		add(base, 2)
 	}
-	if base, ok := strings.CutSuffix(w, "ed"); ok {
-		add(base, 3)
-		add(base+"e", 3)
+	if base, ok := strings.CutSuffix(w, "ied"); ok {
+		add(base+"y", 2)
 	}
-	if base, ok := strings.CutSuffix(w, "ing"); ok {
-		add(base, 3)
-		add(base+"e", 3)
+	for _, suffix := range []string{"ed", "ing"} {
+		if base, ok := strings.CutSuffix(w, suffix); ok {
+			add(base, 3)
+			add(base+"e", 3)
+			if undoubled, ok := withoutDoubledEnd(base); ok {
+				add(undoubled, 3)
+			}
+		}
 	}
 	return forms
+}
+
+func withoutDoubledEnd(s string) (string, bool) {
+	last, n := utf8.DecodeLastRuneInString(s)
+	prev, _ := utf8.DecodeLastRuneInString(s[:len(s)-n])
+	if n == 0 || last != prev {
+		return "", false
+	}
+	return s[:len(s)-n], true
 }
 
 func endsSibilant(s string) bool {

@@ -31,6 +31,16 @@ func TestTermsMatchWholeWordsAndSimpleForms(t *testing.T) {
 		{"recall", "recalled twice", true},
 		{"release", "a released build", true},
 		{"loop", "looptender", false},
+		{"commit", "it was committed", true},
+		{"commit", "committing now", true},
+		{"stop", "stopping the loop", true},
+		{"run", "running checks", true},
+		{"plan", "planned work", true},
+		{"pass", "the check passed", true},
+		{"verify", "verified on main", true},
+		{"apply", "the rule applied", true},
+		{"verified", "verify it", true},
+		{"version", "recallVersion", false},
 	}
 	for _, c := range cases {
 		files := []File{{Path: "a.md", Content: []byte(c.text + "\n")}}

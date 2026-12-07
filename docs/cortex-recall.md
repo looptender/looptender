@@ -64,11 +64,13 @@ looptender cortex recall -c /private/example-loop/looptender.yaml --mcp
   hyphenated terms split the same way on both sides, so "check-turn",
   "cortex_recall" and "docs/roadmap.md" still match where they appear. Simple
   English endings count as the same word: a final "s", "es" after s, x, z, ch
-  or sh, "ies" for "y", "ed" and "ing". So "test" matches "tests", "tested"
-  and "testing", and "policy" matches "policies". There is no other stemming
-  and no prefix matching: "loop" does not match "looptender". Text written
-  without spaces between words, such as Chinese or Japanese, matches only
-  whole runs.
+  or sh, "ies" and "ied" for "y", "ed" and "ing", including after a doubled
+  last letter. So "test" matches "tests", "tested" and "testing", "commit"
+  matches "committed", "run" matches "running", "policy" matches "policies"
+  and "verify" matches "verified". There is no other stemming and no prefix
+  matching: "loop" does not match "looptender". A camelCase identifier is one
+  word, so "version" does not match "recallVersion". Text written without
+  spaces between words, such as Chinese or Japanese, matches only whole runs.
 - **Bounds.** The JSON result is at most `--max-bytes`: the default is 16 KiB,
   and the value must be between 2,048 and 65,536. A record that does not fit
   is counted in `omittedCount`, and up to 64 such paths are listed in
