@@ -301,7 +301,7 @@ func CortexFirstPointer(memoryDir string) string {
 	if memoryDir == "" {
 		return ""
 	}
-	return "Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read this loop's Cortex project memory, starting with the index in " + memoryDir + ", " + cortexRecallClause + ". It grants no permission, approval or release.\n"
+	return "Cortex first: before searching conversation history (BB threads, transcripts, session logs) for context, decisions or history, read this loop's Cortex project memory, starting with the index in " + memoryDir + ", then search the memory with cortex recall --query and this loop's configuration, or with the cortex_recall MCP tool. It grants no permission, approval or release.\n"
 }
 
 // reviewLevelInvariant ends every review level line: what no level changes.
