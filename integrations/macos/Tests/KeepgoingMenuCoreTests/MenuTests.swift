@@ -29,7 +29,7 @@ final class MenuTests: XCTestCase {
     func testThreeLoopsGiveTheAgreedLayout() {
         let model = MenuBuilder.build(.read(three, at: now.addingTimeInterval(-130)), now: now)
         XCTAssertEqual(text(model), [
-            "Open looptender Panel",
+            "Open Studio",
             "1 loop needs you",
             "---",
             "Needs you",
@@ -38,6 +38,7 @@ final class MenuTests: XCTestCase {
             "example-docs | Working",
             "Other loops (1)",
             "---",
+            "Open Classic Panel",
             "Quit looptender Menu",
             "---",
             "Read 2 min ago",
@@ -45,15 +46,16 @@ final class MenuTests: XCTestCase {
         XCTAssertEqual(model.badge, "1")
         XCTAssertEqual(model.iconAccessibilityLabel, "looptender, 1 loop needs you")
         XCTAssertEqual(model.rows.map(\.command), [
-            .openPanel, .openPanel, nil, nil,
+            .openStudio, .openStudio, nil, nil,
             .openLoop(key: "l000000000001"), nil, .openLoop(key: "l000000000002"), nil,
-            nil, .quit, nil, nil,
+            nil, .openPanel, .quit, nil, nil,
         ])
         let api = model.rows[4]
         XCTAssertEqual(api.accessibilityLabel, "example-api, Needs you")
         XCTAssertEqual(api.accessibilityHelp, "Opens this loop in the panel.")
-        XCTAssertEqual(model.rows[0].accessibilityLabel, "Open looptender Panel")
-        XCTAssertEqual(model.rows[0].accessibilityHelp, "Opens the looptender panel in your browser, where you can pause, stop and resume loops, each after a review.")
+        XCTAssertEqual(model.rows[0].accessibilityLabel, "Open Studio")
+        XCTAssertEqual(model.rows[0].accessibilityHelp, "Opens Looptender Studio in your browser: what needs you, loops, lanes and accounts. Pause, stop and resume each go through a review.")
+        XCTAssertEqual(model.rows.first { $0.command == .openPanel }?.title, "Open Classic Panel")
         let other = model.rows[7]
         XCTAssertEqual(other.submenu.map { "\($0.title) | \($0.detail)" }, ["example-site | Paused"])
     }
@@ -66,7 +68,8 @@ final class MenuTests: XCTestCase {
                 let rows = model.rows.filter { $0.kind != .separator }
                 XCTAssertEqual(rows.last?.kind, .status)
                 XCTAssertTrue(rows.filter { !$0.isEnabled }.allSatisfy { $0.kind == .status }, "\(reading)")
-                XCTAssertEqual(rows.first?.command, .openPanel, "the first row always opens the panel")
+                XCTAssertEqual(rows.first?.command, .openStudio, "the first row always opens Studio")
+                XCTAssertEqual(rows.filter { $0.command == .openPanel }.map(\.title), ["Open Classic Panel"], "the classic panel stays reachable")
                 XCTAssertNotEqual(model.rows.first?.kind, .separator)
                 for (a, b) in zip(model.rows, model.rows.dropFirst()) { XCTAssertFalse(a.kind == .separator && b.kind == .separator) }
                 XCTAssertTrue(rows.allSatisfy { !$0.accessibilityLabel.isEmpty && !$0.title.isEmpty })
@@ -80,7 +83,7 @@ final class MenuTests: XCTestCase {
         XCTAssertEqual(rows(nil), rows(stopped))
         XCTAssertFalse(rows(nil).contains { $0.contains("Stop") })
         let model = MenuBuilder.build(.read(three, at: now), now: now, panel: PanelStatus(schemaVersion: 1, running: true, idleRemainingSeconds: 1380))
-        XCTAssertEqual(Array(text(model).suffix(5)), ["---", "Stop the Panel Page", "Quit looptender Menu", "---", "Read just now"])
+        XCTAssertEqual(Array(text(model).suffix(6)), ["---", "Open Classic Panel", "Stop the Panel Page", "Quit looptender Menu", "---", "Read just now"])
         let stop = model.rows.first { $0.command == .stopPanel }!
         XCTAssertEqual(stop.detail, "stops by itself in 23 min")
         XCTAssertEqual(stop.accessibilityLabel, "Stop the Panel Page, stops by itself in 23 min")
@@ -120,6 +123,7 @@ final class MenuTests: XCTestCase {
         let key = "l0123456789ab", expect = "r1.1893499320." + String(repeating: "ab", count: 32) + "." + String(repeating: "cd", count: 16)
         XCTAssertEqual(MenuBuilder.arguments(.readList), ["panel", "list", "--json"])
         XCTAssertEqual(MenuBuilder.arguments(.readStatus), ["panel", "status", "--json"])
+        XCTAssertEqual(MenuBuilder.arguments(.openStudio), ["panel", "--studio"])
         XCTAssertEqual(MenuBuilder.arguments(.openPanel), ["panel"])
         XCTAssertEqual(MenuBuilder.arguments(.openLoop(key: key)), ["panel", "--loop", key])
         XCTAssertEqual(MenuBuilder.arguments(.openPanelWithChanges), ["panel", "--allow-changes"])
@@ -184,9 +188,9 @@ final class MenuTests: XCTestCase {
         var status = PanelStatus(schemaVersion: 1, running: false, idleRemainingSeconds: nil)
         status.exposure = "While changes are allowed, anyone who can use this browser window can pause, stop and resume loops."
         let model = MenuBuilder.build(.read(three, at: now), now: now, panel: status)
-        XCTAssertEqual(model.rows.first?.command, .openPanel)
+        XCTAssertEqual(model.rows.first?.command, .openStudio)
         XCTAssertEqual(model.rows.filter { $0.command == .openPanelWithChanges }.map(\.title), ["Open Management Panel…"])
-        XCTAssertEqual(model.rows.first { $0.command == .openPanel }?.accessibilityHelp, "Opens the looptender panel in your browser, where you can pause, stop and resume loops, each after a review.")
+        XCTAssertEqual(model.rows.first { $0.command == .openPanel }?.accessibilityHelp, "Opens the older looptender panel. It stays until Studio does everything it does.")
         XCTAssertEqual(MenuBuilder.arguments(.openPanelWithChanges), ["panel", "--allow-changes"])
         XCTAssertEqual(MenuBuilder.updateMode(shown: MenuBuilder.build(.read(three, at: now), now: now).rows, next: model.rows, itemCount: model.rows.count - 1, menuOpen: true, hasHighlight: true), .deferred)
     }
@@ -236,7 +240,7 @@ final class MenuTests: XCTestCase {
         XCTAssertEqual(last(.read(list([], registry: "unavailable"), at: now)), "The list of loops could not be read. Read just now.")
         XCTAssertEqual(last(.read(list(three.loops, needsYou: 1, complete: false), at: now)), "Not every loop was read. Read just now.")
         XCTAssertEqual(last(.read(list(three.loops, omitted: 4), at: now)), "Read just now")
-        XCTAssertTrue(MenuBuilder.build(.read(list(three.loops, omitted: 4), at: now), now: now).rows.contains { $0.title == "All 7 Loops in the Panel" && $0.command == .openPanel })
+        XCTAssertTrue(MenuBuilder.build(.read(list(three.loops, omitted: 4), at: now), now: now).rows.contains { $0.title == "All 7 Loops in Studio" && $0.command == .openStudio })
         XCTAssertEqual(last(.unsupported), "The menu and looptender are different versions. Use the panel.")
         XCTAssertEqual(last(.unavailable), "Can't reach looptender. Run keepgoing doctor.")
         XCTAssertEqual(last(.read(three, at: now), refreshing: true), "Reading…")
@@ -257,9 +261,9 @@ final class MenuTests: XCTestCase {
         let other = model.rows.first { $0.title.hasPrefix("Other loops") }
         XCTAssertEqual(other?.title, "Other loops (97)")
         XCTAssertEqual(other?.submenu.count, MenuBuilder.maxLoops * 2)
-        XCTAssertEqual(model.rows.first { $0.title == "All 100 Loops in the Panel" }?.command, .openPanel)
+        XCTAssertEqual(model.rows.first { $0.title == "All 100 Loops in Studio" }?.command, .openStudio)
         XCTAssertNil(MenuBuilder.build(.read(list(Array(loops.prefix(25))), at: now), now: now).rows.first { $0.title.hasPrefix("All ") })
-        XCTAssertEqual(MenuBuilder.build(.read(list(Array(loops.prefix(10)), omitted: 30), at: now), now: now).rows.first { $0.title.hasPrefix("All ") }?.title, "All 40 Loops in the Panel")
+        XCTAssertEqual(MenuBuilder.build(.read(list(Array(loops.prefix(10)), omitted: 30), at: now), now: now).rows.first { $0.title.hasPrefix("All ") }?.title, "All 40 Loops in Studio")
         let singleLong = MenuBuilder.build(.read(list([loop(1, long, "supervising", "Supervising")]), at: now), now: now).rows.first { $0.kind == .loop }!
         XCTAssertEqual(singleLong.title.count, MenuBuilder.maxName)
         XCTAssertTrue(singleLong.title.hasSuffix("…"))
@@ -373,9 +377,9 @@ final class MenuTests: XCTestCase {
         let decoded = try JSONDecoder().decode(PanelList.self, from: Data(json.utf8))
         let model = MenuBuilder.build(.read(decoded, at: now), now: now)
         XCTAssertEqual(text(model), [
-            "Open looptender Panel", "---", "Working",
+            "Open Studio", "---", "Working",
             "example-api | Working", "example-docs | Working", "example-site | Working",
-            "---", "Quit looptender Menu", "---", "Read just now · looptender v0.2.0"])
+            "---", "Open Classic Panel", "Quit looptender Menu", "---", "Read just now · looptender v0.2.0"])
         XCTAssertEqual(model.rows.first { $0.title == "example-api" }?.submenu.first?.title, "last check ran v0.1.0 · installed v0.2.0")
         XCTAssertEqual(model.rows.first { $0.title == "example-docs" }?.submenu.first?.title, "v0.2.0")
         XCTAssertTrue(model.rows.first { $0.title == "example-site" }!.submenu.isEmpty)
