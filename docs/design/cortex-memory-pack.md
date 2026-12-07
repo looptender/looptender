@@ -14,7 +14,7 @@ A pack holds two kinds of rule, and each goes where it is read best.
 
 | Kind of rule | Home | Why |
 | --- | --- | --- |
-| Rules about the codebase that every contributor's agent should follow: no code comments, prove CI changes, formatting | `AGENTS.md` in the repository | Committed and public, so every contributor gets the same rules, and most agent tools load it automatically |
+| Rules about the codebase that every contributor's agent should follow: no code comments, prove CI changes, formatting | `AGENTS.md` in the repository | Committed and public, so every contributor gets the same rules, and agent tools that read `AGENTS.md` load it automatically |
 | Personal and workflow rules, decisions and obligations: read memory before tool history, timestamps in UTC, where a lane stops | Cortex memory | Private, typed and superseded rather than edited away; never committed |
 
 `AGENTS.md` is loaded at the start of every session, so every line in it costs
@@ -120,8 +120,11 @@ the person accepts or rejects each one.
 - **AGENTS.md follows the same rule.** An accepted change edits only the pack's
   own section, and only if that section still matches what the pack wrote. If
   the person changed it, the update is shown as a conflict.
-- **Removing a pack** removes its Cortex records and its `AGENTS.md` section
-  after a preview. Project records are untouched.
+- **Removing a pack** is a proposal too, with the same preview. Its Cortex
+  records are marked superseded, not deleted, so the record of what the project
+  followed stays readable. Its `AGENTS.md` section is removed only if it still
+  matches what the pack wrote; if the person changed it, removal is shown as a
+  conflict and the section stays. Project records are untouched.
 
 ## Later
 
@@ -144,4 +147,7 @@ the person accepts or rejects each one.
   digest (refused).
 - An update where a locally edited entry is a conflict and a project record is
   not superseded without acceptance.
+- Removing a pack: its records are marked superseded and stay readable, an
+  unchanged pack section is removed from `AGENTS.md`, and a person-edited one is
+  a conflict that stays.
 - Fictional packs and projects only.
