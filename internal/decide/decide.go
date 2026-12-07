@@ -249,9 +249,6 @@ type Input struct {
 	ChildErrorNoticeAttempts int
 	MaxChildErrorNotices     int
 
-	// UnannouncedLanes counts the loop's own Looptender lanes that finished
-	// and that the session has not been told about. LaneNoticeAttempts
-	// counts rejected sends of that notice; at MaxLaneNotices it is given up.
 	UnannouncedLanes   int
 	LaneNoticeAttempts int
 	MaxLaneNotices     int
@@ -487,9 +484,7 @@ type Decision struct {
 	// ChildErrorWake is set only when errored children caused this wake, so a
 	// caller never matches on Reason text. The parent is idle on purpose while
 	// other children run: it gets the notice alone, not the task prompt.
-	ChildErrorWake bool
-	// LaneSettledWake is set only when a finished Looptender lane caused this
-	// wake. While other children run the session gets the notice alone.
+	ChildErrorWake  bool
 	LaneSettledWake bool
 	// UsageWarningWake is set only when the usage warning caused this wake
 	// by itself, while children run: the session gets the notice alone.
@@ -774,7 +769,6 @@ func decideRules(in Input) Decision {
 		if qs, ok := decideQuotaSwitch(in); ok {
 			return qs
 		}
-		// A finished lane is news, not an unchanged wake: it is not spaced.
 		if o.ActiveChildren == 0 && laneSettledWake(in) {
 			return Decision{Action: Wake, Reason: LaneSettledWakeReason, LaneSettledWake: true}
 		}
@@ -1187,14 +1181,8 @@ func hostOverloadWake(in Input) bool {
 // cause by themselves.
 const ChildErrorWakeReason = "children in error while other children run"
 
-// LaneSettledWakeReason is the reason of the one wake a finished Looptender
-// lane causes.
 const LaneSettledWakeReason = "a lane finished"
 
-// laneSettledWake allows one wake for finished lanes the session has not been
-// told about, under the same conditions as the child-error wake: idle, in
-// the window, nothing queued, retrying or running in the background, and
-// the minimum wake interval kept. Every hold above it still wins.
 func laneSettledWake(in Input) bool {
 	o := in.Obs
 	return in.UnannouncedLanes > 0 && in.LaneNoticeAttempts < in.MaxLaneNotices &&

@@ -15,36 +15,28 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-// ErrCap is returned when a cap or the machine's load refuses a spawn. The
-// caller exits 75 and the coordinator tries again later.
 var ErrCap = errors.New("native lanes: at a cap")
 
-// ErrDisabled is returned when a person has not enabled lanes for the loop.
 var ErrDisabled = errors.New("native lanes: not enabled for this loop; a person runs `looptender lanes enable`")
 
-// Request is one spawn.
 type Request struct {
 	StateDir   string
 	Loop       string
 	ID         string
 	Route      string
-	Agent      config.Agent // the route as the person configured it
+	Agent      config.Agent
 	Repo       string
 	Base       string
 	Branch     string
 	PromptFile string
 }
 
-// Deps are the side effects a spawn makes, replaced in tests.
 type Deps struct {
-	Now func() time.Time
-	// Git runs git with args in dir.
-	Git func(ctx context.Context, dir string, args ...string) error
-	// Start starts the lane's first turn.
+	Now   func() time.Time
+	Git   func(ctx context.Context, dir string, args ...string) error
 	Start func(ctx context.Context, agent config.Agent, turnDir, prompt string) error
 }
 
-// StartHeadless starts a turn with the existing headless runner.
 func StartHeadless(ctx context.Context, agent config.Agent, turnDir, prompt string) error {
 	h, ok := runner.New(agent, turnDir)
 	if !ok {
@@ -53,8 +45,6 @@ func StartHeadless(ctx context.Context, agent config.Agent, turnDir, prompt stri
 	return h.Send(ctx, prompt, adapter.ModeAuto)
 }
 
-// LaneAgent is the route's agent with the lane's working directory and
-// environment. Nothing else of the person's route is changed.
 func LaneAgent(a config.Agent, worktree, handoff, id string) (config.Agent, error) {
 	if a.Adapter != "claude" || a.Claude == nil {
 		return config.Agent{}, fmt.Errorf("native lanes: route adapter %q is not supported yet; this build runs headless Claude Code lanes only", a.Adapter)
@@ -95,7 +85,6 @@ func readPrompt(path string) (string, error) {
 	return string(b), nil
 }
 
-// activeOrUnknown counts lanes that hold a running slot.
 func activeOrUnknown(f File) int {
 	n := 0
 	for _, l := range f.Lanes {
@@ -116,10 +105,6 @@ func spawnedSince(f File, since time.Time) int {
 	return n
 }
 
-// Spawn creates the lane's worktree, records it, then starts its first
-// turn. The record is saved before the turn starts, as unknown, so a crash
-// or a failed start leaves a lane that counts against the caps and is never
-// started again. It never deletes a worktree, a branch or a lane.
 func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 	if !ValidID(r.ID) {
 		return Lane{}, errors.New("native lanes: --id must be 1-40 lowercase letters, digits or dashes")
@@ -164,9 +149,6 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 			return false, err
 		}
 		if err := d.Git(ctx, r.Repo, "worktree", "add", "-b", r.Branch, "--", worktree, r.Base); err != nil {
-			// Nothing was recorded. Only the brief copy and the empty lane
-			// directory this call made are taken back; os.Remove leaves a
-			// directory git wrote into.
 			_ = os.Remove(filepath.Join(laneDir, promptName))
 			_ = os.Remove(laneDir)
 			return false, fmt.Errorf("native lanes: git worktree add: %w", err)
@@ -178,7 +160,6 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 		return Lane{}, err
 	}
 	if err := d.Start(ctx, agent, TurnDir(r.StateDir, r.ID), prompt); err != nil {
-		// Held as unknown: the turn may or may not have started.
 		return lane, fmt.Errorf("native lanes: lane %q recorded but its turn was not confirmed started; it is held and will not be retried: %w", r.ID, err)
 	}
 	err = update(r.StateDir, func(f *File) (bool, error) {

@@ -13,26 +13,18 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 )
 
-// Turn is what one read of a running lane's turn established.
 type Turn struct {
-	// Read: the turn was read; nothing is concluded otherwise.
-	Read bool
-	// Running: the turn is still going.
+	Read    bool
 	Running bool
-	// Clean: it ended without a structured error.
-	Clean bool
-	// Class is the structured error class of a turn that did not end clean.
-	Class decide.ErrorClass
+	Clean   bool
+	Class   decide.ErrorClass
 }
 
-// Handoff is what the lane's handoff document established.
 type Handoff struct {
 	Valid   bool
 	Outcome string
 }
 
-// Classify is the lane's next state from one read. It is pure: a turn
-// ending is never completion by itself, and only a valid handoff settles it.
 func Classify(t Turn, h Handoff) (state, outcome, class string) {
 	switch {
 	case !t.Read || t.Running:
@@ -50,11 +42,8 @@ func Classify(t Turn, h Handoff) (state, outcome, class string) {
 	}
 }
 
-// Resolver returns the agent of a configured route.
 type Resolver func(route string) (config.Agent, bool)
 
-// RouteResolver resolves a route of cfg: "primary", or the id of an enabled
-// candidate in the loop's fallbacks file.
 func RouteResolver(cfg *config.Config) Resolver {
 	return func(route string) (config.Agent, bool) {
 		if route == "primary" {
@@ -81,8 +70,6 @@ func readTurn(ctx context.Context, stateDir string, l Lane, resolve Resolver) Tu
 	}
 	route, ok := resolve(l.Route)
 	if !ok {
-		// The route was removed since. Reading the result needs only the
-		// adapter's parser, so its other settings are not needed.
 		route = config.Agent{Adapter: l.Adapter, Claude: &config.Claude{}}
 	}
 	agent, err := LaneAgent(route, l.Worktree, HandoffPath(stateDir, l.ID), l.ID)
@@ -130,17 +117,13 @@ func readHandoff(stateDir, id string) Handoff {
 	return Handoff{Valid: true, Outcome: h.Outcome}
 }
 
-// Summary is what a check needs from a loop's lanes.
 type Summary struct {
-	Exists  bool
-	Running int
-	// Unannounced are finished lanes the parent has not been told about.
-	Unannounced []Lane
-	// NoticeAttempts is the most rejected sends of any unannounced lane.
+	Exists         bool
+	Running        int
+	Unannounced    []Lane
 	NoticeAttempts int
 }
 
-// IDs are the unannounced lanes' IDs.
 func (s Summary) IDs() []string {
 	ids := make([]string, 0, len(s.Unannounced))
 	for _, l := range s.Unannounced {
@@ -149,9 +132,6 @@ func (s Summary) IDs() []string {
 	return ids
 }
 
-// Settle reads every running lane of a loop and records the ones that have
-// finished. A loop with no lanes record is not touched. With write false
-// (a dry run) nothing is saved.
 func Settle(ctx context.Context, stateDir string, resolve Resolver, now time.Time, write bool) (Summary, error) {
 	f, exists, err := Load(stateDir)
 	if err != nil || !exists {
@@ -211,8 +191,6 @@ func summarize(f File) Summary {
 	return s
 }
 
-// NoticeSent records the result of a send that carried a notice for ids:
-// announced when the adapter accepted it, one more attempt otherwise.
 func NoticeSent(stateDir string, ids []string, sendErr error, now time.Time) error {
 	if len(ids) == 0 {
 		return nil
@@ -240,8 +218,6 @@ func NoticeSent(stateDir string, ids []string, sendErr error, now time.Time) err
 	})
 }
 
-// NoticeLine is the fixed line a wake carries for one finished lane. It
-// holds the lane's ID, state and handoff outcome, never its output.
 func NoticeLine(l Lane, configPath string) string {
 	what := l.State
 	switch l.State {

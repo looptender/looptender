@@ -20,21 +20,14 @@ import (
 	"github.com/looptender/looptender/internal/supervise"
 )
 
-// Looptender lanes: a worktree and a headless session started for a loop and
-// recorded with it as parent. See docs/design/native-lanes.md.
-
-// lanesNativeDeps are the side effects of lanes spawn, replaced in tests.
 var lanesNativeDeps = nativelane.Deps{
 	Now:   time.Now,
 	Git:   runGit,
 	Start: nativelane.StartHeadless,
 }
 
-// lanesEnableByPerson is the person evidence for enabling lanes; tests
-// replace it. Cooperative evidence, not authentication.
 var lanesEnableByPerson = reviewLevelByPerson
 
-// lanesAdmitted reports whether the machine's load admits new work.
 var lanesAdmitted = func() (bool, string) {
 	s, _ := admission.Load()
 	a := decide.Admit(s.DeferAt, supervise.ReadLoad(nil))
@@ -119,9 +112,6 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 	return exitOK
 }
 
-// lanesSpawnCaller refuses a caller that is not this loop's own session or
-// a person: another loop's session, a BB thread other than the loop's, or a
-// lane (no nested lanes yet).
 func lanesSpawnCaller(cfg *config.Config) error {
 	if os.Getenv(nativelane.EnvLaneID) != "" {
 		return errors.New("a lane cannot spawn lanes")
@@ -180,8 +170,6 @@ func lanesSpawnCommand(e env, args []string) int {
 	return exitOK
 }
 
-// laneView is one lane as list and show print it. The worktree path is the
-// person's own; it is shown, never sent anywhere.
 type laneView struct {
 	nativelane.Lane
 	Announced bool `json:"announced"`
@@ -251,7 +239,6 @@ func lanesListCommand(e env, args []string, show bool) int {
 	return exitOK
 }
 
-// lanesStatusLine is status's line for a loop with Looptender lanes, or "".
 func lanesStatusLine(stateDir string) string {
 	f, exists, err := nativelane.Load(stateDir)
 	switch {

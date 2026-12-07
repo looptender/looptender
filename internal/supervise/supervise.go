@@ -283,7 +283,6 @@ func (e progressError) Error() string { return e.text }
 func (e progressError) Unwrap() error { return e.cause }
 
 type tick struct {
-	// nativeLanes is what this check read of the loop's Looptender lanes.
 	nativeLanes nativelane.Summary
 
 	// admission is this check's admission of new provider work, read once

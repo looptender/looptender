@@ -5,10 +5,6 @@ import (
 	"time"
 )
 
-// A finished Looptender lane changes the decision only into its own wake,
-// and only where an idle wake is otherwise allowed. Every hold, limit and
-// gate that stops a wake stops it; a rejected notice is capped. Checked over
-// the full input enumeration.
 func TestLaneSettledWakeOnlyWhereAWakeIsAllowed(t *testing.T) {
 	controls := []Control{
 		{Enabled: true}, {}, {Enabled: true, Paused: true}, {Enabled: true, Stop: true},

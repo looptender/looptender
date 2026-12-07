@@ -164,9 +164,6 @@ func ValidAssignmentHandoff(h AssignmentHandoff) bool {
 	return validAssignmentLaneID(h.DeclaredBy) && validHandoffBody(h)
 }
 
-// ParseLaneHandoff reads a handoff document written by a Looptender lane. It
-// is the assignment handoff, checked by the same rules, except that the
-// declarant is the lane's own ID rather than a BB thread or ACP lane key.
 func ParseLaneHandoff(b []byte, lane string) (AssignmentHandoff, error) {
 	var h AssignmentHandoff
 	if len(b) > AssignmentInputLimit || decodeGoalJSON(b, &h) != nil || lane == "" || h.DeclaredBy != lane || !validHandoffBody(h) {

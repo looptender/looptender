@@ -8,10 +8,6 @@ import (
 	"github.com/looptender/looptender/internal/prompt"
 )
 
-// observeNativeLanes records which of the loop's Looptender lanes finished
-// and counts the running ones as child work, so the session is not woken or
-// nudged while they run. A loop without lanes is not touched. A lanes record
-// that cannot be read leaves child work unverified rather than absent.
 func (t *tick) observeNativeLanes(ctx context.Context, obs decide.Observation) decide.Observation {
 	s, err := nativelane.Settle(ctx, t.loop.StateDir, nativelane.RouteResolver(t.cfg), t.now, !t.opts.DryRun)
 	if err != nil {
@@ -25,8 +21,6 @@ func (t *tick) observeNativeLanes(ctx context.Context, obs decide.Observation) d
 	return obs
 }
 
-// laneNoticeText adds the finished-lanes notice to a wake. It returns the
-// lanes the message announces, none when it carries no notice.
 func (t *tick) laneNoticeText(d decide.Decision, text prompt.Message) (prompt.Message, []string) {
 	in := t.decisionInput
 	if d.Action != decide.Wake || len(t.nativeLanes.Unannounced) == 0 || in.LaneNoticeAttempts >= in.MaxLaneNotices {
@@ -42,8 +36,6 @@ func (t *tick) laneNoticeText(d decide.Decision, text prompt.Message) (prompt.Me
 	return prompt.WithLanes(text, lines), t.nativeLanes.IDs()
 }
 
-// laneNoticeSent records whether the adapter accepted a send that carried
-// the notice. A rejected one is tried again on a later wake, up to the cap.
 func (t *tick) laneNoticeSent(ids []string, err error) {
 	if len(ids) == 0 || t.opts.DryRun {
 		return

@@ -19,9 +19,6 @@ import (
 	"github.com/looptender/looptender/internal/testexec"
 )
 
-// fakeLaneClaude stands in for Claude Code. As a lane (LOOPTENDER_LANE_ID
-// set) it waits for a release file, writes a complete handoff and ends its
-// turn; as the coordinator it records the prompt it was woken with.
 const fakeLaneClaude = `#!/bin/sh
 d=%[1]s
 if [ -n "$LOOPTENDER_LANE_ID" ]; then
@@ -58,10 +55,6 @@ func waitUntil(t *testing.T, what string, ok func() bool) {
 	}
 }
 
-// One headless Claude Code lane end to end, with stand-ins only: spawned in
-// its own worktree, shown by lanes list and status, keeping its coordinator
-// from being woken while it runs, recorded as settled from its handoff when
-// its turn ends, and announced to the coordinator in one wake.
 func TestNativeLaneEndToEnd(t *testing.T) {
 	f := newFixture(t)
 	fake := filepath.Join(f.dir, "fake")
@@ -89,7 +82,6 @@ func TestNativeLaneEndToEnd(t *testing.T) {
 	}
 	spawn := []string{"lanes", "spawn", "-c", cfg, "--id", "docs", "--route", "primary", "--repo", repo, "--base", "main", "--branch", "lt/docs", "--prompt-file", brief}
 
-	// Off until a person enables it, and enabling is refused to an agent.
 	if code, _, errs := cli(spawn...); code != exitFailed || !strings.Contains(errs, "not enabled") {
 		t.Fatalf("spawn before enable: %d %s", code, errs)
 	}
@@ -101,7 +93,6 @@ func TestNativeLaneEndToEnd(t *testing.T) {
 	if code, out, errs := cli("lanes", "enable", "-c", cfg, "--max-active", "1", "--max-per-day", "4"); code != exitOK {
 		t.Fatalf("enable: %d %s %s", code, out, errs)
 	}
-	// Another loop's supervised session may not spawn for this one.
 	t.Setenv("LOOPTENDER_SUPERVISED_LOOP", filepath.Join(f.dir, "another-state"))
 	if code, _, errs := cli(spawn...); code != exitFailed || !strings.Contains(errs, "its own loop") {
 		t.Fatalf("spawn from another loop: %d %s", code, errs)
@@ -122,7 +113,6 @@ func TestNativeLaneEndToEnd(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(fake, "lane-prompt")); !strings.Contains(string(b), "Fictional brief") {
 		t.Fatalf("lane prompt %q", b)
 	}
-	// max-active 1: a second lane is deferred with exit 75.
 	second := append([]string(nil), spawn...)
 	second[5] = "tests"
 	if code, _, errs := cli(second...); code != exitSkipped {
@@ -133,7 +123,6 @@ func TestNativeLaneEndToEnd(t *testing.T) {
 		t.Fatalf("list: %d %s", code, out)
 	}
 
-	// While the lane runs, the coordinator is not woken.
 	if code, out, errs := cli("enable", "-c", cfg); code != exitOK {
 		t.Fatalf("enable loop: %d %s %s", code, out, errs)
 	}
@@ -147,7 +136,6 @@ func TestNativeLaneEndToEnd(t *testing.T) {
 		t.Fatalf("status: %d %s", code, out)
 	}
 
-	// The lane ends its turn with a complete handoff.
 	write(t, filepath.Join(fake, "release"), "", 0o600)
 	waitUntil(t, "the lane's turn to end", func() bool {
 		st, err := runner.Dir(nativelane.TurnDir(stateDir, "docs")).Status()
@@ -180,7 +168,6 @@ func TestNativeLaneEndToEnd(t *testing.T) {
 	if code != exitOK || json.Unmarshal([]byte(out), &shown) != nil || shown.Lane.State != "settled" || shown.Lane.Outcome != "complete" || !shown.Lane.Announced {
 		t.Fatalf("show: %d %s", code, out)
 	}
-	// Announced once: the next check sends no second notice.
 	waitUntil(t, "the coordinator's turn to end", func() bool {
 		st, err := runner.Dir(filepath.Join(stateDir, "runner")).Status()
 		return err != nil || st.Phase != runner.Running
@@ -192,7 +179,6 @@ func TestNativeLaneEndToEnd(t *testing.T) {
 	if strings.Count(string(after), "lanes-finished") != strings.Count(string(before), "lanes-finished") {
 		t.Fatalf("the lane was announced twice:\n%s", after)
 	}
-	// Nothing was deleted: the worktree is still there.
 	if _, err := os.Stat(worktree); err != nil {
 		t.Fatalf("worktree: %v", err)
 	}

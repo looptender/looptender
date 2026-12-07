@@ -116,7 +116,6 @@ func TestSpawnNeedsAPersonsOptInAndKeepsTheCaps(t *testing.T) {
 	if strings.Join(f.gitCalls[0], " ") != strings.Join(want, " ") {
 		t.Fatalf("git %v", f.gitCalls[0])
 	}
-	// Only the working directory and the lane's own variables change.
 	c := f.started[0].Claude
 	if c.Workdir != wt || c.CLI != "/example/bin/claude" || c.Env["EXAMPLE"] != "1" || c.Env[EnvLaneID] != "docs" || c.Env[EnvHandoff] != HandoffPath(dir, "docs") {
 		t.Fatalf("lane agent %+v", c)
@@ -127,14 +126,12 @@ func TestSpawnNeedsAPersonsOptInAndKeepsTheCaps(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(LaneDir(dir, "docs"), promptName)); !strings.HasPrefix(string(b), "Fictional brief") {
 		t.Fatalf("prompt copy %q", b)
 	}
-	// At max-active one running lane refuses the next, without git.
 	if _, err := Spawn(context.Background(), spawnRequest(t, dir, "tests"), f.deps(now)); !errors.Is(err, ErrCap) || len(f.gitCalls) != 1 {
 		t.Fatalf("max-active: %v", err)
 	}
 	if _, err := Spawn(context.Background(), spawnRequest(t, dir, "docs"), f.deps(now)); err == nil {
 		t.Fatal("a duplicate lane was spawned")
 	}
-	// The per-day cap counts lanes that already finished.
 	settleAll(t, dir)
 	if err := Enable(dir, 5, 2); err != nil {
 		t.Fatal(err)
@@ -162,8 +159,6 @@ func settleAll(t *testing.T, dir string) {
 	}
 }
 
-// A start whose outcome is unknown leaves the lane recorded as unknown: it
-// holds a slot and is never started again.
 func TestAnUnconfirmedStartIsHeldNotRetried(t *testing.T) {
 	dir := t.TempDir()
 	Enable(dir, 1, 10)
@@ -180,7 +175,6 @@ func TestAnUnconfirmedStartIsHeldNotRetried(t *testing.T) {
 	if _, err := Spawn(context.Background(), spawnRequest(t, dir, "other"), f.deps(now)); !errors.Is(err, ErrCap) {
 		t.Fatalf("an unknown lane did not hold its slot: %v", err)
 	}
-	// Settle leaves it alone: it is not running.
 	s, err := Settle(context.Background(), dir, func(string) (config.Agent, bool) { return config.Agent{}, false }, now, true)
 	if err != nil || s.Running != 0 || len(s.Unannounced) != 0 {
 		t.Fatalf("settle %+v %v", s, err)
